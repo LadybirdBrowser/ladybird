@@ -417,6 +417,17 @@ void WebContentPage::for_each_hosted_environment(Function<IterationDecision(Cano
     });
 }
 
+Optional<CanonicalNavigable const&> WebContentPage::navigable_of_hosted_environment(Web::HTML::EnvironmentId const& environment_id) const
+{
+    auto document = document_with_hosted_environment(environment_id);
+    if (!document.has_value())
+        return {};
+    auto const* navigable = CanonicalTraversable::navigable_with_active_browsing_context(document->browsing_context());
+    if (!navigable)
+        return {};
+    return *navigable;
+}
+
 Optional<CanonicalEnvironmentSettingsObject const&> WebContentPage::hosted_environment(Web::HTML::EnvironmentId const& environment_id) const
 {
     auto document = document_with_hosted_environment(environment_id);
@@ -4442,11 +4453,9 @@ void WebContentPage::did_schedule_service_worker_job(Web::ServiceWorker::Service
         .settings = *settings,
         .has_cross_site_ancestor = hosted_environment_has_cross_site_ancestor(request.client.id).value_or(true),
     };
-    if (auto document = document_with_hosted_environment(request.client.id); document.has_value()) {
-        if (auto const* navigable = CanonicalTraversable::navigable_with_active_browsing_context(document->browsing_context())) {
-            client_environment.navigable_id = navigable->id();
-            client_environment.top_level_traversable_id = navigable->top_level_traversable().id();
-        }
+    if (auto navigable = navigable_of_hosted_environment(request.client.id); navigable.has_value()) {
+        client_environment.navigable_id = navigable->id();
+        client_environment.top_level_traversable_id = navigable->top_level_traversable().id();
     }
     client().session().service_worker_registry->schedule_job(client_environment, move(request));
 }
@@ -4509,6 +4518,21 @@ void WebContentPage::did_post_message_to_service_worker(Web::ServiceWorker::Serv
         .has_cross_site_ancestor = hosted_environment_has_cross_site_ancestor(source.id).value_or(true),
     };
     client().session().service_worker_registry->post_message_to_service_worker(client_environment, move(source), service_worker_id, move(message));
+}
+
+void WebContentPage::did_request_navigation_preload(Web::HTML::EnvironmentId environment_id, u64 request_id, u64 registration_id, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation operation, ByteString header_value)
+{
+    auto settings = hosted_environment(environment_id);
+    if (!settings.has_value()) {
+        client().async_navigation_preload_settled(request_id, {});
+        return;
+    }
+    ServiceWorkerClientEnvironment client_environment {
+        .connection = ServiceWorkerClientConnection { client() },
+        .settings = *settings,
+        .has_cross_site_ancestor = hosted_environment_has_cross_site_ancestor(environment_id).value_or(true),
+    };
+    client().session().service_worker_registry->navigation_preload(client_environment, request_id, registration_id, operation, move(header_value));
 }
 
 void WebContentPage::did_dispatch_dom_content_loaded_for_service_worker_jobs(Web::HTML::EnvironmentId environment_id)

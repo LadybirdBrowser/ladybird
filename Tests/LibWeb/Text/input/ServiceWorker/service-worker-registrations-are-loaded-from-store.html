@@ -53,6 +53,8 @@
         // An active worker.
         const stored = await navigator.serviceWorker.register(storedScript, { updateViaCache: "all" });
         const before = await ask(await activated(stored));
+        await stored.navigationPreload.enable();
+        await stored.navigationPreload.setHeaderValue("custom value");
 
         // Registrations that are not stored: one unregistered while its worker's event is extended, and one whose
         // worker has yet to install.
@@ -87,6 +89,7 @@
         const loaded = await navigator.serviceWorker.getRegistration(stored.scope);
         println(`Registration: ${loaded ? loaded.scope === stored.scope : loaded}`);
         println(`updateViaCache: ${loaded.updateViaCache}`);
+        println(`Navigation preload state: ${JSON.stringify(await loaded.navigationPreload.getState())}`);
         println(`Workers: ${loaded.installing}, ${loaded.waiting}, ${loaded.active.state}`);
         println(`Script URL of the active worker: ${loaded.active.scriptURL === storedScript}`);
         const after = await ask(loaded.active);

@@ -58,6 +58,8 @@ static ServiceWorkerStore::Registration registration(ServiceWorkerRegistrationId
         .has_cross_site_ancestor = true,
         .scope_url = url(scope),
         .update_via_cache = ServiceWorkerUpdateViaCache::None,
+        .navigation_preload_enabled = true,
+        .navigation_preload_header_value = ByteString { "a \xff value"sv },
         .last_write = UnixDateTime::from_milliseconds_since_epoch(1000),
         .waiting_worker = {},
         .active_worker = {},
@@ -107,6 +109,8 @@ TEST_CASE(registrations_outlive_the_store_that_wrote_them)
     second.top_level_site = {};
     second.has_cross_site_ancestor = false;
     second.update_via_cache = ServiceWorkerUpdateViaCache::All;
+    second.navigation_preload_enabled = false;
+    second.navigation_preload_header_value = "true"sv;
     second.active_worker = worker(9, ServiceWorkerState::Activating);
     second.active_worker->type = Web::HTML::WorkerType::Module;
     second.active_worker->top_level_origin = {};
@@ -204,19 +208,19 @@ TEST_CASE(a_registration_whose_rows_cannot_be_read_is_left_out)
         database->execute_statement(statement, {});
     };
 
-    insert("INSERT INTO ServiceWorkerRegistrations VALUES (2, 'https://example.com', '', 0, 'https://example.com/no-worker/', 0, 0);"sv);
+    insert("INSERT INTO ServiceWorkerRegistrations VALUES (2, 'https://example.com', '', 0, 'https://example.com/no-worker/', 0, 0, 0, X'');"sv);
 
-    insert("INSERT INTO ServiceWorkerRegistrations VALUES (3, 'https://example.com', '', 0, 'not a url', 0, 0);"sv);
+    insert("INSERT INTO ServiceWorkerRegistrations VALUES (3, 'https://example.com', '', 0, 'not a url', 0, 0, 0, X'');"sv);
     insert("INSERT INTO ServiceWorkers VALUES (3, 3, 1, 'https://example.com/worker.js', 0, 2, '[]', '');"sv);
 
-    insert("INSERT INTO ServiceWorkerRegistrations VALUES (4, 'https://example.com', '', 0, 'https://example.com/state/', 0, 0);"sv);
+    insert("INSERT INTO ServiceWorkerRegistrations VALUES (4, 'https://example.com', '', 0, 'https://example.com/state/', 0, 0, 0, X'');"sv);
     insert("INSERT INTO ServiceWorkers VALUES (4, 4, 1, 'https://example.com/worker.js', 0, 0, '[]', '');"sv);
 
-    insert("INSERT INTO ServiceWorkerRegistrations VALUES (5, 'https://example.com', '', 0, 'https://example.com/two/', 0, 0);"sv);
+    insert("INSERT INTO ServiceWorkerRegistrations VALUES (5, 'https://example.com', '', 0, 'https://example.com/two/', 0, 0, 0, X'');"sv);
     insert("INSERT INTO ServiceWorkers VALUES (5, 5, 1, 'https://example.com/worker.js', 0, 2, '[]', '');"sv);
     insert("INSERT INTO ServiceWorkers VALUES (6, 5, 1, 'https://example.com/worker.js', 0, 2, '[]', '');"sv);
 
-    insert("INSERT INTO ServiceWorkerRegistrations VALUES (7, 'https://example.com', '', 0, 'https://example.com/events/', 0, 0);"sv);
+    insert("INSERT INTO ServiceWorkerRegistrations VALUES (7, 'https://example.com', '', 0, 'https://example.com/events/', 0, 0, 0, X'');"sv);
     insert("INSERT INTO ServiceWorkers VALUES (7, 7, 1, 'https://example.com/worker.js', 0, 2, '{}', '');"sv);
 
     auto stored = TRY_OR_FAIL(store->load_registrations());

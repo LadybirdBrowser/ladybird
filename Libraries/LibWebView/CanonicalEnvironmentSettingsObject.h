@@ -25,6 +25,8 @@ public:
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-id
     Web::HTML::EnvironmentId const& id() const { return m_id; }
 
+    u64 creation_order() const { return m_creation_order; }
+
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-origin
     virtual URL::Origin const& origin() const = 0;
 
@@ -37,13 +39,11 @@ public:
     bool may_use_cookies_of(URL::URL const&) const;
 
 protected:
-    explicit CanonicalEnvironmentSettingsObject(Web::HTML::EnvironmentId id)
-        : m_id(move(id))
-    {
-    }
+    explicit CanonicalEnvironmentSettingsObject(Web::HTML::EnvironmentId id);
 
 private:
     Web::HTML::EnvironmentId m_id;
+    u64 m_creation_order { 0 };
 };
 
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#script-settings-for-window-objects

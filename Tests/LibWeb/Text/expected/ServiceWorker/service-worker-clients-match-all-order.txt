@@ -1,0 +1,3 @@
+Before focusing a frame: page (window), first frame (window), second frame (window), third frame (window), first worker (worker), second worker (worker)
+After focusing the third frame: page (window), third frame (window), first frame (window), second frame (window), first worker (worker), second worker (worker)
+After focusing the first frame: page (window), first frame (window), third frame (window), second frame (window), first worker (worker), second worker (worker)

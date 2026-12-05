@@ -42,6 +42,7 @@
 #include <LibWeb/RequestIdleCallback/IdleDeadline.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/ServiceWorker/CacheStorage.h>
+#include <LibWeb/ServiceWorker/Clients.h>
 #include <LibWeb/ServiceWorker/ServiceWorker.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerRegistration.h>
@@ -107,6 +108,7 @@ enum class GlobalScopeObject : u8 {
     Document,
     ServiceWorkerRegistration,
     ServiceWorker,
+    ServiceWorkerClients,
 };
 
 enum class WindowCrossOriginValue : u8 {
@@ -345,6 +347,8 @@ bool web_html_global_scope_object(DOM::RustFFI::HookException* exception, DOM::E
             return object_to_wrap(static_cast<ServiceWorker::ServiceWorkerGlobalScope&>(*target).registration());
         case GlobalScopeObject::ServiceWorker:
             return object_to_wrap(static_cast<ServiceWorker::ServiceWorkerGlobalScope&>(*target).service_worker());
+        case GlobalScopeObject::ServiceWorkerClients:
+            return object_to_wrap(static_cast<ServiceWorker::ServiceWorkerGlobalScope&>(*target).clients());
         default:
             break;
         }

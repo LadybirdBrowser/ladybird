@@ -166,11 +166,15 @@ fn path_contains_escaped_slash_or_backslash(url: &Url) -> bool {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum ServiceWorkerRequestKind {
+pub(crate) enum ServiceWorkerRequestKind {
     Job,
     GetRegistration,
     GetRegistrations,
     Ready,
+    NavigationPreloadUpdate,
+    NavigationPreloadState,
+    ClientsGet,
+    ClientsMatchAll,
 }
 
 // SAFETY: A kind of request holds no cells.
@@ -180,7 +184,7 @@ unsafe impl Trace for ServiceWorkerRequestKind {
 
 #[derive(Trace)]
 pub(crate) struct PendingRequest {
-    promise: WebIdlPromise,
+    pub(crate) promise: WebIdlPromise,
     kind: ServiceWorkerRequestKind,
 }
 
@@ -191,7 +195,7 @@ impl EmbedderValue for PendingRequest {
 }
 
 pub(crate) type PendingRequestRef = Gc<EmbedderCell<PendingRequest>>;
-type PendingRequestRoot = CellRoot<EmbedderCell<PendingRequest>>;
+pub(crate) type PendingRequestRoot = CellRoot<EmbedderCell<PendingRequest>>;
 type PendingRequestWeak = GcWeak<EmbedderCell<PendingRequest>>;
 
 thread_local! {
@@ -204,7 +208,7 @@ pub(crate) fn forget_pending_requests_of_agent() {
     PENDING_REQUESTS.with_borrow_mut(Vec::clear);
 }
 
-fn add_pending_request(vm: &Vm, promise: WebIdlPromise, kind: ServiceWorkerRequestKind) -> u64 {
+pub(crate) fn add_pending_request(vm: &Vm, promise: WebIdlPromise, kind: ServiceWorkerRequestKind) -> u64 {
     let request_id = NEXT_REQUEST_ID.with(|next| {
         next.set(next.get() + 1);
         next.get()
@@ -235,7 +239,7 @@ fn release_request(vm: &Vm, request: PendingRequestRef) {
 }
 
 /// The request's promise, and a root that keeps it alive while its caller holds it.
-fn take_pending_request(
+pub(crate) fn take_pending_request(
     vm: &Vm,
     request_id: u64,
     kind: ServiceWorkerRequestKind,

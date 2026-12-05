@@ -38,6 +38,8 @@ public:
     explicit ServiceWorkerClientConnection(WebContentClient&);
     explicit ServiceWorkerClientConnection(WebWorkerClient&);
 
+    void const* identity() const;
+
     template<typename Callback>
     void visit_open_connection(Callback callback) const
     {
@@ -63,7 +65,6 @@ struct ServiceWorkerClientEnvironment {
     Optional<Web::HTML::CrossProcessId> top_level_traversable_id {};
 };
 
-// https://w3c.github.io/ServiceWorker/#dfn-registration-map
 class WEBVIEW_API ServiceWorkerRegistry : public Weakable<ServiceWorkerRegistry> {
     AK_MAKE_NONCOPYABLE(ServiceWorkerRegistry);
     AK_MAKE_NONMOVABLE(ServiceWorkerRegistry);
@@ -90,6 +91,10 @@ public:
     void service_worker_did_change_pending_events(Web::HTML::WorkerAgentId, bool has_pending_events);
     void service_worker_did_respond_to_heartbeat(Web::HTML::WorkerAgentId, u64 heartbeat_id);
     void terminate_service_worker_for_testing(Web::ServiceWorker::ServiceWorkerId, bool kill_process);
+
+    void navigation_preload(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRequestId, Web::ServiceWorker::ServiceWorkerRegistrationId, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation, ByteString header_value);
+    void service_worker_did_request_clients(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerRequestId, String const& client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType);
+    void client_did_provide_service_worker_client_snapshots(u64 query_id, ServiceWorkerClientConnection const& provider, Vector<Web::ServiceWorker::ServiceWorkerClientSnapshot>);
 
     void post_message_to_service_worker(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerClientSnapshot, Web::ServiceWorker::ServiceWorkerId, Web::HTML::SerializedTransferRecord);
     void service_worker_did_post_message_to_service_worker(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerId, Web::HTML::SerializedTransferRecord);
@@ -192,8 +197,39 @@ private:
         Optional<Web::ServiceWorker::ServiceWorkerId> waiting_worker;
         Optional<Web::ServiceWorker::ServiceWorkerId> active_worker;
 
+        // https://w3c.github.io/ServiceWorker/#service-worker-registration-navigation-preload-enabled-flag
+        bool navigation_preload_enabled { false };
+
+        // https://w3c.github.io/ServiceWorker/#service-worker-registration-navigation-preload-header-value
+        ByteString navigation_preload_header_value { "true"sv };
+
         UnixDateTime last_write;
         bool is_stored { false };
+    };
+
+    struct MatchedClient {
+        Web::HTML::EnvironmentId id;
+        Web::Bindings::ClientType type { Web::Bindings::ClientType::Window };
+        u64 creation_order { 0 };
+        u64 last_focus_order { 0 };
+        Optional<Web::ServiceWorker::ServiceWorkerClientSnapshot> snapshot;
+    };
+
+    struct ClientsRequest {
+        u64 id { 0 };
+        Web::ServiceWorker::ServiceWorkerId worker_id { 0 };
+        Web::ServiceWorker::ServiceWorkerRequestId request_id { 0 };
+        bool is_get { false };
+        Vector<MatchedClient> clients;
+        RefPtr<Core::Timer> timeout;
+    };
+
+    // The clients that one process was asked to describe for a ClientsRequest.
+    struct ClientsQuery {
+        u64 id { 0 };
+        u64 request_id { 0 };
+        void const* process { nullptr };
+        Vector<Web::HTML::EnvironmentId> clients;
     };
 
     struct JobClient {
@@ -298,6 +334,8 @@ private:
     void forget_stored_registration(Registration&, KeepWorkersRunnable);
     Optional<Vector<Web::ServiceWorker::ServiceWorkerScriptResource>> script_resource_map_of(ServiceWorkerRecord const&) const;
     void clear_registrations_matching(Function<bool(Registration const&)> const&);
+    void finish_clients_request_if_described(u64 clients_request_id);
+    void finish_clients_request(u64 clients_request_id);
     void for_each_process_in_partition(Partition const&, Function<void(ServiceWorkerClientConnection const&)> const&) const;
 
     Registration& set_registration(Job const&);
@@ -319,6 +357,11 @@ private:
 
     Vector<PartitionTermination> m_partition_terminations;
     u64 m_next_heartbeat_id { 0 };
+
+    Vector<ClientsRequest> m_clients_requests;
+    Vector<ClientsQuery> m_clients_queries;
+    u64 m_next_clients_request_id { 0 };
+    u64 m_next_clients_query_id { 0 };
 
     HashMap<Web::ServiceWorker::ServiceWorkerId, NonnullOwnPtr<ServiceWorkerRecord>> m_service_workers;
 

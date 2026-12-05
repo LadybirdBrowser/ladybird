@@ -60,6 +60,10 @@ public:
         bool has_cross_site_ancestor { false };
         URL::URL scope_url;
         Web::ServiceWorker::ServiceWorkerUpdateViaCache update_via_cache { Web::ServiceWorker::ServiceWorkerUpdateViaCache::Imports };
+        // https://w3c.github.io/ServiceWorker/#service-worker-registration-navigation-preload-enabled-flag
+        bool navigation_preload_enabled { false };
+        // https://w3c.github.io/ServiceWorker/#service-worker-registration-navigation-preload-header-value
+        ByteString navigation_preload_header_value { "true"sv };
         UnixDateTime last_write;
         Optional<Worker> waiting_worker;
         Optional<Worker> active_worker;

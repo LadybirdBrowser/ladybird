@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	First run
+Pass	Can post message to self during startup
+Pass	During install
+Pass	During activate

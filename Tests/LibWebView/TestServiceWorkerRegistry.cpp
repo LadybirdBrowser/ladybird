@@ -37,6 +37,8 @@ static void store_registration(ServiceWorkerStore& store, u64 id, StringView sco
         .has_cross_site_ancestor = false,
         .scope_url = url(scope),
         .update_via_cache = ServiceWorkerUpdateViaCache::Imports,
+        .navigation_preload_enabled = false,
+        .navigation_preload_header_value = "true"sv,
         .last_write = last_write,
         .waiting_worker = {},
         .active_worker = ServiceWorkerStore::Worker {

@@ -8,10 +8,12 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/Process.h>
 #include <LibCore/Timer.h>
+#include <LibHTTP/Header.h>
 #include <LibURL/Site.h>
 #include <LibWebCommon/SecureContexts/AbstractOperations.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
+#include <LibWebView/CanonicalNavigable.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/ServiceWorkerStore.h>
 #include <LibWebView/WebContentClient.h>
@@ -80,6 +82,11 @@ ServiceWorkerClientConnection::ServiceWorkerClientConnection(WebContentClient& c
 ServiceWorkerClientConnection::ServiceWorkerClientConnection(WebWorkerClient& client)
     : m_connection(WeakPtr<WebWorkerClient> { client })
 {
+}
+
+void const* ServiceWorkerClientConnection::identity() const
+{
+    return m_connection.visit([](auto const& connection) -> void const* { return connection.ptr(); });
 }
 
 void ServiceWorkerClientConnection::service_worker_job_settled(ServiceWorkerRequestId request_id, ServiceWorkerJobResult const& result) const
@@ -151,6 +158,17 @@ void ServiceWorkerRegistry::environment_was_discarded(Web::HTML::EnvironmentId c
         registry->m_ready_requests.remove_all_matching([&](ReadyRequest const& ready_request) {
             return ready_request.environment_id == environment_id;
         });
+
+        Vector<u64> clients_requests_to_check;
+        registry->m_clients_queries.remove_all_matching([&](auto& query) {
+            query.clients.remove_all_matching([&](auto const& client) { return client == environment_id; });
+            if (!query.clients.is_empty())
+                return false;
+            clients_requests_to_check.append(query.request_id);
+            return true;
+        });
+        for (auto clients_request_id : clients_requests_to_check)
+            registry->finish_clients_request_if_described(clients_request_id);
 
         // 1. Run the following steps atomically.
         // 2. Let registration be the service worker registration used by client.
@@ -1503,6 +1521,238 @@ void ServiceWorkerRegistry::stop_idle_workers_of_partition(Partition const& part
         stop_workers_of_partitions_without_clients();
 }
 
+// https://w3c.github.io/ServiceWorker/#navigation-preload-manager
+void ServiceWorkerRegistry::navigation_preload(ServiceWorkerClientEnvironment const& client, ServiceWorkerRequestId request_id, ServiceWorkerRegistrationId registration_id, ServiceWorkerNavigationPreloadOperation operation, ByteString header_value)
+{
+    // 1. Let registration be this's associated service worker registration.
+    // AD-HOC: Only an environment in the partition of the registration can have an object for it. The methods reject
+    //         for a registration that was cleared, getState() too.
+    auto* registration = registration_by_id(registration_id);
+    if (registration && partition_of(client.settings, client.has_cross_site_ancestor) != registration->key.partition)
+        registration = nullptr;
+
+    // https://w3c.github.io/ServiceWorker/#navigation-preload-manager-setheadervalue
+    // 2. If value is not a header value, return a promise rejected with a TypeError.
+    // NB: The client's process rejects the promise. A value that it sends nonetheless would become part of the request
+    //     that preloads a navigation.
+    if (operation == ServiceWorkerNavigationPreloadOperation::SetHeaderValue && !HTTP::is_header_value(header_value))
+        registration = nullptr;
+
+    Optional<ServiceWorkerNavigationPreloadState> state;
+    if (registration && operation == ServiceWorkerNavigationPreloadOperation::GetState) {
+        // https://w3c.github.io/ServiceWorker/#navigation-preload-manager-getstate
+        // 2.2. Let state be a new NavigationPreloadState dictionary.
+        // 2.3. If registration's navigation preload enabled flag is set, set state["enabled"] to true.
+        // 2.4. Set state["headerValue"] to registration's navigation preload header value.
+        state = ServiceWorkerNavigationPreloadState { .enabled = registration->navigation_preload_enabled, .header_value = registration->navigation_preload_header_value };
+    } else if (registration && registration->active_worker.has_value()) {
+        // https://w3c.github.io/ServiceWorker/#navigation-preload-manager-enable
+        // 2.2. If registration's active worker is null, queue a task on promise's relevant settings object's
+        //      responsible event loop, using the DOM manipulation task source, to reject promise with an
+        //      "InvalidStateError" DOMException, and abort these steps.
+        switch (operation) {
+        case ServiceWorkerNavigationPreloadOperation::Enable:
+            // 2.3. Set registration's navigation preload enabled flag.
+            registration->navigation_preload_enabled = true;
+            break;
+        case ServiceWorkerNavigationPreloadOperation::Disable:
+            // https://w3c.github.io/ServiceWorker/#navigation-preload-manager-disable
+            // 2.3. Unset registration's navigation preload enabled flag.
+            registration->navigation_preload_enabled = false;
+            break;
+        case ServiceWorkerNavigationPreloadOperation::SetHeaderValue:
+            // https://w3c.github.io/ServiceWorker/#navigation-preload-manager-setheadervalue
+            // 4.3. Set registration's navigation preload header value to value.
+            registration->navigation_preload_header_value = move(header_value);
+            break;
+        case ServiceWorkerNavigationPreloadOperation::GetState:
+            VERIFY_NOT_REACHED();
+        }
+        schedule_storing(*registration);
+        state = ServiceWorkerNavigationPreloadState {};
+    }
+
+    // NB: The client's process resolves the promise with the state, or rejects it when there is none.
+    client.connection.visit_open_connection([&](auto& connection) {
+        connection.async_navigation_preload_settled(request_id, state);
+    });
+}
+
+void ServiceWorkerRegistry::service_worker_did_request_clients(Web::HTML::WorkerAgentId agent_id, ServiceWorkerRequestId request_id, String const& client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType type)
+{
+    auto* worker = service_worker_of_agent(agent_id);
+    if (!worker)
+        return;
+    using Web::Bindings::ClientType;
+
+    ClientsRequest request {
+        .id = ++m_next_clients_request_id,
+        .worker_id = worker->id,
+        .request_id = request_id,
+        .is_get = is_get,
+        .clients = {},
+        .timeout = {},
+    };
+
+    // 2.2. For each service worker client client where the result of running obtain a storage key given client equals
+    //      the associated service worker's containing service worker registration's storage key:
+    // AD-HOC: Only the clients in the partition of the worker's registration are clients of the worker.
+    //     3. If options["includeUncontrolled"] is false, and if client's active service worker is not the associated
+    //        service worker, continue.
+    // NB: No client is controlled yet, so without includeUncontrolled, matchAll() matches none. get() matches a client of
+    //     the id, controlled or not.
+    auto matches = [&](Web::HTML::EnvironmentId const& id, ClientType client_type) {
+        if (is_get)
+            return id.to_string() == client_id;
+        if (!include_uncontrolled)
+            return false;
+        // 2.5.1. If options["type"] is "window" or "all", and client is not an environment settings object or is a
+        //        window client, then:
+        // 2.5.2. Else if options["type"] is "worker" or "all" and client is a dedicated worker client, or
+        //        options["type"] is "sharedworker" or "all" and client is a shared worker client, then:
+        return first_is_one_of(type, client_type, ClientType::All);
+    };
+
+    // NB: The process that hosts a client describes what only it knows of the client.
+    auto ask = [&](ServiceWorkerClientConnection const& connection, Vector<Web::HTML::EnvironmentId> clients, auto send) {
+        auto query_id = ++m_next_clients_query_id;
+        send(query_id, clients);
+        m_clients_queries.append({ .id = query_id, .request_id = request.id, .process = connection.identity(), .clients = move(clients) });
+    };
+    WebContentClient::for_each_client([&](WebContentClient& client) {
+        if (&client.session() != &m_session)
+            return IterationDecision::Continue;
+        client.for_each_page([&](WebContentPage& page) {
+            Vector<Web::HTML::EnvironmentId> ids;
+            page.for_each_hosted_environment([&](CanonicalEnvironmentSettingsObject const& settings, bool has_cross_site_ancestor) {
+                if (partition_of(settings, has_cross_site_ancestor) != worker->partition || !matches(settings.id(), ClientType::Window))
+                    return IterationDecision::Continue;
+                auto navigable = page.navigable_of_hosted_environment(settings.id());
+                request.clients.append({
+                    .id = settings.id(),
+                    .type = ClientType::Window,
+                    .creation_order = settings.creation_order(),
+                    .last_focus_order = navigable.has_value() ? navigable->last_focus_order() : 0,
+                    .snapshot = {},
+                });
+                ids.append(settings.id());
+                return IterationDecision::Continue;
+            });
+            if (ids.is_empty())
+                return IterationDecision::Continue;
+            ask(ServiceWorkerClientConnection { client }, move(ids), [&](u64 query_id, auto const& clients) {
+                client.async_request_service_worker_client_snapshots(page.id(), query_id, clients);
+            });
+            return IterationDecision::Continue;
+        });
+        return IterationDecision::Continue;
+    });
+    WorkerAgentManager::the().for_each_agent_environment([&](WebWorkerClient& client, CanonicalWorkerEnvironmentSettingsObject const& settings, BrowsingSession const* session, Web::HTML::AgentType agent_type) {
+        if (agent_type == Web::HTML::AgentType::ServiceWorker || session != &m_session)
+            return;
+        auto client_type = agent_type == Web::HTML::AgentType::SharedWorker ? ClientType::Sharedworker : ClientType::Worker;
+        if (partition_of(settings, settings.has_cross_site_ancestor()) != worker->partition || !matches(settings.id(), client_type))
+            return;
+        request.clients.append({
+            .id = settings.id(),
+            .type = client_type,
+            .creation_order = settings.creation_order(),
+            .last_focus_order = 0,
+            .snapshot = {},
+        });
+        ask(ServiceWorkerClientConnection { client }, Vector { settings.id() }, [&](u64 query_id, auto const& clients) {
+            client.async_request_service_worker_client_snapshots(query_id, clients);
+        });
+    });
+
+    // NB: A process whose event loop is stuck does not keep the worker waiting.
+    auto clients_request_id = request.id;
+    request.timeout = Core::Timer::create_single_shot(AK::Duration::from_seconds(5), [weak_this = make_weak_ptr(), clients_request_id] {
+        if (auto* registry = weak_this.ptr())
+            registry->finish_clients_request(clients_request_id);
+    });
+    request.timeout->start();
+    m_clients_requests.append(move(request));
+    finish_clients_request_if_described(clients_request_id);
+}
+
+void ServiceWorkerRegistry::client_did_provide_service_worker_client_snapshots(u64 query_id, ServiceWorkerClientConnection const& provider, Vector<ServiceWorkerClientSnapshot> snapshots)
+{
+    auto query_index = m_clients_queries.find_first_index_if([&](auto const& query) { return query.id == query_id && query.process == provider.identity(); });
+    if (!query_index.has_value())
+        return;
+    auto query = m_clients_queries.take(*query_index);
+    auto request = m_clients_requests.find_if([&](auto const& request) { return request.id == query.request_id; });
+    if (request == m_clients_requests.end())
+        return;
+
+    for (auto& snapshot : snapshots) {
+        if (!query.clients.contains_slow(snapshot.id))
+            continue;
+        for (auto& client : request->clients) {
+            if (client.id == snapshot.id)
+                client.snapshot = move(snapshot);
+        }
+    }
+    finish_clients_request_if_described(query.request_id);
+}
+
+void ServiceWorkerRegistry::finish_clients_request_if_described(u64 clients_request_id)
+{
+    auto waits_for_a_process = any_of(m_clients_queries, [&](auto const& query) { return query.request_id == clients_request_id; });
+    if (!waits_for_a_process)
+        finish_clients_request(clients_request_id);
+}
+
+void ServiceWorkerRegistry::finish_clients_request(u64 clients_request_id)
+{
+    auto index = m_clients_requests.find_first_index_if([&](auto const& request) { return request.id == clients_request_id; });
+    if (!index.has_value())
+        return;
+    auto request = m_clients_requests.take(*index);
+    m_clients_queries.remove_all_matching([&](auto const& query) { return query.request_id == clients_request_id; });
+    if (request.timeout) {
+        request.timeout->stop();
+        Core::deferred_invoke([timer = move(request.timeout)] { });
+    }
+
+    // NB: A client that its process did not describe is not one that the request matches.
+    request.clients.remove_all_matching([](auto const& client) { return !client.snapshot.has_value(); });
+
+    // 2.6.4. Sort clientObjects such that:
+    //        - WindowClient objects whose browsing context has been focused are placed first, sorted in the most
+    //          recently focused order.
+    //        - WindowClient objects whose browsing context has never been focused are placed next, sorted in their
+    //          service worker client's creation order.
+    //        - Client objects whose associated service worker client is a worker client are placed next, sorted in
+    //          their service worker client's creation order.
+    auto group_of = [](auto const& client) {
+        if (client.type != Web::Bindings::ClientType::Window)
+            return 2;
+        return client.last_focus_order > 0 ? 0 : 1;
+    };
+    quick_sort(request.clients, [&](auto const& a, auto const& b) {
+        if (group_of(a) != group_of(b))
+            return group_of(a) < group_of(b);
+        if (group_of(a) == 0 && a.last_focus_order != b.last_focus_order)
+            return a.last_focus_order > b.last_focus_order;
+        return a.creation_order < b.creation_order;
+    });
+
+    Vector<ServiceWorkerClientSnapshot> clients;
+    for (auto& client : request.clients) {
+        // NB: The id and the type are those of this process's own record, not those that the client's process reported.
+        client.snapshot->id = client.id;
+        client.snapshot->type = client.type;
+        clients.append(client.snapshot.release_value());
+    }
+
+    auto worker = m_service_workers.get(request.worker_id);
+    if (!worker.has_value() || !(*worker)->process)
+        return;
+    (*worker)->process->async_service_worker_clients_matched(request.request_id, clients);
+}
+
 // https://w3c.github.io/ServiceWorker/#terminate-service-worker
 void ServiceWorkerRegistry::terminate_service_worker(ServiceWorkerRecord& worker)
 {
@@ -1525,6 +1775,17 @@ void ServiceWorkerRegistry::service_worker_stopped(ServiceWorkerRecord& worker)
     worker.process = nullptr;
     worker.unanswered_heartbeat = {};
     worker.messages_waiting_for_run.clear();
+
+    // A process that runs the worker again numbers its requests from the start, so a reply to a request of the process
+    // that stopped must not reach it.
+    m_clients_requests.remove_all_matching([&](ClientsRequest& request) {
+        if (request.worker_id != worker.id)
+            return false;
+        m_clients_queries.remove_all_matching([&](auto const& query) { return query.request_id == request.id; });
+        if (request.timeout)
+            request.timeout->stop();
+        return true;
+    });
 
     // https://w3c.github.io/ServiceWorker/#terminate-service-worker
     // 1.3. Remove all the items from serviceWorker's set of extended events.
@@ -1802,6 +2063,8 @@ ServiceWorkerRegistry::Registration& ServiceWorkerRegistry::set_registration(Job
         .installing_worker = {},
         .waiting_worker = {},
         .active_worker = {},
+        .navigation_preload_enabled = false,
+        .navigation_preload_header_value = "true"sv,
         .last_write = UnixDateTime::now(),
         .is_stored = false,
     });
@@ -2146,6 +2409,8 @@ void ServiceWorkerRegistry::store_registration(Registration& registration)
         .has_cross_site_ancestor = registration.key.partition.has_cross_site_ancestor,
         .scope_url = registration.scope_url,
         .update_via_cache = registration.update_via_cache,
+        .navigation_preload_enabled = registration.navigation_preload_enabled,
+        .navigation_preload_header_value = registration.navigation_preload_header_value,
         .last_write = registration.last_write,
         .waiting_worker = stored_worker(registration.waiting_worker, false),
         .active_worker = stored_worker(registration.active_worker, true),
@@ -2279,6 +2544,8 @@ void ServiceWorkerRegistry::load_stored_registrations(Function<bool(Partition co
                                         .installing_worker = {},
                                         .waiting_worker = waiting_worker,
                                         .active_worker = active_worker,
+                                        .navigation_preload_enabled = stored_registration.navigation_preload_enabled,
+                                        .navigation_preload_header_value = move(stored_registration.navigation_preload_header_value),
                                         .last_write = stored_registration.last_write,
                                         .is_stored = true,
                                     }));

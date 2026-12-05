@@ -1,0 +1,5 @@
+matchAll() returns a frozen array: true
+get() returns the page's id: true
+get() returns a new object: true
+get() of an unknown id: undefined
+clients is the same object each time: true

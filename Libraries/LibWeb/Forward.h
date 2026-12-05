@@ -962,6 +962,7 @@ class Selection;
 namespace Web::ServiceWorker {
 
 class CacheStorage;
+class Clients;
 class ServiceWorker;
 class ServiceWorkerContainer;
 class ServiceWorkerRegistration;

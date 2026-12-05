@@ -32,7 +32,9 @@ ErrorOr<Database::MigrationOutcome> ServiceWorkerStore::migrate_schema(Database:
                     has_cross_site_ancestor BOOLEAN NOT NULL,
                     scope_url TEXT NOT NULL,
                     update_via_cache INTEGER NOT NULL,
-                    last_write INTEGER NOT NULL
+                    last_write INTEGER NOT NULL,
+                    navigation_preload_enabled BOOLEAN NOT NULL,
+                    navigation_preload_header_value BLOB NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS ServiceWorkers (
                     id INTEGER PRIMARY KEY,
@@ -70,7 +72,7 @@ ErrorOr<NonnullOwnPtr<ServiceWorkerStore>> ServiceWorkerStore::create(Database::
 
     Statements statements {};
 
-    statements.select_registrations = TRY(database.prepare_statement("SELECT id, storage_key, top_level_site, has_cross_site_ancestor, scope_url, update_via_cache, last_write FROM ServiceWorkerRegistrations ORDER BY id;"sv));
+    statements.select_registrations = TRY(database.prepare_statement("SELECT id, storage_key, top_level_site, has_cross_site_ancestor, scope_url, update_via_cache, last_write, navigation_preload_enabled, navigation_preload_header_value FROM ServiceWorkerRegistrations ORDER BY id;"sv));
     statements.select_workers = TRY(database.prepare_statement("SELECT id, registration_id, is_active, script_url, type, state, event_types_to_handle, top_level_origin FROM ServiceWorkers ORDER BY id;"sv));
     statements.select_greatest_registration_id = TRY(database.prepare_statement("SELECT COALESCE(MAX(id), 0) FROM ServiceWorkerRegistrations;"sv));
     statements.select_greatest_worker_id = TRY(database.prepare_statement("SELECT MAX(COALESCE((SELECT MAX(id) FROM ServiceWorkers), 0), COALESCE((SELECT MAX(worker_id) FROM ServiceWorkerScriptResources), 0));"sv));
@@ -79,7 +81,7 @@ ErrorOr<NonnullOwnPtr<ServiceWorkerStore>> ServiceWorkerStore::create(Database::
     statements.select_script_files_of_worker = TRY(database.prepare_statement("SELECT body_file FROM ServiceWorkerScriptResources WHERE worker_id = ?;"sv));
     statements.select_script_files_of_other_workers = TRY(database.prepare_statement("SELECT body_file FROM ServiceWorkerScriptResources WHERE worker_id IN (SELECT id FROM ServiceWorkers WHERE registration_id = ? AND id NOT IN (?, ?));"sv));
     statements.select_script_files_of_registration = TRY(database.prepare_statement("SELECT body_file FROM ServiceWorkerScriptResources WHERE worker_id IN (SELECT id FROM ServiceWorkers WHERE registration_id = ?);"sv));
-    statements.put_registration = TRY(database.prepare_statement("INSERT OR REPLACE INTO ServiceWorkerRegistrations (id, storage_key, top_level_site, has_cross_site_ancestor, scope_url, update_via_cache, last_write) VALUES (?, ?, ?, ?, ?, ?, ?);"sv));
+    statements.put_registration = TRY(database.prepare_statement("INSERT OR REPLACE INTO ServiceWorkerRegistrations (id, storage_key, top_level_site, has_cross_site_ancestor, scope_url, update_via_cache, last_write, navigation_preload_enabled, navigation_preload_header_value) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);"sv));
     statements.put_worker = TRY(database.prepare_statement("INSERT OR REPLACE INTO ServiceWorkers (id, registration_id, is_active, script_url, type, state, event_types_to_handle, top_level_origin) VALUES (?, ?, ?, ?, ?, ?, ?, ?);"sv));
     statements.put_script_resource = TRY(database.prepare_statement("INSERT OR REPLACE INTO ServiceWorkerScriptResources (worker_id, position, url, status, header_list, body_file, body_size) VALUES (?, ?, ?, ?, ?, ?, ?);"sv));
     statements.delete_script_resources_of_worker = TRY(database.prepare_statement("DELETE FROM ServiceWorkerScriptResources WHERE worker_id = ?;"sv));
@@ -90,7 +92,7 @@ ErrorOr<NonnullOwnPtr<ServiceWorkerStore>> ServiceWorkerStore::create(Database::
     statements.delete_registration = TRY(database.prepare_statement("DELETE FROM ServiceWorkerRegistrations WHERE id = ?;"sv));
     statements.estimate_size_written_since = TRY(database.prepare_statement(R"#(
         SELECT
-            (SELECT COALESCE(SUM(OCTET_LENGTH(storage_key) + OCTET_LENGTH(top_level_site) + OCTET_LENGTH(scope_url)), 0) FROM ServiceWorkerRegistrations WHERE last_write >= ?)
+            (SELECT COALESCE(SUM(OCTET_LENGTH(storage_key) + OCTET_LENGTH(top_level_site) + OCTET_LENGTH(scope_url) + OCTET_LENGTH(navigation_preload_header_value)), 0) FROM ServiceWorkerRegistrations WHERE last_write >= ?)
           + (SELECT COALESCE(SUM(OCTET_LENGTH(script_url) + OCTET_LENGTH(event_types_to_handle) + OCTET_LENGTH(top_level_origin)), 0) FROM ServiceWorkers WHERE registration_id IN (SELECT id FROM ServiceWorkerRegistrations WHERE last_write >= ?))
           + (SELECT COALESCE(SUM(OCTET_LENGTH(url) + OCTET_LENGTH(header_list) + body_size), 0) FROM ServiceWorkerScriptResources WHERE worker_id IN (SELECT id FROM ServiceWorkers WHERE registration_id IN (SELECT id FROM ServiceWorkerRegistrations WHERE last_write >= ?)));
     )#"sv));
@@ -239,6 +241,8 @@ ErrorOr<ServiceWorkerStore::StoredRegistrations> ServiceWorkerStore::load_regist
         String scope_url;
         i64 update_via_cache { 0 };
         UnixDateTime last_write;
+        bool navigation_preload_enabled { false };
+        ByteString navigation_preload_header_value;
     };
     struct WorkerRow {
         i64 id { 0 };
@@ -265,6 +269,8 @@ ErrorOr<ServiceWorkerStore::StoredRegistrations> ServiceWorkerStore::load_regist
                 .scope_url = m_database->result_column<String>(statement_id, 4),
                 .update_via_cache = m_database->result_column<i64>(statement_id, 5),
                 .last_write = m_database->result_column<UnixDateTime>(statement_id, 6),
+                .navigation_preload_enabled = m_database->result_column<bool>(statement_id, 7),
+                .navigation_preload_header_value = m_database->result_column<ByteString>(statement_id, 8),
             });
             return {};
         }));
@@ -338,6 +344,8 @@ ErrorOr<ServiceWorkerStore::StoredRegistrations> ServiceWorkerStore::load_regist
             .has_cross_site_ancestor = row.has_cross_site_ancestor,
             .scope_url = scope_url.release_value(),
             .update_via_cache = *update_via_cache,
+            .navigation_preload_enabled = row.navigation_preload_enabled,
+            .navigation_preload_header_value = row.navigation_preload_header_value,
             .last_write = row.last_write,
             .waiting_worker = {},
             .active_worker = {},
@@ -432,7 +440,9 @@ ErrorOr<void> ServiceWorkerStore::put_registration(Registration const& registrat
                 registration.has_cross_site_ancestor,
                 registration.scope_url.serialize(),
                 stored_update_via_cache(registration.update_via_cache),
-                registration.last_write));
+                registration.last_write,
+                registration.navigation_preload_enabled,
+                registration.navigation_preload_header_value));
 
             TRY(m_database->try_execute_statement(m_statements.select_script_files_of_other_workers, collect_file_to_remove(), registration_id, waiting_worker_id, active_worker_id));
             TRY(m_database->try_execute_statement(m_statements.delete_script_resources_of_other_workers, {}, registration_id, waiting_worker_id, active_worker_id));
