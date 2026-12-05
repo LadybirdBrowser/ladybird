@@ -1876,7 +1876,7 @@ WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> HTMLParser::parse_html_fragm
     //     Let this start tag token be the start tag token of context; e.g. for the purposes of determining if it is an
     //     HTML integration point.
     // 18. Reset the parser's insertion mode appropriately.
-    // NB: The parser will reference the context element as part of that algorithm.
+    // NB: The parser will reference its fragment context element as part of that algorithm.
 
     // 19. Set the HTML parser's form element pointer to the nearest node to context that is a form element
     //     (going straight up the ancestor chain, and including the element itself, if it is a form element), if any.
