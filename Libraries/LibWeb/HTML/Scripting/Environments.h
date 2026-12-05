@@ -12,6 +12,7 @@
 #include <AK/Utf16View.h>
 #include <LibFetch/Fetch/Infrastructure/KeepaliveQuotaAccountant.h>
 #include <LibFetch/HTML/Scripting/EnvironmentSettingsObjectAddress.h>
+#include <LibGC/Cell.h>
 #include <LibGC/Weak.h>
 #include <LibJS/Forward.h>
 #include <LibURL/Origin.h>
@@ -32,8 +33,8 @@ namespace Web::HTML {
 class WindowOrWorkerGlobalScopeMixin;
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#environment
-struct WEB_API Environment : public JS::Cell {
-    GC_CELL(Environment, JS::Cell);
+struct WEB_API Environment : public GC::Cell {
+    GC_CELL(Environment, GC::Cell);
     GC_DECLARE_ALLOCATOR(Environment);
 
 public:

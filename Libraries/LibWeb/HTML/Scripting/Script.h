@@ -8,7 +8,7 @@
 
 #include <AK/OwnPtr.h>
 #include <AK/Utf16String.h>
-#include <LibJS/Heap/Cell.h>
+#include <LibGC/Cell.h>
 #include <LibJS/Position.h>
 #include <LibJS/Script.h>
 #include <LibJS/SourceCode.h>
@@ -22,8 +22,8 @@ namespace Web::HTML {
 struct ScriptFetchOptions;
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#concept-script
-class WEB_API Script : public JS::Cell {
-    GC_CELL(Script, JS::Cell);
+class WEB_API Script : public GC::Cell {
+    GC_CELL(Script, GC::Cell);
     GC_DECLARE_ALLOCATOR(Script);
 
 public:
