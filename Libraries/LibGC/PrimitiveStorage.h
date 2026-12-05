@@ -56,7 +56,6 @@ public:
     size_t offset(PrimitiveStorageHandle) const;
     size_t size(PrimitiveStorageHandle) const;
     size_t capacity(PrimitiveStorageHandle) const;
-    size_t committed_size(PrimitiveStorageHandle) const;
 
     struct Layout {
         size_t offset { invalid_offset };
