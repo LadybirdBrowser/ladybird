@@ -2085,25 +2085,39 @@ void HTMLParser::stop_the_speculative_html_parser()
 // https://html.spec.whatwg.org/multipage/parsing.html#abort-a-parser
 void HTMLParser::abort(UpdateReadiness update_readiness)
 {
-    // 1. Throw away any pending content in the input stream, and discard any future content that would have been added to it.
+    // 1. Assert: the parser's aborted is false.
+    VERIFY(!m_aborted);
+
+    // 2. Set the parser's aborted to true.
+    m_aborted = true;
+
+    // 3. Throw away any pending content in the input stream, and discard any future content that would have been added to it.
     m_tokenizer.abort();
 
-    // 2. Stop the speculative HTML parser for this HTML parser.
+    // 4. Stop the speculative HTML parser for this HTML parser.
     stop_the_speculative_html_parser();
     discard_speculative_preloads(*m_document);
 
-    // 3. If updateReadiness is true, then update the current document readiness to "interactive".
+    // FIXME: 5. Flush pending text.
+
+    // FIXME: 6. If the parser's fragment context element is non-null (fragment case):
+    //           1. For each script element script of the stack of open elements, set script's already started to true,
+    //              its parser document to null, and its intended document to null.
+    //           2. If the parser's Document's pending parsing-blocking script is non-null, then unblock rendering on
+    //              it, and set the parser's Document's pending parsing-blocking script to null.
+    //           3. For each script of the parser's Document's list of scripts that will execute when the document has
+    //              finished parsing, unblock rendering on script.
+
+    // 7. If updateReadiness is true, then update the current document readiness to "interactive".
     if (update_readiness == UpdateReadiness::Yes)
         m_document->update_readiness(DocumentReadyState::Interactive);
 
-    // 4. Pop all the nodes off the stack of open elements.
+    // 8. Repeatedly pop the current node off the stack of open elements until it is empty.
     pop_all_open_elements();
 
-    // 5. If updateReadiness is true, then update the current document readiness to "complete".
+    // 9. If updateReadiness is true, then update the current document readiness to "complete".
     if (update_readiness == UpdateReadiness::Yes)
         m_document->update_readiness(DocumentReadyState::Complete);
-
-    m_aborted = true;
 }
 
 extern "C" void ladybird_html_parser_log_parse_error(void* parser, u8 const* message_ptr, size_t message_len)
