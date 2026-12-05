@@ -651,8 +651,14 @@ pub(super) fn content_sizes_of_orthogonal_flow(
     } else {
         let scope_in_own_frame = ContentSizingScope { node, root_cells };
         scope_in_own_frame.enter(pass_in_own_frame, |run| {
+            // NB: A measurement does not resolve the box's padding, which a border-box size or limit takes off.
+            let cells = Cell::new(scope_in_own_frame.root_cells());
+            run.sizing().resolve_box_model_metrics_against_inline_basis(
+                sizing_context::SizedCells::new(node, &cells, run.pass.frame),
+                constraints.inline_basis(),
+            );
             run.sizing().orthogonal_flow_inline_size(
-                sizing_context::SizedBox::of_own_metrics(node, &scope_in_own_frame.root_cells(), run.pass.frame),
+                sizing_context::SizedBox::of_own_metrics(node, &cells.get(), run.pass.frame),
                 AvailableSpace {
                     inline_size: available_inline_size_in_own_frame,
                     block_size: AvailableSize::Indefinite,
