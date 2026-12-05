@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const script = await server.createEcho("GET", "/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `self.addEventListener("activate", event => event.waitUntil(self.clients.claim()));
+            self.addEventListener("fetch", event => {
+                if (event.request.url.endsWith("/data.txt"))
+                    event.respondWith(new Response("from the service worker"));
+            });`,
+        });
+        const frameURL = await server.createEcho("GET", "/frame.html", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: "<!DOCTYPE html><p>In scope</p>",
+        });
+        const dataURL = await server.createEcho("GET", "/data.txt", {
+            status: 200,
+            headers: { "Content-Type": "text/plain", "Access-Control-Allow-Origin": "*" },
+            body: "from the network",
+        });
+
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        frame.src = frameURL;
+        document.body.appendChild(frame);
+        await loaded;
+        const frameWindow = frame.contentWindow;
+
+        const blob = new frameWindow.Blob([
+            `const report = async () => {
+                const text = await (await fetch("${dataURL}")).text();
+                postMessage({ controlled: navigator.serviceWorker.controller !== null, text });
+            };
+            addEventListener("message", report);
+            navigator.serviceWorker.addEventListener("controllerchange", report);`,
+        ]);
+        const blobWorker = new frameWindow.Worker(frameWindow.URL.createObjectURL(blob));
+        const nextReport = () => new Promise(resolve => blobWorker.addEventListener("message", event => resolve(event.data), { once: true }));
+
+        let report = nextReport();
+        blobWorker.postMessage("report");
+        let reply = await report;
+        println(`Before the claim, the blob URL worker is controlled: ${reply.controlled}, and its fetch is: ${reply.text}`);
+
+        report = nextReport();
+        const registration = await navigator.serviceWorker.register(script);
+        reply = await report;
+        println(`After the claim, the blob URL worker is controlled: ${reply.controlled}, and its fetch is: ${reply.text}`);
+
+        blobWorker.terminate();
+        frame.remove();
+        println(`unregister(): ${await registration.unregister()}`);
+    });
+</script>

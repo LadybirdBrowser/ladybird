@@ -1,0 +1,3 @@
+Before the claim, the blob URL worker is controlled: false, and its fetch is: from the network
+After the claim, the blob URL worker is controlled: true, and its fetch is: from the service worker
+unregister(): true

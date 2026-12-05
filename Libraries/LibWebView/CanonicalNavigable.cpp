@@ -12,6 +12,7 @@
 #include <LibCore/StatsLog.h>
 #include <LibFetch/Fetch/Fetching/Checks.h>
 #include <LibHTTP/HeaderList.h>
+#include <LibWebCommon/Fetch/Infrastructure/URL.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
 #include <LibWebCommon/HTML/HistoryOperation.h>
 #include <LibWebCommon/HTML/SerializationRecords.h>
@@ -578,8 +579,38 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
         active_service_worker = ServiceWorkerRegistry::reserved_client_became_window(navigation_params.reserved_environment->id, window_environment_id);
         if (navigation_params.reserved_environment_lifetime)
             navigation_params.reserved_environment_lifetime->did_become_window();
-    } else {
-        active_service_worker = ServiceWorkerRegistry::active_service_worker_of_client(window_environment_id);
+    }
+
+    // https://w3c.github.io/ServiceWorker/#control-and-use-window-client
+    // When a window client is created in the process of the browsing context's navigation:
+    // If the fetch is routed through HTTP fetch, the window client's active service worker is set to the result of the
+    // service worker registration matching. Otherwise, if the created document's origin is an opaque origin or not the
+    // same as its creator document's origin, the window client's active service worker is set to null. Otherwise, it is
+    // set to the creator document's service worker client's active service worker.
+    // NOTE: For an initial replacement navigation, the initial window client that was created when the browsing context
+    //       was created is reused, but the active service worker is determined by the same behavior as above.
+    // NOTE: Sandboxed iframes without the sandboxing directives, allow-same-origin and allow-scripts, result in having
+    //       the active service worker value of null as their origin is an opaque origin.
+    // AD-HOC: The steps above give a document that was fetched through HTTP fetch the registration that its URL
+    //         matched, also when a response's Content Security Policy sandboxes it into an opaque origin.
+    //         https://github.com/w3c/ServiceWorker/issues/1390
+    if (navigation_params.origin.is_opaque() && Web::Fetch::Infrastructure::is_http_or_https_scheme(creation_url->scheme())) {
+        ServiceWorkerRegistry::client_has_no_active_service_worker(window_environment_id);
+        active_service_worker = {};
+    }
+
+    // NB: The creator document of a child navigable's document is its container's node document.
+    // FIXME: Find the creator document of a top-level navigable's document.
+    if (!Web::Fetch::Infrastructure::is_http_or_https_scheme(creation_url->scheme())) {
+        auto const* creator = container_document();
+        if (creator && !navigation_params.origin.is_opaque() && navigation_params.origin.is_same_origin(creator->origin())) {
+            active_service_worker = ServiceWorkerRegistry::client_inherits_active_service_worker(window_environment_id, creator->relevant_global_object().relevant_settings_object().id());
+        } else {
+            // NB: A reused initial about:blank window took its creator's active service worker, which its navigation
+            //     replaces.
+            ServiceWorkerRegistry::client_has_no_active_service_worker(window_environment_id);
+            active_service_worker = {};
+        }
     }
 
     auto const& agent = window->agent();

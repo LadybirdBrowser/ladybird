@@ -569,6 +569,31 @@ Optional<ServiceWorkerDescriptor> ServiceWorkerRegistry::active_service_worker_o
     return {};
 }
 
+Optional<ServiceWorkerDescriptor> ServiceWorkerRegistry::client_inherits_active_service_worker(Web::HTML::EnvironmentId const& client_id, Web::HTML::EnvironmentId const& creator_id)
+{
+    for (auto* registry : live_registries()) {
+        auto creator = registry->m_controlled_clients.find_if([&](ControlledClient const& client) { return client.id == creator_id; });
+        if (creator == registry->m_controlled_clients.end())
+            continue;
+        auto active_service_worker = creator->active_service_worker;
+        registry->m_controlled_clients.remove_all_matching([&](ControlledClient const& client) { return client.id == client_id; });
+        registry->m_controlled_clients.append(ControlledClient {
+            .id = client_id,
+            .active_service_worker = active_service_worker,
+        });
+        return registry->descriptor_of(active_service_worker);
+    }
+
+    client_has_no_active_service_worker(client_id);
+    return {};
+}
+
+void ServiceWorkerRegistry::client_has_no_active_service_worker(Web::HTML::EnvironmentId const& client_id)
+{
+    for (auto* registry : live_registries())
+        registry->handle_service_worker_client_unload(client_id);
+}
+
 // https://html.spec.whatwg.org/multipage/nav-history-apis.html#set-up-a-window-environment-settings-object
 Optional<ServiceWorkerDescriptor> ServiceWorkerRegistry::reserved_client_became_window(Web::HTML::EnvironmentId const& reserved_client_id, Web::HTML::EnvironmentId const& window_id)
 {
@@ -2096,6 +2121,29 @@ void ServiceWorkerRegistry::service_worker_did_request_claim(Web::HTML::WorkerAg
     //    1. For each service worker client client where the result of running obtain a storage key given client equals
     //       the service worker's containing service worker registration's storage key:
     // AD-HOC: Only the clients in the partition of the worker's registration are clients of the worker.
+    struct CreationURL {
+        Web::HTML::EnvironmentId client;
+        Optional<URL::URL> url;
+        Optional<Web::HTML::EnvironmentId> creator;
+    };
+    Vector<CreationURL> creation_urls;
+    for_each_hosted_client([&](HostedClient const& client) {
+        creation_urls.append({ client.settings.id(), client.settings.creation_url(), client.outside_settings_id });
+        return IterationDecision::Continue;
+    });
+    auto creation_url_to_match = [&](HostedClient const& client) {
+        auto url = client.settings.creation_url();
+        auto creator = client.outside_settings_id;
+        while (url.has_value() && url->scheme() == "blob"sv && creator.has_value()) {
+            auto creation_url_of_creator = creation_urls.find_if([&](auto const& candidate) { return candidate.client == *creator; });
+            if (creation_url_of_creator == creation_urls.end())
+                break;
+            url = creation_url_of_creator->url;
+            creator = creation_url_of_creator->creator;
+        }
+        return url;
+    };
+
     Vector<Web::HTML::EnvironmentId> clients_to_claim;
     for_each_hosted_client([&](HostedClient const& client) {
         if (partition_of(client.settings, client.has_cross_site_ancestor) != worker->partition)
@@ -2115,7 +2163,9 @@ void ServiceWorkerRegistry::service_worker_did_request_claim(Web::HTML::WorkerAg
         // 3. Let storage key be the result of running obtain a storage key given client.
         // 4. Let registration be the result of running Match Service Worker Registration given storage key and client's
         //    creation URL.
-        auto creation_url = client.settings.creation_url();
+        // AD-HOC: A worker whose creation URL is a blob URL is matched by the creation URL of the client that created
+        //         it, matching other engines. Such a worker takes the active service worker of that client.
+        auto creation_url = creation_url_to_match(client);
         if (!creation_url.has_value())
             return IterationDecision::Continue;
         auto* matched_registration = match_service_worker_registration(worker->partition, *creation_url);
