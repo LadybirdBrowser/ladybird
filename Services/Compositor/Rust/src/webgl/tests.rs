@@ -161,6 +161,7 @@ fn the_object_id_0_of_a_framebuffer_is_the_drawing_buffer() {
     host.defaults.set(super::host::DefaultBuffers {
         framebuffer: 101,
         renderbuffer: 201,
+        resolve_framebuffer: 0,
     });
     replay(&mut contexts, &host, canvas_id, &records[1..], &[]).unwrap();
     assert_eq!(
@@ -1030,4 +1031,103 @@ fn a_context_is_named_by_its_client_and_canvas() {
     contexts.destroy(&host, CLIENT, canvas_id);
     record("end".into());
     assert_eq!(take_calls(), ["end"]);
+}
+
+thread_local! {
+    static BOUND_READ_FRAMEBUFFER: core::cell::Cell<i32> = const { core::cell::Cell::new(0) };
+    static READ_BUFFER: core::cell::Cell<i32> = const { core::cell::Cell::new(0x8CE0) };
+}
+
+unsafe extern "system" fn get_integerv_answering_the_read_framebuffer(name: u32, value: *mut i32) {
+    record(format!("glGetIntegerv({name})"));
+    let answer = if name == GL_READ_BUFFER {
+        READ_BUFFER.get()
+    } else {
+        BOUND_READ_FRAMEBUFFER.get()
+    };
+    // SAFETY: The replayer passes room for one value.
+    unsafe { value.write(answer) };
+}
+
+#[test]
+fn copies_from_a_multisampled_default_framebuffer_read_its_resolved_copy() {
+    let host = FakeHost::default();
+    reset();
+    let mut gl = recording::functions();
+    gl.get_integerv = get_integerv_answering_the_read_framebuffer;
+    let mut contexts = WebGLContexts::with_gl_functions(gl);
+    let canvas_id = contexts
+        .create(&host, CLIENT, options(true))
+        .expect("the context is created")
+        .canvas_id;
+    host.defaults.set(super::host::DefaultBuffers {
+        framebuffer: 100,
+        renderbuffer: 200,
+        resolve_framebuffer: 300,
+    });
+    take_calls();
+    let copy = record_of(
+        &commands::CopyTexImage2D {
+            target: GL_TEXTURE_2D,
+            level: 0,
+            internalformat: 0x1908,
+            x: 0,
+            y: 0,
+            width: 4,
+            height: 4,
+            border: 0,
+        },
+        InlineData::NONE,
+    );
+
+    BOUND_READ_FRAMEBUFFER.set(100);
+    replay(&mut contexts, &host, canvas_id, std::slice::from_ref(&copy), &[]).unwrap();
+    assert_eq!(
+        take_calls(),
+        [
+            "host.make_current",
+            "glGetIntegerv(36010)",
+            "glGetIntegerv(3074)",
+            "host.resolve",
+            "glBindFramebuffer(36008, 300)",
+            "glCopyTexImage2D(3553, 0, 6408, 0, 0, 4, 4, 0)",
+            "glBindFramebuffer(36008, 100)",
+        ]
+    );
+
+    READ_BUFFER.set(0);
+    replay(&mut contexts, &host, canvas_id, std::slice::from_ref(&copy), &[]).unwrap();
+    assert_eq!(
+        take_calls(),
+        [
+            "host.make_current",
+            "glGetIntegerv(36010)",
+            "glGetIntegerv(3074)",
+            "glCopyTexImage2D(3553, 0, 6408, 0, 0, 4, 4, 0)",
+        ]
+    );
+    READ_BUFFER.set(0x8CE0);
+
+    BOUND_READ_FRAMEBUFFER.set(5);
+    replay(&mut contexts, &host, canvas_id, std::slice::from_ref(&copy), &[]).unwrap();
+    assert_eq!(
+        take_calls(),
+        [
+            "host.make_current",
+            "glGetIntegerv(36010)",
+            "glCopyTexImage2D(3553, 0, 6408, 0, 0, 4, 4, 0)",
+        ]
+    );
+
+    host.defaults.set(super::host::DefaultBuffers {
+        framebuffer: 100,
+        renderbuffer: 200,
+        resolve_framebuffer: 0,
+    });
+    BOUND_READ_FRAMEBUFFER.set(100);
+    replay(&mut contexts, &host, canvas_id, std::slice::from_ref(&copy), &[]).unwrap();
+    assert_eq!(
+        take_calls(),
+        ["host.make_current", "glCopyTexImage2D(3553, 0, 6408, 0, 0, 4, 4, 0)"]
+    );
 }

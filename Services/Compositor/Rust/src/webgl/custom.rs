@@ -10,6 +10,7 @@
 
 use core::ffi::{CStr, c_char, c_void};
 
+use libcompositing_rust::display_list::commands::CanvasId;
 use libcompositing_rust::webgl::ImageSource;
 use libcompositing_rust::webgl::texture_upload::texture_export_format;
 use libcompositing_rust::webgl::vocabulary::{commands, sync_calls};
@@ -20,6 +21,7 @@ use super::gl::GlFunctions;
 use super::gl_constants::*;
 use super::host::{DefaultBuffers, ImageConversion, ImageConversionOutcome, VideoFrameCopy, WebGLHost};
 use super::replay::{ReplayError, Replayer, bytes_of_slice, data_span, decode, split_packed_strings, string_data};
+use crate::host::WebContentClientId;
 
 const MAX_DRAWING_BUFFER_DIMENSION: i32 = 16384;
 const GL_FLOAT: u32 = 0x1406;
@@ -106,6 +108,41 @@ fn extension_is_enabled(gl: &GlFunctions, extension: &[u8]) -> bool {
             .to_bytes()
             .split(|&byte| byte == b' ')
             .any(|name| name == extension)
+}
+
+/// Runs `read`, which reads from the read framebuffer. GL can't read a multisampled default framebuffer, so where the
+/// page reads that, `read` reads the framebuffer that the host resolves it into.
+pub fn reading_the_resolved_drawing_buffer<H: WebGLHost, R>(
+    host: &H,
+    client: WebContentClientId,
+    canvas_id: CanvasId,
+    gl: &GlFunctions,
+    defaults: DefaultBuffers,
+    read: impl FnOnce() -> R,
+) -> R {
+    if defaults.resolve_framebuffer == 0 {
+        return read();
+    }
+    let mut read_framebuffer = 0;
+    // SAFETY: A context is current, and the pointer is room for what GL writes.
+    unsafe { (gl.get_integerv)(GL_READ_FRAMEBUFFER_BINDING, &raw mut read_framebuffer) };
+    if read_framebuffer as u32 != defaults.framebuffer {
+        return read();
+    }
+    // A read with no read buffer has to fail as it does on the default framebuffer, so it isn't redirected.
+    let mut read_buffer = 0;
+    // SAFETY: As above.
+    unsafe { (gl.get_integerv)(GL_READ_BUFFER, &raw mut read_buffer) };
+    if read_buffer as u32 == GL_NONE {
+        return read();
+    }
+    host.resolve_webgl_drawing_buffer(client, canvas_id);
+    // SAFETY: A context is current, and both framebuffers belong to it.
+    unsafe { (gl.bind_framebuffer)(GL_READ_FRAMEBUFFER, defaults.resolve_framebuffer) };
+    let result = read();
+    // SAFETY: As above.
+    unsafe { (gl.bind_framebuffer)(GL_READ_FRAMEBUFFER, defaults.framebuffer) };
+    result
 }
 
 fn framebuffer_target_and_binding(webgl2: bool) -> (u32, u32) {
@@ -293,11 +330,20 @@ impl<H: WebGLHost> Replayer<'_, H> {
         Ok(())
     }
 
+    pub(super) fn replay_reading_the_resolved_drawing_buffer(
+        &mut self,
+        replay: impl FnOnce(&mut Self) -> Result<(), ReplayError>,
+    ) -> Result<(), ReplayError> {
+        let (host, client, canvas_id, gl, defaults) = (self.host, self.client, self.canvas_id, self.gl, self.defaults);
+        reading_the_resolved_drawing_buffer(host, client, canvas_id, gl, defaults, || replay(self))
+    }
+
     pub(super) fn read_pixels_into_pixel_pack_buffer(&mut self, payload: &[u8]) -> Result<(), ReplayError> {
         let command: commands::ReadPixelsIntoPixelPackBuffer = decode(payload)?;
+        let (host, client, canvas_id, gl, defaults) = (self.host, self.client, self.canvas_id, self.gl, self.defaults);
         // SAFETY: The context of the replayer is current, and GL writes into the bound pixel pack buffer at the offset.
-        unsafe {
-            (self.gl.read_pixels_robust_angle)(
+        reading_the_resolved_drawing_buffer(host, client, canvas_id, gl, defaults, || unsafe {
+            (gl.read_pixels_robust_angle)(
                 command.x,
                 command.y,
                 command.width,
@@ -310,7 +356,7 @@ impl<H: WebGLHost> Replayer<'_, H> {
                 core::ptr::null_mut(),
                 command.offset as isize as *mut c_void,
             );
-        }
+        });
         Ok(())
     }
 

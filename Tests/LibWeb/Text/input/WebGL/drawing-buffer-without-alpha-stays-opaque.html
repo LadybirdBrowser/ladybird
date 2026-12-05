@@ -43,7 +43,7 @@
                 const canvas = document.createElement("canvas");
                 canvas.width = 4;
                 canvas.height = 4;
-                const gl = canvas.getContext(type, { alpha });
+                const gl = canvas.getContext(type, { alpha, antialias: false });
                 println(`${type} alpha: ${alpha}`);
 
                 gl.clearColor(0.2, 0.4, 0.6, 0.0);

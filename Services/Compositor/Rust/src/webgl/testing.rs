@@ -91,6 +91,7 @@ impl Default for FakeHost {
             defaults: Cell::new(DefaultBuffers {
                 framebuffer: 100,
                 renderbuffer: 200,
+                resolve_framebuffer: 0,
             }),
             can_copy_images_into_textures: Cell::new(false),
             held_video_frame_size: Cell::new(None),
@@ -129,6 +130,10 @@ impl WebGLHost for FakeHost {
     fn make_webgl_context_current(&self, _: WebContentClientId, _: CanvasId) -> DefaultBuffers {
         record("host.make_current".into());
         self.defaults.get()
+    }
+
+    fn resolve_webgl_drawing_buffer(&self, _: WebContentClientId, _: CanvasId) {
+        record("host.resolve".into());
     }
 
     fn set_webgl_drawing_buffer_size(&self, _: WebContentClientId, _: CanvasId, size: IntSize) {
