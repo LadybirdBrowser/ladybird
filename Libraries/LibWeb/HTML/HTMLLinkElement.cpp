@@ -855,7 +855,7 @@ void HTMLLinkElement::preconnect(LinkProcessingOptions const& options)
     // FIXME: 7. If options's crossorigin is Anonymous and options's origin does not have the same origin as url's origin,
     //           then set useCredentials to false.
 
-    // 8. The user agent should obtain a connection given partitionKey, url's origin, and useCredentials.
+    // 8. The user agent should obtain a connection given partitionKey, url, and useCredentials.
     // FIXME: This should go through Fetch: https://fetch.spec.whatwg.org/#concept-connection-obtain
     if (!ResourceLoader::is_initialized())
         return;
