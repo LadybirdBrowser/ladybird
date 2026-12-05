@@ -1,0 +1,49 @@
+Harness status: OK
+
+Found 43 tests
+
+42 Pass
+1 Fail
+Pass	global setup
+Pass	Service Worker headers in the request of a fetch event
+Pass	Service Worker responds to fetch event with string
+Pass	Service Worker responds to fetch event using request fragment with string
+Pass	Service Worker responds to fetch event with blob body
+Pass	Service Worker responds to fetch event with the referrer URL
+Pass	Service Worker responds to fetch event with an existing client id
+Pass	Service Worker responds to fetch event with the correct resulting client id
+Pass	Service Worker does not respond to fetch event
+Pass	Service Worker responds to fetch event with null response body
+Pass	Service Worker fetches other file in fetch event
+Pass	Service Worker responds to fetch event with POST form
+Pass	Service Worker falls back to network in fetch event with POST form
+Pass	Multiple calls of respondWith must throw InvalidStateErrors
+Pass	Service Worker event.respondWith must set the used flag
+Pass	Service Worker should expose FetchEvent URL fragments.
+Pass	Service Worker responds to fetch event with the correct cache types
+Pass	Service Worker should intercept EventSource
+Pass	Service Worker responds to fetch event with the correct integrity_metadata
+Pass	FetchEvent#body is a string
+Pass	FetchEvent#body is a ReadableStream
+Pass	FetchEvent#body is a string and is passed to network fallback
+Pass	FetchEvent#body is a none Uint8Array ReadableStream and is passed to a service worker
+Pass	FetchEvent#body is a string, used and passed to network fallback
+Pass	FetchEvent#body is a string, cloned and passed to network fallback
+Pass	FetchEvent#body is a blob
+Pass	FetchEvent#body is a blob and is passed to network fallback
+Pass	Service Worker responds to fetch event with the correct keepalive value
+Pass	FetchEvent#request.isReloadNavigation is true (location.reload())
+Pass	FetchEvent#request.isReloadNavigation is true (history.go(0))
+Pass	FetchEvent#request.isReloadNavigation is true (POST + location.reload())
+Pass	FetchEvent#request.isReloadNavigation is true (with history traversal)
+Pass	FetchEvent#request.isHistoryNavigation is true (with history.go(-1))
+Pass	FetchEvent#request.isHistoryNavigation is true (with history.go(1))
+Pass	FetchEvent#request.isHistoryNavigation is false (with history.go(0))
+Pass	FetchEvent#request.isHistoryNavigation is false (with location.reload)
+Pass	FetchEvent#request.isHistoryNavigation is true (with history.go(-2))
+Pass	FetchEvent#request.isHistoryNavigation is true (with history.go(2))
+Fail	FetchEvent#request.isHistoryNavigation is true (POST + history.go(-1))
+Pass	XHR upload progress events for response coming from SW
+Pass	XHR upload progress events for network fallback
+Pass	Fetch with POST with text on sw 421 response should not be retried.
+Pass	restore global state
