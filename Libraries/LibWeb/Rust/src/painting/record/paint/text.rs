@@ -5,6 +5,7 @@
  */
 
 use crate::painting::paint_read::{GeometryRead, PaintRead};
+use crate::painting::record::paint::text_decoration::TextDecorationSet;
 use crate::painting::record::trace::Observer;
 
 use crate::css::css_pixels::{CssPixelRect, CssPixels};
@@ -635,6 +636,14 @@ pub(crate) fn paint_fragments<O: Observer>(recorder: &mut PaintRecorder<'_, O>, 
             });
             highlight_path.close();
         }
+        for other in fragment_spans.iter().filter(|other| other.highlights.is_empty()) {
+            let sets = crate::painting::record::paint::text_decoration::decoration_sets_for_span(
+                recorder.source,
+                block,
+                other,
+            );
+            paint_decorations(recorder, block, other, &sets, TextDecorationSet::lines_under_text);
+        }
         let clip = PendingInlineClip::subtracting_path(&highlight_path, WindingRule::Nonzero);
         let clip_depth = recorder.recorder.ambient_inline_clip_depth();
         recorder.recorder.push_ambient_inline_clips(&[clip]);
@@ -643,16 +652,14 @@ pub(crate) fn paint_fragments<O: Observer>(recorder: &mut PaintRecorder<'_, O>, 
         stroked_highlights.insert(span.fragment_index);
     }
     for span in spans.iter().filter(|span| span.highlights.is_empty()) {
-        let sets =
+        let mut sets =
             crate::painting::record::paint::text_decoration::decoration_sets_for_span(recorder.source, block, span);
-        paint_text_fragment(
-            recorder,
-            block,
-            span,
-            &sets,
-            !stroked_highlights.contains(&span.fragment_index),
-            None,
-        );
+        // NB: The glyphs of a stroked fragment were painted above, with its underlines and overlines under them.
+        let glyphs_were_painted = stroked_highlights.contains(&span.fragment_index);
+        if glyphs_were_painted {
+            sets = sets.iter().filter_map(TextDecorationSet::lines_over_text).collect();
+        }
+        paint_text_fragment(recorder, block, span, &sets, !glyphs_were_painted, None);
     }
 
     let highlight_backdrop = recorder
@@ -1326,6 +1333,22 @@ fn paint_text_fragment<O: Observer>(
         .recorder
         .notes_record_origins()
         .then(|| fragment_text(recorder.source, fragment, span.start_code_unit..span.end_code_unit));
+    // https://drafts.csswg.org/css-text-decor-4/#painting-order
+    // As in [CSS2], text decorations are drawn immediately over/under the text they decorate, in the following order
+    // (bottommost first):
+    // - shadows (text-shadow)
+    // - underlines (text-decoration)
+    // - overlines (text-decoration)
+    // - text
+    // - emphasis marks (text-emphasis)
+    // - line-through (text-decoration)
+    paint_decorations(
+        recorder,
+        block,
+        span,
+        decoration_sets,
+        TextDecorationSet::lines_under_text,
+    );
     recorder.recorder.set_glyph_run_text(text);
     // Paint text, clipped to span range if not full fragment.
     let is_full_fragment = span.start_code_unit == 0 && span.end_code_unit == fragment.length_in_code_units;
@@ -1355,14 +1378,32 @@ fn paint_text_fragment<O: Observer>(
 
     recorder.recorder.set_glyph_run_text(None);
 
+    paint_decorations(
+        recorder,
+        block,
+        span,
+        decoration_sets,
+        TextDecorationSet::lines_over_text,
+    );
+}
+
+fn paint_decorations<O: Observer>(
+    recorder: &mut PaintRecorder<'_, O>,
+    block: NodeSlotId,
+    span: &RenderSpan,
+    decoration_sets: &[TextDecorationSet],
+    lines: fn(&TextDecorationSet) -> Option<TextDecorationSet>,
+) {
+    let side = recorder.source.committed_side_data(block);
+    let fragment = &side.fragments()[span.fragment_index as usize];
     let decoration_box = span_decoration_box(recorder.source, fragment, span);
-    for set in decoration_sets {
+    for set in decoration_sets.iter().filter_map(lines) {
         crate::painting::record::paint::text_decoration::paint_decoration_lines(
             recorder,
             block,
             span.fragment_index,
             decoration_box,
-            set,
+            &set,
             IntPoint::default(),
             ForceDarkRole::Foreground,
         );
