@@ -27,7 +27,7 @@ unsafe extern "C" {
     fn web_html_global_object_is_worklet_or_service_worker_global_scope(settings_object: *mut c_void) -> bool;
 
     /// The settings object of the HTML::Script.
-    fn web_html_script_settings_object(script: *mut c_void) -> *mut c_void;
+    pub(crate) fn web_html_script_settings_object(script: *mut c_void) -> *mut c_void;
 
     /// Sets the [[ErrorToRethrow]] of the HTML::FetchContext to the error if it is null.
     fn web_html_fetch_context_set_error_to_rethrow_if_null(fetch_context: *mut c_void, error: u64);

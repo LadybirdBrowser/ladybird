@@ -10,6 +10,7 @@
 #include <LibGC/Heap.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/SharedImage.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/CanvasRenderingContext2DSettings.h>
 #include <LibWeb/Bindings/ImageBitmapRenderingContextSettings.h>
 #include <LibWeb/Bindings/WebGLRenderingContextBase.h>
@@ -551,7 +552,7 @@ WebIDL::ExceptionOr<void> HTMLCanvasElement::to_blob(GC::Ref<WebIDL::CallbackTyp
                 return {};
             });
             if (maybe_error.is_throw_completion())
-                report_exception(maybe_error.throw_completion(), HTML::relevant_realm(self));
+                web_html_report_the_exception(&HTML::relevant_realm(self), JS::HostABI::value_to_abi(maybe_error.throw_completion().value()));
         }));
     }));
     return {};

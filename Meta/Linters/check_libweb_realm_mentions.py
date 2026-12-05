@@ -82,7 +82,7 @@ ALLOWED_REALM_MENTIONS = {
     "FileAPI": (2, 5, "Blob glue still creates streams and buffers in selected realms"),
     "HTML": (
         66,
-        167,
+        165,
         "HTML algorithms still contain structured serialization, including canvas, navigation transfer/reconstruction, worker/worklet, and event realm use; window postMessage glue supplies principal realms and routes remote messages; "
         "the C++ glue of the Rust structured serialization creates platform objects and SharedArrayBuffers in a given realm; "
         "the C++ glue of the Rust Storage and of the Rust events creates them in a given realm; "
@@ -114,8 +114,8 @@ ALLOWED_REALM_MENTIONS = {
     ),
     "WebAudio": (
         4,
-        17,
-        "the Worklet, event loop, and media services still wrap C++ values or report exceptions in the caller's realm; "
+        15,
+        "the Worklet, event loop, and media services still wrap C++ values in the caller's realm; "
         "the port passes that realm explicitly across the Rust boundary",
     ),
     "WebDriver": (2, 7, "WebDriver execute/JSON conversion still materializes JS values for automation"),

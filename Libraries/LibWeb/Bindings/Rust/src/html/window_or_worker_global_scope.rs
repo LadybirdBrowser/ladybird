@@ -14,7 +14,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::{Utf16String, Utf16StringUnits};
-use libjs_rust::api::{Gc, MarkedVec, Object, RawNativeFunctionResult, Trace, Value, Vm};
+use libjs_rust::api::{Gc, JSObject, MarkedVec, Object, RawNativeFunctionResult, Trace, Value, Vm, object_from_abi};
 use libweb_rust::dom::bindings as dom_bindings;
 
 use crate::bindings::callback::CallbackFunction;
@@ -25,6 +25,7 @@ use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::promise::{pending_steps, run_pending_steps};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::fetch::request::{RequestInfo, RequestInit, fetch_steps};
+use crate::html::exception_reporting::{OmitError, report_an_exception};
 use crate::html::message_port::StructuredSerializeOptions;
 use crate::html::microtask_queue;
 use crate::html::structured_serialize::transfer_record::TransferRecord;
@@ -179,7 +180,7 @@ unsafe extern "C" {
         is_window: bool,
         handle: u32,
     ) -> RawNativeFunctionResult;
-    fn web_html_global_scope_report_error(global_scope: *mut c_void, is_window: bool, error: u64);
+    fn web_html_global_scope_relevant_global_object(global_scope: *mut c_void, is_window: bool) -> *mut JSObject;
     fn web_html_global_scope_btoa(
         global_scope: *mut c_void,
         is_window: bool,
@@ -275,10 +276,12 @@ pub(crate) fn cross_origin_isolated(this: &DomEventTarget, _: &mut CallContext) 
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#dom-reporterror
-pub(crate) fn report_error(this: &DomEventTarget, _: &mut CallContext, e: Value) -> WebIdlResult<()> {
+pub(crate) fn report_error(this: &DomEventTarget, cx: &mut CallContext, e: Value) -> WebIdlResult<()> {
     let (global_scope, is_window) = window_or_worker(this);
-    // SAFETY: The global scope and the value are live.
-    unsafe { web_html_global_scope_report_error(global_scope, is_window, e.to_raw()) };
+    // SAFETY: The global scope is live, and LibWeb returns its live relevant global object.
+    let global = unsafe { object_from_abi(web_html_global_scope_relevant_global_object(global_scope, is_window)) };
+    // The reportError(e) method steps are to report an exception e for this.
+    report_an_exception(cx.vm(), global, e, None, OmitError::No, None);
     Ok(())
 }
 

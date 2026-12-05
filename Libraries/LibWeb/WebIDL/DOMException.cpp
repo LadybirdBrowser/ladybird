@@ -43,17 +43,6 @@ WebIDL::DOMException* dom_exception_from_object(JS::Object& object)
     return Bindings::impl_from<WebIDL::DOMException>(&object);
 }
 
-Optional<DOMExceptionReportDetails> dom_exception_report_details(JS::Object& object)
-{
-    auto const* exception = dom_exception_from_object(object);
-    if (!exception)
-        return {};
-    return DOMExceptionReportDetails {
-        .name = MUST(exception->name().view().to_utf8()),
-        .message = MUST(exception->message().view().to_utf8()),
-    };
-}
-
 }
 
 namespace Web {
@@ -69,7 +58,7 @@ JS::Completion throw_completion(JS::Realm& realm, GC::Ref<WebIDL::DOMException> 
 // DOMException and create one with. Rust owns the strings that it reads, and lends those that it creates one with.
 extern "C" {
 
-void web_dom_exception_name_and_message(JSObject*, FlatPtr* name, FlatPtr* message);
+bool web_dom_exception_name_and_message(JSObject*, FlatPtr* name, FlatPtr* message);
 JSObject* web_dom_exception_create(void* realm, FlatPtr name, FlatPtr message);
 
 // Called by the Rust bindings of DOMException, which own the string this returns and lend those it takes.
@@ -95,11 +84,15 @@ Web::WebIDL::DOMException* web_dom_exception_create_for_constructor(FlatPtr mess
     return exception.ptr();
 }
 
-void web_dom_exception_name_and_message(JSObject* object, FlatPtr* name, FlatPtr* message)
+// Writes the name and the message of the object if it is a DOMException, and returns whether it is one.
+bool web_dom_exception_name_and_message(JSObject* object, FlatPtr* name, FlatPtr* message)
 {
-    auto& exception = Web::Bindings::impl_from<Web::WebIDL::DOMException>(*JS::HostABI::object_from_abi(object));
-    *name = exception.name().to_utf16_string().into_raw();
-    *message = exception.message().to_utf16_string().into_raw();
+    auto const* exception = Web::Bindings::dom_exception_from_object(*JS::HostABI::object_from_abi(object));
+    if (!exception)
+        return false;
+    *name = exception->name().to_utf16_string().into_raw();
+    *message = exception->message().to_utf16_string().into_raw();
+    return true;
 }
 
 JSObject* web_dom_exception_create(void* realm, FlatPtr name, FlatPtr message)

@@ -317,7 +317,6 @@ set(SOURCES
     HTML/DragEvent.cpp
     HTML/ElementInternals.cpp
     HTML/ErrorEvent.cpp
-    HTML/ErrorInformation.cpp
     HTML/EventHandler.cpp
     HTML/EventLoop/ClockPlan.cpp
     HTML/EventLoop/EventLoop.cpp
@@ -415,7 +414,6 @@ set(SOURCES
     HTML/Scripting/DevToolsLoggedObjects.cpp
     HTML/Scripting/DevToolsObjectTable.cpp
     HTML/Scripting/Environments.cpp
-    HTML/Scripting/ExceptionReporter.cpp
     HTML/Scripting/FetchClient.cpp
     HTML/Scripting/Fetching.cpp
     HTML/Scripting/ImportMap.cpp

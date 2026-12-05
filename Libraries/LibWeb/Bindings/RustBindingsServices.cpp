@@ -26,7 +26,6 @@
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/ExceptionReporter.h>
 #include <LibWeb/HTML/Scripting/SimilarOriginWindowAgent.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
@@ -116,8 +115,6 @@ bool web_bindings_realm_is_window(void* realm);
 u8 web_navigator_compatibility_mode();
 bool web_bindings_realm_is_secure_context(void* realm);
 bool web_bindings_realm_exposes_experimental_member(void* realm, ReadonlyBytes name);
-void web_bindings_report_an_exception(void* realm, JSValue exception);
-void web_bindings_report_an_exception_to_global_object(void* realm, JSValue exception);
 HTML::Window* web_bindings_window_from_global_object(JSObject* global_object);
 void web_bindings_for_each_active_window(void* ctx, void (*on_window)(void*, HTML::Window*));
 DOM::Document* web_bindings_window_associated_document(HTML::Window*);
@@ -302,16 +299,6 @@ bool web_bindings_realm_exposes_experimental_member(void* realm, ReadonlyBytes n
 {
     auto& settings = principal_host_defined_environment_settings_object(*static_cast<JS::Realm*>(realm));
     return HTML::WindowOrWorkerGlobalScopeMixin::expose_experimental_interface(settings, StringView { name });
-}
-
-void web_bindings_report_an_exception(void* realm, JSValue exception)
-{
-    HTML::report_exception(JS::throw_completion(JS::HostABI::value_from_abi(exception)), *static_cast<JS::Realm*>(realm));
-}
-
-void web_bindings_report_an_exception_to_global_object(void* realm, JSValue exception)
-{
-    HTML::report_an_exception(static_cast<JS::Realm*>(realm)->global_object(), JS::HostABI::value_from_abi(exception));
 }
 
 HTML::CustomElementReactionsStack* web_bindings_push_element_queue()

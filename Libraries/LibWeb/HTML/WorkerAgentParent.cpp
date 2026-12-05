@@ -14,7 +14,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/EventTarget.h>
-#include <LibWeb/HTML/ErrorEvent.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/MessagePort.h>
@@ -43,14 +42,6 @@ static HashMap<WorkerAgentOwnerToken, GC::Ref<WorkerAgentParent>>& worker_agent_
     static thread_local Parents map;
 #endif
     return map;
-}
-
-static void report_worker_exception(WindowOrWorkerGlobalScopeMixin& window_or_worker, DOM::Event& error, ErrorInformation error_info)
-{
-    auto& realm = relevant_realm(window_or_worker);
-    auto wrapped_error = Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, GC::Ref { error });
-    error_info.error = wrapped_error;
-    report_an_exception(relevant_global_object(window_or_worker), wrapped_error, move(error_info), OmitError::Yes);
 }
 
 GC::Ref<WorkerAgentParent> WorkerAgentParent::create(URL::URL url, WorkerOptions const& options, bool extended_lifetime,
@@ -245,26 +236,10 @@ void WorkerAgentParent::dispatch_worker_exception(Utf16String message, Utf16Stri
     // https://html.spec.whatwg.org/multipage/webappapis.html#report-an-exception
     // 7.2: If global implements DedicatedWorkerGlobalScope, queue a global task on the DOM manipulation task source with the global's associated Worker's relevant global object to run these steps:
     queue_global_task(Task::Source::DOMManipulation, m_outside_settings->global_object(), GC::create_function(GC::Heap::the(), GC::captures(*this, move(message), move(filename), lineno, colno), [](WorkerAgentParent& self, Utf16String& message, Utf16String& filename, u32 lineno, u32 colno) {
-        auto& realm = self.m_outside_settings->realm();
-
         // 2. Set notHandled to the result of firing an event named error at workerObject, using ErrorEvent, with the
         //    cancelable attribute initialized to true, and additional attributes initialized according to errorInfo.
-        ErrorInformation error_info {
-            .message = message,
-            .filename = filename,
-            .error = JS::js_null(),
-            .lineno = lineno,
-            .colno = colno,
-        };
-        auto error = create_error_event(realm, EventNames::error, { .cancelable = true }, error_info);
-        bool not_handled = self.m_worker_event_target->dispatch_event(error);
-
         // 3. If notHandled is true, then report exception for workerObject's relevant global object with omitError set to true.
-        if (not_handled) {
-            auto* window_or_worker = window_or_worker_global_scope_from_global_object(self.m_outside_settings->global_object());
-            VERIFY(window_or_worker);
-            report_worker_exception(*window_or_worker, error, move(error_info));
-        }
+        web_html_fire_worker_error_event(self.m_outside_settings.ptr(), self.m_worker_event_target.ptr(), message.raw_identity(), filename.raw_identity(), lineno, colno);
     }));
 }
 

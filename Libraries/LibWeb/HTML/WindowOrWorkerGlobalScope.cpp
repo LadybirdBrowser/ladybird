@@ -45,7 +45,6 @@
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/ExceptionReporter.h>
 #include <LibWeb/HTML/Scripting/Fetching.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
@@ -1354,13 +1353,6 @@ GC::Ref<IndexedDB::IDBFactory> WindowOrWorkerGlobalScopeMixin::indexed_db()
     return *m_indexed_db;
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#dom-reporterror
-void WindowOrWorkerGlobalScopeMixin::report_error(JS::Value e)
-{
-    // The reportError(e) method steps are to report an exception e for this.
-    report_an_exception(relevant_global_object(*this), e);
-}
-
 // https://w3c.github.io/webcrypto/#dom-windoworworkerglobalscope-crypto
 GC::Ref<Crypto::Crypto> WindowOrWorkerGlobalScopeMixin::crypto()
 {
@@ -1440,6 +1432,25 @@ bool WindowOrWorkerGlobalScopeMixin::expose_experimental_interface(EnvironmentSe
 }
 
 namespace Web::HTML {
+
+extern "C" DOM::EventTarget* web_html_set_in_error_reporting_mode(JSObject* global_object, bool enter);
+
+// Sets the in error reporting mode of the global object, if it is a Window or a WorkerGlobalScope. When entering the
+// mode, returns its EventTarget if it was not in the mode already, and null otherwise.
+DOM::EventTarget* web_html_set_in_error_reporting_mode(JSObject* global_object, bool enter)
+{
+    auto* global_scope = window_or_worker_global_scope_from_global_object(*JS::HostABI::object_from_abi(global_object));
+    if (!global_scope)
+        return nullptr;
+    if (!enter) {
+        global_scope->set_in_error_reporting_mode(false);
+        return nullptr;
+    }
+    if (global_scope->is_in_error_reporting_mode())
+        return nullptr;
+    global_scope->set_in_error_reporting_mode(true);
+    return &global_scope->this_impl();
+}
 
 extern "C" void web_html_window_or_worker_global_scope_register_permission_status(JSObject* global_object, DOM::EventTarget* status);
 

@@ -34,10 +34,10 @@ use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::services::{
     web_bindings_define_unforgeable_attributes, web_bindings_ensure_web_constructor, web_bindings_ensure_web_prototype,
     web_bindings_realm_exposes_experimental_member, web_bindings_realm_is_secure_context, web_bindings_realm_is_window,
-    web_bindings_report_an_exception, web_bindings_report_an_exception_to_global_object, web_bindings_rust_wrapper_for,
-    web_bindings_set_rust_wrapper, web_bindings_with_temporary_execution_context, web_bindings_wrap_constructed_object,
+    web_bindings_rust_wrapper_for, web_bindings_set_rust_wrapper, web_bindings_with_temporary_execution_context,
+    web_bindings_wrap_constructed_object,
 };
-use crate::html::cross_origin;
+use crate::html::{cross_origin, exception_reporting};
 
 /// What an implementation can tell the bindings about its objects, as a C++ implementation object does by overriding
 /// the virtual functions of Web::Bindings::Wrappable.
@@ -649,17 +649,26 @@ pub(crate) fn realm_exposes_experimental_member(realm: Gc<Realm>, name: &str) ->
     unsafe { web_bindings_realm_exposes_experimental_member(realm.as_ptr().cast(), ak::Span::new(name.as_bytes())) }
 }
 
-/// https://html.spec.whatwg.org/multipage/webappapis.html#report-an-exception
+/// https://html.spec.whatwg.org/multipage/webappapis.html#report-the-exception
 pub(crate) fn report_an_exception(realm: Gc<Realm>, exception: Value) {
-    // SAFETY: The realm and the exception are live.
-    unsafe { web_bindings_report_an_exception(realm.as_ptr().cast(), exception.to_raw()) }
+    // SAFETY: The realm is live.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+    exception_reporting::report_the_exception(vm, exception, realm);
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#report-an-exception
 /// Reports the exception to the global object of the realm, which fires an error event at it.
 pub(crate) fn report_an_exception_to_global_object(realm: Gc<Realm>, exception: Value) {
-    // SAFETY: The realm and the exception are live.
-    unsafe { web_bindings_report_an_exception_to_global_object(realm.as_ptr().cast(), exception.to_raw()) }
+    // SAFETY: The realm is live.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+    exception_reporting::report_an_exception(
+        vm,
+        realm.global_object(),
+        exception,
+        None,
+        exception_reporting::OmitError::No,
+        None,
+    );
 }
 
 /// Runs the steps while an execution context of the realm is on the stack, for steps that can run script but that do not

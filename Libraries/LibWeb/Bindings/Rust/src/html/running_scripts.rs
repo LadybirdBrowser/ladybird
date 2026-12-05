@@ -22,6 +22,7 @@ use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::promise::{WebIdlPromise, create_rejected_promise, create_resolved_promise, upon_rejection};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::environments::{clean_up_after_running_script, prepare_to_run_script};
+use crate::html::exception_reporting::{OmitError, report_an_exception, report_an_exception_for_script};
 use crate::webidl::dom_exception::DOMExceptionFields;
 use crate::webidl::quota_exceeded_error::{self, QuotaExceededErrorFields};
 
@@ -46,10 +47,6 @@ unsafe extern "C" {
         error_to_rethrow: *mut u64,
         record: *mut *mut c_void,
     ) -> bool;
-
-    /// Reports the exception for the global object of the settings object of the HTML::Script, with the script as the
-    /// script that the error comes from.
-    fn web_html_report_an_exception_for_script(script: *mut c_void, exception: u64);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#run-a-classic-script
@@ -132,8 +129,14 @@ fn run_a_classic_script(
 
         // 3. Otherwise, rethrow errors is false. Perform the following steps:
         // 1. Report an exception given by evaluationStatus.[[Value]] for script's settings object's global object.
-        // SAFETY: The script and the exception are live.
-        unsafe { web_html_report_an_exception_for_script(script.as_ptr(), exception.value().to_raw()) };
+        report_an_exception(
+            vm,
+            settings.global_object(),
+            exception.value(),
+            None,
+            OmitError::No,
+            Some(script),
+        );
 
         // 2. Clean up after running script with settings.
         clean_up_after_running_script(vm, &settings);
@@ -290,12 +293,12 @@ impl EmbedderValue for ScriptToReportFor {
 /// Step 8 of run a module script, upon rejection of the evaluation promise with reason: reports the exception given by
 /// reason for script.
 fn report_rejection_for_script(
-    _: &CallContext,
+    cx: &CallContext,
     script: Gc<EmbedderCell<ScriptToReportFor>>,
     reason: Value,
 ) -> WebIdlResult<Value> {
-    // SAFETY: The script and the reason are live.
-    unsafe { web_html_report_an_exception_for_script(script.0.as_ptr(), reason.to_raw()) };
+    let script = NonNull::new(script.0.as_ptr()).expect("the script is live");
+    report_an_exception_for_script(cx.vm(), script, reason);
     Ok(Value::UNDEFINED)
 }
 

@@ -100,8 +100,6 @@ public:
         m_intensive_timer_throttling_grace_period_while_loading = grace_period_while_loading;
     }
 
-    void report_error(JS::Value e);
-
     bool is_in_error_reporting_mode() const { return m_in_error_reporting_mode; }
     void set_in_error_reporting_mode(bool value) { m_in_error_reporting_mode = value; }
 

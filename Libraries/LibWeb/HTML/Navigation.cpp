@@ -12,9 +12,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/DocumentState.h>
-#include <LibWeb/HTML/ErrorEvent.h>
-#include <LibWeb/HTML/ErrorInformation.h>
-#include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/Focus.h>
 #include <LibWeb/HTML/HistoryExecutor.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -83,7 +80,6 @@ bool web_html_navigation_navigable_is_top_level_traversable(Window*);
 bool web_html_navigation_has_history_action_activation(Window*);
 void web_html_navigation_consume_history_action_user_activation(Window*);
 bool web_html_navigation_is_same_origin_domain_with_element_document(DOM::Document*, DOM::Element*);
-void web_html_navigation_fire_navigateerror(JS::Realm*, DOM::EventTarget* navigation, JSValue reason);
 void web_html_navigation_report_navigation_api_state_update(DOM::Document*, SessionHistoryEntry*);
 void web_html_navigation_inform_the_navigation_api_about_aborting_navigation(DOM::Document*);
 void web_html_navigation_restore_scroll_position_data(Window*);
@@ -439,17 +435,6 @@ void web_html_navigation_consume_history_action_user_activation(Window* window)
 bool web_html_navigation_is_same_origin_domain_with_element_document(DOM::Document* document, DOM::Element* element)
 {
     return element->document().origin().is_same_origin_domain(document->origin());
-}
-
-// https://html.spec.whatwg.org/multipage/nav-history-apis.html#abort-a-navigateevent
-void web_html_navigation_fire_navigateerror(JS::Realm* realm, DOM::EventTarget* navigation, JSValue reason)
-{
-    // 4. Let errorInfo be the result of extracting error information from reason.
-    auto error_info = extract_error_information(realm->vm(), JS::HostABI::value_from_abi(reason));
-
-    // 6. Fire an event named navigateerror at navigation using ErrorEvent, with additional attributes initialized
-    //    according to errorInfo.
-    navigation->dispatch_event(create_error_event(*realm, EventNames::navigateerror, {}, error_info));
 }
 
 void web_html_navigation_report_navigation_api_state_update(DOM::Document* document, SessionHistoryEntry* entry)

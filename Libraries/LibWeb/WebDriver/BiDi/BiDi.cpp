@@ -10,6 +10,7 @@
 #include <AK/Time.h>
 #include <LibGC/Function.h>
 #include <LibJS/Console.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/ConsoleObject.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibWeb/DOM/Document.h>
@@ -473,6 +474,16 @@ static void install_console_clients_for_existing_documents()
         if (auto document = navigable.active_document())
             ensure_console_steps_run_for(*document);
     }
+}
+
+// Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/exception_reporting.rs, for an exception
+// that is not handled, given the settings object of its realm.
+extern "C" void web_driver_bidi_error_reporting_steps(HTML::EnvironmentSettingsObject*, JSValue exception);
+
+void web_driver_bidi_error_reporting_steps(HTML::EnvironmentSettingsObject* settings, JSValue exception)
+{
+    if (is_active())
+        error_reporting_steps(*settings, JS::HostABI::value_from_abi(exception));
 }
 
 }
