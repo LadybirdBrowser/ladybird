@@ -19,7 +19,7 @@ use libgfx_rust::IntSize;
 
 use super::gl::GlFunctions;
 use super::gl_constants::*;
-use super::host::{DefaultBuffers, ImageConversion, ImageConversionOutcome, VideoFrameCopy, WebGLHost};
+use super::host::{DefaultBuffers, ImageConversion, ImageConversionOutcome, ImageCopy, WebGLHost};
 use super::replay::{ReplayError, Replayer, bytes_of_slice, data_span, decode, split_packed_strings, string_data};
 use crate::host::WebContentClientId;
 
@@ -697,7 +697,7 @@ impl<H: WebGLHost> Replayer<'_, H> {
         if self.stash_errors() || size.is_empty() {
             return true;
         }
-        let copy = VideoFrameCopy {
+        let copy = ImageCopy {
             source_size: frame_size,
             size,
             target: command.target,
@@ -709,7 +709,7 @@ impl<H: WebGLHost> Replayer<'_, H> {
         };
         if !self
             .host
-            .copy_video_frame_image_into_bound_texture(self.client, self.canvas_id, &image, copy)
+            .copy_image_into_bound_texture(self.client, self.canvas_id, &image, copy)
         {
             return false;
         }
@@ -764,7 +764,7 @@ impl<H: WebGLHost> Replayer<'_, H> {
         if self.stash_errors() || size.is_empty() {
             return true;
         }
-        let copy = VideoFrameCopy {
+        let copy = ImageCopy {
             source_size: frame_size,
             size,
             target: command.target,
@@ -776,7 +776,7 @@ impl<H: WebGLHost> Replayer<'_, H> {
         };
         if !self
             .host
-            .copy_video_frame_image_into_bound_texture(self.client, self.canvas_id, &image, copy)
+            .copy_image_into_bound_texture(self.client, self.canvas_id, &image, copy)
         {
             return false;
         }

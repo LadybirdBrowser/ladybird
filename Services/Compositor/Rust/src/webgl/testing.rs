@@ -12,8 +12,8 @@ use libcompositing_rust::webgl::ImageSource;
 use libgfx_rust::{IntRect, IntSize};
 
 use super::host::{
-    ContextOptions, DefaultBuffers, ImageConversion, ImageConversionOutcome, MappedMemory, PresentOutcome,
-    VideoFrameCopy, WebGLHost,
+    ContextOptions, DefaultBuffers, ImageConversion, ImageConversionOutcome, ImageCopy, MappedMemory, PresentOutcome,
+    WebGLHost,
 };
 use crate::host::WebContentClientId;
 
@@ -105,7 +105,7 @@ impl Default for FakeHost {
 impl WebGLHost for FakeHost {
     type Pixels = Vec<u8>;
     type VideoFrame = u64;
-    type VideoFrameImage = u64;
+    type Image = u64;
 
     fn gl_proc_address(&self, _: &CStr) -> *const c_void {
         core::ptr::null()
@@ -193,13 +193,7 @@ impl WebGLHost for FakeHost {
         Some(*frame)
     }
 
-    fn copy_video_frame_image_into_bound_texture(
-        &self,
-        _: WebContentClientId,
-        _: CanvasId,
-        image: &u64,
-        copy: VideoFrameCopy,
-    ) -> bool {
+    fn copy_image_into_bound_texture(&self, _: WebContentClientId, _: CanvasId, image: &u64, copy: ImageCopy) -> bool {
         record(format!("host.copy({image}, {}x{})", copy.size.width, copy.size.height));
         self.copy_succeeds.get()
     }

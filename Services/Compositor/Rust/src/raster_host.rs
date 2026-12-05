@@ -14,7 +14,7 @@ use crate::host::WebContentClientId;
 use crate::surfaces::painting_surface::{PaintingSurface, PixelRange};
 use crate::surfaces::presentable_surface::PresentableSurface;
 use crate::webgl::host::{
-    ContextOptions, DefaultBuffers, ImageConversion, ImageConversionOutcome, PresentOutcome, VideoFrameCopy, WebGLHost,
+    ContextOptions, DefaultBuffers, ImageConversion, ImageConversionOutcome, ImageCopy, PresentOutcome, WebGLHost,
 };
 use crate::window_server::{VideoColorMetadata, VideoFrameAlpha, VideoFrameForWindowServer};
 use libcompositing_rust::display_list::commands::VideoSinkHandle;
@@ -413,8 +413,7 @@ pub struct FfiRasterHost {
     pub held_video_frame: unsafe extern "C" fn(*mut c_void, u64, u64, u64, *mut FfiCppObject, *mut IntSize) -> bool,
     /// Writes an image of the frame on the GPU, which is null where there cannot be one.
     pub video_frame_image: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut FfiCppObject),
-    pub copy_video_frame_image_into_bound_texture:
-        unsafe extern "C" fn(*mut c_void, u64, CanvasId, *mut c_void, VideoFrameCopy) -> bool,
+    pub copy_image_into_bound_texture: unsafe extern "C" fn(*mut c_void, u64, CanvasId, *mut c_void, ImageCopy) -> bool,
     pub convert_image_source_for_webgl: unsafe extern "C" fn(
         *mut c_void,
         u64,
@@ -1087,7 +1086,7 @@ impl RasterHost {
 impl WebGLHost for RasterHost {
     type Pixels = ConvertedPixels;
     type VideoFrame = CppObject;
-    type VideoFrameImage = CppObject;
+    type Image = CppObject;
 
     fn gl_proc_address(&self, name: &CStr) -> *const c_void {
         // SAFETY: The host outlives this, and reads the name during the call.
@@ -1209,17 +1208,15 @@ impl WebGLHost for RasterHost {
         unsafe { CppObject::adopt(image) }
     }
 
-    fn copy_video_frame_image_into_bound_texture(
+    fn copy_image_into_bound_texture(
         &self,
         client: WebContentClientId,
         canvas_id: CanvasId,
         image: &CppObject,
-        copy: VideoFrameCopy,
+        copy: ImageCopy,
     ) -> bool {
         // SAFETY: The host outlives this, and the image is one it made.
-        unsafe {
-            (self.0.copy_video_frame_image_into_bound_texture)(self.host(), client.0, canvas_id, image.as_ptr(), copy)
-        }
+        unsafe { (self.0.copy_image_into_bound_texture)(self.host(), client.0, canvas_id, image.as_ptr(), copy) }
     }
 
     fn convert_image_source(
