@@ -1,0 +1,16 @@
+Ladybird now chooses a box for each axis when middle-click autoscroll
+starts: the nearest one in the containing block chain that the wheel
+can scroll along that axis, unless an overscroll-behavior before
+it stops the chain on that axis.
+
+That’s the rule Chromium’s AutoscrollController::
+StartMiddleClickAutoscroll() applies: Walking up from the box under
+the pointer, it takes the first box whose CanScrollDirection()
+allows each axis, into horizontal_autoscroll_layout_box_ and
+vertical_autoscroll_layout_box_, and ScrollManager::CanPropagate() ends
+the walk on an axis whose box has an overscroll-behavior other than auto
+or chain. Gecko’s AutoScrollChild.findNearestScrollableElement() instead
+takes the one nearest element that scrolls along either axis, and its
+_scrolldir limits the autoscroll to that element’s axes, as Ladybird
+did before. WebKit has no middle-click autoscroll on macOS. That’s from
+reading their source: Headless runs of the engines don’t autoscroll.
