@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame"></iframe>
+<script>
+    function describe(element) {
+        const attributes = [...element.attributes].map(attribute => `${attribute.name}="${attribute.value}"`).join(" ");
+        let description = `<${element.localName}${attributes ? " " + attributes : ""}>`;
+        if (element.firstChild)
+            description += ` text "${element.textContent}"`;
+        if (element instanceof HTMLOptionElement)
+            description += ` selected ${element.selected}`;
+        return description;
+    }
+
+    function tryConstruct(name, construct) {
+        try {
+            println(`${name}: ${describe(construct())}`);
+        } catch (error) {
+            println(`${name}: threw ${error.constructor.name}: ${error.message}`);
+        }
+    }
+
+    test(() => {
+        println(`Image.length ${Image.length}, Audio.length ${Audio.length}, Option.length ${Option.length}`);
+        println(`Image.name ${Image.name}, Audio.name ${Audio.name}, Option.name ${Option.name}`);
+        println(`Image.prototype is HTMLImageElement.prototype: ${Image.prototype === HTMLImageElement.prototype}`);
+
+        tryConstruct("new Image()", () => new Image());
+        tryConstruct("new Image(10)", () => new Image(10));
+        tryConstruct("new Image(10, 20)", () => new Image(10, 20));
+        tryConstruct("new Image(-1, 4294967297)", () => new Image(-1, 4294967297));
+        tryConstruct("new Image(Symbol())", () => new Image(Symbol()));
+        tryConstruct("new Image(undefined, 7)", () => new Image(undefined, 7));
+
+        tryConstruct("new Audio()", () => new Audio());
+        tryConstruct("new Audio(undefined)", () => new Audio(undefined));
+        tryConstruct("new Audio(null)", () => new Audio(null));
+
+        tryConstruct("new Option()", () => new Option());
+        tryConstruct("new Option('text')", () => new Option("text"));
+        tryConstruct("new Option(undefined, 'value')", () => new Option(undefined, "value"));
+        tryConstruct("new Option('a', 'b', true)", () => new Option("a", "b", true));
+        tryConstruct("new Option('a', 'b', true, false)", () => new Option("a", "b", true, false));
+        tryConstruct("new Option('a', 'b', false, true)", () => new Option("a", "b", false, true));
+        tryConstruct("new Option('', undefined, 1, 0)", () => new Option("", undefined, 1, 0));
+
+        try {
+            Image(1);
+        } catch (error) {
+            println(`Image() without new: threw ${error.constructor.name}`);
+        }
+
+        const order = [];
+        const newTarget = new Proxy(function () {}, {
+            get(target, property) {
+                order.push(`get ${String(property)}`);
+                return Reflect.get(target, property);
+            },
+        });
+        const width = { valueOf() { order.push("width valueOf"); return 5; } };
+        const image = Reflect.construct(Image, [width], newTarget);
+        println(`Reflect.construct with a proxy: ${order.join(", ")}`);
+        println(`prototype is HTMLImageElement.prototype: ${Object.getPrototypeOf(image) === HTMLImageElement.prototype}`);
+
+        const frameWindow = document.getElementById("frame").contentWindow;
+        const frameFunction = frameWindow.Function();
+        frameFunction.prototype = undefined;
+        const option = Reflect.construct(Option, ["x"], frameFunction);
+        println(`prototype from the realm of new.target: ${Object.getPrototypeOf(option) === frameWindow.HTMLOptionElement.prototype}`);
+        println(`node document is this document: ${option.ownerDocument === document}`);
+
+        class Subclass {}
+        const subclassed = Reflect.construct(Audio, [], Subclass);
+        println(`prototype from new.target: ${Object.getPrototypeOf(subclassed) === Subclass.prototype}`);
+
+        const frameImage = new frameWindow.Image(3);
+        println(`frame Image() creates in the frame's document: ${frameImage.ownerDocument === frameWindow.document}`);
+        println(`frame Image() wrapper is the frame's: ${frameImage instanceof frameWindow.HTMLImageElement}`);
+    });
+</script>
