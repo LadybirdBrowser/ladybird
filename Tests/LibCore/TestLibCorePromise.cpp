@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/ThreadID.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Promise.h>
 #include <LibCore/System.h>
@@ -121,12 +122,12 @@ TEST_CASE(threaded_promise_instantly_resolved)
 
     bool resolved = false;
     bool rejected = true;
-    Optional<pthread_t> thread_id;
+    Optional<AK::ThreadID> thread_id;
 
     auto promise = Core::ThreadedPromise<int>::create();
 
     auto thread = Threading::Thread::construct("PromiseResolver"sv, [&, promise] {
-        thread_id = pthread_self();
+        thread_id = AK::ThreadID::current();
         promise->resolve(42);
         return 0;
     });
@@ -135,7 +136,7 @@ TEST_CASE(threaded_promise_instantly_resolved)
     promise
         ->when_resolved([&](int result) {
             EXPECT(thread_id.has_value());
-            EXPECT(pthread_equal(thread_id.value(), pthread_self()));
+            EXPECT_EQ(thread_id.value(), AK::ThreadID::current());
             resolved = true;
             rejected = false;
             EXPECT_EQ(result, 42);
@@ -158,12 +159,12 @@ TEST_CASE(threaded_promise_resolved_later)
     IGNORE_USE_IN_ESCAPING_LAMBDA Atomic<bool> unblock_thread = false;
     bool resolved = false;
     bool rejected = true;
-    Optional<pthread_t> thread_id;
+    Optional<AK::ThreadID> thread_id;
 
     auto promise = Core::ThreadedPromise<int>::create();
 
     auto thread = Threading::Thread::construct("PromiseResolver"sv, [&, promise] {
-        thread_id = pthread_self();
+        thread_id = AK::ThreadID::current();
         while (!unblock_thread)
             MUST(Core::System::sleep_ms(5));
         promise->resolve(42);
@@ -174,7 +175,7 @@ TEST_CASE(threaded_promise_resolved_later)
     promise
         ->when_resolved([&]() {
             EXPECT(thread_id.has_value());
-            EXPECT(pthread_equal(thread_id.value(), pthread_self()));
+            EXPECT_EQ(thread_id.value(), AK::ThreadID::current());
             EXPECT(unblock_thread);
             resolved = true;
             rejected = false;
@@ -199,14 +200,14 @@ TEST_CASE(threaded_promise_synchronously_resolved)
 
     bool resolved = false;
     bool rejected = true;
-    auto thread_id = pthread_self();
+    auto thread_id = AK::ThreadID::current();
 
     auto promise = Core::ThreadedPromise<int>::create();
     promise->resolve(1337);
 
     promise
         ->when_resolved([&]() {
-            EXPECT(pthread_equal(thread_id, pthread_self()));
+            EXPECT_EQ(thread_id, AK::ThreadID::current());
             resolved = true;
             rejected = false;
         })
