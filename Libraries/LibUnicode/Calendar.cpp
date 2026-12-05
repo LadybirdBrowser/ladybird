@@ -150,16 +150,6 @@ Optional<ISODate> calendar_year_and_month_code_to_iso_date(StringView calendar, 
     return ISODate { result.iso_date.year, result.iso_date.month, result.iso_date.day };
 }
 
-u8 calendar_months_in_year(StringView calendar, i32 arithmetic_year)
-{
-    return FFI::icu_calendar_months_in_year(calendar.bytes().data(), calendar.bytes().size(), arithmetic_year);
-}
-
-u8 calendar_days_in_month(StringView calendar, i32 arithmetic_year, u8 ordinal_month)
-{
-    return FFI::icu_calendar_days_in_month(calendar.bytes().data(), calendar.bytes().size(), arithmetic_year, ordinal_month);
-}
-
 u8 calendar_max_days_in_month_code(StringView calendar, Utf16View month_code)
 {
     u8 month_code_buffer[4];

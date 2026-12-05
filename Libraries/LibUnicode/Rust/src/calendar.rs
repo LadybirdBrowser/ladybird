@@ -490,21 +490,6 @@ fn calendar_months_in_year_impl(calendar_name: &str, arithmetic_year: i32) -> Op
     Some(date.months_in_year())
 }
 
-/// # Safety
-/// `calendar` must point to a valid UTF-8 string of `calendar_length` bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn icu_calendar_months_in_year(
-    calendar: *const u8,
-    calendar_length: usize,
-    arithmetic_year: i32,
-) -> u8 {
-    abort_on_panic(|| {
-        let calendar_name = ascii_string_from_ffi(calendar, calendar_length);
-
-        calendar_months_in_year(calendar_name, arithmetic_year)
-    })
-}
-
 fn calendar_days_in_month_impl(calendar_name: &str, arithmetic_year: i32, ordinal_month: u8) -> Option<u8> {
     let calendar = make_calendar(calendar_name)?;
 
@@ -518,22 +503,6 @@ fn calendar_days_in_month_impl(calendar_name: &str, arithmetic_year: i32, ordina
     let date = make_calendar_date_from_ordinal(calendar_name, &calendar, arithmetic_year, ordinal_month, 1)?;
 
     Some(date.days_in_month())
-}
-
-/// # Safety
-/// `calendar` must point to a valid UTF-8 string of `calendar_length` bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn icu_calendar_days_in_month(
-    calendar: *const u8,
-    calendar_length: usize,
-    arithmetic_year: i32,
-    ordinal_month: u8,
-) -> u8 {
-    abort_on_panic(|| {
-        let calendar_name = ascii_string_from_ffi(calendar, calendar_length);
-
-        calendar_days_in_month(calendar_name, arithmetic_year, ordinal_month)
-    })
 }
 
 fn calendar_max_days_in_month_code_impl(calendar_name: &str, month_code_string: &str) -> Option<u8> {
