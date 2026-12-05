@@ -7716,6 +7716,247 @@ fn ec_export_public_coordinates(key: Ref<CryptoKey>) -> Result<(Bytes, Bytes), C
     Ok((Bytes::new(x), Bytes::new(y)))
 }
 
+// https://w3c.github.io/webcrypto/#ecdsa-operations-export-key
+// https://w3c.github.io/webcrypto/#ecdh-operations-export-key
+#[allow(
+    clippy::field_reassign_with_default,
+    reason = "the algorithm sets JWK members in separate steps"
+)]
+fn export_ec_key(format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportKeyResult> {
+    // NB: This is a parameter to the function.
+    // 1. Let key be the CryptoKey to be exported.
+
+    // 2. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be accessed, then throw an OperationError.
+    // NB: The key handle is always accessible.
+
+    // 3. If format is "spki":
+    let result = if format == KeyFormat::Spki {
+        // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
+        if key.key_type() != KeyType::Public {
+            return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
+        }
+
+        // 2. Let data be an instance of the SubjectPublicKeyInfo ASN.1 structure defined in [RFC5280] with the
+        //    following properties:
+        //    * Set the algorithm field to an AlgorithmIdentifier ASN.1 type with the following properties:
+        //       * Set the algorithm field to the OID id-ecPublicKey defined in [RFC5480].
+        //       * Set the parameters field to an instance of the ECParameters ASN.1 type defined in [RFC5480] as
+        //         follows:
+        //          If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256", "P-384" or
+        //          "P-521":
+        let algorithm = key.internal_algorithm();
+        let InternalAlgorithmData::Ec { named_curve, .. } = &*algorithm else {
+            unreachable!("the key has an EC algorithm")
+        };
+        let data = if ec_curve_from_name(named_curve).is_some() {
+            //    Let keyData be the byte sequence that represents the Elliptic Curve public key represented by the
+            //    [[handle]] internal slot of key according to the encoding rules specified in Section 2.2 of
+            //    [RFC5480] and using the uncompressed form.
+            // NB: ECDH references the uncompressed encoding in Section 2.3.3 of [SEC1] directly here.
+            //    If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256":
+            //       Set parameters to the namedCurve choice with value equal to the object identifier secp256r1
+            //       defined in [RFC5480]
+            //    If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-384":
+            //       Set parameters to the namedCurve choice with value equal to the object identifier secp384r1
+            //       defined in [RFC5480]
+            //    If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-521":
+            //       Set parameters to the namedCurve choice with value equal to the object identifier secp521r1
+            //       defined in [RFC5480]
+            let maybe_data = libcrypto_rust::ec_export_der(key.handle()).map(Bytes::new);
+
+            let Ok(maybe_data) = maybe_data else {
+                return Err(dom_error("DataError", b"Failed to encode public key"));
+            };
+
+            maybe_data
+        } else {
+            // Otherwise:
+            // FIXME: 1. Perform any key export steps defined by other applicable specifications, passing format and
+            //           the namedCurve attribute of the [[algorithm]] internal slot of key and obtaining
+            //           namedCurveOid and keyData.
+            // FIXME: 2. Set parameters to the namedCurve choice with value equal to the object identifier
+            //           namedCurveOid.
+            return Err(dom_error("DataError", b"Invalid algorithm"));
+        };
+
+        //    * Set the subjectPublicKey field to keyData.
+        // 3. Let result be the result of DER-encoding data.
+        // AD-HOC: The ECDH draft omits the result assignment for this DER format.
+        ExportKeyResult::Bytes(data)
+    }
+    // 3. If format is "pkcs8":
+    else if format == KeyFormat::Pkcs8 {
+        // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
+        if key.key_type() != KeyType::Private {
+            return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
+        }
+
+        // 2. Let data be an instance of the PrivateKeyInfo ASN.1 structure defined in [RFC5208] with the following
+        //    properties:
+        //    * Set the version field to 0.
+        //    * Set the privateKeyAlgorithm field to a PrivateKeyAlgorithmIdentifier ASN.1 type with the following
+        //      properties:
+        //       * Set the algorithm field to the OID id-ecPublicKey defined in [RFC5480].
+        //       * Set the parameters field to an instance of the ECParameters ASN.1 type defined in [RFC5480] as
+        //         follows:
+        //          If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256", "P-384" or
+        //          "P-521":
+        let algorithm = key.internal_algorithm();
+        let InternalAlgorithmData::Ec { named_curve, .. } = &*algorithm else {
+            unreachable!("the key has an EC algorithm")
+        };
+        let data = if ec_curve_from_name(named_curve).is_some() {
+            //    Let keyData be the result of DER-encoding an instance of the ECPrivateKey structure defined in
+            //    Section 3 of [RFC5915] for the Elliptic Curve private key represented by the [[handle]] internal
+            //    slot of key and that conforms to the following:
+            //    * The parameters field is present, and is equivalent to the parameters field of the
+            //      privateKeyAlgorithm field of this PrivateKeyInfo ASN.1 structure.
+            //    * The publicKey field is present and represents the Elliptic Curve public key associated with the
+            //      Elliptic Curve private key represented by the [[handle]] internal slot of key.
+            //    If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256":
+            //       Set parameters to the namedCurve choice with value equal to the object identifier secp256r1
+            //       defined in [RFC5480]
+            //    If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-384":
+            //       Set parameters to the namedCurve choice with value equal to the object identifier secp384r1
+            //       defined in [RFC5480]
+            //    If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-521":
+            //       Set parameters to the namedCurve choice with value equal to the object identifier secp521r1
+            //       defined in [RFC5480]
+            let maybe_data = libcrypto_rust::ec_export_der(key.handle()).map(Bytes::new);
+
+            let Ok(maybe_data) = maybe_data else {
+                return Err(dom_error("DataError", b"Failed to encode private key"));
+            };
+
+            maybe_data
+        } else {
+            // Otherwise:
+            // FIXME: 1. Perform any key export steps defined by other applicable specifications, passing format and
+            //           the namedCurve attribute of the [[algorithm]] internal slot of key and obtaining
+            //           namedCurveOid and keyData.
+            // FIXME: 2. Set parameters to the namedCurve choice with value equal to the object identifier
+            //           namedCurveOid.
+            return Err(dom_error("DataError", b"Invalid algorithm"));
+        };
+
+        // * Set the privateKey field to keyData.
+        // 3. Let result be the result of DER-encoding data.
+        // AD-HOC: The ECDH draft omits the result assignment for this DER format.
+        ExportKeyResult::Bytes(data)
+    }
+    // 3. If format is "jwk":
+    else if format == KeyFormat::Jwk {
+        // 1. Let jwk be a new JsonWebKey dictionary.
+        let mut jwk = JsonWebKey::default();
+
+        // 2. Set the kty attribute of jwk to "EC".
+        jwk.kty = Some(Utf16String::from_ascii(b"EC"));
+
+        // 3. If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256", "P-384" or "P-521":
+        let algorithm = key.internal_algorithm();
+        let InternalAlgorithmData::Ec { named_curve, .. } = &*algorithm else {
+            unreachable!("the key has an EC algorithm")
+        };
+        if ec_curve_from_name(named_curve).is_some() {
+            // 1. If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256":
+            if *named_curve == Utf16String::from_ascii(b"P-256") {
+                // Set the crv attribute of jwk to "P-256"
+                jwk.crv = Some(Utf16String::from_ascii(b"P-256"));
+            }
+            // If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-384":
+            else if *named_curve == Utf16String::from_ascii(b"P-384") {
+                // Set the crv attribute of jwk to "P-384"
+                jwk.crv = Some(Utf16String::from_ascii(b"P-384"));
+            }
+            // If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-521":
+            else if *named_curve == Utf16String::from_ascii(b"P-521") {
+                // Set the crv attribute of jwk to "P-521"
+                jwk.crv = Some(Utf16String::from_ascii(b"P-521"));
+            }
+
+            // 2. Set the x attribute of jwk according to the definition in Section 6.2.1.2 of JSON Web Algorithms [JWA].
+            // 3. Set the y attribute of jwk according to the definition in Section 6.2.1.3 of JSON Web Algorithms [JWA].
+            let (x_bytes, y_bytes) = ec_export_public_coordinates(key)
+                .map_err(|_| dom_error("DataError", b"Failed to encode public key"))?;
+            jwk.x = Some(base64_url_bytes_encode(x_bytes.as_slice()));
+            jwk.y = Some(base64_url_bytes_encode(y_bytes.as_slice()));
+
+            // 4. If the [[type]] internal slot of key is "private"
+            if key.key_type() == KeyType::Private {
+                // Set the d attribute of jwk according to the definition in Section 6.2.2.1 of JSON Web Algorithms [JWA].
+                let d_bytes = libcrypto_rust::ec_export_private_scalar(key.handle())
+                    .map(Bytes::new)
+                    .map_err(|_| dom_error("DataError", b"Failed to encode private key"))?;
+                jwk.d = Some(base64_url_bytes_encode(d_bytes.as_slice()));
+            }
+        } else {
+            // 1. Perform any key export steps defined by other applicable specifications,
+            //    passing format and the namedCurve attribute of the [[algorithm]] internal slot
+            //    of key and obtaining namedCurve and a new value of jwk.
+            // 2. Set the crv attribute of jwk to namedCurve.
+            return Err(dom_error("DataError", b"Invalid algorithm"));
+        }
+
+        // 4. Set the key_ops attribute of jwk to the usages attribute of key.
+        jwk.key_ops = Some(
+            key.internal_usages()
+                .iter()
+                .map(|usage| Utf16String::from_ascii(KEY_USAGES[*usage as usize]))
+                .collect(),
+        );
+
+        // 5. Set the ext attribute of jwk to the [[extractable]] internal slot of key.
+        jwk.ext = Some(key.is_extractable());
+
+        // 6. Let result be jwk.
+        ExportKeyResult::JsonWebKey(jwk)
+    }
+    // 3. If format is "raw":
+    // https://wicg.github.io/webcrypto-modern-algos/#subtlecrypto-interface-keyformat
+    // For all existing asymmetric algorithms in WebCrypto, "raw-public" acts as an alias of "raw".
+    else if format == KeyFormat::Raw || format == KeyFormat::RawPublic {
+        // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
+        if key.key_type() != KeyType::Public {
+            return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
+        }
+
+        // 2. If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256", "P-384" or "P-521":
+        let algorithm = key.internal_algorithm();
+        let InternalAlgorithmData::Ec { named_curve, .. } = &*algorithm else {
+            unreachable!("the key has an EC algorithm")
+        };
+        let data = if ec_curve_from_name(named_curve).is_some() {
+            // 2. If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256", "P-384" or
+            //    "P-521":
+            //    Let data be a byte sequence representing the Elliptic Curve point Q represented by the [[handle]]
+            //    internal slot of key according to [SEC1] 2.3.3 using the uncompressed format.
+            let maybe_data = libcrypto_rust::ec_export_uncompressed(key.handle()).map(Bytes::new);
+
+            let Ok(maybe_data) = maybe_data else {
+                return Err(dom_error("DataError", b"Failed to encode public key"));
+            };
+
+            maybe_data
+        } else {
+            // Perform any key export steps defined by other applicable specifications, passing format and
+            // the namedCurve attribute of the [[algorithm]] internal slot of key and obtaining namedCurve and data.
+            return Err(dom_error("DataError", b"Invalid algorithm"));
+        };
+
+        // 3. Let result be data.
+        ExportKeyResult::Bytes(data)
+    }
+    // Otherwise:
+    else {
+        // throw a NotSupportedError.
+        // AD-HOC: The ECDH draft leaves result unset for unsupported formats.
+        return Err(dom_error("NotSupportedError", b"Invalid key format"));
+    };
+
+    // 4. Return result.
+    Ok(result)
+}
+
 fn copy_bytes(vm: &Vm, bytes: &[u8]) -> WebIdlResult<Vec<u8>> {
     let mut copy = Vec::new();
     if copy.try_reserve_exact(bytes.len()).is_err() {
@@ -8481,241 +8722,8 @@ impl AlgorithmMethods for Ecdsa {
     }
 
     // https://w3c.github.io/webcrypto/#ecdsa-operations-export-key
-    #[allow(
-        clippy::field_reassign_with_default,
-        reason = "the algorithm sets JWK members in separate steps"
-    )]
     fn export_key(&self, _: &CallContext, format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportKeyResult> {
-        // NB: This is a parameter to the function.
-        // 1. Let key be the CryptoKey to be exported.
-
-        // 2. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be accessed, then throw an OperationError.
-        // NB: The key handle is always accessible.
-
-        // 3. If format is "spki":
-        let result = if format == KeyFormat::Spki {
-            // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-            if key.key_type() != KeyType::Public {
-                return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
-            }
-
-            // 2. Let data be an instance of the SubjectPublicKeyInfo ASN.1 structure defined in [RFC5280] with the
-            //    following properties:
-            //    * Set the algorithm field to an AlgorithmIdentifier ASN.1 type with the following properties:
-            //       * Set the algorithm field to the OID id-ecPublicKey defined in [RFC5480].
-            //       * Set the parameters field to an instance of the ECParameters ASN.1 type defined in [RFC5480] as
-            //         follows:
-            //          If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256", "P-384" or
-            //          "P-521":
-            let algorithm = key.internal_algorithm();
-            let InternalAlgorithmData::Ec { named_curve, .. } = &*algorithm else {
-                unreachable!("the key has an EC algorithm")
-            };
-            let data = if ec_curve_from_name(named_curve).is_some() {
-                //    Let keyData be the byte sequence that represents the Elliptic Curve public key represented by the
-                //    [[handle]] internal slot of key according to the encoding rules specified in Section 2.2 of
-                //    [RFC5480] and using the uncompressed form. and keyData.
-                //    If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256":
-                //       Set parameters to the namedCurve choice with value equal to the object identifier secp256r1
-                //       defined in [RFC5480]
-                //    If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-384":
-                //       Set parameters to the namedCurve choice with value equal to the object identifier secp384r1
-                //       defined in [RFC5480]
-                //    If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-521":
-                //       Set parameters to the namedCurve choice with value equal to the object identifier secp521r1
-                //       defined in [RFC5480]
-                let maybe_data = libcrypto_rust::ec_export_der(key.handle()).map(Bytes::new);
-
-                let Ok(maybe_data) = maybe_data else {
-                    return Err(dom_error("DataError", b"Failed to encode public key"));
-                };
-
-                maybe_data
-            } else {
-                // Otherwise:
-                // FIXME: 1. Perform any key export steps defined by other applicable specifications, passing format and
-                //           the namedCurve attribute of the [[algorithm]] internal slot of key and obtaining
-                //           namedCurveOid and keyData.
-                // FIXME: 2. Set parameters to the namedCurve choice with value equal to the object identifier
-                //           namedCurveOid.
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            };
-
-            //    * Set the subjectPublicKey field to keyData.
-            // 3. Let result be the result of DER-encoding data.
-            ExportKeyResult::Bytes(data)
-        }
-        // 3. If format is "pkcs8":
-        else if format == KeyFormat::Pkcs8 {
-            // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
-            if key.key_type() != KeyType::Private {
-                return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
-            }
-
-            // 2. Let data be an instance of the PrivateKeyInfo ASN.1 structure defined in [RFC5208] with the following
-            //    properties:
-            //    * Set the version field to 0.
-            //    * Set the privateKeyAlgorithm field to a PrivateKeyAlgorithmIdentifier ASN.1 type with the following
-            //      properties:
-            //       * Set the algorithm field to the OID id-ecPublicKey defined in [RFC5480].
-            //       * Set the parameters field to an instance of the ECParameters ASN.1 type defined in [RFC5480] as
-            //         follows:
-            //          If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256", "P-384" or
-            //          "P-521":
-            let algorithm = key.internal_algorithm();
-            let InternalAlgorithmData::Ec { named_curve, .. } = &*algorithm else {
-                unreachable!("the key has an EC algorithm")
-            };
-            let data = if ec_curve_from_name(named_curve).is_some() {
-                //    Let keyData be the result of DER-encoding an instance of the ECPrivateKey structure defined in
-                //    Section 3 of [RFC5915] for the Elliptic Curve private key represented by the [[handle]] internal
-                //    slot of key and that conforms to the following:
-                //    * The parameters field is present, and is equivalent to the parameters field of the
-                //      privateKeyAlgorithm field of this PrivateKeyInfo ASN.1 structure.
-                //    * The publicKey field is present and represents the Elliptic Curve public key associated with the
-                //      Elliptic Curve private key represented by the [[handle]] internal slot of key.
-                //    If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256":
-                //       Set parameters to the namedCurve choice with value equal to the object identifier secp256r1
-                //       defined in [RFC5480]
-                //    If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-384":
-                //       Set parameters to the namedCurve choice with value equal to the object identifier secp384r1
-                //       defined in [RFC5480]
-                //    If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-521":
-                //       Set parameters to the namedCurve choice with value equal to the object identifier secp521r1
-                //       defined in [RFC5480]
-                let maybe_data = libcrypto_rust::ec_export_der(key.handle()).map(Bytes::new);
-
-                let Ok(maybe_data) = maybe_data else {
-                    return Err(dom_error("DataError", b"Failed to encode private key"));
-                };
-
-                maybe_data
-            } else {
-                // Otherwise:
-                // FIXME: 1. Perform any key export steps defined by other applicable specifications, passing format and
-                //           the namedCurve attribute of the [[algorithm]] internal slot of key and obtaining
-                //           namedCurveOid and keyData.
-                // FIXME: 2. Set parameters to the namedCurve choice with value equal to the object identifier
-                //           namedCurveOid.
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            };
-
-            // * Set the privateKey field to keyData.
-            // 3. Let result be the result of DER-encoding data.
-            ExportKeyResult::Bytes(data)
-        }
-        // 3. If format is "jwk":
-        else if format == KeyFormat::Jwk {
-            // 1. Let jwk be a new JsonWebKey dictionary.
-            let mut jwk = JsonWebKey::default();
-
-            // 2. Set the kty attribute of jwk to "EC".
-            jwk.kty = Some(Utf16String::from_ascii(b"EC"));
-
-            // 3. If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256", "P-384" or "P-521":
-            let algorithm = key.internal_algorithm();
-            let InternalAlgorithmData::Ec { named_curve, .. } = &*algorithm else {
-                unreachable!("the key has an EC algorithm")
-            };
-            if ec_curve_from_name(named_curve).is_some() {
-                // 1. If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256":
-                if *named_curve == Utf16String::from_ascii(b"P-256") {
-                    // Set the crv attribute of jwk to "P-256"
-                    jwk.crv = Some(Utf16String::from_ascii(b"P-256"));
-                }
-                // If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-384":
-                else if *named_curve == Utf16String::from_ascii(b"P-384") {
-                    // Set the crv attribute of jwk to "P-384"
-                    jwk.crv = Some(Utf16String::from_ascii(b"P-384"));
-                }
-                // If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-521":
-                else if *named_curve == Utf16String::from_ascii(b"P-521") {
-                    // Set the crv attribute of jwk to "P-521"
-                    jwk.crv = Some(Utf16String::from_ascii(b"P-521"));
-                }
-
-                // 2. Set the x attribute of jwk according to the definition in Section 6.2.1.2 of JSON Web Algorithms [JWA].
-                // 3. Set the y attribute of jwk according to the definition in Section 6.2.1.3 of JSON Web Algorithms [JWA].
-                // 2. Set the x attribute of jwk according to the definition in Section 6.2.1.2 of JSON Web Algorithms [JWA].
-                // 3. Set the y attribute of jwk according to the definition in Section 6.2.1.3 of JSON Web Algorithms [JWA].
-                let (x_bytes, y_bytes) = ec_export_public_coordinates(key)
-                    .map_err(|_| dom_error("DataError", b"Failed to encode public key"))?;
-                jwk.x = Some(base64_url_bytes_encode(x_bytes.as_slice()));
-                jwk.y = Some(base64_url_bytes_encode(y_bytes.as_slice()));
-
-                // 4. If the [[type]] internal slot of key is "private"
-                if key.key_type() == KeyType::Private {
-                    // Set the d attribute of jwk according to the definition in Section 6.2.2.1 of JSON Web Algorithms [JWA].
-                    let d_bytes = libcrypto_rust::ec_export_private_scalar(key.handle())
-                        .map(Bytes::new)
-                        .map_err(|_| dom_error("DataError", b"Failed to encode private key"))?;
-                    jwk.d = Some(base64_url_bytes_encode(d_bytes.as_slice()));
-                }
-            } else {
-                // 1. Perform any key export steps defined by other applicable specifications,
-                //    passing format and the namedCurve attribute of the [[algorithm]] internal slot
-                //    of key and obtaining namedCurve and a new value of jwk.
-                // 2. Set the crv attribute of jwk to namedCurve.
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            }
-
-            // 4. Set the key_ops attribute of jwk to the usages attribute of key.
-            jwk.key_ops = Some(
-                key.internal_usages()
-                    .iter()
-                    .map(|usage| Utf16String::from_ascii(KEY_USAGES[*usage as usize]))
-                    .collect(),
-            );
-
-            // 5. Set the ext attribute of jwk to the [[extractable]] internal slot of key.
-            jwk.ext = Some(key.is_extractable());
-
-            // 6. Let result be jwk.
-            ExportKeyResult::JsonWebKey(jwk)
-        }
-        // 3. If format is "raw":
-        // https://wicg.github.io/webcrypto-modern-algos/#subtlecrypto-interface-keyformat
-        // For all existing asymmetric algorithms in WebCrypto, "raw-public" acts as an alias of "raw".
-        else if format == KeyFormat::Raw || format == KeyFormat::RawPublic {
-            // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-            if key.key_type() != KeyType::Public {
-                return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
-            }
-
-            // 2. If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256", "P-384" or "P-521":
-            let algorithm = key.internal_algorithm();
-            let InternalAlgorithmData::Ec { named_curve, .. } = &*algorithm else {
-                unreachable!("the key has an EC algorithm")
-            };
-            let data = if ec_curve_from_name(named_curve).is_some() {
-                // 2. If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256", "P-384" or
-                //    "P-521":
-                //    Let data be a byte sequence representing the Elliptic Curve point Q represented by the [[handle]]
-                //    internal slot of key according to [SEC1] 2.3.3 using the uncompressed format.
-                let maybe_data = libcrypto_rust::ec_export_uncompressed(key.handle()).map(Bytes::new);
-
-                let Ok(maybe_data) = maybe_data else {
-                    return Err(dom_error("DataError", b"Failed to encode public key"));
-                };
-
-                maybe_data
-            } else {
-                // Perform any key export steps defined by other applicable specifications, passing format and
-                // the namedCurve attribute of the [[algorithm]] internal slot of key and obtaining namedCurve and data.
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            };
-
-            // 3. Let result be data.
-            ExportKeyResult::Bytes(data)
-        }
-        // Otherwise:
-        else {
-            // throw a NotSupportedError.
-            return Err(dom_error("NotSupportedError", b"Invalid key format"));
-        };
-
-        // 4. Return result.
-        Ok(result)
+        export_ec_key(format, key)
     }
 
     fn public_key_usages(&self) -> Option<Vec<KeyUsage>> {
@@ -9420,241 +9428,8 @@ impl AlgorithmMethods for Ecdh {
     }
 
     // https://w3c.github.io/webcrypto/#ecdh-operations-export-key
-    #[allow(
-        clippy::field_reassign_with_default,
-        reason = "the algorithm sets JWK members in separate steps"
-    )]
     fn export_key(&self, _: &CallContext, format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportKeyResult> {
-        // NB: This is a parameter to the function.
-        // 1. Let key be the CryptoKey to be exported.
-
-        // 2. If the underlying cryptographic key material represented by the [[handle]] internal slot of key cannot be accessed, then throw an OperationError.
-        // NB: The key handle is always accessible.
-
-        // 3. If format is "spki":
-        let result = if format == KeyFormat::Spki {
-            // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-            if key.key_type() != KeyType::Public {
-                return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
-            }
-
-            // 2. Let data be an instance of the SubjectPublicKeyInfo ASN.1 structure defined in [RFC5280] with the
-            //    following properties:
-            //    * Set the algorithm field to an AlgorithmIdentifier ASN.1 type with the following properties:
-            //       * Set the algorithm field to the OID id-ecPublicKey defined in [RFC5480].
-            //       * Set the parameters field to an instance of the ECParameters ASN.1 type defined in [RFC5480] as
-            //         follows:
-            //          If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256", "P-384" or
-            //          "P-521":
-            let algorithm = key.internal_algorithm();
-            let InternalAlgorithmData::Ec { named_curve, .. } = &*algorithm else {
-                unreachable!("the key has an EC algorithm")
-            };
-            let data = if ec_curve_from_name(named_curve).is_some() {
-                //    Let keyData be the byte sequence that represents the Elliptic Curve public key represented by the
-                //    [[handle]] internal slot of key according to the encoding rules specified in Section 2.3.3 of
-                //    [SEC1] and using the uncompressed form.
-                //    If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256":
-                //       Set parameters to the namedCurve choice with value equal to the object identifier secp256r1
-                //       defined in [RFC5480]
-                //    If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-384":
-                //       Set parameters to the namedCurve choice with value equal to the object identifier secp384r1
-                //       defined in [RFC5480]
-                //    If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-521":
-                //       Set parameters to the namedCurve choice with value equal to the object identifier secp521r1
-                //       defined in [RFC5480]
-                let maybe_data = libcrypto_rust::ec_export_der(key.handle()).map(Bytes::new);
-
-                let Ok(maybe_data) = maybe_data else {
-                    return Err(dom_error("DataError", b"Failed to encode public key"));
-                };
-
-                maybe_data
-            } else {
-                // Otherwise:
-                // FIXME: 1. Perform any key export steps defined by other applicable specifications, passing format and
-                //           the namedCurve attribute of the [[algorithm]] internal slot of key and obtaining
-                //           namedCurveOid and keyData.
-                // FIXME: 2. Set parameters to the namedCurve choice with value equal to the object identifier
-                //           namedCurveOid.
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            };
-
-            // * Set the subjectPublicKey field to keyData
-            // AD-HOC: The draft omits the result assignment for this DER format.
-            ExportKeyResult::Bytes(data)
-        }
-        // 3. If format is "pkcs8":
-        else if format == KeyFormat::Pkcs8 {
-            // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
-            if key.key_type() != KeyType::Private {
-                return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
-            }
-
-            // 2. Let data be an instance of the PrivateKeyInfo ASN.1 structure defined in [RFC5208] with the following
-            //    properties:
-            //    * Set the version field to 0.
-            //    * Set the privateKeyAlgorithm field to a PrivateKeyAlgorithmIdentifier ASN.1 type with the following
-            //      properties:
-            //       * Set the algorithm field to the OID id-ecPublicKey defined in [RFC5480].
-            //       * Set the parameters field to an instance of the ECParameters ASN.1 type defined in [RFC5480] as
-            //         follows:
-            //          If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256", "P-384" or
-            //          "P-521":
-            let algorithm = key.internal_algorithm();
-            let InternalAlgorithmData::Ec { named_curve, .. } = &*algorithm else {
-                unreachable!("the key has an EC algorithm")
-            };
-            let data = if ec_curve_from_name(named_curve).is_some() {
-                //    Let keyData be the result of DER-encoding an instance of the ECPrivateKey structure defined in
-                //    Section 3 of [RFC5915] for the Elliptic Curve private key represented by the [[handle]] internal
-                //    slot of key and that conforms to the following:
-                //    * The parameters field is present, and is equivalent to the parameters field of the
-                //      privateKeyAlgorithm field of this PrivateKeyInfo ASN.1 structure.
-                //    * The publicKey field is present and represents the Elliptic Curve public key associated with the
-                //      Elliptic Curve private key represented by the [[handle]] internal slot of key.
-                //    If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256":
-                //       Set parameters to the namedCurve choice with value equal to the object identifier secp256r1
-                //       defined in [RFC5480]
-                //    If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-384":
-                //       Set parameters to the namedCurve choice with value equal to the object identifier secp384r1
-                //       defined in [RFC5480]
-                //    If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-521":
-                //       Set parameters to the namedCurve choice with value equal to the object identifier secp521r1
-                //       defined in [RFC5480]
-                let maybe_data = libcrypto_rust::ec_export_der(key.handle()).map(Bytes::new);
-
-                let Ok(maybe_data) = maybe_data else {
-                    return Err(dom_error("DataError", b"Failed to encode private key"));
-                };
-
-                maybe_data
-            } else {
-                // Otherwise:
-                // FIXME: 1. Perform any key export steps defined by other applicable specifications, passing format and
-                //           the namedCurve attribute of the [[algorithm]] internal slot of key and obtaining
-                //           namedCurveOid and keyData.
-                // FIXME: 2. Set parameters to the namedCurve choice with value equal to the object identifier
-                //           namedCurveOid.
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            };
-
-            // * Set the privateKey field to keyData.
-            // AD-HOC: The draft omits the result assignment for this DER format.
-            ExportKeyResult::Bytes(data)
-        }
-        // 3. If format is "jwk":
-        else if format == KeyFormat::Jwk {
-            // 1. Let jwk be a new JsonWebKey dictionary.
-            let mut jwk = JsonWebKey::default();
-
-            // 2. Set the kty attribute of jwk to "EC".
-            jwk.kty = Some(Utf16String::from_ascii(b"EC"));
-
-            // 3. If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256", "P-384" or "P-521":
-            let algorithm = key.internal_algorithm();
-            let InternalAlgorithmData::Ec { named_curve, .. } = &*algorithm else {
-                unreachable!("the key has an EC algorithm")
-            };
-            if ec_curve_from_name(named_curve).is_some() {
-                // 1. If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256":
-                if *named_curve == Utf16String::from_ascii(b"P-256") {
-                    // Set the crv attribute of jwk to "P-256"
-                    jwk.crv = Some(Utf16String::from_ascii(b"P-256"));
-                }
-                // If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-384":
-                else if *named_curve == Utf16String::from_ascii(b"P-384") {
-                    // Set the crv attribute of jwk to "P-384"
-                    jwk.crv = Some(Utf16String::from_ascii(b"P-384"));
-                }
-                // If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-521":
-                else if *named_curve == Utf16String::from_ascii(b"P-521") {
-                    // Set the crv attribute of jwk to "P-521"
-                    jwk.crv = Some(Utf16String::from_ascii(b"P-521"));
-                }
-
-                // 2. Set the x attribute of jwk according to the definition in Section 6.2.1.2 of JSON Web Algorithms [JWA].
-                // 3. Set the y attribute of jwk according to the definition in Section 6.2.1.3 of JSON Web Algorithms [JWA].
-                // 2. Set the x attribute of jwk according to the definition in Section 6.2.1.2 of JSON Web Algorithms [JWA].
-                // 3. Set the y attribute of jwk according to the definition in Section 6.2.1.3 of JSON Web Algorithms [JWA].
-                let (x_bytes, y_bytes) = ec_export_public_coordinates(key)
-                    .map_err(|_| dom_error("DataError", b"Failed to encode public key"))?;
-                jwk.x = Some(base64_url_bytes_encode(x_bytes.as_slice()));
-                jwk.y = Some(base64_url_bytes_encode(y_bytes.as_slice()));
-
-                // 4. If the [[type]] internal slot of key is "private"
-                if key.key_type() == KeyType::Private {
-                    // Set the d attribute of jwk according to the definition in Section 6.2.2.1 of JSON Web Algorithms [JWA].
-                    let d_bytes = libcrypto_rust::ec_export_private_scalar(key.handle())
-                        .map(Bytes::new)
-                        .map_err(|_| dom_error("DataError", b"Failed to encode private key"))?;
-                    jwk.d = Some(base64_url_bytes_encode(d_bytes.as_slice()));
-                }
-            } else {
-                // 1. Perform any key export steps defined by other applicable specifications,
-                //    passing format and the namedCurve attribute of the [[algorithm]] internal slot
-                //    of key and obtaining namedCurve and a new value of jwk.
-                // 2. Set the crv attribute of jwk to namedCurve.
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            }
-
-            // 4. Set the key_ops attribute of jwk to the usages attribute of key.
-            jwk.key_ops = Some(
-                key.internal_usages()
-                    .iter()
-                    .map(|usage| Utf16String::from_ascii(KEY_USAGES[*usage as usize]))
-                    .collect(),
-            );
-
-            // 5. Set the ext attribute of jwk to the [[extractable]] internal slot of key.
-            jwk.ext = Some(key.is_extractable());
-
-            // 6. Let result be jwk.
-            ExportKeyResult::JsonWebKey(jwk)
-        }
-        // 3. If format is "raw":
-        // https://wicg.github.io/webcrypto-modern-algos/#subtlecrypto-interface-keyformat
-        // For all existing asymmetric algorithms in WebCrypto, "raw-public" acts as an alias of "raw".
-        else if format == KeyFormat::Raw || format == KeyFormat::RawPublic {
-            // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-            if key.key_type() != KeyType::Public {
-                return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
-            }
-
-            // 2. If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256", "P-384" or "P-521":
-            let algorithm = key.internal_algorithm();
-            let InternalAlgorithmData::Ec { named_curve, .. } = &*algorithm else {
-                unreachable!("the key has an EC algorithm")
-            };
-            let data = if ec_curve_from_name(named_curve).is_some() {
-                // 2. If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256", "P-384" or
-                //    "P-521":
-                //    Let data be the byte sequence that represents the Elliptic Curve public key represented by the
-                //    [[handle]] internal slot of key according to the encoding rules specified in Section 2.3.3 of
-                //    [SEC1] and using the uncompressed form.
-                let maybe_data = libcrypto_rust::ec_export_uncompressed(key.handle()).map(Bytes::new);
-
-                let Ok(maybe_data) = maybe_data else {
-                    return Err(dom_error("DataError", b"Failed to encode public key"));
-                };
-
-                maybe_data
-            } else {
-                // Perform any key export steps defined by other applicable specifications, passing format and
-                // the namedCurve attribute of the [[algorithm]] internal slot of key and obtaining namedCurve and data.
-                return Err(dom_error("DataError", b"Invalid algorithm"));
-            };
-
-            // 3. Let result be data.
-            ExportKeyResult::Bytes(data)
-        }
-        // AD-HOC: The specification leaves result unset for unsupported formats.
-        else {
-            return Err(dom_error("NotSupportedError", b"Invalid key format"));
-        };
-
-        // 4. Return result.
-        Ok(result)
+        export_ec_key(format, key)
     }
 
     fn public_key_usages(&self) -> Option<Vec<KeyUsage>> {
