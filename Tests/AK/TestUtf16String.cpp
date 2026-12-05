@@ -1416,6 +1416,14 @@ TEST_CASE(latin1_storage_for_text_up_to_u00ff)
     EXPECT(Utf16String::from_utf16(Utf16String::from_utf8("éabcdefghij"sv).substring_view(1)).has_long_ascii_storage());
 }
 
+TEST_CASE(formatting_non_ascii_literal_text)
+{
+    EXPECT_EQ(Utf16String::formatted("Download {} to Translate{}…", "Dutch"sv, " to English"sv), u"Download Dutch to Translate to English…"sv);
+    EXPECT_EQ(Utf16String::formatted("Grüße aus {}!", "Köln"sv), u"Grüße aus Köln!"sv);
+    EXPECT_EQ(Utf16String::formatted("😀 {{{}}} 🍕", 1), u"😀 {1} 🍕"sv);
+    EXPECT_EQ(Utf16String::formatted("é{{é}}é"), u"é{é}é"sv);
+}
+
 TEST_CASE(formatting_latin1_storage)
 {
     auto string = Utf16String::from_utf8("Grüße aus Köln"sv);
