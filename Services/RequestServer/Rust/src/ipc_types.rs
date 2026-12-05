@@ -113,12 +113,7 @@ pub fn file_to_send(file: std::fs::File) -> File {
     #[cfg(unix)]
     return File(file.into());
     #[cfg(windows)]
-    {
-        use libipc_rust::transport_windows::{DescriptorKind, OwnedDescriptor};
-        use std::os::windows::io::IntoRawHandle;
-        // SAFETY: The file hands over what it owns, which is a handle.
-        File(unsafe { OwnedDescriptor::from_raw(file.into_raw_handle() as isize as i32, DescriptorKind::Handle) })
-    }
+    File(std::os::windows::io::OwnedHandle::from(file).into())
 }
 
 /// `IPC::TransportHandle`: one end of a connection, along with any bytes of an incomplete message that its previous

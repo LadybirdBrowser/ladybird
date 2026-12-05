@@ -88,19 +88,20 @@ mod entry {
     /// Takes over the connection to the UI process, which is an inherited pipe.
     #[cfg(windows)]
     fn take_over_transport(_: &str) -> Result<Transport, String> {
-        use libipc_rust::transport_windows::{DescriptorKind, OwnedDescriptor};
+        use libipc_rust::transport_windows::OwnedDescriptor;
+        use std::os::windows::io::{FromRawHandle, OwnedHandle, RawHandle};
 
         unsafe extern "C" {
-            fn ipc_windows_take_over_startup_descriptor(descriptor: *mut i32) -> bool;
+            fn ipc_windows_take_over_startup_descriptor(handle: *mut RawHandle) -> bool;
         }
 
-        let mut descriptor = -1;
-        // SAFETY: The call writes the descriptor that the UI process handed over to the place that it is given.
-        if !unsafe { ipc_windows_take_over_startup_descriptor(&raw mut descriptor) } {
+        let mut handle: RawHandle = std::ptr::null_mut();
+        // SAFETY: The call writes the handle that the UI process handed over to the place that it is given.
+        if !unsafe { ipc_windows_take_over_startup_descriptor(&raw mut handle) } {
             return Err("the UI process handed this process no transport".to_owned());
         }
         // SAFETY: The UI process gave this process its end of a pipe, which nothing else here owns.
-        let descriptor = unsafe { OwnedDescriptor::from_raw(descriptor, DescriptorKind::OverlappedHandle) };
+        let descriptor = OwnedDescriptor::from_overlapped_handle(unsafe { OwnedHandle::from_raw_handle(handle) });
         Transport::new(descriptor).map_err(|error| format!("could not start the transport: {error}"))
     }
 
