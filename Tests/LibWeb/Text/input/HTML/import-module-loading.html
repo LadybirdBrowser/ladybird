@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<script type="importmap">{ "imports": { "mapped": "data:text/javascript,export default 'mapped';" } }</script>
+<script src="../include.js"></script>
+<button id="button" onclick="window.handlerImport = import('mapped')"></button>
+<script>
+    function normalize(s) {
+        return String(s).replace(/blob:[^ "')]*/g, "BLOB");
+    }
+    async function settle(promise) {
+        try {
+            const namespace = await promise;
+            return `fulfilled ${Object.keys(namespace).join(",")} ${JSON.stringify(namespace.default)}`;
+        } catch (e) {
+            return `rejected ${e.constructor === window[e.name] ? "this realm's" : "another realm's"} ${e.name}: ${normalize(e.message)}`;
+        }
+    }
+    const blobURL = (text, type = "text/javascript") => URL.createObjectURL(new Blob([text], { type }));
+
+    asyncTest(async done => {
+        println(`mapped: ${await settle(import("mapped"))}`);
+        println(`json: ${await settle(import("data:application/json,[1]", { with: { type: "json" } }))}`);
+        println(`json without a type: ${await settle(import("data:application/json,[1]"))}`);
+        println(`javascript with the json type: ${await settle(import("data:text/javascript,export default 1", { with: { type: "json" } }))}`);
+        println(`css: ${await settle(import("data:text/css,p{}", { with: { type: "css" } }))}`);
+        println(`unsupported type: ${await settle(import("data:text/javascript,1", { with: { type: "foo" } }))}`);
+        println(`unsupported attribute: ${await settle(import("mapped", { with: { foo: "bar" } }))}`);
+        println(`options not an object: ${await settle(import("mapped", 1))}`);
+        println(`attribute not a string: ${await settle(import("mapped", { with: { type: 1 } }))}`);
+        println(`bare specifier: ${await settle(import("bare"))}`);
+        println(`not found: ${await settle(import("./import-module-loading-missing.js"))}`);
+        println(`throws: ${await settle(import("data:text/javascript,throw new Error('evaluation')"))}`);
+        println(`syntax error: ${await settle(import("data:text/javascript,let = ;"))}`);
+        println(`top-level await: ${await settle(import("data:text/javascript,await 0; export default 'awaited'"))}`);
+        println(`wrong MIME type: ${await settle(import(blobURL("export default 1", "text/plain")))}`);
+        println(`same namespace: ${(await import("mapped")) === (await import("mapped"))}`);
+        const specifier = "data:text/javascript,throw new Error('once')";
+        const errors = [];
+        for (let i = 0; i < 2; ++i) {
+            try {
+                await import(specifier);
+            } catch (e) {
+                errors.push(e);
+            }
+        }
+        println(`same error: ${errors[0] === errors[1]}`);
+        println(`from eval: ${await settle(eval("import('mapped')"))}`);
+        println(`from a function: ${await settle(new Function("return import('mapped')")())}`);
+        setTimeout("window.timeoutImport = import('mapped')");
+        await new Promise(resolve => setTimeout(resolve, 0));
+        println(`from a timeout string: ${await settle(window.timeoutImport)}`);
+        document.getElementById("button").click();
+        println(`from an event handler attribute: ${await settle(window.handlerImport)}`);
+        println(`from a module: ${await settle((await import(blobURL("export const p = import('mapped');"))).p)}`);
+        println(`relative from a blob module: ${await settle((await import(blobURL("export const p = import('./relative.js');"))).p)}`);
+        println(`in a worker: ${await new Promise(resolve => {
+            const worker = new Worker(blobURL("import('data:text/javascript,export default 5').then(m => postMessage('fulfilled ' + m.default), e => postMessage('rejected ' + e.name));"));
+            worker.onmessage = e => resolve(e.data);
+        })}`);
+        done();
+    });
+</script>

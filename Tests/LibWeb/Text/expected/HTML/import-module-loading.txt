@@ -1,0 +1,24 @@
+mapped: fulfilled default "mapped"
+json: fulfilled default [1]
+json without a type: rejected this realm's TypeError: Loading imported module 'data:application/json,[1]' failed.
+javascript with the json type: rejected this realm's TypeError: Loading imported module 'data:text/javascript,export default 1' failed.
+css: fulfilled default {}
+unsupported type: rejected this realm's TypeError: Loading imported module 'data:text/javascript,1' failed.
+unsupported attribute: rejected this realm's TypeError: Every import attribute is not supported
+options not an object: rejected this realm's TypeError: options is not an object
+attribute not a string: rejected this realm's TypeError: Import attribute value is not an object
+bare specifier: rejected this realm's TypeError: Failed to resolve non relative module specifier 'bare' from an import map.
+not found: rejected this realm's TypeError: Loading imported module './import-module-loading-missing.js' failed.
+throws: rejected this realm's Error: evaluation
+syntax error: rejected this realm's SyntaxError: Identifier must not be a reserved word in strict mode (line: 1, column: 1)
+top-level await: fulfilled default "awaited"
+wrong MIME type: rejected this realm's TypeError: Loading imported module 'BLOB' failed.
+same namespace: true
+same error: true
+from eval: fulfilled default "mapped"
+from a function: fulfilled default "mapped"
+from a timeout string: fulfilled default "mapped"
+from an event handler attribute: fulfilled default "mapped"
+from a module: fulfilled default "mapped"
+relative from a blob module: rejected this realm's TypeError: Failed to resolve non relative module specifier './relative.js' from an import map.
+in a worker: fulfilled 5
