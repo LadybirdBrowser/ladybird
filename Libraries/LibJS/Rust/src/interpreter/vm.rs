@@ -446,7 +446,7 @@ pub type HostResizeArrayBuffer = fn(&Vm, &ArrayBuffer, usize) -> ThrowCompletion
 pub type HostGrowSharedArrayBuffer = fn(&Vm, &ArrayBuffer, usize) -> ThrowCompletionOr<HandledByHost>;
 
 // 25.1.3.8 HostResizeArrayBuffer ( buffer, newByteLength ), https://tc39.es/ecma262/#sec-hostresizearraybuffer
-pub(crate) fn default_host_resize_array_buffer(
+pub fn default_host_resize_array_buffer(
     vm: &Vm,
     buffer: &ArrayBuffer,
     new_byte_length: usize,
@@ -475,11 +475,7 @@ pub(crate) fn default_host_resize_array_buffer(
 
 // 25.2.2.4 HostGrowSharedArrayBuffer ( buffer, newByteLength ), https://tc39.es/ecma262/#sec-hostgrowsharedarraybuffer
 #[allow(clippy::unnecessary_wraps, reason = "the hook's type lets other hosts throw")]
-pub(crate) fn default_host_grow_shared_array_buffer(
-    _: &Vm,
-    _: &ArrayBuffer,
-    _: usize,
-) -> ThrowCompletionOr<HandledByHost> {
+pub fn default_host_grow_shared_array_buffer(_: &Vm, _: &ArrayBuffer, _: usize) -> ThrowCompletionOr<HandledByHost> {
     // The host-defined abstract operation HostGrowSharedArrayBuffer takes arguments buffer (a SharedArrayBuffer)
     // and newByteLength (a non-negative integer) and returns either a normal completion containing either handled
     // or unhandled, or a throw completion. It gives the host an opportunity to perform implementation-defined
