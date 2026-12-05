@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame"></iframe>
+<script>
+    function realmOf(error, frameWindow) {
+        if (error instanceof frameWindow.Object)
+            return "frame";
+        if (error instanceof Object)
+            return "main";
+        return "other";
+    }
+
+    function check(label, frameWindow, steps) {
+        try {
+            const result = steps();
+            println(`${label}: returned ${result}`);
+        } catch (error) {
+            println(`${label}: ${error.name}: ${error.message} (${realmOf(error, frameWindow)} realm)`);
+        }
+    }
+
+    function fromSandboxedFrame(script) {
+        return new Promise(resolve => {
+            const frame = document.createElement("iframe");
+            frame.sandbox = "allow-scripts";
+            frame.srcdoc = `<script>${script}<\/script>`;
+            window.addEventListener("message", function listener(event) {
+                if (event.source !== frame.contentWindow)
+                    return;
+                window.removeEventListener("message", listener);
+                frame.remove();
+                resolve(event.data);
+            });
+            document.body.append(frame);
+        });
+    }
+
+    function fromWorker(script) {
+        return new Promise(resolve => {
+            const worker = new Worker(URL.createObjectURL(new Blob([script], { type: "text/javascript" })));
+            worker.onmessage = event => {
+                if (typeof event.data !== "string")
+                    return;
+                worker.terminate();
+                resolve(event.data);
+            };
+        });
+    }
+
+    promiseTest(async () => {
+        const frameWindow = document.getElementById("frame").contentWindow;
+        const frameDocument = frameWindow.document;
+
+        check("frame open() with an invalid URL", frameWindow, () => frameWindow.open("http://["));
+        check("main open() on the frame with an invalid URL", frameWindow, () => window.open.call(frameWindow, "http://["));
+        check("frame document.open() with an invalid URL", frameWindow, () => frameDocument.open("http://[", "", ""));
+        check("document.open() of a document without a browsing context", frameWindow, () => document.implementation.createHTMLDocument().open("about:blank", "", ""));
+
+        println(`frame defaultView is its WindowProxy: ${frameDocument.defaultView === frameWindow}`);
+        println(`defaultView without a browsing context: ${document.implementation.createHTMLDocument().defaultView}`);
+
+        frameWindow.opener = 5;
+        const descriptor = Object.getOwnPropertyDescriptor(frameWindow, "opener");
+        println(`opener set to 5: ${descriptor.value} writable=${descriptor.writable} enumerable=${descriptor.enumerable} configurable=${descriptor.configurable}`);
+        frameWindow.opener = null;
+        println(`opener set to null: ${frameWindow.opener}`);
+
+        println(`localStorage of a sandboxed frame: ${await fromSandboxedFrame(`
+            try { localStorage; parent.postMessage("no exception", "*"); }
+            catch (error) { parent.postMessage(\`\${error.name}: \${error.message} (\${error instanceof DOMException ? "own" : "other"} realm)\`, "*"); }
+        `)}`);
+        println(`sessionStorage of a sandboxed frame: ${await fromSandboxedFrame(`
+            try { sessionStorage; parent.postMessage("no exception", "*"); }
+            catch (error) { parent.postMessage(\`\${error.name}: \${error.message} (\${error instanceof DOMException ? "own" : "other"} realm)\`, "*"); }
+        `)}`);
+
+        const canvas = new frameWindow.OffscreenCanvas(3, 4);
+        canvas.getContext("2d");
+        check("frame structuredClone() transferring an OffscreenCanvas with a context", frameWindow, () => frameWindow.structuredClone(canvas, { transfer: [canvas] }));
+        check("main structuredClone() transferring an OffscreenCanvas with a context", frameWindow, () => structuredClone(canvas, { transfer: [canvas] }));
+        const transferable = new OffscreenCanvas(3, 4);
+        const transferred = frameWindow.structuredClone(transferable, { transfer: [transferable] });
+        println(`transferred OffscreenCanvas: ${transferred.width}x${transferred.height}, frame realm ${transferred instanceof frameWindow.OffscreenCanvas}, source ${transferable.width}x${transferable.height}`);
+        check("transferring it again", frameWindow, () => structuredClone(transferable, { transfer: [transferable] }));
+
+        const bitmap = await createImageBitmap(new ImageData(2, 1));
+        const clone = frameWindow.structuredClone(bitmap);
+        println(`cloned ImageBitmap: ${clone.width}x${clone.height}, frame realm ${clone instanceof frameWindow.ImageBitmap}`);
+        const moved = frameWindow.structuredClone(bitmap, { transfer: [bitmap] });
+        println(`transferred ImageBitmap: ${moved.width}x${moved.height}, frame realm ${moved instanceof frameWindow.ImageBitmap}, source ${bitmap.width}x${bitmap.height}`);
+
+        println(`worker postMessage(): ${await fromWorker(`
+            const results = [];
+            function attempt(label, steps) {
+                try { steps(); results.push(\`\${label}: no exception\`); }
+                catch (error) { results.push(\`\${label}: \${error.name}: \${error.message} (\${error instanceof DOMException ? "own" : "other"} realm)\`); }
+            }
+            attempt("a function", () => postMessage(() => {}));
+            const buffer = new ArrayBuffer(1);
+            attempt("a buffer transferred twice", () => postMessage(buffer, [buffer, buffer]));
+            attempt("a buffer in the options", () => postMessage(buffer, { transfer: [buffer] }));
+            attempt("a detached buffer", () => postMessage(buffer, [buffer]));
+            postMessage(results.join(", "));
+        `)}`);
+    });
+</script>
