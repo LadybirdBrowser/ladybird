@@ -2458,36 +2458,35 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
     VERIFY(active_window());
     auto& realm = active_window()->principal_realm();
 
-    // 1. Let urlString be the result of running the URL serializer on url.
+    // 1. Let encodedScriptSource be the result of running the URL serializer on url with exclude scheme set to true.
+    // NB: LibURL has no exclude scheme option, so this removes the leading "javascript:" from the serialization.
     auto url_string = url.serialize();
-
-    // 2. Let encodedScriptSource be the result of removing the leading "javascript:" from urlString.
     auto encoded_script_source = url_string.bytes_as_string_view().substring_view(11);
 
-    // 3. Let scriptSource be the UTF-8 decoding of the percent-decoding of encodedScriptSource.
+    // 2. Let scriptSource be the UTF-8 decoding of the percent-decoding of encodedScriptSource.
     auto percent_decoded_script_source = URL::percent_decode(encoded_script_source);
     auto script_source = Utf16String::from_utf8_with_replacement_character(percent_decoded_script_source.view());
 
-    // 4. Let settings be targetNavigable's active document's relevant settings object.
+    // 3. Let settings be targetNavigable's active document's relevant settings object.
     auto& settings = active_document()->relevant_settings_object();
 
-    // 5. Let baseURL be settings's API base URL.
+    // 4. Let baseURL be settings's API base URL.
     auto base_url = settings.api_base_url();
 
-    // 6. Let script be the result of creating a classic script given scriptSource, settings, baseURL, and the default classic script fetch options.
+    // 5. Let script be the result of creating a classic script given scriptSource, settings, baseURL, and the default classic script fetch options.
     auto script = HTML::ClassicScript::create("(javascript url)", script_source, settings, base_url);
 
-    // 7. Let evaluationStatus be the result of running the classic script script.
+    // 6. Let evaluationStatus be the result of running the classic script script.
     auto evaluation_status = script->run();
 
-    // 8. Let result be null.
+    // 7. Let result be null.
     Optional<Utf16View> result;
 
-    // 9. If evaluationStatus is a normal completion, and evaluationStatus.[[Value]] is a String, then set result to evaluationStatus.[[Value]].
+    // 8. If evaluationStatus is a normal completion, and evaluationStatus.[[Value]] is a String, then set result to evaluationStatus.[[Value]].
     if (evaluation_status.type() == JS::Completion::Type::Normal && evaluation_status.value().is_string()) {
         result = evaluation_status.value().as_string().utf16_string_view();
     } else {
-        // 10. Otherwise, return null.
+        // 9. Otherwise, return null.
         return nullptr;
     }
 
@@ -2497,7 +2496,7 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
     if (!ongoing_navigation().has<Empty>())
         return nullptr;
 
-    // 11. Let response be a new response with
+    // 10. Let response be a new response with
     //     URL: targetNavigable's active document's URL
     //     header list: «(`Content-Type`, `text/html;charset=utf-8`)»
     //     body: the UTF-8 encoding of result, as a body
@@ -2507,26 +2506,26 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
     response->header_list()->append({ "Content-Type"sv, "text/html;charset=utf-8"sv });
     response->set_body(Fetch::Infrastructure::byte_sequence_as_response_body(result_utf8.bytes()));
 
-    // 12. Let policyContainer be targetNavigable's active document's policy container.
+    // 11. Let policyContainer be targetNavigable's active document's policy container.
     auto const& policy_container = active_document()->policy_container();
 
     // AD-HOC: Get the target snapshot params. This is missing from the spec, see https://github.com/whatwg/html/issues/12563
     auto target_snapshot_params = snapshot_target_snapshot_params(*this);
 
-    // 13. Let finalSandboxFlags be policyContainer's CSP list's CSP-derived sandboxing flags.
+    // 12. Let finalSandboxFlags be policyContainer's CSP list's CSP-derived sandboxing flags.
     // AD-HOC: Include targetSnapshotParams's sandboxing flags, as every other navigation does.
     auto final_sandbox_flags = target_snapshot_params.sandboxing_flags | policy_container->csp_list.csp_derived_sandboxing_flags();
 
-    // 14. Let coop be targetNavigable's active document's opener policy.
+    // 13. Let coop be targetNavigable's active document's opener policy.
     auto const& coop = active_document()->opener_policy();
 
-    // 15. Let coopEnforcementResult be a new opener policy enforcement result with
+    // 14. Let coopEnforcementResult be a new opener policy enforcement result with
     //     url: url
     //     origin: newDocumentOrigin
     //     opener policy: coop
     // NB: This navigation stays in the active browsing context. The Hub records the result for its canonical document.
 
-    // 16. Let navigationParams be a new navigation params, with
+    // 15. Let navigationParams be a new navigation params, with
     //     id: navigationId
     //     navigable: targetNavigable
     //     request: null
@@ -2590,7 +2589,7 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
     if (reuse_window)
         navigation_params->window_to_reuse = active_window();
 
-    // 17. Return the result of loading an HTML document given navigationParams.
+    // 16. Return the result of loading an HTML document given navigationParams.
     return load_document(navigation_params, DocumentLoadingAlgorithm::HTML, MimeSniff::MimeType::create("text"_string, "html"_string));
 }
 
