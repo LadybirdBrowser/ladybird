@@ -18,7 +18,7 @@ use crate::gamepad::navigator_gamepad::{
 ///
 /// # Safety
 ///
-/// The pointers must be the live VM, a live Window and a description that the caller lends for the call.
+/// The pointers must be a live Window and a description that the caller lends for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_gamepad_handle_gamepad_connected(
     window: &LentCppCell<cpp_class::Window>,
@@ -34,7 +34,7 @@ pub unsafe extern "C" fn web_rust_gamepad_handle_gamepad_connected(
 ///
 /// # Safety
 ///
-/// The pointers must be the live VM, a live Window and a state that the caller lends for the call.
+/// The pointers must be a live Window and a state that the caller lends for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_gamepad_handle_gamepad_updated(
     window: &LentCppCell<cpp_class::Window>,

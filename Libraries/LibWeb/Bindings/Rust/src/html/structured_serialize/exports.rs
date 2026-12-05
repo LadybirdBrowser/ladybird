@@ -66,7 +66,7 @@ fn structured_serialize_in_current_realm<'vm>(
 ///
 /// # Safety
 ///
-/// The pointers must be the VM and a record that C++ lends. The value must be live.
+/// The pointer must be a record that C++ lends. The value must be live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_structured_serialize(
     value: Value,
@@ -94,7 +94,7 @@ pub unsafe extern "C" fn web_rust_structured_serialize(
 ///
 /// # Safety
 ///
-/// The pointers must be the VM and a record that C++ lends. The value must be live.
+/// The pointer must be a record that C++ lends. The value must be live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_structured_serialize_for_storage(
     value: Value,
@@ -121,7 +121,7 @@ pub unsafe extern "C" fn web_rust_structured_serialize_for_storage(
 ///
 /// # Safety
 ///
-/// The pointers must be the VM, a live realm, and a record that C++ lends.
+/// The pointers must be a live realm and a record that C++ lends.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_structured_deserialize(
     target_realm: Gc<Realm>,
@@ -158,7 +158,7 @@ pub extern "C" fn web_rust_structured_deserialize_for_storage(
 ///
 /// # Safety
 ///
-/// The pointers must be the VM, a live realm, and `count` live objects. The value must be live.
+/// The pointers must be a live realm and `count` live objects. The value must be live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_structured_serialize_with_transfer(
     realm: Gc<Realm>,
@@ -192,7 +192,7 @@ pub unsafe extern "C" fn web_rust_structured_serialize_with_transfer(
 ///
 /// # Safety
 ///
-/// The pointers must be the VM, a live realm, and a record and a list that C++ lends.
+/// The pointers must be a live realm, and a record and a list that C++ lends.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_structured_deserialize_with_transfer(
     target_realm: Gc<Realm>,
