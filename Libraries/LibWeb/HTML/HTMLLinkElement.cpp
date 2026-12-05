@@ -56,9 +56,13 @@ namespace Web::HTML {
 static_assert(sizeof(HTMLLinkElement) == 448);
 #endif
 
+// https://html.spec.whatwg.org/multipage/images.html#select-an-image-source-from-a-source-set
 static double device_pixel_ratio_of(EnvironmentSettingsObject& environment)
 {
-    if (auto const* window = window_from_global_object(environment.global_object()))
+    // 5. Let devicePixelRatio be 1.0.
+    // 6. If document is fully active, then set devicePixelRatio to the result of determining the device pixel ratio for
+    //    document.
+    if (auto const* window = window_from_global_object(environment.global_object()); window && window->associated_document().is_fully_active())
         return window->device_pixel_ratio();
     return 1.0;
 }
@@ -924,8 +928,12 @@ void HTMLLinkElement::preload(LinkProcessingOptions& options, GC::Ptr<GC::Functi
     if (!type_matches_destination(options.type, options.destination))
         return;
 
-    // 2. If options's destination is "image" and options's source set is not null, then set options's href to the
-    //    result of selecting an image source from options's source set.
+    // 2. If options's destination is "image" and options's source set is not null:
+    //    1. Assert: options's document is not null.
+    //    2. Let selected be the result of selecting an image source from a source set given options's source set and
+    //       options's document.
+    //    3. If selected is null, then return.
+    //    4. Set options's href to selected[0].
     // NB: A link with neither an href nor an imagesrcset has an empty source set, with no image source to select.
     if (options.destination == Fetch::Infrastructure::Request::Destination::Image && options.image_source_from_source_set.has_value())
         options.href = *options.image_source_from_source_set;

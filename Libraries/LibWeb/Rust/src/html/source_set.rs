@@ -474,8 +474,8 @@ impl SourceSet {
         }
     }
 
-    /// The URL and pixel density of the image source that selecting an image source from the source set gives, where
-    /// it is not empty.
+    /// The URL and pixel density of the image source that selecting an image source from the source set gives, for a
+    /// device pixel ratio of `device_pixel_ratio`.
     /// https://html.spec.whatwg.org/multipage/images.html#select-an-image-source-from-a-source-set
     fn select_an_image_source(&self, device_pixel_ratio: f64) -> Option<(ak::Utf16String, f64)> {
         let pixel_density = |source: &ImageSource| match source.descriptor {
@@ -483,31 +483,51 @@ impl SourceSet {
             _ => unreachable!("the source densities of a source set are normalized"),
         };
 
-        // 1. If an entry b in sourceSet has the same associated pixel density descriptor as an earlier entry a in
-        //    sourceSet, then remove entry b. Repeat this step until none of the entries in sourceSet have the same
-        //    associated pixel density descriptor as an earlier entry.
-        let mut unique_pixel_density_sources = ImageSources::new();
-        for source in &self.sources {
-            let density = pixel_density(source).to_bits();
-            if !unique_pixel_density_sources
+        // 1. If sourceSet is empty, then return null.
+        if self.sources.is_empty() {
+            return None;
+        }
+
+        // 2. Let candidates be a new list.
+        let mut candidates = ImageSources::new();
+
+        // 3. For each image source entry of sourceSet:
+        for entry in &self.sources {
+            // 1. If candidates does not contain an image source whose associated pixel density is equal to entry's
+            //    associated pixel density, then append entry to candidates.
+            let density = pixel_density(entry).to_bits();
+            if !candidates
                 .iter()
-                .any(|unique| pixel_density(unique).to_bits() == density)
+                .any(|candidate| pixel_density(candidate).to_bits() == density)
             {
-                unique_pixel_density_sources.push(*source);
+                candidates.push(*entry);
             }
         }
 
-        // 2. In an implementation-defined manner, choose one image source from sourceSet. Let selectedSource be this
-        //    choice.
-        //    NB: Match other engines by selecting the lowest density that is at least the display's device pixel ratio,
-        //        otherwise the greatest density available.
-        // 3. Return selectedSource and its associated pixel density.
-        unique_pixel_density_sources.sort_by(|a, b| pixel_density(a).total_cmp(&pixel_density(b)));
-        let selected = unique_pixel_density_sources
+        // 4. Set candidates to the result of sorting candidates in ascending order, with a being less than b if a's
+        //    associated pixel density is less than b's associated pixel density.
+        candidates.sort_by(|a, b| pixel_density(a).total_cmp(&pixel_density(b)));
+
+        // 5. Let devicePixelRatio be 1.0.
+        // 6. If document is fully active, then set devicePixelRatio to the result of determining the device pixel ratio
+        //    for document.
+        // NB: The caller passes devicePixelRatio.
+
+        // 7. Let selectedSource be the first image source in candidates whose associated pixel density is greater than or
+        //    equal to devicePixelRatio, if there is one; otherwise the last image source in candidates.
+        let selected_source = candidates
             .iter()
-            .find(|source| pixel_density(source) >= device_pixel_ratio)
-            .or(unique_pixel_density_sources.last())?;
-        Some((self.url(selected), pixel_density(selected)))
+            .find(|candidate| pixel_density(candidate) >= device_pixel_ratio)
+            .or(candidates.last())
+            .expect("candidates is not empty");
+
+        // 8. If candidates contains an image source whose associated pixel density is greater than selectedSource's
+        //    associated pixel density and whose image data is already available without a network request (for
+        //    example, in document's list of available images, in an in-memory cache, or via a data: URL), then the user
+        //    agent may set selectedSource to one such image source.
+
+        // 9. Return (selectedSource's URL, selectedSource's associated pixel density).
+        Some((self.url(selected_source), pixel_density(selected_source)))
     }
 }
 
@@ -731,8 +751,7 @@ pub(crate) fn select_an_image_source(
     // 1. Update the source set for el.
     let source_set = update_the_source_set(main_thread, element);
 
-    // 2. If el's source set is empty, return null as the URL and undefined as the pixel density.
-    // 3. Return the result of selecting an image from el's source set.
+    // 2. Return the result of selecting an image source from a source set given el's source set and el's node document.
     source_set.select_an_image_source(device_pixel_ratio)
 }
 
@@ -773,8 +792,7 @@ pub unsafe extern "C" fn rust_html_select_an_image_source(
     // 1. Update the source set for el.
     let source_set = update_the_source_set(&mut main_thread, element);
 
-    // 2. If el's source set is empty, return null as the URL and undefined as the pixel density.
-    // 3. Return the result of selecting an image from el's source set.
+    // 2. Return the result of selecting an image source from a source set given el's source set and el's node document.
     write_selected_image_source(&source_set, device_pixel_ratio, url, pixel_density)
 }
 
