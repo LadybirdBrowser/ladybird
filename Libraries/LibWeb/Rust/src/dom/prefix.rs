@@ -26,7 +26,6 @@
 //! | WrappablePrefix | cell_header | GC::Cell's identity hash state, State and CellKind | the GC API crate |
 //! | WrappablePrefix | preservation_flags | GC::Cell's embedder flags, which Bindings::GCAllocatedWrappable keeps its wrapper preservation flags in, and DOM::EventTarget whether it is an event target that is no node | wrapper preservation in Rust |
 //! | WrappablePrefix | main_world_wrapper | Bindings::Wrappable::m_main_world_wrapper, a GC::Weak<JS::HostObject> | the GC API crate's weak references |
-//! | ElementPrefix | aria_mixin_vtable | the vtable pointer of DOM::Element's ARIA::ARIAMixin base | ARIAMixin without virtual functions |
 //! | ElementPrefix | animatable_vtable | the vtable pointer of DOM::Element's Animations::Animatable base | Animatable without virtual functions |
 //! | ElementPrefix | animations | Animations::Animatable::m_animations, a pointer to the element's animations in Rust | the animations kept in a typed field |
 //! | ElementPrefix | inline_declarations | DOM::Element::m_inline_declarations, a pointer to the style attribute's declarations | the declarations kept in a typed field |
@@ -285,7 +284,6 @@ pub struct DocumentPrefix {
 #[repr(C)]
 pub struct ElementPrefix {
     pub(super) parent_node: ParentNodePrefix,
-    aria_mixin_vtable: OpaqueCxx<u64, 1>,
     animatable_vtable: OpaqueCxx<u64, 1>,
     animations: OpaqueCxx<u64, 1>,
     pub(super) core: ElementCore,
@@ -407,18 +405,11 @@ pub(crate) const CONTENT_EDITABLE_STATE_INHERIT: u8 = 3;
 
 impl ElementPrefix {
     /// The prefix of a new element that starts with `parent_node` and has the core `core`, as the constructor of
-    /// DOM::Element makes it, whose ARIA::ARIAMixin and Animations::Animatable bases C++ gives the vtable pointers
-    /// `aria_mixin_vtable` and `animatable_vtable`.
+    /// DOM::Element makes it, whose Animations::Animatable base C++ gives the vtable pointer `animatable_vtable`.
     #[inline(always)]
-    pub(super) fn new(
-        parent_node: ParentNodePrefix,
-        aria_mixin_vtable: u64,
-        animatable_vtable: u64,
-        core: ElementCore,
-    ) -> Self {
+    pub(super) fn new(parent_node: ParentNodePrefix, animatable_vtable: u64, core: ElementCore) -> Self {
         Self {
             parent_node,
-            aria_mixin_vtable: OpaqueCxx::new([aria_mixin_vtable]),
             animatable_vtable: OpaqueCxx::new([animatable_vtable]),
             // NB: Null pointers, an empty CSS::InstalledStyle, generations of 0, an empty Vector, clear flags, a null
             //     GC::Member and an empty Optional, as DOM::Element's default member initializers make them, which
@@ -443,11 +434,10 @@ impl ElementPrefix {
     /// # Safety
     ///
     /// The prefix must be that of an element C++ constructed, which it does not change during the call.
-    pub(super) unsafe fn holds_new_slots(&self, aria_mixin_vtable: u64, animatable_vtable: u64) -> bool {
+    pub(super) unsafe fn holds_new_slots(&self, animatable_vtable: u64) -> bool {
         // SAFETY: Guaranteed by the caller.
         unsafe {
-            self.aria_mixin_vtable.holds([aria_mixin_vtable])
-                && self.animatable_vtable.holds([animatable_vtable])
+            self.animatable_vtable.holds([animatable_vtable])
                 && self.animations.holds([0])
                 && self.inline_declarations.holds([0])
                 && self.installed_style.holds([0])
@@ -727,7 +717,6 @@ impl ElementPrefix {
     pub(crate) fn for_test(parent_node: ParentNodePrefix, core: ElementCore) -> Self {
         Self {
             parent_node,
-            aria_mixin_vtable: OpaqueCxx::zeroed_for_test(),
             animatable_vtable: OpaqueCxx::zeroed_for_test(),
             animations: OpaqueCxx::zeroed_for_test(),
             core,
@@ -776,30 +765,29 @@ const _: () = assert!(
         && offset_of!(DocumentPrefix, core) == 120
 );
 const _: () = assert!(
-    size_of::<ElementPrefix>() == 288
-        && offset_of!(ElementPrefix, aria_mixin_vtable) == 112
-        && offset_of!(ElementPrefix, animatable_vtable) == 120
-        && offset_of!(ElementPrefix, animations) == 128
-        && offset_of!(ElementPrefix, core) == 136
-        && offset_of!(ElementPrefix, inline_declarations) == 216
-        && offset_of!(ElementPrefix, installed_style) == 224
-        && offset_of!(ElementPrefix, animation_style_generation) == 232
-        && offset_of!(ElementPrefix, animation_subtree_style_generation) == 240
-        && offset_of!(ElementPrefix, published_presentational_hint_properties) == 248
-        && offset_of!(ElementPrefix, style_flags) == 272
-        && offset_of!(ElementPrefix, custom_element_state) == 274
-        && offset_of!(ElementPrefix, inline_style) == 276
-        && offset_of!(ElementPrefix, lang_value) == 280
+    size_of::<ElementPrefix>() == 280
+        && offset_of!(ElementPrefix, animatable_vtable) == 112
+        && offset_of!(ElementPrefix, animations) == 120
+        && offset_of!(ElementPrefix, core) == 128
+        && offset_of!(ElementPrefix, inline_declarations) == 208
+        && offset_of!(ElementPrefix, installed_style) == 216
+        && offset_of!(ElementPrefix, animation_style_generation) == 224
+        && offset_of!(ElementPrefix, animation_subtree_style_generation) == 232
+        && offset_of!(ElementPrefix, published_presentational_hint_properties) == 240
+        && offset_of!(ElementPrefix, style_flags) == 264
+        && offset_of!(ElementPrefix, custom_element_state) == 266
+        && offset_of!(ElementPrefix, inline_style) == 268
+        && offset_of!(ElementPrefix, lang_value) == 272
 );
 const _: () = assert!(
-    size_of::<HTMLElementPrefix>() == 312
-        && offset_of!(HTMLElementPrefix, global_event_handlers_vtable) == 288
-        && offset_of!(HTMLElementPrefix, form_associated_element_vtable) == 296
-        && offset_of!(HTMLElementPrefix, content_editable_state) == 304
-        && offset_of!(HTMLElementPrefix, click_in_progress) == 305
-        && offset_of!(HTMLElementPrefix, popover_visibility_state) == 306
-        && offset_of!(HTMLElementPrefix, popover_showing_or_hiding) == 307
+    size_of::<HTMLElementPrefix>() == 304
+        && offset_of!(HTMLElementPrefix, global_event_handlers_vtable) == 280
+        && offset_of!(HTMLElementPrefix, form_associated_element_vtable) == 288
+        && offset_of!(HTMLElementPrefix, content_editable_state) == 296
+        && offset_of!(HTMLElementPrefix, click_in_progress) == 297
+        && offset_of!(HTMLElementPrefix, popover_visibility_state) == 298
+        && offset_of!(HTMLElementPrefix, popover_showing_or_hiding) == 299
 );
 const _: () = assert!(
-    size_of::<MathMLElementPrefix>() == 296 && offset_of!(MathMLElementPrefix, global_event_handlers_vtable) == 288
+    size_of::<MathMLElementPrefix>() == 288 && offset_of!(MathMLElementPrefix, global_event_handlers_vtable) == 280
 );

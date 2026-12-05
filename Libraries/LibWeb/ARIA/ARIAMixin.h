@@ -31,31 +31,18 @@ namespace Web::ARIA {
     __ENUMERATE_ARIA_ATTRIBUTE(aria_labelled_by_elements, aria_labelled_by)     \
     __ENUMERATE_ARIA_ATTRIBUTE(aria_owns_elements, aria_owns)
 
+// OPTIMIZATION: DOM::Element, the only subclass, declares the ARIA attributes, the default semantics and the hooks this
+//               calls, so that this has no virtual functions, and adds no vtable pointer to every element.
 class WEB_API ARIAMixin {
 public:
-    virtual ~ARIAMixin();
-
-#define __ENUMERATE_ARIA_ATTRIBUTE(name, attribute) \
-    virtual Optional<Utf16String> name() const = 0; \
-    virtual void set_##name(Optional<Utf16String> const&) = 0;
-    ENUMERATE_ARIA_ATTRIBUTES
-#undef __ENUMERATE_ARIA_ATTRIBUTE
-
-    // https://www.w3.org/TR/html-aria/#docconformance
-    virtual Optional<Role> default_role() const { return {}; }
-
-    // The value of the default ARIA state or property semantics for the given state or property, if the host language
-    // defines one.
-    virtual Optional<Utf16String> default_aria_state_or_property_value(Utf16FlyString const&) const { return {}; }
-
     // The value of the given ARIA attribute, falling back to the default ARIA state and property semantics.
 #define __ENUMERATE_ARIA_ATTRIBUTE(name, attribute) \
     Optional<Utf16String> name##_or_default_semantics() const;
     ENUMERATE_ARIA_ATTRIBUTES
 #undef __ENUMERATE_ARIA_ATTRIBUTE
 
-    virtual DOM::Element& to_element() = 0;
-    virtual DOM::Element const& to_element() const = 0;
+    DOM::Element& to_element();
+    DOM::Element const& to_element() const;
 
     Optional<Role> role_from_role_attribute_value() const;
     enum class RoleSource : u8 {
@@ -64,12 +51,6 @@ public:
     };
     Optional<Role> role_from_role_value(Optional<Utf16String> const&, RoleSource) const;
     Optional<Role> role_or_default() const;
-
-    // https://www.w3.org/TR/wai-aria-1.2/#tree_exclusion
-    virtual bool exclude_from_accessibility_tree() const = 0;
-
-    // https://www.w3.org/TR/wai-aria-1.2/#tree_inclusion
-    virtual bool include_in_accessibility_tree() const = 0;
 
     bool has_global_aria_attribute() const;
 
@@ -101,12 +82,8 @@ protected:
 #undef __ENUMERATE_ARIA_ATTRIBUTE
     };
 
-    ARIAMixin();
-
-    virtual bool id_reference_exists(Utf16View) const = 0;
-    virtual RareData* aria_rare_data() = 0;
-    virtual RareData const* aria_rare_data() const = 0;
-    virtual RareData& ensure_aria_rare_data() = 0;
+    ARIAMixin() = default;
+    ~ARIAMixin() = default;
 };
 
 }
