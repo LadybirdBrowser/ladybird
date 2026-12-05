@@ -36,8 +36,6 @@ public:
 
     DecoderErrorOr<void> receive_pcm_data(AK::Duration timestamp, AudioBlock const& block);
     DecoderErrorOr<bool> write_next_packet(Packet& out);
-    void signal_end_of_stream();
-    void flush();
 
 private:
     FFmpegFunctions const& m_functions;
