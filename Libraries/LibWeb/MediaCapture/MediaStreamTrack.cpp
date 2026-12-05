@@ -28,8 +28,6 @@ namespace Web::MediaCapture {
 
 GC_DEFINE_ALLOCATOR(MediaStreamTrack);
 
-Atomic<u64> MediaStreamTrack::s_next_provider_id { 1 };
-
 static constexpr auto VIDEO_REFRESH_INTERVAL = AK::Duration::from_seconds(1);
 
 // A single make-up gain point for audio delivered by this track's source.
@@ -137,7 +135,6 @@ void MediaStreamTrack::initialize_track(MediaStreamTrackKind kind, Optional<Utf1
 
     // [[Capabilities]], [[Constraints]], and [[Settings]], all initialized as specified in the ConstrainablePattern.
     // [[Restrictable]], initialized to false.
-    m_provider_id = s_next_provider_id.fetch_add(1, AK::MemoryOrder::memory_order_relaxed);
 }
 
 GC::Ref<MediaStreamTrack> MediaStreamTrack::allocate_clone() const
@@ -292,7 +289,6 @@ GC::Ref<MediaStreamTrack> MediaStreamTrack::clone() const
     // Initialize the remaining internal slots to match the source track.
     track_clone->m_enabled = m_enabled;
     track_clone->update_audio_silence_state();
-    track_clone->m_provider_id = s_next_provider_id.fetch_add(1, AK::MemoryOrder::memory_order_relaxed);
 
     // 8. Run source MediaStreamTrack source-specific clone steps with track and trackClone as parameters.
     // NB: The one source Ladybird captures from is the microphone, whose tracks end when the permission is taken away;
