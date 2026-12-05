@@ -32,20 +32,6 @@ struct Line {
         Context = ' ',
     };
 
-    static constexpr Operation operation_from_symbol(char symbol)
-    {
-        switch (symbol) {
-        case '+':
-            return Operation::Addition;
-        case '-':
-            return Operation::Removal;
-        case ' ':
-            return Operation::Context;
-        default:
-            VERIFY_NOT_REACHED();
-        }
-    }
-
     Operation operation;
     String content;
 };
