@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const url = URL.createObjectURL(new Blob(["hello"]));
+        const response = await fetch(url, { headers: { Range: "bytes=-10" } });
+        println(`${response.status} ${response.headers.get("Content-Range")} "${await response.text()}"`);
+
+        const emptyURL = URL.createObjectURL(new Blob([]));
+        try {
+            await fetch(emptyURL, { headers: { Range: "bytes=-10" } });
+            println("FAIL: a suffix range of an empty blob was answered");
+        } catch (error) {
+            println(`empty blob: ${error.name}`);
+        }
+        done();
+    });
+</script>
