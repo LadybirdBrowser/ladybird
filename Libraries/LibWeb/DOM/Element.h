@@ -185,14 +185,11 @@ class WEB_API AK_COMPACT_EMPTY_BASES Element
     : public ParentNode
     , public ChildNode<Element>
     , public NonDocumentTypeChildNode<Element>
-    , public SlottableMixin
     , public ARIA::ARIAMixin
     , public Animations::Animatable {
     WEB_WRAPPABLE(Element, ParentNode);
 
 public:
-    virtual Node& slottable_as_node() override { return *this; }
-
     Utf16FlyString const& qualified_name() const { return m_element_core.qualified_name.as_string(); }
     QualifiedName::Impl const* qualified_name_identity() const { return m_element_core.qualified_name.identity(); }
     Utf16FlyString const& html_uppercased_qualified_name() const;
@@ -591,8 +588,7 @@ public:
     GC::Ptr<ShadowRoot const> shadow_root() const { return m_element_core.shadow_root; }
 
     // https://dom.spec.whatwg.org/#slotable-assigned-slot, which the element keeps in its core.
-    // NB: This hides SlottableMixin::assigned_slot_internal(), which has to find the core first. It is defined in
-    //     HTML/HTMLSlotElement.h.
+    // NB: It is defined in HTML/HTMLSlotElementInlines.h.
     inline GC::Ptr<HTML::HTMLSlotElement> assigned_slot_internal() const;
     Element* assigned_slot_in_core() const { return m_element_core.assigned_slot.ptr(); }
     void set_assigned_slot_in_core(Badge<SlottableMixin>, Element* slot) { m_element_core.assigned_slot = slot; }
@@ -1001,9 +997,9 @@ private:
     using PseudoElementData = HashMap<CSS::PseudoElement, GC::Ref<PseudoElement>>;
 
     virtual OwnPtr<Node::RareData> create_rare_data() const override;
-    virtual SlottableMixin::RareData* slottable_rare_data() override;
-    virtual SlottableMixin::RareData const* slottable_rare_data() const override;
-    virtual SlottableMixin::RareData& ensure_slottable_rare_data() override;
+    friend class SlottableMixin;
+    SlottableMixin::RareData* slottable_rare_data();
+    SlottableMixin::RareData& ensure_slottable_rare_data();
     virtual ARIA::ARIAMixin::RareData* aria_rare_data() override;
     virtual ARIA::ARIAMixin::RareData const* aria_rare_data() const override;
     virtual ARIA::ARIAMixin::RareData& ensure_aria_rare_data() override;

@@ -82,11 +82,8 @@ void web_dom_node_elements_from_point(Node* node, double x, double y, void* cont
 
 Element* web_dom_node_element(Node* node, NodeElement which)
 {
-    if (which == NodeElement::AssignedSlot) {
-        if (auto* element = as_if<Element>(*node))
-            return element->assigned_slot().ptr();
-        return as<Text>(*node).assigned_slot().ptr();
-    }
+    if (which == NodeElement::AssignedSlot)
+        return SlottableMixin::assigned_slot(*node).ptr();
     if (auto* document = as_if<Document>(*node)) {
         switch (which) {
         case NodeElement::Active:

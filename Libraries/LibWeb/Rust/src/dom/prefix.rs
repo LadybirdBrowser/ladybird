@@ -26,8 +26,6 @@
 //! | WrappablePrefix | cell_header | GC::Cell's identity hash state, State and CellKind | the GC API crate |
 //! | WrappablePrefix | preservation_flags | GC::Cell's embedder flags, which Bindings::GCAllocatedWrappable keeps its wrapper preservation flags in, and DOM::EventTarget whether it is an event target that is no node | wrapper preservation in Rust |
 //! | WrappablePrefix | main_world_wrapper | Bindings::Wrappable::m_main_world_wrapper, a GC::Weak<JS::HostObject> | the GC API crate's weak references |
-//! | TextPrefix | slottable_mixin_vtable | the vtable pointer of DOM::Text's SlottableMixin base | SlottableMixin without virtual functions |
-//! | ElementPrefix | slottable_mixin_vtable | the vtable pointer of DOM::Element's SlottableMixin base | SlottableMixin without virtual functions |
 //! | ElementPrefix | aria_mixin_vtable | the vtable pointer of DOM::Element's ARIA::ARIAMixin base | ARIAMixin without virtual functions |
 //! | ElementPrefix | animatable_vtable | the vtable pointer of DOM::Element's Animations::Animatable base | Animatable without virtual functions |
 //! | ElementPrefix | animations | Animations::Animatable::m_animations, a pointer to the element's animations in Rust | the animations kept in a typed field |
@@ -246,7 +244,6 @@ pub struct CharacterDataPrefix {
 #[repr(C)]
 pub struct TextPrefix {
     pub(super) character_data: CharacterDataPrefix,
-    slottable_mixin_vtable: OpaqueCxx<u64, 1>,
     pub(super) core: TextCore,
 }
 
@@ -288,7 +285,6 @@ pub struct DocumentPrefix {
 #[repr(C)]
 pub struct ElementPrefix {
     pub(super) parent_node: ParentNodePrefix,
-    slottable_mixin_vtable: OpaqueCxx<u64, 1>,
     aria_mixin_vtable: OpaqueCxx<u64, 1>,
     animatable_vtable: OpaqueCxx<u64, 1>,
     animations: OpaqueCxx<u64, 1>,
@@ -411,19 +407,17 @@ pub(crate) const CONTENT_EDITABLE_STATE_INHERIT: u8 = 3;
 
 impl ElementPrefix {
     /// The prefix of a new element that starts with `parent_node` and has the core `core`, as the constructor of
-    /// DOM::Element makes it, whose SlottableMixin, ARIA::ARIAMixin and Animations::Animatable bases C++ gives the
-    /// vtable pointers `slottable_mixin_vtable`, `aria_mixin_vtable` and `animatable_vtable`.
+    /// DOM::Element makes it, whose ARIA::ARIAMixin and Animations::Animatable bases C++ gives the vtable pointers
+    /// `aria_mixin_vtable` and `animatable_vtable`.
     #[inline(always)]
     pub(super) fn new(
         parent_node: ParentNodePrefix,
-        slottable_mixin_vtable: u64,
         aria_mixin_vtable: u64,
         animatable_vtable: u64,
         core: ElementCore,
     ) -> Self {
         Self {
             parent_node,
-            slottable_mixin_vtable: OpaqueCxx::new([slottable_mixin_vtable]),
             aria_mixin_vtable: OpaqueCxx::new([aria_mixin_vtable]),
             animatable_vtable: OpaqueCxx::new([animatable_vtable]),
             // NB: Null pointers, an empty CSS::InstalledStyle, generations of 0, an empty Vector, clear flags, a null
@@ -449,16 +443,10 @@ impl ElementPrefix {
     /// # Safety
     ///
     /// The prefix must be that of an element C++ constructed, which it does not change during the call.
-    pub(super) unsafe fn holds_new_slots(
-        &self,
-        slottable_mixin_vtable: u64,
-        aria_mixin_vtable: u64,
-        animatable_vtable: u64,
-    ) -> bool {
+    pub(super) unsafe fn holds_new_slots(&self, aria_mixin_vtable: u64, animatable_vtable: u64) -> bool {
         // SAFETY: Guaranteed by the caller.
         unsafe {
-            self.slottable_mixin_vtable.holds([slottable_mixin_vtable])
-                && self.aria_mixin_vtable.holds([aria_mixin_vtable])
+            self.aria_mixin_vtable.holds([aria_mixin_vtable])
                 && self.animatable_vtable.holds([animatable_vtable])
                 && self.animations.holds([0])
                 && self.inline_declarations.holds([0])
@@ -669,12 +657,11 @@ impl DocumentPrefix {
 }
 
 impl TextPrefix {
-    /// The prefix of a new Text node, whose SlottableMixin base C++ gives the vtable pointer `slottable_mixin_vtable`.
+    /// The prefix of a new Text node.
     #[inline(always)]
-    pub(super) fn new(character_data: CharacterDataPrefix, slottable_mixin_vtable: u64) -> Self {
+    pub(super) fn new(character_data: CharacterDataPrefix) -> Self {
         Self {
             character_data,
-            slottable_mixin_vtable: OpaqueCxx::new([slottable_mixin_vtable]),
             core: TextCore::new(),
         }
     }
@@ -720,11 +707,7 @@ impl NodePrefix {
 #[cfg(test)]
 impl TextPrefix {
     pub(crate) fn for_test(character_data: CharacterDataPrefix, core: TextCore) -> Self {
-        Self {
-            character_data,
-            slottable_mixin_vtable: OpaqueCxx::zeroed_for_test(),
-            core,
-        }
+        Self { character_data, core }
     }
 }
 
@@ -744,7 +727,6 @@ impl ElementPrefix {
     pub(crate) fn for_test(parent_node: ParentNodePrefix, core: ElementCore) -> Self {
         Self {
             parent_node,
-            slottable_mixin_vtable: OpaqueCxx::zeroed_for_test(),
             aria_mixin_vtable: OpaqueCxx::zeroed_for_test(),
             animatable_vtable: OpaqueCxx::zeroed_for_test(),
             animations: OpaqueCxx::zeroed_for_test(),
@@ -784,11 +766,7 @@ const _: () = assert!(
 );
 const _: () = assert!(size_of::<ParentNodePrefix>() == 112 && offset_of!(ParentNodePrefix, core) == 96);
 const _: () = assert!(size_of::<CharacterDataPrefix>() == 104 && offset_of!(CharacterDataPrefix, core) == 96);
-const _: () = assert!(
-    size_of::<TextPrefix>() == 128
-        && offset_of!(TextPrefix, slottable_mixin_vtable) == 104
-        && offset_of!(TextPrefix, core) == 112
-);
+const _: () = assert!(size_of::<TextPrefix>() == 120 && offset_of!(TextPrefix, core) == 104);
 const _: () = assert!(size_of::<AttrPrefix>() == 120 && offset_of!(AttrPrefix, core) == 96);
 const _: () = assert!(size_of::<DocumentFragmentPrefix>() == 120 && offset_of!(DocumentFragmentPrefix, core) == 112);
 const _: () = assert!(size_of::<ShadowRootPrefix>() == 168 && offset_of!(ShadowRootPrefix, core) == 120);
@@ -798,31 +776,30 @@ const _: () = assert!(
         && offset_of!(DocumentPrefix, core) == 120
 );
 const _: () = assert!(
-    size_of::<ElementPrefix>() == 296
-        && offset_of!(ElementPrefix, slottable_mixin_vtable) == 112
-        && offset_of!(ElementPrefix, aria_mixin_vtable) == 120
-        && offset_of!(ElementPrefix, animatable_vtable) == 128
-        && offset_of!(ElementPrefix, animations) == 136
-        && offset_of!(ElementPrefix, core) == 144
-        && offset_of!(ElementPrefix, inline_declarations) == 224
-        && offset_of!(ElementPrefix, installed_style) == 232
-        && offset_of!(ElementPrefix, animation_style_generation) == 240
-        && offset_of!(ElementPrefix, animation_subtree_style_generation) == 248
-        && offset_of!(ElementPrefix, published_presentational_hint_properties) == 256
-        && offset_of!(ElementPrefix, style_flags) == 280
-        && offset_of!(ElementPrefix, custom_element_state) == 282
-        && offset_of!(ElementPrefix, inline_style) == 284
-        && offset_of!(ElementPrefix, lang_value) == 288
+    size_of::<ElementPrefix>() == 288
+        && offset_of!(ElementPrefix, aria_mixin_vtable) == 112
+        && offset_of!(ElementPrefix, animatable_vtable) == 120
+        && offset_of!(ElementPrefix, animations) == 128
+        && offset_of!(ElementPrefix, core) == 136
+        && offset_of!(ElementPrefix, inline_declarations) == 216
+        && offset_of!(ElementPrefix, installed_style) == 224
+        && offset_of!(ElementPrefix, animation_style_generation) == 232
+        && offset_of!(ElementPrefix, animation_subtree_style_generation) == 240
+        && offset_of!(ElementPrefix, published_presentational_hint_properties) == 248
+        && offset_of!(ElementPrefix, style_flags) == 272
+        && offset_of!(ElementPrefix, custom_element_state) == 274
+        && offset_of!(ElementPrefix, inline_style) == 276
+        && offset_of!(ElementPrefix, lang_value) == 280
 );
 const _: () = assert!(
-    size_of::<HTMLElementPrefix>() == 320
-        && offset_of!(HTMLElementPrefix, global_event_handlers_vtable) == 296
-        && offset_of!(HTMLElementPrefix, form_associated_element_vtable) == 304
-        && offset_of!(HTMLElementPrefix, content_editable_state) == 312
-        && offset_of!(HTMLElementPrefix, click_in_progress) == 313
-        && offset_of!(HTMLElementPrefix, popover_visibility_state) == 314
-        && offset_of!(HTMLElementPrefix, popover_showing_or_hiding) == 315
+    size_of::<HTMLElementPrefix>() == 312
+        && offset_of!(HTMLElementPrefix, global_event_handlers_vtable) == 288
+        && offset_of!(HTMLElementPrefix, form_associated_element_vtable) == 296
+        && offset_of!(HTMLElementPrefix, content_editable_state) == 304
+        && offset_of!(HTMLElementPrefix, click_in_progress) == 305
+        && offset_of!(HTMLElementPrefix, popover_visibility_state) == 306
+        && offset_of!(HTMLElementPrefix, popover_showing_or_hiding) == 307
 );
 const _: () = assert!(
-    size_of::<MathMLElementPrefix>() == 304 && offset_of!(MathMLElementPrefix, global_event_handlers_vtable) == 296
+    size_of::<MathMLElementPrefix>() == 296 && offset_of!(MathMLElementPrefix, global_event_handlers_vtable) == 288
 );

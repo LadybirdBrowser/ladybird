@@ -92,7 +92,6 @@ unsafe fn class_flags(cell: *const c_void) -> u32 {
 #[repr(C)]
 pub struct ElementClassVtables {
     pub vtable: *const c_void,
-    pub slottable_mixin: *const c_void,
     pub aria_mixin: *const c_void,
     pub animatable: *const c_void,
     /// That of the HTML::GlobalEventHandlers base of an HTML or MathML element, or null.
@@ -603,11 +602,7 @@ unsafe fn probe_holds_new_slots(vtables: &ElementClassVtables, layout: NodeClass
     unsafe {
         let element = element_at(vtables.probe.cast());
         let element_holds_new_slots = element.core.holds_new_fields_but_name()
-            && element.holds_new_slots(
-                word(vtables.slottable_mixin),
-                word(vtables.aria_mixin),
-                word(vtables.animatable),
-            );
+            && element.holds_new_slots(word(vtables.aria_mixin), word(vtables.animatable));
         element_holds_new_slots
             && match layout {
                 NodeClassId::HTMLElement => (*vtables.probe.cast::<HTMLElementPrefix>()).holds_new_slots(
@@ -659,7 +654,6 @@ pub(super) fn create_element(
                 node,
                 document_pointer,
             )),
-            vtables.slottable_mixin.addr() as u64,
             vtables.aria_mixin.addr() as u64,
             vtables.animatable.addr() as u64,
             ElementCore::new(name, flags),
@@ -799,6 +793,6 @@ pub unsafe extern "C" fn rust_dom_create_element(
 }
 
 // NB: The C++ layout classes assert that they have the sizes and alignments of these.
-const _: () = assert!(size_of::<ElementObject>() == 296 && align_of::<ElementObject>() == 8);
-const _: () = assert!(size_of::<HTMLElementObject>() == 320 && align_of::<HTMLElementObject>() == 8);
-const _: () = assert!(size_of::<MathMLElementObject>() == 304 && align_of::<MathMLElementObject>() == 8);
+const _: () = assert!(size_of::<ElementObject>() == 288 && align_of::<ElementObject>() == 8);
+const _: () = assert!(size_of::<HTMLElementObject>() == 312 && align_of::<HTMLElementObject>() == 8);
+const _: () = assert!(size_of::<MathMLElementObject>() == 296 && align_of::<MathMLElementObject>() == 8);
