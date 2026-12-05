@@ -2515,7 +2515,9 @@ public:
             // 1. If inclusiveDescendant’s custom element registry’s is scoped is true, then append
             //    inclusiveDescendant’s node document to inclusiveDescendant’s custom element registry’s scoped
             //    document set.
-            if (registry && registry->is_scoped())
+            // OPTIMIZATION: The registry of an element that uses its document's effective global custom element
+            //               registry is a global custom element registry, which is not scoped, so it is not asked.
+            if (registry && !element->has_element_core_flag(RustFFI::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY) && registry->is_scoped())
                 registry->append_scoped_document(element->document());
 
             // 2. If inclusiveDescendant is custom, then enqueue a custom element callback reaction with
