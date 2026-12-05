@@ -23,10 +23,8 @@
 #include <LibGfx/SystemTheme.h>
 #include <LibJS/HostClassBuilder.h>
 #include <LibJS/Module.h>
-#include <LibJS/Runtime/AbstractOperations.h>
 #include <LibJS/Runtime/Array.h>
 #include <LibJS/Runtime/Environment.h>
-#include <LibJS/Runtime/FinalizationRegistry.h>
 #include <LibJS/Runtime/GlobalEnvironment.h>
 #include <LibJS/Runtime/ModuleRequest.h>
 #include <LibJS/Runtime/PrimitiveString.h>
@@ -56,7 +54,6 @@
 #include <LibWeb/HTML/Location.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/ExceptionReporter.h>
 #include <LibWeb/HTML/Scripting/Fetching.h>
 #include <LibWeb/HTML/Scripting/ModuleScript.h>
 #include <LibWeb/HTML/Scripting/Script.h>
@@ -282,39 +279,6 @@ void initialize_agent(HTML::AgentType type)
 
         // 2. Otherwise, return no-code.
         return {};
-    };
-
-    // 8.1.5.4.2 HostEnqueueFinalizationRegistryCleanupJob(finalizationRegistry), https://html.spec.whatwg.org/multipage/webappapis.html#hostenqueuefinalizationregistrycleanupjob
-    vm.host_enqueue_finalization_registry_cleanup_job = [](JS::FinalizationRegistry& finalization_registry) {
-        // 1. Let global be finalizationRegistry.[[Realm]]'s global object.
-        auto& global = finalization_registry.realm().global_object();
-
-        // 2. Queue a global task on the JavaScript engine task source given global to perform the following steps:
-        HTML::queue_global_task(HTML::Task::Source::JavaScriptEngine, global, GC::create_function(GC::Heap::the(), GC::captures(finalization_registry), [](auto& finalization_registry) {
-            // 1. Let entry be finalizationRegistry.[[CleanupCallback]].[[Callback]].[[Realm]]'s environment settings object.
-            // AD-HOC: The spec assumes [[Callback]] has a [[Realm]] internal slot, but Proxy and BoundFunction
-            //         exotic objects do not. Use GetFunctionRealm to unwrap these exotic objects, falling back to
-            //         the FinalizationRegistry's own realm on failure.
-            // Spec issue: https://github.com/whatwg/html/issues/12326
-            HTML::TemporaryExecutionContext context { finalization_registry.realm() };
-            auto& callback = finalization_registry.cleanup_callback().callback();
-            auto callback_realm = JS::get_function_realm(callback.vm(), callback);
-            auto& realm = callback_realm.is_throw_completion() ? finalization_registry.realm() : *callback_realm.value();
-            auto& entry = HTML::principal_realm_settings_object(realm);
-
-            // 2. Prepare to run script with entry.
-            HTML::prepare_to_run_script(entry);
-
-            // 3. Let result be the result of performing CleanupFinalizationRegistry(finalizationRegistry).
-            auto result = finalization_registry.cleanup();
-
-            // 4. Clean up after running script with entry.
-            HTML::clean_up_after_running_script(entry);
-
-            // 5. If result is an abrupt completion, then report the exception given by result.[[Value]] for global.
-            if (result.is_error())
-                HTML::report_exception(result, finalization_registry.realm());
-        }));
     };
 
     // 8.1.6.7.3 HostLoadImportedModule(referrer, moduleRequest, loadState, payload), https://html.spec.whatwg.org/multipage/webappapis.html#hostloadimportedmodule
