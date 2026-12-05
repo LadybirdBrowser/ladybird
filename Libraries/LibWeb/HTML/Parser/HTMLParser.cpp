@@ -1594,13 +1594,37 @@ public:
         };
 
         auto& whitespace_strings = newline_then_spaces_strings();
+
+        // OPTIMIZATION: Markup repeats a few tag names, so the element interface for each one is found once.
+        struct KnownTag {
+            decltype(RustFfiHtmlFragmentOperation::tag_name) raw_name;
+            Optional<DOM::HTMLElementInterface> interface;
+        };
+        Vector<KnownTag, 8> known_tags;
+        auto create_element = [&](decltype(RustFfiHtmlFragmentOperation::tag_name) raw_name) -> GC::Ref<DOM::Element> {
+            auto index = known_tags.find_first_index_if([&](auto const& known_tag) { return known_tag.raw_name == raw_name; });
+            if (!index.has_value()) {
+                auto local_name = Utf16FlyString::from_raw(raw_name);
+                // NB: The scanner takes no custom element names, which all hold a hyphen. One that it took regardless
+                //     would get its definition looked up.
+                Optional<DOM::HTMLElementInterface> interface;
+                if (!local_name.view().contains('-'))
+                    interface = DOM::html_element_interface_for(local_name);
+                index = known_tags.size();
+                known_tags.append({ raw_name, move(interface) });
+            }
+            auto const& interface = known_tags[*index].interface;
+            if (!interface.has_value())
+                return MUST(DOM::create_element(document, Utf16FlyString::from_raw(raw_name), Namespace::HTML, {}, {}, false, registry));
+            return DOM::create_uncustomized_html_element(document, *interface, registry);
+        };
         ReadonlySpan<RustFfiHtmlFragmentOperation> operations { m_scan.operations, m_scan.operation_count };
         ReadonlySpan<RustFfiHtmlFragmentAttribute> attributes { m_scan.attributes, m_scan.attribute_count };
         for (auto const& operation : operations) {
             switch (operation.kind) {
             case RustFfiHtmlFragmentOperationKind::OpenElement:
             case RustFfiHtmlFragmentOperationKind::AppendVoidElement: {
-                auto element = MUST(DOM::create_element(document, Utf16FlyString::from_raw(operation.tag_name), Namespace::HTML, {}, {}, false, registry));
+                auto element = create_element(operation.tag_name);
                 if (operation.length > 0) {
                     element->ensure_attribute_capacity(operation.length);
                     for (auto const& attribute : attributes.slice(operation.start, operation.length)) {

@@ -131,6 +131,21 @@ GC::Ref<Element> create_element_internal(Document& document, Interface interface
     return element;
 }
 
+HTMLElementInterface html_element_interface_for(Utf16FlyString const& local_name)
+{
+    auto qualified_name = QualifiedName { local_name, {}, Namespace::HTML };
+    auto class_id = RustFFI::rust_dom_html_element_interface(qualified_name.identity());
+    return { move(qualified_name), class_id };
+}
+
+GC::Ref<Element> create_uncustomized_html_element(Document& document, HTMLElementInterface const& interface, GC::Ptr<HTML::CustomElementRegistry> registry)
+{
+    auto element = create_element_of_class(interface.class_id, document, interface.qualified_name);
+    element->set_custom_element_registry(registry);
+    element->set_custom_element_state(CustomElementState::Uncustomized);
+    return element;
+}
+
 // https://dom.spec.whatwg.org/#concept-create-element
 WebIDL::ExceptionOr<GC::Ref<Element>> create_element(Document& document, Utf16FlyString local_name, Optional<Utf16FlyString> namespace_, Optional<Utf16FlyString> prefix, Optional<Utf16FlyString> is_value, bool synchronous_custom_elements_flag, Variant<GC::Ptr<HTML::CustomElementRegistry>, Default> initial_registry)
 {
