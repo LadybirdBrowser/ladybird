@@ -10,9 +10,53 @@
 use ak::Utf16String;
 use libweb_rust::dom::bindings::{self as dom_bindings, OptionMember};
 
-use crate::bindings::dom_node::DomNode;
+use crate::bindings::dom_node::{
+    DomNode, LegacyFactoryFunctionElement, check_validity, create_element_for_legacy_factory_function,
+    current_global_object_associated_document, set_an_attribute_value,
+};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::node::node_of;
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option
+pub(crate) fn option(
+    cx: &mut CallContext,
+    text: Utf16String,
+    value: Option<Utf16String>,
+    default_selected: bool,
+    selected: bool,
+) -> WebIdlResult<DomNode> {
+    // 1. Let document be the current global object's associated Document.
+    let document = current_global_object_associated_document(cx);
+
+    // 2. Let option be the result of creating an element given document, "option", and the HTML namespace.
+    let option = create_element_for_legacy_factory_function(document, LegacyFactoryFunctionElement::Option);
+
+    // 3. If text is not the empty string, then append to option a new Text node whose data is text.
+    if !text.is_empty() {
+        // SAFETY: The document is live, and the bindings run on the main thread.
+        let text_node = unsafe { dom_bindings::create_text_node(document.cell(), text) };
+        // SAFETY: The nodes are live, and the bindings run on the main thread.
+        check_validity(unsafe { dom_bindings::pre_insert(option.cell(), text_node, None) })?;
+    }
+
+    // 4. If value is given, then set an attribute value for option using "value" and value.
+    if let Some(value) = value {
+        set_an_attribute_value(option, "value", value);
+    }
+
+    // 5. If defaultSelected is true, then set an attribute value for option using "selected" and the empty string.
+    if default_selected {
+        set_an_attribute_value(option, "selected", Utf16String::default());
+    }
+
+    // 6. If selected is true, then set option's selectedness to true; otherwise set its selectedness to false (even if
+    //    defaultSelected is true).
+    // SAFETY: The element is a live option element, and the bindings run on the main thread.
+    unsafe { dom_bindings::option_set_selectedness(option.cell(), selected) };
+
+    // 7. Return option.
+    Ok(option)
+}
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-form
 pub(crate) fn form(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {

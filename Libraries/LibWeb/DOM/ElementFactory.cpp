@@ -251,4 +251,32 @@ WebIDL::ExceptionOr<GC::Ref<Element>> create_element(Document& document, Utf16Fl
     return GC::Ref { *result };
 }
 
+// NB: The elements that the legacy factory functions of HTML create, for Libraries/LibWeb/Bindings/Rust/src/html.
+enum class LegacyFactoryFunctionElement : u8 {
+    Audio,
+    Image,
+    Option,
+};
+
+extern "C" WEB_API Element* web_dom_create_element_for_legacy_factory_function(Document&, LegacyFactoryFunctionElement);
+
+// Creates an element given the document, the local name of the element, and the HTML namespace.
+// NB: Without an is value and with the synchronous custom elements flag unset, creating an element whose local name is
+//     not a valid custom element name cannot throw.
+Element* web_dom_create_element_for_legacy_factory_function(Document& document, LegacyFactoryFunctionElement element)
+{
+    auto local_name = [&] {
+        switch (element) {
+        case LegacyFactoryFunctionElement::Audio:
+            return HTML::TagNames::audio;
+        case LegacyFactoryFunctionElement::Image:
+            return HTML::TagNames::img;
+        case LegacyFactoryFunctionElement::Option:
+            return HTML::TagNames::option;
+        }
+        VERIFY_NOT_REACHED();
+    }();
+    return MUST(create_element(document, local_name, Namespace::HTML)).ptr();
+}
+
 }

@@ -763,21 +763,6 @@ fn previous_in_pre_order(node: NodeRef) -> Option<NodeRef> {
     Some(previous)
 }
 
-/// The legacy factory function's step that sets the selectedness of `option`, a new option element, to `selected`.
-/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option
-///
-/// # Safety
-///
-/// The element must be a live option element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_option_set_selectedness(option: &NodeCell, selected: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The element is live.
-    let option = unsafe { NodeRef::from_cell(option, &main_thread) };
-    set_selectedness(&mut main_thread, option, selected);
-}
-
 /// The setter steps of the selected IDL attribute of `option`, for C++, which runs them as the user picks an option.
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-selected
 ///

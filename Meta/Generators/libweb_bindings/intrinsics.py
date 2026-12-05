@@ -20,12 +20,13 @@ from Generators.libweb_bindings.rust_bindings import interface_name_values
 from Generators.libweb_bindings.rust_bindings import is_implemented_in_rust
 from Generators.libweb_bindings.rust_bindings import write_ensure_web_prototype_declaration
 from Generators.libweb_bindings.rust_bindings import write_ensure_web_prototype_implementation
+from Generators.libweb_bindings.rust_types import legacy_factory_function
+from Generators.libweb_bindings.rust_types import rust_legacy_factory_function_entry_point
 from Generators.libweb_bindings.wrappers import create_wrapper_function_name
 from Generators.libweb_bindings.wrappers import interface_needs_wrapper as wrapper_interface_needs_wrapper
 from Utils.utils import title_case_to_snake_case
 from Utils.webidl_parser import Interface
 from Utils.webidl_parser import Module
-from Utils.webidl_parser import Parser
 
 ALL_WORKERS_EXPOSURE = {
     "DedicatedWorker",
@@ -74,7 +75,7 @@ class InterfaceSets:
 @dataclass
 class LegacyConstructor:
     name: str
-    constructor_class: str
+    entry_point: str
     length: int
 
 
@@ -186,20 +187,14 @@ def interface_constructor_host_class(name: str, metadata_variable: str) -> str:
 
 
 def lookup_legacy_constructor(interface: Interface) -> Optional[LegacyConstructor]:
-    legacy_factory_function = interface.extended_attributes.get("LegacyFactoryFunction")
-    if not legacy_factory_function:
+    legacy_factory = legacy_factory_function(interface)
+    if legacy_factory is None:
         return None
 
-    name, opening_parenthesis, rest_of_argument_list = legacy_factory_function.partition("(")
-    parameters = []
-    if opening_parenthesis:
-        argument_list = opening_parenthesis + rest_of_argument_list
-        parameters = Parser(interface.path, argument_list).parse_parenthesized_parameters()
-
-    constructor_name = name.strip()
+    name, parameters = legacy_factory
     return LegacyConstructor(
-        name=constructor_name,
-        constructor_class=f"{constructor_name}Constructor",
+        name=name,
+        entry_point=rust_legacy_factory_function_entry_point(name),
         length=parameter_list_length(parameters),
     )
 
@@ -258,10 +253,6 @@ def write_intrinsic_definitions_implementation(
 
     for interface in interface_sets.intrinsics:
         out.write(f"#include <LibWeb/Bindings/{interface.implemented_name}.h>\n")
-
-        legacy_constructor = lookup_legacy_constructor(interface)
-        if legacy_constructor is not None:
-            out.write(f"#include <LibWeb/Bindings/{legacy_constructor.constructor_class}.h>\n")
 
     out.write(
         """
@@ -502,6 +493,12 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototy
         )
         return
 
+    legacy_constructor = lookup_legacy_constructor(interface)
+    if legacy_constructor is not None:
+        out.write(
+            f'extern "C" JSCompletion {legacy_constructor.entry_point}(JSObject* constructor, JSObject* new_target);\n\n'
+        )
+
     out.write(
         f"""template<>
 WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototype_class}>(JS::Realm& realm)
@@ -536,6 +533,7 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototy
 
     legacy_constructor = lookup_legacy_constructor(interface)
     if legacy_constructor is not None:
+        # NB: The Rust bindings convert the arguments and run the steps, see write_rust_legacy_factory_function().
         out.write(
             f"""
     // https://webidl.spec.whatwg.org/#legacy-factory-functions
@@ -544,7 +542,10 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototy
         .utf16_name = "{legacy_constructor.name}"sv,
         .utf16_namespaced_name = "{legacy_constructor.name}"sv,
         .ensure_interface_prototype_object = [](JS::Realm& realm) -> JS::Object& {{ return Web::Bindings::ensure_web_prototype<{interface.prototype_class}>(realm, "{interface.namespaced_name}"_utf16_fly_string); }},
-        .construct = &{legacy_constructor.constructor_class}::construct,
+        .construct = [](JS::HostFunction& constructor, JS::FunctionObject& new_target) -> JS::ThrowCompletionOr<GC::Ref<JS::Object>> {{
+            auto object = TRY(JS::HostABI::completion_from_abi<JS::Value>({legacy_constructor.entry_point}(JS::HostABI::object_to_abi(&constructor), JS::HostABI::object_to_abi(&new_target))));
+            return GC::Ref {{ object.as_object() }};
+        }},
         .function_length = {legacy_constructor.length},
         .constructor_host_class = {interface_constructor_host_class(legacy_constructor.name, "legacy_factory_function_metadata")},
     }};

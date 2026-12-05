@@ -9,13 +9,10 @@ set(SOURCES
     ARIA/AttributeNames.cpp
     ARIA/ReflectedElementsBindingsExports.cpp
     ARIA/Roles.cpp
-    Bindings/AudioConstructor.cpp
     Bindings/HostDefined.cpp
-    Bindings/ImageConstructor.cpp
     Bindings/InterfaceObject.cpp
     Bindings/Intrinsics.cpp
     Bindings/MainThreadVM.cpp
-    Bindings/OptionConstructor.cpp
     Bindings/PlatformObject.cpp
     Bindings/RustBindingsServices.cpp
     Bindings/RustEventTarget.cpp
