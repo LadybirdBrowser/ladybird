@@ -1341,7 +1341,8 @@ impl Navigation {
             &promises_list.values(),
             (self.this(vm), event, api_method_tracker),
             |vm, (navigation, event, api_method_tracker)| {
-                // 1. If event's relevant global object is not fully active, then abort these steps.
+                // 1. If event's relevant global object's associated Document is not fully active, then abort these
+                //    steps.
                 if !event.window().associated_document().is_fully_active() {
                     return;
                 }
