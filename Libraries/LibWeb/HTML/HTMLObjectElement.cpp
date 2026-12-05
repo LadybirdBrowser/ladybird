@@ -559,6 +559,13 @@ void HTMLObjectElement::load_image()
     if (m_resource_request->needs_fetching()) {
         auto request = HTML::create_potential_CORS_request(*url, Fetch::Infrastructure::Request::Destination::Image, HTML::CORSSettingAttribute::NoCORS);
         request->set_client(document().relevant_settings_object().address());
+
+        // https://w3c.github.io/ServiceWorker/#handle-fetch
+        // 8. If request's destination is either "embed" or "object", then:
+        //    1. Return null.
+        // NB: This request stands in for the element's own request, whose destination is "object", so no service
+        //     worker handles it either.
+        request->set_service_workers_mode(Fetch::Infrastructure::Request::ServiceWorkersMode::None);
         m_resource_request->fetch_resource(request);
     }
 }

@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 8 tests
+
+8 Pass
+Pass	initialize global state
+Pass	requests for EMBED elements of embedded HTML content should not be intercepted by service workers
+Pass	requests for OBJECT elements of embedded HTML content should not be intercepted by service workers
+Pass	requests for EMBED elements of an image should not be intercepted by service workers
+Pass	requests for OBJECT elements of an image should not be intercepted by service workers
+Pass	post-load navigation of OBJECT elements should not be intercepted by service workers
+Pass	post-load navigation of EMBED elements should not be intercepted by service workers
+Pass	restore global state
