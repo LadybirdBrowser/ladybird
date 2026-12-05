@@ -891,6 +891,7 @@ fn a_held_video_frame_is_copied_on_the_gpu_where_it_can_be() {
             "host.make_current",
             "host.held_video_frame(4, 2)",
             "host.can_copy",
+            "glGetString(7939)",
             "host.video_frame_image(4)",
             "glGetError()",
             "glGetString(7939)",
@@ -905,12 +906,29 @@ fn a_held_video_frame_is_copied_on_the_gpu_where_it_can_be() {
     *host.conversion.borrow_mut() = Some(ImageConversionOutcome::Failed);
     replay(&mut contexts, &host, canvas_id, &[tex_image(0, GL_RGBA, None)], &video).unwrap();
     let calls = take_calls();
-    assert_eq!(calls[8], "host.copy(4, 8x6)");
+    assert_eq!(calls[9], "host.copy(4, 8x6)");
     assert_eq!(
-        calls[9],
+        calls[10],
         "host.convert(HeldVideoFrame { sink_handle: VideoSinkHandle(4), generation: 2 }, RGBA8888)"
     );
-    assert_eq!(calls.len(), 10);
+    assert_eq!(calls.len(), 11);
+
+    host.copy_succeeds.set(true);
+    *host.conversion.borrow_mut() = Some(ImageConversionOutcome::Failed);
+    replay(
+        &mut contexts,
+        &host,
+        canvas_id,
+        &[tex_image(0, GL_RGBA, Some((1, 1)))],
+        &video,
+    )
+    .unwrap();
+    let calls = take_calls();
+    assert!(calls.iter().all(|call| !call.starts_with("host.copy")));
+    assert_eq!(
+        calls.last().unwrap(),
+        "host.convert(HeldVideoFrame { sink_handle: VideoSinkHandle(4), generation: 2 }, RGBA8888)"
+    );
 }
 
 #[test]
