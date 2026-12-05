@@ -31,7 +31,6 @@ public:
 
     ErrorOr<size_t> send(ReadonlyBytes, sockaddr_in const& to);
 
-    Optional<IPv4Address> local_address() const;
     Optional<u16> local_port() const;
 
     SocketHandle const& handle() const { return m_socket; }

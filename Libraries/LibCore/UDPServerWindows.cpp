@@ -69,19 +69,6 @@ ErrorOr<size_t> UDPServer::send(ReadonlyBytes buffer, sockaddr_in const& to)
     return Core::System::sendto(m_socket.native(), buffer, 0, (sockaddr const*)&to, to_len);
 }
 
-Optional<IPv4Address> UDPServer::local_address() const
-{
-    if (!m_socket.is_valid())
-        return {};
-
-    sockaddr_in address;
-    socklen_t len = sizeof(address);
-    if (Core::System::getsockname(m_socket.native(), (sockaddr*)&address, &len).is_error())
-        return {};
-
-    return IPv4Address(address.sin_addr.s_addr);
-}
-
 Optional<u16> UDPServer::local_port() const
 {
     if (!m_socket.is_valid())

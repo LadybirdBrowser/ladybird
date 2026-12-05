@@ -223,15 +223,6 @@ ErrorOr<void> commit_memory(void* address, size_t size, MemoryTag tag)
     return {};
 }
 
-ErrorOr<void> protect_memory_readonly(void* address, size_t size)
-{
-    if (size == 0)
-        return {};
-    if (::mprotect(address, size, PROT_READ) < 0)
-        return Error::from_syscall("mprotect"sv, errno);
-    return {};
-}
-
 ErrorOr<void> decommit_memory(void* address, size_t size, MemoryTag tag)
 {
     if (size == 0)

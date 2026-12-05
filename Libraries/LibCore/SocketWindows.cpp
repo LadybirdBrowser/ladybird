@@ -147,11 +147,6 @@ void PosixSocketHelper::close()
     m_socket.close();
 }
 
-ErrorOr<Bytes> LocalSocket::read_without_waiting(Bytes buffer)
-{
-    return m_helper.read(buffer, MSG_DONTWAIT);
-}
-
 ErrorOr<NonnullOwnPtr<LocalSocket>> LocalSocket::adopt(SocketHandle socket_handle, PreventSIGPIPE prevent_sigpipe)
 {
     if (!socket_handle.is_valid())

@@ -18,7 +18,6 @@ public:
     virtual ~LocalServer() override;
 
     ErrorOr<void> take_over_socket(SocketHandle);
-    bool is_listening() const { return m_listening; }
     bool listen(ByteString const& address);
 
     ErrorOr<NonnullOwnPtr<LocalSocket>> accept();

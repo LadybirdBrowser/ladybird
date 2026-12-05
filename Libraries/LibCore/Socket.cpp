@@ -452,11 +452,6 @@ ErrorOr<pid_t> LocalSocket::peer_pid() const
 #endif
 }
 
-ErrorOr<Bytes> LocalSocket::read_without_waiting(Bytes buffer)
-{
-    return m_helper.read(buffer, MSG_DONTWAIT);
-}
-
 Optional<int> LocalSocket::fd() const
 {
     if (!is_open())
