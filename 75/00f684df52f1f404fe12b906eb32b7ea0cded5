@@ -1,0 +1,15 @@
+Ladybird now hands each change of a <use> element’s width or height on
+to an <svg> or <symbol> instance root, and gives the instance root its
+corresponding element’s own value again once the <use> has none. Blink
+does the same: SVGUseElement::SvgAttributeChanged() passes a width or
+height change to TransferUseWidthAndHeightIfNeeded() for the instance
+root. Gecko’s SVGUseElement::SyncWidthOrHeight() sets the clone’s
+length on each change, and on removal reclones an <svg> or sets 100%
+on a symbol’s clone. WebKit’s SVGUseElement::svgAttributeChanged()
+calls transferSizeAttributesToTargetClone(), which falls back to the
+corresponding element’s attribute.
+
+Run on the new test’s page, with width and height set after href,
+changed, and removed (with and without the symbol’s own size), plus
+an SVG image whose xlink:href comes first: Chrome 158, Firefox 151 and
+WebKit 26.5 each paint it identically to its reference.
