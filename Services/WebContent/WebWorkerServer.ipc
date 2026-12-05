@@ -50,6 +50,7 @@ endpoint WebWorkerServer {
     service_worker_registration_state_changed(u64 registration_id, Web::ServiceWorker::ServiceWorkerRegistrationSlot target, Optional<Web::ServiceWorker::ServiceWorkerDescriptor> source) =|
     service_worker_state_changed(Web::ServiceWorker::ServiceWorkerDescriptor worker) =|
     service_worker_update_found(u64 registration_id) =|
+    service_worker_registration_update_via_cache_changed(u64 registration_id, Web::ServiceWorker::ServiceWorkerUpdateViaCache update_via_cache) =|
     service_worker_ready(u64 request_id, Web::ServiceWorker::ServiceWorkerRegistrationSnapshot registration) =|
     dispatch_service_worker_lifecycle_event(Web::ServiceWorker::ServiceWorkerLifecycleEvent event, u64 timeout_ms) =|
     service_worker_skip_waiting_finished(u64 request_id) =|

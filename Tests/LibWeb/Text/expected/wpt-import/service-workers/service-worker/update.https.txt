@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 7 tests
+
+6 Pass
+1 Fail
+Pass	update() should succeed when new script is available.
+Pass	update() should fail when mime type is invalid.
+Fail	update() should fail when a response for the main script is redirect.
+Pass	update() should fail when a new script contains a syntax error.
+Pass	update() should resolve when the install event throws.
+Pass	update() should fail when the pending uninstall flag is set.
+Pass	update() should succeed when the script shrinks.

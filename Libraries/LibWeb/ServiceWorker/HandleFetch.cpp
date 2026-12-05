@@ -60,6 +60,7 @@ struct HandleFetchState {
     HashMap<u64, WeakPtr<Fetch::Engine::FetchBodyDeliveryGate::Transport>> response_body_readers;
     Vector<ChannelEntry> channels;
     HashTable<ServiceWorkerId> service_workers_to_skip_fetch_events_of;
+    HashMap<ServiceWorkerId, MonotonicTime> last_subresource_fetch_reports;
     ServiceWorkerRequestId next_request_id { 0 };
     u64 next_fetch_event_id { 0 };
 };
@@ -78,6 +79,7 @@ void forget_handle_fetch_state_of_this_agent()
     state.pending_matches.clear();
     state.pending_fetch_events.clear();
     state.service_workers_to_skip_fetch_events_of.clear();
+    state.last_subresource_fetch_reports.clear();
 
     auto channels = move(state.channels);
     for (auto& entry : channels) {
@@ -315,13 +317,16 @@ static Optional<u64> create_fetch_event_and_dispatch(Page& page, Fetch::Infrastr
     // 7. Let respondWithEntered be false.
     // 8. Let networkError be a network error.
     // FIXME: 9. If raceResponse is not null:
-    // FIXME: 10. Let shouldSoftUpdate be true if any of the following are true, and false otherwise:
+    // 10. Let shouldSoftUpdate be true if any of the following are true, and false otherwise:
+    //     - request is a non-subresource request.
+    //     - request is a subresource request and registration is stale.
+    // NB: The Hub holds the registration, and runs Soft Update with it as Handle Fetch tells it to.
 
     // 11. If the result of running the Should Skip Event algorithm with "fetch" and activeWorker is true, then:
     // NB: The Hub holds activeWorker's set of event types to handle, and says so when it is asked for a channel
     //     to a service worker whose set does not contain "fetch".
     if (state.service_workers_to_skip_fetch_events_of.contains(active_worker)) {
-        // FIXME: 1. If shouldSoftUpdate is true, then in parallel run the Soft Update algorithm with registration.
+        // 1. If shouldSoftUpdate is true, then in parallel run the Soft Update algorithm with registration.
         // 2. Return null.
         on_complete->function()(nullptr);
         return {};
@@ -344,7 +349,9 @@ static Optional<u64> create_fetch_event_and_dispatch(Page& page, Fetch::Infrastr
     // 18. Wait for task to have executed or for handleFetchFailed to be true.
     // NB: The Hub runs the worker, and the worker's process waits for it to be activated and runs the task. That
     //     process runs the steps that follow too, and says what they return.
-    // FIXME: 19. If shouldSoftUpdate is true, then in parallel run the Soft Update algorithm with registration.
+    // 19. If shouldSoftUpdate is true, then in parallel run the Soft Update algorithm with registration.
+    // FIXME: 20. If activeWorker's global object's race response map[request] exists, remove activeWorker's global
+    //            object's race response map[request].
     close_channels_of_departed_clients();
 
     auto fetch_event_id = ++state.next_fetch_event_id;
@@ -377,9 +384,22 @@ static Optional<u64> create_fetch_event_and_dispatch(Page& page, Fetch::Infrastr
 static Optional<u64> handle_fetch_with_registration(Page& page, Fetch::Infrastructure::FetchParams const& fetch_params, NonnullRefPtr<Fetch::Infrastructure::Request> const& request, HTML::EnvironmentId const& client, ServiceWorkerId active_worker, HandleFetchCallback on_complete)
 {
     // 11. Let activeWorker be registration's active worker.
-    // FIXME: 12. Let shouldSoftUpdate be true if any of the following are true, and false otherwise:
-    //            - request is a non-subresource request.
-    //            - request is a subresource request and registration is stale.
+    // 12. Let shouldSoftUpdate be true if any of the following are true, and false otherwise:
+    //     - request is a non-subresource request.
+    //     - request is a subresource request and registration is stale.
+    // NB: The Hub holds the registration, and runs Soft Update with it. It does so for a non-subresource
+    //     request as it matches the registration, and is told of subresource requests at an interval.
+    if (request->is_subresource_request()) {
+        static constexpr auto report_interval = AK::Duration::from_seconds(60 * 60);
+        auto& state = handle_fetch_state();
+        auto now = MonotonicTime::now_coarse();
+        auto last_report = state.last_subresource_fetch_reports.get(active_worker);
+        if (!last_report.has_value() || now - *last_report >= report_interval) {
+            state.last_subresource_fetch_reports.set(active_worker, now);
+            page.client().page_did_fetch_subresource_with_service_worker(client, active_worker);
+        }
+    }
+
     // FIXME: 13. If activeWorker's list of router rules is not empty:
     // 14. Let responseForAutoPreload be null.
     // 15. If request is a navigation request, request's method is `GET`, registration's active worker's set of event

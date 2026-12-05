@@ -28,10 +28,8 @@
 
 namespace WebView {
 
-// https://w3c.github.io/ServiceWorker/#update-algorithm
-// The fetch of a job's script, which the Hub runs with the job's client as the fetch client: step 7 of Update
-// for the script itself, with the steps of the perform the fetch hook that need no script. A cancelled fetch never
-// completes.
+// A fetch that the Hub runs for Update, of the job's script or of a script that the newest worker imported. A
+// cancelled fetch never completes.
 class WEBVIEW_API ServiceWorkerScriptFetch
     : public RefCounted<ServiceWorkerScriptFetch>
     , public Weakable<ServiceWorkerScriptFetch> {
@@ -42,6 +40,8 @@ public:
         Web::HTML::WorkerType worker_type { Web::HTML::WorkerType::Classic };
         Web::ServiceWorker::ServiceWorkerUpdateViaCache update_via_cache { Web::ServiceWorker::ServiceWorkerUpdateViaCache::Imports };
         bool force_bypass_cache { false };
+        bool has_newest_worker { false };
+        bool registration_is_stale { false };
     };
 
     struct Client {
@@ -61,18 +61,30 @@ public:
     ~ServiceWorkerScriptFetch();
 
     static NonnullRefPtr<ServiceWorkerScriptFetch> start(BrowsingSession&, Job, Client, Function<void(Result)> on_complete);
+    static NonnullRefPtr<ServiceWorkerScriptFetch> start_for_imported_script(BrowsingSession&, URL::URL import_url, Job, Client, Function<void(Result)> on_complete);
+
     void cancel();
 
 private:
-    ServiceWorkerScriptFetch(Job, Client, Function<void(Result)> on_complete);
+    enum class IsTopLevel : u8 {
+        No,
+        Yes,
+    };
+
+    ServiceWorkerScriptFetch(Job, Client, IsTopLevel, Function<void(Result)> on_complete);
+
+    void start_fetching(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::Request>);
 
     void process_response(NonnullRefPtr<Web::Fetch::Infrastructure::Response const>, Web::Fetch::Engine::LocalBodyPresentation);
+    void read_body(NonnullRefPtr<Web::Fetch::Infrastructure::Response const>, Web::Fetch::Engine::LocalBodyPresentation);
     void process_response_consume_body(NonnullRefPtr<Web::Fetch::Infrastructure::Response const>, Optional<ByteBuffer> body_bytes);
     void report_violation(Web::ContentSecurityPolicy::RequestViolation const&);
     void complete(Result);
 
     Job m_job;
     Client m_client;
+    IsTopLevel m_is_top_level { IsTopLevel::Yes };
+    bool m_blocked_by_content_security_policy { false };
     RefPtr<FetchController> m_fetch;
     Function<void(Result)> m_on_complete;
     bool m_cancelled { false };

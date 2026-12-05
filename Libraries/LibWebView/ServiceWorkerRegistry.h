@@ -101,6 +101,8 @@ public:
 
     bool is_service_worker_agent(Web::HTML::WorkerAgentId) const;
     void service_worker_did_run(Web::HTML::WorkerAgentId, Web::ServiceWorker::RunServiceWorkerResult, Vector<String> event_types_to_handle);
+    void service_worker_did_use_script(Web::HTML::WorkerAgentId, URL::URL);
+    void service_worker_did_fetch_imported_script_from_network(Web::HTML::WorkerAgentId);
     void service_worker_did_finish_lifecycle_event(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerLifecycleEvent, bool succeeded);
     void service_worker_did_import_script(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerScriptResource);
     void service_worker_did_call_skip_waiting(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerRequestId);
@@ -111,6 +113,7 @@ public:
     void navigation_preload(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRequestId, Web::ServiceWorker::ServiceWorkerRegistrationId, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation, ByteString header_value);
     void service_worker_did_request_claim(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerRequestId);
     void connect_fetch_channel(ServiceWorkerClientConnection const& requester, Web::ServiceWorker::ServiceWorkerRequestId, Web::HTML::EnvironmentId const& client_id, Web::ServiceWorker::ServiceWorkerId);
+    void client_did_fetch_subresource(ServiceWorkerClientConnection const& requester, Web::HTML::EnvironmentId const& client_id, Web::ServiceWorker::ServiceWorkerId);
     void service_worker_did_request_clients(Web::HTML::WorkerAgentId, Web::ServiceWorker::ServiceWorkerRequestId, String const& client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType);
     void client_did_provide_service_worker_client_snapshots(u64 query_id, ServiceWorkerClientConnection const& provider, Vector<Web::ServiceWorker::ServiceWorkerClientSnapshot>);
 
@@ -191,6 +194,12 @@ private:
         // https://w3c.github.io/ServiceWorker/#dfn-script-resource-map
         Vector<Web::ServiceWorker::ServiceWorkerScriptResource> script_resources;
         bool script_resources_are_stored { false };
+
+        // https://w3c.github.io/ServiceWorker/#dfn-set-of-used-scripts
+        Vector<URL::URL> set_of_used_scripts;
+
+        // https://w3c.github.io/ServiceWorker/#dfn-force-bypass-cache-for-import-scripts-flag
+        bool force_bypass_cache_for_import_scripts { false };
         Vector<MessageWaitingForRun> messages_waiting_for_run;
         bool activate_event_waits_for_run { false };
 
@@ -235,6 +244,9 @@ private:
 
         // https://w3c.github.io/ServiceWorker/#service-worker-registration-navigation-preload-header-value
         ByteString navigation_preload_header_value { "true"sv };
+
+        // https://w3c.github.io/ServiceWorker/#dfn-last-update-check-time
+        Optional<UnixDateTime> last_update_check_time;
 
         UnixDateTime last_write;
         bool is_stored { false };
@@ -309,6 +321,9 @@ private:
         RegistrationKey job_queue_key;
         Optional<Web::ServiceWorker::ServiceWorkerId> newest_worker;
         NonnullRefPtr<ServiceWorkerScriptFetch> script_fetch;
+        Vector<Web::ServiceWorker::ServiceWorkerScriptResource> updated_resource_map;
+        bool has_updated_resources { false };
+        Vector<Web::ServiceWorker::ServiceWorkerScriptResource> imported_scripts_to_check;
     };
 
     struct ReadyRequest {
@@ -337,8 +352,20 @@ private:
         Optional<Web::HTML::EnvironmentId> outside_settings_id;
     };
     void for_each_hosted_client(Function<IterationDecision(HostedClient const&)> const&) const;
+    bool is_active_service_worker_of_hosted_client(ServiceWorkerClientConnection const& requester, Web::HTML::EnvironmentId const& client_id, Web::ServiceWorker::ServiceWorkerId) const;
     Optional<ServiceWorkerClientConnection> connection_of_client(Web::HTML::EnvironmentId const&) const;
 
+    void schedule_job(NonnullOwnPtr<Job>);
+    ServiceWorkerScriptFetch::Job script_fetch_job_of(Job const&, Registration const&) const;
+    ServiceWorkerScriptFetch::Client script_fetch_client_of(Job const&, Registration const&) const;
+    bool abandon_update_if_registration_was_removed(RegistrationKey const& job_queue_key, Job&);
+    void check_the_next_imported_script(u64 job_id);
+    void did_fetch_imported_script_to_check(u64 job_id, ServiceWorkerScriptFetch::Result);
+    void finish_update(OngoingUpdate);
+    void set_last_update_check_time(Registration&);
+    bool is_stale(Registration const&) const;
+    void soft_update(Registration&, bool force_bypass_cache = false);
+    void schedule_soft_update(Registration&);
     void run_job(RegistrationKey const& job_queue_key);
     void finish_job(RegistrationKey const& job_queue_key, Job&);
     Job* job_in_progress_of(ServiceWorkerRecord const&);
@@ -398,6 +425,7 @@ private:
     void for_each_process_in_partition(Partition const&, Function<void(ServiceWorkerClientConnection const&)> const&) const;
 
     Registration& set_registration(Job const&);
+    void set_update_via_cache_mode(Registration&, Web::ServiceWorker::ServiceWorkerUpdateViaCache);
     Registration* get_registration(Partition const&, URL::URL const& scope_url);
     Registration* registration_by_id(Web::ServiceWorker::ServiceWorkerRegistrationId);
     Registration* match_service_worker_registration(Partition const&, URL::URL const& client_url);
@@ -434,6 +462,12 @@ private:
     Vector<ReadyRequest> m_ready_requests;
 
     Vector<ControlledClient> m_controlled_clients;
+
+    struct ScheduledSoftUpdate {
+        Web::ServiceWorker::ServiceWorkerRegistrationId registration_id { 0 };
+        NonnullRefPtr<Core::Timer> timer;
+    };
+    Vector<ScheduledSoftUpdate> m_scheduled_soft_updates;
     Vector<WaitingClientsGet> m_clients_gets_waiting_for_execution_ready;
     HashMap<NavigationFetchEventId, NavigationFetchEvent> m_navigation_fetch_events;
     NavigationFetchEventId m_next_navigation_fetch_event_id { 0 };

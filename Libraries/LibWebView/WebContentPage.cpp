@@ -4575,6 +4575,11 @@ void WebContentPage::did_request_service_worker_fetch_channel(u64 request_id, We
     client().session().service_worker_registry->connect_fetch_channel(ServiceWorkerClientConnection { client() }, request_id, client_id, service_worker_id);
 }
 
+void WebContentPage::did_fetch_subresource_with_service_worker(Web::HTML::EnvironmentId client_id, u64 service_worker_id)
+{
+    client().session().service_worker_registry->client_did_fetch_subresource(ServiceWorkerClientConnection { client() }, client_id, service_worker_id);
+}
+
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#make-active
 // 4. Set window's relevant settings object's execution ready flag.
 void WebContentPage::did_set_execution_ready_flag(Web::HTML::EnvironmentId environment_id)

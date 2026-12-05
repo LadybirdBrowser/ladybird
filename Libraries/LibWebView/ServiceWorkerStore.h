@@ -64,6 +64,8 @@ public:
         bool navigation_preload_enabled { false };
         // https://w3c.github.io/ServiceWorker/#service-worker-registration-navigation-preload-header-value
         ByteString navigation_preload_header_value { "true"sv };
+        // https://w3c.github.io/ServiceWorker/#dfn-last-update-check-time
+        Optional<UnixDateTime> last_update_check_time;
         UnixDateTime last_write;
         Optional<Worker> waiting_worker;
         Optional<Worker> active_worker;

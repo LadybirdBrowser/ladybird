@@ -1,0 +1,14 @@
+Harness status: OK
+
+Found 9 tests
+
+9 Pass
+Pass	Registering invalid chunked encoding script
+Pass	Registering invalid chunked encoding script with flush
+Pass	Registering script including parse error
+Pass	Registering script including undefined error: classic
+Pass	Registering script including uncaught exception: classic
+Pass	Registering script importing malformed script
+Pass	Registering non-existent script
+Pass	Registering script importing non-existent script
+Pass	Registering script including caught exception

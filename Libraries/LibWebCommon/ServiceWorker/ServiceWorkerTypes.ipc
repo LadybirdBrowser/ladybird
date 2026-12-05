@@ -126,6 +126,7 @@ struct Web::ServiceWorker::ServiceWorkerJobRequest {
     Web::HTML::WorkerType worker_type;
     Web::ServiceWorker::ServiceWorkerUpdateViaCache update_via_cache;
     bool client_has_dispatched_dom_content_loaded;
+    Optional<u64> registration_id;
 }
 
 [ExistingCpp]
@@ -159,4 +160,6 @@ struct Web::ServiceWorker::ServiceWorkerStartRequest {
     Optional<URL::Origin> top_level_origin;
     Vector<Web::ServiceWorker::ServiceWorkerScriptResource> script_resources;
     u64 extendable_event_timeout_ms;
+    bool force_bypass_cache_for_import_scripts;
+    bool registration_is_stale;
 }

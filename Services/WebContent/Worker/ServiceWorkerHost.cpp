@@ -184,6 +184,8 @@ void ServiceWorkerHost::set_up_service_worker_global_scope(GC::Ref<Web::Page> pa
 
     m_global_scope->set_service_worker(m_request.worker);
     m_global_scope->set_registration(m_request.registration);
+    m_global_scope->set_force_bypass_cache_for_import_scripts(m_request.force_bypass_cache_for_import_scripts);
+    m_global_scope->set_registration_is_stale(m_request.registration_is_stale);
 
     // NB: The rest of the steps run with the response of the worker's script resource.
 }
@@ -333,6 +335,15 @@ void ServiceWorkerHost::service_worker_state_changed(Web::ServiceWorker::Service
         m_global_scope->service_worker_state_changed(worker);
     if (worker.id != m_request.worker.id)
         return;
+
+    // https://w3c.github.io/ServiceWorker/#installation-algorithm
+    // 13. Let map be registration's installing worker's script resource map.
+    // 14. Let usedSet be registration's installing worker's set of used scripts.
+    // 15. For each url of map:
+    //     1. If usedSet does not contain url, then remove map[url].
+    // NB: The Hub prunes the map that it holds, and this process its copy.
+    if (m_global_scope && m_request.worker.state == Web::ServiceWorker::ServiceWorkerState::Installing && worker.state == Web::ServiceWorker::ServiceWorkerState::Installed)
+        m_global_scope->prune_script_resource_map();
     m_request.worker.state = worker.state;
     dispatch_waiting_fetch_events();
 }
@@ -341,6 +352,12 @@ void ServiceWorkerHost::registration_state_changed(Web::ServiceWorker::ServiceWo
 {
     if (m_global_scope && registration_id == m_request.registration.id)
         m_global_scope->registration_state_changed(target, source);
+}
+
+void ServiceWorkerHost::registration_update_via_cache_changed(Web::ServiceWorker::ServiceWorkerRegistrationId registration_id, Web::ServiceWorker::ServiceWorkerUpdateViaCache update_via_cache)
+{
+    if (m_global_scope && registration_id == m_request.registration.id)
+        m_global_scope->registration_update_via_cache_changed(update_via_cache);
 }
 
 // https://w3c.github.io/ServiceWorker/#service-worker-postmessage-options
@@ -432,8 +449,6 @@ void ServiceWorkerHost::lifecycle_event_finished(bool failed)
     if (m_lifecycle_event_deadline_timer)
         m_lifecycle_event_deadline_timer->stop();
 
-    if (event == Web::ServiceWorker::ServiceWorkerLifecycleEvent::Install && !failed)
-        m_global_scope->prune_script_resource_map();
     as<PageHost>(m_page->client()).did_finish_service_worker_lifecycle_event(event, !failed);
 }
 

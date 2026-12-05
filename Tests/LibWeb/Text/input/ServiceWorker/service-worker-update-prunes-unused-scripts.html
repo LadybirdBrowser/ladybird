@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const javascript = { "Content-Type": "text/javascript" };
+        const defineScript = (path, body) => server.createEcho("GET", path, { status: 200, headers: javascript, body, replace: true });
+        const first = await defineScript("/prunes/first.js", "self.firstVersion = 1;");
+        const second = await defineScript("/prunes/second.js", "self.secondVersion = 1;");
+        const neverImported = await defineScript("/prunes/never-imported.js", "self.neverImported = true;");
+        const script = await defineScript("/prunes/worker.js", `
+            importScripts("${first}");
+            if (!self.skipSecond)
+                importScripts("${second}");
+            addEventListener("message", event => {
+                const outcome = url => {
+                    try {
+                        importScripts(url);
+                        return "imported";
+                    } catch (error) {
+                        return error.name;
+                    }
+                };
+                event.source.postMessage({ firstVersion: self.firstVersion, first: outcome("${first}"), second: outcome("${second}"), neverImported: outcome("${neverImported}") });
+            });
+        `);
+
+        const ask = worker => {
+            const reply = new Promise(resolve => navigator.serviceWorker.addEventListener("message", event => resolve(event.data), { once: true }));
+            worker.postMessage("report");
+            return reply;
+        };
+        const describe = reply => `first.js version ${reply.firstVersion}, importScripts(first.js): ${reply.first}, importScripts(second.js): ${reply.second}, importScripts(never-imported.js): ${reply.neverImported}`;
+
+        const registration = await navigator.serviceWorker.register(script);
+        const firstWorker = registration.installing;
+        await waitForCondition(() => firstWorker.state === "activated");
+        println(`The first worker: ${describe(await ask(firstWorker))}`);
+
+        await defineScript("/prunes/first.js", "self.firstVersion = 2; self.skipSecond = true;");
+        await registration.update();
+        const secondWorker = registration.installing;
+        println(`update() after an imported script changed installs a worker: ${secondWorker !== null && secondWorker !== firstWorker}`);
+        await waitForCondition(() => secondWorker.state === "activated");
+        println(`The second worker: ${describe(await ask(secondWorker))}`);
+
+        await defineScript("/prunes/second.js", "self.secondVersion = 2;");
+        await registration.update();
+        println(`update() after a script that the worker no longer uses changed installs no worker: ${registration.installing === null && registration.waiting === null}`);
+
+        println(`unregister(): ${await registration.unregister()}`);
+    });
+</script>

@@ -1,0 +1,5 @@
+unregister() while the frame uses the registration: true
+The scope has another registration: true
+update() of the registration that was replaced: rejected with TypeError
+update() of the new registration resolves with it: true
+unregister(): true

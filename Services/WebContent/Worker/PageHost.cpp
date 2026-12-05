@@ -309,4 +309,19 @@ void PageHost::page_did_import_service_worker_script(Web::ServiceWorker::Service
     m_client.async_did_import_service_worker_script(script);
 }
 
+void PageHost::page_did_use_service_worker_script(URL::URL const& url)
+{
+    m_client.async_did_use_service_worker_script(url);
+}
+
+void PageHost::page_did_fetch_imported_service_worker_script_from_network()
+{
+    m_client.async_did_fetch_imported_service_worker_script_from_network();
+}
+
+void PageHost::page_did_fetch_subresource_with_service_worker(Web::HTML::EnvironmentId const& client, Web::ServiceWorker::ServiceWorkerId service_worker_id)
+{
+    m_client.async_did_fetch_subresource_with_service_worker(client, service_worker_id);
+}
+
 }
