@@ -658,7 +658,9 @@ void HTMLElement::inserted()
     Base::inserted();
     HTMLOrSVGOrMathMLElement::inserted();
 
-    if (nearest_html_element_is_inert(parent_or_shadow_host_node()) && !has_attribute(HTML::AttributeNames::inert))
+    // OPTIMIZATION: An element is never a shadow root, so its parent is where the walk starts, without asking
+    //               parent_or_shadow_host_node().
+    if (nearest_html_element_is_inert(parent()) && !has_attribute(HTML::AttributeNames::inert))
         set_subtree_inertness(true);
 
     if (is_form_associated_element()) {
