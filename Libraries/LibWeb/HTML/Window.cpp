@@ -2077,8 +2077,7 @@ Vector<Utf16FlyString> Window::supported_property_names() const
 
     // - the value of the name content attribute for all embed, form, img, and object elements
     //   that have a non-empty name content attribute and are in a document tree with window's associated Document as their root; and
-    // - the value of the id content attribute for all HTML elements that have a non-empty id content attribute
-    //   and are in a document tree with window's associated Document as their root.
+    // - the ID of all elements that have an ID and are in a document tree with window's associated Document as their root.
     for (auto element : associated_document().potentially_named_elements()) {
         if (!is_named_element_by_name(*element))
             continue;
@@ -2176,7 +2175,7 @@ Window::NamedObjects Window::named_objects(Utf16View name)
 
     // embed, form, img, or object elements that have a name content attribute whose value is name
     // and are in a document tree with window's associated Document as their root; and
-    // HTML elements that have an id content attribute whose value is name and are in a document tree with window's associated Document as their root.
+    // elements whose ID is name and that are in a document tree with window's associated Document as their root.
     for (auto element : associated_document().potentially_named_elements()) {
         if (element->id().has_value()) {
             // NOTE: The element will be added when we iterate over the element_by_id() map below.
