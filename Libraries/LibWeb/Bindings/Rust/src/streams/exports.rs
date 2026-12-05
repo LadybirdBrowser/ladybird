@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The C ABI through which the C++ classes of Streams/ReadableStream.h, Streams/TransformStream.h and
-//! Streams/WritableStream.h set streams up and read them, for the specifications that LibWeb implements in C++.
+//! The C ABI through which the C++ classes of Streams/ReadableStream.h and Streams/TransformStream.h set streams up and
+//! read them, for the specifications that LibWeb implements in C++.
 
 use core::ffi::c_void;
 
@@ -16,9 +16,7 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::interface::{InterfaceCell, Ref, allocate, cell_into_abi};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::{CallContext, MustNotThrow, WebIdlResult};
-use crate::streams::algorithms::{
-    AbortAlgorithm, CancelAlgorithm, CloseAlgorithm, FlushAlgorithm, TransformAlgorithm, WriteAlgorithm,
-};
+use crate::streams::algorithms::{CancelAlgorithm, FlushAlgorithm, TransformAlgorithm};
 use crate::streams::cpp::{
     CppBytesSteps, CppPromiseAlgorithm, CppPromiseAlgorithmWithArgument, CppReadRequest, CppValueSteps,
 };
@@ -34,7 +32,6 @@ use crate::streams::readable_stream_tee::readable_stream_tee;
 use crate::streams::transform_stream::TransformStream;
 use crate::streams::transform_stream_default_controller::transform_stream_default_controller_enqueue;
 use crate::streams::underlying_source::ReadableStreamController;
-use crate::streams::writable_stream::WritableStream;
 
 fn completion(cx: &CallContext, result: WebIdlResult<()>) -> RawNativeFunctionResult {
     let result: ThrowCompletionOr<Value> = result
@@ -343,40 +340,6 @@ pub extern "C" fn web_rust_readable_stream_default_reader_closed_promise_realm(r
     let reader = reader.object::<ReadableStreamDefaultReader>();
     let realm: libjs_rust::api::Gc<Realm> = reader.generic().closed_promise_realm();
     realm.as_ptr().cast()
-}
-
-/// A new WritableStream in the realm.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_writable_stream_create(realm: Gc<Realm>) -> *mut c_void {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
-    cell_into_abi(WritableStream::allocate(vm, realm))
-}
-
-/// Sets the stream up with the writeAlgorithm that C++ gives, https://streams.spec.whatwg.org/#writablestream-set-up
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_writable_stream_set_up(
-    realm: Gc<Realm>,
-    stream: &InterfaceCell,
-    write_algorithm: &LentCppCell<cpp_class::PromiseAlgorithmWithArgument>,
-    high_water_mark: f64,
-) {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
-    let (stream, write_algorithm) = (
-        stream.object::<WritableStream>(),
-        CppPromiseAlgorithmWithArgument::from_lent(write_algorithm),
-    );
-    let cx = CallContext::new(vm, realm);
-    WritableStream::set_up(
-        stream,
-        &cx,
-        WriteAlgorithm::CppWrapper(write_algorithm),
-        // NB: No closeAlgorithm or abortAlgorithm is given, so their wrappers return a promise resolved with undefined.
-        CloseAlgorithm::ReturnsResolvedUndefined,
-        AbortAlgorithm::ReturnsResolvedUndefined,
-        high_water_mark,
-    );
 }
 
 /// A new TransformStream in the realm.
