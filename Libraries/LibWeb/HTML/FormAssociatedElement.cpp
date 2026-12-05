@@ -836,7 +836,7 @@ GC::Ptr<DOM::Position> FormAssociatedTextControlElement::cursor_position() const
     return DOM::Position::create(const_cast<DOM::Text&>(*node), m_text_control_core.selection_start, selection_end_affinity());
 }
 
-GC::Ref<JS::Cell> FormAssociatedTextControlElement::as_cell()
+GC::Ref<GC::Cell> FormAssociatedTextControlElement::as_cell()
 {
     return text_control_to_html_element();
 }

@@ -9,10 +9,10 @@
 #include <AK/HashMap.h>
 #include <AK/Utf16FlyString.h>
 #include <AK/Vector.h>
+#include <LibGC/Cell.h>
 #include <LibGC/Ptr.h>
 #include <LibGC/Root.h>
 #include <LibGC/RootVector.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibURL/Origin.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -21,8 +21,8 @@
 
 namespace Web::HTML {
 
-class WEB_API RemoteWindow final : public JS::Cell {
-    GC_CELL(RemoteWindow, JS::Cell);
+class WEB_API RemoteWindow final : public GC::Cell {
+    GC_CELL(RemoteWindow, GC::Cell);
     GC_DECLARE_ALLOCATOR(RemoteWindow);
 
 public:

@@ -201,8 +201,8 @@ void run_animation_frame_callbacks(DOM::Document& document, double now)
 
 // NB: A GC cell, so that the window's two idle callback lists trace the handler, and with it the WebIDL callback the
 //     handler captures, for exactly as long as the window holds the callback.
-class IdleCallback final : public JS::Cell {
-    GC_CELL(IdleCallback, JS::Cell);
+class IdleCallback final : public GC::Cell {
+    GC_CELL(IdleCallback, GC::Cell);
     GC_DECLARE_ALLOCATOR(IdleCallback);
 
 public:

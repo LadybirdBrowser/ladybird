@@ -20,8 +20,8 @@ using JobQueue = GC::RootVector<GC::Ref<Job>>;
 
 // https://w3c.github.io/ServiceWorker/#dfn-job
 // FIXME: Consider not making this GC allocated, and give a special JobQueue class responsibility for its referenced GC objects
-struct Job : public JS::Cell {
-    GC_CELL(Job, JS::Cell)
+struct Job : public GC::Cell {
+    GC_CELL(Job, GC::Cell)
     GC_DECLARE_ALLOCATOR(Job);
 
 public:
@@ -69,7 +69,7 @@ public:
     }
 
 private:
-    virtual void visit_edges(JS::Cell::Visitor& visitor) override;
+    virtual void visit_edges(GC::Cell::Visitor& visitor) override;
 
     Job(Type, StorageAPI::StorageKey, URL::URL scope_url, URL::URL script_url, GC::Ptr<WebIDL::Promise>, GC::Ptr<HTML::EnvironmentSettingsObject> client);
 };

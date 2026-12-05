@@ -9,8 +9,8 @@
 #include <AK/DistinctNumeric.h>
 #include <LibCore/EventLoop.h>
 #include <LibFetch/Fetch/Engine/FetchByteChannel.h>
+#include <LibGC/Cell.h>
 #include <LibGC/CellAllocator.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Forward.h>
@@ -43,8 +43,8 @@ private:
 
 // The pull algorithm of a response stream whose bytes arrive through a FetchByteChannel. The channel's error, or its
 // close with no bytes left unread, reaches the stream even when no pull is pending.
-class BodyStreamPullSource final : public JS::Cell {
-    GC_CELL(BodyStreamPullSource, JS::Cell);
+class BodyStreamPullSource final : public GC::Cell {
+    GC_CELL(BodyStreamPullSource, GC::Cell);
     GC_DECLARE_ALLOCATOR(BodyStreamPullSource);
 
 public:

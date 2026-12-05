@@ -2028,7 +2028,7 @@ EventResult EventHandler::handle_text_editing_command(TextEditingCommand const& 
             break;
         }
         GC::Root<DOM::Document> rooted_document { document };
-        GC::Root<JS::Cell> rooted_target { target->as_cell() };
+        GC::Root<GC::Cell> rooted_target { target->as_cell() };
         GC::Root<DOM::Node> scope { target->mouse_selection_scope() };
         GC::Root<DOM::StaticRange> range { target->deletion_target_range(input_type) };
         if (!range)
@@ -2110,7 +2110,7 @@ EventResult EventHandler::handle_keydown(UIEvents::KeyCode key, u32 modifiers, u
             auto* target = document->active_input_events_target();
             if (!target)
                 return EventResult::Handled;
-            GC::Root<JS::Cell> rooted_target { target->as_cell() };
+            GC::Root<GC::Cell> rooted_target { target->as_cell() };
 
             // https://w3c.github.io/uievents/#determine-keydown-keyup-keyCode
             // If an Input Method Editor is processing key input and the event is keydown, return 229.

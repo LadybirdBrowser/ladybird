@@ -9,8 +9,8 @@
 #include <AK/Utf16String.h>
 #include <AK/Utf16View.h>
 #include <AK/Variant.h>
+#include <LibGC/Cell.h>
 #include <LibGC/Function.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/Scripting/ModuleScript.h>
@@ -39,8 +39,8 @@ private:
 };
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#module-map
-class WEB_API ModuleMap final : public JS::Cell {
-    GC_CELL(ModuleMap, JS::Cell);
+class WEB_API ModuleMap final : public GC::Cell {
+    GC_CELL(ModuleMap, GC::Cell);
     GC_DECLARE_ALLOCATOR(ModuleMap);
 
 public:
@@ -63,7 +63,7 @@ public:
     void complete_fetch(URL::URL const& url, Utf16View type, GC::Ptr<ModuleScript>);
 
 private:
-    virtual void visit_edges(JS::Cell::Visitor&) override;
+    virtual void visit_edges(GC::Cell::Visitor&) override;
 
     HashMap<ModuleLocationTuple, Entry> m_values;
 };

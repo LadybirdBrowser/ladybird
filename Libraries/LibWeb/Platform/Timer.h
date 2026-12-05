@@ -9,14 +9,14 @@
 #include <AK/NonnullRefPtr.h>
 #include <AK/Time.h>
 #include <LibCore/Forward.h>
+#include <LibGC/Cell.h>
 #include <LibGC/CellAllocator.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibWeb/Export.h>
 
 namespace Web::Platform {
 
-class WEB_API Timer : public JS::Cell {
-    GC_CELL(Timer, JS::Cell);
+class WEB_API Timer : public GC::Cell {
+    GC_CELL(Timer, GC::Cell);
     GC_DECLARE_ALLOCATOR(Timer);
 
 public:
@@ -47,7 +47,7 @@ public:
 private:
     Timer();
 
-    virtual void visit_edges(JS::Cell::Visitor&) override;
+    virtual void visit_edges(GC::Cell::Visitor&) override;
 
     NonnullRefPtr<Core::Timer> m_timer;
 };

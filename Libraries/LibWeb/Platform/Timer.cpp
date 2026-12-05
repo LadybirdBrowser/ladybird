@@ -40,7 +40,7 @@ void Timer::finalize()
     on_timeout = nullptr;
 }
 
-void Timer::visit_edges(JS::Cell::Visitor& visitor)
+void Timer::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(on_timeout);

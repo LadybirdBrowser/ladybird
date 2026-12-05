@@ -11,9 +11,9 @@
 #include <AK/Time.h>
 #include <AK/WeakPtr.h>
 #include <LibCore/Forward.h>
+#include <LibGC/Cell.h>
 #include <LibGC/Function.h>
 #include <LibGC/Ptr.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibWeb/Forward.h>
 
 namespace Web::HTML {
@@ -27,8 +27,8 @@ enum class TimerThrottlingClass : u8 {
     Chained,
 };
 
-class Timer final : public JS::Cell {
-    GC_CELL(Timer, JS::Cell);
+class Timer final : public GC::Cell {
+    GC_CELL(Timer, GC::Cell);
     GC_DECLARE_ALLOCATOR(Timer);
 
 public:

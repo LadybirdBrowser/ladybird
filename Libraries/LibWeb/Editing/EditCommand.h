@@ -7,8 +7,8 @@
 #pragma once
 
 #include <AK/Utf16String.h>
+#include <LibGC/Cell.h>
 #include <LibGC/CellAllocator.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 
@@ -21,8 +21,8 @@ namespace Web::Editing {
 // ran, so both re-validate their preconditions and become no-ops when the mutation no longer
 // makes sense. Commands keep strong references to their nodes so the original objects survive
 // on the undo stack and undo can reinsert the very same nodes.
-class EditCommand : public JS::Cell {
-    GC_CELL(EditCommand, JS::Cell);
+class EditCommand : public GC::Cell {
+    GC_CELL(EditCommand, GC::Cell);
 
 public:
     virtual ~EditCommand() override = default;

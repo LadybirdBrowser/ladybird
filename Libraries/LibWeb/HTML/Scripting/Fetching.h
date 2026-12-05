@@ -41,8 +41,8 @@ OnFetchScriptComplete create_on_fetch_script_complete(GC::Heap& heap, Callable&&
     return GC::create_function<void(GC::Ptr<Script>)>(heap, GC::CaptureList<> {}, forward<Callable>(callable));
 }
 
-class FetchContext : public JS::Cell {
-    GC_CELL(FetchContext, JS::Cell);
+class FetchContext : public GC::Cell {
+    GC_CELL(FetchContext, GC::Cell);
     GC_DECLARE_ALLOCATOR(FetchContext);
 
 public:

@@ -7,9 +7,9 @@
 #pragma once
 
 #include <AK/Vector.h>
+#include <LibGC/Cell.h>
 #include <LibGC/Function.h>
 #include <LibGC/Ptr.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Forward.h>
 
@@ -19,8 +19,8 @@ namespace Web::SVG {
 // The document that a use element's reference to another document fetches. It's a resource document, not an image: Any
 // well-formed XML document will do, whatever its root element, since a use element only looks up an element in it by
 // its ID. Every use element of a document that refers to the same URL shares one.
-class SVGResourceDocument final : public JS::Cell {
-    GC_CELL(SVGResourceDocument, JS::Cell);
+class SVGResourceDocument final : public GC::Cell {
+    GC_CELL(SVGResourceDocument, GC::Cell);
     GC_DECLARE_ALLOCATOR(SVGResourceDocument);
 
 public:

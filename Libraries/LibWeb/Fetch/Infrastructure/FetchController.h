@@ -14,10 +14,10 @@
 #include <LibFetch/Fetch/Infrastructure/FetchControlBlock.h>
 #include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
 #include <LibFetch/Fetch/Infrastructure/NetworkObservation.h>
+#include <LibGC/Cell.h>
 #include <LibGC/Function.h>
 #include <LibGC/Ptr.h>
 #include <LibJS/Forward.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Fetch/Infrastructure/FetchControllerRegistry.h>
@@ -32,8 +32,8 @@
 namespace Web::Fetch::Infrastructure {
 
 // https://fetch.spec.whatwg.org/#fetch-controller
-class WEB_API FetchController : public JS::Cell {
-    GC_CELL(FetchController, JS::Cell);
+class WEB_API FetchController : public GC::Cell {
+    GC_CELL(FetchController, GC::Cell);
     GC_DECLARE_ALLOCATOR(FetchController);
 
 public:
@@ -127,7 +127,7 @@ public:
 private:
     explicit FetchController(FetchControllerRegistry&);
 
-    virtual void visit_edges(JS::Cell::Visitor&) override;
+    virtual void visit_edges(GC::Cell::Visitor&) override;
     virtual void finalize() override;
 
     WeakPtr<FetchControllerRegistry> m_registry;
@@ -196,8 +196,8 @@ private:
     GC::Ptr<GC::Function<void()>> m_stop_steps;
 };
 
-class FetchControllerHolder : public JS::Cell {
-    GC_CELL(FetchControllerHolder, JS::Cell);
+class FetchControllerHolder : public GC::Cell {
+    GC_CELL(FetchControllerHolder, GC::Cell);
     GC_DECLARE_ALLOCATOR(FetchControllerHolder);
 
 public:

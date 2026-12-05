@@ -7,16 +7,16 @@
 #pragma once
 
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
+#include <LibGC/Cell.h>
 #include <LibGC/Ptr.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 
 namespace Web::Fetch::Infrastructure {
 
 // A response as code outside the fetch algorithms reads it.
-class WEB_API ResponseView final : public JS::Cell {
-    GC_CELL(ResponseView, JS::Cell);
+class WEB_API ResponseView final : public GC::Cell {
+    GC_CELL(ResponseView, GC::Cell);
     GC_DECLARE_ALLOCATOR(ResponseView);
 
 public:

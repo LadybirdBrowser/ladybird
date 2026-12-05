@@ -19,8 +19,8 @@
 namespace Web::HTML {
 
 // https://html.spec.whatwg.org/multipage/images.html#image-request
-class ImageRequest final : public JS::Cell {
-    GC_CELL(ImageRequest, JS::Cell);
+class ImageRequest final : public GC::Cell {
+    GC_CELL(ImageRequest, GC::Cell);
     GC_DECLARE_ALLOCATOR(ImageRequest);
 
 public:
@@ -74,7 +74,7 @@ public:
     [[nodiscard]] bool was_aborted() const { return m_was_aborted; }
     void set_was_aborted() { m_was_aborted = true; }
 
-    virtual void visit_edges(JS::Cell::Visitor&) override;
+    virtual void visit_edges(GC::Cell::Visitor&) override;
 
 private:
     ImageRequest();

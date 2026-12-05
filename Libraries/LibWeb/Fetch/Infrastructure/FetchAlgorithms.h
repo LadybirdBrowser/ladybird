@@ -9,17 +9,17 @@
 #include <AK/Optional.h>
 #include <LibCore/ImmutableBytes.h>
 #include <LibFetch/Fetch/Engine/BodyIntent.h>
+#include <LibGC/Cell.h>
 #include <LibGC/Function.h>
 #include <LibGC/Ptr.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 
 namespace Web::Fetch::Infrastructure {
 
 // https://fetch.spec.whatwg.org/#fetch-elsewhere-fetch
-class WEB_API FetchAlgorithms : public JS::Cell {
-    GC_CELL(FetchAlgorithms, JS::Cell);
+class WEB_API FetchAlgorithms : public GC::Cell {
+    GC_CELL(FetchAlgorithms, GC::Cell);
     GC_DECLARE_ALLOCATOR(FetchAlgorithms);
 
 public:
@@ -73,7 +73,7 @@ public:
     ProcessResponseEndOfBodyHeapFunction process_response_end_of_body() const { return m_process_response_end_of_body; }
     ProcessResponseConsumeBodyHeapFunction process_response_consume_body() const { return m_process_response_consume_body; }
 
-    virtual void visit_edges(JS::Cell::Visitor&) override;
+    virtual void visit_edges(GC::Cell::Visitor&) override;
 
 private:
     FetchAlgorithms(

@@ -18,7 +18,7 @@ class InputEventsTarget {
 public:
     virtual ~InputEventsTarget() = default;
 
-    virtual GC::Ref<JS::Cell> as_cell() = 0;
+    virtual GC::Ref<GC::Cell> as_cell() = 0;
 
     virtual void handle_insert(Utf16FlyString const& input_type, Utf16View) = 0;
     virtual void handle_insert_from_clipboard(Utf16FlyString const& input_type, Utf16View plain_text, Optional<Utf16View>)

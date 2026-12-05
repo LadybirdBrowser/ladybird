@@ -16,8 +16,8 @@
 
 namespace Web::DOM {
 
-class Position final : public JS::Cell {
-    GC_CELL(Position, JS::Cell);
+class Position final : public GC::Cell {
+    GC_CELL(Position, GC::Cell);
     GC_DECLARE_ALLOCATOR(Position);
 
 public:
