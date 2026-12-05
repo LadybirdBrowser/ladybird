@@ -1,0 +1,24 @@
+negative zero: 0 (1 bytes, application/json)
+NaN and infinities: [null,null,null] (16 bytes, application/json)
+lone surrogates: "\ud800a\udfff😀" (19 bytes, application/json)
+escapes: "\"\\\b\f\n\r\t\u0001\u001f /é" (35 bytes, application/json)
+toJSON: {"a":"toJSON(a)"} (17 bytes, application/json)
+Date: "1970-01-01T00:00:00.000Z" (26 bytes, application/json)
+holes and undefined: [1,null,null,null] (18 bytes, application/json)
+skipped members: {"d":1} (7 bytes, application/json)
+key order: {"0":4,"1":3,"b":1,"a":2} (25 bytes, application/json)
+boxed primitives: [1,"s",false] (13 bytes, application/json)
+nested: {"list":[{"deep":[[[]]]}],"empty":{}} (37 bytes, application/json)
+null: null (4 bytes, application/json)
+string: "text" (6 bytes, application/json)
+lone surrogate bytes: 34,92,117,100,56,48,48,34
+undefined: TypeError: Result of stringifying value must not be undefined (main realm)
+a function: TypeError: Result of stringifying value must not be undefined (main realm)
+a symbol: TypeError: Result of stringifying value must not be undefined (main realm)
+a BigInt: TypeError: Cannot serialize BigInt value to JSON (main realm)
+a cyclic object: TypeError: Cannot stringify circular object (main realm)
+a throwing getter: rethrown
+a throwing toJSON: rethrown
+undefined in the frame: TypeError: Result of stringifying value must not be undefined (frame realm)
+a BigInt in the frame: TypeError: Cannot serialize BigInt value to JSON (frame realm)
+with init: 201 text/custom 1 {"a":1}
