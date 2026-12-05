@@ -2475,7 +2475,7 @@ public:
     {
         // And a subtree holding the focused or hovered node brings `:focus-within` and `:hover` to
         // the chain it lands under.
-        CSS::Invalidation::invalidate_style_after_subtree_place_changed(*node, nullptr);
+        CSS::Invalidation::invalidate_style_after_subtree_connecting(*node);
 
         CSS::record_subtree_connecting(*node);
 
