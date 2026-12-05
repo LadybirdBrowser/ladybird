@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Names each texel by its color, with the rows of the texture from its first row up.
+    function textureRows(gl, texture, width, height) {
+        const framebuffer = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+        const pixels = new Uint8Array(width * height * 4);
+        gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.deleteFramebuffer(framebuffer);
+        let names = "";
+        for (let i = 0; i < pixels.length; i += 4) {
+            const [r, g, b, a] = pixels.subarray(i, i + 4);
+            names += r > 128 ? "R" : g > 128 ? "G" : b > 128 ? "B" : a ? "K" : "0";
+        }
+        return names.match(new RegExp(`.{${width}}`, "g")).join("|");
+    }
+
+    function setUnpackState(gl, skipPixels, skipRows, flipY) {
+        gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, skipPixels);
+        gl.pixelStorei(gl.UNPACK_SKIP_ROWS, skipRows);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, flipY);
+    }
+
+    test(() => {
+        for (const colorSpace of ["srgb", "display-p3"]) {
+            // Top half: red then green. Bottom half: blue then black.
+            const canvas = document.createElement("canvas");
+            canvas.width = canvas.height = 4;
+            const context = canvas.getContext("2d", { colorSpace });
+            for (const [color, x, y] of [["red", 0, 0], ["lime", 2, 0], ["blue", 0, 2], ["black", 2, 2]]) {
+                context.fillStyle = color;
+                context.fillRect(x, y, 2, 2);
+            }
+
+            const gl = document.createElement("canvas").getContext("webgl2");
+            const cases = [
+                ["whole source", 4, 4, 0, 0, false],
+                ["2x1", 2, 1, 0, 0, false],
+                ["2x1, flipY", 2, 1, 0, 0, true],
+                ["2x1 at 2,1", 2, 1, 2, 1, false],
+                ["2x1 at 2,1, flipY", 2, 1, 2, 1, true],
+                ["4x1 at 0,3", 4, 1, 0, 3, false],
+                ["6x4, wider than the source", 6, 4, 0, 0, false],
+                ["2x2 at 3,3, past its corner", 2, 2, 3, 3, false],
+                ["4x4 at 0,1, past its bottom", 4, 4, 0, 1, false],
+            ];
+            for (const [label, width, height, skipPixels, skipRows, flipY] of cases) {
+                const texture = gl.createTexture();
+                gl.bindTexture(gl.TEXTURE_2D, texture);
+                setUnpackState(gl, skipPixels, skipRows, flipY);
+                gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+                const imageError = gl.getError();
+
+                const subTexture = gl.createTexture();
+                gl.bindTexture(gl.TEXTURE_2D, subTexture);
+                gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, 8, 8);
+                gl.texSubImage2D(gl.TEXTURE_2D, 0, 1, 1, width, height, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+                const subImageError = gl.getError();
+                setUnpackState(gl, 0, 0, false);
+
+                if (imageError !== gl.NO_ERROR) {
+                    println(
+                        `${colorSpace} ${label}: texImage2D INVALID_OPERATION: ${imageError === gl.INVALID_OPERATION}, texSubImage2D INVALID_OPERATION: ${subImageError === gl.INVALID_OPERATION}`
+                    );
+                    continue;
+                }
+                println(`${colorSpace} ${label}: texImage2D ${textureRows(gl, texture, width, height)}`);
+                println(`${colorSpace} ${label}: texSubImage2D ${textureRows(gl, subTexture, 8, 8)}`);
+            }
+
+            setUnpackState(gl, 0, 0, false);
+            const texture = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D, texture);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+            println(`${colorSpace} without a size: ${textureRows(gl, texture, 4, 4)}`);
+            println(`${colorSpace} getError: ${gl.getError()}`);
+        }
+    });
+</script>
