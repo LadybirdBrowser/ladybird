@@ -800,7 +800,7 @@ static bool update_style_for_element(Layout::BegunRead const& read, DOM::Documen
         && !is<DOM::ShadowRoot>(abstract_element.element().root())) {
         auto& style_computer = document.style_computer();
         auto& style_engine = style_computer.style_engine();
-        if (!document.has_dirty_style_attributes()
+        if (!document.has_dirty_style_attributes_to_report()
             && !document.has_unreported_style_attributes_to_report()
             && !document.has_assigned_slot_change_notes()
             && !document.needs_highlight_style_update()
@@ -810,7 +810,6 @@ static bool update_style_for_element(Layout::BegunRead const& read, DOM::Documen
             && style_computer.viewport_rect_for_style_environment() == document.viewport_rect()
             && non_author_stylesheets_are_recorded(document)
             && !style_engine.has_flown_style_update()
-            && !StyleEngineFFI::style_engine_has_deferred_element_style_inputs(style_engine.host(), &read)
             && embedding_document_chain_has_no_pending_style_or_layout_work(document)) {
             Vector<u32, 16> chain_style_ids;
             bool chain_settled = true;

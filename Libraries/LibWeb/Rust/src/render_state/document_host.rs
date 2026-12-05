@@ -802,6 +802,14 @@ impl DocumentHost {
         self.facts_where(|moves| !moves.engine_facts).map(|facts| facts.engine)
     }
 
+    /// The facts of the style engine as the host's last job or frame left it, ignoring unpublished writes in
+    /// `engine_memo` (which the caller inspects separately).
+    pub(crate) fn known_engine_facts_ignoring_unpublished_writes(&self) -> Option<EngineFacts> {
+        let facts = self.facts.get()?;
+        let moves = self.changes.moves();
+        (!self.in_job.get() && !moves.engine_facts).then_some(facts.engine)
+    }
+
     /// The facts of the arena, where the host knows them: it wrote nothing that may move them since its last job or
     /// frame left them, and none runs.
     pub(crate) fn known_arena_facts(&self) -> Option<ArenaFacts> {

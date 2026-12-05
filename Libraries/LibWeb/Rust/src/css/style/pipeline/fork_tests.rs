@@ -108,7 +108,7 @@ fn fork_bytes(engine: &StyleEngine) -> i64 {
 }
 
 /// What a fork of a document allocates, whatever the document holds.
-const FORK_BYTES: i64 = 5_480;
+const FORK_BYTES: i64 = 5_488;
 
 #[test]
 fn forking_a_styled_document_allocates_the_same_however_large_it_is() {

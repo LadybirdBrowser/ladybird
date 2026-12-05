@@ -71,9 +71,9 @@ pub(in crate::css::style) struct ProjectionWriter {
     shadows: ShadowColumn,
     /// The elements' inline declarations.
     inline_declarations: InlineDeclarationColumn,
-    /// Whether the inline declarations of an element were written since the last publication, which the rows written do
+    /// The elements whose inline declarations were written since the last publication, which the rows written do
     /// not list: what a transaction takes of them the host says beside its rows.
-    inline_declarations_written: bool,
+    inline_declarations_written: Vec<StyleNodeID>,
     /// The rows as the host last published them.
     published: ColumnSnapshot<Row, ROWS_PER_CHUNK>,
     /// One past the greatest element slot written.
@@ -178,14 +178,21 @@ impl ProjectionWriter {
         !self.written.nodes.is_empty()
             || self.catalogs_written
             || self.host_facts_written
-            || self.inline_declarations_written
+            || !self.inline_declarations_written.is_empty()
     }
 
     /// Whether the unpublished writes in this writer may affect any element in `chain` (an element and its
     /// ancestors up to the document root), assuming the document has no `:has()` relational selectors.
     #[must_use]
     pub(in crate::css::style) fn unpublished_writes_may_affect_chain(&self, chain: &[u32]) -> bool {
-        if self.catalogs_written || self.host_facts_written || self.inline_declarations_written {
+        if self.catalogs_written || self.host_facts_written {
+            return true;
+        }
+        if self
+            .inline_declarations_written
+            .iter()
+            .any(|node| chain.contains(&(node.element_slot() as u32)))
+        {
             return true;
         }
         for &node in &self.written.nodes {
@@ -230,7 +237,7 @@ impl ProjectionWriter {
         let rows = self.rows.publish();
         self.catalogs_written = false;
         self.host_facts_written = false;
-        self.inline_declarations_written = false;
+        self.inline_declarations_written.clear();
         let counts = WRITE_COUNTERS
             .into_iter()
             .filter_map(|counter| {
@@ -469,7 +476,9 @@ impl ProjectionWriter {
             return None;
         }
         self.inline_declarations.grow_to(slot + 1);
-        self.inline_declarations_written = true;
+        if self.inline_declarations_written.last() != Some(&node) {
+            self.inline_declarations_written.push(node);
+        }
         self.inline_declarations
             .replace(slot, InlineDeclarations::new(block))
             .and_then(InlineDeclarations::into_block)
