@@ -2185,6 +2185,10 @@ void Node::mark_box(Layout::RustFFI::FfiBoxMarks marks)
 void Node::publish_dom_paint_facts()
 {
     // NB: A node the style mirror has not named has nowhere to publish them, and publishes them as it arrives.
+    // OPTIMIZATION: Every node but the document that has an identity has a style node, which a node that has just
+    //               connected, the common case here, does not have yet.
+    if (!is_document() && style_node_id() == 0)
+        return;
     if (!NodeIdentity::of(*this))
         return;
     auto& document = this->document();
