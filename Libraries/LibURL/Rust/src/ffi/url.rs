@@ -10,12 +10,10 @@ use std::ffi::c_void;
 use crate::url::BasicParseOptions;
 use crate::url::BlobUrlEntry;
 use crate::url::HostKind;
-use crate::url::State;
 use crate::url::Url;
 use crate::url::UrlComponents;
 use crate::url::UrlRef;
 use crate::url::basic_parse;
-use crate::url::basic_parse_with_state_override;
 use crate::url::{UrlInput, parse_host_into};
 
 #[repr(C)]
@@ -195,32 +193,6 @@ pub unsafe extern "C" fn rust_url_basic_parse(
         // SAFETY: result borrows from url, which lives until the callback returns.
         unsafe { on_complete(ctx, &raw const result) };
         true
-    })
-}
-
-/// # Safety
-/// `input` must borrow its declared storage, with valid UTF-8 for byte input. `url` must be a valid URL, and `encoding`
-/// must be a null or valid UTF-8 slice, borrowed for the duration of this call. `on_complete` is called exactly once,
-/// with url as modified by the parser, including when parsing fails.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_url_basic_parse_with_state_override(
-    input: RustUrlInput,
-    url: *const RustUrl,
-    state_override: State,
-    encoding: RustUrlByteSlice,
-    ctx: *mut c_void,
-    on_complete: FfiUrlResultFn,
-) -> bool {
-    abort_on_panic(|| {
-        let input = unsafe { input.borrow() };
-        let encoding = unsafe { encoding.borrow() };
-        let mut did_succeed = false;
-        unsafe {
-            modify_url(url, ctx, on_complete, |url| {
-                did_succeed = basic_parse_with_state_override(input, url, state_override, encoding);
-            })
-        };
-        did_succeed
     })
 }
 
