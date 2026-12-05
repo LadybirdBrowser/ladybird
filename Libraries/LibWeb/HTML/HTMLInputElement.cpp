@@ -1289,12 +1289,9 @@ void HTMLInputElement::create_text_input_shadow_tree()
         MUST(text_input_parts.inner_text_element->append_child(*m_text_node));
     }
 
-    text_input_parts.placeholder_element = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-    MUST(text_container->append_child(*text_input_parts.placeholder_element));
-    text_input_parts.placeholder_element->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::Placeholder);
-
-    text_input_parts.placeholder_text_node = DOM::Text::create(document(), placeholder());
-    MUST(text_input_parts.placeholder_element->append_child(*text_input_parts.placeholder_text_node));
+    text_input_parts.placeholder_element = nullptr;
+    text_input_parts.placeholder_text_node = nullptr;
+    create_placeholder_element_if_needed();
 
     if (type_state() == TypeAttributeState::Search) {
         auto& state = ensure_type_specific_state();
@@ -1396,6 +1393,33 @@ void HTMLInputElement::create_text_input_shadow_tree()
     }
 
     update_text_input_shadow_tree();
+}
+
+// OPTIMIZATION: Most text inputs have no placeholder attribute, so the element that shows the placeholder and its text
+//               node are made only once the attribute is there. They are kept, hidden, when the attribute goes away.
+void HTMLInputElement::create_placeholder_element_if_needed()
+{
+    auto* text_input_parts = m_text_input_parts.ptr();
+    if (!text_input_parts || text_input_parts->placeholder_element || !has_attribute(HTML::AttributeNames::placeholder))
+        return;
+
+    // NB: The placeholder comes right after the editable text, or after the date and time fields for the types that
+    //     have them.
+    GC::Ptr<DOM::Node> preceding_node = text_input_parts->inner_text_element;
+    if (auto* state = m_type_specific_state.ptr(); state && state->date_time_fields_container)
+        preceding_node = state->date_time_fields_container;
+
+    // NB: A type change drops the shadow tree but not the pointers to its parts, so a part that is not in the shadow
+    //     tree of the element belongs to a shadow tree that is gone.
+    if (!preceding_node || &preceding_node->root() != shadow_root().ptr())
+        return;
+
+    text_input_parts->placeholder_element = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
+    MUST(preceding_node->parent()->pre_insert(*text_input_parts->placeholder_element, preceding_node->next_sibling()));
+    text_input_parts->placeholder_element->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::Placeholder);
+
+    text_input_parts->placeholder_text_node = DOM::Text::create(document(), placeholder());
+    MUST(text_input_parts->placeholder_element->append_child(*text_input_parts->placeholder_text_node));
 }
 
 void HTMLInputElement::create_color_input_shadow_tree()
@@ -1888,6 +1912,10 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
         if (auto* text_input_parts = m_text_input_parts.ptr(); text_input_parts && text_input_parts->placeholder_text_node) {
             text_input_parts->placeholder_text_node->set_data(placeholder());
             update_text_input_decorations();
+        } else {
+            create_placeholder_element_if_needed();
+            if (placeholder_element())
+                update_text_input_decorations();
         }
     } else if (name == HTML::AttributeNames::src) {
         handle_src_attribute(value.has_value() ? value->utf16_view() : u""sv).release_value_but_fixme_should_propagate_errors();

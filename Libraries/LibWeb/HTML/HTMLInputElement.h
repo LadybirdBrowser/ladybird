@@ -310,6 +310,7 @@ private:
     void remove_image_button_alt_text_shadow_tree();
     void update_image_button_alt_text_shadow_tree();
     void create_text_input_shadow_tree();
+    void create_placeholder_element_if_needed();
     void create_color_input_shadow_tree();
     void create_file_input_shadow_tree();
     void create_range_input_shadow_tree();
