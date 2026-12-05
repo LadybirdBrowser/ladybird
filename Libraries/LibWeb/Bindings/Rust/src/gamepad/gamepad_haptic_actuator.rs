@@ -136,11 +136,10 @@ impl Wrappable for GamepadHapticActuator {
     }
 }
 
-unsafe extern "C" fn document_visibility_changed(vm: *mut c_void, actuator: *mut c_void, visible: bool) {
-    // SAFETY: LibWeb passes the live VM.
-    let vm = unsafe { &*vm.cast::<Vm>() };
+unsafe extern "C" fn document_visibility_changed(actuator: *mut c_void, visible: bool) {
     // SAFETY: The observer holds the actuator, whose cell it was given.
-    let actuator: Ref<GamepadHapticActuator> = unsafe { cell_from_abi(actuator) };
+    let (vm, actuator): (&Vm, Ref<GamepadHapticActuator>) =
+        unsafe { (crate::bindings::cpp_cell::vm_of_cell(actuator), cell_from_abi(actuator)) };
     if !visible {
         GamepadHapticActuator::document_became_hidden(actuator, vm);
     }

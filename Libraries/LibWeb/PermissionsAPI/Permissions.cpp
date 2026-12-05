@@ -5,8 +5,6 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -163,7 +161,7 @@ PermissionState permission_state(Web::Permissions::PermissionName name, Optional
 extern "C" {
 Permissions* web_rust_permissions_api_create_permissions();
 u8 web_permissions_api_permission_state(HTML::EnvironmentSettingsObject*, u8 name);
-void web_permissions_api_request_permission_to_use(HTML::EnvironmentSettingsObject*, u8 name, GC::Cell* cell, void (*steps)(JSVM*, void*, u8));
+void web_permissions_api_request_permission_to_use(HTML::EnvironmentSettingsObject*, u8 name, GC::Cell* cell, void (*steps)(void*, u8));
 }
 
 static_assert(to_underlying(Web::Permissions::PermissionName::Camera) == 0);
@@ -184,10 +182,10 @@ u8 web_permissions_api_permission_state(HTML::EnvironmentSettingsObject* setting
     return to_underlying(permission_state(static_cast<Web::Permissions::PermissionName>(name), *settings));
 }
 
-void web_permissions_api_request_permission_to_use(HTML::EnvironmentSettingsObject* settings, u8 name, GC::Cell* cell, void (*steps)(JSVM*, void*, u8))
+void web_permissions_api_request_permission_to_use(HTML::EnvironmentSettingsObject* settings, u8 name, GC::Cell* cell, void (*steps)(void*, u8))
 {
     request_permission_with_user_prompt(static_cast<Web::Permissions::PermissionName>(name), *settings, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *cell }, steps), [](auto& cell, auto& steps, PermissionState state) {
-        steps(JS::HostABI::vm_to_abi(JS::VM::the()), cell.ptr(), to_underlying(state));
+        steps(cell.ptr(), to_underlying(state));
     }));
 }
 

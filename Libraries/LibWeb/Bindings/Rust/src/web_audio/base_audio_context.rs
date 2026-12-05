@@ -178,7 +178,7 @@ unsafe extern "C" {
         source: *mut c_void,
         global: *mut c_void,
         cell: *mut c_void,
-        invoke: unsafe extern "C" fn(*mut c_void, *mut c_void),
+        invoke: unsafe extern "C" fn(*mut c_void),
     );
     fn web_audio_context_observe_document(global: *mut c_void, cell: *mut c_void) -> *mut c_void;
     fn web_audio_context_global_realm(global: *mut c_void) -> *mut c_void;

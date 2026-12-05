@@ -43,7 +43,7 @@ unsafe extern "C" {
         element: *mut c_void,
         task_source: u8,
         cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void, *mut c_void),
+        steps: unsafe extern "C" fn(*mut c_void),
     );
     fn web_html_track_element_fire_event(element: *mut c_void, event: TrackElementEvent);
 }

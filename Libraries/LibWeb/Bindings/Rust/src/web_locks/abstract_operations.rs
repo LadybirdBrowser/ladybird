@@ -17,15 +17,11 @@ use crate::web_locks::agent;
 use crate::web_locks::lock_table::{self, LockManagerKey};
 
 unsafe extern "C" {
-    fn web_locks_queue_task(
-        realm: *mut c_void,
-        cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void, *mut c_void),
-    );
+    fn web_locks_queue_task(realm: *mut c_void, cell: *mut c_void, steps: unsafe extern "C" fn(*mut c_void));
     fn web_locks_queue_callback_task(
         callback: *mut c_void,
         cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void, *mut c_void),
+        steps: unsafe extern "C" fn(*mut c_void),
     );
 }
 

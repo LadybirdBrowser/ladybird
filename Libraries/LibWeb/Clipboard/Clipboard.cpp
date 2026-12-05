@@ -5,7 +5,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Clipboard/Clipboard.h>
 #include <LibWeb/HTML/Window.h>
@@ -25,7 +24,7 @@ void* web_rust_clipboard_create_clipboard(void* realm);
 
 // Called by Bindings/Rust/src/clipboard/clipboard.rs.
 bool web_clipboard_system_clipboard_data_being_pasted(HTML::Window*, void* data, void (*on_item)(void*), void (*on_representation)(void*, ReadonlyBytes, ReadonlyBytes));
-void web_clipboard_request_system_clipboard_data(HTML::Window*, GC::Cell* request, void (*steps)(JSVM*, GC::Cell*, Vector<SystemClipboardItem> const*));
+void web_clipboard_request_system_clipboard_data(HTML::Window*, GC::Cell* request, void (*steps)(GC::Cell*, Vector<SystemClipboardItem> const*));
 void web_clipboard_for_each_system_clipboard_item(Vector<SystemClipboardItem> const*, void* data, void (*on_item)(void*), void (*on_representation)(void*, ReadonlyBytes, ReadonlyBytes));
 void web_clipboard_insert_clipboard_item(HTML::Window*, ReadonlySpan<SystemClipboardRepresentationABI>, ReadonlyBytes presentation_style);
 }
@@ -58,11 +57,11 @@ bool web_clipboard_system_clipboard_data_being_pasted(HTML::Window* window, void
     return true;
 }
 
-void web_clipboard_request_system_clipboard_data(HTML::Window* window, GC::Cell* request, void (*steps)(JSVM*, GC::Cell*, Vector<SystemClipboardItem> const*))
+void web_clipboard_request_system_clipboard_data(HTML::Window* window, GC::Cell* request, void (*steps)(GC::Cell*, Vector<SystemClipboardItem> const*))
 {
     auto& document = window->associated_document();
     document.page().request_clipboard_entries(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *request }, steps), [](auto& request, auto& steps, Vector<SystemClipboardItem> data) {
-        steps(JS::HostABI::vm_to_abi(JS::VM::the()), request.ptr(), &data);
+        steps(request.ptr(), &data);
     }),
         document.id());
 }

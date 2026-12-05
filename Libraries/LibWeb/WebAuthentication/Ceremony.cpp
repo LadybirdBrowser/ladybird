@@ -7,8 +7,6 @@
 #include <AK/Utf16String.h>
 #include <LibGC/Function.h>
 #include <LibGC/Heap.h>
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
@@ -98,8 +96,8 @@ extern "C" {
 bool web_authentication_is_same_origin_with_its_ancestors(DOM::Document*);
 bool web_authentication_is_user_verifying_platform_authenticator_available(HTML::Window*);
 void web_authentication_cancel_ceremony(HTML::Window*, u64 request_id);
-u64 web_authentication_make_credential(HTML::Window*, MakeCredentialRequestAbi const*, GC::Cell*, void (*steps)(JSVM*, void*, MakeCredentialResponseAbi const*, u8 error));
-u64 web_authentication_get_assertion(HTML::Window*, GetAssertionRequestAbi const*, GC::Cell*, void (*steps)(JSVM*, void*, GetAssertionResponseAbi const*, u8 error));
+u64 web_authentication_make_credential(HTML::Window*, MakeCredentialRequestAbi const*, GC::Cell*, void (*steps)(void*, MakeCredentialResponseAbi const*, u8 error));
+u64 web_authentication_get_assertion(HTML::Window*, GetAssertionRequestAbi const*, GC::Cell*, void (*steps)(void*, GetAssertionResponseAbi const*, u8 error));
 }
 
 static Vector<ByteBuffer> copy_of(ReadonlySpan<ReadonlyBytes> list)
@@ -138,7 +136,7 @@ void web_authentication_cancel_ceremony(HTML::Window* window, u64 request_id)
     window->page().cancel_web_authentication_request(request_id);
 }
 
-u64 web_authentication_make_credential(HTML::Window* window, MakeCredentialRequestAbi const* abi, GC::Cell* cell, void (*steps)(JSVM*, void*, MakeCredentialResponseAbi const*, u8 error))
+u64 web_authentication_make_credential(HTML::Window* window, MakeCredentialRequestAbi const* abi, GC::Cell* cell, void (*steps)(void*, MakeCredentialResponseAbi const*, u8 error))
 {
     MakeCredentialRequest request {
         .challenge = MUST(ByteBuffer::copy(abi->challenge)),
@@ -158,9 +156,8 @@ u64 web_authentication_make_credential(HTML::Window* window, MakeCredentialReque
     request.public_key_algorithms.append(abi->public_key_algorithms.data(), abi->public_key_algorithms.size());
 
     auto callback = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *cell }, steps), [](auto& cell, auto& steps, MakeCredentialResult const& result) {
-        auto* vm = JS::HostABI::vm_to_abi(JS::VM::the());
         if (auto const* error = result.template get_pointer<AuthenticatorError>()) {
-            steps(vm, cell.ptr(), nullptr, to_underlying(*error));
+            steps(cell.ptr(), nullptr, to_underlying(*error));
             return;
         }
         auto const& response = result.template get<MakeCredentialResponse>();
@@ -179,12 +176,12 @@ u64 web_authentication_make_credential(HTML::Window* window, MakeCredentialReque
             .authenticator_attachment = to_underlying(response.authenticator_attachment),
             .is_resident_key = response.is_resident_key,
         };
-        steps(vm, cell.ptr(), &abi, 0);
+        steps(cell.ptr(), &abi, 0);
     });
     return window->page().make_credential(window->associated_document().id(), request, callback);
 }
 
-u64 web_authentication_get_assertion(HTML::Window* window, GetAssertionRequestAbi const* abi, GC::Cell* cell, void (*steps)(JSVM*, void*, GetAssertionResponseAbi const*, u8 error))
+u64 web_authentication_get_assertion(HTML::Window* window, GetAssertionRequestAbi const* abi, GC::Cell* cell, void (*steps)(void*, GetAssertionResponseAbi const*, u8 error))
 {
     GetAssertionRequest request {
         .challenge = MUST(ByteBuffer::copy(abi->challenge)),
@@ -197,9 +194,8 @@ u64 web_authentication_get_assertion(HTML::Window* window, GetAssertionRequestAb
     };
 
     auto callback = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *cell }, steps), [](auto& cell, auto& steps, GetAssertionResult const& result) {
-        auto* vm = JS::HostABI::vm_to_abi(JS::VM::the());
         if (auto const* error = result.template get_pointer<AuthenticatorError>()) {
-            steps(vm, cell.ptr(), nullptr, to_underlying(*error));
+            steps(cell.ptr(), nullptr, to_underlying(*error));
             return;
         }
         auto const& response = result.template get<GetAssertionResponse>();
@@ -212,7 +208,7 @@ u64 web_authentication_get_assertion(HTML::Window* window, GetAssertionRequestAb
             .has_user_handle = response.user_handle.has_value(),
             .authenticator_attachment = to_underlying(response.authenticator_attachment),
         };
-        steps(vm, cell.ptr(), &abi, 0);
+        steps(cell.ptr(), &abi, 0);
     });
     auto& document = window->associated_document();
     auto request_id = window->page().get_assertion(document.id(), request, callback);
