@@ -348,11 +348,14 @@ Optional<ServiceWorkerRegistry::NavigationFetchEventId> ServiceWorkerRegistry::h
     // NB: A navigation request is a non-subresource request, for which the match scheduled Soft Update.
     // FIXME: 13. If activeWorker's list of router rules is not empty:
     // 14. Let responseForAutoPreload be null.
-    // FIXME: 15. If request is a navigation request, request's method is `GET`, registration's active worker's set of
-    //            event types to handle contains fetch, and registration's active worker's all fetch listeners are empty
-    //            flag is not set then:
+    // 15. If request is a navigation request, request's method is `GET`, registration's active worker's set of event
+    //     types to handle contains fetch, and registration's active worker's all fetch listeners are empty flag is not
+    //     set then:
+    //     1. If registration's navigation preload enabled flag is set then:
+    // NB: The steps below preload the navigation, once the fetch event that the preload is for is sent.
     // 16. Else, resolve preloadResponse with undefined.
-    // NB: The worker's process creates the fetch event's preloadResponse, which is resolved with undefined.
+    // NB: The worker's process creates the fetch event's preloadResponse, and resolves it with undefined unless the
+    //     navigation is preloaded.
 
     // 17. Let fetchResult be the result of Create Fetch Event and Dispatch with request, registration,
     //     useHighResPerformanceTimers, timingInfo, workerRealm, reservedClient, preloadResponse, and
@@ -396,6 +399,17 @@ Optional<ServiceWorkerRegistry::NavigationFetchEventId> ServiceWorkerRegistry::h
     auto descriptor = Web::ServiceWorker::describe_request(request);
     descriptor.resulting_client_id = reserved_client.id.to_string();
 
+    // https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
+    // 15. If request is a navigation request, request's method is `GET`, registration's active worker's set of event
+    //     types to handle contains fetch, and registration's active worker's all fetch listeners are empty flag is not
+    //     set then:
+    //     1. If registration's navigation preload enabled flag is set then:
+    // NB: A request that reaches these steps is a navigation request whose registration's active worker handles
+    //     fetch.
+    auto const* registration = registration_by_id(active_worker.registration_id);
+    auto navigation_is_preloaded = registration && registration->navigation_preload_enabled && request.method() == "GET"sv;
+    descriptor.navigation_is_preloaded = navigation_is_preloaded;
+
     // 17.4. Queue a task task to run the following substeps:
     // NB: The worker's process queues the task, and runs the steps that follow it.
     auto navigation_fetch_event_id = ++m_next_navigation_fetch_event_id;
@@ -417,6 +431,26 @@ Optional<ServiceWorkerRegistry::NavigationFetchEventId> ServiceWorkerRegistry::h
             });
         });
     m_navigation_fetch_events.get(navigation_fetch_event_id)->fetch_id = fetch_id;
+
+    // https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
+    // 15.1.1. Let preloadRequest be the result of cloning the request request.
+    // [...]
+    // 15.1.7. Run the following substeps in parallel, but abort when fetchController's state is "terminated" or
+    //         "aborted":
+    // NB: The worker's process settles the event's preloadResponse with the response.
+    if (navigation_is_preloaded) {
+        auto preload = ServiceWorkerNavigationPreload::start(
+            m_session, request, registration->navigation_preload_header_value,
+            [weak_channel = channel->make_weak_ptr(), fetch_id](Optional<Web::ServiceWorker::FetchEventResponse> response, Optional<IPC::TransportHandle> body) {
+                if (auto channel = weak_channel.strong_ref())
+                    channel->settle_navigation_preload(fetch_id, move(response), move(body));
+            },
+            [weak_this = make_weak_ptr(), navigation_fetch_event_id] {
+                if (auto* registry = weak_this.ptr())
+                    registry->m_navigation_preloads.remove(navigation_fetch_event_id);
+            });
+        m_navigation_preloads.set(navigation_fetch_event_id, NavigationPreload { .preload = move(preload), .service_worker = active_worker.id, .fetch_id = fetch_id });
+    }
     return navigation_fetch_event_id;
 }
 
@@ -430,8 +464,18 @@ void ServiceWorkerRegistry::service_worker_stopped_before_navigation_fetch_event
     // 22.2. Return networkError.
     // AD-HOC: A navigation whose service worker stopped with the fetch event unsettled is fetched as if there were no
     //         service worker, as in other engines. Its reserved client stops using the registration.
+    cancel_navigation_preload(navigation_fetch_event_id);
     handle_service_worker_client_unload(fetch_event->reserved_client);
     fetch_event->on_complete(Web::ServiceWorker::FetchEventFallback {});
+}
+
+// https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
+void ServiceWorkerRegistry::cancel_navigation_preload(NavigationFetchEventId navigation_fetch_event_id)
+{
+    // 15.1.8. If aborted, then:
+    //         2. Abort preloadFetchController with deserializedError.
+    if (auto preload = m_navigation_preloads.take(navigation_fetch_event_id); preload.has_value())
+        preload->preload->cancel();
 }
 
 // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
@@ -467,6 +511,19 @@ RefPtr<Web::ServiceWorker::FetchEventChannel> ServiceWorkerRegistry::fetch_chann
     }
     worker.process->async_connect_service_worker_fetch_channel(move(pair.value().first), {}, {});
     worker.fetch_channel_of_hub = channel.release_value();
+
+    worker.fetch_channel_of_hub->on_navigation_preload_unused = [weak_this = make_weak_ptr(), worker_id = worker.id](Web::ServiceWorker::FetchEventId fetch_id) {
+        auto* registry = weak_this.ptr();
+        if (!registry)
+            return;
+        Optional<NavigationFetchEventId> unused_preload;
+        for (auto const& [navigation_fetch_event_id, preload] : registry->m_navigation_preloads) {
+            if (preload.service_worker == worker_id && preload.fetch_id == fetch_id)
+                unused_preload = navigation_fetch_event_id;
+        }
+        if (unused_preload.has_value())
+            registry->cancel_navigation_preload(*unused_preload);
+    };
     return worker.fetch_channel_of_hub;
 }
 
@@ -2876,6 +2933,14 @@ void ServiceWorkerRegistry::service_worker_stopped(ServiceWorkerRecord& worker)
     //     sent the worker.
     if (auto channel = move(worker.fetch_channel_of_hub))
         channel->close();
+
+    Vector<NavigationFetchEventId> preloads_of_worker;
+    for (auto const& [navigation_fetch_event_id, preload] : m_navigation_preloads) {
+        if (preload.service_worker == worker.id)
+            preloads_of_worker.append(navigation_fetch_event_id);
+    }
+    for (auto navigation_fetch_event_id : preloads_of_worker)
+        cancel_navigation_preload(navigation_fetch_event_id);
 
     // https://w3c.github.io/ServiceWorker/#terminate-service-worker
     // 1.3. Remove all the items from serviceWorker's set of extended events.

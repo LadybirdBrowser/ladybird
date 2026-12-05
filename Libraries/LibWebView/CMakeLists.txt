@@ -86,6 +86,7 @@ set(SOURCES
     RequestServerSiteBindings.cpp
     SearchEngine.cpp
     ServiceWorkerNavigationBody.cpp
+    ServiceWorkerNavigationPreload.cpp
     ServiceWorkerRegistry.cpp
     ServiceWorkerScriptFetch.cpp
     ServiceWorkerStore.cpp

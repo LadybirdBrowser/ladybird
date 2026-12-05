@@ -50,7 +50,7 @@ WEB_API void time_out_lifecycle_event();
 
 // Returns the id of the event in the worker's set of extended events, or 0 if the event is not in the set.
 WEB_API u64 dispatch_message_event(ServiceWorkerGlobalScope&, ServiceWorkerMessageSource const&, URL::Origin const&, HTML::SerializedTransferRecord, void* ctx, void (*on_pending_events_changed)(void*, bool has_pending_events));
-WEB_API u64 dispatch_fetch_event(ServiceWorkerGlobalScope&, Fetch::Request&, ReadonlyBytes client_id, ReadonlyBytes resulting_client_id, ReadonlyBytes replaces_client_id, void* ctx, void (*on_settled)(void*, u8 outcome, void* response, void* response_body_reader), void* pending_events_ctx, void (*on_pending_events_changed)(void*, bool));
+WEB_API u64 dispatch_fetch_event(ServiceWorkerGlobalScope&, Fetch::Request&, ReadonlyBytes client_id, ReadonlyBytes resulting_client_id, ReadonlyBytes replaces_client_id, WebIDL::Promise* preload_response, void* ctx, void (*on_settled)(void*, u8 outcome, void* response, void* response_body_reader), void (*on_ended)(void*), void* pending_events_ctx, void (*on_pending_events_changed)(void*, bool));
 WEB_API void time_out_extended_event(u64 event_id);
 
 // The callback is called on the thread of the worker's agent, until that agent goes away.

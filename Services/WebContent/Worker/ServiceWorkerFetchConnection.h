@@ -38,6 +38,7 @@ private:
 
     virtual void dispatch_fetch_event(u64 fetch_id, Web::ServiceWorker::FetchEventRequest) override;
     virtual void cancel_fetch(u64 fetch_id, Optional<ByteBuffer> serialized_abort_reason) override;
+    virtual void navigation_preload_settled(u64 fetch_id, Optional<Web::ServiceWorker::FetchEventResponse>, Optional<IPC::TransportHandle> body) override;
 
     WeakPtr<ServiceWorkerHost> m_host;
     Optional<Web::HTML::EnvironmentId> m_client;

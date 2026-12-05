@@ -32,6 +32,7 @@
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
+#include <LibWebView/ServiceWorkerNavigationPreload.h>
 #include <LibWebView/ServiceWorkerScriptFetch.h>
 
 namespace WebView {
@@ -86,6 +87,7 @@ public:
     // The navigation's fetch was stopped before its fetch event settled, so on_complete never runs.
     void cancel_fetch_event_of_navigation(NavigationFetchEventId);
 
+    void cancel_navigation_preload(NavigationFetchEventId);
     Optional<Web::ServiceWorker::ServiceWorkerControllerMatch> match_reserved_client_of_worker(ServiceWorkerClientEnvironment const&, URL::URL const& url);
     static Optional<Web::ServiceWorker::ServiceWorkerDescriptor> reserved_client_became_window(Web::HTML::EnvironmentId const& reserved_client_id, Web::HTML::EnvironmentId const& window_id);
     static Optional<Web::ServiceWorker::ServiceWorkerDescriptor> active_service_worker_of_client(Web::HTML::EnvironmentId const&);
@@ -470,6 +472,13 @@ private:
     Vector<ScheduledSoftUpdate> m_scheduled_soft_updates;
     Vector<WaitingClientsGet> m_clients_gets_waiting_for_execution_ready;
     HashMap<NavigationFetchEventId, NavigationFetchEvent> m_navigation_fetch_events;
+
+    struct NavigationPreload {
+        NonnullRefPtr<ServiceWorkerNavigationPreload> preload;
+        Web::ServiceWorker::ServiceWorkerId service_worker { 0 };
+        Web::ServiceWorker::FetchEventId fetch_id { 0 };
+    };
+    HashMap<NavigationFetchEventId, NavigationPreload> m_navigation_preloads;
     NavigationFetchEventId m_next_navigation_fetch_event_id { 0 };
 
     Web::ServiceWorker::ServiceWorkerRegistrationId m_next_registration_id { 0 };

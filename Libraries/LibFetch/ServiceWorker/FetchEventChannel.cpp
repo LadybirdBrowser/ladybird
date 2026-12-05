@@ -39,6 +39,13 @@ private:
             channel->fetch_event_settled(fetch_id, outcome, move(response), move(body));
     }
 
+    virtual void navigation_preload_is_unused(u64 fetch_id) override
+    {
+        auto channel = m_channel.strong_ref();
+        if (channel && channel->on_navigation_preload_unused)
+            channel->on_navigation_preload_unused(fetch_id);
+    }
+
     WeakPtr<FetchEventChannel> m_channel;
 };
 
@@ -89,6 +96,12 @@ void FetchEventChannel::cancel_fetch(FetchEventId fetch_id, Optional<ByteBuffer>
         return;
     if (is_open())
         m_connection->async_cancel_fetch(fetch_id, move(serialized_abort_reason));
+}
+
+void FetchEventChannel::settle_navigation_preload(FetchEventId fetch_id, Optional<FetchEventResponse> response, Optional<IPC::TransportHandle> body)
+{
+    if (is_open())
+        m_connection->async_navigation_preload_settled(fetch_id, move(response), move(body));
 }
 
 void FetchEventChannel::close()

@@ -132,6 +132,7 @@ struct Web::ServiceWorker::FetchEventRequest {
     String client_id;
     String resulting_client_id;
     String replaces_client_id;
+    bool navigation_is_preloaded;
 }
 
 [ExistingCpp]

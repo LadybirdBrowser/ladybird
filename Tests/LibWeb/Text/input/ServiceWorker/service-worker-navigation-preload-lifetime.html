@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const script = await server.createEcho("GET", "/preload-lifetime/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `const outcomes = {};
+            self.addEventListener("activate", event => event.waitUntil(self.registration.navigationPreload.enable()));
+            self.addEventListener("fetch", event => {
+                if (event.request.mode !== "navigate")
+                    return;
+                const name = new URL(event.request.url).pathname.split("/").pop();
+                const outcome = event.preloadResponse
+                    .then(response => response.text())
+                    .then(text => \`a response whose body is "\${text}"\`, error => error.name);
+                outcomes[name] = outcome;
+                if (name === "waits.html")
+                    event.waitUntil(outcome);
+                event.respondWith(new Response("From the worker"));
+            });
+            self.addEventListener("message", event => event.waitUntil((async () => {
+                const settled = {};
+                for (const [name, outcome] of Object.entries(outcomes))
+                    settled[name] = await outcome;
+                event.source.postMessage(settled);
+            })()));`,
+        });
+        const page = (name, options) => server.createEcho("GET", `/preload-lifetime/${name}`, { status: 200, headers: { "Content-Type": "text/plain" }, body: "From the network", ...options });
+        const waits = await page("waits.html");
+        const unblockToken = `held-${uniqueID()}`;
+        const ignores = await page("ignores.html", { wait_for_unblock: unblockToken });
+
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+
+        const load = async url => {
+            const frame = document.createElement("iframe");
+            const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+            frame.src = url;
+            document.body.appendChild(frame);
+            await loaded;
+            const text = frame.contentDocument.body.textContent;
+            frame.remove();
+            return text;
+        };
+        println(`A navigation whose event waits for preloadResponse shows: ${await load(waits)}`);
+        println(`A navigation whose event does not wait shows: ${await load(ignores)}`);
+        await fetch(`${server.baseURL}/unblock/${unblockToken}`);
+
+        const reported = await new Promise(resolve => {
+            navigator.serviceWorker.addEventListener("message", event => resolve(event.data), { once: true });
+            worker.postMessage("report");
+        });
+        println(`preloadResponse of the event that waits: ${reported["waits.html"]}`);
+        println(`preloadResponse of the event that does not wait: ${reported["ignores.html"]}`);
+
+        println(`unregister(): ${await registration.unregister()}`);
+    });
+</script>

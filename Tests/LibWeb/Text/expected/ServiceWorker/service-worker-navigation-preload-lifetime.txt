@@ -1,0 +1,5 @@
+A navigation whose event waits for preloadResponse shows: From the worker
+A navigation whose event does not wait shows: From the worker
+preloadResponse of the event that waits: a response whose body is "From the network"
+preloadResponse of the event that does not wait: AbortError
+unregister(): true
