@@ -32,7 +32,7 @@ static_assert(static_cast<double>(QWheelEvent::DefaultDeltasPerStep) == wheel_ti
 
 static WheelDelta wheel_delta_from_angle_delta(QPoint angle_delta)
 {
-    QPointF notch_120ths { -static_cast<double>(angle_delta.x()), static_cast<double>(angle_delta.y()) };
+    QPointF notch_120ths { angle_delta };
     auto pixels_per_notch = static_cast<double>(QApplication::wheelScrollLines()) * wheel_scroll_line_size;
     return { notch_120ths * (pixels_per_notch / wheel_tick_120ths_per_tick), notch_120ths, Web::WheelDeltaPrecision::Discrete };
 }
