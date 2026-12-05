@@ -612,42 +612,58 @@ fn set_classes(element: NodeRef, value: Option<usize>) {
         Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.len(),
         Utf16StringUnits::Utf16(units) => units.len(),
     };
-    let unit_at = |index: usize| match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => u16::from(units[index]),
-        Utf16StringUnits::Utf16(units) => units[index],
-    };
-    // https://infra.spec.whatwg.org/#ascii-whitespace
-    let is_ascii_whitespace = |unit: u16| matches!(unit, 0x09 | 0x0a | 0x0c | 0x0d | 0x20);
 
     let mut filter_bits = 0u64;
-    let mut index = 0;
-    while index < length {
-        if is_ascii_whitespace(unit_at(index)) {
-            index += 1;
-            continue;
-        }
-        let start = index;
-        while index < length && !is_ascii_whitespace(unit_at(index)) {
-            index += 1;
-        }
+    let append_class = |start: usize, end: usize| {
         let class = match units {
-            _ if start == 0 && index == length => fly_string_of(value),
-            Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) if units[start..index].is_ascii() => {
+            _ if start == 0 && end == length => fly_string_of(value),
+            Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) if units[start..end].is_ascii() => {
                 // SAFETY: ASCII is UTF-8.
-                ak::Utf16FlyString::from_utf8(unsafe { core::str::from_utf8_unchecked(&units[start..index]) })
+                ak::Utf16FlyString::from_utf8(unsafe { core::str::from_utf8_unchecked(&units[start..end]) })
             }
             Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
-                let code_units: Vec<u16> = units[start..index].iter().map(|&unit| u16::from(unit)).collect();
+                let code_units: Vec<u16> = units[start..end].iter().map(|&unit| u16::from(unit)).collect();
                 ak::Utf16FlyString::from_utf16(&code_units)
             }
-            Utf16StringUnits::Utf16(units) => ak::Utf16FlyString::from_utf16(&units[start..index]),
+            Utf16StringUnits::Utf16(units) => ak::Utf16FlyString::from_utf16(&units[start..end]),
         };
         // SAFETY: The class is a live string.
         filter_bits |= unsafe { name_filter_bit(class.raw_identity()) };
         // SAFETY: Nothing borrows the element's classes across the change.
         unsafe { classes.append(class) };
+    };
+    // OPTIMIZATION: Each storage is split in a loop of its own, rather than telling the storage apart for each code
+    //               unit.
+    match units {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
+            for_each_ascii_whitespace_separated_token(units, append_class);
+        }
+        Utf16StringUnits::Utf16(units) => for_each_ascii_whitespace_separated_token(units, append_class),
     }
     add_to_subtree_name_filter(element, filter_bits);
+}
+
+/// Calls `each` with the start and the end of each token of `units` that ASCII whitespace separates, in order.
+/// https://infra.spec.whatwg.org/#split-on-ascii-whitespace
+#[inline(always)]
+fn for_each_ascii_whitespace_separated_token<T: Copy + Into<u16>>(units: &[T], mut each: impl FnMut(usize, usize)) {
+    // https://infra.spec.whatwg.org/#ascii-whitespace
+    let is_ascii_whitespace = |unit: T| {
+        let unit: u16 = unit.into();
+        matches!(unit, 0x09 | 0x0a | 0x0c | 0x0d | 0x20)
+    };
+    let mut index = 0;
+    while index < units.len() {
+        if is_ascii_whitespace(units[index]) {
+            index += 1;
+            continue;
+        }
+        let start = index;
+        while index < units.len() && !is_ascii_whitespace(units[index]) {
+            index += 1;
+        }
+        each(start, index);
+    }
 }
 
 /// The bit of the subtree name filters for the interned string whose raw word is `name`, as DOM::Element's
