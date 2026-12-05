@@ -1858,7 +1858,10 @@ void Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optio
     i64 restored_tab_index = 0;
     for (auto& closed_tab : unit.tabs) {
         auto location = next_insertion_index.has_value() ? BrowserWindow::TabLocation::at_index(*next_insertion_index) : BrowserWindow::TabLocation::end();
-        auto& tab = window->create_new_tab(Web::HTML::ActivateTab::No, location);
+        Optional<SessionStore::ReopenedTab> reopened;
+        if (closed_tab.tab_id.has_value())
+            reopened = SessionStore::ReopenedTab { .unit_id = unit.id, .tab_id = *closed_tab.tab_id, .active_url = closed_tab.active_url, .current_used_step_index = closed_tab.current_used_step_index };
+        auto& tab = window->create_new_tab(Web::HTML::ActivateTab::No, location, move(reopened));
         if (next_insertion_index.has_value())
             ++*next_insertion_index;
 
