@@ -26,13 +26,6 @@
 
 namespace Web::CSS {
 
-void Length::ResolutionContext::visit_edges(GC::Cell::Visitor& visitor) const
-{
-    visitor.visit(subject_element);
-    visitor.visit(cached_width_query_container);
-    visitor.visit(cached_height_query_container);
-}
-
 enum class ContainerRelativeAxis {
     Width,
     Height,

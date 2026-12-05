@@ -131,8 +131,6 @@ public:
                 && subject_element == other.subject_element;
         }
 
-        void visit_edges(GC::Cell::Visitor&) const;
-
         mutable bool* m_did_resolve_viewport_relative_length { nullptr };
     };
 
