@@ -785,14 +785,6 @@ String LanguageID::to_string() const
     return MUST(builder.to_string());
 }
 
-Utf16String LanguageID::to_utf16_string() const
-{
-    Utf16StringBuilder builder;
-    append_language_id_to_builder(builder, *this);
-
-    return builder.to_string();
-}
-
 template<typename Builder>
 static void append_locale_id_to_builder(Builder& builder, LocaleID const& locale_id)
 {

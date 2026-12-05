@@ -21,7 +21,6 @@ namespace Unicode {
 
 struct LanguageID {
     String to_string() const;
-    Utf16String to_utf16_string() const;
     bool operator==(LanguageID const&) const = default;
 
     bool is_root { false };

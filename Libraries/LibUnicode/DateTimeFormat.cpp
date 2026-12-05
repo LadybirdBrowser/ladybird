@@ -401,39 +401,6 @@ CalendarPattern CalendarPattern::create_from_pattern(String pattern)
     return format;
 }
 
-template<typename T, typename GetRegionalValues>
-static T find_regional_values_for_locale(StringView locale, GetRegionalValues&& get_regional_values)
-{
-    auto has_value = [](auto const& container) {
-        if constexpr (requires { container.has_value(); })
-            return container.has_value();
-        else
-            return !container.is_empty();
-    };
-
-    if (auto regional_values = get_regional_values(locale); has_value(regional_values))
-        return regional_values;
-
-    auto return_default_values = [&]() { return get_regional_values("001"sv); };
-
-    auto language = parse_unicode_language_id(locale);
-    if (!language.has_value())
-        return return_default_values();
-
-    if (!language->region.has_value()) {
-        if (auto maximized = add_likely_subtags(language->to_utf16_string()); maximized.has_value())
-            language = parse_unicode_language_id(maximized->utf16_view());
-    }
-
-    if (!language.has_value() || !language->region.has_value())
-        return return_default_values();
-
-    if (auto regional_values = get_regional_values(*language->region); has_value(regional_values))
-        return regional_values;
-
-    return return_default_values();
-}
-
 // ICU does not contain a field enumeration for "literal" partitions. Define a custom field so that we may provide a
 // type for those partitions.
 static constexpr i32 LITERAL_FIELD = -1;
