@@ -76,6 +76,7 @@ add_library(ladybird_impl STATIC
     WaylandPointerLock.cpp
     WebCompatReportReview.cpp
     WebContentView.cpp
+    WheelInput.cpp
     WebUIPage.cpp
     WindowCloseCoordinator.cpp
     WindowControlButton.cpp

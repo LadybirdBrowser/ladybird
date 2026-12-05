@@ -40,6 +40,7 @@
 #include <UI/Qt/TabBar.h>
 #include <UI/Qt/Theme.h>
 #include <UI/Qt/WebContentView.h>
+#include <UI/Qt/WheelInput.h>
 #include <UI/Qt/WindowControlButton.h>
 
 #include <QAbstractButton>
