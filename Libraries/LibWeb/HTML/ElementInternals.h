@@ -19,8 +19,8 @@
 
 namespace Web::Bindings {
 
-WEB_API GC::Ptr<JS::Array> cached_reflected_element_array(HTML::ElementInternals&, WrapperWorld const&, Utf16FlyString const&);
-WEB_API void set_cached_reflected_element_array(HTML::ElementInternals&, WrapperWorld const&, Utf16FlyString const&, GC::Ptr<JS::Array>);
+WEB_API GC::Ptr<GC::ForeignCell> cached_reflected_element_array(HTML::ElementInternals&, WrapperWorld const&, Utf16FlyString const&);
+WEB_API void set_cached_reflected_element_array(HTML::ElementInternals&, WrapperWorld const&, Utf16FlyString const&, GC::Ptr<GC::ForeignCell>);
 
 }
 

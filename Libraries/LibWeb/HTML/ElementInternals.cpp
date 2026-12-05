@@ -8,7 +8,6 @@
 #include <LibGC/WeakHashMap.h>
 #include <LibGC/WeakInlines.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/Array.h>
 #include <LibWeb/Bindings/ElementInternals.h>
 #include <LibWeb/Bindings/Intrinsics.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
@@ -204,7 +203,7 @@ void ElementInternals::visit_edges(GC::Cell::Visitor& visitor)
 namespace Web::Bindings {
 
 struct PerElementInternalsReflectedArrayCache {
-    HashMap<Utf16FlyString, WrapperWorldWeakValueCache<JS::Array>> arrays_by_attribute;
+    HashMap<Utf16FlyString, WrapperWorldWeakValueCache<GC::ForeignCell>> arrays_by_attribute;
 };
 
 static GC::WeakHashMap<HTML::ElementInternals, PerElementInternalsReflectedArrayCache>& reflected_element_array_caches()
@@ -213,18 +212,18 @@ static GC::WeakHashMap<HTML::ElementInternals, PerElementInternalsReflectedArray
     return *caches;
 }
 
-static WrapperWorldWeakValueCache<JS::Array>& reflected_element_array_cache_for(HTML::ElementInternals& element_internals, Utf16FlyString const& reflected_attribute)
+static WrapperWorldWeakValueCache<GC::ForeignCell>& reflected_element_array_cache_for(HTML::ElementInternals& element_internals, Utf16FlyString const& reflected_attribute)
 {
     auto& per_element_internals = reflected_element_array_caches().ensure(element_internals);
     return per_element_internals.arrays_by_attribute.ensure(reflected_attribute);
 }
 
-GC::Ptr<JS::Array> cached_reflected_element_array(HTML::ElementInternals& element_internals, WrapperWorld const& wrapper_world, Utf16FlyString const& reflected_attribute)
+GC::Ptr<GC::ForeignCell> cached_reflected_element_array(HTML::ElementInternals& element_internals, WrapperWorld const& wrapper_world, Utf16FlyString const& reflected_attribute)
 {
     return reflected_element_array_cache_for(element_internals, reflected_attribute).get(wrapper_world);
 }
 
-void set_cached_reflected_element_array(HTML::ElementInternals& element_internals, WrapperWorld const& wrapper_world, Utf16FlyString const& reflected_attribute, GC::Ptr<JS::Array> array)
+void set_cached_reflected_element_array(HTML::ElementInternals& element_internals, WrapperWorld const& wrapper_world, Utf16FlyString const& reflected_attribute, GC::Ptr<GC::ForeignCell> array)
 {
     reflected_element_array_cache_for(element_internals, reflected_attribute).set(wrapper_world, array);
 }

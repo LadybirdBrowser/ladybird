@@ -7,11 +7,7 @@
 #include <AK/Utf16FlyString.h>
 #include <LibGC/RootVector.h>
 #include <LibGC/WeakInlines.h>
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/Array.h>
-#include <LibJS/Runtime/Realm.h>
 #include <LibWeb/ARIA/AttributeNames.h>
-#include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/ElementInternals.h>
@@ -66,40 +62,40 @@ static void set_explicitly_set_attribute_elements(T& object, Utf16FlyString cons
     VERIFY_NOT_REACHED();
 }
 
-// The value of a reflected Element? or FrozenArray<Element>? attribute of the object, whose wrapper is in the realm.
+// The element that a reflected Element? attribute of the object gets, or null.
 template<typename T>
-static JS::Value reflected_element_attribute(T& object, JS::Realm& realm, Utf16FlyString const& content_attribute, bool is_list)
+static DOM::Element* reflected_element_attribute(T& object, Utf16FlyString const& content_attribute)
 {
-    auto& wrapper_world = Bindings::host_defined_wrapper_world(realm);
-    if (!is_list) {
-        auto element = object.get_the_attribute_associated_element(content_attribute, explicitly_set_attribute_element(object, content_attribute));
-        if (!element)
-            return JS::js_null();
-        return wrap(wrapper_world, realm, GC::Ref { *element }).ptr();
-    }
+    return object.get_the_attribute_associated_element(content_attribute, explicitly_set_attribute_element(object, content_attribute)).ptr();
+}
 
+using CreateFrozenArray = GC::ForeignCell* (*)(void* context, DOM::Element* const* elements, size_t count);
+
+// The frozen array of the wrappers in the wrapper world of the elements that a reflected FrozenArray<Element>? attribute
+// of the object gets, or null. The Rust bindings create a new array when this calls create_frozen_array.
+template<typename T>
+static GC::ForeignCell* reflected_elements_attribute(T& object, Bindings::WrapperWorld const& wrapper_world, Utf16FlyString const& content_attribute, void* context, CreateFrozenArray create_frozen_array)
+{
     auto elements = object.get_the_attribute_associated_elements(content_attribute, explicitly_set_attribute_elements(object, content_attribute));
 
     // NB: The getter returns the same frozen array for as long as it holds the same elements, as [SameObject] would.
     auto cached_array = Bindings::cached_reflected_element_array(object, wrapper_world, content_attribute);
     if (Bindings::cached_reflected_element_array_contains_same_elements(cached_array, elements))
-        return cached_array ? JS::Value(cached_array.ptr()) : JS::js_null();
+        return cached_array.ptr();
 
     if (!elements.has_value())
-        return JS::js_null();
+        return nullptr;
 
-    auto array = MUST(JS::Array::create(realm, elements->size()));
-    for (size_t i = 0; i < elements->size(); ++i)
-        MUST(array->create_data_property(JS::PropertyKey { i }, wrap(wrapper_world, realm, elements->at(i)).ptr()));
-    MUST(array->set_integrity_level(JS::Object::IntegrityLevel::Frozen));
+    static_assert(sizeof(GC::Ref<DOM::Element>) == sizeof(DOM::Element*));
+    auto array = create_frozen_array(context, reinterpret_cast<DOM::Element* const*>(elements->data()), elements->size());
     Bindings::set_cached_reflected_element_array(object, wrapper_world, content_attribute, array);
     return array;
 }
 
-// Sets a reflected Element? or FrozenArray<Element>? attribute of the object, whose wrapper is in the realm, to null or
-// to the elements.
+// Sets a reflected Element? or FrozenArray<Element>? attribute of the object, whose wrapper is in the wrapper world, to
+// null or to the elements.
 template<typename T>
-static void set_reflected_element_attribute(T& object, JS::Realm& realm, Utf16FlyString const& content_attribute, bool is_list, bool is_null, DOM::Element* const* elements, size_t count)
+static void set_reflected_element_attribute(T& object, Bindings::WrapperWorld const& wrapper_world, Utf16FlyString const& content_attribute, bool is_list, bool is_null, DOM::Element* const* elements, size_t count)
 {
     auto remove_content_attribute = [&] {
         if constexpr (IsSame<T, DOM::Element>)
@@ -119,7 +115,7 @@ static void set_reflected_element_attribute(T& object, JS::Realm& realm, Utf16Fl
         return;
     }
 
-    Bindings::set_cached_reflected_element_array(object, Bindings::host_defined_wrapper_world(realm), content_attribute, nullptr);
+    Bindings::set_cached_reflected_element_array(object, wrapper_world, content_attribute, nullptr);
 
     if (is_null) {
         set_explicitly_set_attribute_elements(object, content_attribute, {});
@@ -138,36 +134,31 @@ static void set_reflected_element_attribute(T& object, JS::Realm& realm, Utf16Fl
 
 extern "C" {
 
-// Called by Bindings/Rust/src/bindings/reflection.rs.
-JSValue web_aria_reflected_element_attribute(DOM::Element*, JS::Realm*, FlatPtr content_attribute, bool is_list);
-bool web_aria_element_internals_reflected_element_attribute(JSObject* wrapper, FlatPtr content_attribute, bool is_list, JSValue* value);
-void web_aria_set_reflected_element_attribute(DOM::Element*, JS::Realm*, FlatPtr content_attribute, bool is_list, bool is_null, DOM::Element* const* elements, size_t count);
-void web_aria_element_internals_set_reflected_element_attribute(HTML::ElementInternals*, JS::Realm*, FlatPtr content_attribute, bool is_list, bool is_null, DOM::Element* const* elements, size_t count);
+// Called by Bindings/Rust/src/bindings/reflection.rs, with an element, or with an ElementInternals object if
+// is_element_internals is true.
+DOM::Element* web_aria_reflected_element_attribute(void* object, bool is_element_internals, FlatPtr content_attribute);
+GC::ForeignCell* web_aria_reflected_elements_attribute(void* object, bool is_element_internals, Bindings::WrapperWorld const*, FlatPtr content_attribute, void* context, CreateFrozenArray);
+void web_aria_set_reflected_element_attribute(void* object, bool is_element_internals, Bindings::WrapperWorld const*, FlatPtr content_attribute, bool is_list, bool is_null, DOM::Element* const* elements, size_t count);
 
-JSValue web_aria_reflected_element_attribute(DOM::Element* element, JS::Realm* realm, FlatPtr content_attribute, bool is_list)
+DOM::Element* web_aria_reflected_element_attribute(void* object, bool is_element_internals, FlatPtr content_attribute)
 {
-    return JS::HostABI::value_to_abi(reflected_element_attribute(*element, *realm, Utf16FlyString::from_raw(content_attribute), is_list));
+    if (is_element_internals)
+        return reflected_element_attribute(*static_cast<HTML::ElementInternals*>(object), Utf16FlyString::from_raw(content_attribute));
+    return reflected_element_attribute(*static_cast<DOM::Element*>(object), Utf16FlyString::from_raw(content_attribute));
 }
 
-bool web_aria_element_internals_reflected_element_attribute(JSObject* wrapper, FlatPtr content_attribute, bool is_list, JSValue* value)
+GC::ForeignCell* web_aria_reflected_elements_attribute(void* object, bool is_element_internals, Bindings::WrapperWorld const* wrapper_world, FlatPtr content_attribute, void* context, CreateFrozenArray create_frozen_array)
 {
-    *value = JS::HostABI::value_to_abi(JS::js_undefined());
-    auto* object = JS::HostABI::object_from_abi(wrapper);
-    auto* element_internals = Bindings::impl_from<HTML::ElementInternals>(object);
-    if (!element_internals)
-        return false;
-    *value = JS::HostABI::value_to_abi(reflected_element_attribute(*element_internals, object->shape().realm(), Utf16FlyString::from_raw(content_attribute), is_list));
-    return true;
+    if (is_element_internals)
+        return reflected_elements_attribute(*static_cast<HTML::ElementInternals*>(object), *wrapper_world, Utf16FlyString::from_raw(content_attribute), context, create_frozen_array);
+    return reflected_elements_attribute(*static_cast<DOM::Element*>(object), *wrapper_world, Utf16FlyString::from_raw(content_attribute), context, create_frozen_array);
 }
 
-void web_aria_set_reflected_element_attribute(DOM::Element* element, JS::Realm* realm, FlatPtr content_attribute, bool is_list, bool is_null, DOM::Element* const* elements, size_t count)
+void web_aria_set_reflected_element_attribute(void* object, bool is_element_internals, Bindings::WrapperWorld const* wrapper_world, FlatPtr content_attribute, bool is_list, bool is_null, DOM::Element* const* elements, size_t count)
 {
-    set_reflected_element_attribute(*element, *realm, Utf16FlyString::from_raw(content_attribute), is_list, is_null, elements, count);
-}
-
-void web_aria_element_internals_set_reflected_element_attribute(HTML::ElementInternals* element_internals, JS::Realm* realm, FlatPtr content_attribute, bool is_list, bool is_null, DOM::Element* const* elements, size_t count)
-{
-    set_reflected_element_attribute(*element_internals, *realm, Utf16FlyString::from_raw(content_attribute), is_list, is_null, elements, count);
+    if (is_element_internals)
+        return set_reflected_element_attribute(*static_cast<HTML::ElementInternals*>(object), *wrapper_world, Utf16FlyString::from_raw(content_attribute), is_list, is_null, elements, count);
+    set_reflected_element_attribute(*static_cast<DOM::Element*>(object), *wrapper_world, Utf16FlyString::from_raw(content_attribute), is_list, is_null, elements, count);
 }
 }
 

@@ -21,7 +21,8 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 use libjs_rust::api::{
-    ErrorKind, ErrorType, MarkedVec, PrimitiveString, RawNativeFunctionPointer, ThrowCompletionOr, Value, Vm,
+    Array, ErrorKind, ErrorType, Gc, IntegrityLevel, MarkedVec, Must, Object, PrimitiveString, PropertyKey,
+    RawNativeFunctionPointer, ThrowCompletionOr, Value, Vm,
 };
 use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute as ContentAttribute};
 use libweb_rust::dom::node::NodeCell;
@@ -32,13 +33,15 @@ use crate::bindings::conversions::{
     UsvString, sequence_from_js, to_dom_string, to_dom_string_treating_null_as_empty, to_long, to_unsigned_long,
     to_usv_string,
 };
-use crate::bindings::dom_node::{DomNode, this_node, to_dom_node};
+use crate::bindings::cpp_cell::vm_of_cell;
+use crate::bindings::dom_node::{DomNode, this_node, to_dom_node, wrap_wrappable};
 use crate::bindings::generated::reflected_attributes::{REFLECTED_ATTRIBUTE_ACCESSORS, REFLECTED_ATTRIBUTES};
 use crate::bindings::interface::{
     SecurityCheckType, define_attribute, entry_point_arguments, perform_a_security_check,
 };
+use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::services::web_bindings_encoding_parse_and_serialize_url_relative_to_node_document;
-use crate::bindings::{Exception, with_custom_element_reactions};
+use crate::bindings::{CallContext, Exception, with_custom_element_reactions};
 
 /// The type of a reflected IDL attribute, which says how it reflects its content attribute.
 #[derive(Clone, Copy)]
@@ -919,47 +922,99 @@ fn element_internals_reflected_setter<const NUMBER: usize>(vm: &Vm) -> ThrowComp
 }
 
 unsafe extern "C" {
-    /// The value of the reflected Element? or FrozenArray<Element>? attribute of the element, whose wrapper is in the
-    /// realm, that reflects the interned content attribute whose raw word is `content_attribute`.
+    /// The DOM::Element that the reflected Element? attribute of the element, or of the ElementInternals object if
+    /// `is_element_internals` is true, that reflects the interned content attribute whose raw word is
+    /// `content_attribute` gets, or null.
     fn web_aria_reflected_element_attribute(
-        element: *mut c_void,
-        realm: *mut c_void,
+        object: *mut c_void,
+        is_element_internals: bool,
         content_attribute: usize,
-        is_list: bool,
-    ) -> u64;
+    ) -> *mut c_void;
 
-    /// Whether the object is a wrapper of an ElementInternals object, and if it is, the value of its reflected
-    /// Element? or FrozenArray<Element>? attribute that reflects the interned content attribute whose raw word is
-    /// `content_attribute`.
-    fn web_aria_element_internals_reflected_element_attribute(
-        wrapper: *mut c_void,
+    /// The frozen array of the wrappers in the Bindings::WrapperWorld of the elements that the reflected
+    /// FrozenArray<Element>? attribute of the element, or of the ElementInternals object if `is_element_internals` is
+    /// true, that reflects the interned content attribute whose raw word is `content_attribute` gets, or null. LibWeb
+    /// keeps the array that it got last, and calls `create_frozen_array` with the context and the elements for a new
+    /// one if they changed.
+    fn web_aria_reflected_elements_attribute(
+        object: *mut c_void,
+        is_element_internals: bool,
+        wrapper_world: *mut c_void,
         content_attribute: usize,
-        is_list: bool,
-        value: *mut u64,
-    ) -> bool;
+        context: *mut c_void,
+        create_frozen_array: unsafe extern "C" fn(*mut c_void, *const *mut c_void, usize) -> *mut c_void,
+    ) -> *mut c_void;
 
-    /// Sets the reflected Element? or FrozenArray<Element>? attribute of the element, whose wrapper is in the realm,
-    /// that reflects the interned content attribute whose raw word is `content_attribute`, to null or to the elements.
+    /// Sets the reflected Element? or FrozenArray<Element>? attribute of the element, or of the ElementInternals object
+    /// if `is_element_internals` is true, whose wrapper is in the Bindings::WrapperWorld, that reflects the interned
+    /// content attribute whose raw word is `content_attribute`, to null or to the elements.
     fn web_aria_set_reflected_element_attribute(
-        element: *mut c_void,
-        realm: *mut c_void,
+        object: *mut c_void,
+        is_element_internals: bool,
+        wrapper_world: *mut c_void,
         content_attribute: usize,
         is_list: bool,
         is_null: bool,
         elements: *const *mut c_void,
         count: usize,
     );
+}
 
-    /// As web_aria_set_reflected_element_attribute(), for an ElementInternals object.
-    fn web_aria_element_internals_set_reflected_element_attribute(
-        element_internals: *mut c_void,
-        realm: *mut c_void,
-        content_attribute: usize,
-        is_list: bool,
-        is_null: bool,
-        elements: *const *mut c_void,
-        count: usize,
-    );
+/// CreateArrayFromList() of the wrappers of the elements in the realm of the call context, frozen, for LibWeb, which
+/// keeps the elements alive for the call.
+unsafe extern "C" fn create_frozen_element_array(
+    cx: *mut c_void,
+    elements: *const *mut c_void,
+    count: usize,
+) -> *mut c_void {
+    // SAFETY: The getter passes its call context, which outlives the call.
+    let cx = unsafe { &*cx.cast::<CallContext>() };
+    let vm = cx.vm();
+    // SAFETY: LibWeb lends the live elements for the call.
+    let elements = unsafe { ak::slice_from_raw_parts(elements, count) };
+    let wrappers = MarkedVec::new(vm);
+    for &element in elements {
+        // SAFETY: The element is live, and an Element is a Bindings::GCAllocatedWrappable.
+        let wrapper = unsafe { wrap_wrappable(cx, NonNull::new(element).expect("LibWeb lends elements")) };
+        wrappers.push(Value::from_object(wrapper));
+    }
+    let array = Array::create_from_list(vm, cx.realm(), &wrappers);
+    array.set_integrity_level(vm, IntegrityLevel::Frozen).must();
+    array.as_ptr().cast()
+}
+
+/// Whether the frozen array of a reflected FrozenArray<Element>? attribute holds the wrappers of the same elements as
+/// the list, in any order, for LibWeb, which lends the array and the elements.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_bindings_frozen_element_array_contains_same_elements(
+    array: NonNull<c_void>,
+    elements: *const *mut c_void,
+    count: usize,
+) -> bool {
+    // SAFETY: LibWeb lends a live array.
+    let array = unsafe { Gc::<Object>::from_non_null(array.cast()) };
+    // SAFETY: LibWeb lends the elements for the call.
+    let elements = unsafe { ak::slice_from_raw_parts(elements, count) };
+    let size = array.indexed_array_like_size();
+    if u32::try_from(elements.len()) != Ok(size) {
+        return false;
+    }
+    let vm = vm_of_array(array);
+    (0..size).all(|index| {
+        let cached_value = array.get_without_side_effects(vm, &PropertyKey::from(index));
+        let cached_element = (cached_value.is_object())
+            .then(|| DomNode::of_wrapper(&cached_value.as_object(), NodeClassId::Element))
+            .flatten()
+            .expect("the frozen array holds the wrappers of elements");
+        let cached_element = NonNull::from(cached_element.cell()).cast::<c_void>().as_ptr();
+        elements.contains(&cached_element)
+    })
+}
+
+/// The VM whose heap the array lives in.
+fn vm_of_array<'a>(array: Gc<Object>) -> &'a Vm {
+    // SAFETY: The array is live.
+    unsafe { vm_of_cell(array.as_ptr().cast_const().cast()) }
 }
 
 /// The getter of the reflected attribute of the number, an Element? or a FrozenArray<Element>?,
@@ -971,45 +1026,57 @@ fn reflected_element_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionOr<V
         ReflectedType::Elements
     );
     let content_attribute = content_attribute::<NUMBER>().raw();
-    match const { REFLECTED_ATTRIBUTES[NUMBER].target } {
+    let (object, realm, is_element_internals) = match const { REFLECTED_ATTRIBUTES[NUMBER].target } {
         ReflectedTarget::Element(class) => {
             let interface = const { REFLECTED_ATTRIBUTES[NUMBER].interface };
             let name = const { REFLECTED_ATTRIBUTES[NUMBER].name };
             let (element, realm) = this_node(vm, class, interface, name, SecurityCheckType::Getter)?;
-            // SAFETY: The element and the realm are live, the content attribute is interned for as long as the
-            //         program runs, and LibWeb returns a live value.
-            Ok(unsafe {
-                Value::from_raw(web_aria_reflected_element_attribute(
-                    NonNull::from(element.cell()).cast().as_ptr(),
-                    realm.as_ptr().cast(),
-                    content_attribute,
-                    is_list,
-                ))
-            })
+            (NonNull::from(element.cell()).cast::<c_void>().as_ptr(), realm, false)
         }
         ReflectedTarget::ElementInternals => {
             let name = const { REFLECTED_ATTRIBUTES[NUMBER].name };
             let this_value = element_internals_this_value(vm);
-            let mut value = Value::UNDEFINED.to_raw();
-            // SAFETY: The object is live, the content attribute is interned for as long as the program runs, and
-            //         LibWeb initializes the out-param.
-            if !this_value.is_object()
-                || !this_value.as_object().is_platform_object()
-                || !unsafe {
-                    web_aria_element_internals_reflected_element_attribute(
-                        this_value.as_object().as_ptr().cast(),
-                        content_attribute,
-                        is_list,
-                        &raw mut value,
-                    )
-                }
-            {
+            let mut element_internals = core::ptr::null_mut();
+            if this_value.is_object() && this_value.as_object().is_platform_object() {
+                // SAFETY: The object is live.
+                element_internals =
+                    unsafe { web_html_element_internals_of_wrapper(this_value.as_object().as_ptr().cast()) };
+            }
+            if element_internals.is_null() {
                 return this_is_no_element_internals(vm, this_value, name, SecurityCheckType::Getter);
             }
-            // SAFETY: LibWeb returns a live value.
-            Ok(unsafe { Value::from_raw(value) })
+            (element_internals, this_value.as_object().shape().realm(), true)
         }
+    };
+    let cx = CallContext::new(vm, realm);
+    if !is_list {
+        // SAFETY: The object is live, which its wrapper keeps alive, and the content attribute is interned for as long
+        //         as the program runs.
+        let element = unsafe { web_aria_reflected_element_attribute(object, is_element_internals, content_attribute) };
+        let Some(element) = NonNull::new(element) else {
+            return Ok(Value::NULL);
+        };
+        // SAFETY: The element is live, which the object keeps alive, and an Element is a
+        //         Bindings::GCAllocatedWrappable.
+        return Ok(Value::from_object(unsafe { wrap_wrappable(&cx, element) }));
     }
+    // SAFETY: The object is live, which its wrapper keeps alive, the realm keeps its wrapper world alive, the content
+    //         attribute is interned for as long as the program runs, and the call context outlives the call.
+    let array = unsafe {
+        web_aria_reflected_elements_attribute(
+            object,
+            is_element_internals,
+            wrapper_world_of(vm, realm).as_ptr(),
+            content_attribute,
+            core::ptr::from_ref(&cx).cast_mut().cast(),
+            create_frozen_element_array,
+        )
+    };
+    let Some(array) = NonNull::new(array) else {
+        return Ok(Value::NULL);
+    };
+    // SAFETY: LibWeb returns a live array, which it keeps alive.
+    Ok(Value::from_object(unsafe { Gc::<Object>::from_non_null(array.cast()) }))
 }
 
 /// The setter of the reflected attribute of the number, an Element? or a FrozenArray<Element>?,
@@ -1043,31 +1110,21 @@ fn reflected_element_setter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionOr<V
         }
     };
     let content_attribute = content_attribute::<NUMBER>().raw();
+    let wrapper_world = wrapper_world_of(vm, realm).as_ptr();
     let set = |is_null: bool, elements: &[*mut c_void]| {
-        // SAFETY: The object, which its wrapper keeps alive, the realm and the elements are live, and the content
-        //         attribute is interned for as long as the program runs.
+        // SAFETY: The object, which its wrapper keeps alive, the wrapper world, which the realm keeps alive, and the
+        //         elements are live, and the content attribute is interned for as long as the program runs.
         unsafe {
-            if is_element_internals {
-                web_aria_element_internals_set_reflected_element_attribute(
-                    object,
-                    realm.as_ptr().cast(),
-                    content_attribute,
-                    is_list,
-                    is_null,
-                    elements.as_ptr(),
-                    elements.len(),
-                );
-            } else {
-                web_aria_set_reflected_element_attribute(
-                    object,
-                    realm.as_ptr().cast(),
-                    content_attribute,
-                    is_list,
-                    is_null,
-                    elements.as_ptr(),
-                    elements.len(),
-                );
-            }
+            web_aria_set_reflected_element_attribute(
+                object,
+                is_element_internals,
+                wrapper_world,
+                content_attribute,
+                is_list,
+                is_null,
+                elements.as_ptr(),
+                elements.len(),
+            );
         }
     };
     // NB: The C++ bindings convert the value in the steps that [CEReactions] wraps, which the setter does too.
