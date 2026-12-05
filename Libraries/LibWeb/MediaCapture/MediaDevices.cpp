@@ -231,6 +231,15 @@ bool MediaDevices::is_in_view() const
     return document.is_fully_active() && document.visibility_state() == HTML::VisibilityState::Visible;
 }
 
+bool MediaDevices::is_capturing() const
+{
+    for (auto const& weak_track : m_media_stream_track_sources) {
+        if (auto track = weak_track.ptr(); track && track->track_ready_state() == MediaStreamTrackState::Live)
+            return true;
+    }
+    return false;
+}
+
 bool MediaDevices::has_live_device_of_kind(Utf16FlyString const& kind) const
 {
     for (auto const& weak_track : m_media_stream_track_sources) {

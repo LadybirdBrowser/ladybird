@@ -1,0 +1,22 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const startsWithinAWhile = context =>
+            Promise.race([context.resume().then(() => context.state), new Promise(resolve => setTimeout(() => resolve(context.state), 500))]);
+
+        internals.setAutoplayPolicy("block-audio");
+        const before = new AudioContext();
+        println(`Before capturing: ${await startsWithinAWhile(before)}`);
+
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const during = new AudioContext();
+        println(`While capturing: ${await startsWithinAWhile(during)}`);
+
+        stream.getTracks().forEach(track => track.stop());
+        const after = new AudioContext();
+        println(`After capture stops: ${await startsWithinAWhile(after)}`);
+
+        await Promise.all([before.close(), during.close(), after.close()]);
+    });
+</script>
