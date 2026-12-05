@@ -129,7 +129,10 @@ fn alignment_delta(
             }
             // If element edge A is outside scrolling box edge A and element height is less than scrolling box height
             // If element edge B is outside scrolling box edge B and element height is greater than scrolling box height
-            else if (element_edge_start <= scrolling_box_edge_start && element_size < scrolling_box_size)
+            // AD-HOC: The spec compares the heights strictly, so a target exactly as tall as the scrolling box matches
+            //         neither case and isn't scrolled into view at all. Count it as less tall: Aligning either edge
+            //         then gives the same position, as other engines scroll to.
+            else if (element_edge_start <= scrolling_box_edge_start && element_size <= scrolling_box_size)
                 || (element_edge_end >= scrolling_box_edge_end && element_size > scrolling_box_size)
             {
                 // Align element edge A with scrolling box edge A.
@@ -137,7 +140,7 @@ fn alignment_delta(
             }
             // If element edge A is outside scrolling box edge A and element height is greater than scrolling box height
             // If element edge B is outside scrolling box edge B and element height is less than scrolling box height
-            else if (element_edge_end >= scrolling_box_edge_end && element_size < scrolling_box_size)
+            else if (element_edge_end >= scrolling_box_edge_end && element_size <= scrolling_box_size)
                 || (element_edge_start <= scrolling_box_edge_start && element_size > scrolling_box_size)
             {
                 // Align element edge B with scrolling box edge B.
