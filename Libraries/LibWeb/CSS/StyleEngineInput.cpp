@@ -2160,7 +2160,8 @@ void record_subtree_disconnecting(DOM::Node& root)
     // NB: The walk numbers the scope of each shadow tree it enters, which the engine reads from the shadow root as an
     //     element in that tree departs.
     auto root_tree_scope = tree_scope_of(root.root());
-    GC::RootVector<GC::Ref<DOM::ShadowRoot>> shadow_roots;
+    // OPTIMIZATION: Few subtrees hold a shadow root, so the vector that roots them is only made for one that does.
+    Optional<GC::RootVector<GC::Ref<DOM::ShadowRoot>>> shadow_roots;
     Vector<StyleNodeID, 64> departing_texts;
     auto disconnect_element = [&](DOM::Node& node, TreeScopeID) {
         if (auto* element = as_if<DOM::Element>(node)) {
@@ -2168,7 +2169,9 @@ void record_subtree_disconnecting(DOM::Node& root)
             element->set_child_style_arrivals_wait(false);
             record_element_disconnecting(*element, style_engine, &node == &root ? StyleEngine::PreviousSiblings::Arrived : StyleEngine::PreviousSiblings::Departed);
         } else if (auto* shadow_root = as_if<DOM::ShadowRoot>(node)) {
-            shadow_roots.append(*shadow_root);
+            if (!shadow_roots.has_value())
+                shadow_roots.emplace();
+            shadow_roots->append(*shadow_root);
         } else if (auto* text = as_if<DOM::Text>(node); text && style_engine && text->style_node_id() != no_style_node) {
             departing_texts.append(text->style_node_id());
             text->document().style_computer().unregister_style_node(text->style_node_id());
@@ -2181,8 +2184,10 @@ void record_subtree_disconnecting(DOM::Node& root)
 
     // Only once no element still names a shadow root as its parent can the root give up its own
     // identity.
-    for (auto const& shadow_root : shadow_roots)
-        record_shadow_root_disconnecting(shadow_root);
+    if (shadow_roots.has_value()) {
+        for (auto const& shadow_root : *shadow_roots)
+            record_shadow_root_disconnecting(shadow_root);
+    }
 }
 
 void record_shadow_root_connected(DOM::ShadowRoot& shadow_root)
