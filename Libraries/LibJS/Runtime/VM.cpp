@@ -164,11 +164,6 @@ struct HostHookThunks {
         return *static_cast<VM*>(data);
     }
 
-    static JSCompletion ensure_can_add_private_element(void* data, JSVM*, JSObject* object)
-    {
-        return completion_to_abi(vm_of(data).host_ensure_can_add_private_element(object_from_abi(object)));
-    }
-
     static JSCompletion ensure_can_compile_strings(void* data, JSVM*, JSEnsureCanCompileStringsArguments const* arguments)
     {
         Vector<Utf16String> parameter_strings;
@@ -184,15 +179,6 @@ struct HostHookThunks {
             static_cast<CompilationType>(arguments->compilation_type),
             values_from_abi(arguments->parameter_args, arguments->parameter_arg_count),
             value_from_abi(arguments->body_arg)));
-    }
-
-    static bool get_code_for_eval(void* data, JSVM*, JSObject* argument, JSValue* code)
-    {
-        auto code_string = vm_of(data).host_get_code_for_eval(object_from_abi(argument));
-        if (!code_string)
-            return false;
-        *code = value_to_abi(Value { code_string.ptr() });
-        return true;
     }
 
     static void promise_rejection_tracker(void* data, JSVM*, JSObject* promise, u8 operation)
@@ -282,9 +268,9 @@ struct HostHookThunks {
 
 // The hooks that VM has no member for keep the runtime's own behavior.
 static constexpr JSVmHostHooks s_host_hook_thunks {
-    .ensure_can_add_private_element = HostHookThunks::ensure_can_add_private_element,
+    .ensure_can_add_private_element = nullptr,
     .ensure_can_compile_strings = HostHookThunks::ensure_can_compile_strings,
-    .get_code_for_eval = HostHookThunks::get_code_for_eval,
+    .get_code_for_eval = nullptr,
     .promise_rejection_tracker = HostHookThunks::promise_rejection_tracker,
     .call_job_callback = HostHookThunks::call_job_callback,
     .enqueue_finalization_registry_cleanup_job = HostHookThunks::enqueue_finalization_registry_cleanup_job,
@@ -395,15 +381,7 @@ void VM::install_default_host_hooks()
         return JobCallback::create(*this, function_object, nullptr);
     };
 
-    host_get_code_for_eval = [](Object const&) -> GC::Ptr<PrimitiveString> {
-        return {};
-    };
-
     host_ensure_can_compile_strings = [](Realm&, ReadonlySpan<Utf16String>, Utf16View, Utf16View, CompilationType, ReadonlySpan<Value>, Value) -> ThrowCompletionOr<void> {
-        return {};
-    };
-
-    host_ensure_can_add_private_element = [](Object&) -> ThrowCompletionOr<void> {
         return {};
     };
 
@@ -429,9 +407,7 @@ void VM::clear_host_hooks()
     host_enqueue_finalization_registry_cleanup_job = nullptr;
     host_enqueue_promise_job = nullptr;
     host_make_job_callback = nullptr;
-    host_get_code_for_eval = nullptr;
     host_ensure_can_compile_strings = nullptr;
-    host_ensure_can_add_private_element = nullptr;
     host_resize_array_buffer = nullptr;
     host_grow_shared_array_buffer = nullptr;
     host_unrecognized_date_string = nullptr;
