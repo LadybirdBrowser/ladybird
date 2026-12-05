@@ -367,18 +367,28 @@ fn contains_ascii_case_insensitive_u16_from<I: Input>(input: I, start: usize, ne
     }
 
     let folded_first = fold_ascii_for_compare(needle[0]);
+    // OPTIMIZATION: A first code unit with only one case, like a <, is found by the input's search for one code unit,
+    //               which is vectorized for Latin-1 input.
+    let first_has_one_case = needle[0] <= 0x7F && !(needle[0] as u8).is_ascii_alphabetic();
     let mut pos = start;
     let end = input.len() - needle_len + 1;
     while pos < end {
-        while pos < end {
-            let code_unit = input.code_unit(pos);
-            if code_unit <= 0x7F && fold_ascii_for_compare(code_unit) == folded_first {
-                break;
+        if first_has_one_case {
+            match input.find_code_unit(pos, end, needle[0]) {
+                Some(candidate_pos) => pos = candidate_pos,
+                None => return false,
             }
-            pos += 1;
-        }
-        if pos >= end {
-            return false;
+        } else {
+            while pos < end {
+                let code_unit = input.code_unit(pos);
+                if code_unit <= 0x7F && fold_ascii_for_compare(code_unit) == folded_first {
+                    break;
+                }
+                pos += 1;
+            }
+            if pos >= end {
+                return false;
+            }
         }
         if matches_ascii_case_insensitive_u16_at(input, pos, needle) {
             return true;
