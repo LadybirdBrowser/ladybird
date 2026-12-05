@@ -1892,12 +1892,15 @@ impl<'pass> FlexFormattingContext<'pass> {
 
         // Repeat until all flex items have been collected into flex lines.
 
-        // NB: A column container resolves its automatic block size, including min/max constraints, before wrapping.
-        //     During intrinsic inline sizing that size is not yet known, and calc-size(auto, ...) keeps an
-        //     indefinite available main size even when its calculation changes the used size.
+        // NB: A column container resolves its automatic block size, including min/max constraints, before wrapping:
+        //     in its own run, in a measurement of its content block size, or as the block size its container laid
+        //     it out at. During intrinsic inline sizing that size is not yet known, and calc-size(auto, ...) keeps
+        //     an indefinite available main size even when its calculation changes the used size.
         let available_main_size = if !self.main_axis_is_horizontal()
             && crate::layout::sizing_context::is_plain_auto(self.container_computed_main_size())
-            && self.own_automatic_block_size_resolution_space.is_some()
+            && (self.own_automatic_block_size_resolution_space.is_some()
+                || self.measured_multi_line_column_root()
+                || self.block_size_was_handed_over())
         {
             AvailableSize::definite(self.inner_main_size_used(&self.container_cells))
         } else {
@@ -3906,8 +3909,79 @@ impl<'pass> FlexFormattingContext<'pass> {
         self.determine_available_space_for_items(real_space_for_items);
         match resolution_space {
             Some(resolution_space) => self.resolve_own_auto_block_size(max_content_main_size, resolution_space),
+            None if self.measured_multi_line_column_root() => {
+                self.set_container_main_size(self.clamp_measured_block_size(max_content_main_size));
+            }
             None => self.set_container_main_size(max_content_main_size),
         }
+    }
+
+    /// Whether this run lays the container out at the block size its own container handed it: a run that is no
+    /// measurement, with a definite available inline size, is one its container makes once it has sized it.
+    fn block_size_was_handed_over(&self) -> bool {
+        let layout_input = self.layout_input.as_ref().unwrap();
+        matches!(layout_input.available_space.inline_size, AvailableSize::Definite(_))
+            && !layout_input.sizing.root_is_measured_for_its_content_block_size
+    }
+
+    /// Whether this run measures the content block size of a multi-line column container with an automatic block size.
+    fn measured_multi_line_column_root(&self) -> bool {
+        !self.main_axis_is_horizontal()
+            && !self.is_single_line()
+            && self.own_automatic_block_size_resolution_space.is_none()
+            && self
+                .layout_input
+                .as_ref()
+                .unwrap()
+                .sizing
+                .root_is_measured_for_its_content_block_size
+            && !matches!(
+                self.layout_input.as_ref().unwrap().available_space.block_size,
+                AvailableSize::Definite(_)
+            )
+            && crate::layout::sizing_context::is_plain_auto(self.container_computed_main_size())
+    }
+
+    /// Clamps a block size measured for the container by its min and max block sizes, so its items wrap as they will
+    /// in its layout. An intrinsic min or max block size is the size being measured, so it places no limit here.
+    fn clamp_measured_block_size(&self, block_size: CssPixels) -> CssPixels {
+        let layout_input = self.layout_input.as_ref().unwrap();
+        let available_space = layout_input.available_space;
+        let constraints = layout_input.containing_block_constraints;
+        let sizing = self.sizing();
+        // NB: A measurement does not resolve the container's padding, which a border-box min or max block size takes
+        //     off. Its percentages resolve against the inline size of the containing block, which a measurement of an
+        //     orthogonal flow, made in the container's own frame, hands over as its percentage basis for block sizes.
+        let pass = &self.run.pass;
+        let establishes_orthogonal_flow =
+            formatting_context::frame_established_by(pass, self.run.box_).is_orthogonal_to(
+                formatting_context::frame_established_by(pass, pass.parent(self.run.box_)),
+            );
+        let padding_basis = if establishes_orthogonal_flow {
+            constraints.block_basis()
+        } else {
+            constraints.inline_basis()
+        };
+        let cells = Cell::new(self.container_cells.get());
+        let sized_cells = sizing_context::SizedCells::new(self.run.box_, &cells, self.run.pass.frame);
+        sizing.resolve_box_model_metrics_against_inline_basis(sized_cells, padding_basis);
+        let sized = sized_cells.sized_box();
+        let style = self.style(self.run.box_);
+        let mut block_size = block_size;
+        let max_height = style.max_height();
+        if !max_height.is_auto()
+            && !max_height.is_intrinsic_sizing_constraint()
+            && !sizing.should_treat_max_block_size_as_none(self.run.box_, available_space.block_size, constraints)
+        {
+            block_size =
+                block_size.min(sizing.calculate_inner_block_size(sized, available_space, max_height, constraints));
+        }
+        let min_height = style.min_height();
+        if !crate::layout::sizing_context::is_plain_auto(min_height) && !min_height.is_intrinsic_sizing_constraint() {
+            block_size =
+                block_size.max(sizing.calculate_inner_block_size(sized, available_space, min_height, constraints));
+        }
+        block_size
     }
 
     /// Grows the block size of a column container, where it was transferred through the container's preferred aspect
@@ -3956,6 +4030,24 @@ impl<'pass> FlexFormattingContext<'pass> {
             .fold(CssPixels::default(), |sum, line| sum + line.cross_size);
         line_cross_size_sum += cross_gap_resolved_against_zero * self.flex_lines.len().saturating_sub(1);
         line_cross_size_sum
+    }
+
+    // INTEROP: Chrome, Firefox and WebKit wrap the items of a multi-line column container with an automatic block size
+    //          into its block size clamped by its min and max block sizes, and then size it to its largest line,
+    //          clamped again. So, a column whose items wrap shrinks to fit its lines.
+    fn resolve_own_auto_block_size_from_largest_line(&mut self) {
+        if self.main_axis_is_horizontal() || self.is_single_line() {
+            return;
+        }
+        if !crate::layout::sizing_context::is_plain_auto(self.container_computed_main_size()) {
+            return;
+        }
+        let largest_line = self.largest_outer_hypothetical_main_size_of_lines();
+        if let Some(resolution_space) = self.own_automatic_block_size_resolution_space {
+            self.resolve_own_auto_block_size(largest_line, resolution_space);
+        } else if self.measured_multi_line_column_root() {
+            self.set_container_main_size(self.clamp_measured_block_size(largest_line));
+        }
     }
 
     fn resolve_own_auto_block_size(&self, automatic_block_size: CssPixels, resolution_space: AvailableSpace) {
@@ -4328,6 +4420,7 @@ impl<'pass> FlexFormattingContext<'pass> {
         // 5. Collect flex items into flex lines:
         // After this step no additional items are to be added to flex_lines or any of its items!
         self.collect_flex_items_into_flex_lines();
+        self.resolve_own_auto_block_size_from_largest_line();
         self.grow_block_size_transferred_through_aspect_ratio_to_content();
         // 6. Resolve the flexible lengths
         self.resolve_flexible_lengths();
