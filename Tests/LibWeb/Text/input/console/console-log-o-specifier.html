@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        let toStringCalls = 0;
+        const object = { toString() { ++toStringCalls; return ""; } };
+        console.log("%o %O", Symbol(), Symbol());
+        console.log("%o %O", object, object);
+        println(`toString calls: ${toStringCalls}`);
+    });
+</script>
