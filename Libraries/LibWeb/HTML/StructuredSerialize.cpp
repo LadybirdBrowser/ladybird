@@ -56,12 +56,12 @@ WebIDL::Exception data_clone_error_from_serialization_error(JS::Realm& realm, AK
 
 // The algorithms of structured serialization, which Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize runs.
 extern "C" {
-JSCompletion web_rust_structured_serialize(JSVM*, JSValue, u8 allow_shared_array_buffers, IPCSerializationRecord*);
-JSCompletion web_rust_structured_serialize_for_storage(JSVM*, JSValue, StorageSerializationRecord*);
-JSCompletion web_rust_structured_deserialize(JSVM*, void* target_realm, IPCSerializationRecord const*);
-JSCompletion web_rust_structured_deserialize_for_storage(JSVM*, void* target_realm, ReadonlyBytes);
-JSCompletion web_rust_structured_serialize_with_transfer(JSVM*, void* realm, JSValue, JSObject* const* transfer_list, size_t count, SerializedTransferRecord** out_record);
-JSCompletion web_rust_structured_deserialize_with_transfer(JSVM*, void* target_realm, SerializedTransferRecord*, Vector<GC::Root<JS::Object>>* transferred_values);
+JSCompletion web_rust_structured_serialize(JSValue, u8 allow_shared_array_buffers, IPCSerializationRecord*);
+JSCompletion web_rust_structured_serialize_for_storage(JSValue, StorageSerializationRecord*);
+JSCompletion web_rust_structured_deserialize(void* target_realm, IPCSerializationRecord const*);
+JSCompletion web_rust_structured_deserialize_for_storage(void* target_realm, ReadonlyBytes);
+JSCompletion web_rust_structured_serialize_with_transfer(void* realm, JSValue, JSObject* const* transfer_list, size_t count, SerializedTransferRecord** out_record);
+JSCompletion web_rust_structured_deserialize_with_transfer(void* target_realm, SerializedTransferRecord*, Vector<GC::Root<JS::Object>>* transferred_values);
 void web_rust_serializable_storage_registry(void* context, void (*append)(void*, u16 interface_name, ReadonlyBytes identifier));
 }
 
@@ -75,7 +75,7 @@ WebIDL::ExceptionOr<SerializedTransferRecord> structured_serialize_with_transfer
 
     // NB: Rust creates the record, and hands it over with the result.
     SerializedTransferRecord* record = nullptr;
-    TRY(JS::HostABI::completion_from_abi<JS::Value>(web_rust_structured_serialize_with_transfer(JS::HostABI::vm_to_abi(realm.vm()), &realm, JS::HostABI::value_to_abi(value), transfer_list_abi.data(), transfer_list_abi.size(), &record)));
+    TRY(JS::HostABI::completion_from_abi<JS::Value>(web_rust_structured_serialize_with_transfer(&realm, JS::HostABI::value_to_abi(value), transfer_list_abi.data(), transfer_list_abi.size(), &record)));
     auto owned_record = adopt_own(*record);
     return move(*owned_record);
 }
@@ -84,31 +84,31 @@ WebIDL::ExceptionOr<SerializedTransferRecord> structured_serialize_with_transfer
 WebIDL::ExceptionOr<DeserializedTransferRecord> structured_deserialize_with_transfer(SerializedTransferRecord& serialize_with_transfer_result, JS::Realm& target_realm)
 {
     Vector<GC::Root<JS::Object>> transferred_values;
-    auto deserialized = TRY(JS::HostABI::completion_from_abi<JS::Value>(web_rust_structured_deserialize_with_transfer(JS::HostABI::vm_to_abi(target_realm.vm()), &target_realm, &serialize_with_transfer_result, &transferred_values)));
+    auto deserialized = TRY(JS::HostABI::completion_from_abi<JS::Value>(web_rust_structured_deserialize_with_transfer(&target_realm, &serialize_with_transfer_result, &transferred_values)));
     return DeserializedTransferRecord { .deserialized = deserialized, .transferred_values = move(transferred_values) };
 }
 
 // https://html.spec.whatwg.org/multipage/structured-data.html#structuredserialize
-WebIDL::ExceptionOr<IPCSerializationRecord> structured_serialize(JS::VM& vm, JS::Value value)
+WebIDL::ExceptionOr<IPCSerializationRecord> structured_serialize(JS::Value value)
 {
-    return structured_serialize(vm, value, AllowSharedArrayBuffers::CrossOriginIsolatedOnly);
+    return structured_serialize(value, AllowSharedArrayBuffers::CrossOriginIsolatedOnly);
 }
 
 // https://html.spec.whatwg.org/multipage/structured-data.html#structuredserialize
-WebIDL::ExceptionOr<IPCSerializationRecord> structured_serialize(JS::VM& vm, JS::Value value, AllowSharedArrayBuffers allow_shared_array_buffers)
+WebIDL::ExceptionOr<IPCSerializationRecord> structured_serialize(JS::Value value, AllowSharedArrayBuffers allow_shared_array_buffers)
 {
     // 1. Return ? StructuredSerializeInternal(value, false).
     IPCSerializationRecord serialized;
-    TRY(JS::HostABI::completion_from_abi<JS::Value>(web_rust_structured_serialize(JS::HostABI::vm_to_abi(vm), JS::HostABI::value_to_abi(value), to_underlying(allow_shared_array_buffers), &serialized)));
+    TRY(JS::HostABI::completion_from_abi<JS::Value>(web_rust_structured_serialize(JS::HostABI::value_to_abi(value), to_underlying(allow_shared_array_buffers), &serialized)));
     return serialized;
 }
 
 // https://html.spec.whatwg.org/multipage/structured-data.html#structuredserializeforstorage
-WebIDL::ExceptionOr<StorageSerializationRecord> structured_serialize_for_storage(JS::VM& vm, JS::Value value)
+WebIDL::ExceptionOr<StorageSerializationRecord> structured_serialize_for_storage(JS::Value value)
 {
     // 1. Return ? StructuredSerializeInternal(value, true).
     StorageSerializationRecord serialized;
-    TRY(JS::HostABI::completion_from_abi<JS::Value>(web_rust_structured_serialize_for_storage(JS::HostABI::vm_to_abi(vm), JS::HostABI::value_to_abi(value), &serialized)));
+    TRY(JS::HostABI::completion_from_abi<JS::Value>(web_rust_structured_serialize_for_storage(JS::HostABI::value_to_abi(value), &serialized)));
     return serialized;
 }
 
@@ -121,16 +121,16 @@ StorageSerializationRecord structured_serialize_undefined_or_null_for_storage(JS
 }
 
 // https://html.spec.whatwg.org/multipage/structured-data.html#structureddeserialize
-WebIDL::ExceptionOr<JS::Value> structured_deserialize(JS::VM& vm, IPCSerializationRecord const& serialized, JS::Realm& target_realm)
+WebIDL::ExceptionOr<JS::Value> structured_deserialize(IPCSerializationRecord const& serialized, JS::Realm& target_realm)
 {
     TemporaryExecutionContext execution_context { target_realm };
-    return TRY(JS::HostABI::completion_from_abi<JS::Value>(web_rust_structured_deserialize(JS::HostABI::vm_to_abi(vm), &target_realm, &serialized)));
+    return TRY(JS::HostABI::completion_from_abi<JS::Value>(web_rust_structured_deserialize(&target_realm, &serialized)));
 }
 
-WebIDL::ExceptionOr<JS::Value> structured_deserialize(JS::VM& vm, StorageSerializationRecord const& serialized, JS::Realm& target_realm)
+WebIDL::ExceptionOr<JS::Value> structured_deserialize(StorageSerializationRecord const& serialized, JS::Realm& target_realm)
 {
     TemporaryExecutionContext execution_context { target_realm };
-    return TRY(JS::HostABI::completion_from_abi<JS::Value>(web_rust_structured_deserialize_for_storage(JS::HostABI::vm_to_abi(vm), &target_realm, serialized.data.bytes())));
+    return TRY(JS::HostABI::completion_from_abi<JS::Value>(web_rust_structured_deserialize_for_storage(&target_realm, serialized.data.bytes())));
 }
 
 Vector<SerializableRegistryEntry> serializable_storage_registry()

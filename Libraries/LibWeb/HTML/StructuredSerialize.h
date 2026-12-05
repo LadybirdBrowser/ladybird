@@ -61,13 +61,13 @@ enum class AllowSharedArrayBuffers : u8 {
 WEB_API ReadonlySpan<GC::Root<JS::ArrayBuffer>> same_agent_shared_array_buffers(IPCSerializationRecord const&);
 IPCSerializationRecord create_ipc_serialization_record(ReadonlyBytes data, Vector<GC::Root<JS::ArrayBuffer>> shared_array_buffers);
 
-WEB_API WebIDL::ExceptionOr<IPCSerializationRecord> structured_serialize(JS::VM&, JS::Value);
-WEB_API WebIDL::ExceptionOr<IPCSerializationRecord> structured_serialize(JS::VM&, JS::Value, AllowSharedArrayBuffers);
-WEB_API WebIDL::ExceptionOr<StorageSerializationRecord> structured_serialize_for_storage(JS::VM&, JS::Value);
+WEB_API WebIDL::ExceptionOr<IPCSerializationRecord> structured_serialize(JS::Value);
+WEB_API WebIDL::ExceptionOr<IPCSerializationRecord> structured_serialize(JS::Value, AllowSharedArrayBuffers);
+WEB_API WebIDL::ExceptionOr<StorageSerializationRecord> structured_serialize_for_storage(JS::Value);
 WEB_API StorageSerializationRecord structured_serialize_undefined_or_null_for_storage(JS::Value);
 
-WEB_API WebIDL::ExceptionOr<JS::Value> structured_deserialize(JS::VM&, IPCSerializationRecord const&, JS::Realm&);
-WEB_API WebIDL::ExceptionOr<JS::Value> structured_deserialize(JS::VM&, StorageSerializationRecord const&, JS::Realm&);
+WEB_API WebIDL::ExceptionOr<JS::Value> structured_deserialize(IPCSerializationRecord const&, JS::Realm&);
+WEB_API WebIDL::ExceptionOr<JS::Value> structured_deserialize(StorageSerializationRecord const&, JS::Realm&);
 
 WEB_API WebIDL::Exception data_clone_error_from_serialization_error(JS::Realm&, AK::Error const&);
 

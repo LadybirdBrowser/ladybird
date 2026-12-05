@@ -71,11 +71,12 @@ static_assert(to_underlying(ValueTag::EndObject) == 0xFF);
 
 TEST_CASE(storage_writer_stores_int32_range_numbers_as_a_signed_varint_tag)
 {
-    auto& vm = test_realm().vm();
+    // NB: Serializing uses the VM of the thread, which setting up the test realm creates.
+    (void)test_realm();
 
     // Strip the 6-byte "LBSC" + varint version + varint flags header, leaving [ValueTag][body].
     auto value_bytes = [&](JS::Value value) {
-        auto record = MUST(Web::HTML::structured_serialize_for_storage(vm, value));
+        auto record = MUST(Web::HTML::structured_serialize_for_storage(value));
         return MUST(ByteBuffer::copy(record.data.bytes().slice(6)));
     };
 
@@ -135,7 +136,7 @@ TEST_CASE(storage_writer_encodes_js_strings_as_utf16_code_units)
     };
     auto value = JS::PrimitiveString::create(vm, Utf16String::from_utf16({ code_units.data(), code_units.size() }));
 
-    auto record = MUST(Web::HTML::structured_serialize_for_storage(vm, value));
+    auto record = MUST(Web::HTML::structured_serialize_for_storage(value));
 
     Array<u8, 14> expected {
         'L',
@@ -169,7 +170,7 @@ TEST_CASE(storage_writer_encodes_ascii_strings_as_one_byte_per_code_unit)
     auto value = Utf16String::from_utf8("AB"sv);
     EXPECT(value.utf16_view().has_ascii_storage());
 
-    auto record = MUST(Web::HTML::structured_serialize_for_storage(vm, JS::PrimitiveString::create(vm, value)));
+    auto record = MUST(Web::HTML::structured_serialize_for_storage(JS::PrimitiveString::create(vm, value)));
 
     Array<u8, 10> expected {
         'L',
@@ -198,7 +199,7 @@ TEST_CASE(storage_writer_encodes_the_string_length_as_a_leb128_varint)
     // and the value tag.
     {
         auto value = Utf16String::repeated('a', 63);
-        auto record = MUST(Web::HTML::structured_serialize_for_storage(vm, JS::PrimitiveString::create(vm, value)));
+        auto record = MUST(Web::HTML::structured_serialize_for_storage(JS::PrimitiveString::create(vm, value)));
 
         Array<u8, 1> expected_framing { 0x7F };
         EXPECT_EQ(record.data.span().slice(7, expected_framing.size()), expected_framing);
@@ -208,7 +209,7 @@ TEST_CASE(storage_writer_encodes_the_string_length_as_a_leb128_varint)
 
     {
         auto value = Utf16String::repeated('a', 64);
-        auto record = MUST(Web::HTML::structured_serialize_for_storage(vm, JS::PrimitiveString::create(vm, value)));
+        auto record = MUST(Web::HTML::structured_serialize_for_storage(JS::PrimitiveString::create(vm, value)));
 
         Array<u8, 2> expected_framing { 0x81, 0x01 };
         EXPECT_EQ(record.data.span().slice(7, expected_framing.size()), expected_framing);
@@ -223,10 +224,10 @@ TEST_CASE(empty_strings_round_trip)
     auto& vm = realm.vm();
     auto value = JS::PrimitiveString::create(vm, Utf16String {});
 
-    auto ipc_clone = MUST(Web::HTML::structured_deserialize(vm, MUST(Web::HTML::structured_serialize(vm, value)), realm));
+    auto ipc_clone = MUST(Web::HTML::structured_deserialize(MUST(Web::HTML::structured_serialize(value)), realm));
     EXPECT(ipc_clone.as_string().utf16_string().is_empty());
 
-    auto storage_clone = MUST(storage_deserialize(MUST(Web::HTML::structured_serialize_for_storage(vm, value))));
+    auto storage_clone = MUST(storage_deserialize(MUST(Web::HTML::structured_serialize_for_storage(value))));
     EXPECT(storage_clone.as_string().utf16_string().is_empty());
 }
 
@@ -288,7 +289,7 @@ TEST_CASE(ipc_serializable_object_has_no_version_framing)
 {
     auto point = Web::Geometry::DOMPoint::create(1.0, 2.0, 3.0, 4.0);
 
-    auto record = structured_serialize(test_realm().vm(), point);
+    auto record = structured_serialize(point);
 
     Vector<u8> expected;
     expected.append(to_underlying(ValueTag::SerializableObject));
@@ -313,7 +314,7 @@ TEST_CASE(webassembly_module_encodes_to_frozen_ipc_bytes)
     auto bytes = JS::ArrayBuffer::create(realm, MUST(ByteBuffer::copy(module_bytes.span())));
     auto& module_constructor = Web::Bindings::ensure_web_constructor<Web::Bindings::ModulePrototype>(realm, "WebAssembly.Module"_utf16_fly_string);
     auto module = MUST(JS::construct(vm, module_constructor, bytes.ptr()));
-    auto record = MUST(Web::HTML::structured_serialize(vm, JS::Value(module.ptr())));
+    auto record = MUST(Web::HTML::structured_serialize(JS::Value(module.ptr())));
 
     while (vm.execution_context_stack().size() > depth)
         vm.pop_execution_context();
@@ -1023,8 +1024,8 @@ TEST_CASE(rtc_encoded_audio_frame_serialization_preserves_metadata_and_buffer_id
     MUST(array->create_data_property_or_throw(1, data));
     MUST(array->create_data_property_or_throw(2, frame));
 
-    auto record = MUST(Web::HTML::structured_serialize(vm, array));
-    auto clone = MUST(Web::HTML::structured_deserialize(vm, ipc_round_trip(record), realm));
+    auto record = MUST(Web::HTML::structured_serialize(array));
+    auto clone = MUST(Web::HTML::structured_deserialize(ipc_round_trip(record), realm));
     auto cloned_frame = MUST(clone.as_object().get(0));
     EXPECT(&cloned_frame.as_object() != frame.ptr());
     auto cloned_data = MUST(cloned_frame.as_object().get("data"_utf16_fly_string));
@@ -1057,8 +1058,8 @@ TEST_CASE(rtc_encoded_audio_frame_serialization_preserves_missing_and_empty_meta
                 { "contributingSources"_utf16_fly_string, "mimeType"_utf16_fly_string, "sequenceNumber"_utf16_fly_string },
                 { MUST(JS::Array::create(realm, 0)), JS::PrimitiveString::create(vm, Utf16String {}), JS::Value(0) });
         }
-        auto record = MUST(Web::HTML::structured_serialize(vm, JS::Value(frame)));
-        auto clone = MUST(Web::HTML::structured_deserialize(vm, record, realm));
+        auto record = MUST(Web::HTML::structured_serialize(JS::Value(frame)));
+        auto clone = MUST(Web::HTML::structured_deserialize(record, realm));
         auto& cloned_metadata = rtc_encoded_audio_frame_metadata(vm, clone);
         auto contributing_sources = MUST(cloned_metadata.get("contributingSources"_utf16_fly_string));
         if (present) {
@@ -1087,7 +1088,7 @@ TEST_CASE(rtc_encoded_audio_frame_cannot_be_serialized_for_storage)
     auto& realm = test_realm();
     auto wrapper = rtc_encoded_audio_frame_of_packet(realm, {});
     auto result = Web::WebIDL::throw_dom_exception_if_needed(realm.vm(), realm, [&] {
-        return Web::HTML::structured_serialize_for_storage(realm.vm(), wrapper);
+        return Web::HTML::structured_serialize_for_storage(wrapper);
     });
     EXPECT(result.is_error());
     if (result.is_error()) {

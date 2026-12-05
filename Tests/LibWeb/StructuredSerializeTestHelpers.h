@@ -150,7 +150,7 @@ inline Web::WebIDL::ExceptionOr<JS::Value> receive_transfer_data_holder(IPC::Mes
 {
     auto& realm = test_realm();
     Web::HTML::SerializedTransferRecord record;
-    record.serialized = MUST(Web::HTML::structured_serialize(realm.vm(), JS::js_undefined()));
+    record.serialized = MUST(Web::HTML::structured_serialize(JS::js_undefined()));
     record.transfer_data_holders.append(Web::HTML::TransferDataEncoder { carried_transfer_data_holder(move(data_holder)) });
     record.shared_buffers = move(shared_buffers);
     auto deserialized = TRY(Web::HTML::structured_deserialize_with_transfer(record, realm));
@@ -187,7 +187,7 @@ inline T& unwrap_wrappable(JS::Value value)
 
 inline Web::HTML::StorageSerializationRecord storage_serialize(GC::Ref<JS::Object> object)
 {
-    return MUST(Web::HTML::structured_serialize_for_storage(test_realm().vm(), object));
+    return MUST(Web::HTML::structured_serialize_for_storage(object));
 }
 
 template<typename T>
@@ -196,7 +196,7 @@ inline Web::HTML::StorageSerializationRecord storage_serialize(GC::Ref<T> object
 {
     auto& realm = test_realm();
     auto wrapper = Web::Bindings::wrap(Web::Bindings::host_defined_wrapper_world(realm), realm, GC::Ref<Web::Bindings::Wrappable> { object });
-    return MUST(Web::HTML::structured_serialize_for_storage(realm.vm(), JS::Value(wrapper.ptr())));
+    return MUST(Web::HTML::structured_serialize_for_storage(JS::Value(wrapper.ptr())));
 }
 
 template<Web::Bindings::RustInterfaceHandle T>
@@ -204,24 +204,24 @@ inline Web::HTML::StorageSerializationRecord storage_serialize(GC::Ref<T> object
 {
     auto& realm = test_realm();
     auto wrapper = Web::Bindings::wrap(Web::Bindings::host_defined_wrapper_world(realm), realm, object);
-    return MUST(Web::HTML::structured_serialize_for_storage(realm.vm(), JS::Value(static_cast<JS::Object*>(wrapper.ptr()))));
+    return MUST(Web::HTML::structured_serialize_for_storage(JS::Value(static_cast<JS::Object*>(wrapper.ptr()))));
 }
 
 template<typename T>
 requires(IsConvertible<T*, Web::Bindings::Wrappable*>)
-inline Web::HTML::IPCSerializationRecord structured_serialize(JS::VM& vm, GC::Ref<T> object)
+inline Web::HTML::IPCSerializationRecord structured_serialize(GC::Ref<T> object)
 {
     auto& realm = test_realm();
     auto wrapper = Web::Bindings::wrap(Web::Bindings::host_defined_wrapper_world(realm), realm, GC::Ref<Web::Bindings::Wrappable> { object });
-    return MUST(Web::HTML::structured_serialize(vm, JS::Value(wrapper.ptr())));
+    return MUST(Web::HTML::structured_serialize(JS::Value(wrapper.ptr())));
 }
 
 template<Web::Bindings::RustInterfaceHandle T>
-inline Web::HTML::IPCSerializationRecord structured_serialize(JS::VM& vm, GC::Ref<T> object)
+inline Web::HTML::IPCSerializationRecord structured_serialize(GC::Ref<T> object)
 {
     auto& realm = test_realm();
     auto wrapper = Web::Bindings::wrap(Web::Bindings::host_defined_wrapper_world(realm), realm, object);
-    return MUST(Web::HTML::structured_serialize(vm, JS::Value(static_cast<JS::Object*>(wrapper.ptr()))));
+    return MUST(Web::HTML::structured_serialize(JS::Value(static_cast<JS::Object*>(wrapper.ptr()))));
 }
 
 // The value of the property of the object, which is a wrapper that the test reads as script would.
@@ -244,7 +244,7 @@ inline Utf16String string_property(JS::Value object, StringView name)
 inline Web::WebIDL::ExceptionOr<JS::Value> storage_deserialize(Web::HTML::StorageSerializationRecord const& record)
 {
     auto& realm = test_realm();
-    return Web::HTML::structured_deserialize(realm.vm(), record, realm);
+    return Web::HTML::structured_deserialize(record, realm);
 }
 
 inline void append_little_endian_double(Vector<u8>& bytes, double value)
@@ -474,7 +474,7 @@ inline Web::WebIDL::ExceptionOr<JS::Value> principal_storage_deserialize(Web::HT
     auto depth = vm.execution_context_stack().size();
     vm.push_execution_context(settings.realm_execution_context());
 
-    auto result = Web::HTML::structured_deserialize(vm, record, realm);
+    auto result = Web::HTML::structured_deserialize(record, realm);
 
     while (vm.execution_context_stack().size() > depth)
         vm.pop_execution_context();

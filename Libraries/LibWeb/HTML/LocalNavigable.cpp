@@ -2001,7 +2001,6 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
     auto initial_insertion = navigation.initial_insertion;
     auto api_method_tracker = navigation.api_method_tracker;
     auto& active_document = *this->active_document();
-    auto& vm = this->vm();
     auto csp_navigation_type = navigation.csp_navigation_type;
     auto source_snapshot_params = navigation.source_snapshot_params;
     auto initiator_origin_snapshot = navigation.initiator_origin_snapshot;
@@ -2146,7 +2145,7 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
 
         // 3. Let navigationAPIStateForFiring be navigationAPIState if navigationAPIState is not null;
         //    otherwise, StructuredSerializeForStorage(undefined).
-        auto navigation_api_state_for_firing = navigation_api_state.value_or(MUST(structured_serialize_for_storage(vm, JS::js_undefined())));
+        auto navigation_api_state_for_firing = navigation_api_state.value_or(MUST(structured_serialize_for_storage(JS::js_undefined())));
 
         // 4. Let continue be the result of firing a push/replace/reload navigate event at navigation
         //    with navigationType set to historyHandling, isSameDocument set to false, userInvolvement set to userInvolvement,

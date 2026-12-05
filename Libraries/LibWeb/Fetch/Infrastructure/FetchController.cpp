@@ -179,10 +179,10 @@ void FetchController::abort(JS::Realm& realm, Optional<JS::Value> error)
 
     // 4. Let serializedError be StructuredSerialize(error). If that threw an exception, catch it, and let serializedError be StructuredSerialize(fallbackError).
     // 5. Set controller’s serialized abort reason to serializedError
-    auto structured_serialize = [&realm](JS::Value error, JS::Value fallback_error) {
-        auto serialized_value_or_error = HTML::structured_serialize(realm.vm(), error);
+    auto structured_serialize = [](JS::Value error, JS::Value fallback_error) {
+        auto serialized_value_or_error = HTML::structured_serialize(error);
         return serialized_value_or_error.is_error()
-            ? HTML::structured_serialize(realm.vm(), fallback_error).value()
+            ? HTML::structured_serialize(fallback_error).value()
             : serialized_value_or_error.value();
     };
     m_serialized_abort_reason = structured_serialize(error.value(), fallback_error_value);

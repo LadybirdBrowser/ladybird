@@ -43,7 +43,7 @@ TEST_CASE(undefined_and_null_serialize_for_storage_without_a_vm)
     auto vm = JS::VM::create();
 
     for (auto value : { JS::js_undefined(), JS::js_null() }) {
-        auto record = Web::HTML::structured_serialize_for_storage(*vm, value);
+        auto record = Web::HTML::structured_serialize_for_storage(value);
         EXPECT(!record.is_error());
         EXPECT(Web::HTML::structured_serialize_undefined_or_null_for_storage(value) == record.value());
     }
