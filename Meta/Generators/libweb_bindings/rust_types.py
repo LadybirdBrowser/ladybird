@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import FrozenSet
 from typing import List
 from typing import Optional
+from typing import Tuple
 
 from Generators.libweb_bindings.context import GenerationContext
 from Utils.utils import string_to_cpp_enum_name
@@ -27,6 +28,7 @@ from Utils.webidl_parser import IDLUnionType
 from Utils.webidl_parser import Interface
 from Utils.webidl_parser import Operation
 from Utils.webidl_parser import OperationParameter
+from Utils.webidl_parser import Parser
 from Utils.webidl_parser import SpecialOperation
 
 # The typed arrays, whose names are the variants of the runtime's TypedArrayKind.
@@ -250,10 +252,38 @@ def is_constructor_implemented_in_rust(constructor) -> bool:
     return constructor.extended_attributes.get("ImplementedIn") == "Rust"
 
 
+def legacy_factory_function(interface: Optional[Interface]) -> Optional[Tuple[str, List[OperationParameter]]]:
+    """The name and the parameters of the [LegacyFactoryFunction] of an interface implemented in C++, whose Rust
+    bindings convert the arguments and create the wrapper of the object that the Rust steps create, see
+    write_rust_legacy_factory_function(). https://webidl.spec.whatwg.org/#LegacyFactoryFunction"""
+    if interface is None or is_implemented_in_rust(interface):
+        return None
+    legacy_factory_function = interface.extended_attributes.get("LegacyFactoryFunction")
+    if not legacy_factory_function:
+        return None
+    name, opening_parenthesis, rest_of_argument_list = legacy_factory_function.partition("(")
+    parameters = []
+    if opening_parenthesis:
+        argument_list = opening_parenthesis + rest_of_argument_list
+        parameters = Parser(interface.path, argument_list).parse_parenthesized_parameters()
+    return name.strip(), parameters
+
+
+def rust_legacy_factory_function_entry_point(name: str) -> str:
+    """The entry point of the Rust bindings that the legacy factory function with the name runs when it is
+    constructed."""
+    return f"web_rust_{title_case_to_snake_case(name)}_legacy_factory_function_construct"
+
+
 def has_rust_bindings_module(interface: Optional[Interface]) -> bool:
     """Whether the Rust bindings have a module for an interface implemented in C++: for its [ImplementedIn=Rust] and
-    [RustBindings] members, or its constructor, see cpp_constructors()."""
-    return rust_implemented_members(interface) is not None or bool(cpp_constructors(interface))
+    [RustBindings] members, its constructor, see cpp_constructors(), or its legacy factory function, see
+    legacy_factory_function()."""
+    return (
+        rust_implemented_members(interface) is not None
+        or bool(cpp_constructors(interface))
+        or legacy_factory_function(interface) is not None
+    )
 
 
 def rust_cpp_constructor_entry_point(interface: Interface) -> str:

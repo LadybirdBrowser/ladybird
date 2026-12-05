@@ -99,6 +99,7 @@ from Generators.libweb_bindings.rust_types import is_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_promise_type
 from Generators.libweb_bindings.rust_types import is_sequence_of_cells
+from Generators.libweb_bindings.rust_types import legacy_factory_function
 from Generators.libweb_bindings.rust_types import node_class_name
 from Generators.libweb_bindings.rust_types import range_interface_name
 from Generators.libweb_bindings.rust_types import rust_attribute_function
@@ -107,6 +108,7 @@ from Generators.libweb_bindings.rust_types import rust_dictionary_type
 from Generators.libweb_bindings.rust_types import rust_enumeration_variant
 from Generators.libweb_bindings.rust_types import rust_implemented_members
 from Generators.libweb_bindings.rust_types import rust_interface_path
+from Generators.libweb_bindings.rust_types import rust_legacy_factory_function_entry_point
 from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
 from Generators.libweb_bindings.rust_types import rust_module_path
 from Generators.libweb_bindings.rust_types import rust_parameter_type
@@ -630,10 +632,14 @@ def write_ensure_web_prototype_implementation(
     cpp_parent_names = {
         interface.parent_name for interface in rust_interfaces if interface.parent_name in CPP_PARENT_INTERFACES
     }
-    # NB: The Rust bindings of the constructor of an interface implemented in C++ find the prototype of the new object
-    #     that the new target does not give.
+    # NB: The Rust bindings of the constructor or the legacy factory function of an interface implemented in C++ find
+    #     the prototype of the new object that the new target does not give.
     prototype_interfaces = rust_interfaces + [
-        interface for interface in intrinsics if interface.name in cpp_parent_names or cpp_constructors(interface)
+        interface
+        for interface in intrinsics
+        if interface.name in cpp_parent_names
+        or cpp_constructors(interface)
+        or legacy_factory_function(interface) is not None
     ]
 
     def write_switch(function: str, interfaces: List[Interface], object_of: Callable[[Interface], str]) -> None:
@@ -2960,6 +2966,54 @@ def write_rust_cpp_constructors(out: TextIO, context: GenerationContext, interfa
     )
 
 
+def write_rust_legacy_factory_function(out: TextIO, context: GenerationContext, interface: Interface) -> None:
+    """The bindings of the legacy factory function of an interface implemented in C++, see legacy_factory_function(),
+    in the order of the constructors' bindings: the prototype of the new object is read from the new target before the
+    arguments are counted and converted, the conversions throw in the current realm, the Rust steps create the object,
+    and the bindings create its wrapper with the prototype. https://webidl.spec.whatwg.org/#legacy-factory-functions"""
+    legacy_factory = legacy_factory_function(interface)
+    if legacy_factory is None:
+        return
+    name, parameters = legacy_factory
+    interface_name = cpp_interface_name_constant(interface)
+    steps = title_case_to_snake_case(name)
+    out.write(
+        f"""
+    /// The steps of the legacy factory function {name}, which internally create a new object implementing the
+    /// interface, https://webidl.spec.whatwg.org/#internally-create-a-new-object-implementing-the-interface
+    fn legacy_factory_function(vm: &Vm, new_target: Gc<Object>) -> ThrowCompletionOr<Value> {{
+        let realm = vm.current_realm().expect("a construction runs in a realm");
+        let prototype = prototype_from_new_target(vm, new_target, {interface_name})?;
+"""
+    )
+    write_argument_count_check(out, name, parameter_list_length(parameters))
+    write_parameter_conversions(out, f"the legacy factory function {name}", parameters, context)
+    arguments = "".join(f", {rust_local_name(parameter.name)}" for parameter in parameters)
+    out.write(
+        f"""        let mut cx = CallContext::new(vm, realm);
+        let object = {rust_module_path(interface.path)}::{steps}(&mut cx{arguments})
+            .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
+        Ok(Value::from_object(construct_cpp_wrapper(realm, prototype, object, {interface_name})))
+    }}
+
+    /// The construct() of the legacy factory function {name}, which LibWeb's C++ bindings define.
+    ///
+    /// # Safety
+    ///
+    /// The pointers must be the legacy factory function and the new target of a construction.
+    #[unsafe(no_mangle)]
+    pub unsafe extern "C" fn {rust_legacy_factory_function_entry_point(name)}(
+        _constructor: *mut c_void,
+        new_target: *mut c_void,
+    ) -> RawNativeFunctionResult {{
+        // SAFETY: The caller passes the new target.
+        let (vm, new_target) = unsafe {{ construct_arguments(new_target) }};
+        RawNativeFunctionResult::from_completion(legacy_factory_function(vm, new_target))
+    }}
+"""
+    )
+
+
 def write_cpp_interface_names(out: TextIO, usage: DefinitionUsage, interface_name_values: Dict[str, int]) -> None:
     """The values by which the bindings ask LibWeb whether an object implements an interface that it implements in
     C++."""
@@ -3206,7 +3260,7 @@ def write_rust_members_of_cpp_interface_with_handles(
 ) -> None:
     rust_members_of_interface = rust_implemented_members(interface)
     if rust_members_of_interface is None:
-        # NB: Only the constructor of the interface has Rust bindings.
+        # NB: Only the constructor or the legacy factory function of the interface has Rust bindings.
         steps_are_rust = all(
             is_constructor_implemented_in_rust(constructor) for constructor in cpp_constructors(interface)
         )
@@ -3220,6 +3274,7 @@ pub(crate) mod {rust_module_name(interface)} {{
         if cpp_steps_members(interface):
             write_rust_cpp_steps_export_declaration(out, interface, None)
         write_rust_cpp_constructors(out, context, interface)
+        write_rust_legacy_factory_function(out, context, interface)
         out.write("}\n")
         return
     members = rust_members(rust_members_of_interface)
@@ -3551,6 +3606,7 @@ pub(crate) mod {rust_module_name(interface)} {{
 """
         )
     write_rust_cpp_constructors(out, context, interface)
+    write_rust_legacy_factory_function(out, context, interface)
     out.write("}\n")
 
 

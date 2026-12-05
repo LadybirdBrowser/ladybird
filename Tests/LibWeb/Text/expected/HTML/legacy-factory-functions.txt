@@ -6,7 +6,7 @@ new Image(10): <img width="10">
 new Image(10, 20): <img width="10" height="20">
 new Image(-1, 4294967297): <img width="4294967295" height="1">
 new Image(Symbol()): threw TypeError: Cannot convert symbol to number
-new Image(undefined, 7): <img width="0" height="7">
+new Image(undefined, 7): <img height="7">
 new Audio(): <audio preload="auto">
 new Audio(undefined): <audio preload="auto">
 new Audio(null): <audio preload="auto" src="null">

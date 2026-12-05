@@ -138,6 +138,8 @@ pub(crate) mod html_anchor_element;
 #[cfg(not(test))]
 pub(crate) mod html_area_element;
 #[cfg(not(test))]
+pub(crate) mod html_audio_element;
+#[cfg(not(test))]
 pub(crate) mod html_base_element;
 #[cfg(not(test))]
 pub(crate) mod html_button_element;
@@ -157,6 +159,8 @@ pub(crate) mod html_form_element;
 pub(crate) mod html_frame_element;
 #[cfg(not(test))]
 pub(crate) mod html_iframe_element;
+#[cfg(not(test))]
+pub(crate) mod html_image_element;
 #[cfg(not(test))]
 pub(crate) mod html_input_element;
 #[cfg(not(test))]

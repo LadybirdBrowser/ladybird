@@ -2084,6 +2084,20 @@ pub unsafe fn option_form(this: &NodeCell) -> Option<&NodeCell> {
     Some(cell_of(this, form))
 }
 
+/// The legacy factory function's step that sets the selectedness of `this`, a new option element, to `selected`.
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option
+///
+/// # Safety
+///
+/// The node must be a live option element, and the call must be made on the main thread.
+pub unsafe fn option_set_selectedness(this: &NodeCell, selected: bool) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The node is live.
+    let option = unsafe { NodeRef::from_cell(this, &main_thread) };
+    option::set_selectedness(&mut main_thread, option, selected);
+}
+
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-selectedindex
 ///
 /// # Safety

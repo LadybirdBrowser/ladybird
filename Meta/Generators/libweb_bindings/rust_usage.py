@@ -22,6 +22,7 @@ from Generators.libweb_bindings.rust_types import is_constructor_implemented_in_
 from Generators.libweb_bindings.rust_types import is_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
 from Generators.libweb_bindings.rust_types import is_named_union
+from Generators.libweb_bindings.rust_types import legacy_factory_function
 from Generators.libweb_bindings.rust_types import runtime_union_type
 from Generators.libweb_bindings.rust_types import rust_implemented_members
 from Generators.libweb_bindings.rust_types import rust_interface
@@ -155,11 +156,15 @@ class DefinitionUsage:
             interface = module.interface
             rust_members_of_cpp_interface = rust_implemented_members(interface)
             constructors = cpp_constructors(interface)
-            if rust_members_of_cpp_interface is not None or constructors:
+            legacy_factory = legacy_factory_function(interface)
+            if rust_members_of_cpp_interface is not None or constructors or legacy_factory is not None:
                 assert interface is not None
                 # NB: The bindings of the members check that their this value implements the interface, and those of
-                #     the constructor find its interface prototype object.
+                #     the constructor and the legacy factory function find its interface prototype object.
                 self.cpp_interfaces_named_by_rust[interface.name] = interface
+                if legacy_factory is not None:
+                    for parameter in legacy_factory[1]:
+                        self._name_for_rust(parameter.type, from_js=True, to_js=False)
                 if rust_members_of_cpp_interface is not None:
                     self._name_members_for_rust(rust_members_of_cpp_interface)
                 for constructor in constructors:
