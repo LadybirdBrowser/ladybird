@@ -1,0 +1,3 @@
+Secure cookies on a .localhost host: "fromheader=1; fromscript=1"
+Secure cookies on 127.0.0.1: "fromheader=1; fromscript=1"
+Secure cookies on a .test host: ""
