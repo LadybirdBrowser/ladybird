@@ -842,7 +842,7 @@ impl Resolver {
         &mut self,
         waiter: LookupWaiter,
         name: &str,
-        queried_types: Vec<ResourceType>,
+        mut queried_types: Vec<ResourceType>,
         purpose: SystemResolutionPurpose,
         now: Instant,
     ) {
@@ -856,10 +856,9 @@ impl Resolver {
 
         // NB: A resolution only serves callers that query the same types, so that a caller wanting AAAA never joins
         //     one that skips it, and one that skips AAAA never joins one that went ahead without A.
-        let mut sorted_types = queried_types.clone();
-        sorted_types.sort_by_key(|rtype| rtype.0);
+        queried_types.sort_by_key(|rtype| rtype.0);
         let mut key = name.to_owned();
-        for rtype in &sorted_types {
+        for rtype in &queried_types {
             key.push_str(&format!("|{}", rtype.0));
         }
         // A resolution that stays out of the cache never serves one that goes in it, nor the other way around. Nor does
