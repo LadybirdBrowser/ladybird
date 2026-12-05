@@ -28,6 +28,7 @@ use crate::html::environments::{
     agent_data, clean_up_after_running_a_callback, clean_up_after_running_script, incumbent_settings_object,
     prepare_to_run_a_callback, prepare_to_run_script, realm_execution_context, set_up_agent_data,
 };
+use crate::html::import_meta::{host_get_import_meta_properties, host_get_supported_import_attributes};
 use crate::html::promise_rejection_tracking::host_promise_rejection_tracker;
 use crate::indexed_db::internal::algorithms::cleanup_indexed_database_transactions;
 
@@ -544,7 +545,8 @@ fn host_call_job_callback(
     result
 }
 
-/// Sets the agent up with its event loop, and has its VM call the host hooks of this module, for C++.
+/// Sets the agent up with its event loop, and has its VM call the host hooks of this module and of import_meta, for
+/// C++.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_html_initialize_agent(
     vm: &Vm,
@@ -563,6 +565,8 @@ pub extern "C" fn web_html_initialize_agent(
     vm.set_host_make_job_callback(host_make_job_callback);
     vm.set_host_call_job_callback(host_call_job_callback);
     vm.set_host_promise_rejection_tracker(host_promise_rejection_tracker);
+    vm.set_host_get_import_meta_properties(host_get_import_meta_properties);
+    vm.set_host_get_supported_import_attributes(host_get_supported_import_attributes);
 }
 
 /// Queues a microtask whose steps are the GC::Function<void()>, with the document if it is a decoded SVG document, for
