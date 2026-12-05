@@ -103,6 +103,8 @@ public:
         // A violation of a policy that main fetch checks the request or its response against.
         Function<void(Web::ContentSecurityPolicy::RequestViolation)> on_violation;
         Function<void(Web::Fetch::Engine::Event::TransportActivity const&)> on_transport_activity;
+        // https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
+        Function<void(NonnullRefPtr<Web::Fetch::Infrastructure::Request>, Function<void(RefPtr<Web::Fetch::Infrastructure::Response>)>)> handle_fetch {};
     };
 
     // Where the body of an HTTP(S) response goes: it stays in RequestServer for a document or download to adopt, or it

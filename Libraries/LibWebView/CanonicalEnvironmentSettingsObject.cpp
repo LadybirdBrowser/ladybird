@@ -44,6 +44,18 @@ URL::Origin const& CanonicalWindowEnvironmentSettingsObject::origin() const
     return m_window.associated_document().origin();
 }
 
+// https://html.spec.whatwg.org/multipage/nav-history-apis.html#set-up-a-window-environment-settings-object
+Optional<URL::URL> CanonicalWindowEnvironmentSettingsObject::creation_url() const
+{
+    // 6. Set settings object's creation URL to creationURL, [...]
+    // AD-HOC: This is the URL that the window's associated Document was created with, also for a window that a
+    //         navigation reuses, as in the document's process.
+    //         https://github.com/whatwg/html/issues/2456
+    if (!m_window.has_associated_document())
+        return {};
+    return m_window.associated_document().creation_url();
+}
+
 Optional<URL::Origin> CanonicalWindowEnvironmentSettingsObject::top_level_origin() const
 {
     // NB: The top-level origin of a window's settings object is that of the top-level document of its associated

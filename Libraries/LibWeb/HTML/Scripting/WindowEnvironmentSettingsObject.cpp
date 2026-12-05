@@ -53,8 +53,8 @@ void WindowEnvironmentSettingsObject::setup(Page& page, URL::URL const& creation
     //    1. Set settings object's id to reservedEnvironment's id, target browsing context to reservedEnvironment's
     //       target browsing context, and active service worker to reservedEnvironment's active service worker.
     //    2. Set reservedEnvironment's id to the empty string.
-    // NB: The Hub sends the reserved environment's ID and the agent already holds its target browsing context.
-    // FIXME: Use the reserved environment's active service worker, if any.
+    // NB: The Hub sends the reserved environment's ID and the agent already holds its target browsing context. The
+    //     document's initialization sets the active service worker.
     // 5. Otherwise, set settings object's id to a new unique opaque string, settings object's target browsing context
     //    to null, and settings object's active service worker to null.
     // NB: The Hub can also assign an ID without reserving the environment.

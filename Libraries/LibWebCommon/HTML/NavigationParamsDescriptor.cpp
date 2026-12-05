@@ -8,6 +8,7 @@
 #include <LibIPC/Encoder.h>
 #include <LibWebCommon/HTML/NavigationParamsDescriptor.h>
 #include <LibWebCommon/HTML/NavigationResponseCodecs.h>
+#include <LibWebCommon/ServiceWorker/ServiceWorkerTypes.h>
 
 namespace IPC {
 
@@ -126,6 +127,7 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::DocumentInitialization const& 
     TRY(encoder.encode(initialization.permissions_policy));
     TRY(encoder.encode(initialization.window));
     TRY(encoder.encode(initialization.environment_id));
+    TRY(encoder.encode(initialization.active_service_worker));
     TRY(encoder.encode(initialization.agent_cluster_is_origin_keyed));
     TRY(encoder.encode(initialization.new_browsing_context_group_id));
     TRY(encoder.encode(initialization.referrer));
@@ -181,6 +183,7 @@ ErrorOr<Web::HTML::DocumentInitialization> decode(Decoder& decoder)
         .permissions_policy = TRY(decoder.decode<Web::PermissionsPolicy::PermissionsPolicy>()),
         .window = TRY((decoder.decode<Variant<Web::HTML::ReusedWindow, Web::HTML::NewWindow>>())),
         .environment_id = TRY(decoder.decode<Web::HTML::EnvironmentId>()),
+        .active_service_worker = TRY(decoder.decode<Optional<Web::ServiceWorker::ServiceWorkerDescriptor>>()),
         .agent_cluster_is_origin_keyed = TRY(decoder.decode<bool>()),
         .new_browsing_context_group_id = TRY(decoder.decode<Optional<u64>>()),
         .referrer = TRY(decoder.decode<Optional<URL::URL>>()),

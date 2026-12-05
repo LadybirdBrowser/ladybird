@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Test claim client which is not using registration
+Pass	Test claim client when there's a longer-matched registration not already used by the page

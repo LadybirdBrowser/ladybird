@@ -22,7 +22,7 @@ use liburl_rust::origin::Origin;
 use liburl_rust::url::{BasicParseOptions, ExcludeFragment, Url, basic_parse};
 
 use crate::bindings::conversions::UsvString;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent, set_event_handler_attribute};
+use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent, set_event_handler_attribute};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{
     Interface, Ref, Wrappable, allocate, implementation_of, with_temporary_execution_context,
@@ -175,6 +175,7 @@ pub(crate) enum ServiceWorkerRequestKind {
     NavigationPreloadState,
     ClientsGet,
     ClientsMatchAll,
+    ClientsClaim,
 }
 
 // SAFETY: A kind of request holds no cells.
@@ -946,4 +947,24 @@ fn dispatch_client_message(vm: &Vm, realm: Gc<Realm>, message: ClientMessage) {
     let event = MessageEvent::create(vm, realm, &Utf16String::from_utf8("message"), event_init, None);
     event.event().set_is_trusted(true);
     destination.event_target.dispatch_event(event.event());
+}
+
+// https://w3c.github.io/ServiceWorker/#notify-controller-change-algorithm
+pub(crate) fn notify_controller_change(vm: &Vm, realm: Gc<Realm>) {
+    // 1. Assert: client is not null.
+    // 2. If client is an environment settings object, queue a task to fire an event named controllerchange at the
+    //    ServiceWorkerContainer object that client is associated with.
+    // The task must use client's responsible event loop and the DOM manipulation task source.
+    queue_a_global_task(
+        vm,
+        realm.global_object(),
+        TaskSource::DOMManipulation,
+        realm,
+        |vm, realm| {
+            let container = ServiceWorkerContainer::of_service_worker_client(vm, realm);
+            let event = CppEvent::create(realm, "controllerchange", false, false, false);
+            event.set_is_trusted(true);
+            container.event_target.dispatch_event(&event);
+        },
+    );
 }

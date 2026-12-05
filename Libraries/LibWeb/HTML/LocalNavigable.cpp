@@ -2509,6 +2509,8 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
         .permissions_policy = create_a_permissions_policy_from_a_response(new_document_origin, *response->header_list()),
         .window = window_initialization.release_value(),
         .environment_id = reuse_window ? window_settings.id : EnvironmentId::generate(),
+        // NB: The navigation params have no reserved environment, so only a reused window has an active service worker.
+        .active_service_worker = reuse_window ? window_settings.active_service_worker : Optional<ServiceWorker::ServiceWorkerDescriptor> {},
         .agent_cluster_is_origin_keyed = window_settings.agent_cluster_is_origin_keyed() || new_document_origin.is_opaque() || window_settings.agent_cluster_cross_origin_isolation_mode() != CrossOriginIsolationMode::None,
         .new_browsing_context_group_id = {},
         .referrer = {},

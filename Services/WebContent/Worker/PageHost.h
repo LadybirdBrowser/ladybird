@@ -56,6 +56,8 @@ public:
     virtual void page_did_post_message_to_service_worker_client(String client_id, Web::HTML::SerializedTransferRecord) override;
     virtual void page_did_request_navigation_preload(Web::HTML::EnvironmentId const&, Web::ServiceWorker::ServiceWorkerRequestId, Web::ServiceWorker::ServiceWorkerRegistrationId, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation, ByteString header_value) override;
     virtual void page_did_request_service_worker_clients(Web::ServiceWorker::ServiceWorkerRequestId, String client_id, bool is_get, bool include_uncontrolled, Web::Bindings::ClientType) override;
+    virtual Web::HubWillReply page_did_request_service_worker_match(Web::ServiceWorker::ServiceWorkerRequestId, Web::HTML::EnvironmentId const& reserved_client, URL::URL const&) override;
+    virtual void page_did_request_service_worker_claim(Web::ServiceWorker::ServiceWorkerRequestId) override;
     virtual void request_file(Web::FileRequest) override;
     virtual Web::FileSystem::Response page_did_request_file_system_operation(Web::HTML::EnvironmentSettingsObject const&, Web::FileSystem::Request const&) override;
     virtual URL::BlobURLEntry::Token page_did_add_blob_url_entry(Web::HTML::EnvironmentSettingsObject const&, Utf16String const& url, Web::FileAPI::SerializedBlobURLEntry const&) override;

@@ -33,6 +33,7 @@ GENERATED_HEADERS = {
     "LibFetch/Export.h",
     "LibWebCommon/Bindings/PerformanceNavigationTiming.h",
     "LibWebCommon/Bindings/SecurityPolicyViolationEvent.h",
+    "LibWebCommon/Bindings/ServiceWorker.h",
     "LibWebCommon/Export.h",
     "LibWebCommon/MixedContent/ProhibitsMixedSecurityContextsCodecs.h",
     "LibWebCommon/UpgradeInsecureRequests/InsecureRequestsPolicyCodecs.h",

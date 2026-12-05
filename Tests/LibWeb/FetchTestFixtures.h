@@ -247,6 +247,7 @@ private:
                     [&](ResolveRedirect::Abandon) { return ByteString::formatted("abandon redirect of {}", fetch(resolve.fetch_id)); });
             },
             [&](ResolveNetworkInterception const& resolve) { return ByteString::formatted("resolve network interception {}", fetch(resolve.fetch_id)); },
+            [&](ResolveHandleFetch const& resolve) { return ByteString::formatted("resolve handle fetch {}", fetch(resolve.fetch_id)); },
             [&](PreloadResponseResolved const& resolved) { return ByteString::formatted("preload response resolved {}", fetch(resolved.fetch_id)); },
             [](TransportControl const& control) { return describe_transport_control(control.operation, control.transport_id); },
             [](NavigationBodyAdopted const&) { return ByteString { "navigation body adopted"sv }; },

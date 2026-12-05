@@ -22,17 +22,15 @@
 #include <LibWebCommon/Bindings/ServiceWorker.h>
 #include <LibWebCommon/Bindings/ServiceWorkerRegistration.h>
 #include <LibWebCommon/Export.h>
+#include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/HTML/Scripting/EnvironmentId.h>
 #include <LibWebCommon/HTML/Scripting/SerializedEnvironmentSettingsObject.h>
 #include <LibWebCommon/HTML/WorkerTypes.h>
+#include <LibWebCommon/ServiceWorker/ServiceWorkerDescriptor.h>
+#include <LibWebCommon/ServiceWorker/ServiceWorkerIds.h>
 
 namespace Web::ServiceWorker {
 
-using ServiceWorkerRegistrationId = u64;
-using ServiceWorkerId = u64;
-using ServiceWorkerRequestId = u64;
-
-using ServiceWorkerState = Bindings::ServiceWorkerState;
 using ServiceWorkerUpdateViaCache = Bindings::ServiceWorkerUpdateViaCache;
 
 // https://w3c.github.io/ServiceWorker/#dfn-job-type
@@ -64,13 +62,6 @@ enum class RunServiceWorkerResult : u8 {
     Failure,
     AbruptCompletion,
     NormalCompletion,
-};
-
-// https://w3c.github.io/ServiceWorker/#dfn-service-worker
-struct ServiceWorkerDescriptor {
-    ServiceWorkerId id { 0 };
-    URL::URL script_url;
-    ServiceWorkerState state { ServiceWorkerState::Parsed };
 };
 
 // https://w3c.github.io/ServiceWorker/#dfn-service-worker-client
@@ -108,6 +99,15 @@ struct ServiceWorkerJobRequest {
 };
 
 using ServiceWorkerJobResult = Variant<ServiceWorkerRegistrationSnapshot, bool, ServiceWorkerJobError>;
+
+struct ServiceWorkerControllerMatch {
+    ServiceWorkerDescriptor active_worker;
+    ServiceWorkerRegistrationSnapshot registration;
+
+    // https://w3c.github.io/ServiceWorker/#dfn-set-of-event-types-to-handle
+    // Whether the active worker's set of event types to handle contains "fetch".
+    bool handles_fetch_events { false };
+};
 
 // https://w3c.github.io/ServiceWorker/#navigationpreloadmanager
 enum class ServiceWorkerNavigationPreloadOperation : u8 {

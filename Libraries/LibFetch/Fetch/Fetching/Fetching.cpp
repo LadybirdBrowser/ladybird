@@ -1160,6 +1160,74 @@ NonnullRefPtr<PendingResponse> scheme_fetch(Infrastructure::FetchParams const& f
     return PendingResponse::create(fetch_params, Infrastructure::Response::network_error(move(message)));
 }
 
+// https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
+// NB: The steps of Handle Fetch that return null without a service worker registration. The agent that started the
+//     fetch runs the others.
+static bool handle_fetch_returns_null_without_a_registration(Infrastructure::Request const& request)
+{
+    using Destination = Infrastructure::Request::Destination;
+
+    // 7. Assert: request's destination is not "serviceworker".
+    // AD-HOC: A link element whose rel is "modulepreload" and whose as is "serviceworker" fetches a request with this
+    //         destination, which no service worker handles.
+    if (request.destination() == Destination::ServiceWorker)
+        return true;
+
+    // 8. If request's destination is either "embed" or "object", then:
+    if (request.destination() == Destination::Embed || request.destination() == Destination::Object) {
+        // 1. Return null.
+        return true;
+    }
+
+    // 9. Else if request is a non-subresource request, then:
+    if (request.is_non_subresource_request()) {
+        auto const& reserved_client = request.reserved_client_snapshot();
+
+        // 1. If reservedClient is not null and is an environment settings object, then:
+        if (reserved_client && reserved_client->kind.has<Infrastructure::SettingsObjectContext>()) {
+            // 1. If reservedClient is not a secure context, return null.
+            if (reserved_client->is_secure_context == Infrastructure::ReservedClientContext::IsSecureContext::No)
+                return true;
+        }
+        // 2. Else:
+        else {
+            // 1. If request's url is not a potentially trustworthy URL, return null.
+            // AD-HOC: This is the request's current URL, so that a registration can match the URL a redirect leads to.
+            if (SecureContexts::is_url_potentially_trustworthy(request.current_url()) != SecureContexts::Trustworthiness::PotentiallyTrustworthy)
+                return true;
+        }
+
+        // 3. If request is a navigation request and the navigation triggering it was initiated with a shift+reload or
+        //    equivalent, return null.
+        // AD-HOC: This is a navigation with the "reload" cache mode, which the navigations of child navigables have too
+        //         while a document that was reloaded so loads.
+        //         https://github.com/w3c/ServiceWorker/issues/952
+        if (request.is_navigation_request() && request.cache_mode() == HTTP::CacheMode::Reload)
+            return true;
+
+        // 4. Assert reservedClient is not null.
+        // AD-HOC: A request with no reserved client has no client to match a registration for. A report's request is
+        //         one.
+        // FIXME: So is the request of a module script that a module worker's script imports, which the worker's own
+        //        active service worker should handle.
+        return !reserved_client;
+    }
+
+    // 10. Else if request is a subresource request, then:
+    if (request.is_subresource_request()) {
+        // 1. If client's active service worker is non-null, set registration to client's active service worker's
+        //    containing service worker registration.
+        // 2. Else, return null.
+        auto const& client = request.client_snapshot();
+        return !client || !client->active_service_worker.has_value();
+    }
+
+    // AD-HOC: A request that is neither has no registration.
+    return true;
+}
+
+static NonnullRefPtr<PendingResponse> http_fetch_after_handle_fetch(Infrastructure::FetchParams const&, MakeCORSPreflight, RefPtr<Infrastructure::Response> response, RefPtr<Infrastructure::Response> internal_response);
+
 // https://fetch.spec.whatwg.org/#concept-http-fetch
 NonnullRefPtr<PendingResponse> http_fetch(Infrastructure::FetchParams const& fetch_params, MakeCORSPreflight make_cors_preflight)
 {
@@ -1170,11 +1238,14 @@ NonnullRefPtr<PendingResponse> http_fetch(Infrastructure::FetchParams const& fet
     auto request = fetch_params.request();
 
     // 2. Let response and internalResponse be null.
-    RefPtr<Infrastructure::Response> response;
-    RefPtr<Infrastructure::Response> internal_response;
+    // NB: http_fetch_after_handle_fetch() takes them.
 
     // 3. If request’s service-workers mode is "all", then:
-    if (request->service_workers_mode() == Infrastructure::Request::ServiceWorkersMode::All) {
+    // OPTIMIZATION: Not for a request that handle fetch returns null for whatever the service worker registrations are.
+    auto* engine_record = fetch_params.engine_record();
+    if (request->service_workers_mode() == Infrastructure::Request::ServiceWorkersMode::All
+        && engine_record && !engine_record->is_stopped()
+        && !handle_fetch_returns_null_without_a_registration(*request)) {
         // 1. Let requestForServiceWorker be a clone of request.
         auto request_for_service_worker = request->clone();
 
@@ -1191,42 +1262,69 @@ NonnullRefPtr<PendingResponse> http_fetch(Infrastructure::FetchParams const& fet
         //    capability.
         auto service_worker_start_time = HighResolutionTime::coarsened_shared_current_time(fetch_params.cross_origin_isolated_capability());
 
-        // FIXME: 4. Set response to the result of invoking handle fetch for requestForServiceWorker, with fetchParams’s
-        //           controller and fetchParams’s cross-origin isolated capability.
+        // 4. Let fetchResponse be the result of invoking handle fetch for requestForServiceWorker, with fetchParams’s
+        //    controller and fetchParams’s cross-origin isolated capability.
+        // NB: The agent that started the fetch runs handle fetch, and resolves the wait with what it returns.
+        auto returned_pending_response = PendingResponse::create(fetch_params);
+        engine_record->wait_for_handle_fetch(move(request_for_service_worker), [fetch_params = NonnullRefPtr { fetch_params }, make_cors_preflight, request, service_worker_start_time, returned_pending_response](RefPtr<Infrastructure::Response> response) {
+            RefPtr<Infrastructure::Response> internal_response;
 
-        // 5. If response is non-null, then:
-        if (response) {
-            // 1. Set fetchParams’s timing info’s final service worker start time to serviceWorkerStartTime.
-            fetch_params.timing_info()->set_final_service_worker_start_time(service_worker_start_time);
+            // 5. If fetchResponse is a response:
+            if (response) {
+                // 1. Set response to fetchResponse.
+                // 2. Set fetchParams’s timing info’s final service worker start time to serviceWorkerStartTime.
+                fetch_params->timing_info()->set_final_service_worker_start_time(service_worker_start_time);
 
-            // 2. If request’s body is non-null, then cancel request’s body with undefined.
-            if (!request->body().has<Empty>()) {
-                // FIXME: Implement cancelling streams
+                // FIXME: 3. Set fetchParams’s timing info’s service worker timing info to response’s service worker
+                //           timing info.
+
+                // 4. If request’s body is non-null, then cancel request’s body’s stream with undefined.
+                if (!request->body().has<Empty>()) {
+                    // FIXME: Implement cancelling streams
+                }
+
+                // 5. Set internalResponse to response, if response is not a filtered response; otherwise to response’s
+                //    internal response.
+                internal_response = response->unsafe_response();
+
+                // 6. Run the WebDriver BiDi response started steps with request and response.
+                // NB: Main fetch runs them for the response that it hands over.
+
+                // 7. If one of the following is true
+                if (
+                    // - response’s type is "error"
+                    response->type() == Infrastructure::Response::Type::Error
+                    // - request’s mode is "same-origin" and response’s type is "cors"
+                    || (request->mode() == Infrastructure::Request::Mode::SameOrigin && response->type() == Infrastructure::Response::Type::CORS)
+                    // - request’s mode is not "no-cors" and response’s type is "opaque"
+                    || (request->mode() != Infrastructure::Request::Mode::NoCORS && response->type() == Infrastructure::Response::Type::Opaque)
+                    // - request’s redirect mode is not "manual" and response’s type is "opaqueredirect"
+                    || (request->redirect_mode() != Infrastructure::Request::RedirectMode::Manual && response->type() == Infrastructure::Response::Type::OpaqueRedirect)
+                    // - request’s redirect mode is not "follow" and response’s URL list has more than one item.
+                    || (request->redirect_mode() != Infrastructure::Request::RedirectMode::Follow && response->url_list().size() > 1)) {
+                    // then return a network error.
+                    fetch_params->discard_response_body(*internal_response);
+                    returned_pending_response->resolve(Infrastructure::Response::network_error("Invalid request/response state combination"_string));
+                    return;
+                }
             }
+            // FIXME: 6. Otherwise, if fetchResponse is a service worker timing info, then set fetchParams’s timing
+            //           info’s service worker timing info to fetchResponse.
 
-            // 3. Set internalResponse to response, if response is not a filtered response; otherwise to response’s
-            //    internal response.
-            internal_response = !is<Infrastructure::FilteredResponse>(*response)
-                ? NonnullRefPtr { *response }
-                : static_cast<Infrastructure::FilteredResponse&>(*response).internal_response();
-
-            // 4. If one of the following is true
-            if (
-                // - response’s type is "error"
-                response->type() == Infrastructure::Response::Type::Error
-                // - request’s mode is "same-origin" and response’s type is "cors"
-                || (request->mode() == Infrastructure::Request::Mode::SameOrigin && response->type() == Infrastructure::Response::Type::CORS)
-                // - request’s mode is not "no-cors" and response’s type is "opaque"
-                || (request->mode() != Infrastructure::Request::Mode::NoCORS && response->type() == Infrastructure::Response::Type::Opaque)
-                // - request’s redirect mode is not "manual" and response’s type is "opaqueredirect"
-                || (request->redirect_mode() != Infrastructure::Request::RedirectMode::Manual && response->type() == Infrastructure::Response::Type::OpaqueRedirect)
-                // - request’s redirect mode is not "follow" and response’s URL list has more than one item.
-                || (request->redirect_mode() != Infrastructure::Request::RedirectMode::Follow && response->url_list().size() > 1)) {
-                // then return a network error.
-                return PendingResponse::create(fetch_params, Infrastructure::Response::network_error("Invalid request/response state combination"_string));
-            }
-        }
+            http_fetch_after_handle_fetch(*fetch_params, make_cors_preflight, move(response), move(internal_response))->when_loaded([returned_pending_response](NonnullRefPtr<Infrastructure::Response> response) {
+                returned_pending_response->resolve(move(response));
+            });
+        });
+        return returned_pending_response;
     }
+
+    return http_fetch_after_handle_fetch(fetch_params, make_cors_preflight, nullptr, nullptr);
+}
+
+// https://fetch.spec.whatwg.org/#concept-http-fetch
+static NonnullRefPtr<PendingResponse> http_fetch_after_handle_fetch(Infrastructure::FetchParams const& fetch_params, MakeCORSPreflight make_cors_preflight, RefPtr<Infrastructure::Response> response, RefPtr<Infrastructure::Response> internal_response)
+{
+    auto request = fetch_params.request();
 
     RefPtr<PendingResponse> pending_actual_response;
 
@@ -1421,9 +1519,7 @@ RedirectHopPreparation prepare_redirect_hop(Infrastructure::FetchParams const& f
 
     // 2. Let internalResponse be response, if response is not a filtered response; otherwise response’s internal
     //    response.
-    auto internal_response = !is<Infrastructure::FilteredResponse>(response)
-        ? NonnullRefPtr<Infrastructure::Response const> { response }
-        : static_cast<Infrastructure::FilteredResponse const&>(response).internal_response();
+    auto internal_response = response.unsafe_response();
 
     // 3. Let locationURL be internalResponse’s location URL given request’s current URL’s fragment.
     auto location_url_or_error = internal_response->location_url(request->current_url().fragment());

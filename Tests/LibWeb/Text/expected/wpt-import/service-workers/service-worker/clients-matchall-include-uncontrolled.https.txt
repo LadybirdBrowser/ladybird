@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Verify matchAll() with windows respect includeUncontrolled
+Pass	Verify matchAll() with shared workers respect includeUncontrolled

@@ -25,6 +25,7 @@
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/PictureInPictureManager.h>
+#include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebDriverBiDi.h>
@@ -560,6 +561,22 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
         };
     }
 
+    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#set-up-a-window-environment-settings-object
+    // 4.1. Set settings object's id to reservedEnvironment's id, target browsing context to reservedEnvironment's
+    //      target browsing context, and active service worker to reservedEnvironment's active service worker.
+    // 5. Otherwise, set settings object's id to a new unique opaque string, settings object's target browsing context
+    //    to null, and settings object's active service worker to null.
+    // NB: The service worker registry holds the active service worker of each environment.
+    Optional<Web::ServiceWorker::ServiceWorkerDescriptor> active_service_worker;
+    auto const& window_environment_id = window->relevant_settings_object().id();
+    if (navigation_params.reserved_environment.has_value()) {
+        active_service_worker = ServiceWorkerRegistry::reserved_client_became_window(navigation_params.reserved_environment->id, window_environment_id);
+        if (navigation_params.reserved_environment_lifetime)
+            navigation_params.reserved_environment_lifetime->did_become_window();
+    } else {
+        active_service_worker = ServiceWorkerRegistry::active_service_worker_of_client(window_environment_id);
+    }
+
     auto const& agent = window->agent();
     auto const* request = navigation_params.request.ptr();
     auto const* referrer = request ? request->referrer().get_pointer<URL::URL>() : nullptr;
@@ -592,6 +609,7 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
         .permissions_policy = move(permissions_policy),
         .window = window_initialization.release_value(),
         .environment_id = window->relevant_settings_object().id(),
+        .active_service_worker = move(active_service_worker),
         .agent_cluster_is_origin_keyed = agent.agent_cluster_is_origin_keyed() || navigation_params.origin.is_opaque() || agent.agent_cluster_cross_origin_isolation_mode() != Web::HTML::CrossOriginIsolationMode::None,
         .new_browsing_context_group_id = {},
         .referrer = referrer ? Optional<URL::URL> { *referrer } : Optional<URL::URL> {},

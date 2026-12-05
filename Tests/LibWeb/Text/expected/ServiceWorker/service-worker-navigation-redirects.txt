@@ -1,0 +1,7 @@
+A navigation in scope: document is in scope: true, controlled: true
+A navigation redirected out of scope: document is in scope: false, controlled: false
+unregister(): true
+The replacement waits while the navigation uses its registration: true
+The document is controlled by the worker of its own scope: true
+The replacement is the active worker once the navigation left its scope: true
+unregister(): true, true
