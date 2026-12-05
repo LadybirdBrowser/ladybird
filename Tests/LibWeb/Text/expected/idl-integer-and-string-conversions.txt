@@ -1,0 +1,24 @@
+UIEvent detail 5: 5
+UIEvent detail -1.7: -1
+UIEvent detail 2147483648: -2147483648
+UIEvent detail 4294967301: 5
+UIEvent detail -2147483649: 2147483647
+UIEvent detail NaN: 0
+UIEvent detail Infinity: 0
+UIEvent detail 1e+300: 0
+UIEvent detail 12: 12
+UIEvent detail [object Object]: 7
+StaticRange offset -1: 4294967295
+StaticRange offset 4294967296: 0
+StaticRange offset 4294967297.9: 1
+StaticRange offset 0: 0
+StaticRange offset -Infinity: 0
+UIEvent detail that throws: valueOf threw
+UIEvent type from object: custom
+UIEvent type with lone surrogate: true
+UIEvent type from symbol: TypeError
+resizeWidth -1: TypeError: Number '-1' is outside of allowed range of 0 to 4294967295
+resizeWidth 4294967296: TypeError: Number '4294967296' is outside of allowed range of 0 to 4294967295
+resizeWidth NaN: TypeError: Number must not be NaN or Infinity
+resizeWidth Infinity: TypeError: Number must not be NaN or Infinity
+resizeWidth 1.5: width 1

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<canvas id="canvas" width="4" height="4"></canvas>
+<script>
+    asyncTest(async done => {
+        for (const detail of [5, -1.7, 2 ** 31, 2 ** 32 + 5, -(2 ** 31) - 1, NaN, Infinity, 1e300, "12", { valueOf() { return 7; } }])
+            println(`UIEvent detail ${String(detail)}: ${new UIEvent("x", { detail }).detail}`);
+
+        for (const offset of [-1, 2 ** 32, 2 ** 32 + 1.9, -0, -Infinity])
+            println(`StaticRange offset ${String(offset)}: ${new StaticRange({ startContainer: document, startOffset: offset, endContainer: document, endOffset: 0 }).startOffset}`);
+
+        try {
+            new UIEvent("x", { detail: { valueOf() { throw new Error("valueOf threw"); } } });
+        } catch (error) {
+            println(`UIEvent detail that throws: ${error.message}`);
+        }
+
+        println(`UIEvent type from object: ${new UIEvent({ toString() { return "custom"; } }).type}`);
+        println(`UIEvent type with lone surrogate: ${new UIEvent("a\uD800b").type === "a\uD800b"}`);
+        try {
+            new UIEvent(Symbol("s"));
+        } catch (error) {
+            println(`UIEvent type from symbol: ${error.name}`);
+        }
+
+        const canvas = document.getElementById("canvas");
+        for (const resizeWidth of [-1, 2 ** 32, NaN, Infinity, 1.5]) {
+            try {
+                const bitmap = await createImageBitmap(canvas, { resizeWidth });
+                println(`resizeWidth ${resizeWidth}: width ${bitmap.width}`);
+            } catch (error) {
+                println(`resizeWidth ${resizeWidth}: ${error.name}: ${error.message}`);
+            }
+        }
+        done();
+    });
+</script>
