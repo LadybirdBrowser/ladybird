@@ -422,7 +422,7 @@ struct RequestBookkeeping {
     reads_no_bodies: bool,
     requests_with_unread_bodies: HashSet<u64>,
     /// The pipes of the bodies that the client does not read, which stay open as those of a client that is busy do.
-    unread_body_pipes: Vec<std::os::fd::OwnedFd>,
+    unread_body_pipes: Vec<(u64, std::os::fd::OwnedFd)>,
     bodies: HashMap<u64, Rc<RefCell<ResponseBody>>>,
     body_readers: Vec<tokio::task::JoinHandle<()>>,
     cache_statuses: HashMap<u64, String>,
@@ -431,30 +431,33 @@ struct RequestBookkeeping {
 }
 
 impl RequestBookkeeping {
+    fn read_body(&mut self, request_id: u64, pipe: std::os::fd::OwnedFd) {
+        let body = self.bodies.entry(request_id).or_default().clone();
+        *body.borrow_mut() = ResponseBody::default();
+        self.body_readers.push(tokio::task::spawn_local(async move {
+            let pipe = std::os::unix::net::UnixStream::from(pipe);
+            let mut pipe = tokio::net::UnixStream::from_std(pipe).expect("the pipe is a socket");
+            let mut buffer = vec![0; 64 * 1024];
+            loop {
+                match pipe.read(&mut buffer).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(byte_count) => body.borrow_mut().bytes.extend_from_slice(&buffer[..byte_count]),
+                }
+            }
+            body.borrow_mut().has_ended = true;
+        }));
+    }
+
     fn observe(&mut self, message: &request_client::Message) {
         match message {
             request_client::Message::RequestStarted(started) => {
                 // NB: A client that lets the pipe close breaks the transfer, so the pipe outlives the message.
                 let pipe = started.fd.0.try_clone().expect("another descriptor for the pipe");
                 if self.reads_no_bodies || self.requests_with_unread_bodies.contains(&started.request_id) {
-                    self.unread_body_pipes.push(pipe);
+                    self.unread_body_pipes.push((started.request_id, pipe));
                     return;
                 }
-
-                let body = self.bodies.entry(started.request_id).or_default().clone();
-                *body.borrow_mut() = ResponseBody::default();
-                self.body_readers.push(tokio::task::spawn_local(async move {
-                    let pipe = std::os::unix::net::UnixStream::from(pipe);
-                    let mut pipe = tokio::net::UnixStream::from_std(pipe).expect("the pipe is a socket");
-                    let mut buffer = vec![0; 64 * 1024];
-                    loop {
-                        match pipe.read(&mut buffer).await {
-                            Ok(0) | Err(_) => break,
-                            Ok(byte_count) => body.borrow_mut().bytes.extend_from_slice(&buffer[..byte_count]),
-                        }
-                    }
-                    body.borrow_mut().has_ended = true;
-                }));
+                self.read_body(started.request_id, pipe);
             }
             request_client::Message::HeadersBecameAvailable(headers) => {
                 let cache_status = headers
@@ -577,6 +580,19 @@ impl TestClient {
     /// Has the client leave the body of the response to one request unread.
     pub fn never_read_response_of(&mut self, request_id: u64) {
         self.requests.requests_with_unread_bodies.insert(request_id);
+    }
+
+    /// Has the client read the body of a response that it left unread so far.
+    pub fn start_reading_response_of(&mut self, request_id: u64) {
+        self.requests.requests_with_unread_bodies.remove(&request_id);
+        let index = self
+            .requests
+            .unread_body_pipes
+            .iter()
+            .position(|(unread_request_id, _)| *unread_request_id == request_id)
+            .expect("a response that the client left unread");
+        let (_, pipe) = self.requests.unread_body_pipes.swap_remove(index);
+        self.requests.read_body(request_id, pipe);
     }
 
     /// Waits for a message that `select` picks, and drops whatever the service sends before it.
