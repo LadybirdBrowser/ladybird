@@ -171,7 +171,9 @@ void HTMLOrSVGOrMathMLElement<ElementBase>::inserted()
     //    nonce content attribute whose value is not the empty string, then:
     // OPTIMIZATION: Most elements have no nonce attribute, which is cheaper to rule out than to find the CSP list. The
     //               subtree attribute name filter rules it out for most elements without a lookup.
-    auto might_have_nonce = (element.subtree_name_filter() & DOM::Element::name_filter_bit(HTML::AttributeNames::nonce)) != 0;
+    // NB: The bit of a name comes from the hash of its code units, so it is worked out once.
+    static u64 const s_nonce_name_filter_bit = DOM::Element::name_filter_bit(HTML::AttributeNames::nonce);
+    auto might_have_nonce = (element.subtree_name_filter() & s_nonce_name_filter_bit) != 0;
     if (might_have_nonce && element.has_attribute(HTML::AttributeNames::nonce) && element.document().policy_container()->csp_list.contains_header_delivered_policy()) {
         // 2.1. Let nonce be element's [[CryptographicNonce]].
         auto nonce = this->nonce();
@@ -185,7 +187,8 @@ void HTMLOrSVGOrMathMLElement<ElementBase>::inserted()
 
     // https://html.spec.whatwg.org/multipage/interaction.html#the-autofocus-attribute
     // OPTIMIZATION: The subtree attribute name filter rules out the attribute for most elements without a lookup.
-    auto might_have_autofocus = (element.subtree_name_filter() & DOM::Element::name_filter_bit(HTML::AttributeNames::autofocus)) != 0;
+    static u64 const s_autofocus_name_filter_bit = DOM::Element::name_filter_bit(HTML::AttributeNames::autofocus);
+    auto might_have_autofocus = (element.subtree_name_filter() & s_autofocus_name_filter_bit) != 0;
     if (might_have_autofocus && element.has_attribute(HTML::AttributeNames::autofocus)) {
         // When an element with the autofocus attribute specified is inserted into a document, run the following steps:
 
