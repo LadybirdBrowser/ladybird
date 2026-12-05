@@ -93,7 +93,7 @@ ALLOWED_REALM_MENTIONS = {
         10,
         "the C++ glue of the Rust IndexedDB creates the factory in a global's realm and wraps values in a given realm",
     ),
-    "Infra": (2, 11, "JSON parse/serialization helpers still expose JS values in selected realms"),
+    "Infra": (2, 5, "JSON serialization helpers still take a realm to serialize in"),
     "Internals": (1, 1, "test-only internals still expose JS-facing helper objects and promises"),
     "PictureInPicture": (2, 2, "the C++ glue of the Rust PictureInPictureEvent creates it in a given realm"),
     "SVG": (2, 3, "the C++ glue of the Rust TimeEvent creates it in a given realm"),

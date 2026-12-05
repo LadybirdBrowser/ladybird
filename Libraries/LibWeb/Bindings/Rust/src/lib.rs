@@ -254,6 +254,8 @@ pub(crate) mod html;
 )]
 pub(crate) mod indexed_db;
 #[cfg(not(test))]
+pub(crate) mod infra;
+#[cfg(not(test))]
 #[cfg_attr(
     not(web_idl_bindings),
     allow(dead_code, reason = "only the generated bindings use the interfaces")
