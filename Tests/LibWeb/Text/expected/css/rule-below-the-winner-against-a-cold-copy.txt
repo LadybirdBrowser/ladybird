@@ -566,13 +566,13 @@ presentational-hint, flipped off without the winner: as a cold copy, rgb(0, 0, 0
 presentational-hint, flipped off with the winner again: as a cold copy, rgb(1, 1, 1)|rgba(0, 0, 0, 0)|block|400px|0px|16px|400|0px|0px|0px|0px|none|1|none|0s|ltr|
 presentational-hint, the winner leaving as the flip arrives: as a cold copy, rgb(2, 2, 2)|rgba(0, 0, 0, 0)|block|400px|0px|16px|400|0px|0px|0px|0px|none|1|none|0s|ltr|
 presentational-hint, the winner arriving as the flip leaves: as a cold copy, rgb(1, 1, 1)|rgba(0, 0, 0, 0)|block|400px|0px|16px|400|0px|0px|0px|0px|none|1|none|0s|ltr|
-revert-over-user-agent, flipped on: as a cold copy, rgb(1, 1, 1)|rgba(0, 0, 0, 0)|none|auto|auto|16px|400|0px|0px|0px|3px|none|1|none|0s|ltr|
-revert-over-user-agent, flipped on without the winner: as a cold copy, rgb(0, 0, 0)|rgba(0, 0, 0, 0)|none|auto|auto|16px|400|0px|0px|0px|3px|none|1|none|0s|ltr|
-revert-over-user-agent, flipped on with the winner again: as a cold copy, rgb(1, 1, 1)|rgba(0, 0, 0, 0)|none|auto|auto|16px|400|0px|0px|0px|3px|none|1|none|0s|ltr|
+revert-over-user-agent, flipped on: as a cold copy, rgb(1, 1, 1)|rgba(0, 0, 0, 0)|none|auto|auto|16px|400|0px|0px|0px|0px|none|1|none|0s|ltr|
+revert-over-user-agent, flipped on without the winner: as a cold copy, rgb(0, 0, 0)|rgba(0, 0, 0, 0)|none|auto|auto|16px|400|0px|0px|0px|0px|none|1|none|0s|ltr|
+revert-over-user-agent, flipped on with the winner again: as a cold copy, rgb(1, 1, 1)|rgba(0, 0, 0, 0)|none|auto|auto|16px|400|0px|0px|0px|0px|none|1|none|0s|ltr|
 revert-over-user-agent, flipped off: as a cold copy, rgb(1, 1, 1)|rgba(0, 0, 0, 0)|block|400px|0px|16px|400|0px|0px|0px|0px|none|1|none|0s|ltr|
 revert-over-user-agent, flipped off without the winner: as a cold copy, rgb(0, 0, 0)|rgba(0, 0, 0, 0)|block|400px|0px|16px|400|0px|0px|0px|0px|none|1|none|0s|ltr|
 revert-over-user-agent, flipped off with the winner again: as a cold copy, rgb(1, 1, 1)|rgba(0, 0, 0, 0)|block|400px|0px|16px|400|0px|0px|0px|0px|none|1|none|0s|ltr|
-revert-over-user-agent, the winner leaving as the flip arrives: as a cold copy, rgb(0, 0, 0)|rgba(0, 0, 0, 0)|none|auto|auto|16px|400|0px|0px|0px|3px|none|1|none|0s|ltr|
+revert-over-user-agent, the winner leaving as the flip arrives: as a cold copy, rgb(0, 0, 0)|rgba(0, 0, 0, 0)|none|auto|auto|16px|400|0px|0px|0px|0px|none|1|none|0s|ltr|
 revert-over-user-agent, the winner arriving as the flip leaves: as a cold copy, rgb(1, 1, 1)|rgba(0, 0, 0, 0)|block|400px|0px|16px|400|0px|0px|0px|0px|none|1|none|0s|ltr|
 hint on a cell, flipped on: as a cold copy, rgb(1, 1, 1)|rgb(255, 0, 0)|table-cell|0px|0px|16px|400|0px|0px|0px|0px|none|1|none|0s|ltr|
 hint on a cell, flipped on without the winner: as a cold copy, rgb(2, 2, 2)|rgb(255, 0, 0)|table-cell|0px|0px|16px|400|0px|0px|0px|0px|none|1|none|0s|ltr|

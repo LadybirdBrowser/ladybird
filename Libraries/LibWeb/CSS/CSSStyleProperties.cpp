@@ -126,17 +126,24 @@ static bool element_exposes_computed_style(DOM::Element const& element)
 
 static void update_style_for_computed_style_read(DOM::AbstractElement const& abstract_element)
 {
-    auto const& installed_style = abstract_element.pseudo_element().has_value()
-        ? abstract_element.element().installed_style()
-        : abstract_element.installed_style();
-    bool const style_is_in_display_none_subtree = installed_style
-        && (has_flag(installed_style.dependency_flags(), StyleRecordDependencyFlag::InDisplayNoneSubtree)
-            || (!abstract_element.document().layout_is_up_to_date()
-                && abstract_element.element().has_inclusive_ancestor_with_display_none_ignoring_animations()));
-    if (!installed_style || style_is_in_display_none_subtree)
+    auto needs_display_none_style_update = [&] {
+        auto const& current_style = abstract_element.pseudo_element().has_value()
+            ? abstract_element.element().installed_style()
+            : abstract_element.installed_style();
+        if (!current_style)
+            return true;
+        if (has_flag(current_style.dependency_flags(), StyleRecordDependencyFlag::InDisplayNoneSubtree))
+            return true;
+        return !abstract_element.document().layout_is_up_to_date()
+            && abstract_element.element().has_inclusive_ancestor_with_display_none_ignoring_animations();
+    };
+    if (needs_display_none_style_update()) {
         abstract_element.document().update_style_for_element(abstract_element);
-    else
+    } else {
         abstract_element.document().update_style_for_element(abstract_element, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
+        if (needs_display_none_style_update())
+            abstract_element.document().update_style_for_element(abstract_element);
+    }
 }
 
 Vector<Utf16FlyString> const& CSSStyleProperties::computed_custom_property_names() const
@@ -615,8 +622,11 @@ static bool style_value_is_absolute_length(StyleValue const& value, Optional<dou
     auto const& length = value.as_length().length();
     if (!length.is_absolute())
         return false;
+    auto px = length.raw_value();
+    if (!isfinite(px) || px < CSSPixels::min_integer_value || px > CSSPixels::max_integer_value)
+        return false;
     if (raw_px)
-        *raw_px = length.raw_value();
+        *raw_px = px;
     return true;
 }
 
@@ -661,8 +671,7 @@ static bool property_needs_layout_for_resolved_value(DOM::AbstractElement abstra
         if (value && style_value_is_absolute_length(*value, &raw_px)) {
             if (*raw_px == 0)
                 return false;
-            auto display = style.display();
-            if (!display.is_internal() && !(display.is_inline_outside() && display.is_flow_inside()))
+            if (style.display().is_block_outside())
                 return false;
         }
         return true;
@@ -741,19 +750,26 @@ static Optional<Layout::NodeWithStyle*> prepare_computed_style_and_layout_for_pr
     // NB: Only the style record's presence and its display:none-subtree bit matter here, so probe
     //     those directly instead of materializing a full style record view. For a synthetic
     //     pseudo-element without a durable style record, probe the originating element's style.
-    auto const& installed_style = abstract_element.pseudo_element().has_value()
-        ? abstract_element.element().installed_style()
-        : abstract_element.installed_style();
-    // NB: An element moved below a display:none element holds the record it had where it stood, and its box until
-    //     layout next runs.
-    bool const style_is_in_display_none_subtree = installed_style
-        && ((!layout_node && has_flag(installed_style.dependency_flags(), StyleRecordDependencyFlag::InDisplayNoneSubtree))
-            || ((!layout_node || !abstract_element.document().layout_is_up_to_date())
-                && abstract_element.element().has_inclusive_ancestor_with_display_none_ignoring_animations()));
-    if (!installed_style || style_is_in_display_none_subtree)
+    // NB: An element moved below a display:none element holds the record it had where it stood, and
+    //     its box until layout next runs.
+    auto needs_display_none_style_update = [&](Layout::NodeWithStyle* current_layout_node) {
+        auto const& current_style = abstract_element.pseudo_element().has_value()
+            ? abstract_element.element().installed_style()
+            : abstract_element.installed_style();
+        if (!current_style)
+            return true;
+        if (!current_layout_node && has_flag(current_style.dependency_flags(), StyleRecordDependencyFlag::InDisplayNoneSubtree))
+            return true;
+        return (!current_layout_node || !abstract_element.document().layout_is_up_to_date())
+            && abstract_element.element().has_inclusive_ancestor_with_display_none_ignoring_animations();
+    };
+    if (needs_display_none_style_update(layout_node)) {
         abstract_element.document().update_style_for_element(abstract_element);
-    else
+    } else {
         abstract_element.document().update_style_for_element(abstract_element, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
+        if (needs_display_none_style_update(layout_node))
+            abstract_element.document().update_style_for_element(abstract_element);
+    }
 
     if (!style_properties || !style_properties->has_valid_cached_transient_pseudo_style(abstract_element))
         ensure_pseudo_element_style_for_cssom(read, abstract_element);
@@ -766,9 +782,10 @@ static Optional<Layout::NodeWithStyle*> prepare_computed_style_and_layout_for_pr
     if (needs_layout) {
         abstract_element.document().update_layout_if_needed_for_node(abstract_element.element(), DOM::UpdateLayoutReason::ResolvedCSSStyleDeclarationProperty);
         layout_node = abstract_element.layout_node(read);
-        if (auto const& settled_style = abstract_element.installed_style(); !layout_node && settled_style
-            && has_flag(settled_style.dependency_flags(), StyleRecordDependencyFlag::InDisplayNoneSubtree))
+        if (needs_display_none_style_update(layout_node))
             abstract_element.document().update_style_for_element(abstract_element);
+        else
+            abstract_element.document().update_style_for_element(abstract_element, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
         ensure_pseudo_element_style_for_cssom(read, abstract_element);
     }
 
@@ -787,8 +804,7 @@ static Optional<Layout::NodeWithStyle*> prepare_computed_style_and_layout_for_pr
         layout_node = abstract_element.layout_node(read);
         // NB: The style update of the layout skips display:none subtrees, so a style read below one is answered
         //     again against the container sizes the layout settled.
-        if (auto const& settled_style = abstract_element.installed_style(); !layout_node && settled_style
-            && has_flag(settled_style.dependency_flags(), StyleRecordDependencyFlag::InDisplayNoneSubtree))
+        if (!layout_node && needs_display_none_style_update(layout_node))
             abstract_element.document().update_style_for_element(abstract_element);
         // A synthetic pseudo which is not rendered is not part of the layout-driven pseudo
         // recomputation above. Refresh its CSSOM-only style against the settled container size.

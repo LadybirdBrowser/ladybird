@@ -1,4 +1,4 @@
 margin-left: 1.6px
-padding-left: 4.796875px
+padding-left: 4.8px
 outline-offset: 1.6px
 letter-spacing: 1.6px
