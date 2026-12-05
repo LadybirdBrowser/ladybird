@@ -347,6 +347,10 @@ pub fn get_by_value(
         values.dst = value;
         return SlowPathControl::continue_at(pc + op::GetByValue::LENGTH);
     }
+    if let Some(value) = try_get_indexed_element_without_lookup(base_value, property_key_value) {
+        values.dst = value;
+        return SlowPathControl::continue_at(pc + op::GetByValue::LENGTH);
+    }
     let object = asm_try!(
         vm,
         pc,
@@ -1409,6 +1413,29 @@ pub fn object_property_iterator_next(
     values.dst_value = value;
     values.cursor = Value::from_f64(cursor as f64);
     SlowPathControl::continue_at(pc + op::ObjectPropertyIteratorNext::LENGTH)
+}
+
+/// The value that reading the element at the index `property` of `base` gives, where the indexed storage of `base`
+/// alone decides it: an element that an ordinary object holds in packed or holey storage, or undefined for an element
+/// that an array lacks while nothing above it in its default prototype chain can hold one.
+fn try_get_indexed_element_without_lookup(base: Value, property: Value) -> Option<Value> {
+    if !base.is_object() || !is_non_negative_int32(property) {
+        return None;
+    }
+    let object = base.as_object();
+    if object.may_interfere_with_indexed_property_access()
+        || object.indexed_storage_kind() == IndexedStorageKind::Dictionary
+    {
+        return None;
+    }
+    if let Some(element) = object.indexed_get(property.as_i32() as u32) {
+        return Some(element.value);
+    }
+    let array = object.downcast::<Array>()?;
+    if array.is_proxy_target() || !array.default_prototype_chain_intact() {
+        return None;
+    }
+    Some(Value::UNDEFINED)
 }
 
 pub fn try_put_by_value_holey_array(values: &op::PutByValueValues) -> bool {
