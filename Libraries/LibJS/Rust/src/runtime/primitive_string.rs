@@ -851,12 +851,14 @@ impl RopeString {
 
     fn concatenate_pieces(&self) -> Utf16String {
         // OPTIMIZATION: Most ropes have a few pieces, which are gathered without allocating.
+        // OPTIMIZATION: The pieces are gathered from the last one to the first. Programs build strings like a + b + c,
+        //               whose ropes have ropes as their left halves, and these are then taken apart one at a time
+        //               rather than all waiting on the stack for their right halves to be gathered.
         const INLINE_PIECES: usize = 8;
         let mut pieces = [self.lhs(); INLINE_PIECES];
         let mut piece_count = 0;
         let mut stack = [self.lhs(); INLINE_PIECES];
-        stack[0] = self.rhs();
-        stack[1] = self.lhs();
+        stack[1] = self.rhs();
         let mut stack_depth = 2;
         while stack_depth > 0 {
             stack_depth -= 1;
@@ -866,20 +868,20 @@ impl RopeString {
                     return self.concatenate_many_pieces();
                 }
                 let current_rope_string = current.as_rope_string();
-                stack[stack_depth] = current_rope_string.rhs();
-                stack[stack_depth + 1] = current_rope_string.lhs();
+                stack[stack_depth] = current_rope_string.lhs();
+                stack[stack_depth + 1] = current_rope_string.rhs();
                 stack_depth += 2;
                 continue;
             }
             if piece_count == INLINE_PIECES {
                 return self.concatenate_many_pieces();
             }
-            pieces[piece_count] = current;
             piece_count += 1;
+            pieces[INLINE_PIECES - piece_count] = current;
         }
 
         let mut views = [Utf16View::Ascii(&[]); INLINE_PIECES];
-        for (view, piece) in views.iter_mut().zip(&pieces[..piece_count]) {
+        for (view, piece) in views.iter_mut().zip(&pieces[INLINE_PIECES - piece_count..]) {
             *view = piece.utf16_string_view();
         }
         concatenate(&views[..piece_count])
@@ -899,19 +901,20 @@ impl RopeString {
 
         // NOTE: We traverse the rope tree without using recursion, since we'd run out of
         //       stack space quickly when handling a long sequence of unresolved concatenations.
-        let mut stack = vec![self.rhs(), self.lhs()];
+        // NB: The pieces are gathered from the last one to the first, see concatenate_pieces().
+        let mut stack = vec![self.lhs(), self.rhs()];
         while let Some(current) = stack.pop() {
             if current.deferred_kind() == DeferredKind::Rope {
                 let current_rope_string = current.as_rope_string();
-                stack.push(current_rope_string.rhs());
                 stack.push(current_rope_string.lhs());
+                stack.push(current_rope_string.rhs());
                 continue;
             }
 
             pieces.push(current);
         }
 
-        let views: Vec<Utf16View<'_>> = pieces.iter().map(|piece| piece.utf16_string_view()).collect();
+        let views: Vec<Utf16View<'_>> = pieces.iter().rev().map(|piece| piece.utf16_string_view()).collect();
         concatenate(&views)
     }
 }
