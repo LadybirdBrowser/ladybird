@@ -55,13 +55,8 @@ public:
     FontTable(hb_face_t*, FourCC tag);
     ~FontTable();
 
-    // The table and the font data after it. FreeType reads the fixed-size fields of a table from here, so a field
-    // that a table which is too short cuts off comes from the data that follows the table.
-    FontDataReader const& with_following_data() const { return m_with_following_data; }
-
 private:
     hb_blob_t* m_blob { nullptr };
-    FontDataReader m_with_following_data;
 };
 
 }
