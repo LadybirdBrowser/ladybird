@@ -1,0 +1,2 @@
+First handshake's cookie: ""
+Second handshake's cookie: "websocketsetcookie=stored"

@@ -32,7 +32,7 @@ use crate::request::{
 };
 use crate::server::{Server, Transfer};
 use crate::tls;
-use crate::websocket::{OpenParameters, WebSocket};
+use crate::websocket::{CookieContext, OpenParameters, WebSocket};
 use crate::wire_log::BurstCounter;
 use libhttp_rust::header::Header;
 use libhttp_rust::proxy::Proxy;
@@ -58,6 +58,7 @@ pub struct PendingWebSocket {
     pub extensions: Vec<Vec<u8>>,
     pub headers: Vec<Header>,
     pub originating_page_id: u64,
+    pub cookie_context: Option<CookieContext>,
 }
 
 const MAX_AIA_RESPONSE_SIZE: usize = 64 * 1024;
@@ -363,6 +364,7 @@ impl Client {
                     originating_page_id: pending.originating_page_id,
                     proxy,
                     resolve_entry,
+                    cookie_context: pending.cookie_context,
                 },
             );
             client.websockets.borrow_mut().insert(websocket_id, websocket);
