@@ -76,7 +76,7 @@
 namespace Web::HTML {
 
 // NB: Keep the element from growing; its state moves to Rust over time.
-static_assert(sizeof(HTMLInputElement) <= 552);
+static_assert(sizeof(HTMLInputElement) <= 496);
 
 static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16FlyString const& event_name, DOM::EventInit const& event_init = {})
 {
@@ -160,8 +160,9 @@ void HTMLInputElement::visit_edges(Cell::Visitor& visitor)
         visitor.visit(state->slider_thumb_container);
         visitor.visit(state->slider_thumb);
         visitor.visit(state->slider_ticks_element);
+        visitor.visit(state->image_button_alt_text_node);
+        visitor.visit(state->resource_request);
     }
-    visitor.visit(m_image_button_alt_text_node);
     visitor.visit(m_placeholder_element);
     visitor.visit(m_search_clear_button);
     visitor.visit(m_placeholder_text_node);
@@ -173,7 +174,6 @@ void HTMLInputElement::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_radio_button_group_membership.legacy_pre_activation_behavior_checked_element_in_group);
     visitor.visit(m_radio_button_group_membership.scope);
     visitor.visit(m_selected_files);
-    visitor.visit(m_resource_request);
 }
 
 HTMLInputElement::TypeSpecificState& HTMLInputElement::ensure_type_specific_state()
@@ -187,8 +187,8 @@ void HTMLInputElement::adopted_from(DOM::Document& old_document)
 {
     Base::adopted_from(old_document);
 
-    if (m_load_event_delayer.has_value())
-        m_load_event_delayer.emplace(document());
+    if (auto* state = m_type_specific_state.ptr(); state && state->load_event_delayer.has_value())
+        state->load_event_delayer.emplace(document());
 
     // NB: See handle_src_attribute().
     if (old_document.is_temporary_document_for_fragment_parsing()) {
@@ -565,7 +565,7 @@ WebIDL::ExceptionOr<void> HTMLInputElement::run_input_activation_behavior(DOM::E
             CSSPixels x { mouse_event->offset_x };
             CSSPixels y { mouse_event->offset_y };
 
-            m_selected_coordinate = { x.to_int(), y.to_int() };
+            ensure_type_specific_state().selected_coordinate = { x.to_int(), y.to_int() };
         }
 
         // 4. Submit the element's form owner from the element with userInvolvement set to event's user navigation involvement.
@@ -1140,18 +1140,20 @@ void HTMLInputElement::create_image_button_alt_text_shadow_tree()
     // Keep the wrapper from introducing a block or a bidi isolate so the fallback behaves as
     // ordinary phrasing content.
     wrapper->set_attribute_value(HTML::AttributeNames::style, "display: inline; unicode-bidi: normal;"_utf16);
-    m_image_button_alt_text_node = DOM::Text::create(document(), get_attribute_value(HTML::AttributeNames::alt));
-    MUST(wrapper->append_child(*m_image_button_alt_text_node));
+    auto& state = ensure_type_specific_state();
+    state.image_button_alt_text_node = DOM::Text::create(document(), get_attribute_value(HTML::AttributeNames::alt));
+    MUST(wrapper->append_child(*state.image_button_alt_text_node));
     MUST(shadow_root->append_child(*wrapper));
 }
 
 void HTMLInputElement::remove_image_button_alt_text_shadow_tree()
 {
-    if (!m_image_button_alt_text_node)
+    auto* state = m_type_specific_state.ptr();
+    if (!state || !state->image_button_alt_text_node)
         return;
 
     set_shadow_root(nullptr);
-    m_image_button_alt_text_node = nullptr;
+    state->image_button_alt_text_node = nullptr;
 }
 
 void HTMLInputElement::update_image_button_alt_text_shadow_tree()
@@ -1168,12 +1170,13 @@ void HTMLInputElement::update_image_button_alt_text_shadow_tree()
         return;
     }
 
-    if (!m_image_button_alt_text_node) {
+    auto* state = m_type_specific_state.ptr();
+    if (!state || !state->image_button_alt_text_node) {
         create_image_button_alt_text_shadow_tree();
         return;
     }
 
-    m_image_button_alt_text_node->set_data(alt_text);
+    state->image_button_alt_text_node->set_data(alt_text);
 }
 
 void HTMLInputElement::create_text_input_shadow_tree()
@@ -1828,7 +1831,7 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
         // and its value has changed since the last time the type attribute was in the Image Button state
         if (type_state() == TypeAttributeState::ImageButton) {
             if (auto src = attribute(AttributeNames::src); src.has_value()) {
-                if (*src != m_last_src_value)
+                if (*src != (m_type_specific_state ? m_type_specific_state->last_src_value : Utf16String {}))
                     handle_src_attribute(*src).release_value_but_fixme_should_propagate_errors();
             }
         }
@@ -2032,8 +2035,8 @@ void HTMLInputElement::type_attribute_changed(TypeAttributeState old_state, Type
     clear_element_reference_pseudo_elements();
     auto should_materialize_shadow_tree = shadow_root() || has_style();
     set_shadow_root(nullptr);
-    m_image_button_alt_text_node = nullptr;
     if (auto* state = m_type_specific_state.ptr()) {
+        state->image_button_alt_text_node = nullptr;
         state->date_time_fields_container = nullptr;
         state->date_time_fields.clear();
     }
@@ -2079,7 +2082,8 @@ WebIDL::ExceptionOr<void> HTMLInputElement::handle_src_attribute(Utf16View value
     if (document().is_temporary_document_for_fragment_parsing())
         return {};
 
-    m_last_src_value = Utf16String::from_utf16(value);
+    auto& state = ensure_type_specific_state();
+    state.last_src_value = Utf16String::from_utf16(value);
 
     // 1. Let url be the result of encoding-parsing a URL given the src attribute's value, relative to the element's
     //    node document.
@@ -2103,11 +2107,11 @@ WebIDL::ExceptionOr<void> HTMLInputElement::handle_src_attribute(Utf16View value
     // 4. Fetch request, with processResponseEndOfBody set to the following steps given response response:
     // NB: Fetching the image must delay the load event of the element's node document until the task that is queued by
     //     the networking task source once the resource has been fetched (defined below) has been run.
-    m_load_event_delayer.emplace(document());
+    state.load_event_delayer.emplace(document());
 
-    m_resource_request = SharedResourceRequest::get_or_create(document(), *request);
+    state.resource_request = SharedResourceRequest::get_or_create(document(), *request);
     CSS::record_element_replaced_content_input(*this);
-    m_resource_request->add_callbacks(
+    state.resource_request->add_callbacks(
         GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
             CSS::record_element_replaced_content_input(self);
             // 1. If the download was successful and the image is available, queue an element task on the user interaction
@@ -2117,7 +2121,7 @@ WebIDL::ExceptionOr<void> HTMLInputElement::handle_src_attribute(Utf16View value
                     HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(self))));
             }));
 
-            self.m_load_event_delayer.clear();
+            self.m_type_specific_state->load_event_delayer.clear();
             self.update_image_button_alt_text_shadow_tree();
             self.set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::HTMLInputElementSrcAttribute);
         }),
@@ -2130,7 +2134,7 @@ WebIDL::ExceptionOr<void> HTMLInputElement::handle_src_attribute(Utf16View value
                     HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(self))));
             }));
 
-            self.m_load_event_delayer.clear();
+            self.m_type_specific_state->load_event_delayer.clear();
             CSS::record_element_replaced_content_input(self);
 
             // NB: The element may have been rendering as blank space while the load was pending;
@@ -2139,11 +2143,11 @@ WebIDL::ExceptionOr<void> HTMLInputElement::handle_src_attribute(Utf16View value
             self.set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::HTMLInputElementSrcAttribute);
         }),
         GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
-            self.m_load_event_delayer.clear();
+            self.m_type_specific_state->load_event_delayer.clear();
         }));
 
-    if (m_resource_request->needs_fetching()) {
-        m_resource_request->fetch_resource(request);
+    if (state.resource_request->needs_fetching()) {
+        state.resource_request->fetch_resource(request);
     }
     update_image_button_alt_text_shadow_tree();
 
@@ -2454,15 +2458,16 @@ void HTMLInputElement::legacy_cancelled_activation_behavior_was_not_called()
 
 GC::Ptr<DecodedImageData> HTMLInputElement::image_data() const
 {
-    if (m_resource_request)
-        return m_resource_request->image_data();
+    if (auto const* state = m_type_specific_state.ptr(); state && state->resource_request)
+        return state->resource_request->image_data();
     return nullptr;
 }
 
 bool HTMLInputElement::is_image_pending() const
 {
     // NB: A freshly created request that has not started fetching yet counts as pending too.
-    return m_resource_request && (m_resource_request->needs_fetching() || m_resource_request->is_fetching());
+    auto const* state = m_type_specific_state.ptr();
+    return state && state->resource_request && (state->resource_request->needs_fetching() || state->resource_request->is_fetching());
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex
