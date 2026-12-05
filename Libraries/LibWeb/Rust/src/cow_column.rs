@@ -405,6 +405,13 @@ impl<T: Clone + Default + PartialEq, const CHUNK: usize> CowColumn<T, CHUNK> {
         self.release_chunk_if_all(chunk_index, |row| *row == default);
     }
 
+    /// The row at `index`, for writing in place, in its chunk made the column's own: for a write of part of a row
+    /// that changes it, which makes no copy of the row, only of its chunk where a snapshot shares that. `None` if the
+    /// column does not hold the row.
+    pub(crate) fn row_in_place(&mut self, index: usize) -> Option<&mut T> {
+        self.owned_row(index)
+    }
+
     /// The row at `index`, for writing. See [`RowMut`].
     pub(crate) fn row_mut(&mut self, index: usize) -> Option<RowMut<&mut Self, T, CHUNK>> {
         RowMut::new(self, index)

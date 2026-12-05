@@ -489,6 +489,10 @@ interface Internals {
     // however little of it there is, so that tests of a few dozen elements reach every parallel path. It lasts for the
     // life of the document.
     undefined forceParallelLayout();
+    // Makes the layouts of the document check each clean box they move by its shift record, instead of laying it out
+    // again, against laying it out and placing it again, as debug builds always do. It lasts for the life of the
+    // document.
+    undefined verifyShiftedLayouts();
     // What the style engine and the style updates of the document counted and measured, for the style update capture
     // tools. Tests do not read it: traces and dumps say what the engine did.
     object styleEngineCounters();

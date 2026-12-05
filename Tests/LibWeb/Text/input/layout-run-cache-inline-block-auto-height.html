@@ -24,7 +24,7 @@
                     layout FULL
                       @viewport/block RUN (cache=bypass)
                         BlockContainer<HTML>/block RUN (cache=miss)
-                          BlockContainer(anonymous) REUSE IN-FLOW SUBTREE
+                          BlockContainer(anonymous) SHIFT
                 `,
                 check: equal => {
                     const rect = cached.getBoundingClientRect();

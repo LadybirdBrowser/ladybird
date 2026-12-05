@@ -121,41 +121,258 @@ struct InFlowBlockSlot {
     committed: Option<std::sync::Arc<InFlowBlockEntry>>,
 }
 
+/// What a block container hands every in-flow child it lays out, apart from the flow position and the margins before
+/// the child. The container works it out once for each layout of its children, and its shift records stand while it
+/// stays the same.
+#[derive(Clone, PartialEq)]
+pub(super) struct ContainerInputs {
+    pub(super) container: Node,
+    pub(super) child_input: LayoutInput,
+    /// Whether the container lays out its contents against its own block size, which decides what the links of its
+    /// children hold (see `BlockFormattingContext::size_held_by_in_flow_box`).
+    pub(super) lays_out_content_against_its_own_block_size: bool,
+    pub(super) containing_block_inline_size: CssPixels,
+    pub(super) percentage_block_insets_have_definite_basis: bool,
+    pub(super) containing_block_is_right_to_left: bool,
+    pub(super) containing_text_align: u8,
+    pub(super) containing_justify_items: (u8, u8),
+    pub(super) frame: geometry::Frame,
+    pub(super) run_root: Node,
+    pub(super) treat_block_axis_percentage_insets_as_auto_beyond_root: bool,
+    pub(super) initial_containing_block_size: (CssPixels, CssPixels),
+    pub(super) document_in_quirks_mode: bool,
+    pub(super) document_in_limited_quirks_mode: bool,
+}
+
+/// What a container takes from a block-level child it placed, relative to its content box, as its fold of the child
+/// reads it.
+#[derive(Clone)]
+pub(super) struct ShiftedFold {
+    pub(super) border_box_block_end: CssPixels,
+    pub(super) margin_bottom: CssPixels,
+    pub(super) collapses_through: bool,
+    pub(super) gives_container_baselines: bool,
+    pub(super) baselines_in_containing_block: formatting_context::DerivedBaselines,
+}
+
+/// What the shift records of many children of a container share: the margins and outside marker line entering and
+/// leaving the child, how its link places it, and where its block-start edge, the flow past it, its first baselines and
+/// its reads of floats lie from the block offset of its link. The children of a list mostly share one.
+///
+/// OPTIMIZATION: Records name their shape by a small index into their container's shapes, so that a record holds only
+/// what differs from one child to the next.
+#[derive(Clone, PartialEq)]
+pub(super) struct ShiftShape {
+    pub(super) margins_entering: block_formatting_context::BlockMarginState,
+    pub(super) outside_marker_line_entering: Option<block_formatting_context::OutsideMarkerLine>,
+    pub(super) margins_leaving: block_formatting_context::BlockMarginState,
+    pub(super) outside_marker_line_leaving: Option<block_formatting_context::OutsideMarkerLine>,
+    pub(super) placement: fragment_tree::LinkPlacement,
+    pub(super) link_inline_offset: CssPixels,
+    /// The block offset of the link less the flow position before the child.
+    pub(super) link_block_offset_from_flow: CssPixels,
+    /// The flow position past the child less the block end of its border box.
+    pub(super) flow_after_from_border_box_block_end: CssPixels,
+    pub(super) margin_bottom: CssPixels,
+    pub(super) collapses_through: bool,
+    pub(super) gives_container_baselines: bool,
+    /// The first and inline-alignment baselines, from the block offset of the link, and whether there is a last one.
+    pub(super) first_baseline_from_link: Option<CssPixels>,
+    pub(super) inline_alignment_baseline_from_link: Option<CssPixels>,
+    pub(super) has_last_baseline: bool,
+    /// The highest position the subtree read floats from, from the block offset of the link, and whether such a read
+    /// came before the top margins of a box in the subtree settled.
+    pub(super) float_read_start_from_link: Option<CssPixels>,
+    pub(super) float_read_before_top_margins_settled: bool,
+}
+
+/// Where a clean block-level child sat in its container's flow the last time the container laid it out, from the flow
+/// position before it, and what placing it left behind. While nothing in the child's subtree changed, its container
+/// hands it the same inputs, no float is in the flow and the same margins and marker line enter it, laying it out again
+/// gives the same fragment, moved in the block axis by as much as the flow position before it moved. So the container
+/// moves it by that much instead of laying it out and placing it again.
+#[derive(Clone)]
+pub(super) struct ShiftRecord {
+    /// The fragment the child's link placed.
+    pub(super) fragment: std::sync::Arc<fragment_tree::Fragment>,
+    pub(super) slot: u32,
+    pub(super) fragment_cache_epoch: u32,
+    /// The block end of the border box of the child, from the block offset of its link.
+    pub(super) border_box_block_end_from_link: CssPixels,
+    /// The last baseline the child gives its container, from the block offset of its link, where its shape has one.
+    pub(super) last_baseline_from_link: CssPixels,
+    pub(super) slot_generation: u8,
+    pub(super) shape: u8,
+}
+
+const _: () = assert!(size_of::<ShiftRecord>() == 32);
+
+impl ShiftRecord {
+    pub(super) fn validity(&self) -> fc_run_cache::FcRunCacheValidity {
+        fc_run_cache::FcRunCacheValidity {
+            slot_generation: self.slot_generation,
+            fragment_cache_epoch: self.fragment_cache_epoch,
+        }
+    }
+}
+
+/// The shift records a block container keeps of its in-flow children, in the order of the children, with the inputs
+/// it handed them and the shapes the records name.
+#[derive(Clone)]
+pub(super) struct ContainerShiftRecords {
+    pub(super) inputs: ContainerInputs,
+    pub(super) shapes: Vec<ShiftShape>,
+    /// For each shape, a digest of the parts of it that tell most shapes apart, which a search compares first.
+    shape_digests: Vec<u64>,
+    pub(super) records: Vec<ShiftRecord>,
+}
+
+impl ContainerShiftRecords {
+    /// The most shapes a container keeps, which a record names by a byte.
+    pub(super) const MAX_SHAPES: usize = u8::MAX as usize + 1;
+
+    /// No records yet, of children laid out with `inputs`.
+    pub(super) fn new(inputs: ContainerInputs) -> Self {
+        Self {
+            inputs,
+            shapes: Vec::new(),
+            shape_digests: Vec::new(),
+            records: Vec::new(),
+        }
+    }
+
+    fn digest_of(shape: &ShiftShape) -> u64 {
+        let pixels = |pixels: CssPixels| u64::from(pixels.raw_value().cast_unsigned());
+        let optional_pixels = |value: Option<CssPixels>| value.map_or(u64::MAX, pixels);
+        [
+            pixels(shape.link_inline_offset),
+            pixels(shape.link_block_offset_from_flow),
+            pixels(shape.flow_after_from_border_box_block_end),
+            pixels(shape.margin_bottom),
+            optional_pixels(shape.first_baseline_from_link),
+            optional_pixels(shape.inline_alignment_baseline_from_link),
+            optional_pixels(shape.float_read_start_from_link),
+            u64::from(shape.collapses_through)
+                | u64::from(shape.gives_container_baselines) << 1
+                | u64::from(shape.has_last_baseline) << 2
+                | u64::from(shape.float_read_before_top_margins_settled) << 3,
+        ]
+        .into_iter()
+        .fold(0, |digest, part| {
+            (digest ^ part).wrapping_mul(0x9E37_79B9_7F4A_7C15).rotate_left(29)
+        })
+    }
+
+    /// The index of `shape` among the shapes, if it is one.
+    pub(super) fn index_of_shape(&self, shape: &ShiftShape) -> Option<u8> {
+        let digest = Self::digest_of(shape);
+        let index = self
+            .shape_digests
+            .iter()
+            .zip(&self.shapes)
+            .position(|(kept_digest, kept)| *kept_digest == digest && kept == shape)?;
+        u8::try_from(index).ok()
+    }
+
+    /// Adds `shape`, which is not one of the shapes yet, and returns its index, where there is room.
+    pub(super) fn add_shape(&mut self, shape: ShiftShape) -> Option<u8> {
+        if self.shapes.len() >= Self::MAX_SHAPES {
+            return None;
+        }
+        self.shape_digests.push(Self::digest_of(&shape));
+        self.shapes.push(shape);
+        u8::try_from(self.shapes.len() - 1).ok()
+    }
+
+    fn heap_size(&self) -> usize {
+        crate::heap_size::vec_bytes(&self.shapes)
+            + crate::heap_size::vec_bytes(&self.shape_digests)
+            + crate::heap_size::vec_bytes(&self.records)
+    }
+}
+
 /// Per-document store of in-flow block layouts, surviving across layout passes in the layout stage's scratch.
 #[derive(Default)]
 pub(crate) struct InFlowBlockCacheStore {
     /// Written in place, while a fork of the arena reads them as they were when it was made.
     entries: super::pass_column::ForkSharedRows<InFlowBlockSlot>,
+    /// The shift records of the block containers that keep any, by the container's slot, written in place like the
+    /// entries. A container takes its records out while it lays out its children and puts them back after. They
+    /// outlive the container's own entries, which a change below the container drops, as the inputs a change below it
+    /// leaves the same are what lets its clean children move instead of being laid out again.
+    ///
+    /// OPTIMIZATION: They are kept apart from the entries, so that only the chunks of slots of containers that keep
+    ///               records grow rows for them.
+    shift_records: super::pass_column::ForkSharedRows<Option<std::sync::Arc<ContainerShiftRecords>>>,
 }
 
 impl InFlowBlockCacheStore {
-    /// The bytes of the slots and of the entries they hold.
+    /// The bytes of the slots and of the entries and shift records they hold.
     pub(crate) fn heap_size(&self, sizer: &mut crate::heap_size::HeapSizer) -> usize {
-        self.entries.heap_size(|slot| {
-            [&slot.latest, &slot.committed]
-                .into_iter()
-                .flatten()
-                .map(|entry| {
-                    let shallow = sizer.arc_shallow(entry);
-                    if shallow == 0 {
-                        return 0;
-                    }
-                    shallow
-                        + crate::heap_size::vec_bytes(&entry.floats_placed_by_contents)
-                        + crate::heap_size::small_vec_bytes(&entry.floats_read_by_contents.floats_in_reach)
-                })
-                .sum()
-        })
+        let shift_records = self.shift_records.heap_size(|records| {
+            records.as_ref().map_or(0, |records| {
+                let shallow = sizer.arc_shallow(records);
+                if shallow == 0 {
+                    return 0;
+                }
+                shallow + records.heap_size()
+            })
+        });
+        shift_records
+            + self.entries.heap_size(|slot| {
+                [&slot.latest, &slot.committed]
+                    .into_iter()
+                    .flatten()
+                    .map(|entry| {
+                        let shallow = sizer.arc_shallow(entry);
+                        if shallow == 0 {
+                            return 0;
+                        }
+                        shallow
+                            + crate::heap_size::vec_bytes(&entry.floats_placed_by_contents)
+                            + crate::heap_size::small_vec_bytes(&entry.floats_read_by_contents.floats_in_reach)
+                    })
+                    .sum::<usize>()
+            })
     }
 
     pub(super) fn fork(&self) -> Self {
         Self {
             entries: self.entries.fork(),
+            shift_records: self.shift_records.fork(),
         }
     }
 
     pub(super) fn cover_slots(&mut self, slot_count: usize) {
         self.entries.cover_slots(slot_count);
+        self.shift_records.cover_slots(slot_count);
+    }
+
+    /// Takes out the shift records of the container `inputs` names, which it lays out its children with: those it
+    /// kept where it handed them the same inputs then, or none. The container puts them back once it laid out its
+    /// children.
+    pub(super) fn take_shift_records(&self, inputs: ContainerInputs) -> std::sync::Arc<ContainerShiftRecords> {
+        let slot = inputs.container.slot_index() as usize;
+        let kept = self
+            .shift_records
+            .with_row(slot, |row| row.is_some_and(Option::is_some))
+            .then(|| self.shift_records.with_row_mut(slot, Option::take))
+            .flatten();
+        if let Some(kept) = kept.filter(|kept| kept.inputs == inputs) {
+            return kept;
+        }
+        std::sync::Arc::new(ContainerShiftRecords::new(inputs))
+    }
+
+    /// Puts back the shift records a container took out, where it keeps any.
+    pub(super) fn put_back_shift_records(&self, records: std::sync::Arc<ContainerShiftRecords>) {
+        if records.records.is_empty() {
+            return;
+        }
+        self.shift_records
+            .with_row_mut(records.inputs.container.slot_index() as usize, |row| {
+                *row = Some(records);
+            });
     }
 
     /// The stored layout of the box in `slot` for `key` that placed the fragment the box committed, `committed_identity`.
@@ -203,5 +420,10 @@ impl InFlowBlockCacheStore {
         self.entries.reset_row_where(slot as usize, |entries| {
             entries.latest.is_some() || entries.committed.is_some()
         });
+    }
+
+    /// Forgets the shift records of the container in `slot`, which left its committed subtree or the arena.
+    pub(crate) fn forget_shift_records(&mut self, slot: u32) {
+        self.shift_records.reset_row_where(slot as usize, Option::is_some);
     }
 }

@@ -30,9 +30,9 @@
                             ListItemBox<LI>#li2 REUSE IN-FLOW SUBTREE
                             ListItemBox<LI>#li3 REUSE IN-FLOW SUBTREE
                             ListItemBox<LI>#li4 REUSE IN-FLOW SUBTREE
-                          BlockContainer<DIV>#text.scenario/block REUSE SUBTREE
-                          BlockContainer<DIV>#margins.scenario/block REUSE SUBTREE
-                          BlockContainer<DIV>#abspos-scenario.scenario/block REUSE SUBTREE
+                          BlockContainer<DIV>#text.scenario SHIFT
+                          BlockContainer<DIV>#margins.scenario SHIFT
+                          BlockContainer<DIV>#abspos-scenario.scenario SHIFT
                 `,
                 check: equal => {
                     equal(li4.getBoundingClientRect().top, 50, "last item top");
@@ -54,8 +54,8 @@
                             BlockContainer<P>#p1 REUSE IN-FLOW SUBTREE
                             BlockContainer<P>#p2 REUSE IN-FLOW SUBTREE
                             BlockContainer<P>#p4 REUSE IN-FLOW SUBTREE
-                          BlockContainer<DIV>#margins.scenario/block REUSE SUBTREE
-                          BlockContainer<DIV>#abspos-scenario.scenario/block REUSE SUBTREE
+                          BlockContainer<DIV>#margins.scenario SHIFT
+                          BlockContainer<DIV>#abspos-scenario.scenario SHIFT
                 `,
                 check: equal => {
                     equal(p4.getBoundingClientRect().top - text.getBoundingClientRect().top, 66, "last paragraph top");
@@ -71,11 +71,11 @@
                       @viewport/block RUN (cache=bypass)
                         BlockContainer<HTML>/block RUN (cache=miss)
                           BlockContainer<DIV>#list.scenario/block REUSE SUBTREE
-                          BlockContainer<DIV>#text.scenario/block REUSE SUBTREE
+                          BlockContainer<DIV>#text.scenario SHIFT
                           BlockContainer<DIV>#margins.scenario/block RUN (cache=miss)
                             BlockContainer<DIV>#m2 REUSE IN-FLOW SUBTREE
                             BlockContainer<DIV>#m3 REUSE IN-FLOW SUBTREE
-                          BlockContainer<DIV>#abspos-scenario.scenario/block REUSE SUBTREE
+                          BlockContainer<DIV>#abspos-scenario.scenario SHIFT
                 `,
                 check: equal => {
                     equal(m2.getBoundingClientRect().top - margins.getBoundingClientRect().top, 17, "box after the margin top");
@@ -94,11 +94,11 @@
                       @viewport/block RUN (cache=bypass)
                         BlockContainer<HTML>/block RUN (cache=miss)
                           BlockContainer<DIV>#list.scenario/block REUSE SUBTREE
-                          BlockContainer<DIV>#text.scenario/block REUSE SUBTREE
+                          BlockContainer<DIV>#text.scenario SHIFT
                           BlockContainer<DIV>#margins.scenario/block RUN (cache=miss)
                             BlockContainer<DIV>.float/block RUN (cache=miss)
                             BlockContainer<DIV>#m3 REUSE IN-FLOW SUBTREE
-                          BlockContainer<DIV>#abspos-scenario.scenario/block REUSE SUBTREE
+                          BlockContainer<DIV>#abspos-scenario.scenario SHIFT
                 `,
                 check: equal => {
                     equal(m2.getBoundingClientRect().left - margins.getBoundingClientRect().left, 0, "box in reach is a block");
@@ -115,8 +115,8 @@
                       @viewport/block RUN (cache=bypass)
                         BlockContainer<HTML>/block RUN (cache=miss)
                           BlockContainer<DIV>#list.scenario/block REUSE SUBTREE
-                          BlockContainer<DIV>#text.scenario/block REUSE SUBTREE
-                          BlockContainer<DIV>#margins.scenario/block REUSE SUBTREE
+                          BlockContainer<DIV>#text.scenario SHIFT
+                          BlockContainer<DIV>#margins.scenario SHIFT
                           BlockContainer<DIV>#abspos-scenario.scenario/block RUN (cache=miss)
                             BlockContainer<DIV>#e3 REUSE IN-FLOW SUBTREE
                             BlockContainer<DIV>#escaping.escaping/block RUN (cache=miss)

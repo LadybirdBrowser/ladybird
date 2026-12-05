@@ -71,7 +71,7 @@
                             BlockContainer(anonymous)/flex RUN (cache=miss)
                               BlockContainer(anonymous) MEASURE max-content block (cache=hit)
                               BlockContainer(anonymous)/block REUSE SUBTREE
-                          BlockContainer<DIV>#spacer REUSE IN-FLOW SUBTREE
+                          BlockContainer<DIV>#spacer SHIFT
                 `,
             },
             {
@@ -98,7 +98,7 @@
                               BlockContainer(anonymous) MEASURE max-content block (cache=hit)
                               BlockContainer(anonymous)/block RUN (cache=miss)
                                 BlockContainer<DIV>#marker.marker/block REPLAY FRAGMENTS
-                          BlockContainer<DIV>#spacer REUSE IN-FLOW SUBTREE
+                          BlockContainer<DIV>#spacer SHIFT
                 `,
             },
             {
@@ -118,7 +118,7 @@
                                 BlockContainer(anonymous) MEASURE max-content block (cache=hit)
                                 BlockContainer(anonymous)/block REPLAY FRAGMENTS
                             BlockContainer(anonymous)/flex REPLAY FRAGMENTS
-                          BlockContainer<DIV>#spacer REUSE IN-FLOW SUBTREE
+                          BlockContainer<DIV>#spacer SHIFT
                 `,
                 check: equal => {
                     equal(JSON.stringify(textRects(marker)), referenceTextRects, "inline-block text lines");

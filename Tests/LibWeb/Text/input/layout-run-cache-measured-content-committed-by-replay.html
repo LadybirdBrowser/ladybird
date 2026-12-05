@@ -70,7 +70,7 @@
                                 BlockContainer(anonymous)/block RUN (cache=miss)
                                   BlockContainer<DIV>#marker.marker/block REUSE SUBTREE
                             BlockContainer(anonymous)/flex REUSE SUBTREE
-                          BlockContainer<DIV>#spacer REUSE IN-FLOW SUBTREE
+                          BlockContainer<DIV>#spacer SHIFT
                 `,
                 check: equal => {
                     equal(button.getBoundingClientRect().height, 200, "button height");
@@ -92,7 +92,7 @@
                                 BlockContainer(anonymous) MEASURE max-content block (cache=hit)
                                 BlockContainer(anonymous)/block REPLAY FRAGMENTS
                             BlockContainer(anonymous)/flex REPLAY FRAGMENTS
-                          BlockContainer<DIV>#spacer REUSE IN-FLOW SUBTREE
+                          BlockContainer<DIV>#spacer SHIFT
                 `,
                 check: equal => {
                     equal(button.getBoundingClientRect().height, 40, "button height");

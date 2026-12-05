@@ -34,10 +34,10 @@
                           Box<DIV>#flex/flex RUN (cache=miss)
                             BlockContainer<DIV>#flexPlain.item/block REUSE SUBTREE
                             BlockContainer<DIV>#flexPercentage.item/block RUN (cache=miss)
-                          Box<DIV>#grid/grid REUSE SUBTREE
-                          Box<DIV>#verticalLrFlex.vertical-flex.vertical-lr/flex REUSE SUBTREE
-                          Box<DIV>#verticalRlFlex.vertical-flex.vertical-rl/flex REUSE SUBTREE
-                          Box<DIV>#verticalLrGrid.vertical-grid.vertical-lr/grid REUSE SUBTREE
+                          Box<DIV>#grid SHIFT
+                          Box<DIV>#verticalLrFlex.vertical-flex.vertical-lr SHIFT
+                          Box<DIV>#verticalRlFlex.vertical-flex.vertical-rl SHIFT
+                          Box<DIV>#verticalLrGrid.vertical-grid.vertical-lr SHIFT
                 `,
                 check: equal => {
                     equal(flexPlain.getBoundingClientRect().height, 80, "plain item height");
@@ -57,10 +57,10 @@
                           Box<DIV>#flex/flex RUN (cache=miss)
                             BlockContainer<DIV>#flexPlain.item/block REUSE SUBTREE
                             BlockContainer<DIV>#flexPercentage.item/block RUN (cache=miss)
-                          Box<DIV>#grid/grid REUSE SUBTREE
-                          Box<DIV>#verticalLrFlex.vertical-flex.vertical-lr/flex REUSE SUBTREE
-                          Box<DIV>#verticalRlFlex.vertical-flex.vertical-rl/flex REUSE SUBTREE
-                          Box<DIV>#verticalLrGrid.vertical-grid.vertical-lr/grid REUSE SUBTREE
+                          Box<DIV>#grid SHIFT
+                          Box<DIV>#verticalLrFlex.vertical-flex.vertical-lr SHIFT
+                          Box<DIV>#verticalRlFlex.vertical-flex.vertical-rl SHIFT
+                          Box<DIV>#verticalLrGrid.vertical-grid.vertical-lr SHIFT
                 `,
                 check: equal => {
                     equal(flexPlain.getBoundingClientRect().height, 120, "plain item height");
@@ -87,9 +87,9 @@
                             BlockContainer<DIV>#gridPercentage.item MEASURE max-content block (cache=hit)
                             BlockContainer<DIV>#gridPlain.item/block REUSE SUBTREE
                             BlockContainer<DIV>#gridPercentage.item/block RUN (cache=miss)
-                          Box<DIV>#verticalLrFlex.vertical-flex.vertical-lr/flex REUSE SUBTREE
-                          Box<DIV>#verticalRlFlex.vertical-flex.vertical-rl/flex REUSE SUBTREE
-                          Box<DIV>#verticalLrGrid.vertical-grid.vertical-lr/grid REUSE SUBTREE
+                          Box<DIV>#verticalLrFlex.vertical-flex.vertical-lr SHIFT
+                          Box<DIV>#verticalRlFlex.vertical-flex.vertical-rl SHIFT
+                          Box<DIV>#verticalLrGrid.vertical-grid.vertical-lr SHIFT
                 `,
                 check: equal => {
                     equal(gridPlain.getBoundingClientRect().height, 80, "plain item height");
@@ -116,9 +116,9 @@
                             BlockContainer<DIV>#gridPercentage.item MEASURE max-content block (cache=hit)
                             BlockContainer<DIV>#gridPlain.item/block REUSE SUBTREE
                             BlockContainer<DIV>#gridPercentage.item/block RUN (cache=miss)
-                          Box<DIV>#verticalLrFlex.vertical-flex.vertical-lr/flex REUSE SUBTREE
-                          Box<DIV>#verticalRlFlex.vertical-flex.vertical-rl/flex REUSE SUBTREE
-                          Box<DIV>#verticalLrGrid.vertical-grid.vertical-lr/grid REUSE SUBTREE
+                          Box<DIV>#verticalLrFlex.vertical-flex.vertical-lr SHIFT
+                          Box<DIV>#verticalRlFlex.vertical-flex.vertical-rl SHIFT
+                          Box<DIV>#verticalLrGrid.vertical-grid.vertical-lr SHIFT
                 `,
                 check: equal => {
                     equal(gridPlain.getBoundingClientRect().height, 120, "plain item height");
@@ -136,11 +136,11 @@
                       @viewport/block RUN (cache=bypass)
                         BlockContainer<HTML>/block RUN (cache=miss)
                           Box<DIV>#flex/flex REUSE SUBTREE
-                          Box<DIV>#grid/grid REUSE SUBTREE
+                          Box<DIV>#grid SHIFT
                           Box<DIV>#verticalLrFlex.vertical-flex.vertical-lr/flex RUN (cache=miss)
                             BlockContainer<DIV>#verticalLrFlexItem.vertical-item/block RUN (cache=miss)
-                          Box<DIV>#verticalRlFlex.vertical-flex.vertical-rl/flex REUSE SUBTREE
-                          Box<DIV>#verticalLrGrid.vertical-grid.vertical-lr/grid REUSE SUBTREE
+                          Box<DIV>#verticalRlFlex.vertical-flex.vertical-rl SHIFT
+                          Box<DIV>#verticalLrGrid.vertical-grid.vertical-lr SHIFT
                 `,
                 check: equal => {
                     equal(verticalLrFlexItem.getBoundingClientRect().width, 80, "vertical-lr flex item width");
@@ -156,11 +156,11 @@
                       @viewport/block RUN (cache=bypass)
                         BlockContainer<HTML>/block RUN (cache=miss)
                           Box<DIV>#flex/flex REUSE SUBTREE
-                          Box<DIV>#grid/grid REUSE SUBTREE
-                          Box<DIV>#verticalLrFlex.vertical-flex.vertical-lr/flex REUSE SUBTREE
+                          Box<DIV>#grid SHIFT
+                          Box<DIV>#verticalLrFlex.vertical-flex.vertical-lr SHIFT
                           Box<DIV>#verticalRlFlex.vertical-flex.vertical-rl/flex RUN (cache=miss)
                             BlockContainer<DIV>#verticalRlFlexItem.vertical-item/block RUN (cache=miss)
-                          Box<DIV>#verticalLrGrid.vertical-grid.vertical-lr/grid REUSE SUBTREE
+                          Box<DIV>#verticalLrGrid.vertical-grid.vertical-lr SHIFT
                 `,
                 check: equal => {
                     equal(verticalRlFlexItem.getBoundingClientRect().width, 80, "vertical-rl flex item width");
@@ -177,9 +177,9 @@
                       @viewport/block RUN (cache=bypass)
                         BlockContainer<HTML>/block RUN (cache=miss)
                           Box<DIV>#flex/flex REUSE SUBTREE
-                          Box<DIV>#grid/grid REUSE SUBTREE
-                          Box<DIV>#verticalLrFlex.vertical-flex.vertical-lr/flex REUSE SUBTREE
-                          Box<DIV>#verticalRlFlex.vertical-flex.vertical-rl/flex REUSE SUBTREE
+                          Box<DIV>#grid SHIFT
+                          Box<DIV>#verticalLrFlex.vertical-flex.vertical-lr SHIFT
+                          Box<DIV>#verticalRlFlex.vertical-flex.vertical-rl SHIFT
                           Box<DIV>#verticalLrGrid.vertical-grid.vertical-lr/grid RUN (cache=miss)
                             BlockContainer<DIV>#verticalLrGridItem.vertical-item MEASURE max-content block (cache=hit)
                             BlockContainer<DIV>#verticalLrGridItem.vertical-item MEASURE max-content block (cache=hit)

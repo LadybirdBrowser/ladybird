@@ -246,6 +246,9 @@ struct UnplacedBlockLevelBox {
     laid_out_box_handed_back_by_its_run: Option<LaidOutBox>,
     own_top_margin_group_of_contents: Option<TopMarginGroup>,
     depends_on_percentage_block_size: bool,
+    /// Whether the run of a box with a formatting context of its own found that the box depends on the block size its
+    /// percentages resolve against, which that run reported.
+    run_reported_percentage_block_size_dependency: bool,
     /// The block start of the border box in the flow root, where the box has its position.
     border_box_block_start_in_root: Option<CssPixels>,
     has_unbreakable_lines: bool,
@@ -634,6 +637,22 @@ pub(crate) struct BlockMarginState {
     ignores_quirky_margins: bool,
 }
 
+impl CollapsedMargins {
+    fn values(self) -> [CssPixels; 3] {
+        [self.largest_positive, self.most_negative, self.largest_quirky]
+    }
+}
+
+impl BlockMarginState {
+    /// The margins the state holds, for [`within_shift_record_coordinate_limit`].
+    fn margin_values(&self) -> impl Iterator<Item = CssPixels> {
+        self.margins_since_reset
+            .values()
+            .into_iter()
+            .chain(self.top_margin_group.iter().flat_map(|group| group.margins.values()))
+    }
+}
+
 /// Collapses the block-start margin of a reused child whose contents left `margins_left_by_contents` with the margins in
 /// `margin_state`, as laying the child out does where it is not floated and margins do not collapse through it, and
 /// returns what separates its border box from the flow position. A child with clearance sits at the position clearance
@@ -938,6 +957,164 @@ struct ReusedInFlowChild {
     collapses_through: bool,
     collapsed_margin_after_clearance: Option<CssPixels>,
     placed: Option<fragment_tree::PlacedFragment>,
+}
+
+/// The state of the flow before a child that the flow may keep a shift record of once it laid the child out.
+struct FlowBeforeShiftableChild {
+    margins: BlockMarginState,
+    outside_marker_line: Option<OutsideMarkerLine>,
+    flow_position: CssPixels,
+    /// What the flow read of its floats before the child, which the reads the child makes are kept apart from.
+    float_reads_before_child: FloatReads,
+    abspos_containing_block_info_contributions_received: u64,
+    host_findings_noted_so_far: u64,
+}
+
+/// What moving a clean child by its shift record does to the flow: the link it attaches, and the state of the flow and
+/// the fold of the child past it.
+struct ShiftOfCleanChild {
+    link: fragment_tree::PendingLink,
+    flow_after: CssPixels,
+    margins_leaving: BlockMarginState,
+    outside_marker_line_leaving: Option<OutsideMarkerLine>,
+    float_reads: FloatReads,
+    fold: in_flow_block_cache::ShiftedFold,
+}
+
+/// What the fold of a child changes in the summary of its container's children, as the debug check of a shift compares
+/// it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct FoldedChildFacts {
+    baselines: DerivedBaselines,
+    block_end_of_placed_children: Option<CssPixels>,
+    has_child_whose_margins_do_not_collapse_through: bool,
+    last_in_flow_child: Option<(CssPixels, CssPixels, Option<CssPixels>)>,
+}
+
+impl FoldedChildFacts {
+    fn of(summary: &ChildrenSummary) -> Self {
+        Self {
+            baselines: summary.baselines,
+            block_end_of_placed_children: summary.block_end_of_placed_children,
+            has_child_whose_margins_do_not_collapse_through: summary.has_child_whose_margins_do_not_collapse_through,
+            last_in_flow_child: summary.last_in_flow_child.map(|child| {
+                (
+                    child.border_box_block_end,
+                    child.margin_bottom,
+                    child.collapsed_margin_after_clearance,
+                )
+            }),
+        }
+    }
+}
+
+/// Whether `values` lie close enough to zero for a shift record to stand for a placement that reads them. Placing a box
+/// adds a few coordinates and lengths at a time, and each sum saturates at the largest or the smallest coordinate,
+/// which moving the box by a record does not repeat. Sums of up to eight such values cannot saturate, so a shift gives
+/// what placing the box gives where the record and the shift read no value beyond this.
+fn within_shift_record_coordinate_limit(values: impl IntoIterator<Item = CssPixels>) -> bool {
+    const LIMIT: u32 = (i32::MAX / 8) as u32;
+    values
+        .into_iter()
+        .all(|value| value.raw_value().unsigned_abs() <= LIMIT)
+}
+
+/// The shift records a container keeps of its in-flow children, which it takes out of the store while it lays them
+/// out, and how far its walk over them got.
+///
+/// OPTIMIZATION: The walk keeps the records of the children it reached in front, before `next`, and the records it did
+///               not reach yet behind, from `unread` on. The slots between are free: the records of children that left
+///               the container go by moving `unread` past them, and a new record fills a free slot, so that a walk that
+///               lets go of many records or makes many new ones moves each record at most once or twice. A walk that
+///               changes nothing writes nothing.
+struct ShiftRecordsOfWalk {
+    records: std::sync::Arc<in_flow_block_cache::ContainerShiftRecords>,
+    next: usize,
+    unread: usize,
+    /// The shape the walk named last.
+    last_shape: Option<u8>,
+}
+
+impl ShiftRecordsOfWalk {
+    /// How many records of children that moved the walk skips at most to reach the record of a child.
+    const RECORDS_OF_MOVED_CHILDREN_SKIPPED: usize = 2;
+
+    /// The index of the record of `child`, the child the walk reached, if it has one. The records of boxes that
+    /// `is_child` says left the container go as the walk reaches them, and so do the few records the walk skips to
+    /// reach the record of the child, which are of children that moved.
+    fn find(&mut self, child: Node, is_child: impl Fn(Node) -> bool) -> Option<usize> {
+        let slot = child.slot_index();
+        let records = &self.records.records;
+        self.unread += records[self.unread..]
+            .iter()
+            .take_while(|record| record.slot != slot && !is_child(Node::new(record.slot, record.slot_generation)))
+            .count();
+        let found = (self.unread..records.len())
+            .take(Self::RECORDS_OF_MOVED_CHILDREN_SKIPPED + 1)
+            .find(|&index| records[index].slot == slot)?;
+        if found != self.next {
+            std::sync::Arc::make_mut(&mut self.records)
+                .records
+                .swap(self.next, found);
+        }
+        self.unread = found + 1;
+        self.next += 1;
+        Some(self.next - 1)
+    }
+
+    /// The index of `shape` among the shapes of the records, which it joins where it is new and there is room.
+    fn index_of_shape(&mut self, shape: in_flow_block_cache::ShiftShape) -> Option<u8> {
+        // OPTIMIZATION: Children mostly share the shape of the child before them, which is looked at first.
+        if let Some(last) = self.last_shape
+            && self.records.shapes[usize::from(last)] == shape
+        {
+            return Some(last);
+        }
+        let index = self
+            .records
+            .index_of_shape(&shape)
+            .or_else(|| std::sync::Arc::make_mut(&mut self.records).add_shape(shape))?;
+        self.last_shape = Some(index);
+        Some(index)
+    }
+
+    /// Puts `new_record`, the record of the child the walk reached last, in place of its old record at `record`, or
+    /// lets go of the old one where the child has no record now.
+    fn settle(&mut self, record: Option<usize>, new_record: Option<in_flow_block_cache::ShiftRecord>) {
+        debug_assert!(record.is_none_or(|index| index + 1 == self.next));
+        match (record, new_record) {
+            (None, None) => {}
+            (Some(index), Some(new_record)) => std::sync::Arc::make_mut(&mut self.records).records[index] = new_record,
+            (None, Some(new_record)) => {
+                let records = &mut std::sync::Arc::make_mut(&mut self.records).records;
+                if self.next == self.unread {
+                    // NB: The free slots opened here grow with the records before them, so that a walk that makes a
+                    //     new record for every other child moves the records behind only a few times.
+                    let free_slots = self.next.max(4).min(records.len() - self.unread).max(1);
+                    records.splice(
+                        self.next..self.next,
+                        std::iter::repeat_n(new_record.clone(), free_slots),
+                    );
+                    self.unread += free_slots;
+                }
+                records[self.next] = new_record;
+                self.next += 1;
+            }
+            (Some(_), None) => self.next -= 1,
+        }
+    }
+
+    /// The records once the walk reached every child: those it did not reach are of children that left the
+    /// container, and the free slots and the room the records grew into and do not fill go.
+    fn finish(mut self) -> std::sync::Arc<in_flow_block_cache::ContainerShiftRecords> {
+        let records = &self.records.records;
+        if records.len() > self.next || records.capacity() > self.next + self.next / 8 + 4 {
+            let records = &mut std::sync::Arc::make_mut(&mut self.records).records;
+            records.truncate(self.next);
+            records.shrink_to_fit();
+        }
+        self.records
+    }
 }
 
 /// What laying out a child ahead of the walk over its siblings leaves of the child, which that walk places.
@@ -1287,6 +1464,10 @@ pub(crate) struct BlockFormattingContext<'pass> {
     float_reads: Cell<FloatReads>,
     /// The in-flow children laid out ahead of the walks over them that are in progress, by slot.
     in_flow_children_laid_out_ahead: RefCell<HashMap<u32, InFlowChildLaidOutAhead>>,
+    /// The box the flow placed last by a path whose result a shift record may stand for: a box whose layout reads
+    /// nothing from outside its subtree but what its container hands it, the floats and the margins before it, and
+    /// whose placement hands nothing past the box.
+    shiftable_placement: Cell<Option<Node>>,
     derived_baselines_of_root_box: Cell<DerivedBaselines>,
     /// The collapsed margin that the run's in-flow children leave at its end, and the last of them that margins don't
     /// collapse through, where there's one.
@@ -1501,6 +1682,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             laid_out_block_size_of_box_avoiding_floats: Cell::new(None),
             float_reads: Cell::new(FloatReads::default()),
             in_flow_children_laid_out_ahead: RefCell::new(HashMap::default()),
+            shiftable_placement: Cell::new(None),
             derived_baselines_of_root_box: Cell::new(DerivedBaselines::default()),
             trailing_collapsed_margin: Cell::new(None),
             table_box_in_wrapper_border_box_inline_size: Cell::new(None),
@@ -4634,6 +4816,11 @@ impl<'pass> BlockFormattingContext<'pass> {
                     containing_block_position_in_root,
                     in_open_top_margin_group,
                 );
+                self.note_placement_a_shift_record_may_stand_for(
+                    node,
+                    reused.placed.as_ref(),
+                    entry.depends_on_percentage_block_size,
+                );
                 return Some(LaidOutBlockLevelBox {
                     content_offset: Some(reused.content_offset),
                     margin_box_block_end: Some(reused.margin_box_block_end),
@@ -5035,6 +5222,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         let mut child_handed_back_by_its_run = None;
         let mut laid_out_box_handed_back_by_its_run = None;
         let mut own_top_margin_group_of_contents = None;
+        let mut run_reported_percentage_block_size_dependency = false;
         if has_independent_formatting_context {
             // Margins of elements that establish new formatting contexts do not collapse with their in-flow children
             self.margin_state_mut().reset();
@@ -5063,6 +5251,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 };
             }
             let laid_out_box = LaidOutBox::of_layout(&layout);
+            run_reported_percentage_block_size_dependency = layout.child_depends_on_percentage_block_size();
             child_handed_back_by_its_run = Some(layout.placed_child());
             fragment_arrival_of_child_with_own_formatting_context = layout.into_fragment_arrival(run);
             let table_box = laid_out_box.cells;
@@ -5346,6 +5535,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             laid_out_box_handed_back_by_its_run,
             own_top_margin_group_of_contents,
             depends_on_percentage_block_size,
+            run_reported_percentage_block_size_dependency,
             // OPTIMIZATION: Only a float asks where the box starts (see `Self::a_float_ends_past`), and the answer
             //               takes a walk over the pending margins. Most flows have no float. A float that comes later
             //               finds no answer here, and then counts as one that ends past the box.
@@ -5385,6 +5575,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             laid_out_box_handed_back_by_its_run,
             own_top_margin_group_of_contents,
             depends_on_percentage_block_size,
+            run_reported_percentage_block_size_dependency,
             border_box_block_start_in_root,
             has_unbreakable_lines,
             broken_token_of_box,
@@ -5457,6 +5648,25 @@ impl<'pass> BlockFormattingContext<'pass> {
             }
         }
 
+        if broken_token_of_box.is_none()
+            && interrupted_inline_content.is_none()
+            && deferred_legend.is_none()
+            && (if has_independent_formatting_context {
+                // NB: A box with a formatting context of its own reads its run's input and the floats it avoids, and
+                //     its run hands back what it exports.
+                !self.facts(node).is_anonymous_button_content_wrapper()
+            } else {
+                self.in_flow_child_reads_only_its_key_and_floats_in_any_run(node, self.containing_block(node), None)
+            })
+        {
+            // NB: A shift reports no percentage block size dependency, so a box whose own run reported one is laid out
+            //     again each time, which reports it again.
+            self.note_placement_a_shift_record_may_stand_for(
+                node,
+                placed.as_ref(),
+                depends_on_percentage_block_size || run_reported_percentage_block_size_dependency,
+            );
+        }
         let margins_left_by_contents =
             (!has_independent_formatting_context).then(|| self.leave_margin_state_of_contents(node));
         let border_box_block_end = pending_position.unwrap_or_default().y
@@ -6571,6 +6781,19 @@ impl<'pass> BlockFormattingContext<'pass> {
             .is_none_or(|edge| edge <= read_start_in_root)
     }
 
+    /// Notes that the flow placed `node` by a path whose result a shift record may stand for, where the placement
+    /// `placed` handed nothing past the box and its layout depends on no percentage block size.
+    fn note_placement_a_shift_record_may_stand_for(
+        &self,
+        node: Node,
+        placed: Option<&fragment_tree::PlacedFragment>,
+        depends_on_percentage_block_size: bool,
+    ) {
+        if placed.is_some_and(|placed| !placed.exports_payloads) && !depends_on_percentage_block_size {
+            self.shiftable_placement.set(Some(node));
+        }
+    }
+
     /// Where clearance puts `node` among the floats placed so far, placed with its stored layout `entry` at the next
     /// position in this flow, if it gets any.
     fn position_past_floats_cleared_by_stored_layout(
@@ -6665,6 +6888,11 @@ impl<'pass> BlockFormattingContext<'pass> {
             containing_block_position_in_root,
             in_open_top_margin_group,
         );
+        self.note_placement_a_shift_record_may_stand_for(
+            node,
+            reused.placed.as_ref(),
+            entry.depends_on_percentage_block_size,
+        );
         let baselines = entry.baselines;
         // NB: Reuse hands the box nothing past its fragment, and has the host hear nothing.
         if self.abspos_containing_block_info_contributions_received()
@@ -6696,6 +6924,557 @@ impl<'pass> BlockFormattingContext<'pass> {
         })
     }
 
+    /// Whether the flow checks each shift of a clean child against laying the child out and placing it again, which it
+    /// does in place of the shift: debug builds always do, and tests can ask for it.
+    fn verifies_shifts(&self) -> bool {
+        cfg!(debug_assertions) || self.run.pass.arena().verifies_shifted_layouts()
+    }
+
+    /// The shift records `block_container` keeps of its in-flow children, taken out of the store for its walk over
+    /// them laid out with `child_input`, where its clean children can move by their records at all.
+    fn take_shift_records_for_walk(
+        &self,
+        block_container: &BlockContainer,
+        child_input: &LayoutInput,
+    ) -> Option<ShiftRecordsOfWalk> {
+        let pass = &self.run.pass;
+        let store = pass.in_flow_block_cache_store()?;
+        let container = block_container.node;
+        // OPTIMIZATION: Most containers are laid out once and never again, so a container keeps no records until it is
+        //               laid out a second time: the first layout of a document keeps none.
+        if !pass.has_committed_fragment_link(container) {
+            return None;
+        }
+        let container_facts = self.facts(container);
+        if self.run.fragmentainer.is_some()
+            || self.run.fragments.is_none()
+            || self.run.collects_devtools_layout_data()
+            || pass.lays_out_with_position_option()
+            || self.is_line_clamp_container
+            || self.max_lines.get().is_some()
+            || self.laying_out_invisible_line_clamp_content.get()
+            || container_facts.is_fieldset_box()
+            || container_facts.is_table_wrapper()
+        {
+            return None;
+        }
+        // NB: A child of a table cell, or of an anonymous box in one, may take the cell's specified height as its
+        //     percentage basis (see `adjust_table_cell_child_input`), which the inputs do not hold.
+        let mut cell = container;
+        while !cell.is_invalid() && self.facts(cell).is_anonymous() && !self.facts(cell).is_table_cell() {
+            cell = self.containing_block(cell);
+        }
+        if !cell.is_invalid() && self.facts(cell).is_table_cell() {
+            return None;
+        }
+        let style = self.style(container);
+        Some(ShiftRecordsOfWalk {
+            records: store.take_shift_records(in_flow_block_cache::ContainerInputs {
+                container,
+                child_input: child_input.clone(),
+                lays_out_content_against_its_own_block_size: root_lays_out_content_against_its_own_block_size(
+                    &self.sizing(),
+                    container,
+                ),
+                containing_block_inline_size: block_container.cells.content_inline_size,
+                percentage_block_insets_have_definite_basis: block_container
+                    .percentage_block_insets_have_definite_basis,
+                containing_block_is_right_to_left: style.direction() == direction::RTL,
+                containing_text_align: style.text_align(),
+                containing_justify_items: (style.justify_items(), style.justify_items_overflow()),
+                frame: pass.frame,
+                run_root: self.run.box_,
+                treat_block_axis_percentage_insets_as_auto_beyond_root: self
+                    .run
+                    .treat_block_axis_percentage_insets_as_auto_beyond_root,
+                initial_containing_block_size: (
+                    pass.initial_containing_block_inline_size,
+                    pass.initial_containing_block_block_size,
+                ),
+                document_in_quirks_mode: pass.document_in_quirks_mode,
+                document_in_limited_quirks_mode: pass.document_in_limited_quirks_mode,
+            }),
+            next: 0,
+            unread: 0,
+            last_shape: None,
+        })
+    }
+
+    /// Where moving `child`, a box of the flow of `block_container`, by its shift record `record` puts it, if the
+    /// record still stands: nothing in the child's subtree changed, its container hands it the inputs it handed it when
+    /// the record was made, no float is in the flow, the same margins and outside marker line enter it, and the box
+    /// still shows the subtree it committed. Laying the child out then gives the same fragment, moved along the block
+    /// axis by as much as the flow position before it moved.
+    fn shift_of_clean_child(
+        &self,
+        child: Node,
+        block_container: Node,
+        records: &in_flow_block_cache::ContainerShiftRecords,
+        record: usize,
+        containing_block_position_in_root: FfiCssPixelPoint,
+    ) -> Option<ShiftOfCleanChild> {
+        if !self.floats.borrow().is_empty() {
+            return None;
+        }
+        {
+            let laid_out_ahead = self.in_flow_children_laid_out_ahead.borrow();
+            if !laid_out_ahead.is_empty() && laid_out_ahead.contains_key(&child.slot_index()) {
+                return None;
+            }
+        }
+        let pass = &self.run.pass;
+        if pass.arena().node_needs_layout_update(child) {
+            return None;
+        }
+        let margin_state = self.margin_state();
+        if margin_state.has_open_top_margin_group() {
+            return None;
+        }
+        let record = &records.records[record];
+        let shape = &records.shapes[usize::from(record.shape)];
+        if record.validity() != fc_run_cache::run_root_validity(pass, child)
+            || shape.outside_marker_line_entering != self.outside_marker_line.get()
+            || shape.margins_entering != *margin_state
+        {
+            return None;
+        }
+        // NB: Placing a box lays out the clip path a url() names and notes an anchor, by what its style says now, which
+        //     a change of them need not mark the box for.
+        let facts = self.facts(child);
+        if facts.is_anchor_candidate()
+            || facts
+                .computed_values_view_if_styled()
+                .is_some_and(|style| crate::painting::style_queries::clip_path_is_url(style.mask()))
+        {
+            return None;
+        }
+        if pass
+            .arena()
+            .with_current_committed_fragment(child, |fragment| std::sync::Arc::ptr_eq(fragment, &record.fragment))
+            != Some(true)
+        {
+            return None;
+        }
+        // NB: The record holds no value beyond the limit, so the sums below saturate no more than placing the box does.
+        let block_offset_adjustment = shape
+            .float_read_start_from_link
+            .map(|_| self.block_offset_adjustment_from_pending_ancestor_block_start_margins(block_container));
+        if !within_shift_record_coordinate_limit(
+            [self.flow_position()].into_iter().chain(
+                block_offset_adjustment
+                    .map(|adjustment| [containing_block_position_in_root.y, adjustment])
+                    .into_iter()
+                    .flatten(),
+            ),
+        ) {
+            return None;
+        }
+        let link_block_offset = self.flow_position() + shape.link_block_offset_from_flow;
+        let border_box_block_end = link_block_offset + record.border_box_block_end_from_link;
+        let float_reads = FloatReads {
+            block_start_in_root: shape.float_read_start_from_link.zip(block_offset_adjustment).map(
+                |(start, adjustment)| containing_block_position_in_root.y + adjustment + link_block_offset + start,
+            ),
+            before_top_margins_settled: shape.float_read_before_top_margins_settled,
+        };
+        Some(ShiftOfCleanChild {
+            link: fragment_tree::PendingLink::new(
+                record.fragment.clone(),
+                FfiCssPixelPoint {
+                    x: shape.link_inline_offset,
+                    y: link_block_offset,
+                },
+                records.inputs.frame,
+                shape.placement.clone(),
+            ),
+            flow_after: border_box_block_end + shape.flow_after_from_border_box_block_end,
+            margins_leaving: shape.margins_leaving.clone(),
+            outside_marker_line_leaving: shape.outside_marker_line_leaving,
+            float_reads,
+            fold: in_flow_block_cache::ShiftedFold {
+                border_box_block_end,
+                margin_bottom: shape.margin_bottom,
+                collapses_through: shape.collapses_through,
+                gives_container_baselines: shape.gives_container_baselines,
+                baselines_in_containing_block: DerivedBaselines {
+                    first: shape
+                        .first_baseline_from_link
+                        .map(|baseline| link_block_offset + baseline),
+                    last: shape
+                        .has_last_baseline
+                        .then(|| link_block_offset + record.last_baseline_from_link),
+                    inline_alignment: shape
+                        .inline_alignment_baseline_from_link
+                        .map(|baseline| link_block_offset + baseline),
+                },
+            },
+        })
+    }
+
+    /// Moves `child`, a clean box of the flow of `block_container`, as `shift` says, and folds it into `summary`.
+    fn shift_clean_child(
+        &self,
+        child: Node,
+        block_container: Node,
+        shift: ShiftOfCleanChild,
+        summary: &mut ChildrenSummary,
+    ) {
+        self.run.pass.layout_trace().shifted_block_level_box(child);
+        self.run
+            .fragments
+            .expect("only a run that builds fragments moves its children by shift records")
+            .attach_shifted_link(&self.run.pass, shift.link);
+        self.block_offset_of_current_block_container.set(Some(shift.flow_after));
+        *self.margin_state_mut() = shift.margins_leaving;
+        self.outside_marker_line.set(shift.outside_marker_line_leaving);
+        self.float_reads
+            .set(self.float_reads.get().including(shift.float_reads));
+        if block_container == self.run.box_ {
+            self.root_flow_children
+                .borrow_mut()
+                .push(Self::root_flow_child_of_shift(child, &shift.fold));
+        }
+        Self::fold_in_shifted_child(summary, &shift.fold);
+    }
+
+    fn root_flow_child_of_shift(child: Node, fold: &in_flow_block_cache::ShiftedFold) -> RootFlowChild {
+        RootFlowChild {
+            node: child,
+            border_box_block_end: fold.border_box_block_end,
+            margin_bottom: fold.margin_bottom,
+            collapses_through: fold.collapses_through,
+            is_invisible_for_line_clamp: false,
+            collapsed_margin_after_clearance: None,
+        }
+    }
+
+    /// Folds a child moved by its shift record into `summary`, as `fold_in_child` folds an in-flow child that is placed,
+    /// shown and has no clearance.
+    fn fold_in_shifted_child(summary: &mut ChildrenSummary, fold: &in_flow_block_cache::ShiftedFold) {
+        if fold.gives_container_baselines {
+            summary
+                .baselines
+                .fold_in_later_child(fold.baselines_in_containing_block);
+        }
+        summary.include_placed_child(fold.border_box_block_end);
+        if !fold.collapses_through {
+            summary.has_child_whose_margins_do_not_collapse_through = true;
+            summary.last_in_flow_child = Some(LastInFlowChild {
+                border_box_block_end: fold.border_box_block_end,
+                margin_bottom: fold.margin_bottom,
+                collapsed_margin_after_clearance: None,
+            });
+        }
+    }
+
+    /// The state of the flow before the next child, where the flow may keep a shift record of the child once it laid it
+    /// out. The reads of floats the child makes are kept apart from those before it from here on.
+    fn flow_before_shiftable_child(&self) -> Option<FlowBeforeShiftableChild> {
+        if !self.floats.borrow().is_empty() || self.margin_state().has_open_top_margin_group() {
+            return None;
+        }
+        self.shiftable_placement.set(None);
+        Some(FlowBeforeShiftableChild {
+            margins: self.margin_state().clone(),
+            outside_marker_line: self.outside_marker_line.get(),
+            flow_position: self.flow_position(),
+            float_reads_before_child: self.float_reads.take(),
+            abspos_containing_block_info_contributions_received: self
+                .abspos_containing_block_info_contributions_received(),
+            host_findings_noted_so_far: self.run.pass.host_findings_noted_so_far(),
+        })
+    }
+
+    /// Keeps a shift record of `child`, which the flow of `block_container` just laid out from the state `before`, in
+    /// place of its record at `record` in `walk` if it had one, where nothing but the flow position and the margins
+    /// before it decided where it went, and its placement handed nothing past it. Otherwise lets go of its record.
+    /// Returns whether it kept a new record.
+    #[expect(clippy::too_many_arguments)]
+    fn keep_shift_record(
+        &self,
+        child: Node,
+        block_container: Node,
+        walk: &mut ShiftRecordsOfWalk,
+        record: Option<usize>,
+        before: FlowBeforeShiftableChild,
+        outcome: Option<&BlockLevelBoxOutcome>,
+        containing_block_position_in_root: FfiCssPixelPoint,
+    ) -> bool {
+        let float_reads_of_child = self.float_reads.get();
+        self.float_reads
+            .set(before.float_reads_before_child.including(float_reads_of_child));
+        let new_record = self.shift_record_of_child(
+            child,
+            block_container,
+            walk,
+            &before,
+            float_reads_of_child,
+            outcome,
+            containing_block_position_in_root,
+        );
+        match new_record {
+            Some(new_record) => {
+                walk.settle(record, Some(new_record));
+                true
+            }
+            None => {
+                self.let_go_of_shift_record_unless_it_stands(child, block_container, walk, record);
+                false
+            }
+        }
+    }
+
+    /// Lets go of the shift record at `record` in `walk` of `child`, which the flow of `block_container` just laid out
+    /// without keeping a new record, unless the child still shows the fragment the record places. Such a record stays
+    /// true, and moves the child again once the flow before it is as it was when the record was made.
+    fn let_go_of_shift_record_unless_it_stands(
+        &self,
+        child: Node,
+        block_container: Node,
+        walk: &mut ShiftRecordsOfWalk,
+        record: Option<usize>,
+    ) {
+        let Some(index) = record else {
+            return;
+        };
+        let fragment = &walk.records.records[index].fragment;
+        if !self
+            .run
+            .fragments
+            .is_some_and(|fragments| fragments.last_link_attached_for_places(child, block_container, fragment))
+        {
+            walk.settle(record, None);
+        }
+    }
+
+    /// The shift record of `child`, which the flow of `block_container` just laid out from the state `before`, with
+    /// its shape among those of `walk`, where the child may move by one.
+    #[expect(clippy::too_many_arguments)]
+    fn shift_record_of_child(
+        &self,
+        child: Node,
+        block_container: Node,
+        walk: &mut ShiftRecordsOfWalk,
+        before: &FlowBeforeShiftableChild,
+        float_reads_of_child: FloatReads,
+        outcome: Option<&BlockLevelBoxOutcome>,
+        containing_block_position_in_root: FfiCssPixelPoint,
+    ) -> Option<in_flow_block_cache::ShiftRecord> {
+        let outcome = outcome?;
+        if self.shiftable_placement.take() != Some(child)
+            || !self.floats.borrow().is_empty()
+            || !outcome.is_placed
+            || outcome.is_invisible_for_line_clamp
+            || outcome.collapsed_margin_after_clearance.is_some()
+            || outcome.broken_inside.is_some()
+            || outcome.deferred_legend.is_some()
+            || self.abspos_containing_block_info_contributions_received()
+                != before.abspos_containing_block_info_contributions_received
+            || self.run.pass.host_findings_noted_so_far() != before.host_findings_noted_so_far
+        {
+            return None;
+        }
+        let facts = self.facts(child);
+        if facts.is_floating_or_absolutely_positioned() || facts.is_list_item_marker_box() {
+            return None;
+        }
+        // NB: Clearance reads the floats from where the box goes, and percentage block insets and anchor insets are
+        //     resolved against what its position decides.
+        let style = self.style(child);
+        if style.clear() != clear::NONE
+            || [
+                style.inset_top(),
+                style.inset_right(),
+                style.inset_bottom(),
+                style.inset_left(),
+            ]
+            .into_iter()
+            .any(|inset| inset.contains_anchor_function())
+            || (style.position() == positioning::RELATIVE
+                && (style.inset_top().contains_percentage() || style.inset_bottom().contains_percentage()))
+        {
+            return None;
+        }
+        let pass = &self.run.pass;
+        let link = self
+            .run
+            .fragments
+            .and_then(|fragments| fragments.last_link_attached_for(child, block_container))?;
+        // NB: The builder works out the size of the containing block of a moved link as it attaches it.
+        if link.knows_containing_block_size() {
+            return None;
+        }
+        debug_assert!(link.frame() == walk.records.inputs.frame);
+        let link_offset = link.offset_in_frame();
+        let from_link = |position: CssPixels| position - link_offset.y;
+        let border_box_block_end = outcome.border_box_block_end();
+        let baselines = outcome.baselines_in_containing_block;
+        let placement = link.placement();
+        let (margins, insets) = (placement.margins(), placement.insets());
+        let block_offset_adjustment = float_reads_of_child
+            .block_start_in_root
+            .map(|_| self.block_offset_adjustment_from_pending_ancestor_block_start_margins(block_container));
+        let float_read_start_in_container = float_reads_of_child
+            .block_start_in_root
+            .zip(block_offset_adjustment)
+            .map(|(start, adjustment)| start - containing_block_position_in_root.y - adjustment);
+        if !within_shift_record_coordinate_limit(
+            [
+                before.flow_position,
+                self.flow_position(),
+                link_offset.y,
+                border_box_block_end,
+                outcome.margin_bottom(),
+                margins.top,
+                margins.right,
+                margins.bottom,
+                margins.left,
+                insets.top,
+                insets.right,
+                insets.bottom,
+                insets.left,
+            ]
+            .into_iter()
+            .chain(
+                [baselines.first, baselines.last, baselines.inline_alignment]
+                    .into_iter()
+                    .flatten(),
+            )
+            .chain(float_read_start_in_container)
+            .chain(
+                block_offset_adjustment
+                    .map(|adjustment| [containing_block_position_in_root.y, adjustment])
+                    .into_iter()
+                    .flatten(),
+            )
+            .chain(before.margins.margin_values())
+            .chain(self.margin_state().margin_values()),
+        ) {
+            return None;
+        }
+        let shape = walk.index_of_shape(in_flow_block_cache::ShiftShape {
+            margins_entering: before.margins.clone(),
+            outside_marker_line_entering: before.outside_marker_line,
+            margins_leaving: self.margin_state().clone(),
+            outside_marker_line_leaving: self.outside_marker_line.get(),
+            placement: link.placement().clone(),
+            link_inline_offset: link_offset.x,
+            link_block_offset_from_flow: link_offset.y - before.flow_position,
+            flow_after_from_border_box_block_end: self.flow_position() - border_box_block_end,
+            margin_bottom: outcome.margin_bottom(),
+            collapses_through: outcome.collapses_through,
+            gives_container_baselines: formatting_context::child_gives_container_baselines(
+                pass,
+                block_container,
+                child,
+            ),
+            first_baseline_from_link: baselines.first.map(from_link),
+            inline_alignment_baseline_from_link: baselines.inline_alignment.map(from_link),
+            has_last_baseline: baselines.last.is_some(),
+            float_read_start_from_link: float_read_start_in_container.map(from_link),
+            float_read_before_top_margins_settled: float_reads_of_child.before_top_margins_settled,
+        })?;
+        let validity = fc_run_cache::run_root_validity(pass, child);
+        Some(in_flow_block_cache::ShiftRecord {
+            fragment: link.fragment().clone(),
+            slot: child.slot_index(),
+            fragment_cache_epoch: validity.fragment_cache_epoch,
+            border_box_block_end_from_link: from_link(border_box_block_end),
+            last_baseline_from_link: baselines.last.map(from_link).unwrap_or_default(),
+            slot_generation: validity.slot_generation,
+            shape,
+        })
+    }
+
+    /// Checks that laying out and placing `child`, a box of the flow of `block_container`, did what `shift` predicted:
+    /// that it attached the same link, left the flow in the same state and folded the same into `summary`, which held
+    /// `folded_before` before the child, with the flow's reads of floats at `float_reads_before`, and that it kept a
+    /// shift record again where `kept_record` says so, as it reads and reports nothing a shift leaves out.
+    #[expect(clippy::too_many_arguments)]
+    fn check_shift_of_clean_child(
+        &self,
+        child: Node,
+        block_container: Node,
+        shift: ShiftOfCleanChild,
+        folded_before: FoldedChildFacts,
+        float_reads_before: FloatReads,
+        summary: &ChildrenSummary,
+        kept_record: bool,
+    ) {
+        // NB: Laying the child out may report what a shift does not, such as a percentage block size dependency, or
+        //     hand something past it. Then it keeps no record, and the shift would have lost that.
+        assert!(
+            kept_record,
+            "the shift of {child:?} leaves out what placing it reads or reports"
+        );
+        let attached = self
+            .run
+            .fragments
+            .and_then(|fragments| fragments.last_link_attached_for(child, block_container));
+        assert!(
+            attached.is_some_and(|attached| attached.places_same_as(&shift.link)),
+            "the shift of {child:?} attaches another link than placing it does"
+        );
+        assert_eq!(
+            self.flow_position(),
+            shift.flow_after,
+            "the shift of {child:?} moves the flow elsewhere than placing it does"
+        );
+        assert_eq!(
+            *self.margin_state(),
+            shift.margins_leaving,
+            "the shift of {child:?} leaves other margins than placing it does"
+        );
+        assert_eq!(
+            self.outside_marker_line.get(),
+            shift.outside_marker_line_leaving,
+            "the shift of {child:?} leaves another outside marker line than placing it does"
+        );
+        let float_reads = self.float_reads.get();
+        let expected_float_reads = float_reads_before.including(shift.float_reads);
+        assert!(
+            float_reads.block_start_in_root == expected_float_reads.block_start_in_root
+                && float_reads.before_top_margins_settled == expected_float_reads.before_top_margins_settled,
+            "the shift of {child:?} reads floats elsewhere than placing it does"
+        );
+        let mut expected = ChildrenSummary {
+            baselines: folded_before.baselines,
+            block_end_of_placed_children: folded_before.block_end_of_placed_children,
+            has_child_whose_margins_do_not_collapse_through: folded_before
+                .has_child_whose_margins_do_not_collapse_through,
+            last_in_flow_child: folded_before.last_in_flow_child.map(
+                |(border_box_block_end, margin_bottom, collapsed_margin_after_clearance)| LastInFlowChild {
+                    border_box_block_end,
+                    margin_bottom,
+                    collapsed_margin_after_clearance,
+                },
+            ),
+            ..ChildrenSummary::default()
+        };
+        Self::fold_in_shifted_child(&mut expected, &shift.fold);
+        assert_eq!(
+            FoldedChildFacts::of(summary),
+            FoldedChildFacts::of(&expected),
+            "the shift of {child:?} folds another child into its container than placing it does"
+        );
+        if block_container == self.run.box_ {
+            let expected = Self::root_flow_child_of_shift(child, &shift.fold);
+            let root_flow_children = self.root_flow_children.borrow();
+            let laid_out = root_flow_children
+                .last()
+                .expect("a placed child of the root is a root flow child");
+            assert!(
+                laid_out.node == expected.node
+                    && laid_out.border_box_block_end == expected.border_box_block_end
+                    && laid_out.margin_bottom == expected.margin_bottom
+                    && laid_out.collapses_through == expected.collapses_through
+                    && !laid_out.is_invisible_for_line_clamp
+                    && laid_out.collapsed_margin_after_clearance.is_none(),
+                "the shift of {child:?} hands the root another flow child than placing it does"
+            );
+        }
+    }
+
     fn layout_block_level_children(
         &self,
         run: &FormattingContextRun<'pass>,
@@ -6710,6 +7489,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             "table wrappers are laid out by layout_table_wrapper_children"
         );
         let child_input = self.child_layout_input(block_container, input, available_space_for_children);
+        let mut shift_records = self.take_shift_records_for_walk(&block_container, &child_input);
         let saved = self
             .block_offset_of_current_block_container
             .replace(Some(CssPixels::default()));
@@ -6768,6 +7548,35 @@ impl<'pass> BlockFormattingContext<'pass> {
                     FragmentationStep::LayOut => {}
                 }
             }
+            let mut shift_to_check = None;
+            let mut flow_before_shiftable_child = None;
+            let mut record_of_child = None;
+            if let Some(walk) = shift_records.as_mut() {
+                let arena = self.run.pass.arena();
+                record_of_child = walk.find(child, |node| {
+                    arena.slot_is_live(node) && self.run.pass.parent(node) == block_container.node
+                });
+                if let Some(record) = record_of_child
+                    && let Some(shift) = self.shift_of_clean_child(
+                        child,
+                        block_container.node,
+                        &walk.records,
+                        record,
+                        containing_block_position_in_root,
+                    )
+                {
+                    if !self.verifies_shifts() {
+                        self.shift_clean_child(child, block_container.node, shift, &mut summary);
+                        continue;
+                    }
+                    shift_to_check = Some((shift, FoldedChildFacts::of(&summary), self.float_reads.get()));
+                }
+                // OPTIMIZATION: A child laid out for the first time gets no record, as most new boxes are laid out once
+                //               or replaced before a sibling of theirs changes.
+                if self.run.pass.has_committed_fragment_link(child) {
+                    flow_before_shiftable_child = self.flow_before_shiftable_child();
+                }
+            }
             // NB: Children reached while a float hangs below the flow or a marker waits for its line would be laid out
             //     again, so they go one by one until neither holds.
             if lays_out_children_ahead
@@ -6790,6 +7599,11 @@ impl<'pass> BlockFormattingContext<'pass> {
             if invisible {
                 self.laying_out_invisible_line_clamp_content.set(true);
             }
+            // NB: A shift that is checked by laying the child out traces as the shift would, so that a trace reads the
+            //     same where shifts are checked.
+            let trace_lines_before_checked_shift = shift_to_check
+                .as_ref()
+                .and_then(|_| self.run.pass.layout_trace().line_count());
             let outcome = self.layout_block_level_box(
                 run,
                 child,
@@ -6798,10 +7612,41 @@ impl<'pass> BlockFormattingContext<'pass> {
                 containing_block_position_in_root,
                 None,
             );
+            if let Some(line_count) = trace_lines_before_checked_shift {
+                self.run.pass.layout_trace().forget_lines_since(line_count);
+                self.run.pass.layout_trace().shifted_block_level_box(child);
+            }
             if invisible {
                 self.laying_out_invisible_line_clamp_content.set(false);
             }
             self.fold_in_child(&mut summary, block_container.node, child, outcome.as_ref());
+            let kept_record = match (shift_records.as_mut(), flow_before_shiftable_child) {
+                (Some(walk), Some(before)) => self.keep_shift_record(
+                    child,
+                    block_container.node,
+                    walk,
+                    record_of_child,
+                    before,
+                    outcome.as_ref(),
+                    containing_block_position_in_root,
+                ),
+                (Some(walk), None) => {
+                    self.let_go_of_shift_record_unless_it_stands(child, block_container.node, walk, record_of_child);
+                    false
+                }
+                (None, _) => false,
+            };
+            if let Some((shift, folded_before, float_reads_before)) = shift_to_check {
+                self.check_shift_of_clean_child(
+                    child,
+                    block_container.node,
+                    shift,
+                    folded_before,
+                    float_reads_before,
+                    &summary,
+                    kept_record,
+                );
+            }
             if fragmentainer.is_some()
                 && self.facts(child).is_floating()
                 && outcome.as_ref().is_some_and(|outcome| !outcome.is_placed)
@@ -6843,6 +7688,11 @@ impl<'pass> BlockFormattingContext<'pass> {
             } else {
                 state.container_stop_token = Some(token);
             }
+        }
+        if let Some(walk) = shift_records
+            && let Some(store) = self.run.pass.in_flow_block_cache_store()
+        {
+            store.put_back_shift_records(walk.finish());
         }
         self.block_offset_of_current_block_container.set(saved);
         summary.fragmentainer_stop_token = fragmentation_state.and_then(|state| state.container_stop_token);

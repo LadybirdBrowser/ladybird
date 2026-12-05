@@ -251,6 +251,20 @@ impl LayoutNodeArena {
         self.stamp_paint_ancestors_as_changed_below(row);
     }
 
+    /// Notes that `row` only moved: it keeps its fragment, how its link places it and its visual contexts, so what it
+    /// paints and its own ink overflow, relative to itself, stay. The scopes that hold it find it moved by its
+    /// placement once the walk reaches them, which the stamps on its paint ancestors send it to, and its containing
+    /// block gathers its ink overflow again. Many rows that moved in one parent stamp it once. What a point hits moves
+    /// with the row, as for any change of place.
+    pub(crate) fn note_paint_move_of_row(&mut self, row: NodeSlotId) {
+        if !self.paintable_row_is_populated(row) {
+            return;
+        }
+        self.note_hit_test_items_changed();
+        self.request_containing_block_ink_overflow_recalculation(row);
+        self.stamp_paint_ancestors_as_changed_below(row);
+    }
+
     // Producers that read what is below them, such as an SVG root or a snap container's scroll metadata, learn of a
     // change below them from this stamp. The walk stops at the first ancestor stamped so in this generation.
     fn stamp_paint_ancestors_as_changed_below(&mut self, row: NodeSlotId) {

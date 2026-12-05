@@ -1,0 +1,48 @@
+moved: growing the first box: shifted [#b2.b #b3.b], matches a full rebuild
+moved: shrinking the first box to nothing: shifted [#b3.b], matches a full rebuild
+moved: removing the first box: shifted [#b3.b], matches a full rebuild
+moved: a change that keeps the height: shifted [#b2.b], matches a full rebuild
+moved: a changed margin before the next box: shifted [#b3.b], matches a full rebuild
+moved: an empty box that margins collapse through: shifted [#e #b3.b], matches a full rebuild
+moved: negative margins: shifted [#b2.b #b3.b #b4.b], matches a full rebuild
+moved: a float before the changed box: shifted [], matches a full rebuild
+moved: a float after the moved boxes: shifted [#b2.b], matches a full rebuild
+moved: a box with clearance: shifted [#b3.b], matches a full rebuild
+moved: a percentage height: shifted [#b3.b], matches a full rebuild
+moved: a relatively positioned box: shifted [#r.b #b3.b], matches a full rebuild
+moved: a percentage block inset: shifted [#b3.b], matches a full rebuild
+moved: an abspos box after the changed box: shifted [#b3.b], matches a full rebuild
+moved: an abspos box held by the moved box: shifted [#h.b #b3.b], matches a full rebuild
+moved: an abspos box positioned by the container: shifted [#b3.b], matches a full rebuild
+moved: a new first list item: shifted [ListItemBox<LI>], matches a full rebuild
+moved: a new first ordered list item: shifted [], matches a full rebuild
+moved: a list item whose first box gets a line: shifted [#b3.b], matches a full rebuild
+moved: anonymous boxes around text: shifted [BlockContainer(anonymous) #b3.b], matches a full rebuild
+moved: a vertical-rl container: shifted [], matches a full rebuild
+moved: a right-to-left container: shifted [#b2.b #b3.b], matches a full rebuild
+moved: a table between the boxes: shifted [TableWrapper(anonymous) #b3.b], matches a full rebuild
+moved: a multi-column container: shifted [], matches a full rebuild
+moved: a box with a formatting context of its own and a float in it: shifted [#f #b3.b], matches a full rebuild
+moved: margins that stop collapsing through a box: shifted [], matches a full rebuild
+moved: a container that gets narrower: shifted [], matches a full rebuild
+moved: a container whose text-align changes: shifted [], matches a full rebuild
+moved: a sticky box: shifted [#s.b #b3.b], matches a full rebuild
+moved: a change deep inside a sibling: shifted [#y.b #z.b #b3.b], matches a full rebuild
+moved: two changes in one layout: shifted [#b2.b #b4.b], matches a full rebuild
+moved: a scrolled scroll container: shifted [#sc #b3.b], scrollTop 30, matches a full rebuild
+moved: an anchor: shifted [#b4.b], matches a full rebuild
+moved: a table cell with a percentage height inside: shifted [], matches a full rebuild
+moved: a line-clamp container: shifted [], matches a full rebuild
+moved: a clip-path that starts naming an SVG clip path: shifted [#b3.b BlockContainer(anonymous)], matches a full rebuild
+moved: a box that becomes an anchor: shifted [#b4.b], matches a full rebuild
+moved: a changed relative offset: shifted [#b3.b], matches a full rebuild
+moved: a moved box removed as its container narrows: shifted [], matches a full rebuild
+moved: three boxes removed between moved boxes: shifted [#b5.b #b6.b], matches a full rebuild
+moved: a box inserted between moved boxes: shifted [#b2.b #b3.b], matches a full rebuild
+moved: a moved box that goes to the end: shifted [#b3.b #b4.b], matches a full rebuild
+moved: moved boxes that differ in margins, heights and lines: shifted [#m1 #m2 #m3 #m4 #m5], matches a full rebuild
+moved: a container whose align-content changes: shifted [], b3 top 55, matches a full rebuild
+moved: a container that gets block-end padding, with a stretched box: shifted [], s height 90, matches a full rebuild
+moved: a box with a margin and a relative offset that moves near the largest coordinate: shifted [], r top 33554402, matches a full rebuild
+moved: a box whose block end reaches the largest coordinate, moved back: shifted [], b5 top 33554350, matches a full rebuild
+moved: reads after each write: 31 33 35 37 39

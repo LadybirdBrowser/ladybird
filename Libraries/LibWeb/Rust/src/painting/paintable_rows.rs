@@ -690,6 +690,21 @@ impl PaintableRowStore {
         slot.geometry_is_current = geometry_epoch.is_some();
     }
 
+    /// Moves the committed link of the slot to `offset`, keeping all else it holds.
+    pub(crate) fn move_committed_fragment_link(
+        &mut self,
+        layout_slot_index: u32,
+        layout_slot_generation: u8,
+        offset: crate::layout::FfiCssPixelPoint,
+    ) {
+        let slot = self
+            .committed_fragment_links
+            .row_in_place(layout_slot_index as usize)
+            .expect("a moved link has a slot");
+        debug_assert_eq!(slot.layout_slot_generation, layout_slot_generation);
+        slot.link.as_mut().expect("a moved slot holds a link").offset = offset;
+    }
+
     pub(crate) fn replace_committed_fragment_link_keeping_its_geometry_epoch(
         &mut self,
         layout_slot_index: u32,

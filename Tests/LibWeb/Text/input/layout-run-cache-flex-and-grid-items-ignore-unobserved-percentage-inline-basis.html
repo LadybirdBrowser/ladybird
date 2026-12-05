@@ -29,7 +29,7 @@
                             Box<DIV>#gridInFlex.grid-item/grid REUSE SUBTREE
                             Box<DIV>#paddedFlexInFlex.flex-item.padded/flex RUN (cache=miss)
                               BlockContainer<DIV>#paddedFlexInFlexHalf.half/block REUSE SUBTREE
-                          Box<DIV>#grid/grid REUSE SUBTREE
+                          Box<DIV>#grid SHIFT
                 `,
                 check: equal => {
                     equal(flexInFlexHalf.getBoundingClientRect().width, 20, "flex item child width");

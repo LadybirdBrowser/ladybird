@@ -44,17 +44,17 @@ layoutTest({
                 layout FULL
                   @viewport/block RUN (cache=bypass)
                     BlockContainer<HTML>/block RUN (cache=miss)
-                      BlockContainer<DIV>#target/block REUSE SUBTREE
+                      BlockContainer<DIV>#target SHIFT
                     BlockContainer<DIV>#boundary/block REUSE SUBTREE
                 layout FULL
                   @viewport/block RUN (cache=bypass)
                     BlockContainer<HTML>/block RUN (cache=miss)
-                      BlockContainer<DIV>#target/block REUSE SUBTREE
+                      BlockContainer<DIV>#target SHIFT
                     BlockContainer<DIV>#boundary/block REUSE SUBTREE
                 layout FULL
                   @viewport/block RUN (cache=bypass)
                     BlockContainer<HTML>/block RUN (cache=miss)
-                      BlockContainer<DIV>#target/block REUSE SUBTREE
+                      BlockContainer<DIV>#target SHIFT
                     BlockContainer<DIV>#boundary/block REUSE SUBTREE
             `,
             check: equal => {
