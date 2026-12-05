@@ -43,7 +43,6 @@ impl SVGAnimatedLength {
 /// `element` must be a live SVGElement.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_svg_animated_length_create(
-    vm: &Vm,
     element: *mut c_void,
     reflected_attribute: Utf16String,
     directionality: Directionality,
@@ -51,6 +50,7 @@ pub unsafe extern "C" fn web_rust_svg_animated_length_create(
     default_unit: u8,
     default_value: f64,
 ) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     // SAFETY: The caller passes a live element.
     let element = unsafe { CppElement::from_raw(element) };
     let reflected_attribute = Utf16FlyString::from_utf16_string(&reflected_attribute);

@@ -35,7 +35,8 @@ impl SVGAnimatedRect {
 
 /// A new SVGAnimatedRect whose baseVal and animVal are empty rectangles at the origin.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_svg_animated_rect_create(vm: &Vm) -> *mut c_void {
+pub extern "C" fn web_rust_svg_animated_rect_create() -> *mut c_void {
+    let vm = Vm::of_this_thread();
     let base_val = allocate(vm, |_| DOMRect::new(0.0, 0.0, 0.0, 0.0));
     let anim_val = allocate(vm, |_| DOMRect::new(0.0, 0.0, 0.0, 0.0));
     cell_into_abi(allocate(vm, |_| SVGAnimatedRect { base_val, anim_val }))

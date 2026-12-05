@@ -123,11 +123,11 @@ impl SVGAnimatedString {
 /// `element` must be a live SVGElement.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_svg_animated_string_create(
-    vm: &Vm,
     element: *mut c_void,
     reflected_attribute: Utf16String,
     reflects_xlink_href: bool,
 ) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     // SAFETY: The caller passes a live element.
     let element = unsafe { CppElement::from_raw(element) };
     cell_into_abi(allocate(vm, |_| SVGAnimatedString {

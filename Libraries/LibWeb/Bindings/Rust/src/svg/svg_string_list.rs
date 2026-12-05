@@ -151,7 +151,8 @@ impl SVGStringList {
 
 /// https://svgwg.org/svg2-draft/types.html#SynchronizingReflectedValues
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_svg_string_list_synchronize(vm: &Vm, list: &InterfaceCell) {
+pub extern "C" fn web_rust_svg_string_list_synchronize(list: &InterfaceCell) {
+    let vm = list.vm();
     list.implementation::<SVGStringList>().synchronize(vm);
 }
 

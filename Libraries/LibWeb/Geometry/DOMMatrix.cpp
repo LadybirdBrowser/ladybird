@@ -5,8 +5,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/Geometry/DOMMatrix.h>
 
 namespace Web::Geometry {
@@ -14,7 +12,7 @@ namespace Web::Geometry {
 extern "C" {
 
 // Defined in Bindings/Rust/src/geometry/exports.rs.
-void* web_dom_matrix_create(JSVM*, Array<double, 16> const* elements, bool is_2d);
+void* web_dom_matrix_create(Array<double, 16> const* elements, bool is_2d);
 }
 
 GC::Ref<DOMMatrix> DOMMatrix::create()
@@ -30,7 +28,7 @@ GC::Ref<DOMMatrix> DOMMatrix::create(Gfx::DoubleMatrix4x4 const& matrix, bool is
         for (size_t column = 0; column < 4; ++column)
             elements[(column * 4) + row] = matrix[row, column];
     }
-    return GC::Ref { *static_cast<DOMMatrix*>(web_dom_matrix_create(JS::HostABI::vm_to_abi(JS::VM::the()), &elements, is_2d)) };
+    return GC::Ref { *static_cast<DOMMatrix*>(web_dom_matrix_create(&elements, is_2d)) };
 }
 
 GC::Ref<DOMMatrix> DOMMatrix::create(Gfx::FloatMatrix4x4 const& matrix)

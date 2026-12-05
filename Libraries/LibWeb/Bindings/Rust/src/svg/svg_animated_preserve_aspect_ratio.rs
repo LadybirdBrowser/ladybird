@@ -42,10 +42,8 @@ impl SVGAnimatedPreserveAspectRatio {
 ///
 /// `element` must be a live SVGElement.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_svg_animated_preserve_aspect_ratio_create(
-    vm: &Vm,
-    element: *mut c_void,
-) -> *mut c_void {
+pub unsafe extern "C" fn web_rust_svg_animated_preserve_aspect_ratio_create(element: *mut c_void) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     // SAFETY: The caller passes a live element.
     let element = unsafe { CppElement::from_raw(element) };
 

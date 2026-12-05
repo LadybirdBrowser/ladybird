@@ -133,7 +133,6 @@ impl SVGAnimatedEnumeration {
 /// `element` must be a live SVGElement, and `keywords` a static C++ table of `keyword_count` keywords.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_svg_animated_enumeration_create(
-    vm: &Vm,
     element: *mut c_void,
     reflected_attribute: Utf16String,
     keywords: *const Keyword,
@@ -141,6 +140,7 @@ pub unsafe extern "C" fn web_rust_svg_animated_enumeration_create(
     initial_value: u16,
     reflects_orient_type: bool,
 ) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     // SAFETY: The caller passes a live element.
     let element = unsafe { CppElement::from_raw(element) };
     // SAFETY: The caller passes a static table of that many keywords.

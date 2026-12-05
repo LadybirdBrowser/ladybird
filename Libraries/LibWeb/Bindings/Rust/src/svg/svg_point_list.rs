@@ -110,6 +110,7 @@ impl SVGPointList {
 
 /// https://svgwg.org/svg2-draft/types.html#SynchronizingReflectedValues
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_svg_point_list_synchronize(vm: &Vm, list: &InterfaceCell) {
+pub extern "C" fn web_rust_svg_point_list_synchronize(list: &InterfaceCell) {
+    let vm = list.vm();
     SVGPointList::synchronize(&list.object::<SVGPointList>(), vm);
 }

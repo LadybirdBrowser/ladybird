@@ -164,7 +164,6 @@ impl SVGAnimatedNumber {
 /// `element` must be a live SVGElement.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_svg_animated_number_create(
-    vm: &Vm,
     element: *mut c_void,
     reflected_attribute: Utf16String,
     initial_value: f32,
@@ -172,6 +171,7 @@ pub unsafe extern "C" fn web_rust_svg_animated_number_create(
     value_represented: ValueRepresented,
     accepts_percentage: bool,
 ) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     // SAFETY: The caller passes a live element.
     let element = unsafe { CppElement::from_raw(element) };
     cell_into_abi(allocate(vm, |_| SVGAnimatedNumber {

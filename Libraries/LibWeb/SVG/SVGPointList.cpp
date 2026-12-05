@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/SVG/AttributeNames.h>
 #include <LibWeb/SVG/SVGPointList.h>
 #include <LibWeb/SVG/SVGPolygonElement.h>
@@ -14,12 +13,12 @@ namespace Web::SVG {
 
 extern "C" {
 // Defined in Bindings/Rust/src/svg/svg_point_list.rs.
-void web_rust_svg_point_list_synchronize(JSVM*, SVGPointList*);
+void web_rust_svg_point_list_synchronize(SVGPointList*);
 }
 
 void SVGPointList::synchronize()
 {
-    web_rust_svg_point_list_synchronize(JS::HostABI::vm_to_abi(JS::VM::the()), this);
+    web_rust_svg_point_list_synchronize(this);
 }
 
 // The elements that have the members of SVGAnimatedPoints, as svg_animated_points.rs numbers them.
