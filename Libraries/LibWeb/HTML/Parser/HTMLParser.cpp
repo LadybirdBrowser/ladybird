@@ -1722,7 +1722,11 @@ public:
                         auto value = with_code_units(attribute.value_start, attribute.value_length, [&](auto code_units) {
                             return recent_long_strings.find_or_make(code_units, [&] { return utf16_string_from_span(code_units, is_ascii); });
                         });
-                        element->append_attribute(qualified_attribute_name(attribute), move(value));
+                        // OPTIMIZATION: The element is new and has no parent yet, and no script runs until it is
+                        //               inserted, so the steps for the change that can do nothing for it are left
+                        //               out. The name is held here for the call.
+                        auto name = qualified_attribute_name(attribute);
+                        DOM::RustFFI::rust_dom_append_an_attribute_to_new_element(element.ptr(), const_cast<DOM::QualifiedName::Impl*>(name.identity()), move(value).into_raw());
                     }
                     if (input_element)
                         input_element->set_parser_is_appending_attributes(HTMLInputElement::ParserIsAppendingAttributes::No);
