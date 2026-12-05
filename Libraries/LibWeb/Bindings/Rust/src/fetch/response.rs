@@ -239,7 +239,7 @@ impl Response {
 
         // 1. Let bytes the result of running serialize a JavaScript value to JSON bytes on data.
         // 2. Let body be the result of extracting bytes.
-        let body = extract_json_body(cx.realm(), data)?;
+        let body = extract_json_body(vm, cx.realm(), data)?;
 
         // 3. Let responseObject be the result of creating a Response object, given a new response, "response", and
         //    the current realm.

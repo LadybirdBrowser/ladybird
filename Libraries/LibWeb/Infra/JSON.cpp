@@ -55,17 +55,6 @@ WebIDL::ExceptionOr<String> serialize_javascript_value_to_json_string(JS::Realm&
     return result.as_string().utf16_string_view().to_utf8_but_should_be_ported_to_utf16();
 }
 
-// https://infra.spec.whatwg.org/#serialize-a-javascript-value-to-json-bytes
-WebIDL::ExceptionOr<ByteBuffer> serialize_javascript_value_to_json_bytes(JS::Realm& realm, JS::Value value)
-{
-    // 1. Let string be the result of serializing a JavaScript value to a JSON string given value.
-    auto string = TRY(serialize_javascript_value_to_json_string(realm, value));
-
-    // 2. Return the result of running UTF-8 encode on string.
-    // NOTE: LibJS strings are stored as UTF-8.
-    return TRY_OR_THROW_OOM(realm.vm(), ByteBuffer::copy(string.bytes()));
-}
-
 // https://infra.spec.whatwg.org/#convert-an-infra-value-to-a-json-compatible-javascript-value
 [[nodiscard]] static JS::Value convert_an_infra_value_to_a_json_compatible_javascript_value(JS::Realm& realm, JSONTopLevel const& value)
 {

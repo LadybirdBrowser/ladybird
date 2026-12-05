@@ -72,7 +72,7 @@ ALLOWED_REALM_MENTIONS = {
     ),
     "Fetch": (
         15,
-        45,
+        44,
         "Fetch bodies, headers, requests, responses, response views, and controllers still materialize JS values/streams; "
         "a fetch controller keeps the realm that started its fetch, in which its agent runs the rest of a response's "
         "handover; BodyStreamPullSource creates body streams and materializes their pulls and errors on the consumer side, "
@@ -93,7 +93,7 @@ ALLOWED_REALM_MENTIONS = {
         10,
         "the C++ glue of the Rust IndexedDB creates the factory in a global's realm and wraps values in a given realm",
     ),
-    "Infra": (2, 13, "JSON parse/serialization helpers still expose JS values in selected realms"),
+    "Infra": (2, 11, "JSON parse/serialization helpers still expose JS values in selected realms"),
     "Internals": (1, 1, "test-only internals still expose JS-facing helper objects and promises"),
     "PictureInPicture": (2, 2, "the C++ glue of the Rust PictureInPictureEvent creates it in a given realm"),
     "SVG": (2, 3, "the C++ glue of the Rust TimeEvent creates it in a given realm"),
