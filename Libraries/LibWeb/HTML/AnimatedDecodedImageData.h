@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <LibGC/CellAllocator.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 
 namespace Web::HTML {

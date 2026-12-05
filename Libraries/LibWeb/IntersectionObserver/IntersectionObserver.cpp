@@ -6,7 +6,6 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/CSS/Length.h>
 #include <LibWeb/CSS/PercentageOr.h>
 #include <LibWeb/DOM/Document.h>

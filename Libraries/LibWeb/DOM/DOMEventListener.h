@@ -8,8 +8,9 @@
 #pragma once
 
 #include <AK/Utf16FlyString.h>
+#include <LibGC/Cell.h>
+#include <LibGC/CellAllocator.h>
 #include <LibGC/Ptr.h>
-#include <LibJS/Runtime/Object.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Forward.h>
 

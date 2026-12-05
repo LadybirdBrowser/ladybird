@@ -5,7 +5,6 @@
  */
 
 #include <AK/Utf16String.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/StylePropertyMap.h>
 #include <LibWeb/CSS/StylePropertyMapReadOnly.h>

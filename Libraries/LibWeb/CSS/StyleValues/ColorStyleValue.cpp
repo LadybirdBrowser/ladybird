@@ -9,7 +9,6 @@
 
 #include "ColorStyleValue.h"
 #include <LibGfx/ColorConversion.h>
-#include <LibJS/Runtime/AbstractOperations.h>
 #include <LibWeb/CSS/Serialize.h>
 #include <LibWeb/CSS/StyleComputeFFI.h>
 #include <LibWeb/CSS/StyleValues/AngleStyleValue.h>

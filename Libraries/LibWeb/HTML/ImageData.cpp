@@ -7,7 +7,6 @@
 
 #include <LibGfx/Bitmap.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/HTML/ImageData.h>
 #include <LibWebCommon/Bindings/PredefinedColorSpace.h>
 

@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <LibJS/Forward.h>
 #include <LibWeb/CSS/StyleEngineIdentifiers.h>
 #include <LibWeb/DOM/CharacterData.h>
 #include <LibWeb/DOM/Element.h>

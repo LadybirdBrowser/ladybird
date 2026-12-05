@@ -10,7 +10,6 @@
 #include <AK/ByteBuffer.h>
 #include <AK/Vector.h>
 #include <LibIPC/Forward.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/Export.h>
 #include <LibWebCommon/HTML/SerializationRecords.h>
 

@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/Streams/WritableStream.h>
 
 namespace Web::Streams {

@@ -11,7 +11,6 @@
 #include <LibFetch/Fetch/Fetching/RefCountedFlag.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/PromiseCapability.h>
 #include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Bindings/WrapperWorld.h>

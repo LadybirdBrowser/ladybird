@@ -8,7 +8,6 @@
 
 #include <AK/String.h>
 #include <AK/Utf16String.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/Bindings/ShadowRoot.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/DOM/AnchorNameMap.h>

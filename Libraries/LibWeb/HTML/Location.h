@@ -9,7 +9,6 @@
 
 #include <AK/Utf16String.h>
 #include <AK/Variant.h>
-#include <LibJS/Forward.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Forward.h>

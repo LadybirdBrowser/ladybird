@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <LibJS/Forward.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Utils.h>
 #include <LibWeb/HTML/HTMLElement.h>

@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibJS/Forward.h>
 #include <LibWeb/DOM/CharacterData.h>
 #include <LibWeb/Forward.h>
 

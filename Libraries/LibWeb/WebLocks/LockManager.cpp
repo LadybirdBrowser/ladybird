@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/Runtime/Realm.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/WebLocks/LockManager.h>
 

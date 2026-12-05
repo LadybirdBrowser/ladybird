@@ -7,7 +7,6 @@
 
 #include <AK/QuickSort.h>
 #include <LibGC/Heap.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/MutationObserver.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>

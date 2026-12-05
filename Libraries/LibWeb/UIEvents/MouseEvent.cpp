@@ -6,7 +6,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/RustEventTarget.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/HTML/WindowProxy.h>

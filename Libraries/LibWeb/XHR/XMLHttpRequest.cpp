@@ -16,7 +16,6 @@
 #include <LibHTTP/HeaderList.h>
 #include <LibHTTP/Method.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentLoading.h>
