@@ -67,12 +67,12 @@ ALLOWED = {
 # is still checked below, for the threads that share it.
 IN_ONE_LIBRARY = {
     "libjs_rust": (
-        {"libtest_rust", "libweb_bindings_rust", "test_js_runtime", "wasm_utility"},
+        {"libtest_rust", "libweb_bindings_rust", "test_js_runtime", "test_wasm", "wasm_utility"},
         "a dependency of libweb_bindings_rust, whose archive LibWeb's library links, and of the crates of standalone "
         "programs, each of which links one of its own; no process uses two (Libraries/LibJS/CMakeLists.txt)",
     ),
     "libtest_rust": (
-        {"test_js_runtime"},
+        {"test_js_runtime", "test_wasm"},
         "a dependency of the crates of the JavaScript test programs, each of which links one of its own",
     ),
     "libweb_rust": (
@@ -80,7 +80,7 @@ IN_ONE_LIBRARY = {
         "a dependency of libweb_bindings_rust alone, whose archive LibWeb's library links",
     ),
     "libwasm_engine": (
-        {"libwasm_jit", "libweb_bindings_rust", "wasm_utility"},
+        {"libwasm_jit", "libweb_bindings_rust", "test_wasm", "wasm_utility"},
         "a dev-dependency of libwasm_jit, whose tests run compiled code against it, a dependency of "
         "libweb_bindings_rust, whose archive LibWeb's library links, and of the crates of standalone programs, each of "
         "which links one of its own; no process uses two",
