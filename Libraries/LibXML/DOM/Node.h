@@ -51,7 +51,6 @@ struct XML_API Node {
     Text const& as_text() const { return content.get<Text>(); }
 
     bool is_comment() const { return content.has<Comment>(); }
-    Comment const& as_comment() const { return content.get<Comment>(); }
 
     bool is_element() const { return content.has<Element>(); }
     Element const& as_element() const { return content.get<Element>(); }
