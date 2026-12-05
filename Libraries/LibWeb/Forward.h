@@ -798,7 +798,6 @@ struct PreparedNavigation;
 struct PaintConfig;
 struct PolicyContainer;
 struct SourceSnapshotParams;
-struct ToggleTaskTracker;
 
 }
 
