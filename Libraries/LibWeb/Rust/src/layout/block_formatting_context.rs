@@ -246,6 +246,9 @@ struct UnplacedBlockLevelBox {
     laid_out_box_handed_back_by_its_run: Option<LaidOutBox>,
     own_top_margin_group_of_contents: Option<TopMarginGroup>,
     depends_on_percentage_block_size: bool,
+    /// Whether the run of a box with a formatting context of its own found that the box depends on the block size its
+    /// percentages resolve against, which that run reported.
+    run_reported_percentage_block_size_dependency: bool,
     /// The block start of the border box in the flow root, where the box has its position.
     border_box_block_start_in_root: Option<CssPixels>,
     has_unbreakable_lines: bool,
@@ -5219,6 +5222,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         let mut child_handed_back_by_its_run = None;
         let mut laid_out_box_handed_back_by_its_run = None;
         let mut own_top_margin_group_of_contents = None;
+        let mut run_reported_percentage_block_size_dependency = false;
         if has_independent_formatting_context {
             // Margins of elements that establish new formatting contexts do not collapse with their in-flow children
             self.margin_state_mut().reset();
@@ -5247,6 +5251,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 };
             }
             let laid_out_box = LaidOutBox::of_layout(&layout);
+            run_reported_percentage_block_size_dependency = layout.child_depends_on_percentage_block_size();
             child_handed_back_by_its_run = Some(layout.placed_child());
             fragment_arrival_of_child_with_own_formatting_context = layout.into_fragment_arrival(run);
             let table_box = laid_out_box.cells;
@@ -5530,6 +5535,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             laid_out_box_handed_back_by_its_run,
             own_top_margin_group_of_contents,
             depends_on_percentage_block_size,
+            run_reported_percentage_block_size_dependency,
             // OPTIMIZATION: Only a float asks where the box starts (see `Self::a_float_ends_past`), and the answer
             //               takes a walk over the pending margins. Most flows have no float. A float that comes later
             //               finds no answer here, and then counts as one that ends past the box.
@@ -5569,6 +5575,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             laid_out_box_handed_back_by_its_run,
             own_top_margin_group_of_contents,
             depends_on_percentage_block_size,
+            run_reported_percentage_block_size_dependency,
             border_box_block_start_in_root,
             has_unbreakable_lines,
             broken_token_of_box,
@@ -5644,10 +5651,21 @@ impl<'pass> BlockFormattingContext<'pass> {
         if broken_token_of_box.is_none()
             && interrupted_inline_content.is_none()
             && deferred_legend.is_none()
-            && !has_independent_formatting_context
-            && self.in_flow_child_reads_only_its_key_and_floats_in_any_run(node, self.containing_block(node), None)
+            && (if has_independent_formatting_context {
+                // NB: A box with a formatting context of its own reads its run's input and the floats it avoids, and
+                //     its run hands back what it exports.
+                !self.facts(node).is_anonymous_button_content_wrapper()
+            } else {
+                self.in_flow_child_reads_only_its_key_and_floats_in_any_run(node, self.containing_block(node), None)
+            })
         {
-            self.note_placement_a_shift_record_may_stand_for(node, placed.as_ref(), depends_on_percentage_block_size);
+            // NB: A shift reports no percentage block size dependency, so a box whose own run reported one is laid out
+            //     again each time, which reports it again.
+            self.note_placement_a_shift_record_may_stand_for(
+                node,
+                placed.as_ref(),
+                depends_on_percentage_block_size || run_reported_percentage_block_size_dependency,
+            );
         }
         let margins_left_by_contents =
             (!has_independent_formatting_context).then(|| self.leave_margin_state_of_contents(node));
