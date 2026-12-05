@@ -74,6 +74,7 @@ add_library(ladybird_impl STATIC
     VersionPage.cpp
     WebCompatReportReview.cpp
     WebContentView.cpp
+    WheelInput.cpp
     WebUIPage.cpp
     WindowCloseCoordinator.cpp
     WindowControlButton.cpp
