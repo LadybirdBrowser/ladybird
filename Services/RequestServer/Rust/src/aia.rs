@@ -62,7 +62,7 @@ impl Certificate {
     unsafe fn from_borrowed(certificate: *mut X509) -> Option<Self> {
         let certificate = NonNull::new(certificate)?;
         // SAFETY: The caller gave a live certificate.
-        (unsafe { X509_up_ref(certificate.as_ptr()) } == 1).then_some(Self(certificate))
+        (unsafe { X509_up_ref(certificate.as_ptr()) } == 1).then(|| Self(certificate))
     }
 
     pub fn as_ptr(&self) -> *mut X509 {

@@ -63,7 +63,7 @@ struct Owned(CFTypeRef);
 impl Owned {
     /// Takes over the caller's reference to an object, if there is one.
     fn new(object: CFTypeRef) -> Option<Self> {
-        (!object.is_null()).then_some(Self(object))
+        (!object.is_null()).then(|| Self(object))
     }
 }
 
