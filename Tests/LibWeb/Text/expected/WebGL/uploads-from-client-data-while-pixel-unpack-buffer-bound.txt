@@ -1,0 +1,22 @@
+textures: NO_ERROR
+texImage2D with null pixels: INVALID_OPERATION
+texImage2D with pixels: INVALID_OPERATION
+texImage2D with srcData and srcOffset: INVALID_OPERATION
+texImage2D with a source: INVALID_OPERATION
+texImage2D with a size and a source: INVALID_OPERATION
+texSubImage2D with null pixels: INVALID_OPERATION
+texSubImage2D with pixels: INVALID_OPERATION
+texSubImage2D with srcData and srcOffset: INVALID_OPERATION
+texSubImage2D with a source: INVALID_OPERATION
+texSubImage2D with a size and a source: INVALID_OPERATION
+texImage3D with null srcData: INVALID_OPERATION
+texImage3D with srcData: INVALID_OPERATION
+texImage3D with srcData and srcOffset: INVALID_OPERATION
+texImage3D with a source: INVALID_OPERATION
+texSubImage3D with null srcData: INVALID_OPERATION
+texSubImage3D with srcData: INVALID_OPERATION
+texSubImage3D with a source: INVALID_OPERATION
+compressedTexImage2D with srcData: INVALID_OPERATION
+compressedTexSubImage2D with srcData: INVALID_OPERATION
+compressedTexImage3D with srcData: INVALID_OPERATION
+compressedTexSubImage3D with srcData: INVALID_OPERATION
