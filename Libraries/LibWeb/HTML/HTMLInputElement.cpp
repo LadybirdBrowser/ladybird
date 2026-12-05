@@ -2062,8 +2062,10 @@ WebIDL::ExceptionOr<void> HTMLInputElement::handle_src_attribute(Utf16View value
 
 HTMLInputElement::TypeAttributeState HTMLInputElement::parse_type_attribute(Utf16View type)
 {
-#define __ENUMERATE_HTML_INPUT_TYPE_ATTRIBUTE(keyword, state) \
-    if (type.equals_ignoring_ascii_case(keyword##sv))         \
+    // OPTIMIZATION: Only a keyword of the same length can match, which rules out most keywords without a comparison.
+    auto length = type.length_in_code_units();
+#define __ENUMERATE_HTML_INPUT_TYPE_ATTRIBUTE(keyword, state)                           \
+    if (length == keyword##sv.length() && type.equals_ignoring_ascii_case(keyword##sv)) \
         return HTMLInputElement::TypeAttributeState::state;
     ENUMERATE_HTML_INPUT_TYPE_ATTRIBUTES
 #undef __ENUMERATE_HTML_INPUT_TYPE_ATTRIBUTE
