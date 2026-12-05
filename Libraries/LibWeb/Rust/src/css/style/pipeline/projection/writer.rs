@@ -459,6 +459,14 @@ impl ProjectionWriter {
         });
     }
 
+    /// Whether the inline declarations currently stored in the projection for `node` declare any custom properties.
+    pub(in crate::css::style) fn inline_declarations_has_custom_properties(&self, node: StyleNodeID) -> bool {
+        self.inline_declarations
+            .get(node.element_slot())
+            .and_then(InlineDeclarations::block)
+            .is_some_and(|block| !block.custom_properties().is_empty())
+    }
+
     /// Have the inline declarations of `node` be `block`, answering those it held. The render owner reads them from the
     /// next publication on.
     pub(in crate::css::style) fn write_inline_declarations(

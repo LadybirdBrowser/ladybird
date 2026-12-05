@@ -543,6 +543,10 @@ impl InlineDeclarations {
         self.0.is_some()
     }
 
+    pub(in crate::css::style) fn block(&self) -> Option<&SharedDeclarationBlock> {
+        self.0.as_ref()
+    }
+
     pub(in crate::css::style) fn into_block(self) -> Option<SharedDeclarationBlock> {
         self.0
     }
