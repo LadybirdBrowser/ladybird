@@ -19,6 +19,7 @@ pub use crate::embedding::host::hook_arguments::{
     append_to_sink_of_hook, get_cache_metadata_lent_to_hook, lookup_phase_lent_to_hook, property_descriptor_for_hook,
     property_descriptor_lent_to_hook, property_key_lent_to_hook, set_cache_metadata_lent_to_hook,
 };
+pub use crate::embedding::host::host_array::HostArray;
 pub use crate::embedding::host::host_function::HostFunction;
 pub use crate::embedding::host::host_module::{HostModule, host_class_of as host_module_class_of};
 pub use crate::embedding::host::host_object::{
@@ -46,11 +47,12 @@ pub use crate::layout::environment::{Environment, GlobalEnvironment};
 pub use crate::layout::execution_context::{ExecutionContext, ScriptOrModule};
 pub use crate::layout::function_object::{EcmascriptFunctionObject, FunctionObject, SharedFunctionInstanceData};
 pub use crate::layout::host_class::{
-    JS_HOST_CLASS_FUNCTION, JS_HOST_CLASS_HAS_CONSTRUCTOR, JS_HOST_CLASS_MODULE,
+    JS_HOST_CLASS_ARRAY, JS_HOST_CLASS_FUNCTION, JS_HOST_CLASS_HAS_CONSTRUCTOR,
+    JS_HOST_CLASS_MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS, JS_HOST_CLASS_MODULE,
     JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE, JS_HOST_CLASS_OBJECT, JS_RESOLVED_BINDING_BINDING_NAME,
-    JS_RESOLVED_BINDING_NULL, JSCompletion, JSGetCacheMetadata, JSHostClass, JSHostFunctionHooks, JSHostModuleHooks,
-    JSHostObjectHooks, JSModule, JSObject, JSPromiseCapability, JSPropertyDescriptor, JSPropertyKey, JSResolvedBinding,
-    JSSetCacheMetadata, JSStringSink, JSVM, JSValue, JSValueSink,
+    JS_RESOLVED_BINDING_NULL, JSCompletion, JSGetCacheMetadata, JSHostArrayHooks, JSHostClass, JSHostFunctionHooks,
+    JSHostModuleHooks, JSHostObjectHooks, JSModule, JSObject, JSPromiseCapability, JSPropertyDescriptor, JSPropertyKey,
+    JSResolvedBinding, JSSetCacheMetadata, JSStringSink, JSVM, JSValue, JSValueSink,
 };
 pub use crate::layout::host_object::JS_HOST_OBJECT_WRAPPABLE_OFFSET;
 pub use crate::layout::value::Value;
