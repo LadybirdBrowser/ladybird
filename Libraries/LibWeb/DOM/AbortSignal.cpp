@@ -7,26 +7,15 @@
  */
 
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/Realm.h>
 #include <LibWeb/DOM/AbortSignal.h>
-#include <LibWeb/HTML/Scripting/Environments.h>
 
 namespace Web::DOM {
 
 extern "C" {
-void* web_rust_abort_signal_create();
 bool web_rust_abort_signal_aborted(AbortSignal const*);
 JSValue web_rust_abort_signal_reason(AbortSignal const*);
 bool web_rust_abort_signal_add_abort_algorithm(AbortSignal*, GC::Function<void()>*, u64* id);
-void web_rust_abort_signal_remove_abort_algorithm(AbortSignal*, u64 id);
-void web_rust_abort_signal_signal_abort(AbortSignal*, JSValue reason, void* realm);
-void* web_rust_abort_signal_create_dependent_abort_signal(ReadonlySpan<GC::Ref<AbortSignal>>);
 void web_dom_run_abort_algorithm(GC::Function<void()>*);
-}
-
-GC::Ref<AbortSignal> AbortSignal::create()
-{
-    return *static_cast<AbortSignal*>(web_rust_abort_signal_create());
 }
 
 bool AbortSignal::aborted() const
@@ -45,21 +34,6 @@ Optional<AbortSignal::AbortAlgorithmID> AbortSignal::add_abort_algorithm(GC::Ref
     if (!web_rust_abort_signal_add_abort_algorithm(this, algorithm.ptr(), &id))
         return {};
     return id;
-}
-
-void AbortSignal::remove_abort_algorithm(AbortAlgorithmID id)
-{
-    web_rust_abort_signal_remove_abort_algorithm(this, id);
-}
-
-void AbortSignal::signal_abort(JS::Value reason, JS::Object& relevant_global_object)
-{
-    web_rust_abort_signal_signal_abort(this, JS::HostABI::value_to_abi(reason), &HTML::relevant_realm(relevant_global_object));
-}
-
-WebIDL::ExceptionOr<GC::Ref<AbortSignal>> AbortSignal::create_dependent_abort_signal(GC::RootVector<GC::Ref<AbortSignal>> const& signals)
-{
-    return GC::Ref { *static_cast<AbortSignal*>(web_rust_abort_signal_create_dependent_abort_signal(signals)) };
 }
 
 void web_dom_run_abort_algorithm(GC::Function<void()>* algorithm)

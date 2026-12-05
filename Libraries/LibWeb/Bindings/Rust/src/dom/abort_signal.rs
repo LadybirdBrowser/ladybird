@@ -16,7 +16,7 @@ use libjs_rust::api::{Gc, GcRefCell, MarkedVec, NativeFunction, Realm, Throw, Tr
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
 use crate::bindings::global_object::window_or_worker_global_scope_from_global_object;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::promise::{TaskSource, exception_value, queue_a_global_task};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
@@ -346,13 +346,6 @@ impl AbortSignal {
     }
 }
 
-/// Creates an AbortSignal.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_abort_signal_create() -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    cell_into_abi(AbortSignal::create(vm))
-}
-
 /// Returns whether the signal is aborted.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_abort_signal_aborted(signal: &InterfaceCell) -> bool {
@@ -380,31 +373,4 @@ pub extern "C" fn web_rust_abort_signal_add_abort_algorithm(
     };
     *id = algorithm_id;
     true
-}
-
-/// Removes the abort algorithm with the identifier.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_abort_signal_remove_abort_algorithm(signal: &InterfaceCell, id: u64) {
-    signal.object::<AbortSignal>().remove_abort_algorithm(signal.vm(), id);
-}
-
-/// Signals abort with the reason in the realm.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_abort_signal_signal_abort(signal: &InterfaceCell, reason: Value, realm: Gc<Realm>) {
-    let vm = signal.vm();
-    let signal = signal.object::<AbortSignal>();
-    signal.signal_abort(vm, Some(reason), realm);
-}
-
-/// Creates a dependent AbortSignal from the signals.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_abort_signal_create_dependent_abort_signal(
-    signals: ak::Span<'_, &InterfaceCell>,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    let list = MarkedVec::with_capacity(vm, signals.as_slice().len());
-    for signal in signals.as_slice() {
-        list.push(signal.object::<AbortSignal>());
-    }
-    cell_into_abi(AbortSignal::create_dependent_abort_signal(vm, &list.values()))
 }
