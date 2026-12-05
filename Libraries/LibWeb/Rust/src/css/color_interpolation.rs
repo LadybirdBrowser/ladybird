@@ -173,7 +173,7 @@ fn fixup_hues(from: &mut f32, to: &mut f32, hue_interpolation_method: u8) {
     }
 }
 
-fn substitute_missing_components(
+pub(super) fn substitute_missing_components(
     from_components: &mut [f32; 4],
     to_components: &mut [f32; 4],
     from_missing: [bool; 4],
