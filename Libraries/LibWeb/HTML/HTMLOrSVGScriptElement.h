@@ -40,7 +40,6 @@ class HTMLOrSVGScriptElement {
 public:
     virtual ~HTMLOrSVGScriptElement() = default;
 
-    bool is_force_async() const { return has_script_flag(DOM::RustFFI::SCRIPT_FORCE_ASYNC); }
     bool is_ready_to_be_parser_executed() const { return has_script_flag(DOM::RustFFI::SCRIPT_READY_TO_BE_PARSER_EXECUTED); }
     bool is_parser_inserted() const { return !!m_parser_document; }
 
