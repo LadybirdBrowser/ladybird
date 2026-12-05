@@ -516,7 +516,38 @@ fn record_may_reach_an_observer(target: NodeRef, record_type: MutationRecordType
 ///
 /// `facts` holds the type, name, namespace and oldValue. The caller roots the nodes of `added_nodes` and
 /// `removed_nodes`.
+#[inline(always)]
 pub(crate) fn queue_a_mutation_record(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    facts: &MutationRecordFacts,
+    added_nodes: &[NodeRef],
+    removed_nodes: &[NodeRef],
+    previous_sibling: Option<NodeRef>,
+    next_sibling: Option<NodeRef>,
+) {
+    // OPTIMIZATION: Without anyone in the document who hears of every mutation, and without an observer of this type in
+    //               it, nothing hears of the record, which one test of the document's flags tells where the record is
+    //               queued.
+    if target.document_core().flags() & (DOCUMENT_HAS_MUTATION_LISTENER | observes_flag(facts.record_type)) == 0 {
+        return;
+    }
+    queue_a_mutation_record_for_listeners_or_observers(
+        main_thread,
+        target,
+        facts,
+        added_nodes,
+        removed_nodes,
+        previous_sibling,
+        next_sibling,
+    );
+}
+
+/// The steps of queue_a_mutation_record() for a document with someone who hears of every mutation, or with an observer
+/// of the record's type.
+/// https://dom.spec.whatwg.org/#queue-a-mutation-record
+#[inline(never)]
+fn queue_a_mutation_record_for_listeners_or_observers(
     main_thread: &mut MainThread<'_>,
     target: NodeRef,
     facts: &MutationRecordFacts,
