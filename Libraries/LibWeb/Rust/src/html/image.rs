@@ -532,7 +532,7 @@ fn rest_of_update_the_image_data(main_thread: &mut MainThread<'_>, image: Image<
             ImageRequestStep::StopDelayingTheLoadEventForAbortedRequests,
         );
 
-        // 2. Set the current request's state to broken, and set the current request's current pixel density to
+        // 2. Set the current request's state to broken and set the current request's current pixel density to
         //    selected pixel density.
         let current_request = image.current_request(main_thread);
         image.set_state(main_thread, current_request, IMAGE_REQUEST_STATE_BROKEN);
@@ -920,8 +920,8 @@ fn fetch_failed(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &Imag
     // abort the image request for the current request and the pending request,
     image.step(main_thread, ImageRequestStep::AbortCurrentAndPendingRequests);
 
-    // upgrade the pending request to the current request if image request is the pending request and otherwise set the
-    // pending request to null,
+    // and, if image request is the pending request, upgrade the pending request to the current request, or otherwise
+    // set the pending request to null.
     if Some(image_request) == image.pending_request(main_thread) {
         upgrade_pending_request_to_current_request(main_thread, image);
     } else {
@@ -932,8 +932,8 @@ fn fetch_failed(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &Imag
     //         request is broken it renders its alt text instead.
     image.step(main_thread, ImageRequestStep::ImageDataChanged);
 
-    // and then, if maybe omit events is not set or previousURL is not equal to urlString, queue an element task on the
-    // DOM manipulation task source given element to fire an event named error at element.
+    // Then, if maybe omit events is not set or previousURL is not equal to urlString, the user agent must queue an
+    // element task on the DOM manipulation task source given element to fire an event named error at element.
     if !state.has(IMAGE_CONTINUATION_MAYBE_OMIT_EVENTS) || state_string(state.previous_url) != state_string(state.url) {
         image.fire_event(main_thread, ImageRequestStep::FireErrorEvent, None);
     }
@@ -1059,8 +1059,10 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
     //           - the user agent is able to determine that image request's image is corrupted in some fatal way such
     //             that the image dimensions cannot be obtained; or
     //           - the resource type is multipart/x-mixed-replace,
-    //           then queue an element task on the DOM manipulation task source given the img element to set the
-    //           pending request to null if image request is the img element's pending request, and return.
+    //           then:
+    //           1. Queue an element task on the DOM manipulation task source given the img element to set the img
+    //              element's pending request to null if image request is the img element's pending request.
+    //           2. Return.
     // NB: C++ creates the request, adds the callbacks for these steps and fetches the image. Its callback for a fetch
     //     that succeeds continues with EnvironmentFetchSucceeded in a task of its own.
     image.queue(main_thread, ImageContinuation::FetchTheImageForEnvironment, &state);
