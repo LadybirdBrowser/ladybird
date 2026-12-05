@@ -354,10 +354,8 @@ fn append_an_attribute_named(
 /// Appends an attribute named `name` whose value is `value`, whose references pass to the list, to `element`'s attribute
 /// list, and adds its local name to the subtree name filters.
 pub(super) fn append_to_attribute_list(element: NodeRef, name: NonNull<QualifiedNameImpl>, value: ak::Utf16String) {
-    // SAFETY: The list's reference keeps the name's parts, and so its local name, alive.
-    add_to_subtree_name_filter(element, unsafe {
-        name_filter_bit(name.as_ref().local_name().raw_identity())
-    });
+    // SAFETY: The list's reference keeps the name's parts alive.
+    add_to_subtree_name_filter(element, unsafe { name.as_ref() }.local_name_filter_bit());
     let core = element.element_core().expect("only an element has attributes");
     // SAFETY: Nothing borrows an attribute of the list.
     unsafe { core.attribute_list().append(name, value) };

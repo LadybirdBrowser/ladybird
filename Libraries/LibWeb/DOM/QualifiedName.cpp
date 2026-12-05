@@ -12,6 +12,7 @@ namespace Web::DOM {
 static_assert(sizeof(QualifiedName) == sizeof(void*));
 static_assert(sizeof(QualifiedName::Impl) == 56 && alignof(QualifiedName::Impl) == 8);
 static_assert(offsetof(QualifiedName::Impl, reference_count) == 0);
+static_assert(offsetof(QualifiedName::Impl, local_name_filter_bit_index) == 4);
 static_assert(offsetof(QualifiedName::Impl, local_name) == 8);
 static_assert(offsetof(QualifiedName::Impl, lowercased_local_name) == 16);
 static_assert(offsetof(QualifiedName::Impl, prefix) == 24);

@@ -67,6 +67,8 @@ public:
         ~Impl() = delete;
 
         u32 reference_count;
+        // The index of the bit of the subtree name filters for the local name, see Element::name_filter_bit().
+        u32 local_name_filter_bit_index;
         Utf16FlyString local_name;
         Utf16FlyString lowercased_local_name;
         Optional<Utf16FlyString> prefix;
