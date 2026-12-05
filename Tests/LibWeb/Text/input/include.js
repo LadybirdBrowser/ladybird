@@ -295,6 +295,9 @@ class HTTPTestServer {
     recordedRequestHeadersURL(echoURL) {
         return `${this.baseURL}/recorded-request-headers${new URL(echoURL).pathname}`;
     }
+    recordedRequestBodyURL(echoURL) {
+        return `${this.baseURL}/recorded-request-body${new URL(echoURL).pathname}`;
+    }
     recordedRequestCountURL(echoURL) {
         return `${this.baseURL}/recorded-request-count${new URL(echoURL).pathname}`;
     }

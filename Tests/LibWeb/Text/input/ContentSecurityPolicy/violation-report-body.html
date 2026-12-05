@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const report = await server.createEcho("POST", `/violation-report-body-${crypto.randomUUID()}`, {
+            status: 204,
+            headers: { "Cache-Control": "no-store" },
+        });
+        // The eval() source has characters that JSON escapes, and some that it does not.
+        const page = await server.createEcho("GET", `/violation-report-body-page-${crypto.randomUUID()}`, {
+            status: 200,
+            headers: {
+                "Cache-Control": "no-store",
+                "Content-Type": "text/html",
+                "Content-Security-Policy": `script-src 'unsafe-inline' 'report-sample'; report-uri ${report}`,
+            },
+            body: `<!DOCTYPE html><script>
+                try { eval(decodeURIComponent("%27%0D%0A%09%08%0C%01%1F%22%5C%2F%C3%A9%E2%80%A8%27")); } catch {}
+            <\/script>`,
+        });
+
+        const frame = document.createElement("iframe");
+        frame.src = page;
+        document.body.append(frame);
+
+        let response;
+        while ((response = await fetch(server.recordedRequestBodyURL(report)).catch(() => null))?.ok !== true)
+            await new Promise(resolve => setTimeout(resolve, 10));
+        const body = await response.text();
+        frame.remove();
+
+        // The URLs hold the port and the unique paths of the echo server.
+        println(body.replaceAll(/http:\/\/[^"; ]*/g, "URL"));
+    });
+</script>

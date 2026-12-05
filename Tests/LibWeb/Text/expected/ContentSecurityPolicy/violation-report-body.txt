@@ -1,0 +1,1 @@
+{"csp-report":{"document-uri":"URL","referrer":null,"blocked_uri":"eval","effective-directive":"script-src","violated-directive":"script-src","original-policy":"script-src 'unsafe-inline' 'report-sample'; report-uri URL","disposition":"enforce","status-code":0,"script-sample":"'\r\n\t\b\f\u0001\u001f\"\\/é '","source-file":"URL","line-number":2,"column-number":27}}
