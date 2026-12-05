@@ -1,0 +1,16 @@
+When Ladybird serializes a selection or a copied range as plain text,
+a floated or absolutely positioned box now starts no new line. Blink
+and WebKit skip those boxes the same way: In their text iterators,
+Blink’s ShouldEmitNewlinesBeforeAndAfterNode() and WebKit’s own
+shouldEmitNewlinesBeforeAndAfterNode() both return false for a box
+whose renderer is IsFloatingOrOutOfFlowPositioned(). Run through
+engine-compare.mjs, Chrome 158.0.8127.89 and WebKit 26.5 give the same
+Selection.toString() as Ladybird does now for absolutely positioned and
+fixed spans, a float, and an absolutely positioned div. Firefox 151.0
+matches for the spans and the float, but breaks the line before an
+absolutely positioned div.
+
+A flex or grid item with a float value still starts a line, since it
+doesn’t float. For two floated items in a column flex container, and in
+a grid container, Chrome 158 and Firefox 151 give “one\ntwo” as Ladybird
+now does, and WebKit 26.5 gives “one\ntwo\n”.
