@@ -15,6 +15,10 @@ pub use crate::ast::FunctionKind;
 pub use crate::console_log_level::ConsoleLogLevel;
 pub use crate::embedding::abi_types::{completion_into_abi, object_from_abi, vm_from_abi};
 pub use crate::embedding::completion::log_exception_if_enabled;
+pub use crate::embedding::host::hook_arguments::{
+    append_to_sink_of_hook, get_cache_metadata_lent_to_hook, lookup_phase_lent_to_hook, property_descriptor_for_hook,
+    property_descriptor_lent_to_hook, property_key_lent_to_hook, set_cache_metadata_lent_to_hook,
+};
 pub use crate::embedding::host::host_function::HostFunction;
 pub use crate::embedding::host::host_module::{HostModule, host_class_of as host_module_class_of};
 pub use crate::embedding::host::host_object::{
@@ -94,12 +98,16 @@ pub use crate::runtime::native_function::{
     DirectGetterConfiguration, DirectGetterFunction, NativeFunction, RawNativeFunction,
 };
 pub use crate::runtime::number_object::NumberObject;
-pub use crate::runtime::object::{IntegrityLevel, Object, PropertyKind, ShouldThrowExceptions};
+pub use crate::runtime::object::{
+    CacheableGetPropertyMetadata, CacheableSetPropertyMetadata, IntegrityLevel, Object, PropertyKind,
+    PropertyLookupPhase, ShouldThrowExceptions,
+};
 pub use crate::runtime::object_environment::ObjectEnvironment;
 pub use crate::runtime::primitive_string::PrimitiveString;
 pub use crate::runtime::promise::{Promise, PromiseState, RejectionOperation, promise_resolve, safe_promise_resolve};
 pub use crate::runtime::promise_capability::{PromiseCapability, new_promise_capability};
 pub use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
+pub use crate::runtime::property_descriptor::PropertyDescriptor;
 pub use crate::runtime::property_key::PropertyKey;
 pub use crate::runtime::realm::Realm;
 pub use crate::runtime::regexp_object::{RegExpObject, regexp_create};
