@@ -42,6 +42,7 @@ use crate::dom::queries::is_before;
 use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
 use crate::dom::slots::NodeListField;
+use crate::dom::strings::units_hash;
 use crate::html::form_controls::is_submit_button;
 use crate::html::form_controls::update_face_disabled_state;
 use crate::html::presentational_hints::attribute;
@@ -434,6 +435,13 @@ fn nearest_form_ancestor(element: NodeRef) -> Option<NodeRef> {
 /// The value of the form content attribute of `element`, if it has one.
 fn form_attribute_value<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<Utf16StringUnits<'a>> {
     let element = element.read(main_thread).as_element()?;
+    // OPTIMIZATION: The subtree name filter of the element holds the bit of the local name of each of its attributes,
+    //               as DOM::Element's name_filter_bit() works it out, which rules out a form attribute on most elements
+    //               without a walk of the attribute list.
+    let form_name_filter_bit = 1u64 << (units_hash(&Utf16StringUnits::Ascii(b"form")) % 64);
+    if element.subtree_name_filter() & form_name_filter_bit == 0 {
+        return None;
+    }
     Some(attribute(element, "form")?.units())
 }
 
