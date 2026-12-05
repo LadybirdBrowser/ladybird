@@ -150,7 +150,8 @@ impl Touch {
 
 /// A new Touch with the target, a live EventTarget, and the state.
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_ui_events_create_touch(vm: &Vm, target: NonNull<c_void>, data: &TouchData) -> *mut c_void {
+pub(crate) extern "C" fn web_ui_events_create_touch(target: NonNull<c_void>, data: &TouchData) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     // SAFETY: C++ passes a live EventTarget.
     let target = unsafe { CppEventTarget::from_raw(target.as_ptr()) };
     cell_into_abi(Touch::create(vm, target, *data))

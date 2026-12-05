@@ -13,14 +13,14 @@
 namespace Web::DOM {
 
 extern "C" {
-void* web_rust_abort_controller_create(JSVM*);
+void* web_rust_abort_controller_create();
 AbortSignal* web_rust_abort_controller_signal(AbortController const*);
-void web_rust_abort_controller_abort(JSVM*, void* realm, AbortController*, JSValue reason);
+void web_rust_abort_controller_abort(void* realm, AbortController*, JSValue reason);
 }
 
 GC::Ref<AbortController> AbortController::create()
 {
-    return *static_cast<AbortController*>(web_rust_abort_controller_create(JS::HostABI::vm_to_abi(JS::VM::the())));
+    return *static_cast<AbortController*>(web_rust_abort_controller_create());
 }
 
 GC::Ref<AbortSignal> AbortController::signal() const
@@ -30,7 +30,7 @@ GC::Ref<AbortSignal> AbortController::signal() const
 
 void AbortController::abort(JS::Realm& realm, Optional<JS::Value> reason)
 {
-    web_rust_abort_controller_abort(JS::HostABI::vm_to_abi(realm.vm()), &realm, this, JS::HostABI::value_to_abi(reason.value_or(JS::js_undefined())));
+    web_rust_abort_controller_abort(&realm, this, JS::HostABI::value_to_abi(reason.value_or(JS::js_undefined())));
 }
 
 }

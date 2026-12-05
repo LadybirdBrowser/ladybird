@@ -6,7 +6,6 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibWeb/CSS/Length.h>
 #include <LibWeb/CSS/PercentageOr.h>
@@ -46,8 +45,8 @@ struct TargetGeometry {
 
 extern "C" {
 // Defined in Bindings/Rust/src/intersection_observer.
-void* web_intersection_observer_create_internal(JSVM*, void* document, void* callback, size_t root_margin, size_t scroll_margin);
-void web_intersection_observer_observe(JSVM*, void* observer, void* target);
+void* web_intersection_observer_create_internal(void* document, void* callback, size_t root_margin, size_t scroll_margin);
+void web_intersection_observer_observe(void* observer, void* target);
 void web_intersection_observer_unobserve(void* observer, void* target);
 bool web_intersection_observer_target_is_intersecting(void* observer, void* target);
 void* web_intersection_observer_create_lazy_load_callback(DOM::Document&, HTML::EnvironmentSettingsObject&);
@@ -66,20 +65,15 @@ GC::ForeignCell* web_dom_element_intersection_observer_registrations(DOM::Elemen
 void web_dom_element_set_intersection_observer_registrations(DOM::Element*, GC::ForeignCell*);
 }
 
-static JSVM* vm_to_abi()
-{
-    return JS::HostABI::vm_to_abi(JS::VM::the());
-}
-
 GC::Ref<IntersectionObserver> IntersectionObserver::create_internal(DOM::Document& document, GC::Ref<WebIDL::CallbackType> callback, Utf16String root_margin, Utf16String scroll_margin)
 {
-    auto* observer = web_intersection_observer_create_internal(vm_to_abi(), static_cast<GC::Cell*>(&document), callback.ptr(), move(root_margin).into_raw(), move(scroll_margin).into_raw());
+    auto* observer = web_intersection_observer_create_internal(static_cast<GC::Cell*>(&document), callback.ptr(), move(root_margin).into_raw(), move(scroll_margin).into_raw());
     return GC::Ref { *static_cast<IntersectionObserver*>(observer) };
 }
 
 void IntersectionObserver::observe(DOM::Element& target)
 {
-    web_intersection_observer_observe(vm_to_abi(), this, static_cast<GC::Cell*>(&target));
+    web_intersection_observer_observe(this, static_cast<GC::Cell*>(&target));
 }
 
 void IntersectionObserver::unobserve(DOM::Element& target)

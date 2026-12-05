@@ -173,7 +173,6 @@ impl InputEvent {
 /// ranges, StaticRange objects, C++ lends.
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn web_ui_events_initialize_input_event(
-    vm: &Vm,
     event: &LentCppCell<cpp_class::Event>,
     has_data: bool,
     data: Utf16String,
@@ -181,6 +180,7 @@ pub(crate) extern "C" fn web_ui_events_initialize_input_event(
     input_type: LentUtf16FlyString<'_>,
     target_ranges: ak::Span<'_, NonNull<c_void>>,
 ) {
+    let vm = event.vm();
     InputEvent::create(
         vm,
         CppEvent::from_lent(event),

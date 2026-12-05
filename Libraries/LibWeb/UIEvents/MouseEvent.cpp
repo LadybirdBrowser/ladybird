@@ -6,7 +6,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/RustEventTarget.h>
 #include <LibWeb/DOM/Node.h>
@@ -39,24 +38,19 @@ struct PointerEventData {
 extern "C" {
 
 // Defined in Bindings/Rust/src/ui_events/mouse_event.rs, pointer_event.rs and wheel_event.rs.
-void web_ui_events_initialize_mouse_event(JSVM*, DOM::Event*, MouseEventData const*);
-void web_ui_events_initialize_mouse_event_from_mouse_event(JSVM*, DOM::Event*, Bindings::RustInterfaceCell const* original);
+void web_ui_events_initialize_mouse_event(DOM::Event*, MouseEventData const*);
+void web_ui_events_initialize_mouse_event_from_mouse_event(DOM::Event*, Bindings::RustInterfaceCell const* original);
 void web_ui_events_mouse_event_attributes(Bindings::RustInterfaceCell const*, MouseEventData*);
 void web_ui_events_mouse_event_set_offset(Bindings::RustInterfaceCell*, double offset_x, double offset_y);
-void web_ui_events_initialize_pointer_event(JSVM*, DOM::Event*, DOM::Event* coalesced_event, MouseEventData const*, PointerEventData const*, size_t pointer_type);
+void web_ui_events_initialize_pointer_event(DOM::Event*, DOM::Event* coalesced_event, MouseEventData const*, PointerEventData const*, size_t pointer_type);
 size_t web_ui_events_pointer_event_pointer_type(Bindings::RustInterfaceCell const*);
 void web_ui_events_pointer_event_set_target_of_coalesced_events(Bindings::RustInterfaceCell const*, DOM::EventTarget*);
-void web_ui_events_initialize_wheel_event(JSVM*, DOM::Event*, MouseEventData const*, double delta_x, double delta_y, double wheel_tick_120ths_x, double wheel_tick_120ths_y);
+void web_ui_events_initialize_wheel_event(DOM::Event*, MouseEventData const*, double delta_x, double delta_y, double wheel_tick_120ths_x, double wheel_tick_120ths_y);
 
 // Called by Bindings/Rust/src/ui_events/mouse_event.rs and pointer_event.rs.
 DOM::Node* web_ui_events_mouse_event_legacy_endpoint(DOM::Event const*, bool to_element);
 bool web_ui_events_is_mouse_event(DOM::Event const*);
 Bindings::RustInterfaceCell* web_ui_events_pointer_event_of_event(DOM::Event const*);
-}
-
-static JSVM* vm()
-{
-    return JS::HostABI::vm_to_abi(JS::VM::the());
 }
 
 static GC::Ref<Bindings::RustUIEvent> create_event(Utf16FlyString const& type, MouseEventOptions const& options, HighResolutionTime::DOMHighResTimeStamp time_stamp, Bindings::RustUIEvent::Kind kind)
@@ -131,7 +125,7 @@ GC::Ref<DOM::Event> create_mouse_event(Utf16FlyString const& type, MouseEventOpt
 {
     auto event = create_event_for_mouse_event(type, options, time_stamp);
     auto data = mouse_event_data(options, page_x, page_y, offset_x, offset_y);
-    web_ui_events_initialize_mouse_event(vm(), event.ptr(), &data);
+    web_ui_events_initialize_mouse_event(event.ptr(), &data);
     return event;
 }
 
@@ -151,7 +145,7 @@ GC::Ref<DOM::Event> create_mouse_event_from_mouse_event(DOM::Event const& mouse_
     options.detail = original.detail();
     options.related_target = original.related_target();
     auto event = create_event_for_mouse_event(original.type(), options, time_stamp);
-    web_ui_events_initialize_mouse_event_from_mouse_event(vm(), event.ptr(), original.owner());
+    web_ui_events_initialize_mouse_event_from_mouse_event(event.ptr(), original.owner());
     return event;
 }
 
@@ -199,7 +193,7 @@ static GC::Ref<DOM::Event> create_pointer_event(Utf16FlyString const& type, Poin
         .is_primary = options.is_primary,
         .persistent_device_id = 0,
     };
-    web_ui_events_initialize_pointer_event(vm(), event.ptr(), coalesced_event.ptr(), &mouse_data, &data, options.pointer_type.raw_identity());
+    web_ui_events_initialize_pointer_event(event.ptr(), coalesced_event.ptr(), &mouse_data, &data, options.pointer_type.raw_identity());
     return event;
 }
 
@@ -253,7 +247,7 @@ GC::Ref<DOM::Event> create_wheel_event_from_platform_event(JS::Object const& rel
     options.button = button;
     auto event = create_event_for_mouse_event(type, options, HighResolutionTime::current_high_resolution_time(relevant_global_object));
     auto data = mouse_event_data(options, page.x().to_double(), page.y().to_double(), offset.x().to_double(), offset.y().to_double());
-    web_ui_events_initialize_wheel_event(vm(), event.ptr(), &data, delta_x, delta_y, wheel_tick_120ths_x, wheel_tick_120ths_y);
+    web_ui_events_initialize_wheel_event(event.ptr(), &data, delta_x, delta_y, wheel_tick_120ths_x, wheel_tick_120ths_y);
     return event;
 }
 

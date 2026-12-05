@@ -815,7 +815,6 @@ fn plain_event_modifier_init(bubbles: bool, cancelable: bool, composed: bool) ->
 /// pressed, the KeyModifier flags, the code point it types, and whether it repeats.
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn web_ui_events_initialize_keyboard_event_from_platform_event(
-    vm: &Vm,
     event: &LentCppCell<cpp_class::Event>,
     event_name: LentUtf16FlyString<'_>,
     platform_key: KeyCode,
@@ -824,6 +823,7 @@ pub(crate) extern "C" fn web_ui_events_initialize_keyboard_event_from_platform_e
     repeat: bool,
     physical_key: KeyCode,
 ) {
+    let vm = event.vm();
     let event = CppEvent::from_lent(event);
     let is_keypress = Utf16String::from(event_name.to_utf16_fly_string()) == "keypress";
 
@@ -866,7 +866,8 @@ pub(crate) extern "C" fn web_ui_events_initialize_keyboard_event_from_platform_e
 
 /// Makes the RustUIEvent a KeyboardEvent whose members have their initial values, for createEvent().
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_ui_events_initialize_keyboard_event(vm: &Vm, event: &LentCppCell<cpp_class::Event>) {
+pub(crate) extern "C" fn web_ui_events_initialize_keyboard_event(event: &LentCppCell<cpp_class::Event>) {
+    let vm = event.vm();
     let init = KeyboardEventInit {
         parent: plain_event_modifier_init(false, false, false),
         key: Utf16String::from_utf8(""),

@@ -14,7 +14,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Trace, Vm};
+use libjs_rust::api::Trace;
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
@@ -75,10 +75,10 @@ impl TextEvent {
 /// Makes the RustUIEvent a TextEvent with the data.
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn web_ui_events_initialize_text_event(
-    vm: &Vm,
     event: &LentCppCell<cpp_class::Event>,
     data: LentUtf16String<'_>,
 ) {
+    let vm = event.vm();
     let object = allocate(vm, |_| TextEvent {
         event: CppEvent::from_lent(event),
         data: RefCell::new(data.to_utf16_string()),

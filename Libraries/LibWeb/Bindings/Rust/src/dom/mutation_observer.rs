@@ -331,7 +331,8 @@ pub extern "C" fn web_mutation_observer_creation_index(observer: &InterfaceCell)
 /// Steps 6.1 to 6.4 of notifying mutation observers, for the observer, see DOM/MutationObserver.cpp.
 /// https://dom.spec.whatwg.org/#notify-mutation-observers
 #[unsafe(no_mangle)]
-pub extern "C" fn web_mutation_observer_notify(vm: &Vm, observer: &InterfaceCell) {
+pub extern "C" fn web_mutation_observer_notify(observer: &InterfaceCell) {
+    let vm = observer.vm();
     let mutation_observer = observer.object::<MutationObserver>();
 
     // 1. Let records be a clone of mo’s record queue.
@@ -354,7 +355,6 @@ pub extern "C" fn web_mutation_observer_notify(vm: &Vm, observer: &InterfaceCell
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments, reason = "the algorithm takes these arguments")]
 pub extern "C" fn web_mutation_observer_enqueue_records(
-    vm: &Vm,
     record_type: usize,
     target: *mut c_void,
     facts: &MutationRecordFacts,
@@ -364,6 +364,7 @@ pub extern "C" fn web_mutation_observer_enqueue_records(
     next_sibling: *mut c_void,
     interested_observers: ak::Span<'_, InterestedObserver>,
 ) {
+    let vm = Vm::of_this_thread();
     // SAFETY: C++ passes the raw word of a live interned string, and the raw words of the strings of the facts, which
     //         the caller holds.
     let (record_type, attribute_name, attribute_namespace, old_value) = unsafe {
@@ -420,11 +421,8 @@ pub extern "C" fn web_mutation_observer_enqueue_records(
 /// node set, unless it holds one already.
 /// https://dom.spec.whatwg.org/#add-transient-registered-observers
 #[unsafe(no_mangle)]
-pub extern "C" fn web_mutation_observer_append_to_transient_node_set(
-    vm: &Vm,
-    observer: &InterfaceCell,
-    node: *mut c_void,
-) {
+pub extern "C" fn web_mutation_observer_append_to_transient_node_set(observer: &InterfaceCell, node: *mut c_void) {
+    let vm = observer.vm();
     // SAFETY: C++ passes a live node.
     let node = unsafe { CppCell::from_raw(node) };
     let observer = observer.implementation::<MutationObserver>();

@@ -6,8 +6,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Node.h>
@@ -48,7 +46,7 @@ struct SelectionOutcome {
 extern "C" {
 
 // Defined in Bindings/Rust/src/selection/selection.rs.
-void* web_selection_create(JSVM*, void* document);
+void* web_selection_create(void* document);
 void* web_selection_range(Selection const*);
 void* web_selection_document(Selection const*);
 void* web_selection_anchor_node(Selection const*);
@@ -218,7 +216,7 @@ void web_selection_modify(Selection* selection, bool move_selection, u8 directio
 
 GC::Ref<Selection> Selection::create(GC::Ref<DOM::Document> document)
 {
-    auto* selection = web_selection_create(JS::HostABI::vm_to_abi(JS::VM::the()), to_abi(*document));
+    auto* selection = web_selection_create(to_abi(*document));
     return GC::Ref { *static_cast<Selection*>(selection) };
 }
 

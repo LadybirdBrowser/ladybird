@@ -17,7 +17,6 @@
 #include <LibGC/Heap.h>
 #include <LibGC/HeapRegion.h>
 #include <LibGC/RootVector.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/ExternalMemory.h>
 #include <LibUnicode/CharacterTypes.h>
 #include <LibWeb/Animations/RecordHandles.h>
@@ -2451,8 +2450,8 @@ static_assert(IsTriviallyCopyable<GC::Ptr<Node>> && sizeof(GC::Ptr<Node>) == siz
 // and the steps whose state C++ keeps.
 extern "C" {
 // Defined in Bindings/Rust/src/dom/mutation_observer.rs.
-void web_mutation_observer_enqueue_records(JSVM*, size_t type, void* target, RustFFI::MutationRecordFacts const*, void* added_nodes, void* removed_nodes, void* previous_sibling, void* next_sibling, ReadonlySpan<RustFFI::InterestedObserver> interested_observers);
-void web_mutation_observer_append_to_transient_node_set(JSVM*, MutationObserver* observer, void* node);
+void web_mutation_observer_enqueue_records(size_t type, void* target, RustFFI::MutationRecordFacts const*, void* added_nodes, void* removed_nodes, void* previous_sibling, void* next_sibling, ReadonlySpan<RustFFI::InterestedObserver> interested_observers);
+void web_mutation_observer_append_to_transient_node_set(MutationObserver* observer, void* node);
 }
 
 class RustDOMHooks {
@@ -3015,7 +3014,7 @@ public:
         //       set to nextSibling.
         //    2. Enqueue record to observer’s record queue.
         // NB: Rust makes the records, see Bindings/Rust/src/dom/mutation_observer.rs.
-        web_mutation_observer_enqueue_records(JS::HostABI::vm_to_abi(JS::VM::the()), mutation_record_type(facts->record_type).raw_identity(), static_cast<GC::Cell*>(target), facts, static_cast<GC::Cell*>(added_nodes_list.ptr()), static_cast<GC::Cell*>(removed_nodes_list.ptr()), static_cast<GC::Cell*>(previous_sibling), static_cast<GC::Cell*>(next_sibling), interested_observers);
+        web_mutation_observer_enqueue_records(mutation_record_type(facts->record_type).raw_identity(), static_cast<GC::Cell*>(target), facts, static_cast<GC::Cell*>(added_nodes_list.ptr()), static_cast<GC::Cell*>(removed_nodes_list.ptr()), static_cast<GC::Cell*>(previous_sibling), static_cast<GC::Cell*>(next_sibling), interested_observers);
 
         for (auto const& interested_observer : interested_observers) {
             auto& observer = *static_cast<MutationObserver*>(const_cast<void*>(interested_observer.observer));
@@ -3035,7 +3034,7 @@ public:
         auto& observer = *static_cast<MutationObserver*>(const_cast<void*>(observer_pointer));
 
         // 6. Append a weak reference to node to observer’s transient node set.
-        web_mutation_observer_append_to_transient_node_set(JS::HostABI::vm_to_abi(JS::VM::the()), &observer, static_cast<GC::Cell*>(node));
+        web_mutation_observer_append_to_transient_node_set(&observer, static_cast<GC::Cell*>(node));
 
         // 7. Append observer to the surrounding agent’s pending mutation observers.
         auto& surrounding_agent = HTML::relevant_similar_origin_window_agent(*node);

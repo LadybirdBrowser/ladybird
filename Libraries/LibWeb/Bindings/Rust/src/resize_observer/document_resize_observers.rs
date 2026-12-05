@@ -303,16 +303,17 @@ pub extern "C" fn web_rust_document_resize_observers_has_skipped_observations(ob
 
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_document_resize_observers_broadcast_active_observations(
-    vm: &Vm,
     observers: *mut c_void,
     read: *const c_void,
 ) -> usize {
+    let vm = Vm::of_this_thread();
     // SAFETY: The document lends its live resize observers.
     unsafe { observers_from_abi(observers) }.broadcast_active_resize_observations(vm, read)
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_document_resize_observers_document_was_destroyed(vm: &Vm, observers: *mut c_void) {
+pub extern "C" fn web_rust_document_resize_observers_document_was_destroyed(observers: *mut c_void) {
+    let vm = Vm::of_this_thread();
     // SAFETY: The document lends its live resize observers.
     let resize_observers = unsafe { observers_from_abi(observers) };
     let observers = resize_observers.live_observers(vm);

@@ -60,7 +60,8 @@ impl AbortController {
 
 /// Creates an AbortController.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_abort_controller_create(vm: &Vm) -> *mut c_void {
+pub extern "C" fn web_rust_abort_controller_create() -> *mut c_void {
+    let vm = Vm::of_this_thread();
     cell_into_abi(AbortController::create(vm))
 }
 
@@ -72,12 +73,9 @@ pub extern "C" fn web_rust_abort_controller_signal(controller: &InterfaceCell) -
 
 /// Aborts the controller with the reason in the realm.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_abort_controller_abort(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    controller: &InterfaceCell,
-    reason: Value,
-) {
+pub extern "C" fn web_rust_abort_controller_abort(realm: Gc<Realm>, controller: &InterfaceCell, reason: Value) {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     let controller = controller.object::<AbortController>();
     controller.signal_abort(&CallContext::new(vm, realm), Some(reason));
 }

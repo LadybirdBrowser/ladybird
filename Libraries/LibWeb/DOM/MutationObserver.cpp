@@ -7,7 +7,6 @@
 
 #include <AK/QuickSort.h>
 #include <LibGC/Heap.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/MutationObserver.h>
@@ -23,7 +22,7 @@ namespace Web::DOM {
 extern "C" {
 // Defined in Bindings/Rust/src/dom/mutation_observer.rs.
 u64 web_mutation_observer_creation_index(MutationObserver*);
-void web_mutation_observer_notify(JSVM*, MutationObserver*);
+void web_mutation_observer_notify(MutationObserver*);
 
 // Called by Bindings/Rust/src/dom/mutation_observer.rs.
 u64 web_mutation_observer_take_creation_index(JS::Object* global_object);
@@ -71,7 +70,7 @@ void queue_mutation_observer_microtask(HTML::SimilarOriginWindowAgent& surroundi
         // 6. For each mo of notifyList:
         for (auto& mutation_observer : notify_list) {
             // NB: Steps 6.1 to 6.4 run in Rust.
-            web_mutation_observer_notify(JS::HostABI::vm_to_abi(JS::VM::the()), mutation_observer.ptr());
+            web_mutation_observer_notify(mutation_observer.ptr());
         }
 
         // 7. For each slot of signalSet, fire an event named slotchange, with its bubbles attribute set to true, at slot.

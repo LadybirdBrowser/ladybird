@@ -250,13 +250,13 @@ impl TouchEvent {
 /// Makes the RustUIEvent a TouchEvent with the touch lists, whose Touch objects C++ lends, and the modifier keys.
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn web_ui_events_initialize_touch_event(
-    vm: &Vm,
     event: &LentCppCell<cpp_class::Event>,
     touches: ak::Span<'_, NonNull<c_void>>,
     target_touches: ak::Span<'_, NonNull<c_void>>,
     changed_touches: ak::Span<'_, NonNull<c_void>>,
     modifiers: TouchEventModifiers,
 ) {
+    let vm = event.vm();
     let to_touches = |cells: ak::Span<'_, NonNull<c_void>>| {
         let touches = MarkedVec::with_capacity(vm, cells.as_slice().len());
         for &cell in cells.as_slice() {
@@ -281,10 +281,10 @@ pub(crate) extern "C" fn web_ui_events_initialize_touch_event(
 /// Retargets the touch lists of the TouchEvent to the event's touch target list, which C++ lends.
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn web_ui_events_touch_event_retarget_touch_lists(
-    vm: &Vm,
     owner: &InterfaceCell,
     touch_targets: ak::Span<'_, *mut c_void>,
 ) {
+    let vm = owner.vm();
     if let Some(touch_event) = owner.implementation_if::<TouchEvent>() {
         touch_event.retarget_touch_lists(vm, touch_targets.as_slice());
     }

@@ -87,6 +87,7 @@ impl FocusEvent {
 
 /// Makes the RustUIEvent a FocusEvent.
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_ui_events_initialize_focus_event(vm: &Vm, event: &LentCppCell<cpp_class::Event>) {
+pub(crate) extern "C" fn web_ui_events_initialize_focus_event(event: &LentCppCell<cpp_class::Event>) {
+    let vm = event.vm();
     FocusEvent::create(vm, CppEvent::from_lent(event));
 }

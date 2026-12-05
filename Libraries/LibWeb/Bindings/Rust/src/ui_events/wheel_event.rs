@@ -183,7 +183,6 @@ impl WheelEvent {
 /// Makes the RustUIEvent a WheelEvent from the platform with the state, whose deltas are in pixels.
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn web_ui_events_initialize_wheel_event(
-    vm: &Vm,
     event: &LentCppCell<cpp_class::Event>,
     mouse_data: &MouseEventData,
     delta_x: f64,
@@ -191,6 +190,7 @@ pub(crate) extern "C" fn web_ui_events_initialize_wheel_event(
     wheel_tick_120ths_x: f64,
     wheel_tick_120ths_y: f64,
 ) {
+    let vm = event.vm();
     WheelEvent::create(
         vm,
         CppEvent::from_lent(event),

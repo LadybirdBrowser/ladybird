@@ -1082,9 +1082,10 @@ pub unsafe extern "C" fn web_animation_object_memory_size(animation: *const c_vo
 ///
 /// # Safety
 ///
-/// `vm` must be the live VM, and `effect` an effect the host performs.
+/// and `effect` an effect the host performs.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_animation_perform_object_effect(vm: &Vm, effect: &HostEffect) {
+pub unsafe extern "C" fn web_animation_perform_object_effect(effect: &HostEffect) {
+    let vm = Vm::of_this_thread();
     // SAFETY: The effect names an animation the host holds a reference to.
     let animation = unsafe { AnimationRecordRef::retained_from_host(effect.animation.as_ptr().cast()) };
     // NB: Only an animation with an object has promises script can observe, and hears its playback events.
@@ -1204,16 +1205,16 @@ pub struct PendingAnimationEventHost {
 ///
 /// # Safety
 ///
-/// `vm` must be the live VM, `document` a live document and `animations` what it knows of animations, which only
+/// `document` must be a live document and `animations` what it knows of animations, which only
 /// dispatching an event may reach again.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_animation_dispatch_pending_animation_events(
-    vm: &Vm,
     document: NonNull<c_void>,
     animations: NonNull<c_void>,
     tree_order: unsafe extern "C" fn(first: *mut c_void, second: *mut c_void) -> i32,
     host: &PendingAnimationEventHost,
 ) {
+    let vm = Vm::of_this_thread();
     use libweb_rust::web_animations::{PendingAnimationEventKind, take_pending_animation_events_to_dispatch};
     // 4. Let events to dispatch be a copy of doc’s pending animation event queue.
     // 5. Clear doc’s pending animation event queue.

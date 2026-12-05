@@ -20,7 +20,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{ForeignCellSlot, Trace, Vm};
+use libjs_rust::api::{ForeignCellSlot, Trace};
 use libweb_rust::dom::bindings::{
     self as dom_bindings, RangeCell, RangeException, RangeInterface, RelativeBoundaryPointPosition, SetBoundaryPoints,
 };
@@ -932,7 +932,8 @@ fn node_from_abi<'a>(node: *mut c_void) -> Option<&'a NodeCell> {
 
 /// A new selection of the document, which C++ creates as it initializes the document.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_selection_create(vm: &Vm, document: &LentCppCell<cpp_class::Document>) -> *mut c_void {
+pub extern "C" fn web_selection_create(document: &LentCppCell<cpp_class::Document>) -> *mut c_void {
+    let vm = document.vm();
     let document = CppCell::from_lent(document);
     let selection = allocate(vm, |_| Selection {
         range: ForeignCellSlot::empty(),
