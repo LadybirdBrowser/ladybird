@@ -77,11 +77,11 @@ private:
     OwnPtr<ScriptFetchOptions> m_fetch_options;
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-parse-error
-    JS::Value m_parse_error;
+    JS::Value m_parse_error { JS::js_null() };
     Optional<JS::Position> m_parse_error_position;
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-error-to-rethrow
-    JS::Value m_error_to_rethrow;
+    JS::Value m_error_to_rethrow { JS::js_null() };
 };
 
 void register_javascript_source(Script&, NonnullRefPtr<JS::SourceCode const>, ScriptRegistry::JavaScriptSource::Type, ScriptRegistry::IsInlineSource, size_t source_line_number);

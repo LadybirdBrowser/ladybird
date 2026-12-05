@@ -73,8 +73,7 @@ WebIDL::ExceptionOr<GC::Ptr<ModuleScript>> ModuleScript::create_a_javascript_mod
     // NB: Callers set the script's fetch options once it has been created.
 
     // 6. Set script's parse error and error to rethrow to null.
-    script->set_parse_error(JS::js_null());
-    script->set_error_to_rethrow(JS::js_null());
+    // NB: A new script starts with both set to null.
 
     // 7. Let result be ParseModule(source, realm, script).
     auto result = JS::SourceTextModule::parse(source, realm, script->filename(), script->display_filename(), script.ptr(), source_line_number);
@@ -104,9 +103,6 @@ WebIDL::ExceptionOr<GC::Ptr<ModuleScript>> ModuleScript::create_from_pre_parsed(
     auto& realm = settings.realm();
     auto script = create_internal(move(base_url), filename, settings);
 
-    script->set_parse_error(JS::js_null());
-    script->set_error_to_rethrow(JS::js_null());
-
     auto result = JS::create_module(move(parsed), move(source_code), realm, script->filename(), script.ptr());
 
     if (result.is_error()) {
@@ -125,9 +121,6 @@ WebIDL::ExceptionOr<GC::Ptr<ModuleScript>> ModuleScript::create_from_pre_compile
 {
     auto& realm = settings.realm();
     auto script = create_internal(move(base_url), filename, settings);
-
-    script->set_parse_error(JS::js_null());
-    script->set_error_to_rethrow(JS::js_null());
 
     auto result = JS::create_module(move(compiled), move(source_code), realm, script->filename(), script.ptr());
 
@@ -154,8 +147,7 @@ WebIDL::ExceptionOr<GC::Ptr<ModuleScript>> ModuleScript::create_a_css_module_scr
     auto script = create_internal(Optional<URL::URL> {}, filename, settings);
 
     // 4. Set script's parse error and error to rethrow to null.
-    script->set_parse_error(JS::js_null());
-    script->set_error_to_rethrow(JS::js_null());
+    // NB: A new script starts with both set to null.
 
     // 5. Let sheet be the result of running the steps to create a constructed CSSStyleSheet with an empty dictionary as
     //    the argument.
@@ -185,8 +177,7 @@ WebIDL::ExceptionOr<GC::Ptr<ModuleScript>> ModuleScript::create_a_json_module_sc
     auto script = create_internal(Optional<URL::URL> {}, filename, settings);
 
     // 4. Set script's parse error and error to rethrow to null.
-    script->set_parse_error(JS::js_null());
-    script->set_error_to_rethrow(JS::js_null());
+    // NB: A new script starts with both set to null.
 
     // 5. Let result be ParseJSONModule(source).
     //    If this throws an exception, catch it, and set script's parse error to that exception, and return script.
@@ -215,8 +206,7 @@ WebIDL::ExceptionOr<GC::Ptr<ModuleScript>> ModuleScript::create_a_text_module_sc
     auto script = create_internal(Optional<URL::URL> {}, filename, settings);
 
     // 4. Set script's parse error and error to rethrow to null.
-    script->set_parse_error(JS::js_null());
-    script->set_error_to_rethrow(JS::js_null());
+    // NB: A new script starts with both set to null.
 
     // 5. Let result be CreateTextModule(text).
     auto result = JS::create_text_module(realm, text, filename);
@@ -249,8 +239,7 @@ WebIDL::ExceptionOr<GC::Ptr<ModuleScript>> ModuleScript::create_a_webassembly_mo
     auto script = create_internal(move(base_url), filename, settings);
 
     // 6. Set script's parse error and error to rethrow to null.
-    script->set_parse_error(JS::js_null());
-    script->set_error_to_rethrow(JS::js_null());
+    // NB: A new script starts with both set to null.
 
     // 7. Let result be the result of parsing a web assembly module given bodyBytes, realm, and script.
     // NOTE: Passing script as the last parameter here ensures result.[[HostDefined]] will be script.
