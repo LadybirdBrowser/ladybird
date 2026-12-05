@@ -60,7 +60,7 @@ void web_service_worker_schedule_register_job(URL::FFI::FfiOrigin const* storage
     job->worker_type = worker_type;
     job->update_via_cache = update_via_cache;
     job->referrer = url_from_rust(*referrer);
-    schedule_job(client->realm().vm(), job);
+    schedule_job(job);
 }
 
 }
