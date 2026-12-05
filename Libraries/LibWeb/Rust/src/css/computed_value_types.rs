@@ -219,6 +219,7 @@ pub struct BoxValues {
     pub column_count_has_value: bool,
     pub column_count: i32,
     pub continue_: u8,
+    pub text_box_trim: u8,
     pub max_lines: i32,
     pub has_z_index: bool,
     pub z_index: i32,
@@ -581,6 +582,14 @@ pub struct InheritedTextLayoutFacts {
     pub text_indent: ComputedTextIndent,
 }
 
+/// A computed text-box-edge: its over and under edge codes.
+#[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ComputedTextBoxEdge {
+    pub over: u8,
+    pub under: u8,
+}
+
 /// A computed text-underline-position pair.
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -622,6 +631,7 @@ pub struct InheritedTextValues {
     pub text_wrap_style: u8,
     pub text_decoration_skip_ink: u8,
     pub text_underline_position: ComputedTextUnderlinePosition,
+    pub text_box_edge: ComputedTextBoxEdge,
     pub text_underline_offset: ComputedTextUnderlineOffset,
     pub overflow_wrap: u8,
     pub block_ellipsis: ComputedStyleValueHandle,

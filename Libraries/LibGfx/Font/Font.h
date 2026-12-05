@@ -33,6 +33,9 @@ struct FontPixelMetrics {
     float cap_height { 0 };
     float advance_of_ascii_zero { 0 };
 
+    // Number of pixels the font's alphabetic baseline sits above the baseline its glyphs are drawn on.
+    float alphabetic_baseline { 0 };
+
     // Number of pixels the font extends above the baseline.
     float ascent { 0 };
 

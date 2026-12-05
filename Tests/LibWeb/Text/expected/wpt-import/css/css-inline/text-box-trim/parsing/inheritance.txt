@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	Property text-box-edge has initial value auto
+Pass	Property text-box-edge inherits
+Pass	Property text-box-trim has initial value none
+Pass	Property text-box-trim does not inherit

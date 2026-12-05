@@ -35,13 +35,13 @@ use crate::css::computed_value_types::{
     ComputedGridTrackList, ComputedLengthBox, ComputedLengthPercentageOrAuto, ComputedOverflowClipMargin,
     ComputedOverflowClipMarginSide, ComputedPositionTryFallback, ComputedResolvedTransform, ComputedScrollbarColor,
     ComputedShadow, ComputedSize, ComputedSizeKind, ComputedStyleValueHandle, ComputedSvgDash, ComputedSvgPaint,
-    ComputedTextIndent, ComputedTextUnderlineOffset, ComputedTextUnderlinePosition, ContentValues, EffectsValues,
-    FontValues, GRID_NO_INDEX, GridValues, InheritedListTableValues, InheritedSVGValues, InheritedTextValues,
-    InheritedUIValues, MaskValues, MiscInteractionValues, MiscLayoutValues, RetainedComputedCursorList,
-    RetainedComputedFilterOperationList, RetainedComputedResolvedTransformList, RetainedComputedShadowList,
-    RetainedComputedSvgDashList, RetainedGridAreaList, RetainedGridNameIndexList, RetainedGridTrackEntryList,
-    RetainedPositionAreaList, RetainedPositionTryFallbackList, RetainedWillChangePropertyList, SVGResetValues,
-    StyleColor, TransformValues,
+    ComputedTextBoxEdge, ComputedTextIndent, ComputedTextUnderlineOffset, ComputedTextUnderlinePosition, ContentValues,
+    EffectsValues, FontValues, GRID_NO_INDEX, GridValues, InheritedListTableValues, InheritedSVGValues,
+    InheritedTextValues, InheritedUIValues, MaskValues, MiscInteractionValues, MiscLayoutValues,
+    RetainedComputedCursorList, RetainedComputedFilterOperationList, RetainedComputedResolvedTransformList,
+    RetainedComputedShadowList, RetainedComputedSvgDashList, RetainedGridAreaList, RetainedGridNameIndexList,
+    RetainedGridTrackEntryList, RetainedPositionAreaList, RetainedPositionTryFallbackList,
+    RetainedWillChangePropertyList, SVGResetValues, StyleColor, TransformValues,
 };
 use crate::css::computed_values::{
     GroupFieldKind, GroupReads, GroupShares, GroupValueEntry, GroupValueLayout, GroupValues, LonghandID,
@@ -2516,6 +2516,36 @@ fn font_relative_length_to_css_pixels(data: &StyleValueData, input: &ColorResolu
     CssPixels::nearest_value_for(pixels)
 }
 
+fn text_box_edge_codes(data: &StyleValueData) -> ComputedTextBoxEdge {
+    use crate::css::css_enums::{
+        keyword_to_text_box_edge_over, keyword_to_text_box_edge_under, text_box_edge_over, text_box_edge_under,
+    };
+    let keywords = match data {
+        StyleValueData::Keyword { keyword: code } if *code == keyword::AUTO => {
+            return ComputedTextBoxEdge {
+                over: text_box_edge_over::AUTO,
+                under: text_box_edge_under::AUTO,
+            };
+        }
+        StyleValueData::Keyword { keyword: code } => vec![*code],
+        StyleValueData::ValueList { values, .. } => values
+            .as_slice()
+            .iter()
+            .map(|value| match value.data() {
+                StyleValueData::Keyword { keyword: code } => *code,
+                _ => unreachable!("a computed text-box-edge holds only keywords"),
+            })
+            .collect(),
+        _ => unreachable!("a computed text-box-edge is auto or a <text-edge>"),
+    };
+    let (over, under) = crate::css::parser::value_parser::text_edges_from_keywords(&keywords)
+        .expect("a computed text-box-edge is a valid <text-edge>");
+    ComputedTextBoxEdge {
+        over: keyword_to_text_box_edge_over(over).expect("an over edge keyword is a text-box-edge-over"),
+        under: keyword_to_text_box_edge_under(under).expect("an under edge keyword is a text-box-edge-under"),
+    }
+}
+
 /// Builds the complete inherited text payload in Rust.
 fn build_inherited_text_group(
     values: &LonghandSource,
@@ -2534,6 +2564,12 @@ fn build_inherited_text_group(
     else {
         unreachable!("a computed text-underline-position is a text-underline-position value");
     };
+
+    let text_box_edge = text_box_edge_codes(
+        values
+            .value(property_id::TEXT_BOX_EDGE)
+            .expect("the table holds text-box-edge"),
+    );
 
     let underline_offset_data = values
         .value(property_id::TEXT_UNDERLINE_OFFSET)
@@ -2589,6 +2625,7 @@ fn build_inherited_text_group(
                 horizontal: *horizontal,
                 vertical: *vertical,
             };
+            payload.text_box_edge = text_box_edge;
             payload.text_underline_offset = ComputedTextUnderlineOffset {
                 used_value: underline_offset_used,
                 is_auto: underline_offset_is_auto,
@@ -3170,7 +3207,7 @@ fn build_box_group(
     };
     use crate::css::css_enums::{
         keyword_to_baseline_source, keyword_to_continue_value, keyword_to_field_sizing, keyword_to_resize,
-        keyword_to_text_overflow, keyword_to_vertical_align,
+        keyword_to_text_box_trim, keyword_to_text_overflow, keyword_to_vertical_align,
     };
 
     let display = match values.value(property_id::DISPLAY) {
@@ -3400,6 +3437,7 @@ fn build_box_group(
         ),
         field_sizing: required_keyword_code(values, property_id::FIELD_SIZING, keyword_to_field_sizing),
         baseline_source: required_keyword_code(values, property_id::BASELINE_SOURCE, keyword_to_baseline_source),
+        text_box_trim: required_keyword_code(values, property_id::TEXT_BOX_TRIM, keyword_to_text_box_trim),
         resize: required_keyword_code(values, property_id::RESIZE, keyword_to_resize),
         text_overflow: required_keyword_code(values, property_id::TEXT_OVERFLOW, keyword_to_text_overflow),
         grid_auto_flow_row: grid_auto_flow.0,

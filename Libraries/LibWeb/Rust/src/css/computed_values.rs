@@ -34,15 +34,15 @@ pub use crate::css::computed_value_types::{
     ComputedGridPlacementKind, ComputedGridTrackBreadth, ComputedGridTrackEntry, ComputedGridTrackEntryKind,
     ComputedGridTrackList, ComputedLengthBox, ComputedLengthPercentageOrAuto, ComputedOverflowClipMargin,
     ComputedOverflowClipMarginSide, ComputedPositionTryFallback, ComputedResolvedTransform, ComputedSize,
-    ComputedSizeKind, ComputedStyleValueHandle, ComputedSvgDash, ComputedTextIndent, ComputedTextUnderlineOffset,
-    ComputedTextUnderlinePosition, ComputedVerticalAlign, ContentValues, EffectsValues, FontValues, GRID_NO_INDEX,
-    GridValues, InheritedBits, InheritedListTableValues, InheritedSVGValues, InheritedSetValues, InheritedTextValues,
-    InheritedUIValues, MaskValues, MiscInteractionValues, MiscLayoutValues, ResetBits, RetainedComputedCursorList,
-    RetainedComputedFilterOperationList, RetainedComputedResolvedTransformList, RetainedComputedShadowList,
-    RetainedComputedSvgDashList, RetainedGridAreaList, RetainedGridNameIndexList, RetainedGridTrackEntryList,
-    RetainedPositionAreaList, RetainedPositionTryFallbackList, RetainedTextDecorationLineList,
-    RetainedWillChangePropertyList, SVGResetValues, SizingValues, StyleBits, SurroundValues, TextResetValues,
-    TransformValues,
+    ComputedSizeKind, ComputedStyleValueHandle, ComputedSvgDash, ComputedTextBoxEdge, ComputedTextIndent,
+    ComputedTextUnderlineOffset, ComputedTextUnderlinePosition, ComputedVerticalAlign, ContentValues, EffectsValues,
+    FontValues, GRID_NO_INDEX, GridValues, InheritedBits, InheritedListTableValues, InheritedSVGValues,
+    InheritedSetValues, InheritedTextValues, InheritedUIValues, MaskValues, MiscInteractionValues, MiscLayoutValues,
+    ResetBits, RetainedComputedCursorList, RetainedComputedFilterOperationList, RetainedComputedResolvedTransformList,
+    RetainedComputedShadowList, RetainedComputedSvgDashList, RetainedGridAreaList, RetainedGridNameIndexList,
+    RetainedGridTrackEntryList, RetainedPositionAreaList, RetainedPositionTryFallbackList,
+    RetainedTextDecorationLineList, RetainedWillChangePropertyList, SVGResetValues, SizingValues, StyleBits,
+    SurroundValues, TextResetValues, TransformValues,
 };
 use crate::css::computed_value_views::InlineLengthPercentage;
 use crate::css::retained_fly_string::{RetainedUtf16FlyString, RetainedUtf16FlyStringList};
@@ -255,6 +255,7 @@ impl_computed_payload_clone_and_eq!(InheritedTextValues {
     text_wrap_style,
     text_decoration_skip_ink,
     text_underline_position,
+    text_box_edge,
     text_underline_offset,
     overflow_wrap,
     block_ellipsis,
@@ -2751,6 +2752,7 @@ pub(crate) fn group_field_descriptors(group: usize) -> &'static [GroupFieldDescr
             TEXT_WRAP_STYLE @ text_wrap_style => EnumKeyword(enums::keyword_to_text_wrap_style),
             TEXT_DECORATION_SKIP_INK @ text_decoration_skip_ink => EnumKeyword(enums::keyword_to_text_decoration_skip_ink),
             TEXT_UNDERLINE_POSITION => RequireKeyword(k::AUTO),
+            TEXT_BOX_EDGE => RequireKeyword(k::AUTO),
             TEXT_UNDERLINE_OFFSET => RequireKeyword(k::AUTO),
             TEXT_INDENT => RequireInitialValue,
             TAB_SIZE => RequireInitialValue,
@@ -6045,7 +6047,9 @@ impl ComputedAspectRatio {
 
 impl BoxValues {
     fn initial() -> Self {
-        use crate::css::css_enums::{baseline_source, field_sizing, resize, text_overflow, vertical_align};
+        use crate::css::css_enums::{
+            baseline_source, field_sizing, resize, text_box_trim, text_overflow, vertical_align,
+        };
         use crate::css::display::FfiDisplay;
 
         Self {
@@ -6053,6 +6057,7 @@ impl BoxValues {
             display_before_box_type_transformation: FfiDisplay::inline(),
             field_sizing: field_sizing::FIXED,
             baseline_source: baseline_source::AUTO,
+            text_box_trim: text_box_trim::NONE,
             resize: resize::NONE,
             text_overflow: text_overflow::CLIP,
             grid_auto_flow_row: true,
@@ -6341,6 +6346,10 @@ impl InheritedTextValues {
             text_underline_position: ComputedTextUnderlinePosition {
                 horizontal: 0,
                 vertical: 0,
+            },
+            text_box_edge: ComputedTextBoxEdge {
+                over: css_enums::text_box_edge_over::AUTO,
+                under: css_enums::text_box_edge_under::AUTO,
             },
             text_underline_offset: ComputedTextUnderlineOffset {
                 used_value: CssPixels::from_integer(2),

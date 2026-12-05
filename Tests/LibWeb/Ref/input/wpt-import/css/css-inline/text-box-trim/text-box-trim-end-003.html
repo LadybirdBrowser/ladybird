@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<title>Test `text-box: trim-end text` selects correct text-under baseline</title>
+<link rel="help" href="https://drafts.csswg.org/css-inline-3/#text-box-edge">
+<link rel="help" href="https://drafts.csswg.org/css-inline-3/#text-box-trim">
+<link rel="help" href="https://drafts.csswg.org/css-inline-3/#typedef-text-edge">
+<link rel="match" href="../../../../../expected/wpt-import/css/css-inline/text-box-trim/text-box-trim-end-003-ref.html">
+<meta charset="utf-8">
+<style>
+@font-face {
+  /**
+   * CSSTest font has non-zero internal leading (max ascent + max descent is
+   * greater than the em-size). Trimming to the `text` edge should only trim
+   * external leading (from the line-height) and not a font's internal leading.
+   *
+   * https://drafts.csswg.org/css-inline-3/#typedef-text-edge
+   */
+  font-family: CSSTest;
+  src: url(../../../fonts/CSSTest/csstest-basic-regular.ttf);
+}
+.spacer {
+  background: lightgray;
+  block-size: 100px;
+}
+.target {
+  font: 100px/2 CSSTest;
+  text-box: trim-end text;
+}
+canvas {
+  background: green;
+  vertical-align: text-bottom;
+}
+.inner {
+  background: orange;
+}
+</style>
+<div class="spacer"></div>
+<div class="target">
+  <span class="inner">Test</span><canvas width="50" height="50"></canvas>
+</div>
+<div class="spacer"></div>

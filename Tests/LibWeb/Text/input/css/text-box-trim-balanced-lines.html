@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<link rel="stylesheet" href="../../../Ref/input/wpt-import/fonts/ahem.css">
+<style>
+    div {
+        font: 20px/40px Ahem;
+        width: 100px;
+        text-box-trim: trim-both;
+    }
+</style>
+<div id="balanced" style="text-wrap: balance">xx xx xx xx</div>
+<div id="greedy">xx xx xx xx</div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        await document.fonts.ready;
+        for (const id of ["balanced", "greedy"])
+            println(`${id}: ${document.getElementById(id).getBoundingClientRect().height}`);
+        done();
+    });
+</script>
