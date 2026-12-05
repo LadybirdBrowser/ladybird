@@ -4,34 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/ByteBuffer.h>
 #include <AK/String.h>
-#include <AK/Utf16String.h>
-#include <LibJS/Runtime/AbstractOperations.h>
-#include <LibJS/Runtime/Completion.h>
-#include <LibJS/Runtime/Value.h>
+#include <LibJS/Runtime/VM.h>
 #include <LibWeb/Infra/JSON.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::Infra {
-
-// https://infra.spec.whatwg.org/#serialize-a-javascript-value-to-a-json-string
-WebIDL::ExceptionOr<String> serialize_javascript_value_to_json_string(JS::Realm& realm, JS::Value value)
-{
-    auto& vm = realm.vm();
-
-    // 1. Let result be ? Call(%JSON.stringify%, undefined, « value »).
-    auto result = TRY(JS::call(vm, *realm.intrinsics().json_stringify_function(), JS::js_undefined(), value));
-
-    // 2. If result is undefined, then throw a TypeError.
-    if (result.is_undefined())
-        return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Result of stringifying value must not be undefined"_utf16 };
-
-    // 3. Assert: result is a string.
-    VERIFY(result.is_string());
-
-    // 4. Return result.
-    return result.as_string().utf16_string_view().to_utf8_but_should_be_ported_to_utf16();
-}
 
 // NB: An Infra value of a JSON-compatible tree in preorder, as Libraries/LibWeb/Bindings/Rust/src/infra/json.rs takes
 //     it. A list or a map is followed by its items, each of which is the value of a map entry with the key.

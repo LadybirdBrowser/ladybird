@@ -25,7 +25,6 @@ struct JSONObject {
 };
 using JSONTopLevel = Variant<JSONValue, JSONObject>;
 
-WebIDL::ExceptionOr<String> serialize_javascript_value_to_json_string(JS::Realm&, JS::Value);
 WEB_API ByteBuffer serialize_an_infra_value_to_json_bytes(JS::Realm&, JSONTopLevel const&);
 
 }

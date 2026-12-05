@@ -21,7 +21,7 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::interface::cell_into_abi;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::lent_string::LentUtf16String;
-use crate::html::structured_serialize::structured_serialize_for_storage;
+use crate::html::structured_serialize::{structured_deserialize_for_storage, structured_serialize_for_storage};
 use crate::indexed_db::client;
 use crate::indexed_db::cpp::DomException;
 use crate::indexed_db::cpp::json_value_of_key;
@@ -34,6 +34,7 @@ use crate::indexed_db::internal::algorithms::{
 };
 use crate::indexed_db::remote::{self, key_path_from, name_from, string_from};
 use crate::indexed_db::remote_ops::inject_a_generated_key;
+use crate::infra::json::serialize_a_javascript_value_to_a_json_string;
 use std::rc::Rc;
 
 #[unsafe(no_mangle)]
@@ -226,11 +227,12 @@ fn records(vm: &Vm, realm: Gc<Realm>, database: Name, store: Name) -> Vec<Inspec
     }
 }
 
-/// `on_record` takes ownership of the key's JsonValue and borrows the value bytes.
+/// `on_record` takes ownership of the key's JsonValue, and returns whether it wants the record's value, which
+/// `on_record_value` then borrows as the UTF-8 of its JSON serialization.
 ///
 /// # Safety
 ///
-/// The VM and the realm must be live, the names lent, and the callback must not keep the bytes.
+/// The VM and the realm must be live, the names lent, and the callbacks must not keep the bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_indexed_db_inspect_records(
     vm: &Vm,
@@ -238,7 +240,8 @@ pub unsafe extern "C" fn web_rust_indexed_db_inspect_records(
     database_name: LentUtf16String<'_>,
     object_store_name: LentUtf16String<'_>,
     ctx: *mut c_void,
-    on_record: unsafe extern "C" fn(*mut c_void, *mut c_void, ak::Span<'_, u8>),
+    on_record: unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool,
+    on_record_value: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
 ) {
     let (database, store) = (
         name_from(&database_name.to_utf16_string()),
@@ -258,6 +261,10 @@ pub unsafe extern "C" fn web_rust_indexed_db_inspect_records(
         .filter(|metadata| metadata.auto_increment)
         .and_then(|metadata| metadata.key_path.as_ref().map(key_path_from));
     for record in records(vm, realm, database, store) {
+        // SAFETY: The callback takes over the key.
+        if !unsafe { on_record(ctx, json_value_of_key(&record.key)) } {
+            continue;
+        }
         let value = match &generated_key_path {
             Some(key_path) => with_temporary_execution_context_and_callbacks(realm, || {
                 let cx = CallContext::new(vm, realm);
@@ -270,9 +277,21 @@ pub unsafe extern "C" fn web_rust_indexed_db_inspect_records(
             .unwrap_or_else(|| record.value.clone()),
             None => record.value.clone(),
         };
-        // SAFETY: The callback takes over the key and borrows the bytes for the call.
-        unsafe { on_record(ctx, json_value_of_key(&record.key), ak::Span::new(&value)) };
+        let value = serialize_record_value(vm, realm, &value);
+        // SAFETY: The callback borrows the bytes for the call.
+        unsafe { on_record_value(ctx, ak::Span::new(value.as_bytes())) };
     }
+}
+
+/// The JSON serialization of the value of a record that the bytes of a storage record hold, or "<unserializable>".
+fn serialize_record_value(vm: &Vm, realm: Gc<Realm>, bytes: &[u8]) -> String {
+    with_temporary_execution_context_and_callbacks(realm, || {
+        let cx = CallContext::new(vm, realm);
+        structured_deserialize_for_storage(&cx, bytes)
+            .ok()
+            .and_then(|value| serialize_a_javascript_value_to_a_json_string(vm, realm, value).ok())
+    })
+    .unwrap_or_else(|| "<unserializable>".to_string())
 }
 
 /// Deletes the database of the realm's storage key with the name, unless a connection to it is open.
