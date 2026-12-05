@@ -785,12 +785,11 @@ void Element::download_the_hyperlink(Optional<Utf16String> hyperlink_suffix, HTM
         return filename.utf16_view().to_utf8_but_should_be_ported_to_utf16().to_byte_string();
     });
 
-    // 8. Run these steps in parallel:
-    //    1. Optionally, the user agent may abort these steps, if it believes doing so would safeguard the user
-    //       from a potentially hostile download.
-    //    2. Let request be a new request whose URL is urlString, client is entry settings object, initiator is
-    //       "download", destination is the empty string, referrer policy is referrerPolicy, and whose synchronous
-    //       flag and use-URL-credentials flag are set.
+    // 8. Optionally, the user agent may return, if it believes doing so would safeguard the user from a potentially
+    //    hostile download.
+
+    // 9. Let request be a new request whose URL is urlString, client is entry settings object, initiator is "download",
+    //    destination is the empty string, referrer policy is referrerPolicy, and whose use-URL-credentials flag is set.
     // AD-HOC: The entry settings object may be empty when a hyperlink is activated by the user, so the node
     //         document's relevant settings object is used as the request client instead.
     auto request = Fetch::Infrastructure::Request::create();
@@ -799,15 +798,15 @@ void Element::download_the_hyperlink(Optional<Utf16String> hyperlink_suffix, HTM
     request->set_initiator(Fetch::Infrastructure::Request::Initiator::Download);
     request->set_referrer_policy(referrer_policy);
     request->set_use_url_credentials(true);
-    // NB: The synchronous flag is not set; the response is instead processed asynchronously on the main thread.
 
-    //    3. Let response be the result of fetching request.
-    //    4. Handle as a download response with subject's node navigable and null.
+    // 10. Fetch request, with processResponse set to the following steps given response response:
     auto controller_holder = Fetch::Infrastructure::FetchControllerHolder::create();
     Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::DeliverStreamToConsumerAgent };
     fetch_algorithms_input.process_response = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *navigable }, url, move(proposed_filename), document().origin(), controller_holder), [](auto& navigable, auto& url, auto& proposed_filename, auto& interface_origin, auto& controller_holder, GC::Ref<Fetch::Infrastructure::ResponseView> response) {
         if (response->is_network_error())
             return;
+
+        // 1. Handle as a download response with subject's node navigable and null.
         navigable->handle_as_a_download(response->unsafe_response(), url, controller_holder->controller(), proposed_filename, interface_origin);
     });
     auto& relevant_realm = document().relevant_settings_object().realm();
