@@ -52,8 +52,6 @@ Promise* web_webidl_invoke_promise_callback(CallbackType&, JS::Value this_value,
 // Invokes the callback function with the arguments and "report", and with callback this value set to the this value
 // unless it is empty.
 void web_webidl_invoke_callback_and_report(CallbackType&, JS::Value this_value, JS::Value const* arguments, size_t count);
-// Invokes the callback function with the arguments, and reports what it throws to the console of the realm.
-void web_webidl_invoke_callback_and_report_exception_in_realm(CallbackType&, JS::Value const* arguments, size_t count, JS::Realm&);
 }
 
 }
