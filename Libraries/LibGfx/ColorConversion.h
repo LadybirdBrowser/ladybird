@@ -32,7 +32,6 @@ private:
     float m_alpha { 1 };
 };
 
-ColorComponents srgb_to_linear_srgb(ColorComponents const&);
 ColorComponents linear_srgb_to_srgb(ColorComponents const&);
 
 constexpr ColorComponents hsl_to_srgb(ColorComponents const& hsl)
@@ -139,82 +138,6 @@ constexpr ColorComponents srgb_to_hsv(ColorComponents const& rgb)
     float saturation = max != 0 ? chroma / max : 0;
 
     return { hue, saturation, max, rgb.alpha() };
-}
-
-// https://www.itu.int/rec/R-REC-BT.1700-0-200502-I/en Table 4
-constexpr ColorComponents yuv_to_srgb(ColorComponents const& yuv)
-{
-    float y = yuv[0];
-    float u = yuv[1];
-    float v = yuv[2];
-
-    // Table 4, Items 8 and 9 arithmetically inverted
-    float r = y + v / 0.877f;
-    float b = y + u / 0.493f;
-    float g = (y - 0.299f * r - 0.114f * b) / 0.587f;
-    r = clamp(r, 0.0f, 1.0f);
-    g = clamp(g, 0.0f, 1.0f);
-    b = clamp(b, 0.0f, 1.0f);
-
-    return { r, g, b, yuv.alpha() };
-}
-
-// https://www.itu.int/rec/R-REC-BT.1700-0-200502-I/en Table 4
-constexpr ColorComponents srgb_to_yuv(ColorComponents const& rgb)
-{
-    float r = rgb[0];
-    float g = rgb[1];
-    float b = rgb[2];
-    // Item 8
-    float y = 0.299f * r + 0.587f * g + 0.114f * b;
-    // Item 9
-    float u = 0.493f * (b - y);
-    float v = 0.877f * (r - y);
-    y = clamp(y, 0.0f, 1.0f);
-    u = clamp(u, -1.0f, 1.0f);
-    v = clamp(v, -1.0f, 1.0f);
-    return { y, u, v, rgb.alpha() };
-}
-
-// https://bottosson.github.io/posts/oklab/
-constexpr ColorComponents oklab_to_linear_srgb(ColorComponents const& oklab)
-{
-    float L = oklab[0];
-    float a = oklab[1];
-    float b = oklab[2];
-
-    float l = L + 0.3963377774f * a + 0.2158037573f * b;
-    float m = L - 0.1055613458f * a - 0.0638541728f * b;
-    float s = L - 0.0894841775f * a - 1.2914855480f * b;
-
-    l = l * l * l;
-    m = m * m * m;
-    s = s * s * s;
-
-    float red = 4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s;
-    float green = -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s;
-    float blue = -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s;
-
-    return { red, green, blue, oklab.alpha() };
-}
-
-// https://bottosson.github.io/posts/oklab/
-constexpr ColorComponents linear_srgb_to_oklab(ColorComponents const& rgb)
-{
-    float r = rgb[0];
-    float g = rgb[1];
-    float b = rgb[2];
-
-    float l = AK::cbrt<float>(0.4122214708f * r + 0.5363325363f * g + 0.0514459929f * b);
-    float m = AK::cbrt<float>(0.2119034982f * r + 0.6806995451f * g + 0.1073969566f * b);
-    float s = AK::cbrt<float>(0.0883024619f * r + 0.2817188376f * g + 0.6299787005f * b);
-
-    return {
-        0.2104542553f * l + 0.7936177850f * m - 0.0040720468f * s,
-        1.9779984951f * l - 2.4285922050f * m + 0.4505937099f * s,
-        0.0259040371f * l + 0.7827717662f * m - 0.8086757660f * s,
-        rgb.alpha(),
-    };
 }
 
 ColorComponents xyz50_to_linear_srgb(ColorComponents const&);
