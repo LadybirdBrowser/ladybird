@@ -86,17 +86,24 @@ pub(super) fn update_child_list(
     // NB: Counters and quotes are resolved for the new boxes alone, so a new box that changes them before a kept one,
     //     or one the list no longer has, has every entry after it built again, which resolves them again. A window
     //     that ends before kept boxes changes them for those too, and the whole list, planned again, tells from where.
+    //     A list item that comes, goes or changes moves the `list-item` value of the kept boxes after it, which are
+    //     only built again where one of them shows a counter value: the others keep the values they had, which the
+    //     document is told, so that a box that shows one later is not built from them.
+    let mut keeps_stale_list_item_counters;
     loop {
+        let mut stale_from_entry = None;
         let fresh_from_entry = [
-            first_entry_after_changed_generated_content(host, element, &plan),
-            first_entry_after_dropped_generated_content(host, root, element, &plan, unit.window),
+            first_entry_after_changed_generated_content(host, element, &plan, &mut stale_from_entry),
+            first_entry_after_dropped_generated_content(host, root, element, &plan, unit.window, &mut stale_from_entry),
         ]
         .into_iter()
         .flatten()
         .min();
         let Some(fresh_from_entry) = fresh_from_entry else {
+            keeps_stale_list_item_counters = stale_from_entry.is_some();
             break;
         };
+        keeps_stale_list_item_counters = stale_from_entry.is_some_and(|stale| stale < fresh_from_entry);
         let free_slots = plan.discard();
         host.arena_mut().give_back_free_slots(free_slots);
         let window_ends_before_kept_boxes = unit.window.is_some_and(|window| window.end.is_some());
@@ -108,6 +115,14 @@ pub(super) fn update_child_list(
         if !window_ends_before_kept_boxes {
             break;
         }
+    }
+    // NB: The report goes ahead of those of the boxes the list builds, which tell the document where a counter value
+    //     shows.
+    if keeps_stale_list_item_counters && is_element {
+        state.reports.push(crate::layout::commit::FfiCommitMessage::new(
+            element.raw(),
+            crate::layout::commit::FfiCommitMessageKind::ListItemCountersLeftStale,
+        ));
     }
     // NB: The quotes of the new boxes read the depth before the list from the boxes the builds before made.
     let entry = match unit.window.and_then(|window| window.start) {
@@ -466,13 +481,20 @@ fn plan_child_list(
 /// resets or increments a counter or opens or closes a quote: the entry after the first such element, or every entry
 /// where a counter that counts down from its last item is reset in the list, whose start value counts the items before
 /// the element too. An element whose box is built again only changes that where its style changed it, and a list item
-/// box only changes what a kept box after it shows the `list-item` counter value of.
+/// box only changes what a kept box after it shows the `list-item` counter value of. Where it changes the `list-item`
+/// value of kept boxes after it that show none, `stale_from_entry` is lowered to the entry after it.
 fn first_entry_after_changed_generated_content(
     host: &TreeBuilderHost<'_>,
     element: StyleNodeID,
     plan: &SubtreePlan,
+    stale_from_entry: &mut Option<u32>,
 ) -> Option<u32> {
     let last_kept_entry = plan.last_kept_entry?;
+    let mut note_stale_after = |entry: u32| {
+        if entry < last_kept_entry {
+            *stale_from_entry = Some(stale_from_entry.map_or(entry + 1, |stale| stale.min(entry + 1)));
+        }
+    };
     let arena = host.arena();
     let marks = arena.layout_tree_update_marks();
     arena.with_style_store(|engine| {
@@ -511,6 +533,8 @@ fn first_entry_after_changed_generated_content(
                 {
                     first.get_or_insert(entry);
                     increments_or_sets_counters = true;
+                } else if marks.list_item_changed(child) {
+                    note_stale_after(entry);
                 }
                 continue;
             }
@@ -530,6 +554,9 @@ fn first_entry_after_changed_generated_content(
             let increments = effects.increments_or_sets_counters
                 || (facts.display.is_list_item()
                     && (resets_reversed_counter() || kept_entries_show_counter_values(entry)));
+            if facts.display.is_list_item() && !increments {
+                note_stale_after(entry);
+            }
             if effects.has_element_with_unbalanced_quotes || effects.resets_counters || increments {
                 first.get_or_insert(entry);
                 increments_or_sets_counters |= increments;
@@ -546,13 +573,15 @@ fn first_entry_after_changed_generated_content(
 /// The first entry the list keeps after a box it no longer has that moved a counter or a quote depth, or was a list
 /// item a kept box after it shows the `list-item` counter value of: the box of a node that left, or that has none now,
 /// or of one whose style changed that. Another box built again for its node is the new entry's to answer for. A list
-/// planned from `window` loses boxes inside it alone.
+/// planned from `window` loses boxes inside it alone. Where a list item goes before kept boxes that show no counter
+/// value, `stale_from_entry` is lowered to the first of them.
 fn first_entry_after_dropped_generated_content(
     host: &TreeBuilderHost<'_>,
     root: LayoutNode,
     element: StyleNodeID,
     plan: &SubtreePlan,
     window: Option<ListWindow>,
+    stale_from_entry: &mut Option<u32>,
 ) -> Option<u32> {
     let arena = host.arena();
     // NB: A window that runs to the end of a list that lost no children only gains boxes.
@@ -580,6 +609,7 @@ fn first_entry_after_dropped_generated_content(
         ),
         None => read_old_rows_from(arena, arena.data(root).first_child.get()),
     };
+    let mut first_stale_label = None;
     let first_dropped_label = old_rows
         .into_iter()
         .filter(|row| {
@@ -620,15 +650,27 @@ fn first_entry_after_dropped_generated_content(
             match box_subtree_numbering(arena, row.slot) {
                 BoxSubtreeNumbering::None => false,
                 BoxSubtreeNumbering::CountersOrQuotes => true,
-                BoxSubtreeNumbering::ListItems => kept_after_show_counter_values(),
+                BoxSubtreeNumbering::ListItems => {
+                    let shows = kept_after_show_counter_values();
+                    if !shows {
+                        first_stale_label.get_or_insert(label);
+                    }
+                    shows
+                }
             }
         })
         .map(|row| arena.node_pre_order_label(row.slot))
-        .next()?;
-    plan.kept_entries
-        .iter()
-        .find(|&&(_, row)| arena.node_pre_order_label(row) > first_dropped_label)
-        .map(|&(entry, _)| entry)
+        .next();
+    let first_kept_entry_after = |label| {
+        plan.kept_entries
+            .iter()
+            .find(|&&(_, row)| arena.node_pre_order_label(row) > label)
+            .map(|&(entry, _)| entry)
+    };
+    if let Some(stale) = first_stale_label.and_then(first_kept_entry_after) {
+        *stale_from_entry = Some(stale_from_entry.map_or(stale, |entry| entry.min(stale)));
+    }
+    first_kept_entry_after(first_dropped_label?)
 }
 
 /// What a box subtree does to the numbering of what follows it.
@@ -1149,6 +1191,7 @@ fn reconcile(
     for &row in &new_top_rows {
         if !ancestors_of_kept_rows.contains(&row) {
             host.arena_mut().note_new_layout_subtree_attached(row);
+            state.fresh_subtree_roots.push(row);
         }
     }
     // An anonymous box that took another over and whose children changed lays out again, as its list's box does.

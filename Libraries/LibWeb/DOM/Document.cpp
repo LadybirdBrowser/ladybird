@@ -2860,12 +2860,20 @@ void Document::did_render_list_item_counter_value(Element& element)
 {
     if (m_stale_list_item_counter_rendered || m_list_owners_with_stale_item_counters.is_empty())
         return;
-    for (GC::Ptr<Element> ancestor = element; ancestor; ancestor = ancestor->parent_element()) {
+    // NB: A list item's list is a flat tree ancestor, as layout builds the list from the flat tree.
+    for (GC::Ptr<Element> ancestor = element; ancestor; ancestor = ancestor->flat_tree_parent_element()) {
         if (m_list_owners_with_stale_item_counters.contains(*ancestor)) {
             m_stale_list_item_counter_rendered = true;
             return;
         }
     }
+}
+
+// A tree build that kept the boxes of a list whose `list-item` values a change moved left them with the values they
+// had, as none of them showed one. A box built later that shows one inside the list is built from those.
+void Document::did_leave_list_item_counters_stale(Element& list_owner)
+{
+    m_list_owners_with_stale_item_counters.set(list_owner);
 }
 
 bool Document::reconcile_stale_list_item_counters_after_tree_build(ReadonlySpan<Layout::RustFFI::FfiNodeIdentity> rebuilt_roots)
@@ -2875,8 +2883,8 @@ bool Document::reconcile_stale_list_item_counters_after_tree_build(ReadonlySpan<
         return false;
     }
 
-    // A rebuilt subtree has re-resolved the counters sets of any stale owner inside it, and an owner that has left
-    // the document renders nothing.
+    // A subtree the build made whole, holding no box the tree had, has re-resolved the counters sets of any stale
+    // owner inside it, and an owner that has left the document renders nothing.
     GC::RootHashTable<GC::Ptr<Node const>> rebuilt_dom_roots;
     for (auto root : rebuilt_roots) {
         if (auto dom_node = Painting::node_identity_of(root).resolve(*this))
@@ -2885,7 +2893,7 @@ bool Document::reconcile_stale_list_item_counters_after_tree_build(ReadonlySpan<
     m_list_owners_with_stale_item_counters.remove_all_matching([&](GC::Ref<Element> const& list_owner) {
         if (!list_owner->is_connected())
             return true;
-        for (Node const* node = list_owner.ptr(); node; node = node->parent()) {
+        for (Node const* node = list_owner.ptr(); node; node = node->flat_tree_parent()) {
             if (rebuilt_dom_roots.contains(node))
                 return true;
         }

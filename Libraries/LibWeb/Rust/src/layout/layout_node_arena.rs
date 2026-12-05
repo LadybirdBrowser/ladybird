@@ -3586,15 +3586,6 @@ impl LayoutNodeArena {
         std::mem::take(&mut self.pending_rebuilt_subtree_roots)
     }
 
-    /// The DOM nodes the subtrees the last build rebuilt and left live stand for. An anonymous root stands for none.
-    pub(crate) fn pending_rebuilt_dom_roots(&self) -> Vec<crate::painting::host::FfiNodeIdentity> {
-        self.pending_rebuilt_subtree_roots
-            .iter()
-            .filter(|&&root| self.node_is_dom_backed(root))
-            .map(|&root| crate::painting::hit_test::resolve::row_node_identity(self, root, false))
-            .collect()
-    }
-
     pub(crate) fn clear_pending_rebuilt_subtree_roots(&mut self) {
         self.pending_rebuilt_subtree_roots.clear();
     }

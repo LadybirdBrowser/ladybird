@@ -56,6 +56,9 @@ void CommitMessages::append(Layout::BegunRead const& read, Layout::RustFFI::FfiC
     case Layout::RustFFI::FfiCommitMessageKind::ListItemCounterValueRendered:
         m_messages.append({ .identity = identity, .kind = Kind::ListItemCounterValueRendered });
         return;
+    case Layout::RustFFI::FfiCommitMessageKind::ListItemCountersLeftStale:
+        m_messages.append({ .identity = identity, .kind = Kind::ListItemCountersLeftStale });
+        return;
     case Layout::RustFFI::FfiCommitMessageKind::UnstyledElementReached:
         m_messages.append({ .identity = identity, .kind = Kind::UnstyledElementReached });
         return;
@@ -117,6 +120,10 @@ void CommitMessages::apply(Layout::BegunRead const& read, Message const& message
     case Kind::ListItemCounterValueRendered:
         if (auto* element = as_if<Element>(message.identity.resolve(m_document).ptr()))
             m_document->did_render_list_item_counter_value(*element);
+        return;
+    case Kind::ListItemCountersLeftStale:
+        if (auto* element = as_if<Element>(message.identity.resolve(m_document).ptr()))
+            m_document->did_leave_list_item_counters_stale(*element);
         return;
     case Kind::SvgResourceReferenced: {
         // Either element may have left the document since the build placed the resource box; the registration only

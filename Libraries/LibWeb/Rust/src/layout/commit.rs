@@ -24,6 +24,9 @@ pub enum FfiCommitMessageKind {
     /// The node is the element a pseudo-element was generated for, and the pseudo-element's content
     /// or list marker shows the value of the `list-item` counter.
     ListItemCounterValueRendered,
+    /// The node is an element whose child list the tree build planned again and whose kept boxes still hold the
+    /// `list-item` counter values they had before, which a change in the list moved: none of them showed one.
+    ListItemCountersLeftStale,
     /// The node is an SVG resource, a `<mask>`, `<clipPath>` or `<pattern>`, whose content the
     /// tree build laid out under the graphics element `other_style_node` names. The resource
     /// outlives that box, so removing it has to rebuild the subtree the box sits in.
