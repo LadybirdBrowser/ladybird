@@ -7,7 +7,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/Runtime/NativeFunction.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
@@ -663,16 +662,12 @@ void HTMLSelectElement::create_list_box_shadow_tree(DOM::ShadowRoot& shadow_root
     m_list_box_slot = as<HTMLSlotElement>(*MUST(DOM::create_element(document(), TagNames::slot, Namespace::HTML)));
     MUST(m_list_box_element->append_child(*m_list_box_slot));
 
-    auto mousedown_function = JS::NativeFunction::create(
-        HTML::relevant_realm(*this), GC::create_function<JS::ThrowCompletionOr<JS::Value>(JS::VM&)>(GC::Heap::the(), GC::captures(*this), [](auto& self, JS::VM& vm) {
-            if (auto* event = Bindings::event_from_callback_argument(vm)) {
-                if (auto mouse_event = UIEvents::mouse_event_attributes(*event); mouse_event.has_value())
-                    self.handle_list_box_mousedown(*event, *mouse_event);
-            }
-            return JS::js_undefined();
-        }),
-        1, Utf16FlyString {}, &HTML::relevant_realm(*this));
-    auto mousedown_callback = GC::Heap::the().allocate<WebIDL::CallbackType>(*mousedown_function, HTML::relevant_realm(*this));
+    auto mousedown_callback = WebIDL::create_native_callback(HTML::relevant_settings_object(*this), GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self, DOM::Event* event) {
+        if (!event)
+            return;
+        if (auto mouse_event = UIEvents::mouse_event_attributes(*event); mouse_event.has_value())
+            self.handle_list_box_mousedown(*event, *mouse_event);
+    }));
     m_list_box_element->add_event_listener(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(mousedown_callback), {});
 
     update_list_box();

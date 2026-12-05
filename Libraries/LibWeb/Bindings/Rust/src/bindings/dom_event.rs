@@ -39,6 +39,20 @@ impl DomEvent {
         wrappable_of(&wrapper.wrapper()).map(Self)
     }
 
+    /// The event that the value is the wrapper of, if it is one.
+    pub(crate) fn of_value(value: Value) -> Option<Self> {
+        if !value.is_object() {
+            return None;
+        }
+        let object = value.as_object();
+        // SAFETY: LibWeb defines the host class, which lives for as long as the program runs.
+        let host_class = unsafe { &*web_bindings_event_wrapper_host_class };
+        if !is_host_instance_of(&object, host_class) {
+            return None;
+        }
+        wrappable_of(&object).map(Self)
+    }
+
     /// The start of the event's cell, as LibWeb's C++ exports take it.
     #[inline(always)]
     pub(crate) fn as_ptr(&self) -> *mut c_void {

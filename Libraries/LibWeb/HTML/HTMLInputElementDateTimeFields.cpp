@@ -5,7 +5,6 @@
  */
 
 #include <AK/Time.h>
-#include <LibJS/Runtime/NativeFunction.h>
 #include <LibUnicode/DateTimeFormat.h>
 #include <LibUnicode/Locale.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
@@ -221,7 +220,7 @@ void HTMLInputElement::create_date_time_fields()
         }
     }
 
-    auto& realm = HTML::relevant_realm(*this);
+    auto& settings_object = HTML::relevant_settings_object(*this);
     for (auto const& part : parts) {
         if (auto const* literal = part.get_pointer<Utf16String>()) {
             MUST(m_date_time_fields_container->append_child(DOM::Text::create(document(), *literal)));
@@ -237,14 +236,10 @@ void HTMLInputElement::create_date_time_fields()
         MUST(m_date_time_fields_container->append_child(element));
 
         auto index = m_date_time_fields.size();
-        auto mousedown_function = JS::NativeFunction::create(
-            realm, GC::create_function<JS::ThrowCompletionOr<JS::Value>(JS::VM&)>(GC::Heap::the(), GC::captures(*this, index), [](auto& self, auto& index, JS::VM&) {
-                if (index < self.m_date_time_fields.size())
-                    self.set_active_date_time_field(index);
-                return JS::js_undefined();
-            }),
-            0, Utf16FlyString {}, &realm);
-        auto mousedown_callback = GC::Heap::the().allocate<WebIDL::CallbackType>(*mousedown_function, realm);
+        auto mousedown_callback = WebIDL::create_native_callback(settings_object, GC::create_function(GC::Heap::the(), GC::captures(*this, index), [](auto& self, auto& index, DOM::Event*) {
+            if (index < self.m_date_time_fields.size())
+                self.set_active_date_time_field(index);
+        }));
         element->add_event_listener(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(mousedown_callback), {});
 
         m_date_time_fields.append({ .kind = kind, .value = {}, .element = element });

@@ -221,7 +221,7 @@ TEST_CASE(per_world_windowproxy_and_window_wrapper)
     EXPECT(main_world_source.is_object());
     EXPECT(&main_world_source.as_object() == &main_proxy->object());
 
-    auto* message_event = Web::Bindings::event_from_value(message_event_value);
+    auto* message_event = Web::Bindings::impl_from<Web::DOM::Event>(&message_event_value.as_object());
     EXPECT(message_event);
     EXPECT(window->dispatch_event(*message_event));
     EXPECT(source_listener_was_called->value);
