@@ -745,8 +745,11 @@ unsafe extern "C" fn verify_callback(context: *mut X509_STORE_CTX, collector_dat
         }
     }
 
+    // A chain that only passes because the user made an exception for its certificate says nothing about its
+    // intermediates, so those stay out of the cache that every other chain is built with.
     if let Some(collector) = collector
         && result > 0
+        && !accepted_by_exception
         && !collector.fetched_intermediates.borrow().is_empty()
     {
         // SAFETY: The context is alive.
