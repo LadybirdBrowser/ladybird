@@ -46,6 +46,17 @@ if (NOT WIN32)
     if (TARGET harfbuzz)
         list(APPEND rust_test_env "LADYBIRD_HARFBUZZ_LIBRARY=$<TARGET_FILE:harfbuzz>")
     endif()
+    # And SQLite where libhttp_rust has its disk cache; see its build script.
+    if (SQLite3_LIBRARY)
+        list(APPEND rust_test_env "LADYBIRD_SQLITE_LIBRARY=${SQLite3_LIBRARY}")
+    endif()
+
+    # The unit tests of the RequestServer crate run the service in-process, and so link the C++ libraries that it
+    # calls into. A test binary has no sanitizer runtime for libraries that are built with one.
+    set(rust_test_exclusions)
+    if (ENABLE_ADDRESS_SANITIZER OR ENABLE_MEMORY_SANITIZER OR ENABLE_THREAD_SANITIZER OR ENABLE_UNDEFINED_SANITIZER)
+        list(APPEND rust_test_exclusions --exclude requestserver_service)
+    endif()
 
     # --all-targets leaves out doctests. The workspace has none that run, but scheduling them would still make Cargo
     # compile the plain library of every crate, on top of its unit test binary.
@@ -58,6 +69,7 @@ if (NOT WIN32)
                 --manifest-path "${LADYBIRD_SOURCE_DIR}/Cargo.toml"
                 --target "${RUST_TARGET_TRIPLE}"
                 --all-targets
+                ${rust_test_exclusions}
     )
     set(flap_test_command
         "${CMAKE_COMMAND}" -E env
@@ -99,6 +111,9 @@ if (NOT WIN32)
     )
     add_custom_target(rust-tests ALL DEPENDS "${rust_tests_stamp}")
     add_dependencies(rust-tests generate_RustEchoServerEndpoint.h)
+    if (NOT rust_test_exclusions)
+        add_dependencies(rust-tests AK LibUnicode LibURL)
+    endif()
 
     add_test(NAME RustWorkspace COMMAND ${rust_workspace_test_command})
     add_test(NAME Flap COMMAND ${flap_test_command})

@@ -30,9 +30,11 @@ const THIRD_PARTY_LIBRARIES: [&str; 3] = ["curl", "sqlite3", "ssl"];
 
 /// The build directory that the crate is built in, such as Build/release, if it is built in one.
 fn find_build_directory(out_dir: &Path) -> Option<&Path> {
-    out_dir
-        .ancestors()
-        .find(|directory| directory.join("lib/liblagom-ak.so").exists())
+    out_dir.ancestors().find(|directory| {
+        ["so", "dylib"]
+            .iter()
+            .any(|extension| directory.join(format!("lib/liblagom-ak.{extension}")).exists())
+    })
 }
 
 // NB: This is of no consequence to the static library that the service is built as, which links nothing.
@@ -45,22 +47,36 @@ fn link_libraries_for_unit_tests(out_dir: &Path) {
 
     if let Some(build_directory) = build_directory {
         link_directory(&build_directory.join("lib"));
-        for library in OUR_LIBRARIES {
-            println!("cargo::rustc-link-lib=dylib=lagom-{library}");
-        }
-
         // The build directory has the libraries that it does not take from the system here.
         let vcpkg_directories = std::fs::read_dir(build_directory.join("vcpkg_installed"));
         for triplet in vcpkg_directories.into_iter().flatten().flatten() {
             let directory = triplet.path().join("lib");
-            if directory.join("libcurl.so").exists() {
+            if ["so", "dylib"]
+                .iter()
+                .any(|extension| directory.join(format!("libcurl.{extension}")).exists())
+            {
                 link_directory(&directory);
             }
         }
     }
 
-    for library in THIRD_PARTY_LIBRARIES {
-        println!("cargo::rustc-link-lib=dylib={library}");
+    let ours = OUR_LIBRARIES.iter().map(|library| format!("lagom-{library}"));
+    let ours = ours.filter(|_| build_directory.is_some());
+    let libraries = ours.chain(THIRD_PARTY_LIBRARIES.iter().map(|library| (*library).to_owned()));
+
+    // NB: Some of these are only reached through another of them, or from a crate that the linker comes to after
+    //     them. A linker that drops, as it comes to it, each library that nothing has asked for yet then fails to
+    //     find what was asked for later. So they go at the end of the command, and are all kept.
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") {
+        println!("cargo::rustc-link-arg=-Wl,--no-as-needed");
+        for library in libraries {
+            println!("cargo::rustc-link-arg=-l{library}");
+        }
+        println!("cargo::rustc-link-arg=-Wl,--as-needed");
+    } else {
+        for library in libraries {
+            println!("cargo::rustc-link-lib=dylib={library}");
+        }
     }
 }
 
