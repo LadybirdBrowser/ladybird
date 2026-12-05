@@ -86,6 +86,14 @@ static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16F
         HighResolutionTime::current_high_resolution_time(relevant_global_object(element)));
 }
 
+// https://html.spec.whatwg.org/multipage/input.html#value-sanitization-algorithm
+// NB: libweb_rust invokes the value sanitization algorithm, see Rust/src/html/input_state.rs. It hands back the string
+//     it was given where the algorithm leaves it as it is, so passing a string it can adopt costs no copy.
+static Utf16String sanitize_value(HTMLInputElement const& input, Utf16String value)
+{
+    return Utf16String::adopt_raw(DOM::RustFFI::rust_html_input_value_sanitization_algorithm(&input, move(value).into_raw()));
+}
+
 HTMLInputElement::HTMLInputElement(DOM::RustMadePrefix prefix)
     : HTMLElement(prefix)
 {
@@ -1806,7 +1814,7 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
             set_value_was_last_changed_by_user_edit(false);
 
             if (value.has_value())
-                m_text_control_core.value = value_sanitization_algorithm(*value);
+                m_text_control_core.value = sanitize_value(*this, *value);
             else
                 m_text_control_core.value = {};
 
@@ -1847,14 +1855,14 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
         handle_maxlength_attribute();
     } else if (name == HTML::AttributeNames::multiple) {
         if (type_state() == TypeAttributeState::Email && old_value.has_value() != value.has_value()) {
-            m_text_control_core.value = value_sanitization_algorithm(m_text_control_core.value);
+            m_text_control_core.value = sanitize_value(*this, move(m_text_control_core.value));
         }
         update_shadow_tree();
     } else if (name == HTML::AttributeNames::min || name == HTML::AttributeNames::max || name == HTML::AttributeNames::step) {
         if (type_state() == TypeAttributeState::Number && old_value != value)
             set_needs_layout_update(DOM::SetNeedsLayoutReason::DefaultPreferredSizeAttributeChange);
         if (type_state() == TypeAttributeState::Range) {
-            m_text_control_core.value = value_sanitization_algorithm(m_text_control_core.value);
+            m_text_control_core.value = sanitize_value(*this, move(m_text_control_core.value));
             update_shadow_tree();
         }
         if (name == HTML::AttributeNames::step)
@@ -1963,7 +1971,7 @@ void HTMLInputElement::type_attribute_changed(TypeAttributeState old_state, Type
     DOM::RustFFI::rust_html_input_signal_a_type_change(this);
 
     // 6. Invoke the value sanitization algorithm, if one is defined for the type attribute's new state.
-    m_text_control_core.value = value_sanitization_algorithm(m_text_control_core.value);
+    m_text_control_core.value = sanitize_value(*this, move(m_text_control_core.value));
 
     // 7. Let previouslySelectable be true if setRangeText() previously applied to the element, and false otherwise.
     auto previously_selectable = has_type_fact(old_state, DOM::RustFFI::INPUT_FACT_SELECTION_APPLIES);
@@ -2295,8 +2303,7 @@ Optional<double> HTMLInputElement::allowed_value_step() const
 // https://html.spec.whatwg.org/multipage/input.html#value-sanitization-algorithm
 Utf16String HTMLInputElement::value_sanitization_algorithm(Utf16View value) const
 {
-    // NB: libweb_rust invokes the value sanitization algorithm, see Rust/src/html/input_state.rs.
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_html_input_value_sanitization_algorithm(this, Utf16String::from_utf16(value).into_raw()));
+    return sanitize_value(*this, Utf16String::from_utf16(value));
 }
 
 void HTMLInputElement::update_radio_button_group_registration()
