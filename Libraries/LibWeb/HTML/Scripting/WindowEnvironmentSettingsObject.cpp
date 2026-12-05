@@ -29,7 +29,7 @@ WindowEnvironmentSettingsObject::WindowEnvironmentSettingsObject(Window& window,
 
 WindowEnvironmentSettingsObject::~WindowEnvironmentSettingsObject() = default;
 
-void WindowEnvironmentSettingsObject::visit_edges(JS::Cell::Visitor& visitor)
+void WindowEnvironmentSettingsObject::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_window);

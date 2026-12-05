@@ -37,7 +37,7 @@ public:
 private:
     WorkletEnvironmentSettingsObject(NonnullOwnPtr<JS::ExecutionContext>, GC::Ref<WorkletGlobalScope>, URL::URL api_base_url, URL::Origin, bool has_cross_site_ancestor, NonnullRefPtr<PolicyContainer>, CanUseCrossOriginIsolatedAPIs, Optional<u64> agent_cluster_id, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode, double time_origin);
 
-    virtual void visit_edges(JS::Cell::Visitor&) override;
+    virtual void visit_edges(GC::Cell::Visitor&) override;
 
     GC::Ref<WorkletGlobalScope> m_global_scope;
 

@@ -48,7 +48,7 @@ public:
     bool outside_settings_is_part_of_the_browser() const { return m_outside_settings_is_part_of_the_browser; }
 
 private:
-    virtual void visit_edges(JS::Cell::Visitor&) override;
+    virtual void visit_edges(GC::Cell::Visitor&) override;
 
     URL::Origin m_origin;
     bool m_outside_settings_has_cross_site_ancestor;

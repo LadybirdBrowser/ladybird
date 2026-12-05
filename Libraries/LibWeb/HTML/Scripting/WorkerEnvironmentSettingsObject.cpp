@@ -132,7 +132,7 @@ double WorkerEnvironmentSettingsObject::time_origin() const
     return HighResolutionTime::coarsen_time(m_unsafe_worker_creation_time, cross_origin_isolated_capability());
 }
 
-void WorkerEnvironmentSettingsObject::visit_edges(JS::Cell::Visitor& visitor)
+void WorkerEnvironmentSettingsObject::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_global_scope);

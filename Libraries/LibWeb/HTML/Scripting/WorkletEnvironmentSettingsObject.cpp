@@ -88,7 +88,7 @@ NonnullRefPtr<PolicyContainer> WorkletEnvironmentSettingsObject::policy_containe
     return m_policy_container;
 }
 
-void WorkletEnvironmentSettingsObject::visit_edges(JS::Cell::Visitor& visitor)
+void WorkletEnvironmentSettingsObject::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_global_scope);
