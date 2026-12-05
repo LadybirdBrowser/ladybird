@@ -58,23 +58,29 @@ mod entry {
     use crate::stats_log::{SampleAllocators, StatsLog};
     use crate::tls;
 
-    /// Takes over the connection to the UI process, which is an inherited socket named by `SOCKET_TAKEOVER=ipc:<fd>`.
+    /// Takes over the connection to the UI process, which is an inherited socket that `INHERITED_HANDLES` lists as
+    /// `ipc:socket:<fd>`.
     #[cfg(all(unix, not(target_vendor = "apple")))]
     fn take_over_transport(_: &str) -> Result<Transport, String> {
         use std::os::fd::{FromRawFd, RawFd};
         use std::os::unix::net::UnixStream;
 
-        let takeover = std::env::var("SOCKET_TAKEOVER").map_err(|_| "SOCKET_TAKEOVER is not set".to_owned())?;
-        let fd: RawFd = takeover
+        const INHERITED_HANDLES: &str = "INHERITED_HANDLES";
+
+        let handles = std::env::var(INHERITED_HANDLES).map_err(|_| format!("{INHERITED_HANDLES} is not set"))?;
+        let fd: RawFd = handles
             .split(';')
-            .find_map(|entry| entry.strip_prefix("ipc:"))
+            .find_map(|entry| entry.strip_prefix("ipc:socket:"))
             .and_then(|fd| fd.parse().ok())
-            .ok_or_else(|| format!("SOCKET_TAKEOVER names no socket: '{takeover}'"))?;
+            .ok_or_else(|| format!("{INHERITED_HANDLES} names no socket: '{handles}'"))?;
         // NB: Our children must not think that they were handed this socket too.
         // SAFETY: No other thread is running yet, so nothing reads the environment meanwhile.
-        unsafe { std::env::remove_var("SOCKET_TAKEOVER") };
+        unsafe { std::env::remove_var(INHERITED_HANDLES) };
         // SAFETY: The UI process gave this process its end of a connected socket, which nothing else here owns.
         let socket = unsafe { UnixStream::from_raw_fd(fd) };
+        socket2::SockRef::from(&socket)
+            .set_cloexec(true)
+            .map_err(|error| format!("could not keep the socket from children: {error}"))?;
         Transport::new(socket.into()).map_err(|error| format!("could not start the transport: {error}"))
     }
 

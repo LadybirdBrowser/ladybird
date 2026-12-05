@@ -76,6 +76,7 @@ pub const CURLE_SSL_CONNECT_ERROR: c_int = 35;
 pub const CURLE_TOO_MANY_REDIRECTS: c_int = 47;
 pub const CURLE_PEER_FAILED_VERIFICATION: c_int = 60;
 pub const CURLE_BAD_CONTENT_ENCODING: c_int = 61;
+pub const CURLE_SSL_CACERT_BADFILE: c_int = 77;
 
 pub const CURLM_OK: c_int = 0;
 

@@ -467,6 +467,8 @@ pub struct Request {
 
     /// The start of the response body, kept only while the request holds a transfer lease.
     response_body_prefix: Vec<u8>,
+    /// The timing of a completed request whose body is empty, which goes out with its (empty) body prefix.
+    empty_response_body_timing: Option<Requests_RequestTimingInfo>,
     response_body_state: ResponseBodyState,
     /// Body prefix reads waiting for more bytes to arrive, as (byte count wanted, read ID).
     response_body_prefix_reads: Vec<(usize, u64)>,
@@ -541,13 +543,14 @@ pub fn build_curl_connect_to_entry(addresses: &[String], host: &str, port: u16, 
 
 pub fn curl_code_to_network_error(code: c_int) -> Requests_NetworkError {
     match code {
-        CURLE_COULDNT_RESOLVE_HOST => Requests_NetworkError::UnableToResolveHost,
         CURLE_COULDNT_RESOLVE_PROXY => Requests_NetworkError::UnableToResolveProxy,
+        CURLE_COULDNT_RESOLVE_HOST => Requests_NetworkError::UnableToResolveHost,
         CURLE_COULDNT_CONNECT => Requests_NetworkError::UnableToConnect,
         CURLE_OPERATION_TIMEDOUT => Requests_NetworkError::TimeoutReached,
         CURLE_TOO_MANY_REDIRECTS => Requests_NetworkError::TooManyRedirects,
         CURLE_SSL_CONNECT_ERROR => Requests_NetworkError::SSLHandshakeFailed,
         CURLE_PEER_FAILED_VERIFICATION => Requests_NetworkError::SSLVerificationFailed,
+        CURLE_SSL_CACERT_BADFILE => Requests_NetworkError::SSLRootCertificatesUnavailable,
         CURLE_URL_MALFORMAT => Requests_NetworkError::MalformedUrl,
         CURLE_PARTIAL_FILE => Requests_NetworkError::IncompleteContent,
         CURLE_BAD_CONTENT_ENCODING => Requests_NetworkError::InvalidContentEncoding,
@@ -871,6 +874,7 @@ impl Request {
                 transfer_lease: parameters.transfer_lease,
                 network_connection_keep_alive: None,
                 response_body_prefix: Vec::new(),
+                empty_response_body_timing: None,
                 response_body_state: ResponseBodyState::Arriving,
                 response_body_prefix_reads: Vec::new(),
                 wire_stats: WireStats::create_if_enabled(),
@@ -2851,6 +2855,9 @@ impl Request {
             self.timing_info = Some(timing_info);
             self.transfer_headers_to_client_if_needed();
             self.response_body_state = ResponseBodyState::Ended;
+            if self.transfer_lease.is_some() && self.response_body_prefix.is_empty() {
+                self.empty_response_body_timing = Some(timing_info);
+            }
             self.finish_response_body_prefix_reads();
 
             // Finalize the disk cache entry before notifying the client that the request is complete, so that a large
@@ -2934,11 +2941,13 @@ impl Request {
     pub fn release_transfer_lease(&mut self) {
         self.transfer_lease = None;
         self.response_body_prefix.clear();
+        self.empty_response_body_timing = None;
         for (_, read_id) in std::mem::take(&mut self.response_body_prefix_reads) {
             self.server
                 .post_to_control(request_server_control_client::messages::ResponseBodyPrefixRead {
                     read_id,
                     prefix: None,
+                    timing_info: None,
                 });
         }
     }
@@ -2951,6 +2960,7 @@ impl Request {
                 .post_to_control(request_server_control_client::messages::ResponseBodyPrefixRead {
                     read_id,
                     prefix: None,
+                    timing_info: None,
                 });
             return;
         }
@@ -2972,6 +2982,7 @@ impl Request {
 
     fn finish_response_body_prefix_reads(&mut self) {
         let (state, prefix, server) = (self.response_body_state, &self.response_body_prefix, &self.server);
+        let empty_response_body_timing = self.empty_response_body_timing;
         self.response_body_prefix_reads.retain(|&(byte_count, read_id)| {
             let has_bytes_to_read = prefix.len() >= byte_count;
             if !has_bytes_to_read && state == ResponseBodyState::Arriving {
@@ -2979,7 +2990,12 @@ impl Request {
             }
             let prefix = (has_bytes_to_read || state != ResponseBodyState::Failed)
                 .then(|| prefix[..byte_count.min(prefix.len())].to_vec());
-            server.post_to_control(request_server_control_client::messages::ResponseBodyPrefixRead { read_id, prefix });
+            let timing_info = prefix.as_ref().and(empty_response_body_timing);
+            server.post_to_control(request_server_control_client::messages::ResponseBodyPrefixRead {
+                read_id,
+                prefix,
+                timing_info,
+            });
             false
         });
     }

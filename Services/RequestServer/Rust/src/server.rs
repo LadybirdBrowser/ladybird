@@ -544,6 +544,7 @@ impl Server {
                         self.post_to_control(request_server_control_client::messages::ResponseBodyPrefixRead {
                             read_id: read.read_id,
                             prefix: None,
+                            timing_info: None,
                         });
                     }
                 }
