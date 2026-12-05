@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const javascript = { "Content-Type": "text/javascript" };
+        const defineScript = (path, body) => server.createEcho("GET", path, { status: 200, headers: javascript, body });
+        const ask = (worker, message = "report") => new Promise(resolve => {
+            navigator.serviceWorker.addEventListener("message", event => resolve(event.data), { once: true });
+            worker.postMessage(message);
+        });
+        const activated = async registration => {
+            const worker = registration.installing;
+            await waitForCondition(() => worker.state === "activated");
+            return worker;
+        };
+
+        const imported = await defineScript("/stored/imported.js", "self.importCount = (self.importCount ?? 0) + 1;");
+        const notImported = await defineScript("/stored/not-imported.js", "");
+        const storedScript = await defineScript("/stored/worker.js", `importScripts("${imported}");
+            const globalToken = Math.random();
+            let sawActivateEvent = false;
+            self.addEventListener("activate", () => { sawActivateEvent = true; });
+            self.addEventListener("message", event => {
+                const exceptionName = steps => { try { steps(); return "no exception"; } catch (error) { return error.name; } };
+                event.source.postMessage({
+                    globalToken,
+                    sawActivateEvent,
+                    importCount: self.importCount,
+                    storedImport: exceptionName(() => importScripts("${imported}")),
+                    newImport: exceptionName(() => importScripts("${notImported}")),
+                    state: self.serviceWorker.state,
+                    updateViaCache: self.registration.updateViaCache,
+                });
+            });`);
+        const holdsMessage = `self.addEventListener("message", event => {
+            event.waitUntil(new Promise(() => { }));
+            event.source.postMessage("held");
+        });`;
+        const unregisteredScript = await defineScript("/unregistered/worker.js", holdsMessage);
+        const installingScript = await defineScript("/installing/worker.js", `self.addEventListener("install", event => event.waitUntil(new Promise(() => { })));`);
+        const firstScript = await defineScript("/promoted/first.js", holdsMessage);
+        const secondScript = await defineScript("/promoted/second.js", `let sawActivateEvent = false;
+            self.addEventListener("activate", () => { sawActivateEvent = true; });
+            self.addEventListener("message", event => event.source.postMessage(sawActivateEvent));`);
+        const activatingScript = await defineScript("/activating/worker.js", `let sawActivateEvent = false;
+            self.addEventListener("activate", event => {
+                sawActivateEvent = true;
+                event.waitUntil(new Promise(() => { }));
+            });
+            self.addEventListener("message", event => event.source.postMessage({ sawActivateEvent, state: self.serviceWorker.state }));`);
+
+        // An active worker.
+        const stored = await navigator.serviceWorker.register(storedScript, { updateViaCache: "all" });
+        const before = await ask(await activated(stored));
+
+        // Registrations that are not stored: one unregistered while its worker's event is extended, and one whose
+        // worker has yet to install.
+        const unregistered = await navigator.serviceWorker.register(unregisteredScript);
+        const unregisteredWorker = await activated(unregistered);
+        await ask(unregisteredWorker);
+        await unregistered.unregister();
+        println(`Unregistered worker while its event is extended: ${unregisteredWorker.state}`);
+        const installing = await navigator.serviceWorker.register(installingScript);
+        println(`Worker that has yet to install: ${installing.installing.state}`);
+
+        // The events that hold these workers end at their deadline, so they come last.
+        const promoted = await navigator.serviceWorker.register(firstScript);
+        const firstWorker = await activated(promoted);
+        await ask(firstWorker);
+        await navigator.serviceWorker.register(secondScript);
+        const secondWorker = promoted.installing ?? promoted.waiting;
+        await waitForCondition(() => secondWorker.state === "installed");
+        println(`Workers before: active ${promoted.active.scriptURL === firstScript}, waiting ${promoted.waiting.scriptURL === secondScript}`);
+        const activating = await navigator.serviceWorker.register(activatingScript);
+        const activatingWorker = activating.installing;
+        await waitForCondition(() => activatingWorker.state === "activating");
+
+        internals.reloadStoredServiceWorkerRegistrations();
+
+        const activatingAfter = await navigator.serviceWorker.getRegistration(activating.scope);
+        println(`Worker whose activate event had not ended, after: ${activatingAfter.active.state}`);
+        const report = await ask(activatingAfter.active);
+        println(`It got its activate event again: ${report.sawActivateEvent}`);
+        println(`Its state in the worker: ${report.state}`);
+
+        const loaded = await navigator.serviceWorker.getRegistration(stored.scope);
+        println(`Registration: ${loaded ? loaded.scope === stored.scope : loaded}`);
+        println(`updateViaCache: ${loaded.updateViaCache}`);
+        println(`Workers: ${loaded.installing}, ${loaded.waiting}, ${loaded.active.state}`);
+        println(`Script URL of the active worker: ${loaded.active.scriptURL === storedScript}`);
+        const after = await ask(loaded.active);
+        println(`The worker ran in a new global: ${before.globalToken !== after.globalToken}`);
+        println(`The worker got an activate event again: ${after.sawActivateEvent}`);
+        println(`Scripts imported during evaluation: ${after.importCount}`);
+        println(`importScripts() of a stored script: ${after.storedImport}`);
+        println(`importScripts() of a new script: ${after.newImport}`);
+        println(`State in the worker: ${after.state}`);
+        println(`updateViaCache in the worker: ${after.updateViaCache}`);
+
+        println(`The registration that was unregistered: ${await navigator.serviceWorker.getRegistration(unregistered.scope)}`);
+        println(`The registration whose worker had yet to install: ${await navigator.serviceWorker.getRegistration(installing.scope)}`);
+
+        await waitForCondition(() => secondWorker.state === "activated");
+        const promotedAfter = await navigator.serviceWorker.getRegistration(promoted.scope);
+        println(`Workers after: active ${promotedAfter.active.scriptURL === secondScript}, waiting ${promotedAfter.waiting}`);
+        println(`First worker: ${firstWorker.state}`);
+        println(`The promoted worker got its activate event: ${await ask(promotedAfter.active)}`);
+
+        await waitForCondition(() => activatingWorker.state === "activated");
+        println(`The worker whose activate event had not ended is at the end: ${activatingAfter.active.state}`);
+    });
+</script>

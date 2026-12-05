@@ -4542,6 +4542,12 @@ void WebContentPage::did_request_service_worker_termination_for_testing(u64 serv
     client().session().service_worker_registry->terminate_service_worker_for_testing(service_worker_id, kill_process);
 }
 
+void WebContentPage::did_request_reload_of_stored_service_worker_registrations_for_testing()
+{
+    VERIFY(Application::web_content_options().is_test_mode == IsTestMode::Yes);
+    client().session().service_worker_registry->reload_stored_registrations_for_testing(view().url().origin());
+}
+
 void WebContentPage::did_simulate_worker_request_server_connection_loss()
 {
     VERIFY(Application::web_content_options().is_test_mode == IsTestMode::Yes);

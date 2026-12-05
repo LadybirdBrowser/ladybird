@@ -20,6 +20,7 @@ endpoint WebContentTestClient routed by Web::PageId page_id
     [NotRouted] did_request_clear_storage_for_testing(Web::PageId page_id, Web::StorageAPI::StorageEndpointType storage_endpoint, Web::HTML::EnvironmentId environment_id) => ()
     did_simulate_worker_request_server_connection_loss(Web::PageId page_id) => ()
     did_request_service_worker_termination_for_testing(Web::PageId page_id, u64 service_worker_id, bool kill_process) => ()
+    did_request_reload_of_stored_service_worker_registrations_for_testing(Web::PageId page_id) => ()
 
     [NotRouted] set_permission_for_testing(Web::PageId page_id, Web::HTML::CrossProcessId document_id, String name, String state) => (Web::Permissions::PermissionSnapshot snapshot)
     [NotRouted] set_next_permission_prompt_outcome_for_testing(Web::PageId page_id, String name, String outcome, bool held) => ()

@@ -10,6 +10,7 @@
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Optional.h>
 #include <AK/RefPtr.h>
+#include <AK/Time.h>
 #include <AK/Utf16String.h>
 #include <AK/Variant.h>
 #include <AK/Vector.h>
@@ -95,7 +96,11 @@ public:
     void service_worker_did_post_message_to_client(Web::HTML::WorkerAgentId, String const& client_id, Web::HTML::SerializedTransferRecord);
     void service_worker_process_did_exit(Web::HTML::WorkerAgentId);
 
+    void load_stored_registrations();
+    void clear_site_data_since(UnixDateTime);
+
     void clear_registrations_for_testing(URL::Origin const& top_level_origin);
+    void reload_stored_registrations_for_testing(URL::Origin const& top_level_origin);
 
 private:
     // AD-HOC: Registrations are keyed by the network state partition of the clients that use them as well as by their
@@ -158,10 +163,11 @@ private:
         AwaitedStep awaited_step { AwaitedStep::None };
         Optional<JobInProgress> job_in_progress;
         RefPtr<Core::Timer> deadline_timer;
-        // NB: What the worker's process runs the worker with, the first time and each time after it stopped: the
-        //     settings of the client whose job created the worker, and the worker's script resource map.
-        Web::HTML::SerializedEnvironmentSettingsObject registering_client;
+        Optional<URL::Origin> top_level_origin;
+
+        // https://w3c.github.io/ServiceWorker/#dfn-script-resource-map
         Vector<Web::ServiceWorker::ServiceWorkerScriptResource> script_resources;
+        bool script_resources_are_stored { false };
         Vector<MessageWaitingForRun> messages_waiting_for_run;
         bool activate_event_waits_for_run { false };
 
@@ -185,6 +191,9 @@ private:
         Optional<Web::ServiceWorker::ServiceWorkerId> installing_worker;
         Optional<Web::ServiceWorker::ServiceWorkerId> waiting_worker;
         Optional<Web::ServiceWorker::ServiceWorkerId> active_worker;
+
+        UnixDateTime last_write;
+        bool is_stored { false };
     };
 
     struct JobClient {
@@ -251,6 +260,7 @@ private:
     void install(ServiceWorkerRecord&);
     void finish_install(ServiceWorkerRecord&, bool install_failed);
     void activate(Registration&);
+    void dispatch_activate_event(ServiceWorkerRecord&);
     void finish_activate(ServiceWorkerRecord&);
     void try_activate(Registration&);
     void unregister(RegistrationKey const& job_queue_key, Job&);
@@ -273,6 +283,21 @@ private:
     void service_worker_stopped(ServiceWorkerRecord&);
     void forget_service_worker_if_unused(Web::ServiceWorker::ServiceWorkerId);
     ServiceWorkerRecord* service_worker_of_agent(Web::HTML::WorkerAgentId);
+    void discard_service_worker(Web::ServiceWorker::ServiceWorkerId);
+
+    enum class KeepWorkersRunnable : u8 {
+        No,
+        Yes,
+    };
+
+    void load_stored_registrations(Function<bool(Partition const&)> const& is_wanted);
+    void continue_activation_of_loaded_registrations(Vector<Web::ServiceWorker::ServiceWorkerRegistrationId> const&);
+    void schedule_storing(Registration&);
+    void store_changed_registrations();
+    void store_registration(Registration&);
+    void forget_stored_registration(Registration&, KeepWorkersRunnable);
+    Optional<Vector<Web::ServiceWorker::ServiceWorkerScriptResource>> script_resource_map_of(ServiceWorkerRecord const&) const;
+    void clear_registrations_matching(Function<bool(Registration const&)> const&);
     void for_each_process_in_partition(Partition const&, Function<void(ServiceWorkerClientConnection const&)> const&) const;
 
     Registration& set_registration(Job const&);
@@ -299,6 +324,9 @@ private:
 
     // https://w3c.github.io/ServiceWorker/#dfn-scope-to-job-queue-map
     HashMap<RegistrationKey, JobQueue, RegistrationKeyTraits> m_scope_to_job_queue_map;
+
+    Vector<Web::ServiceWorker::ServiceWorkerRegistrationId> m_registrations_to_store;
+    bool m_storing_is_scheduled { false };
 
     Vector<OngoingUpdate> m_ongoing_updates;
     Vector<ReadyRequest> m_ready_requests;

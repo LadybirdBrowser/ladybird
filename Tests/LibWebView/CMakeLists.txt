@@ -112,6 +112,7 @@ set(TEST_SOURCES
     TestProfile.cpp
     TestRecentLossCounter.cpp
     TestScrollbarSettings.cpp
+    TestServiceWorkerStore.cpp
     TestSessionHistory.cpp
     TestSessionHistoryTraversalQueue.cpp
     TestSiteCompatibilityDataLoading.cpp
@@ -212,6 +213,7 @@ if (NOT WIN32)
         TestRequestServerClientSessions.cpp
         TestRequestServerDiskCaches.cpp
         TestRequestServerRelaunchFailure.cpp
+        TestServiceWorkerRegistry.cpp
         TestShadowTreeTooltipsAndLinks.cpp
         TestSharedWorkerHost.cpp
         TestSpareWebContentProcess.cpp

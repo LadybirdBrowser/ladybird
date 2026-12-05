@@ -202,6 +202,7 @@ public:
     void simulate_worker_request_server_connection_loss();
     void terminate_service_worker(GC::Ref<ServiceWorker::ServiceWorker>);
     void kill_service_worker_process(GC::Ref<ServiceWorker::ServiceWorker>);
+    void reload_stored_service_worker_registrations();
     WebIDL::ExceptionOr<void> send_bad_ipc_message_for_testing(Utf16String const& kind);
     WebIDL::ExceptionOr<void> set_content_blockers(Utf16String const& patterns);
     WebIDL::ExceptionOr<void> set_site_compatibility_data(Utf16String const& source);

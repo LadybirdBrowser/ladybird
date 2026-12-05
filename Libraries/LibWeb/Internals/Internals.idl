@@ -234,6 +234,7 @@ interface Internals {
     undefined simulateWorkerRequestServerConnectionLoss();
     undefined terminateServiceWorker(ServiceWorker worker);
     undefined killServiceWorkerProcess(ServiceWorker worker);
+    undefined reloadStoredServiceWorkerRegistrations();
     undefined sendBadIpcMessageForTesting(DOMString kind);
     undefined setContentBlockers(DOMString patterns);
     undefined setSiteCompatibilityData(DOMString source);

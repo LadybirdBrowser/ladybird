@@ -1865,6 +1865,19 @@ void PageClient::page_did_request_service_worker_termination_for_testing(Web::Se
     }
 }
 
+void PageClient::page_did_request_reload_of_stored_service_worker_registrations_for_testing()
+{
+    auto* test_connection = client().test_connection();
+    if (!test_connection)
+        return;
+
+    auto response = test_connection->send_sync_but_allow_failure<Messages::WebContentTestClient::DidRequestReloadOfStoredServiceWorkerRegistrationsForTesting>(m_id);
+    if (!response) {
+        dbgln("WebContent client disconnected during DidRequestReloadOfStoredServiceWorkerRegistrationsForTesting. Exiting peacefully.");
+        Core::Process::terminate_immediately(0);
+    }
+}
+
 void PageClient::page_did_simulate_worker_request_server_connection_loss()
 {
     auto* test_connection = client().test_connection();

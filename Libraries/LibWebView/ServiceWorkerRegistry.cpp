@@ -13,6 +13,7 @@
 #include <LibWebView/Application.h>
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
+#include <LibWebView/ServiceWorkerStore.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
 #include <LibWebView/WebWorkerClient.h>
@@ -132,6 +133,7 @@ ServiceWorkerRegistry::ServiceWorkerRegistry(BrowsingSession& session)
 
 ServiceWorkerRegistry::~ServiceWorkerRegistry()
 {
+    store_changed_registrations();
     live_registries().remove_first_matching([this](auto* registry) { return registry == this; });
 
     for (auto& ongoing_update : m_ongoing_updates)
@@ -661,8 +663,9 @@ void ServiceWorkerRegistry::continue_update(u64 job_id, ServiceWorkerScriptFetch
                 .newest_worker = ongoing_update.newest_worker,
             },
             .deadline_timer = {},
-            .registering_client = job.client->settings,
+            .top_level_origin = job.client->settings.environment.top_level_origin,
             .script_resources = {},
+            .script_resources_are_stored = false,
             .messages_waiting_for_run = {},
             .activate_event_waits_for_run = false,
             .heartbeat_timer = {},
@@ -686,6 +689,7 @@ void ServiceWorkerRegistry::continue_update(u64 job_id, ServiceWorkerScriptFetch
 
 void ServiceWorkerRegistry::record_script(ServiceWorkerRecord& worker, ServiceWorkerScriptResource script)
 {
+    VERIFY(!worker.script_resources_are_stored);
     for (auto& recorded_script : worker.script_resources) {
         if (recorded_script.url == script.url) {
             recorded_script = move(script);
@@ -710,7 +714,8 @@ bool ServiceWorkerRegistry::run_service_worker(ServiceWorkerRecord& worker)
     // 4. Let script be serviceWorker's script resource.
     // 5. Assert: script is not null.
     auto* registration = registration_by_id(worker.registration_id);
-    if (worker.script_resources.is_empty() || !registration)
+    auto script_resources = script_resource_map_of(worker);
+    if (!script_resources.has_value() || script_resources->is_empty() || !registration)
         return false;
 
     // 6. Let startFailed be false.
@@ -719,8 +724,9 @@ bool ServiceWorkerRegistry::run_service_worker(ServiceWorkerRecord& worker)
     //    1. Set workerGlobalScope to be the result of running the Setup ServiceWorkerGlobalScope algorithm with
     //       serviceWorker.
     // NB: A process of the worker's own sets its global object up, and runs the worker from its scripts.
-    auto const& client = worker.registering_client;
-    auto agent = WorkerAgentManager::the().start_service_worker_agent(m_session, client.origin, client.environment.top_level_origin, client.has_cross_site_ancestor);
+    auto const& origin = worker.partition.storage_key.origin;
+    auto has_cross_site_ancestor = worker.partition.has_cross_site_ancestor;
+    auto agent = WorkerAgentManager::the().start_service_worker_agent(m_session, origin, worker.top_level_origin, has_cross_site_ancestor);
     if (agent.is_error()) {
         dbgln("Unable to start a service worker process: {}", agent.error());
         return false;
@@ -735,10 +741,10 @@ bool ServiceWorkerRegistry::run_service_worker(ServiceWorkerRecord& worker)
         .worker_type = worker.type,
         .registration = snapshot_of(*registration),
         .environment_id = agent.value().environment_id,
-        .origin = client.origin,
-        .has_cross_site_ancestor = client.has_cross_site_ancestor,
-        .top_level_origin = client.environment.top_level_origin,
-        .script_resources = worker.script_resources,
+        .origin = origin,
+        .has_cross_site_ancestor = has_cross_site_ancestor,
+        .top_level_origin = worker.top_level_origin,
+        .script_resources = script_resources.release_value(),
     });
 
     // 10. Wait for serviceWorker to be running, or for startFailed to be true.
@@ -1112,6 +1118,12 @@ void ServiceWorkerRegistry::activate(Registration& registration)
     // NB: No service worker client uses a registration yet, as none is controlled.
 
     // 9. Let activeWorker be registration's active worker.
+    dispatch_activate_event(active_worker);
+}
+
+// https://w3c.github.io/ServiceWorker/#activation-algorithm
+void ServiceWorkerRegistry::dispatch_activate_event(ServiceWorkerRecord& active_worker)
+{
     // 10. If the result of running the Should Skip Event algorithm with activeWorker and "activate" is false, then:
     //     1. If the result of running the Run Service Worker algorithm with activeWorker is not failure, then:
     if (!should_skip_event("activate"sv, active_worker.set_of_event_types_to_handle) && run_service_worker(active_worker)) {
@@ -1580,6 +1592,7 @@ void ServiceWorkerRegistry::unregister(RegistrationKey const& job_queue_key, Job
     }
 
     // 3. Remove registration map[(registration's storage key, job's scope url)].
+    forget_stored_registration(*registration, KeepWorkersRunnable::Yes);
     m_unregistered_registrations.append(m_registration_map.take(registration->key).release_value());
     auto& unregistered_registration = *m_unregistered_registrations.last();
 
@@ -1720,6 +1733,8 @@ void ServiceWorkerRegistry::update_registration_state(Registration& registration
             client.async_service_worker_registration_state_changed(registration.id, target, descriptor);
         });
     });
+
+    schedule_storing(registration);
 }
 
 // https://w3c.github.io/ServiceWorker/#update-state-algorithm
@@ -1741,6 +1756,9 @@ void ServiceWorkerRegistry::update_worker_state(ServiceWorkerRecord& worker, Ser
     for_each_process_in_partition(worker.partition, [&](ServiceWorkerClientConnection const& connection) {
         connection.visit_open_connection([&](auto& client) { client.async_service_worker_state_changed(descriptor); });
     });
+
+    if (auto* registration = registration_by_id(worker.registration_id))
+        schedule_storing(*registration);
 }
 
 void ServiceWorkerRegistry::for_each_process_in_partition(Partition const& partition, Function<void(ServiceWorkerClientConnection const&)> const& callback) const
@@ -1784,6 +1802,8 @@ ServiceWorkerRegistry::Registration& ServiceWorkerRegistry::set_registration(Job
         .installing_worker = {},
         .waiting_worker = {},
         .active_worker = {},
+        .last_write = UnixDateTime::now(),
+        .is_stored = false,
     });
     auto& result = *registration;
 
@@ -1866,6 +1886,7 @@ bool ServiceWorkerRegistry::is_unregistered(Registration const& registration) co
 
 void ServiceWorkerRegistry::remove_registration(Registration& registration)
 {
+    forget_stored_registration(registration, KeepWorkersRunnable::No);
     m_registration_map.remove(registration.key);
 }
 
@@ -2002,12 +2023,16 @@ void ServiceWorkerRegistry::get_ready_registration(ServiceWorkerClientEnvironmen
     });
 }
 
-void ServiceWorkerRegistry::clear_registrations_for_testing(URL::Origin const& top_level_origin)
+static auto is_partition_of_test(URL::Origin const& top_level_origin)
 {
-    auto top_level_site = URL::Site::serialize_for_partitioning(top_level_origin);
-    auto is_of_test = [&](Partition const& partition) {
+    return [top_level_origin, top_level_site = URL::Site::serialize_for_partitioning(top_level_origin)](auto const& partition) {
         return partition.top_level_site == top_level_site || partition.storage_key.origin.is_same_origin(top_level_origin);
     };
+}
+
+void ServiceWorkerRegistry::clear_registrations_for_testing(URL::Origin const& top_level_origin)
+{
+    auto is_of_test = is_partition_of_test(top_level_origin);
 
     // A job that waits behind the one that runs would make a registration after the test's are cleared.
     for (auto& [key, job_queue] : m_scope_to_job_queue_map) {
@@ -2015,6 +2040,317 @@ void ServiceWorkerRegistry::clear_registrations_for_testing(URL::Origin const& t
             job_queue.shrink(1);
     }
 
+    clear_registrations_matching([&](Registration const& registration) { return is_of_test(registration.key.partition); });
+}
+
+void ServiceWorkerRegistry::clear_registrations_matching(Function<bool(Registration const&)> const& matches)
+{
+    Vector<RegistrationKey> registration_keys;
+    for (auto& [key, registration] : m_registration_map) {
+        if (matches(*registration))
+            registration_keys.append(key);
+    }
+    for (auto const& key : registration_keys) {
+        auto registration = m_registration_map.take(key);
+        if (!registration.has_value())
+            continue;
+        forget_stored_registration(**registration, KeepWorkersRunnable::No);
+        clear_registration(**registration);
+    }
+
+    Vector<NonnullOwnPtr<Registration>> unregistered_registrations;
+    for (size_t i = 0; i < m_unregistered_registrations.size();) {
+        if (matches(*m_unregistered_registrations[i]))
+            unregistered_registrations.append(m_unregistered_registrations.take(i));
+        else
+            ++i;
+    }
+    for (auto& registration : unregistered_registrations)
+        clear_registration(*registration);
+}
+
+// FIXME: Clear the registrations of an origin whose response has the `Clear-Site-Data` header with "storage".
+void ServiceWorkerRegistry::clear_site_data_since(UnixDateTime since)
+{
+    // A registration that changed is written, with the time of the change, once what changed it is done.
+    store_changed_registrations();
+    clear_registrations_matching([&](Registration const& registration) { return registration.last_write >= since; });
+}
+
+void ServiceWorkerRegistry::schedule_storing(Registration& registration)
+{
+    if (!m_registrations_to_store.contains_slow(registration.id))
+        m_registrations_to_store.append(registration.id);
+    if (m_storing_is_scheduled)
+        return;
+    m_storing_is_scheduled = true;
+    Core::deferred_invoke([weak_this = make_weak_ptr()] {
+        if (auto* registry = weak_this.ptr())
+            registry->store_changed_registrations();
+    });
+}
+
+void ServiceWorkerRegistry::store_changed_registrations()
+{
+    m_storing_is_scheduled = false;
+    for (auto registration_id : exchange(m_registrations_to_store, {})) {
+        auto* registration = registration_by_id(registration_id);
+        if (!registration || is_unregistered(*registration))
+            continue;
+        store_registration(*registration);
+    }
+}
+
+// https://w3c.github.io/ServiceWorker/#user-agent-shutdown
+void ServiceWorkerRegistry::store_registration(Registration& registration)
+{
+    registration.last_write = UnixDateTime::now();
+    auto* store = m_session.service_worker_store.ptr();
+    if (!store)
+        return;
+
+    // A user agent must maintain the state of its stored service worker registrations across restarts with the
+    // following rules:
+    // - An installing worker does not persist but is discarded. If the installing worker was the only service worker
+    //   for the service worker registration, the service worker registration is discarded.
+    // - A waiting worker promotes to an active worker.
+    // NB: The store holds the registration with its waiting worker and its active worker for this, and the registry
+    //     promotes the waiting worker when it loads the registration.
+    Vector<ServiceWorkerRecord*> workers_whose_script_resources_are_new;
+    auto stored_worker = [&](Optional<ServiceWorkerId> worker_id, bool is_active) -> Optional<ServiceWorkerStore::Worker> {
+        if (!worker_id.has_value())
+            return {};
+        auto& worker = **m_service_workers.get(*worker_id);
+
+        // NB: A worker in another state is about to leave its slot, which stores the registration again.
+        auto is_in_a_state_of_its_slot = is_active
+            ? first_is_one_of(worker.state, ServiceWorkerState::Activating, ServiceWorkerState::Activated)
+            : worker.state == ServiceWorkerState::Installed;
+        if (!is_in_a_state_of_its_slot)
+            return {};
+        if (!worker.script_resources_are_stored)
+            workers_whose_script_resources_are_new.append(&worker);
+        return ServiceWorkerStore::Worker {
+            .id = worker.id,
+            .script_url = worker.script_url,
+            .type = worker.type,
+            .state = worker.state,
+            .set_of_event_types_to_handle = worker.set_of_event_types_to_handle,
+            .top_level_origin = worker.top_level_origin,
+        };
+    };
+    ServiceWorkerStore::Registration stored_registration {
+        .id = registration.id,
+        .storage_key_origin = registration.key.partition.storage_key.origin,
+        .top_level_site = registration.key.partition.top_level_site,
+        .has_cross_site_ancestor = registration.key.partition.has_cross_site_ancestor,
+        .scope_url = registration.scope_url,
+        .update_via_cache = registration.update_via_cache,
+        .last_write = registration.last_write,
+        .waiting_worker = stored_worker(registration.waiting_worker, false),
+        .active_worker = stored_worker(registration.active_worker, true),
+    };
+    if (!stored_registration.waiting_worker.has_value() && !stored_registration.active_worker.has_value())
+        return;
+
+    Vector<ServiceWorkerStore::NewScriptResources> new_script_resources;
+    for (auto const* worker : workers_whose_script_resources_are_new)
+        new_script_resources.append({ .worker_id = worker->id, .script_resources = worker->script_resources.span() });
+    if (auto result = store->put_registration(stored_registration, new_script_resources); result.is_error()) {
+        warnln("Unable to store the service worker registration for the scope {}, which goes when the browser exits: {}", registration.scope_url, result.error());
+        return;
+    }
+    registration.is_stored = true;
+
+    // NB: The store holds the script resource maps from here on.
+    for (auto* worker : workers_whose_script_resources_are_new) {
+        worker->script_resources_are_stored = true;
+        worker->script_resources.clear();
+    }
+}
+
+void ServiceWorkerRegistry::forget_stored_registration(Registration& registration, KeepWorkersRunnable keep_workers_runnable)
+{
+    if (!registration.is_stored)
+        return;
+    auto* store = m_session.service_worker_store.ptr();
+    VERIFY(store);
+
+    // A worker of a registration that is unregistered runs for as long as the registration is not cleared, with a
+    // script resource map that the store is about to delete.
+    if (keep_workers_runnable == KeepWorkersRunnable::Yes) {
+        for (auto worker_id : { registration.waiting_worker, registration.active_worker }) {
+            if (!worker_id.has_value())
+                continue;
+            auto& worker = **m_service_workers.get(*worker_id);
+            if (!worker.script_resources_are_stored)
+                continue;
+            if (auto script_resources = script_resource_map_of(worker); script_resources.has_value())
+                worker.script_resources = script_resources.release_value();
+            worker.script_resources_are_stored = false;
+        }
+    }
+
+    if (auto result = store->delete_registration(registration.id); result.is_error())
+        warnln("Unable to delete the stored service worker registration for the scope {}: {}", registration.scope_url, result.error());
+    registration.is_stored = false;
+}
+
+Optional<Vector<ServiceWorkerScriptResource>> ServiceWorkerRegistry::script_resource_map_of(ServiceWorkerRecord const& worker) const
+{
+    if (!worker.script_resources_are_stored)
+        return worker.script_resources;
+    auto* store = m_session.service_worker_store.ptr();
+    VERIFY(store);
+    auto script_resources = store->load_script_resources(worker.id);
+    if (script_resources.is_error()) {
+        warnln("Unable to load the stored scripts of the service worker {}: {}", worker.script_url, script_resources.error());
+        return {};
+    }
+    return script_resources.release_value();
+}
+
+void ServiceWorkerRegistry::load_stored_registrations()
+{
+    load_stored_registrations([](Partition const&) { return true; });
+}
+
+void ServiceWorkerRegistry::load_stored_registrations(Function<bool(Partition const&)> const& is_wanted)
+{
+    auto* store = m_session.service_worker_store.ptr();
+    if (!store)
+        return;
+    auto stored = store->load_registrations();
+    if (stored.is_error()) {
+        warnln("Unable to load the stored service worker registrations: {}", stored.error());
+        return;
+    }
+
+    m_next_registration_id = max(m_next_registration_id, stored.value().greatest_registration_id);
+    m_next_service_worker_id = max(m_next_service_worker_id, stored.value().greatest_service_worker_id);
+
+    Vector<ServiceWorkerRegistrationId> loaded_registrations;
+    for (auto& stored_registration : stored.value().registrations) {
+        Partition partition {
+            .storage_key = { .origin = stored_registration.storage_key_origin },
+            .top_level_site = stored_registration.top_level_site,
+            .has_cross_site_ancestor = stored_registration.has_cross_site_ancestor,
+        };
+        auto key = registration_key(partition, stored_registration.scope_url);
+        if (!is_wanted(partition) || m_registration_map.contains(key) || registration_by_id(stored_registration.id))
+            continue;
+
+        auto load_worker = [&](Optional<ServiceWorkerStore::Worker>& stored_worker) -> Optional<ServiceWorkerId> {
+            if (!stored_worker.has_value())
+                return {};
+            auto worker_id = stored_worker->id;
+            m_service_workers.set(worker_id, make<ServiceWorkerRecord>(ServiceWorkerRecord {
+                                                 .id = worker_id,
+                                                 .registration_id = stored_registration.id,
+                                                 .partition = partition,
+                                                 .script_url = move(stored_worker->script_url),
+                                                 .type = stored_worker->type,
+                                                 .state = stored_worker->state,
+                                                 .set_of_event_types_to_handle = move(stored_worker->set_of_event_types_to_handle),
+                                                 .skip_waiting_flag = false,
+                                                 .has_pending_events = false,
+                                                 .agent_id = {},
+                                                 .process = {},
+                                                 .awaited_step = AwaitedStep::None,
+                                                 .job_in_progress = {},
+                                                 .deadline_timer = {},
+                                                 .top_level_origin = move(stored_worker->top_level_origin),
+                                                 .script_resources = {},
+                                                 .script_resources_are_stored = true,
+                                                 .messages_waiting_for_run = {},
+                                                 .activate_event_waits_for_run = false,
+                                                 .heartbeat_timer = {},
+                                                 .unanswered_heartbeat = {},
+                                             }));
+            return worker_id;
+        };
+        auto waiting_worker = load_worker(stored_registration.waiting_worker);
+        auto active_worker = load_worker(stored_registration.active_worker);
+        m_registration_map.set(key, make<Registration>(Registration {
+                                        .id = stored_registration.id,
+                                        .key = key,
+                                        .scope_url = move(stored_registration.scope_url),
+                                        .update_via_cache = stored_registration.update_via_cache,
+                                        .installing_worker = {},
+                                        .waiting_worker = waiting_worker,
+                                        .active_worker = active_worker,
+                                        .last_write = stored_registration.last_write,
+                                        .is_stored = true,
+                                    }));
+        loaded_registrations.append(stored_registration.id);
+    }
+
+    // The workers run in processes, which a browser that is starting launches once its event loop runs.
+    Core::deferred_invoke([weak_this = make_weak_ptr(), loaded_registrations = move(loaded_registrations)] {
+        if (auto* registry = weak_this.ptr())
+            registry->continue_activation_of_loaded_registrations(loaded_registrations);
+    });
+}
+
+// https://w3c.github.io/ServiceWorker/#on-user-agent-shutdown-algorithm
+void ServiceWorkerRegistry::continue_activation_of_loaded_registrations(Vector<ServiceWorkerRegistrationId> const& loaded_registrations)
+{
+    // 1. For each registration of registration map's values:
+    // NB: The steps run when the registrations are loaded, for the browser that exited.
+    for (auto registration_id : loaded_registrations) {
+        auto* registration = registration_by_id(registration_id);
+        if (!registration || is_unregistered(*registration))
+            continue;
+
+        // 1. If registration's installing worker is not null, then:
+        //    1. If registration's waiting worker is null and registration's active worker is null, invoke Clear
+        //       Registration with registration and continue to the next iteration of the loop.
+        //    2. Else, set registration's installing worker to null.
+        // NB: An installing worker is not stored, and neither is a registration that has no other worker.
+
+        // AD-HOC: An active worker that was "activating" when the browser exited gets its activate event again.
+        if (registration->active_worker.has_value()) {
+            auto& active_worker = **m_service_workers.get(*registration->active_worker);
+            if (active_worker.state == ServiceWorkerState::Activating && active_worker.awaited_step == AwaitedStep::None && !active_worker.activate_event_waits_for_run) {
+                dispatch_activate_event(active_worker);
+                continue;
+            }
+        }
+
+        // 2. If registration's waiting worker is not null, then in parallel:
+        //    1. Invoke Activate with registration.
+        if (registration->waiting_worker.has_value())
+            activate(*registration);
+    }
+}
+
+void ServiceWorkerRegistry::discard_service_worker(ServiceWorkerId worker_id)
+{
+    auto worker = m_service_workers.get(worker_id);
+    if (!worker.has_value())
+        return;
+    for (auto* timer : { &(*worker)->deadline_timer, &(*worker)->heartbeat_timer }) {
+        if (!*timer)
+            continue;
+        (*timer)->stop();
+        Core::deferred_invoke([timer = move(*timer)] { });
+    }
+    if ((*worker)->agent_id.has_value())
+        WorkerAgentManager::the().close_service_worker_agent(*(*worker)->agent_id);
+    m_service_workers.remove(worker_id);
+}
+
+void ServiceWorkerRegistry::reload_stored_registrations_for_testing(URL::Origin const& top_level_origin)
+{
+    auto is_of_test = is_partition_of_test(top_level_origin);
+    store_changed_registrations();
+
+    auto discard = [&](Registration const& registration) {
+        for (auto worker_id : { registration.installing_worker, registration.waiting_worker, registration.active_worker }) {
+            if (worker_id.has_value())
+                discard_service_worker(*worker_id);
+        }
+    };
     Vector<RegistrationKey> registration_keys;
     for (auto& [key, registration] : m_registration_map) {
         if (is_of_test(key.partition))
@@ -2022,18 +2358,33 @@ void ServiceWorkerRegistry::clear_registrations_for_testing(URL::Origin const& t
     }
     for (auto const& key : registration_keys) {
         if (auto registration = m_registration_map.take(key); registration.has_value())
-            clear_registration(**registration);
+            discard(**registration);
     }
+    m_unregistered_registrations.remove_all_matching([&](auto const& registration) {
+        if (!is_of_test(registration->key.partition))
+            return false;
+        discard(*registration);
+        return true;
+    });
 
-    Vector<NonnullOwnPtr<Registration>> unregistered_registrations_of_test;
-    for (size_t i = 0; i < m_unregistered_registrations.size();) {
-        if (is_of_test(m_unregistered_registrations[i]->key.partition))
-            unregistered_registrations_of_test.append(m_unregistered_registrations.take(i));
-        else
-            ++i;
+    // A worker whose job is in progress is not yet a worker of its registration.
+    Vector<ServiceWorkerId> workers_of_jobs_in_progress;
+    for (auto const& [worker_id, worker] : m_service_workers) {
+        if (worker->job_in_progress.has_value() && is_of_test(worker->job_in_progress->job_queue_key.partition))
+            workers_of_jobs_in_progress.append(worker_id);
     }
-    for (auto& registration : unregistered_registrations_of_test)
-        clear_registration(*registration);
+    for (auto worker_id : workers_of_jobs_in_progress)
+        discard_service_worker(worker_id);
+
+    for (auto& ongoing_update : m_ongoing_updates) {
+        if (is_of_test(ongoing_update.job_queue_key.partition))
+            ongoing_update.script_fetch->cancel();
+    }
+    m_ongoing_updates.remove_all_matching([&](auto const& ongoing_update) { return is_of_test(ongoing_update.job_queue_key.partition); });
+    m_scope_to_job_queue_map.remove_all_matching([&](auto const& key, auto const&) { return is_of_test(key.partition); });
+    m_ready_requests.remove_all_matching([&](auto const& ready_request) { return is_of_test(ready_request.partition); });
+
+    load_stored_registrations([&](Partition const& partition) { return is_of_test(partition); });
 }
 
 }
