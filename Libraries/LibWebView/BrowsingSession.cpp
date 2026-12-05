@@ -14,6 +14,7 @@
 #include <LibWebView/IndexedDBRegistry.h>
 #include <LibWebView/IndexedDBStore.h>
 #include <LibWebView/PermissionManager.h>
+#include <LibWebView/ServiceWorkerCacheStore.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/ServiceWorkerStore.h>
 #include <LibWebView/StorageJar.h>

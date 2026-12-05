@@ -4,8 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
+#include <LibFetch/ServiceWorker/FetchEventTypes.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibWebView/ServiceWorkerCacheStorage.h>
+#include <LibWebView/ServiceWorkerCacheStore.h>
 
 namespace WebView {
 
@@ -24,7 +27,7 @@ static URL::URL const& url_of(CachedRequest const& request)
 }
 
 // https://w3c.github.io/ServiceWorker/#request-matches-cached-item-algorithm
-static bool request_matches_cached_item(CachedRequest const& request_query, CachedRequest const& request, CachedResponse const* response, CacheQueryParameters options)
+static bool request_matches_cached_item(CachedRequest const& request_query, CachedRequest const& request, Vector<HTTP::Header> const* header_list_of_response, CacheQueryParameters options)
 {
     // 1. If options["ignoreMethod"] is false and request's method is not `GET`, return false.
     if (!options.ignore_method && request.method != "GET"sv)
@@ -51,9 +54,9 @@ static bool request_matches_cached_item(CachedRequest const& request_query, Cach
 
     // 6. If response is null, options["ignoreVary"] is true, or response's header list does not contain `Vary`, then
     //    return true.
-    if (!response || options.ignore_vary)
+    if (!header_list_of_response || options.ignore_vary)
         return true;
-    auto response_header_list = HTTP::HeaderList::create(response->filtered_header_list);
+    auto response_header_list = HTTP::HeaderList::create(*header_list_of_response);
     if (!response_header_list->contains("Vary"sv))
         return true;
 
@@ -78,7 +81,8 @@ static bool request_matches_cached_item(CachedRequest const& request_query, Cach
 }
 
 // https://w3c.github.io/ServiceWorker/#query-cache-algorithm
-static Vector<size_t> query_cache(CachedRequest const& request_query, CacheQueryParameters options, Vector<CachedRequestResponse> const& storage)
+template<typename RequestResponseList>
+static Vector<size_t> query_cache(CachedRequest const& request_query, CacheQueryParameters options, RequestResponseList const& storage)
 {
     // 1. Let resultList be an empty list.
     Vector<size_t> result_list;
@@ -87,7 +91,8 @@ static Vector<size_t> query_cache(CachedRequest const& request_query, CacheQuery
     for (size_t index = 0; index < storage.size(); ++index) {
         // 1. Let cachedRequest be requestResponse's request.
         // 2. Let cachedResponse be requestResponse's response.
-        auto const& [cached_request, cached_response] = storage[index];
+        auto const& cached_request = storage[index].request_response.request;
+        auto const& header_list_of_cached_response = storage[index].response_header_list;
 
         // 3. If Request Matches Cached Item with requestQuery, cachedRequest, cachedResponse, and options returns true,
         //    then:
@@ -95,12 +100,97 @@ static Vector<size_t> query_cache(CachedRequest const& request_query, CacheQuery
         //    2. Let responseCopy be a copy of cachedResponse.
         //    3. Add requestCopy/responseCopy to resultList.
         // NB: resultList holds the indices of the items, from which a caller copies what it needs.
-        if (request_matches_cached_item(request_query, cached_request, &cached_response, options))
+        if (request_matches_cached_item(request_query, cached_request, &header_list_of_cached_response, options))
             result_list.append(index);
     }
 
     // 6. Return resultList.
     return result_list;
+}
+
+static Vector<HTTP::Header> header_list_of(FetchEventResponse const& description)
+{
+    if (description.type == Web::Fetch::Infrastructure::Response::Type::Error)
+        return {};
+    // The filter of a filtered response limits its header list.
+    return response_of_type(description.type, internal_response_from(description))->header_list()->headers();
+}
+
+ServiceWorkerCacheStorage::Item ServiceWorkerCacheStorage::item_from(FetchEventRequest const& request, FetchEventResponse const& response)
+{
+    return {
+        .request_response = {
+            .request = {
+                .method = request.method,
+                .url_list = request.url_list,
+                .header_list = request.header_list,
+                .description = description_bytes(request),
+            },
+            .response = {
+                .description = description_bytes(response),
+                .body = {},
+            },
+        },
+        .response_header_list = header_list_of(response),
+        .stored_item = {},
+        .body_is_stored = false,
+    };
+}
+
+static ServiceWorkerPartition partition_of(ServiceWorkerCacheStore::Cache const& stored_cache)
+{
+    return {
+        .storage_key = { .origin = stored_cache.storage_key_origin },
+        .top_level_site = stored_cache.top_level_site,
+        .has_cross_site_ancestor = stored_cache.has_cross_site_ancestor,
+    };
+}
+
+void ServiceWorkerCacheStorage::load_stored_caches(ServiceWorkerCacheStore& store)
+{
+    VERIFY(!m_store);
+    VERIFY(m_caches.is_empty());
+    m_store = &store;
+
+    // A request response list that lost its entry in a name to cache map stayed in the store for the Cache objects
+    // that represented it, which went with the browser that stored it.
+    if (auto result = store.delete_items_of_no_cache(); result.is_error())
+        warnln("Unable to delete the stored request response lists of the Cache API that have no name: {}", result.error());
+
+    take_up_stored_caches([](ServiceWorkerPartition const&) { return true; });
+}
+
+void ServiceWorkerCacheStorage::reload_stored_caches_for_testing(Function<bool(ServiceWorkerPartition const&)> const& matches)
+{
+    if (!m_store)
+        return;
+    m_name_to_cache_maps.remove_all_matching([&](auto const& caches) { return matches(caches->partition); });
+    m_caches.remove_all_matching([&](auto const&, auto const& cache) { return matches(cache->partition); });
+    take_up_stored_caches(matches);
+}
+
+void ServiceWorkerCacheStorage::take_up_stored_caches(Function<bool(ServiceWorkerPartition const&)> const& is_wanted)
+{
+    auto stored = m_store->load_caches();
+    if (stored.is_error()) {
+        warnln("Unable to load the stored caches of the Cache API: {}", stored.error());
+        return;
+    }
+
+    m_next_cache_id = max(m_next_cache_id, stored.value().greatest_cache_id);
+    m_next_item_id = max(m_next_item_id, stored.value().greatest_item_id);
+
+    for (auto const& stored_cache : stored.value().caches) {
+        auto partition = partition_of(stored_cache);
+        if (!is_wanted(partition) || m_caches.contains(stored_cache.id))
+            continue;
+
+        auto& name_to_cache_map = name_to_cache_map_of(partition);
+        if (name_to_cache_map.contains(stored_cache.name))
+            continue;
+        name_to_cache_map.set(stored_cache.name, stored_cache.id);
+        m_caches.set(stored_cache.id, make<Cache>(partition, RequestResponseList {}, stored_cache.last_write, true, Vector<ClientWithCacheObjects> {}, false));
+    }
 }
 
 CacheStorageResult ServiceWorkerCacheStorage::perform(ServiceWorkerPartition const& partition, Web::HTML::EnvironmentId const& client, CacheStorageRequest const& request)
@@ -114,8 +204,6 @@ CacheStorageResult ServiceWorkerCacheStorage::perform(ServiceWorkerPartition con
 
 ServiceWorkerCacheStorage::NameToCacheMap& ServiceWorkerCacheStorage::name_to_cache_map_of(ServiceWorkerPartition const& partition)
 {
-    // FIXME: Store the name to cache maps. They are held in memory and go when the browser exits, unlike the
-    //        registrations of their partition.
     for (auto& caches : m_name_to_cache_maps) {
         if (caches->partition == partition)
             return caches->name_to_cache_map;
@@ -124,13 +212,93 @@ ServiceWorkerCacheStorage::NameToCacheMap& ServiceWorkerCacheStorage::name_to_ca
     return m_name_to_cache_maps.last()->name_to_cache_map;
 }
 
-ServiceWorkerCacheStorage::RequestResponseList* ServiceWorkerCacheStorage::request_response_list(ServiceWorkerPartition const& partition, CacheId cache_id)
+ServiceWorkerCacheStorage::Cache* ServiceWorkerCacheStorage::cache_of_partition(ServiceWorkerPartition const& partition, CacheId cache_id)
 {
     // A process can name only the caches of its own partitions.
     auto cache = m_caches.get(cache_id);
     if (!cache.has_value() || (*cache)->partition != partition)
         return nullptr;
-    return &(*cache)->request_response_list;
+    return *cache;
+}
+
+ServiceWorkerCacheStorage::RequestResponseList& ServiceWorkerCacheStorage::request_response_list_of(CacheId cache_id, Cache& cache)
+{
+    if (!cache.list_is_loaded) {
+        cache.list_is_loaded = true;
+        auto items = m_store->load_items(cache_id);
+        if (items.is_error()) {
+            warnln("Unable to load the stored request response list of a cache of the Cache API: {}", items.error());
+            return cache.request_response_list;
+        }
+        for (auto const& stored_item : items.value()) {
+            auto item = item_from(stored_item.request, stored_item.response);
+            item.stored_item = stored_item.id;
+            item.body_is_stored = stored_item.has_body;
+            cache.request_response_list.append(move(item));
+        }
+    }
+    return cache.request_response_list;
+}
+
+Vector<CachedRequestResponse> ServiceWorkerCacheStorage::copies_of(RequestResponseList const& request_response_list, ReadonlySpan<size_t> indices, WithBodies with_bodies)
+{
+    Vector<CachedRequestResponse> copies;
+    copies.ensure_capacity(indices.size());
+    for (auto index : indices) {
+        auto const& item = request_response_list[index];
+        auto const& [request, response] = item.request_response;
+        CachedRequestResponse copy {
+            .request = request,
+            .response = {
+                .description = response.description,
+                .body = {},
+            },
+        };
+        if (with_bodies == WithBodies::Yes && item.body_is_stored) {
+            auto body = m_store->load_body(*item.stored_item);
+            if (body.is_error()) {
+                warnln("Leaving out a response of the Cache API whose stored body cannot be read: {}", body.error());
+                continue;
+            }
+            copy.response.body = body.release_value();
+        } else if (with_bodies == WithBodies::Yes) {
+            copy.response.body = response.body;
+        }
+        copies.unchecked_append(move(copy));
+    }
+    return copies;
+}
+
+// Cache.match() checks the response of every item that matches and resolves with that of the first, so it gets all of
+// the items but only the first one's body. Items whose bodies cannot be read are left out until one can.
+Vector<CachedRequestResponse> ServiceWorkerCacheStorage::copies_for_first_match(RequestResponseList const& request_response_list, ReadonlySpan<size_t> indices)
+{
+    for (size_t position = 0; position < indices.size(); ++position) {
+        auto copies = copies_of(request_response_list, indices.slice(position, 1), WithBodies::Yes);
+        if (copies.is_empty())
+            continue;
+        copies.extend(copies_of(request_response_list, indices.slice(position + 1), WithBodies::No));
+        return copies;
+    }
+    return {};
+}
+
+void ServiceWorkerCacheStorage::remove_stored_request_response_list(CacheId cache_id)
+{
+    if (!m_store)
+        return;
+    if (auto result = m_store->delete_items_of_cache(cache_id); result.is_error())
+        warnln("Unable to delete the stored request response list of a cache of the Cache API: {}", result.error());
+}
+
+void ServiceWorkerCacheStorage::remove_cache(CacheId cache_id)
+{
+    if (m_store) {
+        if (auto result = m_store->delete_cache(cache_id); result.is_error())
+            warnln("Unable to delete a stored cache of the Cache API: {}", result.error());
+        remove_stored_request_response_list(cache_id);
+    }
+    m_caches.remove(cache_id);
 }
 
 CacheStorageResult ServiceWorkerCacheStorage::perform_name_operation(ServiceWorkerPartition const& partition, Web::HTML::EnvironmentId const& client, CacheStorageNameRequest const& request)
@@ -168,8 +336,25 @@ CacheStorageResult ServiceWorkerCacheStorage::perform_name_operation(ServiceWork
         //      exceeding the granted quota limit, reject promise with a QuotaExceededError and abort
         //      these steps.
         // FIXME: Limit the size of the caches.
-        auto cache_id = ++m_next_cache_id;
-        m_caches.set(cache_id, make<Cache>(partition, RequestResponseList {}, UnixDateTime::now(), true, Vector<ClientWithCacheObjects> {}));
+        // NB: A cache that the store cannot take is not made, as one that exceeds a limit would not be.
+        auto cache_id = m_next_cache_id + 1;
+        auto now = UnixDateTime::now();
+        if (m_store) {
+            auto result = m_store->put_cache({
+                .id = cache_id,
+                .storage_key_origin = partition.storage_key.origin,
+                .top_level_site = partition.top_level_site,
+                .has_cross_site_ancestor = partition.has_cross_site_ancestor,
+                .name = request.cache_name,
+                .last_write = now,
+            });
+            if (result.is_error()) {
+                warnln("Unable to store a cache of the Cache API: {}", result.error());
+                return CacheStorageError::QuotaExceededError;
+            }
+        }
+        m_next_cache_id = cache_id;
+        m_caches.set(cache_id, make<Cache>(partition, RequestResponseList {}, now, true, Vector<ClientWithCacheObjects> {}, true));
         name_to_cache_map.set(request.cache_name, cache_id);
         represented_by_client(cache_id);
 
@@ -190,8 +375,14 @@ CacheStorageResult ServiceWorkerCacheStorage::perform_name_operation(ServiceWork
         if (auto cache_id = name_to_cache_map.take(request.cache_name); cache_id.has_value()) {
             auto& cache = *m_caches.get(*cache_id).value();
             cache.is_in_name_to_cache_map = false;
-            if (cache.clients_with_cache_objects.is_empty())
+            if (m_store) {
+                if (auto result = m_store->delete_cache(*cache_id); result.is_error())
+                    warnln("Unable to delete a stored cache of the Cache API, which a browser that starts takes up again: {}", result.error());
+            }
+            if (cache.clients_with_cache_objects.is_empty()) {
+                remove_stored_request_response_list(*cache_id);
                 m_caches.remove(*cache_id);
+            }
             return true;
         }
         return false;
@@ -207,41 +398,9 @@ CacheStorageResult ServiceWorkerCacheStorage::perform_name_operation(ServiceWork
     VERIFY_NOT_REACHED();
 }
 
-enum class WithBodies : u8 {
-    No,
-    Yes,
-};
-
-static Vector<CachedRequestResponse> copies_of(Vector<CachedRequestResponse> const& request_response_list, ReadonlySpan<size_t> indices, WithBodies with_bodies)
-{
-    Vector<CachedRequestResponse> copies;
-    copies.ensure_capacity(indices.size());
-    for (auto index : indices) {
-        auto const& item = request_response_list[index];
-        copies.unchecked_append({
-            .request = item.request,
-            .response = {
-                .filtered_header_list = item.response.filtered_header_list,
-                .description = item.response.description,
-                .body = with_bodies == WithBodies::Yes ? item.response.body : Optional<ByteBuffer> {},
-            },
-        });
-    }
-    return copies;
-}
-
-// Cache.match() checks the response of every item that matches and resolves with that of the first, so it gets all of
-// the items but only the first one's body.
-static Vector<CachedRequestResponse> copies_for_first_match(Vector<CachedRequestResponse> const& request_response_list, ReadonlySpan<size_t> indices)
-{
-    auto copies = copies_of(request_response_list, indices.trim(1), WithBodies::Yes);
-    if (indices.size() > 1)
-        copies.extend(copies_of(request_response_list, indices.slice(1), WithBodies::No));
-    return copies;
-}
-
 // https://w3c.github.io/ServiceWorker/#cache-matchall
-static Vector<size_t> match_all(Vector<CachedRequestResponse> const& request_response_list, Optional<CachedRequest> const& request, CacheQueryParameters options)
+template<typename RequestResponseList>
+static Vector<size_t> match_all(RequestResponseList const& request_response_list, Optional<CachedRequest> const& request, CacheQueryParameters options)
 {
     // 1. Let responses be an empty list.
     Vector<size_t> responses;
@@ -274,7 +433,7 @@ CacheStorageResult ServiceWorkerCacheStorage::match(ServiceWorkerPartition const
     auto& name_to_cache_map = name_to_cache_map_of(partition);
 
     auto first_match = [&](CacheId cache_id) -> Vector<CachedRequestResponse> {
-        auto const& request_response_list = m_caches.get(cache_id).value()->request_response_list;
+        auto& request_response_list = request_response_list_of(cache_id, *m_caches.get(cache_id).value());
         auto responses = match_all(request_response_list, request.request, request.options);
         return copies_for_first_match(request_response_list, responses);
     };
@@ -315,33 +474,41 @@ CacheStorageResult ServiceWorkerCacheStorage::match(ServiceWorkerPartition const
 
 CacheStorageResult ServiceWorkerCacheStorage::query(ServiceWorkerPartition const& partition, CacheQueryRequest const& request)
 {
-    auto* request_response_list = this->request_response_list(partition, request.cache);
-    if (!request_response_list || (request.request.has_value() && !is_well_formed(*request.request)))
+    auto* cache = cache_of_partition(partition, request.cache);
+    if (!cache || (request.request.has_value() && !is_well_formed(*request.request)))
         return CacheStorageError::TypeError;
 
-    auto items = match_all(*request_response_list, request.request, request.options);
+    auto& request_response_list = request_response_list_of(request.cache, *cache);
+    auto items = match_all(request_response_list, request.request, request.options);
 
     if (request.kind == CacheQueryKind::FirstMatch)
-        return CacheStorageItems { copies_for_first_match(*request_response_list, items) };
+        return CacheStorageItems { copies_for_first_match(request_response_list, items) };
 
     auto with_bodies = request.kind == CacheQueryKind::Keys ? WithBodies::No : WithBodies::Yes;
-    return CacheStorageItems { copies_of(*request_response_list, items, with_bodies) };
+    return CacheStorageItems { copies_of(request_response_list, items, with_bodies) };
 }
 
 // https://w3c.github.io/ServiceWorker/#batch-cache-operations-algorithm
 CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const& partition, CacheBatchRequest const& request)
 {
     // 1. Let cache be the relevant request response list.
-    auto* cache = request_response_list(partition, request.cache);
-    if (!cache)
+    auto* relevant_cache = cache_of_partition(partition, request.cache);
+    if (!relevant_cache)
         return CacheStorageError::TypeError;
+    auto& cache = request_response_list_of(request.cache, *relevant_cache);
 
     // 2. Let backupCache be a new request response list that is a copy of cache.
     // 3. Let addedItems be an empty list.
     // 4. Try running the following substeps atomically:
     // NB: Whether an operation throws depends on the operations before it alone, not on cache. So these steps check
     //     every operation before any of them changes cache, which then has nothing to undo.
-    Vector<CacheBatchOperationDescriptor const*> added_items;
+    struct AddedItem {
+        FetchEventRequest request;
+        FetchEventResponse response;
+        Item item;
+        Optional<ByteBuffer> const* body { nullptr };
+    };
+    Vector<AddedItem> added_items;
     for (auto const& operation : request.operations) {
         if (!is_well_formed(operation.request))
             return CacheStorageError::TypeError;
@@ -353,8 +520,8 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
 
         // 2.3. If the result of running Query Cache with operation's request, operation's options, and addedItems is
         //      not empty, throw an "InvalidStateError" DOMException.
-        for (auto const* added_item : added_items) {
-            if (request_matches_cached_item(operation.request, added_item->request, &*added_item->response, operation.options))
+        for (auto const& added_item : added_items) {
+            if (request_matches_cached_item(operation.request, added_item.item.request_response.request, &added_item.item.response_header_list, operation.options))
                 return CacheStorageError::InvalidStateError;
         }
 
@@ -363,30 +530,50 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
             if (!operation.response.has_value())
                 return CacheStorageError::TypeError;
 
+            // 2.6.2. Let r be operation's request's associated request.
+            // NB: A cached request is a `GET` request of no client, which has no body.
+            auto request_description = request_description_from(operation.request.description);
+            auto response_description = response_description_from(operation.response->description);
+            if (request_description.is_error() || response_description.is_error())
+                return CacheStorageError::TypeError;
+            auto r = request_description.release_value();
+            r.body = {};
+            r.client_id = {};
+            r.resulting_client_id = {};
+            r.replaces_client_id = {};
+            r.navigation_is_preloaded = false;
+
             // 2.6.3. If r's url's scheme is not one of "http" and "https", throw a TypeError.
             // 2.6.4. If r's method is not `GET`, throw a TypeError.
-            if (!url_of(operation.request).scheme().is_one_of("http"sv, "https"sv) || operation.request.method != "GET"sv)
+            if (r.url_list.is_empty() || !r.url_list.first().scheme().is_one_of("http"sv, "https"sv) || r.method != "GET"sv)
                 return CacheStorageError::TypeError;
 
             // 2.6.10. Append operation's request/operation's response to addedItems.
-            added_items.append(&operation);
+            auto item = item_from(r, response_description.value());
+            added_items.append({
+                .request = move(r),
+                .response = response_description.release_value(),
+                .item = move(item),
+                .body = &operation.response->body,
+            });
         }
     }
-
-    m_caches.get(request.cache).value()->last_write = UnixDateTime::now();
 
     // 1. Let resultList be an empty list.
     // AD-HOC: The result is whether a "delete" operation removed an item, which is what Cache.delete() resolves with.
     //         The steps append to resultList for every operation, so delete() would always resolve with true.
     //         https://github.com/w3c/ServiceWorker/issues/1677
+    Vector<bool> is_removed;
+    is_removed.resize(cache.size());
     bool removed_any_items = false;
     auto remove_items = [&](Vector<size_t> const& indices) {
-        for (size_t i = indices.size(); i > 0; --i)
-            cache->remove(indices[i - 1]);
+        for (auto index : indices)
+            is_removed[index] = true;
         removed_any_items |= !indices.is_empty();
     };
 
     // 2. For each operation in operations:
+    size_t added_item_index = 0;
     for (auto const& operation : request.operations) {
         // 4. Let requestResponses be an empty list.
         // 5. If operation's type matches "delete", then:
@@ -395,7 +582,7 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
             //    options.
             // 2. For each requestResponse in requestResponses:
             //    1. Remove the item whose value matches requestResponse from cache.
-            remove_items(query_cache(operation.request, operation.options, *cache));
+            remove_items(query_cache(operation.request, operation.options, cache));
         }
         // 6. Else if operation's type matches "put", then:
         else {
@@ -404,18 +591,73 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
             // 6. Set requestResponses to the result of running Query Cache with operation's request.
             // 7. For each requestResponse of requestResponses:
             //    1. Remove the item whose value matches requestResponse from cache.
-            remove_items(query_cache(operation.request, {}, *cache));
+            remove_items(query_cache(added_items[added_item_index++].item.request_response.request, {}, cache));
 
             // 8. Append operation's request/operation's response to cache.
             // FIXME: 9. If the cache write operation in the previous two steps failed due to exceeding the granted
             //           quota limit, throw a QuotaExceededError.
-            cache->append(CachedRequestResponse {
-                .request = operation.request,
-                .response = *operation.response,
-            });
+            // NB: The items are removed and appended below.
         }
 
         // 7. Append operation's request/operation's response to resultList.
+    }
+
+    // NB: A batch that neither removes nor adds an item, such as the deletion of an item that is not there, is not a
+    //     write.
+    if (added_items.is_empty() && !removed_any_items)
+        return false;
+
+    // NB: The store takes the whole change before cache changes, or none of it.
+    auto now = UnixDateTime::now();
+    if (m_store) {
+        Vector<ServiceWorkerCacheStore::ItemId> removed_stored_items;
+        for (size_t index = 0; index < cache.size(); ++index) {
+            if (is_removed[index] && cache[index].stored_item.has_value())
+                removed_stored_items.append(*cache[index].stored_item);
+        }
+
+        Vector<ServiceWorkerCacheStore::NewItem> new_items;
+        new_items.ensure_capacity(added_items.size());
+        auto item_id = m_next_item_id;
+        for (auto const& added_item : added_items) {
+            new_items.unchecked_append({
+                .id = ++item_id,
+                .request = added_item.request,
+                .response = added_item.response,
+                .body = added_item.body->map([](auto const& body) { return body.bytes(); }),
+            });
+        }
+
+        if (auto result = m_store->change_items(request.cache, removed_stored_items, new_items, now); result.is_error()) {
+            warnln("Unable to store a change of a cache of the Cache API: {}", result.error());
+            return CacheStorageError::QuotaExceededError;
+        }
+    }
+
+    relevant_cache->last_write = now;
+
+    if (removed_any_items) {
+        size_t kept_items = 0;
+        for (size_t index = 0; index < cache.size(); ++index) {
+            if (is_removed[index])
+                continue;
+            if (kept_items != index)
+                cache[kept_items] = move(cache[index]);
+            ++kept_items;
+        }
+        cache.shrink(kept_items);
+    }
+
+    for (auto& added_item : added_items) {
+        // NB: The store has the item under the next id, with the body of its response.
+        auto item = move(added_item.item);
+        if (m_store) {
+            item.stored_item = ++m_next_item_id;
+            item.body_is_stored = added_item.body->has_value();
+        } else {
+            item.request_response.response.body = *added_item.body;
+        }
+        cache.append(move(item));
     }
 
     // 3. Return resultList.
@@ -435,34 +677,48 @@ void ServiceWorkerCacheStorage::client_released_cache_objects(Web::HTML::Environ
         if (--clients[*index].count > 0)
             continue;
         clients.remove(*index);
-        if (!(*cache)->is_in_name_to_cache_map && clients.is_empty())
+        if (!(*cache)->is_in_name_to_cache_map && clients.is_empty()) {
+            remove_stored_request_response_list(cache_id);
             m_caches.remove(cache_id);
+        }
     }
 }
 
 void ServiceWorkerCacheStorage::client_was_discarded(Web::HTML::EnvironmentId const& client)
 {
-    m_caches.remove_all_matching([&](auto const&, auto& cache) {
+    Vector<CacheId> unrepresented_caches;
+    for (auto& [cache_id, cache] : m_caches) {
         cache->clients_with_cache_objects.remove_all_matching([&](auto const& candidate) { return candidate.client == client; });
-        return !cache->is_in_name_to_cache_map && cache->clients_with_cache_objects.is_empty();
-    });
+        if (!cache->is_in_name_to_cache_map && cache->clients_with_cache_objects.is_empty())
+            unrepresented_caches.append(cache_id);
+    }
+    for (auto cache_id : unrepresented_caches) {
+        remove_stored_request_response_list(cache_id);
+        m_caches.remove(cache_id);
+    }
 }
 
 void ServiceWorkerCacheStorage::remove_caches_of_partitions_matching(Function<bool(ServiceWorkerPartition const&)> const& matches)
 {
+    Vector<CacheId> removed_caches;
+    for (auto const& [cache_id, cache] : m_caches) {
+        if (matches(cache->partition))
+            removed_caches.append(cache_id);
+    }
+    for (auto cache_id : removed_caches)
+        remove_cache(cache_id);
     m_name_to_cache_maps.remove_all_matching([&](auto const& caches) { return matches(caches->partition); });
-    m_caches.remove_all_matching([&](auto const&, auto const& cache) { return matches(cache->partition); });
 }
 
 void ServiceWorkerCacheStorage::remove_caches_written_since(UnixDateTime since)
 {
-    Vector<Web::ServiceWorker::CacheId> removed_caches;
+    Vector<CacheId> removed_caches;
     for (auto const& [cache_id, cache] : m_caches) {
         if (cache->last_write >= since)
             removed_caches.append(cache_id);
     }
     for (auto cache_id : removed_caches)
-        m_caches.remove(cache_id);
+        remove_cache(cache_id);
     for (auto& caches : m_name_to_cache_maps)
         caches->name_to_cache_map.remove_all_matching([&](auto const&, auto const& cache_id) { return removed_caches.contains_slow(cache_id); });
 }

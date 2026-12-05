@@ -131,6 +131,9 @@ public:
     void service_worker_process_did_exit(Web::HTML::WorkerAgentId);
 
     void load_stored_registrations();
+    void load_stored_caches();
+
+    // Clears the registrations that changed at or after the time, as an unregistration that waits for nothing does.
     void clear_site_data_since(UnixDateTime);
 
     void clear_registrations_for_testing(URL::Origin const& top_level_origin);

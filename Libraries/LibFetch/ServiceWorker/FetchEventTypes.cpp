@@ -4,9 +4,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/MemoryStream.h>
+#include <AK/Queue.h>
 #include <LibCore/ImmutableBytes.h>
 #include <LibFetch/ServiceWorker/FetchEventTypes.h>
 #include <LibHTTP/HeaderList.h>
+#include <LibIPC/Attachment.h>
+#include <LibIPC/Decoder.h>
+#include <LibIPC/Encoder.h>
+#include <LibIPC/Message.h>
 
 namespace Web::ServiceWorker {
 
@@ -132,6 +138,44 @@ NonnullRefPtr<Fetch::Infrastructure::Response> response_of_type(Fetch::Infrastru
         break;
     }
     VERIFY_NOT_REACHED();
+}
+
+template<typename T>
+static ByteBuffer encoded(T const& description)
+{
+    IPC::MessageBuffer message;
+    IPC::Encoder encoder { message };
+    MUST(encoder.encode(description));
+    return MUST(ByteBuffer::copy(message.data().span()));
+}
+
+template<typename T>
+static ErrorOr<T> decoded(ReadonlyBytes bytes)
+{
+    Queue<IPC::Attachment> attachments;
+    FixedMemoryStream stream { bytes };
+    IPC::Decoder decoder { stream, attachments };
+    return decoder.decode<T>();
+}
+
+ByteBuffer description_bytes(FetchEventRequest const& description)
+{
+    return encoded(description);
+}
+
+ByteBuffer description_bytes(FetchEventResponse const& description)
+{
+    return encoded(description);
+}
+
+ErrorOr<FetchEventRequest> request_description_from(ReadonlyBytes bytes)
+{
+    return decoded<FetchEventRequest>(bytes);
+}
+
+ErrorOr<FetchEventResponse> response_description_from(ReadonlyBytes bytes)
+{
+    return decoded<FetchEventResponse>(bytes);
 }
 
 }

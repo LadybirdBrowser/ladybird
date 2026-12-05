@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const script = await server.createEcho("GET", "/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `self.addEventListener("message", event => {
+                event.waitUntil((async () => {
+                    const response = await caches.match(event.data);
+                    event.source.postMessage(response ? await response.text() : "no match");
+                })());
+            });`,
+        });
+        const fetched = await server.createEcho("GET", "/fetched.txt", {
+            status: 203,
+            headers: { "Content-Type": "text/plain", "X-From": "the server", "Access-Control-Allow-Origin": "*" },
+            body: "fetched from the server",
+        });
+        const origin = new URL(script).origin;
+        const nameOf = url => (url === "" ? "" : new URL(url).pathname.split("/").pop() + new URL(url).search);
+        const describe = async response => {
+            if (!response)
+                return "no match";
+            const headers = ["Content-Type", "X-From", "X-Made"].map(name => `${name}: ${response.headers.get(name)}`).join(", ");
+            return `${response.type} ${response.status} "${response.statusText}" ${nameOf(response.url)} [${headers}] "${await response.text()}"`;
+        };
+
+        const first = await caches.open("first");
+        await first.put(
+            new Request(`${origin}/made?query`, { headers: { "X-Request": "kept" }, credentials: "omit", referrerPolicy: "no-referrer" }),
+            new Response("made by the page", { status: 201, statusText: "Made", headers: { "X-Made": "yes", "Vary": "X-Request" } })
+        );
+        await first.add(fetched);
+        await first.put(`${origin}/without-a-body`, new Response(null, { status: 204 }));
+        await first.put(`${origin}/deleted`, new Response("deleted"));
+        await first.delete(`${origin}/deleted`);
+        const second = await caches.open("second \ud800");
+        const crossOrigin = new URL(fetched);
+        crossOrigin.hostname = "127.0.0.1";
+        await second.put(`${origin}/opaque`, await fetch(crossOrigin, { mode: "no-cors" }));
+        await caches.open("deleted");
+        await caches.delete("deleted");
+
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+
+        internals.reloadStoredServiceWorkerRegistrations();
+
+        println(`Names: ${JSON.stringify(await caches.keys())}`);
+        const loaded = await caches.open("first");
+        const keys = await loaded.keys();
+        println(`Requests: ${keys.map(request => nameOf(request.url)).join(", ")}`);
+        println(`The request that the page made: ${keys[0].method}, X-Request: ${keys[0].headers.get("X-Request")}, credentials: ${keys[0].credentials}, referrerPolicy: ${keys[0].referrerPolicy}`);
+        println(`Its response without the header that it varies on: ${await describe(await loaded.match(`${origin}/made?query`))}`);
+        println(`Its response: ${await describe(await loaded.match(`${origin}/made?query`, { ignoreVary: true }))}`);
+        println(`The response that was fetched: ${await describe(await loaded.match(fetched))}`);
+        const withoutBody = await loaded.match(`${origin}/without-a-body`);
+        println(`The response without a body: ${withoutBody.status}, body: ${withoutBody.body}`);
+        const opaque = await caches.match(`${origin}/opaque`);
+        println(`The opaque response: ${opaque.type} ${opaque.status}`);
+
+        await first.put(`${origin}/later`, new Response("put later"));
+        println(`A response that was put afterwards: ${await describe(await loaded.match(`${origin}/later`))}`);
+
+        const loadedRegistration = await navigator.serviceWorker.getRegistration(registration.scope);
+        const answer = new Promise(resolve => navigator.serviceWorker.addEventListener("message", event => resolve(event.data), { once: true }));
+        loadedRegistration.active.postMessage(`${origin}/later`);
+        println(`The service worker reads: ${await answer}`);
+
+        println(`delete(): ${await caches.delete("first")}, ${await caches.delete("second \ud800")}`);
+        internals.reloadStoredServiceWorkerRegistrations();
+        println(`Names afterwards: ${JSON.stringify(await caches.keys())}`);
+        println(`unregister(): ${await loadedRegistration.unregister()}`);
+    });
+</script>

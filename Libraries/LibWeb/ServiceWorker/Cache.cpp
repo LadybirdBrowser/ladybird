@@ -5,9 +5,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/MemoryStream.h>
 #include <AK/NeverDestroyed.h>
-#include <AK/Queue.h>
 #include <LibCore/EventLoop.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
@@ -15,10 +13,6 @@
 #include <LibGC/Heap.h>
 #include <LibGC/HoldsNoCellEdges.h>
 #include <LibGC/Root.h>
-#include <LibIPC/Attachment.h>
-#include <LibIPC/Decoder.h>
-#include <LibIPC/Encoder.h>
-#include <LibIPC/Message.h>
 #include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
@@ -208,25 +202,6 @@ static CacheQueryParameters query_parameters(bool ignore_search, bool ignore_met
     return { .ignore_search = ignore_search, .ignore_method = ignore_method, .ignore_vary = ignore_vary };
 }
 
-// A description is the IPC encoding of a fetch event's request or response, which only a client's process reads.
-template<typename T>
-static ByteBuffer description_of(T const& value)
-{
-    IPC::MessageBuffer message;
-    IPC::Encoder encoder { message };
-    MUST(encoder.encode(value));
-    return MUST(ByteBuffer::copy(message.data().span()));
-}
-
-template<typename T>
-static ErrorOr<T> described_by(ByteBuffer const& description)
-{
-    Queue<IPC::Attachment> attachments;
-    FixedMemoryStream stream { description.bytes() };
-    IPC::Decoder decoder { stream, attachments };
-    return decoder.decode<T>();
-}
-
 static CachedRequest cached_request_from(Request const& request)
 {
     // NB: A request that add() or addAll() fetched keeps the URL it was made with, wherever it was redirected to.
@@ -237,15 +212,14 @@ static CachedRequest cached_request_from(Request const& request)
         .method = request.method(),
         .url_list = request.url_list(),
         .header_list = request.header_list()->headers(),
-        .description = description_of(description),
+        .description = description_bytes(description),
     };
 }
 
 static CachedResponse cached_response_from(ResponseView const& response)
 {
     return {
-        .filtered_header_list = response.header_list()->headers(),
-        .description = description_of(describe_response(*response.record())),
+        .description = description_bytes(describe_response(*response.record())),
         .body = {},
     };
 }
@@ -407,9 +381,10 @@ void cache_storage_operation_finished(u64 request_id, CacheStorageResult result)
             Vector<Request*> requests;
             GC::RootVector<GC::Ref<ResponseView>> responses;
             for (auto& item : items.items) {
-                // Another process of the partition wrote the descriptions.
-                auto request_description = described_by<FetchEventRequest>(item.request.description);
-                auto response_description = described_by<FetchEventResponse>(item.response.description);
+                // Another process of the partition wrote the descriptions. An item whose descriptions cannot be read
+                // is left out.
+                auto request_description = request_description_from(item.request.description);
+                auto response_description = response_description_from(item.response.description);
                 if (request_description.is_error() || response_description.is_error())
                     continue;
                 GC::Ptr<ResponseView> response;

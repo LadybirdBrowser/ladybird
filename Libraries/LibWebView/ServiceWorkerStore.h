@@ -35,6 +35,7 @@ class WEBVIEW_API ServiceWorkerStore {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
+    // The schema has the tables of this store and those of ServiceWorkerCacheStore.
     static ErrorOr<Database::MigrationOutcome> migrate_schema(Database::Database&, Database::MigrationMode = Database::MigrationMode::Apply);
 
     // The bodies of the workers' scripts are files in the directory, or are kept in memory without one.

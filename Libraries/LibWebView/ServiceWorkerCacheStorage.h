@@ -10,13 +10,23 @@
 #include <AK/HashMap.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Optional.h>
+#include <AK/Span.h>
 #include <AK/Time.h>
 #include <AK/Utf16String.h>
 #include <AK/Vector.h>
+#include <LibHTTP/Header.h>
 #include <LibWebCommon/HTML/Scripting/EnvironmentId.h>
 #include <LibWebCommon/ServiceWorker/CacheStorageTypes.h>
 #include <LibWebCommon/StorageAPI/StorageKey.h>
 #include <LibWebView/Export.h>
+#include <LibWebView/Forward.h>
+
+namespace Web::ServiceWorker {
+
+struct FetchEventRequest;
+struct FetchEventResponse;
+
+}
 
 namespace WebView {
 
@@ -34,6 +44,14 @@ struct ServiceWorkerPartition {
 // page and worker of a partition uses the same ones.
 class WEBVIEW_API ServiceWorkerCacheStorage {
 public:
+    // Takes up the name to cache maps that the store has, and writes every change to the store from here on.
+    void load_stored_caches(ServiceWorkerCacheStore&);
+
+    // Lets go of the caches of the partitions that match without removing them from the store, and takes up what the
+    // store has for those partitions.
+    void reload_stored_caches_for_testing(Function<bool(ServiceWorkerPartition const&)> const& matches);
+
+    // Runs the steps for the client, which is of the partition.
     Web::ServiceWorker::CacheStorageResult perform(ServiceWorkerPartition const&, Web::HTML::EnvironmentId const& client, Web::ServiceWorker::CacheStorageRequest const&);
     void client_was_discarded(Web::HTML::EnvironmentId const& client);
     void client_released_cache_objects(Web::HTML::EnvironmentId const& client, ReadonlySpan<Web::ServiceWorker::CacheId>);
@@ -41,7 +59,19 @@ public:
     void remove_caches_written_since(UnixDateTime);
 
 private:
-    using RequestResponseList = Vector<Web::ServiceWorker::CachedRequestResponse>;
+    // An item of a request response list.
+    struct Item {
+        // Without the response's body if the store has the body.
+        Web::ServiceWorker::CachedRequestResponse request_response;
+
+        // https://fetch.spec.whatwg.org/#concept-response-header-list
+        Vector<HTTP::Header> response_header_list;
+
+        Optional<u64> stored_item;
+        bool body_is_stored { false };
+    };
+
+    using RequestResponseList = Vector<Item>;
 
     // https://w3c.github.io/ServiceWorker/#dfn-name-to-cache-map
     using NameToCacheMap = OrderedHashMap<Utf16String, Web::ServiceWorker::CacheId>;
@@ -60,6 +90,8 @@ private:
         UnixDateTime last_write;
         bool is_in_name_to_cache_map { true };
         Vector<ClientWithCacheObjects> clients_with_cache_objects;
+
+        bool list_is_loaded { true };
     };
 
     struct PartitionCaches {
@@ -69,16 +101,32 @@ private:
         NameToCacheMap name_to_cache_map;
     };
 
+    enum class WithBodies : u8 {
+        No,
+        Yes,
+    };
+
+    static Item item_from(Web::ServiceWorker::FetchEventRequest const&, Web::ServiceWorker::FetchEventResponse const&);
     Web::ServiceWorker::CacheStorageResult perform_name_operation(ServiceWorkerPartition const&, Web::HTML::EnvironmentId const& client, Web::ServiceWorker::CacheStorageNameRequest const&);
     Web::ServiceWorker::CacheStorageResult match(ServiceWorkerPartition const&, Web::ServiceWorker::CacheStorageMatchRequest const&);
     Web::ServiceWorker::CacheStorageResult query(ServiceWorkerPartition const&, Web::ServiceWorker::CacheQueryRequest const&);
     Web::ServiceWorker::CacheStorageResult batch(ServiceWorkerPartition const&, Web::ServiceWorker::CacheBatchRequest const&);
     NameToCacheMap& name_to_cache_map_of(ServiceWorkerPartition const&);
-    RequestResponseList* request_response_list(ServiceWorkerPartition const&, Web::ServiceWorker::CacheId);
+    Cache* cache_of_partition(ServiceWorkerPartition const&, Web::ServiceWorker::CacheId);
+    RequestResponseList& request_response_list_of(Web::ServiceWorker::CacheId, Cache&);
+    Vector<Web::ServiceWorker::CachedRequestResponse> copies_of(RequestResponseList const&, ReadonlySpan<size_t> indices, WithBodies);
+    Vector<Web::ServiceWorker::CachedRequestResponse> copies_for_first_match(RequestResponseList const&, ReadonlySpan<size_t> indices);
+    void take_up_stored_caches(Function<bool(ServiceWorkerPartition const&)> const& is_wanted);
+    void remove_cache(Web::ServiceWorker::CacheId);
+    void remove_stored_request_response_list(Web::ServiceWorker::CacheId);
 
     Vector<NonnullOwnPtr<PartitionCaches>> m_name_to_cache_maps;
     HashMap<Web::ServiceWorker::CacheId, NonnullOwnPtr<Cache>> m_caches;
     Web::ServiceWorker::CacheId m_next_cache_id { 0 };
+    u64 m_next_item_id { 0 };
+
+    // Null for a session whose caches go when the browser exits. The session owns the store.
+    ServiceWorkerCacheStore* m_store { nullptr };
 };
 
 }

@@ -90,6 +90,12 @@ FETCH_API FetchEventResponse describe_response(Fetch::Infrastructure::Response c
 FETCH_API NonnullRefPtr<Fetch::Infrastructure::Response> internal_response_from(FetchEventResponse const&);
 FETCH_API NonnullRefPtr<Fetch::Infrastructure::Response> response_of_type(Fetch::Infrastructure::Response::Type, NonnullRefPtr<Fetch::Infrastructure::Response> internal_response);
 
+// What a description crosses processes as.
+FETCH_API ByteBuffer description_bytes(FetchEventRequest const&);
+FETCH_API ByteBuffer description_bytes(FetchEventResponse const&);
+FETCH_API ErrorOr<FetchEventRequest> request_description_from(ReadonlyBytes);
+FETCH_API ErrorOr<FetchEventResponse> response_description_from(ReadonlyBytes);
+
 }
 
 #include <LibFetch/ServiceWorker/FetchEventTypesCodecs.h>

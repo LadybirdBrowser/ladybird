@@ -19,6 +19,8 @@
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/NotificationManager.h>
 #include <LibWebView/RecordingNotificationBackend.h>
+#include <LibWebView/ServiceWorkerCacheStore.h>
+#include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/ServiceWorkerStore.h>
 #include <LibWebView/TestSpellChecker.h>
 #include <LibWebView/TestTranslator.h>
@@ -165,6 +167,8 @@ ErrorOr<void> Application::create_service_worker_store()
     if (TRY(WebView::ServiceWorkerStore::migrate_schema(*database)) != Database::MigrationOutcome::Success)
         return Error::from_string_literal("Unable to create the tables of the service worker store");
     default_session().service_worker_store = TRY(WebView::ServiceWorkerStore::create(*database));
+    default_session().service_worker_cache_store = TRY(WebView::ServiceWorkerCacheStore::create(*database));
+    default_session().service_worker_registry->load_stored_caches();
     return {};
 }
 

@@ -18,7 +18,9 @@ using namespace ServiceWorkerStoredValues;
 
 static constexpr u32 SERVICE_WORKER_SCHEMA_BASELINE_VERSION = 1u;
 
-// An origin or a site that a row has none of is stored as the empty string, which neither serializes to.
+// An origin or a site that a row has none of is stored as the empty string, which neither serializes to. The id of a
+// cache and of an item is the one that the cache storage gave it, and the items of a request response list are in the
+// order of their ids.
 ErrorOr<Database::MigrationOutcome> ServiceWorkerStore::migrate_schema(Database::Database& database, Database::MigrationMode mode)
 {
     auto migrations = to_array<Database::Migration>({
@@ -60,6 +62,46 @@ ErrorOr<Database::MigrationOutcome> ServiceWorkerStore::migrate_schema(Database:
                     is_cors_cross_origin BOOLEAN NOT NULL,
                     PRIMARY KEY(worker_id, position)
                 );
+                CREATE TABLE IF NOT EXISTS ServiceWorkerCaches (
+                    id INTEGER PRIMARY KEY,
+                    storage_key TEXT NOT NULL,
+                    top_level_site TEXT NOT NULL,
+                    has_cross_site_ancestor BOOLEAN NOT NULL,
+                    name BLOB NOT NULL,
+                    last_write INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS ServiceWorkerCacheItems (
+                    id INTEGER PRIMARY KEY,
+                    cache_id INTEGER NOT NULL,
+                    request_method BLOB NOT NULL,
+                    request_url_list TEXT NOT NULL,
+                    request_redirect_chain TEXT NOT NULL,
+                    request_origin TEXT NOT NULL,
+                    request_header_list BLOB NOT NULL,
+                    request_destination INTEGER NOT NULL,
+                    request_mode INTEGER NOT NULL,
+                    request_credentials_mode INTEGER NOT NULL,
+                    request_cache_mode INTEGER NOT NULL,
+                    request_redirect_mode INTEGER NOT NULL,
+                    request_referrer TEXT NOT NULL,
+                    request_referrer_policy INTEGER NOT NULL,
+                    request_integrity_metadata TEXT NOT NULL,
+                    request_keepalive BOOLEAN NOT NULL,
+                    request_reload_navigation BOOLEAN NOT NULL,
+                    request_history_navigation BOOLEAN NOT NULL,
+                    response_type INTEGER NOT NULL,
+                    response_status INTEGER NOT NULL,
+                    response_status_message BLOB NOT NULL,
+                    response_header_list BLOB NOT NULL,
+                    response_url_list TEXT NOT NULL,
+                    response_cors_exposed_header_name_list BLOB NOT NULL,
+                    response_range_requested BOOLEAN NOT NULL,
+                    response_request_includes_credentials BOOLEAN NOT NULL,
+                    response_timing_allow_passed BOOLEAN NOT NULL,
+                    response_redirect_taint INTEGER NOT NULL,
+                    response_body_size INTEGER
+                );
+                CREATE INDEX IF NOT EXISTS ServiceWorkerCacheItemsByCache ON ServiceWorkerCacheItems (cache_id);
             )#"sv,
         },
     });
