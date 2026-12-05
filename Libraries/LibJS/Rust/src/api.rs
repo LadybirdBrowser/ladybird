@@ -86,8 +86,9 @@ pub use crate::runtime::job_callback::JobCallback;
 pub use crate::runtime::json_object::JSONObject;
 pub use crate::runtime::map::Map;
 pub use crate::runtime::map_iterator::MapIterator;
-pub use crate::runtime::module::Module;
+pub use crate::runtime::module::{Module, finish_loading_imported_module};
 pub use crate::runtime::module_environment::ModuleEnvironment;
+pub use crate::runtime::module_loading::{ImportedModulePayload, ImportedModuleReferrer};
 pub use crate::runtime::module_request::ModuleRequest;
 pub use crate::runtime::native_function::{
     DirectGetterConfiguration, DirectGetterFunction, NativeFunction, RawNativeFunction,
