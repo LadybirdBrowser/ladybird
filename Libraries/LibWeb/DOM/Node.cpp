@@ -1432,7 +1432,12 @@ void Node::inserted()
     //     Rust/src/dom/insert.rs.
     if (is_connected())
         document().page().keyboard_scroll_dom_tree_changed(*this);
-    recompute_editable_subtree_flag();
+    // OPTIMIZATION: A node that is not in an editable subtree stays out of one where its parent is not in one either,
+    //               unless it is an HTML element whose contenteditable state can make it editable on its own. So the
+    //               flag only needs computing where one of these says it can change.
+    if (in_editable_subtree() || (parent() && parent()->in_editable_subtree())
+        || (is_html_element() && static_cast<HTML::HTMLElement const&>(*this).content_editable_state() != HTML::ContentEditableState::Inherit))
+        recompute_editable_subtree_flag();
     derive_inside_blocking_wheel_event_handler_state_after_tree_change(*this);
 
     // Text an element clones into its shadow tree from its own insertion steps is not covered by a
