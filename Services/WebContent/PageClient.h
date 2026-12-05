@@ -173,7 +173,6 @@ public:
     void navigation_params_creation_started(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id);
     void clear_pending_resource_timing_start_time_of_container(Web::HTML::CrossProcessId navigable_id, Utf16String const& navigation_id);
     void populate_navigation(Web::HTML::NavigationPopulation);
-    void cancel_download(u64 download_id);
     void clear_pending_dom_mutations();
     void did_delete_all_cookies(u64 request_id);
 
@@ -291,14 +290,7 @@ private:
     virtual void page_did_change_active_document_in_top_level_browsing_context(Web::DOM::Document&) override;
     virtual void page_did_change_active_document_in_child_navigable(Web::DOM::Document&) override;
     virtual void page_did_finish_loading(Web::HTML::CrossProcessId, Web::HTML::CrossProcessId) override;
-    virtual Optional<u64> page_did_start_download(URL::URL const&, ByteString const& suggested_filename, Optional<u64> total_size) override;
-    virtual void page_did_receive_download_data(u64 download_id, ByteBuffer data) override;
-    virtual void page_did_finish_download(u64 download_id) override;
-    virtual void page_did_fail_download(u64 download_id, String const& error) override;
-    virtual void page_did_register_download_controller(u64 download_id, GC::Ref<Web::Fetch::Infrastructure::FetchController>) override;
-    virtual void page_did_register_download_reader(u64 download_id, GC::Ref<Web::Streams::ReadableStreamDefaultReader>) override;
-    virtual void page_did_unregister_download(u64 download_id) override;
-    virtual bool page_is_download_canceled(u64 download_id) const override;
+    virtual void page_did_request_hyperlink_download(Web::HTML::SerializedEnvironmentSettingsObject const&, URL::URL const&, Optional<ByteString> const& proposed_filename, Web::ReferrerPolicy::ReferrerPolicy) override;
     virtual void page_did_change_accessibility_focus(Web::UniqueNodeID) override;
 
     virtual void page_did_request_alert(Utf16String const&) override;
@@ -492,9 +484,6 @@ private:
     HashMap<u64, GC::Ref<Web::DOM::Range>> m_pending_text_fragment_generation_ranges;
     HashMap<u64, GC::Ref<Web::WebIDL::Promise>> m_pending_delete_all_cookies_promises;
     HashMap<Web::HTML::CrossProcessId, GC::Ref<GC::Function<void(Web::HTML::CheckIfUnloadingIsCanceledResult)>>> m_pending_unload_checks;
-    HashMap<u64, GC::Ref<Web::Fetch::Infrastructure::FetchController>> m_download_controllers;
-    HashMap<u64, GC::Ref<Web::Streams::ReadableStreamDefaultReader>> m_download_readers;
-    HashTable<u64> m_canceled_downloads;
     bool m_has_focus { true };
     bool m_is_closed { false };
     bool m_did_start_using_gamepads { false };

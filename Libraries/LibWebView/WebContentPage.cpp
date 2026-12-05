@@ -13,11 +13,14 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/StatsLog.h>
 #include <LibCore/Timer.h>
+#include <LibFetch/Fetch/Engine/WholeBodyRead.h>
+#include <LibFetch/HTML/Scripting/RemoteEnvironmentSettings.h>
 #include <LibHTTP/ContentDisposition.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
 #include <LibWakeLock/SystemSleepInhibitor.h>
 #include <LibWebCommon/Geolocation/GeolocationPositionErrorCode.h>
 #include <LibWebCommon/HTML/BrowsingContext.h>
+#include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebCommon/HTML/URLRewriting.h>
 #include <LibWebCommon/Loader/DownloadFilename.h>
 #include <LibWebCommon/Page/InputEvent.h>
@@ -708,13 +711,6 @@ void WebContentPage::release_presented_bitmap(i32 bitmap_id)
         return;
 
     Application::the().notify_compositor_presented_bitmap_ready_to_paint(context_id, bitmap_id);
-}
-
-void WebContentPage::fail_renderer_owned_downloads()
-{
-    auto& file_downloader = Application::the().file_downloader();
-    for (auto download_id : exchange(m_renderer_owned_downloads, {}))
-        file_downloader.fail_download(download_id, "Download process exited"_string);
 }
 
 static void dismiss_passkey_prompt(WebContentPage&, AuthenticatorManager::CeremonyCancellation const&);
@@ -3342,6 +3338,7 @@ Optional<WebContentPage::SourceOfNavigation> WebContentPage::source_of_navigatio
         .page = page,
         .client_context = navigation_source_client_context(navigable, fetch_client),
         .allows_downloading = navigable.active_document().allows_downloading(),
+        .embedder_policy = navigable.active_document().embedder_policy(),
     };
 }
 
@@ -3370,16 +3367,12 @@ Optional<WebContentPage::SourceOfNavigation> WebContentPage::find_source_of_navi
     return source;
 }
 
-RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_params(CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, OngoingNavigation expected_ongoing_navigation, Optional<SourceOfNavigation> const& given_source, AllowPOST allow_POST, MayReadLocalFile may_read_local_file, NavigationParamsCreation::CompletionSteps completion_steps)
+NonnullRefPtr<NetworkLoader> WebContentPage::create_network_loader(MayReadLocalFile may_read_local_file)
 {
-    auto const& fetch_client = request.source_snapshot_params.fetch_client;
-    auto source = fetch_client.has_value() ? given_source : Optional<SourceOfNavigation> {};
-
-    auto& session = client().session();
     auto content_blocking = Application::the().content_blocking_enabled() ? NetworkLoader::ContentBlocking::Enabled : NetworkLoader::ContentBlocking::Disabled;
     auto* performance_view = view_if_exists();
     auto performance_owner = performance_view ? performance_view->owner_view_id().value_or(performance_view->view_id()) : Optional<u64> {};
-    auto network_loader = NetworkLoader::create(NetworkLoader::client_provider_for(session, performance_owner), content_blocking, may_read_local_file);
+    auto network_loader = NetworkLoader::create(NetworkLoader::client_provider_for(client().session(), performance_owner), content_blocking, may_read_local_file);
     if (Application::web_content_options().proxy_autoconfig_url.has_value())
         network_loader->set_uses_proxy_autoconfig();
     if (auto* view = view_if_exists(); view && view->disk_cache_enabled_for_navigations_for_testing())
@@ -3387,6 +3380,16 @@ RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_param
     if (auto const& data = client().site_compatibility_data_for_testing())
         network_loader->set_site_compatibility_data_for_testing(*data);
     network_loader->set_sites_without_content_blocking(Application::the().sites_without_content_blocking());
+    return network_loader;
+}
+
+RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_params(CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, OngoingNavigation expected_ongoing_navigation, Optional<SourceOfNavigation> const& given_source, AllowPOST allow_POST, MayReadLocalFile may_read_local_file, NavigationParamsCreation::CompletionSteps completion_steps)
+{
+    auto const& fetch_client = request.source_snapshot_params.fetch_client;
+    auto source = fetch_client.has_value() ? given_source : Optional<SourceOfNavigation> {};
+
+    auto& session = client().session();
+    auto network_loader = create_network_loader(may_read_local_file);
     NavigationParamsCreation::OtherProcessSteps other_process_steps;
     if (source.has_value()) {
         other_process_steps.report_source_violation = [source_page = source->page, environment_id = fetch_client->id](auto directive, u64 policy_index, URL::URL const& url) {
@@ -3678,27 +3681,123 @@ void WebContentPage::did_destroy_child_frame(Web::HTML::CrossProcessId frame_id)
     traversable().remove(*child_frame);
 }
 
-Messages::WebContentClient::DidStartDownloadWithoutRequestResponse WebContentPage::did_start_download_without_request(URL::URL url, ByteString suggested_filename, Optional<u64> total_size)
+// https://html.spec.whatwg.org/multipage/links.html#downloading-hyperlinks
+void WebContentPage::did_request_hyperlink_download(Web::HTML::SerializedEnvironmentSettingsObject fetch_client, URL::URL url, Optional<ByteString> proposed_filename, Web::ReferrerPolicy::ReferrerPolicy referrer_policy)
 {
-    auto destination = choose_download_destination_or_report_error(url, suggested_filename);
-    if (!destination.has_value())
-        return { Optional<u64> {} };
+    // NB: The source document may have gone away since the renderer asked.
+    auto source = find_source_of_navigation(client(), fetch_client);
+    if (!source.has_value())
+        return;
 
-    auto& file_downloader = Application::the().file_downloader();
-    auto download_id = file_downloader.start_download(client().is_private(), url, destination.release_value(), total_size);
-    if (!is_download_in_progress(file_downloader, download_id))
-        return { Optional<u64> {} };
+    // 2. If subject's node document's active sandboxing flag set has the sandboxed downloads browsing context flag
+    //    set, then return.
+    if (!source->allows_downloading)
+        return;
 
-    m_renderer_owned_downloads.set(download_id);
+    // 8. Optionally, the user agent may return, if it believes doing so would safeguard the user from a potentially
+    //    hostile download.
 
-    file_downloader.set_cancel_callback(download_id, [page = NonnullRefPtr<WebContentPage>(*this), download_id] {
-        if (!page->is_open())
-            return;
-        page->m_renderer_owned_downloads.remove(download_id);
-        page->async_cancel_download(download_id);
-    });
+    // 9. Let request be a new request whose URL is urlString, client is entry settings object, initiator is "download",
+    //    destination is the empty string, referrer policy is referrerPolicy, and whose use-URL-credentials flag is set.
+    // AD-HOC: The entry settings object may be empty when a hyperlink is activated by the user, so the node
+    //         document's relevant settings object is used as the request client instead.
+    auto request = Web::Fetch::Infrastructure::Request::create();
+    request->set_url(move(url));
+    request->set_client(Web::HTML::RemoteEnvironmentSettings::create(fetch_client));
+    request->set_client_snapshot(source->client_context);
+    request->set_initiator(Web::Fetch::Infrastructure::Request::Initiator::Download);
+    request->set_referrer_policy(referrer_policy);
+    request->set_use_url_credentials(true);
 
-    return { download_id };
+    // NB: Populating the request from its client cannot read these from a client another process hosts.
+    auto policy_container = Web::HTML::create_a_policy_container_from_serialized_policy_container(fetch_client.policy_container);
+    // NB: The UI process holds the source document's embedder policy.
+    policy_container->embedder_policy = source->embedder_policy;
+    request->set_policy_container(move(policy_container));
+    request->set_traversable_for_user_prompts(source->page->traversable().id());
+
+    // 10. Fetch request, with processResponse set to the following steps given response response:
+    // AD-HOC: The browsing session holds the download's fetch, so nothing its document does stops it.
+    auto& session = client().session();
+    auto may_read_local_file = client().may_read_local_files() ? MayReadLocalFile::Yes : MayReadLocalFile::No;
+    static u64 s_next_pending_download_id = 0;
+    auto pending_download_id = s_next_pending_download_id++;
+    auto webdriver_bidi_context = source->page->traversable().find(*source->client_context->navigable_id).map([](auto const& navigable) { return WebDriverBiDi::navigable_id(navigable); });
+    auto fetch_controller = WebView::fetch(session, request, create_network_loader(may_read_local_file),
+        {
+            .process_response = [weak_session = session.make_weak_ptr(), pending_download_id, request, proposed_filename = move(proposed_filename), interface_origin = source->client_context->origin, webdriver_bidi_context = move(webdriver_bidi_context)](NonnullRefPtr<Web::Fetch::Infrastructure::Response const> response, Web::Fetch::Engine::LocalBodyPresentation body) {
+                auto session = weak_session.strong_ref();
+                if (!session)
+                    return;
+                auto fetch_controller = session->pending_download_fetches.take(pending_download_id);
+                if (!fetch_controller.has_value() || response->is_network_error())
+                    return;
+
+                // 1. Handle as a download response with subject's node navigable and null.
+                auto internal_response = response->unsafe_response();
+                auto is_private = session->is_private();
+                auto response_url = internal_response->url().value_or(request->url());
+                auto header_list = internal_response->header_list();
+                auto* bidi = WebDriverBiDi::the();
+                auto webdriver_bidi_network_response = (*fetch_controller)->webdriver_bidi_network_response(*internal_response);
+                // FIXME: Report the response's end to DevTools.
+                FileDownloader::ResponseFinished report_download_finished = [weak_bidi = bidi ? bidi->make_weak_ptr() : WeakPtr<WebDriverBiDi> {}, webdriver_bidi_context, webdriver_bidi_network_response = move(webdriver_bidi_network_response)](u64 decoded_size, Requests::RequestTimingInfo const* timing, Optional<StringView> error) {
+                    if (weak_bidi && webdriver_bidi_context.has_value() && webdriver_bidi_network_response.is_object())
+                        weak_bidi->navigation_response_finished(*webdriver_bidi_context, webdriver_bidi_network_response.as_object(), decoded_size, timing, error);
+                };
+
+                // NB: Handling a response with a null body as a download downloads nothing.
+                if (body.has<Web::Fetch::Engine::NullBody>()) {
+                    if (auto const& network_transport = internal_response->network_transport(); network_transport.has_value()) {
+                        network_transport->handle->release_transfer_lease();
+                        network_transport->handle->stop();
+                    }
+                    report_download_finished(0, nullptr, {});
+                    return;
+                }
+
+                if (auto const& network_transport = internal_response->network_transport(); network_transport.has_value()) {
+                    auto const& handle = network_transport->handle;
+                    if (auto const& lease = handle->transfer_lease(); lease.has_value()) {
+                        NavigationLoader::ResponseBodyForDownload lease_body {
+                            .transfer_lease = *lease,
+                            .owner_client_id = handle->request()->request_server_client_id(),
+                            .same_site_context = request->same_site_context(),
+                        };
+                        if (!handle_as_a_download(is_private, response_url, *header_list, lease_body, proposed_filename, interface_origin, FileDownloader::MayIssueOwnRequests::No, move(report_download_finished))) {
+                            handle->release_transfer_lease();
+                            handle->stop();
+                        }
+                        return;
+                    }
+                }
+
+                auto const& delivered_body = body.get<Web::Fetch::Engine::Delivered<Web::Fetch::Engine::NonNullLocalBodyHandle>>();
+                if (auto const* bytes = delivered_body.handle().get_pointer<Core::ImmutableBytes>()) {
+                    handle_as_a_download(is_private, response_url, *header_list, bytes->bytes(), proposed_filename, interface_origin, FileDownloader::MayIssueOwnRequests::No, move(report_download_finished));
+                    return;
+                }
+                auto const& channel = delivered_body.handle().get<NonnullRefPtr<Web::Fetch::Engine::FetchByteChannel>>();
+                auto length = internal_response->body().has_value() ? internal_response->body()->length() : Optional<u64> {};
+                Web::Fetch::Engine::read_whole_body(Web::Fetch::Infrastructure::ResponseBody { channel, length }, [is_private, response_url, header_list, proposed_filename, interface_origin, report_download_finished = move(report_download_finished)](Web::Fetch::Engine::WholeBodyReadResult result) mutable {
+                    auto const* bytes = result.get_pointer<ByteBuffer>();
+                    if (!bytes) {
+                        report_download_finished(0, nullptr, "Response body could not be read"sv);
+                        return;
+                    }
+                    handle_as_a_download(is_private, response_url, *header_list, bytes->bytes(), proposed_filename, interface_origin, FileDownloader::MayIssueOwnRequests::No, move(report_download_finished));
+                }); },
+            // NB: Main fetch checks the request against its client's connect-src.
+            .on_violation = [source_page = source->page, environment_id = fetch_client.id](Web::ContentSecurityPolicy::RequestViolation violation) {
+                auto const* client = violation.reported_to.get_pointer<Web::ContentSecurityPolicy::RequestViolation::RemoteClient>();
+                if (!client || violation.effective_directive != "connect-src"sv)
+                    return;
+                if (!source_page->is_open() || !source_page->hosted_environment(environment_id).has_value())
+                    return;
+                source_page->async_report_violation_of_environment(environment_id, client->policy_index, Web::ContentSecurityPolicy::RemoteViolationDirective::ConnectSrc, violation.resource); },
+            .on_transport_activity = {},
+        });
+    session.pending_download_fetches.set(pending_download_id, move(fetch_controller));
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#attempt-to-populate-the-history-entry's-document
@@ -3754,32 +3853,6 @@ void WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
         loader.did_hand_response_body_to_a_download();
 
     //       6. Set saveExtraDocumentState to false.
-}
-
-void WebContentPage::did_receive_download_data(u64 download_id, ByteBuffer data)
-{
-    if (!m_renderer_owned_downloads.contains(download_id))
-        return;
-
-    Application::the().file_downloader().append_download_data(download_id, data.bytes());
-}
-
-void WebContentPage::did_finish_download(u64 download_id)
-{
-    if (!m_renderer_owned_downloads.contains(download_id))
-        return;
-
-    m_renderer_owned_downloads.remove(download_id);
-    Application::the().file_downloader().finish_download(download_id);
-}
-
-void WebContentPage::did_fail_download(u64 download_id, String error)
-{
-    if (!m_renderer_owned_downloads.contains(download_id))
-        return;
-
-    m_renderer_owned_downloads.remove(download_id);
-    Application::the().file_downloader().fail_download(download_id, move(error));
 }
 
 void WebContentPage::did_finish_loading(Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId document_id)

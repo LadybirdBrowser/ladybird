@@ -111,7 +111,10 @@ NetworkLoader::NetworkLoader(ClientProvider client_provider, ContentBlocking con
 
 NetworkLoader::ClientProvider NetworkLoader::client_provider_for(BrowsingSession& session, Optional<u64> performance_owner)
 {
-    return [session = NonnullRefPtr { session }, performance_owner](Optional<NavigationRequestSites> const& sites) {
+    return [weak_session = session.make_weak_ptr(), performance_owner](Optional<NavigationRequestSites> const& sites) -> ErrorOr<NonnullRefPtr<PartitionedRequestServerClient>> {
+        auto session = weak_session.strong_ref();
+        if (!session)
+            return Error::from_string_literal("The browsing session has ended");
         return PartitionedRequestServerClient::connect(*session, sites, performance_owner);
     };
 }
@@ -297,7 +300,7 @@ NonnullRefPtr<FetchController> fetch(BrowsingSession& session, NonnullRefPtr<Web
 
     // https://fetch.spec.whatwg.org/#concept-fetch
     // 1. Assert: request's mode is "navigate" or processEarlyHintsResponse is null.
-    VERIFY(request->mode() == Web::Fetch::Infrastructure::Request::Mode::Navigate);
+    // NB: The UI process's fetches have no processEarlyHintsResponse.
 
     // 2. Let taskDestination be null.
     // NB: The fetch's tasks run on the UI process's event loop.
@@ -341,7 +344,7 @@ NonnullRefPtr<FetchController> fetch(BrowsingSession& session, NonnullRefPtr<Web
     // NB: The UI process keeps no registry of controllers, so the fetch has no controller token.
     auto fetch_params = Web::Fetch::Infrastructure::FetchParams::create({}, Web::Fetch::Infrastructure::FetchControlBlock::create(), request, move(timing_info), network_loader->loader_config());
     fetch_params->set_cross_origin_isolated_capability(cross_origin_isolated_capability);
-    // NB: The body of an HTTP(S) response stays in RequestServer for the process that creates the document to adopt.
+    // NB: The body of an HTTP(S) response stays in RequestServer for the document or download that adopts it.
     fetch_params->set_has_response_body_transfer_lease(true);
     auto controller = adopt_ref(*new FetchController(session, fetch_params, move(algorithms)));
 
@@ -355,8 +358,19 @@ NonnullRefPtr<FetchController> fetch(BrowsingSession& session, NonnullRefPtr<Web
     // 11. If all of the following conditions are true:
     //     - request's URL's scheme is an HTTP(S) scheme
     //     - request's mode is "same-origin", "cors", or "no-cors"
-    //     - ...
-    // NB: The request's mode is "navigate", so they are not.
+    //     - request's client is not null, and request's client's global object is a Window object
+    //     - request's method is `GET`
+    //     - request's unsafe-request flag is not set or request's header list is empty
+    //     then:
+    //     1. Assert: request's origin is same origin with request's client's origin.
+    //     2. Let onPreloadedResponseAvailable be an algorithm that runs the following step given a response
+    //        response: set fetchParams's preloaded response candidate to response.
+    //     3. Let foundPreloadedResource be the result of invoking consume a preloaded resource for request's
+    //        window, given request's URL, request's destination, request's mode, request's credentials mode,
+    //        request's integrity metadata, and onPreloadedResponseAvailable.
+    //     4. If foundPreloadedResource is true and fetchParams's preloaded response candidate is null, then set
+    //        fetchParams's preloaded response candidate to "pending".
+    // AD-HOC: A request whose Window client another process hosts consumes no preloaded resource.
 
     // 12. If request's header list does not contain `Accept`, then:
     Web::Fetch::Fetching::append_accept_header_if_missing(*request);
@@ -372,8 +386,10 @@ NonnullRefPtr<FetchController> fetch(BrowsingSession& session, NonnullRefPtr<Web
     //     render-blocking in an implementation-defined manner to set request's internal priority to an
     //     implementation-defined object.
 
-    // 16. If request is a subresource request:
-    // NB: A navigation request is not.
+    // 16. If request is a subresource request, then:
+    //     1. Let record be a new fetch record whose request is request and controller is fetchParams's controller.
+    //     2. Append record to request's client's fetch group's fetch records.
+    // AD-HOC: A client another process hosts has its fetch group there.
 
     // AD-HOC: The blob URL entry of request's URL is resolved when the fetch starts, from the session's store.
     if (auto const& url = request->url(); url.scheme() == "blob"sv && session.blob_url_store) {
@@ -388,7 +404,7 @@ NonnullRefPtr<FetchController> fetch(BrowsingSession& session, NonnullRefPtr<Web
 
     // 17. Run main fetch given fetchParams.
     // https://fetch.spec.whatwg.org/#concept-main-fetch
-    // NB: This is main fetch given recursive false, which the UI process runs for its navigation.
+    // NB: This is main fetch given recursive false.
     auto& executor = fetch_executor(session);
     auto steps = Web::Fetch::Fetching::prepare_main_fetch(fetch_params, controller->violation_reporter(*request), executor.known_hsts_host_provider());
 
@@ -413,9 +429,12 @@ FetchController::~FetchController() = default;
 JsonValue FetchController::webdriver_bidi_network_response(Web::Fetch::Infrastructure::Response const& response)
 {
     auto* bidi = WebDriverBiDi::the();
-    if (!bidi || !response.network_transport().has_value())
+    if (!bidi)
         return {};
     auto const& request = *m_fetch_params->request();
+    // NB: Fetch response handover reports the end of a navigation's response that has no network transport.
+    if (request.is_navigation_request() && !response.network_transport().has_value())
+        return {};
     auto const& timing_info = m_fetch_params->timing_info();
     auto const& client = request.client_snapshot();
     auto time_origin = client ? Optional<double> { client->time_origin } : Optional<double> {};
@@ -427,15 +446,17 @@ JsonValue FetchController::webdriver_bidi_network_response(Web::Fetch::Infrastru
 
 void FetchController::resolve_network_interception(Web::Fetch::Engine::ContinuationId continuation, Web::Fetch::Engine::NetworkDecision decision, Function<void(bool was_taken)> on_answered)
 {
-    if (!m_cancelled) {
-        fetch_executor(m_session).post(Web::Fetch::Engine::Command::ResolveNetworkInterception {
+    auto session = m_session.strong_ref();
+    auto was_taken = !m_cancelled && session;
+    if (was_taken) {
+        fetch_executor(*session).post(Web::Fetch::Engine::Command::ResolveNetworkInterception {
             .fetch_id = m_fetch_id,
             .continuation_id = continuation,
             .decision = move(decision),
         });
     }
     if (on_answered)
-        on_answered(!m_cancelled);
+        on_answered(was_taken);
 }
 
 void FetchController::handle_event(Web::Fetch::Engine::EngineEvent event)
@@ -517,7 +538,10 @@ void FetchController::process_the_next_manual_redirect()
     VERIFY(steps.get<Web::Fetch::Fetching::Recursive>() == Web::Fetch::Fetching::Recursive::No);
 
     // 22. Return the result of running main fetch given fetchParams and recursive.
-    auto& executor = fetch_executor(m_session);
+    auto session = m_session.strong_ref();
+    if (!session)
+        return;
+    auto& executor = fetch_executor(*session);
     auto main_fetch_steps = Web::Fetch::Fetching::prepare_main_fetch(redirect.fetch_params, violation_reporter(*redirect.fetch_params->request()), executor.known_hsts_host_provider());
 
     Web::Fetch::Engine::MainFetchInput next_hop { redirect.fetch_params, move(main_fetch_steps.response) };
@@ -545,7 +569,10 @@ void FetchController::resolve_redirect(Web::Fetch::Engine::Command::ResolveRedir
     auto continuation_id = m_pending_redirect.release_value().continuation_id;
     if (!continuation_id.has_value())
         return;
-    fetch_executor(m_session).post(Web::Fetch::Engine::Command::ResolveRedirect {
+    auto session = m_session.strong_ref();
+    if (!session)
+        return;
+    fetch_executor(*session).post(Web::Fetch::Engine::Command::ResolveRedirect {
         .fetch_id = m_fetch_id,
         .continuation_id = *continuation_id,
         .resolution = move(resolution),
@@ -559,7 +586,8 @@ void FetchController::cancel()
     m_cancelled = true;
     m_pending_redirect.clear();
     m_fetch_params->control_block().set_state(Web::Fetch::Infrastructure::FetchControlBlock::State::Stopped);
-    fetch_executor(m_session).post(Web::Fetch::Engine::Command::Stop { m_fetch_id });
+    if (auto session = m_session.strong_ref())
+        fetch_executor(*session).post(Web::Fetch::Engine::Command::Stop { m_fetch_id });
     if (auto* bidi = WebDriverBiDi::the())
         bidi->network_fetch_stopped(*m_bidi_observation, m_observed_request, m_fetch_params->request()->done(), "The navigation was stopped"sv, m_fetch_params->control_block().end_time());
 }

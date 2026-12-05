@@ -486,12 +486,6 @@ void WebContentClient::close_page_of_closed_tab(Web::PageId page_id)
     close_server_if_unused();
 }
 
-void WebContentClient::fail_renderer_owned_downloads()
-{
-    for (auto& page : m_pages)
-        page.value->fail_renderer_owned_downloads();
-}
-
 void WebContentClient::register_embedded_page(Web::PageId page_id, CanonicalTraversable& traversable)
 {
     auto& page = open_page(page_id, traversable);
@@ -739,7 +733,6 @@ void WebContentClient::did_lose_process()
         lost.page->traversable().remove_page(*lost.page);
 
     cancel_navigation_transactions();
-    fail_renderer_owned_downloads();
     remove_blob_url_entries();
     StorageAreaRegistry::the().remove_listener(*this);
 
@@ -1042,14 +1035,6 @@ void WebContentClient::storage_area_reset(Web::StorageAPI::StorageAreaId area_id
     Vector<Utf16String> values;
     split_items(items, keys, values);
     async_storage_area_reset(area_id, move(keys), move(values));
-}
-
-Messages::WebContentClient::DidStartDownloadWithoutRequestResponse WebContentClient::did_start_download_without_request(Web::PageId page_id, URL::URL url, ByteString suggested_filename, Optional<u64> total_size)
-{
-    if (auto* page = this->page(page_id))
-        return page->did_start_download_without_request(move(url), move(suggested_filename), total_size);
-
-    return Optional<u64> {};
 }
 
 Messages::WebContentClient::DidRequestNewWebViewResponse WebContentClient::did_request_new_web_view(Web::PageId page_id, Web::HTML::ActivateTab activate_tab, Web::HTML::WebViewHints hints, Web::HTML::CrossProcessId current_navigable_id, Utf16String name, bool no_opener, Optional<URL::URL> current_document_base_url)

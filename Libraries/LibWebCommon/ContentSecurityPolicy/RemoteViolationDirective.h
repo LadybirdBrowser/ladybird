@@ -10,11 +10,12 @@
 
 namespace Web::ContentSecurityPolicy {
 
-// The directive of a violation a navigation found of a policy of its source, which another process hosts.
+// The directive of a violation a fetch in the UI process found of a policy of its source, which another process hosts.
 enum class RemoteViolationDirective : u8 {
     FrameSrc,
     ObjectSrc,
     FormAction,
+    ConnectSrc,
 };
 
 }

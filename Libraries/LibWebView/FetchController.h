@@ -130,7 +130,7 @@ private:
     Web::ContentSecurityPolicy::ViolationReporter violation_reporter(Web::Fetch::Infrastructure::Request const&) const;
     void resolve_redirect(Web::Fetch::Engine::Command::ResolveRedirect::Resolution);
 
-    NonnullRefPtr<BrowsingSession> m_session;
+    WeakPtr<BrowsingSession> m_session;
     NonnullRefPtr<Web::Fetch::Infrastructure::FetchParams> m_fetch_params;
     Web::Fetch::Engine::FetchId m_fetch_id;
     FetchAlgorithms m_algorithms;

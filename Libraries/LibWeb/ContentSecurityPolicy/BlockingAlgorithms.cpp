@@ -42,6 +42,8 @@ static Utf16FlyString const& directive_name(RemoteViolationDirective directive)
         return Directives::Names::ObjectSrc;
     case RemoteViolationDirective::FormAction:
         return Directives::Names::FormAction;
+    case RemoteViolationDirective::ConnectSrc:
+        return Directives::Names::ConnectSrc;
     }
     VERIFY_NOT_REACHED();
 }

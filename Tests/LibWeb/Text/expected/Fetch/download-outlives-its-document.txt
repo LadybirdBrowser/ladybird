@@ -1,1 +1,4 @@
 after its document went away, the download finished with all 65536 bytes
+after its document called window.stop() with the response held, the download finished with all 65536 bytes
+after its document went away with the response held, the download finished with all 65536 bytes
+after its document went away with the body held, the download finished with all 65536 bytes
