@@ -62,7 +62,7 @@ impl FlyStringField {
 
     #[inline(always)]
     pub fn is_empty(&self) -> bool {
-        units_are_empty(self.units())
+        self.units().is_empty()
     }
 
     /// The string the field holds, whose reference passes to the caller, as the object that holds the field is
@@ -155,7 +155,7 @@ impl StringField {
 
     #[inline(always)]
     pub fn is_empty(&self) -> bool {
-        units_are_empty(self.units())
+        self.units().is_empty()
     }
 
     /// The interned string with the same code units, as AK::Utf16FlyString's constructor from the string makes it.
@@ -445,14 +445,6 @@ pub(crate) fn units_slice(units: Utf16StringUnits<'_>, start: usize, end: usize)
             let (start, end) = clamp(units.len());
             Utf16StringUnits::Utf16(&units[start..end])
         }
-    }
-}
-
-#[inline(always)]
-pub(super) fn units_are_empty(units: Utf16StringUnits<'_>) -> bool {
-    match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.is_empty(),
-        Utf16StringUnits::Utf16(units) => units.is_empty(),
     }
 }
 

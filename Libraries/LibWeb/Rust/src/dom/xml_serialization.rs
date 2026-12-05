@@ -22,7 +22,6 @@ use super::qualified_name::XML_NAMESPACE;
 use super::qualified_name::XMLNS_NAMESPACE;
 use super::strings::code_units;
 use super::strings::equals_ignoring_ascii_case;
-use super::strings::units_are_empty;
 use super::strings::units_contain_ascii;
 use super::strings::units_contain_ascii_string;
 use super::strings::units_equal;
@@ -547,7 +546,7 @@ impl Serializer<'_, '_> {
                 let attribute_value = attribute.value().units();
                 let declares_element_namespace = match core.qualified_name().namespace() {
                     Some(element_namespace) => units_equal(attribute_value, element_namespace.units()),
-                    None => units_are_empty(attribute_value),
+                    None => attribute_value.is_empty(),
                 };
                 if start_tag_declared_default_namespace || !declares_element_namespace {
                     continue;
@@ -1141,7 +1140,7 @@ impl Serializer<'_, '_> {
         append(self.markup, core.name().units());
 
         // 7. If the node's publicId is not the empty string then append the following, in the order listed, to markup:
-        if !units_are_empty(public_id) {
+        if !public_id.is_empty() {
             // 1. " " (U+0020 SPACE);
             // 2. The string "PUBLIC";
             // 3. " " (U+0020 SPACE);
@@ -1153,14 +1152,14 @@ impl Serializer<'_, '_> {
 
         // 8. If the node's systemId is not the empty string and the node's publicId is set to the empty string, then
         //    append the following, in the order listed, to markup:
-        if !units_are_empty(system_id) && units_are_empty(public_id) {
+        if !system_id.is_empty() && public_id.is_empty() {
             // 1. " " (U+0020 SPACE);
             // 2. The string "SYSTEM".
             append_ascii(self.markup, " SYSTEM");
         }
 
         // 9. If the node's systemId is not the empty string then append the following, in the order listed, to markup:
-        if !units_are_empty(system_id) {
+        if !system_id.is_empty() {
             // 1. " " (U+0020 SPACE);
             append_ascii(self.markup, " ");
 

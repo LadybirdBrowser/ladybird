@@ -91,6 +91,29 @@ pub enum Utf16StringUnits<'a> {
     Utf16(&'a [u16]),
 }
 
+impl Utf16StringUnits<'_> {
+    #[inline]
+    pub fn len(self) -> usize {
+        match self {
+            Self::Ascii(units) | Self::Latin1(units) => units.len(),
+            Self::Utf16(units) => units.len(),
+        }
+    }
+
+    #[inline]
+    pub fn is_empty(self) -> bool {
+        self.len() == 0
+    }
+
+    #[inline]
+    pub fn code_unit_at(self, index: usize) -> u16 {
+        match self {
+            Self::Ascii(units) | Self::Latin1(units) => u16::from(units[index]),
+            Self::Utf16(units) => units[index],
+        }
+    }
+}
+
 /// The storage of a long string: one byte per code unit, all of them ASCII or not, or two bytes per code unit.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum StorageKind {
@@ -300,10 +323,7 @@ macro_rules! impl_utf16_string_owner {
             /// Returns the number of UTF-16 code units, which is the number of bytes of Latin-1 storage.
             #[inline]
             pub fn length_in_code_units(&self) -> usize {
-                match self.as_units() {
-                    Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.len(),
-                    Utf16StringUnits::Utf16(units) => units.len(),
-                }
+                self.as_units().len()
             }
         }
 

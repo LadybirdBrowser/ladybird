@@ -57,7 +57,6 @@ use super::strings::ascii_lowercase_short_raw;
 use super::strings::is_short_raw;
 use super::strings::raw_strings_equal;
 use super::strings::string_hash;
-use super::strings::units_are_empty;
 use super::strings::units_contain_ascii_uppercase;
 use super::strings::units_equal_ascii;
 use super::strings::units_equal_ascii_lowercased;
@@ -198,7 +197,7 @@ pub(super) fn get_an_attribute_by_namespace_and_local_name(
     local_name: BorrowedString,
 ) -> Option<usize> {
     // 1. If namespace is the empty string, then set it to null.
-    let namespace = namespace.filter(|namespace| !units_are_empty(namespace.units()));
+    let namespace = namespace.filter(|namespace| !namespace.units().is_empty());
 
     synchronize_attribute(main_thread, element, || {
         namespace.is_none() && units_equal_ascii(local_name.units(), "style")
@@ -595,7 +594,7 @@ fn set_id(element: NodeRef, value: Option<usize>) -> Option<ak::Utf16FlyString> 
     let value = value.map(|value| unsafe { BorrowedString::from_raw(value) });
     // An element's unique identifier (ID) is its id attribute's value, if it has one and its value is not the empty
     // string; otherwise the element has no ID.
-    let id = value.filter(|value| !units_are_empty(value.units())).map(fly_string_of);
+    let id = value.filter(|value| !value.units().is_empty()).map(fly_string_of);
     let core = element.element_core().expect("only an element has an ID");
     // SAFETY: Nothing borrows the element's ID across the change.
     unsafe { core.id_field().replace(id) }

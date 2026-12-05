@@ -10,7 +10,6 @@
 
 use core::ffi::c_void;
 
-use ak::Utf16StringUnits;
 use liburl_rust::RustUrl;
 use liburl_rust::State;
 use liburl_rust::Url;
@@ -47,14 +46,6 @@ pub enum LocationSetterResult {
     Navigate,
     /// Throw a "SyntaxError" DOMException.
     SyntaxError,
-}
-
-/// Whether `units` is the empty string.
-fn is_empty(units: Utf16StringUnits<'_>) -> bool {
-    match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.is_empty(),
-        Utf16StringUnits::Utf16(units) => units.is_empty(),
-    }
 }
 
 /// The getter steps of `member`, after the security check, given `url`, the Location object's url.
@@ -152,7 +143,7 @@ fn set_member_of_url(copy_url: &mut Url, member: LocationMember, value: Borrowed
             }
 
             // 5. If the given value is the empty string, then set copyURL's port to null.
-            if is_empty(value.units()) {
+            if value.units().is_empty() {
                 copy_url.set_port(None);
             }
             // 6. Otherwise, basic URL parse the given value, with copyURL as url and port state as state override.
@@ -176,7 +167,7 @@ fn set_member_of_url(copy_url: &mut Url, member: LocationMember, value: Borrowed
         // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-search
         LocationMember::Search => {
             // 4. If the given value is the empty string, set copyURL's query to null.
-            if is_empty(value.units()) {
+            if value.units().is_empty() {
                 copy_url.set_query(None);
             }
             // 5. Otherwise, run these substeps:

@@ -32,30 +32,14 @@ fn wears_the_autofill_anchor_mantle(element: NodeRef) -> bool {
     element.class_id() == NodeClassId::HTMLInputElement && type_state(element) == INPUT_TYPE_STATE_HIDDEN
 }
 
-/// The code unit of `units` at `index`.
-fn unit_at(units: Utf16StringUnits<'_>, index: usize) -> u16 {
-    match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => u16::from(units[index]),
-        Utf16StringUnits::Utf16(units) => units[index],
-    }
-}
-
-/// The number of code units of `units`.
-fn length_of(units: Utf16StringUnits<'_>) -> usize {
-    match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.len(),
-        Utf16StringUnits::Utf16(units) => units.len(),
-    }
-}
-
 /// The tokens of `value` split on ASCII whitespace.
 /// https://infra.spec.whatwg.org/#split-on-ascii-whitespace
 fn split_on_ascii_whitespace(value: Utf16StringUnits<'_>) -> Vec<Utf16StringUnits<'_>> {
-    let length = length_of(value);
+    let length = value.len();
     let mut tokens = Vec::new();
     let mut start = 0;
     for index in 0..=length {
-        if index != length && !is_ascii_whitespace(unit_at(value, index)) {
+        if index != length && !is_ascii_whitespace(value.code_unit_at(index)) {
             continue;
         }
         if index > start {
@@ -68,9 +52,9 @@ fn split_on_ascii_whitespace(value: Utf16StringUnits<'_>) -> Vec<Utf16StringUnit
 
 /// Prepends `token`, converted to ASCII lowercase where `lowercase` is set, and a U+0020 SPACE character to `value`.
 fn prepend_token(value: &mut Vec<u16>, token: Utf16StringUnits<'_>, lowercase: bool) {
-    let mut prefix: Vec<u16> = (0..length_of(token))
+    let mut prefix: Vec<u16> = (0..token.len())
         .map(|index| {
-            let unit = unit_at(token, index);
+            let unit = token.code_unit_at(index);
             match lowercase && (u16::from(b'A')..=u16::from(b'Z')).contains(&unit) {
                 true => unit + 0x20,
                 false => unit,
@@ -365,7 +349,7 @@ fn autofill_processing_model(main_thread: &MainThread<'_>, element: NodeRef) -> 
     // 21. If the first eight characters of the indexth token in tokens are not an ASCII case-insensitive match for the
     //     string "section-", then jump to the step labeled default.
     let token = tokens[index];
-    if length_of(token) < 8 || !equals_ignoring_case(units_slice(token, 0, 8), "section-") {
+    if token.len() < 8 || !equals_ignoring_case(units_slice(token, 0, 8), "section-") {
         return AutofillDetails::default();
     }
 

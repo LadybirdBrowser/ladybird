@@ -45,7 +45,6 @@ use crate::html::text_control::set_the_selection_range;
 use crate::html::text_control::set_value_was_last_changed_by_user_edit;
 use crate::html::text_control::text_control_core;
 use crate::html::text_control::text_node;
-use crate::html::text_control::units_length;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -113,9 +112,9 @@ pub(crate) fn api_value(text_area: NodeRef) -> ak::Utf16String {
 pub(crate) fn api_value_length(text_area: NodeRef) -> usize {
     let core = text_control_core(&text_area);
     if core.has(TEXT_AREA_API_VALUE_DIFFERS) {
-        return units_length(&text_area_core(&text_area).api_value.units());
+        return text_area_core(&text_area).api_value.units().len();
     }
-    units_length(&core.value.units())
+    core.value.units().len()
 }
 
 /// Sets the raw value of `text_area` to `value`.
@@ -170,7 +169,7 @@ pub(crate) fn set_value(main_thread: &mut MainThread<'_>, text_area: NodeRef, va
     //    the text control, unselecting any selected text and resetting the selection direction to "none".
     // NB: A textarea without a text node still has a selection, so this also applies to it.
     let end_of_text_control = match text_node(&text_area) {
-        Some(text_node) => units_length(&text_node.read(main_thread).data().units()),
+        Some(text_node) => text_node.read(main_thread).data().units().len(),
         None => api_value_length(text_area),
     };
     // NB: The length truncates to the width of the offsets, as it did in C++.

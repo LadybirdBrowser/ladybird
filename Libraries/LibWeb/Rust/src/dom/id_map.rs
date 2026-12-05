@@ -276,7 +276,7 @@ pub(super) fn element_id_changing(
         value.filter(|&value| {
             // SAFETY: The caller borrows the values for the call.
             let string = unsafe { BorrowedString::from_raw(value) };
-            !super::strings::units_are_empty(string.units())
+            !string.units().is_empty()
         })
     };
     if let Some(old_value) = non_empty(old_value) {

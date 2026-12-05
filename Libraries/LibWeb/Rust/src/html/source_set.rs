@@ -63,26 +63,10 @@ pub(crate) struct SourceSet {
     sources: ImageSources,
 }
 
-#[inline(always)]
-fn units_length(units: Utf16StringUnits<'_>) -> usize {
-    match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.len(),
-        Utf16StringUnits::Utf16(units) => units.len(),
-    }
-}
-
-#[inline(always)]
-fn unit_at(units: Utf16StringUnits<'_>, position: usize) -> u16 {
-    match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => u16::from(units[position]),
-        Utf16StringUnits::Utf16(units) => units[position],
-    }
-}
-
 /// The string of the code units of `units` from `start` up to `end`.
 fn substring(string: &ak::Utf16String, start: usize, end: usize) -> ak::Utf16String {
     let units = string.as_units();
-    if start == 0 && end == units_length(units) {
+    if start == 0 && end == units.len() {
         return string.clone();
     }
     match units {
@@ -104,8 +88,8 @@ fn parse_a_srcset_attribute(input: Utf16StringUnits<'_>) -> ImageSources {
     }
 
     // 1. Let input be the value passed to this algorithm.
-    let length = units_length(input);
-    let at = |position: usize| (position < length).then(|| unit_at(input, position));
+    let length = input.len();
+    let at = |position: usize| (position < length).then(|| input.code_unit_at(position));
 
     // 2. Let position be a pointer into input, initially pointing at the start of the string.
     let mut position = 0;
@@ -138,10 +122,10 @@ fn parse_a_srcset_attribute(input: Utf16StringUnits<'_>) -> ImageSources {
         let mut descriptors: SmallVec<[(usize, usize); 4]> = SmallVec::new();
 
         // 8. If url ends with U+002C (,), then:
-        if unit_at(input, url_end - 1) == COMMA {
+        if input.code_unit_at(url_end - 1) == COMMA {
             // 1. Remove all trailing U+002C COMMA characters from url. If this removed more than one character, that is
             //    a parse error.
-            while url_end > url_start && unit_at(input, url_end - 1) == COMMA {
+            while url_end > url_start && input.code_unit_at(url_end - 1) == COMMA {
                 url_end -= 1;
             }
         }
@@ -264,9 +248,9 @@ fn parse_a_srcset_attribute(input: Utf16StringUnits<'_>) -> ImageSources {
 
         // 13. For each descriptor in descriptors, run the appropriate set of steps from the following list:
         for &(start, end) in &descriptors {
-            let last_character = unit_at(input, end - 1);
+            let last_character = input.code_unit_at(end - 1);
             let without_last_character: SmallVec<[u16; 32]> =
-                (start..end - 1).map(|position| unit_at(input, position)).collect();
+                (start..end - 1).map(|position| input.code_unit_at(position)).collect();
             let is_valid_non_negative_integer =
                 !without_last_character.is_empty() && without_last_character.iter().all(|&unit| is_ascii_digit(unit));
             let is_valid_float = is_valid_floating_point_number(&without_last_character);
@@ -436,7 +420,7 @@ fn create_a_source_set(
     // 4. If default source is not the empty string and source set does not contain an image source with a pixel
     //    density descriptor value of 1, and no image source with a width descriptor, append default source to source
     //    set.
-    if units_length(default_source.as_units()) != 0
+    if !default_source.is_empty()
         && !sources.iter().any(|source| {
             source.descriptor == Descriptor::PixelDensity(1.0) || matches!(source.descriptor, Descriptor::Width(_))
         })

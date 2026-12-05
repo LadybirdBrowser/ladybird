@@ -85,22 +85,6 @@ fn units_slice_equals_ignoring_case(units: Utf16StringUnits<'_>, start: usize, e
     equals_ignoring_case(units_slice(units, start, end), ascii)
 }
 
-#[inline(always)]
-fn unit_at(units: Utf16StringUnits<'_>, position: usize) -> u16 {
-    match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => u16::from(units[position]),
-        Utf16StringUnits::Utf16(units) => units[position],
-    }
-}
-
-#[inline(always)]
-fn units_length(units: Utf16StringUnits<'_>) -> usize {
-    match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.len(),
-        Utf16StringUnits::Utf16(units) => units.len(),
-    }
-}
-
 /// The link types that apply to a link element whose rel attribute is `link_types`.
 /// https://html.spec.whatwg.org/multipage/links.html#linkTypes
 fn link_types(link_types: Utf16StringUnits<'_>) -> u8 {
@@ -116,11 +100,11 @@ fn link_types(link_types: Utf16StringUnits<'_>) -> u8 {
         ("icon", LINK_TYPE_ICON),
         ("prefetch", LINK_TYPE_PREFETCH),
     ];
-    let length = units_length(link_types);
+    let length = link_types.len();
     let mut relationship = 0;
     let mut start = 0;
     for position in 0..=length {
-        if position != length && !is_ascii_whitespace(unit_at(link_types, position)) {
+        if position != length && !is_ascii_whitespace(link_types.code_unit_at(position)) {
             continue;
         }
         if position > start
@@ -208,7 +192,7 @@ fn module_preload_destination(as_attribute: Utf16StringUnits<'_>) -> RequestDest
         ("json", RequestDestination::Json),
         ("text", RequestDestination::Text),
     ];
-    let length = units_length(as_attribute);
+    let length = as_attribute.len();
     let is = |keyword: &str| units_slice_equals_ignoring_case(as_attribute, 0, length, keyword);
     if let Some((_, destination)) = MODULE_PRELOAD_DESTINATIONS.iter().find(|(keyword, _)| is(keyword)) {
         return *destination;
