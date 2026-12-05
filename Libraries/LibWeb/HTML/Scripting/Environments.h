@@ -242,9 +242,6 @@ WEB_API GC::Ptr<EnvironmentSettingsObject> environment_settings_object_at(Enviro
 WEB_API GC::Ptr<EnvironmentSettingsObject> environment_settings_object_with_id(EnvironmentId const&);
 
 WEB_API EnvironmentSettingsObject& incumbent_settings_object();
-WEB_API JS::Realm& incumbent_realm();
-
-JS::Object& incumbent_global_object();
 WEB_API Window& incumbent_window();
 
 WEB_API EnvironmentSettingsObject& principal_realm_settings_object(JS::Realm&);
