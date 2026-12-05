@@ -9,7 +9,6 @@
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ColorSpace.h>
 #include <LibGfx/DecodedImageFrame.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/HTML/ImageBitmap.h>
@@ -114,7 +113,7 @@ static Gfx::DecodedImageFrame* frame_to_hand_over(Optional<Gfx::DecodedImageFram
 extern "C" {
 
 // Defined in Bindings/Rust/src/html/exports.rs.
-void* web_image_bitmap_create(JSVM*, Gfx::DecodedImageFrame const* frame);
+void* web_image_bitmap_create(Gfx::DecodedImageFrame const* frame);
 u32 web_image_bitmap_width(void const* image_bitmap);
 u32 web_image_bitmap_height(void const* image_bitmap);
 bool web_image_bitmap_is_detached(void const* image_bitmap);
@@ -274,7 +273,7 @@ GC::Ref<ImageBitmap> ImageBitmap::create(RefPtr<Gfx::Bitmap const> bitmap)
 
 GC::Ref<ImageBitmap> ImageBitmap::create(Optional<Gfx::DecodedImageFrame> frame)
 {
-    auto* image_bitmap = web_image_bitmap_create(JS::HostABI::vm_to_abi(JS::VM::the()), frame.has_value() ? &frame.value() : nullptr);
+    auto* image_bitmap = web_image_bitmap_create(frame.has_value() ? &frame.value() : nullptr);
     return GC::Ref { *static_cast<ImageBitmap*>(image_bitmap) };
 }
 

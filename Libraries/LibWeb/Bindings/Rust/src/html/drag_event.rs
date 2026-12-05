@@ -93,12 +93,12 @@ impl DragEvent {
 // DragAndDropEventHandler.cpp handles the steps that create and dispatch the event.
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn web_rust_initialize_drag_event(
-    vm: &Vm,
     event: &LentCppCell<cpp_class::Event>,
     mouse_data: &MouseEventData,
     store: Option<LentDragDataStore<'_>>,
     current_drag_operation: LentUtf16FlyString<'_>,
 ) {
+    let vm = event.vm();
     let event = CppEvent::from_lent(event);
     // 1. Let dataDragStoreWasChanged be false.
     let mut data_drag_store_was_changed = false;

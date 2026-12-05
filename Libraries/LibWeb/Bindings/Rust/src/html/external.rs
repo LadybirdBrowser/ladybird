@@ -36,6 +36,7 @@ impl External {
 
 /// A new External.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_external_create(vm: &Vm) -> *mut c_void {
+pub extern "C" fn web_rust_external_create() -> *mut c_void {
+    let vm = Vm::of_this_thread();
     cell_into_abi(allocate(vm, |_| External))
 }

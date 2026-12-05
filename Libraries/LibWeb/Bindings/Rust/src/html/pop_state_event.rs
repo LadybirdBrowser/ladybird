@@ -89,11 +89,12 @@ impl PopStateEvent {
 /// The Event of a new trusted PopStateEvent in the realm, for the implementation to fire.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_pop_state_event_create(
-    vm: &Vm,
     realm: Gc<Realm>,
     r#type: LentUtf16FlyString<'_>,
     state: Value,
 ) -> *mut c_void {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     let event_init = PopStateEventInit {
         parent: EventInit {
             bubbles: false,

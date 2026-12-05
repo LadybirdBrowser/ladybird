@@ -826,10 +826,8 @@ pub(crate) enum TrackListEvent {
 
 /// Creates a TextTrack, which corresponds to the track element if one is given.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_text_track_create(
-    vm: &Vm,
-    track_element: Option<&LentCppCell<cpp_class::Cell>>,
-) -> *mut c_void {
+pub extern "C" fn web_rust_text_track_create(track_element: Option<&LentCppCell<cpp_class::Cell>>) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     cell_into_abi(TextTrack::create(vm, track_element.map(CppCell::from_lent)))
 }
 
@@ -841,11 +839,11 @@ pub extern "C" fn web_rust_text_track_event_target(track: &InterfaceCell) -> *mu
 /// The steps of a track element whose attribute changed, to the value given, or null.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_html_track_element_attribute_changed(
-    vm: &Vm,
     track: &InterfaceCell,
     attribute: TrackElementAttribute,
     value: Option<LentUtf16String<'_>>,
 ) {
+    let vm = track.vm();
     let value = value.map(|value| value.to_utf16_string());
     track
         .implementation::<TextTrack>()
@@ -856,10 +854,10 @@ pub extern "C" fn web_rust_html_track_element_attribute_changed(
 /// if any.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_html_track_element_inserted(
-    vm: &Vm,
     track: &InterfaceCell,
     parent_text_tracks: Option<&InterfaceCell>,
 ) {
+    let vm = track.vm();
     let parent_list = parent_text_tracks.map(|list| list.object::<TextTrackList>());
     track.implementation::<TextTrack>().inserted(vm, parent_list);
 }
@@ -868,11 +866,11 @@ pub extern "C" fn web_rust_html_track_element_inserted(
 /// any, to one with the new list of text tracks given, if any.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_html_track_element_parent_changed(
-    vm: &Vm,
     track: &InterfaceCell,
     old_text_tracks: Option<&InterfaceCell>,
     new_text_tracks: Option<&InterfaceCell>,
 ) {
+    let vm = track.vm();
     let old_list = old_text_tracks.map(|list| list.object::<TextTrackList>());
     let new_list = new_text_tracks.map(|list| list.object::<TextTrackList>());
     track
@@ -888,13 +886,13 @@ pub extern "C" fn web_rust_html_track_element_parent_changed(
 /// Where `succeeded` is true, `body` must point to `length` bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_html_track_element_process_response(
-    vm: &Vm,
     track: &InterfaceCell,
     src_generation: u64,
     succeeded: bool,
     body: *const u8,
     length: usize,
 ) {
+    let vm = track.vm();
     // SAFETY: The caller passes `length` bytes where the fetch succeeded.
     let body = succeeded.then(|| unsafe { ak::slice_from_raw_parts(body, length) });
     track

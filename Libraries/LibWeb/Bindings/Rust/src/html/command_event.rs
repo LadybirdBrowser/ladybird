@@ -103,7 +103,6 @@ impl CommandEvent {
 #[allow(clippy::too_many_arguments, reason = "C++ passes each member of the dictionary")]
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_command_event_create(
-    vm: &Vm,
     realm: Gc<Realm>,
     r#type: LentUtf16FlyString<'_>,
     bubbles: bool,
@@ -112,6 +111,8 @@ pub extern "C" fn web_rust_command_event_create(
     source: &LentCppCell<cpp_class::Element>,
     command: LentUtf16String<'_>,
 ) -> *mut c_void {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     let event_init = EventInit {
         bubbles,
         cancelable,

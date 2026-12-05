@@ -14,7 +14,6 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
 #include <LibGC/RootVector.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/Date.h>
 #include <LibJS/Runtime/Promise.h>
 #include <LibMedia/MediaSupport.h>
@@ -97,7 +96,7 @@ enum class TextTrackEventTask : u8 {
 
 extern "C" {
 // Defined in Bindings/Rust/src/html/text_track_list.rs.
-void web_rust_text_track_list_time_marches_on(JSVM*, void* list, HTMLMediaElement::TimeMarchesOnReason);
+void web_rust_text_track_list_time_marches_on(void* list, HTMLMediaElement::TimeMarchesOnReason);
 void web_rust_text_track_list_unset_active_flag_of_cues(void* list);
 
 // Declared in Bindings/Rust/src/html/text_track_list.rs.
@@ -2942,7 +2941,7 @@ void HTMLMediaElement::dispatch_time_update_event()
 // https://html.spec.whatwg.org/multipage/media.html#time-marches-on
 void HTMLMediaElement::time_marches_on(TimeMarchesOnReason reason)
 {
-    web_rust_text_track_list_time_marches_on(JS::HostABI::vm_to_abi(vm()), m_text_tracks.ptr(), reason);
+    web_rust_text_track_list_time_marches_on(m_text_tracks.ptr(), reason);
 }
 
 double web_html_media_element_current_playback_position(HTMLMediaElement& element)

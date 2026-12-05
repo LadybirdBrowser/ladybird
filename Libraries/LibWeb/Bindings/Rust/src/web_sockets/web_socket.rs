@@ -772,6 +772,8 @@ pub extern "C" fn web_web_socket_on_close(
 /// Makes disappear the WebSockets whose relevant global object is the global object of the realm, and answers whether
 /// there were any.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_web_socket_make_disappear_all(vm: &Vm, realm: Gc<Realm>) -> bool {
+pub extern "C" fn web_web_socket_make_disappear_all(realm: Gc<Realm>) -> bool {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     WebSocket::make_disappear_all(vm, realm)
 }

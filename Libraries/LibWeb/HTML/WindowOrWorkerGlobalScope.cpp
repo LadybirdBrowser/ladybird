@@ -204,11 +204,11 @@ extern "C" {
 // Defined in Bindings/Rust/src/canvas_2d/exports.rs.
 bool web_canvas_2d_read_back_video_frame(void* video_wrapper, Optional<Gfx::DecodedImageFrame>* out_frame);
 // Defined in Bindings/Rust/src/html/exports.rs.
-void web_rust_event_source_forcibly_close_all(JSVM*, void* realm);
+void web_rust_event_source_forcibly_close_all(void* realm);
 // Defined in Bindings/Rust/src/performance_timeline/exports.rs.
-HighResolutionTime::Performance* web_rust_performance_timeline_performance(JSVM*, void* realm);
-void web_rust_performance_timeline_queue_performance_entry(JSVM*, void* realm, PerformanceTimeline::PerformanceEntry*);
-void web_rust_performance_timeline_add_performance_entry(JSVM*, void* realm, PerformanceTimeline::PerformanceEntry*, bool check_if_performance_buffer_is_full);
+HighResolutionTime::Performance* web_rust_performance_timeline_performance(void* realm);
+void web_rust_performance_timeline_queue_performance_entry(void* realm, PerformanceTimeline::PerformanceEntry*);
+void web_rust_performance_timeline_add_performance_entry(void* realm, PerformanceTimeline::PerformanceEntry*, bool check_if_performance_buffer_is_full);
 }
 
 static Compositor::CompositorHost* compositor_host_for(JS::Object& global_object)
@@ -1032,19 +1032,19 @@ WebIDL::ExceptionOr<i32> WindowOrWorkerGlobalScopeMixin::run_timer_initializatio
 void WindowOrWorkerGlobalScopeMixin::queue_performance_entry(GC::Ref<PerformanceTimeline::PerformanceEntry> new_entry)
 {
     auto& realm = relevant_realm(*this);
-    web_rust_performance_timeline_queue_performance_entry(JS::HostABI::vm_to_abi(realm.vm()), &realm, new_entry.ptr());
+    web_rust_performance_timeline_queue_performance_entry(&realm, new_entry.ptr());
 }
 
 void WindowOrWorkerGlobalScopeMixin::add_performance_entry(GC::Ref<PerformanceTimeline::PerformanceEntry> new_entry, CheckIfPerformanceBufferIsFull check_if_performance_buffer_is_full)
 {
     auto& realm = relevant_realm(*this);
-    web_rust_performance_timeline_add_performance_entry(JS::HostABI::vm_to_abi(realm.vm()), &realm, new_entry.ptr(), check_if_performance_buffer_is_full == CheckIfPerformanceBufferIsFull::Yes);
+    web_rust_performance_timeline_add_performance_entry(&realm, new_entry.ptr(), check_if_performance_buffer_is_full == CheckIfPerformanceBufferIsFull::Yes);
 }
 
 void WindowOrWorkerGlobalScopeMixin::forcibly_close_all_event_sources()
 {
     auto& realm = relevant_realm(*this);
-    web_rust_event_source_forcibly_close_all(JS::HostABI::vm_to_abi(realm.vm()), &realm);
+    web_rust_event_source_forcibly_close_all(&realm);
 }
 
 void WindowOrWorkerGlobalScopeMixin::add_strong_reference_to_broadcast_channel(GC::Ref<DOM::EventTarget> channel)
@@ -1076,12 +1076,12 @@ bool WindowOrWorkerGlobalScopeMixin::has_pending_activity(DOM::EventTarget const
 }
 
 // Defined in Bindings/Rust/src/web_sockets/web_socket.rs.
-extern "C" bool web_web_socket_make_disappear_all(JSVM*, void* realm);
+extern "C" bool web_web_socket_make_disappear_all(void* realm);
 
 WindowOrWorkerGlobalScopeMixin::AffectedAnyWebSockets WindowOrWorkerGlobalScopeMixin::make_disappear_all_web_sockets()
 {
     // NB: The WebSockets of the realm are in Rust, which makes them disappear.
-    if (web_web_socket_make_disappear_all(JS::HostABI::vm_to_abi(JS::VM::the()), &relevant_realm(*this)))
+    if (web_web_socket_make_disappear_all(&relevant_realm(*this)))
         return AffectedAnyWebSockets::Yes;
     return AffectedAnyWebSockets::No;
 }
@@ -1344,7 +1344,7 @@ void WindowOrWorkerGlobalScopeMixin::document_audio_play_state_changed(Badge<DOM
 GC::Ref<HighResolutionTime::Performance> WindowOrWorkerGlobalScopeMixin::performance()
 {
     auto& realm = relevant_realm(*this);
-    return *web_rust_performance_timeline_performance(JS::HostABI::vm_to_abi(realm.vm()), &realm);
+    return *web_rust_performance_timeline_performance(&realm);
 }
 
 GC::Ref<IndexedDB::IDBFactory> WindowOrWorkerGlobalScopeMixin::indexed_db()

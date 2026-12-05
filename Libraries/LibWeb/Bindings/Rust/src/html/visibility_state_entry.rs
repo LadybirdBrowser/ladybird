@@ -51,9 +51,9 @@ impl VisibilityStateEntry {
 /// https://html.spec.whatwg.org/multipage/interaction.html#visibilitystateentry
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_html_create_visibility_state_entry(
-    vm: &Vm,
     visibility_state: Utf16String,
     timestamp: f64,
 ) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     cell_into_abi(VisibilityStateEntry::create(vm, visibility_state, timestamp))
 }

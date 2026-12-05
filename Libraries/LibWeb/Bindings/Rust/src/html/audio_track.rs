@@ -139,7 +139,6 @@ impl AudioTrack {
 /// and the language.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_audio_track_create(
-    vm: &Vm,
     media_element: &LentCppCell<cpp_class::Cell>,
     track_in_playback_manager: NonNull<c_void>,
     id: LentUtf16String<'_>,
@@ -147,6 +146,7 @@ pub extern "C" fn web_rust_audio_track_create(
     label: LentUtf16String<'_>,
     language: LentUtf16String<'_>,
 ) -> *mut c_void {
+    let vm = media_element.vm();
     let base = MediaTrackBase::new(
         CppCell::from_lent(media_element),
         track_in_playback_manager,
@@ -171,6 +171,7 @@ pub extern "C" fn web_rust_audio_track_enabled(track: &InterfaceCell) -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_audio_track_set_enabled(vm: &Vm, track: &InterfaceCell, enabled: bool) {
+pub extern "C" fn web_rust_audio_track_set_enabled(track: &InterfaceCell, enabled: bool) {
+    let vm = track.vm();
     track.implementation::<AudioTrack>().set_enabled_value(vm, enabled);
 }

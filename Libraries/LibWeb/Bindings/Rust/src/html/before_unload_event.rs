@@ -80,13 +80,14 @@ impl BeforeUnloadEvent {
 /// The Event of a new trusted BeforeUnloadEvent in the realm, for the implementation to fire.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_before_unload_event_create(
-    vm: &Vm,
     realm: Gc<Realm>,
     r#type: LentUtf16FlyString<'_>,
     bubbles: bool,
     cancelable: bool,
     composed: bool,
 ) -> *mut c_void {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     let event_init = EventInit {
         bubbles,
         cancelable,
@@ -99,7 +100,9 @@ pub extern "C" fn web_rust_before_unload_event_create(
 
 /// The Event of a new BeforeUnloadEvent in the realm whose type is the empty string, for createEvent().
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_before_unload_event_create_for_create_event(vm: &Vm, realm: Gc<Realm>) -> *mut c_void {
+pub extern "C" fn web_rust_before_unload_event_create_for_create_event(realm: Gc<Realm>) -> *mut c_void {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     let event_init = EventInit {
         bubbles: false,
         cancelable: false,

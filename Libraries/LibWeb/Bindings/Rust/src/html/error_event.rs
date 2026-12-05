@@ -126,11 +126,12 @@ impl ErrorEvent {
 /// The Event of a new trusted ErrorEvent in the realm, with the message, for the implementation to fire.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_error_event_create(
-    vm: &Vm,
     realm: Gc<Realm>,
     r#type: LentUtf16FlyString<'_>,
     message: LentUtf16String<'_>,
 ) -> *mut c_void {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     let event_init = ErrorEventInit {
         parent: EventInit {
             bubbles: false,

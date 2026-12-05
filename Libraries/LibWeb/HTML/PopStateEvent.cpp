@@ -13,12 +13,12 @@ namespace Web::HTML {
 
 extern "C" {
 // Defined in Bindings/Rust/src/html/pop_state_event.rs.
-DOM::Event* web_rust_pop_state_event_create(JSVM*, void* realm, FlatPtr type, JSValue state);
+DOM::Event* web_rust_pop_state_event_create(void* realm, FlatPtr type, JSValue state);
 }
 
 GC::Ref<DOM::Event> create_pop_state_event(JS::Realm& realm, Utf16FlyString const& type, JS::Value state)
 {
-    return *web_rust_pop_state_event_create(JS::HostABI::vm_to_abi(realm.vm()), &realm, type.raw_identity(), JS::HostABI::value_to_abi(state));
+    return *web_rust_pop_state_event_create(&realm, type.raw_identity(), JS::HostABI::value_to_abi(state));
 }
 
 }

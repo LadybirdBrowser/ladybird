@@ -144,9 +144,9 @@ impl AudioTrackList {
 /// A new AudioTrackList, of the media element if any.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_audio_track_list_create(
-    vm: &Vm,
     media_element: Option<&LentCppCell<cpp_class::Cell>>,
 ) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     cell_into_abi(AudioTrackList::create(vm, media_element.map(CppCell::from_lent)))
 }
 
@@ -156,20 +156,23 @@ pub extern "C" fn web_rust_audio_track_list_event_target(list: &InterfaceCell) -
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_audio_track_list_add_track(vm: &Vm, list: &InterfaceCell, track: &InterfaceCell) {
+pub extern "C" fn web_rust_audio_track_list_add_track(list: &InterfaceCell, track: &InterfaceCell) {
+    let vm = list.vm();
     list.implementation::<AudioTrackList>()
         .add_track(vm, track.object::<AudioTrack>());
 }
 
 /// Removes the track from the list, and answers whether the list had it.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_audio_track_list_remove_track(vm: &Vm, list: &InterfaceCell, track: &InterfaceCell) -> bool {
+pub extern "C" fn web_rust_audio_track_list_remove_track(list: &InterfaceCell, track: &InterfaceCell) -> bool {
+    let vm = list.vm();
     list.implementation::<AudioTrackList>()
         .remove_track(vm, track.object::<AudioTrack>())
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_audio_track_list_remove_all_tracks(vm: &Vm, list: &InterfaceCell) {
+pub extern "C" fn web_rust_audio_track_list_remove_all_tracks(list: &InterfaceCell) {
+    let vm = list.vm();
     list.implementation::<AudioTrackList>().remove_all_tracks(vm);
 }
 

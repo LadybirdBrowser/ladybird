@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Bindings/RustEventTarget.h>
 #include <LibWeb/HTML/BeforeUnloadEvent.h>
@@ -13,19 +12,19 @@ namespace Web::HTML {
 
 extern "C" {
 // Defined in Bindings/Rust/src/html/before_unload_event.rs.
-DOM::Event* web_rust_before_unload_event_create(JSVM*, void* realm, FlatPtr type, bool bubbles, bool cancelable, bool composed);
-DOM::Event* web_rust_before_unload_event_create_for_create_event(JSVM*, void* realm);
+DOM::Event* web_rust_before_unload_event_create(void* realm, FlatPtr type, bool bubbles, bool cancelable, bool composed);
+DOM::Event* web_rust_before_unload_event_create_for_create_event(void* realm);
 FlatPtr web_rust_before_unload_event_return_value(Bindings::RustInterfaceCell* event);
 }
 
 GC::Ref<DOM::Event> create_before_unload_event(JS::Realm& realm, Utf16FlyString const& type, DOM::EventInit const& event_init)
 {
-    return *web_rust_before_unload_event_create(JS::HostABI::vm_to_abi(realm.vm()), &realm, type.raw_identity(), event_init.bubbles, event_init.cancelable, event_init.composed);
+    return *web_rust_before_unload_event_create(&realm, type.raw_identity(), event_init.bubbles, event_init.cancelable, event_init.composed);
 }
 
 GC::Ref<DOM::Event> create_before_unload_event(JS::Realm& realm)
 {
-    return *web_rust_before_unload_event_create_for_create_event(JS::HostABI::vm_to_abi(realm.vm()), &realm);
+    return *web_rust_before_unload_event_create_for_create_event(&realm);
 }
 
 Optional<Utf16String> before_unload_event_return_value(DOM::Event const& event)

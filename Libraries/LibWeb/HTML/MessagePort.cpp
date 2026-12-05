@@ -23,19 +23,19 @@ namespace Web::HTML {
 extern "C" {
 
 // Defined in Bindings/Rust/src/html/exports.rs.
-void* web_rust_message_port_create(JSVM*, void* realm);
-void web_rust_message_port_entangle(JSVM*, void* port, void* remote_port);
+void* web_rust_message_port_create(void* realm);
+void web_rust_message_port_entangle(void* port, void* remote_port);
 void* web_rust_message_port_entangled_port(void* port);
 void web_rust_message_port_set_message_event_target(void* port, DOM::EventTarget*);
-void web_rust_message_port_enable(JSVM*, void* port);
+void web_rust_message_port_enable(void* port);
 size_t web_rust_message_port_pending_outgoing_message_count(void* port);
 void web_rust_message_port_fail_next_transfer_for_testing(void* port);
-void web_rust_message_port_disentangle_ports_of_realm(JSVM*, void* realm);
-JSCompletion web_rust_message_port_transfer_steps(JSVM*, void* realm, void* port, bool may_leave_process, TransferDataEncoder** out_data_holder, u64* out_parked_end_token);
+void web_rust_message_port_disentangle_ports_of_realm(void* realm);
+JSCompletion web_rust_message_port_transfer_steps(void* realm, void* port, bool may_leave_process, TransferDataEncoder** out_data_holder, u64* out_parked_end_token);
 void web_rust_message_port_give_up_on_parked_end(u64 token);
 void web_rust_message_port_entanglement_kind(void* port, ReadonlyBytes* out_kind);
 bool web_rust_message_port_transport_is_closed_for_testing(void* port);
-JSCompletion web_rust_message_port_transfer_receiving_steps(JSVM*, void* realm, TransferDataEncoder*);
+JSCompletion web_rust_message_port_transfer_receiving_steps(void* realm, TransferDataEncoder*);
 
 // Declared in Bindings/Rust/src/html/message_port.rs.
 IPC::Transport* web_bindings_message_port_transport_create_paired(IPC::TransportHandle** out_remote_handle);
@@ -54,30 +54,25 @@ void web_bindings_transport_handle_take(IPC::TransportHandle*, void*, void (*)(v
 IPC::Transport* web_bindings_transport_handle_create_transport(ReadonlyBytes, TransferAttachment const*, size_t);
 }
 
-static JSVM* vm_abi()
-{
-    return JS::HostABI::vm_to_abi(JS::VM::the());
-}
-
 GC::Ref<MessagePort> MessagePort::create(JS::Realm& realm)
 {
-    return GC::Ref { *static_cast<MessagePort*>(web_rust_message_port_create(vm_abi(), &realm)) };
+    return GC::Ref { *static_cast<MessagePort*>(web_rust_message_port_create(&realm)) };
 }
 
 GC::Ref<MessagePort> MessagePort::create_from_transfer(JS::Realm& realm, TransferDataEncoder&& data_holder)
 {
-    auto wrapper = MUST(JS::HostABI::completion_from_abi<JS::Value>(web_rust_message_port_transfer_receiving_steps(vm_abi(), &realm, new TransferDataEncoder(move(data_holder)))));
+    auto wrapper = MUST(JS::HostABI::completion_from_abi<JS::Value>(web_rust_message_port_transfer_receiving_steps(&realm, new TransferDataEncoder(move(data_holder)))));
     return *Bindings::impl_from<MessagePort>(&wrapper.as_object());
 }
 
 void MessagePort::disentangle_ports_of_realm(JS::Realm& realm)
 {
-    web_rust_message_port_disentangle_ports_of_realm(vm_abi(), &realm);
+    web_rust_message_port_disentangle_ports_of_realm(&realm);
 }
 
 void MessagePort::entangle_with(MessagePort& remote_port)
 {
-    web_rust_message_port_entangle(vm_abi(), this, &remote_port);
+    web_rust_message_port_entangle(this, &remote_port);
 }
 
 GC::Ptr<MessagePort> MessagePort::entangled_port()
@@ -92,14 +87,14 @@ void MessagePort::set_message_event_target(DOM::EventTarget& target)
 
 void MessagePort::enable()
 {
-    web_rust_message_port_enable(vm_abi(), this);
+    web_rust_message_port_enable(this);
 }
 
 WebIDL::ExceptionOr<MessagePort::TransferredToWorker> MessagePort::transfer_to_worker(JS::Realm& realm, WorkerMayBeInOtherProcess worker_may_be_in_other_process)
 {
     TransferDataEncoder* data_holder = nullptr;
     u64 parked_end_token = 0;
-    TRY(JS::HostABI::completion_from_abi<void>(web_rust_message_port_transfer_steps(vm_abi(), &realm, this, worker_may_be_in_other_process == WorkerMayBeInOtherProcess::Yes, &data_holder, &parked_end_token)));
+    TRY(JS::HostABI::completion_from_abi<void>(web_rust_message_port_transfer_steps(&realm, this, worker_may_be_in_other_process == WorkerMayBeInOtherProcess::Yes, &data_holder, &parked_end_token)));
     TransferredToWorker result { move(*data_holder), parked_end_token };
     delete data_holder;
     return result;
