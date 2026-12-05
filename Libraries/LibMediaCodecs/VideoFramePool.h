@@ -115,9 +115,15 @@ private:
 };
 
 // Views the planes laid out within a frame's buffer, failing if they do not fit its capacity.
-MEDIACODECS_API ErrorOr<Gfx::YUVData> yuv_data_in_buffer(Core::AnonymousBuffer const&, Gfx::IntSize, u8 bit_depth, Subsampling, CodingIndependentCodePoints const&);
+MEDIACODECS_API ErrorOr<Gfx::YUVData> yuv_data_in_buffer(Core::AnonymousBuffer const&, Gfx::IntSize, u8 bit_depth, Subsampling, CodingIndependentCodePoints const&, Optional<Gfx::AlphaType> = {});
 
-// Refuses a frame the pixels could not hold, releasing them.
-MEDIACODECS_API ErrorOr<NonnullRefPtr<VideoFrame>> create_received_video_frame(VideoFrameMetadata const&, VideoFramePixels, u64 sender_id, Function<void()> on_release);
+// Views the planes laid out within a pool slot's bytes, for a decoder to fill.
+MEDIACODECS_API ErrorOr<Gfx::YUVData> yuv_data_in_slot(Bytes, Gfx::IntSize, u8 bit_depth, Subsampling, CodingIndependentCodePoints const&, Optional<Gfx::AlphaType> = {});
+
+// Refuses storage whose first plane could not hold the luma of a picture of the size and depth given.
+MEDIACODECS_API ErrorOr<void> validate_attached_video_frame_alpha(VideoFrameStorage const&, Gfx::IntSize, u8 bit_depth);
+
+// Refuses a frame the pixels could not hold, releasing them. The release callback covers the attached alpha too.
+MEDIACODECS_API ErrorOr<NonnullRefPtr<VideoFrame>> create_received_video_frame(VideoFrameMetadata const&, VideoFramePixels, Optional<VideoFramePixels> attached_alpha_pixels, u64 sender_id, Function<void()> on_release);
 
 }

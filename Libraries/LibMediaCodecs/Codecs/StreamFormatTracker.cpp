@@ -46,9 +46,9 @@ StreamFormatTracker::StreamFormatTracker(ParsedCodec const& configured_codec)
 
 StreamFormatTracker::~StreamFormatTracker() = default;
 
-void StreamFormatTracker::follow_high_dynamic_range_metadata()
+void StreamFormatTracker::follow_bitstream_metadata()
 {
-    m_high_dynamic_range_metadata_tracker.emplace(codec_id(), ReadonlyBytes {});
+    m_bitstream_metadata_tracker.emplace(codec_id(), ReadonlyBytes {});
 }
 
 DecoderErrorOr<bool> StreamFormatTracker::apply_configuration(ReadonlyBytes configuration)
@@ -63,8 +63,8 @@ DecoderErrorOr<void> StreamFormatTracker::start_configuration(ReadonlyBytes conf
         return {};
     note_format_change();
     TRY(start_from_configuration(configuration));
-    if (m_high_dynamic_range_metadata_tracker.has_value())
-        m_high_dynamic_range_metadata_tracker->apply_configuration(configuration);
+    if (m_bitstream_metadata_tracker.has_value())
+        m_bitstream_metadata_tracker->apply_configuration(configuration);
     if (auto codec = parse_configuration_record(codec_id(), configuration); codec.has_value())
         m_configured_codec = codec.release_value();
     update_parsed_codec();
@@ -76,15 +76,15 @@ DecoderErrorOr<bool> StreamFormatTracker::apply_coded_frame(CodedFrame const& co
     VERIFY(coded_frame.codec_id() == codec_id());
     if (auto configuration = coded_frame.new_codec_configuration(); configuration.has_value())
         TRY(start_configuration(*configuration));
-    if (m_high_dynamic_range_metadata_tracker.has_value())
-        m_high_dynamic_range_metadata_tracker->begin_frame(coded_frame);
+    if (m_bitstream_metadata_tracker.has_value())
+        m_bitstream_metadata_tracker->begin_frame(coded_frame);
     TRY(apply_frame_headers(coded_frame.data()));
     return exchange(m_format_changed, false);
 }
 
 DecoderErrorOr<bool> StreamFormatTracker::apply_frame_data(ReadonlyBytes data)
 {
-    VERIFY(!m_high_dynamic_range_metadata_tracker.has_value());
+    VERIFY(!m_bitstream_metadata_tracker.has_value());
     TRY(apply_frame_headers(data));
     return exchange(m_format_changed, false);
 }
@@ -97,14 +97,14 @@ void StreamFormatTracker::set_bitstream_codec(Optional<ParsedCodec> codec)
 
 void StreamFormatTracker::apply_frame_data_to_metadata(ReadonlyBytes data)
 {
-    if (m_high_dynamic_range_metadata_tracker.has_value())
-        m_high_dynamic_range_metadata_tracker->apply_frame_data(data);
+    if (m_bitstream_metadata_tracker.has_value())
+        m_bitstream_metadata_tracker->apply_frame_data(data);
 }
 
 void StreamFormatTracker::apply_nal_unit_to_metadata(ReadonlyBytes nal_unit)
 {
-    if (m_high_dynamic_range_metadata_tracker.has_value())
-        m_high_dynamic_range_metadata_tracker->apply_nal_unit(nal_unit);
+    if (m_bitstream_metadata_tracker.has_value())
+        m_bitstream_metadata_tracker->apply_nal_unit(nal_unit);
 }
 
 void StreamFormatTracker::update_parsed_codec()
@@ -232,6 +232,8 @@ DecoderErrorOr<void> H265StreamFormatTracker::start_from_configuration(ReadonlyB
         TRY(apply_nal_unit(nal_unit));
     for (auto nal_unit : sets->picture)
         TRY(apply_nal_unit(nal_unit));
+    for (auto nal_unit : sets.value().enhancement_layer)
+        TRY(apply_nal_unit(nal_unit));
     return {};
 }
 
@@ -280,6 +282,9 @@ DecoderErrorOr<void> H265StreamFormatTracker::apply_nal_unit(ReadonlyBytes nal_u
     if (!TRY(stored_parameter_set(m_parameter_sets.apply_nal_unit(nal_unit))))
         return {};
     note_format_change();
+    // An enhancement layer's sets describe pictures that accompany the stream's own, such as their alpha.
+    if (auto header = H265::parse_nal_unit_header(nal_unit); !header.has_value() || header.value().nuh_layer_id != 0)
+        return {};
     if (auto set = H265::parse_sequence_parameter_set(nal_unit); set.has_value())
         set_bitstream_codec(ParsedCodec { set->parameters });
     return {};

@@ -6,6 +6,7 @@
 #include <LibMediaCodecs/DecoderCapabilities.h>
 #include <LibMediaCodecs/FrameFlags.h>
 #include <LibMediaCodecs/VideoDecoder.h>
+#include <LibMediaCodecs/VideoDecoderRegistry.h>
 #include <LibMediaCodecs/VideoFrameMetadata.h>
 
 endpoint VideoDecoderServer
@@ -16,7 +17,7 @@ endpoint VideoDecoderServer
     // the generation it was in, which each flush advances.
     // The server creates the first of its decoders that can decode the codec, starting at the given index, and answers
     // with decoder_created, or with decoder_failed if none of them can.
-    create_decoder(u64 decoder_id, u32 generation, Media::ParsedCodec codec, u32 first_hosted_decoder_index, ByteBuffer codec_initialization_data) =|
+    create_decoder(u64 decoder_id, u32 generation, Media::ParsedCodec codec, u32 first_hosted_decoder_index, Media::DecoderSearch decoder_search, ByteBuffer codec_initialization_data) =|
     destroy_decoder(u64 decoder_id) =|
     // The coded data of the frames submitted after this lives in this ring, until it is replaced again.
     replace_coded_data_ring(u64 decoder_id, Core::AnonymousBuffer ring) =|

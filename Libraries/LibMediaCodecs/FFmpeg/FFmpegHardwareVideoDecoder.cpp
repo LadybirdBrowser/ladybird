@@ -116,6 +116,8 @@ FFmpegHardwareVideoDecoder::FFmpegHardwareVideoDecoder(FFmpegFunctions const& fu
     , m_frames_awaiting_output(codec_id, codec_configuration.span())
     , m_codec_configuration(move(codec_configuration))
 {
+    if (m_codec_id == CodecID::H265)
+        m_base_layer_restriction = Codecs::H265::BaseLayerRestriction {};
 }
 
 DecoderErrorOr<void> FFmpegHardwareVideoDecoder::initialize(StringView completion_thread_name)
@@ -175,7 +177,13 @@ DecoderErrorOr<AVCodecContext*> FFmpegHardwareVideoDecoder::create_codec_context
         return DecoderError::format(DecoderErrorCategory::Memory, "Failed to allocate FFmpeg codec context for codec {}", m_codec_id);
     ArmedScopeGuard free_codec_context = [&] { m_functions.avcodec_free_context(&codec_context); };
 
-    TRY(set_codec_initialization_data(m_functions, *codec_context, m_codec_id, m_codec_configuration.span()));
+    auto configuration = m_codec_configuration.span();
+    Optional<ByteBuffer> restricted_configuration;
+    if (m_base_layer_restriction.has_value())
+        restricted_configuration = m_base_layer_restriction.value().restricted_configuration(configuration);
+    if (restricted_configuration.has_value())
+        configuration = restricted_configuration.value().bytes();
+    TRY(set_codec_initialization_data(m_functions, *codec_context, m_codec_id, configuration));
     // The device already decodes several frames at a time, and frame threading would only hold frames back.
     VERIFY(m_functions.av_opt_set_int(codec_context, "threads", 1, 0) == 0);
     codec_context->max_pixels = MAX_VIDEO_FRAME_AREA;
@@ -308,11 +316,16 @@ DecoderErrorOr<void> FFmpegHardwareVideoDecoder::decode_coded_frame(CodedFrame c
 {
     m_completion_queue.wait_until_decodes_in_progress_are_fewer_than(maximum_frames_decoding());
 
-    auto result = send_coded_frame(m_functions, *m_codec_context, *m_packet, coded_frame, key);
+    Optional<CodedFrame> restricted_frame;
+    if (m_base_layer_restriction.has_value())
+        restricted_frame = m_base_layer_restriction.value().restricted_frame(coded_frame);
+    auto const& frame_to_send = restricted_frame.has_value() ? restricted_frame.value() : coded_frame;
+
+    auto result = send_coded_frame(m_functions, *m_codec_context, *m_packet, frame_to_send, key);
     // FFmpeg takes no more until the frames it has decoded are taken out.
     if (result.is_error() && result.error().category() == DecoderErrorCategory::TryAgain) {
         TRY(receive_decoded_frames());
-        result = send_coded_frame(m_functions, *m_codec_context, *m_packet, coded_frame, key);
+        result = send_coded_frame(m_functions, *m_codec_context, *m_packet, frame_to_send, key);
     }
     if (result.is_error() && m_pixel_format_error.has_value())
         return *m_pixel_format_error;
@@ -420,7 +433,7 @@ DecoderErrorOr<NonnullRefPtr<VideoFrame>> FFmpegHardwareVideoDecoder::take_next_
     auto color_metadata = container_color_metadata;
     color_metadata.adopt_specified_values(output.timing.high_dynamic_range_metadata);
     color_metadata.cicp.adopt_specified_values(output.cicp);
-    return make_ref_counted<VideoFrame>(output.timing.timestamp, output.timing.duration, output.size, output.bit_depth, Subsampling::yuv420(), move(color_metadata), storage.release_nonnull());
+    return make_ref_counted<VideoFrame>(output.timing.timestamp, output.timing.duration, output.size, output.bit_depth, Subsampling::yuv420(), move(color_metadata), storage.release_nonnull(), Optional<Gfx::AlphaType> {});
 }
 
 void FFmpegHardwareVideoDecoder::flush()

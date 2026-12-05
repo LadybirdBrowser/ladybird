@@ -12,12 +12,13 @@
 #include <LibMedia/ReadonlyBytesCursor.h>
 
 // Fails the first blocking read that starts at or after a position the way an abort would, but leaves no abort flag
-// set behind it, as when the abort is reset before the reading thread could look at it.
+// set behind it, as when the abort is reset before the reading thread could look at it. A count of such reads to let
+// through first can be given.
 class TransientlyAbortingStream final : public Media::MediaStream {
 public:
-    static NonnullRefPtr<TransientlyAbortingStream> create(ByteBuffer data, size_t aborted_read_position)
+    static NonnullRefPtr<TransientlyAbortingStream> create(ByteBuffer data, size_t aborted_read_position, size_t read_count_before_abort = 0)
     {
-        return adopt_ref(*new TransientlyAbortingStream(move(data), aborted_read_position));
+        return adopt_ref(*new TransientlyAbortingStream(move(data), aborted_read_position, read_count_before_abort));
     }
 
     virtual NonnullRefPtr<Media::MediaStreamCursor> create_cursor() override { return make_ref_counted<Cursor>(*this); }
@@ -64,8 +65,11 @@ private:
     private:
         Media::DecoderErrorOr<void> abort_if_reading_the_aborted_position()
         {
-            if (!m_is_blocking || position() < m_stream->m_aborted_read_position || m_stream->m_has_aborted_a_read.exchange(true))
+            if (!m_is_blocking || position() < m_stream->m_aborted_read_position || m_stream->m_has_aborted_a_read.load())
                 return {};
+            if (m_stream->m_read_count_before_abort.fetch_sub(1) > 0)
+                return {};
+            m_stream->m_has_aborted_a_read.store(true);
             return Media::DecoderError::with_description(Media::DecoderErrorCategory::Aborted, "Read aborted"sv);
         }
 
@@ -74,13 +78,15 @@ private:
         bool m_is_blocking { true };
     };
 
-    TransientlyAbortingStream(ByteBuffer data, size_t aborted_read_position)
+    TransientlyAbortingStream(ByteBuffer data, size_t aborted_read_position, size_t read_count_before_abort)
         : m_data(move(data))
         , m_aborted_read_position(aborted_read_position)
+        , m_read_count_before_abort(static_cast<i64>(read_count_before_abort))
     {
     }
 
     ByteBuffer m_data;
     size_t m_aborted_read_position { 0 };
+    Atomic<i64> m_read_count_before_abort { 0 };
     Atomic<bool> m_has_aborted_a_read { false };
 };

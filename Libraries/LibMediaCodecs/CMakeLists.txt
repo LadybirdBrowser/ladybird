@@ -1,4 +1,5 @@
 set(SOURCES
+    AlphaVideoDecoders.cpp
     AudioDecoderRegistry.cpp
     CodecParameters.cpp
     Codecs/AAC.cpp
@@ -7,11 +8,11 @@ set(SOURCES
     Codecs/H264.cpp
     Codecs/H265.cpp
     Codecs/HDR10Plus.cpp
-    Codecs/HighDynamicRangeMetadataTracker.cpp
     Codecs/MPEG4Audio.cpp
     Codecs/RawYUV.cpp
     Codecs/StreamFormatTracker.cpp
     Codecs/SupplementalEnhancementInformation.cpp
+    Codecs/VideoBitstreamMetadataTracker.cpp
     Codecs/VP8.cpp
     Codecs/VP9.cpp
     Color/CodingIndependentCodePoints.cpp
@@ -26,7 +27,9 @@ set(SOURCES
     GpuDeviceFailure.cpp
     HardwareVideoDecoders.cpp
     NonReferenceFrameDetector.cpp
+    PairedVideoDecoders.cpp
     RawYUVVideoDecoder.cpp
+    SeparateAlphaVideoDecoder.cpp
     VideoDecoderRegistry.cpp
     VideoDecoderServerConnection.cpp
     VideoFrame.cpp

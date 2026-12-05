@@ -14,10 +14,10 @@
 #include <LibMediaCodecs/Codecs/H264.h>
 #include <LibMediaCodecs/Codecs/H265.h>
 #include <LibMediaCodecs/Codecs/HDR10Plus.h>
-#include <LibMediaCodecs/Codecs/HighDynamicRangeMetadataTracker.h>
 #include <LibMediaCodecs/Codecs/NALUnit.h>
 #include <LibMediaCodecs/Codecs/StreamFormatTracker.h>
 #include <LibMediaCodecs/Codecs/VP9.h>
+#include <LibMediaCodecs/Codecs/VideoBitstreamMetadataTracker.h>
 #include <LibMediaCodecs/Limits.h>
 #include <LibTest/TestCase.h>
 
@@ -592,6 +592,26 @@ TEST_CASE(vp9_frame_header_reads_the_last_frame_of_a_superframe)
     auto header = Media::Codecs::VP9::parse_frame_header(superframe);
     EXPECT(header.has_value());
     EXPECT_EQ(header->size, Gfx::IntSize(640, 360));
+}
+
+TEST_CASE(vp9_coded_frames_say_whether_they_start_with_a_keyframe)
+{
+    Array<u8, 16> keyframe { 0x82, 0x49, 0x83, 0x42, 0x00, 0x35, 0x50, 0x1d, 0xf6, 0x12, 0x38, 0x24, 0x1c, 0x18, 0xb8, 0x10 };
+    Array<u8, 4> inter_frame { 0x86, 0x00, 0x00, 0x00 };
+    EXPECT(Media::Codecs::VP9::starts_with_keyframe(keyframe));
+    EXPECT(!Media::Codecs::VP9::starts_with_keyframe(inter_frame));
+    EXPECT(!Media::Codecs::VP9::starts_with_keyframe({}));
+
+    // A keyframe ahead of an inter frame, behind an index of one size byte each.
+    Vector<u8> superframe;
+    superframe.append(keyframe.data(), keyframe.size());
+    superframe.append(inter_frame.data(), inter_frame.size());
+    u8 marker = 0xc0 | 0x1;
+    superframe.append(marker);
+    superframe.append(static_cast<u8>(keyframe.size()));
+    superframe.append(static_cast<u8>(inter_frame.size()));
+    superframe.append(marker);
+    EXPECT(Media::Codecs::VP9::starts_with_keyframe(superframe));
 }
 
 TEST_CASE(vp9_frame_header_rejects_frames_that_describe_no_format)
@@ -1273,18 +1293,112 @@ TEST_CASE(h265_parameter_store_keys_every_set_type_by_id)
         EXPECT_EQ(store.sequence_parameter_set(0)->parameters.sps_max_num_reorder_pics, 2);
 }
 
-TEST_CASE(h265_parameter_store_ignores_enhancement_layer_sets)
+TEST_CASE(h265_parameter_store_keeps_enhancement_layer_sets_apart)
 {
     Media::Codecs::H265::ParameterSetStore store;
     auto enhancement_layer_set = hevc_sequence_parameter_set;
     enhancement_layer_set[1] |= 0x08; // nuh_layer_id of one
 
+    EXPECT_EQ(MUST(store.apply_nal_unit(enhancement_layer_set)), true);
     EXPECT_EQ(MUST(store.apply_nal_unit(enhancement_layer_set)), false);
     EXPECT_EQ(store.sequence_parameter_sets().size(), 0u);
+    EXPECT_EQ(store.enhancement_layer_sets().size(), 1u);
 
-    // The base layer's set of the same id is still accepted afterwards.
+    // The base layer's set of the same id is held alongside it.
     EXPECT_EQ(MUST(store.apply_nal_unit(hevc_sequence_parameter_set)), true);
     EXPECT_EQ(store.sequence_parameter_sets().size(), 1u);
+    EXPECT_EQ(store.enhancement_layer_sets().size(), 1u);
+}
+
+static Media::CodedFrame first_video_sample_of(StringView path)
+{
+    auto file = MUST(Core::File::open(path, Core::File::OpenMode::Read));
+    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
+    auto demuxer = MUST(Media::create_demuxer(stream));
+    auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video)).release_value();
+    MUST(demuxer->create_context_for_track(track));
+    return MUST(demuxer->get_next_sample_for_track(track));
+}
+
+static bool declares_enhancement_layers(ReadonlyBytes configuration_record)
+{
+    auto sets = Media::Codecs::H265::parse_parameter_sets_from_configuration_record(configuration_record).release_value();
+    return any_of(sets.video, Media::Codecs::H265::video_parameter_set_declares_enhancement_layers);
+}
+
+TEST_CASE(h265_streams_are_only_copied_to_restrict_them_where_they_declare_more_layers)
+{
+    Media::Codecs::H265::BaseLayerRestriction restriction;
+    auto opaque_sample = first_video_sample_of("./hevc_10bit.mp4"sv);
+    EXPECT(!restriction.restricted_configuration(opaque_sample.new_codec_configuration().value()).has_value());
+    EXPECT(!restriction.restricted_frame(opaque_sample).has_value());
+
+    auto sample_with_alpha = first_video_sample_of("./hevc_alpha_ramp_premultiplied.mp4"sv);
+    auto configuration = sample_with_alpha.new_codec_configuration().value();
+    EXPECT(declares_enhancement_layers(configuration));
+
+    auto restricted_configuration = restriction.restricted_configuration(configuration);
+    EXPECT(restricted_configuration.has_value());
+    if (restricted_configuration.has_value()) {
+        EXPECT_EQ(restricted_configuration.value().size(), configuration.size());
+        EXPECT(!declares_enhancement_layers(restricted_configuration.value()));
+    }
+
+    // The frame brings the configuration, so it is copied with that restricted and its data as it was.
+    auto restricted_frame = restriction.restricted_frame(sample_with_alpha);
+    EXPECT(restricted_frame.has_value());
+    if (restricted_frame.has_value()) {
+        EXPECT_EQ(restricted_frame.value().new_codec_configuration().value(), restricted_configuration.value().bytes());
+        EXPECT_EQ(restricted_frame.value().data().size(), sample_with_alpha.data().size());
+        EXPECT_EQ(restricted_frame.value().presentation_timestamp(), sample_with_alpha.presentation_timestamp());
+    }
+}
+
+TEST_CASE(h265_video_parameter_sets_can_be_restricted_to_the_base_layer)
+{
+    // The start of a video parameter set of two layers, as VideoToolbox writes for a stream with alpha.
+    Array<u8, 8> two_layers { 0x40, 0x01, 0x0c, 0x11, 0xff, 0xff, 0x01, 0x60 };
+    EXPECT(Media::Codecs::H265::video_parameter_set_declares_enhancement_layers(two_layers));
+
+    auto restricted = two_layers;
+    Media::Codecs::H265::restrict_video_parameter_set_to_base_layer(restricted);
+    EXPECT(!Media::Codecs::H265::video_parameter_set_declares_enhancement_layers(restricted));
+    // Only the layer count changes, which leaves the set its ID, its flags and its sub-layer count.
+    Array<u8, 8> expected { 0x40, 0x01, 0x0c, 0x01, 0xff, 0xff, 0x01, 0x60 };
+    EXPECT_EQ(restricted, expected);
+
+    // A set of one layer is left alone, as is anything that is not a video parameter set.
+    EXPECT(!Media::Codecs::H265::video_parameter_set_declares_enhancement_layers(hevc_video_parameter_set));
+    auto untouched_set = hevc_video_parameter_set;
+    Media::Codecs::H265::restrict_video_parameter_set_to_base_layer(untouched_set);
+    EXPECT_EQ(untouched_set, hevc_video_parameter_set);
+    EXPECT(!Media::Codecs::H265::video_parameter_set_declares_enhancement_layers(hevc_sequence_parameter_set));
+}
+
+TEST_CASE(h265_alpha_channel_information_says_whether_colour_is_premultiplied)
+{
+    // A prefix SEI NAL unit holding alpha_channel_info() with alpha_channel_use_idc of 1, as Apple's encoder writes it.
+    Array<u8, 9> premultiplied { 0x4e, 0x01, 0xa5, 0x04, 0x10, 0x00, 0x7f, 0x90, 0x80 };
+    EXPECT(Media::Codecs::H265::alpha_type_of_nal_unit(premultiplied) == Gfx::AlphaType::Premultiplied);
+
+    auto straight = premultiplied;
+    straight[4] = 0x00; // alpha_channel_use_idc of 0
+    EXPECT(Media::Codecs::H265::alpha_type_of_nal_unit(straight) == Gfx::AlphaType::Unpremultiplied);
+
+    auto cancelled = premultiplied;
+    cancelled[4] = 0x90; // alpha_channel_cancel_flag
+    EXPECT(Media::Codecs::H265::alpha_type_of_nal_unit(cancelled) == Gfx::AlphaType::Unpremultiplied);
+
+    // A message that the NAL unit ends inside of says nothing.
+    Array<u8, 5> without_trailing_bits { 0x4e, 0x01, 0xa5, 0x01, 0x10 };
+    EXPECT(!Media::Codecs::H265::alpha_type_of_nal_unit(without_trailing_bits).has_value());
+    Array<u8, 6> with_trailing_bits { 0x4e, 0x01, 0xa5, 0x01, 0x10, 0x80 };
+    EXPECT(Media::Codecs::H265::alpha_type_of_nal_unit(with_trailing_bits) == Gfx::AlphaType::Premultiplied);
+
+    // Content light level information says nothing of alpha.
+    Array<u8, 9> other_message { 0x4e, 0x01, 0x90, 0x04, 0x03, 0xe8, 0x00, 0xc8, 0x80 };
+    EXPECT(!Media::Codecs::H265::alpha_type_of_nal_unit(other_message).has_value());
+    EXPECT(!Media::Codecs::H265::alpha_type_of_nal_unit(hevc_sequence_parameter_set).has_value());
 }
 
 TEST_CASE(h264_configuration_supplies_both_sequence_and_picture_sets)
@@ -1830,7 +1944,7 @@ TEST_CASE(av1_configuration_obus_give_the_content_light_levels_to_frames_without
         0x80, // trailing bits
     });
     // clang-format on
-    Media::Codecs::HighDynamicRangeMetadataTracker tracker { Media::CodecID::AV1, configuration };
+    Media::Codecs::VideoBitstreamMetadataTracker tracker { Media::CodecID::AV1, configuration };
 
     auto timestamp = AK::Duration::zero();
     Media::CodedFrame frame(Media::CodecID::AV1, timestamp, timestamp, AK::Duration::from_milliseconds(33), Media::FrameFlags::Keyframe, MUST(FixedArray<u8>::create(to_array<u8>({ 0x12, 0x00 }).span())));
@@ -2204,7 +2318,7 @@ static Media::CodedFrame h265_coded_frame(Vector<ReadonlyBytes> nal_units, i64 m
 
 TEST_CASE(h265_static_metadata_ends_with_its_coded_video_sequence)
 {
-    Media::Codecs::HighDynamicRangeMetadataTracker tracker { Media::CodecID::H265, {} };
+    Media::Codecs::VideoBitstreamMetadataTracker tracker { Media::CodecID::H265, {} };
     EXPECT(tracker.apply_coded_frame(h265_coded_frame({ h265_content_light_level_sei, h265_idr_slice }, 0)).content_light_level_information.has_value());
     EXPECT(tracker.apply_coded_frame(h265_coded_frame({ h265_trailing_slice }, 33)).content_light_level_information.has_value());
     EXPECT(!tracker.apply_coded_frame(h265_coded_frame({ h265_idr_slice }, 67)).content_light_level_information.has_value());
@@ -2212,7 +2326,7 @@ TEST_CASE(h265_static_metadata_ends_with_its_coded_video_sequence)
 
 TEST_CASE(h265_static_metadata_ends_at_an_end_of_sequence)
 {
-    Media::Codecs::HighDynamicRangeMetadataTracker tracker { Media::CodecID::H265, {} };
+    Media::Codecs::VideoBitstreamMetadataTracker tracker { Media::CodecID::H265, {} };
     EXPECT(tracker.apply_coded_frame(h265_coded_frame({ h265_content_light_level_sei, h265_idr_slice }, 0)).content_light_level_information.has_value());
     // A CRA picture alone may be in the middle of a coded video sequence.
     EXPECT(tracker.apply_coded_frame(h265_coded_frame({ h265_clean_random_access_slice }, 33)).content_light_level_information.has_value());
@@ -2220,9 +2334,23 @@ TEST_CASE(h265_static_metadata_ends_at_an_end_of_sequence)
     EXPECT(!tracker.apply_coded_frame(h265_coded_frame({ h265_clean_random_access_slice }, 100)).content_light_level_information.has_value());
 }
 
+TEST_CASE(h265_alpha_type_ends_with_its_coded_video_sequence)
+{
+    // clang-format off
+    constexpr auto premultiplied_alpha_sei = to_array<u8>({ 0x00, 0x00, 0x00, 0x09, 0x4e, 0x01, 0xa5, 0x04, 0x10, 0x00, 0x7f, 0x90, 0x80 });
+    // clang-format on
+    Media::Codecs::VideoBitstreamMetadataTracker tracker { Media::CodecID::H265, {} };
+    tracker.apply_coded_frame(h265_coded_frame({ premultiplied_alpha_sei, h265_idr_slice }, 0));
+    EXPECT(tracker.alpha_type() == Gfx::AlphaType::Premultiplied);
+    tracker.apply_coded_frame(h265_coded_frame({ h265_trailing_slice }, 33));
+    EXPECT(tracker.alpha_type() == Gfx::AlphaType::Premultiplied);
+    tracker.apply_coded_frame(h265_coded_frame({ h265_idr_slice }, 67));
+    EXPECT(tracker.alpha_type() == Gfx::AlphaType::Unpremultiplied);
+}
+
 TEST_CASE(h265_content_light_level_message_replaces_the_previous_one)
 {
-    Media::Codecs::HighDynamicRangeMetadataTracker tracker { Media::CodecID::H265, {} };
+    Media::Codecs::VideoBitstreamMetadataTracker tracker { Media::CodecID::H265, {} };
     tracker.apply_coded_frame(h265_coded_frame({ h265_content_light_level_sei, h265_idr_slice }, 0));
     auto const& metadata = tracker.apply_coded_frame(h265_coded_frame({ h265_unknown_peak_content_light_level_sei, h265_idr_slice }, 33));
     EXPECT(metadata.content_light_level_information.has_value());

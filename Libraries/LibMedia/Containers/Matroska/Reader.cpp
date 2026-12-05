@@ -563,6 +563,11 @@ static DecoderErrorOr<TrackEntry::VideoTrack> parse_video_track_information(Stre
         case COLOR_ENTRY_ID:
             video_track.color_format = TRY(parse_video_color_information(streamer));
             break;
+        case ALPHA_MODE_ID:
+            // https://www.rfc-editor.org/rfc/rfc9559#section-5.1.4.1.28.4
+            // 1: The BlockAdditional element with BlockAddID of "1" contains alpha channel data.
+            video_track.says_block_additions_hold_alpha = TRY(streamer.read_u64()) == 1;
+            break;
         default:
             TRY(streamer.read_unknown_element());
         }
@@ -1023,6 +1028,9 @@ DecoderErrorOr<Block> Reader::parse_simple_block(Streamer& streamer, AK::Duratio
 // https://www.matroska.org/technical/codec_specs.html#block-addition-mappings
 // An ITU-T T.35 message, which is how WebM carries HDR10+ for VP9.
 static constexpr u64 ITU_T_T35_BLOCK_ADD_ID = 4;
+// https://www.matroska.org/technical/codec_specs.html#codec-blockadditions
+// A BlockAddID of 1 means the data in the BlockAdditional element are tied to the codec.
+static constexpr u64 CODEC_DEFINED_BLOCK_ADD_ID = 1;
 
 static DecoderErrorOr<void> parse_block_additions(Streamer& streamer, Block& block)
 {
@@ -1034,8 +1042,9 @@ static DecoderErrorOr<void> parse_block_additions(Streamer& streamer, Block& blo
 
         // https://www.matroska.org/technical/elements.html
         // BlockAddID: default 1
-        u64 block_add_id = 1;
+        u64 block_add_id = CODEC_DEFINED_BLOCK_ADD_ID;
         Optional<FixedArray<u8>> block_additional;
+        Optional<Block::DataExtent> block_additional_extent;
         TRY(Reader::parse_master_element(streamer, "BlockMore"sv, [&](u64 block_more_element_id) -> DecoderErrorOr<ElementIterationDecision> {
             switch (block_more_element_id) {
             case BLOCK_ADD_ID_ID:
@@ -1043,6 +1052,7 @@ static DecoderErrorOr<void> parse_block_additions(Streamer& streamer, Block& blo
                 break;
             case BLOCK_ADDITIONAL_ID: {
                 auto size = TRY(streamer.read_variable_size_integer());
+                block_additional_extent = Block::DataExtent { streamer.position(), size };
                 // An addition too large to be HDR10+ is skipped rather than read, whatever its BlockAddID.
                 if (size > Codecs::HDR10_PLUS_MAXIMUM_T35_MESSAGE_SIZE) {
                     block_additional.clear();
@@ -1063,6 +1073,8 @@ static DecoderErrorOr<void> parse_block_additions(Streamer& streamer, Block& blo
             return ElementIterationDecision::Continue;
         }));
 
+        if (block_add_id == CODEC_DEFINED_BLOCK_ADD_ID && block_additional_extent.has_value())
+            block.set_alpha_extent(block_additional_extent);
         if (block_add_id == ITU_T_T35_BLOCK_ADD_ID && block_additional.has_value()) {
             if (auto luminance = Codecs::hdr10_plus_maximum_scene_luminance(block_additional->span()); luminance.has_value())
                 block.set_maximum_scene_luminance(luminance);
@@ -1076,13 +1088,23 @@ static DecoderErrorOr<void> parse_or_skip_block_additions(Streamer& streamer, Bl
 {
     auto additions_position = streamer.position();
     auto result = parse_block_additions(streamer, block);
-    if (!result.is_error() || result.error().category() == DecoderErrorCategory::EndOfStream)
+    if (!result.is_error() || first_is_one_of(result.error().category(), DecoderErrorCategory::EndOfStream, DecoderErrorCategory::Aborted))
         return result;
 
     // Malformed additions are skipped as an unrecognized element would be, rather than failing the block they accompany.
     block.set_maximum_scene_luminance({});
+    block.set_alpha_extent({});
     TRY(streamer.seek_to_position(additions_position));
     return streamer.read_unknown_element();
+}
+
+DecoderErrorOr<Optional<FixedArray<u8>>> Reader::read_alpha_of_block(Streamer& streamer, Block const& block)
+{
+    auto extent = block.alpha_extent();
+    if (!extent.has_value() || extent.value().size == 0)
+        return OptionalNone {};
+    TRY(streamer.seek_to_position(extent.value().position));
+    return TRY(streamer.read_raw_octets(extent.value().size));
 }
 
 DecoderErrorOr<Block> Reader::parse_block_group(Streamer& streamer, AK::Duration cluster_timestamp, u64 segment_timestamp_scale, TrackBlockContexts& contexts)

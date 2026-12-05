@@ -66,6 +66,8 @@ static Media::VideoFrameMetadata make_metadata()
             .content_light_level_information = {},
             .maximum_scene_luminance = {},
         },
+        .alpha_type = {},
+        .attached_alpha_bit_depth = {},
     };
 }
 
@@ -204,12 +206,41 @@ TEST_CASE(frame_layouts_beyond_the_size_limits_are_refused)
     EXPECT(Media::frame_plane_layout({ 23171, 23171 }, 8, subsampling).is_error());
 }
 
+TEST_CASE(received_frames_take_attached_alpha_only_as_their_metadata_describes_it)
+{
+    auto pool = make_pool();
+    auto color_slot = pool->try_acquire(resolved_frame_byte_count()).release_value();
+    auto alpha_slot = pool->try_acquire(resolved_frame_byte_count()).release_value();
+    auto color_pixels = [&] { return received_copy_of(color_slot.storage->pixel_buffer()); };
+    auto alpha_pixels = [&] { return Optional<Media::VideoFramePixels> { received_copy_of(alpha_slot.storage->pixel_buffer()) }; };
+
+    auto metadata = make_metadata();
+    metadata.alpha_type = Gfx::AlphaType::Unpremultiplied;
+    metadata.attached_alpha_bit_depth = RESOLVED_FRAME_BIT_DEPTH;
+    auto frame = MUST(Media::create_received_video_frame(metadata, color_pixels(), alpha_pixels(), 0, [] { }));
+    EXPECT(frame->attached_alpha().has_value());
+    EXPECT(frame->alpha_type() == Gfx::AlphaType::Unpremultiplied);
+    EXPECT(!frame->alpha_type_in_storage().has_value());
+    EXPECT(Media::VideoFrameMetadata::for_frame(*frame).attached_alpha_bit_depth == RESOLVED_FRAME_BIT_DEPTH);
+
+    // The pixels and the metadata have to agree that alpha is attached.
+    EXPECT(Media::create_received_video_frame(metadata, color_pixels(), {}, 0, [] { }).is_error());
+    EXPECT(Media::create_received_video_frame(make_metadata(), color_pixels(), alpha_pixels(), 0, [] { }).is_error());
+
+    // Attached alpha has to say how it relates to the colour, and be large enough for the frame.
+    auto without_alpha_type = metadata;
+    without_alpha_type.alpha_type = {};
+    EXPECT(Media::create_received_video_frame(without_alpha_type, color_pixels(), alpha_pixels(), 0, [] { }).is_error());
+    auto too_small = MUST(Core::AnonymousBuffer::create_with_size(16));
+    EXPECT(Media::create_received_video_frame(metadata, color_pixels(), Optional<Media::VideoFramePixels> { too_small }, 0, [] { }).is_error());
+}
+
 TEST_CASE(shed_storage_frees_all_but_held_slots)
 {
     auto pool = make_pool();
     auto held = pool->try_acquire(resolved_frame_byte_count());
     held->bytes.fill(0x42);
-    auto frame = MUST(Media::create_received_video_frame(make_metadata(), received_copy_of(held->storage->pixel_buffer()), 0, [] { }));
+    auto frame = MUST(Media::create_received_video_frame(make_metadata(), received_copy_of(held->storage->pixel_buffer()), {}, 0, [] { }));
 
     (void)pool->try_acquire(FRAME_BYTE_COUNT).release_value();
 
@@ -330,7 +361,7 @@ TEST_CASE(received_frames_read_their_buffer_and_release_it_once_dropped)
 
     bool released = false;
     {
-        auto frame = MUST(Media::create_received_video_frame(make_metadata(), received_copy_of(slot.storage->pixel_buffer()), 7, [&] { released = true; }));
+        auto frame = MUST(Media::create_received_video_frame(make_metadata(), received_copy_of(slot.storage->pixel_buffer()), {}, 7, [&] { released = true; }));
         EXPECT_NE(frame->yuv_data()->y_data().data(), static_cast<u8 const*>(slot.bytes.data()));
         EXPECT_EQ(frame->yuv_data()->y_data()[0], 0x33);
         EXPECT_EQ(frame->timestamp(), AK::Duration::from_milliseconds(40));
@@ -349,14 +380,14 @@ TEST_CASE(received_frames_must_fit_their_storage)
     auto release_count = 0u;
     auto oversized = make_metadata();
     oversized.bit_depth = 10;
-    EXPECT(Media::create_received_video_frame(oversized, received_copy_of(slot.storage->pixel_buffer()), 0, [&] { release_count++; }).is_error());
+    EXPECT(Media::create_received_video_frame(oversized, received_copy_of(slot.storage->pixel_buffer()), {}, 0, [&] { release_count++; }).is_error());
     EXPECT_EQ(release_count, 1u);
 
     auto too_small = MUST(Core::AnonymousBuffer::create_with_size(16));
-    EXPECT(Media::create_received_video_frame(make_metadata(), too_small, 0, [&] { release_count++; }).is_error());
+    EXPECT(Media::create_received_video_frame(make_metadata(), too_small, {}, 0, [&] { release_count++; }).is_error());
     EXPECT_EQ(release_count, 2u);
 
-    EXPECT(Media::create_received_video_frame(make_metadata(), Core::AnonymousBuffer {}, 0, [&] { release_count++; }).is_error());
+    EXPECT(Media::create_received_video_frame(make_metadata(), Core::AnonymousBuffer {}, {}, 0, [&] { release_count++; }).is_error());
     EXPECT_EQ(release_count, 3u);
 }
 
@@ -367,7 +398,7 @@ TEST_CASE(received_frames_must_be_ones_a_decoder_could_produce)
     auto pool = make_pool();
     auto slot = pool->try_acquire(MUST(Media::frame_plane_layout(RESOLVED_FRAME_SIZE, 12, Media::Subsampling::yuv444())).total_byte_count).release_value();
     auto receive = [&](Media::VideoFrameMetadata const& metadata) {
-        return Media::create_received_video_frame(metadata, received_copy_of(slot.storage->pixel_buffer()), 0, [] { });
+        return Media::create_received_video_frame(metadata, received_copy_of(slot.storage->pixel_buffer()), {}, 0, [] { });
     };
     EXPECT(!receive(make_metadata()).is_error());
 
@@ -402,7 +433,7 @@ TEST_CASE(frames_keep_an_identity_matrix_only_without_subsampling)
     Media::ColorMetadata color_metadata;
     color_metadata.cicp.set_matrix_coefficients(Media::MatrixCoefficients::Identity);
     auto make_frame = [&](Media::Subsampling subsampling) {
-        return make_ref_counted<Media::VideoFrame>(AK::Duration::zero(), AK::Duration::zero(), RESOLVED_FRAME_SIZE.to_type<u32>(), 8, subsampling, color_metadata, slot.storage);
+        return make_ref_counted<Media::VideoFrame>(AK::Duration::zero(), AK::Duration::zero(), RESOLVED_FRAME_SIZE.to_type<u32>(), 8, subsampling, color_metadata, slot.storage, Optional<Gfx::AlphaType> {});
     };
     EXPECT_EQ(make_frame(Media::Subsampling::yuv444())->cicp().matrix_coefficients(), Media::MatrixCoefficients::Identity);
     EXPECT_EQ(make_frame(Media::Subsampling::yuv420())->cicp().matrix_coefficients(), Media::MatrixCoefficients::Unspecified);
@@ -527,14 +558,14 @@ TEST_CASE(received_surface_frames_read_their_surface)
     auto metadata = make_metadata();
     metadata.size = { 16, 16 };
 
-    auto frame = MUST(Media::create_received_video_frame(metadata, surface, 0, [] { }));
+    auto frame = MUST(Media::create_received_video_frame(metadata, surface, {}, 0, [] { }));
     EXPECT_EQ(frame->surface()->id(), surface->id());
     // The planes of a surface-backed frame are in the surface, so no view into a buffer is offered.
     EXPECT(!frame->yuv_data().has_value());
 
     auto larger_than_the_surface = metadata;
     larger_than_the_surface.size = { 32, 16 };
-    EXPECT(Media::create_received_video_frame(larger_than_the_surface, surface, 0, [] { }).is_error());
+    EXPECT(Media::create_received_video_frame(larger_than_the_surface, surface, {}, 0, [] { }).is_error());
 }
 
 TEST_CASE(surface_budget_reports_each_released_surface)

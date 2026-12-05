@@ -5,6 +5,7 @@
  */
 
 #include <AK/HashTable.h>
+#include <LibGfx/Bitmap.h>
 #include <LibMedia/DemuxerRegistry.h>
 #include <LibMediaCodecs/CodecParameters.h>
 #include <LibMediaCodecs/Codecs/AV1.h>
@@ -605,4 +606,49 @@ TEST_CASE(a_four_two_two_stream_keeps_its_chroma_rows)
     EXPECT_NE(frame->surface(), nullptr);
     EXPECT_EQ(frame->subsampling(), Media::Subsampling::yuv422());
     EXPECT_EQ(frame->size(), Gfx::Size<u32>(64, 64));
+}
+
+TEST_CASE(an_alpha_layer_is_decoded_into_a_plane_of_the_surface)
+{
+    auto decoding = open_decoding("./hevc_alpha_ramp_premultiplied.mp4"sv, Media::CodecID::H265);
+
+    auto frame_result = decoding.next_frame();
+    if (frame_result.is_error()) {
+        EXPECT(decoding_is_unavailable(frame_result.error()));
+        return;
+    }
+    auto frame = frame_result.release_value();
+    EXPECT_NE(frame->surface(), nullptr);
+    if (frame->surface() != nullptr)
+        EXPECT(frame->surface()->has_alpha());
+    EXPECT(frame->alpha_type() == Gfx::AlphaType::Premultiplied);
+
+    // The clip is the colour (200, 100, 50) under alpha that rises with each column, already multiplied by it.
+    auto bitmap = MUST(frame->to_bitmap());
+    auto const* pixel = bitmap->scanline_u8(32) + (128 * 4);
+    EXPECT(abs(pixel[0] - 100) <= 6);
+    EXPECT(abs(pixel[1] - 50) <= 6);
+    EXPECT(abs(pixel[2] - 25) <= 6);
+    EXPECT(abs(pixel[3] - 128) <= 6);
+}
+
+// The configuration says how the alpha relates to the colour, and the frames after a seek do not say it again.
+TEST_CASE(frames_decoded_after_a_flush_keep_the_alpha_type_of_the_configuration)
+{
+    auto decoding = open_decoding("./hevc_alpha_ramp_premultiplied.mp4"sv, Media::CodecID::H265);
+
+    auto first_sample = MUST(decoding.demuxer->get_next_sample_for_track(decoding.track));
+    auto receive_result = decoding.decoder->receive_coded_data(first_sample, Media::DecodeIntent::Output);
+    if (receive_result.is_error()) {
+        EXPECT(decoding_is_unavailable(receive_result.error()));
+        return;
+    }
+    decoding.decoder->flush();
+
+    // The frame goes in again as a seek back to it would send it, without the configuration it first came with.
+    Media::CodedFrame resubmitted_sample { first_sample.codec_id(), first_sample.presentation_timestamp(), first_sample.decode_timestamp(), first_sample.duration(), first_sample.flags(), MUST(FixedArray<u8>::create(first_sample.data())) };
+    MUST(decoding.decoder->receive_coded_data(resubmitted_sample, Media::DecodeIntent::Output));
+    decoding.decoder->signal_end_of_stream();
+    auto frame = MUST(decoding.decoder->take_next_output(decoding.track.video_data().color_metadata));
+    EXPECT(frame->alpha_type() == Gfx::AlphaType::Premultiplied);
 }

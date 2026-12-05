@@ -9,7 +9,7 @@
 #include <AK/HashMap.h>
 #include <AK/Optional.h>
 #include <AK/Time.h>
-#include <LibMediaCodecs/Codecs/HighDynamicRangeMetadataTracker.h>
+#include <LibMediaCodecs/Codecs/VideoBitstreamMetadataTracker.h>
 #include <LibMediaCodecs/DecoderError.h>
 #include <LibMediaCodecs/Export.h>
 #include <LibMediaCodecs/Forward.h>
@@ -26,10 +26,11 @@ public:
         AK::Duration duration;
         DecodeIntent intent;
         ColorMetadata high_dynamic_range_metadata;
+        Gfx::AlphaType alpha_type { Gfx::AlphaType::Unpremultiplied };
     };
 
     VideoFramesAwaitingOutput(CodecID codec_id, ReadonlyBytes configuration)
-        : m_high_dynamic_range_metadata_tracker(codec_id, configuration)
+        : m_bitstream_metadata_tracker(codec_id, configuration)
     {
     }
 
@@ -39,11 +40,11 @@ public:
     void flush()
     {
         m_frames.clear();
-        m_high_dynamic_range_metadata_tracker.forget_stream();
+        m_bitstream_metadata_tracker.forget_stream();
     }
 
 private:
-    Codecs::HighDynamicRangeMetadataTracker m_high_dynamic_range_metadata_tracker;
+    Codecs::VideoBitstreamMetadataTracker m_bitstream_metadata_tracker;
     u64 m_next_key { 0 };
     HashMap<u64, Frame> m_frames;
 };

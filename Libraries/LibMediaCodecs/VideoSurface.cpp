@@ -38,11 +38,20 @@ Gfx::IntSize VideoSurface::size() const
 Subsampling VideoSurface::subsampling() const
 {
 #if defined(AK_OS_MACOS)
-    if (auto format = Gfx::biplanar_pixel_format(m_io_surface.pixel_format()); format.has_value())
+    if (auto format = Gfx::video_surface_pixel_format(m_io_surface.pixel_format()); format.has_value())
         return format->subsampling;
 #endif
     // Every other surface a decoder hands out is NV12 or P010.
     return Subsampling::yuv420();
+}
+
+bool VideoSurface::has_alpha() const
+{
+#if defined(AK_OS_MACOS)
+    if (auto format = Gfx::video_surface_pixel_format(m_io_surface.pixel_format()); format.has_value())
+        return format->has_alpha;
+#endif
+    return false;
 }
 
 String VideoSurface::describe_format() const
@@ -67,10 +76,19 @@ String VideoSurface::describe_format() const
 #endif
 }
 
-ErrorOr<NonnullRefPtr<Gfx::Bitmap>> VideoSurface::read_back_bitmap([[maybe_unused]] CodingIndependentCodePoints const& cicp) const
+ErrorOr<NonnullRefPtr<Gfx::Bitmap>> VideoSurface::read_back_bitmap([[maybe_unused]] CodingIndependentCodePoints const& cicp, [[maybe_unused]] Optional<Gfx::AlphaType> alpha_type) const
 {
 #ifdef AK_OS_MACOS
-    return Gfx::bitmap_from_video_surface(m_io_surface, cicp);
+    return Gfx::bitmap_from_video_surface(m_io_surface, cicp, alpha_type);
+#else
+    return Error::from_string_literal("This process cannot read the video surface's pixels back");
+#endif
+}
+
+ErrorOr<void> VideoSurface::apply_luma_as_alpha([[maybe_unused]] Gfx::Bitmap& bitmap, [[maybe_unused]] Gfx::AlphaType alpha_type) const
+{
+#ifdef AK_OS_MACOS
+    return Gfx::apply_luma_of_video_surface_as_alpha(m_io_surface, bitmap, alpha_type);
 #else
     return Error::from_string_literal("This process cannot read the video surface's pixels back");
 #endif
@@ -87,7 +105,7 @@ ErrorOr<NonnullRefPtr<VideoSurface>> VideoSurface::create(Core::IOSurfaceHandle 
 ErrorOr<NonnullRefPtr<VideoSurface>> VideoSurface::create_from_mach_port(Core::MachPort const& port)
 {
     auto io_surface = TRY(Core::IOSurfaceHandle::from_mach_port(port));
-    TRY(Gfx::validate_biplanar_video_surface(io_surface));
+    TRY(Gfx::validate_video_surface(io_surface));
     return create(move(io_surface));
 }
 

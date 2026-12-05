@@ -31,6 +31,7 @@ public:
         u32 seek_id { 0 };
         VideoFrameMetadata metadata;
         VideoFramePixels pixels;
+        Optional<VideoFramePixels> attached_alpha_pixels;
     };
 
     struct Delegates {

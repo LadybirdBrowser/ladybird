@@ -46,11 +46,7 @@ Media::DecoderErrorOr<NonnullOwnPtr<Media::VideoDecoder>> create_media_foundatio
 {
     if (!create_process_device())
         return Media::DecoderError::with_description(Media::DecoderErrorCategory::NotImplemented, "No Direct3D 12 device can decode video"sv);
-    auto decoder = TRY(Media::WindowsMediaFoundation::WindowsMediaFoundationVideoDecoder::try_create(codec_id, codec_initialization_data));
-    // A transform that cannot decode into textures decodes in software instead.
-    if (decoder->name() != "Media Foundation (Direct3D 12)"sv)
-        return Media::DecoderError::with_description(Media::DecoderErrorCategory::NotImplemented, "Media Foundation cannot decode the stream into textures"sv);
-    return NonnullOwnPtr<Media::VideoDecoder> { move(decoder) };
+    return NonnullOwnPtr<Media::VideoDecoder> { TRY(Media::WindowsMediaFoundation::WindowsMediaFoundationVideoDecoder::try_create(codec_id, codec_initialization_data, Media::WindowsMediaFoundation::WindowsMediaFoundationVideoDecoder::Mode::Direct3D12)) };
 }
 
 }
@@ -63,6 +59,16 @@ TEST_CASE(vp9_frames_are_shared)
 TEST_CASE(av1_frames_are_shared)
 {
     expect_every_frame_exported("D3D12VA"sv, "./av1_in_webm.webm"sv, Media::CodecID::AV1, create_d3d12va_decoder, 8, DXGI_FORMAT_NV12);
+}
+
+TEST_CASE(vp9_frames_of_odd_size_are_shared)
+{
+    expect_every_frame_exported("D3D12VA"sv, "./vp9_odd_size.webm"sv, Media::CodecID::VP9, create_d3d12va_decoder, 8, DXGI_FORMAT_NV12);
+}
+
+TEST_CASE(av1_frames_of_odd_size_are_shared)
+{
+    expect_every_frame_exported("D3D12VA"sv, "./av1_odd_size.webm"sv, Media::CodecID::AV1, create_d3d12va_decoder, 8, DXGI_FORMAT_NV12);
 }
 
 TEST_CASE(h264_frames_are_shared)

@@ -231,6 +231,93 @@ ColorMetadata H265::high_dynamic_range_metadata_of_nal_unit(ReadonlyBytes nal_un
     return {};
 }
 
+// ITU-T H.265 (07/2024), 7.3.2.1: vps_max_layers_minus1 is the six bits after the two flags that follow the set's ID,
+// which puts it across the first two bytes of the payload. 7.4.2.2: nuh_temporal_id_plus1 is never 0, so neither
+// byte can need an emulation prevention byte.
+static constexpr size_t VIDEO_PARAMETER_SET_LAYER_COUNT_OFFSET = NAL_UNIT_HEADER_SIZE;
+static constexpr u8 LAYER_COUNT_MASK_IN_FIRST_BYTE = 0x03;
+static constexpr u8 LAYER_COUNT_MASK_IN_SECOND_BYTE = 0xf0;
+
+bool H265::video_parameter_set_declares_enhancement_layers(ReadonlyBytes nal_unit)
+{
+    auto header = parse_nal_unit_header(nal_unit);
+    if (!header.has_value() || header.value().nal_unit_type != VIDEO_PARAMETER_SET_NAL_UNIT_TYPE)
+        return false;
+    if (nal_unit.size() < VIDEO_PARAMETER_SET_LAYER_COUNT_OFFSET + 2)
+        return false;
+    auto first_byte = nal_unit[VIDEO_PARAMETER_SET_LAYER_COUNT_OFFSET];
+    auto second_byte = nal_unit[VIDEO_PARAMETER_SET_LAYER_COUNT_OFFSET + 1];
+    return (first_byte & LAYER_COUNT_MASK_IN_FIRST_BYTE) != 0 || (second_byte & LAYER_COUNT_MASK_IN_SECOND_BYTE) != 0;
+}
+
+void H265::restrict_video_parameter_set_to_base_layer(Bytes nal_unit)
+{
+    if (!video_parameter_set_declares_enhancement_layers(nal_unit))
+        return;
+    nal_unit[VIDEO_PARAMETER_SET_LAYER_COUNT_OFFSET] &= static_cast<u8>(~LAYER_COUNT_MASK_IN_FIRST_BYTE);
+    nal_unit[VIDEO_PARAMETER_SET_LAYER_COUNT_OFFSET + 1] &= static_cast<u8>(~LAYER_COUNT_MASK_IN_SECOND_BYTE);
+}
+
+Optional<ByteBuffer> H265::BaseLayerRestriction::restricted_configuration(ReadonlyBytes configuration_record)
+{
+    auto sets = parse_parameter_sets_from_configuration_record(configuration_record);
+    if (!sets.has_value())
+        return {};
+    m_nal_unit_length_size = sets.value().nal_unit_length_size;
+    if (!any_of(sets.value().video, video_parameter_set_declares_enhancement_layers))
+        return {};
+    auto restricted_record = MUST(ByteBuffer::copy(configuration_record));
+    for (auto nal_unit : sets.value().video) {
+        auto offset = static_cast<size_t>(nal_unit.data() - configuration_record.data());
+        restrict_video_parameter_set_to_base_layer(restricted_record.bytes().slice(offset, nal_unit.size()));
+    }
+    return restricted_record;
+}
+
+static Optional<ByteBuffer> restricted_frame_data(ReadonlyBytes frame_data, u8 nal_unit_length_size)
+{
+    Optional<ByteBuffer> restricted_data;
+    NALUnitIterator iterator { frame_data, nal_unit_length_size };
+    for (auto nal_unit = iterator.next(); nal_unit.has_value(); nal_unit = iterator.next()) {
+        if (!H265::video_parameter_set_declares_enhancement_layers(nal_unit.value()))
+            continue;
+        if (!restricted_data.has_value())
+            restricted_data = MUST(ByteBuffer::copy(frame_data));
+        auto offset = static_cast<size_t>(nal_unit.value().data() - frame_data.data());
+        H265::restrict_video_parameter_set_to_base_layer(restricted_data.value().bytes().slice(offset, nal_unit.value().size()));
+    }
+    return restricted_data;
+}
+
+Optional<CodedFrame> H265::BaseLayerRestriction::restricted_frame(CodedFrame const& frame)
+{
+    auto configuration = frame.new_codec_configuration();
+    Optional<ByteBuffer> restricted_configuration;
+    if (configuration.has_value())
+        restricted_configuration = this->restricted_configuration(configuration.value());
+    auto restricted_data = restricted_frame_data(frame.data(), m_nal_unit_length_size);
+    if (!restricted_configuration.has_value() && !restricted_data.has_value())
+        return {};
+
+    auto data = frame.data();
+    if (restricted_data.has_value())
+        data = restricted_data.value().bytes();
+    if (restricted_configuration.has_value())
+        configuration = restricted_configuration.value().bytes();
+    Optional<FixedArray<u8>> new_codec_configuration;
+    if (configuration.has_value())
+        new_codec_configuration = MUST(FixedArray<u8>::create(configuration.value()));
+    return frame.with_data(MUST(FixedArray<u8>::create(data)), move(new_codec_configuration));
+}
+
+Optional<Gfx::AlphaType> H265::alpha_type_of_nal_unit(ReadonlyBytes nal_unit)
+{
+    auto header = parse_nal_unit_header(nal_unit);
+    if (!header.has_value() || header.value().nal_unit_type != PREFIX_SUPPLEMENTAL_ENHANCEMENT_INFORMATION_NAL_UNIT_TYPE)
+        return {};
+    return alpha_type_of_sei_payload(nal_unit.slice(NAL_UNIT_HEADER_SIZE));
+}
+
 // ITU-T H.265 (07/2024), 7.3.3: the spec notes that the constraint flag branches do not affect the structure's
 // width, so reaching what follows the general part only takes counting bits.
 static void skip_sub_layer_profile_tier_levels(RBSPBitReader& reader, u8 max_sub_layers_minus1)
@@ -620,9 +707,30 @@ ErrorOr<bool> H265::ParameterSetStore::apply_nal_unit(ReadonlyBytes nal_unit)
     auto header = parse_nal_unit_header(nal_unit);
     if (!header.has_value())
         return Error::from_string_literal("Invalid H.265 NAL unit header");
-    // An enhancement layer's sets describe a stream this decoder is not configured for.
-    if (header->nuh_layer_id != 0)
-        return false;
+    if (header.value().nuh_layer_id != 0) {
+        Optional<u8> id;
+        if (header.value().nal_unit_type == SEQUENCE_PARAMETER_SET_NAL_UNIT_TYPE) {
+            if (auto parameters = parse_sequence_parameter_set(nal_unit); parameters.has_value())
+                id = parameters.value().sps_seq_parameter_set_id;
+        } else if (header.value().nal_unit_type == PICTURE_PARAMETER_SET_NAL_UNIT_TYPE) {
+            if (auto parameters = parse_picture_parameter_set(nal_unit); parameters.has_value())
+                id = parameters.value().pps_pic_parameter_set_id;
+        }
+        if (!id.has_value())
+            return false;
+
+        for (auto& set : m_enhancement_layer) {
+            if (set.nal_unit_type != header.value().nal_unit_type || set.nuh_layer_id != header.value().nuh_layer_id || set.id != id.value())
+                continue;
+            if (set.nal_unit.bytes() == nal_unit)
+                return false;
+            set.nal_unit = TRY(ByteBuffer::copy(nal_unit));
+            return true;
+        }
+        auto bytes = TRY(ByteBuffer::copy(nal_unit));
+        TRY(m_enhancement_layer.try_append({ header.value().nal_unit_type, header.value().nuh_layer_id, id.value(), move(bytes) }));
+        return true;
+    }
 
     // ITU-T H.265 (07/2024), 7.4.2.4.1: Replace only the matching ID; retain other definitions.
     // Append new IDs without removing or reordering entries, so indices survive vector growth.
@@ -708,8 +816,17 @@ Optional<H265::ParameterSets> H265::parse_parameter_sets_from_configuration_reco
                 return parameter_sets;
 
             auto header = parse_nal_unit_header(*nal_unit);
-            if (!header.has_value() || header->nuh_layer_id != 0)
+            if (!header.has_value())
                 continue;
+            if (header.value().nal_unit_type == PREFIX_SUPPLEMENTAL_ENHANCEMENT_INFORMATION_NAL_UNIT_TYPE) {
+                parameter_sets.supplemental_enhancement_information.append(nal_unit.value());
+                continue;
+            }
+            if (header.value().nuh_layer_id != 0) {
+                if (header.value().nal_unit_type == SEQUENCE_PARAMETER_SET_NAL_UNIT_TYPE || header.value().nal_unit_type == PICTURE_PARAMETER_SET_NAL_UNIT_TYPE)
+                    parameter_sets.enhancement_layer.append(nal_unit.value());
+                continue;
+            }
             switch (header->nal_unit_type) {
             case VIDEO_PARAMETER_SET_NAL_UNIT_TYPE:
                 parameter_sets.video.append(*nal_unit);

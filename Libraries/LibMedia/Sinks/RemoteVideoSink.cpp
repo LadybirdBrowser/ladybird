@@ -400,6 +400,7 @@ void RemoteVideoSink::ThreadData::lend_frame(NonnullRefPtr<VideoFrame> const& fr
         .seek_id = seek_id,
         .metadata = VideoFrameMetadata::for_frame(*frame),
         .pixels = frame->storage()->pixels(),
+        .attached_alpha_pixels = frame->attached_alpha().map([](auto const& attached_alpha) { return attached_alpha.storage->pixels(); }),
     });
 }
 

@@ -49,16 +49,18 @@ ErrorOr<YUVData::PlaneSizes> YUVData::plane_sizes(IntSize size, u8 bit_depth, Me
     };
 }
 
-ErrorOr<YUVData> YUVData::create(IntSize size, u8 bit_depth, Media::Subsampling subsampling, Media::CodingIndependentCodePoints cicp, Bytes y_data, Bytes u_data, Bytes v_data)
+ErrorOr<YUVData> YUVData::create(IntSize size, u8 bit_depth, Media::Subsampling subsampling, Media::CodingIndependentCodePoints cicp, Bytes y_data, Bytes u_data, Bytes v_data, Optional<AlphaPlane> alpha_plane)
 {
     auto sizes = TRY(plane_sizes(size, bit_depth, subsampling));
     if (y_data.size() != sizes.y || u_data.size() != sizes.u || v_data.size() != sizes.v)
         return Error::from_string_literal("YUVData plane data size mismatch");
+    if (alpha_plane.has_value() && alpha_plane->data.size() != sizes.y)
+        return Error::from_string_literal("YUVData alpha plane data size mismatch");
 
-    return YUVData { size, bit_depth, subsampling, cicp, y_data, u_data, v_data };
+    return YUVData { size, bit_depth, subsampling, cicp, y_data, u_data, v_data, alpha_plane };
 }
 
-YUVData::YUVData(IntSize size, u8 bit_depth, Media::Subsampling subsampling, Media::CodingIndependentCodePoints cicp, Bytes y_data, Bytes u_data, Bytes v_data)
+YUVData::YUVData(IntSize size, u8 bit_depth, Media::Subsampling subsampling, Media::CodingIndependentCodePoints cicp, Bytes y_data, Bytes u_data, Bytes v_data, Optional<AlphaPlane> alpha_plane)
     : m_size(size)
     , m_bit_depth(bit_depth)
     , m_subsampling(subsampling)
@@ -66,6 +68,7 @@ YUVData::YUVData(IntSize size, u8 bit_depth, Media::Subsampling subsampling, Med
     , m_y_data(y_data)
     , m_u_data(u_data)
     , m_v_data(v_data)
+    , m_alpha_plane(alpha_plane)
 {
 }
 
@@ -129,6 +132,46 @@ static void rgb_components_to_bitmap(Bitmap& bitmap, u8 bit_depth, u8 padding_bi
     }
 }
 
+template<typename Sample>
+static void apply_alpha_plane(Bitmap& bitmap, u8 bit_depth, u8 padding_bit_count, u8 const* first_sample, size_t row_stride, AlphaType type)
+{
+    auto bits_beyond_eight = max(bit_depth, 8) - 8;
+    auto size = bitmap.size();
+    for (int row = 0; row < size.height(); row++) {
+        auto* pixels = bitmap.scanline_u8(row);
+        auto const* samples = reinterpret_cast<Sample const*>(first_sample + (static_cast<size_t>(row) * row_stride));
+        for (int column = 0; column < size.width(); column++) {
+            auto* pixel = pixels + (column * 4);
+            u32 alpha = (samples[column] >> padding_bit_count) >> bits_beyond_eight;
+            for (size_t channel = 0; channel < 3; channel++) {
+                if (type == AlphaType::Unpremultiplied)
+                    pixel[channel] = static_cast<u8>(((pixel[channel] * alpha) + 127) / 255);
+                else
+                    pixel[channel] = static_cast<u8>(min<u32>(pixel[channel], alpha));
+            }
+            pixel[3] = static_cast<u8>(alpha);
+        }
+    }
+}
+
+ErrorOr<void> apply_alpha_plane_to_bitmap(Bitmap& bitmap, ReadonlyBytes plane, size_t stride, u8 bit_depth, u8 padding_bit_count, AlphaType type)
+{
+    if (bitmap.format() != BitmapFormat::RGBA8888 || bitmap.size().is_empty())
+        return Error::from_string_literal("Alpha can only be applied to an RGBA bitmap");
+    size_t bytes_per_sample = bit_depth > 8 ? 2 : 1;
+    auto row_byte_count = static_cast<size_t>(bitmap.width()) * bytes_per_sample;
+    Checked<size_t> required_size = stride;
+    required_size *= static_cast<size_t>(bitmap.height());
+    if (stride < row_byte_count || required_size.has_overflow() || plane.size() < required_size.value())
+        return Error::from_string_literal("Alpha plane is smaller than the bitmap requires");
+
+    if (bytes_per_sample == 1)
+        apply_alpha_plane<u8>(bitmap, bit_depth, 0, plane.data(), stride, type);
+    else
+        apply_alpha_plane<u16>(bitmap, bit_depth, padding_bit_count, plane.data(), stride, type);
+    return {};
+}
+
 ErrorOr<NonnullRefPtr<Bitmap>> YUVData::to_bitmap() const
 {
     VERIFY(m_bit_depth <= 12);
@@ -139,6 +182,15 @@ ErrorOr<NonnullRefPtr<Bitmap>> YUVData::to_bitmap() const
 
     auto width = static_cast<u32>(m_size.width());
     auto height = static_cast<u32>(m_size.height());
+
+    auto apply_alpha = [&] {
+        if (!m_alpha_plane.has_value())
+            return;
+        if (m_bit_depth <= 8)
+            apply_alpha_plane<u8>(*bitmap, m_bit_depth, 0, m_alpha_plane->data.data(), width, m_alpha_plane->type);
+        else
+            apply_alpha_plane<u16>(*bitmap, m_bit_depth, 0, m_alpha_plane->data.data(), width * sizeof(u16), m_alpha_plane->type);
+    };
 
     if (m_cicp.matrix_coefficients() == Media::MatrixCoefficients::Identity) {
         if (m_subsampling.x() || m_subsampling.y())
@@ -158,6 +210,7 @@ ErrorOr<NonnullRefPtr<Bitmap>> YUVData::to_bitmap() const
             rgb_components_to_bitmap<u16>(*bitmap, m_bit_depth, 0, m_cicp.video_full_range_flag(), green, blue, red);
         }
 
+        apply_alpha();
         return bitmap;
     }
 
@@ -195,10 +248,11 @@ ErrorOr<NonnullRefPtr<Bitmap>> YUVData::to_bitmap() const
     if (!success)
         return Error::from_string_literal("YUV-to-RGB conversion failed");
 
+    apply_alpha();
     return bitmap;
 }
 
-ErrorOr<NonnullRefPtr<Bitmap>> biplanar_yuv_to_bitmap(IntSize size, u8 bit_depth, Media::Subsampling subsampling, Media::CodingIndependentCodePoints cicp, BiplanarYUVPlane luma, BiplanarYUVPlane chroma)
+ErrorOr<NonnullRefPtr<Bitmap>> biplanar_yuv_to_bitmap(IntSize size, u8 bit_depth, Media::Subsampling subsampling, Media::CodingIndependentCodePoints cicp, BiplanarYUVPlane luma, BiplanarYUVPlane chroma, Optional<BiplanarYUVAlphaPlane> alpha)
 {
     auto is_rgb = cicp.matrix_coefficients() == Media::MatrixCoefficients::Identity;
     if (is_rgb && subsampling != Media::Subsampling::yuv444())
@@ -219,6 +273,8 @@ ErrorOr<NonnullRefPtr<Bitmap>> biplanar_yuv_to_bitmap(IntSize size, u8 bit_depth
     auto chroma_height = chroma_size.height();
     if (!plane_covers_rows(luma, size.width() * bytes_per_sample, size.height()) || !plane_covers_rows(chroma, chroma_width * 2 * bytes_per_sample, chroma_height))
         return Error::from_string_literal("Bi-planar YUV planes are smaller than their size requires");
+    if (alpha.has_value() && !plane_covers_rows(alpha->plane, size.width() * bytes_per_sample, size.height()))
+        return Error::from_string_literal("Bi-planar YUV alpha plane is smaller than its size requires");
 
     auto bitmap = TRY(Bitmap::create(BitmapFormat::RGBA8888, AlphaType::Premultiplied, size));
     auto* destination = reinterpret_cast<u8*>(bitmap->scanline(0));
@@ -226,6 +282,15 @@ ErrorOr<NonnullRefPtr<Bitmap>> biplanar_yuv_to_bitmap(IntSize size, u8 bit_depth
 
     auto width = static_cast<u32>(size.width());
     auto height = static_cast<u32>(size.height());
+
+    auto apply_alpha = [&] {
+        if (!alpha.has_value())
+            return;
+        if (bytes_per_sample == 1)
+            apply_alpha_plane<u8>(*bitmap, bit_depth, 0, alpha->plane.data.data(), alpha->plane.stride, alpha->type);
+        else
+            apply_alpha_plane<u16>(*bitmap, bit_depth, 16 - bit_depth, alpha->plane.data.data(), alpha->plane.stride, alpha->type);
+    };
 
     if (is_rgb) {
         // The luma plane holds green, and the chroma plane holds blue and red in that order.
@@ -236,6 +301,7 @@ ErrorOr<NonnullRefPtr<Bitmap>> biplanar_yuv_to_bitmap(IntSize size, u8 bit_depth
             rgb_components_to_bitmap<u8>(*bitmap, bit_depth, 0, cicp.video_full_range_flag(), green, blue, red);
         else
             rgb_components_to_bitmap<u16>(*bitmap, bit_depth, 16 - bit_depth, cicp.video_full_range_flag(), green, blue, red);
+        apply_alpha();
         return bitmap;
     }
 
@@ -265,6 +331,7 @@ ErrorOr<NonnullRefPtr<Bitmap>> biplanar_yuv_to_bitmap(IntSize size, u8 bit_depth
     if (!success)
         return Error::from_string_literal("YUV-to-RGB conversion failed");
 
+    apply_alpha();
     return bitmap;
 }
 

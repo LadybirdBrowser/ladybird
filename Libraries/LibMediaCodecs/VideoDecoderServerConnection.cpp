@@ -45,9 +45,9 @@ public:
     };
     using Command = Variant<Submission, EndOfStream, Flush, ReplaceRing>;
 
-    static ErrorOr<NonnullRefPtr<DecoderSession>> create(ThreadSafeWeakRef<VideoDecoderServerConnection> connection, Core::EventLoop& connection_event_loop, ReadonlySpan<VideoDecoderRegistration> hosted_decoders, u64 decoder_id, u32 generation, ParsedCodec codec, u32 first_hosted_decoder_index, ByteBuffer codec_initialization_data)
+    static ErrorOr<NonnullRefPtr<DecoderSession>> create(ThreadSafeWeakRef<VideoDecoderServerConnection> connection, Core::EventLoop& connection_event_loop, ReadonlySpan<VideoDecoderRegistration> hosted_decoders, u64 decoder_id, u32 generation, ParsedCodec codec, u32 first_hosted_decoder_index, DecoderSearch decoder_search, ByteBuffer codec_initialization_data)
     {
-        auto session = TRY(adopt_nonnull_ref_or_enomem(new (nothrow) DecoderSession(move(connection), connection_event_loop, hosted_decoders, decoder_id, generation, move(codec), first_hosted_decoder_index, move(codec_initialization_data))));
+        auto session = TRY(adopt_nonnull_ref_or_enomem(new (nothrow) DecoderSession(move(connection), connection_event_loop, hosted_decoders, decoder_id, generation, move(codec), first_hosted_decoder_index, decoder_search, move(codec_initialization_data))));
         session->m_thread = TRY(Threading::Thread::try_create("Video Decoder"sv, [session]() -> intptr_t {
             session->run();
             return 0;
@@ -96,13 +96,14 @@ private:
         bool decode_completed { false };
     };
 
-    DecoderSession(ThreadSafeWeakRef<VideoDecoderServerConnection> connection, Core::EventLoop& connection_event_loop, ReadonlySpan<VideoDecoderRegistration> hosted_decoders, u64 decoder_id, u32 generation, ParsedCodec codec, u32 first_hosted_decoder_index, ByteBuffer codec_initialization_data)
+    DecoderSession(ThreadSafeWeakRef<VideoDecoderServerConnection> connection, Core::EventLoop& connection_event_loop, ReadonlySpan<VideoDecoderRegistration> hosted_decoders, u64 decoder_id, u32 generation, ParsedCodec codec, u32 first_hosted_decoder_index, DecoderSearch decoder_search, ByteBuffer codec_initialization_data)
         : m_connection(move(connection))
         , m_connection_event_loop(connection_event_loop)
         , m_hosted_decoders(hosted_decoders)
         , m_decoder_id(decoder_id)
         , m_codec(move(codec))
         , m_first_hosted_decoder_index(first_hosted_decoder_index)
+        , m_decoder_search(decoder_search)
         , m_codec_initialization_data(move(codec_initialization_data))
         , m_newest_requested_generation(generation)
         , m_generation(generation)
@@ -142,7 +143,7 @@ private:
 
     void create_decoder()
     {
-        auto decoder_or_error = create_first_video_decoder_in_set(m_hosted_decoders, m_codec, m_codec_initialization_data, m_first_hosted_decoder_index);
+        auto decoder_or_error = create_video_decoder_in_set(m_hosted_decoders, m_codec, m_codec_initialization_data, m_first_hosted_decoder_index, m_decoder_search);
         if (decoder_or_error.is_error()) {
             fail(decoder_or_error.release_error());
             return;
@@ -360,6 +361,7 @@ private:
     u64 const m_decoder_id;
     ParsedCodec const m_codec;
     u32 const m_first_hosted_decoder_index;
+    DecoderSearch const m_decoder_search;
     ByteBuffer const m_codec_initialization_data;
 
     // Only the connection's thread uses this.
@@ -424,13 +426,13 @@ Messages::VideoDecoderServer::DecoderCapabilitiesResponse VideoDecoderServerConn
     return video_decoder_set_capabilities(m_hosted_decoders, codec);
 }
 
-void VideoDecoderServerConnection::create_decoder(u64 decoder_id, u32 generation, ParsedCodec codec, u32 first_hosted_decoder_index, ByteBuffer codec_initialization_data)
+void VideoDecoderServerConnection::create_decoder(u64 decoder_id, u32 generation, ParsedCodec codec, u32 first_hosted_decoder_index, DecoderSearch decoder_search, ByteBuffer codec_initialization_data)
 {
     if (m_sessions.contains(decoder_id)) {
         did_misbehave("create_decoder: decoder ID already exists");
         return;
     }
-    auto session = DecoderSession::create(make_weak_ref(), m_event_loop, m_hosted_decoders, decoder_id, generation, move(codec), first_hosted_decoder_index, move(codec_initialization_data));
+    auto session = DecoderSession::create(make_weak_ref(), m_event_loop, m_hosted_decoders, decoder_id, generation, move(codec), first_hosted_decoder_index, decoder_search, move(codec_initialization_data));
     if (session.is_error()) {
         async_decoder_failed(decoder_id, generation, DecoderError::format(DecoderErrorCategory::Memory, "Could not start a video decoder: {}", session.error()));
         return;

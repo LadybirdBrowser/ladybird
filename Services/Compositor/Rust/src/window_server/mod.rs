@@ -115,6 +115,14 @@ impl VideoColorMetadata {
     }
 }
 
+/// How the alpha of a frame of a video relates to its color, if the frame has any.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VideoFrameAlpha {
+    Opaque,
+    Premultiplied,
+    Straight,
+}
+
 /// A frame of a video that the window server can show, which the decoder does not decode into again for as long as it
 /// is held.
 pub struct VideoFrameForWindowServer {
@@ -125,6 +133,7 @@ pub struct VideoFrameForWindowServer {
     surface: *mut c_void,
     pub visible_size: IntSize,
     pub color: VideoColorMetadata,
+    pub alpha: VideoFrameAlpha,
 }
 
 impl VideoFrameForWindowServer {
@@ -137,6 +146,7 @@ impl VideoFrameForWindowServer {
         surface: *mut c_void,
         visible_size: IntSize,
         color: VideoColorMetadata,
+        alpha: VideoFrameAlpha,
     ) -> Self {
         Self {
             frame,
@@ -144,6 +154,7 @@ impl VideoFrameForWindowServer {
             surface,
             visible_size,
             color,
+            alpha,
         }
     }
 

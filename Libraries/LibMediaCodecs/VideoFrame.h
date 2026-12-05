@@ -12,6 +12,7 @@
 #include <AK/Time.h>
 #include <AK/Variant.h>
 #include <LibCore/AnonymousBuffer.h>
+#include <LibGfx/Color.h>
 #include <LibGfx/Size.h>
 #include <LibGfx/YUVData.h>
 #include <LibMediaCodecs/Color/ColorMetadata.h>
@@ -35,7 +36,8 @@ public:
         u8 bit_depth,
         Subsampling subsampling,
         ColorMetadata color_metadata,
-        NonnullRefPtr<VideoFrameStorage>);
+        NonnullRefPtr<VideoFrameStorage>,
+        Optional<Gfx::AlphaType> alpha_type);
     ~VideoFrame();
 
     // Tells this frame apart from every other frame in this process, including ones whose storage it shares.
@@ -56,8 +58,25 @@ public:
     Subsampling subsampling() const { return m_subsampling; }
     ColorMetadata const& color_metadata() const { return m_color_metadata; }
     CodingIndependentCodePoints const& cicp() const { return m_color_metadata.cicp; }
+    // How the frame's alpha relates to its colour. A frame without one is opaque.
+    Optional<Gfx::AlphaType> alpha_type() const { return m_alpha_type; }
 
-    // A view of the planes in the frame's buffer, absent when a surface holds them instead.
+    // Alpha that is the luma of another picture, held in storage apart from the storage of this frame's colour.
+    struct AttachedAlpha {
+        NonnullRefPtr<VideoFrameStorage> storage;
+        u8 bit_depth { 0 };
+    };
+    Optional<AttachedAlpha> const& attached_alpha() const { return m_attached_alpha; }
+    // The alpha type of a frame whose alpha is a plane of the storage that holds its colour.
+    Optional<Gfx::AlphaType> alpha_type_in_storage() const;
+
+    // Makes a frame of this frame's colour with the luma of the other frame's picture attached as its alpha. Fails for
+    // a frame that has alpha already, or pictures of different sizes.
+    ErrorOr<NonnullRefPtr<VideoFrame>> with_alpha_from(VideoFrame const& alpha_frame, Gfx::AlphaType) const;
+    ErrorOr<NonnullRefPtr<VideoFrame>> with_attached_alpha(AttachedAlpha, Gfx::AlphaType) const;
+
+    // A view of the planes in the frame's buffer, absent when a surface holds them instead. Attached alpha is viewed
+    // as a plane too, and the view is absent if it cannot be, as when it is in a surface or differs in depth.
     Optional<Gfx::YUVData> yuv_data() const;
 
     // The surface holding the frame's pixels, null when they are in a buffer instead.
@@ -79,7 +98,9 @@ private:
     u8 m_bit_depth;
     Subsampling m_subsampling;
     ColorMetadata m_color_metadata;
+    Optional<Gfx::AlphaType> m_alpha_type;
     NonnullRefPtr<VideoFrameStorage> m_storage;
+    Optional<AttachedAlpha> m_attached_alpha;
 };
 
 }

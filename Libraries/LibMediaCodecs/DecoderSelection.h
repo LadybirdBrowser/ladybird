@@ -12,6 +12,9 @@
 
 namespace Media {
 
+static constexpr u32 MAXIMUM_DECODER_SET_COUNT = 1u << 8;
+static constexpr u32 MAXIMUM_DECODER_COUNT_IN_SET = 1u << 24;
+
 // Identifies a decoder by the set of decoders it was installed in and its index within the set, so that creating
 // another one can continue after it. Each kind of track indexes its own registry, so their selections are distinct
 // types and cannot be exchanged.
@@ -24,6 +27,7 @@ public:
         , m_decoder_index(decoder_index)
     {
         VERIFY(set_index >= 0);
+        VERIFY(static_cast<u32>(set_index) < MAXIMUM_DECODER_SET_COUNT);
     }
 
     bool has_value() const { return m_set_index >= 0; }

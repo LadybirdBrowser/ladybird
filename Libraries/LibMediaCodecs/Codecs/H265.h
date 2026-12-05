@@ -14,6 +14,8 @@
 #include <AK/Optional.h>
 #include <AK/Span.h>
 #include <AK/Vector.h>
+#include <LibGfx/Color.h>
+#include <LibMediaCodecs/CodedFrame.h>
 #include <LibMediaCodecs/Color/ColorMetadata.h>
 #include <LibMediaCodecs/Export.h>
 
@@ -61,6 +63,9 @@ public:
         Vector<ReadonlyBytes, 2> video;
         Vector<ReadonlyBytes, 2> sequence;
         Vector<ReadonlyBytes, 2> picture;
+        // Sequence and picture parameter sets with a nonzero nuh_layer_id.
+        Vector<ReadonlyBytes, 2> enhancement_layer;
+        Vector<ReadonlyBytes, 1> supplemental_enhancement_information;
         u8 nal_unit_length_size { 4 };
     };
 
@@ -112,18 +117,25 @@ public:
             PictureParameterSet parameters;
             ByteBuffer nal_unit;
         };
+        struct StoredEnhancementLayerSet {
+            u8 nal_unit_type;
+            u8 nuh_layer_id;
+            u8 id;
+            ByteBuffer nal_unit;
+        };
 
         ParameterSetStore();
 
-        // Returns true for each set that defines something the store did not already hold. A repeated definition,
-        // another NAL type, or an enhancement layer's set all return false. A failed update preserves the existing
-        // definition.
+        // Returns true for each set that defines something the store did not already hold. A repeated definition
+        // or another NAL type returns false. A failed update preserves the existing definition.
         ErrorOr<bool> apply_nal_unit(ReadonlyBytes);
 
         // Views and pointers must be reacquired after updates, which can grow the backing vectors.
         Span<StoredVPS const> video_parameter_sets() const { return m_video; }
         Span<StoredSPS const> sequence_parameter_sets() const { return m_sequence; }
         Span<StoredPPS const> picture_parameter_sets() const { return m_picture; }
+        // Not included in sequence_parameter_sets() or picture_parameter_sets().
+        Span<StoredEnhancementLayerSet const> enhancement_layer_sets() const { return m_enhancement_layer; }
         StoredVPS const* video_parameter_set(u8 id) const;
         StoredSPS const* sequence_parameter_set(u8 id) const;
         StoredPPS const* picture_parameter_set(u8 id) const;
@@ -137,6 +149,7 @@ public:
         Vector<StoredVPS, 2> m_video;
         Vector<StoredSPS, 2> m_sequence;
         Vector<StoredPPS, 2> m_picture;
+        Vector<StoredEnhancementLayerSet, 2> m_enhancement_layer;
     };
 
     // Unlike H.264's single byte, an H.265 NAL unit header is two, so it cannot be read from the first byte alone.
@@ -156,6 +169,22 @@ public:
     // The HDR metadata a base layer NAL unit carries, if any. The scene peak applies to the picture the NAL unit is part
     // of, and the rest to its coded video sequence.
     static MEDIACODECS_API ColorMetadata high_dynamic_range_metadata_of_nal_unit(ReadonlyBytes nal_unit);
+    static MEDIACODECS_API bool video_parameter_set_declares_enhancement_layers(ReadonlyBytes nal_unit);
+    // Makes a video parameter set declare the base layer alone. Only vps_max_layers_minus1 changes.
+    static MEDIACODECS_API void restrict_video_parameter_set_to_base_layer(Bytes nal_unit);
+
+    class MEDIACODECS_API BaseLayerRestriction {
+    public:
+        // Empty if no video parameter set needs restricting.
+        Optional<ByteBuffer> restricted_configuration(ReadonlyBytes configuration_record);
+        // Empty if no video parameter set in the frame's data or the configuration it brings needs restricting.
+        Optional<CodedFrame> restricted_frame(CodedFrame const&);
+
+    private:
+        u8 m_nal_unit_length_size { 4 };
+    };
+
+    static MEDIACODECS_API Optional<Gfx::AlphaType> alpha_type_of_nal_unit(ReadonlyBytes nal_unit);
 
     // Parse the fields needed for parameter-set tracking and output reordering from a complete NAL unit,
     // including its header. These do not validate the remaining syntax of the parameter set.

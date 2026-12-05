@@ -16,10 +16,10 @@
 #include <LibMediaCodecs/Codecs/AV1.h>
 #include <LibMediaCodecs/Codecs/H264.h>
 #include <LibMediaCodecs/Codecs/H265.h>
-#include <LibMediaCodecs/Codecs/HighDynamicRangeMetadataTracker.h>
 #include <LibMediaCodecs/Codecs/NALUnit.h>
 #include <LibMediaCodecs/Codecs/VP8.h>
 #include <LibMediaCodecs/Codecs/VP9.h>
+#include <LibMediaCodecs/Codecs/VideoBitstreamMetadataTracker.h>
 #include <LibMediaCodecs/DecoderError.h>
 #include <LibMediaCodecs/Export.h>
 #include <LibMediaCodecs/Forward.h>
@@ -44,7 +44,7 @@ public:
     DecoderErrorOr<bool> apply_configuration(ReadonlyBytes);
     // Takes the frame's new configuration if it has one, then what its headers say about the format.
     DecoderErrorOr<bool> apply_coded_frame(CodedFrame const&);
-    // Takes what a frame's headers say about the format, for a stream without HDR metadata to follow.
+    // Takes what a frame's headers say about the format, for a stream whose metadata is not followed.
     DecoderErrorOr<bool> apply_frame_data(ReadonlyBytes);
 
     CodecID codec_id() const { return m_configured_codec.codec_id(); }
@@ -55,9 +55,10 @@ public:
     // enough to fill one in. H.264 and H.265 records are for frames whose NAL units each follow a four-byte length.
     virtual Optional<FixedArray<u8>> configuration_record() const { return {}; }
 
-    // Also follows the HDR metadata of each frame, in the same pass over its data. Call before anything is applied.
-    void follow_high_dynamic_range_metadata();
-    HighDynamicRangeMetadataTracker& high_dynamic_range_metadata_tracker() { return m_high_dynamic_range_metadata_tracker.value(); }
+    // Also follows the metadata each frame carries alongside its picture, in the same pass over its data. Call before
+    // anything is applied.
+    void follow_bitstream_metadata();
+    VideoBitstreamMetadataTracker& bitstream_metadata_tracker() { return m_bitstream_metadata_tracker.value(); }
 
 protected:
     virtual DecoderErrorOr<void> start_from_configuration(ReadonlyBytes) { return {}; }
@@ -78,7 +79,7 @@ private:
     Optional<ParsedCodec> m_bitstream_codec;
     ParsedCodec m_parsed_codec;
     bool m_format_changed { false };
-    Optional<HighDynamicRangeMetadataTracker> m_high_dynamic_range_metadata_tracker;
+    Optional<VideoBitstreamMetadataTracker> m_bitstream_metadata_tracker;
 };
 
 class MEDIACODECS_API H264StreamFormatTracker final : public StreamFormatTracker {

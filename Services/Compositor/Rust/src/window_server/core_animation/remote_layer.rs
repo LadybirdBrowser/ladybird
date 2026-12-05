@@ -21,8 +21,8 @@ use crate::surfaces::painting_surface::PixelRange;
 use crate::surfaces::presentable_surface::PresentableSurfaceLease;
 use crate::window_server::shown_sublayers::{NativeSublayers, ShownSublayers, SublayerKind};
 use crate::window_server::{
-    Backdrop, Frame, Group, MediaToShow, PlacedContent, RemoteLayer, SublayerContent, VideoFrameForWindowServer,
-    rect_fitting_frame,
+    Backdrop, Frame, Group, MediaToShow, PlacedContent, RemoteLayer, SublayerContent, VideoFrameAlpha,
+    VideoFrameForWindowServer, rect_fitting_frame,
 };
 use libcompositing_rust::display_list::window_server_placement::{RoundedCorners, WindowServerPlacement};
 use libcompositing_rust::ipc_types::{Compositing_RemoteLayerHostHandle, Compositing_RemoteLayerHostKind};
@@ -259,9 +259,12 @@ impl RemoteLayer for CoreAnimationRemoteLayer {
             MediaToShow::Surface(surface) => surface.io_surface().is_some(),
             // A frame that a decoder left in memory has no surface that the window server could read. The window
             // server converts a surface from YCbCr by the matrix it is tagged with, and no tag names the identity
-            // matrix that an RGB surface needs.
+            // matrix that an RGB surface needs. It blends a surface's color as having been multiplied by its alpha
+            // already.
             MediaToShow::Video(frame) => {
-                !frame.surface().is_null() && frame.color.matrix_coefficients != MATRIX_COEFFICIENTS_IDENTITY
+                !frame.surface().is_null()
+                    && frame.color.matrix_coefficients != MATRIX_COEFFICIENTS_IDENTITY
+                    && frame.alpha != VideoFrameAlpha::Straight
             }
         }
     }
@@ -779,7 +782,7 @@ impl Natives {
                             rect_of_size(shown_size),
                             surface_size,
                         ));
-                        layer.set_opaque(true);
+                        layer.set_opaque(frame.alpha == VideoFrameAlpha::Opaque);
                         layer.set_contents(surface.cast_const());
                     }
                 }

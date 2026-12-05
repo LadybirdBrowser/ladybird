@@ -18,8 +18,10 @@
 #include <LibMain/Main.h>
 #include <LibMedia/DecoderRegistrations.h>
 #include <LibMedia/RemoteVideoDecoder.h>
+#include <LibMediaCodecs/AlphaVideoDecoders.h>
 #include <LibMediaCodecs/FFmpeg/BundledFFmpeg.h>
 #include <LibMediaCodecs/FFmpeg/MallocTuning.h>
+#include <LibPlatformFeatures/ProcessFeatures.h>
 #include <MediaServer/ConnectionFromClient.h>
 #include <MediaServer/Sandbox.h>
 
@@ -43,13 +45,17 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     bool disable_sandbox = false;
 
     StringView stats_log_directory;
+    StringView platform_features;
     Core::ArgsParser args_parser;
     args_parser.add_option(stats_log_directory, "Directory for process statistics (JSON lines)", "stats-log-dir", 0, "path");
     args_parser.add_option(crash_report_fd, "Descriptor for anonymous crash diagnostics", "crash-report-fd", 0, "fd");
     args_parser.add_option(mach_server_name, "Mach server name", "mach-server-name", 0, "mach_server_name");
     args_parser.add_option(wait_for_debugger, "Wait for debugger", "wait-for-debugger");
     args_parser.add_option(disable_sandbox, "Disable process sandboxing", "disable-sandbox");
+    args_parser.add_option(platform_features, "The platform features the Browser decided this process may use", "platform-features", 0, "feature,...");
     args_parser.parse(arguments);
+
+    PlatformFeatures::ProcessFeatures::initialize_for_current_process(TRY(PlatformFeatures::ProcessFeatures::from_string(PlatformFeatures::FeatureProcess::MediaServer, platform_features)));
 
     auto stats_log = TRY(Core::StatsLog::create(stats_log_directory, "ladybird-media"sv));
 
@@ -83,7 +89,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     Media::FFmpeg::SystemFFmpeg::load();
 #endif
 
-    Media::install_video_decoders({ Media::raw_video_decoders(), Media::remote_video_decoders(), Media::ffmpeg_video_decoders() });
+    Media::install_video_decoders({ Media::raw_video_decoders(), Media::alpha_video_decoders(), Media::remote_video_decoders(), Media::platform_software_video_decoders(), Media::ffmpeg_video_decoders() });
     Media::install_audio_decoders({ Media::audio_decoders() });
 
     Core::CrashHandler::refresh_loaded_images();

@@ -68,6 +68,8 @@ struct Build {
         case Feature::D3D12VideoBundledFFmpegVP9:
         case Feature::D3D12VideoBundledFFmpegAV1:
             return shares_direct3d_textures;
+        case Feature::SystemFFmpegH265AlphaLayers:
+            return has_system_ffmpeg;
         }
         VERIFY_NOT_REACHED();
     }

@@ -156,6 +156,45 @@ TEST_CASE(creation_passes_over_decoders_that_cannot_decode_the_codec_and_continu
     EXPECT(past_the_last.is_error());
 }
 
+namespace {
+
+// Hands back the first decoder of the sets after it, as a wrapper that found nothing to add to it would.
+Media::DecoderErrorOr<Media::VideoDecoderInSet> create_wrapped_decoder(Media::ParsedCodec const& codec, ReadonlyBytes codec_initialization_data, Media::VideoStreamTraits const&, u32 first_decoder_index, i32 first_wrapped_set_index)
+{
+    auto position = Media::first_wrapped_decoder_position(first_decoder_index, first_wrapped_set_index);
+    auto wrapped = TRY(Media::create_video_decoder_starting_at(codec, codec_initialization_data, position.set_index, position.first_decoder_index));
+    return Media::VideoDecoderInSet { move(wrapped.decoder), Media::wrapped_decoder_index(wrapped.selection) };
+}
+
+}
+
+TEST_CASE(a_wrapping_set_goes_through_the_decoders_of_the_sets_after_it_before_they_are_tried_alone)
+{
+    static constexpr Array first_wrapped_set {
+        Media::VideoDecoderRegistration { capable, refuse_to_create },
+        Media::VideoDecoderRegistration { capable, create_ffmpeg_decoder },
+    };
+    static constexpr Array second_wrapped_set {
+        Media::VideoDecoderRegistration { capable, create_ffmpeg_decoder },
+    };
+    Media::install_video_decoders({ Media::WrappingVideoDecoderSet { create_wrapped_decoder }, first_wrapped_set.span(), second_wrapped_set.span() });
+    ScopeGuard restore_decoders = [] { Media::install_video_decoders({ Media::hardware_video_decoders(), Media::ffmpeg_video_decoders() }); };
+
+    auto codec = Media::ParsedCodec { Media::CodecID::VP9 };
+    // The wrapping set says nothing of what can be decoded.
+    EXPECT(Media::video_decoder_capabilities(codec).has_value());
+
+    auto first = TRY_OR_FAIL(Media::create_video_decoder(codec, {}));
+    EXPECT_EQ(first.selection, Media::VideoDecoderSelection(0, Media::wrapped_decoder_index({ 1, 1 })));
+
+    auto second = TRY_OR_FAIL(Media::create_video_decoder(codec, {}, first.selection));
+    EXPECT_EQ(second.selection, Media::VideoDecoderSelection(0, Media::wrapped_decoder_index({ 2, 0 })));
+
+    // Once the wrapping set has nothing left to wrap, the sets after it are gone through by themselves.
+    auto third = TRY_OR_FAIL(Media::create_video_decoder(codec, {}, second.selection));
+    EXPECT_EQ(third.selection, Media::VideoDecoderSelection(1, 1));
+}
+
 #ifdef AK_OS_MACOS
 TEST_CASE(audiotoolbox_decoder_capabilities)
 {

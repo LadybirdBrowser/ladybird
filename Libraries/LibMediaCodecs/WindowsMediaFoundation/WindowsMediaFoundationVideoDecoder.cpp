@@ -304,11 +304,13 @@ DecoderErrorOr<void> append_annex_b_nal_unit(ByteBuffer& buffer, ReadonlyBytes n
 
 }
 
-Optional<DecoderCapabilities> WindowsMediaFoundationVideoDecoder::capabilities(ParsedCodec const& codec)
+Optional<DecoderCapabilities> WindowsMediaFoundationVideoDecoder::capabilities(ParsedCodec const& codec, Mode mode)
 {
     if (!input_subtype_for_codec(codec.codec_id()).has_value())
         return {};
     if (!profile_is_decodable(codec))
+        return {};
+    if (mode == Mode::Direct3D12 && !can_decode_into_textures(codec))
         return {};
 
     // Activating a transform to answer this costs enough that the answer is worth keeping.
@@ -321,19 +323,20 @@ Optional<DecoderCapabilities> WindowsMediaFoundationVideoDecoder::capabilities(P
     });
     if (!is_supported)
         return {};
-    return DecoderCapabilities { .smooth = true, .power_efficient = can_decode_into_textures(codec) };
+    return DecoderCapabilities { .smooth = true, .power_efficient = mode == Mode::Direct3D12 };
 }
 
-DecoderErrorOr<NonnullOwnPtr<WindowsMediaFoundationVideoDecoder>> WindowsMediaFoundationVideoDecoder::try_create(CodecID codec_id, ReadonlyBytes codec_initialization_data)
+DecoderErrorOr<NonnullOwnPtr<WindowsMediaFoundationVideoDecoder>> WindowsMediaFoundationVideoDecoder::try_create(CodecID codec_id, ReadonlyBytes codec_initialization_data, Mode mode)
 {
     auto transform = DECODER_TRY_ALLOC(adopt_nonnull_own_or_enomem(new (nothrow) Transform));
     auto coded_size = coded_size_from_configuration(codec_id, codec_initialization_data);
     auto configured_codec = parse_configuration_record(codec_id, codec_initialization_data).value_or(ParsedCodec { codec_id });
 
-    // A transform that cannot decode into textures decodes in software instead.
     RefPtr<VideoSurfaceBudget> surface_budget;
-    if (can_decode_into_textures(configured_codec)) {
+    if (mode == Mode::Direct3D12) {
         auto texture_transform = [&] -> DecoderErrorOr<ComPtr<IMFTransform>> {
+            if (!can_decode_into_textures(configured_codec))
+                return DecoderError::with_description(DecoderErrorCategory::NotImplemented, "The Direct3D 12 device does not decode the stream"sv);
             if (codec_id == CodecID::H265 && !coded_size.has_value())
                 return DecoderError::with_description(DecoderErrorCategory::NotImplemented, "The configuration names no HEVC picture size"sv);
             if (coded_size.has_value())
@@ -345,15 +348,14 @@ DecoderErrorOr<NonnullOwnPtr<WindowsMediaFoundationVideoDecoder>> WindowsMediaFo
             auto device_manager = TRY(create_device_manager());
             return create_transform(codec_id, coded_size, device_manager.Get());
         }();
-        if (texture_transform.is_error()) {
-            dbgln("Media Foundation cannot decode {} into textures, so it decodes in software: {}", codec_id, texture_transform.error().description());
-        } else {
-            transform->transform = texture_transform.release_value();
-            surface_budget = make_ref_counted<VideoSurfaceBudget>();
-        }
-    }
-    if (!transform->transform)
+        // Whatever keeps a stream from being decoded into textures leaves it to the decoders tried after this one.
+        if (texture_transform.is_error())
+            return DecoderError::format(DecoderErrorCategory::NotImplemented, "Media Foundation cannot decode {} into textures: {}", codec_id, texture_transform.error().description());
+        transform->transform = texture_transform.release_value();
+        surface_budget = make_ref_counted<VideoSurfaceBudget>();
+    } else {
         transform->transform = TRY(create_transform(codec_id, coded_size));
+    }
     auto completion_queue = make<CompletionQueue>();
 
     auto frame_pool_result = VideoFramePool::create();
@@ -362,7 +364,7 @@ DecoderErrorOr<NonnullOwnPtr<WindowsMediaFoundationVideoDecoder>> WindowsMediaFo
 
     // The tracker can only start following HDR metadata before it is given the configuration.
     auto format_tracker = TRY(Codecs::StreamFormatTracker::create(configured_codec, {}));
-    format_tracker->follow_high_dynamic_range_metadata();
+    format_tracker->follow_bitstream_metadata();
     TRY(format_tracker->apply_configuration(codec_initialization_data));
 
     auto* ready_event = transform->ready_event;
@@ -493,7 +495,7 @@ DecoderErrorOr<void> WindowsMediaFoundationVideoDecoder::receive_coded_data(Code
     auto format_tracking = m_format_tracker->apply_coded_frame(coded_frame);
     if (m_surface_budget)
         TRY(refuse_sizes_that_cannot_be_decoded_into_textures(format_tracking));
-    auto const& high_dynamic_range_metadata = m_format_tracker->high_dynamic_range_metadata_tracker().metadata();
+    auto const& high_dynamic_range_metadata = m_format_tracker->bitstream_metadata_tracker().metadata();
 
     auto sample = TRY(create_input_sample(access_unit, coded_frame.presentation_timestamp(), coded_frame.duration()));
     auto sample_time = sample_time_from_duration(coded_frame.presentation_timestamp());
@@ -801,7 +803,7 @@ DecoderErrorOr<NonnullRefPtr<VideoFrame>> WindowsMediaFoundationVideoDecoder::co
 
     auto color_metadata = container_color_metadata;
     color_metadata.adopt_specified_values(output.high_dynamic_range_metadata);
-    return DECODER_TRY_ALLOC(try_make_ref_counted<VideoFrame>(output.timestamp, output.duration, format.aperture_size, format.bit_depth, subsampling, move(color_metadata), acquired_slot->storage));
+    return DECODER_TRY_ALLOC(try_make_ref_counted<VideoFrame>(output.timestamp, output.duration, format.aperture_size, format.bit_depth, subsampling, move(color_metadata), acquired_slot->storage, Optional<Gfx::AlphaType> {}));
 }
 
 DecoderErrorOr<NonnullRefPtr<VideoFrame>> WindowsMediaFoundationVideoDecoder::share_output_texture(DecodedOutput const& output, ColorMetadata const& container_color_metadata)
@@ -837,7 +839,7 @@ DecoderErrorOr<NonnullRefPtr<VideoFrame>> WindowsMediaFoundationVideoDecoder::sh
 
     auto color_metadata = container_color_metadata;
     color_metadata.adopt_specified_values(output.high_dynamic_range_metadata);
-    return make_ref_counted<VideoFrame>(output.timestamp, output.duration, format.aperture_size, format.bit_depth, Subsampling::yuv420(), move(color_metadata), storage.release_nonnull());
+    return make_ref_counted<VideoFrame>(output.timestamp, output.duration, format.aperture_size, format.bit_depth, Subsampling::yuv420(), move(color_metadata), storage.release_nonnull(), Optional<Gfx::AlphaType> {});
 }
 
 void WindowsMediaFoundationVideoDecoder::flush()
@@ -848,7 +850,7 @@ void WindowsMediaFoundationVideoDecoder::flush()
     m_transform->surface_cache.clear();
     m_transform->textures_in_surface_cache.clear();
     m_submitted_frames.clear();
-    m_format_tracker->high_dynamic_range_metadata_tracker().forget_stream();
+    m_format_tracker->bitstream_metadata_tracker().forget_stream();
     m_draining = false;
     m_drained = false;
     m_next_input_is_discontinuous = true;
