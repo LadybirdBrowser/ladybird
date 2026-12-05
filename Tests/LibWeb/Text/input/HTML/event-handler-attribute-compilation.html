@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<form id="theForm" action="about:blank">
+    <input id="theInput" name="theInputName" value="input value" onclick="println(`input: ${value} ${theInputName.id} ${action.length > 0} ${title} ${typeof event} ${this.id}`)">
+</form>
+<div id="theDiv" onclick="println(`div: ${typeof value} ${title} ${typeof action} ${typeof theInputName}`)"></div>
+<script>
+    removeTestErrorHandler();
+    test(() => {
+        document.title = "doc title";
+        document.getElementById("theInput").click();
+        document.getElementById("theDiv").click();
+
+        const input = document.getElementById("theInput");
+        const handler = input.onclick;
+        println(`handler: ${typeof handler} ${handler.name} ${handler.length}`);
+        println(`same on second get: ${input.onclick === handler}`);
+        println(`source: ${JSON.stringify(handler.toString())}`);
+
+        // A handler on a body element that reflects the Window's onerror takes five arguments.
+        document.body.setAttribute("onerror", "println(`window onerror: ${event} ${source} ${lineno} ${colno} ${error}`); return true;");
+        println(`window.onerror: ${window.onerror.name} ${window.onerror.length}`);
+        window.dispatchEvent(new ErrorEvent("error", { message: "msg", filename: "file", lineno: 1, colno: 2, error: "err", cancelable: true }));
+        window.onerror = null;
+
+        // A handler that fails to compile is reported once, and its value is null.
+        window.onerror = (message) => {
+            println(`reported: ${message.startsWith("SyntaxError") || message.includes("Syntax")}`);
+            return true;
+        };
+        const broken = document.createElement("div");
+        broken.setAttribute("onclick", "}");
+        println(`broken: ${broken.onclick}`);
+        println(`broken again: ${broken.onclick}`);
+        window.onerror = null;
+
+        // A handler of an element in a document without a browsing context is null, as scripting is disabled.
+        const parsed = new DOMParser().parseFromString(`<div onclick="return 1"></div>`, "text/html");
+        println(`scripting disabled: ${parsed.body.firstChild.onclick}`);
+
+        // An element moved to another document compiles its handler in the realm of the new document.
+        const iframe = document.createElement("iframe");
+        document.body.appendChild(iframe);
+        const moved = document.createElement("div");
+        moved.setAttribute("onclick", "return 1");
+        iframe.contentDocument.body.appendChild(moved);
+        println(`realm of moved handler is iframe: ${moved.onclick instanceof iframe.contentWindow.Function}`);
+
+        // A handler set to a function of another realm processes its return value.
+        const element = document.createElement("div");
+        element.onclick = iframe.contentWindow.eval("(function () { return false; })");
+        const event = new MouseEvent("click", { cancelable: true });
+        element.dispatchEvent(event);
+        println(`returned false cancels: ${event.defaultPrevented}`);
+    });
+</script>
