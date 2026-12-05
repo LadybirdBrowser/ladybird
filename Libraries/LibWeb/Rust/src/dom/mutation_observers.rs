@@ -494,6 +494,10 @@ pub(crate) fn has_observed_inclusive_ancestor(node: NodeRef) -> bool {
     false
 }
 
+/// The DOCUMENT_OBSERVES_* flags of all types of records.
+const DOCUMENT_OBSERVES_ANY: u8 =
+    DOCUMENT_OBSERVES_CHILD_LIST | DOCUMENT_OBSERVES_ATTRIBUTES | DOCUMENT_OBSERVES_CHARACTER_DATA;
+
 /// The DOCUMENT_OBSERVES_* flag of records of `record_type`.
 #[inline(always)]
 fn observes_flag(record_type: MutationRecordType) -> u8 {
@@ -656,8 +660,11 @@ pub(crate) fn queue_a_tree_mutation_record(
 
 /// https://dom.spec.whatwg.org/#add-transient-registered-observers
 pub(crate) fn add_transient_registered_observers(main_thread: &mut MainThread<'_>, node: NodeRef, parent: NodeRef) {
-    // OPTIMIZATION: Only the registered observers of parent's inclusive ancestors add any.
-    if !has_observed_inclusive_ancestor(parent) {
+    // OPTIMIZATION: Only the registered observers of parent's inclusive ancestors add any. Every registered observer
+    //               asks for at least one type of record, which the node document of the node it is registered on has
+    //               noted, see note_observed_types(). So without a noted type, the document has no registered observer,
+    //               which one test of its flags tells without the walk up from parent.
+    if parent.document_core().flags() & DOCUMENT_OBSERVES_ANY == 0 || !has_observed_inclusive_ancestor(parent) {
         return;
     }
 
