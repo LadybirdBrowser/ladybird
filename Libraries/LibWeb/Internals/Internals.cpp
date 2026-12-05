@@ -1591,6 +1591,11 @@ void Internals::kill_service_worker_process(GC::Ref<ServiceWorker::ServiceWorker
     page().client().page_did_request_service_worker_termination_for_testing(ServiceWorker::service_worker_id(worker), true);
 }
 
+void Internals::reload_stored_service_worker_registrations()
+{
+    page().client().page_did_request_reload_of_stored_service_worker_registrations_for_testing();
+}
+
 WebIDL::ExceptionOr<void> Internals::send_bad_ipc_message_for_testing(Utf16String const& kind)
 {
     auto kind_utf8 = MUST(kind.utf16_view().to_utf8());

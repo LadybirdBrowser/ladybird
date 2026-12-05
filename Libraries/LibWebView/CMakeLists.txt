@@ -87,6 +87,9 @@ set(SOURCES
     SearchEngine.cpp
     ServiceWorkerRegistry.cpp
     ServiceWorkerScriptFetch.cpp
+    ServiceWorkerStore.cpp
+    ServiceWorkerStoredFiles.cpp
+    ServiceWorkerStoredValues.cpp
     SessionHistory.cpp
     SessionHistoryTraversalQueue.cpp
     Settings.cpp

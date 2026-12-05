@@ -74,6 +74,8 @@
 #include <LibWebView/PictureInPictureWindow.h>
 #include <LibWebView/ProcessType.h>
 #include <LibWebView/RequestServerManager.h>
+#include <LibWebView/ServiceWorkerRegistry.h>
+#include <LibWebView/ServiceWorkerStore.h>
 #include <LibWebView/SiteCompatibility.h>
 #include <LibWebView/SpellChecker.h>
 #include <LibWebView/StorageAreaRegistry.h>
@@ -1957,8 +1959,9 @@ ErrorOr<void> Application::launch_services()
         auto storage_outcome = TRY(StorageJar::migrate_schema(database, Database::MigrationMode::CheckOnly));
         auto downloads_outcome = TRY(DownloadStore::migrate_schema(database, Database::MigrationMode::CheckOnly));
         auto indexed_db_outcome = TRY(IndexedDBStore::migrate_schema(database, Database::MigrationMode::CheckOnly));
+        auto service_workers_outcome = TRY(ServiceWorkerStore::migrate_schema(database, Database::MigrationMode::CheckOnly));
 
-        if (cookies_outcome == Database::MigrationOutcome::Success && hsts_outcome == Database::MigrationOutcome::Success && storage_outcome == Database::MigrationOutcome::Success && downloads_outcome == Database::MigrationOutcome::Success && indexed_db_outcome == Database::MigrationOutcome::Success) {
+        if (cookies_outcome == Database::MigrationOutcome::Success && hsts_outcome == Database::MigrationOutcome::Success && storage_outcome == Database::MigrationOutcome::Success && downloads_outcome == Database::MigrationOutcome::Success && indexed_db_outcome == Database::MigrationOutcome::Success && service_workers_outcome == Database::MigrationOutcome::Success) {
             // Apply in order, stopping at the first store that finds the database too new
             // (a concurrent process may have migrated it since the preflight).
             cookies_outcome = TRY(CookieJar::migrate_schema(database));
@@ -1974,18 +1977,22 @@ ErrorOr<void> Application::launch_services()
             indexed_db_outcome = downloads_outcome == Database::MigrationOutcome::Success
                 ? TRY(IndexedDBStore::migrate_schema(database))
                 : Database::MigrationOutcome::DatabaseTooNew;
+            service_workers_outcome = indexed_db_outcome == Database::MigrationOutcome::Success
+                ? TRY(ServiceWorkerStore::migrate_schema(database))
+                : Database::MigrationOutcome::DatabaseTooNew;
         }
 
         // If any store finds the shared file too new, including a concurrent process migrating it
         // between the preflight and an apply above, none of them may persist this session, even if
         // an earlier store already migrated. Otherwise, we would keep writing to a vetoed database.
-        if (cookies_outcome != Database::MigrationOutcome::Success || hsts_outcome != Database::MigrationOutcome::Success || storage_outcome != Database::MigrationOutcome::Success || downloads_outcome != Database::MigrationOutcome::Success || indexed_db_outcome != Database::MigrationOutcome::Success) {
-            warnln("Browsing database was created by a newer Ladybird version; cookies, web storage, IndexedDB databases, HSTS policies and unfinished downloads will not be persisted this session");
+        if (cookies_outcome != Database::MigrationOutcome::Success || hsts_outcome != Database::MigrationOutcome::Success || storage_outcome != Database::MigrationOutcome::Success || downloads_outcome != Database::MigrationOutcome::Success || indexed_db_outcome != Database::MigrationOutcome::Success || service_workers_outcome != Database::MigrationOutcome::Success) {
+            warnln("Browsing database was created by a newer Ladybird version; cookies, web storage, IndexedDB databases, service worker registrations, HSTS policies and unfinished downloads will not be persisted this session");
             cookies_outcome = Database::MigrationOutcome::DatabaseTooNew;
             hsts_outcome = Database::MigrationOutcome::DatabaseTooNew;
             storage_outcome = Database::MigrationOutcome::DatabaseTooNew;
             downloads_outcome = Database::MigrationOutcome::DatabaseTooNew;
             indexed_db_outcome = Database::MigrationOutcome::DatabaseTooNew;
+            service_workers_outcome = Database::MigrationOutcome::DatabaseTooNew;
         }
 
         if (cookies_outcome == Database::MigrationOutcome::Success)
@@ -2010,6 +2017,11 @@ ErrorOr<void> Application::launch_services()
         // Backends sharing a profile would overwrite each other's records; potentially shared profiles use memory only.
         if (indexed_db_outcome == Database::MigrationOutcome::Success && !might_share_profile)
             m_default_session->indexed_db_store = TRY(IndexedDBStore::create(database));
+
+        if (service_workers_outcome == Database::MigrationOutcome::Success && !might_share_profile) {
+            m_default_session->service_worker_store = TRY(ServiceWorkerStore::create(database, LexicalPath::join(profile().paths().data, "ServiceWorkers"sv).string()));
+            m_default_session->service_worker_registry->load_stored_registrations();
+        }
 
         if (downloads_outcome == Database::MigrationOutcome::Success)
             m_download_store = TRY(DownloadStore::create(database));
@@ -2949,14 +2961,17 @@ NonnullRefPtr<Core::Promise<Application::BrowsingDataSizes>> Application::estima
             auto indexed_db_sizes = m_default_session->indexed_db_store
                 ? m_default_session->indexed_db_store->estimate_size_written_since(since)
                 : Requests::CacheSizes {};
+            auto service_worker_sizes = m_default_session->service_worker_store
+                ? m_default_session->service_worker_store->estimate_size_written_since(since)
+                : Requests::CacheSizes {};
 
             BrowsingDataSizes sizes;
 
             sizes.cache_size_since_requested_time = cache_sizes.since_requested_time;
             sizes.total_cache_size = cache_sizes.total;
 
-            sizes.site_data_size_since_requested_time = cookie_sizes.since_requested_time + storage_sizes.since_requested_time + indexed_db_sizes.since_requested_time;
-            sizes.total_site_data_size = cookie_sizes.total + storage_sizes.total + indexed_db_sizes.total;
+            sizes.site_data_size_since_requested_time = cookie_sizes.since_requested_time + storage_sizes.since_requested_time + indexed_db_sizes.since_requested_time + service_worker_sizes.since_requested_time;
+            sizes.total_site_data_size = cookie_sizes.total + storage_sizes.total + indexed_db_sizes.total + service_worker_sizes.total;
 
             promise->resolve(sizes);
         })
@@ -3001,6 +3016,7 @@ NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsi
         if (auto& store = m_default_session->file_system_store)
             store->remove_storage_keys_modified_since(options.since);
         IndexedDBRegistry::the().clear_site_data_since(*m_default_session, options.since);
+        m_default_session->service_worker_registry->clear_site_data_since(options.since);
 
         if (auto private_session = m_private_session.strong_ref()) {
             private_session->cookie_jar->expire_cookies_accessed_since(options.since);
@@ -3009,6 +3025,7 @@ NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsi
             if (auto& store = private_session->file_system_store)
                 store->remove_storage_keys_modified_since(options.since);
             IndexedDBRegistry::the().clear_site_data_since(*private_session, options.since);
+            private_session->service_worker_registry->clear_site_data_since(options.since);
         }
     }
 

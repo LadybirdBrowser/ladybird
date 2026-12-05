@@ -55,6 +55,7 @@ public:
     // NB: Null if the store could not be created, which leaves the session without an origin private file system.
     OwnPtr<FileSystemStore> file_system_store;
     OwnPtr<HSTSStore> hsts_store;
+    OwnPtr<ServiceWorkerStore> service_worker_store;
     OwnPtr<PermissionManager> permission_manager;
     RefPtr<Web::Fetch::Engine::FetchExecutor> fetch_executor;
     HashMap<u64, NonnullRefPtr<FetchController>> pending_download_fetches;

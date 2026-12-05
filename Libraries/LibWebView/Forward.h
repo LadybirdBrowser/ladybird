@@ -67,6 +67,7 @@ class RequestServerInstance;
 class RequestServerManager;
 class RequestServerSiteBindings;
 class ServiceWorkerRegistry;
+class ServiceWorkerStore;
 class FetchController;
 class PermissionManager;
 class Settings;

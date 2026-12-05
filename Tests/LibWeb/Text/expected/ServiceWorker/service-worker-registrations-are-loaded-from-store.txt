@@ -1,0 +1,23 @@
+Unregistered worker while its event is extended: activated
+Worker that has yet to install: installing
+Workers before: active true, waiting true
+Worker whose activate event had not ended, after: activating
+It got its activate event again: true
+Its state in the worker: activating
+Registration: true
+updateViaCache: all
+Workers: null, null, activated
+Script URL of the active worker: true
+The worker ran in a new global: true
+The worker got an activate event again: false
+Scripts imported during evaluation: 1
+importScripts() of a stored script: no exception
+importScripts() of a new script: NetworkError
+State in the worker: activated
+updateViaCache in the worker: all
+The registration that was unregistered: undefined
+The registration whose worker had yet to install: undefined
+Workers after: active true, waiting null
+First worker: redundant
+The promoted worker got its activate event: true
+The worker whose activate event had not ended is at the end: activated
