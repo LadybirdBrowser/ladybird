@@ -148,7 +148,7 @@ static GC::Ref<Streams::ReadableStream> get_stream(JS::Realm& realm, ReadonlyByt
                 auto chunk = JS::Uint8Array::create(realm, bytes.size(), *array_buffer);
 
                 // 3. Enqueue chunk in stream.
-                auto maybe_error = WebIDL::throw_dom_exception_if_needed(realm.vm(), realm, [&]() {
+                auto maybe_error = WebIDL::throw_dom_exception_if_needed(realm, [&]() {
                     return stream->enqueue(chunk);
                 });
 

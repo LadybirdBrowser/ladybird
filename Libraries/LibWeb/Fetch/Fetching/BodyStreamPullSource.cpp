@@ -338,7 +338,7 @@ void BodyStreamPullSource::drain_into_stream()
             bytes.append(taken.bytes());
         if (auto pull_result = m_stream->pull_from_bytes(bytes); pull_result.is_error()) {
             // A failed enqueue ends the whole body.
-            auto error = WebIDL::exception_to_throw_completion(realm.vm(), realm, pull_result.release_error());
+            auto error = WebIDL::exception_to_throw_completion(realm, pull_result.release_error());
             if (m_stream->is_readable())
                 m_stream->error(error.value());
             if (m_fetch_controller)

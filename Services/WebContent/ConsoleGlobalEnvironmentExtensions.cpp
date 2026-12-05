@@ -92,7 +92,7 @@ JS_DEFINE_NATIVE_FUNCTION(ConsoleGlobalEnvironmentExtensions::$_function)
         if (!node)
             return vm.throw_completion<JS::TypeError>(JS::ErrorType::NotAnObjectOfType, "Node");
 
-        auto element = TRY(Web::WebIDL::throw_dom_exception_if_needed(vm, realm, [&]() {
+        auto element = TRY(Web::WebIDL::throw_dom_exception_if_needed(realm, [&]() {
             return node->query_selector(selector);
         }));
         if (!element)
@@ -100,7 +100,7 @@ JS_DEFINE_NATIVE_FUNCTION(ConsoleGlobalEnvironmentExtensions::$_function)
         return Web::Bindings::wrap(Web::Bindings::host_defined_wrapper_world(realm), realm, element);
     }
 
-    auto element = TRY(Web::WebIDL::throw_dom_exception_if_needed(vm, realm, [&]() {
+    auto element = TRY(Web::WebIDL::throw_dom_exception_if_needed(realm, [&]() {
         return window.associated_document().query_selector(selector);
     }));
     if (!element)
@@ -125,7 +125,7 @@ JS_DEFINE_NATIVE_FUNCTION(ConsoleGlobalEnvironmentExtensions::$$_function)
         element = node;
     }
 
-    auto node_list = TRY(Web::WebIDL::throw_dom_exception_if_needed(vm, realm, [&]() {
+    auto node_list = TRY(Web::WebIDL::throw_dom_exception_if_needed(realm, [&]() {
         return element->query_selector_all(selector);
     }));
 

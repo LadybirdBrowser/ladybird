@@ -146,7 +146,7 @@ void Body::fully_read(JS::Realm& realm, Web::Fetch::Infrastructure::Body::Proces
     auto reader = m_stream->get_a_reader();
 
     if (reader.is_exception()) {
-        auto throw_completion = WebIDL::exception_to_throw_completion(realm.vm(), realm, reader.release_error());
+        auto throw_completion = WebIDL::exception_to_throw_completion(realm, reader.release_error());
         error_steps->function()(throw_completion.release_value());
         return;
     }

@@ -30,7 +30,7 @@ JS::ThrowCompletionOr<GC::Ref<JS::Object>> ImageConstructor::construct(JS::HostF
     auto& document = window.associated_document();
 
     // 2. Let img be the result of creating an element given document, "img", and the HTML namespace.
-    auto image_element = TRY(WebIDL::throw_dom_exception_if_needed(vm, realm, [&]() { return DOM::create_element(document, HTML::TagNames::img, Namespace::HTML); }));
+    auto image_element = TRY(WebIDL::throw_dom_exception_if_needed(realm, [&]() { return DOM::create_element(document, HTML::TagNames::img, Namespace::HTML); }));
     auto& html_image_element = as<HTML::HTMLImageElement>(*image_element);
     auto wrapped_image_element = Bindings::wrap(host_defined_wrapper_world(realm), realm, GC::Ref { html_image_element });
 

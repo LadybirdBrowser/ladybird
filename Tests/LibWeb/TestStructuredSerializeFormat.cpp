@@ -1087,7 +1087,7 @@ TEST_CASE(rtc_encoded_audio_frame_cannot_be_serialized_for_storage)
 {
     auto& realm = test_realm();
     auto wrapper = rtc_encoded_audio_frame_of_packet(realm, {});
-    auto result = Web::WebIDL::throw_dom_exception_if_needed(realm.vm(), realm, [&] {
+    auto result = Web::WebIDL::throw_dom_exception_if_needed(realm, [&] {
         return Web::HTML::structured_serialize_for_storage(wrapper);
     });
     EXPECT(result.is_error());

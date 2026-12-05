@@ -301,7 +301,7 @@ JS::ThrowCompletionOr<{dictionary.name}> {converter_function_name(dictionary)}(J
             // 4. If jsMemberValue is not undefined, then:
             if (!js_member_value.is_undefined()) {{
                 // 1. Let idlMemberValue be the result of converting jsMemberValue to an IDL value whose type is the type member is declared to be of.
-                auto idl_member_value = TRY(WebIDL::throw_dom_exception_if_needed(vm, *vm.current_realm(), [&] {{ return {conversion}; }}));
+                auto idl_member_value = TRY(WebIDL::throw_dom_exception_if_needed(*vm.current_realm(), [&] {{ return {conversion}; }}));
 
                 // 2. Set idlDict[key] to idlMemberValue.
                 return idl_member_value;
@@ -813,7 +813,7 @@ def create_sequence_from_iterable(
 
             // 3. Initialize Si to the result of converting next to an IDL value of type T.
             auto next_value = next.release_value();
-            auto sequence_item = TRY(WebIDL::throw_dom_exception_if_needed(vm, *vm.current_realm(), [&] {{ return {to_idl_value_from_type(element_type, identifier, {}, "next_value", includes, context)}; }}));
+            auto sequence_item = TRY(WebIDL::throw_dom_exception_if_needed(*vm.current_realm(), [&] {{ return {to_idl_value_from_type(element_type, identifier, {}, "next_value", includes, context)}; }}));
 
             // 4. Set i to i + 1.
             sequence.append(sequence_item);
