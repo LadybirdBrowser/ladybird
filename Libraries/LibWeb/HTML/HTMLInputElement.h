@@ -180,7 +180,7 @@ public:
         int x { 0 };
         int y { 0 };
     };
-    SelectedCoordinate selected_coordinate() const { return m_selected_coordinate; }
+    SelectedCoordinate selected_coordinate() const { return m_type_specific_state ? m_type_specific_state->selected_coordinate : SelectedCoordinate {}; }
 
     Color value_as_color() const;
 
@@ -384,12 +384,18 @@ private:
         GC::Ptr<DOM::Element> slider_thumb;
         GC::Ptr<DOM::Element> slider_ticks_element;
         Vector<double> slider_tick_positions;
+
+        // The state of an image button.
+        GC::Ptr<DOM::Text> image_button_alt_text_node;
+        GC::Ptr<SharedResourceRequest> resource_request;
+        SelectedCoordinate selected_coordinate;
+        Optional<DOM::DocumentLoadEventDelayer> load_event_delayer;
+        Utf16String last_src_value;
     };
     TypeSpecificState& ensure_type_specific_state();
     OwnPtr<TypeSpecificState> m_type_specific_state;
 
     GC::Ptr<DOM::Element> m_inner_text_element;
-    GC::Ptr<DOM::Text> m_image_button_alt_text_node;
     GC::Ptr<DOM::Element> m_up_button_element;
     GC::Ptr<DOM::Element> m_down_button_element;
 
@@ -406,19 +412,13 @@ private:
     void commit_slider_change();
 
     GC::Ptr<DecodedImageData> image_data() const;
-    GC::Ptr<SharedResourceRequest> m_resource_request;
-    SelectedCoordinate m_selected_coordinate;
 
     Optional<regex::ECMAScriptRegex> compiled_pattern_regular_expression() const;
 
     Optional<GC::Ref<HTMLDataListElement const>> suggestions_source_element() const;
 
-    Optional<DOM::DocumentLoadEventDelayer> m_load_event_delayer;
-
     // https://html.spec.whatwg.org/multipage/input.html#concept-input-type-file-selected
     GC::Ptr<FileAPI::FileList> m_selected_files;
-
-    Utf16String m_last_src_value;
 
     bool m_has_uncommitted_changes { false };
 
