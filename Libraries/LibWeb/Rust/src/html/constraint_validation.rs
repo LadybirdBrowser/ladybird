@@ -273,7 +273,7 @@ pub(crate) fn is_candidate_for_constraint_validation(main_thread: &MainThread<'_
 
             // https://html.spec.whatwg.org/multipage/input.html#the-readonly-attribute%3Abarred-from-constraint-validation
             // If the readonly attribute is specified on an input element, the element is barred from constraint
-            // validation.
+            // validation. This is the case even if the attribute does not apply to the element.
             if has_attribute(read, "readonly") {
                 return false;
             }
