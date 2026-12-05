@@ -215,10 +215,6 @@ pub(crate) struct ListBytes {
 }
 
 impl ListBytes {
-    pub(crate) fn gl_count(&self) -> i32 {
-        self.element_count.as_gl_sizei()
-    }
-
     pub(crate) fn gl_count_of_whole_groups_of(&self, group_size: usize) -> Option<i32> {
         self.element_count.count_of_whole_groups_of(group_size)
     }
