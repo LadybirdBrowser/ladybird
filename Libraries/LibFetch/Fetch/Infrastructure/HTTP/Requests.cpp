@@ -114,19 +114,44 @@ HTTP::Cookie::SameSiteStatus Request::same_site_status() const
 
     // AD-HOC: Check every URL of the redirect chain, not only the current one, as tested by cookies/samesite.
     auto const& site_for_cookies = m_client_snapshot->site_for_cookies;
-    for (auto const& url : url_list()) {
-        if (!url.origin().is_same_site(site_for_cookies))
-            return SameSiteStatus::CrossSite;
-    }
+    auto every_url_is_same_site_with = [&](URL::Origin const& origin) {
+        auto result = true;
+        for_each_url_from_redirect_chain_on([&](URL::URL const& url) {
+            result = url.origin().is_same_site(origin);
+            return result ? IterationDecision::Continue : IterationDecision::Break;
+        });
+        return result;
+    };
+    if (!every_url_is_same_site_with(site_for_cookies))
+        return SameSiteStatus::CrossSite;
+
+    // AD-HOC: A service worker that fetches a navigation request again becomes the request's client, while the request
+    //         keeps the origin of whoever started the navigation. That origin has to be same-site with its URLs too.
+    if (auto const* initiator_origin = initiator_origin_other_than_client(); initiator_origin && !every_url_is_same_site_with(*initiator_origin))
+        return SameSiteStatus::CrossSite;
 
     return SameSiteStatus::SameSite;
 }
 
+URL::Origin const* Request::initiator_origin_other_than_client() const
+{
+    if (!m_client_snapshot || m_client_snapshot->is_service_worker == ClientContext::IsServiceWorker::No)
+        return nullptr;
+    auto const* origin = m_origin.get_pointer<URL::Origin>();
+    if (!origin || origin->is_same_origin(m_client_snapshot->origin))
+        return nullptr;
+    return origin;
+}
+
 HTTP::Cookie::SameSiteContext Request::same_site_context() const
 {
+    // AD-HOC: A top-level navigation request that a service worker fetches again is still one, though a new Request
+    //         object does not take over its destination.
+    auto is_top_level_navigation = m_mode == Mode::Navigate
+        && (m_destination == Destination::Document || (!m_destination.has_value() && m_original_destination == Destination::Document));
     return {
         .status = same_site_status(),
-        .is_top_level_navigation = m_mode == Mode::Navigate && m_destination == Destination::Document,
+        .is_top_level_navigation = is_top_level_navigation,
         .is_safe_method = m_method.is_one_of("GET"sv, "HEAD"sv, "OPTIONS"sv, "TRACE"sv),
     };
 }
@@ -212,11 +237,12 @@ RedirectTaint Request::redirect_taint() const
     auto taint = RedirectTaint::SameOrigin;
 
     // 4. For each url of request’s URL list:
-    for (auto const& url : m_url_list) {
+    // AD-HOC: The URLs of the request's redirect chain come before them.
+    for_each_url_from_redirect_chain_on([&](URL::URL const& url) {
         // 1. If lastURL is null, then set lastURL to url and continue.
         if (!last_url.has_value()) {
             last_url = url;
-            continue;
+            return IterationDecision::Continue;
         }
 
         // 2. If url’s origin is not same site with lastURL’s origin and request’s origin is not same site with
@@ -224,7 +250,8 @@ RedirectTaint Request::redirect_taint() const
         auto const* request_origin = m_origin.get_pointer<URL::Origin>();
         if (!url.origin().is_same_site(last_url->origin())
             && (request_origin == nullptr || !request_origin->is_same_site(last_url->origin()))) {
-            return RedirectTaint::CrossSite;
+            taint = RedirectTaint::CrossSite;
+            return IterationDecision::Break;
         }
 
         // 3. If url’s origin is not same origin with lastURL’s origin and request’s origin is not same origin with
@@ -236,7 +263,8 @@ RedirectTaint Request::redirect_taint() const
 
         // 4. Set lastURL to url.
         last_url = url;
-    }
+        return IterationDecision::Continue;
+    });
 
     // 5. Return taint.
     return taint;
@@ -289,6 +317,8 @@ NonnullRefPtr<Request> Request::clone() const
     new_request->set_service_workers_mode(m_service_workers_mode);
     new_request->set_initiator(m_initiator);
     new_request->set_destination(m_destination);
+    new_request->set_original_destination(m_original_destination);
+    new_request->set_redirect_chain(m_redirect_chain);
     new_request->set_priority(m_priority);
     new_request->set_origin(m_origin);
     new_request->set_policy_container(m_policy_container);

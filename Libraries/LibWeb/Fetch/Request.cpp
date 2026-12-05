@@ -173,6 +173,10 @@ void web_fetch_request_initialize_from(InfrastructureRequest* request, Infrastru
     //     request’s origin. The propagation of the origin is only significant for navigation requests being handled by a service worker. In this scenario a request can have an origin that is different from the current client.
     request->set_origin(input_request->origin());
 
+    // AD-HOC: Remember the destination of the request, so that a navigation request that a service worker fetches again
+    //         still gets the cookies of one.
+    request->set_original_destination(input_request->destination().has_value() ? input_request->destination() : input_request->original_destination());
+
     // referrer
     //     request’s referrer.
     request->set_referrer(input_request->referrer());
@@ -216,6 +220,7 @@ void web_fetch_request_initialize_from(InfrastructureRequest* request, Infrastru
     // URL list
     //     A clone of request’s URL list.
     request->set_url_list(input_request->url_list());
+    request->set_redirect_chain(input_request->redirect_chain());
 
     // initiator type
     //     "fetch".
@@ -249,6 +254,7 @@ void web_fetch_request_reset_for_non_empty_init(InfrastructureRequest* request)
 
     // 8. Set request’s URL list to « request’s URL ».
     // NOTE: This is done implicitly by assigning the initial URL above.
+    request->set_redirect_chain({});
 }
 
 // Steps 14.2 and 14.3 of the new Request(input, init) constructor steps.

@@ -24,11 +24,17 @@ FetchEventRequest describe_request(Fetch::Infrastructure::Request const& request
                 body = ByteBuffer {};
         });
 
+    // AD-HOC: The fetch event of a request that a redirect led to the service worker is for the URL the request was
+    //         redirected to, which is the only URL of the event's request. The URLs before it are kept as the request's
+    //         redirect chain, for the checks that read the URL list of a redirected request.
+    auto redirect_chain = request.redirect_chain();
+    for (size_t i = 0; i + 1 < request.url_list().size(); ++i)
+        redirect_chain.append(request.url_list()[i]);
+
     return FetchEventRequest {
         .method = request.method(),
-        // AD-HOC: The fetch event of a request that a redirect led to the service worker is for the URL the request was
-        //         redirected to, as in other engines.
         .url_list = { request.current_url() },
+        .redirect_chain = move(redirect_chain),
         .origin = request.origin().has<URL::Origin>() ? request.origin().get<URL::Origin>() : Optional<URL::Origin> {},
         .header_list = request.header_list()->headers(),
         .body = move(body),
@@ -55,6 +61,7 @@ NonnullRefPtr<Fetch::Infrastructure::Request> request_from(FetchEventRequest&& d
     auto request = Fetch::Infrastructure::Request::create();
     request->set_method(move(descriptor.method));
     request->set_url_list(move(descriptor.url_list));
+    request->set_redirect_chain(move(descriptor.redirect_chain));
     if (descriptor.origin.has_value())
         request->set_origin(descriptor.origin.release_value());
     request->set_header_list(HTTP::HeaderList::create(move(descriptor.header_list)));

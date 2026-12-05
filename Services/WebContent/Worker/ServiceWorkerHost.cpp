@@ -645,6 +645,11 @@ void ServiceWorkerHost::run_fetch_event_task(FetchEventInFlight& fetch_event)
     auto client_id = move(descriptor.client_id);
     auto resulting_client_id = move(descriptor.resulting_client_id);
     auto replaces_client_id = move(descriptor.replaces_client_id);
+
+    // NB: The request of a client's process is of the client's origin, so its origin is left as "client". Only a
+    //     request that the Hub fetches can be of another origin.
+    if (connection->client().has_value())
+        descriptor.origin = {};
     auto request = Web::ServiceWorker::request_from(move(descriptor));
     if (auto const& client = connection->client(); client.has_value()) {
         client_id = {};

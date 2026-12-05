@@ -118,6 +118,7 @@ NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> navigatio
         .is_window_of_a_top_level_navigable = source_navigable.parent() ? Web::Fetch::Infrastructure::ClientContext::IsWindowOfATopLevelNavigable::No : Web::Fetch::Infrastructure::ClientContext::IsWindowOfATopLevelNavigable::Yes,
         .is_window_of_a_decoded_svg_image = Web::Fetch::Infrastructure::ClientContext::IsWindowOfADecodedSVGImage::No,
         .is_part_of_the_browser = Web::HTML::is_url_of_an_about_page_of_the_browser(document.creation_url()) ? Web::Fetch::Infrastructure::ClientContext::IsPartOfTheBrowser::Yes : Web::Fetch::Infrastructure::ClientContext::IsPartOfTheBrowser::No,
+        .is_service_worker = Web::Fetch::Infrastructure::ClientContext::IsServiceWorker::No,
         .has_cross_site_ancestor = source_navigable.active_document_has_cross_site_ancestor() ? Web::Fetch::Infrastructure::HasCrossSiteAncestor::Yes : Web::Fetch::Infrastructure::HasCrossSiteAncestor::No,
         .cross_origin_isolated_capability = fetch_client.cross_origin_isolated_capability,
         .is_secure_context = is_secure_context(*top_level_creation_url),
