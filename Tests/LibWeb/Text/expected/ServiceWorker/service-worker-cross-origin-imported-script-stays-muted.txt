@@ -1,0 +1,3 @@
+importScripts() of a cross-origin script that throws, when it was fetched: NetworkError
+The same, when the worker ran again: NetworkError
+unregister(): true

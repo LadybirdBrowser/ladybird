@@ -1391,6 +1391,7 @@ void ServiceWorkerRegistry::did_fetch_imported_script_to_check(u64 job_id, Servi
         // NB: The fetch completed with the unsafe response.
         auto const& fetched_response = *script->response;
         fetched_resource.status = fetched_response.status();
+        fetched_resource.is_cors_cross_origin = script->is_cors_cross_origin;
         fetched_resource.header_list = fetched_response.header_list()->headers();
         if (auto response_url = fetched_response.url(); response_url.has_value() && *response_url != fetched_resource.url)
             fetched_resource.response_url = *response_url;

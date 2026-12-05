@@ -54,6 +54,7 @@ public:
     struct Script {
         NonnullRefPtr<Web::Fetch::Infrastructure::Response const> response;
         ByteBuffer body;
+        bool is_cors_cross_origin { false };
     };
 
     using Result = Variant<Script, Web::ServiceWorker::ServiceWorkerJobError>;

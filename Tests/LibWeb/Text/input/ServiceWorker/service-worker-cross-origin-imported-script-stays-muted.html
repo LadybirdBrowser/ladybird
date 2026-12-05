@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const imported = new URL(await server.createEcho("GET", "/muted-import/imported.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `throw new Error("A detail of the cross-origin script");`,
+        }));
+        imported.hostname = uniqueLocalhostHostname("service-worker-muted-import");
+        const script = await server.createEcho("GET", "/muted-import/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `let thrown;
+            try {
+                importScripts("${imported.href}");
+            } catch (error) {
+                thrown = error.name + (String(error.message).includes("detail") ? ", with the script's own message" : "");
+            }
+            self.addEventListener("message", event => event.source.postMessage(thrown));`,
+        });
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+
+        const ask = () => new Promise(resolve => {
+            navigator.serviceWorker.addEventListener("message", event => resolve(event.data), { once: true });
+            worker.postMessage("report");
+        });
+        println(`importScripts() of a cross-origin script that throws, when it was fetched: ${await ask()}`);
+        internals.terminateServiceWorker(worker);
+        println(`The same, when the worker ran again: ${await ask()}`);
+
+        println(`unregister(): ${await registration.unregister()}`);
+    });
+</script>

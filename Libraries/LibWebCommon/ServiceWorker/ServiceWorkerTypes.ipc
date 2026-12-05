@@ -148,6 +148,7 @@ struct Web::ServiceWorker::ServiceWorkerScriptResource {
     u16 status;
     Vector<HTTP::Header> header_list;
     ByteBuffer body;
+    bool is_cors_cross_origin;
 }
 
 [ExistingCpp]

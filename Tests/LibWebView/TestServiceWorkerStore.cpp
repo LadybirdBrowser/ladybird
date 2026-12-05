@@ -83,6 +83,7 @@ static Vector<ServiceWorkerScriptResource> script_resources()
         .status = 203,
         .header_list = {},
         .body = {},
+        .is_cors_cross_origin = true,
     });
     return resources;
 }
@@ -95,6 +96,7 @@ static void expect_same_script_resources(Vector<ServiceWorkerScriptResource> con
         EXPECT_EQ(actual[i].response_url, expected[i].response_url);
         EXPECT_EQ(actual[i].status, expected[i].status);
         EXPECT_EQ(actual[i].body.bytes(), expected[i].body.bytes());
+        EXPECT_EQ(actual[i].is_cors_cross_origin, expected[i].is_cors_cross_origin);
         EXPECT_EQ(actual[i].header_list.size(), expected[i].header_list.size());
         for (size_t j = 0; j < min(actual[i].header_list.size(), expected[i].header_list.size()); ++j) {
             EXPECT_EQ(actual[i].header_list[j].name, expected[i].header_list[j].name);
@@ -240,7 +242,7 @@ TEST_CASE(a_script_whose_header_list_is_cut_short_cannot_be_read)
     auto database = create_database();
     auto store = TRY_OR_FAIL(ServiceWorkerStore::create(*database));
 
-    auto statement = TRY_OR_FAIL(database->prepare_statement("INSERT INTO ServiceWorkerScriptResources VALUES (1, 0, 'https://example.com/worker.js', 200, X'0500000041', 1, 0, '');"sv));
+    auto statement = TRY_OR_FAIL(database->prepare_statement("INSERT INTO ServiceWorkerScriptResources VALUES (1, 0, 'https://example.com/worker.js', 200, X'0500000041', 1, 0, '', 0);"sv));
     database->execute_statement(statement, {});
 
     EXPECT(store->load_script_resources(1).is_error());
