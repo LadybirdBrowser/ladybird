@@ -1732,8 +1732,10 @@ public:
                         input_element->set_parser_is_appending_attributes(HTMLInputElement::ParserIsAppendingAttributes::No);
                 }
                 auto& html_element = as<HTMLElement>(*element);
+                // OPTIMIZATION: The element is new, not connected and not styled, so the reset skips the steps that
+                //               can do nothing for it.
                 if (html_element.is_form_associated_element() && html_element.is_resettable())
-                    DOM::RustFFI::rust_html_run_reset_algorithm(&html_element);
+                    DOM::RustFFI::rust_html_run_reset_algorithm_of_new_element(&html_element);
                 append(element);
                 if (operation.kind == RustFfiHtmlFragmentOperationKind::OpenElement)
                     parents.append(element);

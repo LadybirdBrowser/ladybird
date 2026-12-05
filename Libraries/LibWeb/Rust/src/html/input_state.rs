@@ -52,6 +52,7 @@ use crate::html::text_control::INPUT_INDETERMINATE;
 use crate::html::text_control::TEXT_CONTROL_DIRTY_VALUE;
 use crate::html::text_control::TEXT_CONTROL_USER_VALIDITY;
 use crate::html::text_control::TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT;
+use crate::html::text_control::relevant_value_was_changed;
 use crate::html::text_control::set_text_node_data;
 use crate::html::text_control::set_value_was_last_changed_by_user_edit;
 use crate::html::text_control::text_control_core;
@@ -503,7 +504,42 @@ fn set_checkedness_to_attribute(main_thread: &mut MainThread<'_>, input: NodeRef
 
 /// https://html.spec.whatwg.org/multipage/input.html#the-input-element:concept-form-reset-control
 pub(crate) fn reset_algorithm(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    reset_algorithm_of(main_thread, input, ResetInput::Any);
+}
+
+/// The input element whose reset algorithm runs, which tells reset_algorithm_of() which of its steps can do anything.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ResetInput {
+    /// Any input element.
+    Any,
+    /// An input element that the fragment parser just made, see reset_algorithm_of_new_input().
+    New,
+}
+
+/// The reset algorithm of `input`, an input element that the fragment parser just made and has not inserted yet, for
+/// the parser.
+/// https://html.spec.whatwg.org/multipage/input.html#the-input-element:concept-form-reset-control
+///
+/// NB: The element is not connected and has no style, so it has no shadow tree, which C++ only makes for an element
+///     that is styled or that changes its type while it has one. The parser only takes the Text and Checkbox states,
+///     and the element was in no other state before. In those states, without a shadow tree, the steps that C++ takes
+///     for the reset do nothing but tell the element that its relevant value changed, where it did:
+///     - Emptying the list of selected files, which an element only has after it was in the File Upload state.
+///     - Showing the reset value in the text node and the decorations of the shadow tree, and in its date and time
+///       fields, none of which the element has. Telling the style engine whether the placeholder shows, which only
+///       hears of a connected element, and updating the shadow tree, which in these states only updates the
+///       decorations and the date and time fields.
+pub(crate) fn reset_algorithm_of_new_input(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    reset_algorithm_of(main_thread, input, ResetInput::New);
+}
+
+#[inline(always)]
+fn reset_algorithm_of(main_thread: &mut MainThread<'_>, input: NodeRef, reset_input: ResetInput) {
     let core = text_control_core(&input);
+    // NB: Where this is set, the C++ steps of the reset do nothing but what is done here, see
+    //     reset_algorithm_of_new_input().
+    let without_user_interface = reset_input == ResetInput::New
+        && matches!(type_state(input), INPUT_TYPE_STATE_TEXT | INPUT_TYPE_STATE_CHECKBOX);
 
     // The reset algorithm for input elements is to set its user validity, dirty value flag, and dirty checkedness flag
     // back to false,
@@ -524,7 +560,9 @@ pub(crate) fn reset_algorithm(main_thread: &mut MainThread<'_>, input: NodeRef) 
     set_checkedness_to_attribute(main_thread, input, has_checked_attribute);
 
     // empty the list of selected files,
-    hooks::input_step(main_thread, input, InputStep::EmptySelectedFiles, false);
+    if !without_user_interface {
+        hooks::input_step(main_thread, input, InputStep::EmptySelectedFiles, false);
+    }
 
     // and then invoke the value sanitization algorithm, if the type attribute's current state defines one.
     let sanitized_value = sanitize_value(main_thread, input, core.value());
@@ -537,7 +575,11 @@ pub(crate) fn reset_algorithm(main_thread: &mut MainThread<'_>, input: NodeRef) 
         hooks::invalidate_style_after_validity_change(main_thread, input);
     }
     let changed = core.value() != old_value;
-    hooks::input_step(main_thread, input, InputStep::ShowResetValue, changed);
+    if !without_user_interface {
+        hooks::input_step(main_thread, input, InputStep::ShowResetValue, changed);
+    } else if changed {
+        relevant_value_was_changed(main_thread, input);
+    }
 }
 
 /// https://w3c.github.io/webdriver/#dfn-clear-algorithm

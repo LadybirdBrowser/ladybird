@@ -160,3 +160,19 @@
   checked=true defaultChecked=true :checked=true
   valid=true :invalid=false :required=true
   :read-write=false :default=true
+"<input placeholder=p>"
+  value="" :placeholder-shown=true files=null
+"<input value=x placeholder=p>"
+  value="x" :placeholder-shown=false files=null
+"<input placeholder=p value=\"\">"
+  value="" :placeholder-shown=true files=null
+"<input type=checkbox placeholder=p>"
+  value="on" :placeholder-shown=false files=null
+"<input placeholder=\"p\">"
+  value="" :placeholder-shown=true files=null
+"<input value=\"x\" placeholder=\"p\">"
+  value="x" :placeholder-shown=false files=null
+"<input placeholder=\"p\" value=\"\">"
+  value="" :placeholder-shown=true files=null
+"<input type=\"checkbox\" placeholder=\"p\">"
+  value="on" :placeholder-shown=false files=null
