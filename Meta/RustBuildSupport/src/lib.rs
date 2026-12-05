@@ -188,3 +188,109 @@ pub fn generate_ipc_rust_modules(
     }
     Ok(())
 }
+
+// AK::Optional is not trivial for calls under every C++ ABI: Apple clang returns it through memory, where Rust
+// returns the matching #[repr(C)] struct in registers. Keep it out of extern "C" signatures; pass a plain
+// #[repr(C)] struct and convert it to an Optional on the C++ side.
+fn reject_optional_in_extern_c_signatures(header: &Path) {
+    let text = std::fs::read_to_string(header).unwrap_or_default();
+    for block in text.split("extern \"C\" {").skip(1) {
+        let (signatures, _) = block.split_once("}  // extern \"C\"").unwrap_or((block, ""));
+        if let Some(line) = signatures.lines().find(|line| line.contains("Optional<")) {
+            panic!(
+                "{}: AK::Optional in an extern \"C\" signature: {line}",
+                header.display()
+            );
+        }
+    }
+}
+
+/// Rejects a cell handle (GC::Ref, GC::Ptr or GC::Member) that a function signature or a callback takes or returns
+/// by value. These are classes, which MSVC returns through a hidden pointer and C does not, so only a raw pointer to a
+/// cell crosses between Rust and C++. A span of handles, a pointer to one and a field of a struct are only laid out.
+fn reject_cell_handles_in_signatures(header: &Path) {
+    let text = std::fs::read_to_string(header).unwrap_or_default();
+    for line in text.lines() {
+        let code = line.trim();
+        if code.starts_with("//") || (code.ends_with(';') && !code.contains(['(', ')'])) {
+            continue;
+        }
+        let mut rest = code;
+        while let Some(start) = ["GC::Ref<", "GC::Ptr<", "GC::Member<", "Span<"]
+            .iter()
+            .filter_map(|handle| rest.find(handle).map(|index| (index, handle.len())))
+            .min()
+        {
+            let (index, length) = start;
+            let is_span = rest[index..].starts_with("Span<");
+            let mut depth = 1;
+            let mut end = index + length;
+            for (offset, character) in rest[end..].char_indices() {
+                match character {
+                    '<' => depth += 1,
+                    '>' => depth -= 1,
+                    _ => {}
+                }
+                if depth == 0 {
+                    end += offset + 1;
+                    break;
+                }
+            }
+            assert!(
+                is_span || rest[end..].trim_start().starts_with('*'),
+                "{}: a cell handle by value in a signature: {line}",
+                header.display()
+            );
+            rest = &rest[end..];
+        }
+    }
+}
+
+/// Whether a header's sources failing to parse fails the build here, or is left for rustc to report.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SyntaxErrors {
+    LeaveToRustc,
+    Fail,
+}
+
+/// Writes the C++ header of `sources` to `header` in `out_dir`, leaving syntax errors in them for rustc to report.
+pub fn generate_ffi_header(config: cbindgen::Config, sources: &[PathBuf], out_dir: &Path, header: &Path) {
+    write_ffi_header(
+        builder_of_sources(config, sources),
+        &out_dir.join(header),
+        SyntaxErrors::LeaveToRustc,
+    );
+}
+
+/// Writes the C++ header of `sources` to `header` in `out_dir`.
+pub fn generate_ffi_header_strict(config: cbindgen::Config, sources: &[PathBuf], out_dir: &Path, header: &Path) {
+    write_ffi_header(
+        builder_of_sources(config, sources),
+        &out_dir.join(header),
+        SyntaxErrors::Fail,
+    );
+}
+
+fn builder_of_sources(config: cbindgen::Config, sources: &[PathBuf]) -> cbindgen::Builder {
+    sources
+        .iter()
+        .fold(cbindgen::Builder::new().with_config(config), |builder, source| {
+            builder.with_src(source)
+        })
+}
+
+fn write_ffi_header(builder: cbindgen::Builder, header: &Path, syntax_errors: SyntaxErrors) {
+    builder.generate().map_or_else(
+        |error| match error {
+            cbindgen::Error::ParseSyntaxError { .. } if syntax_errors == SyntaxErrors::LeaveToRustc => {
+                // Do nothing, the build will fail later with a nicer error message when compiling with rustc
+            }
+            other => panic!("{other:?}"),
+        },
+        |bindings| {
+            bindings.write_to_file(header);
+            reject_optional_in_extern_c_signatures(header);
+            reject_cell_handles_in_signatures(header);
+        },
+    );
+}
