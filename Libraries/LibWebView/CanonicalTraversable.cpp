@@ -2575,7 +2575,7 @@ void CanonicalTraversable::finalize_a_cross_document_navigation(HistoryOperation
     //    - navigable's parent is null;
     //    - historyEntry's document's browsing context is not an auxiliary browsing context whose opener browsing
     //      context is non-null; and
-    //    - historyEntry's document's origin is not navigable's active document's origin,
+    //    - historyEntry's document's origin is not same origin with navigable's active document's origin,
     //    then set historyEntry's document state's navigable target name to the empty string.
     // AD-HOC: Don't clear the name when leaving an initial about:blank in the same browsing context. A noopener popup's
     //         initial about:blank has an opaque origin, so its first navigation would always lose the name it was

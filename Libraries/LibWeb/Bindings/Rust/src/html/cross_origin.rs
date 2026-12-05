@@ -296,8 +296,8 @@ pub(crate) fn cross_origin_get_own_property_helper(
         let index = index as u8;
         let platform_object_pointer = platform_object.as_ptr().cast::<c_void>();
 
-        // 1. If the value of the [[CrossOriginPropertyDescriptorMap]] internal slot of O contains an entry whose key is
-        //    crossOriginKey, then return that entry's value.
+        // 1. If the value of the [[CrossOriginPropertyDescriptorMap]] internal slot of O contains an entry whose key
+        //    equals crossOriginKey, then return that entry's value.
         let (mut first, mut second) = (0, 0);
         // SAFETY: The object is a live Location or Window object, and the two values are what the map holds.
         if unsafe {
