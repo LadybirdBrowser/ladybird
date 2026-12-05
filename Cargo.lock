@@ -3668,6 +3668,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "test_wasm"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "libc",
+ "libgc_api",
+ "libjs_rust",
+ "libtest_rust",
+ "libwasm_engine",
+ "rustc-demangle",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "thiserror"
 version = "1.0.69"
 source = "registry+https://github.com/rust-lang/crates.io-index"

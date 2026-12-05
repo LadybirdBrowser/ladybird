@@ -54,3 +54,26 @@ test("file reading can fail", () => {
         "No such file or directory"
     );
 });
+
+test("import and export names preserve the distinction between unpaired surrogates and U+FFFD", () => {
+    const header = [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
+    const replacement = [0xef, 0xbf, 0xbd];
+    // (module (global (export "���") i32 (i32.const 42)))
+    // prettier-ignore
+    const provider = parseWebAssemblyModule(new Uint8Array([
+        ...header,
+        6, 6, 1, 0x7f, 0, 0x41, 42, 0x0b,
+        7, 13, 1, 9, ...replacement, ...replacement, ...replacement, 3, 0,
+    ]));
+    expect(provider.getExport("���")).toBe(42);
+    expect(() => provider.getExport("\ud800")).toThrow(TypeError);
+
+    // (module (import "�" "���" (global i32)))
+    // prettier-ignore
+    const consumer = new Uint8Array([
+        ...header,
+        2, 18, 1, 3, ...replacement, 9, ...replacement, ...replacement, ...replacement, 3, 0x7f, 0,
+    ]);
+    parseWebAssemblyModule(consumer, { "�": provider });
+    expect(() => parseWebAssemblyModule(consumer, { "\ud800": provider })).toThrowWithMessage(TypeError, "Link failed");
+});
