@@ -44,5 +44,24 @@
             println(`  valid=${input.validity.valid} :invalid=${input.matches(":invalid")} :required=${input.matches(":required")}`);
             println(`  :read-write=${input.matches(":read-write")} :default=${input.matches(":default")}`);
         }
+
+        const placeholderMarkups = [
+            `<input placeholder=p>`,
+            `<input value=x placeholder=p>`,
+            `<input placeholder=p value="">`,
+            `<input type=checkbox placeholder=p>`,
+            // NB: The fast fragment parser only takes quoted values, so these take it where the cases above take the
+            //     general parser.
+            `<input placeholder="p">`,
+            `<input value="x" placeholder="p">`,
+            `<input placeholder="p" value="">`,
+            `<input type="checkbox" placeholder="p">`,
+        ];
+        for (const markup of placeholderMarkups) {
+            container.innerHTML = `<div>${markup}</div>`;
+            const input = container.querySelector("input");
+            println(JSON.stringify(markup));
+            println(`  value=${JSON.stringify(input.value)} :placeholder-shown=${input.matches(":placeholder-shown")} files=${input.files}`);
+        }
     });
 </script>

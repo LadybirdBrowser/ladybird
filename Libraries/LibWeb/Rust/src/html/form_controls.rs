@@ -29,6 +29,7 @@ use crate::html::form_owner::form_attribute_changed;
 use crate::html::form_owner::is_form_associated_custom_element;
 use crate::html::form_owner::is_form_associated_element;
 use crate::html::form_owner::set_face_disabled_state;
+use crate::html::input_state;
 use crate::html::option;
 use crate::html::option::nearest_ancestor_select;
 use crate::html::presentational_hints::has_attribute;
@@ -119,6 +120,25 @@ pub unsafe extern "C" fn rust_html_run_reset_algorithm(element: &NodeCell) {
     let mut main_thread = unsafe { main_thread() };
     // SAFETY: The element is live.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    reset_algorithm(&mut main_thread, element);
+}
+
+/// Invokes the reset algorithm of `element`, a resettable element that the fragment parser just made and has not
+/// inserted yet, for the parser, which only takes the Text and Checkbox states of an input element.
+///
+/// # Safety
+///
+/// The element must be live, new, not connected and without style, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_run_reset_algorithm_of_new_element(element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    if element.class_id() == NodeClassId::HTMLInputElement {
+        input_state::reset_algorithm_of_new_input(&mut main_thread, element);
+        return;
+    }
     reset_algorithm(&mut main_thread, element);
 }
 
