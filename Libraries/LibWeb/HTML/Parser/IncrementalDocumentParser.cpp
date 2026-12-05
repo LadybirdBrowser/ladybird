@@ -171,9 +171,7 @@ void IncrementalDocumentParser::start_incremental_read()
 
 bool IncrementalDocumentParser::should_continue() const
 {
-    // NOTE: document.open() replaces m_document->parser() without aborting the old parser, so we have to stop feeding
-    //       bytes once we're no longer the document's active parser.
-    return m_parser && !m_parser->aborted() && m_document->parser() == m_parser;
+    return m_parser && !m_parser->aborted();
 }
 
 ReadonlyBytes IncrementalDocumentParser::decoded_input_bytes() const
