@@ -28,8 +28,8 @@
 #include <LibWebView/CanonicalSessionHistoryEntry.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
+#include <LibWebView/FetchController.h>
 #include <LibWebView/HSTSStore.h>
-#include <LibWebView/NavigationFetch.h>
 #include <LibWebView/NavigationLoader.h>
 #include <LibWebView/NavigationParamsCreation.h>
 #include <LibWebView/NavigationRequest.h>
@@ -39,10 +39,10 @@ namespace {
 
 using Web::Fetch::Infrastructure::Request;
 using Web::Fetch::Infrastructure::Response;
+using WebView::FetchController;
 using WebView::MayReadLocalFile;
-using WebView::NavigationFetch;
-using WebView::NavigationNetworkLoader;
 using WebView::NavigationRequestSites;
+using WebView::NetworkLoader;
 
 class TestApplication : public Test::HeadlessApplication {
     WEB_VIEW_APPLICATION(TestApplication)
@@ -194,16 +194,16 @@ struct Clients {
     Vector<Optional<NavigationRequestSites>> sites;
     Vector<NonnullOwnPtr<StandInRequestServer>> request_servers;
 
-    NonnullRefPtr<NavigationNetworkLoader> loader(NavigationNetworkLoader::ContentBlocking content_blocking = NavigationNetworkLoader::ContentBlocking::Disabled, MayReadLocalFile may_read_local_file = MayReadLocalFile::No)
+    NonnullRefPtr<NetworkLoader> loader(NetworkLoader::ContentBlocking content_blocking = NetworkLoader::ContentBlocking::Disabled, MayReadLocalFile may_read_local_file = MayReadLocalFile::No)
     {
-        auto provider = [this](Optional<NavigationRequestSites> const& requested_sites) -> ErrorOr<NonnullRefPtr<WebView::NavigationRequestServerClient>> {
+        auto provider = [this](Optional<NavigationRequestSites> const& requested_sites) -> ErrorOr<NonnullRefPtr<WebView::PartitionedRequestServerClient>> {
             sites.append(requested_sites);
             auto request_server = make<StandInRequestServer>();
-            auto client = WebView::NavigationRequestServerClient::create_for_testing(request_server->client(), static_cast<int>(request_servers.size()) + 1, requested_sites);
+            auto client = WebView::PartitionedRequestServerClient::create_for_testing(request_server->client(), static_cast<int>(request_servers.size()) + 1, requested_sites);
             request_servers.append(move(request_server));
             return client;
         };
-        return NavigationNetworkLoader::create(move(provider), content_blocking, may_read_local_file);
+        return NetworkLoader::create(move(provider), content_blocking, may_read_local_file);
     }
 
     StandInRequestServer& wait_for_request_server(size_t index)
@@ -217,7 +217,7 @@ struct Outcome : RefCounted<Outcome> {
     Vector<NonnullRefPtr<Response const>> responses;
 };
 
-NavigationFetch::Callbacks recording(NonnullRefPtr<Outcome> const& outcome)
+FetchController::FetchAlgorithms recording(NonnullRefPtr<Outcome> const& outcome)
 {
     return {
         .process_response = [outcome](auto response, auto) { outcome->responses.append(move(response)); },
@@ -354,7 +354,7 @@ Vector<Optional<NavigationRequestSites>> sites_of_a_redirected_fetch(NonnullRefP
 {
     Clients clients;
     auto outcome = make_ref_counted<Outcome>();
-    auto fetch = NavigationFetch::start(WebView::Application::default_session(), move(request), clients.loader(), recording(outcome));
+    auto fetch = WebView::fetch(WebView::Application::default_session(), move(request), clients.loader(), recording(outcome));
 
     auto& first = clients.wait_for_request_server(0);
     first.send_headers(first.wait_for_request("GET"sv), 302, { { "Location"sv, redirect_url } });
@@ -391,7 +391,7 @@ TEST_CASE(a_cross_site_redirect_gets_a_client_for_each_site)
 
     Clients clients;
     auto outcome = make_ref_counted<Outcome>();
-    auto fetch = NavigationFetch::start(WebView::Application::default_session(), navigation_request("http://a.test/"sv), clients.loader(), recording(outcome));
+    auto fetch = WebView::fetch(WebView::Application::default_session(), navigation_request("http://a.test/"sv), clients.loader(), recording(outcome));
 
     auto& a = clients.wait_for_request_server(0);
     auto a_request = a.wait_for_request("GET"sv);
@@ -420,7 +420,7 @@ TEST_CASE(a_redirect_after_its_request_server_dies_gets_another_client)
 
     Clients clients;
     auto outcome = make_ref_counted<Outcome>();
-    auto fetch = NavigationFetch::start(WebView::Application::default_session(), navigation_request("http://a.test/"sv), clients.loader(), recording(outcome));
+    auto fetch = WebView::fetch(WebView::Application::default_session(), navigation_request("http://a.test/"sv), clients.loader(), recording(outcome));
 
     auto& a = clients.wait_for_request_server(0);
     auto a_request = a.wait_for_request("GET"sv);
@@ -447,7 +447,7 @@ TEST_CASE(a_redirect_that_http_redirect_fetch_turns_down_ends_the_fetch_with_its
 
     Clients clients;
     auto outcome = make_ref_counted<Outcome>();
-    auto fetch = NavigationFetch::start(WebView::Application::default_session(), navigation_request("http://a.test/"sv), clients.loader(), recording(outcome));
+    auto fetch = WebView::fetch(WebView::Application::default_session(), navigation_request("http://a.test/"sv), clients.loader(), recording(outcome));
 
     // The 21st redirect is one more than HTTP-redirect fetch follows.
     auto& request_server = clients.wait_for_request_server(0);
@@ -591,7 +591,7 @@ TEST_CASE(a_blocked_request_gets_no_client)
 
     Clients clients;
     auto outcome = make_ref_counted<Outcome>();
-    auto fetch = NavigationFetch::start(WebView::Application::default_session(), navigation_request("http://blocked.test/"sv), clients.loader(NavigationNetworkLoader::ContentBlocking::Enabled), recording(outcome));
+    auto fetch = WebView::fetch(WebView::Application::default_session(), navigation_request("http://blocked.test/"sv), clients.loader(NetworkLoader::ContentBlocking::Enabled), recording(outcome));
     spin_until([&] { return outcome->responses.size() == 1; });
 
     EXPECT(outcome->responses[0]->is_network_error());
@@ -607,7 +607,7 @@ TEST_CASE(a_request_under_a_proxy_autoconfig_fails_without_a_client)
     auto loader = clients.loader();
     loader->set_uses_proxy_autoconfig();
     auto outcome = make_ref_counted<Outcome>();
-    auto fetch = NavigationFetch::start(WebView::Application::default_session(), navigation_request("http://a.test/"sv), loader, recording(outcome));
+    auto fetch = WebView::fetch(WebView::Application::default_session(), navigation_request("http://a.test/"sv), loader, recording(outcome));
     spin_until([&] { return outcome->responses.size() == 1; });
 
     EXPECT(outcome->responses[0]->is_network_error());
@@ -626,13 +626,13 @@ TEST_CASE(a_request_under_a_site_without_content_blocking_is_not_filtered)
     (void)give_active_document(traversable, origin_of("http://a.test/"sv));
 
     Clients clients;
-    auto loader = clients.loader(NavigationNetworkLoader::ContentBlocking::Enabled);
+    auto loader = clients.loader(NetworkLoader::ContentBlocking::Enabled);
     HashTable<String> sites_without_content_blocking;
     sites_without_content_blocking.set("blocked.test"_string);
     loader->set_sites_without_content_blocking(move(sites_without_content_blocking));
 
     auto outcome = make_ref_counted<Outcome>();
-    auto fetch = NavigationFetch::start(WebView::Application::default_session(), canonical_navigation_request(traversable, population_request(traversable, "http://blocked.test/"sv)), loader, recording(outcome));
+    auto fetch = WebView::fetch(WebView::Application::default_session(), canonical_navigation_request(traversable, population_request(traversable, "http://blocked.test/"sv)), loader, recording(outcome));
     (void)clients.wait_for_request_server(0).wait_for_request("GET"sv);
     EXPECT(clients.sites == (Vector<Optional<NavigationRequestSites>> { sites_of("http://blocked.test"sv) }));
 }
@@ -657,7 +657,7 @@ TEST_CASE(a_navigation_to_a_local_file_reads_it_only_when_it_may)
         Clients clients;
         Vector<WebView::NavigationPopulationResult> results;
         auto request = population_request(traversable, url);
-        auto creation = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, expected_ongoing_navigation(request), nullptr, WebView::AllowPOST::Yes, {}, clients.loader(NavigationNetworkLoader::ContentBlocking::Disabled, may_read_local_file), [&results](auto result) { results.append(move(result)); });
+        auto creation = WebView::NavigationParamsCreation::start(WebView::Application::default_session(), traversable, request, expected_ongoing_navigation(request), nullptr, WebView::AllowPOST::Yes, {}, clients.loader(NetworkLoader::ContentBlocking::Disabled, may_read_local_file), [&results](auto result) { results.append(move(result)); });
         spin_until([&] { return results.size() == 1; });
         EXPECT(clients.sites.is_empty());
         return move(results[0].navigation_params);
@@ -725,7 +725,7 @@ TEST_CASE(a_blob_url_is_fetched_from_the_sessions_store)
 
     Clients clients;
     auto outcome = make_ref_counted<Outcome>();
-    auto fetch = NavigationFetch::start(session, navigation_request(url), clients.loader(), recording(outcome));
+    auto fetch = WebView::fetch(session, navigation_request(url), clients.loader(), recording(outcome));
     spin_until([&] { return outcome->responses.size() == 1; });
 
     EXPECT(!outcome->responses[0]->is_network_error());
@@ -740,7 +740,7 @@ TEST_CASE(a_fetch_cancelled_while_its_redirect_waits_stops_and_runs_no_hop)
 
     Clients clients;
     auto outcome = make_ref_counted<Outcome>();
-    auto fetch = NavigationFetch::start(WebView::Application::default_session(), navigation_request("http://a.test/"sv), clients.loader(), recording(outcome));
+    auto fetch = WebView::fetch(WebView::Application::default_session(), navigation_request("http://a.test/"sv), clients.loader(), recording(outcome));
 
     auto& a = clients.wait_for_request_server(0);
     auto request_id = a.wait_for_request("GET"sv);

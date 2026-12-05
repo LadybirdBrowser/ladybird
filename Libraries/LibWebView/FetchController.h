@@ -27,13 +27,12 @@
 #include <LibWebCommon/Loader/LoaderConfigSnapshot.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
-#include <LibWebView/NavigationRequestServerClient.h>
+#include <LibWebView/PartitionedRequestServerClient.h>
 #include <LibWebView/WebDriverBiDiNetworkEvents.h>
 
 namespace WebView {
 
-// The executor that runs the fetches of the browsing session's navigations that the UI process fetches.
-WEBVIEW_API Web::Fetch::Engine::FetchExecutor& navigation_fetch_executor(BrowsingSession&);
+WEBVIEW_API Web::Fetch::Engine::FetchExecutor& fetch_executor(BrowsingSession&);
 
 // Whether the UI process may read the local file that a request's file: URL names: it admitted a navigation to the
 // URL, or the navigation's entry's document state held local file content.
@@ -42,18 +41,17 @@ enum class MayReadLocalFile : u8 {
     Yes,
 };
 
-// Loads the requests of a navigation the UI process fetches. A request for a network partition key uses a RequestServer
-// client bound to the key's sites, the same one as the request before it while the sites stay the same.
-class WEBVIEW_API NavigationNetworkLoader final : public Web::Fetch::Engine::NetworkLoader {
+// Loads each request through a RequestServer client bound to its network partition key's sites.
+class WEBVIEW_API NetworkLoader final : public Web::Fetch::Engine::NetworkLoader {
 public:
-    using ClientProvider = Function<ErrorOr<NonnullRefPtr<NavigationRequestServerClient>>(Optional<NavigationRequestSites> const&)>;
+    using ClientProvider = Function<ErrorOr<NonnullRefPtr<PartitionedRequestServerClient>>(Optional<NavigationRequestSites> const&)>;
 
     enum class ContentBlocking : u8 {
         Disabled,
         Enabled,
     };
 
-    static NonnullRefPtr<NavigationNetworkLoader> create(ClientProvider, ContentBlocking, MayReadLocalFile);
+    static NonnullRefPtr<NetworkLoader> create(ClientProvider, ContentBlocking, MayReadLocalFile);
 
     static ClientProvider client_provider_for(BrowsingSession&, Optional<u64> performance_owner);
 
@@ -69,13 +67,13 @@ public:
     void set_site_compatibility_data_for_testing(NonnullRefPtr<Web::SharedSiteCompatibilityData const> data) { m_site_compatibility_data_for_testing = move(data); }
 
     // The client of the request it loaded last over the network.
-    RefPtr<NavigationRequestServerClient> const& client() const { return m_client; }
+    RefPtr<PartitionedRequestServerClient> const& client() const { return m_client; }
 
     virtual bool can_load() const override { return true; }
     virtual RefPtr<Web::Fetch::Engine::NetworkTransportHandle> load(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnCachedBodyAvailable, OnComplete, Requests::RequestClient::TransferLease) override;
 
 private:
-    NavigationNetworkLoader(ClientProvider, ContentBlocking, MayReadLocalFile);
+    NetworkLoader(ClientProvider, ContentBlocking, MayReadLocalFile);
 
     bool content_blocking_applies_to(Web::Fetch::Engine::NetworkLoadRequest const&) const;
     RefPtr<Web::Fetch::Engine::NetworkTransportHandle> load_over_the_network(Web::Fetch::Engine::NetworkLoadRequest&, OnHeadersReceived, OnDataReceived, OnCachedBodyAvailable, OnComplete, Requests::RequestClient::TransferLease);
@@ -85,20 +83,19 @@ private:
     ClientProvider m_client_provider;
     ContentBlocking m_content_blocking { ContentBlocking::Disabled };
     MayReadLocalFile m_may_read_local_file { MayReadLocalFile::No };
-    RefPtr<NavigationRequestServerClient> m_client;
+    RefPtr<PartitionedRequestServerClient> m_client;
     bool m_disk_cache_enabled_for_testing { false };
     bool m_uses_proxy_autoconfig { false };
     RefPtr<Web::SharedSiteCompatibilityData const> m_site_compatibility_data_for_testing;
     HashTable<String> m_sites_without_content_blocking;
 };
 
-// The agent of a fetch that the UI process runs for a navigation, on the fetch executor of the navigation's browsing
-// session. A cancelled fetch hears nothing more from the engine.
-class WEBVIEW_API NavigationFetch
-    : public RefCounted<NavigationFetch>
-    , public Weakable<NavigationFetch> {
+// https://fetch.spec.whatwg.org/#fetch-controller
+class WEBVIEW_API FetchController
+    : public RefCounted<FetchController>
+    , public Weakable<FetchController> {
 public:
-    struct Callbacks {
+    struct FetchAlgorithms {
         // https://fetch.spec.whatwg.org/#process-response
         // Runs for each response, including a manual redirect, which the navigation answers with
         // process_the_next_manual_redirect(), accept_redirect_as_final() or abandon_redirect().
@@ -108,9 +105,9 @@ public:
         Function<void(Web::Fetch::Engine::Event::TransportActivity const&)> on_transport_activity;
     };
 
-    ~NavigationFetch();
+    ~FetchController();
 
-    static NonnullRefPtr<NavigationFetch> start(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::Request>, NonnullRefPtr<NavigationNetworkLoader>, Callbacks);
+    friend WEBVIEW_API NonnullRefPtr<FetchController> fetch(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::Request>, NonnullRefPtr<NetworkLoader>, FetchAlgorithms);
 
     Web::Fetch::Infrastructure::FetchTimingInfo const& timing_info() const { return m_fetch_params->timing_info(); }
     Optional<Web::FileAPI::SerializedBlobURLEntry> const& blob_url_entry() const { return m_fetch_params->blob_url_entry(); }
@@ -126,7 +123,7 @@ public:
 private:
     class EventSink;
 
-    NavigationFetch(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::FetchParams>, Callbacks);
+    FetchController(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::FetchParams>, FetchAlgorithms);
 
     void handle_event(Web::Fetch::Engine::EngineEvent);
     void resolve_network_interception(Web::Fetch::Engine::ContinuationId, Web::Fetch::Engine::NetworkDecision, Function<void(bool was_taken)> on_answered);
@@ -136,11 +133,14 @@ private:
     NonnullRefPtr<BrowsingSession> m_session;
     NonnullRefPtr<Web::Fetch::Infrastructure::FetchParams> m_fetch_params;
     Web::Fetch::Engine::FetchId m_fetch_id;
-    Callbacks m_callbacks;
+    FetchAlgorithms m_algorithms;
     Optional<Web::Fetch::Engine::Event::ResponseDelivery::ManualRedirect> m_pending_redirect;
     NonnullRefPtr<BiDiObservedFetch> m_bidi_observation;
     Optional<Web::Fetch::Engine::Event::ObservedRequest> m_observed_request;
     bool m_cancelled { false };
 };
+
+// https://fetch.spec.whatwg.org/#concept-fetch
+WEBVIEW_API NonnullRefPtr<FetchController> fetch(BrowsingSession&, NonnullRefPtr<Web::Fetch::Infrastructure::Request>, NonnullRefPtr<NetworkLoader>, FetchController::FetchAlgorithms);
 
 }

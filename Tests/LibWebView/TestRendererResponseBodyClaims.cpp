@@ -31,7 +31,7 @@
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/HelperProcess.h>
 #include <LibWebView/NavigationLoader.h>
-#include <LibWebView/NavigationRequestServerClient.h>
+#include <LibWebView/PartitionedRequestServerClient.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/RequestServerSiteBindings.h>
 #include <LibWebView/Utilities.h>
@@ -186,12 +186,12 @@ NonnullRefPtr<Requests::RequestClient> connect_client(WebView::HeadlessWebView& 
     return make_ref_counted<Requests::RequestClient>(MUST(handle->create_transport()));
 }
 
-NonnullRefPtr<WebView::NavigationRequestServerClient> connect_navigation_client(Optional<Utf16String> top_level_site = {})
+NonnullRefPtr<WebView::PartitionedRequestServerClient> connect_navigation_client(Optional<Utf16String> top_level_site = {})
 {
     Optional<WebView::NavigationRequestSites> sites;
     if (top_level_site.has_value())
         sites = WebView::NavigationRequestSites { .top_level_site = *top_level_site, .frame_site = *top_level_site };
-    return MUST(WebView::NavigationRequestServerClient::connect(WebView::Application::default_session(), move(sites), {}));
+    return MUST(WebView::PartitionedRequestServerClient::connect(WebView::Application::default_session(), move(sites), {}));
 }
 
 // Returns once RequestServer holds the request's lease, as other connections reach it in their own time. The body stays
@@ -245,12 +245,12 @@ public:
     Optional<Requests::Request::TeardownReason> fetch_teardown() const { return m_fetch_teardown; }
     Requests::RequestTransferLeaseKey transfer_lease() const { return m_loader->response_body_transfer_lease().value(); }
 
-    void fetch_response_through(WebView::NavigationRequestServerClient& client, Optional<Utf16String> top_level_site = {})
+    void fetch_response_through(WebView::PartitionedRequestServerClient& client, Optional<Utf16String> top_level_site = {})
     {
         VERIFY(try_fetch_response_through(client, move(top_level_site), [](auto&) { }));
     }
 
-    bool try_fetch_response_through(WebView::NavigationRequestServerClient& client, Optional<Utf16String> top_level_site, Function<void(WebView::NavigationPopulationResult&)> const& report)
+    bool try_fetch_response_through(WebView::PartitionedRequestServerClient& client, Optional<Utf16String> top_level_site, Function<void(WebView::NavigationPopulationResult&)> const& report)
     {
         m_fetch = start_leased_request(client.client(), m_url);
         m_fetch->on_teardown = [this](Requests::Request::TeardownReason reason) { m_fetch_teardown = reason; };

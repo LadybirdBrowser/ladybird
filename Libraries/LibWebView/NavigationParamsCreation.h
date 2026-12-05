@@ -23,8 +23,8 @@
 #include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebCommon/HTML/Scripting/EnvironmentId.h>
 #include <LibWebView/Export.h>
+#include <LibWebView/FetchController.h>
 #include <LibWebView/Forward.h>
-#include <LibWebView/NavigationFetch.h>
 #include <LibWebView/NavigationParams.h>
 #include <LibWebView/OngoingNavigation.h>
 
@@ -63,12 +63,12 @@ public:
 
     // The source client context is what the UI process recorded of the environment the request's fetch client names,
     // if it names one. Returns null for a navigation that fetches whose fetch client has no such record.
-    static RefPtr<NavigationParamsCreation> start(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, OngoingNavigation expected_ongoing_navigation, RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context, AllowPOST, OtherProcessSteps, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
+    static RefPtr<NavigationParamsCreation> start(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, OngoingNavigation expected_ongoing_navigation, RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context, AllowPOST, OtherProcessSteps, NonnullRefPtr<NetworkLoader>, CompletionSteps);
 
     ~NavigationParamsCreation();
 
     // The client of the latest request, which holds the response body once the navigation params name one.
-    RefPtr<NavigationRequestServerClient> response_body_client() const { return m_network_loader->client(); }
+    RefPtr<PartitionedRequestServerClient> response_body_client() const { return m_network_loader->client(); }
     // The RequestServer request the response body arrives through, once the navigation params name one.
     RefPtr<Requests::Request> response_body_request() const;
     // The same-site context of the navigation's request, which a download of the response resumes with.
@@ -83,7 +83,7 @@ public:
     void ongoing_navigation_changed();
 
 private:
-    NavigationParamsCreation(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, OngoingNavigation expected_ongoing_navigation, AllowPOST, OtherProcessSteps, NonnullRefPtr<NavigationNetworkLoader>, CompletionSteps);
+    NavigationParamsCreation(BrowsingSession&, CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, OngoingNavigation expected_ongoing_navigation, AllowPOST, OtherProcessSteps, NonnullRefPtr<NetworkLoader>, CompletionSteps);
 
     ErrorOr<void> create_the_navigation_params(RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context);
     void continue_in_parallel();
@@ -103,13 +103,13 @@ private:
     CanonicalNavigable& m_navigable;
     Web::HTML::NavigationPopulationRequest m_population_request;
     OngoingNavigation m_expected_ongoing_navigation;
-    NonnullRefPtr<NavigationNetworkLoader> m_network_loader;
+    NonnullRefPtr<NetworkLoader> m_network_loader;
     OtherProcessSteps m_other_process_steps;
     AllowPOST m_allow_POST { AllowPOST::Yes };
     CompletionSteps m_completion_steps;
 
     RefPtr<Web::Fetch::Infrastructure::Request> m_request;
-    RefPtr<NavigationFetch> m_fetch;
+    RefPtr<FetchController> m_fetch_controller;
     RefPtr<Web::Fetch::Infrastructure::Response const> m_response;
     Web::Fetch::Engine::LocalBodyPresentation m_response_body { Web::Fetch::Engine::NullBody {} };
     Optional<Web::HTML::EnvironmentId> m_reserved_client_id;

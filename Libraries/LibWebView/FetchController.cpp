@@ -37,8 +37,8 @@
 #include <LibWebCommon/Loader/FileResponseHeaders.h>
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/BrowsingSession.h>
+#include <LibWebView/FetchController.h>
 #include <LibWebView/HSTSStore.h>
-#include <LibWebView/NavigationFetch.h>
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WebDriverBiDi.h>
 
@@ -73,26 +73,26 @@ private:
 
 }
 
-Web::Fetch::Engine::FetchExecutor& navigation_fetch_executor(BrowsingSession& session)
+Web::Fetch::Engine::FetchExecutor& fetch_executor(BrowsingSession& session)
 {
-    if (!session.navigation_fetch_executor) {
+    if (!session.fetch_executor) {
         Web::Fetch::Engine::FetchExecutorServices services {
             .event_loop = Core::EventLoop::current_weak(),
             .known_hsts_host_provider = make_ref_counted<SessionKnownHSTSHostProvider>(session),
             .preflight_cache = make_ref_counted<Web::Fetch::Infrastructure::PreflightCache>(),
         };
         auto engine = make<Web::Fetch::Fetching::FetchEngine>(ui_process_network_activity_observers(), make<Web::Fetch::Engine::FetchEngineRecords::Agent>());
-        session.navigation_fetch_executor = Web::Fetch::Engine::InlineFetchExecutor::create(move(services), move(engine));
+        session.fetch_executor = Web::Fetch::Engine::InlineFetchExecutor::create(move(services), move(engine));
     }
-    return *session.navigation_fetch_executor;
+    return *session.fetch_executor;
 }
 
-NonnullRefPtr<NavigationNetworkLoader> NavigationNetworkLoader::create(ClientProvider client_provider, ContentBlocking content_blocking, MayReadLocalFile may_read_local_file)
+NonnullRefPtr<NetworkLoader> NetworkLoader::create(ClientProvider client_provider, ContentBlocking content_blocking, MayReadLocalFile may_read_local_file)
 {
-    return adopt_ref(*new NavigationNetworkLoader(move(client_provider), content_blocking, may_read_local_file));
+    return adopt_ref(*new NetworkLoader(move(client_provider), content_blocking, may_read_local_file));
 }
 
-NonnullRefPtr<Web::LoaderConfigSnapshot const> NavigationNetworkLoader::loader_config() const
+NonnullRefPtr<Web::LoaderConfigSnapshot const> NetworkLoader::loader_config() const
 {
     auto snapshot = Web::current_loader_config();
     if (!m_site_compatibility_data_for_testing)
@@ -102,21 +102,21 @@ NonnullRefPtr<Web::LoaderConfigSnapshot const> NavigationNetworkLoader::loader_c
     return make_ref_counted<Web::LoaderConfigSnapshot>(move(config));
 }
 
-NavigationNetworkLoader::NavigationNetworkLoader(ClientProvider client_provider, ContentBlocking content_blocking, MayReadLocalFile may_read_local_file)
+NetworkLoader::NetworkLoader(ClientProvider client_provider, ContentBlocking content_blocking, MayReadLocalFile may_read_local_file)
     : m_client_provider(move(client_provider))
     , m_content_blocking(content_blocking)
     , m_may_read_local_file(may_read_local_file)
 {
 }
 
-NavigationNetworkLoader::ClientProvider NavigationNetworkLoader::client_provider_for(BrowsingSession& session, Optional<u64> performance_owner)
+NetworkLoader::ClientProvider NetworkLoader::client_provider_for(BrowsingSession& session, Optional<u64> performance_owner)
 {
     return [session = NonnullRefPtr { session }, performance_owner](Optional<NavigationRequestSites> const& sites) {
-        return NavigationRequestServerClient::connect(*session, sites, performance_owner);
+        return PartitionedRequestServerClient::connect(*session, sites, performance_owner);
     };
 }
 
-bool NavigationNetworkLoader::content_blocking_applies_to(Web::Fetch::Engine::NetworkLoadRequest const& request) const
+bool NetworkLoader::content_blocking_applies_to(Web::Fetch::Engine::NetworkLoadRequest const& request) const
 {
     auto const& top_level_creation_url = request.top_level_creation_url();
     if (!top_level_creation_url.has_value())
@@ -125,7 +125,7 @@ bool NavigationNetworkLoader::content_blocking_applies_to(Web::Fetch::Engine::Ne
     return !site.has_value() || !m_sites_without_content_blocking.contains(*site);
 }
 
-RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NavigationNetworkLoader::load(Web::Fetch::Engine::NetworkLoadRequest& request, OnHeadersReceived on_headers_received, OnDataReceived on_data_received, OnCachedBodyAvailable on_cached_body_available, OnComplete on_complete, Requests::RequestClient::TransferLease transfer_lease)
+RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NetworkLoader::load(Web::Fetch::Engine::NetworkLoadRequest& request, OnHeadersReceived on_headers_received, OnDataReceived on_data_received, OnCachedBodyAvailable on_cached_body_available, OnComplete on_complete, Requests::RequestClient::TransferLease transfer_lease)
 {
     auto const& url = request.url().value();
     request.start_timer();
@@ -156,7 +156,7 @@ RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NavigationNetworkLoader::load
     return nullptr;
 }
 
-RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NavigationNetworkLoader::load_over_the_network(Web::Fetch::Engine::NetworkLoadRequest& request, OnHeadersReceived on_headers_received, OnDataReceived on_data_received, OnCachedBodyAvailable on_cached_body_available, OnComplete on_complete, Requests::RequestClient::TransferLease transfer_lease)
+RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NetworkLoader::load_over_the_network(Web::Fetch::Engine::NetworkLoadRequest& request, OnHeadersReceived on_headers_received, OnDataReceived on_data_received, OnCachedBodyAvailable on_cached_body_available, OnComplete on_complete, Requests::RequestClient::TransferLease transfer_lease)
 {
     // FIXME: Evaluate the PAC file to find the proxy for the request.
     if (m_uses_proxy_autoconfig) {
@@ -223,7 +223,7 @@ RefPtr<Web::Fetch::Engine::NetworkTransportHandle> NavigationNetworkLoader::load
 }
 
 // An about: page or a resource of the browser, which the fetch receives once the event loop next turns.
-void NavigationNetworkLoader::load_local_resource(Web::Fetch::Engine::NetworkLoadRequest& request, OnHeadersReceived on_headers_received, OnDataReceived on_data_received, OnComplete on_complete)
+void NetworkLoader::load_local_resource(Web::Fetch::Engine::NetworkLoadRequest& request, OnHeadersReceived on_headers_received, OnDataReceived on_data_received, OnComplete on_complete)
 {
     auto const& url = request.url().value();
     auto resource = url.scheme() == "about"sv ? Web::load_about_page(url) : Web::load_resource(url);
@@ -238,7 +238,7 @@ void NavigationNetworkLoader::load_local_resource(Web::Fetch::Engine::NetworkLoa
     });
 }
 
-void NavigationNetworkLoader::load_local_file(Web::Fetch::Engine::NetworkLoadRequest& request, OnHeadersReceived on_headers_received, OnDataReceived on_data_received, OnComplete on_complete)
+void NetworkLoader::load_local_file(Web::Fetch::Engine::NetworkLoadRequest& request, OnHeadersReceived on_headers_received, OnDataReceived on_data_received, OnComplete on_complete)
 {
     if (m_may_read_local_file == MayReadLocalFile::No) {
         on_complete(false, {}, "The UI process may not read this file"sv, {});
@@ -274,9 +274,9 @@ void NavigationNetworkLoader::load_local_file(Web::Fetch::Engine::NetworkLoadReq
     });
 }
 
-class NavigationFetch::EventSink final : public Web::Fetch::Engine::EngineEventSink {
+class FetchController::EventSink final : public Web::Fetch::Engine::EngineEventSink {
 public:
-    explicit EventSink(NavigationFetch& fetch)
+    explicit EventSink(FetchController& fetch)
         : m_fetch(fetch)
     {
     }
@@ -288,10 +288,10 @@ public:
     }
 
 private:
-    WeakPtr<NavigationFetch> m_fetch;
+    WeakPtr<FetchController> m_fetch;
 };
 
-NonnullRefPtr<NavigationFetch> NavigationFetch::start(BrowsingSession& session, NonnullRefPtr<Web::Fetch::Infrastructure::Request> request, NonnullRefPtr<NavigationNetworkLoader> network_loader, Callbacks callbacks)
+NonnullRefPtr<FetchController> fetch(BrowsingSession& session, NonnullRefPtr<Web::Fetch::Infrastructure::Request> request, NonnullRefPtr<NetworkLoader> network_loader, FetchController::FetchAlgorithms algorithms)
 {
     (void)request->ensure_network_observation();
 
@@ -343,7 +343,7 @@ NonnullRefPtr<NavigationFetch> NavigationFetch::start(BrowsingSession& session, 
     fetch_params->set_cross_origin_isolated_capability(cross_origin_isolated_capability);
     // NB: The body of an HTTP(S) response stays in RequestServer for the process that creates the document to adopt.
     fetch_params->set_has_response_body_transfer_lease(true);
-    auto fetch = adopt_ref(*new NavigationFetch(session, fetch_params, move(callbacks)));
+    auto controller = adopt_ref(*new FetchController(session, fetch_params, move(algorithms)));
 
     // 9. If request's body is a byte sequence, then set request's body to request's body as a body.
     if (auto* buffer = request->body().get_pointer<ByteBuffer>())
@@ -389,28 +389,28 @@ NonnullRefPtr<NavigationFetch> NavigationFetch::start(BrowsingSession& session, 
     // 17. Run main fetch given fetchParams.
     // https://fetch.spec.whatwg.org/#concept-main-fetch
     // NB: This is main fetch given recursive false, which the UI process runs for its navigation.
-    auto& executor = navigation_fetch_executor(session);
-    auto steps = Web::Fetch::Fetching::prepare_main_fetch(fetch_params, fetch->violation_reporter(*request), executor.known_hsts_host_provider());
+    auto& executor = fetch_executor(session);
+    auto steps = Web::Fetch::Fetching::prepare_main_fetch(fetch_params, controller->violation_reporter(*request), executor.known_hsts_host_provider());
 
-    auto input = fetch_params->start_fetch_input(fetch->m_fetch_id, move(steps.response), make<EventSink>(*fetch), move(network_loader));
+    auto input = fetch_params->start_fetch_input(controller->m_fetch_id, move(steps.response), make<FetchController::EventSink>(*controller), move(network_loader));
     executor.post(Web::Fetch::Engine::Command::StartFetch { move(input) });
-    return fetch;
+    return controller;
 }
 
-NavigationFetch::NavigationFetch(BrowsingSession& session, NonnullRefPtr<Web::Fetch::Infrastructure::FetchParams> fetch_params, Callbacks callbacks)
+FetchController::FetchController(BrowsingSession& session, NonnullRefPtr<Web::Fetch::Infrastructure::FetchParams> fetch_params, FetchAlgorithms algorithms)
     : m_session(session)
     , m_fetch_params(move(fetch_params))
     , m_fetch_id(Web::Fetch::Engine::FetchEngineRecords::next_fetch_id())
-    , m_callbacks(move(callbacks))
+    , m_algorithms(move(algorithms))
     , m_bidi_observation(BiDiObservedFetch::create({
           .resolve_network_interception = [this](auto continuation, auto decision, auto on_answered) { resolve_network_interception(continuation, move(decision), move(on_answered)); },
       }))
 {
 }
 
-NavigationFetch::~NavigationFetch() = default;
+FetchController::~FetchController() = default;
 
-JsonValue NavigationFetch::webdriver_bidi_network_response(Web::Fetch::Infrastructure::Response const& response)
+JsonValue FetchController::webdriver_bidi_network_response(Web::Fetch::Infrastructure::Response const& response)
 {
     auto* bidi = WebDriverBiDi::the();
     if (!bidi || !response.network_transport().has_value())
@@ -425,10 +425,10 @@ JsonValue NavigationFetch::webdriver_bidi_network_response(Web::Fetch::Infrastru
     return result.release_value();
 }
 
-void NavigationFetch::resolve_network_interception(Web::Fetch::Engine::ContinuationId continuation, Web::Fetch::Engine::NetworkDecision decision, Function<void(bool was_taken)> on_answered)
+void FetchController::resolve_network_interception(Web::Fetch::Engine::ContinuationId continuation, Web::Fetch::Engine::NetworkDecision decision, Function<void(bool was_taken)> on_answered)
 {
     if (!m_cancelled) {
-        navigation_fetch_executor(m_session).post(Web::Fetch::Engine::Command::ResolveNetworkInterception {
+        fetch_executor(m_session).post(Web::Fetch::Engine::Command::ResolveNetworkInterception {
             .fetch_id = m_fetch_id,
             .continuation_id = continuation,
             .decision = move(decision),
@@ -438,7 +438,7 @@ void NavigationFetch::resolve_network_interception(Web::Fetch::Engine::Continuat
         on_answered(!m_cancelled);
 }
 
-void NavigationFetch::handle_event(Web::Fetch::Engine::EngineEvent event)
+void FetchController::handle_event(Web::Fetch::Engine::EngineEvent event)
 {
     if (m_cancelled)
         return;
@@ -450,8 +450,8 @@ void NavigationFetch::handle_event(Web::Fetch::Engine::EngineEvent event)
             //     navigation processes the next manual redirect.
             if (auto& manual_redirect = delivery.manual_redirect; manual_redirect.has_value())
                 m_pending_redirect = manual_redirect;
-            if (m_callbacks.process_response)
-                m_callbacks.process_response(delivery.response, move(delivery.body));
+            if (m_algorithms.process_response)
+                m_algorithms.process_response(delivery.response, move(delivery.body));
         },
         [&](Web::Fetch::Engine::Event::FetchNetworkActivity const& activity) {
             if (!activity.cors_preflight_id.has_value())
@@ -469,29 +469,29 @@ void NavigationFetch::handle_event(Web::Fetch::Engine::EngineEvent event)
                 [](auto const&) { });
         },
         [&](Web::Fetch::Engine::Event::TransportActivity const& activity) {
-            if (m_callbacks.on_transport_activity)
-                m_callbacks.on_transport_activity(activity);
+            if (m_algorithms.on_transport_activity)
+                m_algorithms.on_transport_activity(activity);
         },
         [&](Web::Fetch::Engine::Event::ViolationReport& report) {
             // NB: Main fetch's response check reports a violation through the engine.
-            if (m_callbacks.on_violation)
-                m_callbacks.on_violation(move(report.violation));
+            if (m_algorithms.on_violation)
+                m_algorithms.on_violation(move(report.violation));
         },
         [](auto const&) { });
 }
 
-Web::ContentSecurityPolicy::ViolationReporter NavigationFetch::violation_reporter(Web::Fetch::Infrastructure::Request const& request) const
+Web::ContentSecurityPolicy::ViolationReporter FetchController::violation_reporter(Web::Fetch::Infrastructure::Request const& request) const
 {
     return [weak_this = make_weak_ptr(), request = NonnullRefPtr { request }](NonnullRefPtr<Web::ContentSecurityPolicy::Policy const> policy) {
         auto fetch = weak_this.strong_ref();
-        if (!fetch || fetch->m_cancelled || !fetch->m_callbacks.on_violation)
+        if (!fetch || fetch->m_cancelled || !fetch->m_algorithms.on_violation)
             return;
-        fetch->m_callbacks.on_violation(Web::ContentSecurityPolicy::violation_of_request(*request, move(policy)));
+        fetch->m_algorithms.on_violation(Web::ContentSecurityPolicy::violation_of_request(*request, move(policy)));
     };
 }
 
 // https://fetch.spec.whatwg.org/#fetch-controller-process-the-next-manual-redirect
-void NavigationFetch::process_the_next_manual_redirect()
+void FetchController::process_the_next_manual_redirect()
 {
     if (m_cancelled || !m_pending_redirect.has_value())
         return;
@@ -510,14 +510,14 @@ void NavigationFetch::process_the_next_manual_redirect()
         auto early_response = *response;
         m_pending_redirect = move(redirect);
         resolve_redirect(Web::Fetch::Engine::Command::ResolveRedirect::Abandon {});
-        if (!m_cancelled && m_callbacks.process_response)
-            m_callbacks.process_response(move(early_response), Web::Fetch::Engine::NullBody {});
+        if (!m_cancelled && m_algorithms.process_response)
+            m_algorithms.process_response(move(early_response), Web::Fetch::Engine::NullBody {});
         return;
     }
     VERIFY(steps.get<Web::Fetch::Fetching::Recursive>() == Web::Fetch::Fetching::Recursive::No);
 
     // 22. Return the result of running main fetch given fetchParams and recursive.
-    auto& executor = navigation_fetch_executor(m_session);
+    auto& executor = fetch_executor(m_session);
     auto main_fetch_steps = Web::Fetch::Fetching::prepare_main_fetch(redirect.fetch_params, violation_reporter(*redirect.fetch_params->request()), executor.known_hsts_host_provider());
 
     Web::Fetch::Engine::MainFetchInput next_hop { redirect.fetch_params, move(main_fetch_steps.response) };
@@ -528,38 +528,38 @@ void NavigationFetch::process_the_next_manual_redirect()
     });
 }
 
-void NavigationFetch::accept_redirect_as_final()
+void FetchController::accept_redirect_as_final()
 {
     resolve_redirect(Web::Fetch::Engine::Command::ResolveRedirect::AcceptAsFinal {});
 }
 
-void NavigationFetch::abandon_redirect()
+void FetchController::abandon_redirect()
 {
     resolve_redirect(Web::Fetch::Engine::Command::ResolveRedirect::Abandon {});
 }
 
-void NavigationFetch::resolve_redirect(Web::Fetch::Engine::Command::ResolveRedirect::Resolution resolution)
+void FetchController::resolve_redirect(Web::Fetch::Engine::Command::ResolveRedirect::Resolution resolution)
 {
     if (m_cancelled || !m_pending_redirect.has_value())
         return;
     auto continuation_id = m_pending_redirect.release_value().continuation_id;
     if (!continuation_id.has_value())
         return;
-    navigation_fetch_executor(m_session).post(Web::Fetch::Engine::Command::ResolveRedirect {
+    fetch_executor(m_session).post(Web::Fetch::Engine::Command::ResolveRedirect {
         .fetch_id = m_fetch_id,
         .continuation_id = *continuation_id,
         .resolution = move(resolution),
     });
 }
 
-void NavigationFetch::cancel()
+void FetchController::cancel()
 {
     if (m_cancelled)
         return;
     m_cancelled = true;
     m_pending_redirect.clear();
     m_fetch_params->control_block().set_state(Web::Fetch::Infrastructure::FetchControlBlock::State::Stopped);
-    navigation_fetch_executor(m_session).post(Web::Fetch::Engine::Command::Stop { m_fetch_id });
+    fetch_executor(m_session).post(Web::Fetch::Engine::Command::Stop { m_fetch_id });
     if (auto* bidi = WebDriverBiDi::the())
         bidi->network_fetch_stopped(*m_bidi_observation, m_observed_request, m_fetch_params->request()->done(), "The navigation was stopped"sv, m_fetch_params->control_block().end_time());
 }

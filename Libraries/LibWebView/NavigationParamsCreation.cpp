@@ -30,7 +30,7 @@
 
 namespace WebView {
 
-RefPtr<NavigationParamsCreation> NavigationParamsCreation::start(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, OngoingNavigation expected_ongoing_navigation, RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context, AllowPOST allow_POST, OtherProcessSteps other_process_steps, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
+RefPtr<NavigationParamsCreation> NavigationParamsCreation::start(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, OngoingNavigation expected_ongoing_navigation, RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> source_client_context, AllowPOST allow_POST, OtherProcessSteps other_process_steps, NonnullRefPtr<NetworkLoader> network_loader, CompletionSteps completion_steps)
 {
     auto creation = adopt_ref(*new NavigationParamsCreation(session, navigable, request, move(expected_ongoing_navigation), allow_POST, move(other_process_steps), move(network_loader), move(completion_steps)));
     if (creation->create_the_navigation_params(move(source_client_context)).is_error())
@@ -153,7 +153,7 @@ static NavigationPopulationResult null_navigation_population_result()
     };
 }
 
-NavigationParamsCreation::NavigationParamsCreation(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, OngoingNavigation expected_ongoing_navigation, AllowPOST allow_POST, OtherProcessSteps other_process_steps, NonnullRefPtr<NavigationNetworkLoader> network_loader, CompletionSteps completion_steps)
+NavigationParamsCreation::NavigationParamsCreation(BrowsingSession& session, CanonicalNavigable& navigable, Web::HTML::NavigationPopulationRequest const& request, OngoingNavigation expected_ongoing_navigation, AllowPOST allow_POST, OtherProcessSteps other_process_steps, NonnullRefPtr<NetworkLoader> network_loader, CompletionSteps completion_steps)
     : m_session(session)
     , m_navigable(navigable)
     , m_population_request(request)
@@ -188,8 +188,8 @@ void NavigationParamsCreation::cancel()
     if (m_cancelled || !m_completion_steps)
         return;
     m_cancelled = true;
-    if (m_fetch)
-        m_fetch->cancel();
+    if (m_fetch_controller)
+        m_fetch_controller->cancel();
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#create-navigation-params-by-fetching
@@ -204,8 +204,8 @@ void NavigationParamsCreation::ongoing_navigation_changed()
     if (m_navigable.ongoing_navigation() == m_expected_ongoing_navigation)
         return;
     m_cancelled = true;
-    if (m_fetch)
-        m_fetch->cancel();
+    if (m_fetch_controller)
+        m_fetch_controller->cancel();
 
     // NB: Returning nothing makes the caller's navigationParams null.
     auto completion_steps = move(m_completion_steps);
@@ -340,14 +340,14 @@ void NavigationParamsCreation::fetch_the_next_response()
     // 5. If fetchController is null, then set fetchController to the result of fetching request, with
     //    processEarlyHintsResponse set to processEarlyHintsResponse as defined below, processResponse set to
     //    processResponse as defined below, and useParallelQueue set to true.
-    if (!m_fetch) {
+    if (!m_fetch_controller) {
         // FIXME: Let processEarlyHintsResponse be the following algorithm given a response earlyResponse:
         //        1. If commitEarlyHints is null, then set commitEarlyHints to the result of processing early hint
         //           headers given earlyResponse and request's reserved client.
 
         // Let processResponse be the following algorithm given a response fetchedResponse:
         auto weak_this = make_weak_ptr();
-        m_fetch = NavigationFetch::start(m_session, *m_request, m_network_loader,
+        m_fetch_controller = WebView::fetch(m_session, *m_request, m_network_loader,
             {
                 .process_response = [weak_this](auto fetched_response, auto body) {
                     if (auto self = weak_this.strong_ref())
@@ -362,7 +362,7 @@ void NavigationParamsCreation::fetch_the_next_response()
     }
     // 6. Otherwise, process the next manual redirect for fetchController.
     else {
-        m_fetch->process_the_next_manual_redirect();
+        m_fetch_controller->process_the_next_manual_redirect();
     }
 
     // 7. Wait until either response is non-null, or navigable's ongoing navigation changes to no longer equal
@@ -452,7 +452,7 @@ void NavigationParamsCreation::continue_after_response()
         // https://github.com/web-platform-tests/wpt/blob/master/html/cross-origin-opener-policy/coop-navigate-same-origin-csp-sandbox.html
         if (target_sandboxing_flags != Web::HTML::SandboxingFlagSet {} && m_response_coop.value != Web::HTML::OpenerPolicyValue::UnsafeNone) {
             // AD-HOC: Stop the fetch, as nothing will consume the response this replaces.
-            m_fetch->cancel();
+            m_fetch_controller->cancel();
             m_response = Web::Fetch::Infrastructure::Response::network_error("Opener policy on a sandboxed navigation response"_string);
             finish();
             return;
@@ -470,7 +470,7 @@ void NavigationParamsCreation::continue_after_response()
     if (auto const* container_document = m_navigable.container_document(); container_document && !response->is_network_error() && Web::Fetch::Infrastructure::is_http_or_https_scheme(response->url()->scheme())) {
         if (Web::Fetch::Fetching::cross_origin_resource_policy_check(container_document->origin(), container_document->embedder_policy(), *response, Web::Fetch::Fetching::ForNavigation::Yes) == Web::Fetch::Infrastructure::RequestOrResponseBlocking::Blocked) {
             // AD-HOC: Stop the fetch, as nothing will consume the response this replaces.
-            m_fetch->cancel();
+            m_fetch_controller->cancel();
             m_response = Web::Fetch::Infrastructure::Response::network_error("Blocked by Cross-Origin-Resource-Policy"_string);
             finish();
             return;
@@ -633,7 +633,7 @@ bool NavigationParamsCreation::should_the_request_be_blocked_by_content_security
 NonnullRefPtr<Web::HTML::PolicyContainer> NavigationParamsCreation::create_a_policy_container_from_a_fetch_response(Web::Fetch::Infrastructure::Response const& response, bool environment_is_a_non_secure_context) const
 {
     RefPtr<Web::HTML::PolicyContainer const> blob_url_entry_environment_policy_container;
-    if (auto const& entry = m_fetch->blob_url_entry(); entry.has_value())
+    if (auto const& entry = m_fetch_controller->blob_url_entry(); entry.has_value())
         blob_url_entry_environment_policy_container = Web::HTML::create_a_policy_container_from_serialized_policy_container(entry->environment_policy_container);
     return Web::HTML::create_a_policy_container_from_a_fetch_response(response, blob_url_entry_environment_policy_container, environment_is_a_non_secure_context);
 }
@@ -675,11 +675,11 @@ void NavigationParamsCreation::finish()
 {
     // AD-HOC: Tell the fetch whether a manual redirect it handed over is the navigation's response, which is the case
     //         when neither step 22 nor step 23 returns.
-    if (m_fetch) {
+    if (m_fetch_controller) {
         if (!m_response->is_network_error() && !m_location_url.is_error() && !m_location_url.value().has_value())
-            m_fetch->accept_redirect_as_final();
+            m_fetch_controller->accept_redirect_as_final();
         else
-            m_fetch->abandon_redirect();
+            m_fetch_controller->abandon_redirect();
     }
 
     auto const& history_entry = m_population_request.history_entry;
@@ -777,8 +777,8 @@ void NavigationParamsCreation::finish()
         .request = m_request,
         .response = NonnullRefPtr { *m_response },
         .response_body = navigation_response_body(*m_response, m_devtools_request_ids),
-        .webdriver_bidi_network_response = m_fetch->webdriver_bidi_network_response(*m_response),
-        .fetch_timing_info = m_fetch->timing_info(),
+        .webdriver_bidi_network_response = m_fetch_controller->webdriver_bidi_network_response(*m_response),
+        .fetch_timing_info = m_fetch_controller->timing_info(),
         .coop_enforcement_result = *m_coop_enforcement_result,
         .reserved_environment = Web::HTML::NavigationEnvironmentDescriptor {
             .id = *m_reserved_client_id,
