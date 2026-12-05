@@ -304,9 +304,9 @@ fn report_rejection_for_script(
 }
 
 /// run_a_module_script(), for C++: runs the HTML::ModuleScript, reporting the exception that its evaluation promise is
-/// rejected with unless `prevent_error_reporting` is true.
+/// rejected with unless `prevent_error_reporting` is true, and returns the evaluation promise.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_html_run_a_module_script(script: NonNull<c_void>, prevent_error_reporting: bool) {
+pub extern "C" fn web_html_run_a_module_script(script: NonNull<c_void>, prevent_error_reporting: bool) -> *mut c_void {
     let vm = Vm::of_this_thread();
-    run_a_module_script(vm, script, prevent_error_reporting);
+    run_a_module_script(vm, script, prevent_error_reporting).as_ptr().cast()
 }

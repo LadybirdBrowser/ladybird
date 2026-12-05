@@ -39,6 +39,7 @@ static void store_registration(ServiceWorkerStore& store, u64 id, StringView sco
     Vector<ServiceWorkerScriptResource> script_resources;
     script_resources.append({
         .url = url("https://example.com/worker.js"sv),
+        .response_url = {},
         .status = 200,
         .header_list = { { "Content-Type"sv, "text/javascript"sv } },
         .body = MUST(ByteBuffer::copy("// A worker."sv.bytes())),

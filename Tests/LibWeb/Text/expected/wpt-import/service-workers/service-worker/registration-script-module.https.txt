@@ -1,0 +1,15 @@
+Harness status: OK
+
+Found 10 tests
+
+10 Pass
+Pass	Registering invalid chunked encoding script
+Pass	Registering invalid chunked encoding script with flush
+Pass	Registering script including parse error
+Pass	Registering script including undefined error: module
+Pass	Registering script including uncaught exception: module
+Pass	Registering script with top-level await
+Pass	Registering script with module instantiation error
+Pass	Registering script with module instantiation error and top-level await
+Pass	Registering non-existent script
+Pass	Registering script including caught exception

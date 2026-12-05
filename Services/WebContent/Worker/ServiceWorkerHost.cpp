@@ -11,6 +11,7 @@
 #include <LibGC/Heap.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibJS/HostClassBuilder.h>
+#include <LibJS/Runtime/Promise.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/ServiceWorkerGlobalScope.h>
@@ -28,6 +29,8 @@
 #include <LibWeb/HTML/PolicyContainerFromFetchResponse.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Scripting/Fetching.h>
+#include <LibWeb/HTML/Scripting/ModuleScript.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Scripting/WorkerEnvironmentSettingsObject.h>
 #include <LibWeb/HTML/WorkerDebugConsoleClient.h>
@@ -235,12 +238,17 @@ void ServiceWorkerHost::run_service_worker_from_its_script_resources(GC::Ref<Web
     // NB: The service worker's script resource map has the response of its own script too.
     imported_scripts.append(Web::ServiceWorker::ServiceWorkerScriptResource {
         .url = main_script->url,
+        .response_url = main_script->response_url,
         .status = main_script->status,
         .header_list = main_script->header_list,
         .body = MUST(ByteBuffer::copy(main_script->body)),
     });
     m_global_scope->set_imported_script_resources(move(imported_scripts));
     auto response = Web::ServiceWorker::response_from_script_resource(*main_script);
+    if (m_request.worker_type == Web::HTML::WorkerType::Module) {
+        run_module_service_worker(page, response, Core::ImmutableBytes::adopt(move(main_script->body)));
+        return;
+    }
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-worker-script
     // 4. Let sourceText be the result of UTF-8 decoding bodyBytes.
@@ -251,6 +259,43 @@ void ServiceWorkerHost::run_service_worker_from_its_script_resources(GC::Ref<Web
     auto script = Web::HTML::ClassicScript::create(main_script->url.to_byte_string(), source_text, *m_settings_object, main_script->url);
 
     run_service_worker(page, script, response);
+}
+
+// https://w3c.github.io/ServiceWorker/#update-algorithm
+// AD-HOC: The graph of a module worker's script is fetched here, as the worker is run, and not by Update. An update
+//         that finds the worker's script unchanged fetches no graph.
+//         https://github.com/w3c/ServiceWorker/issues/1866
+void ServiceWorkerHost::run_module_service_worker(GC::Ref<Web::Page> page, GC::Ref<Web::Fetch::Infrastructure::ResponseView> response, Core::ImmutableBytes body)
+{
+    // NB: The module scripts that the worker's script imports are fetched with the worker's environment settings
+    //     object, whose policy container is that of the worker's script resource.
+    if (!finish_setting_up_service_worker_global_scope(response)) {
+        as<PageHost>(page->client()).did_run_service_worker(Web::ServiceWorker::RunServiceWorkerResult::Failure, {});
+        return;
+    }
+    m_global_scope_is_set_up = true;
+
+    // 7. Switching on job's worker type, run these substeps with the following options:
+    //    -> "module"
+    //       Fetch a module worker script graph given job's serialized script url, job's client, "serviceworker",
+    //       "same-origin", and the to-be-created environment settings object for this service worker.
+    // AD-HOC: The fetch client is the worker's environment settings object rather than job's client, which another
+    //         process hosts, and which a worker that runs again has none of.
+    auto perform_the_fetch_hook = m_global_scope->module_scripts_perform_the_fetch_hook(response, move(body));
+    Web::HTML::OnFetchScriptComplete on_complete = GC::create_function(GC::Heap::the(), GC::captures(NonnullRefPtr { *this }, page, response), [](auto& host, auto& page, auto& response, GC::Ptr<Web::HTML::Script> script) -> void {
+        // 8. If script is null or Is Async Module with script's record, script's base URL, and « » is true, then:
+        //    1. Invoke Reject Job Promise with job and TypeError.
+        // NB: The Hub rejects the job of a worker that does not run.
+        auto* module_script = as_if<Web::HTML::ModuleScript>(script.ptr());
+        if (!module_script || host->m_global_scope->is_async_module(*module_script)) {
+            as<PageHost>(page->client()).did_run_service_worker(Web::ServiceWorker::RunServiceWorkerResult::Failure, {});
+            return;
+        }
+        host->run_service_worker(page, *script, response);
+    });
+    Web::HTML::FetchClient fetch_client { GC::Ref<Web::HTML::EnvironmentSettingsObject> { *m_settings_object } };
+    if (Web::HTML::fetch_module_worker_script_graph(m_request.worker.script_url, fetch_client, Web::Fetch::Infrastructure::Request::Destination::ServiceWorker, *m_settings_object, perform_the_fetch_hook, on_complete).is_error())
+        as<PageHost>(page->client()).did_run_service_worker(Web::ServiceWorker::RunServiceWorkerResult::Failure, {});
 }
 
 // https://w3c.github.io/ServiceWorker/#run-service-worker-algorithm
@@ -272,10 +317,11 @@ void ServiceWorkerHost::run_service_worker(GC::Ref<Web::Page> page, GC::Ref<Web:
     //    3. Set serviceWorker's global object to workerGlobalScope.
     // NB: The worker's process sets the global object up when it starts, and finishes the setup with the response of
     //     the worker's script resource.
-    if (!finish_setting_up_service_worker_global_scope(response)) {
+    if (!m_global_scope_is_set_up && !finish_setting_up_service_worker_global_scope(response)) {
         host.did_run_service_worker(Web::ServiceWorker::RunServiceWorkerResult::Failure, {});
         return;
     }
+    m_global_scope_is_set_up = true;
     auto& worker_global_scope = *m_global_scope;
 
     // 9. Obtain agent for workerGlobalScope's realm execution context, and run the following steps in that context:
@@ -292,16 +338,32 @@ void ServiceWorkerHost::run_service_worker(GC::Ref<Web::Page> page, GC::Ref<Web:
     //    1. Set evaluationStatus to the result of running the classic script script.
     //    2. If evaluationStatus.[[Value]] is empty, this means the script was not evaluated. Set startFailed to true
     //       and abort these steps.
-    // 5. Otherwise, if script is a module script, then:
-    // FIXME: Run module scripts.
-    auto* classic_script = as_if<Web::HTML::ClassicScript>(*script);
-    if (!classic_script) {
-        host.did_run_service_worker(Web::ServiceWorker::RunServiceWorkerResult::Failure, {});
-        return;
-    }
     m_settings_object->execution_ready = true;
     // NB: Only whether evaluationStatus is a normal completion is read.
-    auto evaluation_status_is_normal = classic_script->run();
+    bool evaluation_status_is_normal = false;
+    if (auto* classic_script = as_if<Web::HTML::ClassicScript>(*script)) {
+        evaluation_status_is_normal = classic_script->run();
+    }
+    // 5. Otherwise, if script is a module script, then:
+    else {
+        // 1. Let evaluationPromise be the result of running the module script script, with report errors set to false.
+        auto evaluation_promise = as<Web::HTML::ModuleScript>(*script).run(Web::HTML::ModuleScript::PreventErrorReporting::Yes);
+
+        // 2. Assert: evaluationPromise.[[PromiseState]] is not "pending".
+        auto const& promise = as<JS::Promise>(*evaluation_promise->promise());
+        VERIFY(promise.state() != JS::Promise::State::Pending);
+
+        // 3. If evaluationPromise.[[PromiseState]] is "rejected":
+        if (promise.state() == JS::Promise::State::Rejected) {
+            // 1. Set evaluationStatus to ThrowCompletion(evaluationPromise.[[PromiseResult]]).
+            evaluation_status_is_normal = false;
+        }
+        // 4. Otherwise:
+        else {
+            // 1. Set evaluationStatus to NormalCompletion(undefined).
+            evaluation_status_is_normal = true;
+        }
+    }
 
     // 6. If the script was aborted by the Terminate Service Worker algorithm, set startFailed to true and abort these
     //    steps.

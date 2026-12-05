@@ -33,7 +33,7 @@ public:
         No
     };
 
-    void run(PreventErrorReporting = PreventErrorReporting::No);
+    GC::Ref<WebIDL::Promise> run(PreventErrorReporting = PreventErrorReporting::No);
 
 protected:
     ModuleScript(Optional<URL::URL> base_url, ByteString filename, EnvironmentSettingsObject&);

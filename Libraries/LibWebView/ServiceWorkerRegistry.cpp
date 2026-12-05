@@ -1125,15 +1125,8 @@ void ServiceWorkerRegistry::update(RegistrationKey const& job_queue_key, Job& jo
     //       Fetch a module worker script graph given job's serialized script url, job's client, "serviceworker",
     //       "same-origin", and the to-be-created environment settings object for this service worker.
     // NB: The Hub fetches the script, with the steps of the perform the fetch hook, and the process that runs
-    //     the service worker creates the script from what was fetched.
-    // FIXME: Fetch the script of a module service worker.
-    if (job.worker_type == Web::HTML::WorkerType::Module) {
-        reject_job_promise(job, ServiceWorkerJobError::TypeError);
-        if (!newest_worker.has_value())
-            remove_registration(*registration);
-        finish_job(job_queue_key, job);
-        return;
-    }
+    //     the service worker creates the script from what was fetched. For a module worker, that process fetches the
+    //     rest of the script's graph.
 
     auto job_id = job.id;
     auto script_fetch = ServiceWorkerScriptFetch::start(m_session, script_fetch_job_of(job, *registration), script_fetch_client_of(job, *registration), [weak_this = make_weak_ptr(), job_id](ServiceWorkerScriptFetch::Result result) {
@@ -1260,8 +1253,10 @@ void ServiceWorkerRegistry::continue_update(u64 job_id, ServiceWorkerScriptFetch
     auto const& url = *job.script_url;
 
     // 7.18. Set updatedResourceMap[url] to response.
+    // NB: A script whose request was redirected is rejected, so the response's URL is url.
     ongoing_update.updated_resource_map.append(ServiceWorkerScriptResource {
         .url = url,
+        .response_url = {},
         .status = script.response->status(),
         .header_list = script.response->header_list()->headers(),
         .body = move(script.body),
@@ -1288,11 +1283,10 @@ void ServiceWorkerRegistry::continue_update(u64 job_id, ServiceWorkerScriptFetch
 
     // 7.21. If hasUpdatedResources is false and newestWorker's classic scripts imported flag is set, then:
     // NOTE: The following checks to see if an imported script has been updated, since the main script has not changed.
-    // AD-HOC: The flag is set for a worker that imported a script from the network. A worker that an update created
-    //         with the scripts of updatedResourceMap imports them without a fetch, which would leave the flag unset and
-    //         those scripts unchecked from then on. Every classic worker's imported scripts are checked instead, which
-    //         are the scripts of its script resource map other than its own.
-    if (!ongoing_update.has_updated_resources && newest_worker->type == Web::HTML::WorkerType::Classic) {
+    // AD-HOC: Every worker's imported scripts are checked, as a worker that imports the scripts of updatedResourceMap
+    //         without a fetch would leave the flag unset. That includes the module scripts that a module worker's
+    //         script imports.
+    if (!ongoing_update.has_updated_resources) {
         // 1. For each importUrl → storedResponse of newestWorker's script resource map:
         for (auto& resource : newest_worker_script_resource_map) {
             // 1. If importUrl is url, then continue.
@@ -1356,7 +1350,7 @@ void ServiceWorkerRegistry::check_the_next_imported_script(u64 job_id)
 }
 
 // https://w3c.github.io/ServiceWorker/#dfn-bad-import-script-response
-static bool is_a_bad_import_script_response(Web::Fetch::Infrastructure::Response const& response)
+static bool is_a_bad_import_script_response(Web::Fetch::Infrastructure::Response const& response, Web::HTML::WorkerType worker_type)
 {
     // A bad import script response is a response for which any of the following conditions are met:
     // - response's type is "error"
@@ -1364,6 +1358,10 @@ static bool is_a_bad_import_script_response(Web::Fetch::Infrastructure::Response
     // - The result of extracting a MIME type from response's header list is not a JavaScript MIME type
     if (response.type() == Web::Fetch::Infrastructure::Response::Type::Error || !Web::Fetch::Infrastructure::is_ok_status(response.status()))
         return true;
+
+    // AD-HOC: The scripts that a module worker imported are modules, which need not be JavaScript.
+    if (worker_type == Web::HTML::WorkerType::Module)
+        return false;
     auto mime_type = Web::Fetch::Infrastructure::extract_mime_type(response.header_list());
     return !mime_type.has_value() || !mime_type->is_javascript();
 }
@@ -1383,6 +1381,7 @@ void ServiceWorkerRegistry::did_fetch_imported_script_to_check(u64 job_id, Servi
     // NB: A fetch that gave a network error is kept as a response whose status is 0.
     ServiceWorkerScriptResource fetched_resource {
         .url = stored_resource.url,
+        .response_url = {},
         .status = 0,
         .header_list = {},
         .body = {},
@@ -1393,6 +1392,8 @@ void ServiceWorkerRegistry::did_fetch_imported_script_to_check(u64 job_id, Servi
         auto const& fetched_response = *script->response;
         fetched_resource.status = fetched_response.status();
         fetched_resource.header_list = fetched_response.header_list()->headers();
+        if (auto response_url = fetched_response.url(); response_url.has_value() && *response_url != fetched_resource.url)
+            fetched_resource.response_url = *response_url;
 
         // 7.21.1.7. If fetchedResponse's cache state is not "local", set registration's last update check time to the
         //           current time.
@@ -1403,7 +1404,7 @@ void ServiceWorkerRegistry::did_fetch_imported_script_to_check(u64 job_id, Servi
         // NOTE: Bad responses for importScripts() are ignored for the purpose of the byte-to-byte check. Only good
         //       responses for the incumbent worker and good responses for the potential update worker are considered.
         //       See issue #1374 for some rationale.
-        if (!is_a_bad_import_script_response(fetched_response)) {
+        if (!is_a_bad_import_script_response(fetched_response, job.worker_type)) {
             // 7.21.1.9. If fetchedResponse's body is not byte-for-byte identical with storedResponse's unsafe
             //           response's body, set hasUpdatedResources to true.
             // NOTE: The control does not break the loop in this step to continue with all the imported scripts to

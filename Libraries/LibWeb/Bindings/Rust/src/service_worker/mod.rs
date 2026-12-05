@@ -15,6 +15,7 @@ pub(crate) mod extendable_event;
 pub(crate) mod extendable_message_event;
 pub(crate) mod fetch_event;
 pub(crate) mod install_event;
+pub(crate) mod is_async_module;
 pub(crate) mod lifecycle_events;
 pub(crate) mod messages;
 pub(crate) mod navigation_preload_manager;

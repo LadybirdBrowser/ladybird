@@ -125,6 +125,7 @@ struct ServiceWorkerNavigationPreloadState {
 // https://w3c.github.io/ServiceWorker/#dfn-script-resource-map
 struct ServiceWorkerScriptResource {
     URL::URL url;
+    Optional<URL::URL> response_url;
     u16 status { 200 };
     Vector<HTTP::Header> header_list;
     ByteBuffer body;

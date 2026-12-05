@@ -125,7 +125,7 @@ impl EmbedderValue for ImportedModuleLoad {
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#module-type-from-module-request
-fn module_type_from_module_request(module_request: &ModuleRequest) -> Utf16String {
+pub(crate) fn module_type_from_module_request(module_request: &ModuleRequest) -> Utf16String {
     // 1. Let moduleType be "javascript-or-wasm".
     let mut module_type = Utf16String::from_utf8("javascript-or-wasm");
 

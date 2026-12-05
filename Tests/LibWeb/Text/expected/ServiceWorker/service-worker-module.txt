@@ -1,0 +1,6 @@
+The worker sees the imported module's version 1; importScripts() throws: TypeError
+After the module changed on the server and the worker ran again, it sees version 1
+unregister(): true
+The worker's imports on its first run: 42, final/helper.mjs, child
+The worker's imports after it ran again: 42, final/helper.mjs, child
+unregister(): true
