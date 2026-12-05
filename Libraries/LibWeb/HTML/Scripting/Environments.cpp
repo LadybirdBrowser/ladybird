@@ -47,12 +47,12 @@ namespace Web::HTML {
 // NB: The Rust bindings implement calling scripts and the entry and incumbent concepts, in
 //     Libraries/LibWeb/Bindings/Rust/src/html/environments.rs.
 extern "C" {
-void web_html_prepare_to_run_script(JS::VM&, EnvironmentSettingsObject&);
-void web_html_clean_up_after_running_script(JS::VM&, EnvironmentSettingsObject&);
-void web_html_prepare_to_run_a_callback(JS::VM&, EnvironmentSettingsObject&);
-void web_html_clean_up_after_running_a_callback(JS::VM&, EnvironmentSettingsObject&);
-void* web_html_incumbent_settings_object(JS::VM&);
-void* web_html_entry_realm(JS::VM&);
+void web_html_prepare_to_run_script(EnvironmentSettingsObject&);
+void web_html_clean_up_after_running_script(EnvironmentSettingsObject&);
+void web_html_prepare_to_run_a_callback(EnvironmentSettingsObject&);
+void web_html_clean_up_after_running_a_callback(EnvironmentSettingsObject&);
+void* web_html_incumbent_settings_object();
+void* web_html_entry_realm();
 
 // NB: What the Rust bindings read of an environment settings object.
 extern size_t const web_html_environment_settings_object_realm_execution_context_offset;
@@ -223,17 +223,17 @@ RunScriptDecision can_run_script(EnvironmentSettingsObject const& settings)
 
 void prepare_to_run_script(EnvironmentSettingsObject& settings)
 {
-    web_html_prepare_to_run_script(settings.vm(), settings);
+    web_html_prepare_to_run_script(settings);
 }
 
 void clean_up_after_running_script(EnvironmentSettingsObject const& settings)
 {
-    web_html_clean_up_after_running_script(settings.vm(), const_cast<EnvironmentSettingsObject&>(settings));
+    web_html_clean_up_after_running_script(const_cast<EnvironmentSettingsObject&>(settings));
 }
 
 void prepare_to_run_callback(EnvironmentSettingsObject& settings)
 {
-    web_html_prepare_to_run_a_callback(settings.vm(), settings);
+    web_html_prepare_to_run_a_callback(settings);
 }
 
 // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#parse-a-url
@@ -282,7 +282,7 @@ Optional<Utf16String> EnvironmentSettingsObject::encoding_parse_and_serialize_ur
 
 void clean_up_after_running_callback(EnvironmentSettingsObject const& settings)
 {
-    web_html_clean_up_after_running_a_callback(settings.vm(), const_cast<EnvironmentSettingsObject&>(settings));
+    web_html_clean_up_after_running_a_callback(const_cast<EnvironmentSettingsObject&>(settings));
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-script
@@ -377,7 +377,7 @@ GC::Ptr<EnvironmentSettingsObject> environment_settings_object_with_id(Environme
 
 EnvironmentSettingsObject& incumbent_settings_object()
 {
-    return *static_cast<EnvironmentSettingsObject*>(web_html_incumbent_settings_object(JS::VM::the()));
+    return *static_cast<EnvironmentSettingsObject*>(web_html_incumbent_settings_object());
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#concept-incumbent-global
@@ -588,7 +588,7 @@ WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(Window co
 
 JS::Realm& entry_realm()
 {
-    return *static_cast<JS::Realm*>(web_html_entry_realm(JS::VM::the()));
+    return *static_cast<JS::Realm*>(web_html_entry_realm());
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#entry-settings-object

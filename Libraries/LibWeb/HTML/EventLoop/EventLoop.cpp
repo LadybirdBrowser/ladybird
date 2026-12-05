@@ -1838,11 +1838,11 @@ TaskID queue_global_task(HTML::Task::Source source, JS::Object& global_object, G
 
 // NB: The Rust bindings implement the microtask queue, in Libraries/LibWeb/Bindings/Rust/src/html/microtask_queue.rs.
 extern "C" {
-void web_html_queue_a_microtask(JS::VM&, GC::Function<void()>&, DOM::Document const* decoded_svg_document);
-void web_html_perform_a_microtask_checkpoint(JS::VM&);
+void web_html_queue_a_microtask(GC::Function<void()>&, DOM::Document const* decoded_svg_document);
+void web_html_perform_a_microtask_checkpoint();
 void web_html_run_microtask_steps(GC::Function<void()>&, DOM::Document const* decoded_svg_document);
 void web_html_notify_about_rejected_promises(EventLoop&);
-void web_html_notify_about_rejected_promises_of_settings_object(JS::VM&, EnvironmentSettingsObject&);
+void web_html_notify_about_rejected_promises_of_settings_object(EnvironmentSettingsObject&);
 void web_html_flush_rendering_pending();
 DOM::Document* web_html_decoded_svg_responsible_document(EnvironmentSettingsObject&);
 void web_html_run_in_decoded_svg_document(DOM::Document&, void* context, void (*steps)(void*));
@@ -1858,12 +1858,12 @@ void queue_a_microtask(GC::Ptr<DOM::Document const> document, GC::Ref<GC::Functi
 {
     // NB: The document of a microtask only matters for running it in a decoded SVG document.
     auto const* decoded_svg_document = document && document->is_decoded_svg() ? document.ptr() : nullptr;
-    web_html_queue_a_microtask(JS::VM::the(), *steps, decoded_svg_document);
+    web_html_queue_a_microtask(*steps, decoded_svg_document);
 }
 
 void perform_a_microtask_checkpoint()
 {
-    web_html_perform_a_microtask_checkpoint(JS::VM::the());
+    web_html_perform_a_microtask_checkpoint();
 }
 
 // NB: Runs the steps of a microtask that C++ queued, as Task::execute() runs those of a task.
@@ -1903,7 +1903,7 @@ void EventLoop::notify_about_rejected_promises()
     for (auto const& entry : m_related_environment_settings_objects)
         environments.append(*entry.value);
     for (auto& environment_settings_object : environments)
-        web_html_notify_about_rejected_promises_of_settings_object(vm(), environment_settings_object);
+        web_html_notify_about_rejected_promises_of_settings_object(environment_settings_object);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#currently-running-task

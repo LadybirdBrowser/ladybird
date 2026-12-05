@@ -15,7 +15,7 @@
 namespace Web::HTML {
 
 // Defined in Libraries/LibWeb/Bindings/Rust/src/html/running_scripts.rs.
-extern "C" JSCompletion web_html_run_a_classic_script(JS::VM&, ClassicScript&, bool rethrow_errors, JS::Environment* lexical_environment_override);
+extern "C" JSCompletion web_html_run_a_classic_script(ClassicScript&, bool rethrow_errors, JS::Environment* lexical_environment_override);
 
 GC_DEFINE_ALLOCATOR(ClassicScript);
 
@@ -159,7 +159,7 @@ GC::Ref<ClassicScript> ClassicScript::create_from_pre_compiled(ByteString filena
 // NB: The Rust bindings run the script, in Libraries/LibWeb/Bindings/Rust/src/html/running_scripts.rs.
 JS::Completion ClassicScript::run(RethrowErrors rethrow_errors, GC::Ptr<JS::Environment> lexical_environment_override)
 {
-    return JS::HostABI::completion_from_abi<JS::Value>(web_html_run_a_classic_script(vm(), *this, rethrow_errors == RethrowErrors::Yes, lexical_environment_override.ptr()));
+    return JS::HostABI::completion_from_abi<JS::Value>(web_html_run_a_classic_script(*this, rethrow_errors == RethrowErrors::Yes, lexical_environment_override.ptr()));
 }
 
 ClassicScript::ClassicScript(URL::URL base_url, ByteString filename, EnvironmentSettingsObject& settings)

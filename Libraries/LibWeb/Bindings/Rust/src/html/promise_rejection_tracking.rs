@@ -250,9 +250,9 @@ fn fire_unhandled_rejection_events(vm: &Vm, (realm, list): (Gc<Realm>, Vec<Gc<Pr
 /// that C++ runs this from for each settings object of the event loop in turn.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_html_notify_about_rejected_promises_of_settings_object(
-    vm: &Vm,
     settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
 ) {
+    let vm = settings_object.vm();
     let settings_object = CppEnvironmentSettingsObject::from_lent(settings_object);
     notify_about_rejected_promises(vm, realm_of_settings_object(&settings_object));
 }

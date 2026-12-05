@@ -210,7 +210,7 @@ static void install_async_wait_hooks(JS::VM& vm)
 
 // NB: The Rust bindings implement the microtask queue and the host hooks of promise jobs, in
 //     Libraries/LibWeb/Bindings/Rust/src/html/microtask_queue.rs, which this sets up for the agent.
-extern "C" void web_html_initialize_agent(JS::VM&, HTML::EventLoop&, HTML::MicrotaskCheckpointState&);
+extern "C" void web_html_initialize_agent(HTML::EventLoop&, HTML::MicrotaskCheckpointState&);
 
 void initialize_agent(HTML::AgentType type)
 {
@@ -226,7 +226,7 @@ void initialize_agent(HTML::AgentType type)
     }
     vm.set_agent(create_agent(vm.heap(), type));
     auto& event_loop = *static_cast<HTML::Agent&>(*vm.agent()).event_loop;
-    web_html_initialize_agent(vm, event_loop, event_loop.microtask_checkpoint_state());
+    web_html_initialize_agent(event_loop, event_loop.microtask_checkpoint_state());
     if (Core::EventLoop::is_running())
         install_async_wait_hooks(vm);
 
