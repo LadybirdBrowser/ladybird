@@ -19,6 +19,7 @@ use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::{ByteString, UsvString};
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::dom_node::{hook_exception, wrap_wrappable};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
@@ -552,4 +553,15 @@ pub(crate) fn cancel_animation_frame(this: &DomEventTarget, cx: &mut CallContext
         return Err(hook_exception(cx.vm(), &mut exception));
     }
     Ok(())
+}
+
+/// Invokes the frame request callback of requestAnimationFrame() of a Window or a DedicatedWorkerGlobalScope with the
+/// timestamp, and reports what it throws to the console of the realm of the callback function.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_invoke_frame_request_callback(callback: &LentCppCell<cpp_class::CallbackType>, now: f64) {
+    let vm = Vm::of_this_thread();
+    let callback = CallbackFunction::from_lent(callback);
+    if let Err(error) = callback.invoke(vm, None, &[Value::from_f64(now)]) {
+        crate::bindings::interface::report_an_exception(callback.callback_realm(), error.value());
+    }
 }

@@ -1153,14 +1153,3 @@ pub unsafe extern "C" fn web_html_invoke_idle_request_callback(
         report_an_exception(CppWindow::from_lent(window).realm(), error.value());
     }
 }
-
-/// Invokes the frame request callback of requestAnimationFrame() with the timestamp, and reports what it throws to the
-/// console of the realm of the callback function.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_invoke_frame_request_callback(callback: &LentCppCell<cpp_class::CallbackType>, now: f64) {
-    let vm = Vm::of_this_thread();
-    let callback = CallbackFunction::from_lent(callback);
-    if let Err(error) = callback.invoke(vm, None, &[Value::from_f64(now)]) {
-        report_an_exception(callback.callback_realm(), error.value());
-    }
-}
