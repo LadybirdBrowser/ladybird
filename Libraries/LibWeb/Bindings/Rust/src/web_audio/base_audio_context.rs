@@ -937,7 +937,8 @@ fn queue_decode_error(vm: &Vm, operation: Gc<EmbedderCell<DecodingOperation>>) {
 }
 
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_rust_audio_context_decoded(vm: &Vm, operation: *mut c_void, decoded: *mut c_void) {
+pub(crate) unsafe extern "C" fn web_rust_audio_context_decoded(operation: *mut c_void, decoded: *mut c_void) {
+    let vm = Vm::of_this_thread();
     let operation: Gc<EmbedderCell<DecodingOperation>> =
         unsafe { Gc::from_non_null(NonNull::new(operation.cast()).unwrap()) };
     let Some(decoded) = NonNull::new(decoded) else {

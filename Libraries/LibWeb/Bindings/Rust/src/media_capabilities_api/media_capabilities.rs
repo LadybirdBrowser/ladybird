@@ -433,7 +433,8 @@ impl MediaCapabilities {
 
 /// A new MediaCapabilities.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_capabilities_create(vm: &Vm) -> *mut c_void {
+pub extern "C" fn web_rust_media_capabilities_create() -> *mut c_void {
+    let vm = Vm::of_this_thread();
     cell_into_abi(create(vm))
 }
 
@@ -451,13 +452,13 @@ pub(crate) fn create(vm: &Vm) -> Ref<MediaCapabilities> {
 /// smoothly and power efficiently.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_media_capabilities_decoding_capabilities_answered(
-    vm: &Vm,
     media_capabilities: &InterfaceCell,
     request: u64,
     supported: bool,
     smooth: bool,
     power_efficient: bool,
 ) {
+    let vm = media_capabilities.vm();
     let capabilities = supported.then_some(DecoderCapabilities {
         smooth,
         power_efficient,

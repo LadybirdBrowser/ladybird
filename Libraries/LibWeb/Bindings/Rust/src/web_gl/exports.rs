@@ -126,7 +126,8 @@ fn with_context<R>(context: &InterfaceCell, function: impl FnOnce(&ContextState)
 ///
 /// The pointers are the live VM and what [`ContextCreationArguments`] describes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_webgl_context_create(vm: &Vm, arguments: &ContextCreationArguments) -> *mut c_void {
+pub unsafe extern "C" fn web_webgl_context_create(arguments: &ContextCreationArguments) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     let realm = arguments.realm;
 
     let canvas = Canvas {
@@ -231,12 +232,14 @@ pub extern "C" fn web_webgl_context_read_back_drawing_buffer(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_webgl_lose_contexts_of_this_thread(vm: &Vm) {
+pub extern "C" fn web_webgl_lose_contexts_of_this_thread() {
+    let vm = Vm::of_this_thread();
     lose_contexts_of_this_thread(vm);
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_webgl_restore_contexts_of_this_thread(vm: &Vm) {
+pub extern "C" fn web_webgl_restore_contexts_of_this_thread() {
+    let vm = Vm::of_this_thread();
     restore_contexts_of_this_thread(vm);
 }
 
@@ -245,11 +248,11 @@ pub extern "C" fn web_webgl_restore_contexts_of_this_thread(vm: &Vm) {
 #[cfg(web_idl_bindings)]
 #[unsafe(no_mangle)]
 pub extern "C" fn web_webgl_context_attributes_from_value(
-    vm: &Vm,
     value: libjs_rust::api::Value,
     out_context_attributes: &mut ContextAttributes,
     out_exception: &mut u64,
 ) -> bool {
+    let vm = Vm::of_this_thread();
     use crate::bindings::conversions::FromJs;
 
     match WebGLContextAttributes::from_js(vm, value) {

@@ -84,10 +84,8 @@ pub extern "C" fn web_rust_web_locks_terminate_remaining_locks_and_requests_of_a
 ///
 /// `environment` must be a live environment settings object.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_web_locks_terminate_remaining_locks_and_requests_of_client(
-    vm: &Vm,
-    environment: *mut c_void,
-) {
+pub unsafe extern "C" fn web_rust_web_locks_terminate_remaining_locks_and_requests_of_client(environment: *mut c_void) {
+    let vm = Vm::of_this_thread();
     // NB: An agent that never used Web Locks has nothing in the lock table.
     if !agent::has_agent_id() {
         return;

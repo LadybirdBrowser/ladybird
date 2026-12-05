@@ -18,7 +18,6 @@
 #include <LibGfx/Bitmap.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/CSS.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
@@ -74,8 +73,8 @@
 extern "C" {
 
 // Defined in Bindings/Rust/src/web_gl/exports.rs.
-void web_webgl_lose_contexts_of_this_thread(JSVM*);
-void web_webgl_restore_contexts_of_this_thread(JSVM*);
+void web_webgl_lose_contexts_of_this_thread();
+void web_webgl_restore_contexts_of_this_thread();
 }
 
 namespace Web {
@@ -2214,7 +2213,7 @@ void Page::prepare_canvas_contexts_for_compositing()
 
 void Page::notify_all_canvas_elements_of_lost_backing_storage()
 {
-    web_webgl_restore_contexts_of_this_thread(JS::HostABI::vm_to_abi(JS::VM::the()));
+    web_webgl_restore_contexts_of_this_thread();
     for_each_canvas_element([](auto& canvas_element) {
         canvas_element.notify_compositor_backing_storage_lost();
     });
@@ -2222,7 +2221,7 @@ void Page::notify_all_canvas_elements_of_lost_backing_storage()
 
 void Page::notify_all_webgl_contexts_lost()
 {
-    web_webgl_lose_contexts_of_this_thread(JS::HostABI::vm_to_abi(JS::VM::the()));
+    web_webgl_lose_contexts_of_this_thread();
 }
 
 void Page::record_context_menu_request(Badge<EventHandler>, ContextMenuRequest request)

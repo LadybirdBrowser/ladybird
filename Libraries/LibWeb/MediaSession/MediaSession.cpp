@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/MediaSession/ActiveMediaSessionTracker.h>
 #include <LibWeb/MediaSession/MediaMetadata.h>
@@ -16,7 +15,7 @@ namespace Web::MediaSession {
 
 extern "C" {
 // Defined in Bindings/Rust/src/media_session/.
-MediaSession* web_rust_media_session_create(JSVM*, HTML::Window*);
+MediaSession* web_rust_media_session_create(HTML::Window*);
 MediaMetadata* web_rust_media_session_metadata(MediaSession const*);
 Bindings::MediaSessionPlaybackState web_rust_media_session_playback_state(MediaSession const*);
 bool web_rust_media_session_position_state(MediaSession const*, double* duration, double* playback_rate, double* position, i64* last_position_updated_time);
@@ -46,7 +45,7 @@ i64 web_media_session_monotonic_now()
 
 GC::Ref<MediaSession> MediaSession::create(HTML::Window& window)
 {
-    return *web_rust_media_session_create(JS::HostABI::vm_to_abi(window.vm()), &window);
+    return *web_rust_media_session_create(&window);
 }
 
 GC::Ptr<MediaMetadata> MediaSession::metadata() const

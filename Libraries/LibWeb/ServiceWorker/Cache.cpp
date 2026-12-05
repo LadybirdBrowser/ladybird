@@ -7,7 +7,6 @@
 
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
@@ -33,10 +32,10 @@ using Fetch::Infrastructure::ResponseView;
 
 extern "C" {
 // Defined in Bindings/Rust/src/service_worker/cache_storage.rs.
-CacheStorage* web_rust_service_worker_cache_storage_create(JSVM*);
+CacheStorage* web_rust_service_worker_cache_storage_create();
 
 // Defined in Bindings/Rust/src/service_worker/cache.rs.
-void web_rust_service_worker_cache_process_response(JSVM*, void* fetch, ResponseView*);
+void web_rust_service_worker_cache_process_response(void* fetch, ResponseView*);
 
 // Declared in Bindings/Rust/src/service_worker/cache.rs.
 bool web_service_worker_request_method_is_get(Request*);
@@ -50,7 +49,7 @@ Fetch::Infrastructure::FetchController* web_service_worker_fetch(void* realm, Re
 
 GC::Ref<CacheStorage> CacheStorage::create()
 {
-    return *web_rust_service_worker_cache_storage_create(JS::HostABI::vm_to_abi(JS::VM::the()));
+    return *web_rust_service_worker_cache_storage_create();
 }
 
 bool web_service_worker_request_method_is_get(Request* request)
@@ -106,7 +105,7 @@ Fetch::Infrastructure::FetchController* web_service_worker_fetch(void* realm, Re
 
     Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::DeliverStreamToConsumerAgent };
     fetch_algorithms_input.process_response = GC::create_function(GC::Heap::the(), GC::captures(fetch_cell), [](auto& fetch, GC::Ref<ResponseView> response) {
-        web_rust_service_worker_cache_process_response(JS::HostABI::vm_to_abi(JS::VM::the()), fetch.ptr(), response.ptr());
+        web_rust_service_worker_cache_process_response(fetch.ptr(), response.ptr());
     });
     return Fetch::Fetching::fetch(js_realm, *request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input))).ptr();
 }

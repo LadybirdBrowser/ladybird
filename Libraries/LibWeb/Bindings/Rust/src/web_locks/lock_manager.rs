@@ -481,6 +481,8 @@ impl LockManager {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_web_locks_create_lock_manager(vm: &Vm, realm: Gc<Realm>) -> *mut c_void {
+pub extern "C" fn web_rust_web_locks_create_lock_manager(realm: Gc<Realm>) -> *mut c_void {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     cell_into_abi(LockManager::create(vm, realm))
 }

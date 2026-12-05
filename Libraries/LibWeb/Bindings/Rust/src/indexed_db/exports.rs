@@ -38,16 +38,18 @@ use crate::infra::json::serialize_a_javascript_value_to_a_json_string;
 use std::rc::Rc;
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_indexed_db_create_factory(vm: &Vm, realm: Gc<Realm>) -> *mut c_void {
+pub extern "C" fn web_rust_indexed_db_create_factory(realm: Gc<Realm>) -> *mut c_void {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     cell_into_abi(IDBFactory::create(vm, realm))
 }
 
 /// https://w3c.github.io/IndexedDB/#cleanup-indexed-database-transactions
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_indexed_db_cleanup_indexed_database_transactions(
-    vm: &Vm,
     event_loop: &LentCppCell<cpp_class::EventLoop>,
 ) -> bool {
+    let vm = event_loop.vm();
     let event_loop = CppCell::from_lent(event_loop);
     cleanup_indexed_database_transactions(vm, &event_loop)
 }
@@ -55,7 +57,9 @@ pub extern "C" fn web_rust_indexed_db_cleanup_indexed_database_transactions(
 /// Runs close a database connection with every connection of the realm's global object whose close pending flag is
 /// unset, and lets the realm's client go once what it started is done.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_indexed_db_close_all_connections(vm: &Vm, realm: Gc<Realm>) {
+pub extern "C" fn web_rust_indexed_db_close_all_connections(realm: Gc<Realm>) {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     // AD-HOC: A transaction under way when its document unloads aborts, rather than committing without the writes that
     //         its event handlers, which nothing will run any more, would have made. That includes an upgrade whose
     //         connection script already closed. One that's committing already asked the backend to commit, which it
@@ -146,11 +150,12 @@ fn status_of(result: Option<InspectionResult>) -> InspectionStatus {
 /// The VM and the realm must be live, and `on_database` must not keep what it borrows.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_indexed_db_inspect_databases(
-    vm: &Vm,
     realm: Gc<Realm>,
     ctx: *mut c_void,
     on_database: unsafe extern "C" fn(*mut c_void, usize, u64, *const usize, usize),
 ) {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     for database in databases(vm, realm) {
         let names: Vec<Utf16String> = database
             .object_stores
@@ -180,13 +185,14 @@ pub unsafe extern "C" fn web_rust_indexed_db_inspect_databases(
 /// The VM and the realm must be live, the name lent, and the callbacks must not keep what they borrow.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_indexed_db_inspect_object_stores(
-    vm: &Vm,
     realm: Gc<Realm>,
     database_name: LentUtf16String<'_>,
     ctx: *mut c_void,
     on_object_store: unsafe extern "C" fn(*mut c_void, usize, *const KeyPathAbi, bool),
     on_index: unsafe extern "C" fn(*mut c_void, usize, *const KeyPathAbi, bool, bool),
 ) -> bool {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     let database_name = name_from(&database_name.to_utf16_string());
     let Some(database) = databases(vm, realm)
         .into_iter()
@@ -235,7 +241,6 @@ fn records(vm: &Vm, realm: Gc<Realm>, database: Name, store: Name) -> Vec<Inspec
 /// The VM and the realm must be live, the names lent, and the callbacks must not keep the bytes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_indexed_db_inspect_records(
-    vm: &Vm,
     realm: Gc<Realm>,
     database_name: LentUtf16String<'_>,
     object_store_name: LentUtf16String<'_>,
@@ -243,6 +248,8 @@ pub unsafe extern "C" fn web_rust_indexed_db_inspect_records(
     on_record: unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool,
     on_record_value: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
 ) {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     let (database, store) = (
         name_from(&database_name.to_utf16_string()),
         name_from(&object_store_name.to_utf16_string()),
@@ -301,10 +308,11 @@ fn serialize_record_value(vm: &Vm, realm: Gc<Realm>, bytes: &[u8]) -> String {
 /// The VM and the realm must be live, and the name lent.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_indexed_db_delete_database_for_inspection(
-    vm: &Vm,
     realm: Gc<Realm>,
     database_name: LentUtf16String<'_>,
 ) -> InspectionStatus {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     let database = name_from(&database_name.to_utf16_string());
     status_of(inspect(vm, realm, Inspection::DeleteDatabase { database }))
 }
@@ -316,11 +324,12 @@ pub unsafe extern "C" fn web_rust_indexed_db_delete_database_for_inspection(
 /// The VM and the realm must be live, and the names lent.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_indexed_db_clear_object_store_for_inspection(
-    vm: &Vm,
     realm: Gc<Realm>,
     database_name: LentUtf16String<'_>,
     object_store_name: LentUtf16String<'_>,
 ) -> InspectionStatus {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     let (database, store) = (
         name_from(&database_name.to_utf16_string()),
         name_from(&object_store_name.to_utf16_string()),
@@ -335,13 +344,14 @@ pub unsafe extern "C" fn web_rust_indexed_db_clear_object_store_for_inspection(
 /// The VM and the realm must be live, and the names lent.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_indexed_db_delete_record_for_inspection(
-    vm: &Vm,
     realm: Gc<Realm>,
     database_name: LentUtf16String<'_>,
     object_store_name: LentUtf16String<'_>,
     ctx: *mut c_void,
     matches: unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool,
 ) -> InspectionStatus {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     let (database, store) = (
         name_from(&database_name.to_utf16_string()),
         name_from(&object_store_name.to_utf16_string()),

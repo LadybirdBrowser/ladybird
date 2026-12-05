@@ -6,7 +6,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
 #include <LibURL/RustIntegration.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/ServiceWorker/Job.h>
@@ -19,7 +18,7 @@ namespace Web::ServiceWorker {
 
 extern "C" {
 // Declared in Bindings/Rust/src/service_worker/service_worker_container.rs.
-ServiceWorkerContainer* web_rust_service_worker_container_create(JSVM*, HTML::EnvironmentSettingsObject*);
+ServiceWorkerContainer* web_rust_service_worker_container_create(HTML::EnvironmentSettingsObject*);
 
 ServiceWorkerRegistration* web_service_worker_match_registration_object(URL::FFI::FfiOrigin const*, URL::FFI::RustUrl const*, WebIDL::Promise*, bool require_active_worker);
 void web_service_worker_for_each_registration_object(URL::FFI::FfiOrigin const*, WebIDL::Promise*, void* registration_objects, void (*on_registration_object)(void*, ServiceWorkerRegistration*));
@@ -28,7 +27,7 @@ void web_service_worker_schedule_register_job(URL::FFI::FfiOrigin const*, URL::F
 
 GC::Ref<ServiceWorkerContainer> ServiceWorkerContainer::create(HTML::EnvironmentSettingsObject& service_worker_client)
 {
-    return *web_rust_service_worker_container_create(JS::HostABI::vm_to_abi(service_worker_client.realm().vm()), &service_worker_client);
+    return *web_rust_service_worker_container_create(&service_worker_client);
 }
 
 static URL::URL url_from_rust(URL::FFI::RustUrl const& rust_url)

@@ -30,7 +30,7 @@ extern "C" float web_rust_audio_context_sample_rate(void const*);
 extern "C" DOM::EventTarget* web_rust_audio_context_global(void const*);
 extern "C" JS::Object* web_rust_audio_context_global_wrapper(void const*);
 extern "C" void web_rust_audio_context_document_inactive(void*);
-extern "C" void web_rust_audio_context_decoded(JSVM*, void*, MediaClient::Client::DecodedAudioData*);
+extern "C" void web_rust_audio_context_decoded(void*, MediaClient::Client::DecodedAudioData*);
 float BaseAudioContext::sample_rate() const { return web_rust_audio_context_sample_rate(this); }
 GC::Ref<DOM::EventTarget> BaseAudioContext::relevant_global_event_target() const { return *web_rust_audio_context_global(this); }
 JS::Object& BaseAudioContext::relevant_global_object() const { return *web_rust_audio_context_global_wrapper(this); }
@@ -91,12 +91,12 @@ void web_audio_context_decode(ReadonlyBytes data, u32 sample_rate, GC::Cell* ope
 {
     auto media_client = MediaClient::Client::acquire();
     if (media_client.is_error()) {
-        web_rust_audio_context_decoded(JS::HostABI::vm_to_abi(JS::VM::the()), operation, nullptr);
+        web_rust_audio_context_decoded(operation, nullptr);
         return;
     }
     media_client.value()->decode_audio_data(data, sample_rate, [operation = GC::make_root(*operation)](Media::DecoderErrorOr<MediaClient::Client::DecodedAudioData> result) {
         auto* decoded = result.is_error() ? nullptr : new MediaClient::Client::DecodedAudioData(result.release_value());
-        web_rust_audio_context_decoded(JS::HostABI::vm_to_abi(JS::VM::the()), operation.ptr(), decoded);
+        web_rust_audio_context_decoded(operation.ptr(), decoded);
     });
 }
 void web_audio_context_decoded_destroy(MediaClient::Client::DecodedAudioData* decoded) { delete decoded; }

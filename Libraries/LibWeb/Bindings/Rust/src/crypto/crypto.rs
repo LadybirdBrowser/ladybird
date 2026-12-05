@@ -155,7 +155,8 @@ pub(crate) fn generate_random_uuid() -> Utf16String {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_crypto_create(vm: &Vm) -> *mut c_void {
+pub extern "C" fn web_rust_crypto_create() -> *mut c_void {
+    let vm = Vm::of_this_thread();
     cell_into_abi(allocate(vm, |_| Crypto {
         subtle: allocate(vm, |_| SubtleCrypto),
     }))

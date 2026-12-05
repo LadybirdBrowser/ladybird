@@ -16,15 +16,13 @@ use crate::permissions_api::permission_store::update_statuses_of_this_agent;
 use crate::permissions_api::permissions::Permissions;
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_permissions_api_create_permissions(vm: &Vm) -> *mut c_void {
+pub extern "C" fn web_rust_permissions_api_create_permissions() -> *mut c_void {
+    let vm = Vm::of_this_thread();
     cell_into_abi(allocate(vm, |_| Permissions))
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_permissions_api_update_statuses_of_this_agent(
-    vm: &Vm,
-    revision: u64,
-    store_changed: bool,
-) -> bool {
+pub extern "C" fn web_rust_permissions_api_update_statuses_of_this_agent(revision: u64, store_changed: bool) -> bool {
+    let vm = Vm::of_this_thread();
     update_statuses_of_this_agent(vm, revision, store_changed)
 }

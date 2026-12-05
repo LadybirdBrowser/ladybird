@@ -258,7 +258,8 @@ impl MediaSession {
 ///
 /// `window` must be a live Window.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_media_session_create(vm: &Vm, window: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn web_rust_media_session_create(window: *mut c_void) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     // SAFETY: The caller passes a live Window.
     let window = unsafe { CppCell::from_raw(window) };
     cell_into_abi(allocate(vm, |_| MediaSession {

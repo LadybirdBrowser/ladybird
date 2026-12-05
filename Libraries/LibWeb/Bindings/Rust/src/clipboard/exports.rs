@@ -10,7 +10,7 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Vm};
+use libjs_rust::api::{Gc, Realm};
 
 use crate::bindings::interface::cell_into_abi;
 use crate::bindings::lent_string::LentUtf16FlyString;
@@ -21,14 +21,15 @@ use crate::html::data_transfer::DataTransfer;
 use crate::html::drag_data_store::LentDragDataStore;
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_clipboard_create_clipboard(vm: &Vm, realm: Gc<Realm>) -> *mut c_void {
+pub extern "C" fn web_rust_clipboard_create_clipboard(realm: Gc<Realm>) -> *mut c_void {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     cell_into_abi(Clipboard::create(vm, realm))
 }
 
 /// The Event of a new ClipboardEvent in the realm.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_clipboard_create_clipboard_event(
-    vm: &Vm,
     realm: Gc<Realm>,
     event_name: LentUtf16FlyString<'_>,
     bubbles: bool,
@@ -36,6 +37,8 @@ pub extern "C" fn web_rust_clipboard_create_clipboard_event(
     composed: bool,
     store: LentDragDataStore<'_>,
 ) -> *mut c_void {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     let event_name: Utf16String = event_name.to_utf16_fly_string().into();
     let event_init = EventInit {
         bubbles,

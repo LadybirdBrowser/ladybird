@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/StorageAPI/StorageAreaMirrorClient.h>
@@ -15,10 +14,10 @@ extern "C" {
 
 // Defined in Bindings/Rust/src/storage_api/exports.rs.
 void web_rust_storage_api_set_storage_area_mirror_client(StorageAreaMirrorClient*);
-void web_rust_storage_api_storage_area_did_change(JSVM*, u64 id, FlatPtr key, FlatPtr old_value, FlatPtr new_value, ReadonlyBytes url);
+void web_rust_storage_api_storage_area_did_change(u64 id, FlatPtr key, FlatPtr old_value, FlatPtr new_value, ReadonlyBytes url);
 void web_rust_storage_api_storage_area_did_acknowledge_write(u64 id);
-void web_rust_storage_api_storage_area_did_refuse_write(JSVM*, u64 id, FlatPtr const* keys, FlatPtr const* values, size_t count);
-void web_rust_storage_api_storage_area_did_reset(JSVM*, u64 id, FlatPtr const* keys, FlatPtr const* values, size_t count);
+void web_rust_storage_api_storage_area_did_refuse_write(u64 id, FlatPtr const* keys, FlatPtr const* values, size_t count);
+void web_rust_storage_api_storage_area_did_reset(u64 id, FlatPtr const* keys, FlatPtr const* values, size_t count);
 
 // Declared on the Rust side in Bindings/Rust/src/storage_api/exports.rs and storage_endpoint.rs.
 void web_storage_api_storage_area_mirror_client_connect(StorageAreaMirrorClient*, u64 page_id, u8 endpoint_type, HTML::EnvironmentSettingsObject*, void* ctx, void (*on_connection)(void*, bool has_id, u64 id, FlatPtr const* keys, FlatPtr const* values, size_t count, u64 usage));
@@ -50,14 +49,9 @@ static Vector<FlatPtr> into_raw(Vector<Utf16String>&& strings)
     return raws;
 }
 
-static JSVM* vm()
-{
-    return JS::HostABI::vm_to_abi(Bindings::main_thread_vm());
-}
-
 void storage_area_did_change(StorageAreaId id, Optional<Utf16String> const& key, Optional<Utf16String> const& old_value, Optional<Utf16String> const& new_value, String const& url)
 {
-    web_rust_storage_api_storage_area_did_change(vm(), id.value(), raw_or_zero(key), raw_or_zero(old_value), raw_or_zero(new_value), url.bytes());
+    web_rust_storage_api_storage_area_did_change(id.value(), raw_or_zero(key), raw_or_zero(old_value), raw_or_zero(new_value), url.bytes());
 }
 
 void storage_area_did_acknowledge_write(StorageAreaId id)
@@ -70,7 +64,7 @@ void storage_area_did_refuse_write(StorageAreaId id, Vector<Utf16String> keys, V
     VERIFY(keys.size() == values.size());
     auto raw_keys = into_raw(move(keys));
     auto raw_values = into_raw(move(values));
-    web_rust_storage_api_storage_area_did_refuse_write(vm(), id.value(), raw_keys.data(), raw_values.data(), raw_keys.size());
+    web_rust_storage_api_storage_area_did_refuse_write(id.value(), raw_keys.data(), raw_values.data(), raw_keys.size());
 }
 
 void storage_area_did_reset(StorageAreaId id, Vector<Utf16String> keys, Vector<Utf16String> values)
@@ -78,7 +72,7 @@ void storage_area_did_reset(StorageAreaId id, Vector<Utf16String> keys, Vector<U
     VERIFY(keys.size() == values.size());
     auto raw_keys = into_raw(move(keys));
     auto raw_values = into_raw(move(values));
-    web_rust_storage_api_storage_area_did_reset(vm(), id.value(), raw_keys.data(), raw_values.data(), raw_keys.size());
+    web_rust_storage_api_storage_area_did_reset(id.value(), raw_keys.data(), raw_values.data(), raw_keys.size());
 }
 
 void web_storage_api_storage_area_mirror_client_connect(StorageAreaMirrorClient* client, u64 page_id, u8 endpoint_type, HTML::EnvironmentSettingsObject* environment, void* ctx, void (*on_connection)(void*, bool has_id, u64 id, FlatPtr const* keys, FlatPtr const* values, size_t count, u64 usage))

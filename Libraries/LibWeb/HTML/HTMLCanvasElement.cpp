@@ -415,7 +415,7 @@ JS::ThrowCompletionOr<RenderingContextSettings> convert_rendering_context_option
     // 5. If contextId is "webgl" or "webgl2", then return the result of converting options to the dictionary type
     //    WebGLContextAttributes.
     if (context_id.is_one_of(u"webgl"sv, u"webgl2"sv))
-        return RenderingContextSettings { TRY(WebGL::convert_to_context_attributes(vm, options)) };
+        return RenderingContextSettings { TRY(WebGL::convert_to_context_attributes(options)) };
 
     // 6. Return null.
     return Empty {};

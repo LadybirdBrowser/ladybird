@@ -48,12 +48,8 @@ pub extern "C" fn web_rust_indexed_db_set_client(client: *mut c_void) {
 ///
 /// `bytes` must lend `length` bytes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_indexed_db_did_receive_events(
-    vm: &Vm,
-    client_id: u64,
-    bytes: *const u8,
-    length: usize,
-) {
+pub unsafe extern "C" fn web_rust_indexed_db_did_receive_events(client_id: u64, bytes: *const u8, length: usize) {
+    let vm = Vm::of_this_thread();
     // SAFETY: The caller lends `length` bytes.
     let bytes = unsafe { ak::slice_from_raw_parts(bytes, length) };
     let Ok(events) = Decoder::new(bytes, Vec::new()).decode::<Vec<Event>>() else {

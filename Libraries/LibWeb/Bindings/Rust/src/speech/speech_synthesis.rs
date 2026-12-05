@@ -89,6 +89,7 @@ impl SpeechSynthesis {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_speech_synthesis_create(vm: &Vm) -> *mut c_void {
+pub extern "C" fn web_rust_speech_synthesis_create() -> *mut c_void {
+    let vm = Vm::of_this_thread();
     cell_into_abi(SpeechSynthesis::create(vm))
 }

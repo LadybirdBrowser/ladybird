@@ -7,7 +7,6 @@
  */
 
 #include <AK/TypeCasts.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Gamepad/Gamepad.h>
 #include <LibWeb/Gamepad/GamepadRegistry.h>
 #include <LibWeb/Gamepad/NavigatorGamepad.h>
@@ -45,9 +44,9 @@ struct GamepadStateABI {
 
 extern "C" {
 // Defined in Bindings/Rust/src/gamepad/exports.rs.
-void web_rust_gamepad_handle_gamepad_connected(JSVM*, HTML::Window*, GamepadDescriptionABI const*);
-void web_rust_gamepad_handle_gamepad_updated(JSVM*, HTML::Window*, GamepadStateABI const*);
-void web_rust_gamepad_handle_gamepad_disconnected(JSVM*, HTML::Window*, GamepadHandle);
+void web_rust_gamepad_handle_gamepad_connected(HTML::Window*, GamepadDescriptionABI const*);
+void web_rust_gamepad_handle_gamepad_updated(HTML::Window*, GamepadStateABI const*);
+void web_rust_gamepad_handle_gamepad_disconnected(HTML::Window*, GamepadHandle);
 
 // Called by Bindings/Rust/src/gamepad/.
 void web_gamepad_did_start_using_gamepads(HTML::Window*);
@@ -57,11 +56,6 @@ double web_gamepad_normalize_axis_value(i16 logical_value, i16 logical_minimum, 
 double web_gamepad_normalize_button_value(i16 logical_value, i16 logical_minimum, i16 logical_maximum);
 bool web_gamepad_is_button_pressed(i16 logical_value, i16 logical_minimum, i16 logical_maximum);
 bool web_gamepad_contains_gamepad_user_gesture(GamepadDescriptionABI const*, GamepadStateABI const*);
-}
-
-static JSVM* the_vm()
-{
-    return JS::HostABI::vm_to_abi(JS::VM::the());
 }
 
 static HTML::Window& navigator_window(NavigatorGamepadPartial& navigator)
@@ -104,18 +98,18 @@ void NavigatorGamepadPartial::handle_gamepad_connected(GamepadDescription const&
         axes,
         buttons,
     };
-    web_rust_gamepad_handle_gamepad_connected(the_vm(), &navigator_window(*this), &description_abi);
+    web_rust_gamepad_handle_gamepad_connected(&navigator_window(*this), &description_abi);
 }
 
 void NavigatorGamepadPartial::handle_gamepad_updated(Badge<EventHandler>, GamepadState const& state)
 {
     GamepadStateABI state_abi { state.handle, state.axis_values, state.button_values };
-    web_rust_gamepad_handle_gamepad_updated(the_vm(), &navigator_window(*this), &state_abi);
+    web_rust_gamepad_handle_gamepad_updated(&navigator_window(*this), &state_abi);
 }
 
 void NavigatorGamepadPartial::handle_gamepad_disconnected(Badge<EventHandler>, GamepadHandle handle)
 {
-    web_rust_gamepad_handle_gamepad_disconnected(the_vm(), &navigator_window(*this), handle);
+    web_rust_gamepad_handle_gamepad_disconnected(&navigator_window(*this), handle);
 }
 
 void NavigatorGamepadPartial::check_for_connected_gamepads()

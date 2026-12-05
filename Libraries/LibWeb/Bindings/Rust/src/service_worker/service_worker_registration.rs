@@ -14,7 +14,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Gc, Realm, Trace};
 
 use super::service_worker::{ServiceWorker, service_worker_from_abi};
 use crate::bindings::conversions::UsvString;
@@ -124,13 +124,14 @@ impl ServiceWorkerRegistration {
 /// ServiceWorker objects.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_service_worker_registration_create(
-    vm: &Vm,
     realm: Gc<Realm>,
     registration: NonNull<c_void>,
     installing: *mut c_void,
     waiting: *mut c_void,
     active: *mut c_void,
 ) -> *mut c_void {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     let object = allocate(vm, |_| ServiceWorkerRegistration {
         event_target: CppEventTarget::new(),
         realm,

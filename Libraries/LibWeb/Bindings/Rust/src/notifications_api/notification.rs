@@ -1056,37 +1056,43 @@ pub extern "C" fn web_rust_notifications_api_icon_bytes_arrived(notification: &I
 
 /// The icon resource is set, or there is none.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_notifications_api_icon_fetched(vm: &Vm, notification: &InterfaceCell) {
+pub extern "C" fn web_rust_notifications_api_icon_fetched(notification: &InterfaceCell) {
+    let vm = notification.vm();
     let notification = notification.object::<Notification>();
     Notification::fetch_steps_done(notification, vm);
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_notifications_api_abandon(vm: &Vm, notification: &InterfaceCell) {
+pub extern "C" fn web_rust_notifications_api_abandon(notification: &InterfaceCell) {
+    let vm = notification.vm();
     let notification = notification.object::<Notification>();
     notification.abandon(vm);
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_notifications_api_did_show(vm: &Vm, notification: &InterfaceCell) {
+pub extern "C" fn web_rust_notifications_api_did_show(notification: &InterfaceCell) {
+    let vm = notification.vm();
     let notification = notification.object::<Notification>();
     Notification::did_show(notification, vm);
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_notifications_api_did_fail_to_show(vm: &Vm, notification: &InterfaceCell) {
+pub extern "C" fn web_rust_notifications_api_did_fail_to_show(notification: &InterfaceCell) {
+    let vm = notification.vm();
     let notification = notification.object::<Notification>();
     Notification::did_fail_to_show(notification, vm);
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_notifications_api_did_click(vm: &Vm, notification: &InterfaceCell) {
+pub extern "C" fn web_rust_notifications_api_did_click(notification: &InterfaceCell) {
+    let vm = notification.vm();
     let notification = notification.object::<Notification>();
     Notification::did_click(notification, vm);
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_notifications_api_did_close(vm: &Vm, notification: &InterfaceCell) {
+pub extern "C" fn web_rust_notifications_api_did_close(notification: &InterfaceCell) {
+    let vm = notification.vm();
     let notification = notification.object::<Notification>();
     Notification::did_close(notification, vm);
 }

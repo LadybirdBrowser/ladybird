@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Navigator.h>
@@ -56,7 +54,7 @@ PermissionStore& PermissionStore::the()
 
 extern "C" {
 // Defined in Bindings/Rust/src/permissions_api/exports.rs.
-bool web_rust_permissions_api_update_statuses_of_this_agent(JSVM*, u64 revision, bool store_changed);
+bool web_rust_permissions_api_update_statuses_of_this_agent(u64 revision, bool store_changed);
 }
 
 Optional<PermissionStoreEntry> PermissionStore::get_permission_store_entry(Web::Permissions::PermissionName name, URL::Origin const& key)
@@ -129,7 +127,7 @@ void PermissionStore::apply_snapshot(Web::Permissions::PermissionSnapshot snapsh
     if (notify == Notify::No)
         return;
 
-    if (!web_rust_permissions_api_update_statuses_of_this_agent(JS::HostABI::vm_to_abi(JS::VM::the()), snapshot.revision, changed))
+    if (!web_rust_permissions_api_update_statuses_of_this_agent(snapshot.revision, changed))
         return;
 
     // Only a window agent has documents.

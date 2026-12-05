@@ -7,8 +7,6 @@
 
 #include <LibCore/Promise.h>
 #include <LibGC/Weak.h>
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibMedia/MediaSupport.h>
 #include <LibMediaClient/Client.h>
 #include <LibMediaCodecs/CodecParameters.h>
@@ -24,8 +22,8 @@ using DecoderCapabilitiesPromise = Core::Promise<Optional<Media::DecoderCapabili
 
 extern "C" {
 // Defined in Bindings/Rust/src/media_capabilities_api/media_capabilities.rs.
-void* web_rust_media_capabilities_create(JSVM*);
-void web_rust_media_capabilities_decoding_capabilities_answered(JSVM*, MediaCapabilities*, u64 request, bool supported, bool smooth, bool power_efficient);
+void* web_rust_media_capabilities_create();
+void web_rust_media_capabilities_decoding_capabilities_answered(MediaCapabilities*, u64 request, bool supported, bool smooth, bool power_efficient);
 
 // Called by Bindings/Rust/src/media_capabilities_api/media_capabilities.rs.
 bool web_media_capabilities_is_valid_mime_type(size_t content_type, bool is_video);
@@ -34,7 +32,7 @@ void web_media_capabilities_request_decoding_capabilities(MediaCapabilities*, u6
 
 GC::Ref<MediaCapabilities> MediaCapabilities::create()
 {
-    return *static_cast<MediaCapabilities*>(web_rust_media_capabilities_create(JS::HostABI::vm_to_abi(JS::VM::the())));
+    return *static_cast<MediaCapabilities*>(web_rust_media_capabilities_create());
 }
 
 // https://w3c.github.io/media-capabilities/#check-mime-type-validity
@@ -277,7 +275,7 @@ void web_media_capabilities_request_decoding_capabilities(MediaCapabilities* med
         auto media_capabilities = weak_media_capabilities.ptr();
         if (!media_capabilities)
             return;
-        web_rust_media_capabilities_decoding_capabilities_answered(JS::HostABI::vm_to_abi(JS::VM::the()), media_capabilities.ptr(), request, capabilities.has_value(), capabilities.has_value() && capabilities->smooth, capabilities.has_value() && capabilities->power_efficient);
+        web_rust_media_capabilities_decoding_capabilities_answered(media_capabilities.ptr(), request, capabilities.has_value(), capabilities.has_value() && capabilities->smooth, capabilities.has_value() && capabilities->power_efficient);
     };
     request_media_decoding_capabilities(content_type_from_raw(video_content_type), content_type_from_raw(audio_content_type), decoding_type)
         ->when_resolved([answer](Optional<Media::DecoderCapabilities>& capabilities) {

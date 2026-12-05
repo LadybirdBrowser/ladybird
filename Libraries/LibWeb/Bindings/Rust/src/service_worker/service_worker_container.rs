@@ -575,7 +575,8 @@ impl ServiceWorkerContainer {
 
 /// A new ServiceWorkerContainer whose service worker client is the environment settings object.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_service_worker_container_create(vm: &Vm, service_worker_client: *mut c_void) -> *mut c_void {
+pub extern "C" fn web_rust_service_worker_container_create(service_worker_client: *mut c_void) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     // SAFETY: LibWeb passes a live environment settings object.
     let service_worker_client = unsafe { CppEnvironmentSettingsObject::from_raw(service_worker_client) };
     cell_into_abi(ServiceWorkerContainer::create(vm, service_worker_client))
