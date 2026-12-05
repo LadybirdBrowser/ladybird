@@ -65,6 +65,9 @@ pub const MAXIMUM_WAIT_FOR_CACHE: Duration = Duration::from_secs(30);
 /// How long a background revalidation may go without receiving anything.
 pub const REVALIDATION_STALL_TIMEOUT: Duration = Duration::from_secs(30);
 const MAXIMUM_RESPONSE_HEADER_COUNT: usize = 1000;
+/// How much of a response body is kept for a client that reads slower than the server sends, before the transfer is
+/// paused until the client has caught up with half of it.
+const MAXIMUM_BUFFERED_RESPONSE_BODY_SIZE: usize = 16 * 1024 * 1024;
 
 /// The number of bytes that MIME sniffing reads as the resource header.
 pub const MAXIMUM_RESPONSE_BODY_PREFIX_SIZE: usize = 1445;
@@ -420,6 +423,7 @@ pub struct Request {
     response_buffer: ByteQueue,
     client_request_pipe: Option<RequestPipe>,
     is_waiting_for_client_to_read: bool,
+    is_transfer_paused_for_client: bool,
     bytes_transferred_to_client: u64,
     network_error: Option<Requests_NetworkError>,
     timing_info: Option<Requests_RequestTimingInfo>,
@@ -683,6 +687,19 @@ unsafe extern "C" fn on_data_received(buffer: *mut c_char, size: usize, count: u
         return CURL_WRITEFUNC_PAUSE;
     }
 
+    // The client has yet to read what was received before, so leave the rest with the server for now. This only
+    // happens while something waits for the client to read, which is what unpauses the transfer.
+    //
+    // A response that is being stored is received regardless, as other requests may be waiting for its cache entry,
+    // and those are not to be held up by a client that does not read.
+    if request.is_waiting_for_client_to_read
+        && request.cache_entry_writer.is_none()
+        && request.response_buffer.len() >= MAXIMUM_BUFFERED_RESPONSE_BODY_SIZE
+    {
+        request.is_transfer_paused_for_client = true;
+        return CURL_WRITEFUNC_PAUSE;
+    }
+
     if matches!(request.kind, RequestType::Fetch | RequestType::BackgroundRevalidation)
         && let Some(wire_stats) = &mut request.wire_stats
     {
@@ -832,6 +849,7 @@ impl Request {
                 response_buffer: ByteQueue::default(),
                 client_request_pipe: None,
                 is_waiting_for_client_to_read: false,
+                is_transfer_paused_for_client: false,
                 bytes_transferred_to_client: 0,
                 network_error: None,
                 timing_info: None,
@@ -3285,6 +3303,13 @@ impl Request {
 
             self.response_buffer.consume(written);
             self.bytes_transferred_to_client += written as u64;
+
+            if self.is_transfer_paused_for_client
+                && self.response_buffer.len() <= MAXIMUM_BUFFERED_RESPONSE_BODY_SIZE / 2
+            {
+                self.is_transfer_paused_for_client = false;
+                self.unpause_transfer_later();
+            }
 
             // NB: A short write means the pipe is full.
             if written < byte_count {

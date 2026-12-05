@@ -288,6 +288,31 @@ fn request_waiting_on_a_cache_entry_is_not_held_up_by_a_client_that_never_reads_
     });
 }
 
+// Nothing waits on a response that is not stored, so only so much of it is received ahead of its client. The rest
+// follows once the client reads.
+#[test]
+fn response_that_is_not_stored_stays_with_the_server_while_its_client_does_not_read() {
+    run_cache_test(with_timeouts(UNHURRIED), async |_service, mut client| {
+        // NB: Each piece is told apart from the next, so that a piece delivered twice or not at all shows.
+        let body: Vec<u8> = (0..64 * 1024 * 1024).map(|index| (index / 4099) as u8).collect();
+        let expected_body = body.clone();
+        let http_server = ScriptedHttpServer::start(move |_| {
+            Some(chunked_http_response("no-store", &body, 1024 * 1024, Duration::ZERO))
+        });
+
+        client.never_read_response_of(1);
+        start(&client, 1, &http_server.url("/resource"));
+        client.wait_for_headers(1).await;
+
+        // NB: Far longer than the server would need to send all of it.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(http_server.connection_count_when_finished(0), None);
+
+        client.start_reading_response_of(1);
+        assert!(client.read_whole_body(1).await == expected_body);
+    });
+}
+
 #[test]
 fn request_waiting_on_a_cache_entry_is_not_held_up_by_a_failed_transfer_nobody_read() {
     // NB: Long enough that waiting it out can't be what finishes the second request.
