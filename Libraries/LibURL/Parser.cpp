@@ -46,12 +46,6 @@ static Optional<URL> basic_parse_impl(FFI::RustUrlInput input, Optional<URL cons
     return result;
 }
 
-static bool basic_parse_with_state_override_impl(FFI::RustUrlInput input, URL& url, Parser::State state_override, Optional<StringView> encoding)
-{
-    auto rust_url = url.to_rust();
-    return FFI::rust_url_basic_parse_with_state_override(input, &rust_url, static_cast<FFI::State>(to_underlying(state_override)), rust_encoding(encoding), &url, URL::set_from_rust_callback);
-}
-
 Optional<URL> Parser::basic_parse(StringView raw_input, Optional<URL const&> base_url, Optional<StringView> encoding)
 {
     auto input = String::from_wtf8_with_replacement_character(raw_input);
@@ -61,17 +55,6 @@ Optional<URL> Parser::basic_parse(StringView raw_input, Optional<URL const&> bas
 Optional<URL> Parser::basic_parse(Utf16View raw_input, Optional<URL const&> base_url, Optional<StringView> encoding)
 {
     return basic_parse_impl(RustIntegration::rust_url_input(raw_input), base_url, encoding);
-}
-
-bool Parser::basic_parse(StringView raw_input, URL& url, State state_override, Optional<StringView> encoding)
-{
-    auto input = String::from_wtf8_with_replacement_character(raw_input);
-    return basic_parse_with_state_override_impl({ input.bytes().data(), nullptr, nullptr, input.bytes().size() }, url, state_override, encoding);
-}
-
-bool Parser::basic_parse(Utf16View raw_input, URL& url, State state_override, Optional<StringView> encoding)
-{
-    return basic_parse_with_state_override_impl(RustIntegration::rust_url_input(raw_input), url, state_override, encoding);
 }
 
 }
