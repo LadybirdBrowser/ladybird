@@ -18,7 +18,7 @@
     }
 
     test(() => {
-        for (const tagName of ["img", "marquee", "object"]) {
+        for (const tagName of ["embed", "img", "input", "marquee", "object"]) {
             for (const property of ["hspace", "vspace"]) {
                 testIntegerReflectedProperty(tagName, property);
             }
