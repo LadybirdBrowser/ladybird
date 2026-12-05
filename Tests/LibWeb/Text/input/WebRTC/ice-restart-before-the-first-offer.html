@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+promiseTest(async () => {
+    const ufrag = description => description.sdp.match(/a=ice-ufrag:(\S+)/)?.[1];
+
+    async function offer(label, make) {
+        const pc = new RTCPeerConnection();
+        pc.createDataChannel("test");
+        try {
+            const description = await make(pc);
+            println(`${label}: ${description.type}, with ICE credentials: ${ufrag(description) !== undefined}`);
+        } catch (error) {
+            println(`${label}: ${error.name}: ${error.message}`);
+        } finally {
+            pc.close();
+        }
+    }
+
+    await offer("first offer with iceRestart", pc => pc.createOffer({ iceRestart: true }));
+    await offer("first offer after restartIce()", pc => {
+        pc.restartIce();
+        return pc.createOffer();
+    });
+
+    const pc = new RTCPeerConnection();
+    pc.createDataChannel("test");
+    const first = await pc.createOffer();
+    const restarted = await pc.createOffer({ iceRestart: true });
+    println(`second offer with iceRestart has new ICE credentials: ${ufrag(first) !== ufrag(restarted)}`);
+    pc.close();
+});
+</script>
