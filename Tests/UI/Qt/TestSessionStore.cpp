@@ -424,8 +424,10 @@ TEST_CASE(closing_a_tab_demotes_it)
     EXPECT_EQ(unit->tabs[0].history->entries.size(), 2uz);
     EXPECT_EQ(unit->tabs[0].history->current_used_step_index, 1uz);
 
-    EXPECT_EQ(select_i64(*database, "SELECT COUNT(*) FROM Sessions WHERE kind = 1;"_string), 0);
-    EXPECT_EQ(count_entry_rows(*database, first), 0);
+    // The rows wait for the tab that reopens them.
+    EXPECT_EQ(unit->tabs[0].tab_id, first);
+    EXPECT_EQ(count_entry_rows(*database, first), 2);
+    EXPECT(!store->has_closed_units());
 }
 
 TEST_CASE(a_pin_writes_through_and_survives_restart)
@@ -2522,7 +2524,7 @@ TEST_CASE(tampered_oversized_active_url_skips_only_its_tab)
     EXPECT_EQ(unit->active_tab_index, 0);
     EXPECT_EQ(unit->tabs[0].active_url.serialize(), "https://c.example/"sv);
     EXPECT(unit->tabs[0].history.has_value());
-    EXPECT_EQ(select_i64(*database, "SELECT COUNT(*) FROM Sessions WHERE kind = 2;"_string), 0);
+    EXPECT_EQ(select_i64(*database, MUST(String::formatted("SELECT COUNT(*) FROM SessionTabs WHERE id = {};", tampered))), 0);
 
     auto next = TRY_OR_FAIL(store->take_most_recently_closed());
     EXPECT(next.has_value());
@@ -2681,4 +2683,127 @@ TEST_CASE(exhausted_id_close_queues_the_discard_when_the_write_fails)
     TRY_OR_FAIL(database->execute_raw("DROP TRIGGER InjectedFailure;"sv));
     store->flush_dirty_state();
     EXPECT_EQ(select_i64(*database, MUST(String::formatted("SELECT COUNT(*) FROM SessionTabs WHERE id = {};", tab))), 0);
+}
+
+static i64 count_tabs_with(Database::Database& database, SessionTabId tab, StringView condition)
+{
+    return select_i64(database, MUST(String::formatted("SELECT COUNT(*) FROM SessionTabs WHERE id = {} AND {};", tab, condition)));
+}
+
+TEST_CASE(a_crash_while_reopening_a_window_keeps_every_tab_with_its_history)
+{
+    auto database = create_session_database();
+    SessionTabId first = 0;
+    SessionTabId second = 0;
+    {
+        auto store = TRY_OR_FAIL(SessionStore::create(*database));
+        auto window = TRY_OR_FAIL(store->window_opened());
+        first = open_tab(*store, window, "about:blank"sv);
+        second = open_tab(*store, window, "about:blank"sv);
+        store->update_tab_state({ .tab_id = first, .history = make_snapshot({ "https://a.example/"sv, "https://b.example/"sv }), .url = parse_url("https://b.example/"sv) });
+        store->update_tab_state({ .tab_id = second, .history = make_snapshot({ "https://c.example/"sv, "https://d.example/"sv, "https://e.example/"sv }), .url = parse_url("https://e.example/"sv) });
+        store->flush_dirty_state();
+        // Destroyed without mark_clean_exit(): a crash.
+    }
+
+    SessionWindowId unit_id = 0;
+    SessionWindowId reopening_window = 0;
+    {
+        auto store = TRY_OR_FAIL(SessionStore::create(*database, SessionLaunchPolicy::None));
+        auto unit = TRY_OR_FAIL(store->take_most_recently_closed());
+        EXPECT(unit.has_value());
+        EXPECT_EQ(unit->tabs.size(), 2uz);
+        unit_id = unit->id;
+
+        EXPECT_EQ(count_entry_rows(*database, first), 2);
+        EXPECT_EQ(count_entry_rows(*database, second), 3);
+
+        reopening_window = TRY_OR_FAIL(store->window_opened());
+        auto const& tab = unit->tabs[0];
+        EXPECT_EQ(tab.tab_id, first);
+        auto reopened = TRY_OR_FAIL(store->tab_opened({
+                                                          .window_id = reopening_window,
+                                                          .initial_url = tab.active_url,
+                                                          .insertion_index = {},
+                                                          .is_active = SessionStore::IsActive::Yes,
+                                                      },
+            SessionStore::ReopenedTab { .unit_id = unit_id, .tab_id = *tab.tab_id, .active_url = tab.active_url, .current_used_step_index = tab.current_used_step_index }));
+        EXPECT_EQ(reopened, first);
+        // A crash, before the second tab reopens.
+    }
+
+    EXPECT_EQ(count_tabs_with(*database, first, MUST(String::formatted("session_id = {} AND active_url = 'https://b.example/'", reopening_window))), 1);
+    EXPECT_EQ(count_entry_rows(*database, first), 2);
+    EXPECT_EQ(count_tabs_with(*database, second, MUST(String::formatted("session_id = {} AND active_url = 'https://e.example/'", unit_id))), 1);
+    EXPECT_EQ(count_entry_rows(*database, second), 3);
+
+    auto store = TRY_OR_FAIL(SessionStore::create(*database, SessionLaunchPolicy::None));
+    auto unit = TRY_OR_FAIL(store->take_closed_unit(unit_id));
+    EXPECT(unit.has_value());
+    EXPECT_EQ(unit->tabs.size(), 1uz);
+    auto const& tab = unit->tabs[0];
+    EXPECT_EQ(tab.tab_id, second);
+    EXPECT(tab.history.has_value());
+    EXPECT_EQ(tab.history->entries.size(), 3uz);
+    auto window = TRY_OR_FAIL(store->window_opened());
+    (void)TRY_OR_FAIL(store->tab_opened({
+                                            .window_id = window,
+                                            .initial_url = tab.active_url,
+                                            .insertion_index = {},
+                                            .is_active = SessionStore::IsActive::Yes,
+                                        },
+        SessionStore::ReopenedTab { .unit_id = unit_id, .tab_id = *tab.tab_id, .active_url = tab.active_url, .current_used_step_index = tab.current_used_step_index }));
+    EXPECT_EQ(select_i64(*database, MUST(String::formatted("SELECT COUNT(*) FROM Sessions WHERE id = {};", unit_id))), 0);
+    EXPECT_EQ(count_tabs_with(*database, second, MUST(String::formatted("session_id = {}", window))), 1);
+    EXPECT_EQ(count_entry_rows(*database, second), 3);
+}
+
+TEST_CASE(a_window_reopened_in_part_keeps_its_active_tab_and_is_cleared_with_history)
+{
+    auto database = create_session_database();
+    auto store = TRY_OR_FAIL(SessionStore::create(*database));
+    auto window = TRY_OR_FAIL(store->window_opened());
+    (void)open_tab(*store, window, "https://a.example/"sv);
+    (void)open_tab(*store, window, "https://b.example/"sv);
+    auto last = open_tab(*store, window, "https://c.example/"sv);
+    TRY_OR_FAIL(store->window_closing({ .window_id = window, .active_tab_index = 2, .closed_at = UnixDateTime::now() }));
+
+    auto unit = TRY_OR_FAIL(store->take_most_recently_closed());
+    EXPECT(unit.has_value());
+    EXPECT_EQ(unit->tabs.size(), 3uz);
+    auto reopening_window = TRY_OR_FAIL(store->window_opened());
+    auto const& tab = unit->tabs[0];
+    (void)TRY_OR_FAIL(store->tab_opened({ .window_id = reopening_window, .initial_url = tab.active_url, .insertion_index = {}, .is_active = SessionStore::IsActive::Yes },
+        SessionStore::ReopenedTab { .unit_id = unit->id, .tab_id = *tab.tab_id, .active_url = tab.active_url, .current_used_step_index = tab.current_used_step_index }));
+
+    EXPECT_EQ(select_i64(*database, MUST(String::formatted("SELECT active_tab_index FROM Sessions WHERE id = {};", unit->id))), 1);
+    EXPECT_EQ(count_tabs_with(*database, last, "tab_ordinal = 1"sv), 1);
+
+    TRY_OR_FAIL(store->remove_entries_accessed_since(UnixDateTime {}));
+    EXPECT_EQ(select_i64(*database, MUST(String::formatted("SELECT COUNT(*) FROM Sessions WHERE id = {};", unit->id))), 0);
+}
+
+TEST_CASE(tampered_tab_ordinal_skips_only_its_tab_and_keeps_its_siblings_reopenable)
+{
+    auto database = create_session_database();
+    auto store = TRY_OR_FAIL(SessionStore::create(*database));
+    auto window = TRY_OR_FAIL(store->window_opened());
+    auto tampered = open_tab(*store, window, "https://a.example/"sv);
+    (void)open_tab(*store, window, "https://b.example/"sv);
+    auto last = open_tab(*store, window, "https://c.example/"sv);
+    TRY_OR_FAIL(store->window_closing({ .window_id = window, .active_tab_index = 0, .closed_at = UnixDateTime::now() }));
+    TRY_OR_FAIL(database->execute_raw(ByteString::formatted("UPDATE SessionTabs SET tab_ordinal = 'x' WHERE id = {};", tampered)));
+
+    auto unit = TRY_OR_FAIL(store->take_most_recently_closed());
+    EXPECT(unit.has_value());
+    EXPECT_EQ(unit->tabs.size(), 2uz);
+    EXPECT_EQ(select_i64(*database, MUST(String::formatted("SELECT COUNT(*) FROM SessionTabs WHERE id = {};", tampered))), 0);
+
+    auto reopening_window = TRY_OR_FAIL(store->window_opened());
+    auto const& tab = unit->tabs[0];
+    (void)TRY_OR_FAIL(store->tab_opened({ .window_id = reopening_window, .initial_url = tab.active_url, .insertion_index = {}, .is_active = SessionStore::IsActive::Yes },
+        SessionStore::ReopenedTab { .unit_id = unit->id, .tab_id = *tab.tab_id, .active_url = tab.active_url, .current_used_step_index = tab.current_used_step_index }));
+
+    EXPECT_EQ(count_tabs_with(*database, *tab.tab_id, MUST(String::formatted("session_id = {}", reopening_window))), 1);
+    EXPECT_EQ(count_tabs_with(*database, last, MUST(String::formatted("session_id = {} AND tab_ordinal = 0", unit->id))), 1);
 }
