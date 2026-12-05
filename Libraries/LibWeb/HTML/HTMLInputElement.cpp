@@ -76,7 +76,7 @@
 namespace Web::HTML {
 
 // NB: Keep the element from growing; its state moves to Rust over time.
-static_assert(sizeof(HTMLInputElement) == 400);
+static_assert(sizeof(HTMLInputElement) == 392);
 
 static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16FlyString const& event_name, DOM::EventInit const& event_init = {})
 {
@@ -617,7 +617,7 @@ void HTMLInputElement::did_edit_text_node(Utf16FlyString const& input_type, Opti
     set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE, true);
     if (relevant_value() != previous_value)
         set_value_was_last_changed_by_user_edit(true);
-    m_has_uncommitted_changes = true;
+    set_has_uncommitted_changes(true);
 
     CSS::Invalidation::invalidate_style_after_validity_change(*this);
 
@@ -865,7 +865,7 @@ void HTMLInputElement::clear_search_value()
     if (type_state() != TypeAttributeState::Search || !is_mutable() || m_text_control_core.value.is_empty())
         return;
     MUST(set_value({}));
-    m_has_uncommitted_changes = true;
+    set_has_uncommitted_changes(true);
     dispatch_event(create_event_for_element(*this, EventNames::input, { .bubbles = true, .composed = true }));
 }
 
@@ -883,7 +883,7 @@ void HTMLInputElement::commit_pending_changes()
     case TypeAttributeState::URL:
     case TypeAttributeState::Checkbox:
     case TypeAttributeState::RadioButton:
-        if (!m_has_uncommitted_changes)
+        if (!has_uncommitted_changes())
             return;
         break;
 
@@ -891,7 +891,7 @@ void HTMLInputElement::commit_pending_changes()
         break;
     }
 
-    m_has_uncommitted_changes = false;
+    set_has_uncommitted_changes(false);
 
     auto change_event = create_event_for_element(*this, HTML::EventNames::change, { .bubbles = true });
     dispatch_event(change_event);
@@ -1635,13 +1635,13 @@ void HTMLInputElement::slider_value_did_change(CommitChange commit)
 void HTMLInputElement::finish_slider_drag(Utf16String const& value_before_edit)
 {
     if (value() == value_before_edit)
-        m_has_uncommitted_changes = false;
+        set_has_uncommitted_changes(false);
     commit_slider_change();
 }
 
 void HTMLInputElement::commit_slider_change()
 {
-    if (type_state() != TypeAttributeState::Range || !m_has_uncommitted_changes)
+    if (type_state() != TypeAttributeState::Range || !has_uncommitted_changes())
         return;
     set_user_validity(true);
     commit_pending_changes();
@@ -1650,7 +1650,7 @@ void HTMLInputElement::commit_slider_change()
 void HTMLInputElement::user_interaction_did_change_input_value(Utf16FlyString const& input_type, Optional<Utf16String> const& data)
 {
     if (type_state() == TypeAttributeState::Range)
-        m_has_uncommitted_changes = true;
+        set_has_uncommitted_changes(true);
 
     // https://html.spec.whatwg.org/multipage/input.html#common-input-element-events
     // For input elements without a defined input activation behavior, but to which these events apply,
@@ -1817,10 +1817,10 @@ void HTMLInputElement::did_lose_focus()
 
     // NB: Removal discards pending changes, as does switching to a type to which change does not apply.
     if (!is_connected() || !change_event_applies()) {
-        m_has_uncommitted_changes = false;
+        set_has_uncommitted_changes(false);
         return;
     }
-    if (m_has_uncommitted_changes)
+    if (has_uncommitted_changes())
         commit_pending_changes();
 }
 
@@ -1840,7 +1840,7 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
     //               and value attributes are left to the reset algorithm that it runs right after, which sets the
     //               checkedness and the value from those attributes once more, see
     //               run_attribute_change_steps_left_to_reset().
-    if (m_parser_is_appending_attributes && (name == HTML::AttributeNames::checked || name == HTML::AttributeNames::value))
+    if (parser_is_appending_attributes() && (name == HTML::AttributeNames::checked || name == HTML::AttributeNames::value))
         return;
 
     // NB: Set by the branches below for the attributes that can change whether the element satisfies its constraints.
@@ -1853,7 +1853,7 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
         auto new_type_attribute_state = parse_type_attribute(value.has_value() ? value->utf16_view() : u""sv);
         // NB: The type change steps read the value and the checkedness, so the steps that were left to the reset
         //     algorithm run first for the attributes appended so far, as they would have when those were appended.
-        if (m_parser_is_appending_attributes && new_type_attribute_state != type_state())
+        if (parser_is_appending_attributes() && new_type_attribute_state != type_state())
             run_attribute_change_steps_left_to_reset();
         type_attribute_changed(type_state(), new_type_attribute_state);
 
@@ -2644,7 +2644,7 @@ void HTMLInputElement::step_for_user_interaction(StepDirection direction, Commit
     if (outcome != DOM::RustFFI::StepOutcome::Stepped)
         return;
 
-    m_has_uncommitted_changes = true;
+    set_has_uncommitted_changes(true);
     user_interaction_did_change_input_value(UIEvents::InputTypes::insertText, value());
     if (commit_change == CommitChange::Yes)
         commit_pending_changes();
@@ -2792,10 +2792,10 @@ void HTMLInputElement::commit_date_time_value(Utf16String new_value)
 
 void HTMLInputElement::set_is_open(bool is_open)
 {
-    if (is_open == m_is_open)
+    if (is_open == this->is_open())
         return;
 
-    m_is_open = is_open;
+    ensure_type_specific_state().is_open = is_open;
     CSS::Invalidation::invalidate_style_after_input_open_state_change(*this, is_open);
 }
 

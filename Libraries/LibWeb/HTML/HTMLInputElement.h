@@ -99,7 +99,7 @@ public:
 
     void commit_pending_changes();
     void clear_search_value();
-    bool has_uncommitted_changes() { return m_has_uncommitted_changes; }
+    bool has_uncommitted_changes() const { return has_text_control_flag(DOM::RustFFI::INPUT_HAS_UNCOMMITTED_CHANGES); }
 
     void ensure_user_agent_shadow_tree(Badge<Internals::Internals>) { create_shadow_tree_if_needed(); }
 
@@ -219,7 +219,7 @@ public:
         No,
         Yes,
     };
-    void set_parser_is_appending_attributes(ParserIsAppendingAttributes state) { m_parser_is_appending_attributes = state == ParserIsAppendingAttributes::Yes; }
+    void set_parser_is_appending_attributes(ParserIsAppendingAttributes state) { set_text_control_flag(DOM::RustFFI::INPUT_PARSER_IS_APPENDING_ATTRIBUTES, state == ParserIsAppendingAttributes::Yes); }
 
     virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
 
@@ -245,7 +245,7 @@ public:
     bool has_selectable_text() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_HAS_SELECTABLE_TEXT); }
 
     bool supports_a_picker() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_SUPPORTS_A_PICKER); }
-    bool is_open() const { return m_is_open; }
+    bool is_open() const { return m_type_specific_state && m_type_specific_state->is_open; }
     void set_is_open(bool);
 
     // ^FormAssociatedTextControlElement
@@ -434,6 +434,9 @@ private:
         GC::Ptr<DOM::Element> search_clear_button;
         GC::Ptr<DOM::Element> up_button_element;
         GC::Ptr<DOM::Element> down_button_element;
+
+        // Whether the picker of an input that supports one is open.
+        bool is_open { false };
     };
     TypeSpecificState& ensure_type_specific_state();
     OwnPtr<TypeSpecificState> m_type_specific_state;
@@ -456,11 +459,8 @@ private:
 
     Optional<GC::Ref<HTMLDataListElement const>> suggestions_source_element() const;
 
-    bool m_has_uncommitted_changes { false };
-
-    bool m_is_open { false };
-
-    bool m_parser_is_appending_attributes { false };
+    void set_has_uncommitted_changes(bool flag) { set_text_control_flag(DOM::RustFFI::INPUT_HAS_UNCOMMITTED_CHANGES, flag); }
+    bool parser_is_appending_attributes() const { return has_text_control_flag(DOM::RustFFI::INPUT_PARSER_IS_APPENDING_ATTRIBUTES); }
 };
 
 }
