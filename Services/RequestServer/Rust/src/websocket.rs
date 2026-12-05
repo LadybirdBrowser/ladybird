@@ -11,6 +11,7 @@ use core::ffi::{c_char, c_int, c_long, c_void};
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
+use libhttp_rust::cookie::parse_cookie;
 use libhttp_rust::header::Header;
 use libhttp_rust::proxy::Proxy;
 use libipc_rust::wire::{ByteString, File};
@@ -24,8 +25,11 @@ use crate::aia::AiaCollector;
 use crate::client::Client;
 use crate::curl::{self, Easy, Multi, StringList};
 use crate::curl_sys::*;
-use crate::ipc_types::{Core_AnonymousBuffer, request_client};
-use crate::request::{port_or_default, url_without_credentials};
+use crate::ipc_types::{
+    Core_AnonymousBuffer, HTTP_Cookie_PartitionContext, HTTP_Cookie_SameSiteContext, URL_URL, request_client,
+    request_server_control_client,
+};
+use crate::request::{port_or_default, to_wire_cookie, url_without_credentials};
 use crate::server::{Server, Transfer};
 use crate::socket::{Socket, WatchedSocket};
 use crate::tls;
@@ -35,6 +39,15 @@ const CONNECT_TIMEOUT_IN_SECONDS: c_long = 90;
 /// A message of at least this many bytes goes to the client through shared memory, since a single IPC message can't
 /// carry more than `libipc_rust::MAX_MESSAGE_PAYLOAD_SIZE`.
 pub const SHARED_MEMORY_THRESHOLD: usize = 16 * 1024 * 1024;
+
+/// What the cookies set by the answer to an opening handshake are stored with.
+pub struct CookieContext {
+    pub url: URL_URL,
+    /// The path of the URL, which a cookie without a Path attribute gets its default path from.
+    pub path: String,
+    pub partition_context: Option<HTTP_Cookie_PartitionContext>,
+    pub same_site_context: HTTP_Cookie_SameSiteContext,
+}
 
 /// What a WebSocket is opened with.
 pub struct OpenParameters {
@@ -48,6 +61,8 @@ pub struct OpenParameters {
     pub proxy: Option<Proxy>,
     /// The CURLOPT_RESOLVE entry for the URL's host, unless a proxy resolves it.
     pub resolve_entry: Option<String>,
+    /// Present if the opening handshake carries the user's cookies, and the server's answer may then set some.
+    pub cookie_context: Option<CookieContext>,
 }
 
 pub struct WebSocket {
@@ -67,6 +82,10 @@ pub struct WebSocket {
     has_more_to_write: Rc<Notify>,
     /// The server's response to the opening handshake, up to the end of its headers.
     handshake_response: RefCell<Vec<u8>>,
+    cookie_context: Option<CookieContext>,
+    /// The request to store the cookies that the server's answer set, and the socket that the connection goes on with
+    /// once they are stored.
+    cookie_storage: RefCell<Option<(u64, Socket)>>,
     io_task: RefCell<Option<JoinHandle<()>>>,
     closing_handshake_timer: RefCell<Option<JoinHandle<()>>>,
     this: Weak<WebSocket>,
@@ -180,6 +199,7 @@ impl WebSocket {
             originating_page_id,
             proxy,
             resolve_entry,
+            cookie_context,
         } = parameters;
 
         let host = url.serialized_host().unwrap_or_default().to_owned();
@@ -207,6 +227,8 @@ impl WebSocket {
             pending_write: RefCell::default(),
             has_more_to_write: Rc::default(),
             handshake_response: RefCell::default(),
+            cookie_context,
+            cookie_storage: RefCell::default(),
             io_task: RefCell::default(),
             closing_handshake_timer: RefCell::default(),
             this: this.clone(),
@@ -345,6 +367,21 @@ impl WebSocket {
         self.protocol
             .borrow_mut()
             .transport_connected_and_received_handshake_response(&handshake_response);
+
+        // https://fetch.spec.whatwg.org/#concept-http-network-fetch
+        // 17. If includeCredentials is true, then the user agent should parse and store response `Set-Cookie` headers
+        //     given request and response.
+        // NB: The client learns that the connection is open only once they are stored, so that it finds them there.
+        if self.ready_state() == ReadyState::Open
+            && let Some(store_request_id) = self.store_cookies_from(&handshake_response)
+        {
+            *self.cookie_storage.borrow_mut() = Some((store_request_id, socket));
+            return;
+        }
+        self.start_io(socket);
+    }
+
+    fn start_io(&self, socket: Socket) {
         self.pump();
         if self.easy.borrow().is_none() {
             return;
@@ -354,6 +391,56 @@ impl WebSocket {
         //     waits.
         let io_task = tokio::task::spawn_local(Self::run(self.this.clone(), socket));
         *self.io_task.borrow_mut() = Some(io_task);
+    }
+
+    /// Asks the UI process to store the cookies that the server's answer sets. Returns the ID of the storage request,
+    /// unless there is nothing to store.
+    fn store_cookies_from(&self, handshake_response: &[u8]) -> Option<u64> {
+        let context = self.cookie_context.as_ref()?;
+        let client = self.client.upgrade()?;
+        let cookies: Vec<_> = handshake_response
+            .split(|&byte| byte == b'\n')
+            // The status line.
+            .skip(1)
+            .filter_map(|line| {
+                let line = line.strip_suffix(b"\r").unwrap_or(line);
+                let colon = line.iter().position(|&byte| byte == b':')?;
+                if !line[..colon].eq_ignore_ascii_case(b"Set-Cookie") {
+                    return None;
+                }
+                let value = std::str::from_utf8(&line[colon + 1..]).ok()?;
+                parse_cookie(&context.path, value.trim_matches([' ', '\t']))
+            })
+            .map(to_wire_cookie)
+            .collect();
+        if cookies.is_empty() || !self.server.has_control_connection() {
+            return None;
+        }
+
+        let store_request_id = self.server.allocate_response_storage_request_id();
+        let is_sent = self.server.post_to_control(
+            request_server_control_client::messages::StoreResponseCookiesAndHstsPolicy {
+                client_id: client.id,
+                request_id: self.id,
+                store_request_id,
+                url: context.url.clone(),
+                partition_context: context.partition_context.clone(),
+                same_site_context: context.same_site_context,
+                cookies,
+                hsts_policy: None,
+            },
+        );
+        is_sent.then_some(store_request_id)
+    }
+
+    pub fn notify_stored_cookies(&self, store_request_id: u64) {
+        let storage = self
+            .cookie_storage
+            .borrow_mut()
+            .take_if(|(id, _)| *id == store_request_id);
+        if let Some((_, socket)) = storage {
+            self.start_io(socket);
+        }
     }
 
     /// Returns a socket for the connection, if the server accepted the opening handshake.

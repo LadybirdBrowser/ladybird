@@ -47,7 +47,7 @@ use crate::network_usage::NetworkUsageMonitor;
 use crate::request::{FetchParameters, Request, RequestRef, TransferLeaseKey, build_curl_resolve_list};
 use crate::resource_substitution::ResourceSubstitutionMap;
 use crate::stats_log::{self, StatsLog};
-use crate::websocket::WebSocket;
+use crate::websocket::{CookieContext, WebSocket};
 use crate::wire_log::EventLoopWatch;
 use libwebsocket_rust::{CloseStatusCode, Error as WebSocketError, Message as WebSocketMessage, ReadyState};
 
@@ -599,6 +599,10 @@ impl Server {
                         return;
                     }
                 }
+                let websocket = client.websockets.borrow().get(&stored.request_id).cloned();
+                if let Some(websocket) = websocket {
+                    websocket.notify_stored_cookies(stored.store_request_id);
+                }
             }
             Message::SetProxyConfiguration(message) => {
                 let to_proxy = |proxy: HTTP_Proxy| Proxy {
@@ -1027,6 +1031,18 @@ impl Server {
             .map(|header| Header::new(header.name.0, header.value.0))
             .collect();
 
+        let partition_context = network_isolation_key.map(|key| HTTP_Cookie_PartitionContext {
+            top_level_site: key.top_level_site,
+            has_cross_site_ancestor: key.has_cross_site_ancestor,
+        });
+        let cookie_context =
+            (connect.include_credentials == HTTP_Cookie_IncludeCredentials::Yes).then(|| CookieContext {
+                url: connect.url.clone(),
+                path: url.serialize_path().to_owned(),
+                partition_context: partition_context.clone(),
+                same_site_context,
+            });
+
         let pending = PendingWebSocket {
             url,
             origin: connect.origin.0,
@@ -1034,6 +1050,7 @@ impl Server {
             extensions: connect.extensions.into_iter().map(|extension| extension.0).collect(),
             headers,
             originating_page_id: connect.originating_page_id,
+            cookie_context,
         };
 
         client.pending_websockets.borrow_mut().insert(websocket_id);
@@ -1056,10 +1073,7 @@ impl Server {
             request_type: RequestServer_RequestType::WebSocket,
             cookie_request_id,
             url: connect.url,
-            partition_context: network_isolation_key.map(|key| HTTP_Cookie_PartitionContext {
-                top_level_site: key.top_level_site,
-                has_cross_site_ancestor: key.has_cross_site_ancestor,
-            }),
+            partition_context,
             same_site_context,
         });
         if !is_sent {

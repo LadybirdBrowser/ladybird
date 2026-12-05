@@ -594,7 +594,7 @@ fn bracket_ipv6_address(host: &str) -> String {
     }
 }
 
-fn to_wire_cookie(cookie: ParsedCookie) -> HTTP_Cookie_ParsedCookie {
+pub fn to_wire_cookie(cookie: ParsedCookie) -> HTTP_Cookie_ParsedCookie {
     HTTP_Cookie_ParsedCookie {
         name: Utf8String::from(cookie.name),
         value: Utf8String::from(cookie.value),
