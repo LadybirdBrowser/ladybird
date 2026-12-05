@@ -8,6 +8,7 @@
 #include <AK/HashMap.h>
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
+#include <AK/LexicalPath.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/ScopeGuard.h>
 #include <AK/StringBuilder.h>
@@ -19,7 +20,6 @@
 #include <LibCore/File.h>
 #include <LibCore/Process.h>
 #include <LibCore/System.h>
-#include <LibHTTP/Cache/DiskCache.h>
 #include <LibSandbox/ConnectBroker.h>
 #include <LibSandbox/Sandbox.h>
 #include <LibURL/Parser.h>
@@ -664,6 +664,7 @@ ErrorOr<NonnullRefPtr<Requests::RequestControlClient>> launch_request_server_pro
     arguments.append("--http-disk-cache-mode"sv);
 
     // The directory that the RequestServer keeps its disk cache in, which is the one place it writes to.
+    // NB: The names have to match the ones the disk cache gives its directories in LibHTTP's Rust crate.
     Optional<ByteString> disk_cache_directory;
     switch (http_disk_cache_mode) {
     case HTTPDiskCacheMode::Disabled:
@@ -671,11 +672,11 @@ ErrorOr<NonnullRefPtr<Requests::RequestControlClient>> launch_request_server_pro
         break;
     case HTTPDiskCacheMode::Enabled:
         arguments.append("enabled"sv);
-        disk_cache_directory = HTTP::DiskCache::directory_for(HTTP::DiskCache::Mode::Normal, LexicalPath { cache_path }).string();
+        disk_cache_directory = LexicalPath { cache_path }.append("Cache"sv).string();
         break;
     case HTTPDiskCacheMode::Testing:
         arguments.append("testing"sv);
-        disk_cache_directory = HTTP::DiskCache::directory_for(HTTP::DiskCache::Mode::Testing, LexicalPath { cache_path }).string();
+        disk_cache_directory = LexicalPath { cache_path }.append("TestCache"sv).string();
         break;
     }
 

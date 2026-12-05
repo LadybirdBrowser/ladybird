@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <AK/LexicalPath.h>
 #include <AK/StringView.h>
 #include <AK/Time.h>
 #include <AK/Types.h>
@@ -26,28 +25,22 @@ constexpr inline auto TEST_CACHE_REQUEST_TIME_OFFSET = "X-Ladybird-Request-Time-
 constexpr inline u64 DEFAULT_MAXIMUM_DISK_CACHE_SIZE = 5 * GiB;
 
 constexpr inline size_t MAXIMUM_VARY_FIELD_COUNT = 32;
-constexpr inline size_t MAXIMUM_CACHE_ENTRY_VARIANT_COUNT = 16;
 
 i64 compute_maximum_disk_cache_size(u64 free_bytes, u64 limit_maximum_disk_cache_size = DEFAULT_MAXIMUM_DISK_CACHE_SIZE);
-i64 compute_maximum_disk_cache_entry_size(i64 maximum_disk_cache_size);
 
 String serialize_url_for_cache_storage(URL::URL const&);
-CacheDigest create_cache_key(Utf16View const& partition, StringView url, StringView method);
 CacheKey create_cache_key(StringView url, StringView method);
 Optional<Vector<ByteString>> vary_field_names(HeaderList const& response_headers);
 Optional<CacheDigest> create_vary_key(HeaderList const& request_headers, HeaderList const& response_headers);
-LexicalPath path_for_cache_entry(LexicalPath const& cache_directory, CacheDigest const& cache_key, CacheDigest const& vary_key);
 
 bool is_cacheable(StringView method, HeaderList const&);
 bool has_preconditions(HeaderList const& request_headers);
 bool request_permits_stale_responses(CacheMode, HeaderList const& request_headers);
 bool is_cacheable(u32 status_code, HeaderList const&);
-bool is_header_exempted_from_storage(StringView name);
 NonnullRefPtr<HeaderList> remove_connection_specific_fields(HeaderList const&);
 
 AK::Duration calculate_freshness_lifetime(u32 status_code, HeaderList const&, AK::Duration current_time_offset_for_testing = {});
 AK::Duration calculate_age(HeaderList const&, UnixDateTime request_time, UnixDateTime response_time, AK::Duration current_time_offset_for_testing = {});
-AK::Duration calculate_stale_while_revalidate_lifetime(HeaderList const&, AK::Duration freshness_lifetime);
 
 enum class CacheLifetimeStatus {
     Fresh,
@@ -57,23 +50,11 @@ enum class CacheLifetimeStatus {
 };
 CacheLifetimeStatus cache_lifetime_status(HeaderList const& request_headers, HeaderList const& response_headers, AK::Duration freshness_lifetime, AK::Duration current_age);
 
-struct RevalidationAttributes {
-    static RevalidationAttributes create(HeaderList const&);
-
-    Optional<ByteString> etag;
-    Optional<ByteString> last_modified;
-};
-
 void store_header_and_trailer_fields(HeaderList&, HeaderList const&);
 bool can_freshen_stored_response(HeaderList const& stored_headers, HeaderList const& not_modified_headers);
 void update_header_fields(HeaderList&, HeaderList const&);
 
 bool contains_cache_control_directive(StringView cache_control, StringView directive);
 Optional<StringView> extract_cache_control_directive(StringView cache_control, StringView directive);
-Optional<AK::Duration> extract_cache_control_duration_directive(StringView cache_control, StringView directive, Optional<AK::Duration> valueless_fallback = {});
-
-Optional<Vector<ByteString>> normalize_request_vary_header_values(StringView header, HeaderList const& request_headers);
-
-AK::Duration compute_current_time_offset_for_testing(Optional<DiskCache&>, HeaderList const& request_headers);
 
 }
