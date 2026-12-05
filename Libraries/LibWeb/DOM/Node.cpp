@@ -1487,11 +1487,8 @@ void Node::removed_from(IsSubtreeRoot, Node* old_parent, Node&)
     // The text is out of the tree now, so a dir=auto ancestor that was reading it resolves to
     // something else. This has to happen after the removal, unlike the emptiness the removal steps
     // publish, because what a direction resolves to cannot be stated without walking the text.
-    if (is<Text>(*this)) {
-        if (auto* parent = as_if<Element>(old_parent); parent && parent->is_connected())
-            CSS::Invalidation::invalidate_style_after_text_change_under(*parent);
-    }
-    if (is<HTML::HTMLSlotElement>(*this)) {
+    // NB: The removal of a slot invalidates the same, and a Text node is never a slot.
+    if (is<Text>(*this) || is<HTML::HTMLSlotElement>(*this)) {
         if (auto* parent = as_if<Element>(old_parent); parent && parent->is_connected())
             CSS::Invalidation::invalidate_style_after_text_change_under(*parent);
     }
