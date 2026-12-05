@@ -308,7 +308,13 @@ fn autofill_processing_model(main_thread: &MainThread<'_>, element: NodeRef) -> 
     index -= 1;
 
     // 18. If category is Contact and the indexth token in tokens is an ASCII case-insensitive match for one of the
-    //     strings in the following list, then run the substeps that follow:
+    //     strings in the following list:
+    //     - "home"
+    //     - "work"
+    //     - "mobile"
+    //     - "fax"
+    //     - "pager"
+    //     then:
     let contact = match category {
         Category::Contact => canonicalized(tokens[index], &["home", "work", "mobile", "fax", "pager"]),
         _ => None,
@@ -331,7 +337,10 @@ fn autofill_processing_model(main_thread: &MainThread<'_>, element: NodeRef) -> 
     }
 
     // 19. If the indexth token in tokens is an ASCII case-insensitive match for one of the strings in the following
-    //     list, then run the substeps that follow:
+    //     list:
+    //     - "shipping"
+    //     - "billing"
+    //     then:
     if let Some(mode) = canonicalized(tokens[index], &["shipping", "billing"]) {
         // 1. Let mode be the matching string from the list above.
         // 2. Insert mode at the start of scope tokens.
