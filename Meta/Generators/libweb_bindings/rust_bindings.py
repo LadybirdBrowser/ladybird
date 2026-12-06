@@ -621,6 +621,12 @@ def cpp_unforgeable_attribute_interfaces(interface: Interface, context: Generati
     ]
 
 
+def has_html_constructor(interface: Interface) -> bool:
+    if is_implemented_in_rust(interface) or interface.is_namespace or interface.is_callback_interface:
+        return False
+    return any("HTMLConstructor" in constructor.extended_attributes for constructor in interface.constructors)
+
+
 def write_ensure_web_prototype_implementation(
     out: TextIO, intrinsics: List[Interface], context: GenerationContext
 ) -> None:
@@ -632,13 +638,14 @@ def write_ensure_web_prototype_implementation(
     cpp_parent_names = {
         interface.parent_name for interface in rust_interfaces if interface.parent_name in CPP_PARENT_INTERFACES
     }
-    # NB: The Rust bindings of the constructor or the legacy factory function of an interface implemented in C++ find
-    #     the prototype of the new object that the new target does not give.
+    # NB: The Rust bindings of the constructor, the [HTMLConstructor] or the legacy factory function of an interface
+    #     implemented in C++ find the prototype of the new object that the new target does not give.
     prototype_interfaces = rust_interfaces + [
         interface
         for interface in intrinsics
         if interface.name in cpp_parent_names
         or cpp_constructors(interface)
+        or has_html_constructor(interface)
         or legacy_factory_function(interface) is not None
     ]
 

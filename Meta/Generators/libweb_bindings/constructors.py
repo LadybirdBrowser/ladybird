@@ -38,7 +38,7 @@ def cpp_construction_steps(
     includes.add("AK/Concepts.h")
     includes.add("LibWeb/Bindings/Wrappable.h")
     includes.add("LibWeb/Bindings/WrapperWorld.h")
-    lines = [static_utf16_fly_string("interface_name", interface.namespaced_name)]
+    lines = []
     arguments_with_leading_comma = f", {arguments}" if arguments else ""
     arguments_with_vm = f"vm{arguments_with_leading_comma}"
     event_constructor_timestamp_argument = ""
@@ -130,7 +130,7 @@ def cpp_construction_steps(
         [
             "auto* wrapper = web_bindings_wrap(&realm, impl.ptr());",
             "// 7. Set instance.[[Prototype]] to prototype.",
-            f"TRY(set_prototype_from_new_target<{interface.prototype_class}>(realm, &prototype, interface_name, *wrapper));",
+            f"TRY(JS::HostABI::completion_from_abi<void>(web_bindings_set_prototype_of_constructed_wrapper(JS::HostABI::object_to_abi(wrapper), JS::HostABI::object_to_abi(&prototype), to_underlying(InterfaceName::{interface.name}))));",
             f'// FIXME: Steps 8...11. of the "internally create a new object implementing the interface {interface.name}" algorithm',
             "//        (https://webidl.spec.whatwg.org/#js-platform-objects) are currently not handled, or are handled within",
             f"//        {fully_qualified_name_for_interface(interface)}::construct_impl().",
@@ -234,7 +234,7 @@ def write_html_constructor_steps(
         auto* wrapper = web_bindings_wrap(&realm, element.ptr());
 
         // https://webidl.spec.whatwg.org/#internally-create-a-new-object-implementing-the-interface
-        TRY(set_prototype_from_new_target<{interface.prototype_class}>(vm, new_target, interface_name, *wrapper));
+        TRY(JS::HostABI::completion_from_abi<void>(web_bindings_set_prototype_from_new_target(JS::HostABI::object_to_abi(wrapper), JS::HostABI::object_to_abi(&new_target), to_underlying(InterfaceName::{interface.name}))));
 
         // 6. Set element's custom element registry to registry.
         element->set_custom_element_registry(registry);

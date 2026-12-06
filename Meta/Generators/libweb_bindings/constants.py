@@ -20,6 +20,8 @@ def define_the_constants(
     if not interface.constants:
         return
     includes.add("LibJS/Runtime/PropertyDescriptor.h")
+    includes.add("LibJS/Runtime/Realm.h")
+    includes.add("LibJS/Runtime/VM.h")
     out.write("\n")
 
     # 1. For each constant const that is a member of definition:
