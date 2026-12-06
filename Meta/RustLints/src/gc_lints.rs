@@ -183,6 +183,10 @@ impl<'tcx> GcLints<'tcx> {
             .entry(def_id)
             .or_insert_with(|| match def_path(tcx, def_id).as_str() {
                 "smallvec::SmallVec" => Kind::HeapContainer,
+                // A reference holds a cell's address in bits that only its Wasm type says how to trace.
+                "libwasm_engine::runtime::Value" => Kind::GcPointer,
+                // The store's root traces a list's values for as long as the list lives.
+                "libwasm_engine::runtime::marked_values::MarkedValues" => Kind::Rooted,
                 _ => Kind::Other,
             })
     }
