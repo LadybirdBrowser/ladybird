@@ -15,6 +15,21 @@
 
 namespace Requests {
 
+// Teardown waits for the outermost callback to return, as the code around it still uses the request's state.
+class Request::CallbackScope {
+public:
+    explicit CallbackScope(Request& request)
+        : m_request(request)
+    {
+        m_request->enter_callback();
+    }
+
+    ~CallbackScope() { m_request->leave_callback(); }
+
+private:
+    NonnullRefPtr<Request> m_request;
+};
+
 static Optional<Core::ImmutableBytes> map_body_file(Core::Handle file, u64 offset, u64 size)
 {
     if (!AK::is_within_range<off_t>(offset) || !AK::is_within_range<size_t>(size)) {
@@ -72,7 +87,7 @@ bool Request::stop()
     auto on_stop = move(m_on_stop);
     auto teardown = move(on_teardown);
 
-    defer_teardown();
+    tear_down();
 
     if (had_active_request && on_stop)
         on_stop();
@@ -147,7 +162,7 @@ void Request::deliver_file_backed_payload()
     if (m_mode != Mode::Unbuffered || !has_file_backed_response_body())
         return;
 
-    NonnullRefPtr protector { *this };
+    CallbackScope scope { *this };
     auto payload = *m_internal_stream_data->file_backed_payload;
 
     while (!m_body_delivery_paused) {
@@ -251,6 +266,7 @@ void Request::set_request_cached_body_file(Badge<Requests::RequestClient>, Core:
     if (!m_internal_stream_data)
         return;
 
+    CallbackScope scope { *this };
     m_internal_stream_data->cached_payload = payload.release_value();
     if (m_internal_stream_data->on_cached_body_available)
         m_internal_stream_data->on_cached_body_available(*m_internal_stream_data->cached_payload);
@@ -318,6 +334,7 @@ void Request::did_finish(Badge<RequestClient>, u64 total_size, RequestTimingInfo
 {
     m_finished = true;
 
+    CallbackScope scope { *this };
     auto effective_network_error = m_body_delivery_error.has_value() ? m_body_delivery_error : network_error;
     if (on_finish)
         on_finish(total_size, timing_info, effective_network_error);
@@ -327,36 +344,63 @@ void Request::did_receive_headers(Badge<RequestClient>, URL::URL url, NonnullRef
 {
     m_response_url = move(url);
     m_http_version = move(http_version);
+    CallbackScope scope { *this };
     if (on_headers_received)
         on_headers_received(move(response_headers), response_code, reason_phrase, cache_state);
 }
 
 void Request::did_transfer(Badge<RequestClient>)
 {
+    tear_down_and_report(TeardownReason::Transferred);
+}
+
+void Request::tear_down_and_report(TeardownReason reason)
+{
     m_transfer_lease.clear();
     auto on_stop = move(m_on_stop);
     auto teardown = move(on_teardown);
 
-    defer_teardown();
+    tear_down();
 
     if (on_stop)
         on_stop();
     if (teardown)
-        teardown(TeardownReason::Transferred);
+        teardown(reason);
 }
 
-void Request::defer_teardown()
+void Request::tear_down()
 {
     if (m_internal_stream_data && m_internal_stream_data->read_notifier)
         m_internal_stream_data->read_notifier->set_enabled(false);
     m_mode = Mode::Unknown;
-    Core::deferred_invoke([self = NonnullRefPtr(*this)] {
-        self->on_headers_received = nullptr;
-        self->on_finish = nullptr;
-        self->on_upload_progress = nullptr;
-        self->m_internal_buffered_data = nullptr;
-        self->m_internal_stream_data = nullptr;
-    });
+    if (m_callback_depth > 0) {
+        m_teardown_pending = true;
+        return;
+    }
+    finish_teardown();
+}
+
+void Request::finish_teardown()
+{
+    m_teardown_pending = false;
+    on_headers_received = nullptr;
+    on_finish = nullptr;
+    on_upload_progress = nullptr;
+    m_internal_buffered_data = nullptr;
+    m_internal_stream_data = nullptr;
+}
+
+void Request::enter_callback()
+{
+    ++m_callback_depth;
+}
+
+void Request::leave_callback()
+{
+    VERIFY(m_callback_depth > 0);
+    --m_callback_depth;
+    if (m_callback_depth == 0 && m_teardown_pending)
+        finish_teardown();
 }
 
 void Request::set_up_internal_stream_data(DataReceived on_data_available)
@@ -401,7 +445,7 @@ void Request::set_up_internal_stream_data(DataReceived on_data_available)
             m_on_stop = nullptr;
             on_teardown = nullptr;
             user_on_finish(m_internal_stream_data->total_size, m_internal_stream_data->timing_info, m_internal_stream_data->network_error);
-            defer_teardown();
+            tear_down();
         }
     };
 
@@ -420,7 +464,7 @@ void Request::set_up_internal_stream_data(DataReceived on_data_available)
         if (!m_internal_stream_data || !m_internal_stream_data->read_stream)
             return;
 
-        NonnullRefPtr protector { *this };
+        CallbackScope scope { *this };
 
         if (buffer.is_empty())
             buffer.resize(buffer_size);

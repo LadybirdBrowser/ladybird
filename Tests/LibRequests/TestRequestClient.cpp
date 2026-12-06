@@ -26,6 +26,10 @@ struct ConnectedClient {
     IPC::TransportHandle request_server;
 };
 
+// Held by a request's callbacks, so that its reference count shows whether they are gone.
+struct HeldByCallbacks : public RefCounted<HeldByCallbacks> {
+};
+
 }
 
 static ConnectedClient connect_client(int client_id)
@@ -133,4 +137,53 @@ TEST_CASE(a_thread_that_read_a_response_body_can_exit)
     MUST(thread->join());
 
     EXPECT_EQ(received_body, "body"sv);
+}
+
+TEST_CASE(a_transferred_request_lets_go_of_its_callbacks_before_it_reports_the_transfer)
+{
+    Core::EventLoop event_loop;
+
+    auto connected = connect_client(1);
+    auto request_server = MUST(connected.request_server.create_transport());
+    auto request = start_request(*connected.client);
+    auto held = make_ref_counted<HeldByCallbacks>();
+    request->set_unbuffered_request_callbacks(
+        [held](NonnullRefPtr<HTTP::HeaderList>, Optional<u32>, Optional<String> const&, Requests::CacheState) { },
+        [held](Requests::ResponseData) { },
+        [held](Core::ImmutableBytes) { },
+        [held](u64, Requests::RequestTimingInfo const&, Optional<Requests::NetworkError>) { });
+    Optional<Requests::Request::TeardownReason> teardown_reason;
+    bool callbacks_were_gone = false;
+    request->on_teardown = [&](Requests::Request::TeardownReason reason) {
+        teardown_reason = reason;
+        callbacks_were_gone = held->ref_count() == 1;
+    };
+
+    MUST(MUST(Messages::RequestClient::RequestTransferred::static_encode(request->id())).transfer_message(*request_server));
+
+    event_loop.spin_until([&] { return teardown_reason.has_value(); });
+    EXPECT(teardown_reason == Requests::Request::TeardownReason::Transferred);
+    EXPECT(callbacks_were_gone);
+}
+
+TEST_CASE(a_request_stopped_by_its_upload_progress_callback_lives_until_the_callback_returns)
+{
+    Core::EventLoop event_loop;
+
+    auto connected = connect_client(1);
+    auto request_server = MUST(connected.request_server.create_transport());
+    u64 request_id = 0;
+    bool stopped = false;
+    {
+        auto request = start_request(*connected.client);
+        request_id = request->id();
+        request->on_upload_progress = [&stopped, &request = *request](u64) {
+            request.stop();
+            stopped = true;
+        };
+    }
+
+    MUST(MUST(Messages::RequestClient::RequestUploadProgress::static_encode(request_id, 1)).transfer_message(*request_server));
+
+    event_loop.spin_until([&] { return stopped; });
 }
