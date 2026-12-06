@@ -96,7 +96,7 @@ unsafe extern "C" {
     );
     fn web_xhr_pause_until_sync_send_is_over(sync_send: *mut c_void);
     fn web_xhr_create_document_response(
-        global_object: *mut c_void,
+        relevant_settings_object: *mut c_void,
         response: *mut c_void,
         received_bytes: ak::Span<'_, u8>,
         final_mime: usize,
@@ -982,11 +982,11 @@ impl XMLHttpRequest {
         let final_encoding = self.final_encoding();
         let final_encoding_name = final_encoding.map_or("", Encoding::name);
         let received_bytes = self.received_bytes.borrow().clone();
-        // SAFETY: The global object and the response are live, and the bytes, the MIME type and the encoding are lent
+        // SAFETY: The settings object and the response are live, and the bytes, the MIME type and the encoding are lent
         //         for the call. LibWeb returns null or a live Document.
         let document = unsafe {
             let document = web_xhr_create_document_response(
-                self.relevant_global_object().as_ptr().cast(),
+                relevant_settings_object(self.relevant_global_object()).as_ptr(),
                 response.as_ptr(),
                 ak::Span::new(&received_bytes),
                 final_mime.raw_identity(),
