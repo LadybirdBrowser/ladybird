@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const object = { name: "object" };
+
+        await new Promise(resolve => {
+            setTimeout(function (...args) {
+                println(`setTimeout: this is window: ${this === window}, arguments: ${args.length}`);
+                println(`  ${args[0]} ${args[1]} ${args[2] === object} ${args[3]}`);
+                resolve();
+            }, 0, 1, "two", object, undefined);
+        });
+
+        await new Promise(resolve => {
+            setTimeout(function (...args) {
+                println(`setTimeout without arguments: this is window: ${this === window}, arguments: ${args.length}`);
+                resolve();
+            }, 0);
+        });
+
+        await new Promise(resolve => {
+            let count = 0;
+            const id = setInterval(function (first, second) {
+                println(`setInterval ${count}: this is window: ${this === window}, ${first === object} ${second}`);
+                if (++count === 2) {
+                    clearInterval(id);
+                    resolve();
+                }
+            }, 0, object, "second");
+        });
+
+        await new Promise(resolve => {
+            setTimeout(function () {
+                "use strict";
+                println(`strict setTimeout: this is window: ${this === window}`);
+                resolve();
+            }, 0);
+        });
+
+        const script = `
+            const object = { name: "object" };
+            setTimeout(function (...args) {
+                postMessage("worker setTimeout: this is self: " + (this === self) + ", arguments: " + args.length + ", " + args[0] + " " + (args[1] === undefined));
+                let count = 0;
+                const id = setInterval(function (first) {
+                    postMessage("worker setInterval " + count + ": this is self: " + (this === self) + ", " + (first === object));
+                    if (++count === 2) {
+                        clearInterval(id);
+                        postMessage("done");
+                    }
+                }, 0, object);
+            }, 0, "one", undefined);
+        `;
+        const worker = new Worker(URL.createObjectURL(new Blob([script], { type: "text/javascript" })));
+        await new Promise(resolve => {
+            worker.onmessage = event => {
+                if (event.data === "done") {
+                    resolve();
+                    return;
+                }
+                println(event.data);
+            };
+        });
+    });
+</script>
