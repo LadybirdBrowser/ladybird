@@ -156,8 +156,9 @@ pub(super) fn insertion_steps_do_nothing(node: NodeRef) -> bool {
 
 /// What the tests for the nodes of a subtree that has just connected inside the scope of the callback for the DOM's
 /// insertions into a connected parent (see RustDOMHooks::inserted_into_connected_children() in DOM/Node.cpp) read that
-/// is the same for every node of the subtree: the root of the tree it joined, what the content blocker has, and facts of
-/// the node document, which every node of the subtree shares.
+/// is the same for every node of the subtree: the root of the tree it joined, what the content blocker has, facts of
+/// the node document, which every node of the subtree shares, and whether the arrival of the subtree's root is
+/// recorded.
 ///
 /// NB: Only C++ changes the facts of the document, so the walk over the subtree works them out again after each call it
 ///     makes into C++, see run_insertion_steps_for_subtree() in insert.rs.
@@ -173,12 +174,20 @@ pub(super) struct ConnectingSubtreeFacts {
     document_lets_nodes_arrive_with_parent_elements: bool,
     /// Whether an element with auto directionality has ever been connected in the document.
     document_has_element_with_auto_directionality: bool,
+    /// Whether the root of the subtree was recorded as waiting to arrive as it connected, see
+    /// RustDOMHooks::inserted_into_connected_children() in DOM/Node.cpp. The walk reads it before it calls into C++.
+    subtree_root_waits_to_arrive: bool,
 }
 
 impl ConnectingSubtreeFacts {
     /// The facts for the subtree that `node`, which has just connected, heads, where the content blocker has cosmetic
-    /// rules if `content_blocker_has_cosmetic_rules` says so.
-    pub(super) fn of(node: NodeRef, content_blocker_has_cosmetic_rules: bool) -> Self {
+    /// rules if `content_blocker_has_cosmetic_rules` says so, and `node` was recorded as waiting to arrive as it
+    /// connected if `subtree_root_waits_to_arrive` says so.
+    pub(super) fn of(
+        node: NodeRef,
+        content_blocker_has_cosmetic_rules: bool,
+        subtree_root_waits_to_arrive: bool,
+    ) -> Self {
         let root = node.root();
         let document = node.document_core();
         Self {
@@ -187,6 +196,7 @@ impl ConnectingSubtreeFacts {
             document_lets_nodes_arrive_with_parent_elements: !document.may_have_blocking_wheel_event_listener()
                 && document.arrivals_wait_with_parent_elements(),
             document_has_element_with_auto_directionality: document.has_element_with_auto_directionality(),
+            subtree_root_waits_to_arrive,
         }
     }
 
@@ -245,23 +255,25 @@ fn is_attribute_read_by_connecting_element(attribute: &Attribute) -> bool {
     attribute.name().parts().local_name_facts() & LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT != 0
 }
 
-/// Whether the insertion steps with `node`, which is below the root of a subtree that has just connected and whose
-/// insertion steps the callback for the DOM's insertions into a connected parent serves (see
+/// Whether the insertion steps with `node`, which is in a subtree that has just connected and whose insertion steps the
+/// callback for the DOM's insertions into a connected parent serves (see
 /// RustDOMHooks::inserted_into_connected_children() in DOM/Node.cpp), have nothing to do because it is a plain HTML
-/// element. `facts` are those of the subtree, see ConnectingSubtreeFacts.
+/// element. `facts` are those of the subtree, see ConnectingSubtreeFacts, and `is_subtree_root` says whether `node` is
+/// the root of the subtree.
 ///
 /// The insertion steps of an HTML element whose class has none of its own are those of DOM::Node, DOM::Element,
 /// HTML::HTMLOrSVGOrMathMLElement and HTML::HTMLElement, after which the callback that runs them does the steps of
-/// custom elements. For a connected HTML element below the root of such a subtree:
+/// custom elements. They do the same for the root of such a subtree as for an element below it, but for the page and
+/// the arrival, as said below. For a connected HTML element in such a subtree:
 ///
-/// - The page heard of the change from the root.
+/// - The page hears of the change from the callback, for the root alone, before the insertion steps would run.
 /// - The editable flag is recomputed where the element or its parent is in an editable subtree, or the element's
 ///   contenteditable attribute is in a state other than "inherit", and the blocking wheel event handler state is only
 ///   worked out in a document that may have such a handler.
 /// - An element without an identity in the style engine records its arrival, unless it waits to arrive with its parent,
-///   an element without an identity, while the style engine notes arrivals, has no deferred geometry transaction, and
-///   has no children waiting in a display:none subtree, which the document's core tells. A slot also has its parent's
-///   style invalidated.
+///   an element without an identity, or it is the root and was recorded as waiting to arrive as it connected, while the
+///   style engine notes arrivals, has no deferred geometry transaction, and has no children waiting in a display:none
+///   subtree, which the document's core tells. A slot also has its parent's style invalidated.
 /// - It publishes paint facts for an element with an identity in the style engine only.
 /// - It publishes the focused text control state of a node in a shadow tree only.
 /// - It checks the declarations of a style attribute that awaits its Content Security Policy check, which only an
@@ -278,7 +290,11 @@ fn is_attribute_read_by_connecting_element(attribute: &Attribute) -> bool {
 ///   custom element registry.
 ///
 /// https://dom.spec.whatwg.org/#concept-node-insert-ext
-pub(super) fn connecting_element_insertion_steps_do_nothing(node: NodeRef, facts: &ConnectingSubtreeFacts) -> bool {
+pub(super) fn connecting_element_insertion_steps_do_nothing(
+    node: NodeRef,
+    facts: &ConnectingSubtreeFacts,
+    is_subtree_root: bool,
+) -> bool {
     if !facts.document_lets_nodes_arrive_with_parent_elements {
         return false;
     }
@@ -323,10 +339,11 @@ pub(super) fn connecting_element_insertion_steps_do_nothing(node: NodeRef, facts
     let Some(parent) = node.parent() else {
         return false;
     };
-    if parent.element_core().is_none()
-        || parent.core().style_node_id().is_some()
-        || parent.core().is_in_editable_subtree()
-    {
+    let arrival_is_recorded = match is_subtree_root {
+        true => facts.subtree_root_waits_to_arrive,
+        false => parent.element_core().is_some() && parent.core().style_node_id().is_none(),
+    };
+    if !arrival_is_recorded || parent.core().is_in_editable_subtree() {
         return false;
     }
     facts.is_in_no_shadow_tree(node) && !nearest_html_element_is_inert(parent)
