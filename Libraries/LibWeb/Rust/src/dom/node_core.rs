@@ -550,6 +550,13 @@ impl DocumentCore {
         unsafe { self.style_engine_host.0.get().as_ref() }
     }
 
+    /// Whether an element with auto directionality has ever been connected in the document, see
+    /// DOCUMENT_STYLE_HAS_ELEMENT_WITH_AUTO_DIRECTIONALITY.
+    #[inline(always)]
+    pub(super) fn has_element_with_auto_directionality(&self) -> bool {
+        self.style_flags.get() & DOCUMENT_STYLE_HAS_ELEMENT_WITH_AUTO_DIRECTIONALITY != 0
+    }
+
     /// Whether the document is in quirks mode, see DOCUMENT_STYLE_IN_QUIRKS_MODE.
     #[inline(always)]
     pub fn in_quirks_mode(&self) -> bool {

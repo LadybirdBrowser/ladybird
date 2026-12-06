@@ -166,6 +166,30 @@ pub(super) fn removing_steps_do_nothing(node: NodeRef, parent: NodeRef, parent_r
     true
 }
 
+/// Whether the removing steps with `node`, which is in a subtree that has just left its parent, and the steps of removing
+/// a node that come with them, have nothing to do because it is character data or a doctype that is not connected, in a
+/// subtree the style engine may have tracked. If so, does what the steps would do to the editable flag, which is to
+/// clear it.
+///
+/// The removing steps of such a node are those of every node, Node::removed_from() in DOM/Node.cpp, which clears the
+/// connected flag, which is clear, and the editable flag. It has the dir=auto ancestors of the connected parent a Text
+/// node left resolve their directionality again, which a document where no element with auto directionality has ever
+/// been connected has none of. It moves the focus off the node where it is the focused area of the document, which only
+/// an element ever is. What the callback that runs the steps does besides is for elements.
+/// https://dom.spec.whatwg.org/#concept-node-remove-ext
+pub(super) fn character_data_removing_steps_do_nothing(node: NodeRef) -> bool {
+    if !is_character_data_or_doctype(node) || node.is_connected() {
+        return false;
+    }
+    if matches!(node.node_type(), NodeType::TEXT_NODE | NodeType::CDATA_SECTION_NODE)
+        && node.document_core().has_element_with_auto_directionality()
+    {
+        return false;
+    }
+    node.core().set_in_editable_subtree(false);
+    true
+}
+
 /// Whether the moving steps with `node`, which is in a subtree that has just been moved, and isSubtreeRoot
 /// `is_subtree_root`, and the custom element reaction that comes with them, have nothing to do. If so, does what the
 /// steps would do to the editable flag, which is to clear it. See the module documentation.
@@ -446,6 +470,22 @@ mod tests {
         assert!(removing_steps_do_nothing(with_id(None), parent, shadow_root));
         assert!(removing_steps_do_nothing(with_id(Some("a")), parent, shadow_root));
         assert!(removing_steps_do_nothing(with_id(Some("a")), parent, parent));
+    }
+
+    #[test]
+    fn character_data_leaving_the_connected_tree_has_nothing_to_do() {
+        let main_thread = MainThread::for_test();
+        let text = NodeRef::from(node(&main_thread, NodeType::TEXT_NODE));
+        text.core().set_in_editable_subtree(true);
+        assert!(character_data_removing_steps_do_nothing(text));
+        assert!(!text.core().is_in_editable_subtree());
+
+        let connected = node(&main_thread, NodeType::COMMENT_NODE);
+        connected.core().set_is_connected_for_test();
+        assert!(!character_data_removing_steps_do_nothing(NodeRef::from(connected)));
+        assert!(!character_data_removing_steps_do_nothing(NodeRef::from(html_element(
+            &main_thread
+        ))));
     }
 
     #[test]
