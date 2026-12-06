@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // The callback of an observer of a world other than the main one gets the observations in its own realm.
+    asyncTest(async done => {
+        println(await internals.evaluateInWorld("extension", `(async () => {
+            const lines = [];
+            const describe = (name, list, entryType) => {
+                lines.push(name + ": " + (list instanceof Array) + ", " + (list[0] instanceof entryType));
+            };
+            await new Promise(resolve => {
+                new MutationObserver(records => {
+                    describe("MutationObserver", records, MutationRecord);
+                    resolve();
+                }).observe(document.body, { attributes: true });
+                document.body.setAttribute("data-observed", "");
+            });
+            await new Promise(resolve => {
+                new ResizeObserver(entries => {
+                    describe("ResizeObserver", entries, ResizeObserverEntry);
+                    resolve();
+                }).observe(document.body);
+            });
+            await new Promise(resolve => {
+                new IntersectionObserver(entries => {
+                    describe("IntersectionObserver", entries, IntersectionObserverEntry);
+                    resolve();
+                }).observe(document.body);
+            });
+            return lines.join("\\n");
+        })()`));
+        done();
+    });
+</script>
