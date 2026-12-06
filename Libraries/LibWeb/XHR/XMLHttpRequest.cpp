@@ -15,7 +15,6 @@
 #include <LibHTTP/Header.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibHTTP/Method.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentLoading.h>
@@ -76,7 +75,7 @@ Fetch::Infrastructure::Request* web_xhr_create_request(HTML::EnvironmentSettings
 Fetch::Infrastructure::FetchController* web_xhr_fetch(HTML::EnvironmentSettingsObject&, Fetch::Infrastructure::Request*, void* xhr, void* sync_send, u64 request_body_length);
 void web_xhr_incrementally_read_body(HTML::EnvironmentSettingsObject&, Fetch::Infrastructure::ResponseView*, void* xhr, Fetch::Infrastructure::Request*, u64 length);
 void web_xhr_pause_until_sync_send_is_over(void* sync_send);
-DOM::Document* web_xhr_create_document_response(JSObject* global_object, Fetch::Infrastructure::ResponseView*, ReadonlyBytes received_bytes, FlatPtr final_mime, bool final_mime_is_html, ReadonlyBytes final_encoding, bool has_final_encoding);
+DOM::Document* web_xhr_create_document_response(HTML::EnvironmentSettingsObject&, Fetch::Infrastructure::ResponseView*, ReadonlyBytes received_bytes, FlatPtr final_mime, bool final_mime_is_html, ReadonlyBytes final_encoding, bool has_final_encoding);
 }
 
 GC::Ref<XMLHttpRequest> XMLHttpRequest::create(HTML::EnvironmentSettingsObject& settings_object)
@@ -288,9 +287,8 @@ void web_xhr_pause_until_sync_send_is_over(void* sync_send)
 }
 
 // https://xhr.spec.whatwg.org/#document-response
-DOM::Document* web_xhr_create_document_response(JSObject* global_object, Fetch::Infrastructure::ResponseView* response, ReadonlyBytes received_bytes, FlatPtr final_mime, bool final_mime_is_html, ReadonlyBytes final_encoding, bool has_final_encoding)
+DOM::Document* web_xhr_create_document_response(HTML::EnvironmentSettingsObject& relevant_settings_object, Fetch::Infrastructure::ResponseView* response, ReadonlyBytes received_bytes, FlatPtr final_mime, bool final_mime_is_html, ReadonlyBytes final_encoding, bool has_final_encoding)
 {
-    auto& global = *JS::HostABI::object_from_abi(global_object);
     Optional<StringView> final_encoding_name;
     if (has_final_encoding)
         final_encoding_name = StringView { final_encoding };
@@ -298,7 +296,7 @@ DOM::Document* web_xhr_create_document_response(JSObject* global_object, Fetch::
     // 5. If finalMIME is an HTML MIME type, then:
     Optional<Utf16String> charset;
     GC::Ptr<DOM::Document> document;
-    auto& global_scope = HTML::relevant_window_or_worker_global_scope(global);
+    auto& global_scope = HTML::relevant_window_or_worker_global_scope(relevant_settings_object.global_object());
     auto& page = [&]() -> Page& {
         if (auto* window = as_if<HTML::Window>(&global_scope))
             return window->page();
@@ -356,7 +354,7 @@ DOM::Document* web_xhr_create_document_response(JSObject* global_object, Fetch::
     document->set_url(response->url().value_or({}));
 
     // 11. Set document’s origin to xhr’s relevant settings object’s origin.
-    document->set_origin(HTML::relevant_settings_object(global).origin());
+    document->set_origin(relevant_settings_object.origin());
 
     return document.ptr();
 }
