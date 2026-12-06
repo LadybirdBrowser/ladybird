@@ -9,6 +9,7 @@
 #include <AK/Vector.h>
 #include <LibWeb/CSS/Invalidation/AncestorTraversal.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
+#include <LibWeb/CSS/SelectorMatching.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -35,6 +36,21 @@ void invalidate_style_after_pseudo_class_state_change(CSS::PseudoClass pseudo_cl
 {
     if (!old_state && !new_state)
         return;
+
+    // NB: The shadow hosts whose shadow trees contain the focused area have the focus too.
+    if (pseudo_class == CSS::PseudoClass::Focus) {
+        auto old_elements = SelectorMatching::elements_that_have_the_focus(old_state);
+        auto new_elements = SelectorMatching::elements_that_have_the_focus(new_state);
+        for (auto const& element : old_elements) {
+            if (!new_elements.contains_slow(element))
+                record_element_state_changed(*element, pseudo_class, false);
+        }
+        for (auto const& element : new_elements) {
+            if (!old_elements.contains_slow(element))
+                record_element_state_changed(*element, pseudo_class, true);
+        }
+        return;
+    }
 
     bool const propagates = pseudo_class_propagates_to_ancestors(pseudo_class);
     auto traversal = ancestor_traversal_for_pseudo_class(pseudo_class);

@@ -1,0 +1,25 @@
+Harness status: OK
+
+Found 20 tests
+
+20 Pass
+Pass	:focus must not match a shadow host with {mode:open, delegatesFocus:false} shadow root that does not contain the focused element
+Pass	:focus must match a shadow host with {mode:open, delegatesFocus:false} shadow root that contains the focused element
+Pass	:focus must not match a shadow host with {mode:open, delegatesFocus:false} shadow root contains the focused element assigned to a slot
+Pass	:focus must match all shadow hosts which are ancestors of a foccused element; {mode:open, delegatesFocus:false}
+Pass	:focus behavior on tree structure changes; {mode:open, delegatesFocus:false}
+Pass	:focus must not match a shadow host with {mode:open, delegatesFocus:true} shadow root that does not contain the focused element
+Pass	:focus must match a shadow host with {mode:open, delegatesFocus:true} shadow root that contains the focused element
+Pass	:focus must not match a shadow host with {mode:open, delegatesFocus:true} shadow root contains the focused element assigned to a slot
+Pass	:focus must match all shadow hosts which are ancestors of a foccused element; {mode:open, delegatesFocus:true}
+Pass	:focus behavior on tree structure changes; {mode:open, delegatesFocus:true}
+Pass	:focus must not match a shadow host with {mode:closed, delegatesFocus:false} shadow root that does not contain the focused element
+Pass	:focus must match a shadow host with {mode:closed, delegatesFocus:false} shadow root that contains the focused element
+Pass	:focus must not match a shadow host with {mode:closed, delegatesFocus:false} shadow root contains the focused element assigned to a slot
+Pass	:focus must match all shadow hosts which are ancestors of a foccused element; {mode:closed, delegatesFocus:false}
+Pass	:focus behavior on tree structure changes; {mode:closed, delegatesFocus:false}
+Pass	:focus must not match a shadow host with {mode:closed, delegatesFocus:true} shadow root that does not contain the focused element
+Pass	:focus must match a shadow host with {mode:closed, delegatesFocus:true} shadow root that contains the focused element
+Pass	:focus must not match a shadow host with {mode:closed, delegatesFocus:true} shadow root contains the focused element assigned to a slot
+Pass	:focus must match all shadow hosts which are ancestors of a foccused element; {mode:closed, delegatesFocus:true}
+Pass	:focus behavior on tree structure changes; {mode:closed, delegatesFocus:true}

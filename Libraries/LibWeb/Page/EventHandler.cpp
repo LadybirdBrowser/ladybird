@@ -3733,7 +3733,19 @@ GC::Ptr<DOM::Node> EventHandler::focus_candidate_for_position(Layout::BegunRead 
 
     auto focus_dom_node = exact_hit->dom_node();
 
-    while (focus_dom_node && !focus_dom_node->is_focusable())
+    // NB: A shadow host whose shadow root delegates focus is no focusable area, but the focusing steps find one for it,
+    //     its focus delegate, or leave the focus where it is while the host contains it. A host for which they find
+    //     neither is passed over like any other element.
+    //     https://html.spec.whatwg.org/multipage/interaction.html#get-the-focusable-area
+    auto delegates_focus = [&](DOM::Node& node) {
+        auto const* element = as_if<DOM::Element>(node);
+        if (!element || !element->shadow_root() || !element->shadow_root()->delegates_focus())
+            return false;
+        if (auto focused_area = node.document().focused_area(); focused_area && node.is_shadow_including_inclusive_ancestor_of(*focused_area))
+            return true;
+        return DOM::RustFFI::rust_html_get_the_focusable_area(&node, DOM::RustFFI::FocusTrigger::Click) != nullptr;
+    };
+    while (focus_dom_node && !focus_dom_node->is_focusable() && !delegates_focus(*focus_dom_node))
         focus_dom_node = focus_dom_node->parent_or_shadow_host();
 
     return focus_dom_node;

@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	:focus should be applied to the host and the child node when the focus is moved by mouse click

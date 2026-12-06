@@ -12,6 +12,7 @@
 #include <LibGC/RootVector.h>
 #include <LibWeb/Bindings/CSS.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
+#include <LibWeb/CSS/SelectorMatching.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -195,7 +196,8 @@ void run_focus_update_steps(Vector<GC::Root<DOM::Node>> old_chain, Vector<GC::Ro
         auto* element = as_if<DOM::Element>(focus_transition_source.ptr());
         if (!element)
             return;
-        CSS::record_element_state_changed(*element, CSS::PseudoClass::Focus, focused);
+        for (auto const& focused_element : SelectorMatching::elements_that_have_the_focus(focus_transition_source))
+            CSS::record_element_state_changed(*focused_element, CSS::PseudoClass::Focus, focused);
         if (focus_transition_source_indicated_focus)
             CSS::record_element_state_changed(*element, CSS::PseudoClass::FocusVisible, focused);
         for (auto& ancestor : old_focus_within_chain)

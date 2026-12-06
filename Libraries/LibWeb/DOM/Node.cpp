@@ -1565,7 +1565,7 @@ void Node::inserted()
     }
 }
 
-void Node::removed_from(IsSubtreeRoot, Node* old_parent, Node&)
+void Node::removed_from(IsSubtreeRoot, Node* old_parent, Node& old_root)
 {
     // The text is out of the tree now, so a dir=auto ancestor that was reading it resolves to
     // something else. This has to happen after the removal, unlike the emptiness the removal steps
@@ -1591,6 +1591,12 @@ void Node::removed_from(IsSubtreeRoot, Node* old_parent, Node&)
     // 2. If document's focused area is removedNode, then set document's focused area to document's viewport, and set
     //    document's relevant global object's navigation API's focus changed during ongoing navigation to false.
     if (document.focused_area().ptr() == this) {
+        // NB: The shadow hosts that had the focus as removedNode was in their shadow trees no longer have it, which the
+        //     focused area no longer tells as it has left their trees.
+        if (auto* shadow_root = as_if<ShadowRoot>(old_root); shadow_root && shadow_root->host()) {
+            for (auto const& host : SelectorMatching::elements_that_have_the_focus(shadow_root->host()))
+                CSS::record_element_state_changed(*host, CSS::PseudoClass::Focus, false);
+        }
         document.set_focused_area(nullptr);
         HTML::relevant_window(document).navigation()->set_focus_changed_during_ongoing_navigation(false);
     }

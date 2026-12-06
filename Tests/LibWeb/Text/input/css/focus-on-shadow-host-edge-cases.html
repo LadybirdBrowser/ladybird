@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<div id="outer" tabindex="0"><div id="empty-host" style="height: 50px"></div></div>
+<div id="frame-host"></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        // A shadow host whose shadow root delegates focus, but has nothing to delegate it to, passes a click on to the
+        // focusable element around it.
+        const emptyHost = document.getElementById("empty-host");
+        emptyHost.attachShadow({ mode: "open", delegatesFocus: true }).innerHTML = "<div>nothing focusable</div>";
+        const rect = emptyHost.getBoundingClientRect();
+        internals.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
+        println(`click on a host without a focus delegate focuses: ${document.activeElement.id}`);
+
+        // An iframe in a shadow tree is the focused area while its document holds the focus, but as a navigable container
+        // it gives the host no focus.
+        const frameHost = document.getElementById("frame-host");
+        const iframe = document.createElement("iframe");
+        iframe.srcdoc = "<input>";
+        await new Promise(resolve => {
+            iframe.onload = resolve;
+            frameHost.attachShadow({ mode: "open" }).appendChild(iframe);
+        });
+        iframe.contentDocument.querySelector("input").focus();
+        println(`focused area is the iframe: ${frameHost.shadowRoot.activeElement === iframe}`);
+        println(`host matches :focus: ${frameHost.matches(":focus")}`);
+        done();
+    });
+</script>

@@ -9,6 +9,7 @@
 #include <LibWeb/CSS/SelectorMatching.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
+#include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/HTMLAnchorElement.h>
 #include <LibWeb/HTML/HTMLAreaElement.h>
@@ -25,6 +26,7 @@
 #include <LibWeb/HTML/HTMLProgressElement.h>
 #include <LibWeb/HTML/HTMLSelectElement.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
+#include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/MathML/MathMLAnchorElement.h>
 #include <LibWeb/SVG/SVGAElement.h>
 
@@ -146,13 +148,55 @@ static bool element_popover_is_open(DOM::Element const& element)
         && html_element->has_attribute(HTML::AttributeNames::popover);
 }
 
+// https://html.spec.whatwg.org/multipage/semantics-other.html#selector-focus
+static bool element_has_the_focus(DOM::Element const& element)
+{
+    // For the purposes of the CSS :focus pseudo-class, an element has the focus when:
+    // - it is not itself a navigable container; and
+    // - any of the following are true:
+    //   - it is one of the elements listed in the current focus chain of the top-level traversable; or
+    //   - its shadow root shadowRoot is not null and shadowRoot is the root of at least one element that has the focus.
+    // NB: The focused area is the one element of the focus chain that matches :focus, as an element further up the
+    //     chain is a navigable container. A focused area that is a navigable container itself gives its shadow hosts
+    //     no focus.
+    auto const* focused_area = element.document().focused_area().ptr();
+    if (is<HTML::NavigableContainer>(focused_area))
+        return focused_area == &element;
+    for (auto const* node = focused_area; node;) {
+        if (node == &element)
+            return true;
+        auto const* shadow_root = as_if<DOM::ShadowRoot>(node->root());
+        if (!shadow_root)
+            return false;
+        node = shadow_root->host();
+    }
+    return false;
+}
+
+GC::RootVector<GC::Ref<DOM::Element>> elements_that_have_the_focus(GC::Ptr<DOM::Node> focused_area)
+{
+    GC::RootVector<GC::Ref<DOM::Element>> elements;
+    if (auto* element = as_if<DOM::Element>(focused_area.ptr()))
+        elements.append(*element);
+    if (is<HTML::NavigableContainer>(focused_area.ptr()))
+        return elements;
+    for (auto* node = focused_area.ptr(); node;) {
+        auto* shadow_root = as_if<DOM::ShadowRoot>(node->root());
+        if (!shadow_root || !shadow_root->host())
+            break;
+        elements.append(*shadow_root->host());
+        node = shadow_root->host();
+    }
+    return elements;
+}
+
 // The states that are one question each, asked of the element itself, a media element, or a meter.
 // Both element_states() and element_matches_state() are generated from these lists, so the two
 // cannot disagree; the states that share a question are written out once in each.
 #define ENUMERATE_ELEMENT_STATES(X)                                          \
     X(Active, element.is_being_activated())                                  \
     X(Defined, element.is_defined())                                         \
-    X(Focus, element.is_focused())                                           \
+    X(Focus, element_has_the_focus(element))                                 \
     X(FocusVisible, element.is_focused() && element.should_indicate_focus()) \
     X(Fullscreen, element.is_fullscreen_element())                           \
     X(PictureInPicture, element.is_picture_in_picture_element())             \

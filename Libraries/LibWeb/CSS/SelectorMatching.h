@@ -39,6 +39,10 @@ WEB_API RequiredState element_required_state(DOM::Element const&);
 // it can ever match, which is silent rather than loud.
 WEB_API bool element_matches_state(DOM::Element const&, CSS::PseudoClass);
 
+// The elements that have the focus, as :focus matches them, while focused_area is the focused area of their document:
+// the focused area itself, and the shadow hosts whose shadow trees contain it.
+WEB_API GC::RootVector<GC::Ref<DOM::Element>> elements_that_have_the_focus(GC::Ptr<DOM::Node> focused_area);
+
 // Which groups of states an element's kind can be in, past those any element can. Elements of one name are of one kind,
 // so this is the same answer for all of them, and asking the kinds they aren't of is what an element is spared.
 enum class ElementStateQuestions : u8 {

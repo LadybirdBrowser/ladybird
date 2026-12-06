@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<style>#host { color: black; } #host:focus { color: green; }</style>
+<div id="host"></div>
+<script src="../include.js"></script>
+<script>
+test(() => {
+    const shadowRoot = host.attachShadow({ mode: "open" });
+    shadowRoot.innerHTML = '<div><input id="inner"></div>';
+    const inner = shadowRoot.getElementById("inner");
+    const color = () => getComputedStyle(host).color;
+    println(`before focus: ${color()}`);
+    inner.focus();
+    println(`inner focused: ${color()}`);
+    inner.remove();
+    println(`inner removed: ${color()} matches=${host.matches(":focus")}`);
+    shadowRoot.firstChild.append(inner);
+    inner.focus();
+    println(`refocused: ${color()}`);
+    shadowRoot.firstChild.remove();
+    println(`ancestor removed: ${color()} matches=${host.matches(":focus")}`);
+});
+</script>

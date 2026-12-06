@@ -1,0 +1,17 @@
+Harness status: OK
+
+Found 12 tests
+
+12 Pass
+Pass	:focus applies to host with delegatesFocus=true when the shadow root's descendant has focus
+Pass	:focus does not apply to host with delegatesFocus=true when slotted element has focus
+Pass	:focus applies to host with delegatesFocus=true when an element in a nested shadow tree with delegatesFocus=true is focused
+Pass	:focus should be removed from hosts with delegatesFocus=true when none of the elements in a nested shadow tree with delegatesFocus=true is focused
+Pass	:focus applies to host with delegatesFocus=true when an element in a nested shadow tree with delegatesFocus=false is focused
+Pass	:focus should be removed from hosts with delegatesFocus=true when none of the elements in a nested shadow tree with delegatesFocus=false is focused
+Pass	:focus applies to host with delegatesFocus=false when the shadow root's descendant has focus
+Pass	:focus does not apply to host with delegatesFocus=false when slotted element has focus
+Pass	:focus applies to host with delegatesFocus=false when an element in a nested shadow tree with delegatesFocus=true is focused
+Pass	:focus should be removed from hosts with delegatesFocus=false when none of the elements in a nested shadow tree with delegatesFocus=true is focused
+Pass	:focus applies to host with delegatesFocus=false when an element in a nested shadow tree with delegatesFocus=false is focused
+Pass	:focus should be removed from hosts with delegatesFocus=false when none of the elements in a nested shadow tree with delegatesFocus=false is focused
