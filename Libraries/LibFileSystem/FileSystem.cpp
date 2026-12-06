@@ -79,7 +79,7 @@ static ErrorOr<void> remove_file(StringView path)
     return Error::from_syscall("unlink"sv, error);
 }
 
-static ErrorOr<void> remove_directory(StringView path)
+ErrorOr<void> remove_directory(StringView path)
 {
     ByteString path_string = path;
     if (::_rmdir(path_string.characters()) < 0)
@@ -92,7 +92,7 @@ static ErrorOr<void> remove_file(StringView path)
     return Core::System::unlink(path);
 }
 
-static ErrorOr<void> remove_directory(StringView path)
+ErrorOr<void> remove_directory(StringView path)
 {
     return Core::System::rmdir(path);
 }
@@ -436,11 +436,46 @@ ErrorOr<u64> size_from_stat(StringView path)
         return Error::from_windows_error();
     return (static_cast<u64>(attribute_data.nFileSizeHigh) << 32) | attribute_data.nFileSizeLow;
 }
+
+ErrorOr<void> set_modification_time(StringView path, UnixDateTime time)
+{
+    static constexpr i64 HUNDREDS_OF_NANOSECONDS_FROM_1601_TO_UNIX_EPOCH = 116'444'736'000'000'000;
+
+    auto wide_path = TRY(to_wide_string(path));
+    auto file = Core::Handle::adopt(CreateFileW(
+        wide_path.data(),
+        FILE_WRITE_ATTRIBUTES,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr,
+        OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS,
+        nullptr));
+    if (!file.is_valid())
+        return Error::from_windows_error();
+
+    auto hundreds_of_nanoseconds = static_cast<u64>(time.nanoseconds_since_epoch() / 100 + HUNDREDS_OF_NANOSECONDS_FROM_1601_TO_UNIX_EPOCH);
+    FILETIME modification_time {
+        .dwLowDateTime = static_cast<DWORD>(hundreds_of_nanoseconds),
+        .dwHighDateTime = static_cast<DWORD>(hundreds_of_nanoseconds >> 32),
+    };
+    if (!SetFileTime(file.native(), nullptr, nullptr, &modification_time))
+        return Error::from_windows_error();
+    return {};
+}
 #else
 ErrorOr<u64> size_from_stat(StringView path)
 {
     auto st = TRY(stat_path(path));
     return static_cast<u64>(st.st_size);
+}
+
+ErrorOr<void> set_modification_time(StringView path, UnixDateTime time)
+{
+    struct timespec const times[2] = {
+        { .tv_sec = 0, .tv_nsec = UTIME_OMIT },
+        time.to_timespec(),
+    };
+    return Core::System::utimensat(AT_FDCWD, path, times, 0);
 }
 #endif
 
