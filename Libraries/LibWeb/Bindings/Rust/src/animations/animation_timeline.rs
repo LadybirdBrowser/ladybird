@@ -9,7 +9,7 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libjs_rust::api::{Gc, Object, Trace, Visitor, Vm};
+use libjs_rust::api::{Gc, Trace, Visitor, Vm};
 use libjs_rust::api::{ThrowCompletionOr, Value};
 use libweb_rust::web_animations::{TimelineInterfaceKind, TimelineRecordRef};
 
@@ -18,6 +18,7 @@ use super::document_timeline::DocumentTimeline;
 use super::scroll_timeline::ScrollTimeline;
 use super::view_timeline::ViewTimeline;
 use crate::bindings::conversions::CppInterface;
+use crate::bindings::dom_node::wrap_wrappable;
 use core::ops::Deref;
 
 use crate::bindings::conversions::ToJs;
@@ -29,7 +30,6 @@ use crate::css::css_numeric_value::CSSNumberish;
 use crate::internals::internal_animation_timeline::InternalAnimationTimeline;
 
 unsafe extern "C" {
-    fn web_animation_wrap_element(realm: *mut c_void, element: *mut c_void) -> *mut c_void;
     fn web_animation_element_of_wrapper(wrapper: *mut c_void) -> *mut c_void;
 }
 
@@ -154,11 +154,10 @@ pub(crate) unsafe fn timeline_of_cell<'a>(cell: *mut c_void) -> Option<&'a Anima
 
 /// The wrapper of the host's `DOM::Element` in the realm of the call.
 pub(crate) fn element_wrapper(cx: &CallContext, element: NonNull<c_void>) -> CppInterface {
-    // SAFETY: The realm is live, and the element is a live element.
-    let wrapper = unsafe { web_animation_wrap_element(cx.realm().as_ptr().cast(), element.as_ptr()) };
-    let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("LibWeb returns the wrapper of the element");
-    // SAFETY: LibWeb returns a live wrapper of an Element.
-    unsafe { CppInterface::from_wrapper(Gc::from_non_null(wrapper)) }
+    // SAFETY: The element is a live element.
+    let wrapper = unsafe { wrap_wrappable(cx, element) };
+    // SAFETY: The wrapper is a live wrapper of an Element.
+    unsafe { CppInterface::from_wrapper(wrapper) }
 }
 
 /// The host's `DOM::Element` of a wrapper of an Element.

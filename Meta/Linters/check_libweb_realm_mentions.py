@@ -36,10 +36,10 @@ CHECKED_SUFFIXES = {
 # the same change. If it goes up, justify the architecture change here.
 ALLOWED_REALM_MENTIONS = {
     "Animations": (
+        1,
         2,
-        3,
         "host callbacks of the Rust animation code take the realm it selects to find an animation's relevant global "
-        "object and wrap elements",
+        "object",
     ),
     "CSS": (
         6,
@@ -81,7 +81,7 @@ ALLOWED_REALM_MENTIONS = {
     ),
     "IndexedDB": (
         3,
-        8,
+        7,
         "the C++ glue of the Rust IndexedDB creates the factory in a global's realm and wraps values in a given realm",
     ),
     "Infra": (2, 3, "serializing an Infra value to JSON bytes takes a realm to serialize in"),

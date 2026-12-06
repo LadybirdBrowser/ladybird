@@ -34,7 +34,6 @@ void web_rust_indexed_db_close_collected_connections();
 void web_indexed_db_enqueue_close_collected_connections();
 void* web_indexed_db_create_dom_exception(ReadonlyBytes name, FlatPtr message);
 void* web_indexed_db_dom_exception_from_value(JSValue);
-JSObject* web_indexed_db_wrap_dom_exception(void* realm, void* exception);
 void web_indexed_db_queue_a_database_task(void* cell, void (*steps)(void*));
 void* web_indexed_db_current_event_loop();
 bool web_indexed_db_devtools_client_is_active(void* realm);
@@ -72,13 +71,6 @@ void* web_indexed_db_dom_exception_from_value(JSValue raw_value)
     if (!value.is_object())
         return nullptr;
     return Bindings::impl_from<WebIDL::DOMException>(&value.as_object());
-}
-
-JSObject* web_indexed_db_wrap_dom_exception(void* realm, void* exception)
-{
-    auto& js_realm = *static_cast<JS::Realm*>(realm);
-    auto& dom_exception = *static_cast<WebIDL::DOMException*>(exception);
-    return JS::HostABI::object_to_abi(Bindings::wrap(Bindings::host_defined_wrapper_world(js_realm), js_realm, GC::Ref { dom_exception }).ptr());
 }
 
 // https://w3c.github.io/IndexedDB/#queue-a-database-task
