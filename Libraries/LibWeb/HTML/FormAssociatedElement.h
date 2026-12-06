@@ -172,6 +172,8 @@ public:
     virtual void did_edit_text_node(Utf16FlyString const& input_type, Optional<Utf16String> const& data, Utf16View previous_value) = 0;
 
     GC::Ptr<DOM::Text> form_associated_element_to_text_node() { return m_text_node; }
+    // The text node that shows the value, which a control that makes it only when it is needed makes here.
+    virtual GC::Ptr<DOM::Text> ensure_text_node() { return m_text_node; }
     GC::Ptr<DOM::Text const> form_associated_element_to_text_node() const { return m_text_node; }
 
     virtual GC::Ptr<DOM::Element> text_control_scroll_container() = 0;

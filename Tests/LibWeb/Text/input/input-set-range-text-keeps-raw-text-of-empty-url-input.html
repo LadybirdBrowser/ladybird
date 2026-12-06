@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<input id="input" type="url">
+<script src="include.js"></script>
+<script>
+    test(() => {
+        document.body.offsetWidth;
+        input.setRangeText(" a ", 0, 0, "end");
+        input.setRangeText("X", 1, 2);
+        println(`value: "${input.value}"`);
+    });
+</script>
