@@ -31,7 +31,7 @@ pub use crate::embedding::host::host_array::HostArray;
 pub use crate::embedding::host::host_function::HostFunction;
 pub use crate::embedding::host::host_module::{HostModule, host_class_of as host_module_class_of};
 pub use crate::embedding::host::host_object::{
-    HostObject, host_class_of, host_data_of, is_host_instance_of, wrappable_of,
+    HostObject, HostObjectAllocator, host_class_of, host_data_of, is_host_instance_of, wrappable_of,
 };
 pub use crate::embedding::source_code::{shared_source_code_from_abi, source_code_into_abi};
 pub use crate::gc::class::ExternalMemorySize;
