@@ -246,11 +246,17 @@ QMenu& Bookmarks::create_context_menu(QWidget& parent, ContextMenuType type, Str
     return *menu;
 }
 
+static String bookmark_menu_title(String const& title)
+{
+    // Qt treats text after a tab in a menu label as a keyboard shortcut.
+    return MUST(title.replace("\t"sv, " "sv, ReplaceMode::All));
+}
+
 QAction& Bookmarks::create_bookmark_action(QWidget& parent, BookmarkItem const& item, Optional<String const&> parent_folder_id)
 {
     auto const& bookmark = item.bookmark();
 
-    auto* action = create_action(parent, bookmark.title.value_or({}), [this, url = bookmark.url] {
+    auto* action = create_action(parent, bookmark_menu_title(bookmark.title.value_or({})), [this, url = bookmark.url] {
         open_url(url);
         if (auto* tab = Application::the().active_tab())
             tab->view().setFocus();
@@ -275,7 +281,8 @@ QMenu& Bookmarks::create_folder_menu(QWidget& parent, BookmarkItem const& item, 
 {
     auto const& folder = item.folder();
 
-    auto* menu = new QMenu(folder.title.has_value() ? qstring_from_ak_string(*folder.title) : QStringLiteral("(no title)"), &parent);
+    auto title = bookmark_menu_title(folder.title.value_or("(no title)"_string));
+    auto* menu = new QMenu(qstring_from_ak_string(title), &parent);
     size_t bookmark_count = 0;
 
     for (auto const& child : folder.children) {
