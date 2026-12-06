@@ -7,7 +7,6 @@
 #include <LibCore/MimeData.h>
 #include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/HostObject.h>
-#include <LibJS/Runtime/Promise.h>
 #include <LibJS/Runtime/Realm.h>
 #include <LibURL/RustIntegration.h>
 #include <LibWeb/Bindings/Intrinsics.h>
@@ -97,7 +96,7 @@ void web_bindings_queue_a_task(u8 task_source, void* cell, void (*steps)(void*))
 u64 web_bindings_queue_a_global_task(JSObject* global_object, u8 task_source, void* cell, void (*steps)(void*));
 void web_bindings_remove_tasks(HTML::EnvironmentSettingsObject*, ReadonlySpan<u64> task_ids);
 u64 web_bindings_currently_running_task(HTML::EnvironmentSettingsObject*);
-void web_bindings_spin_until_promise_is_settled(JSObject* promise);
+void web_bindings_spin_until(GC::Cell* cell, bool (*condition)(GC::Cell*));
 void* web_bindings_create_callback_function(JSObject* callable, bool returns_promise);
 WebIDL::CallbackType* web_bindings_create_callback_with_context(JSObject* callable, HTML::EnvironmentSettingsObject* callback_context);
 WebIDL::CallbackType* web_bindings_create_callback_with_context(JSObject* callable, HTML::EnvironmentSettingsObject* callback_context)
@@ -112,7 +111,7 @@ HTML::CustomElementReactionsStack* web_bindings_push_element_queue();
 void web_bindings_pop_element_queue_and_invoke_reactions(HTML::CustomElementReactionsStack*);
 u8 web_navigator_compatibility_mode();
 bool web_bindings_settings_object_exposes_experimental_member(HTML::EnvironmentSettingsObject*, ReadonlyBytes name);
-HTML::Window* web_bindings_window_from_global_object(JSObject* global_object);
+HTML::Window* web_bindings_wrappable_as_window(Wrappable*);
 void web_bindings_for_each_active_window(void* ctx, void (*on_window)(void*, HTML::Window*));
 DOM::Document* web_bindings_window_associated_document(HTML::Window*);
 HTML::EnvironmentSettingsObject* web_bindings_window_relevant_settings_object(HTML::Window*);
@@ -122,7 +121,7 @@ bool web_bindings_window_has_sticky_activation(HTML::Window*);
 bool web_bindings_window_has_transient_activation(HTML::Window*);
 void web_bindings_window_consume_user_activation(HTML::Window*);
 void web_bindings_window_give_transient_activation(HTML::Window*);
-bool web_bindings_is_dedicated_worker_global_scope(JSObject* global_object);
+bool web_bindings_wrappable_is_dedicated_worker_global_scope(Wrappable*);
 void web_bindings_guess_mime_type_based_on_filename(u8 const* name, size_t name_length, void* ctx, void (*on_mime_type)(void*, u8 const*, size_t));
 
 // What the bucket file system of an environment answered, declared on the Rust side in
@@ -158,7 +157,7 @@ struct FfiFileSystemRequest {
     u64 capacity;
 };
 void web_bindings_file_system_request(HTML::EnvironmentSettingsObject*, FfiFileSystemRequest const*, FfiFileSystemResponse*, void* ctx, void (*on_child_name)(void*, u8 const*, size_t));
-bool web_bindings_is_service_worker_global_scope(JSObject* global_object);
+bool web_bindings_wrappable_is_service_worker_global_scope(Wrappable*);
 HTML::LocalNavigable* web_bindings_document_navigable(DOM::Document*);
 bool web_bindings_document_is_fully_active(DOM::Document*);
 bool web_bindings_document_is_allowed_to_use_feature(DOM::Document*, u8 feature);
@@ -174,10 +173,8 @@ void web_bindings_document_previous_document_unload_timing(DOM::Document const*,
 NavigationTiming::PerformanceNavigationTiming* web_bindings_document_navigation_timing_entry(DOM::Document const*);
 void web_bindings_document_set_navigation_timing_entry(DOM::Document*, NavigationTiming::PerformanceNavigationTiming*);
 bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_suffix_string, URL::FFI::FfiUrlHost const* original_host);
-HTML::WorkerGlobalScope* web_bindings_worker_global_scope_from_global_object(JSObject* global_object);
-HTML::EnvironmentSettingsObject* web_bindings_relevant_settings_object(JSObject* global_object);
+HTML::WorkerGlobalScope* web_bindings_wrappable_as_worker_global_scope(Wrappable*);
 HTML::EnvironmentSettingsObject* web_bindings_principal_realm_settings_object(void* realm);
-JSObject* web_bindings_environment_settings_object_global_object(HTML::EnvironmentSettingsObject*);
 JS::Realm* web_bindings_environment_settings_object_realm(HTML::EnvironmentSettingsObject*);
 double web_bindings_environment_settings_object_time_origin(HTML::EnvironmentSettingsObject*);
 bool web_bindings_environment_settings_object_is_secure_context(HTML::EnvironmentSettingsObject*);
@@ -194,7 +191,7 @@ double web_bindings_environment_settings_object_current_wall_time(HTML::Environm
 void web_bindings_environment_settings_object_parse_url(HTML::EnvironmentSettingsObject*, FlatPtr url, void* parsed_url, void (*on_url)(void*, URL::FFI::RustUrl const*));
 void web_bindings_environment_settings_object_encoding_parse_url(HTML::EnvironmentSettingsObject*, FlatPtr url, void* parsed_url, void (*on_url)(void*, URL::FFI::RustUrl const*));
 void web_bindings_with_temporary_execution_context(HTML::EnvironmentSettingsObject*, bool callbacks_enabled, void* context, void (*steps)(void*));
-bool web_bindings_object_implements_interface(JSObject* object, u16 interface_name);
+bool web_bindings_wrappable_implements_interface(Wrappable*, u16 interface_name);
 void* web_bindings_window_proxy_in_realm(HTML::WindowProxy* window_proxy, void* realm);
 bool web_bindings_a_require_trusted_types_for_directive_was_made();
 void* web_bindings_element_attribute_map(void* element);
@@ -269,9 +266,9 @@ u8 web_navigator_compatibility_mode()
     return to_underlying(ResourceLoader::navigator_compatibility_mode());
 }
 
-HTML::Window* web_bindings_window_from_global_object(JSObject* global_object)
+HTML::Window* web_bindings_wrappable_as_window(Wrappable* wrappable)
 {
-    return HTML::window_from_global_object(*JS::HostABI::object_from_abi(global_object));
+    return wrappable ? as_if<HTML::Window>(*wrappable) : nullptr;
 }
 
 void web_bindings_for_each_active_window(void* ctx, void (*on_window)(void*, HTML::Window*))
@@ -323,10 +320,9 @@ void web_bindings_window_give_transient_activation(HTML::Window* window)
     window->set_has_sticky_activation(true);
 }
 
-bool web_bindings_is_dedicated_worker_global_scope(JSObject* global_object)
+bool web_bindings_wrappable_is_dedicated_worker_global_scope(Wrappable* wrappable)
 {
-    auto* worker_global_scope = Bindings::worker_global_scope_from_global_object(*JS::HostABI::object_from_abi(global_object));
-    return worker_global_scope && is<HTML::DedicatedWorkerGlobalScope>(*worker_global_scope);
+    return wrappable && is<HTML::DedicatedWorkerGlobalScope>(*wrappable);
 }
 
 void web_bindings_file_system_request(HTML::EnvironmentSettingsObject* environment, FfiFileSystemRequest const* ffi_request, FfiFileSystemResponse* ffi_response, void* ctx, void (*on_child_name)(void*, u8 const*, size_t))
@@ -381,10 +377,9 @@ void web_bindings_guess_mime_type_based_on_filename(u8 const* name, size_t name_
     on_mime_type(ctx, mime_type.bytes().data(), mime_type.length());
 }
 
-bool web_bindings_is_service_worker_global_scope(JSObject* global_object)
+bool web_bindings_wrappable_is_service_worker_global_scope(Wrappable* wrappable)
 {
-    auto* worker_global_scope = Bindings::worker_global_scope_from_global_object(*JS::HostABI::object_from_abi(global_object));
-    return worker_global_scope && is<ServiceWorker::ServiceWorkerGlobalScope>(*worker_global_scope);
+    return wrappable && is<ServiceWorker::ServiceWorkerGlobalScope>(*wrappable);
 }
 
 HTML::LocalNavigable* web_bindings_document_navigable(DOM::Document* document)
@@ -476,19 +471,9 @@ bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_
     return DOM::is_a_registrable_domain_suffix_of_or_is_equal_to(Utf16String::from_raw(host_suffix_string), URL::RustIntegration::host_from_ffi(*original_host).value());
 }
 
-HTML::EnvironmentSettingsObject* web_bindings_relevant_settings_object(JSObject* global_object)
-{
-    return &HTML::relevant_settings_object(*JS::HostABI::object_from_abi(global_object));
-}
-
 HTML::EnvironmentSettingsObject* web_bindings_principal_realm_settings_object(void* realm)
 {
     return &HTML::principal_realm_settings_object(*static_cast<JS::Realm*>(realm));
-}
-
-JSObject* web_bindings_environment_settings_object_global_object(HTML::EnvironmentSettingsObject* settings_object)
-{
-    return JS::HostABI::object_to_abi(&settings_object->global_object());
 }
 
 JS::Realm* web_bindings_environment_settings_object_realm(HTML::EnvironmentSettingsObject* settings_object)
@@ -511,9 +496,9 @@ void web_bindings_environment_settings_object_id(HTML::EnvironmentSettingsObject
     on_id(ctx, settings_object->id.to_string().bytes());
 }
 
-HTML::WorkerGlobalScope* web_bindings_worker_global_scope_from_global_object(JSObject* global_object)
+HTML::WorkerGlobalScope* web_bindings_wrappable_as_worker_global_scope(Wrappable* wrappable)
 {
-    return Bindings::worker_global_scope_from_global_object(*JS::HostABI::object_from_abi(global_object));
+    return wrappable ? as_if<HTML::WorkerGlobalScope>(*wrappable) : nullptr;
 }
 
 bool web_bindings_worker_global_scope_is_closing(HTML::WorkerGlobalScope* worker_global_scope)
@@ -599,10 +584,9 @@ void web_bindings_with_temporary_execution_context(HTML::EnvironmentSettingsObje
     steps(context);
 }
 
-bool web_bindings_object_implements_interface(JSObject* object, u16 interface_name)
+bool web_bindings_wrappable_implements_interface(Wrappable* wrappable, u16 interface_name)
 {
-    auto* wrappable = wrappable_impl_from(JS::HostABI::object_from_abi(object));
-    return wrappable && wrappable->implements_interface(static_cast<InterfaceName>(interface_name));
+    return wrappable->implements_interface(static_cast<InterfaceName>(interface_name));
 }
 
 // The object that scripts of the realm see for the WindowProxy, or null if it is null.
@@ -661,11 +645,11 @@ void web_bindings_run_in_parallel(HTML::EnvironmentSettingsObject* settings_obje
     }));
 }
 
-void web_bindings_spin_until_promise_is_settled(JSObject* promise)
+void web_bindings_spin_until(GC::Cell* cell, bool (*condition)(GC::Cell*))
 {
-    auto& js_promise = as<JS::Promise>(*JS::HostABI::object_from_abi(promise));
-    HTML::main_thread_event_loop().spin_until(GC::create_function(GC::Heap::the(), GC::captures(js_promise), [](auto& js_promise) {
-        return js_promise.state() != JS::Promise::State::Pending;
+    // NB: The function's captures, which the collector traces, keep the cell alive while the event loop spins.
+    HTML::main_thread_event_loop().spin_until(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *cell }, condition), [](auto& cell, auto& condition) {
+        return condition(cell.ptr());
     }));
 }
 
