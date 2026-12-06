@@ -171,10 +171,6 @@ public:
 
     [[nodiscard]] virtual GC::Ptr<Wrappable> relevant_global_impl() const { return nullptr; }
 
-    // A new wrapper of this object in the realm, which the Rust bindings ask for as they wrap the object
-    // (Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs).
-    virtual GC::Ref<JS::HostObject> create_wrapper(JS::Realm& wrapper_realm);
-
     static constexpr size_t main_world_wrapper_offset() { return offsetof(Wrappable, m_main_world_wrapper); }
 
     // The class of the node this is, or DOM::NodeClassId::NotANode if it is no node. See DOM/NodeClassId.h. It is the

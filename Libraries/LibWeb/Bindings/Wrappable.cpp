@@ -32,11 +32,6 @@ bool Wrappable::is_supported_property_name(Utf16FlyString const& name) const
     return supported_property_names().contains_slow(name);
 }
 
-GC::Ref<JS::HostObject> Wrappable::create_wrapper(JS::Realm& wrapper_realm)
-{
-    return create_wrapper_for_wrappable(wrapper_realm, GC::Ref { *this });
-}
-
 void Wrappable::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);

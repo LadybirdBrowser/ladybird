@@ -76,7 +76,7 @@ RustInterfaceCell* web_bindings_wrappable_rust_interface_owner(Wrappable* wrappa
 
 JSObject* web_bindings_create_wrapper(void* realm, Wrappable* wrappable)
 {
-    return JS::HostABI::object_to_abi(wrappable->create_wrapper(*static_cast<JS::Realm*>(realm)).ptr());
+    return JS::HostABI::object_to_abi(create_wrapper_for_wrappable(*static_cast<JS::Realm*>(realm), *wrappable).ptr());
 }
 
 void web_bindings_set_prototype_from_custom_element_definition_if_needed(DOM::Element* element, JSObject* wrapper)
