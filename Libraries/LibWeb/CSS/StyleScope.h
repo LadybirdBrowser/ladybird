@@ -195,6 +195,7 @@ public:
 
 private:
     void build_rule_cache();
+    [[nodiscard]] bool has_active_author_sheets() const;
     void add_rules_to_rule_cache(CascadeOrigin);
 
     Optional<StyleRuleCache> m_rule_cache;
