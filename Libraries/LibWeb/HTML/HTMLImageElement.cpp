@@ -371,11 +371,26 @@ void HTMLImageElement::update_alt_text_shadow_tree()
     }
 
     if (!m_alt_text_node) {
-        create_alt_text_shadow_tree();
+        // OPTIMIZATION: Only a connected image is rendered, so one that is not connected gets its alternative text as
+        //               it is prepared for style computation once it connects. An image that the parser or a script
+        //               gives an alt attribute before a src attribute, which makes it pending, never needs it then.
+        if (is_connected())
+            create_alt_text_shadow_tree();
         return;
     }
 
     m_alt_text_node->set_data(alt_text);
+}
+
+bool HTMLImageElement::needs_preparation_for_style_computation() const
+{
+    return !m_alt_text_node && renders_as_alt_text() && !alt().is_empty();
+}
+
+void HTMLImageElement::prepare_for_style_computation()
+{
+    if (needs_preparation_for_style_computation())
+        create_alt_text_shadow_tree();
 }
 
 // https://html.spec.whatwg.org/multipage/embedded-content.html#img-dimensions
