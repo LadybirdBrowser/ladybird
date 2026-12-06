@@ -452,7 +452,7 @@ void Intrinsics::create_web_namespace<{interface.namespace_class}>()
     // https://webidl.spec.whatwg.org/#namespace-object
     auto namespace_object = JS::Object::create(realm, realm.intrinsics().object_prototype());
     {interface.namespace_class}::initialize(realm, namespace_object);
-    m_namespaces.set("{interface.name}"_utf16_fly_string, namespace_object);
+    remember(IntrinsicKind::Namespace, "{interface.name}"_utf16_fly_string, *namespace_object);
 
     [[maybe_unused]] static constexpr u8 attr = JS::Attribute::Writable | JS::Attribute::Configurable;
 """
@@ -526,7 +526,7 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototy
     if interface_supports_named_properties(interface):
         out.write(
             f"""    auto named_properties_object = {create_named_properties_object_function_name(interface)}(*m_realm);
-    m_prototypes.set("{named_properties_object_name(interface)}"_utf16_fly_string, named_properties_object);
+    remember(IntrinsicKind::Prototype, "{named_properties_object_name(interface)}"_utf16_fly_string, *named_properties_object);
 """
         )
 
@@ -577,7 +577,7 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{iterator_name}Pro
     auto& realm = *m_realm;
     auto prototype = JS::Object::create(realm, realm.intrinsics().{parent_prototype_intrinsic}());
     {iterator_name}Prototype::initialize(realm, prototype);
-    m_prototypes.set("{iterator_name}"_utf16_fly_string, prototype);
+    remember(IntrinsicKind::Prototype, "{iterator_name}"_utf16_fly_string, *prototype);
 }}
 """
         )
