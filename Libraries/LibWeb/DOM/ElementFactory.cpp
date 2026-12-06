@@ -43,6 +43,14 @@ static GC::Ref<T> allocate_element(Document& document, QualifiedName const& qual
         return static_cast<T&>(element);
 }
 
+// Whether the class T keeps the initialize_element() of DOM::Element, which does nothing. A class that overrides it, or
+// one that derives from a class that does, has an initialize_element() of another type, and one that overrides it out of
+// reach of this file is found to override it as well.
+template<typename T>
+static constexpr bool keeps_initialize_element_of_element = requires {
+    requires IsSame<decltype(&T::initialize_element), void (Element::*)()>;
+};
+
 template<typename ElementType>
 static GC::Ref<ElementType> create_element_on_heap(Document& document, QualifiedName const& qualified_name, NewElementState state = {})
 {
@@ -50,7 +58,10 @@ static GC::Ref<ElementType> create_element_on_heap(Document& document, Qualified
     // NB: A class whose objects libweb_rust makes whole keeps the initialize_element() of DOM::Element, which does
     //     nothing, see GC::CellConstructionHook::adds_nothing_to().
     if constexpr (element_class_has_payload<ElementType>) {
-        static_cast<Element&>(*element).initialize_element();
+        // OPTIMIZATION: Most classes with a payload keep it too, such as HTMLInputElement, so the call through the table
+        //               of virtual functions, which would do nothing, is left out for them.
+        if constexpr (!keeps_initialize_element_of_element<ElementType>)
+            static_cast<Element&>(*element).initialize_element();
         static_cast<Element&>(*element).set_custom_element_state(state.custom_element_state);
     }
     return element;
