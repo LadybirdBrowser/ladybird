@@ -97,7 +97,7 @@ impl EcmaScriptRegex {
     }
 
     /// Execute and fill internal capture buffer.
-    /// After a successful call, read results via capture_slot().
+    /// After a successful call, read results via capture().
     pub fn exec(&self, input: Utf16View<'_>, start_position: usize) -> MatchResult {
         let slots = self.total_groups() as usize * 2;
         let mut capture_buffer = self.capture_buffer.borrow_mut();
@@ -111,11 +111,20 @@ impl EcmaScriptRegex {
         MatchResult::from_vm_result(result)
     }
 
-    /// Read a capture slot from the internal buffer (after exec).
-    /// Even slots are start positions, odd slots are end positions.
-    /// Returns -1 for unmatched captures.
-    pub fn capture_slot(&self, slot: u32) -> i32 {
-        self.capture_buffer.borrow()[slot as usize]
+    /// Where capture group `group` of the last exec() matched, or nothing if it did not participate.
+    pub fn capture(&self, group: u32) -> Option<MatchPair> {
+        let capture_buffer = self.capture_buffer.borrow();
+        let first_slot = group as usize * 2;
+        let slots = capture_buffer.get(first_slot..first_slot + 2)?;
+        Some(MatchPair {
+            start: usize::try_from(slots[0]).ok()?,
+            end: usize::try_from(slots[1]).ok()?,
+        })
+    }
+
+    /// The whole match of the last exec(), which must have matched.
+    pub fn whole_match(&self) -> MatchPair {
+        self.capture(0).expect("a match captures group 0")
     }
 
     /// Test for a match without filling capture buffer.
