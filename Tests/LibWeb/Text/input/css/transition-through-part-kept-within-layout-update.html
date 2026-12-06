@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+#row { display: flex; width: 500px; }
+#container { flex: 1; container-type: inline-size; }
+.wide { width: 300px; flex: none; }
+@container (max-width: 250px) {
+    #host::part(target) { color: rgb(0, 0, 255); transition: color 100s steps(2, start); }
+}
+</style>
+<div id="row"><div id="container"><div id="host"></div></div></div>
+<script>
+asyncTest(async done => {
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = `<style>[part=target] { color: rgb(255, 0, 0); } [part=target].moved { color: rgb(0, 255, 0); }</style><div part="target"></div>`;
+    const target = root.querySelector("[part=target]");
+    container.offsetWidth;
+    await animationFrame();
+    target.classList.add("moved");
+    const wide = document.createElement("div");
+    wide.className = "wide";
+    row.prepend(wide);
+    println(`container width: ${container.offsetWidth}`);
+    const transitions = target.getAnimations().filter(animation => animation instanceof CSSTransition).length;
+    println(`color ${getComputedStyle(target).color}, transitions ${transitions}`);
+    done();
+});
+</script>

@@ -2314,8 +2314,10 @@ void Document::record_style_stabilization_pass(Layout::BegunRead const& read)
     VERIFY(m_style_stabilization_epoch_depth > 0);
     HTML::note_rendering_trace_event("provisional style pass"sv);
     ++m_style_stabilization_pass_count;
-    if (m_style_stabilization_pass_count == 2)
+    if (m_style_stabilization_pass_count == 2) {
         HTML::note_rendering_trace_event("style stabilization feedback epoch"sv);
+        style_computer().record_first_pass_transition_baselines();
+    }
 
     constexpr u64 ordinary_stabilization_round_limit = 8;
     if (m_style_stabilization_pass_count == ordinary_stabilization_round_limit + 1)

@@ -37,7 +37,6 @@ pub struct StyleRuleCache {
     /// as @keyframes rules do.
     position_try: HashMap<Box<[u16]>, SharedDeclarationBlock>,
     functions: Vec<CachedFunction>,
-    has_size_container_queries: bool,
 }
 
 #[derive(Clone)]
@@ -56,11 +55,6 @@ impl StyleRuleCache {
         sheet.visit_effective_rule_data(preorder, &[], &mut |rule, layer_prefix, containers| {
             let name = || Box::from(rule.definition_name().expect("the rule has a name").units());
             match rule.rule_type() {
-                NativeRuleType::Container => {
-                    self.has_size_container_queries |= rule
-                        .container()
-                        .is_some_and(|container| container.contains_size_feature());
-                }
                 NativeRuleType::Function => self.functions.push(CachedFunction {
                     function: Arc::new(CompiledFunction::compile(&NativeRuleView { rule, containers })),
                     qualified_layer_name: layer_prefix.into(),
@@ -96,7 +90,6 @@ impl StyleRuleCache {
         self.position_try
             .extend(position_try.map(|(name, declarations)| (name.clone(), declarations.clone())));
         self.functions.extend_from_slice(&other.functions);
-        self.has_size_container_queries |= other.has_size_container_queries;
     }
 }
 
@@ -135,11 +128,6 @@ pub extern "C" fn style_engine_rule_cache_add_rules_from_cache(cache: &mut Style
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_rule_cache_has_functions(cache: &StyleRuleCache) -> bool {
     !cache.functions.is_empty()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_rule_cache_has_size_container_queries(cache: &StyleRuleCache) -> bool {
-    cache.has_size_container_queries
 }
 
 fn queue_animation_keyframes(host: &DocumentHost, tree_scope: u32, row: KeyframesRow) {

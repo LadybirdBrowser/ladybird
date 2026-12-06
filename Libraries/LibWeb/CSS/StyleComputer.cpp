@@ -350,28 +350,56 @@ void StyleComputer::visit_edges(Visitor& visitor)
     }
 }
 
+static u64 first_pass_transition_baseline_key(StyleNodeID style_node, u8 pseudo_kind)
+{
+    return static_cast<u64>(style_node.value()) << 8 | pseudo_kind;
+}
+
 void StyleComputer::record_transition_stabilization_baseline(DOM::AbstractElement abstract_element, InstalledStyle const& before_change_style) const
 {
     auto style_node_id = abstract_element.element().style_node_id();
     if (style_node_id == 0)
         return;
+    auto const pseudo_kind = pseudo_element_to_ffi(abstract_element.pseudo_element());
+
     // Few epochs record a baseline, so only one that does asks for or releases them.
     m_transition_baselines_recorded = true;
-    StyleEngineFFI::style_engine_record_transition_baseline(m_style_engine.host(), style_node_id, pseudo_element_to_ffi(abstract_element.pseudo_element()), before_change_style.record_pointer());
+
+    // The first record named for a target is its baseline, so a record kept from the first pass takes precedence.
+    auto const kept = m_first_pass_transition_baselines.take(first_pass_transition_baseline_key(style_node_id, pseudo_kind));
+    auto const& baseline = kept.has_value() ? *kept : before_change_style;
+    StyleEngineFFI::style_engine_record_transition_baseline(m_style_engine.host(), style_node_id, pseudo_kind, baseline.record_pointer());
 }
 
 // https://drafts.csswg.org/css-transitions-2/#defining-before-change-style
 // A later pass of this stabilization epoch can give the element a transition it does not declare yet, which is decided
-// against the style the element moved away from in this one. Size container queries and the feedback epoch run such
+// against the style the element moved away from in this one. Size container queries and style reactions run such
 // passes.
+// OPTIMIZATION: Most epochs run a single pass, so the host keeps the baselines of the first until a second begins.
 void StyleComputer::record_transition_baseline_for_later_passes(DOM::AbstractElement abstract_element, InstalledStyle const& before_change_style) const
 {
-    if (abstract_element.style_scope().rule_cache().has_size_container_queries() || document().is_in_style_stabilization_feedback_epoch())
+    if (document().is_in_style_stabilization_feedback_epoch()) {
         record_transition_stabilization_baseline(abstract_element, before_change_style);
+        return;
+    }
+    auto const style_node = abstract_element.element().style_node_id();
+    if (style_node == 0 || !document().is_in_style_stabilization_epoch())
+        return;
+    m_first_pass_transition_baselines.ensure(first_pass_transition_baseline_key(style_node, pseudo_element_to_ffi(abstract_element.pseudo_element())), [&] { return before_change_style; });
+}
+
+void StyleComputer::record_first_pass_transition_baselines() const
+{
+    for (auto const& [key, before_change_style] : m_first_pass_transition_baselines)
+        StyleEngineFFI::style_engine_record_transition_baseline(m_style_engine.host(), StyleNodeID { static_cast<u32>(key >> 8) }, static_cast<u8>(key), before_change_style.record_pointer());
+    if (!m_first_pass_transition_baselines.is_empty())
+        m_transition_baselines_recorded = true;
+    m_first_pass_transition_baselines.clear();
 }
 
 void StyleComputer::commit_transition_stabilization_epoch()
 {
+    m_first_pass_transition_baselines.clear();
     Animations::RustFFI::animations_document_animations_commit_provisional_transitions(&document().document_animations(), Animations::in_execution_context_of_animation, nullptr, Animations::web_animation_perform_host_effect);
     if (exchange(m_transition_baselines_recorded, false))
         StyleEngineFFI::style_engine_release_transition_baselines(m_style_engine.host());
