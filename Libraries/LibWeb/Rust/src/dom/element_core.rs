@@ -29,6 +29,7 @@ use super::qualified_name::QualifiedNameImpl;
 use super::strings::FlyStringField;
 use super::strings::OptionalFlyStringField;
 use super::strings::StringField;
+use crate::css::declaration_block::DeclarationBlock;
 use crate::stage::MainThread;
 
 super::trace::fields_without_cells!(ClassNamesField);
@@ -346,9 +347,9 @@ const _: () = assert!(offset_of!(Attribute, value) == 8);
 /// The start of an element's data: what the element has from its attributes. The attributes follow the header in its
 /// allocation.
 ///
-/// OPTIMIZATION: The header holds what the element keeps of its id attribute and its class attribute. An element that
-///               never had an attribute has neither, and so has no field for them, and elements with the same
-///               attributes can share all of it, see SharedElementData.
+/// OPTIMIZATION: The header holds what the element keeps of its id attribute, its class attribute and its style
+///               attribute. An element that never had an attribute has none of them, and so has no field for them,
+///               and elements with the same attributes can share all of it, see SharedElementData.
 ///
 /// NB: ElementData.cpp asserts the same layout.
 #[repr(C)]
@@ -366,14 +367,19 @@ struct ElementDataHeader {
     id: OptionalFlyStringField,
     /// The tokens of the element's class attribute.
     classes: ClassNamesField,
+    /// The declarations of the element's style attribute, which the list owns until the CSSOM object of the element's
+    /// inline style takes them over, or null. Only the main thread reads, writes or drops the block, whose state only
+    /// one thread may touch.
+    inline_declarations: Cell<*mut DeclarationBlock>,
 }
 
-const _: () = assert!(size_of::<ElementDataHeader>() == 32 && align_of::<ElementDataHeader>() == 8);
+const _: () = assert!(size_of::<ElementDataHeader>() == 40 && align_of::<ElementDataHeader>() == 8);
 const _: () = assert!(offset_of!(ElementDataHeader, size) == 0);
 const _: () = assert!(offset_of!(ElementDataHeader, capacity) == 4);
 const _: () = assert!(offset_of!(ElementDataHeader, reference_count) == 8);
 const _: () = assert!(offset_of!(ElementDataHeader, id) == 16);
 const _: () = assert!(offset_of!(ElementDataHeader, classes) == 24);
+const _: () = assert!(offset_of!(ElementDataHeader, inline_declarations) == 32);
 
 /// The bit of an attribute list's capacity that says an [`ElementDataPrefix`] comes before its header.
 pub const ELEMENT_DATA_HAS_ATTRIBUTE_MAP: u32 = 1 << 31;
@@ -482,6 +488,12 @@ impl ElementDataField {
             for class in (*old_list).classes.as_slice() {
                 classes.append(class.to_fly_string());
             }
+            // NB: The copy gets a block of its own, which starts from the same declarations and changes apart from the
+            //     block the others keep.
+            let inline_declarations = match (*old_list).inline_declarations.get().as_ref() {
+                Some(block) => Box::into_raw(Box::new(DeclarationBlock::new(block.data()))),
+                None => core::ptr::null_mut(),
+            };
             new_list.write(ElementDataHeader {
                 size: UnsafeCell::new(size as u32),
                 capacity: UnsafeCell::new(capacity_u32),
@@ -489,6 +501,7 @@ impl ElementDataField {
                 _padding: 0,
                 id: OptionalFlyStringField::from_owned((*old_list).id.get().map(FlyStringField::to_fly_string)),
                 classes,
+                inline_declarations: Cell::new(inline_declarations),
             });
             for (index, attribute) in attributes.iter().enumerate() {
                 let name = core::ptr::from_ref(attribute)
@@ -573,8 +586,73 @@ impl ElementDataField {
         unsafe { &(*self.ensure_header()).classes }
     }
 
+    /// The declarations of the element's style attribute, which the list keeps, see ElementDataHeader, or none.
+    #[inline(always)]
+    pub(super) fn inline_declarations(&self) -> Option<NonNull<DeclarationBlock>> {
+        let list = self.header();
+        if list.is_null() {
+            return None;
+        }
+        // SAFETY: The list is live.
+        NonNull::new(unsafe { (*list).inline_declarations.get() })
+    }
+
+    /// Makes `declarations`, a block whose ownership passes to the list, or null, the declarations of the element's
+    /// style attribute, and drops those it had.
+    ///
+    /// # Safety
+    ///
+    /// `declarations` must be null or a block that Box::into_raw() made, which nothing else owns, and nothing may
+    /// borrow the declarations the list had. The call must be made on the main thread.
+    pub(super) unsafe fn set_inline_declarations(&self, declarations: *mut DeclarationBlock) {
+        if declarations.is_null() && self.inline_declarations().is_none() {
+            return;
+        }
+        let list = self.ensure_header();
+        // SAFETY: The header is that of a list only this element holds, which owns its declarations, and the rest is
+        //         guaranteed by the caller.
+        unsafe {
+            let old_declarations = (*list).inline_declarations.replace(declarations);
+            if !old_declarations.is_null() {
+                drop(Box::from_raw(old_declarations));
+            }
+        }
+    }
+
+    /// Takes the declarations of the element's style attribute out of the list, and gives them back, whose ownership
+    /// passes to the caller, or null where it has none. Where others hold the list too, the element first takes a copy
+    /// of its own, whose block starts from the same declarations, so that the others keep theirs.
+    pub(super) fn take_inline_declarations(&self) -> *mut DeclarationBlock {
+        if self.inline_declarations().is_none() {
+            return core::ptr::null_mut();
+        }
+        let list = self.ensure_header();
+        // SAFETY: The header is that of a list only this element holds, whose declarations pass to the caller.
+        unsafe { (*list).inline_declarations.replace(core::ptr::null_mut()) }
+    }
+
+    /// Replaces what the declarations of the element's style attribute hold with what `source` holds, in place, where
+    /// the element has declarations. Where others hold the list too, the element first takes a copy of its own.
+    ///
+    /// # Safety
+    ///
+    /// Nothing may borrow the element's declarations, `source` must be no block of the element's list, and the call
+    /// must be made on the main thread.
+    pub(super) unsafe fn replace_inline_declarations(&self, source: &DeclarationBlock) {
+        if self.inline_declarations().is_none() {
+            return;
+        }
+        let list = self.ensure_header();
+        // SAFETY: The header is that of a list only this element holds, which owns its declarations, and the rest is
+        //         guaranteed by the caller.
+        unsafe { (*(*list).inline_declarations.get()).replace(source) };
+    }
+
     /// The size of the memory outside the heap that the list holds, as DOM::Element::external_memory_size() measures
     /// it: the list's allocation, and the storage of each attribute's value.
+    ///
+    /// NB: C++ measures the declarations of a style attribute, on the main thread, see
+    ///     ElementPrefix::has_cxx_external_memory(), so this never measures a list that has them.
     pub(super) fn external_memory_size(&self) -> usize {
         if self.header().is_null() {
             return 0;
@@ -661,12 +739,18 @@ impl ElementDataField {
             } else {
                 assert!(attribute_map == 0, "a list keeps the element's map");
             }
-            // NB: The ID and the classes each are a word that holds what it owns, which moves with the word.
-            let (id, classes) = match old_list.is_null() {
-                true => (OptionalFlyStringField::from_owned(None), ClassNamesField::new()),
+            // NB: The ID, the classes and the declarations each are a word that holds what it owns, which moves with
+            //     the word.
+            let (id, classes, inline_declarations) = match old_list.is_null() {
+                true => (
+                    OptionalFlyStringField::from_owned(None),
+                    ClassNamesField::new(),
+                    core::ptr::null_mut(),
+                ),
                 false => (
                     (&raw const (*old_list).id).read(),
                     (&raw const (*old_list).classes).read(),
+                    (*old_list).inline_declarations.get(),
                 ),
             };
             new_list.write(ElementDataHeader {
@@ -679,6 +763,7 @@ impl ElementDataField {
                 _padding: 0,
                 id,
                 classes,
+                inline_declarations: Cell::new(inline_declarations),
             });
             if !old_list.is_null() {
                 core::ptr::copy_nonoverlapping(
@@ -848,11 +933,12 @@ impl ElementDataField {
         self.attribute_map().expect("the list has a prefix")
     }
 
-    /// Drops every attribute, the ID and the classes, and frees the list, which leaves the field null.
+    /// Drops every attribute, the ID, the classes and the declarations, and frees the list, which leaves the field
+    /// null.
     ///
     /// # Safety
     ///
-    /// Nothing may borrow an attribute of the list.
+    /// Nothing may borrow an attribute of the list, or its declarations.
     unsafe fn destroy(&self, main_thread: &mut MainThread<'_>) {
         let list = self.header();
         if list.is_null() {
@@ -882,6 +968,12 @@ impl ElementDataField {
             }
             drop((*list).id.replace(None));
             (*list).classes.clear();
+            // NB: The destroy paths all run on the main thread, which the block's state asks for, see
+            //     ElementDataHeader.
+            let inline_declarations = (*list).inline_declarations.replace(core::ptr::null_mut());
+            if !inline_declarations.is_null() {
+                drop(Box::from_raw(inline_declarations));
+            }
             *self.0.get() = core::ptr::null_mut();
             Self::deallocate(list, capacity, has_prefix);
         }
@@ -1178,9 +1270,9 @@ impl ElementCore {
             && self.assigned_slot.get().is_none()
     }
 
-    /// Releases what the core of an element that is being destroyed holds: its name, its ID, its classes and its
-    /// attributes. It leaves each field as its C++ destructor takes an empty one to be, so that the destructor of
-    /// DOM::Element can still run over the core.
+    /// Releases what the core of an element that is being destroyed holds: its name, its ID, its classes, the
+    /// declarations of its style attribute and its attributes. It leaves each field as its C++ destructor takes an
+    /// empty one to be, so that the destructor of DOM::Element can still run over the core.
     ///
     /// # Safety
     ///

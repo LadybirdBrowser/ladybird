@@ -17,12 +17,13 @@ void ElementData::destroy_data()
 {
     // NB: libweb_rust defines this layout (see Rust/src/dom/element_core.rs), which it asserts too.
     static_assert(sizeof(ElementData) == 8 && alignof(ElementData) == 8);
-    static_assert(sizeof(Header) == 32 && alignof(Header) == 8);
+    static_assert(sizeof(Header) == 40 && alignof(Header) == 8);
     static_assert(offsetof(Header, size) == 0);
     static_assert(offsetof(Header, capacity) == 4);
     static_assert(offsetof(Header, reference_count) == 8);
     static_assert(offsetof(Header, id) == 16);
     static_assert(offsetof(Header, classes) == 24);
+    static_assert(offsetof(Header, inline_declarations) == 32);
     static_assert(sizeof(Attribute) == 16 && alignof(Attribute) == 8);
     static_assert(offsetof(Attribute, name) == 0);
     static_assert(offsetof(Attribute, value) == 8);

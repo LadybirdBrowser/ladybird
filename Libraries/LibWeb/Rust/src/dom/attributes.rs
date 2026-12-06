@@ -74,6 +74,7 @@ use super::strings::units_equal_ascii;
 use super::strings::units_equal_ascii_lowercased;
 use super::tree_version::bump_dom_tree_version;
 use super::tree_version::dom_tree_version;
+use crate::css::declaration_block::DeclarationBlock;
 use crate::css::style::dom_inputs;
 use crate::html::reflected_token_lists;
 use crate::html::text_control::INPUT_PARSER_IS_APPENDING_ATTRIBUTES;
@@ -1632,6 +1633,70 @@ pub unsafe extern "C" fn rust_dom_reserve_attributes(element: &NodeCell, capacit
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
     let list = element.element_core().expect("only an element has attributes").data();
     list.reserve(capacity.saturating_sub(list.as_slice().len()));
+}
+
+/// Makes `declarations`, a block whose ownership passes to the call, or null, the declarations of `element`'s style
+/// attribute, which its data keeps, and drops those it had.
+///
+/// # Safety
+///
+/// The element must be live, `declarations` null or a block that nothing else owns, nothing may borrow the declarations
+/// the element had, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_element_set_inline_declarations(
+    element: &NodeCell,
+    declarations: *mut DeclarationBlock,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let data = element
+        .element_core()
+        .expect("only an element has a style attribute")
+        .data();
+    // SAFETY: Guaranteed by the caller.
+    unsafe { data.set_inline_declarations(declarations) };
+}
+
+/// Takes the declarations of `element`'s style attribute out of its data, and gives them back, whose ownership passes
+/// to the caller, or null where it has none. Elements that share the data keep theirs.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_element_take_inline_declarations(element: &NodeCell) -> *mut DeclarationBlock {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    element
+        .element_core()
+        .expect("only an element has a style attribute")
+        .data()
+        .take_inline_declarations()
+}
+
+/// Replaces what the declarations of `element`'s style attribute hold with what `source` holds, where the element has
+/// declarations. Elements that share the element's data keep theirs.
+///
+/// # Safety
+///
+/// The element must be live, nothing may borrow its declarations, `source` must be a live block that is not the
+/// element's, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_element_replace_inline_declarations(element: &NodeCell, source: &DeclarationBlock) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let data = element
+        .element_core()
+        .expect("only an element has a style attribute")
+        .data();
+    // SAFETY: Guaranteed by the caller.
+    unsafe { data.replace_inline_declarations(source) };
 }
 
 /// Sets the value of `element`'s attribute without a namespace whose local name is `local_name`, an interned string,

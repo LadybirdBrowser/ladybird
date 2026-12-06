@@ -15,14 +15,20 @@
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 
+namespace Web::CSS::Parser::ValueParserFFI {
+
+struct DeclarationBlock;
+
+}
+
 namespace Web::DOM {
 
 // What an element has from its attributes, as ElementCore holds it: a pointer to one allocation with the element's ID,
-// its classes and its attributes, in order, or null for an element that never had an attribute. Elements that a parser
-// made with the same attributes share one allocation, which none of them writes: an element whose attributes change
-// first takes a copy of its own. libweb_rust allocates, shares, changes and frees the data (see
-// Rust/src/dom/element_core.rs), and defines its layout, which ElementData.cpp asserts. C++ only reads it, and has
-// Rust let go of it as it destroys the element.
+// its classes, the declarations of its style attribute and its attributes, in order, or null for an element that never
+// had an attribute. Elements that a parser made with the same attributes share one allocation, which none of them
+// writes: an element whose attributes or declarations change first takes a copy of its own. libweb_rust allocates,
+// shares, changes and frees the data (see Rust/src/dom/element_core.rs), and defines its layout, which ElementData.cpp
+// asserts. C++ only reads it, and has Rust let go of it as it destroys the element.
 class WEB_API ElementData {
     AK_MAKE_NONCOPYABLE(ElementData);
     AK_MAKE_NONMOVABLE(ElementData);
@@ -70,6 +76,12 @@ public:
     Optional<Utf16FlyString> const& id() const { return m_data ? m_data->id : s_no_id; }
     ClassNames const& classes() const { return m_data ? m_data->classes : s_no_classes.classes; }
 
+    // The declarations of the element's style attribute, which the data owns until the CSSOM object of the element's
+    // inline style takes them over, or null. Only the main thread reads them.
+    // NB: A change of the element's attributes or declarations can replace them, so a caller does not hold them across
+    //     one.
+    CSS::Parser::ValueParserFFI::DeclarationBlock* inline_declarations() const { return m_data ? m_data->inline_declarations : nullptr; }
+
     // The number of elements, and of parsers' kept lists, that hold the list.
     size_t holder_count() const { return m_data ? m_data->reference_count : 1; }
 
@@ -89,6 +101,7 @@ private:
         u32 padding;
         Optional<Utf16FlyString> id;
         ClassNames classes;
+        CSS::Parser::ValueParserFFI::DeclarationBlock* inline_declarations;
     };
 
     // The ID and the classes of an element without a list.

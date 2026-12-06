@@ -172,7 +172,7 @@
 namespace Web::DOM {
 
 #if ARCH(X86_64) && !defined(AK_OS_WINDOWS)
-static_assert(sizeof(Element) == 192);
+static_assert(sizeof(Element) == 184);
 #endif
 
 Element::RareData::~RareData() = default;
@@ -335,7 +335,6 @@ Element::Element(RustMadePrefix prefix)
     // NB: libweb_rust reads an element as the ElementPrefix it starts with.
     static_assert(sizeof(Element) == sizeof(RustFFI::ElementPrefix));
     static_assert(offsetof(Element, m_element_core) == offsetof(RustFFI::ElementPrefix, core));
-    static_assert(offsetof(Element, m_inline_declarations) == offsetof(RustFFI::ElementPrefix, inline_declarations));
     static_assert(offsetof(Element, m_installed_style) == offsetof(RustFFI::ElementPrefix, installed_style));
     static_assert(offsetof(Element, m_animation_subtree_style_generation) == offsetof(RustFFI::ElementPrefix, animation_subtree_style_generation));
     static_assert(offsetof(Element, m_custom_element_state) == offsetof(RustFFI::ElementPrefix, custom_element_state));
@@ -356,7 +355,6 @@ Element::~Element()
 void Element::finalize()
 {
     Base::finalize();
-    CSS::Parser::ValueParserFFI::rust_declaration_block_destroy(exchange(m_inline_declarations, nullptr));
     finalize_animations();
 }
 
@@ -454,12 +452,12 @@ void Element::visit_edges(Cell::Visitor& visitor)
 size_t Element::external_memory_size() const
 {
     auto size = Base::external_memory_size();
-    if (m_inline_declarations)
-        size = JS::saturating_add_external_memory_size(size, CSS::Parser::ValueParserFFI::rust_declaration_block_external_memory_size(m_inline_declarations));
     if (!m_element_core.data.memory())
         return size;
 
     size_t list_size = m_element_core.data.allocation_size();
+    if (auto const* declarations = m_element_core.data.inline_declarations())
+        list_size = JS::saturating_add_external_memory_size(list_size, CSS::Parser::ValueParserFFI::rust_declaration_block_external_memory_size(declarations));
     for (auto const& attribute : m_element_core.data.span())
         list_size = JS::saturating_add_external_memory_size(list_size, JS::utf16_string_external_memory_size(attribute.value));
     // NB: Elements that share a list each answer for their share of it.
@@ -2048,8 +2046,9 @@ void Element::set_shadow_root(GC::Ptr<ShadowRoot> shadow_root)
 
 GC::Ptr<CSS::CSSStyleProperties> Element::inline_style()
 {
-    if (!m_inline_style && m_inline_declarations)
-        m_inline_style = CSS::CSSStyleProperties::create_element_inline_style({ *this }, CSS::RustDeclarationBlock { exchange(m_inline_declarations, nullptr) });
+    // NB: The object takes the declarations over from the element's data. Elements that share the data keep theirs.
+    if (!m_inline_style && m_element_core.data.inline_declarations())
+        m_inline_style = CSS::CSSStyleProperties::create_element_inline_style({ *this }, CSS::RustDeclarationBlock { RustFFI::rust_dom_element_take_inline_declarations(this) });
     return m_inline_style;
 }
 
@@ -2062,7 +2061,7 @@ CSS::Parser::ValueParserFFI::DeclarationBlock const* Element::inline_style_decla
 {
     if (m_inline_style)
         return m_inline_style->declaration_block().handle();
-    return m_inline_declarations;
+    return m_element_core.data.inline_declarations();
 }
 
 bool Element::has_inline_style_declarations() const
@@ -2092,7 +2091,7 @@ void Element::set_inline_style(GC::Ptr<CSS::CSSStyleProperties> style)
     if (m_inline_style == style)
         return;
     auto had_declarations = has_inline_style_declarations();
-    CSS::Parser::ValueParserFFI::rust_declaration_block_destroy(exchange(m_inline_declarations, nullptr));
+    RustFFI::rust_dom_element_set_inline_declarations(this, nullptr);
     m_inline_style = style;
     if (auto* rare_data = element_rare_data())
         rare_data->attribute_style_map = nullptr;
@@ -2423,12 +2422,12 @@ void Element::clone_inline_style_from(Element const& source)
     // NB: A source whose style attribute still awaits its check leaves the copy to make that check once connected. So
     //     does a source in another document, whose declarations were checked against another policy.
     auto const* source_declarations = source.inline_style_declarations();
-    if ((!m_inline_style && !m_inline_declarations) || !source_declarations || source.m_style_attribute_awaits_content_security_policy_check || &source.document() != &document())
+    if ((!m_inline_style && !m_element_core.data.inline_declarations()) || !source_declarations || source.m_style_attribute_awaits_content_security_policy_check || &source.document() != &document())
         return;
     if (m_inline_style)
         m_inline_style->set_declarations_from(*source.inline_style());
     else
-        CSS::Parser::ValueParserFFI::rust_declaration_block_replace(m_inline_declarations, source_declarations);
+        RustFFI::rust_dom_element_replace_inline_declarations(this, source_declarations);
     m_style_attribute_awaits_content_security_policy_check = false;
 }
 
@@ -2446,7 +2445,7 @@ void Element::inserted()
                 if (m_inline_style)
                     m_inline_style->set_declarations_from_text({});
                 else
-                    CSS::Parser::ValueParserFFI::rust_declaration_block_destroy(exchange(m_inline_declarations, nullptr));
+                    RustFFI::rust_dom_element_set_inline_declarations(this, nullptr);
             }
         }
     }
@@ -5413,12 +5412,12 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
                 return;
             }
             // NB: Elements that write the same text share its block, which an edit through the CSSOM replaces
-            //     rather than changes.
+            //     rather than changes. The element's data keeps the block, see Rust/src/dom/element_core.rs.
             auto& inline_style_blocks = document().inline_style_blocks();
             bool quirks = document().in_quirks_mode();
             if (!text.is_empty()) {
                 if (auto* shared = inline_style_blocks.find(text, quirks)) {
-                    CSS::Parser::ValueParserFFI::rust_declaration_block_destroy(exchange(m_inline_declarations, shared));
+                    RustFFI::rust_dom_element_set_inline_declarations(this, shared);
                     return;
                 }
             }
@@ -5429,7 +5428,7 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
             auto* declarations = parse_css_property_declaration_block(parsing_params, text, &parsed_cleanly).leak_handle();
             if (parsed_cleanly && !text.is_empty())
                 inline_style_blocks.insert(text, quirks, *declarations);
-            CSS::Parser::ValueParserFFI::rust_declaration_block_destroy(exchange(m_inline_declarations, declarations));
+            RustFFI::rust_dom_element_set_inline_declarations(this, declarations);
         };
         // https://html.spec.whatwg.org/multipage/dom.html#the-style-attribute
         // However, if the Should element's inline behavior be blocked by Content Security Policy? algorithm returns

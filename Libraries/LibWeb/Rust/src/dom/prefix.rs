@@ -27,7 +27,6 @@
 //! | WrappablePrefix | preservation_flags | GC::Cell's embedder flags, which Bindings::GCAllocatedWrappable keeps its wrapper preservation flags in, and DOM::EventTarget whether it is an event target that is no node | wrapper preservation in Rust |
 //! | WrappablePrefix | main_world_wrapper | Bindings::Wrappable::m_main_world_wrapper, a GC::Weak<JS::HostObject> | the GC API crate's weak references |
 //! | ElementPrefix | animations | Animations::Animatable::m_animations, a pointer to the element's animations in Rust | the animations kept in a typed field |
-//! | ElementPrefix | inline_declarations | DOM::Element::m_inline_declarations, a pointer to the style attribute's declarations | the declarations kept in a typed field |
 //! | ElementPrefix | installed_style | DOM::Element::m_installed_style, a CSS::InstalledStyle | the style engine reaching the element's record |
 //! | ElementPrefix | animation_subtree_style_generation | DOM::Element::m_animation_subtree_style_generation, a u64 | the animation bookkeeping in Rust |
 //! | ElementPrefix | style_flags | DOM::Element's one-bit flags, from m_is_being_activated to m_style_attribute_awaits_content_security_policy_check | flags Rust reads, in the core |
@@ -355,7 +354,6 @@ pub struct ElementPrefix {
     pub(super) parent_node: ParentNodePrefix,
     animations: OpaqueCxx<u64, 1>,
     pub(super) core: ElementCore,
-    inline_declarations: OpaqueCxx<u64, 1>,
     installed_style: OpaqueCxx<u64, 1>,
     animation_subtree_style_generation: OpaqueCxx<u64, 1>,
     style_flags: OpaqueCxx<u8, 2>,
@@ -470,7 +468,6 @@ impl ElementPrefix {
             //     holds_new_slots() checks against an element C++ constructs.
             animations: OpaqueCxx::new([0]),
             core,
-            inline_declarations: OpaqueCxx::new([0]),
             installed_style: OpaqueCxx::new([0]),
             animation_subtree_style_generation: OpaqueCxx::new([0]),
             style_flags: OpaqueCxx::new([0; 2]),
@@ -491,7 +488,6 @@ impl ElementPrefix {
         // SAFETY: Guaranteed by the caller.
         unsafe {
             self.animations.holds([0])
-                && self.inline_declarations.holds([0])
                 && self.installed_style.holds([0])
                 && self.animation_subtree_style_generation.holds([0])
                 && self.style_flags.holds([0; 2])
@@ -537,8 +533,9 @@ impl ElementPrefix {
         }
     }
 
-    /// Whether C++ keeps memory outside the heap in the slots of the element, which only it can measure: its event
-    /// target data, its rare data or the declarations of its style attribute.
+    /// Whether the element holds memory outside the heap that only C++ measures, on the main thread: its event target
+    /// data, its rare data, or the declarations of its style attribute, which its data keeps, and whose block only the
+    /// main thread may read.
     ///
     /// # Safety
     ///
@@ -547,14 +544,12 @@ impl ElementPrefix {
     pub(super) unsafe fn has_cxx_external_memory(&self) -> bool {
         let node = &self.parent_node.node;
         // SAFETY: Guaranteed by the caller.
-        unsafe {
-            !node.event_target.data.is_null() || !node.rare_data.is_null() || !self.inline_declarations.holds([0])
-        }
+        let has_event_target_data = unsafe { !node.event_target.data.is_null() };
+        has_event_target_data || !node.rare_data.is_null() || self.core.data().inline_declarations().is_some()
     }
 
     /// Whether DOM::Element::finalize() has anything to do for the dead element: preserved wrappers outside the main
-    /// world to forget, a node directory slot to free, the declarations of its style attribute or its animations to
-    /// destroy.
+    /// world to forget, a node directory slot to free, or its animations to destroy.
     ///
     /// # Safety
     ///
@@ -566,7 +561,6 @@ impl ElementPrefix {
         unsafe {
             !node.event_target.wrappable.preservation_flags.holds([0])
                 || node.node_directory_slot.get() != 0
-                || !self.inline_declarations.holds([0])
                 || !self.animations.holds([0])
         }
     }
@@ -613,7 +607,8 @@ impl ElementPrefix {
         !self.parent_node.node.rare_data.is_null()
     }
 
-    /// Whether the element's style attribute has declarations, or a CSSOM object of them, which C++ keeps.
+    /// Whether the element's style attribute has declarations, which its data keeps, or a CSSOM object of them, which
+    /// C++ keeps.
     ///
     /// # Safety
     ///
@@ -621,7 +616,7 @@ impl ElementPrefix {
     #[inline(always)]
     pub(super) unsafe fn has_inline_style(&self) -> bool {
         // SAFETY: Guaranteed by the caller.
-        unsafe { !self.inline_declarations.holds([0]) || !self.inline_style.holds([0]) }
+        self.core.data().inline_declarations().is_some() || unsafe { !self.inline_style.holds([0]) }
     }
 }
 
@@ -776,7 +771,6 @@ impl ElementPrefix {
             parent_node,
             animations: OpaqueCxx::zeroed_for_test(),
             core,
-            inline_declarations: OpaqueCxx::zeroed_for_test(),
             installed_style: OpaqueCxx::zeroed_for_test(),
             animation_subtree_style_generation: OpaqueCxx::zeroed_for_test(),
             style_flags: OpaqueCxx::zeroed_for_test(),
@@ -824,17 +818,16 @@ const _: () = assert!(
         && offset_of!(DocumentPrefix, core) == 112
 );
 const _: () = assert!(
-    size_of::<ElementPrefix>() == 192
+    size_of::<ElementPrefix>() == 184
         && offset_of!(ElementPrefix, animations) == 96
         && offset_of!(ElementPrefix, core) == 104
-        && offset_of!(ElementPrefix, inline_declarations) == 152
-        && offset_of!(ElementPrefix, installed_style) == 160
-        && offset_of!(ElementPrefix, animation_subtree_style_generation) == 168
-        && offset_of!(ElementPrefix, style_flags) == 176
-        && offset_of!(ElementPrefix, custom_element_state) == 178
-        && offset_of!(ElementPrefix, html_element_state) == 179
-        && offset_of!(ElementPrefix, inline_style) == 180
-        && offset_of!(ElementPrefix, lang_value) == 184
+        && offset_of!(ElementPrefix, installed_style) == 152
+        && offset_of!(ElementPrefix, animation_subtree_style_generation) == 160
+        && offset_of!(ElementPrefix, style_flags) == 168
+        && offset_of!(ElementPrefix, custom_element_state) == 170
+        && offset_of!(ElementPrefix, html_element_state) == 171
+        && offset_of!(ElementPrefix, inline_style) == 172
+        && offset_of!(ElementPrefix, lang_value) == 176
 );
-const _: () = assert!(size_of::<HTMLElementPrefix>() == 192);
-const _: () = assert!(size_of::<MathMLElementPrefix>() == 192);
+const _: () = assert!(size_of::<HTMLElementPrefix>() == 184);
+const _: () = assert!(size_of::<MathMLElementPrefix>() == 184);

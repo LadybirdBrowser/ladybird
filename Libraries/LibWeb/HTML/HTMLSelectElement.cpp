@@ -51,7 +51,7 @@ void option_set_selected(HTMLOptionElement& option, bool selected)
 }
 
 // NB: Keep the element from growing.
-static_assert(sizeof(HTMLSelectElement) == 264);
+static_assert(sizeof(HTMLSelectElement) == 256);
 
 HTMLSelectElement::HTMLSelectElement(DOM::RustMadePrefix prefix)
     : HTMLElement(prefix)
