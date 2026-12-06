@@ -690,7 +690,7 @@ static void reject_job_promise(GC::Ref<Job> job, Utf16String message)
         HTML::queue_a_task(HTML::Task::Source::DOMManipulation, client.responsible_event_loop(), nullptr, GC::create_function(GC::Heap::the(), GC::captures(client, job, message), [](auto& client, auto& job, auto& message) {
             HTML::TemporaryExecutionContext const context(client, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
             if constexpr (IsSame<Error, WebIDL::SimpleException>)
-                WebIDL::reject_promise(client, *job->job_promise, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, message });
+                WebIDL::reject_promise(*job->job_promise, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, message });
             else
                 WebIDL::reject_promise(*job->job_promise, Error::create(message));
         }));
@@ -709,7 +709,7 @@ static void reject_job_promise(GC::Ref<Job> job, Utf16String message)
         HTML::queue_a_task(HTML::Task::Source::DOMManipulation, client.responsible_event_loop(), nullptr, GC::create_function(GC::Heap::the(), GC::captures(client, equivalent_job, message), [](auto& client, auto& equivalent_job, auto& message) {
             HTML::TemporaryExecutionContext const context(client, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
             if constexpr (IsSame<Error, WebIDL::SimpleException>)
-                WebIDL::reject_promise(client, *equivalent_job->job_promise, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, message });
+                WebIDL::reject_promise(*equivalent_job->job_promise, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, message });
             else
                 WebIDL::reject_promise(*equivalent_job->job_promise, Error::create(message));
         }));
