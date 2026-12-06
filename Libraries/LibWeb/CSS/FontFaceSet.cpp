@@ -195,7 +195,7 @@ void web_css_font_face_did_join_set(void* font_face, void* raw_set)
     auto& set = set_from_abi(raw_set);
     state.add_to_set(set);
     if (state.should_be_registered_with_font_computer()) {
-        if (auto font_computer = font_computer_for_font_source(set.relevant_settings_object().global_object()); font_computer.has_value())
+        if (auto font_computer = font_computer_for_font_source(set.relevant_settings_object()); font_computer.has_value())
             font_computer->register_font_face(state);
     }
 }
@@ -205,7 +205,7 @@ void web_css_font_face_did_leave_set(void* font_face, void* raw_set)
     auto& state = state_from_abi(font_face);
     auto& set = set_from_abi(raw_set);
     if (state.should_be_registered_with_font_computer()) {
-        if (auto font_computer = font_computer_for_font_source(set.relevant_settings_object().global_object()); font_computer.has_value())
+        if (auto font_computer = font_computer_for_font_source(set.relevant_settings_object()); font_computer.has_value())
             font_computer->unregister_font_face(state);
     }
     state.remove_from_set(set);

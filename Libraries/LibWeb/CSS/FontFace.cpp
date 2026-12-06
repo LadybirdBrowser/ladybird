@@ -509,7 +509,7 @@ void FontFaceState::reject_status_promise(WebIDL::Exception reason)
 Optional<FontComputer&> FontFaceState::font_computer() const
 {
     for (auto& font_face_set : m_containing_sets) {
-        if (auto font_computer = font_computer_for_font_source(font_face_set->relevant_settings_object().global_object()); font_computer.has_value())
+        if (auto font_computer = font_computer_for_font_source(font_face_set->relevant_settings_object()); font_computer.has_value())
             return font_computer;
     }
     return {};
@@ -903,7 +903,7 @@ void FontFaceState::load_for_style()
         }));
     });
 
-    if (auto font_computer = font_computer_for_font_source(m_environment->global_object()); font_computer.has_value()) {
+    if (auto font_computer = font_computer_for_font_source(*m_environment); font_computer.has_value()) {
         if (auto loader = font_computer->load_font_face(m_urls, m_source_style_sheet, move(on_load))) {
             m_font_loader = loader;
             loader->start_loading_next_source();

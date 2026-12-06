@@ -26,6 +26,7 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/Fetch/Response.h>
+#include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
@@ -835,8 +836,9 @@ void FontComputer::unload_fonts_from_sheet(StyleSheetState& sheet)
     });
 }
 
-Optional<FontComputer&> font_computer_for_font_source(JS::Object& global)
+Optional<FontComputer&> font_computer_for_font_source(HTML::EnvironmentSettingsObject& settings_object)
 {
+    auto& global = settings_object.global_object();
     if (auto* window = HTML::window_from_global_object(global))
         return window->associated_document().font_computer();
     if (auto* worker_global_scope = Bindings::worker_global_scope_from_global_object(global))
