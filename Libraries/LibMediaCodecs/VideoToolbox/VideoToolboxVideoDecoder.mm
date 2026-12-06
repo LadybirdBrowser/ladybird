@@ -931,7 +931,10 @@ void VideoToolboxVideoDecoder::signal_end_of_stream()
 {
     if (m_session != nullptr)
         VTDecompressionSessionWaitForAsynchronousFrames(m_session->session);
+
+    MutexLocker locker { m_output_mutex };
     m_reached_end_of_stream = true;
+    retire_frames_without_pictures_while_locked();
 }
 
 bool VideoToolboxVideoDecoder::may_pull_frame_from_reorder_queue_while_locked() const

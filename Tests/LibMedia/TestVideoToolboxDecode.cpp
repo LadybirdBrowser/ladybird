@@ -653,6 +653,21 @@ TEST_CASE(frames_decoded_after_a_flush_keep_the_alpha_type_of_the_configuration)
     EXPECT(frame->alpha_type() == Gfx::AlphaType::Premultiplied);
 }
 
+TEST_CASE(a_stream_that_ends_with_frames_decoded_only_for_reference_has_nothing_left_to_take)
+{
+    // The stream reorders its frames, so the frame is still held back for those that could precede it when the end comes.
+    auto decoding = open_decoding("./avc.mp4"sv, Media::CodecID::H264);
+
+    auto first_sample = MUST(decoding.demuxer->get_next_sample_for_track(decoding.track));
+    auto receive_result = decoding.decoder->receive_coded_data(first_sample, Media::DecodeIntent::Reference);
+    if (receive_result.is_error()) {
+        EXPECT(decoding_is_unavailable(receive_result.error()));
+        return;
+    }
+    decoding.decoder->signal_end_of_stream();
+    EXPECT(!decoding.decoder->has_any_decode_in_progress());
+}
+
 TEST_CASE(what_a_frame_decoded_only_for_reference_says_of_alpha_holds_for_the_frames_after_it)
 {
     auto decoding = open_decoding("./hevc_alpha_ramp_premultiplied.mp4"sv, Media::CodecID::H265);
