@@ -2083,7 +2083,8 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
 
         // 3. Let navigationAPIStateForFiring be navigationAPIState if navigationAPIState is not null;
         //    otherwise, StructuredSerializeForStorage(undefined).
-        auto navigation_api_state_for_firing = navigation_api_state.value_or(MUST(structured_serialize_for_storage(JS::js_undefined())));
+        // NB: StructuredSerializeForStorage(undefined) is the record of undefined, which needs no VM.
+        auto navigation_api_state_for_firing = navigation_api_state.value_or(storage_serialization_record_for_undefined());
 
         // 4. Let continue be the result of firing a push/replace/reload navigate event at navigation
         //    with navigationType set to historyHandling, isSameDocument set to false, userInvolvement set to userInvolvement,

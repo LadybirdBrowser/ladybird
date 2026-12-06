@@ -64,7 +64,6 @@ IPCSerializationRecord create_ipc_serialization_record(ReadonlyBytes data, Vecto
 WEB_API WebIDL::ExceptionOr<IPCSerializationRecord> structured_serialize(JS::Value);
 WEB_API WebIDL::ExceptionOr<IPCSerializationRecord> structured_serialize(JS::Value, AllowSharedArrayBuffers);
 WEB_API WebIDL::ExceptionOr<StorageSerializationRecord> structured_serialize_for_storage(JS::Value);
-WEB_API StorageSerializationRecord structured_serialize_undefined_or_null_for_storage(JS::Value);
 
 WEB_API WebIDL::ExceptionOr<JS::Value> structured_deserialize(IPCSerializationRecord const&, JS::Realm&);
 WEB_API WebIDL::ExceptionOr<JS::Value> structured_deserialize(StorageSerializationRecord const&, JS::Realm&);
