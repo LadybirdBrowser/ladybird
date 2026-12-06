@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/fieldset-legend-align-positions-the-legend-ref.html">
+<style>
+    fieldset { width: 300px; margin: 8px; border: 2px solid gray; }
+</style>
+<fieldset><legend align="center">center</legend>x</fieldset>
+<fieldset><legend align="right">right</legend>x</fieldset>
+<fieldset dir="rtl"><legend align="left">left</legend>x</fieldset>
+<fieldset dir="rtl"><legend align="right">right</legend>x</fieldset>
+<fieldset style="text-align: center"><legend>text-align center</legend>x</fieldset>
+<fieldset style="text-align: right"><legend>text-align right</legend>x</fieldset>
+<fieldset style="text-align: center"><legend align="left">align beats text-align</legend>x</fieldset>

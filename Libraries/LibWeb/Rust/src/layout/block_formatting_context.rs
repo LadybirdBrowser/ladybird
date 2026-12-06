@@ -4266,33 +4266,58 @@ impl<'pass> BlockFormattingContext<'pass> {
     fn prefixed_block_alignment(&self, node: Node) -> Option<box_alignment::SelfAlignment> {
         use box_alignment::{AxisDirections, OverflowSafety, SelfKeyword};
 
-        let container = self.style(self.containing_block(node));
+        let containing_block = self.containing_block(node);
+        let container = self.style(containing_block);
         let style = self.style(node);
+        let directions = || AxisDirections {
+            self_start_is_low: geometry::start_is_low_side_in_frame(
+                self.run.pass.frame,
+                style.writing_mode(),
+                style.direction(),
+                true,
+            ),
+            ..AxisDirections::of(container.direction() != direction::RTL, Some(true))
+        };
+        let margins_are_auto = style.margin_left().is_auto() || style.margin_right().is_auto();
+
+        // https://html.spec.whatwg.org/multipage/rendering.html#the-fieldset-and-legend-elements
+        // The element is expected to be positioned in the inline direction as is normal for blocks (e.g., taking into
+        // account margins and the 'justify-self' property).
+        if !margins_are_auto && self.facts(containing_block).rendered_legend() == node {
+            let (keyword, safety) = SelfKeyword::justify_self_of(*style, Some(*container));
+            if !matches!(
+                keyword,
+                SelfKeyword::Normal | SelfKeyword::Stretch | SelfKeyword::Baseline
+            ) {
+                return Some(keyword.resolve(safety, directions()));
+            }
+            // AD-HOC: A legend without a justify-self of its own aligns by its text-align, which it inherits from its
+            //         fieldset, as pages expect.
+            let legend_keyword = match style.text_align() {
+                text_align::LEFT => Some(SelfKeyword::Left),
+                text_align::CENTER => Some(SelfKeyword::Center),
+                text_align::RIGHT => Some(SelfKeyword::Right),
+                _ => None,
+            };
+            if let Some(legend_keyword) = legend_keyword {
+                return Some(legend_keyword.resolve(OverflowSafety::Safe, directions()));
+            }
+        }
+
         let legacy_keyword = match container.text_align() {
             text_align::_WEBKIT_LEFT => Some(SelfKeyword::Left),
             text_align::_WEBKIT_CENTER => Some(SelfKeyword::Center),
             text_align::_WEBKIT_RIGHT => Some(SelfKeyword::Right),
             _ => None,
         };
-        legacy_keyword
-            .filter(|_| !style.margin_left().is_auto() && !style.margin_right().is_auto())
-            .map(|legacy| {
-                let directions = AxisDirections {
-                    self_start_is_low: geometry::start_is_low_side_in_frame(
-                        self.run.pass.frame,
-                        style.writing_mode(),
-                        style.direction(),
-                        true,
-                    ),
-                    ..AxisDirections::of(container.direction() != direction::RTL, Some(true))
-                };
-                let (keyword, safety) = SelfKeyword::justify_self_of(*style, Some(*container));
-                if keyword == SelfKeyword::Normal {
-                    legacy.resolve(OverflowSafety::Safe, directions)
-                } else {
-                    keyword.resolve(safety, directions)
-                }
-            })
+        legacy_keyword.filter(|_| !margins_are_auto).map(|legacy| {
+            let (keyword, safety) = SelfKeyword::justify_self_of(*style, Some(*container));
+            if keyword == SelfKeyword::Normal {
+                legacy.resolve(OverflowSafety::Safe, directions())
+            } else {
+                keyword.resolve(safety, directions())
+            }
+        })
     }
 
     fn compute_normal_flow_inline_offset(
