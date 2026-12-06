@@ -1,58 +1,50 @@
-$f1539ed0 named-class-expression-no-lhs-name-leak.js:1:1
+$94fb37ec named-class-expression-no-lhs-name-leak.js:1:1
   Registers: 14
-  Blocks:    12
+  Blocks:    10
   Constants:
     [0] = Undefined
-    [1] = Bool(false)
 
 block0:
   [   0] Enter
   [   1] GetLexicalEnvironment dst:reg4
   [   3] Mov dst:reg5, src:Undefined
   [   6] NewArray dst:reg6
-  [   9] Mov dst:reg7, src:Bool(false)
-  [   c] GetIterator dst_iterator_object:reg8, dst_iterator_next:reg9, dst_iterator_done:reg10, iterable:reg6, fast_array_mode_allowed:true
-  [  15] IteratorNextUnpack dst_value:reg11, dst_done:reg7, iterator_object:reg8, iterator_next:reg9, iterator_done:reg10
+  [   9] GetIterator dst_iterator_object:reg7, dst_iterator_next:reg8, dst_iterator_done:reg9, iterable:reg6, fast_array_mode_allowed:true
+  [  12] IteratorNextUnpack dst_value:reg11, dst_done:reg10, iterator_object:reg7, iterator_next:reg8, iterator_done:reg9
 
 block1:
-  [  1b] JumpFalse condition:reg7, target:block3
+  [  18] JumpUndefined condition:reg11, true_target:block2, false_target:block3
 
 block2:
-  [  21] Mov dst:reg11, src:Undefined
+  [  22] CreateLexicalEnvironment dst:reg13, parent:reg4, capacity:1, is_catch_environment:false
+  [  2e] CreateVariable `Foo`, is_immutable:true, is_global:false, is_strict:true
+  [  35] SetLexicalEnvironment environment:reg4
+  [  37] NewClass dst:reg12, class_environment:reg13, class_blueprint_index:0, element_keys_are_in_array:false
+  [  45] Mov dst:reg11, src:reg12
 
 block3:
-  [  24] JumpUndefined condition:reg11, true_target:block4, false_target:block5
+  [  48] SetGlobal `C`, src:reg11
 
 block4:
-  [  2e] CreateLexicalEnvironment dst:reg13, parent:reg4, capacity:1, is_catch_environment:false
-  [  3a] CreateVariable `Foo`, is_immutable:true, is_global:false, is_strict:true
-  [  41] SetLexicalEnvironment environment:reg4
-  [  43] NewClass dst:reg12, class_environment:reg13, class_blueprint_index:0, element_keys_are_in_array:false
-  [  51] Mov dst:reg11, src:reg12
+  [  4e] JumpTrue condition:reg9, target:block9
 
 block5:
-  [  54] SetGlobal `C`, src:reg11
+  [  54] IteratorClose iterator_object:reg7, iterator_next:reg8, iterator_done:reg9, completion_value:Undefined
+  [  5c] Jump target:block9
 
 block6:
-  [  5a] JumpTrue condition:reg10, target:block11
+  [  61] Catch value_feedback:0, dst:reg11
+  [  65] SetLexicalEnvironment environment:reg4
+  [  67] JumpTrue condition:reg9, target:block8
 
 block7:
-  [  60] IteratorClose iterator_object:reg8, iterator_next:reg9, iterator_done:reg10, completion_value:Undefined
-  [  68] Jump target:block11
+  [  6d] IteratorClose iterator_object:reg7, iterator_next:reg8, iterator_done:reg9, completion_value:reg11
 
 block8:
-  [  6d] Catch value_feedback:0, dst:reg11
-  [  71] SetLexicalEnvironment environment:reg4
-  [  73] JumpTrue condition:reg10, target:block10
+  [  75] Throw src:reg11
 
 block9:
-  [  79] IteratorClose iterator_object:reg8, iterator_next:reg9, iterator_done:reg10, completion_value:reg11
-
-block10:
-  [  81] Throw src:reg11
-
-block11:
-  [  83] End value:reg5
+  [  77] End value:reg5
 
 Exception handlers:
-  [  1b ..   5a] => handler block8
+  [  18 ..   4e] => handler block6

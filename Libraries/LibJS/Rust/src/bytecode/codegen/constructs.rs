@@ -1884,12 +1884,10 @@ impl Generator<'_> {
     ) -> Result<(), OutOfStack> {
         let tree = self.tree;
         let held = self.hold_registers();
-        let is_exhausted = self.held_register();
-        let no = self.context.constants.add_boolean(false);
-        self.emit_mov(is_exhausted, no);
         let object = self.held_register();
         let next = self.held_register();
         let done = self.held_register();
+        let step_done = self.held_register();
         let cache = self.next_property_lookup_cache();
         self.put(op::GetIterator {
             dst_iterator_object: object,
@@ -1926,11 +1924,11 @@ impl Generator<'_> {
             if tree.node_tag(item) == tag::HOLE {
                 let after_step = self.new_label();
                 if index != 0 {
-                    self.jump_if(is_exhausted, after_step);
+                    self.jump_if(done, after_step);
                 }
                 self.set_handler(outer_handler);
                 self.put(op::IteratorStep {
-                    dst_done: is_exhausted,
+                    dst_done: step_done,
                     iterator_object: object,
                     iterator_next: next,
                     iterator_done: done,
@@ -1947,7 +1945,7 @@ impl Generator<'_> {
                 let exhausted = self.new_label();
                 let end = self.new_label();
                 if index != 0 {
-                    self.jump_if(is_exhausted, exhausted);
+                    self.jump_if(done, exhausted);
                 }
                 self.set_handler(outer_handler);
                 self.put(op::IteratorToArray {
@@ -1970,25 +1968,21 @@ impl Generator<'_> {
                 self.bind_target(NodeId(tree.node_a(item)), row, element_value, mode)?;
                 break;
             }
-            let exhausted = self.new_label();
             let have_value = self.new_label();
             if index != 0 {
-                self.jump_if(is_exhausted, exhausted);
+                let undefined = self.context.constants.add_undefined();
+                self.emit_mov(element_value, undefined);
+                self.jump_if(done, have_value);
             }
             self.set_handler(outer_handler);
             self.put(op::IteratorNextUnpack {
                 dst_value: element_value,
-                dst_done: is_exhausted,
+                dst_done: step_done,
                 iterator_object: object,
                 iterator_next: next,
                 iterator_done: done,
             });
             self.set_handler(Some(close_handler));
-            self.jump_unless(is_exhausted, have_value);
-            self.bind_label(exhausted);
-            let undefined = self.context.constants.add_undefined();
-            self.emit_mov(element_value, undefined);
-            self.reference_label(have_value);
             self.bind_label(have_value);
             self.bind_pattern_element(item, row, element_value, mode)?;
             self.release_temporaries_from(first_temporary);
