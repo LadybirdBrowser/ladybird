@@ -41,7 +41,10 @@ pub struct QualifiedNameImpl {
     reference_count: UnsafeCell<u32>,
     /// The index of the bit of the subtree name filters for the local name, as DOM::Element's name_filter_bit() works
     /// it out.
-    local_name_filter_bit_index: u32,
+    local_name_filter_bit_index: u8,
+    _padding: u8,
+    /// The LOCAL_NAME_* facts of the name, which the steps that act on an attribute by its name read.
+    local_name_facts: u16,
     local_name: FlyStringField,
     lowercased_local_name: FlyStringField,
     prefix: OptionalFlyStringField,
@@ -53,12 +56,90 @@ pub struct QualifiedNameImpl {
 const _: () = assert!(size_of::<QualifiedNameImpl>() == 56 && align_of::<QualifiedNameImpl>() == 8);
 const _: () = assert!(offset_of!(QualifiedNameImpl, reference_count) == 0);
 const _: () = assert!(offset_of!(QualifiedNameImpl, local_name_filter_bit_index) == 4);
+const _: () = assert!(offset_of!(QualifiedNameImpl, local_name_facts) == 6);
 const _: () = assert!(offset_of!(QualifiedNameImpl, local_name) == 8);
 const _: () = assert!(offset_of!(QualifiedNameImpl, lowercased_local_name) == 16);
 const _: () = assert!(offset_of!(QualifiedNameImpl, prefix) == 24);
 const _: () = assert!(offset_of!(QualifiedNameImpl, namespace) == 32);
 const _: () = assert!(offset_of!(QualifiedNameImpl, as_string) == 40);
 const _: () = assert!(offset_of!(QualifiedNameImpl, ascii_uppercased_as_string) == 48);
+
+/// The attribute types of the collections whose filters read an attribute without a namespace, as a mask of the bits
+/// of the HTMLCollection::AttributeInvalidationType values but None, less one.
+pub(super) const LOCAL_NAME_COLLECTION_ATTRIBUTE_TYPES: u16 = 0b1_1111;
+/// The name is that of the slot attribute, or of the name attribute, without a namespace.
+pub(super) const LOCAL_NAME_IS_SLOT: u16 = 1 << 5;
+pub(super) const LOCAL_NAME_IS_NAME: u16 = 1 << 6;
+/// The name is that of the id attribute, or of the class attribute, without a namespace.
+pub(super) const LOCAL_NAME_IS_ID: u16 = 1 << 7;
+pub(super) const LOCAL_NAME_IS_CLASS: u16 = 1 << 8;
+/// The name is that of the checked or the value attribute, without a namespace.
+pub(super) const LOCAL_NAME_IS_CHECKED_OR_VALUE: u16 = 1 << 9;
+/// The attribute change steps of every element act on each change to an attribute with the name, which has no
+/// namespace.
+pub(super) const LOCAL_NAME_HAS_BASE_STEPS: u16 = 1 << 10;
+/// The attribute change steps of every element act on a change to the value of an attribute with the name, which has
+/// no namespace.
+pub(super) const LOCAL_NAME_HAS_BASE_STEPS_FOR_NEW_VALUE: u16 = 1 << 11;
+/// The attribute change steps of every HTML element act on each change to an attribute with the name, which has no
+/// namespace.
+pub(super) const LOCAL_NAME_HAS_HTML_ELEMENT_STEPS: u16 = 1 << 12;
+/// The insertion steps of an HTML element read an attribute with the local name as the element connects: the style
+/// attribute, whose declarations await their Content Security Policy check, the name attribute, which the document
+/// registers, the dir attribute, which can give the element auto directionality, and the nonce and autofocus
+/// attributes.
+pub(super) const LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT: u16 = 1 << 13;
+
+/// The LOCAL_NAME_* facts of a name whose local name is `local_name`, in a namespace where `has_namespace` says so.
+fn local_name_facts_of(local_name: Utf16StringUnits<'_>, has_namespace: bool) -> u16 {
+    // NB: No step acts on a name that is not ASCII.
+    let Utf16StringUnits::Ascii(ascii) = local_name else {
+        return 0;
+    };
+    let read_by_connecting_element = match ascii {
+        b"style" | b"name" | b"dir" | b"nonce" | b"autofocus" => LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT,
+        _ => 0,
+    };
+    if has_namespace {
+        return read_by_connecting_element;
+    }
+    let collection_and_slot_facts = match ascii {
+        b"class" => (1 << 0) | LOCAL_NAME_IS_CLASS,
+        b"name" => (1 << 1) | (1 << 2) | LOCAL_NAME_IS_NAME,
+        b"id" => (1 << 2) | LOCAL_NAME_IS_ID,
+        b"href" => 1 << 3,
+        b"type" => 1 << 4,
+        b"slot" => LOCAL_NAME_IS_SLOT,
+        b"checked" | b"value" => LOCAL_NAME_IS_CHECKED_OR_VALUE,
+        _ => 0,
+    };
+    let step_facts = match ascii {
+        // The names DOM::Element::attribute_changed() acts on.
+        b"blocking" | b"name" | b"class" | b"style" | b"dir" | b"lang" | b"part" | b"exportparts" => {
+            LOCAL_NAME_HAS_BASE_STEPS
+        }
+        // The ARIA attributes that reflect elements, whose explicitly set attr-elements their changes reset.
+        b"aria-activedescendant"
+        | b"aria-controls"
+        | b"aria-describedby"
+        | b"aria-details"
+        | b"aria-errormessage"
+        | b"aria-flowto"
+        | b"aria-labelledby"
+        | b"aria-owns" => LOCAL_NAME_HAS_BASE_STEPS,
+        // NB: The steps for an element's id do nothing where the value stays the same.
+        // The names DOM::Element::run_attribute_change_steps() acts on: the spell checking state, and table spans.
+        b"id" | b"spellcheck" | b"readonly" | b"disabled" | b"type" | b"contenteditable" | b"colspan" | b"rowspan"
+        | b"span" => LOCAL_NAME_HAS_BASE_STEPS_FOR_NEW_VALUE,
+        // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#nonce-attributes
+        b"nonce" => LOCAL_NAME_HAS_BASE_STEPS,
+        // The names HTML::HTMLElement::attribute_changed() acts on, and its event handler content attributes.
+        b"inert" | b"popover" => LOCAL_NAME_HAS_HTML_ELEMENT_STEPS,
+        _ if ascii.starts_with(b"on") => LOCAL_NAME_HAS_HTML_ELEMENT_STEPS,
+        _ => 0,
+    };
+    read_by_connecting_element | collection_and_slot_facts | step_facts
+}
 
 impl QualifiedNameImpl {
     /// https://dom.spec.whatwg.org/#concept-attribute-local-name
@@ -71,6 +152,12 @@ impl QualifiedNameImpl {
     #[inline(always)]
     pub fn local_name_filter_bit(&self) -> u64 {
         1 << self.local_name_filter_bit_index
+    }
+
+    /// The LOCAL_NAME_* facts of the name.
+    #[inline(always)]
+    pub fn local_name_facts(&self) -> u16 {
+        self.local_name_facts
     }
 
     /// The namespace, or none for the null namespace.
@@ -315,11 +402,16 @@ unsafe fn make(main_thread: &mut MainThread<'_>, key: Key) -> NonNull<QualifiedN
     // OPTIMIZATION: Each attribute that an element gets adds the bit for its local name to the subtree name filters,
     //               so the bit is worked out once, as the name is made.
     // SAFETY: The local name is live.
-    let local_name_filter_bit_index = unsafe { string_hash(local_name.raw_identity()) } % 64;
+    let local_name_filter_bit_index = (unsafe { string_hash(local_name.raw_identity()) } % 64) as u8;
+    // OPTIMIZATION: The steps that act on an attribute by its name run for every attribute an element gets, so what
+    //               they need to know of the name is worked out once, as the name is made.
+    let local_name_facts = local_name_facts_of(local_name.as_units(), namespace.is_some());
 
     let parts = Box::new(QualifiedNameImpl {
         reference_count: UnsafeCell::new(1),
         local_name_filter_bit_index,
+        _padding: 0,
+        local_name_facts,
         local_name: FlyStringField::from_owned(local_name),
         lowercased_local_name: FlyStringField::from_owned(lowercased_local_name),
         prefix: OptionalFlyStringField::from_owned(prefix),
