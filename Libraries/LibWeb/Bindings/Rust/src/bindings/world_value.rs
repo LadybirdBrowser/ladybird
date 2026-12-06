@@ -39,7 +39,7 @@ fn wrapper_of_rust_interface_object_in_realm(_: &CallContext, _: Gc<Object>) -> 
 }
 
 /// Whether script of the realm is of another wrapper world than the realm of a stored value.
-fn is_of_another_world(vm: &Vm, realm: Gc<Realm>, value_realm: Gc<Realm>) -> bool {
+pub(crate) fn is_of_another_world(vm: &Vm, realm: Gc<Realm>, value_realm: Gc<Realm>) -> bool {
     if value_realm == realm {
         return false;
     }
