@@ -14,9 +14,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::{Utf16String, Utf16StringUnits};
-use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, Gc, JSObject, MarkedVec, Object, Trace, Value, Vm, object_from_abi,
-};
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, MarkedVec, Object, Trace, Value, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
 
 use crate::bindings::callback::CallbackFunction;
@@ -24,6 +22,7 @@ use crate::bindings::conversions::{ByteString, UsvString};
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::dom_node::{hook_exception, wrap_wrappable};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::promise::{pending_steps, run_pending_steps};
@@ -191,7 +190,7 @@ unsafe extern "C" {
         is_window: bool,
         handle: u32,
     ) -> bool;
-    fn web_html_global_scope_relevant_global_object(global_scope: *mut c_void, is_window: bool) -> *mut JSObject;
+    fn web_html_global_scope_relevant_settings_object(global_scope: *mut c_void, is_window: bool) -> *mut c_void;
     fn web_html_global_scope_btoa(
         exception: *mut HookException,
         global_scope: *mut c_void,
@@ -329,8 +328,11 @@ pub(crate) fn cross_origin_isolated(this: &DomEventTarget, _: &mut CallContext) 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#dom-reporterror
 pub(crate) fn report_error(this: &DomEventTarget, cx: &mut CallContext, e: Value) -> WebIdlResult<()> {
     let (global_scope, is_window) = window_or_worker(this);
-    // SAFETY: The global scope is live, and LibWeb returns its live relevant global object.
-    let global = unsafe { object_from_abi(web_html_global_scope_relevant_global_object(global_scope, is_window)) };
+    // SAFETY: The global scope is live, and LibWeb returns its live relevant settings object.
+    let global = unsafe {
+        CppEnvironmentSettingsObject::from_raw(web_html_global_scope_relevant_settings_object(global_scope, is_window))
+    }
+    .global_object();
     // The reportError(e) method steps are to report an exception e for this.
     report_an_exception(cx.vm(), global, e, None, OmitError::No, None);
     Ok(())
@@ -463,13 +465,14 @@ pub unsafe extern "C" fn web_html_invoke_timer_handler(
     // 2. Let thisArg be global if that is a WorkerGlobalScope object; otherwise let thisArg be the WindowProxy that
     //    corresponds to global.
     // NB: That is the this value of the global environment of the relevant realm of global.
-    // SAFETY: Guaranteed by the caller, and LibWeb returns the live relevant global object.
+    // SAFETY: Guaranteed by the caller, and LibWeb returns the live relevant settings object.
     let global = unsafe {
-        object_from_abi(web_html_global_scope_relevant_global_object(
+        CppEnvironmentSettingsObject::from_raw(web_html_global_scope_relevant_settings_object(
             global_scope.as_ptr(),
             is_window,
         ))
-    };
+    }
+    .global_object();
     let this_value = global.shape().realm().global_environment().global_this_value();
 
     let arguments = NonNull::new(arguments).map(|arguments| {
