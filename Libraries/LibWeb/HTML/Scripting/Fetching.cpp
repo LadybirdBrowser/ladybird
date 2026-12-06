@@ -592,8 +592,6 @@ Utf16String resolve_a_module_integrity_metadata(URL::URL const& url, Environment
 // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-script
 void fetch_classic_script(URL::URL const& url, EnvironmentSettingsObject& settings_object, ScriptFetchOptions options, CORSSettingAttribute cors_setting, Utf16String character_encoding, OnFetchScriptComplete on_complete)
 {
-    auto& realm = settings_object.realm();
-
     // 1. Let request be the result of creating a potential-CORS request given url, "script", and CORS setting.
     auto request = create_potential_CORS_request(url, Fetch::Infrastructure::Request::Destination::Script, cors_setting);
 
@@ -672,13 +670,12 @@ void fetch_classic_script(URL::URL const& url, EnvironmentSettingsObject& settin
             }));
     });
 
-    Fetch::Fetching::fetch(realm, request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
+    Fetch::Fetching::fetch(settings_object, request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-worker-script
 WebIDL::ExceptionOr<void> fetch_classic_worker_script(URL::URL const& url, FetchClient const& fetch_client, Fetch::Infrastructure::Request::Destination destination, EnvironmentSettingsObject& settings_object, PerformTheFetchHook perform_fetch, OnFetchScriptComplete on_complete)
 {
-    auto& realm = settings_object.realm();
     // 1. Let request be a new request whose URL is url, client is fetchClient, destination is destination, initiator type is "other",
     //    mode is "same-origin", credentials mode is "same-origin", parser metadata is "not-parser-inserted",
     //    and whose use-URL-credentials flag is set.
@@ -743,7 +740,7 @@ WebIDL::ExceptionOr<void> fetch_classic_worker_script(URL::URL const& url, Fetch
     else {
         Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::ConsumeForCallback };
         fetch_algorithms_input.process_response_consume_body = process_response_consume_body;
-        Fetch::Fetching::fetch(realm, request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
+        Fetch::Fetching::fetch(settings_object, request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
     }
     return {};
 }
@@ -760,8 +757,6 @@ struct ImportedScriptResponseHolder : RefCounted<ImportedScriptResponseHolder> {
 // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-worker-imported-script
 WebIDL::ExceptionOr<GC::Ref<ClassicScript>> fetch_a_classic_worker_imported_script(URL::URL const& url, HTML::EnvironmentSettingsObject& settings_object, PerformTheFetchHook perform_fetch)
 {
-    auto& realm = settings_object.realm();
-
     // 1. Let response be null.
     // 2. Let bodyBytes be null.
     auto holder = make_ref_counted<ImportedScriptResponseHolder>();
@@ -793,7 +788,7 @@ WebIDL::ExceptionOr<GC::Ref<ClassicScript>> fetch_a_classic_worker_imported_scri
     else {
         Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::SyncAccumulate };
         fetch_algorithms_input.process_response_consume_body = process_response_consume_body;
-        Fetch::Fetching::fetch(realm, request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)), Fetch::Fetching::UseParallelQueue::Yes);
+        Fetch::Fetching::fetch(settings_object, request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)), Fetch::Fetching::UseParallelQueue::Yes);
     }
 
     // 5. Pause until response is not null.
@@ -919,8 +914,6 @@ void fetch_single_module_script(URL::URL const& url,
     PerformTheFetchHook perform_fetch,
     OnFetchScriptComplete on_complete)
 {
-    auto& realm = settings_object.realm();
-
     // 1. Let moduleType be "javascript-or-wasm".
     Utf16String module_type = "javascript-or-wasm"_utf16;
 
@@ -1083,7 +1076,7 @@ void fetch_single_module_script(URL::URL const& url,
     } else {
         Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::ConsumeForCallback };
         fetch_algorithms_input.process_response_consume_body = process_response_consume_body;
-        Fetch::Fetching::fetch(realm, request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
+        Fetch::Fetching::fetch(settings_object, request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
     }
 }
 

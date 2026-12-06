@@ -195,7 +195,7 @@ void issue_speculative_fetch(DOM::Document& document, URL::URL url, Optional<Fet
 
     // The fetch stays alive via ResourceLoader's GC::Root callbacks for the duration of the
     // network request, so we don't need to retain the FetchController.
-    (void)Fetch::Fetching::fetch(document.relevant_settings_object().realm(), request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
+    (void)Fetch::Fetching::fetch(document.relevant_settings_object(), request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
 }
 
 Utf16String utf16_string_from_preload_scanner(RustFfiHtmlUtf16View view)
@@ -249,7 +249,7 @@ void issue_speculative_module_fetch(DOM::Document& document, URL::URL const& url
 
     Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::DrainAndDiscard };
     auto algorithms = Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input));
-    (void)Fetch::Fetching::fetch(settings_object.realm(), request, algorithms);
+    (void)Fetch::Fetching::fetch(settings_object, request, algorithms);
 }
 
 // https://html.spec.whatwg.org/multipage/links.html#link-type-modulepreload

@@ -530,7 +530,7 @@ void HTMLLinkElement::default_fetch_and_process_linked_resource(u64 fetch_genera
         self.process_linked_resource(success, response, origin_clean, successful_body_bytes);
     });
 
-    m_fetch_controller = Fetch::Fetching::fetch(HTML::relevant_realm(*this), *request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
+    m_fetch_controller = Fetch::Fetching::fetch(HTML::relevant_settings_object(*this), *request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
 
     // AD-HOC: A stopped fetch, such as one of a document that was stopped, never processes its response. Stop blocking
     //         scripts, rendering and the load event on it then, as if the user agent had given up on loading it.
@@ -763,7 +763,7 @@ void HTMLLinkElement::fetch_and_process_linked_prefetch_resource()
     // 7. The user agent should fetch request, with processResponseConsumeBody set to processPrefetchResponse. User
     //    agents may delay the fetching of request to prioritize other requests that are necessary for the current
     //    document.
-    m_fetch_controller = Fetch::Fetching::fetch(HTML::relevant_realm(*this), *request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
+    m_fetch_controller = Fetch::Fetching::fetch(HTML::relevant_settings_object(*this), *request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
 }
 
 // https://html.spec.whatwg.org/multipage/semantics.html#linked-resource-fetch-setup-steps
@@ -921,7 +921,6 @@ static bool type_matches_destination(Utf16View type, Optional<Fetch::Infrastruct
 // https://html.spec.whatwg.org/multipage/links.html#preload
 void HTMLLinkElement::preload(LinkProcessingOptions& options, GC::Ptr<GC::Function<void(Fetch::Infrastructure::Response&)>> process_response)
 {
-    auto& realm = options.environment->realm();
     // 1. If options's type doesn't match options's destination, then return.
     if (!type_matches_destination(options.type, options.destination))
         return;
@@ -1015,7 +1014,7 @@ void HTMLLinkElement::preload(LinkProcessingOptions& options, GC::Ptr<GC::Functi
             process_response->function()(response);
     });
 
-    auto controller = Fetch::Fetching::fetch(realm, *request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
+    auto controller = Fetch::Fetching::fetch(*options.environment, *request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
     controller_holder->set_controller(controller);
     entry->controller = controller;
 
@@ -1595,7 +1594,6 @@ void HTMLLinkElement::load_fallback_favicon_if_needed(GC::Ref<DOM::Document> doc
     if (document->page().client().is_headless())
         return;
 
-    auto& realm = document->relevant_settings_object().realm();
     // In the absence of a link with the icon keyword, for Document objects whose URL's scheme is an HTTP(S) scheme,
     // user agents may instead run these steps in parallel:
     if (document->has_active_favicon())
@@ -1659,7 +1657,7 @@ void HTMLLinkElement::load_fallback_favicon_if_needed(GC::Ref<DOM::Document> doc
             body->fully_read(document->relevant_settings_object(), process_body, process_body_error, GC::Ref { document->relevant_settings_object() });
     });
 
-    Fetch::Fetching::fetch(realm, request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
+    Fetch::Fetching::fetch(document->relevant_settings_object(), request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
 }
 
 bool HTMLLinkElement::should_fetch_and_process_resource_type() const

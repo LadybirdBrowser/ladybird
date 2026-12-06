@@ -55,7 +55,7 @@ GC::Ref<FetchController> FetchController::create(FetchControllerRegistry& regist
 void FetchController::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    visitor.visit(m_realm);
+    visitor.visit(m_settings_object);
     visitor.visit(m_report_timing_steps);
     if (m_awaited_end_of_body.has_value())
         visitor.visit(m_awaited_end_of_body->steps);

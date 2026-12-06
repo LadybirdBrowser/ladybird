@@ -204,7 +204,7 @@ static NonnullRefPtr<AlgorithmCalls> deliver_to_a_fetch(FetchHarness const& harn
     auto algorithms = FetchAlgorithms::create(algorithms_recording_their_calls(heap, record));
     auto timing_info = Web::Fetch::Infrastructure::FetchTimingInfo::create();
     auto fetch_params = controller->create_fetch_params(move(request), algorithms, move(timing_info), Web::current_loader_config());
-    controller->set_realm(*harness.realm);
+    controller->set_settings_object(Web::HTML::principal_realm_settings_object(*harness.realm));
     controller->set_task_destination(GC::Ref { Web::HTML::principal_realm_settings_object(*harness.realm) });
     Web::Fetch::Engine::FetchId fetch_id { 1 };
     controller->set_started_fetch(fetch_id, *agent.fetch_executor);
@@ -921,7 +921,7 @@ public:
             settled->steps.append(error.has_value() ? ByteString { *error } : ByteString { "completed"sv });
         });
         Requests::RequestTransferLeaseKey transfer_lease { .source_client_id = 2, .source_request_id = 3 };
-        auto body = Web::Fetch::Fetching::adopt_navigation_response_body(*harness.realm, *response, {}, transfer_lease, nullptr, on_network_settled, nullptr);
+        auto body = Web::Fetch::Fetching::adopt_navigation_response_body(Web::HTML::principal_realm_settings_object(*harness.realm), *response, {}, transfer_lease, nullptr, on_network_settled, nullptr);
         VERIFY(body);
         m_body = GC::make_root(*body);
     }

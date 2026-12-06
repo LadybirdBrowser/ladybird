@@ -82,7 +82,7 @@ static ErrorOr<GC::Ref<Fetch::Infrastructure::ResponseView>> create_navigation_r
         auto network_response = descriptor.webdriver_bidi_network_response.is_object() ? Optional<JsonObject>(descriptor.webdriver_bidi_network_response.as_object()) : Optional<JsonObject> {};
         auto on_network_settled = network_navigation_response_observer(navigable, response, timing_info, move(network_response));
         auto report_network_activity = devtools_navigation_response_reporter(navigable, handle.devtools_request_id);
-        auto body_view = Fetch::Fetching::adopt_navigation_response_body(settings_object.realm(), response, handle.request_server_top_level_site, transfer_lease, timing_info, on_network_settled, report_network_activity);
+        auto body_view = Fetch::Fetching::adopt_navigation_response_body(settings_object, response, handle.request_server_top_level_site, transfer_lease, timing_info, on_network_settled, report_network_activity);
         if (!body_view) {
             on_network_settled->function()("Unable to adopt transferred navigation response body"sv);
             if (report_network_activity)

@@ -37,7 +37,11 @@ unsafe extern "C" {
         url: *const RustUrl,
         use_credentials: bool,
     ) -> *mut c_void;
-    fn web_html_event_source_fetch(realm: *mut c_void, request: *mut c_void, event_source: *mut c_void) -> *mut c_void;
+    fn web_html_event_source_fetch(
+        settings_object: *mut c_void,
+        request: *mut c_void,
+        event_source: *mut c_void,
+    ) -> *mut c_void;
     fn web_html_event_source_incrementally_read_body(
         settings_object: *mut c_void,
         response: *mut c_void,
@@ -280,10 +284,10 @@ impl EventSource {
     }
 
     fn fetch(this: Ref<Self>, request: &CppRequest) {
-        // SAFETY: The realm, the request and this are live, and LibWeb returns a live fetch controller.
+        // SAFETY: The settings object, the request and this are live, and LibWeb returns a live fetch controller.
         let fetch_controller = unsafe {
             CppFetchController::from_raw(web_html_event_source_fetch(
-                this.realm.as_ptr().cast(),
+                settings_object_of_realm(Vm::of_this_thread(), this.realm).as_ptr(),
                 request.as_ptr(),
                 cell_into_abi(this),
             ))

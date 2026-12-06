@@ -12,6 +12,7 @@ use core::ffi::c_void;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Trace, Value, Vm};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class, vm_of_cell};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{
     InterfaceCell, Ref, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks,
 };
@@ -158,12 +159,12 @@ impl ResponseBodyForwarding {
 /// processResponseEndOfBody: https://fetch.spec.whatwg.org/#fetch-finale, step 8 for a non-null body.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_fetch_response_body_stream_for_consumer(
-    realm: Gc<Realm>,
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     stream: &InterfaceCell,
     process_response_end_of_body: &LentCppCell<cpp_class::Steps>,
 ) -> *mut c_void {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { vm_of_cell(realm.as_ptr().cast()) };
+    let vm = settings_object.vm();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
     let (stream, process_response_end_of_body) = (
         stream.object::<ReadableStream>(),
         CppSteps::from_lent(process_response_end_of_body),

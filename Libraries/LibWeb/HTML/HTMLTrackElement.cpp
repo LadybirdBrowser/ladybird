@@ -141,8 +141,6 @@ void HTMLTrackElement::parent_changed(GC::Ptr<Node> old_parent)
 // https://html.spec.whatwg.org/multipage/media.html#start-the-track-processing-model
 void HTMLTrackElement::fetch_the_track_url(Utf16String const& url, u64 src_generation)
 {
-    auto& realm = HTML::relevant_realm(*this);
-
     // 8. ⌛ If the track element's parent is a media element, then let corsAttributeState be the state of the
     //    parent media element's crossorigin content attribute. Otherwise, let corsAttributeState be No CORS.
     auto cors_attribute_state = CORSSettingAttribute::NoCORS;
@@ -171,7 +169,7 @@ void HTMLTrackElement::fetch_the_track_url(Utf16String const& url, u64 src_gener
 
     // 4. Fetch request.
     m_fetch_algorithms = Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input));
-    m_fetch_controller = Fetch::Fetching::fetch(realm, request, *m_fetch_algorithms);
+    m_fetch_controller = Fetch::Fetching::fetch(HTML::relevant_settings_object(*this), request, *m_fetch_algorithms);
 }
 
 void HTMLTrackElement::abort_the_fetch()

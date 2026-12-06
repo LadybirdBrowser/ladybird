@@ -222,7 +222,7 @@ NotificationIcon* web_notifications_api_fetch_icon(Notification* notification, H
         };
         (void)Platform::ImageCodecPlugin::the().decode_image(bytes.get<Core::ImmutableBytes>().bytes(), move(on_decoded), move(on_decode_failed));
     });
-    icon->m_fetch_controller = Fetch::Fetching::fetch(settings->realm(), request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)), Fetch::Fetching::UseParallelQueue::Yes);
+    icon->m_fetch_controller = Fetch::Fetching::fetch(*settings, request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)), Fetch::Fetching::UseParallelQueue::Yes);
     return icon.ptr();
 }
 
