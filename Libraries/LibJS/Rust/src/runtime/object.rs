@@ -52,6 +52,7 @@ use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, Propert
 use crate::runtime::property_descriptor::{PropertyDescriptor, to_property_descriptor};
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
 use crate::runtime::realm::Realm;
+use crate::runtime::realm_watchpoints;
 use crate::runtime::shape::{AssignCopy, Shape};
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
 use crate::runtime::symbol::Symbol;
@@ -3934,6 +3935,20 @@ impl Object {
         self.indexed_array_like_size.get()
     }
 
+    /// Sets the number of indexed properties the object looks like it has. Every write of the number in the runtime
+    /// goes through here. JIT code writes it too, but only in the objects it allocates and the arrays it appends to.
+    #[inline(always)]
+    fn set_indexed_array_like_size_field(&self, size: u32) {
+        let had_none = self.indexed_array_like_size.get() == 0;
+        self.indexed_array_like_size.set(size);
+        // NB: Realms tell by this whether their %Array.prototype% and %Object.prototype%, which have prototype shapes
+        //     while the realms rely on it, may have got indexed properties (see `runtime::realm_watchpoints`). Code the
+        //     JIT compiles appends elements only to arrays that inherit from %Array.prototype%, which are neither.
+        if had_none && size != 0 && self.shape().is_prototype_shape() {
+            realm_watchpoints::note_first_indexed_property_of_prototype();
+        }
+    }
+
     fn indexed_dictionary(&self) -> Gc<IndexedDictionary> {
         assert!(self.indexed_storage_kind() == IndexedStorageKind::Dictionary);
         if self.is_ecmascript_function_object() {
@@ -4044,7 +4059,7 @@ impl Object {
         }
         self.indexed_elements.set(core::ptr::null_mut());
         self.indexed_storage_kind.set(IndexedStorageKind::None);
-        self.indexed_array_like_size.set(0);
+        self.set_indexed_array_like_size_field(0);
     }
 
     /// Makes room for `capacity` elements in packed or holey indexed storage up front, so that filling them in does not
@@ -4170,7 +4185,7 @@ impl Object {
             let old_size = dictionary.size();
             dictionary.put(self.vm(), index, value, attributes);
             let length = dictionary.array_like_size();
-            self.indexed_array_like_size.set(length as u32);
+            self.set_indexed_array_like_size_field(length as u32);
             // NB: Promote once the elements are dense enough. Only scan
             //     attributes when crossing this threshold or filling the last
             //     hole, so sparse writes do not repeatedly scan a dictionary
@@ -4242,7 +4257,7 @@ impl Object {
     fn indexed_put_dictionary_and_update_size(&self, index: u32, value: Value, attributes: PropertyAttributes) {
         let dictionary = self.indexed_dictionary();
         dictionary.put(self.vm(), index, value, attributes);
-        self.indexed_array_like_size.set(dictionary.array_like_size() as u32);
+        self.set_indexed_array_like_size_field(dictionary.array_like_size() as u32);
     }
 
     pub fn indexed_put(&self, index: u32, value: Value, attributes: PropertyAttributes) {
@@ -4289,8 +4304,7 @@ impl Object {
             let needed = index + 1;
             self.ensure_indexed_elements(needed);
             self.set_indexed_element(index, value);
-            self.indexed_array_like_size
-                .set(self.indexed_array_like_size().max(index + 1));
+            self.set_indexed_array_like_size_field(self.indexed_array_like_size().max(index + 1));
             return;
         }
 
@@ -4310,7 +4324,7 @@ impl Object {
                 self.indexed_storage_kind.set(IndexedStorageKind::Holey);
             }
 
-            self.indexed_array_like_size.set(new_size);
+            self.set_indexed_array_like_size_field(new_size);
         }
 
         if self.indexed_storage_kind() == IndexedStorageKind::Packed && storing_hole {
@@ -4373,7 +4387,7 @@ impl Object {
         if self.indexed_storage_kind() == IndexedStorageKind::Dictionary {
             let dictionary = self.indexed_dictionary();
             let result = dictionary.set_array_like_size(new_size);
-            self.indexed_array_like_size.set(dictionary.array_like_size() as u32);
+            self.set_indexed_array_like_size_field(dictionary.array_like_size() as u32);
             return result;
         }
 
@@ -4387,7 +4401,7 @@ impl Object {
             }
             self.make_room_for_indexed_storage();
             self.indexed_storage_kind.set(IndexedStorageKind::Holey);
-            self.indexed_array_like_size.set(new_size);
+            self.set_indexed_array_like_size_field(new_size);
             return true;
         }
 
@@ -4395,7 +4409,7 @@ impl Object {
             if self.indexed_storage_kind() == IndexedStorageKind::Packed {
                 self.indexed_storage_kind.set(IndexedStorageKind::Holey);
             }
-            self.indexed_array_like_size.set(new_size);
+            self.set_indexed_array_like_size_field(new_size);
             return true;
         }
 
@@ -4405,7 +4419,7 @@ impl Object {
             for index in new_size..old_size.min(capacity) {
                 self.set_indexed_element(index, Value::EMPTY);
             }
-            self.indexed_array_like_size.set(new_size);
+            self.set_indexed_array_like_size_field(new_size);
         }
 
         true
@@ -4438,7 +4452,7 @@ impl Object {
             self.set_indexed_element(old_size + index as u32, *value);
         }
 
-        self.indexed_array_like_size.set(new_size);
+        self.set_indexed_array_like_size_field(new_size);
     }
 
     /// indexed_append(source.indexed_packed_elements_span()): appends the elements of an object whose indexed storage
@@ -4467,20 +4481,20 @@ impl Object {
             self.set_indexed_element(old_size + index, source.indexed_element(index));
         }
 
-        self.indexed_array_like_size.set(new_size);
+        self.set_indexed_array_like_size_field(new_size);
     }
 
     pub fn indexed_take_first(&self) -> ValueAndAttributes {
         if self.indexed_storage_kind() == IndexedStorageKind::Dictionary {
             let dictionary = self.indexed_dictionary();
             let result = dictionary.take_first(self.vm());
-            self.indexed_array_like_size.set(dictionary.array_like_size() as u32);
+            self.set_indexed_array_like_size_field(dictionary.array_like_size() as u32);
             return result;
         }
 
         assert!(self.indexed_array_like_size() > 0);
         if self.indexed_storage_kind() == IndexedStorageKind::None {
-            self.indexed_array_like_size.set(self.indexed_array_like_size() - 1);
+            self.set_indexed_array_like_size_field(self.indexed_array_like_size() - 1);
             return ValueAndAttributes::default();
         }
 
@@ -4497,7 +4511,7 @@ impl Object {
             unsafe { core::ptr::copy(elements.add(1), elements, available_elements as usize - 1) };
         }
 
-        self.indexed_array_like_size.set(self.indexed_array_like_size() - 1);
+        self.set_indexed_array_like_size_field(self.indexed_array_like_size() - 1);
         if available_elements > 0 {
             self.set_indexed_element(available_elements - 1, Value::EMPTY);
         }
@@ -4509,13 +4523,13 @@ impl Object {
         if self.indexed_storage_kind() == IndexedStorageKind::Dictionary {
             let dictionary = self.indexed_dictionary();
             let result = dictionary.take_last();
-            self.indexed_array_like_size.set(dictionary.array_like_size() as u32);
+            self.set_indexed_array_like_size_field(dictionary.array_like_size() as u32);
             return result;
         }
 
         assert!(self.indexed_array_like_size() > 0);
         let new_size = self.indexed_array_like_size() - 1;
-        self.indexed_array_like_size.set(new_size);
+        self.set_indexed_array_like_size_field(new_size);
         if self.indexed_storage_kind() == IndexedStorageKind::None {
             return ValueAndAttributes::default();
         }
@@ -4592,7 +4606,7 @@ impl Object {
 
         let size = u32::try_from(values.len()).expect("an array-like size fits in u32");
         self.indexed_storage_kind.set(IndexedStorageKind::Packed);
-        self.indexed_array_like_size.set(size);
+        self.set_indexed_array_like_size_field(size);
         self.adopt_indexed_elements(self.allocate_indexed_elements(size));
         for (index, value) in values.iter().enumerate() {
             self.set_indexed_element(index as u32, *value);
@@ -4615,7 +4629,7 @@ impl Object {
         }
 
         self.indexed_storage_kind.set(IndexedStorageKind::Packed);
-        self.indexed_array_like_size.set(size);
+        self.set_indexed_array_like_size_field(size);
         self.adopt_indexed_elements(elements);
     }
 
@@ -4689,7 +4703,7 @@ impl Object {
                 elements.add(index as usize).write(Value::EMPTY);
             }
         }
-        self.indexed_array_like_size.set(new_size);
+        self.set_indexed_array_like_size_field(new_size);
     }
 }
 
