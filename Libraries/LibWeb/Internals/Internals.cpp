@@ -839,7 +839,7 @@ void Internals::perform_actions(Utf16String const& json, GC::Ref<WebIDL::Promise
 {
     auto& realm = window().principal_realm();
     auto reject = [&](String const& message) {
-        WebIDL::reject_promise(realm, promise, JS::PrimitiveString::create(vm(), Utf16String::from_utf8(message)));
+        WebIDL::reject_promise(promise, Utf16String::from_utf8(message));
     };
     if (m_actions_running) {
         reject("An action sequence is already running"_string);
@@ -866,7 +866,7 @@ void Internals::perform_actions(Utf16String const& json, GC::Ref<WebIDL::Promise
             self.m_actions_running = false;
             self.m_actions_executor = {};
             if (response.is_error())
-                WebIDL::reject_promise(realm, promise, JS::PrimitiveString::create(realm.vm(), Utf16String::from_utf8(response.error().message)));
+                WebIDL::reject_promise(promise, Utf16String::from_utf8(response.error().message));
             else
                 WebIDL::resolve_promise(realm, promise);
             if (self.m_pending_action_test_result.has_value()) {
@@ -2786,7 +2786,7 @@ WebIDL::ExceptionOr<GC::Ref<WebIDL::Promise>> Internals::request_permission(Utf1
     auto& settings = window().associated_document().relevant_settings_object();
     PermissionsAPI::request_permission_with_user_prompt(*permission_name, settings, GC::create_function(realm.heap(), GC::captures(realm, promise), [](auto& realm, auto& promise, PermissionsAPI::PermissionState state) {
         HTML::TemporaryExecutionContext execution_context { realm };
-        WebIDL::resolve_promise(realm, promise, JS::PrimitiveString::create(realm.vm(), Bindings::idl_enum_to_string(state)));
+        WebIDL::resolve_promise(promise, Bindings::idl_enum_to_string(state));
     }));
     return promise;
 }
@@ -4157,7 +4157,7 @@ GC::Ref<Streams::ReadableStream> Internals::create_stream_pulling_from_bytes(Str
         }
         if (remaining.is_empty())
             stream->close();
-        return WebIDL::create_resolved_promise(*realm, JS::js_undefined());
+        return WebIDL::create_resolved_promise(*realm);
     });
 
     stream->set_up_with_byte_reading_support(realm, pull_algorithm);
@@ -4253,7 +4253,7 @@ GC::Ref<WebIDL::Promise> Internals::check_spelling_for_testing(Utf16String const
     auto promise = WebIDL::create_promise_for(window());
     auto& page = this->page();
     if (!page.spell_checking_available()) {
-        WebIDL::reject_promise(realm, promise, JS::PrimitiveString::create(vm(), "Spellchecking is unavailable"_utf16));
+        WebIDL::reject_promise(promise, "Spellchecking is unavailable"_utf16);
         return promise;
     }
     page.request_spell_check(text, GC::create_function(heap(), GC::captures(realm, promise), [](auto& realm, auto& promise, Vector<SpellingError> errors) {
@@ -4264,7 +4264,7 @@ GC::Ref<WebIDL::Promise> Internals::check_spelling_for_testing(Utf16String const
                 builder.append(' ');
             builder.appendff("{}-{}", error.offset, error.offset + error.length);
         }
-        WebIDL::resolve_promise(realm, promise, JS::PrimitiveString::create(realm.vm(), Utf16String::from_utf8(builder.string_view())));
+        WebIDL::resolve_promise(promise, Utf16String::from_utf8(builder.string_view()));
     }));
     return promise;
 }
@@ -4302,7 +4302,7 @@ GC::Ref<WebIDL::Promise> Internals::request_writing_suggestion_for_testing(Utf16
     auto promise = WebIDL::create_promise_for(window());
     auto& page = this->page();
     if (!page.writing_suggestions_available()) {
-        WebIDL::reject_promise(realm, promise, JS::PrimitiveString::create(vm(), "Writing suggestions are unavailable"_utf16));
+        WebIDL::reject_promise(promise, "Writing suggestions are unavailable"_utf16);
         return promise;
     }
     page.request_writing_suggestion(text, caret_offset, GC::create_function(heap(), GC::captures(realm, promise), [](auto& realm, auto& promise, Optional<WritingSuggestion> suggestion) {
@@ -4310,7 +4310,7 @@ GC::Ref<WebIDL::Promise> Internals::request_writing_suggestion_for_testing(Utf16
         auto result = suggestion.has_value()
             ? Utf16String::formatted("{}-{}:{}", suggestion->replacement_start, suggestion->replacement_length, suggestion->text)
             : "(none)"_utf16;
-        WebIDL::resolve_promise(realm, promise, JS::PrimitiveString::create(realm.vm(), move(result)));
+        WebIDL::resolve_promise(promise, move(result));
     }));
     return promise;
 }
@@ -4381,7 +4381,7 @@ GC::Ref<WebIDL::Promise> Internals::activate_spelling_menu_item(Bindings::Spelli
     }();
     page().request_spelling_menu_action_for_testing(action, guess_index, GC::create_function(heap(), GC::captures(realm, promise), [](auto& realm, auto& promise, String menu) {
         HTML::TemporaryExecutionContext execution_context { realm };
-        WebIDL::resolve_promise(realm, promise, JS::PrimitiveString::create(realm.vm(), Utf16String::from_utf8(menu)));
+        WebIDL::resolve_promise(promise, Utf16String::from_utf8(menu));
     }));
     return promise;
 }

@@ -12,7 +12,8 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, Gc, MarkedVec, Object, Realm, Throw, Trace, Value, Vm,
+    EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, Gc, MarkedVec, Object, PrimitiveString, Realm, Throw, Trace,
+    Value, Vm,
 };
 
 use crate::bindings::cpp_cell::CppCell;
@@ -93,6 +94,24 @@ pub extern "C" fn web_webidl_reject_promise(promise: *mut c_void, reason: u64) {
     // SAFETY: C++ lends a live promise and a live reason.
     let (promise, reason) = unsafe { (promise_from_abi(promise), Value::from_raw(reason)) };
     reject_promise(vm, promise, reason);
+}
+
+/// resolve_promise() with a string, for C++, which gives up the string: https://webidl.spec.whatwg.org/#resolve
+#[unsafe(no_mangle)]
+pub extern "C" fn web_webidl_resolve_promise_with_string(promise: *mut c_void, value: Utf16String) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: C++ lends a live promise.
+    let promise = unsafe { promise_from_abi(promise) };
+    resolve_promise(vm, promise, Value::from_string(PrimitiveString::create(vm, value)));
+}
+
+/// reject_promise() with a string, for C++, which gives up the string: https://webidl.spec.whatwg.org/#reject
+#[unsafe(no_mangle)]
+pub extern "C" fn web_webidl_reject_promise_with_string(promise: *mut c_void, reason: Utf16String) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: C++ lends a live promise.
+    let promise = unsafe { promise_from_abi(promise) };
+    reject_promise(vm, promise, Value::from_string(PrimitiveString::create(vm, reason)));
 }
 
 /// The realm that C++ lends, or the realm of the promise if C++ lends none.

@@ -46,6 +46,9 @@ WEB_API JS::Realm& promise_realm(Promise const&);
 WEB_API void resolve_promise(JS::Realm&, Promise const&, JS::Value = JS::js_undefined());
 WEB_API void resolve_promise(Promise const&);
 WEB_API void resolve_promise(Promise const&, JS::Value);
+// NB: Resolves or rejects the promise with a string.
+WEB_API void resolve_promise(Promise const&, Utf16String);
+WEB_API void reject_promise(Promise const&, Utf16String);
 // NB: Resolves the promise with the [[Promise]] of another promise.
 WEB_API void resolve_promise(Promise const&, Promise const&);
 // NB: Resolves the promise with the wrapper of the wrappable in the realm of the promise, or in the given realm.
