@@ -151,9 +151,11 @@ pub extern "C" fn web_image_bitmap_frame(image_bitmap: &InterfaceCell) -> *const
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_message_port_create(realm: Gc<Realm>) -> *mut c_void {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+pub extern "C" fn web_rust_message_port_create(
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) -> *mut c_void {
+    let vm = settings.vm();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
     cell_into_abi(MessagePort::create(vm, realm))
 }
 
@@ -204,14 +206,14 @@ pub extern "C" fn web_rust_message_port_fail_next_transfer_for_testing(port: &In
 /// goes through the browser process, and the token in `out_parked_end_token` is for settling what became of it.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_message_port_transfer_steps(
-    realm: Gc<Realm>,
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     port: &InterfaceCell,
     may_leave_process: bool,
     out_data_holder: &mut *mut c_void,
     out_parked_end_token: &mut u64,
 ) -> RawNativeFunctionResult {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+    let vm = settings.vm();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
     let port = port.object::<MessagePort>();
     let mut cx = CallContext::new(vm, realm);
     let data_holder = TransferDataHolder::new();
@@ -263,11 +265,11 @@ pub extern "C" fn web_rust_message_port_transport_is_closed_for_testing(port: &I
 /// `realm` must be a live realm, and `data_holder` an HTML::TransferDataEncoder that C++ hands over.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_message_port_transfer_receiving_steps(
-    realm: Gc<Realm>,
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     data_holder: *mut c_void,
 ) -> RawNativeFunctionResult {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+    let vm = settings.vm();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
     // SAFETY: The caller hands over the data holder.
     let mut payload = unsafe { TransferPayload::from_cpp(data_holder) };
     let mut cx = CallContext::new(vm, realm);
