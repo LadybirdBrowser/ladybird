@@ -341,7 +341,14 @@ fn insert_each_node<I: Inserter>(
                 }),
             }
         } else {
-            run_insertion_steps_for_subtree::<I>(main_thread, node, false, false, any_node_has_post_connection_steps);
+            run_insertion_steps_for_subtree::<I>(
+                main_thread,
+                node,
+                false,
+                false,
+                false,
+                any_node_has_post_connection_steps,
+            );
         }
     }
 }
@@ -397,13 +404,15 @@ fn is_html_li_element(node: NodeRef) -> bool {
 /// Step 7.7 of inserting nodes: the walk over the shadow-including inclusive descendants of `node`, which has just
 /// joined its parent's children, inside the C++ scope that serves the insertion steps of the subtree where
 /// `in_subtree_insertion_scope` says so, see hooks::inserted_into_connected_children(). Inside the scope,
-/// `content_blocker_has_cosmetic_rules` says whether the content blocker has cosmetic rules.
+/// `content_blocker_has_cosmetic_rules` says whether the content blocker has cosmetic rules, and
+/// `subtree_root_waits_to_arrive` whether `node` was recorded as waiting to arrive as it connected.
 /// https://dom.spec.whatwg.org/#concept-node-insert
 fn run_insertion_steps_for_subtree<I: Inserter>(
     main_thread: &mut MainThread<'_>,
     node: NodeRef,
     in_subtree_insertion_scope: bool,
     content_blocker_has_cosmetic_rules: bool,
+    subtree_root_waits_to_arrive: bool,
     any_node_has_post_connection_steps: &mut bool,
 ) {
     // 7. For each shadow-including inclusive descendant inclusiveDescendant of node, in shadow-including tree order:
@@ -437,7 +446,8 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
     // OPTIMIZATION: What the tests for a subtree that connects inside the scope read that is the same for every node of
     //               the subtree is read once, and again after each call into C++, which can change it.
     let in_scope = connects && in_subtree_insertion_scope;
-    let mut facts = in_scope.then(|| ConnectingSubtreeFacts::of(node, content_blocker_has_cosmetic_rules));
+    let mut facts = in_scope
+        .then(|| ConnectingSubtreeFacts::of(node, content_blocker_has_cosmetic_rules, subtree_root_waits_to_arrive));
     for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
         let has_post_connection_steps =
             inclusive_descendant.class_id().steps() & NODE_CLASS_HAS_POST_CONNECTION_STEPS != 0;
@@ -463,18 +473,23 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
         }
         // OPTIMIZATION: The cores also tell which Text nodes below the root of a subtree that connects inside the scope
         //               the insertion steps have nothing to do for, see steps.rs. Such a node has no post-connection
-        //               steps. The same goes for plain HTML elements, with what the scope knows of the content blocker.
-        //               Such an element has no post-connection steps either.
+        //               steps. The same goes for plain HTML elements, the root among them, with what the scope knows of
+        //               the content blocker. Such an element has no post-connection steps either. The root is the first
+        //               node of the walk, so the facts say whether it waits to arrive before anything calls into C++.
+        let is_subtree_root = inclusive_descendant == node;
         if let Some(facts) = &facts
-            && inclusive_descendant != node
-            && (connecting_text_insertion_steps_do_nothing(inclusive_descendant, facts)
-                || connecting_element_insertion_steps_do_nothing(inclusive_descendant, facts))
+            && ((!is_subtree_root && connecting_text_insertion_steps_do_nothing(inclusive_descendant, facts))
+                || connecting_element_insertion_steps_do_nothing(inclusive_descendant, facts, is_subtree_root))
         {
             return;
         }
         hooks::run_insertion_steps::<I>(main_thread, inclusive_descendant);
         if in_scope {
-            facts = Some(ConnectingSubtreeFacts::of(node, content_blocker_has_cosmetic_rules));
+            facts = Some(ConnectingSubtreeFacts::of(
+                node,
+                content_blocker_has_cosmetic_rules,
+                subtree_root_waits_to_arrive,
+            ));
         }
         // NB: A node that is not connected has no post-connection steps to run.
         if connects && has_post_connection_steps {
@@ -529,7 +544,8 @@ pub unsafe extern "C" fn rust_dom_parser_insert(parent: &NodeCell, node: &NodeCe
 /// Runs step 7.7 of inserting nodes for `node`, which has just joined its parent's children, setting
 /// `any_node_has_post_connection_steps` if a node it connected awaits its post-connection steps, for the callback of
 /// InsertionKind::Dom that serves step 7 for a node. `content_blocker_has_cosmetic_rules` says whether the content
-/// blocker has cosmetic rules.
+/// blocker has cosmetic rules, and `subtree_root_waits_to_arrive` whether `node` was recorded as waiting to arrive as
+/// it connected.
 ///
 /// # Safety
 ///
@@ -538,6 +554,7 @@ pub unsafe extern "C" fn rust_dom_parser_insert(parent: &NodeCell, node: &NodeCe
 pub unsafe extern "C" fn rust_dom_run_insertion_steps(
     node: &NodeCell,
     content_blocker_has_cosmetic_rules: bool,
+    subtree_root_waits_to_arrive: bool,
     any_node_has_post_connection_steps: &mut bool,
 ) {
     // SAFETY: Guaranteed by the caller.
@@ -549,6 +566,7 @@ pub unsafe extern "C" fn rust_dom_run_insertion_steps(
         node,
         true,
         content_blocker_has_cosmetic_rules,
+        subtree_root_waits_to_arrive,
         any_node_has_post_connection_steps,
     );
 }
