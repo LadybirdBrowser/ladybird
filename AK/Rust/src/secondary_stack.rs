@@ -17,6 +17,9 @@ pub use arch::switch_stacks;
 /// What the mappings of stacks are called in /proc/<pid>/smaps.
 const MAPPING_NAME: &CStr = c"secondary stack";
 
+#[cfg(windows)]
+const INITIAL_COMMIT: usize = 64 * 1024;
+
 /// The bytes below a stack that nothing can access, so that code which runs off its end faults. Compilers touch a
 /// frame they set up at least once in this many bytes: GCC for AArch64 takes the longest strides.
 const GUARD_SIZE: usize = 64 * 1024;
@@ -26,10 +29,23 @@ const GUARD_SIZE: usize = 64 * 1024;
 /// stack is prepared until `Stack::link_to_caller()` fills them, the first two are zeros, which ends a walk. The
 /// stack pointer is then the record's own address, since an unwinder may read the words below it, where a switch
 /// saves registers, before it sees that the walk has ended.
+#[cfg(not(windows))]
 const CALLER_RECORD_WORDS: usize = 4;
+#[cfg(not(windows))]
 const CALLER_FRAME_POINTER: usize = 0;
+#[cfg(not(windows))]
 const CALLER_RETURN_ADDRESS: usize = 1;
+#[cfg(not(windows))]
 const CALLER_STACK_POINTER: usize = 2;
+#[cfg(windows)]
+use arch::{CALLER_FRAME_POINTER, CALLER_RECORD_WORDS, CALLER_RETURN_ADDRESS, CALLER_STACK_POINTER};
+
+#[cfg(not(windows))]
+const CALL_RECORD_BYTES: usize = 32;
+#[cfg(not(windows))]
+const CALL_RECORD_STACK_POINTER: usize = 2;
+#[cfg(windows)]
+use arch::{CALL_RECORD_BYTES, CALL_RECORD_STACK_POINTER};
 
 /// The first function that runs on a stack. It leaves with `switch_stacks()`.
 pub type Entry = unsafe extern "C" fn(argument: *mut c_void) -> !;
@@ -51,7 +67,12 @@ impl Stack {
         // SAFETY: The range is the part of the reservation above the guard, none of which is memory yet, and nothing
         //         uses the reservation if it cannot be.
         unsafe {
-            if !Self::commit(base.add(Self::guard_size()), size) {
+            #[cfg(not(windows))]
+            let committed = Self::commit(base.add(Self::guard_size()), size);
+            #[cfg(windows)]
+            let committed =
+                Self::commit_top_above_guard_page(base.add(Self::guard_size() + size), INITIAL_COMMIT.min(size));
+            if !committed {
                 system::release(base, reserved);
                 return None;
             }
@@ -68,6 +89,7 @@ impl Stack {
     /// # Safety
     ///
     /// The range must be inside a stack's reservation, and not be memory already.
+    #[cfg(not(windows))]
     unsafe fn commit(address: NonNull<u8>, size: usize) -> bool {
         // SAFETY: The caller keeps the contract.
         unsafe {
@@ -128,6 +150,14 @@ impl Stack {
             registers
                 .add(arch::RETURN_ADDRESS)
                 .write(arch::call_entry as unsafe extern "C" fn() -> ! as usize);
+            #[cfg(windows)]
+            {
+                registers.add(arch::DEALLOCATION_STACK).write(self.base.addr().get());
+                registers
+                    .add(arch::STACK_LIMIT)
+                    .write(system::start_of_memory_up_to(self.base, self.top()));
+                registers.add(arch::STACK_BASE).write(self.top());
+            }
             registers.expose_provenance()
         }
     }
@@ -154,6 +184,12 @@ impl Stack {
             caller_record
                 .add(CALLER_STACK_POINTER)
                 .write(caller_stack_pointer + arch::SWITCH_FRAME_WORDS * size_of::<usize>());
+            #[cfg(windows)]
+            for (record_index, register_index) in arch::CALLER_KEPT_REGISTERS {
+                caller_record
+                    .add(record_index)
+                    .write(registers.add(register_index).read());
+            }
         }
     }
 
@@ -164,16 +200,35 @@ impl Stack {
     ///
     /// Nothing may be running on the stack, and it must be prepared again before anything switches to it.
     pub unsafe fn trim(&mut self, keep: usize) {
-        let kept = keep.min(self.size).next_multiple_of(system::page_size());
+        let page_size = system::page_size();
+        #[cfg(not(windows))]
+        let kept = keep.min(self.size).next_multiple_of(page_size);
+        #[cfg(windows)]
+        let kept = keep.min(self.size).next_multiple_of(page_size).max(page_size);
         let trimmed = self.size - kept;
         if trimmed == 0 {
             return;
         }
-        // SAFETY: The range is memory of the stack, which nothing uses, and it is memory again before this returns.
+        // SAFETY: The range is memory of the stack, which nothing uses until the stack is prepared again.
         unsafe {
             let lowest = self.base.add(Self::guard_size());
             system::decommit(lowest, trimmed, MAPPING_NAME);
+            #[cfg(not(windows))]
             assert!(Self::commit(lowest, trimmed), "the system has no memory for a stack");
+            #[cfg(windows)]
+            assert!(
+                system::try_commit_guard(lowest.add(trimmed - page_size), page_size),
+                "the system has no memory for a stack"
+            );
+        }
+    }
+
+    #[cfg(windows)]
+    unsafe fn commit_top_above_guard_page(top: NonNull<u8>, size: usize) -> bool {
+        let page_size = system::page_size();
+        unsafe {
+            let bottom = top.sub(size);
+            system::try_commit(bottom, size) && system::try_commit_guard(bottom.sub(page_size), page_size)
         }
     }
 }
@@ -190,8 +245,9 @@ impl Drop for Stack {
 ///
 /// # Safety
 ///
-/// The memory below `stack_pointer` must be a stack's that nothing else uses during the call, with room for the
-/// frames of `function`, the frame of what calls it there, and 56 bytes more.
+/// `stack_pointer` must be what a `switch_stacks()` away from a stack stored, and the code that switched must still
+/// be waiting where it did. The memory below `stack_pointer` must be that stack's, which nothing else uses during the
+/// call, with room for the frames of `function`, the frame of what calls it there, and 152 bytes more.
 pub unsafe fn call_closure_on_stack<F: FnOnce() -> R, R>(stack_pointer: usize, function: F) -> R {
     struct Call<F, R> {
         function: Option<F>,
@@ -222,9 +278,13 @@ pub unsafe fn call_closure_on_stack<F: FnOnce() -> R, R>(stack_pointer: usize, f
 /// `call_closure_on_stack()` must have called its closure with this `stack_pointer`, and the closure must not have
 /// returned.
 pub unsafe fn stack_pointer_left_by_call_on_stack(stack_pointer: usize) -> usize {
-    let frame_record = (stack_pointer & !15) - 32;
-    // SAFETY: The call keeps a frame record there until the closure returns, with this in its third word.
-    unsafe { core::ptr::with_exposed_provenance::<usize>(frame_record).add(2).read() }
+    let frame_record = (stack_pointer & !15) - CALL_RECORD_BYTES;
+    // SAFETY: The call keeps a frame record there until the closure returns, with this in it.
+    unsafe {
+        core::ptr::with_exposed_provenance::<usize>(frame_record)
+            .add(CALL_RECORD_STACK_POINTER)
+            .read()
+    }
 }
 
 #[cfg(target_arch = "aarch64")]
@@ -379,7 +439,7 @@ mod arch {
     }
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", not(windows)))]
 mod arch {
     use core::arch::naked_asm;
     use core::ffi::c_void;
@@ -504,6 +564,293 @@ mod arch {
     }
 }
 
+#[cfg(all(target_arch = "x86_64", windows))]
+mod arch {
+    use core::arch::naked_asm;
+    use core::ffi::c_void;
+
+    pub const SWITCH_FRAME_WORDS: usize = 32;
+    pub const DEALLOCATION_STACK: usize = 20;
+    pub const STACK_LIMIT: usize = 21;
+    pub const STACK_BASE: usize = 22;
+    pub const ARGUMENT: usize = 26;
+    pub const ENTRY: usize = 29;
+    pub const FRAME_POINTER: usize = 30;
+    pub const RETURN_ADDRESS: usize = 31;
+
+    pub const CALLER_RECORD_WORDS: usize = 18;
+    pub const CALLER_FRAME_POINTER: usize = 4;
+    pub const CALLER_RETURN_ADDRESS: usize = 12;
+    pub const CALLER_STACK_POINTER: usize = 15;
+    pub const CALLER_KEPT_REGISTERS: [(usize, usize); 7] =
+        [(5, 29), (6, 28), (7, 27), (8, 26), (9, 25), (10, 24), (11, 23)];
+
+    pub const CALL_RECORD_BYTES: usize = 128;
+    pub const CALL_RECORD_STACK_POINTER: usize = 9;
+
+    const TEB_STACK_BASE: usize = 0x08;
+    const TEB_STACK_LIMIT: usize = 0x10;
+    const TEB_DEALLOCATION_STACK: usize = 0x1478;
+
+    const EXCEPTION_UNWIND: u32 = 0x66;
+    const EXCEPTION_CONTINUE_EXECUTION: i32 = -1;
+    const EXCEPTION_CONTINUE_SEARCH: i32 = 0;
+    const EXCEPTION_DISPOSITION_CONTINUE_EXECUTION: i32 = 0;
+    const EXCEPTION_DISPOSITION_CONTINUE_SEARCH: i32 = 1;
+
+    #[repr(C)]
+    struct ExceptionRecord {
+        code: u32,
+        flags: u32,
+    }
+
+    #[repr(C)]
+    struct ExceptionPointers {
+        record: *mut ExceptionRecord,
+        context: *mut c_void,
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn UnhandledExceptionFilter(pointers: *mut ExceptionPointers) -> i32;
+        fn GetCurrentProcess() -> *mut c_void;
+        fn TerminateProcess(process: *mut c_void, exit_code: u32) -> i32;
+    }
+
+    unsafe extern "system" fn handle_exception_unhandled_on_this_stack(
+        record: *mut ExceptionRecord,
+        _establisher_frame: u64,
+        context: *mut c_void,
+        _dispatcher_context: *mut c_void,
+    ) -> i32 {
+        unsafe {
+            if (*record).flags & EXCEPTION_UNWIND != 0 {
+                return EXCEPTION_DISPOSITION_CONTINUE_SEARCH;
+            }
+            let mut pointers = ExceptionPointers { record, context };
+            match UnhandledExceptionFilter(&raw mut pointers) {
+                EXCEPTION_CONTINUE_EXECUTION => EXCEPTION_DISPOSITION_CONTINUE_EXECUTION,
+                EXCEPTION_CONTINUE_SEARCH => EXCEPTION_DISPOSITION_CONTINUE_SEARCH,
+                _ => {
+                    TerminateProcess(GetCurrentProcess(), (*record).code);
+                    EXCEPTION_DISPOSITION_CONTINUE_SEARCH
+                }
+            }
+        }
+    }
+
+    #[unsafe(naked)]
+    pub unsafe extern "C" fn call_entry() -> ! {
+        naked_asm!(
+            ".seh_proc {call_entry}",
+            ".seh_handler {handler}, @except",
+            ".seh_pushframe",
+            ".seh_stackalloc {machine_frame}",
+            ".seh_savereg rbp, 32",
+            ".seh_savereg rbx, 40",
+            ".seh_savereg rdi, 48",
+            ".seh_savereg rsi, 56",
+            ".seh_savereg r12, 64",
+            ".seh_savereg r13, 72",
+            ".seh_savereg r14, 80",
+            ".seh_savereg r15, 88",
+            ".seh_endprologue",
+            "mov rcx, r12",
+            "call rbx",
+            "ud2",
+            ".seh_endproc",
+            call_entry = sym call_entry,
+            handler = sym handle_exception_unhandled_on_this_stack,
+            machine_frame = const CALLER_RETURN_ADDRESS * 8,
+        )
+    }
+
+    /// Leaves the stack the caller is on for the one whose stack pointer is at `to`, which carries on from where it
+    /// was left, or calls its entry if it never ran. The caller's stack pointer goes to `from`, and the call returns
+    /// once something switches to that. It keeps the registers a call keeps, but for the control bits of MXCSR and
+    /// the x87 control word, which are the thread's, whichever stack it is on. The bounds of the stack that the
+    /// thread's information block holds are those of the stack the caller is on.
+    ///
+    /// # Safety
+    ///
+    /// - `from` must be valid to write a stack pointer to, and `to` to read one from. They may be the same word, which
+    ///   is read before it is written.
+    /// - The stack pointer at `to` must be the latest that `Stack::prepare()` returned for a stack, or that a switch
+    ///   away from it stored, and no switch may have gone to it since. The stack must still exist, and be one that
+    ///   this thread prepared or left.
+    /// - If nothing ever switches back to the stack that is left, its frames never return. They must then own nothing
+    ///   that has to be dropped, and nothing may refer to what is in them.
+    #[unsafe(naked)]
+    pub unsafe extern "C" fn switch_stacks(from: *mut usize, to: *const usize) {
+        naked_asm!(
+            ".seh_proc {switch_stacks}",
+            "push rbp",
+            ".seh_pushreg rbp",
+            "push rbx",
+            ".seh_pushreg rbx",
+            "push rdi",
+            ".seh_pushreg rdi",
+            "push rsi",
+            ".seh_pushreg rsi",
+            "push r12",
+            ".seh_pushreg r12",
+            "push r13",
+            ".seh_pushreg r13",
+            "push r14",
+            ".seh_pushreg r14",
+            "push r15",
+            ".seh_pushreg r15",
+            "sub rsp, {below_pushes}",
+            ".seh_stackalloc {below_pushes}",
+            "movaps [rsp], xmm6",
+            ".seh_savexmm xmm6, 0",
+            "movaps [rsp + 16], xmm7",
+            ".seh_savexmm xmm7, 16",
+            "movaps [rsp + 32], xmm8",
+            ".seh_savexmm xmm8, 32",
+            "movaps [rsp + 48], xmm9",
+            ".seh_savexmm xmm9, 48",
+            "movaps [rsp + 64], xmm10",
+            ".seh_savexmm xmm10, 64",
+            "movaps [rsp + 80], xmm11",
+            ".seh_savexmm xmm11, 80",
+            "movaps [rsp + 96], xmm12",
+            ".seh_savexmm xmm12, 96",
+            "movaps [rsp + 112], xmm13",
+            ".seh_savexmm xmm13, 112",
+            "movaps [rsp + 128], xmm14",
+            ".seh_savexmm xmm14, 128",
+            "movaps [rsp + 144], xmm15",
+            ".seh_savexmm xmm15, 144",
+            ".seh_endprologue",
+            "mov rax, gs:[{teb_deallocation_stack}]",
+            "mov [rsp + {deallocation_stack}], rax",
+            "mov rax, gs:[{teb_stack_limit}]",
+            "mov [rsp + {stack_limit}], rax",
+            "mov rax, gs:[{teb_stack_base}]",
+            "mov [rsp + {stack_base}], rax",
+            "mov rax, [rdx]",
+            "mov [rcx], rsp",
+            "mov rsp, rax",
+            "mov rax, [rsp + {deallocation_stack}]",
+            "mov gs:[{teb_deallocation_stack}], rax",
+            "mov rax, [rsp + {stack_limit}]",
+            "mov gs:[{teb_stack_limit}], rax",
+            "mov rax, [rsp + {stack_base}]",
+            "mov gs:[{teb_stack_base}], rax",
+            "movaps xmm6, [rsp]",
+            "movaps xmm7, [rsp + 16]",
+            "movaps xmm8, [rsp + 32]",
+            "movaps xmm9, [rsp + 48]",
+            "movaps xmm10, [rsp + 64]",
+            "movaps xmm11, [rsp + 80]",
+            "movaps xmm12, [rsp + 96]",
+            "movaps xmm13, [rsp + 112]",
+            "movaps xmm14, [rsp + 128]",
+            "movaps xmm15, [rsp + 144]",
+            "add rsp, {below_pushes}",
+            "pop r15",
+            "pop r14",
+            "pop r13",
+            "pop r12",
+            "pop rsi",
+            "pop rdi",
+            "pop rbx",
+            "pop rbp",
+            "ret",
+            ".seh_endproc",
+            switch_stacks = sym switch_stacks,
+            below_pushes = const (STACK_BASE + 1) * 8,
+            deallocation_stack = const DEALLOCATION_STACK * 8,
+            stack_limit = const STACK_LIMIT * 8,
+            stack_base = const STACK_BASE * 8,
+            teb_deallocation_stack = const TEB_DEALLOCATION_STACK,
+            teb_stack_limit = const TEB_STACK_LIMIT,
+            teb_stack_base = const TEB_STACK_BASE,
+        )
+    }
+
+    /// Calls `function` with `argument` on the stack that a switch left at `stack_pointer`, and returns on the
+    /// caller's stack once it has.
+    ///
+    /// # Safety
+    ///
+    /// `stack_pointer` must be what a `switch_stacks()` away from a stack stored, and the code that switched must still
+    /// be waiting where it did. The memory below it must be that stack's, which nothing else uses during the call,
+    /// with room for the frames of `function` and 152 bytes more.
+    #[unsafe(naked)]
+    pub unsafe extern "C" fn call_on_stack(
+        stack_pointer: usize,
+        function: unsafe extern "C" fn(*mut c_void),
+        argument: *mut c_void,
+    ) {
+        naked_asm!(
+            ".seh_proc {call_on_stack}",
+            ".seh_handler {handler}, @except",
+            "mov r9, gs:[{teb_deallocation_stack}]",
+            "mov r10, gs:[{teb_stack_limit}]",
+            "mov r11, gs:[{teb_stack_base}]",
+            "mov rax, [rcx + {deallocation_stack}]",
+            "mov gs:[{teb_deallocation_stack}], rax",
+            "mov rax, [rcx + {stack_limit}]",
+            "mov gs:[{teb_stack_limit}], rax",
+            "mov rax, [rcx + {stack_base}]",
+            "mov gs:[{teb_stack_base}], rax",
+            "mov rax, rcx",
+            "and rax, -16",
+            "sub rax, {record_bytes}",
+            "mov [rax + {saved_rbp}], rbp",
+            "mov [rax + {saved_deallocation_stack}], r9",
+            "mov [rax + {saved_stack_limit}], r10",
+            "mov [rax + {saved_stack_base}], r11",
+            "mov [rax + {left_stack}], rcx",
+            "mov [rax + {caller_stack_pointer}], rsp",
+            "mov r9, [rsp]",
+            "mov [rax + {machine_frame}], r9",
+            "lea r9, [rsp + 8]",
+            "mov [rax + {machine_frame} + 24], r9",
+            "mov rbp, rax",
+            "mov rsp, rax",
+            ".seh_pushframe",
+            ".seh_stackalloc {machine_frame}",
+            ".seh_savereg rbp, {saved_rbp}",
+            ".seh_endprologue",
+            "mov rcx, r8",
+            "call rdx",
+            "mov rcx, [rbp + {left_stack}]",
+            "mov rax, gs:[{teb_stack_limit}]",
+            "mov [rcx + {stack_limit}], rax",
+            "mov rax, [rbp + {saved_deallocation_stack}]",
+            "mov gs:[{teb_deallocation_stack}], rax",
+            "mov rax, [rbp + {saved_stack_limit}]",
+            "mov gs:[{teb_stack_limit}], rax",
+            "mov rax, [rbp + {saved_stack_base}]",
+            "mov gs:[{teb_stack_base}], rax",
+            "mov rax, rbp",
+            "mov rbp, [rax + {saved_rbp}]",
+            "mov rsp, [rax + {caller_stack_pointer}]",
+            "ret",
+            ".seh_endproc",
+            call_on_stack = sym call_on_stack,
+            handler = sym handle_exception_unhandled_on_this_stack,
+            record_bytes = const CALL_RECORD_BYTES,
+            saved_rbp = const 32,
+            saved_deallocation_stack = const 40,
+            saved_stack_limit = const 48,
+            saved_stack_base = const 56,
+            left_stack = const 64,
+            caller_stack_pointer = const CALL_RECORD_STACK_POINTER * 8,
+            machine_frame = const 80,
+            deallocation_stack = const DEALLOCATION_STACK * 8,
+            stack_limit = const STACK_LIMIT * 8,
+            stack_base = const STACK_BASE * 8,
+            teb_deallocation_stack = const TEB_DEALLOCATION_STACK,
+            teb_stack_limit = const TEB_STACK_LIMIT,
+            teb_stack_base = const TEB_STACK_BASE,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -511,6 +858,37 @@ mod tests {
     use std::rc::Rc;
 
     const STACK_SIZE: usize = 1024 * 1024;
+
+    struct LeftStack {
+        stack: Stack,
+        stack_pointer: usize,
+        caller_stack_pointer: usize,
+    }
+
+    unsafe extern "C" fn switch_back_for_good(left: *mut c_void) -> ! {
+        let left = left.cast::<LeftStack>();
+        unsafe {
+            switch_stacks(&raw mut (*left).stack_pointer, &raw const (*left).caller_stack_pointer);
+        }
+        unreachable!()
+    }
+
+    fn left_stack() -> Box<LeftStack> {
+        let mut left = Box::new(LeftStack {
+            stack: Stack::new(STACK_SIZE).unwrap(),
+            stack_pointer: 0,
+            caller_stack_pointer: 0,
+        });
+        let pointer = &raw mut *left;
+        unsafe {
+            (*pointer).stack_pointer = (*pointer).stack.prepare(switch_back_for_good, pointer.cast());
+            switch_stacks(
+                &raw mut (*pointer).caller_stack_pointer,
+                &raw const (*pointer).stack_pointer,
+            );
+        }
+        left
+    }
 
     #[test]
     fn a_function_called_on_a_stack_runs_there_and_comes_back() {
@@ -528,17 +906,17 @@ mod tests {
             call.result = call.argument * 2;
         }
 
-        let stack = Stack::new(STACK_SIZE).unwrap();
+        let left = left_stack();
         let mut call = Call {
             argument: 21,
             result: 0,
             address_of_a_local: 0,
         };
         // SAFETY: Nothing else uses the stack.
-        unsafe { call_on_stack(stack.top(), double, (&raw mut call).cast()) };
+        unsafe { call_on_stack(left.stack_pointer, double, (&raw mut call).cast()) };
 
         assert_eq!(call.result, 42);
-        assert!((stack.lowest_address()..stack.top()).contains(&call.address_of_a_local));
+        assert!((left.stack.lowest_address()..left.stack.top()).contains(&call.address_of_a_local));
     }
 
     #[test]
@@ -554,14 +932,14 @@ mod tests {
             }
         }
 
-        let stack = Stack::new(STACK_SIZE).unwrap();
+        let left = left_stack();
         let argument = Box::new(21u32);
         let drops = Rc::new(Cell::new(0));
         let drops_of_result = drops.clone();
 
         // SAFETY: Nothing else uses the stack.
         let (result, address_of_a_local) = unsafe {
-            call_closure_on_stack(stack.top(), move || {
+            call_closure_on_stack(left.stack_pointer, move || {
                 let local = 0u8;
                 let result = Doubled {
                     value: *argument * 2,
@@ -572,7 +950,7 @@ mod tests {
         };
 
         assert_eq!(result.value, 42);
-        assert!((stack.lowest_address()..stack.top()).contains(&address_of_a_local));
+        assert!((left.stack.lowest_address()..left.stack.top()).contains(&address_of_a_local));
         assert_eq!(drops.get(), 0);
         drop(result);
         assert_eq!(drops.get(), 1);
@@ -599,11 +977,11 @@ mod tests {
             std::hint::black_box(&raw const local) as usize
         }
 
-        let stack = Stack::new(STACK_SIZE).unwrap();
+        let left = left_stack();
         // The frame's saved frame pointer and return address are above its locals, and its stack pointer below them.
         let locals = [0u8; 4096];
         let mut call = Call {
-            stack_pointer: stack.top() - 8,
+            stack_pointer: left.stack_pointer,
             stack_pointer_left: 0,
         };
         // SAFETY: Nothing else uses the stack.
@@ -619,19 +997,19 @@ mod tests {
     struct Aligned(u8);
 
     #[test]
-    fn a_function_called_below_an_unaligned_address_has_an_aligned_stack() {
+    fn a_function_called_on_a_stack_has_an_aligned_stack() {
         unsafe extern "C" fn note_address_of_a_local(address: *mut c_void) {
             let local = Aligned(0);
             // SAFETY: The test passes a word that outlives this.
             unsafe { address.cast::<usize>().write(&raw const local.0 as usize) };
         }
 
-        let stack = Stack::new(STACK_SIZE).unwrap();
+        let left = left_stack();
         let mut address = 0usize;
         // SAFETY: Nothing else uses the stack.
-        unsafe { call_on_stack(stack.top() - 8, note_address_of_a_local, (&raw mut address).cast()) };
+        unsafe { call_on_stack(left.stack_pointer, note_address_of_a_local, (&raw mut address).cast()) };
 
-        assert!((stack.lowest_address()..stack.top()).contains(&address));
+        assert!((left.stack.lowest_address()..left.stack.top()).contains(&address));
         assert_eq!(address % 16, 0);
     }
 
@@ -741,6 +1119,12 @@ mod tests {
                 arch::FRAME_POINTER,
                 arch::RETURN_ADDRESS,
                 arch::SWITCH_FRAME_WORDS + CALLER_STACK_POINTER,
+                #[cfg(windows)]
+                arch::DEALLOCATION_STACK,
+                #[cfg(windows)]
+                arch::STACK_LIMIT,
+                #[cfg(windows)]
+                arch::STACK_BASE,
             ];
             for index in 0..words {
                 assert_eq!(registers.add(index).read() == 0, !set.contains(&index), "word {index}");
@@ -748,6 +1132,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn trimmed_memory_holds_zeros_and_kept_memory_what_it_held() {
         let mut stack = Stack::new(STACK_SIZE).unwrap();
@@ -827,9 +1212,12 @@ mod tests {
         }
     }
 
+    #[cfg(not(windows))]
     const CALL_ENTRY: unsafe extern "C" fn() -> ! = arch::call_entry;
+    #[cfg(not(windows))]
     const CALL_ON_STACK: unsafe extern "C" fn(usize, unsafe extern "C" fn(*mut c_void), *mut c_void) = call_on_stack;
 
+    #[cfg(not(windows))]
     /// The function of every frame that the unwinder finds, from the frame of this function on, as the address the
     /// function starts at. The functions written in assembly are known by that and not by name, since the symbol
     /// table of a Mach-O binary has a second name at the address of each.
@@ -852,12 +1240,14 @@ mod tests {
         functions
     }
 
+    #[cfg(not(windows))]
     /// The frames that a walk has after its frame of `function`.
     fn frames_after(functions: &[usize], function: usize) -> Option<&[usize]> {
         let index = functions.iter().position(|start| *start == function)?;
         Some(&functions[index + 1..])
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn an_unwinder_in_a_function_called_on_a_stack_goes_on_with_the_frames_of_its_caller() {
         unsafe extern "C" fn unwind(functions: *mut c_void) {
@@ -865,10 +1255,10 @@ mod tests {
             unsafe { *functions.cast::<Vec<usize>>() = functions_of_frames() };
         }
 
-        let stack = Stack::new(STACK_SIZE).unwrap();
+        let left = left_stack();
         let mut from_the_stack = Vec::new();
         // SAFETY: Nothing else uses the stack.
-        unsafe { call_on_stack(stack.top(), unwind, (&raw mut from_the_stack).cast()) };
+        unsafe { call_on_stack(left.stack_pointer, unwind, (&raw mut from_the_stack).cast()) };
         let from_here = functions_of_frames();
 
         // A walk from here has the frame of `functions_of_frames()` and then those of this test and its callers.
@@ -877,6 +1267,7 @@ mod tests {
         assert_eq!(frames_after(&from_the_stack, CALL_ON_STACK as usize), Some(callers));
     }
 
+    #[cfg(not(windows))]
     /// What an entry needs to walk the frames of its stack and switch back.
     struct Switched {
         stack: Stack,
@@ -886,6 +1277,7 @@ mod tests {
         functions: Vec<usize>,
     }
 
+    #[cfg(not(windows))]
     unsafe extern "C" fn unwind_and_switch_back(switched: *mut c_void) -> ! {
         let switched = switched.cast::<Switched>();
         // SAFETY: The caller passes what outlives the stack, and waits where it switched until this switches back.
@@ -902,6 +1294,7 @@ mod tests {
         unreachable!()
     }
 
+    #[cfg(not(windows))]
     /// What the unwinder finds from the entry of a new stack, after linking the stack to this function if asked to,
     /// and what it finds from this function.
     fn frames_from_a_stack(link_to_caller: bool) -> (Vec<usize>, Vec<usize>) {
@@ -924,6 +1317,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn an_unwinder_on_a_stack_goes_on_with_the_frames_of_what_switched_to_it() {
         let (from_the_stack, from_what_switched) = frames_from_a_stack(true);
@@ -934,6 +1328,7 @@ mod tests {
         assert_eq!(frames_after(&from_the_stack, CALL_ENTRY as usize), Some(callers));
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn an_unwinder_on_a_stack_that_is_not_linked_ends_at_its_entry() {
         let (from_the_stack, _) = frames_from_a_stack(false);
@@ -941,6 +1336,7 @@ mod tests {
         assert_eq!(frames_after(&from_the_stack, CALL_ENTRY as usize), Some(&[][..]));
     }
 
+    #[cfg(not(windows))]
     /// Where a switch stores the stack pointer it leaves, and where it loads the one it goes to.
     #[repr(C)]
     struct Switch {
@@ -948,6 +1344,7 @@ mod tests {
         to: *const usize,
     }
 
+    #[cfg(not(windows))]
     unsafe extern "C" fn do_nothing(_: *mut c_void) {}
 
     /// An entry that puts another value in every register a switch saves, and switches as its argument says.
@@ -1034,7 +1431,7 @@ mod tests {
     );
 
     /// An entry that puts another value in every register a switch saves, and switches as its argument says.
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", not(windows)))]
     #[unsafe(naked)]
     unsafe extern "C" fn overwrite_saved_registers(switch: *mut c_void) -> ! {
         core::arch::naked_asm!(
@@ -1056,7 +1453,7 @@ mod tests {
 
     /// The registers a call keeps on x86-64, rbx, rbp, then r12 to r15, after a call of `function` with known values
     /// in them. The function takes its arguments in rdi, rsi and rdx.
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", not(windows)))]
     macro_rules! registers_after_calling {
         ($function:ident, $rdi:expr, $rsi:expr, $rdx:expr) => {{
             let mut integers = [0u64; 6];
@@ -1087,9 +1484,10 @@ mod tests {
         }};
     }
 
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", not(windows)))]
     const KEPT_REGISTERS: ([u64; 6], ()) = ([3, 6, 12, 13, 14, 15], ());
 
+    #[cfg(not(windows))]
     #[test]
     fn a_switch_keeps_the_registers_a_call_keeps() {
         let mut stack = Stack::new(STACK_SIZE).unwrap();
@@ -1110,14 +1508,15 @@ mod tests {
         assert_eq!(registers, KEPT_REGISTERS);
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn a_call_on_a_stack_keeps_the_registers_a_call_keeps() {
-        let stack = Stack::new(STACK_SIZE).unwrap();
+        let left = left_stack();
         // SAFETY: Nothing else uses the stack.
         let registers = unsafe {
             registers_after_calling!(
                 call_on_stack,
-                stack.top(),
+                left.stack_pointer,
                 do_nothing as unsafe extern "C" fn(*mut c_void),
                 0usize
             )
@@ -1126,11 +1525,13 @@ mod tests {
         assert_eq!(registers, KEPT_REGISTERS);
     }
 
+    #[cfg(not(windows))]
     #[repr(C)]
     struct UnwindContext {
         _opaque: [u8; 0],
     }
 
+    #[cfg(not(windows))]
     unsafe extern "C" {
         fn _Unwind_Backtrace(
             note_frame: unsafe extern "C" fn(*mut UnwindContext, *mut c_void) -> i32,
@@ -1141,6 +1542,7 @@ mod tests {
         fn _Unwind_GetRegionStart(context: *mut UnwindContext) -> usize;
     }
 
+    #[cfg(not(windows))]
     /// What an entry needs to unwind to the frame that switched to its stack and switch back, and what it finds: the
     /// function of the frame the entry was called from, and the registers of the frame after that.
     struct Unwound {
@@ -1181,11 +1583,12 @@ mod tests {
         KEPT_REGISTERS.1.iter().map(float_of).collect()
     }
 
-    #[cfg(not(all(target_arch = "aarch64", any(target_os = "macos", target_env = "gnu"))))]
+    #[cfg(not(any(windows, all(target_arch = "aarch64", any(target_os = "macos", target_env = "gnu")))))]
     unsafe fn kept_floats(_: *mut UnwindContext) -> Vec<f64> {
         Vec::new()
     }
 
+    #[cfg(not(windows))]
     unsafe extern "C" fn note_registers_past_entry(context: *mut UnwindContext, unwound: *mut c_void) -> i32 {
         // The unwinder carries on for `_URC_NO_REASON` and stops for any other code, such as `_URC_END_OF_STACK`.
         const CARRY_ON: i32 = 0;
@@ -1215,6 +1618,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(windows))]
     unsafe extern "C" fn unwind_past_entry(unwound: *mut c_void) -> ! {
         let unwound = unwound.cast::<Unwound>();
         // SAFETY: The test passes what outlives the stack, and waits where it switched until this switches back.
@@ -1229,6 +1633,7 @@ mod tests {
         unreachable!()
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn an_unwinder_past_a_switch_has_the_registers_of_what_switched() {
         let mut unwound = Unwound {

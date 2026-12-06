@@ -125,7 +125,7 @@ pub(crate) mod system {
 
 /// What the system does for a region. Addresses and sizes are multiples of the page size.
 #[cfg(all(windows, not(miri)))]
-mod system {
+pub(crate) mod system {
     use core::ffi::{CStr, c_void};
     use core::ptr::NonNull;
 
@@ -135,11 +135,25 @@ mod system {
     const MEM_RELEASE: u32 = 0x8000;
     const PAGE_NOACCESS: u32 = 0x01;
     const PAGE_READWRITE: u32 = 0x04;
+    const PAGE_GUARD: u32 = 0x100;
+
+    #[repr(C)]
+    struct MemoryBasicInformation {
+        base_address: *mut c_void,
+        _allocation_base: *mut c_void,
+        _allocation_protect: u32,
+        _partition_id: u16,
+        region_size: usize,
+        state: u32,
+        protect: u32,
+        _kind: u32,
+    }
 
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn VirtualAlloc(address: *mut c_void, size: usize, allocation_type: u32, protect: u32) -> *mut c_void;
         fn VirtualFree(address: *mut c_void, size: usize, free_type: u32) -> i32;
+        fn VirtualQuery(address: *const c_void, information: *mut MemoryBasicInformation, length: usize) -> usize;
     }
 
     pub fn page_size() -> usize {
@@ -147,10 +161,14 @@ mod system {
     }
 
     /// Reserves `size` bytes of address space, which is no memory yet.
-    pub fn reserve(size: usize, _name: &CStr) -> NonNull<u8> {
+    pub fn reserve(size: usize, name: &CStr) -> NonNull<u8> {
+        try_reserve(size, name).expect("reserving address space for a region failed")
+    }
+
+    pub fn try_reserve(size: usize, _name: &CStr) -> Option<NonNull<u8>> {
         // SAFETY: A reservation at an address of the system's choosing has no preconditions.
         let base = unsafe { VirtualAlloc(core::ptr::null_mut(), size, MEM_RESERVE, PAGE_NOACCESS) };
-        NonNull::new(base.cast()).expect("reserving address space for a region failed")
+        NonNull::new(base.cast())
     }
 
     /// Makes a range memory that can be read and written. The memory holds zeros.
@@ -160,8 +178,38 @@ mod system {
     /// The range must be inside a reservation from `reserve()`, and not be memory already.
     pub unsafe fn commit(address: NonNull<u8>, size: usize) {
         // SAFETY: The caller keeps the contract.
-        let result = unsafe { VirtualAlloc(address.as_ptr().cast(), size, MEM_COMMIT, PAGE_READWRITE) };
-        assert!(!result.is_null(), "the system has no memory for a region");
+        let committed = unsafe { try_commit(address, size) };
+        assert!(committed, "the system has no memory for a region");
+    }
+
+    pub unsafe fn try_commit(address: NonNull<u8>, size: usize) -> bool {
+        unsafe { !VirtualAlloc(address.as_ptr().cast(), size, MEM_COMMIT, PAGE_READWRITE).is_null() }
+    }
+
+    pub unsafe fn try_commit_guard(address: NonNull<u8>, size: usize) -> bool {
+        unsafe { !VirtualAlloc(address.as_ptr().cast(), size, MEM_COMMIT, PAGE_READWRITE | PAGE_GUARD).is_null() }
+    }
+
+    pub unsafe fn start_of_memory_up_to(low: NonNull<u8>, high: usize) -> usize {
+        let mut address = low.addr().get();
+        while address < high {
+            let mut information = core::mem::MaybeUninit::<MemoryBasicInformation>::uninit();
+            let information = unsafe {
+                let written = VirtualQuery(
+                    core::ptr::without_provenance(address),
+                    information.as_mut_ptr(),
+                    size_of::<MemoryBasicInformation>(),
+                );
+                assert_ne!(written, 0, "querying the memory of a region failed");
+                information.assume_init()
+            };
+            let end = information.base_address.addr() + information.region_size;
+            if end >= high && information.state == MEM_COMMIT && information.protect & PAGE_GUARD == 0 {
+                return address;
+            }
+            address = end;
+        }
+        high
     }
 
     /// Gives the memory of a range back to the system. The range stays reserved.
