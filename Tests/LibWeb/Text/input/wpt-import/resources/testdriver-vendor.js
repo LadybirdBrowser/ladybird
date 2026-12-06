@@ -6,10 +6,12 @@ function elementCenter(element) {
     };
 }
 
-window.test_driver_internal.click = function(element) {
+// WebDriver delivers a click after the task that asked for it, so a test that asks for a click before it adds its
+// listeners still sees it.
+window.test_driver_internal.click = async function(element) {
+    await new Promise(resolve => setTimeout(resolve, 0));
     const centerPoint = elementCenter(element);
     window.internals.click(centerPoint.x, centerPoint.y);
-    return Promise.resolve();
 };
 
 window.test_driver_internal.send_keys = function(element, keys) {
