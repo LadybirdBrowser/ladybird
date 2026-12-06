@@ -561,7 +561,7 @@ public:
     void shut_down()
     {
         m_global_scope->clear_map_of_active_timers();
-        Web::HTML::MessagePort::disentangle_ports_of_realm(Web::HTML::relevant_realm(*m_global_scope));
+        Web::HTML::MessagePort::disentangle_ports_of_environment(Web::HTML::relevant_settings_object(*m_global_scope));
         m_global_scope->owner_set().clear();
         Web::FileAPI::remove_entries_of_environment(*m_settings, *m_page);
 

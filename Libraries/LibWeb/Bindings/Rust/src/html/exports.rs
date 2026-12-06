@@ -32,6 +32,7 @@ use super::window::{PostedMessage, queue_posted_message};
 use crate::bindings::CallContext;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{InterfaceCell, allocate, cell_from_abi, cell_into_abi, wrap};
@@ -280,9 +281,11 @@ pub unsafe extern "C" fn web_rust_message_port_transfer_receiving_steps(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_message_port_disentangle_ports_of_realm(realm: Gc<Realm>) {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+pub extern "C" fn web_rust_message_port_disentangle_ports_of_environment(
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) {
+    let vm = settings_object.vm();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
     MessagePort::disentangle_ports_of_realm(vm, realm);
 }
 

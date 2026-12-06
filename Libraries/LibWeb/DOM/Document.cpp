@@ -6345,7 +6345,7 @@ void Document::destroy()
     //         was reused for another document, or that the document created once this one is unloaded takes over, keeps
     //         its ports. The specification once did this here, as steps of destroying a document, and no longer does.
     if (auto window = this->window(); window && &window->associated_document() == this && !m_window_is_taken_over_after_unload)
-        HTML::MessagePort::disentangle_ports_of_realm(HTML::relevant_realm(*window));
+        HTML::MessagePort::disentangle_ports_of_environment(window->relevant_settings_object());
 
     // 4. Run any unloading document cleanup steps for document that are defined by this specification and other applicable specifications.
     run_unloading_cleanup_steps();
