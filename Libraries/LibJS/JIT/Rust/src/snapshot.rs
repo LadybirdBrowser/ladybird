@@ -899,6 +899,8 @@ pub enum Intrinsic {
     FunctionPrototypeApply,
     /// `Function.prototype.call`.
     FunctionPrototypeCall,
+    /// `Array.isArray`.
+    ArrayIsArray,
     /// `Array.prototype.push`.
     ArrayPrototypePush,
     /// `Array.prototype.slice`.
@@ -2338,6 +2340,8 @@ pub struct RuntimeLayout {
     /// `GeneratorObject::pending_completion_type` (u32): the type of that
     /// completion, as `GetCompletionFields` writes it.
     pub generator_object_pending_completion_type: u32,
+    /// The class (pointer) of `ProxyObject`s, which has no subclasses.
+    pub proxy_object_class: u64,
     /// `DeclarativeEnvironment::binding_count` (u32).
     pub declarative_environment_binding_values_size: u32,
     /// `Environment::inline_binding_capacity` (u8), zero if the binding values are not in the cell.

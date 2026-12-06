@@ -2777,10 +2777,14 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             BranchCondition::Shape(_) => unreachable!("only refinements of shape switch cases test one shape"),
             BranchCondition::Float64(_) => unreachable!("float64 comparisons branch above"),
             BranchCondition::ArrayIterator => self.emit_branch_on_array_iterator(input, target, invert),
-            BranchCondition::GeneratorObject => {
+            BranchCondition::GeneratorObject | BranchCondition::ProxyObject => {
                 self.emit_load_class(scratch, input);
-                let class = self.runtime.layout.generator_object_class as i64;
-                self.masm.branch64_imm(when(Condition::Equal), scratch, class, target);
+                let class = match condition {
+                    BranchCondition::GeneratorObject => self.runtime.layout.generator_object_class,
+                    _ => self.runtime.layout.proxy_object_class,
+                };
+                self.masm
+                    .branch64_imm(when(Condition::Equal), scratch, class as i64, target);
             }
             BranchCondition::PlainArrayPrototypeChain => {
                 self.emit_branch_on_plain_array_prototype_chain(node, input, target, invert);

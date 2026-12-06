@@ -836,6 +836,83 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(Some(Flow::Continue))
     }
 
+    /// Builds `Array.isArray(argument)`, a `Call` of the builtin, as a
+    /// boolean of whether the argument is an array, which branches on it can
+    /// test directly. The code exits for proxies, which the call checks (and
+    /// throws for if they are revoked). Returns `None`, having built nothing,
+    /// if the `Call` is no such call.
+    pub(super) fn try_build_array_is_array(
+        &mut self,
+        instruction: &Instruction,
+    ) -> Result<Option<Flow>, CompileFailure> {
+        let Instruction::Call {
+            call_feedback,
+            dst,
+            callee,
+            arguments,
+            ..
+        } = *instruction
+        else {
+            return Ok(None);
+        };
+        let Some(&argument) = arguments.first() else {
+            return Ok(None);
+        };
+        if self.holds_virtual_arguments(argument) {
+            return Ok(None);
+        }
+        let Some((target, Intrinsic::ArrayIsArray)) = self
+            .call_feedback(call_feedback)
+            .and_then(|feedback| feedback.monomorphic_intrinsic())
+        else {
+            return Ok(None);
+        };
+        // NB: The slow path is the call, whose result is tagged, so the
+        //     boolean below never joins it.
+        if !self.may_speculate(ExitKind::BadCallTarget) || !self.may_speculate(ExitKind::SlowPath) {
+            return Ok(None);
+        }
+        self.check_callee(callee, target)?;
+        let value = self.read(argument)?;
+        let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        self.exit_instead_of_slow_path(&mut slow_paths);
+
+        // 23.1.2.2 Array.isArray ( arg ), https://tc39.es/ecma262/#sec-array.isarray
+        // 1. Return ? IsArray(arg).
+        // 7.2.2 IsArray ( arg ), https://tc39.es/ecma262/#sec-isarray
+        // 1. If arg is not an Object, return false.
+        let (object, not_object) = self.branch_both_ways(BranchCondition::Object, &[value]);
+        self.block = object;
+        let object = self.refine(BranchCondition::Object, true, &[value]);
+        let address = self.cell_address(object);
+
+        // 2. If arg is an Array exotic object, return true.
+        // NB: Only arrays have a magical length.
+        let (array, other) = self.branch_both_ways(BranchCondition::MagicalLength, &[address]);
+        self.block = array;
+        let truth = self.typed_constant(1, Repr::Bool);
+        self.end_hot_path(&mut slow_paths, &[truth]);
+
+        // 3. If arg is a Proxy exotic object, then
+        //    a. Perform ? ValidateNonRevokedProxy(arg).
+        //    b. Let proxyTarget be arg.[[ProxyTarget]].
+        //    c. Return ? IsArray(proxyTarget).
+        // NB: The call does this.
+        self.block = other;
+        self.branch_to_slow_path(&mut slow_paths, BranchCondition::ProxyObject, &[address], false);
+
+        // 4. Return false.
+        let not_proxy = self.block;
+        self.join_blocks(&[not_object, not_proxy]);
+        let falsity = self.typed_constant(0, Repr::Bool);
+        let result = self
+            .join_slow_paths(slow_paths, Some(falsity))
+            .expect("the instruction has a value");
+        let boolean = self.emit(Op::BoxBool, &[result], Some(Repr::Tagged));
+        self.write(dst, boolean)?;
+        Ok(Some(Flow::Continue))
+    }
+
     /// The intrinsic a call site's feedback saw as its single callee, with
     /// the code checking that `callee` is still that function. Returns `None`,
     /// having built nothing, if the site saw another callee.

@@ -153,6 +153,9 @@ pub enum BranchCondition {
     /// object of a generator or of an async function (and no async
     /// generator)?
     GeneratorObject,
+    /// The input is the `Repr::Pointer` of an object: is it a Proxy exotic
+    /// object?
+    ProxyObject,
     /// The input is the `Repr::Pointer` of an object: is it an array whose
     /// prototype is the realm's `%Array.prototype%`, and do that and
     /// `%Object.prototype%` have no indexed properties and nothing that may

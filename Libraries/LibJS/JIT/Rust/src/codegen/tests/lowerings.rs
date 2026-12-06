@@ -1390,6 +1390,7 @@ fn fake_object_layout() -> RuntimeLayout {
         generator_object_class: 0,
         generator_object_pending_completion_value: 0,
         generator_object_pending_completion_type: 0,
+        proxy_object_class: 0,
         declarative_environment_binding_values_size: 32,
         declarative_environment_inline_binding_capacity: 40,
         environment_shape_binding_names: 48,
