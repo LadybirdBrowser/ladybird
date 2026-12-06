@@ -33,8 +33,26 @@ struct RunGroupsBeingPlaced {
     animations_without_layers: Vec<(AnimatedNode, WhyAnimationHasNoLayer)>,
 }
 
+impl RunGroupsBeingPlaced {
+    fn refuse_animated_space(
+        &mut self,
+        space: RasterSpaceIndex,
+        anchor: SpatialNodeIndex,
+        why: WhyAnimationHasNoLayer,
+    ) {
+        self.animated_space_is_decided[space.0] = true;
+        self.animated_space_is_refused[space.0] = true;
+        self.animations_without_layers
+            .push((AnimatedNode::Transform(anchor), why));
+    }
+}
+
 impl ListBeingPlaced<'_> {
-    pub(super) fn place_run_groups(&self) -> (RunGroupsPlaced, Vec<(AnimatedNode, WhyAnimationHasNoLayer)>) {
+    /// The spaces in `animated_spaces_holding_readers_their_tiles_cannot_draw` get no content.
+    pub(super) fn place_run_groups(
+        &self,
+        animated_spaces_holding_readers_their_tiles_cannot_draw: &[RasterSpaceIndex],
+    ) -> (RunGroupsPlaced, Vec<(AnimatedNode, WhyAnimationHasNoLayer)>) {
         let (tree, list, tables) = (self.tree, self.list, &self.tables);
         let spaces = tables.spaces();
         let mut run_blends_with_root_group_by_run_index = vec![false; list.run_count()];
@@ -62,6 +80,13 @@ impl ListBeingPlaced<'_> {
             animated_space_is_refused: vec![false; spaces.len()],
             animations_without_layers: Vec::new(),
         };
+        for &space in animated_spaces_holding_readers_their_tiles_cannot_draw {
+            placed.refuse_animated_space(
+                space,
+                spaces[space.0].anchor,
+                WhyAnimationHasNoLayer::ItHoldsAnEffectThatReadsWhatIsBelowIt,
+            );
+        }
         for &(first_run_index, last_run_index) in self.run_groups.first_and_last_run_of_groups() {
             let run_indices = first_run_index as usize..=last_run_index as usize;
             if self.some_space_is_animated {
@@ -115,12 +140,7 @@ impl ListBeingPlaced<'_> {
                 .swept_reach_of_animated_space_in_parent_space(space, &runs_of_animated_space_by_space_index[space.0])
             {
                 Ok(swept_reach) => placed.swept_reach_in_parent_space_by_space_index[space.0] = Some(swept_reach),
-                Err(why_no_layer) => {
-                    placed.animated_space_is_refused[space.0] = true;
-                    placed
-                        .animations_without_layers
-                        .push((AnimatedNode::Transform(spaces[space.0].anchor), why_no_layer));
-                }
+                Err(why_no_layer) => placed.refuse_animated_space(space, spaces[space.0].anchor, why_no_layer),
             }
         }
     }

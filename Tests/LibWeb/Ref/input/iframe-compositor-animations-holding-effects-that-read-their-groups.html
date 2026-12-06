@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/iframe-compositor-animations-holding-effects-that-read-their-groups-ref.html">
+<meta name="fuzzy" content="maxDifference=0-1;totalPixels=0-30000">
+<style>
+    iframe { display: block; width: 300px; height: 290px; border: 0; }
+</style>
+<iframe></iframe>
+<script>
+    const iframe = document.querySelector("iframe");
+    iframe.srcdoc = `<!DOCTYPE html>
+        <style>
+            @keyframes still-shift { from { transform: translateX(30px); } to { transform: translateX(30px); } }
+            @keyframes still-fade { from { opacity: 0.5; } to { opacity: 0.5; } }
+            body { margin: 0; background: linear-gradient(to bottom, white 50%, silver 50%); }
+            .moved, .faded { position: absolute; width: 100px; height: 60px; }
+            .group { position: absolute; inset: 0; isolation: isolate; background: linear-gradient(to right, orange 50%, teal 50%); }
+            .faded { background: linear-gradient(to right, orange 50%, teal 50%); }
+            .reader { position: absolute; left: 20px; top: 10px; width: 60px; height: 40px; }
+            .blending { background: yellow; mix-blend-mode: multiply; }
+            .inverting { backdrop-filter: invert(1); }
+            .moved { animation: still-shift 100s linear infinite; }
+            .faded { animation: still-fade 100s linear infinite; }
+        </style>
+        <div class="moved" style="left: 10px; top: 10px"><div class="group"><div class="reader blending"></div></div></div>
+        <div class="moved" style="left: 150px; top: 10px"><div class="group" style="opacity: 0.9"><div class="reader inverting"></div></div></div>
+        <div class="moved" style="left: 10px; top: 80px; opacity: 0.8"><div class="group"><div class="reader blending"></div></div></div>
+        <div class="faded" style="left: 10px; top: 150px"><div class="reader blending"></div></div>
+        <div class="faded" style="left: 150px; top: 150px"><div class="reader inverting"></div></div>
+        <div class="faded" style="left: 150px; top: 80px"><div class="group"><div class="reader inverting"></div></div></div>
+        <div class="moved" style="left: 10px; top: 220px"><div class="group"><div class="reader inverting"></div></div></div>`;
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    window.onload = async () => {
+        // The compositor moves or fades each box. The blending and the inverting boxes read only the group they are
+        // in, which moves or fades with them, and not the page below. The last box is in no group that its backdrop
+        // filter stops at, so it inverts the page below it too.
+        for (let i = 0; i < 8; ++i)
+            await frame();
+        if (window.internals)
+            internals.signalTestIsDone("PASS");
+        else
+            document.documentElement.classList.remove("reftest-wait");
+    };
+</script>

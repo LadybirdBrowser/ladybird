@@ -372,7 +372,9 @@ impl PlacementTables {
             let mut read_rect_swept_over_anchor_translations = read_rect;
             let mut space_swept_through = space;
             while space_swept_through != clip.raster_space_index {
-                if space_swept_through == RasterSpaceIndex::VIEWPORT {
+                // How far an animation takes what the filter reads is not worked out here.
+                let anchor_is_animated = super::is_animated_space(&spaces[space_swept_through.0]);
+                if space_swept_through == RasterSpaceIndex::VIEWPORT || anchor_is_animated {
                     return false;
                 }
                 read_rect_swept_over_anchor_translations = rect_swept_over_translations(

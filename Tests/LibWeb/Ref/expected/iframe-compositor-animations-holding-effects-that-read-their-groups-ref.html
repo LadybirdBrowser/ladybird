@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<style>
+    iframe { display: block; width: 300px; height: 290px; border: 0; }
+</style>
+<iframe></iframe>
+<script>
+    const iframe = document.querySelector("iframe");
+    iframe.srcdoc = `<!DOCTYPE html>
+        <style>
+            body { margin: 0; background: linear-gradient(to bottom, white 50%, silver 50%); }
+            .moved, .faded { position: absolute; width: 100px; height: 60px; }
+            .group { position: absolute; inset: 0; isolation: isolate; background: linear-gradient(to right, orange 50%, teal 50%); }
+            .faded { background: linear-gradient(to right, orange 50%, teal 50%); }
+            .reader { position: absolute; left: 20px; top: 10px; width: 60px; height: 40px; }
+            .blending { background: yellow; mix-blend-mode: multiply; }
+            .inverting { backdrop-filter: invert(1); }
+            .moved { transform: translateX(30px); }
+            .faded { opacity: 0.5; }
+        </style>
+        <div class="moved" style="left: 10px; top: 10px"><div class="group"><div class="reader blending"></div></div></div>
+        <div class="moved" style="left: 150px; top: 10px"><div class="group" style="opacity: 0.9"><div class="reader inverting"></div></div></div>
+        <div class="moved" style="left: 10px; top: 80px; opacity: 0.8"><div class="group"><div class="reader blending"></div></div></div>
+        <div class="faded" style="left: 10px; top: 150px"><div class="reader blending"></div></div>
+        <div class="faded" style="left: 150px; top: 150px"><div class="reader inverting"></div></div>
+        <div class="faded" style="left: 150px; top: 80px"><div class="group"><div class="reader inverting"></div></div></div>
+        <div class="moved" style="left: 10px; top: 220px"><div class="group"><div class="reader inverting"></div></div></div>`;
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    window.onload = async () => {
+        await frame();
+        await frame();
+        document.documentElement.classList.remove("reftest-wait");
+    };
+</script>
