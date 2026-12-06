@@ -197,7 +197,7 @@ pub extern "C" fn web_webgl_context_set_size(context: &InterfaceCell, width: i32
     with_context(context, |context| {
         context
             .proxy
-            .set_size(drawing_buffer_dimension(width), drawing_buffer_dimension(height));
+            .set_drawing_buffer_size(drawing_buffer_dimension(width), drawing_buffer_dimension(height));
     });
 }
 
