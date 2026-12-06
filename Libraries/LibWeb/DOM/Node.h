@@ -10,6 +10,7 @@
 #include <AK/Function.h>
 #include <AK/GenericShorthands.h>
 #include <AK/HashMap.h>
+#include <AK/NumericLimits.h>
 #include <AK/RefPtr.h>
 #include <AK/TypeCasts.h>
 #include <AK/Utf16FlyString.h>
@@ -799,6 +800,35 @@ struct CellConstructionHook<T> {
                 steps |= NODE_CLASS_HAS_RESET_ALGORITHM;
         }
         return steps;
+    }
+
+    // The subtree name filter bits (see DOM::Element::name_filter_bit()) of the local names that the attribute change
+    // steps of T act on for an attribute without a namespace, beyond those of every element and every HTML element.
+    // libweb_rust runs the steps of T in C++ only for a name whose bit is set, see Rust/src/dom/attributes.rs. A class
+    // whose override of attribute_changed() acts on a few names lists all of them in its public
+    // own_attribute_change_step_names, next to the override. Every other class has all the bits, so its steps run for
+    // every name.
+    static constexpr u64 attribute_change_name_mask()
+    {
+        using namespace Web;
+        if constexpr (requires { T::own_attribute_change_step_names; }) {
+            using AttributeChanged = void (DOM::Element::*)(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&);
+            using HTMLElementAttributeChanged = void (HTML::HTMLElement::*)(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&);
+            using OwnAttributeChanged = void (T::*)(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&);
+            // NB: The list holds the names of the override of T alone, so a class that inherits the list cannot use it,
+            //     and the override's base class must have no attribute change steps whose names the list leaves out.
+            static_assert(IsSame<decltype(&T::attribute_changed), OwnAttributeChanged>,
+                "Only a class that overrides attribute_changed() can list the names its attribute change steps act on");
+            static_assert(IsOneOf<decltype(&T::Base::attribute_changed), AttributeChanged, HTMLElementAttributeChanged>,
+                "Only a class whose base class has no attribute change steps of its own can list the names its own act on");
+            constexpr auto names = T::own_attribute_change_step_names;
+            u64 mask = 0;
+            for (size_t i = 0; i < names.size(); ++i)
+                mask |= 1ull << (names.data()[i].hash() % 64);
+            return mask;
+        } else {
+            return NumericLimits<u64>::max();
+        }
     }
 
     // Whether T adds nothing to L, the class whose prefix lays it out, that C++ runs as it makes, traces, clones,
