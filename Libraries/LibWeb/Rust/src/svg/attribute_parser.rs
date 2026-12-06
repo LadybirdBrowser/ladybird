@@ -194,6 +194,17 @@ fn parse_table_values(input: Input<'_>) -> Vec<f32> {
     values
 }
 
+/// The number after a comma-wsp, if one follows. A comma no number follows is an error.
+fn parse_optional_comma_whitespace_number(parser: &mut Parser<'_>) -> Result<Option<f32>, ()> {
+    parser.parse_whitespace();
+    if parser.current_ascii() == Some(b',') {
+        parser.consume();
+        parser.parse_whitespace();
+        return parser.parse_number().map(Some);
+    }
+    Ok(parser.parse_number().ok())
+}
+
 fn parse_transform(input: Input<'_>) -> Option<Vec<Transform>> {
     let mut parser = Parser::new(input);
     let mut transforms = Vec::new();
@@ -225,19 +236,23 @@ fn parse_transform(input: Input<'_>) -> Option<Vec<Transform>> {
         let mut values = defaults;
         values[0] = parser.parse_number().ok()?;
         match kind {
+            // translate: "translate" wsp* "(" wsp* number ( comma-wsp number )? wsp* ")"
             TRANSFORM_TRANSLATE => {
-                parser.parse_optional_comma_whitespace();
-                values[1] = parser.parse_number().unwrap_or(0.0);
+                values[1] = parse_optional_comma_whitespace_number(&mut parser).ok()?.unwrap_or(0.0);
             }
+            // scale: "scale" wsp* "(" wsp* number ( comma-wsp number )? wsp* ")"
             TRANSFORM_SCALE => {
-                parser.parse_optional_comma_whitespace();
-                values[1] = parser.parse_number().unwrap_or(values[0]);
+                values[1] = parse_optional_comma_whitespace_number(&mut parser)
+                    .ok()?
+                    .unwrap_or(values[0]);
             }
+            // rotate: "rotate" wsp* "(" wsp* number ( comma-wsp number comma-wsp number )? wsp* ")"
             TRANSFORM_ROTATE => {
-                parser.parse_optional_comma_whitespace();
-                values[1] = parser.parse_number().unwrap_or(0.0);
-                parser.parse_optional_comma_whitespace();
-                values[2] = parser.parse_number().unwrap_or(0.0);
+                if let Some(center_x) = parse_optional_comma_whitespace_number(&mut parser).ok()? {
+                    values[1] = center_x;
+                    parser.parse_optional_comma_whitespace();
+                    values[2] = parser.parse_number().ok()?;
+                }
             }
             TRANSFORM_SKEW_X | TRANSFORM_SKEW_Y => {}
             TRANSFORM_MATRIX => {
@@ -641,6 +656,18 @@ mod tests {
         assert_eq!(transforms[2].values[..3], [4.0, 5.0, 6.0]);
         assert_eq!(transforms[5].values, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]);
         assert_eq!(parse_transform(input("translate()")), None);
+        assert_eq!(parse_transform(input("rotate(90 20)")), None);
+        assert_eq!(parse_transform(input("rotate(90,)")), None);
+        assert_eq!(parse_transform(input("rotate(90, 20,)")), None);
+        assert_eq!(parse_transform(input("translate(1,)")), None);
+        assert_eq!(
+            parse_transform(input("rotate(90 )")).unwrap()[0].values[..3],
+            [90.0, 0.0, 0.0]
+        );
+        assert_eq!(
+            parse_transform(input("translate(1-2)")).unwrap()[0].values[..2],
+            [1.0, -2.0]
+        );
     }
 
     #[test]

@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>CSS Transforms Test: Invalid external and presentation attribute styles on an SVG element</title>
+    <link rel="author" title="David Alcala" href="mailto:dalcala@adobe.com">
+    <link rel="help" href="http://www.w3.org/TR/css-transforms-1/#svg-transform">
+    <link rel="help" href="http://www.w3.org/TR/css-transforms-1/#transform-attribute-specificity">
+    <link rel="help" href="http://www.w3.org/TR/css-transforms-1/#svg-transform-functions">
+    <link rel="match" href="../../../../../expected/wpt-import/css/css-transforms/external-styles/reference/svg-external-styles-ref.html">
+    <link rel="stylesheet" href="support/svg-external-styles.css">
+    <meta name="flags" content="svg">
+    <meta name="assert" content="When both the external and presentation attribute styles are invalid, no transform should be applied. The rect in the test should not be scaled down or rotated.">
+    <style type="text/css">
+        svg {
+            height: 300px;
+            width: 300px;
+        }
+    </style>
+</head>
+<body>
+    <p>The test passes if there is a vertical green stripe to the left of a yellow vertical stripe. You should see no red.</p>
+    <svg>
+        <!-- Fill with Gradient to avoid false positive. -->
+        <defs>
+            <linearGradient id="grad">
+                <stop offset="50%" stop-color="green"/>
+                <stop offset="50%" stop-color="yellow"/>
+            </linearGradient>
+        </defs>
+        <rect x="1" y="1" width="98" height="98" fill="red"/>
+        <rect class="invalid" width="100" height="100" fill="url(#grad)" transform="rotate(90,)"/>
+    </svg>
+</body>
+</html>

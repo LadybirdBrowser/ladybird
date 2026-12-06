@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>CSS Transforms Test: SVG rotate with three arguments with no translation-value arguments and a comma</title>
+    <link rel="author" title="David Alcala" href="mailto:dalcala@adobe.com">
+    <link rel="help" href="http://www.w3.org/TR/css-transforms-1/#svg-transform">
+    <link rel="help" href="http://www.w3.org/TR/css-transforms-1/#svg-transform-functions">
+    <link rel="match" href="../../../../../expected/wpt-import/css/css-transforms/rotate/reference/svg-rotate-3args-ref.html">
+    <meta name="flags" content="svg">
+    <meta name="assert" content="The rotate transform function takes two optional translation values. If no translation values are provided, and there is a comma after the rotate argument, then the entire argument list is invalid and therefore no transform is applied. The green rect in this test should not be rotated and the transform origin should not be translated.  The green rect should completely cover the red rect.">
+    <style type="text/css">
+    svg {
+        width: 200px;
+        height: 200px;
+    }
+    </style>
+</head>
+<body>
+    <p>The test passes if there is a green square and no red.</p>
+    <svg>
+        <rect x="1" y="1" width="78" height="78" fill="red"/>
+        <rect x="0" y="0" width="80" height="80" fill="green" transform="rotate(90,)"/>
+    </svg>
+</body>
+</html>
