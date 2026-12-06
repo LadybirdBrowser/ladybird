@@ -1,0 +1,14 @@
+Ladybird now maps a bounding-box gradient from its unit square onto
+the box, and applies its gradientTransform inside that unit square, and
+skips such a gradient on an empty box. Run headless, Chrome 158 renders
+the test and its reference identically: the rotated and translated
+gradients span their boxes, the radial gradient is an ellipse, and a
+horizontal line skips the gradient for its fallback color, or isn’t
+painted without one. Blink builds the same transform in LayoutSVG-
+ResourceGradient::BuildGradientData(), translating and scaling its
+userspace_transform to the box before the gradient transform, and
+returns early on an empty box. Gecko’s SVGGradientFrame::Get-
+GradientTransform() premultiplies the gradientTransform by a bbox
+matrix the same way, and WebKit’s RenderSVGResourceGradient multiplies
+its gradientToUserSpaceTransform by the gradientTransform after the
+bounding box mapping.
