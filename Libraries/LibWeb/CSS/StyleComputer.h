@@ -287,17 +287,28 @@ public:
     [[nodiscard]] TreeScopeID allocate_tree_scope(DOM::ShadowRoot&);
     // The shadow root a scope numbers, while it lives and still belongs to this document.
     [[nodiscard]] DOM::ShadowRoot* shadow_root_for_tree_scope(TreeScopeID) const;
-    // Each shadow root a scope numbers, while it lives and still belongs to this document.
+    // Each shadow root a scope numbers, while it lives and still belongs to this document, in the order of the scopes.
     template<typename Callback>
     void for_each_shadow_root(Callback&& callback) const
     {
-        for (u32 scope = 1; scope <= m_shadow_roots_by_tree_scope.size(); ++scope) {
-            if (auto* shadow_root = shadow_root_for_tree_scope(TreeScopeID { scope }))
+        // NB: A scope numbered during the walk is not visited, and the table may be pruned during it, so the walk goes
+        //     by scope and not by index.
+        if (m_numbered_tree_scopes.is_empty())
+            return;
+        auto const last_tree_scope = m_numbered_tree_scopes.last().tree_scope;
+        for (auto index = 0uz; index < m_numbered_tree_scopes.size();) {
+            auto const tree_scope = m_numbered_tree_scopes[index].tree_scope;
+            if (tree_scope.value() > last_tree_scope.value())
+                break;
+            if (auto* shadow_root = shadow_root_for_tree_scope(tree_scope))
                 callback(*shadow_root);
+            index = index_of_first_numbered_tree_scope_after(tree_scope, index);
         }
     }
 
 private:
+    [[nodiscard]] size_t index_of_first_numbered_tree_scope_after(TreeScopeID, size_t index_of_tree_scope) const;
+
     GC::Ref<DOM::Document> m_document;
 
     // The time of the style change event of a style update outside a rendering update, which all its transitions share.
@@ -347,8 +358,16 @@ private:
     Vector<GC::Ptr<DOM::Node>> m_element_style_nodes;
     Vector<GC::Ptr<DOM::Text>> m_text_style_nodes;
     HashTable<StyleNodeID> m_style_nodes_retired_beside_lanes;
-    // The root each scope numbers, by scope minus one.
-    Vector<GC::Weak<DOM::ShadowRoot>> m_shadow_roots_by_tree_scope;
+    // The root each scope numbers, in the order of the scopes, which only grow. The entries of roots that died or moved
+    // to another document are dropped as more scopes are numbered, so that the table stays about as big as the set of
+    // numbered roots alive in it.
+    struct NumberedTreeScope {
+        TreeScopeID tree_scope;
+        GC::Weak<DOM::ShadowRoot> shadow_root;
+    };
+    Vector<NumberedTreeScope> m_numbered_tree_scopes;
+    TreeScopeID m_last_tree_scope;
+    size_t m_tree_scopes_after_last_prune { 0 };
     Vector<NonAuthorStyleSheet> m_non_author_style_sheets;
     Optional<NonAuthorStyleSheetsKey> m_non_author_style_sheets_key;
     HashMap<RefPtr<StyleSheetState const>, SheetID> m_constructed_sheet_ids;
