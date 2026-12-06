@@ -220,7 +220,7 @@ NotificationIcon* web_notifications_api_fetch_icon(Notification* notification, H
                 return;
             web_rust_notifications_api_icon_fetched(icon->m_notification.ptr());
         };
-        (void)Platform::ImageCodecPlugin::the().decode_image(bytes.get<Core::ImmutableBytes>().bytes(), move(on_decoded), move(on_decode_failed));
+        (void)Platform::ImageCodecPlugin::the().decode_image(bytes.get<Core::ImmutableBytes>().bytes(), {}, move(on_decoded), move(on_decode_failed));
     });
     icon->m_fetch_controller = Fetch::Fetching::fetch(*settings, request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)), Fetch::Fetching::UseParallelQueue::Yes);
     return icon.ptr();

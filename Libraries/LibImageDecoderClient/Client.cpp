@@ -60,7 +60,7 @@ NonnullRefPtr<Core::Promise<DecodedImage>> Client::decode_image(ReadonlyBytes en
     return promise;
 }
 
-ErrorOr<DecodedFirstFrame> Client::decode_first_frame_synchronously(ReadonlyBytes encoded_data, Optional<ByteString> mime_type)
+ErrorOr<DecodedFirstFrame> Client::decode_first_frame_synchronously(ReadonlyBytes encoded_data, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type)
 {
     verify_event_loop();
     if (encoded_data.is_empty())
@@ -69,7 +69,7 @@ ErrorOr<DecodedFirstFrame> Client::decode_first_frame_synchronously(ReadonlyByte
     auto encoded_buffer = TRY(Core::AnonymousBuffer::create_with_size(encoded_data.size()));
     memcpy(encoded_buffer.data<void>(), encoded_data.data(), encoded_data.size());
 
-    auto response_or_error = try_decode_first_frame_synchronously(move(encoded_buffer), move(mime_type));
+    auto response_or_error = try_decode_first_frame_synchronously(move(encoded_buffer), ideal_size, move(mime_type));
     if (response_or_error.is_error())
         return Error::from_string_literal("ImageDecoder disconnected");
     auto response = response_or_error.release_value();
@@ -81,7 +81,7 @@ ErrorOr<DecodedFirstFrame> Client::decode_first_frame_synchronously(ReadonlyByte
     return DecodedFirstFrame { bitmaps[0].release_nonnull(), response.take_color_profile(), response.take_gain_map() };
 }
 
-void Client::did_decode_image(i64 request_id, bool is_animated, u32 loop_count, Gfx::BitmapSequence bitmap_sequence, Vector<u32> durations, Gfx::FloatPoint scale, Gfx::ColorSpace color_space, i64 session_id, Optional<Gfx::GainMap> gain_map)
+void Client::did_decode_image(i64 request_id, bool is_animated, u32 loop_count, Gfx::BitmapSequence bitmap_sequence, Vector<u32> durations, Gfx::FloatPoint scale, Gfx::ColorSpace color_space, i64 session_id, Optional<Gfx::GainMap> gain_map, Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes)
 {
     verify_event_loop();
     auto bitmaps = move(bitmap_sequence.bitmaps);
@@ -124,6 +124,8 @@ void Client::did_decode_image(i64 request_id, bool is_animated, u32 loop_count, 
     image.color_space = move(color_space);
     if (!is_animated && session_id == 0 && bitmaps.size() == 1)
         image.gain_map = move(gain_map);
+    image.natural_size = natural_size;
+    image.can_decode_at_reduced_sizes = can_decode_at_reduced_sizes;
 
     if (session_id != 0) {
         // Streaming animated decode: durations contains ALL frame durations,

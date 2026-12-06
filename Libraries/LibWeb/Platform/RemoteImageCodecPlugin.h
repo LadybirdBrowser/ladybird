@@ -27,9 +27,9 @@ public:
     explicit RemoteImageCodecPlugin(ConnectToImageDecoder, ReleaseImageDecoder = {});
     virtual ~RemoteImageCodecPlugin() override;
 
-    virtual NonnullRefPtr<Core::Promise<DecodedImage>> decode_image(ReadonlyBytes, Function<ErrorOr<void>(DecodedImage&)> on_resolved, Function<void(Error&)> on_rejected) override;
+    virtual NonnullRefPtr<Core::Promise<DecodedImage>> decode_image(ReadonlyBytes, Optional<Gfx::IntSize> ideal_size, Function<ErrorOr<void>(DecodedImage&)> on_resolved, Function<void(Error&)> on_rejected) override;
 
-    virtual ErrorOr<DecodedFirstFrame> decode_first_frame_synchronously(ReadonlyBytes) override;
+    virtual ErrorOr<DecodedFirstFrame> decode_first_frame_synchronously(ReadonlyBytes, Optional<Gfx::IntSize> ideal_size) override;
 
     virtual void stop_animation_decode(i64 session_id) override;
     virtual void connect_frame_client(IPC::TransportHandle) override;

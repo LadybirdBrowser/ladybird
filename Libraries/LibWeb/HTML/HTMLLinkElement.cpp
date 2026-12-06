@@ -1341,7 +1341,7 @@ static NonnullRefPtr<Core::Promise<NonnullRefPtr<Gfx::Bitmap const>>> decode_fav
         return {};
     };
 
-    (void)Platform::ImageCodecPlugin::the().decode_image(favicon_data, move(on_successful_decode), move(on_failed_decode));
+    (void)Platform::ImageCodecPlugin::the().decode_image(favicon_data, {}, move(on_successful_decode), move(on_failed_decode));
 
     return promise;
 }

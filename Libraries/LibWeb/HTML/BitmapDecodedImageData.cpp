@@ -181,7 +181,7 @@ Optional<Gfx::DecodedImageFrame> BitmapDecodedImageData::ensure_frame() const
     if (m_retry_decoding_again_timer && m_retry_decoding_again_timer->is_active())
         return {};
 
-    auto decoded_or_error = Platform::ImageCodecPlugin::the().decode_first_frame_synchronously(m_encoded_data);
+    auto decoded_or_error = Platform::ImageCodecPlugin::the().decode_first_frame_synchronously(m_encoded_data, {});
     if (decoded_or_error.is_error()) {
         dbgln("BitmapDecodedImageData: Could not decode discarded frame again: {}", decoded_or_error.error());
         did_fail_to_decode_again();

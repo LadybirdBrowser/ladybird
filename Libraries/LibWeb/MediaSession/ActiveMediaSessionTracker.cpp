@@ -548,7 +548,7 @@ void ActiveMediaSessionTracker::fetch_next_artwork()
             if (generation == tracker.m_artwork_generation)
                 tracker.fetch_next_artwork();
         };
-        (void)Platform::ImageCodecPlugin::the().decode_image(bytes.get<Core::ImmutableBytes>().bytes(), move(on_decoded), move(on_failed));
+        (void)Platform::ImageCodecPlugin::the().decode_image(bytes.get<Core::ImmutableBytes>().bytes(), {}, move(on_decoded), move(on_failed));
     });
     m_artwork_fetch_controller = Fetch::Fetching::fetch(settings, request, Fetch::Infrastructure::FetchAlgorithms::create(move(algorithms)));
 }

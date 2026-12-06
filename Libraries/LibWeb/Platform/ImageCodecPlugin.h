@@ -32,6 +32,9 @@ struct DecodedImage {
     Gfx::ColorSpace color_space;
     i64 session_id { 0 };
     Optional<Gfx::GainMap> gain_map {};
+    // The size of the image, which its frames have unless it can be decoded at reduced sizes.
+    Gfx::IntSize natural_size;
+    bool can_decode_at_reduced_sizes { false };
 };
 
 struct DecodedFirstFrame {
@@ -50,11 +53,13 @@ public:
 
     virtual ~ImageCodecPlugin();
 
-    virtual NonnullRefPtr<Core::Promise<DecodedImage>> decode_image(ReadonlyBytes, ESCAPING Function<ErrorOr<void>(DecodedImage&)> on_resolved, ESCAPING Function<void(Error&)> on_rejected) = 0;
+    // An image that can be decoded at reduced sizes is decoded at the smallest one that still covers ideal_size, if
+    // there is one; see Gfx::ImageDecoderPlugin::frame().
+    virtual NonnullRefPtr<Core::Promise<DecodedImage>> decode_image(ReadonlyBytes, Optional<Gfx::IntSize> ideal_size, ESCAPING Function<ErrorOr<void>(DecodedImage&)> on_resolved, ESCAPING Function<void(Error&)> on_rejected) = 0;
 
     // Decodes the first frame of an image while the caller waits, for a caller that needs the pixels of an image it
-    // decoded before and has since discarded.
-    virtual ErrorOr<DecodedFirstFrame> decode_first_frame_synchronously(ReadonlyBytes) = 0;
+    // decoded before, either again after discarding them or at a larger size than it has.
+    virtual ErrorOr<DecodedFirstFrame> decode_first_frame_synchronously(ReadonlyBytes, Optional<Gfx::IntSize> ideal_size) = 0;
 
     virtual void stop_animation_decode(i64 session_id) = 0;
 

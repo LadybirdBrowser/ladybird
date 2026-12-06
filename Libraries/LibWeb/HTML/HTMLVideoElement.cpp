@@ -359,6 +359,7 @@ WebIDL::ExceptionOr<void> HTMLVideoElement::determine_element_poster_frame(Optio
             // 6. If an image is thus obtained, the poster frame is that image. Otherwise, there is no poster frame.
             (void)Platform::ImageCodecPlugin::the().decode_image(
                 image_data,
+                {},
                 [weak_self, poster_url](Web::Platform::DecodedImage& image) -> ErrorOr<void> {
                     // NB: Only the first frame is used, so an animation the decoder opened is stopped right away.
                     if (image.session_id != 0)
