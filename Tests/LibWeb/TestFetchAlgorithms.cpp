@@ -565,7 +565,7 @@ static FetchAlgorithms::RequestBodyReader create_request_body_reader(JS::Realm& 
 {
     Web::HTML::TemporaryExecutionContext execution_context { realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
     auto stream = Web::Streams::ReadableStream::create(realm);
-    stream->set_up_with_byte_reading_support(realm, pull);
+    stream->set_up_with_byte_reading_support(pull);
     set_up_stream(stream);
     auto reader = MUST(stream->get_a_reader());
     return { Web::Fetch::Infrastructure::Body::create(stream), reader };

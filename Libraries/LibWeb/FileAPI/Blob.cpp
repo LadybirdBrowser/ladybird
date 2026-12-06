@@ -124,7 +124,7 @@ static GC::Ref<Streams::ReadableStream> get_stream(JS::Realm& realm, ReadonlyByt
     auto stream = Streams::ReadableStream::create(realm);
 
     // 2. Set up stream with byte reading support.
-    stream->set_up_with_byte_reading_support(realm);
+    stream->set_up_with_byte_reading_support();
 
     // FIXME: 3. Run the following steps in parallel:
     {

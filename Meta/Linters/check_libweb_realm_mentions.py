@@ -88,7 +88,7 @@ ALLOWED_REALM_MENTIONS = {
     "Infra": (2, 3, "serializing an Infra value to JSON bytes takes a realm to serialize in"),
     "ServiceWorker": (1, 1, "the C++ glue of the Rust caches fetches a request in the realm of the cache"),
     "StorageAPI": (2, 3, "the C++ glue of the Rust StorageManager creates one in a realm"),
-    "Streams": (3, 9, "the C++ facade of the Rust streams creates streams and promises in caller-selected realms"),
+    "Streams": (3, 7, "the C++ facade of the Rust streams creates streams and promises in caller-selected realms"),
     "TrustedTypes": (
         4,
         8,

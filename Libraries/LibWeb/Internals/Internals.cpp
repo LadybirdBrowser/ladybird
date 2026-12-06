@@ -4160,7 +4160,7 @@ GC::Ref<Streams::ReadableStream> Internals::create_stream_pulling_from_bytes(Str
         return WebIDL::create_resolved_promise(*realm);
     });
 
-    stream->set_up_with_byte_reading_support(realm, pull_algorithm);
+    stream->set_up_with_byte_reading_support(pull_algorithm);
     return stream;
 }
 
