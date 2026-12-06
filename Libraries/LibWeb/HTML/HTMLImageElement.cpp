@@ -611,7 +611,8 @@ void HTMLImageElement::decode(GC::Ref<WebIDL::Promise> promise) const
     // 2. Queue a microtask to perform the following steps:
     queue_a_microtask(&document(), GC::create_function(GC::Heap::the(), GC::captures(*this, promise), [](auto& self, auto& promise) {
         // 1. Let global be this's relevant global object.
-        auto& global = relevant_global_object(self);
+        // NB: queue_global_task() takes the relevant settings object of global.
+        auto& global_settings_object = relevant_settings_object(self);
 
         auto reject_promise = GC::create_function(GC::Heap::the(), GC::captures(self, promise), [](auto& self, auto& promise, Utf16String const& message) {
             auto exception = WebIDL::EncodingError::create(message);
@@ -619,14 +620,14 @@ void HTMLImageElement::decode(GC::Ref<WebIDL::Promise> promise) const
             WebIDL::reject_promise(promise, exception);
         });
 
-        auto queue_reject_task = GC::create_function(GC::Heap::the(), GC::captures(reject_promise, global), [](auto& reject_promise, auto& global, Utf16String const& message) {
-            queue_global_task(Task::Source::DOMManipulation, global, GC::create_function(GC::Heap::the(), GC::captures(reject_promise, message), [](auto& reject_promise, auto& message) {
+        auto queue_reject_task = GC::create_function(GC::Heap::the(), GC::captures(reject_promise, global_settings_object), [](auto& reject_promise, auto& global_settings_object, Utf16String const& message) {
+            queue_global_task(Task::Source::DOMManipulation, global_settings_object, GC::create_function(GC::Heap::the(), GC::captures(reject_promise, message), [](auto& reject_promise, auto& message) {
                 reject_promise->function()(message);
             }));
         });
 
-        auto queue_resolve_task = GC::create_function(GC::Heap::the(), GC::captures(self, promise, global), [](auto& self, auto& promise, auto& global) {
-            queue_global_task(Task::Source::DOMManipulation, global, GC::create_function(GC::Heap::the(), GC::captures(self, promise), [](auto& self, auto& promise) {
+        auto queue_resolve_task = GC::create_function(GC::Heap::the(), GC::captures(self, promise, global_settings_object), [](auto& self, auto& promise, auto& global_settings_object) {
+            queue_global_task(Task::Source::DOMManipulation, global_settings_object, GC::create_function(GC::Heap::the(), GC::captures(self, promise), [](auto& self, auto& promise) {
                 HTML::TemporaryExecutionContext context(self.document().relevant_settings_object());
                 WebIDL::resolve_promise(promise);
             }));

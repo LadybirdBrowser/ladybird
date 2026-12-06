@@ -196,7 +196,7 @@ void MediaDevices::system_focus_changed()
 {
     // 11.7 While hasSystemFocus is false, the User Agent MUST wait to proceed to the next step until a task queued to set
     //      hasSystemFocus to the result of the has system focus algorithm, would set hasSystemFocus to true.
-    HTML::queue_global_task(HTML::Task::Source::UserInteraction, HTML::relevant_global_object(*m_window),
+    HTML::queue_global_task(HTML::Task::Source::UserInteraction, HTML::relevant_settings_object(*m_window),
         GC::create_function(heap(), GC::captures(GC::Ref(*this)), [](auto& media_devices) {
             media_devices->process_pending_enumerate_devices_requests();
             media_devices->process_pending_get_user_media_requests();
@@ -789,7 +789,7 @@ void MediaDevices::run_device_change_notification_steps(Vector<StoredDevice> con
     // FIXME: Dispatch DeviceChangeEvent with devices once DeviceChangeEvent is implemented in LibWeb.
     auto& relevant_global_object = HTML::relevant_global_object(*m_window);
     HTML::queue_global_task(HTML::Task::Source::DOMManipulation,
-        relevant_global_object,
+        HTML::relevant_settings_object(*m_window),
         GC::create_function(GC::Heap::the(), GC::captures(GC::Ref(*this), GC::Ref(relevant_global_object)), [](auto& media_devices, auto& relevant_global_object) {
             media_devices->dispatch_event(DOM::Event::create(HTML::EventNames::devicechange,
                 HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*relevant_global_object))));
@@ -1288,7 +1288,7 @@ void MediaDevices::end_tracks(GC::RootVector<GC::Ref<MediaStreamTrack>> tracks_t
 
     // When a MediaStreamTrack track ends for any reason other than the stop() method being invoked, the User Agent
     // MUST queue a task that runs the following steps:
-    HTML::queue_global_task(HTML::Task::Source::DOMManipulation, HTML::relevant_global_object(*m_window),
+    HTML::queue_global_task(HTML::Task::Source::DOMManipulation, HTML::relevant_settings_object(*m_window),
         GC::create_function(heap(), GC::captures(move(tracks_to_end), m_window), [](auto& tracks, auto& window) {
             HTML::TemporaryExecutionContext execution_context { window->relevant_settings_object(), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
             // 1. If the track's [[ReadyState]] slot has the value "ended", abort these steps.

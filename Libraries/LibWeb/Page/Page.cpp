@@ -2063,7 +2063,7 @@ void Page::handle_media_session_action(Bindings::MediaSessionAction action, Opti
     auto document = m_active_media_session_tracker->active_document();
     if (!document)
         return;
-    HTML::queue_global_task(HTML::Task::Source::UserInteraction, HTML::relevant_global_object(*document), GC::create_function(heap(), GC::captures(*this, action, seek_offset, seek_time, fast_seek), [](auto& page, auto action, auto seek_offset, auto seek_time, auto fast_seek) {
+    HTML::queue_global_task(HTML::Task::Source::UserInteraction, HTML::relevant_settings_object(*document), GC::create_function(heap(), GC::captures(*this, action, seek_offset, seek_time, fast_seek), [](auto& page, auto action, auto seek_offset, auto seek_time, auto fast_seek) {
         page.active_media_session_tracker().handle_action(action, seek_offset, seek_time, fast_seek);
     }));
 }

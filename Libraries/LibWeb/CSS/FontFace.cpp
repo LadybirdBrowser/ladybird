@@ -307,7 +307,7 @@ GC::Ref<FontFace> FontFaceState::create_for_constructor(HTML::EnvironmentSetting
     if (font_face->m_binary_data.is_empty())
         return cssom_font_face;
 
-    HTML::queue_global_task(HTML::Task::Source::FontLoading, font_face->task_global_object(), GC::create_function(GC::Heap::the(), GC::captures(font_face->keep_alive_during_load()), [](auto& font_root) {
+    HTML::queue_global_task(HTML::Task::Source::FontLoading, *font_face->m_environment, GC::create_function(GC::Heap::the(), GC::captures(font_face->keep_alive_during_load()), [](auto& font_root) {
         auto font_face = font_root->elements().first();
         HTML::TemporaryExecutionContext context(*font_face->m_environment, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
         // 1.  Set font face’s status attribute to "loading".
@@ -326,7 +326,7 @@ GC::Ref<FontFace> FontFaceState::create_for_constructor(HTML::EnvironmentSetting
 
         font_face->m_font_load_promise->when_resolved([font_root = GC::make_root(font_face->keep_alive_during_load())](auto const& vector_font) -> ErrorOr<void> {
             auto font = font_root->elements().first();
-            HTML::queue_global_task(HTML::Task::Source::FontLoading, font->task_global_object(), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *font_root }, vector_font), [](auto& font_root, auto& vector_font) {
+            HTML::queue_global_task(HTML::Task::Source::FontLoading, *font->m_environment, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *font_root }, vector_font), [](auto& font_root, auto& vector_font) {
                 auto font = font_root->elements().first();
                 HTML::TemporaryExecutionContext context(*font->m_environment, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
                 // 1. If the load was successful, font face now represents the parsed font;
@@ -349,7 +349,7 @@ GC::Ref<FontFace> FontFaceState::create_for_constructor(HTML::EnvironmentSetting
         });
         font_face->m_font_load_promise->when_rejected([font_root = GC::make_root(font_face->keep_alive_during_load())](auto const& error) {
             auto font = font_root->elements().first();
-            HTML::queue_global_task(HTML::Task::Source::FontLoading, font->task_global_object(), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *font_root }, Utf16String::formatted("Failed to load font: {}", error)), [](auto& font_root, auto& message) {
+            HTML::queue_global_task(HTML::Task::Source::FontLoading, *font->m_environment, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *font_root }, Utf16String::formatted("Failed to load font: {}", error)), [](auto& font_root, auto& message) {
                 auto font = font_root->elements().first();
                 HTML::TemporaryExecutionContext context(*font->m_environment, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
                 // 2. Otherwise, reject font face’s [[FontStatusPromise]] with a DOMException named "SyntaxError"
@@ -464,11 +464,6 @@ void FontFaceState::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_font_download_timer);
     for (auto const& font_face_set : m_containing_sets)
         visitor.visit(font_face_set);
-}
-
-JS::Object& FontFaceState::task_global_object() const
-{
-    return m_environment->global_object();
 }
 
 GC::Ref<WebIDL::Promise> FontFaceState::loaded() const
@@ -892,7 +887,7 @@ void FontFaceState::load_for_style()
             if (auto font_computer = font.font_computer(); font_computer.has_value())
                 font_computer->did_load_font(font.matching_key());
         }
-        HTML::queue_global_task(HTML::Task::Source::FontLoading, font.task_global_object(), GC::create_function(GC::Heap::the(), GC::captures(font_root, maybe_typeface), [](auto& font_root, auto& maybe_typeface) {
+        HTML::queue_global_task(HTML::Task::Source::FontLoading, *font.m_environment, GC::create_function(GC::Heap::the(), GC::captures(font_root, maybe_typeface), [](auto& font_root, auto& maybe_typeface) {
             font_root->elements().first()->did_load(maybe_typeface);
         }));
     });

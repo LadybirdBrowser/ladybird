@@ -175,7 +175,7 @@ void CheckUnloadingCanceledState::start_phase1()
 {
     // 4. Queue a global task on the navigation and traversal task source given traversable's active window to perform the following steps:
     VERIFY(m_traversable->active_window());
-    queue_global_task(Task::Source::NavigationAndTraversal, relevant_global_object(*m_traversable->active_window()), GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
+    queue_global_task(Task::Source::NavigationAndTraversal, relevant_settings_object(*m_traversable->active_window()), GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
         // 1. if needsBeforeunload is true, then:
         if (self.m_needs_beforeunload) {
             // 1. Let (unloadPromptShownForThisDocument, unloadPromptCanceledByThisDocument) be the result of running the steps to fire beforeunload given traversable's active document and false.

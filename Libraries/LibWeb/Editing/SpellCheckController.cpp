@@ -197,7 +197,7 @@ void SpellCheckController::schedule_typing_check()
     if (m_typing_check_scheduled)
         return;
     m_typing_check_scheduled = true;
-    HTML::queue_global_task(HTML::Task::Source::UserInteraction, HTML::relevant_global_object(m_document), GC::create_function(m_document->heap(), GC::captures(GC::Weak<DOM::Document> { m_document }), [](auto& document) {
+    HTML::queue_global_task(HTML::Task::Source::UserInteraction, HTML::relevant_settings_object(m_document), GC::create_function(m_document->heap(), GC::captures(GC::Weak<DOM::Document> { m_document }), [](auto& document) {
         if (auto strong_document = document.ptr()) {
             strong_document->spell_check_controller().run_typing_check();
             strong_document->page().notify_spell_check_progress();
@@ -235,7 +235,7 @@ void SpellCheckController::schedule_exempt_word_check()
     if (m_exempt_word_check_scheduled)
         return;
     m_exempt_word_check_scheduled = true;
-    HTML::queue_global_task(HTML::Task::Source::UserInteraction, HTML::relevant_global_object(m_document), GC::create_function(m_document->heap(), GC::captures(GC::Weak<DOM::Document> { m_document }), [](auto& document) {
+    HTML::queue_global_task(HTML::Task::Source::UserInteraction, HTML::relevant_settings_object(m_document), GC::create_function(m_document->heap(), GC::captures(GC::Weak<DOM::Document> { m_document }), [](auto& document) {
         if (auto strong_document = document.ptr()) {
             strong_document->spell_check_controller().run_exempt_word_check();
             strong_document->page().notify_spell_check_progress();

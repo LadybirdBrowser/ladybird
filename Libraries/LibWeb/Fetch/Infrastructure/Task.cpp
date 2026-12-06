@@ -57,7 +57,7 @@ HTML::TaskID queue_fetch_task(TaskDestination task_destination, GC::Ref<GC::Func
     // 2. Otherwise, queue a global task on the networking task source with taskDestination and algorithm.
     auto scope_guard = SVG::ScopedSVGImageDocument::create_if_needed(task_destination.document_override, SVG::ScopedSVGImageDocument::FrameRequests::RouteToCurrentImage);
 
-    return HTML::queue_global_task(HTML::Task::Source::Networking, task_destination.get<GC::Ref<HTML::EnvironmentSettingsObject>>()->global_object(), algorithm);
+    return HTML::queue_global_task(HTML::Task::Source::Networking, *task_destination.get<GC::Ref<HTML::EnvironmentSettingsObject>>(), algorithm);
 }
 
 }

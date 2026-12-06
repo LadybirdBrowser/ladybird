@@ -518,7 +518,7 @@ public:
             (void)Web::Fetch::Fetching::fetch(settings, request, algorithms);
             as<Web::HTML::DedicatedWorkerGlobalScope>(global_scope).close();
         });
-        Web::HTML::queue_global_task(Web::HTML::Task::Source::Unspecified, m_settings->realm().global_object(), steps);
+        Web::HTML::queue_global_task(Web::HTML::Task::Source::Unspecified, *m_settings, steps);
         Core::EventLoop::current().exec();
         return request;
     }

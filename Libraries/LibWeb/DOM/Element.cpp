@@ -2193,10 +2193,11 @@ void Element::synchronize_style_attribute() const
 HTML::TaskID Element::queue_an_element_task(HTML::Task::Source source, GC::Ref<GC::Function<void()>> steps, GC::Ptr<GC::Function<void()>> discard_steps)
 {
     // 1. Let global be element's relevant global object.
-    auto& global = HTML::relevant_global_object(*this);
+    // NB: queue_global_task() takes the relevant settings object of global.
+    auto& global_settings_object = HTML::relevant_settings_object(*this);
 
     // 2. Queue a global task given source, global, and steps.
-    return HTML::queue_global_task(source, global, steps, HTML::Task::Priority::Normal, discard_steps);
+    return HTML::queue_global_task(source, global_settings_object, steps, HTML::Task::Priority::Normal, discard_steps);
 }
 
 // https://html.spec.whatwg.org/multipage/syntax.html#void-elements

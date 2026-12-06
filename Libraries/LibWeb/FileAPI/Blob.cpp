@@ -132,7 +132,7 @@ static void set_up_stream(GC::Ref<Streams::ReadableStream> stream, HTML::Environ
             auto bytes = MUST(ByteBuffer::copy(blob_bytes));
 
             // 2. Queue a global task on the file reading task source given blob’s relevant global object to perform the following steps:
-            HTML::queue_global_task(HTML::Task::Source::FileReading, settings_object.global_object(), GC::create_function(GC::Heap::the(), GC::captures(settings_object, stream, move(bytes)), [](auto& settings_object, auto& stream, auto& bytes) {
+            HTML::queue_global_task(HTML::Task::Source::FileReading, settings_object, GC::create_function(GC::Heap::the(), GC::captures(settings_object, stream, move(bytes)), [](auto& settings_object, auto& stream, auto& bytes) {
                 HTML::TemporaryExecutionContext const execution_context { settings_object, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
 
                 // 1. If bytes is failure, then error stream with a failure reason and abort these steps.

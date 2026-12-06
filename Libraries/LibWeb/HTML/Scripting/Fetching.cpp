@@ -110,7 +110,7 @@ static void compile_off_thread(EnvironmentSettingsObject& settings_object, Utf16
         // NB: The record that the task creates holds the source code, and so does every function of it.
         if (cache_key.has_value() && result.compiled)
             CompiledScriptCache::the().note_linked(*cache_key, *source_code);
-        queue_global_task(Task::Source::Networking, settings_object->global_object(), GC::create_function(GC::Heap::the(), GC::captures(on_compiled, move(source_code), move(result)), [](auto& on_compiled, auto& source_code, auto& result) {
+        queue_global_task(Task::Source::Networking, *settings_object, GC::create_function(GC::Heap::the(), GC::captures(on_compiled, move(source_code), move(result)), [](auto& on_compiled, auto& source_code, auto& result) {
             on_compiled->function()(move(result), move(source_code));
         }));
     };

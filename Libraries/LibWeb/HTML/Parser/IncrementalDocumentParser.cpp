@@ -255,7 +255,7 @@ void IncrementalDocumentParser::queue_task_to_feed_parser()
         return;
     ++m_times_yielded_to_event_loop;
     m_has_queued_task_to_feed_parser = true;
-    queue_global_task(Task::Source::Networking, m_document->relevant_settings_object().realm().global_object(), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *this }), [](auto& parser) {
+    queue_global_task(Task::Source::Networking, m_document->relevant_settings_object(), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *this }), [](auto& parser) {
         parser->m_has_queued_task_to_feed_parser = false;
         parser->feed_parser();
     }));
