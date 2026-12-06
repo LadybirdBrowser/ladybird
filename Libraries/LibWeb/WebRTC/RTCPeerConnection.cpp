@@ -52,10 +52,10 @@ namespace Web::WebRTC {
 
 extern "C" {
 // Defined in Bindings/Rust/src/web_rtc/.
-DOM::Event* web_rust_rtc_peer_connection_ice_event_create(JSVM*, JS::Realm*, FlatPtr candidate, FlatPtr sdp_mid, i32 sdp_m_line_index);
-DOM::Event* web_rust_rtc_data_channel_event_create(JSVM*, JS::Realm*, RTCDataChannel*);
-DOM::Event* web_rust_rtc_track_event_create(JSVM*, JS::Realm*, RTCRtpReceiver*, MediaCapture::MediaStreamTrack*, GC::Ref<MediaCapture::MediaStream> const* streams, size_t stream_count, RTCRtpTransceiver*);
-JS::Object* web_rust_rtc_stats_report_create(JSVM*, JS::Realm*, ReadonlyBytes reports);
+DOM::Event* web_rust_rtc_peer_connection_ice_event_create(JS::Realm*, FlatPtr candidate, FlatPtr sdp_mid, i32 sdp_m_line_index);
+DOM::Event* web_rust_rtc_data_channel_event_create(JS::Realm*, RTCDataChannel*);
+DOM::Event* web_rust_rtc_track_event_create(JS::Realm*, RTCRtpReceiver*, MediaCapture::MediaStreamTrack*, GC::Ref<MediaCapture::MediaStream> const* streams, size_t stream_count, RTCRtpTransceiver*);
+JS::Object* web_rust_rtc_stats_report_create(JS::Realm*, ReadonlyBytes reports);
 }
 
 GC_DEFINE_ALLOCATOR(RTCPeerConnection);
@@ -878,7 +878,7 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::get_stats(GC::Ptr<MediaCapture::Medi
     }
     auto* client = WebRTCAgent::the().existing_client();
     if (!client || m_is_closed) {
-        auto* report = web_rust_rtc_stats_report_create(JS::HostABI::vm_to_abi(vm()), &relevant_realm(), "{}"sv.bytes());
+        auto* report = web_rust_rtc_stats_report_create(&relevant_realm(), "{}"sv.bytes());
         WebIDL::resolve_promise(promise, report);
         return promise;
     }
@@ -899,7 +899,7 @@ void RTCPeerConnection::on_stats_received(u64 request_id, String reports, String
         WebIDL::reject_promise(realm, **pending, WebIDL::OperationError::create(Utf16String::from_utf8(error)));
         return;
     }
-    auto* report = web_rust_rtc_stats_report_create(JS::HostABI::vm_to_abi(realm.vm()), &realm, reports.bytes());
+    auto* report = web_rust_rtc_stats_report_create(&realm, reports.bytes());
     if (!report) {
         WebIDL::reject_promise(realm, **pending, WebIDL::OperationError::create("Invalid RTC statistics report"_utf16));
         return;
@@ -1051,7 +1051,7 @@ void RTCPeerConnection::on_ice_candidate_received(Optional<String> candidate, Op
         if (sdp_mline_index.has_value())
             candidate_sdp_m_line_index = static_cast<u16>(*sdp_mline_index);
     }
-    dispatch_event(*web_rust_rtc_peer_connection_ice_event_create(JS::HostABI::vm_to_abi(realm.vm()), &realm, candidate_string, candidate_sdp_mid, candidate_sdp_m_line_index));
+    dispatch_event(*web_rust_rtc_peer_connection_ice_event_create(&realm, candidate_string, candidate_sdp_mid, candidate_sdp_m_line_index));
 }
 
 void RTCPeerConnection::on_ice_candidate_error_received(Optional<String>, Optional<u16>, String, u16, String)
@@ -1315,7 +1315,7 @@ void RTCPeerConnection::on_remote_track_added(u64 receiver_id, u64 transceiver_i
     for (auto& pair : remove_list)
         pair.stream->remove_a_track(pair.track);
     for (auto& init : track_event_inits)
-        dispatch_event(*web_rust_rtc_track_event_create(JS::HostABI::vm_to_abi(realm.vm()), &realm, init.receiver.ptr(), init.track.ptr(), init.streams.data(), init.streams.size(), init.transceiver.ptr()));
+        dispatch_event(*web_rust_rtc_track_event_create(&realm, init.receiver.ptr(), init.track.ptr(), init.streams.data(), init.streams.size(), init.transceiver.ptr()));
     for (auto& track : mute_tracks)
         track->set_muted(true);
 
@@ -2388,7 +2388,7 @@ void RTCPeerConnection::on_remote_data_channel_received(u64 channel_id, String l
     m_data_channels.append(channel);
     m_data_channels_by_id.set(channel_id, channel);
     WebRTCAgent::the().register_data_channel(channel_id, channel);
-    dispatch_event(*web_rust_rtc_data_channel_event_create(JS::HostABI::vm_to_abi(realm.vm()), &realm, channel.ptr()));
+    dispatch_event(*web_rust_rtc_data_channel_event_create(&realm, channel.ptr()));
 }
 
 // The steps of the members of RTCPeerConnection that the Rust bindings run in C++, see

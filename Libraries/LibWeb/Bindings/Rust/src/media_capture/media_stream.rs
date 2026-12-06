@@ -332,7 +332,8 @@ impl MediaStream {
 ///
 /// `id` must be 0 or a raw AK::Utf16String that the caller hands over.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_media_stream_create(vm: &Vm, id: usize) -> *mut c_void {
+pub unsafe extern "C" fn web_rust_media_stream_create(id: usize) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     let stream = if id == 0 {
         MediaStream::create(vm)
     } else {
@@ -359,12 +360,12 @@ pub extern "C" fn web_rust_media_stream_active(stream: &InterfaceCell) -> bool {
 /// `context` must be valid for `callback`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_media_stream_for_each_track(
-    vm: &Vm,
     stream: &InterfaceCell,
     kind: TrackKind,
     context: *mut c_void,
     callback: unsafe extern "C" fn(*mut c_void, *mut c_void),
 ) {
+    let vm = Vm::of_this_thread();
     let tracks = stream.implementation::<MediaStream>().tracks_of_kind(vm, kind);
     for track in tracks.values().iter() {
         // SAFETY: The caller passes a context that is valid for the callback, and the track is live.
@@ -378,12 +379,8 @@ pub unsafe extern "C" fn web_rust_media_stream_for_each_track(
 ///
 /// `track` must be a live MediaStreamTrack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_media_stream_add_track(
-    vm: &Vm,
-    stream: &InterfaceCell,
-    track: *mut c_void,
-    fire_event: bool,
-) {
+pub unsafe extern "C" fn web_rust_media_stream_add_track(stream: &InterfaceCell, track: *mut c_void, fire_event: bool) {
+    let vm = Vm::of_this_thread();
     // SAFETY: The caller passes a live track.
     let track = unsafe { CppCell::from_raw(track) };
     let stream = stream.implementation::<MediaStream>();
@@ -400,7 +397,8 @@ pub unsafe extern "C" fn web_rust_media_stream_add_track(
 ///
 /// `track` must be a live MediaStreamTrack.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_media_stream_remove_a_track(vm: &Vm, stream: &InterfaceCell, track: *mut c_void) {
+pub unsafe extern "C" fn web_rust_media_stream_remove_a_track(stream: &InterfaceCell, track: *mut c_void) {
+    let vm = Vm::of_this_thread();
     // SAFETY: The caller passes a live track.
     let track = unsafe { CppCell::from_raw(track) };
     stream.implementation::<MediaStream>().remove_a_track(vm, track);

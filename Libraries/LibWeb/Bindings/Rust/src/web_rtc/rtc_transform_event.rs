@@ -44,10 +44,10 @@ impl RTCTransformEvent {
 /// `transformer` must be a live RTCRtpScriptTransformer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_rtc_transform_event_create(
-    vm: &Vm,
     realm: Gc<Realm>,
     transformer: *mut c_void,
 ) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     let event = CppEvent::create_for_owner(realm, &Utf16String::from_ascii(b"rtctransform"), false, false, false);
     // SAFETY: The caller passes a live RTCRtpScriptTransformer.
     let transformer = unsafe { cell_from_abi::<RTCRtpScriptTransformer>(transformer) };

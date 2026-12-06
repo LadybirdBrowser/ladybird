@@ -100,12 +100,12 @@ impl MediaDeviceInfo {
 /// The strings must be raw AK::Utf16Strings that the caller hands over.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_media_device_info_create(
-    vm: &Vm,
     device_id: usize,
     kind: MediaDeviceKind,
     label: usize,
     group_id: usize,
 ) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     // SAFETY: The caller hands over the strings.
     let (device_id, label, group_id) = unsafe {
         (

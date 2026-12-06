@@ -283,7 +283,6 @@ pub enum RTCDataChannelTransportEvent {
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments, reason = "the slots of an RTCDataChannel")]
 pub extern "C" fn web_rust_rtc_data_channel_create(
-    vm: &Vm,
     realm: Gc<Realm>,
     channel_id: u64,
     label: Utf16String,
@@ -295,6 +294,7 @@ pub extern "C" fn web_rust_rtc_data_channel_create(
     id: i32,
     ready_state: RTCDataChannelState,
 ) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     let channel = allocate(vm, |_| RTCDataChannel {
         event_target: CppEventTarget::new(),
         realm,
@@ -358,12 +358,12 @@ pub extern "C" fn web_rust_rtc_data_channel_on_transport_event(
 /// `blob` must be null or the live cell of a Blob.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_rtc_data_channel_on_message(
-    vm: &Vm,
     channel: &InterfaceCell,
     bytes: ak::Span<'_, u8>,
     is_text: bool,
     blob: *mut c_void,
 ) {
+    let vm = Vm::of_this_thread();
     let channel = channel.object::<RTCDataChannel>();
     let realm = channel.realm;
     with_temporary_execution_context(realm, || {

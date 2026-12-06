@@ -13,7 +13,7 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{ArrayBuffer, Gc, Object, Trace, Value};
 
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, realm_arguments, wrap};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, realm_argument, wrap};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::web_rtc::rtc_encoded_video_frame::{RTCEncodedFrameMetadata, clone_frame_data, override_present_field};
@@ -228,16 +228,15 @@ pub struct RTCEncodedAudioFramePacket {
 ///
 /// # Safety
 ///
-/// The pointers must be the VM, a live realm and a live ArrayBuffer.
+/// The pointers must be a live realm and a live ArrayBuffer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_rtc_encoded_audio_frame_create(
-    vm: *mut c_void,
     realm: *mut c_void,
     data: *mut c_void,
     packet: &RTCEncodedAudioFramePacket,
 ) -> *mut c_void {
-    // SAFETY: The caller passes the VM and a live realm.
-    let (vm, realm) = unsafe { realm_arguments(vm, realm) };
+    // SAFETY: The caller passes a live realm.
+    let (vm, realm) = unsafe { realm_argument(realm) };
     // SAFETY: The caller passes a live ArrayBuffer.
     let data = unsafe { Gc::<Object>::from_non_null(NonNull::new(data.cast()).expect("LibWeb passes the data")) }
         .downcast::<ArrayBuffer>()
