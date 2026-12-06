@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const url = await server.createEcho("GET", "/cache-add/varies-by-accept.txt", {
+            status: 200,
+            headers: { "Content-Type": "text/plain", Vary: "Accept" },
+            body: "A response that varies by Accept",
+        });
+
+        const cache = await caches.open("cache-add-stores-request-without-headers-of-its-fetch");
+        await cache.add(url);
+        const keys = await cache.keys();
+        println(`The stored request has an Accept header: ${keys[0].headers.has("Accept")}`);
+        println(`The stored request has an Accept-Language header: ${keys[0].headers.has("Accept-Language")}`);
+        const response = await cache.match(url);
+        println(`match() of the URL that was added: ${response ? await response.text() : response}`);
+
+        await caches.delete("cache-add-stores-request-without-headers-of-its-fetch");
+    });
+</script>

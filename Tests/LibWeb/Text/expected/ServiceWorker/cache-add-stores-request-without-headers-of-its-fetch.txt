@@ -1,0 +1,3 @@
+The stored request has an Accept header: false
+The stored request has an Accept-Language header: false
+match() of the URL that was added: A response that varies by Accept

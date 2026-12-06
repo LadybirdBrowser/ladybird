@@ -488,9 +488,11 @@ impl Cache {
             unsafe { web_service_worker_request_opt_out_of_service_workers_if_needed(inner_request.as_ptr()) };
 
             // 4. Add r to requestList.
+            // AD-HOC: A clone of r is added, matching other engines. Fetching r appends `Accept` and `Accept-Language`
+            //         headers to it, which a request that is later matched against the stored one does not have.
             let index = {
                 let mut request_list = add_all.request_list.borrow_mut();
-                request_list.push(inner_request.clone());
+                request_list.push(inner_request.clone_request());
                 add_all.responses.borrow_mut(vm).push(None);
                 request_list.len() - 1
             };
