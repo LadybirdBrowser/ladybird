@@ -39,7 +39,7 @@ private:
     virtual EventTarget* get_parent(DOM::Event const&) override;
     virtual void event_listener_list_changed() override;
     virtual bool is_owned_by_rust_interface_object() const override { return true; }
-    virtual GC::Ref<JS::HostObject> create_wrapper(JS::Realm&) override;
+    virtual RustInterfaceCell* rust_interface_owner(InterfaceName&) override;
     virtual void visit_edges(Visitor&) override;
 
     InterfaceName m_owner_interface_name { InterfaceName::Unknown };
@@ -53,7 +53,7 @@ public:
     void set(InterfaceName, RustInterfaceCell&);
     RustInterfaceCell* get(InterfaceName) const;
     RustInterfaceCell* cell() const { return m_cell.ptr(); }
-    GC::Ref<JS::HostObject> create_wrapper(JS::Realm&) const;
+    RustInterfaceCell* owner(InterfaceName&) const;
     void visit_edges(GC::Cell::Visitor&);
 
 private:
@@ -78,7 +78,7 @@ private:
     RustEvent(Utf16FlyString const& type, DOM::EventInit const&, HighResolutionTime::DOMHighResTimeStamp);
 
     virtual bool is_owned_by_rust_interface_object() const override { return true; }
-    virtual GC::Ref<JS::HostObject> create_wrapper(JS::Realm&) override;
+    virtual RustInterfaceCell* rust_interface_owner(InterfaceName&) override;
     virtual void visit_edges(Visitor&) override;
     virtual RustInterfaceCell* rust_event_owner(InterfaceName) const override;
 
@@ -121,7 +121,7 @@ private:
     virtual bool is_mouse_event() const override { return m_kind != Kind::UIEvent; }
     virtual bool is_pointer_event() const override { return m_kind == Kind::PointerEvent; }
     virtual bool is_owned_by_rust_interface_object() const override { return true; }
-    virtual GC::Ref<JS::HostObject> create_wrapper(JS::Realm&) override;
+    virtual RustInterfaceCell* rust_interface_owner(InterfaceName&) override;
     virtual void visit_edges(Visitor&) override;
     virtual RustInterfaceCell* rust_event_owner(InterfaceName) const override;
 

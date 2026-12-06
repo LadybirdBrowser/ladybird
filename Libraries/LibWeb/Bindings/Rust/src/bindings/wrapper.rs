@@ -19,7 +19,8 @@
 //! - The wrapper of a wrappable in a world other than the main one is in a weak map of the Bindings::WrapperWorld, a C++
 //!   cell that the realm's host defined data keeps alive.
 //! - The generated C++ bindings create the wrapper of a C++ object (Bindings::Wrappable::create_wrapper()), as only
-//!   they know the host class and the unforgeable attributes of each interface implemented in C++.
+//!   they know the host class and the unforgeable attributes of each interface implemented in C++. The wrappers of a
+//!   C++ object that an object of an interface implemented in Rust owns are the owner's, which Rust creates itself.
 //!
 //! Nothing here holds a wrapper beyond a call: a wrapper lives in locals, which the collector scans, until the slot or
 //! the map of its world remembers it. The main-world fast path reads the slot without a call into C++.
@@ -41,6 +42,14 @@ unsafe extern "C" {
 
     /// A new wrapper of the wrappable in the realm, as Bindings::Wrappable::create_wrapper() creates it.
     fn web_bindings_create_wrapper(realm: *mut c_void, wrappable: *mut c_void) -> *mut c_void;
+
+    /// The cell of the object of an interface implemented in Rust that owns the wrappable, with the
+    /// Web::Bindings::InterfaceName of the interface, or null if none owns it.
+    fn web_bindings_wrappable_rust_interface_owner(wrappable: *mut c_void, interface_name: *mut u16) -> *mut c_void;
+
+    /// The wrapper of an object of an interface implemented in Rust in the wrapper world of the realm, which the
+    /// generated Rust bindings define.
+    fn web_rust_bindings_wrap(realm: *mut c_void, interface_name: u16, cell: *mut c_void) -> *mut c_void;
 
     /// Gives the new wrapper of the element the prototype of the element's custom element definition, if it is a custom
     /// element whose definition has one in the wrapper's realm.
@@ -125,10 +134,7 @@ unsafe fn find_or_create_wrapper(vm: &Vm, preferred_realm: Gc<Realm>, wrappable:
     }
 
     // SAFETY: The realm and the wrappable are live.
-    let wrapper = unsafe { web_bindings_create_wrapper(wrapper_realm.as_ptr().cast(), wrappable.as_ptr()) };
-    let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("LibWeb creates a wrapper of the wrappable");
-    // SAFETY: LibWeb returns a live wrapper, which this local keeps alive until its world remembers it.
-    let wrapper = unsafe { Gc::<Object>::from_non_null(wrapper) };
+    let wrapper = unsafe { create_wrapper(wrapper_realm, wrappable) };
 
     // SAFETY: Guaranteed by the caller.
     if unsafe { dom_bindings::node_class_id_of_wrappable(wrappable) }.is_a(NodeClassId::Element) {
@@ -146,6 +152,28 @@ unsafe fn find_or_create_wrapper(vm: &Vm, preferred_realm: Gc<Realm>, wrappable:
         web_bindings_wrapper_world_set_wrapper(wrapper_world.as_ptr(), wrappable.as_ptr(), wrapper.as_ptr().cast());
     }
     wrapper
+}
+
+/// A new wrapper of the wrappable in the realm, or the wrapper in the realm's world of the object of an interface
+/// implemented in Rust that owns it.
+///
+/// # Safety
+///
+/// `realm` must be a live realm of LibWeb, and `wrappable` the start of the cell of a live Bindings::Wrappable.
+unsafe fn create_wrapper(realm: Gc<Realm>, wrappable: NonNull<c_void>) -> Gc<Object> {
+    let mut interface_name = 0;
+    // SAFETY: Guaranteed by the caller.
+    let owner = unsafe { web_bindings_wrappable_rust_interface_owner(wrappable.as_ptr(), &raw mut interface_name) };
+    let wrapper = if owner.is_null() {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { web_bindings_create_wrapper(realm.as_ptr().cast(), wrappable.as_ptr()) }
+    } else {
+        // SAFETY: The realm is live, and LibWeb returns the live cell of an object of the interface.
+        unsafe { web_rust_bindings_wrap(realm.as_ptr().cast(), interface_name, owner) }
+    };
+    let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("a wrapper of the wrappable is created");
+    // SAFETY: The wrapper is live, and the caller's local keeps it alive until its world remembers it.
+    unsafe { Gc::from_non_null(wrapper) }
 }
 
 /// The realm that a new wrapper of the wrappable in the world is created in: in the main world, the relevant realm of

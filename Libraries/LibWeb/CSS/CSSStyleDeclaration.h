@@ -97,7 +97,7 @@ protected:
 
 private:
     virtual bool is_owned_by_rust_interface_object() const override { return true; }
-    virtual GC::Ref<JS::HostObject> create_wrapper(JS::Realm&) override;
+    virtual Bindings::RustInterfaceCell* rust_interface_owner(Bindings::InterfaceName&) override;
 
     // NB: The flags come first, so that they fill the padding at the end of the wrappable's fields.
 
