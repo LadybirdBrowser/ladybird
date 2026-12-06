@@ -148,7 +148,7 @@ set(SOURCES
     DOM/AdoptedStyleSheets.cpp
     DOM/AnchorNameMap.cpp
     DOM/Attr.cpp
-    DOM/AttributeList.cpp
+    DOM/ElementData.cpp
     DOM/CDATASection.cpp
     DOM/CaretPosition.cpp
     DOM/CharacterData.cpp

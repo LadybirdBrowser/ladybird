@@ -35,7 +35,7 @@ super::trace::fields_without_cells!(ClassNamesField);
 
 // SAFETY: The list holds the element's NamedNodeMap, where it keeps one, which this visits in place. The attributes
 //         hold no cells.
-unsafe impl Trace for AttributeListField {
+unsafe impl Trace for ElementDataField {
     #[inline(always)]
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         if let Some(attribute_map) = self.attribute_map() {
@@ -46,7 +46,7 @@ unsafe impl Trace for AttributeListField {
     }
 }
 
-/// The slot of an element's NamedNodeMap, see AttributeListPrefix.
+/// The slot of an element's NamedNodeMap, see ElementDataPrefix.
 #[repr(transparent)]
 struct AttributeMapSlot(Cell<u32>);
 
@@ -169,7 +169,7 @@ impl ClassNamesField {
     }
 
     /// Whether the field holds no class, as new() makes it.
-    #[inline(always)]
+    #[cfg(test)]
     fn is_new(&self) -> bool {
         // SAFETY: C++ does not write the field while Rust reads it.
         unsafe { *self.0.get() == 0 }
@@ -315,11 +315,11 @@ pub unsafe extern "C" fn rust_dom_class_names_clear(classes: &ClassNamesField) {
 
 const _: () = assert!(size_of::<ClassNamesField>() == 8 && align_of::<ClassNamesField>() == 8);
 
-/// An attribute of an element, laid out as C++'s DOM::AttributeList::Attribute, which only Rust constructs, changes and
+/// An attribute of an element, laid out as C++'s DOM::ElementData::Attribute, which only Rust constructs, changes and
 /// destroys, in the list that holds it.
 /// https://dom.spec.whatwg.org/#concept-attribute
 ///
-/// NB: This mirrors the C++ layout, which AttributeList.cpp asserts.
+/// NB: This mirrors the C++ layout, which ElementData.cpp asserts.
 #[repr(C)]
 pub struct Attribute {
     name: QualifiedNameField,
@@ -343,48 +343,65 @@ const _: () = assert!(size_of::<Attribute>() == 16 && align_of::<Attribute>() ==
 const _: () = assert!(offset_of!(Attribute, name) == 0);
 const _: () = assert!(offset_of!(Attribute, value) == 8);
 
-/// The start of an element's attribute list, whose attributes follow it in its allocation.
+/// The start of an element's data: what the element has from its attributes. The attributes follow the header in its
+/// allocation.
 ///
-/// NB: AttributeList.cpp asserts the same layout.
+/// OPTIMIZATION: The header holds what the element keeps of its id attribute and its class attribute. An element that
+///               never had an attribute has neither, and so has no field for them, and elements with the same
+///               attributes can share all of it, see SharedElementData.
+///
+/// NB: ElementData.cpp asserts the same layout.
 #[repr(C)]
-struct AttributeListHeader {
+struct ElementDataHeader {
     size: UnsafeCell<u32>,
-    /// The number of attributes the list has room for, with ATTRIBUTE_LIST_HAS_ATTRIBUTE_MAP set where an
-    /// [`AttributeListPrefix`] comes before the header.
+    /// The number of attributes the list has room for, with ELEMENT_DATA_HAS_ATTRIBUTE_MAP set where an
+    /// [`ElementDataPrefix`] comes before the header.
     capacity: UnsafeCell<u32>,
+    /// The number of elements, and of [`SharedElementData`]s, that hold the list. A list that more than one holds is
+    /// never written: an element that changes what its list holds first takes a copy of its own, see make_unique().
+    /// Only the main thread counts.
+    reference_count: Cell<u32>,
+    _padding: u32,
+    /// The value of the element's id attribute, or none where it has none or an empty one.
+    id: OptionalFlyStringField,
+    /// The tokens of the element's class attribute.
+    classes: ClassNamesField,
 }
 
-const _: () = assert!(size_of::<AttributeListHeader>() == 8 && align_of::<AttributeListHeader>() == 4);
-const _: () = assert!(offset_of!(AttributeListHeader, size) == 0);
-const _: () = assert!(offset_of!(AttributeListHeader, capacity) == 4);
+const _: () = assert!(size_of::<ElementDataHeader>() == 32 && align_of::<ElementDataHeader>() == 8);
+const _: () = assert!(offset_of!(ElementDataHeader, size) == 0);
+const _: () = assert!(offset_of!(ElementDataHeader, capacity) == 4);
+const _: () = assert!(offset_of!(ElementDataHeader, reference_count) == 8);
+const _: () = assert!(offset_of!(ElementDataHeader, id) == 16);
+const _: () = assert!(offset_of!(ElementDataHeader, classes) == 24);
 
-/// The bit of an attribute list's capacity that says an [`AttributeListPrefix`] comes before its header.
-pub const ATTRIBUTE_LIST_HAS_ATTRIBUTE_MAP: u32 = 1 << 31;
+/// The bit of an attribute list's capacity that says an [`ElementDataPrefix`] comes before its header.
+pub const ELEMENT_DATA_HAS_ATTRIBUTE_MAP: u32 = 1 << 31;
 
-/// The size of an [`AttributeListPrefix`], which comes this many bytes before the header of a list that has one.
-pub const ATTRIBUTE_LIST_PREFIX_SIZE: usize = 8;
+/// The size of an [`ElementDataPrefix`], which comes this many bytes before the header of a list that has one.
+pub const ELEMENT_DATA_PREFIX_SIZE: usize = 8;
 
 /// What comes before the header of the attribute list of an element that script asked for the NamedNodeMap of: the
 /// element's map, which the element visits in place as it visits its edges. Elements that never had one, which is
 /// nearly all of them, keep no field for it.
 #[repr(C)]
-struct AttributeListPrefix {
+struct ElementDataPrefix {
     /// The element's NamedNodeMap, laid out as a GC::Member<DOM::NamedNodeMap>.
     attribute_map: Cell<u32>,
     _padding: u32,
 }
 
-const _: () = assert!(size_of::<AttributeListPrefix>() == ATTRIBUTE_LIST_PREFIX_SIZE);
-const _: () = assert!(offset_of!(AttributeListPrefix, attribute_map) == 0);
+const _: () = assert!(size_of::<ElementDataPrefix>() == ELEMENT_DATA_PREFIX_SIZE);
+const _: () = assert!(offset_of!(ElementDataPrefix, attribute_map) == 0);
 
-/// A field that holds the attributes of an element, laid out as C++'s DOM::AttributeList, which is what C++ sees it as:
+/// A field that holds the attributes of an element, laid out as C++'s DOM::ElementData, which is what C++ sees it as:
 /// a pointer to the list's header, in an allocation Rust makes, grows and frees, or null for an element that never had
 /// an attribute. C++ only reads the list.
 #[repr(transparent)]
-pub struct AttributeListField(UnsafeCell<*mut AttributeListHeader>);
+pub struct ElementDataField(UnsafeCell<*mut ElementDataHeader>);
 
-impl AttributeListField {
-    /// A field that holds no list, as DOM::AttributeList's default constructor makes it.
+impl ElementDataField {
+    /// A field that holds no list, as DOM::ElementData's default constructor makes it.
     #[inline(always)]
     pub(super) fn new() -> Self {
         Self(UnsafeCell::new(core::ptr::null_mut()))
@@ -405,9 +422,155 @@ impl AttributeListField {
     }
 
     #[inline(always)]
-    fn header(&self) -> *mut AttributeListHeader {
+    fn header(&self) -> *mut ElementDataHeader {
         // SAFETY: Nothing writes the field while Rust reads it.
         unsafe { *self.0.get() }
+    }
+
+    /// The header of a list that only this element holds, which this allocates for an element that never had an
+    /// attribute.
+    #[inline(always)]
+    fn ensure_header(&self) -> *mut ElementDataHeader {
+        if self.header().is_null() {
+            self.reallocate(0, false);
+        }
+        self.make_unique();
+        self.header()
+    }
+
+    /// Whether more than this element holds the list.
+    #[inline(always)]
+    fn is_shared(&self) -> bool {
+        let list = self.header();
+        // SAFETY: The list is live.
+        !list.is_null() && unsafe { (*list).reference_count.get() } > 1
+    }
+
+    /// Leaves the element with a list that only it holds, which every change to what the list holds starts with.
+    #[inline(always)]
+    fn make_unique(&self) {
+        if self.is_shared() {
+            self.copy_shared_data(self.as_slice().len());
+        }
+    }
+
+    /// Moves the element from a list that others hold too to a copy of its own, with room for `capacity` attributes, at
+    /// least as many as it holds.
+    #[inline(never)]
+    fn copy_shared_data(&self, capacity: usize) {
+        let old_list = self.header();
+        let attributes = self.as_slice();
+        let size = attributes.len();
+        assert!(capacity >= size);
+        let capacity_u32 = u32::try_from(capacity)
+            .ok()
+            .filter(|&capacity| capacity & ELEMENT_DATA_HAS_ATTRIBUTE_MAP == 0)
+            .expect("an element has fewer than 2^31 attributes");
+        // NB: A list that is shared has no prefix, see share().
+        let (layout, _) = Self::layout(capacity, false);
+        // SAFETY: The layout is not zero-sized.
+        let allocation = unsafe { std::alloc::alloc(layout) };
+        if allocation.is_null() {
+            std::alloc::handle_alloc_error(layout);
+        }
+        // SAFETY: The old list is live, and the new one has room for the header and `capacity` attributes, at least
+        //         `size`. The copy takes references of its own to the ID, the classes, and the name and the value of
+        //         each attribute. Only the main thread counts the references to a name's parts and to a list.
+        unsafe {
+            let new_list = allocation.cast::<ElementDataHeader>();
+            let classes = ClassNamesField::new();
+            for class in (*old_list).classes.as_slice() {
+                classes.append(class.to_fly_string());
+            }
+            new_list.write(ElementDataHeader {
+                size: UnsafeCell::new(size as u32),
+                capacity: UnsafeCell::new(capacity_u32),
+                reference_count: Cell::new(1),
+                _padding: 0,
+                id: OptionalFlyStringField::from_owned((*old_list).id.get().map(FlyStringField::to_fly_string)),
+                classes,
+            });
+            for (index, attribute) in attributes.iter().enumerate() {
+                let name = core::ptr::from_ref(attribute)
+                    .cast::<NonNull<QualifiedNameImpl>>()
+                    .read();
+                name.as_ref().add_reference();
+                let new_attribute = new_list.add(1).cast::<Attribute>().add(index);
+                new_attribute.cast::<NonNull<QualifiedNameImpl>>().write(name);
+                new_attribute
+                    .cast::<usize>()
+                    .add(1)
+                    .write(attribute.value.to_utf16_string().into_raw());
+            }
+            let count = &(*old_list).reference_count;
+            count.set(count.get() - 1);
+            *self.0.get() = new_list;
+        }
+    }
+
+    /// A reference to the element's list for another element to adopt, or none where the list cannot be shared: an
+    /// element without a list has none to share, and a list with the element's NamedNodeMap belongs to that element.
+    pub(super) fn share(&self) -> Option<SharedElementData> {
+        let list = NonNull::new(self.header())?;
+        if self.has_prefix() {
+            return None;
+        }
+        // SAFETY: The list is live, and only the main thread counts.
+        unsafe {
+            let count = &(*list.as_ptr()).reference_count;
+            count.set(count.get().checked_add(1).expect("a list has fewer holders"));
+        }
+        Some(SharedElementData(list))
+    }
+
+    /// Makes the list `shared` holds the list of the element, which has none.
+    pub(super) fn adopt(&self, shared: &SharedElementData) {
+        assert!(self.header().is_null());
+        // SAFETY: `shared` keeps the list live, only the main thread counts, and nothing reads the field as it is
+        //         written.
+        unsafe {
+            let count = &(*shared.0.as_ptr()).reference_count;
+            count.set(count.get().checked_add(1).expect("a list has fewer holders"));
+            *self.0.get() = shared.0.as_ptr();
+        }
+    }
+
+    /// The element's ID, which the list keeps, see ElementDataHeader.
+    /// https://dom.spec.whatwg.org/#concept-id
+    #[inline(always)]
+    pub(super) fn id(&self) -> Option<&FlyStringField> {
+        let list = self.header();
+        if list.is_null() {
+            return None;
+        }
+        // SAFETY: The list is live, and nothing writes the ID while Rust borrows it.
+        unsafe { (*list).id.get() }
+    }
+
+    /// The element's classes, which the list keeps, see ElementDataHeader.
+    /// https://dom.spec.whatwg.org/#concept-class
+    #[inline(always)]
+    pub(super) fn classes(&self) -> &[FlyStringField] {
+        let list = self.header();
+        if list.is_null() {
+            return &[];
+        }
+        // SAFETY: The list is live, and nothing writes the classes while Rust borrows them.
+        unsafe { (*list).classes.as_slice() }
+    }
+
+    /// The field of the element's ID, for the attribute change steps to write. Appending an attribute moves it.
+    #[inline(always)]
+    pub(super) fn id_field(&self) -> &OptionalFlyStringField {
+        // SAFETY: The header is that of a list only this element holds, live until the list grows or the element dies.
+        unsafe { &(*self.ensure_header()).id }
+    }
+
+    /// The field of the element's classes, for the attribute change steps to write. Appending an attribute moves it.
+    #[inline(always)]
+    pub(super) fn class_names(&self) -> &ClassNamesField {
+        // SAFETY: The header is live until the list grows or the element dies.
+        unsafe { &(*self.ensure_header()).classes }
     }
 
     /// The size of the memory outside the heap that the list holds, as DOM::Element::external_memory_size() measures
@@ -416,15 +579,15 @@ impl AttributeListField {
         if self.header().is_null() {
             return 0;
         }
-        let allocation_size = if self.has_prefix() {
-            ATTRIBUTE_LIST_PREFIX_SIZE
-        } else {
-            0
-        } + size_of::<AttributeListHeader>()
+        let allocation_size = if self.has_prefix() { ELEMENT_DATA_PREFIX_SIZE } else { 0 }
+            + size_of::<ElementDataHeader>()
             + self.capacity() * size_of::<Attribute>();
-        self.as_slice().iter().fold(allocation_size, |size, attribute| {
+        let size = self.as_slice().iter().fold(allocation_size, |size, attribute| {
             size.saturating_add(attribute.value.external_memory_size())
-        })
+        });
+        // NB: Each holder of a list answers for its share of it.
+        // SAFETY: The list is live.
+        size / unsafe { (*self.header()).reference_count.get() } as usize
     }
 
     /// The number of attributes the list has room for.
@@ -435,25 +598,25 @@ impl AttributeListField {
             return 0;
         }
         // SAFETY: The list is live.
-        (unsafe { *(*list).capacity.get() } & !ATTRIBUTE_LIST_HAS_ATTRIBUTE_MAP) as usize
+        (unsafe { *(*list).capacity.get() } & !ELEMENT_DATA_HAS_ATTRIBUTE_MAP) as usize
     }
 
-    /// Whether an AttributeListPrefix comes before the list's header.
+    /// Whether an ElementDataPrefix comes before the list's header.
     #[inline(always)]
     fn has_prefix(&self) -> bool {
         let list = self.header();
         // SAFETY: The list is live.
-        !list.is_null() && unsafe { *(*list).capacity.get() } & ATTRIBUTE_LIST_HAS_ATTRIBUTE_MAP != 0
+        !list.is_null() && unsafe { *(*list).capacity.get() } & ELEMENT_DATA_HAS_ATTRIBUTE_MAP != 0
     }
 
     /// The layout of a list with room for `capacity` attributes, with a prefix where `has_prefix` says so, and the
     /// offset of its header in it.
     #[inline(always)]
     fn layout(capacity: usize, has_prefix: bool) -> (Layout, usize) {
-        let prefix_size = if has_prefix { ATTRIBUTE_LIST_PREFIX_SIZE } else { 0 };
+        let prefix_size = if has_prefix { ELEMENT_DATA_PREFIX_SIZE } else { 0 };
         let size = size_of::<Attribute>()
             .checked_mul(capacity)
-            .and_then(|size| size.checked_add(prefix_size + size_of::<AttributeListHeader>()))
+            .and_then(|size| size.checked_add(prefix_size + size_of::<ElementDataHeader>()))
             .expect("an attribute list is never that long");
         (
             Layout::from_size_align(size, align_of::<Attribute>()).expect("an attribute list is never that long"),
@@ -464,12 +627,13 @@ impl AttributeListField {
     /// Moves the list into an allocation with room for `capacity` attributes, at least as many as it holds, with a
     /// prefix where `has_prefix` says so, which keeps the element's map where the list had one.
     fn reallocate(&self, capacity: usize, has_prefix: bool) {
+        self.make_unique();
         let old_list = self.header();
         let size = self.as_slice().len();
         assert!(capacity >= size);
         let capacity_u32 = u32::try_from(capacity)
             .ok()
-            .filter(|&capacity| capacity & ATTRIBUTE_LIST_HAS_ATTRIBUTE_MAP == 0)
+            .filter(|&capacity| capacity & ELEMENT_DATA_HAS_ATTRIBUTE_MAP == 0)
             .expect("an element has fewer than 2^31 attributes");
         let old_has_prefix = self.has_prefix();
         let (new_layout, new_header_offset) = Self::layout(capacity, has_prefix);
@@ -482,29 +646,39 @@ impl AttributeListField {
         //         bytes, and the old one, if any, holds `size` attributes after its header, which move with their bytes,
         //         as an attribute is a qualified name and a string that each are a word holding a reference.
         unsafe {
-            let new_list = allocation.add(new_header_offset).cast::<AttributeListHeader>();
+            let new_list = allocation.add(new_header_offset).cast::<ElementDataHeader>();
             let attribute_map = match old_has_prefix {
-                true => (*old_list
-                    .byte_sub(ATTRIBUTE_LIST_PREFIX_SIZE)
-                    .cast::<AttributeListPrefix>())
-                .attribute_map
-                .get(),
+                true => (*old_list.byte_sub(ELEMENT_DATA_PREFIX_SIZE).cast::<ElementDataPrefix>())
+                    .attribute_map
+                    .get(),
                 false => 0,
             };
             if has_prefix {
-                allocation.cast::<AttributeListPrefix>().write(AttributeListPrefix {
+                allocation.cast::<ElementDataPrefix>().write(ElementDataPrefix {
                     attribute_map: Cell::new(attribute_map),
                     _padding: 0,
                 });
             } else {
                 assert!(attribute_map == 0, "a list keeps the element's map");
             }
-            new_list.write(AttributeListHeader {
+            // NB: The ID and the classes each are a word that holds what it owns, which moves with the word.
+            let (id, classes) = match old_list.is_null() {
+                true => (OptionalFlyStringField::from_owned(None), ClassNamesField::new()),
+                false => (
+                    (&raw const (*old_list).id).read(),
+                    (&raw const (*old_list).classes).read(),
+                ),
+            };
+            new_list.write(ElementDataHeader {
                 size: UnsafeCell::new(size as u32),
                 capacity: UnsafeCell::new(match has_prefix {
-                    true => capacity_u32 | ATTRIBUTE_LIST_HAS_ATTRIBUTE_MAP,
+                    true => capacity_u32 | ELEMENT_DATA_HAS_ATTRIBUTE_MAP,
                     false => capacity_u32,
                 }),
+                reference_count: Cell::new(1),
+                _padding: 0,
+                id,
+                classes,
             });
             if !old_list.is_null() {
                 core::ptr::copy_nonoverlapping(
@@ -524,7 +698,7 @@ impl AttributeListField {
     /// # Safety
     ///
     /// `list` must be a list this field allocated with that capacity and prefix, which is not read again.
-    unsafe fn deallocate(list: *mut AttributeListHeader, capacity: usize, has_prefix: bool) {
+    unsafe fn deallocate(list: *mut ElementDataHeader, capacity: usize, has_prefix: bool) {
         let (layout, header_offset) = Self::layout(capacity, has_prefix);
         // SAFETY: Guaranteed by the caller.
         unsafe { std::alloc::dealloc(list.cast::<u8>().sub(header_offset), layout) };
@@ -538,14 +712,19 @@ impl AttributeListField {
     /// Nothing may borrow the attribute's value.
     #[inline(always)]
     pub(super) unsafe fn replace_value(&self, index: usize, value: ak::Utf16String) -> ak::Utf16String {
+        self.make_unique();
         // SAFETY: Guaranteed by the caller, and the attribute at `index` is in the list, which as_slice() checks.
         unsafe { self.as_slice()[index].value.replace(value) }
     }
 
     /// Makes room in the list for `count` more attributes than it holds.
     pub(super) fn reserve(&self, count: usize) {
+        if count == 0 {
+            return;
+        }
+        self.make_unique();
         let needed = self.as_slice().len() + count;
-        if count == 0 || needed <= self.capacity() {
+        if needed <= self.capacity() {
             return;
         }
         self.reallocate(needed, self.has_prefix());
@@ -559,7 +738,11 @@ impl AttributeListField {
     #[inline(always)]
     pub(super) unsafe fn append(&self, name: NonNull<QualifiedNameImpl>, value: ak::Utf16String) {
         let size = self.as_slice().len();
-        if size == self.capacity() {
+        // OPTIMIZATION: The copy of a list that others hold too gets the room that grow() would make, so that the
+        //               attributes move once.
+        if self.is_shared() {
+            self.copy_shared_data(Self::grown_capacity(size));
+        } else if size == self.capacity() {
             self.grow();
         }
         let list = self.header();
@@ -580,9 +763,15 @@ impl AttributeListField {
         let capacity = self.capacity();
         let new_capacity = match self.header().is_null() {
             true => 1,
-            false => (capacity * 2).max(4),
+            false => Self::grown_capacity(capacity),
         };
         self.reallocate(new_capacity, self.has_prefix());
+    }
+
+    /// The room that grow() makes for a list with room for `capacity` attributes.
+    #[inline(always)]
+    fn grown_capacity(capacity: usize) -> usize {
+        (capacity * 2).max(4)
     }
 
     /// Takes the attribute at `index` out of the list, moving the attributes after it down by one, and gives back its
@@ -592,6 +781,7 @@ impl AttributeListField {
     ///
     /// Nothing may borrow an attribute of the list.
     pub(super) unsafe fn take(&self, index: usize) -> (NonNull<QualifiedNameImpl>, ak::Utf16String) {
+        self.make_unique();
         let list = self.header();
         assert!(index < self.as_slice().len());
         // SAFETY: Guaranteed by the caller: nothing borrows the list, whose size counts the attributes that follow its
@@ -621,6 +811,7 @@ impl AttributeListField {
         name: NonNull<QualifiedNameImpl>,
         value: ak::Utf16String,
     ) -> (NonNull<QualifiedNameImpl>, ak::Utf16String) {
+        self.make_unique();
         let list = self.header();
         assert!(index < self.as_slice().len());
         // SAFETY: As for take(), and the attribute at `index` takes over the references of `name` and `value`.
@@ -632,7 +823,7 @@ impl AttributeListField {
         }
     }
 
-    /// The element's NamedNodeMap, laid out as a GC::Member, where the list keeps one, see AttributeListPrefix.
+    /// The element's NamedNodeMap, laid out as a GC::Member, where the list keeps one, see ElementDataPrefix.
     #[inline(always)]
     pub(super) fn attribute_map(&self) -> Option<&Cell<u32>> {
         if !self.has_prefix() {
@@ -642,21 +833,22 @@ impl AttributeListField {
         Some(unsafe {
             &(*self
                 .header()
-                .byte_sub(ATTRIBUTE_LIST_PREFIX_SIZE)
-                .cast::<AttributeListPrefix>())
+                .byte_sub(ELEMENT_DATA_PREFIX_SIZE)
+                .cast::<ElementDataPrefix>())
             .attribute_map
         })
     }
 
-    /// Gives the list a field for the element's NamedNodeMap, see AttributeListPrefix, and gives it back.
+    /// Gives the list a field for the element's NamedNodeMap, see ElementDataPrefix, and gives it back.
     pub(super) fn ensure_attribute_map(&self) -> &Cell<u32> {
+        self.make_unique();
         if !self.has_prefix() {
             self.reallocate(self.capacity(), true);
         }
         self.attribute_map().expect("the list has a prefix")
     }
 
-    /// Drops every attribute and frees the list, which leaves the field null.
+    /// Drops every attribute, the ID and the classes, and frees the list, which leaves the field null.
     ///
     /// # Safety
     ///
@@ -664,6 +856,16 @@ impl AttributeListField {
     unsafe fn destroy(&self, main_thread: &mut MainThread<'_>) {
         let list = self.header();
         if list.is_null() {
+            return;
+        }
+        // NB: A list that others hold too lives on with them.
+        if self.is_shared() {
+            // SAFETY: The list is live, only the main thread counts, and the field is not read as it is written.
+            unsafe {
+                let count = &(*list).reference_count;
+                count.set(count.get() - 1);
+                *self.0.get() = core::ptr::null_mut();
+            }
             return;
         }
         let (capacity, has_prefix) = (self.capacity(), self.has_prefix());
@@ -678,13 +880,78 @@ impl AttributeListField {
                 drop(ak::Utf16String::from_raw_owned(attribute.cast::<usize>().add(1).read()));
                 qualified_name::release(main_thread, name);
             }
+            drop((*list).id.replace(None));
+            (*list).classes.clear();
             *self.0.get() = core::ptr::null_mut();
             Self::deallocate(list, capacity, has_prefix);
         }
     }
 }
 
-/// Drops the attributes of an element's attribute list and frees it, for DOM::AttributeList as the element is
+/// A reference to an attribute list that elements can adopt as theirs, see ElementDataField::share(). Whoever holds
+/// one gives it back with release().
+pub(super) struct SharedElementData(NonNull<ElementDataHeader>);
+
+impl SharedElementData {
+    /// Whether the list holds exactly the attributes whose names are the parts at `names` and whose values have the
+    /// code units of the strings whose raw words are `values`, in order.
+    ///
+    /// # Safety
+    ///
+    /// `values` must be the raw words of live strings, which live for the call.
+    #[inline(always)]
+    pub(super) unsafe fn holds(&self, names: &[*mut QualifiedNameImpl], values: &[usize]) -> bool {
+        self.holds_where(names, values, |held, value| {
+            // SAFETY: The list holds a reference to the attribute's value, and the caller one to `value`.
+            unsafe { super::strings::raw_strings_equal(held, value) }
+        })
+    }
+
+    /// Whether the list still holds exactly the attributes that it was made with: the names that are the parts at
+    /// `names`, and the very strings whose raw words are `values`, in order.
+    ///
+    /// NB: This reads none of the strings, so a word of `values` can be that of a string which is gone, as the list
+    ///     held the last reference to it and dropped it with a change of its attributes.
+    #[inline(always)]
+    pub(super) fn still_holds(&self, names: &[*mut QualifiedNameImpl], values: &[usize]) -> bool {
+        self.holds_where(names, values, |held, value| held == value)
+    }
+
+    /// Whether the list holds exactly the attributes whose names are the parts at `names`, in order, and for each of
+    /// which `values_match` holds for the raw word of its value and the word of `values` at its place.
+    #[inline(always)]
+    fn holds_where(
+        &self,
+        names: &[*mut QualifiedNameImpl],
+        values: &[usize],
+        values_match: impl Fn(usize, usize) -> bool,
+    ) -> bool {
+        // SAFETY: This holds a reference to the list, which nothing writes while it does.
+        let attributes = unsafe {
+            let list = self.0.as_ptr();
+            ak::slice_from_raw_parts(list.add(1).cast::<Attribute>(), *(*list).size.get() as usize)
+        };
+        attributes.len() == names.len()
+            && attributes
+                .iter()
+                .zip(names.iter().zip(values))
+                .all(|(attribute, (&name, &value))| {
+                    // SAFETY: An attribute starts with the word that points to its name's parts.
+                    let attribute_name =
+                        unsafe { core::ptr::from_ref(attribute).cast::<*mut QualifiedNameImpl>().read() };
+                    attribute_name == name && values_match(attribute.value.raw(), value)
+                })
+    }
+
+    /// Gives the reference back, which frees the list where no one else holds it.
+    pub(super) fn release(self, main_thread: &mut MainThread<'_>) {
+        let field = ElementDataField(UnsafeCell::new(self.0.as_ptr()));
+        // SAFETY: Nothing borrows the attributes of a list through this reference.
+        unsafe { field.destroy(main_thread) };
+    }
+}
+
+/// Drops the attributes of an element's attribute list and frees it, for DOM::ElementData as the element is
 /// destroyed.
 ///
 /// # Safety
@@ -692,14 +959,14 @@ impl AttributeListField {
 /// `list` must be the attribute list of an element that is being destroyed, and the call must be made on the main
 /// thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_attribute_list_destroy(list: &AttributeListField) {
+pub unsafe extern "C" fn rust_dom_element_data_destroy(list: &ElementDataField) {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
     // SAFETY: Nothing borrows the attributes of an element that is being destroyed.
     unsafe { list.destroy(&mut main_thread) }
 }
 
-const _: () = assert!(size_of::<AttributeListField>() == 8 && align_of::<AttributeListField>() == 8);
+const _: () = assert!(size_of::<ElementDataField>() == 8 && align_of::<ElementDataField>() == 8);
 
 // The flags of an element's core, a bit each in its flags byte, which C++ sets where the state they stand for changes.
 
@@ -828,12 +1095,9 @@ pub const SELECTEDCONTENT_DISABLED: u8 = 1 << 0;
 pub struct ElementCore {
     // NB: C++ sets the name as it constructs the element, and only changes its prefix after that.
     qualified_name: QualifiedNameField,
-    /// The value of the element's id attribute, or none where it has none or an empty one.
-    id: OptionalFlyStringField,
-    /// The tokens of the element's class attribute.
-    classes: ClassNamesField,
+    /// The element's attributes, with the element's ID and classes, which the list keeps with them.
     /// https://dom.spec.whatwg.org/#concept-element-attribute
-    attributes: AttributeListField,
+    data: ElementDataField,
     /// A filter over the local names of the attributes and the classes of this element and its descendants: a name
     /// whose bit is clear is on none of them. It only ever gains bits.
     subtree_name_filter: Cell<u64>,
@@ -872,9 +1136,7 @@ impl ElementCore {
     pub(super) fn new(name: NonNull<QualifiedNameImpl>, flags: u8) -> Self {
         Self {
             qualified_name: QualifiedNameField::from_owned(name),
-            id: OptionalFlyStringField::from_owned(None),
-            classes: ClassNamesField::new(),
-            attributes: AttributeListField::new(),
+            data: ElementDataField::new(),
             subtree_name_filter: Cell::new(0),
             style_attribute_is_dirty: Cell::new(false),
             flags: Cell::new(flags),
@@ -903,9 +1165,7 @@ impl ElementCore {
     /// Whether the core holds what new() writes into the core of a new element, but for the name, for C++ to check that
     /// new() makes the core as DOM::Element's constructor does.
     pub(super) fn holds_new_fields_but_name(&self) -> bool {
-        self.id.get().is_none()
-            && self.classes.is_new()
-            && self.attributes.header().is_null()
+        self.data.header().is_null()
             && self.subtree_name_filter.get() == 0
             && !self.style_attribute_is_dirty.get()
             && self.flags.get() == 0
@@ -931,9 +1191,7 @@ impl ElementCore {
         // SAFETY: Guaranteed by the caller.
         unsafe {
             self.qualified_name.release_leaving_null(main_thread);
-            drop(self.id.replace(None));
-            self.classes.clear();
-            self.attributes.destroy(main_thread);
+            self.data.destroy(main_thread);
         }
     }
 
@@ -946,24 +1204,24 @@ impl ElementCore {
     /// https://dom.spec.whatwg.org/#concept-id
     #[inline(always)]
     pub fn id(&self) -> Option<&FlyStringField> {
-        self.id.get()
+        self.data.id()
     }
 
     /// https://dom.spec.whatwg.org/#concept-class
     #[inline(always)]
     pub fn classes(&self) -> &[FlyStringField] {
-        self.classes.as_slice()
+        self.data.classes()
     }
 
     /// https://dom.spec.whatwg.org/#concept-element-attribute
     #[inline(always)]
     pub fn attributes(&self) -> &[Attribute] {
-        self.attributes.as_slice()
+        self.data.as_slice()
     }
 
     #[inline(always)]
-    pub(super) fn attribute_list(&self) -> &AttributeListField {
-        &self.attributes
+    pub(super) fn data(&self) -> &ElementDataField {
+        &self.data
     }
 
     #[inline(always)]
@@ -978,12 +1236,12 @@ impl ElementCore {
 
     #[inline(always)]
     pub(super) fn id_field(&self) -> &OptionalFlyStringField {
-        &self.id
+        self.data.id_field()
     }
 
     #[inline(always)]
     pub(super) fn class_names(&self) -> &ClassNamesField {
-        &self.classes
+        self.data.class_names()
     }
 
     #[inline(always)]
@@ -1058,9 +1316,7 @@ impl ElementCore {
     pub(crate) fn for_test(qualified_name: QualifiedNameField) -> Self {
         Self {
             qualified_name,
-            id: OptionalFlyStringField::for_test(None),
-            classes: ClassNamesField::for_test(&[]),
-            attributes: AttributeListField(UnsafeCell::new(core::ptr::null_mut())),
+            data: ElementDataField(UnsafeCell::new(core::ptr::null_mut())),
             subtree_name_filter: Cell::new(0),
             style_attribute_is_dirty: Cell::new(false),
             flags: Cell::new(0),
@@ -1074,8 +1330,11 @@ impl ElementCore {
         }
     }
 
+    /// Sets the classes, in a list the test leaks.
     pub(crate) fn set_classes_for_test(&mut self, classes: &[&str]) {
-        self.classes = ClassNamesField::for_test(classes);
+        let list = self.data.ensure_header();
+        // SAFETY: The header is live, and the test holds the only reference to the core.
+        unsafe { (&raw mut (*list).classes).write(ClassNamesField::for_test(classes)) };
     }
 
     pub(crate) fn set_shadow_root_for_test(&self, shadow_root: Option<NodePointer>) {
@@ -1087,24 +1346,20 @@ impl ElementCore {
     }
 
     /// The core with the attributes `attributes`, in a list the test leaks.
-    pub(crate) fn with_attributes_for_test(mut self, attributes: Vec<(QualifiedNameField, &str)>) -> Self {
-        let count = attributes.len();
-        let words = Vec::leak(vec![0u64; 1 + count * size_of::<Attribute>() / size_of::<u64>()]);
-        let list = words.as_mut_ptr().cast::<AttributeListHeader>();
-        // SAFETY: The words hold the header and the attributes that follow it, and are aligned for both.
-        unsafe {
-            list.write(AttributeListHeader {
-                size: UnsafeCell::new(count as u32),
-                capacity: UnsafeCell::new(count as u32),
-            });
-            for (index, (name, value)) in attributes.into_iter().enumerate() {
+    pub(crate) fn with_attributes_for_test(self, attributes: Vec<(QualifiedNameField, &str)>) -> Self {
+        self.data.reserve(attributes.len());
+        let list = self.data.header();
+        for (index, (name, value)) in attributes.into_iter().enumerate() {
+            // SAFETY: The list has room for the attributes, which follow its header, and the test holds the only
+            //         reference to the core.
+            unsafe {
                 list.add(1).cast::<Attribute>().add(index).write(Attribute {
                     name,
                     value: StringField::for_test(value),
                 });
+                *(*list).size.get() += 1;
             }
         }
-        self.attributes = AttributeListField(UnsafeCell::new(list));
         self
     }
 
@@ -1118,13 +1373,15 @@ impl ElementCore {
         self
     }
 
-    pub(crate) fn with_id_for_test(mut self, id: &str) -> Self {
-        self.id = OptionalFlyStringField::for_test(Some(id));
+    pub(crate) fn with_id_for_test(self, id: &str) -> Self {
+        let list = self.data.ensure_header();
+        // SAFETY: The header is live, and the test holds the only reference to the core.
+        unsafe { (&raw mut (*list).id).write(OptionalFlyStringField::for_test(Some(id))) };
         self
     }
 
     pub(crate) fn with_classes_for_test(mut self, classes: &[&str]) -> Self {
-        self.classes = ClassNamesField::for_test(classes);
+        self.set_classes_for_test(classes);
         self
     }
 }

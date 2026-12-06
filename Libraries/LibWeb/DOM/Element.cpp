@@ -172,7 +172,7 @@
 namespace Web::DOM {
 
 #if ARCH(X86_64) && !defined(AK_OS_WINDOWS)
-static_assert(sizeof(Element) == 208);
+static_assert(sizeof(Element) == 192);
 #endif
 
 Element::RareData::~RareData() = default;
@@ -311,9 +311,7 @@ Element::Element(VtableProbe probe)
     : ParentNode(probe)
     , m_element_core {
         .qualified_name = QualifiedName(probe),
-        .id = {},
-        .classes = {},
-        .attributes = {},
+        .data = {},
         .subtree_name_filter = 0,
         .style_attribute_is_dirty = false,
         .flags = 0,
@@ -458,20 +456,21 @@ size_t Element::external_memory_size() const
     auto size = Base::external_memory_size();
     if (m_inline_declarations)
         size = JS::saturating_add_external_memory_size(size, CSS::Parser::ValueParserFFI::rust_declaration_block_external_memory_size(m_inline_declarations));
-    if (!m_element_core.attributes.memory())
+    if (!m_element_core.data.memory())
         return size;
 
-    size = JS::saturating_add_external_memory_size(size, m_element_core.attributes.allocation_size());
-    for (auto const& attribute : m_element_core.attributes.span())
-        size = JS::saturating_add_external_memory_size(size, JS::utf16_string_external_memory_size(attribute.value));
-    return size;
+    size_t list_size = m_element_core.data.allocation_size();
+    for (auto const& attribute : m_element_core.data.span())
+        list_size = JS::saturating_add_external_memory_size(list_size, JS::utf16_string_external_memory_size(attribute.value));
+    // NB: Elements that share a list each answer for their share of it.
+    return JS::saturating_add_external_memory_size(size, list_size / m_element_core.data.holder_count());
 }
 
 // https://dom.spec.whatwg.org/#dom-element-getattribute
 Optional<Utf16String> Element::get_attribute(Utf16FlyString const& name) const
 {
     auto index = find_attribute_index(name);
-    return index.has_value() ? Optional<Utf16String> { m_element_core.attributes.at(*index).value } : Optional<Utf16String> {};
+    return index.has_value() ? Optional<Utf16String> { m_element_core.data.at(*index).value } : Optional<Utf16String> {};
 }
 
 // https://dom.spec.whatwg.org/#dom-element-getattributens
@@ -485,7 +484,7 @@ Optional<Utf16String> Element::get_attribute_ns(Optional<Utf16FlyString> const& 
         return {};
 
     // 3. Return attr’s value.
-    return m_element_core.attributes.at(*index).value;
+    return m_element_core.data.at(*index).value;
 }
 
 // https://dom.spec.whatwg.org/#concept-element-attributes-get-value
@@ -499,7 +498,7 @@ Utf16String Element::get_attribute_value(Utf16FlyString const& local_name, Optio
         return {};
 
     // 3. Return attr’s value.
-    return m_element_core.attributes.at(*index).value;
+    return m_element_core.data.at(*index).value;
 }
 
 // https://html.spec.whatwg.org/multipage/semantics.html#get-an-element's-target
@@ -2132,7 +2131,7 @@ void Element::did_update_inline_style()
 
     bool had_style_attribute = m_element_core.style_attribute_is_dirty;
     Optional<Utf16String> old_value;
-    for (auto const& attribute : m_element_core.attributes.span()) {
+    for (auto const& attribute : m_element_core.data.span()) {
         if (!attribute.name.namespace_().has_value() && attribute.name.local_name() == HTML::AttributeNames::style) {
             had_style_attribute = true;
             old_value = attribute.value;
@@ -2176,7 +2175,7 @@ void Element::synchronize_style_attribute() const
     element.m_element_core.style_attribute_is_dirty = false;
 
     Optional<Utf16String> old_value;
-    for (auto const& attribute : element.m_element_core.attributes.span()) {
+    for (auto const& attribute : element.m_element_core.data.span()) {
         if (!attribute.name.namespace_().has_value() && attribute.name.local_name() == HTML::AttributeNames::style) {
             old_value = attribute.value;
             break;
@@ -2464,11 +2463,11 @@ void Element::inserted()
             document().set_needs_mathml_and_svg_user_agent_style_sheets();
         if (has_auto_directionality())
             document().set_has_element_with_auto_directionality();
-        if (m_element_core.id.has_value())
+        if (id().has_value())
             document().element_with_id_was_added({}, *this);
         if (m_has_name)
             document().element_with_name_was_added({}, *this);
-        if (m_element_core.id.has_value() || !m_element_core.classes.is_empty())
+        if (id().has_value() || !m_element_core.data.classes().is_empty())
             invalidate_content_blocker_style_if_needed(*this);
     }
 
@@ -2489,7 +2488,7 @@ void Element::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor, No
         unblock_rendering();
 
     if (old_root.is_connected()) {
-        if (m_element_core.id.has_value())
+        if (id().has_value())
             document().element_with_id_was_removed({}, *this);
         if (m_has_name)
             document().element_with_name_was_removed({}, *this);
@@ -4355,26 +4354,26 @@ void Element::set_prefix(Optional<Utf16FlyString> value)
 
 void Element::move_attribute_nodes_to_document(Badge<Document>, Document& document)
 {
-    if (auto* attribute_map = m_element_core.attributes.attribute_map_slot())
+    if (auto* attribute_map = m_element_core.data.attribute_map_slot())
         (*attribute_map)->move_attribute_nodes_to_document({}, document);
 }
 
 void Element::for_each_attribute(Function<void(Attr const&)> callback) const
 {
     synchronize_all_attributes();
-    if (m_element_core.attributes.is_empty())
+    if (m_element_core.data.is_empty())
         return;
     auto attribute_map = attributes();
-    for (size_t i = 0; i < m_element_core.attributes.size(); ++i)
+    for (size_t i = 0; i < m_element_core.data.size(); ++i)
         callback(*attribute_map->item(i));
 }
 
 void Element::for_each_attribute(Function<void(Utf16FlyString, Utf16String)> callback) const
 {
     synchronize_all_attributes();
-    for (size_t index = 0; index < m_element_core.attributes.size(); ++index) {
-        auto name = m_element_core.attributes.at(index).name.as_string();
-        auto value = m_element_core.attributes.at(index).value;
+    for (size_t index = 0; index < m_element_core.data.size(); ++index) {
+        auto name = m_element_core.data.at(index).name.as_string();
+        auto value = m_element_core.data.at(index).value;
         callback(move(name), move(value));
     }
 }
@@ -4382,9 +4381,9 @@ void Element::for_each_attribute(Function<void(Utf16FlyString, Utf16String)> cal
 void Element::for_each_attribute(Function<void(QualifiedName, Utf16String)> callback) const
 {
     synchronize_all_attributes();
-    for (size_t index = 0; index < m_element_core.attributes.size(); ++index) {
-        auto name = m_element_core.attributes.at(index).name;
-        auto value = m_element_core.attributes.at(index).value;
+    for (size_t index = 0; index < m_element_core.data.size(); ++index) {
+        auto name = m_element_core.data.at(index).name;
+        auto value = m_element_core.data.at(index).value;
         callback(move(name), move(value));
     }
 }
@@ -4424,19 +4423,19 @@ Layout::NodeWithStyle const* Element::unsafe_layout_node(Layout::BegunRead const
 bool Element::has_attributes() const
 {
     synchronize_all_attributes();
-    return !m_element_core.attributes.is_empty();
+    return !m_element_core.data.is_empty();
 }
 
 size_t Element::attribute_list_size() const
 {
     synchronize_all_attributes();
-    return m_element_core.attributes.size();
+    return m_element_core.data.size();
 }
 
 ReadonlySpan<Element::Attribute> Element::attribute_list() const
 {
     synchronize_all_attributes();
-    return m_element_core.attributes.span();
+    return m_element_core.data.span();
 }
 
 CSS::ComputedStyleRecordView Element::computed_style(Optional<CSS::PseudoElement> pseudo_element_type) const
@@ -5378,10 +5377,10 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
             old_id = Utf16FlyString::from_utf16(old_value->utf16_view());
 
         // Setting the id an element already has moves nothing that is keyed by it.
-        if (m_element_core.id != old_id) {
+        if (id() != old_id) {
             if (is_connected())
                 document().element_id_changed({}, *this, old_id);
-            CSS::record_element_id_changed(*this, m_element_core.id);
+            CSS::record_element_id_changed(*this, id());
         }
     } else if (local_name == HTML::AttributeNames::name) {
         m_has_name = !value_or_empty.is_empty();
@@ -5914,7 +5913,7 @@ bool Element::has_pointer_capture(WebIDL::Long pointer_id) const
 
 GC::Ptr<NamedNodeMap> Element::attributes()
 {
-    if (auto* attribute_map = m_element_core.attributes.attribute_map_slot())
+    if (auto* attribute_map = m_element_core.data.attribute_map_slot())
         return *attribute_map;
     auto attribute_map = NamedNodeMap::create(*this);
     // NB: The element keeps its map in its attribute list, see Rust/src/dom/attr.rs.

@@ -431,7 +431,7 @@ unsafe extern "C" fn external_memory_size(cell: *const c_void) -> usize {
         if class_flags(cell) & NODE_OBJECT_PAYLOAD_HAS_EXTERNAL_MEMORY != 0 || element.has_cxx_external_memory() {
             return (element_objects().hooks.external_memory_size)(&*cell.cast::<NodeCell>());
         }
-        element.core.attribute_list().external_memory_size()
+        element.core.data().external_memory_size()
     }
 }
 
@@ -764,6 +764,6 @@ pub unsafe extern "C" fn rust_dom_create_element(
 }
 
 // NB: The C++ layout classes assert that they have the sizes and alignments of these.
-const _: () = assert!(size_of::<ElementObject>() == 208 && align_of::<ElementObject>() == 8);
-const _: () = assert!(size_of::<HTMLElementObject>() == 208 && align_of::<HTMLElementObject>() == 8);
-const _: () = assert!(size_of::<MathMLElementObject>() == 208 && align_of::<MathMLElementObject>() == 8);
+const _: () = assert!(size_of::<ElementObject>() == 192 && align_of::<ElementObject>() == 8);
+const _: () = assert!(size_of::<HTMLElementObject>() == 192 && align_of::<HTMLElementObject>() == 8);
+const _: () = assert!(size_of::<MathMLElementObject>() == 192 && align_of::<MathMLElementObject>() == 8);

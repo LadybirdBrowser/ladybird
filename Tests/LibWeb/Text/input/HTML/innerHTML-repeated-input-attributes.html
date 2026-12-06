@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<div id="container"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const markups = [
+            `<input type="checkbox" value="a\nb">`,
+            `<input value="a\nb" type="checkbox">`,
+            `<input class="x" type="checkbox" checked value="a\nb">`,
+        ];
+        for (const markup of markups) {
+            container.innerHTML = markup.repeat(5);
+            println(JSON.stringify(markup));
+            for (const input of container.querySelectorAll("input")) {
+                println(
+                    `  type=${input.type} value=${JSON.stringify(input.value)} value attribute=${JSON.stringify(input.getAttribute("value"))} checked=${input.checked}`
+                );
+            }
+        }
+    });
+</script>

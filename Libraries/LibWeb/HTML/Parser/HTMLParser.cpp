@@ -1648,6 +1648,8 @@ public:
         auto registry = look_up_a_custom_element_registry(context);
         // OPTIMIZATION: What the registry gives each element is found once.
         auto new_element_registry = DOM::new_element_registry(document, registry);
+        // OPTIMIZATION: Elements with the same attributes share one attribute list, which the document keeps for them.
+        auto* shared_element_data_cache = document.shared_element_data_cache_for_parser();
         GC::RootVector<GC::Ref<DOM::Node>, 32> parents;
         // OPTIMIZATION: Each parent is an element made here, which takes any child and is not connected, and each node is
         //               new and has no parent or children yet, so the node is linked without checking those, and
@@ -1738,7 +1740,7 @@ public:
                     //               so the steps for the change that can do nothing for it are left out. All of its
                     //               attributes are appended in one call, which makes its list with room for them at
                     //               once. The names are held here for the call.
-                    DOM::RustFFI::rust_dom_append_attributes_to_new_element(element.ptr(), attribute_names.data(), attribute_values.data(), attribute_values.size());
+                    DOM::RustFFI::rust_dom_append_attributes_to_new_element(element.ptr(), attribute_names.data(), attribute_values.data(), attribute_values.size(), shared_element_data_cache);
                     unknown_attribute_names.clear_with_capacity();
                     if (input_element)
                         input_element->set_parser_is_appending_attributes(HTMLInputElement::ParserIsAppendingAttributes::No);
