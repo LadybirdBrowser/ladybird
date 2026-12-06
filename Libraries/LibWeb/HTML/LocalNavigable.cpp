@@ -2408,18 +2408,13 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
     auto script = HTML::ClassicScript::create("(javascript url)", script_source, settings, base_url);
 
     // 6. Let evaluationStatus be the result of running the classic script script.
-    auto evaluation_status = script->run();
-
     // 7. Let result be null.
-    Optional<Utf16View> result;
-
     // 8. If evaluationStatus is a normal completion, and evaluationStatus.[[Value]] is a String, then set result to evaluationStatus.[[Value]].
-    if (evaluation_status.type() == JS::Completion::Type::Normal && evaluation_status.value().is_string()) {
-        result = evaluation_status.value().as_string().utf16_string_view();
-    } else {
-        // 9. Otherwise, return null.
+    auto result = script->run_for_string_result();
+
+    // 9. Otherwise, return null.
+    if (!result.has_value())
         return nullptr;
-    }
 
     // AD-HOC: As navigate_to_a_javascript_url() goes on for a navigation that a later one superseded, that one can be the
     //         ongoing navigation here, or one the script itself began. It is what the navigable ends on, so the script's
@@ -2431,7 +2426,7 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
     //     URL: targetNavigable's active document's URL
     //     header list: «(`Content-Type`, `text/html;charset=utf-8`)»
     //     body: the UTF-8 encoding of result, as a body
-    auto result_utf8 = MUST(result->to_utf8());
+    auto result_utf8 = result->to_utf8();
     auto response = Fetch::Infrastructure::Response::create();
     response->url_list().append(active_document()->url());
     response->header_list()->append({ "Content-Type"sv, "text/html;charset=utf-8"sv });

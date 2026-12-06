@@ -156,25 +156,52 @@ pub(crate) fn run_a_classic_script(
     //            Return ThrowCompletion(a new "QuotaExceededError" DOMException).
 }
 
-/// run_a_classic_script(), for C++: runs the HTML::ClassicScript, rethrowing the errors that it throws if
-/// `rethrow_errors` is true, with the lexical environment override, an environment or null.
+/// run_a_classic_script(), for C++: runs the HTML::ClassicScript with rethrow errors set to false, and returns whether
+/// its evaluation status is a normal completion.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_html_run_a_classic_script(
+pub extern "C" fn web_html_run_a_classic_script(script: NonNull<c_void>) -> bool {
+    let vm = Vm::of_this_thread();
+    run_a_classic_script(vm, script, false, None).is_ok()
+}
+
+/// run_a_classic_script(), for C++: runs the HTML::ClassicScript with rethrow errors set to false. Returns true,
+/// writing the string as a string that the caller owns, if its evaluation status is a normal completion whose value is
+/// a String.
+///
+/// # Safety
+/// The result must be valid for a write.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_run_a_classic_script_for_string_result(
     script: NonNull<c_void>,
-    rethrow_errors: bool,
-    lexical_environment_override: *mut c_void,
+    result: *mut usize,
+) -> bool {
+    let vm = Vm::of_this_thread();
+    let Ok(value) = run_a_classic_script(vm, script, false, None) else {
+        return false;
+    };
+    if !value.is_string() {
+        return false;
+    }
+    // SAFETY: The caller passes a pointer that is valid for a write.
+    unsafe { result.write(value.as_string().utf16_string().into_raw()) };
+    true
+}
+
+/// run_a_classic_script(), for C++: runs the HTML::ClassicScript with rethrow errors set to false, with the lexical
+/// environment override, a live environment.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_run_a_classic_script_with_lexical_environment_override(
+    script: NonNull<c_void>,
+    lexical_environment_override: NonNull<c_void>,
 ) -> JSCompletion {
     let vm = Vm::of_this_thread();
-    let lexical_environment_override =
-        NonNull::new(lexical_environment_override.cast::<Environment>()).map(|environment| {
-            // SAFETY: C++ passes null or a live environment.
-            unsafe { Gc::from_non_null(environment) }
-        });
+    // SAFETY: C++ passes a live environment.
+    let lexical_environment_override = unsafe { Gc::from_non_null(lexical_environment_override.cast::<Environment>()) };
     completion_into_abi(run_a_classic_script(
         vm,
         script,
-        rethrow_errors,
-        lexical_environment_override,
+        false,
+        Some(lexical_environment_override),
     ))
 }
 

@@ -34,11 +34,17 @@ public:
     GC::Ptr<JS::Script> script_record() { return m_script_record; }
     GC::Ptr<JS::Script const> script_record() const { return m_script_record; }
 
-    enum class RethrowErrors {
-        No,
-        Yes,
-    };
-    JS::Completion run(RethrowErrors = RethrowErrors::No, GC::Ptr<JS::Environment> lexical_environment_override = {});
+    // Runs the script with rethrow errors set to false, and returns whether its evaluation status is a normal
+    // completion.
+    bool run();
+
+    // Runs the script with rethrow errors set to false, and returns the value of its evaluation status if that is a
+    // normal completion whose value is a String.
+    Optional<Utf16String> run_for_string_result();
+
+    // FIXME: The console handles the value of the evaluation status of its scripts in C++, which it should leave to
+    //        the Rust bindings.
+    JS::Completion run_with_lexical_environment_override(JS::Environment&);
 
     MutedErrors muted_errors() const { return m_muted_errors; }
 

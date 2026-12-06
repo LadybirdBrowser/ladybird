@@ -2913,9 +2913,9 @@ void PageClient::run_javascript(StringView js_source)
     auto script = Web::HTML::ClassicScript::create("(client connection run_javascript)", script_source, settings, move(base_url));
 
     // Let evaluationStatus be the result of running the classic script script.
-    auto evaluation_status = script->run();
+    auto completed_normally = script->run();
 
-    if (evaluation_status.is_error())
+    if (!completed_normally)
         dbgln("Exception :(");
 }
 
