@@ -43,6 +43,19 @@
         check("texParameterf", () => gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST));
         check("getTexParameter", () => println(`  returns ${gl.getTexParameter(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER)}`));
 
+        const pixelUnpackBuffer = gl.createBuffer();
+        gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, pixelUnpackBuffer);
+        gl.bufferData(gl.PIXEL_UNPACK_BUFFER, 64, gl.STATIC_DRAW);
+        check("texImage2D from PIXEL_UNPACK_BUFFER", () => gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, 0));
+        check("texSubImage2D from PIXEL_UNPACK_BUFFER", () => gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, 0));
+        check("compressedTexImage2D from PIXEL_UNPACK_BUFFER", () => gl.compressedTexImage2D(gl.TEXTURE_2D, 0, COMPRESSED_RGB8_ETC2, 4, 4, 0, 8, 0));
+        check("compressedTexSubImage2D from PIXEL_UNPACK_BUFFER", () => gl.compressedTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 4, 4, COMPRESSED_RGB8_ETC2, 8, 0));
+        check("texImage3D from PIXEL_UNPACK_BUFFER", () => gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, 0));
+        check("texSubImage3D from PIXEL_UNPACK_BUFFER", () => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, 0));
+        check("compressedTexImage3D from PIXEL_UNPACK_BUFFER", () => gl.compressedTexImage3D(gl.TEXTURE_2D_ARRAY, 0, COMPRESSED_RGB8_ETC2, 4, 4, 1, 0, 8, 0));
+        check("compressedTexSubImage3D from PIXEL_UNPACK_BUFFER", () => gl.compressedTexSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, 0, 4, 4, 1, COMPRESSED_RGB8_ETC2, 8, 0));
+        gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+
         {
             println("Targets:");
             function makeContext(kind) {
