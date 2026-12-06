@@ -32,8 +32,7 @@ use libweb_rust::dom::node_class::NodeClassId;
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::wrapper::{
-    finalize_platform_object, preserve_wrapper, preserve_wrapper_after_adding_an_own_property,
-    web_bindings_preserve_identity_of_platform_object,
+    preserve_wrapper, preserve_wrapper_after_adding_an_own_property, web_bindings_preserve_identity_of_platform_object,
 };
 
 /// Reads the value of an indexed property, if the index is a supported property index.
@@ -125,7 +124,6 @@ pub static web_bindings_platform_object_hooks: JSHostObjectHooks = JSHostObjectH
     own_property_keys: None,
     is_cacheable_for_inherited_property: None,
     error_data: None,
-    finalize: Some(finalize_platform_object),
     get_indexed_value: None,
     preserve_identity: Some(web_bindings_preserve_identity_of_platform_object),
 };
@@ -172,7 +170,6 @@ pub static web_bindings_legacy_platform_object_hooks: JSHostObjectHooks = JSHost
     own_property_keys: Some(legacy_platform_object_own_property_keys),
     is_cacheable_for_inherited_property: Some(legacy_platform_object_is_cacheable_for_inherited_property),
     error_data: None,
-    finalize: Some(finalize_platform_object),
     get_indexed_value: None,
     preserve_identity: Some(web_bindings_preserve_identity_of_platform_object),
 };

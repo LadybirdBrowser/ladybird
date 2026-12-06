@@ -341,11 +341,6 @@ struct HostObjectHookThunks : HostDefineOwnPropertyHookThunk<Traits, HostObject>
         return Traits::error_data(host_object_from_abi(object));
     }
 
-    static void finalize(JSObject* object)
-    {
-        Traits::finalize(host_object_from_abi(object));
-    }
-
     static JSCompletion get_indexed_value(JSObject* object, u32 index)
     {
         return normal_completion_to_abi(value_to_abi(Traits::get_indexed_value(host_object_from_abi(object), index)));
@@ -433,8 +428,6 @@ consteval JSHostObjectHooks make_host_object_hooks()
         hooks.is_cacheable_for_inherited_property = &Thunks::is_cacheable_for_inherited_property;
     if constexpr (requires { &Traits::error_data; })
         hooks.error_data = &Thunks::error_data;
-    if constexpr (requires { &Traits::finalize; })
-        hooks.finalize = &Thunks::finalize;
     if constexpr (requires { &Traits::get_indexed_value; })
         hooks.get_indexed_value = &Thunks::get_indexed_value;
     if constexpr (requires { &Traits::preserve_identity; })

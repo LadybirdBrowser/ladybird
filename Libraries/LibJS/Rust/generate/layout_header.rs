@@ -464,7 +464,6 @@ pub fn generate() -> LayoutHeader {
         own_property_keys,
         is_cacheable_for_inherited_property,
         error_data,
-        finalize,
         get_indexed_value,
         preserve_identity,
     });
