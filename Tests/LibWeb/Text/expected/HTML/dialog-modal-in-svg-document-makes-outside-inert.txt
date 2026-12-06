@@ -1,0 +1,7 @@
+outside link is focused: false
+outside link is hit: false
+appended button is focused: false
+inside button is focused: true
+outside link is focused after close: true
+outside link is hit after close: true
+appended button is focused after close: true

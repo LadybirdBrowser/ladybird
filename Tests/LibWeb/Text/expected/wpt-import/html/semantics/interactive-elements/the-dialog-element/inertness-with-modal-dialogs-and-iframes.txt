@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 8 tests
+
+8 Pass
+Pass	Initially, no node is inert
+Pass	Modal dialog in the outer iframe marks outer nodes in that iframe as inert.
+Pass	Modal dialog in the inner iframe marks outer nodes in that iframe as inert.
+Pass	Modal dialogs in both iframes mark outer nodes in these iframes as inert.
+Pass	Modal dialog in the main document marks outer nodes as inert. Contents of the outer iframe aren't marked as inert.
+Pass	Modal dialogs in the main document and inner iframe mark outer nodes as inert. Contents of the outer iframe aren't marked as inert.
+Pass	Modal dialogs in the main document and outer iframe mark outer nodes as inert. Contents of the outer iframe aren't marked as inert.
+Pass	Modal dialogs in the main document and both iframes mark outer nodes as inert. Contents of the outer iframe aren't marked as inert.

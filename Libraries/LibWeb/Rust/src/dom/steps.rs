@@ -88,6 +88,11 @@ fn nearest_html_element_is_inert(node: NodeRef) -> bool {
             let core = node.element_core().expect("an HTML element is an element");
             return core.flags() & ELEMENT_IS_INERT != 0;
         }
+        // NB: A node connected to a document blocked by a modal dialog is inert, whether or not an HTML element is above
+        //     it.
+        if node.node_type() == NodeType::DOCUMENT_NODE {
+            return crate::html::dialog::document_is_blocked_by_a_modal_dialog(node);
+        }
         current = match node.is_shadow_root() {
             true => node.host(),
             false => node.parent(),
@@ -305,7 +310,9 @@ pub(super) fn removing_steps_do_nothing(node: NodeRef, parent: NodeRef, parent_r
             node,
             parent,
             NODE_CLASS_HAS_REMOVING_STEPS,
-            ELEMENT_MAY_HAVE_SYNTHETIC_PSEUDO_ELEMENTS,
+            // NB: The removing steps of an inert HTML element work out its inertness again where it might have taken
+            //     it from where it was.
+            ELEMENT_MAY_HAVE_SYNTHETIC_PSEUDO_ELEMENTS | ELEMENT_IS_INERT,
         )
     {
         return false;

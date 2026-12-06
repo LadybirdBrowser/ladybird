@@ -1,0 +1,11 @@
+outside is focusable: false
+slotted is focusable: true
+slotted is hit: true
+unassigned is focusable: false
+assigned to the dialog's slot is focusable: true
+unassigned again is focusable: false
+fallback of a slot that lost its slottable is focusable: true
+assigned to a slot outside the dialog is focusable: false
+after its slot moves into the dialog it is focusable: true
+outside button is focusable: false
+after moving into slotted svg it is focusable: true

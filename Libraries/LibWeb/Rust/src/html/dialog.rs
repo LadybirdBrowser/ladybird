@@ -223,12 +223,22 @@ pub(crate) fn is_modal(dialog: NodeRef) -> bool {
         != 0
 }
 
-/// Sets the is modal flag of `dialog` to `is_modal`, and tells the style engine where it changes.
-fn set_is_modal(main_thread: &mut MainThread<'_>, dialog: NodeRef, is_modal: bool) {
+/// Whether `document` is blocked by a modal dialog: whether its top layer contains a modal dialog element.
+/// https://html.spec.whatwg.org/multipage/interactive-elements.html#blocked-by-a-modal-dialog
+pub(crate) fn document_is_blocked_by_a_modal_dialog(document: NodeRef) -> bool {
+    (0..top_layer::top_layer_len(document)).rev().any(|index| {
+        let element = top_layer::top_layer_element(document, index);
+        element.class_id().is_a(NodeClassId::HTMLDialogElement) && is_modal(element)
+    })
+}
+
+/// Sets the is modal flag of `dialog` to `is_modal`, and tells the style engine where it changes. Returns whether it
+/// changed.
+fn set_is_modal(main_thread: &mut MainThread<'_>, dialog: NodeRef, is_modal: bool) -> bool {
     let core = dialog.element_core().expect("a dialog element is an element");
     let state = core.class_state();
     if (state & DIALOG_IS_MODAL != 0) == is_modal {
-        return;
+        return false;
     }
     core.set_class_state(if is_modal {
         state | DIALOG_IS_MODAL
@@ -236,6 +246,7 @@ fn set_is_modal(main_thread: &mut MainThread<'_>, dialog: NodeRef, is_modal: boo
         state & !DIALOG_IS_MODAL
     });
     hooks::dialog_step(main_thread, dialog, DialogStep::ModalStateChanged, is_modal);
+    true
 }
 
 /// An exception that the dialog algorithms throw.
@@ -439,9 +450,11 @@ fn show_a_modal_dialog(
     assert!(dialog_core(&subject).has_close_watcher.get());
 
     // 13. Set is modal of subject to true.
-    set_is_modal(main_thread, subject, true);
+    let modal_state_changed = set_is_modal(main_thread, subject, true);
 
-    // FIXME: 14. Set subject's node document to be blocked by the modal dialog subject.
+    // 14. Set subject's node document to be blocked by the modal dialog subject.
+    // NB: The document is blocked by the topmost modal dialog in its top layer, so the inertness that blocking gives
+    //     is updated once step 15 has added subject to it.
 
     // 15. If subject's node document's top layer does not already contain subject, then add an element to the top
     //     layer given subject.
@@ -450,6 +463,9 @@ fn show_a_modal_dialog(
     if !top_layer::is_contained_in_top_layer(subject) || top_layer::is_contained_in_pending_top_layer_removals(subject)
     {
         top_layer::add_an_element_to_the_top_layer(main_thread, subject);
+    }
+    if modal_state_changed {
+        hooks::dialog_step(main_thread, subject, DialogStep::BlockingChanged, true);
     }
 
     // 16. Set subject's previously focused element to the focused element.
@@ -582,7 +598,10 @@ pub(crate) fn close_the_dialog(
     let was_modal = is_modal(subject);
 
     // 8. Set is modal of subject to false.
-    set_is_modal(main_thread, subject, false);
+    // NB: The document is no longer blocked by subject, which only a pending removal keeps in the top layer.
+    if set_is_modal(main_thread, subject, false) {
+        hooks::dialog_step(main_thread, subject, DialogStep::BlockingChanged, false);
+    }
 
     // 9. If result is not null, then set subject's returnValue attribute to result.
     if let Some(result) = result {
@@ -922,7 +941,9 @@ pub(crate) fn removing_steps(
     }
 
     // 3. Set is modal of removedNode to false.
-    set_is_modal(main_thread, removed_node, false);
+    if set_is_modal(main_thread, removed_node, false) {
+        hooks::dialog_step(main_thread, removed_node, DialogStep::BlockingChanged, false);
+    }
 }
 
 /// The attribute change steps of dialog elements.

@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Hit-testing doesn't reach contents of an inert SVG
+Pass	Hit-testing can reach contents of a no longer inert SVG

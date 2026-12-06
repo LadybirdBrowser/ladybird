@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Modal dialog only marks outside nodes as inert
+Pass	Inner nodes with 'inert' attribute become inert anyways
+Pass	If the modal dialog has the 'inert' attribute, everything becomes inert

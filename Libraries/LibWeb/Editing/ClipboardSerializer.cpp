@@ -332,7 +332,7 @@ private:
             bool can_use_parent_value = inherited.element && text->flat_tree_parent_element() == inherited.element.ptr()
                 && layout_node->has_style_or_parent_with_style() && !layout_node->is_generated_for_pseudo_element() && layout_node->dom_node() == text;
             auto used_value = can_use_parent_value ? inherited.value : layout_node->user_select_used_value();
-            if (used_value == CSS::UserSelect::None)
+            if (used_value == CSS::UserSelect::None || (can_use_parent_value && text->is_inert()))
                 return;
             // Copied text is the text the page shows, as the selection's stringification is: Whitespace collapsed as
             // it's rendered, and nothing from text that isn't visible.

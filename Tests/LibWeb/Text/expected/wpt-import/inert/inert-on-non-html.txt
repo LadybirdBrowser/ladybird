@@ -1,0 +1,32 @@
+Harness status: OK
+
+Found 27 tests
+
+27 Pass
+Pass	<span>non-inert</span>
+Pass	<span inert="">inert</span>
+Pass	<foo>non-inert</foo>
+Pass	<foo inert="">inert</foo>
+Pass	<foo-bar>non-inert</foo-bar>
+Pass	<foo-bar inert="">inert</foo-bar>
+Pass	<math><mi>non-inert</mi></math>
+Pass	<math inert=""><mi>non-inert</mi></math>
+Pass	<math><mi inert="">non-inert</mi></math>
+Pass	<svg><text>non-inert</text></svg>
+Pass	<svg inert=""><text>non-inert</text></svg>
+Pass	<svg><text inert="">non-inert</text></svg>
+Pass	<span inert=""><span>inert</span></span>
+Pass	<span inert=""><foo>inert</foo></span>
+Pass	<span inert=""><foo-bar>inert</foo-bar></span>
+Pass	<span inert=""><math><mi>inert</mi></math></span>
+Pass	<span inert=""><svg><text>inert</text></svg></span>
+Pass	<math inert=""><mi><span>non-inert</span></mi></math>
+Pass	<math><mi inert=""><span>non-inert</span></mi></math>
+Pass	<svg inert=""><foreignObject><span>non-inert</span></foreignObject></svg>
+Pass	<svg><foreignObject inert=""><span>non-inert</span></foreignObject></svg>
+Pass	<math><mi><span inert="">inert</span></mi></math>
+Pass	<math><mi><foo inert="">inert</foo></mi></math>
+Pass	<math><mi><foo-bar inert="">inert</foo-bar></mi></math>
+Pass	<svg><foreignObject><span inert="">inert</span></foreignObject></svg>
+Pass	<svg><foreignObject><foo inert="">inert</foo></foreignObject></svg>
+Pass	<svg><foreignObject><foo-bar inert="">inert</foo-bar></foreignObject></svg>

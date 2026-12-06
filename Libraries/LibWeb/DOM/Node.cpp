@@ -229,6 +229,12 @@ Node::~Node() = default;
 // https://drafts.csswg.org/css-ui/#propdef-user-select
 CSS::UserSelect Node::user_select_used_value() const
 {
+    // https://html.spec.whatwg.org/multipage/interaction.html#inert-subtrees
+    // NB: The user can't select the text of inert nodes. The inert flags of HTML elements tell inertness, which a
+    //     modal dialog escapes, so it doesn't pass down to children the way user-select: none does.
+    if (is_inert())
+        return CSS::UserSelect::None;
+
     auto const* element = as_if<Element>(*this);
     if (!element) {
         if (!is_text())
@@ -256,7 +262,7 @@ CSS::UserSelect used_user_select_for_element(Element const& element, UsedUserSel
         return computed_value;
 
     if (auto parent_element = element.element_to_inherit_style_from({})) {
-        auto parent_used_value = parent_element == inherited.element ? inherited.value : parent_element->user_select_used_value();
+        auto parent_used_value = parent_element == inherited.element ? inherited.value : used_user_select_for_element(*parent_element);
         if (parent_used_value == CSS::UserSelect::All || parent_used_value == CSS::UserSelect::None)
             return parent_used_value;
     }
@@ -2189,10 +2195,18 @@ bool Node::is_inert() const
     if (auto* html_element = as_if<HTML::HTMLElement>(*this))
         return html_element->is_inert();
 
-    if (auto* enclosing_html_element = this->enclosing_html_element())
-        return enclosing_html_element->is_inert();
+    // NB: Inertness passes down the flat tree, so a node that a slot shows takes the inertness of the slot.
+    for (auto const* parent = flat_tree_parent(); parent; parent = parent->flat_tree_parent()) {
+        if (auto const* html_element = as_if<HTML::HTMLElement>(*parent))
+            return html_element->is_inert();
+        // NB: A node connected to a document blocked by a modal dialog is inert, whether or not an HTML element is above
+        //     it, as in a document whose document element is an svg element.
+        if (auto const* document = as_if<Document>(*parent))
+            return HTML::HTMLElement::blocking_modal_dialog(*document);
+    }
 
-    return false;
+    // NB: The flat tree of a slottable that no slot shows ends short of the document, which a modal dialog still blocks.
+    return parent() && is_connected() && HTML::HTMLElement::blocking_modal_dialog(document());
 }
 
 // https://dom.spec.whatwg.org/#in-a-document-tree
@@ -2948,9 +2962,11 @@ public:
         if (auto* element = as_if<Element>(*slottable)) {
             SlottableMixin::set_assigned_slot(*element, new_slot_element);
             CSS::record_element_assigned_slot_changed(*element, static_cast<Element*>(old_slot));
+            HTML::HTMLElement::update_inertness_after_assigned_slot_change(*element, old_slot, new_slot);
             return;
         }
         SlottableMixin::set_assigned_slot(*slottable, new_slot_element);
+        HTML::HTMLElement::update_inertness_after_assigned_slot_change(*slottable, old_slot, new_slot);
     }
 
     static void slot_changed(Node* slot, u8 steps)
@@ -3993,6 +4009,9 @@ public:
         switch (step) {
         case RustFFI::DialogStep::ModalStateChanged:
             CSS::Invalidation::invalidate_style_after_modal_state_change(element, flag);
+            return;
+        case RustFFI::DialogStep::BlockingChanged:
+            HTML::HTMLElement::update_inertness_after_modal_blocking_change(element);
             return;
         case RustFFI::DialogStep::OpenStateChanged:
             CSS::Invalidation::invalidate_style_after_open_state_change(element, flag);

@@ -17,10 +17,12 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::queries::flat_tree_parent;
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::slots;
+use crate::html::dialog;
 use crate::html::microsyntaxes::parse_integer_units;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
@@ -71,24 +73,24 @@ fn is_inert_html_element(node: NodeRef) -> bool {
 }
 
 /// Whether `node` is inert, as DOM::Node::is_inert() works it out: an HTML element is inert where its inert flag is set,
-/// and any other node where its nearest ancestor that is an HTML element is.
+/// which takes the inert attributes of its ancestors and a modal dialog that blocks the document into account. Any other
+/// node is inert where its nearest flat tree ancestor that is an HTML element is, or, with none, where it is connected to
+/// a document blocked by a modal dialog, as an unassigned slottable whose flat tree ends short of the document is.
 fn is_inert(node: NodeRef) -> bool {
-    let mut current = Some(node);
+    if node.class_id().is_a(NodeClassId::HTMLElement) {
+        return is_inert_html_element(node);
+    }
+    let mut current = flat_tree_parent(node);
     while let Some(node) = current {
         if node.class_id().is_a(NodeClassId::HTMLElement) {
             return is_inert_html_element(node);
         }
-        current = node.parent();
+        if node.node_type() == NodeType::DOCUMENT_NODE {
+            return dialog::document_is_blocked_by_a_modal_dialog(node);
+        }
+        current = flat_tree_parent(node);
     }
-    false
-}
-
-/// The parent of `node`, or the host of a shadow root.
-fn parent_or_shadow_host(node: NodeRef) -> Option<NodeRef> {
-    if node.is_shadow_root() {
-        return node.host();
-    }
-    node.parent()
+    node.parent().is_some() && node.is_connected() && dialog::document_is_blocked_by_a_modal_dialog(node.document())
 }
 
 /// Whether the shadow root of `element` delegates focus, for an element that is a shadow host.
@@ -107,17 +109,7 @@ pub(crate) fn is_inert_for_focus(node: NodeRef) -> bool {
         return false;
     }
 
-    // NB: A shadow-including inclusive ancestor that is no HTML element is inert where its nearest ancestor that is an
-    //     HTML element is, which is a shadow-including inclusive ancestor as well, so only the HTML elements need to be
-    //     asked.
-    let mut current = Some(node);
-    while let Some(node) = current {
-        if is_inert_html_element(node) {
-            return true;
-        }
-        current = parent_or_shadow_host(node);
-    }
-    false
+    is_inert(node)
 }
 
 /// Whether `node` is a focusable area.
