@@ -173,7 +173,7 @@
 namespace Web::DOM {
 
 #if ARCH(X86_64) && !defined(AK_OS_WINDOWS)
-static_assert(sizeof(Element) == 272);
+static_assert(sizeof(Element) == 248);
 #endif
 
 Element::RareData::~RareData() = default;
@@ -342,7 +342,6 @@ Element::Element(RustMadePrefix prefix)
     static_assert(offsetof(Element, m_installed_style) == offsetof(RustFFI::ElementPrefix, installed_style));
     static_assert(offsetof(Element, m_animation_style_generation) == offsetof(RustFFI::ElementPrefix, animation_style_generation));
     static_assert(offsetof(Element, m_animation_subtree_style_generation) == offsetof(RustFFI::ElementPrefix, animation_subtree_style_generation));
-    static_assert(offsetof(Element, m_published_presentational_hint_properties) == offsetof(RustFFI::ElementPrefix, published_presentational_hint_properties));
     static_assert(offsetof(Element, m_custom_element_state) == offsetof(RustFFI::ElementPrefix, custom_element_state));
     static_assert(offsetof(Element, m_inline_style) == offsetof(RustFFI::ElementPrefix, inline_style));
     static_assert(offsetof(Element, m_lang_value) == offsetof(RustFFI::ElementPrefix, lang_value));
@@ -1034,10 +1033,12 @@ void Element::append_presentational_hints(Vector<CSS::PresentationalHint>& hints
 
 bool Element::presentational_hint_properties_need_publication(ReadonlySpan<CSS::PresentationalHint> properties) const
 {
-    if (m_published_presentational_hint_properties.size() == properties.size()) {
+    auto const* rare_data = element_rare_data();
+    auto published = rare_data ? rare_data->published_presentational_hint_properties.span() : ReadonlySpan<CSS::PresentationalHint> {};
+    if (published.size() == properties.size()) {
         bool properties_are_unchanged = true;
         for (size_t index = 0; index < properties.size(); ++index)
-            properties_are_unchanged &= m_published_presentational_hint_properties[index] == properties[index];
+            properties_are_unchanged &= published[index] == properties[index];
         if (properties_are_unchanged)
             return false;
     }
@@ -1047,10 +1048,23 @@ bool Element::presentational_hint_properties_need_publication(ReadonlySpan<CSS::
 
 void Element::did_publish_presentational_hint_properties(ReadonlySpan<CSS::PresentationalHint> properties)
 {
-    m_published_presentational_hint_properties.clear();
-    m_published_presentational_hint_properties.ensure_capacity(properties.size());
+    // NB: An element without rare data published no hints.
+    if (properties.is_empty()) {
+        if (auto* rare_data = element_rare_data())
+            rare_data->published_presentational_hint_properties.clear();
+        return;
+    }
+    auto& published = ensure_element_rare_data().published_presentational_hint_properties;
+    published.clear();
+    published.ensure_capacity(properties.size());
     for (auto const& property : properties)
-        m_published_presentational_hint_properties.unchecked_append(property);
+        published.unchecked_append(property);
+}
+
+size_t Element::published_presentational_hint_properties_heap_size() const
+{
+    auto const* rare_data = element_rare_data();
+    return rare_data ? rare_data->published_presentational_hint_properties.capacity() * sizeof(CSS::PresentationalHint) : 0;
 }
 
 void Element::run_attribute_change_steps(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_, AttributeValueChanged value_changed)
@@ -2562,7 +2576,8 @@ void Element::set_style_node_id(CSS::StyleNodeID style_node_id)
 {
     if (m_core.style_node_id == style_node_id)
         return;
-    m_published_presentational_hint_properties.clear();
+    if (auto* rare_data = element_rare_data())
+        rare_data->published_presentational_hint_properties.clear();
     forget_published_effect_descriptions();
     auto old_style_node_id = m_core.style_node_id;
     m_core.style_node_id = style_node_id;
