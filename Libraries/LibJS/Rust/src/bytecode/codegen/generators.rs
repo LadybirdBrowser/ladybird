@@ -16,6 +16,7 @@ use crate::utf16::Utf16View;
 
 use super::context::Generator;
 use super::stream::Exit;
+use super::stream::OpenIterator;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum YieldBehavior {
@@ -394,57 +395,16 @@ fn generate_yield_from(generator: &mut Generator<'_>, value: Operand, received: 
     // throw is undefined: close iterator, throw TypeError.
     generator.bind_reachable_label(throw_method_undefined_block);
 
-    if is_async {
-        // AsyncIteratorClose: get return method, call it, await, check object.
-        let return_method = generator.held_register();
-        let return_key = generator.intern_property_key_text(utf16!("return").into());
-        let cache = generator.next_property_lookup_cache();
-        generator.put(op::GetMethod {
-            dst: return_method,
-            object: iterator,
-            property: return_key,
-            cache,
-        });
-
-        let call_return_block = generator.new_label();
-        let after_close = generator.new_label();
-        generator.put(op::JumpUndefined {
-            condition: return_method,
-            true_target: after_close,
-            false_target: call_return_block,
-        });
-        generator.bind_reachable_label(call_return_block);
-
-        let close_result = generator.held_register();
-        let call_feedback = generator.next_call_feedback();
-        generator.put(op::Call {
-            call_feedback,
-            dst: close_result,
-            callee: return_method,
-            this_value: iterator,
-            argument_count: 0,
-            arguments: &[],
-        });
-
-        let awaited = generate_await_with_completions(generator, close_result, received);
-        generator.put(op::ThrowIfNotObject { src: awaited });
-
-        generator.put(op::Jump { target: after_close });
-        generator.bind_reachable_label(after_close);
-    } else {
-        // Sync: IteratorClose with Normal completion.
-        let undef = generator.add_constant_undefined();
-        let not_done = generator.add_constant_boolean(false);
-        let cache = generator.next_property_lookup_cache();
-        generator.put(op::IteratorClose {
-            iterator_object: iterator,
-            iterator_next: next_method,
-            iterator_done: not_done,
-            completion_type: CompletionType::Normal as u8,
-            completion_value: undef,
-            cache,
-        });
-    }
+    let not_done = generator.add_constant_boolean(false);
+    let outer_handler = generator.handler();
+    generator.put_iterator_close(OpenIterator {
+        object: iterator,
+        next: next_method,
+        done: not_done,
+        outer_handler,
+        may_be_done: false,
+        is_async,
+    });
 
     // Throw a TypeError: iterator does not have a throw method.
     let exception = generator.held_register();
