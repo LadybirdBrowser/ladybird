@@ -40,6 +40,12 @@ HTMLEmbedElement::HTMLEmbedElement(DOM::RustMadePrefix prefix)
 
 HTMLEmbedElement::~HTMLEmbedElement() = default;
 
+void HTMLEmbedElement::finalize()
+{
+    Base::finalize();
+    unregister_with_decoded_image_data_if_needed();
+}
+
 void HTMLEmbedElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
@@ -115,6 +121,7 @@ void HTMLEmbedElement::stop_loading()
     // NB: An image that is still being decoded from the response body delays the load event until it ends, so end it.
     if (m_image_request)
         m_image_request->response_body_fetch_was_stopped();
+    unregister_with_decoded_image_data_if_needed();
     m_image_request = nullptr;
 
     // 1. Destroy a child navigable given element.
@@ -134,6 +141,12 @@ CSS::ElementBoxKind HTMLEmbedElement::box_kind() const
     if (m_image_request && m_image_request->image_data())
         return CSS::ElementBoxKind::Image;
     return Base::box_kind();
+}
+
+// NB: An embed whose box is not an image box shows its document instead of its image.
+bool HTMLEmbedElement::decoded_image_data_may_be_rendered() const
+{
+    return has_layout_box() && box_kind() == CSS::ElementBoxKind::Image;
 }
 
 GC::Ptr<DecodedImageData> HTMLEmbedElement::decoded_image_data() const
@@ -341,10 +354,12 @@ void HTMLEmbedElement::handle_response(Fetch::Infrastructure::ResponseView& resp
         }
         destroy_the_child_navigable();
         m_natural_size = {};
+        unregister_with_decoded_image_data_if_needed();
         m_image_request = SharedResourceRequest::create_from_image_response_body(document(), *response.url(), *response.body(), !document().origin().is_same_origin(response.url()->origin()), {});
         auto complete = GC::create_function(heap(), GC::captures(*this, generation), [](auto& self, auto generation) {
             if (generation != self.m_setup_generation)
                 return;
+            self.register_with_decoded_image_data_if_needed();
             self.update_representation();
             self.m_load_event_delayer.clear();
             self.m_fetch_controller = nullptr;
@@ -378,6 +393,7 @@ void HTMLEmbedElement::handle_response(Fetch::Infrastructure::ResponseView& resp
     }
 
     //    Otherwise
+    unregister_with_decoded_image_data_if_needed();
     m_image_request = nullptr;
     m_natural_size = {};
 

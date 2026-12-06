@@ -86,6 +86,7 @@
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLIFrameElement.h>
+#include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/HistoryExecutor.h>
@@ -474,6 +475,17 @@ static void collect_garbage_from_the_outermost_event_loop_turn(MoveCells move_ce
 WebIDL::UnsignedLongLong Internals::discard_decoded_image_frames()
 {
     return HTML::BitmapDecodedImageData::discard_all_discardable_frames();
+}
+
+String Internals::decoded_image_frame_size(DOM::Element& element)
+{
+    auto* image = as_if<HTML::HTMLImageElement>(element);
+    if (!image)
+        return {};
+    auto frame = image->current_image_frame();
+    if (!frame.has_value())
+        return {};
+    return MUST(String::formatted("{}x{}", frame->width(), frame->height()));
 }
 
 bool Internals::has_completed_initial_paint() const

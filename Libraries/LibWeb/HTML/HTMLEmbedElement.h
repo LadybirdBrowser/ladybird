@@ -36,8 +36,12 @@ private:
     virtual void removed_from(IsSubtreeRoot, DOM::Node* old_ancestor, DOM::Node& old_root) override;
     virtual void attribute_changed(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&) override;
     virtual CSS::ElementBoxKind box_kind() const override;
+    virtual void finalize() override;
+
+    // ^Layout::ImageProvider
     virtual GC::Ptr<DecodedImageData> decoded_image_data() const override;
     virtual DOM::Element const* element_showing_image() const override { return this; }
+    virtual bool decoded_image_data_may_be_rendered() const override;
 
     void queue_setup_steps();
     bool is_potentially_active();

@@ -179,6 +179,13 @@ void HTMLInputElement::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_radio_button_group_membership.scope);
 }
 
+void HTMLInputElement::finalize()
+{
+    Base::finalize();
+    if (auto* state = m_type_specific_state.ptr())
+        state->image_button_image_provider.unregister_with_decoded_image_data_if_needed();
+}
+
 HTMLInputElement::TextInputParts& HTMLInputElement::ensure_text_input_parts()
 {
     if (!m_text_input_parts)
@@ -2091,8 +2098,14 @@ void HTMLInputElement::type_attribute_changed(TypeAttributeState old_state, Type
 
     // 4. Update the element's rendering and behavior to the new state's.
     set_class_state(to_underlying(new_state));
-    if (auto* state = m_type_specific_state.ptr())
+    if (auto* state = m_type_specific_state.ptr()) {
         state->search_clear_button = nullptr;
+        // NB: Only an image button shows the image it fetched, so only one hears of changes to the image.
+        if (new_state == TypeAttributeState::ImageButton)
+            state->image_button_image_provider.register_with_decoded_image_data_if_needed();
+        else
+            state->image_button_image_provider.unregister_with_decoded_image_data_if_needed();
+    }
     // NB: Which box the element gets depends on its state.
     set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::HTMLInputElementTypeAttribute);
     // Only the Image Button state maps align, border, width, height, hspace and vspace to hints,
@@ -2232,10 +2245,12 @@ WebIDL::ExceptionOr<void> HTMLInputElement::handle_src_attribute(Utf16View value
     //     the networking task source once the resource has been fetched (defined below) has been run.
     state.load_event_delayer.emplace(document());
 
+    state.image_button_image_provider.unregister_with_decoded_image_data_if_needed();
     state.resource_request = SharedResourceRequest::get_or_create(document(), *request);
     CSS::record_element_replaced_content_input(*this);
     state.resource_request->add_callbacks(
         GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
+            self.m_type_specific_state->image_button_image_provider.register_with_decoded_image_data_if_needed();
             CSS::record_element_replaced_content_input(self);
             // 1. If the download was successful and the image is available, queue an element task on the user interaction
             //    task source given the input element to fire an event named load at the input element.

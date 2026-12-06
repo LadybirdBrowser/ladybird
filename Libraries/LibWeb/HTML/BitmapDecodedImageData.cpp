@@ -4,13 +4,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
 #include <LibGC/Heap.h>
 #include <LibGC/Weak.h>
 #include <LibGC/WeakInlines.h>
 #include <LibGfx/Bitmap.h>
+#include <LibGfx/ImageFormats/ImageDecoder.h>
 #include <LibJS/Runtime/ExternalMemory.h>
-#include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/HTML/BitmapDecodedImageData.h>
 #include <LibWeb/Platform/ImageCodecPlugin.h>
 
@@ -42,14 +43,42 @@ static BitmapDecodedImageData::DiscardableFrameList& discardable_frames()
     return *list;
 }
 
-ErrorOr<GC::Ref<BitmapDecodedImageData>> BitmapDecodedImageData::create(Vector<Frame>&& frames, size_t loop_count, bool animated, ByteBuffer encoded_data)
+// The denominator of the reduction that decodes an image of the given natural size to a frame of the given size.
+static Optional<u8> reduction_denominator_giving(Gfx::IntSize frame_size, Gfx::IntSize natural_size)
+{
+    for (int denominator : { 1, 2, 4, 8 }) {
+        if (Gfx::reduced_size(natural_size, static_cast<u8>(denominator)) == frame_size)
+            return static_cast<u8>(denominator);
+    }
+    return {};
+}
+
+ErrorOr<GC::Ref<BitmapDecodedImageData>> BitmapDecodedImageData::create(Vector<Frame>&& frames, size_t loop_count, bool animated, ByteBuffer encoded_data, Gfx::IntSize natural_size, bool can_decode_at_reduced_sizes)
 {
     (void)loop_count;
     (void)animated;
     if (frames.is_empty())
         return Error::from_string_literal("Bitmap image has no frames");
-    // NB: Only the first frame is kept, so only an image that has just the one can be decoded again.
-    if (frames.size() != 1 || frames[0].frame.size_in_bytes() < minimum_discardable_frame_size) {
+
+    // NB: The decoder parses untrusted data, so its word that the frame is a reduction of a larger image is only taken
+    //     for a size the frame could have been reduced to.
+    auto frame_size = frames[0].frame.size();
+    u8 reduction_denominator = 1;
+    Optional<u8> denominator_giving_frame;
+    if (frames.size() == 1 && can_decode_at_reduced_sizes)
+        denominator_giving_frame = reduction_denominator_giving(frame_size, natural_size);
+    if (denominator_giving_frame.has_value())
+        reduction_denominator = *denominator_giving_frame;
+    else
+        natural_size = frame_size;
+    can_decode_at_reduced_sizes = denominator_giving_frame.has_value();
+
+    // NB: Only the first frame is kept, so only an image that has just the one can be decoded again. A reduced frame
+    //     keeps the encoded data however small the image is, as only that data has the image's pixels at full size,
+    //     e.g. for a small image decoded for a smaller viewport.
+    auto natural_size_in_bytes = static_cast<size_t>(natural_size.width()) * static_cast<size_t>(natural_size.height()) * sizeof(u32);
+    bool frame_is_reduced = reduction_denominator != 1;
+    if (frames.size() != 1 || (!frame_is_reduced && natural_size_in_bytes < minimum_discardable_frame_size)) {
         encoded_data.clear();
     } else if (encoded_data.capacity() > encoded_data.size()) {
         // NB: The encoded data is kept for as long as the image, so it should not keep the room it was received into.
@@ -57,15 +86,18 @@ ErrorOr<GC::Ref<BitmapDecodedImageData>> BitmapDecodedImageData::create(Vector<F
         if (auto copy = ByteBuffer::copy(encoded_data.bytes()); !copy.is_error())
             encoded_data = copy.release_value();
     }
-    return GC::Heap::the().allocate<BitmapDecodedImageData>(move(frames[0].frame), move(encoded_data));
+    return GC::Heap::the().allocate<BitmapDecodedImageData>(move(frames[0].frame), move(encoded_data), natural_size, reduction_denominator, can_decode_at_reduced_sizes);
 }
 
-BitmapDecodedImageData::BitmapDecodedImageData(Gfx::DecodedImageFrame&& frame, ByteBuffer encoded_data)
+BitmapDecodedImageData::BitmapDecodedImageData(Gfx::DecodedImageFrame&& frame, ByteBuffer encoded_data, Gfx::IntSize natural_size, u8 reduction_denominator, bool can_decode_at_reduced_sizes)
     : m_frame(move(frame))
-    , m_size(m_frame->size())
+    , m_natural_size(natural_size)
+    , m_reduction_denominator(reduction_denominator)
+    , m_can_decode_at_reduced_sizes(can_decode_at_reduced_sizes)
     , m_encoded_data(move(encoded_data))
     , m_frame_id(m_frame->id())
 {
+    m_frame->set_natural_size(m_natural_size);
     if (!m_encoded_data.is_empty())
         did_decode_frame();
 }
@@ -176,38 +208,77 @@ Optional<Gfx::DecodedImageFrame> BitmapDecodedImageData::ensure_frame() const
         return m_frame;
     }
 
-    // NB: A decode that failed is not tried again until the retry timer fires, so that a frame that cannot be had for a
-    //     while does not cost a synchronous decode request on each use.
-    if (m_retry_decoding_again_timer && m_retry_decoding_again_timer->is_active())
+    // NB: A decode that failed is not tried again until the timer fires, so that a frame that cannot be had for a while
+    //     does not cost a synchronous decode request on each use.
+    if (is_waiting_after_failed_decode())
         return {};
-
-    auto decoded_or_error = Platform::ImageCodecPlugin::the().decode_first_frame_synchronously(m_encoded_data, {});
-    if (decoded_or_error.is_error()) {
-        dbgln("BitmapDecodedImageData: Could not decode discarded frame again: {}", decoded_or_error.error());
-        did_fail_to_decode_again();
-        return {};
-    }
-    auto decoded = decoded_or_error.release_value();
-
-    // NB: The decoder parses untrusted data, so a frame of another size than the first decode gave is not trusted.
-    if (decoded.bitmap->size() != m_size) {
-        dbgln("BitmapDecodedImageData: Frame decoded again has size {}, expected {}", decoded.bitmap->size(), m_size);
-        give_up_decoding_again();
-        return {};
-    }
 
     // NB: The pixels are those of the discarded frame, so the frame keeps its id, by which caches may still hold it.
-    auto frame_or_error = Gfx::DecodedImageFrame::create_with_id(m_frame_id, *decoded.bitmap, move(decoded.color_space), move(decoded.gain_map));
-    if (frame_or_error.is_error()) {
-        dbgln("BitmapDecodedImageData: Could not hold frame decoded again: {}", frame_or_error.error());
-        did_fail_to_decode_again();
+    auto frame = decode_frame_synchronously_at(m_reduction_denominator, m_frame_id);
+    if (!frame.has_value())
         return {};
-    }
-
     m_failed_attempts_to_decode_again = 0;
-    m_frame = frame_or_error.release_value();
+    m_frame = frame.release_value();
     did_decode_frame();
     return m_frame;
+}
+
+Optional<Gfx::IntSize> BitmapDecodedImageData::ideal_size_for_reduction(u8 reduction_denominator) const
+{
+    if (reduction_denominator == 1)
+        return {};
+    return Gfx::reduced_size(m_natural_size, reduction_denominator);
+}
+
+Optional<Gfx::DecodedImageFrame> BitmapDecodedImageData::frame_decoded_at(u8 reduction_denominator, Gfx::Bitmap const& bitmap, Gfx::ColorSpace color_space, Optional<Gfx::GainMap> gain_map, Optional<u64> id_to_keep) const
+{
+    // NB: The decoder parses untrusted data, so a bitmap of another size than the one asked for is not trusted.
+    auto expected_size = Gfx::reduced_size(m_natural_size, reduction_denominator);
+    if (bitmap.size() != expected_size) {
+        dbgln("BitmapDecodedImageData: Frame decoded at 1/{} of its size has size {}, expected {}", reduction_denominator, bitmap.size(), expected_size);
+        return {};
+    }
+    auto frame = id_to_keep.has_value()
+        ? Gfx::DecodedImageFrame::create_with_id(*id_to_keep, bitmap, move(color_space), move(gain_map))
+        : Gfx::DecodedImageFrame::create(bitmap, move(color_space), move(gain_map));
+    if (frame.is_error()) {
+        dbgln("BitmapDecodedImageData: Could not hold frame decoded at 1/{} of its size: {}", reduction_denominator, frame.error());
+        return {};
+    }
+    frame.value().set_natural_size(m_natural_size);
+    return frame.release_value();
+}
+
+Optional<Gfx::DecodedImageFrame> BitmapDecodedImageData::decode_frame_synchronously_at(u8 reduction_denominator, Optional<u64> id_to_keep) const
+{
+    auto decoded = Platform::ImageCodecPlugin::the().decode_first_frame_synchronously(m_encoded_data, ideal_size_for_reduction(reduction_denominator));
+    Optional<Gfx::DecodedImageFrame> frame;
+    if (decoded.is_error())
+        dbgln("BitmapDecodedImageData: Could not decode frame at 1/{} of its size: {}", reduction_denominator, decoded.error());
+    else
+        frame = frame_decoded_at(reduction_denominator, *decoded.value().bitmap, move(decoded.value().color_space), move(decoded.value().gain_map), id_to_keep);
+    if (!frame.has_value())
+        did_fail_to_decode_again();
+    return frame;
+}
+
+// A frame at another size than the one it replaces gets an id of its own: what was made from the old frame names it by
+// its id, and is made again from the new one.
+void BitmapDecodedImageData::replace_frame(Gfx::DecodedImageFrame&& frame, u8 reduction_denominator) const
+{
+    leave_discardable_frames();
+    m_frame = move(frame);
+    m_frame_id = m_frame->id();
+    m_reduction_denominator = reduction_denominator;
+    m_failed_attempts_to_decode_again = 0;
+    m_last_used = MonotonicTime::now_coarse();
+    if (!m_encoded_data.is_empty())
+        did_decode_frame();
+    // NB: The frame may be replaced while it is being painted or read from script, which is no time for its clients to
+    //     start over, so they are told once that is done.
+    Core::deferred_invoke(GC::weak_callback(const_cast<BitmapDecodedImageData&>(*this), [](auto& self) {
+        self.notify_clients_did_update();
+    }));
 }
 
 void BitmapDecodedImageData::did_fail_to_decode_again() const
@@ -227,10 +298,16 @@ void BitmapDecodedImageData::did_fail_to_decode_again() const
     m_retry_decoding_again_timer->start(delay);
 }
 
+bool BitmapDecodedImageData::is_waiting_after_failed_decode() const
+{
+    return m_retry_decoding_again_timer && m_retry_decoding_again_timer->is_active();
+}
+
 void BitmapDecodedImageData::give_up_decoding_again() const
 {
     // NB: Without its encoded data, the image is one whose frame cannot be decoded again, and it no longer keeps data it
     //     cannot use.
+    leave_discardable_frames();
     m_encoded_data.clear();
     if (m_retry_decoding_again_timer)
         m_retry_decoding_again_timer->stop();
@@ -251,27 +328,39 @@ Optional<Gfx::DecodedImageFrame> BitmapDecodedImageData::current_frame(Gfx::IntS
 
 Optional<Gfx::DecodedImageFrame> BitmapDecodedImageData::default_frame(Gfx::IntSize) const
 {
-    return ensure_frame();
+    if (m_reduction_denominator == 1)
+        return ensure_frame();
+
+    // NB: Whatever reads the image's pixels is waiting for them, so the image is decoded at its full size right away.
+    //     The reduced frame has too few pixels for it, so an image that cannot be had at full size has no default
+    //     frame.
+    if (!can_be_decoded_at_other_sizes() || is_waiting_after_failed_decode())
+        return {};
+    auto frame = decode_frame_synchronously_at(1);
+    if (!frame.has_value())
+        return {};
+    replace_frame(frame.release_value(), 1);
+    return m_frame;
 }
 
 Optional<CSSPixels> BitmapDecodedImageData::intrinsic_width() const
 {
-    return m_size.width();
+    return m_natural_size.width();
 }
 
 Optional<CSSPixels> BitmapDecodedImageData::intrinsic_height() const
 {
-    return m_size.height();
+    return m_natural_size.height();
 }
 
 Optional<CSSPixelFraction> BitmapDecodedImageData::intrinsic_aspect_ratio() const
 {
-    return CSSPixels(m_size.width()) / CSSPixels(m_size.height());
+    return CSSPixels(m_natural_size.width()) / CSSPixels(m_natural_size.height());
 }
 
 Optional<Gfx::Color> BitmapDecodedImageData::color_if_single_pixel_bitmap() const
 {
-    if (m_size.width() != 1 || m_size.height() != 1)
+    if (m_natural_size.width() != 1 || m_natural_size.height() != 1)
         return {};
     auto frame = ensure_frame();
     if (!frame.has_value())
@@ -292,10 +381,12 @@ Optional<Gfx::Color> BitmapDecodedImageData::color_if_single_pixel_bitmap() cons
 
 Optional<Painting::ImagePaint> BitmapDecodedImageData::image_paint(Painting::ImagePaintRequest const&) const
 {
-    auto frame = ensure_frame();
+    // NB: What asks for the image here, e.g. a cursor, rasterizes it into a bitmap of its own right away, which no
+    //     recording reports the draw of, so it gets the image at its full size.
+    auto frame = default_frame();
     if (!frame.has_value())
         return {};
-    return Painting::ImagePaint { Painting::ImagePaint::DecodedFrame { .frame = frame.release_value(), .natural_size = m_size } };
+    return Painting::ImagePaint { Painting::ImagePaint::DecodedFrame { .frame = frame.release_value(), .natural_size = m_natural_size } };
 }
 
 }

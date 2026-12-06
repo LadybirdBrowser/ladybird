@@ -27,11 +27,15 @@ public:
     };
 
     // With the encoded data the image was decoded from, the decoded frame may be discarded while it is not in use and
-    // decoded again when it is needed.
-    static ErrorOr<GC::Ref<BitmapDecodedImageData>> create(Vector<Frame>&&, size_t loop_count, bool animated, ByteBuffer encoded_data = {});
+    // decoded again when it is needed. The frame of an image that can be decoded at reduced sizes may be smaller than
+    // the image's natural size, and is then decoded again at its full size when that is needed.
+    static ErrorOr<GC::Ref<BitmapDecodedImageData>> create(Vector<Frame>&&, size_t loop_count, bool animated, ByteBuffer encoded_data = {}, Gfx::IntSize natural_size = {}, bool can_decode_at_reduced_sizes = false);
     virtual ~BitmapDecodedImageData() override;
 
+    // The frame at the image's full size, for whatever reads the image's own pixels, e.g. a canvas it is drawn into, or
+    // none if the image cannot be had at that size.
     virtual Optional<Gfx::DecodedImageFrame> default_frame(Gfx::IntSize = {}) const override;
+    // The frame to show the image with, which may be smaller than the image.
     virtual Optional<Gfx::DecodedImageFrame> current_frame(Gfx::IntSize = {}) const override;
 
     virtual Optional<CSSPixels> intrinsic_width() const override;
@@ -45,27 +49,40 @@ public:
     // For tests: discards the frame of every image that can be decoded again, in use or not.
     static size_t discard_all_discardable_frames();
 
+
 private:
-    BitmapDecodedImageData(Gfx::DecodedImageFrame&& frame, ByteBuffer encoded_data);
+    BitmapDecodedImageData(Gfx::DecodedImageFrame&& frame, ByteBuffer encoded_data, Gfx::IntSize natural_size, u8 reduction_denominator, bool can_decode_at_reduced_sizes);
 
     virtual void finalize() override;
 
     virtual size_t external_memory_size() const override;
 
+    bool can_be_decoded_at_other_sizes() const { return m_can_decode_at_reduced_sizes && !m_encoded_data.is_empty(); }
+
     Optional<Gfx::DecodedImageFrame> ensure_frame() const;
     void did_decode_frame() const;
     void discard_frame() const;
     void leave_discardable_frames() const;
+    Optional<Gfx::IntSize> ideal_size_for_reduction(u8 reduction_denominator) const;
+    // Wraps what the decoder made of the encoded data at the given reduction into a frame, unless it is not of the size
+    // that reduction gives.
+    Optional<Gfx::DecodedImageFrame> frame_decoded_at(u8 reduction_denominator, Gfx::Bitmap const&, Gfx::ColorSpace, Optional<Gfx::GainMap>, Optional<u64> id_to_keep = {}) const;
+    Optional<Gfx::DecodedImageFrame> decode_frame_synchronously_at(u8 reduction_denominator, Optional<u64> id_to_keep = {}) const;
+    void replace_frame(Gfx::DecodedImageFrame&&, u8 reduction_denominator) const;
     void did_fail_to_decode_again() const;
     void give_up_decoding_again() const;
+    bool is_waiting_after_failed_decode() const;
 
     static void discard_idle_frames();
     static void schedule_discard_of_idle_frames(AK::Duration delay);
 
     mutable Optional<Gfx::DecodedImageFrame> m_frame;
-    Gfx::IntSize m_size;
+    Gfx::IntSize m_natural_size;
+    // The frame is the image decoded at 1/m_reduction_denominator of its natural size.
+    mutable u8 m_reduction_denominator { 1 };
+    bool m_can_decode_at_reduced_sizes { false };
     mutable ByteBuffer m_encoded_data;
-    u64 m_frame_id { 0 };
+    mutable u64 m_frame_id { 0 };
     mutable MonotonicTime m_last_used { MonotonicTime::now_coarse() };
     mutable u8 m_failed_attempts_to_decode_again { 0 };
     mutable RefPtr<Core::Timer> m_retry_decoding_again_timer;

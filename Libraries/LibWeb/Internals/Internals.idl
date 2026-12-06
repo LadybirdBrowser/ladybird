@@ -42,6 +42,8 @@ interface Internals {
     [CreatesPromise] Promise<undefined> gcAsync(optional boolean moveCells = false);
     // Discards every decoded image frame that can be decoded again, and returns how many were discarded.
     unsigned long long discardDecodedImageFrames();
+    // The size of the frame an image element is shown with, as "<width>x<height>", or the empty string if it has none.
+    DOMString decodedImageFrameSize(Element image);
     // Clears a named environment binding and forces its current cell to be treated as garbage.
     // This does not work for values stored only in optimized locals or registers.
     [ImplementedIn=Rust] undefined markAsGarbage(DOMString variableName);
