@@ -11,8 +11,8 @@ use crate::layout::node_data::{NodeData, NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::node_facts;
 use crate::layout::svg_formatting_context::FfiAffineTransform;
 use crate::painting::dump::{
-    Utf8Sink, dump_block_fragments, dump_inline_piece_fragments, format_float_like_ak, push_class_name,
-    push_css_pixel_point, push_css_pixel_rect, push_css_pixels, push_indent,
+    Utf8Sink, dump_block_fragments, dump_inline_piece_fragments, push_class_name, push_css_pixel_point,
+    push_css_pixel_rect, push_css_pixels, push_indent,
 };
 use crate::painting::host::FfiNodeIdentity;
 use crate::painting::node_painting;
@@ -21,6 +21,7 @@ use crate::painting::paintable_data::FfiPixelBox;
 use crate::painting::paintable_geometry;
 use crate::painting::paintable_rows::PaintableRowsRef;
 use crate::stage::MainThread;
+use ak::float_format::format_f32;
 use std::ffi::c_void;
 
 crate::render_state::held_node_entries!();
@@ -373,7 +374,7 @@ fn push_affine_transform(output: &mut Vec<u8>, transform: FfiAffineTransform) {
         transform.f,
     ];
     output.push(b'[');
-    output.extend_from_slice(components.map(format_float_like_ak).join(" ").as_bytes());
+    output.extend_from_slice(components.map(format_f32).join(" ").as_bytes());
     output.push(b']');
 }
 

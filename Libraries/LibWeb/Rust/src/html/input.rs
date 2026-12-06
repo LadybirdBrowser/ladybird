@@ -51,8 +51,8 @@ use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::text_control;
 use crate::html::text_control::text_control_core;
-use crate::painting::dump::format_double_like_ak;
 use crate::stage::MainThread;
+use ak::float_format::format_f64;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -323,7 +323,7 @@ pub(crate) fn convert_number_to_string(type_state: u8, input: f64) -> String {
     match type_state {
         // https://html.spec.whatwg.org/multipage/input.html#number-state-(type=number):concept-input-value-number-string
         // https://html.spec.whatwg.org/multipage/input.html#range-state-(type=range):concept-input-value-number-string
-        INPUT_TYPE_STATE_NUMBER | INPUT_TYPE_STATE_RANGE => format_double_like_ak(input),
+        INPUT_TYPE_STATE_NUMBER | INPUT_TYPE_STATE_RANGE => format_f64(input),
         INPUT_TYPE_STATE_MONTH => convert_number_to_month_string(input),
         INPUT_TYPE_STATE_WEEK => convert_number_to_week_string(input),
         INPUT_TYPE_STATE_DATE => convert_number_to_date_string(input),
@@ -990,18 +990,18 @@ pub(crate) fn value_sanitization_algorithm(
                 if step_mismatch >= 0.5 {
                     let nearest_number = step_base + (allowed_step * steps.ceil());
                     if is_within_range(nearest_number) {
-                        return utf16_units(&format_double_like_ak(nearest_number));
+                        return utf16_units(&format_f64(nearest_number));
                     }
                 }
                 if step_mismatch <= 0.5 {
                     let nearest_number = step_base + (allowed_step * steps.floor());
                     if is_within_range(nearest_number) {
-                        return utf16_units(&format_double_like_ak(nearest_number));
+                        return utf16_units(&format_f64(nearest_number));
                     }
                 }
             }
 
-            utf16_units(&format_double_like_ak(number_value))
+            utf16_units(&format_f64(number_value))
         }
         _ => value.to_vec(),
     }

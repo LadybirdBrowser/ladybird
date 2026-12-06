@@ -633,7 +633,7 @@ pub(crate) fn push_fields(output: &mut String, fields: &[(&'static str, DumpValu
 /// A float as the shortest decimal that reads back as it, which JSON holds as a number, or as text where it is not
 /// finite.
 pub(crate) fn json_float(value: f32) -> serde_json::Value {
-    let text = crate::painting::dump::format_float_like_ak(value);
+    let text = ak::float_format::format_f32(value);
     match text.parse::<f64>().ok().and_then(serde_json::Number::from_f64) {
         Some(number) => serde_json::Value::Number(number),
         None => serde_json::Value::String(text),

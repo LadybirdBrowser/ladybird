@@ -12,9 +12,8 @@ use crate::painting::display_list::commands::DisplayListCommandRun;
 use crate::painting::display_list::dump_format::{
     DumpNames, path_description, push_clip_radii, push_corner_radii, push_filter_bytes, push_matrix,
 };
-use crate::painting::dump::{
-    format_float_like_ak, push_float_point, push_float_rect, push_float_size, push_int_rect_components,
-};
+use crate::painting::dump::{push_float_point, push_float_rect, push_float_size, push_int_rect_components};
+use ak::float_format::format_f32;
 use libgfx_rust::{
     CompositingAndBlendingOperator, FloatMatrix4x4, FloatPoint, FloatRect, FloatSize, IntRect, MaskKind,
 };
@@ -59,12 +58,12 @@ fn push_transform_matrix(text: &mut String, keyword: &str, matrix: &FloatMatrix4
         let _ = write!(
             text,
             "{keyword}=[{},{},{},{},{},{}]",
-            format_float_like_ak(elements[0][0]),
-            format_float_like_ak(elements[0][1]),
-            format_float_like_ak(elements[1][0]),
-            format_float_like_ak(elements[1][1]),
-            format_float_like_ak(elements[0][3]),
-            format_float_like_ak(elements[1][3]),
+            format_f32(elements[0][0]),
+            format_f32(elements[0][1]),
+            format_f32(elements[1][0]),
+            format_f32(elements[1][1]),
+            format_f32(elements[0][3]),
+            format_f32(elements[1][3]),
         );
     } else {
         let _ = write!(text, "{keyword}3d=");
@@ -156,7 +155,7 @@ impl VisualContextTreeDump for VisualContextTree {
                     if !is_first_inset {
                         text.push_str(", ");
                     }
-                    let _ = write!(text, "{side}={}", format_float_like_ak(inset));
+                    let _ = write!(text, "{side}={}", format_f32(inset));
                     is_first_inset = false;
                 };
                 append_inset("top", sticky.inset_top);
@@ -174,8 +173,8 @@ impl VisualContextTreeDump for VisualContextTree {
                 let _ = write!(
                     text,
                     " origin=({},{})",
-                    format_float_like_ak(transform.origin.x),
-                    format_float_like_ak(transform.origin.y)
+                    format_f32(transform.origin.x),
+                    format_f32(transform.origin.y)
                 );
                 if let Some(sorting_context_root) = transform.sorting_context_root_index {
                     let _ = write!(text, " sorting_context_root={}", names.spatial(sorting_context_root));
@@ -250,7 +249,7 @@ impl VisualContextTreeDump for VisualContextTree {
                     separator = " ";
                 }
                 if effects.opacity < 1.0 {
-                    let _ = write!(text, "{separator}opacity={}", format_float_like_ak(effects.opacity));
+                    let _ = write!(text, "{separator}opacity={}", format_f32(effects.opacity));
                     separator = " ";
                 }
                 if effects.blend_mode != CompositingAndBlendingOperator::Normal {
