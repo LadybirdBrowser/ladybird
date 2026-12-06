@@ -29,7 +29,7 @@ GC::Ref<AudioWorklet> AudioWorklet::create(GC::Ref<BaseAudioContext> context)
 AudioWorklet::AudioWorklet(GC::Ref<BaseAudioContext> context)
     : HTML::Worklet(context->relevant_global_event_target())
     , m_context(context)
-    , m_port(HTML::MessagePort::create(HTML::relevant_realm(context->relevant_global_object())))
+    , m_port(HTML::MessagePort::create(HTML::relevant_realm(HTML::relevant_window_or_worker_global_scope(*context->relevant_global_event_target()))))
 {
 }
 
