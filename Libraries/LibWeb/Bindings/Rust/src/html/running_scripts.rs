@@ -50,7 +50,7 @@ unsafe extern "C" {
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#run-a-classic-script
-fn run_a_classic_script(
+pub(crate) fn run_a_classic_script(
     vm: &Vm,
     script: NonNull<c_void>,
     rethrow_errors: bool,

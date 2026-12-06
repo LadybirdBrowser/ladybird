@@ -6,14 +6,10 @@
 
 #pragma once
 
-#include <AK/HashMap.h>
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
-#include <AK/Optional.h>
 #include <AK/String.h>
 #include <LibGC/Ptr.h>
-#include <LibJS/Forward.h>
-#include <LibJS/Runtime/Value.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/WebDriver/BiDi.h>
 #include <LibWebCommon/WebDriver/Error.h>
@@ -28,6 +24,17 @@ enum class ResultOwnership : u8 {
 
 ErrorOr<ResultOwnership, Error> parse_result_ownership(JsonValue const&);
 
+// NB: The serialization options as the Rust bindings take them, in Bindings/Rust/src/webdriver/bidi.rs.
+struct RemoteValueSerializationOptions {
+    static RemoteValueSerializationOptions from(SerializationOptions const&);
+
+    bool has_max_dom_depth;
+    u64 max_dom_depth;
+    bool has_max_object_depth;
+    u64 max_object_depth;
+    SerializationOptions::IncludeShadowTree include_shadow_tree;
+};
+
 // https://w3c.github.io/webdriver-bidi/#realm-id
 String realm_id(HTML::EnvironmentSettingsObject&);
 
@@ -41,25 +48,10 @@ void clear_all_handle_object_maps();
 bool remove_handle(HTML::EnvironmentSettingsObject&, StringView handle_id);
 
 // https://w3c.github.io/webdriver-bidi/#serialize-as-a-remote-value
-// NB: The serialization internal map is internal to the serialization, which takes a value and returns its remote value.
-JsonValue serialize_as_a_remote_value(JS::Value, SerializationOptions const&, ResultOwnership, HTML::EnvironmentSettingsObject&);
+// NB: The serialization internal map is internal to the serialization, which takes a node and returns its remote value.
+JsonValue serialize_node_as_a_remote_value(DOM::Node&, SerializationOptions const&, ResultOwnership, HTML::EnvironmentSettingsObject&);
 
 // https://w3c.github.io/webdriver-bidi/#deserialize-shared-reference
-ErrorOr<JS::Value, Error> deserialize_shared_reference(JsonObject const& shared_reference, HTML::EnvironmentSettingsObject&);
-
-// https://w3c.github.io/webdriver-bidi/#deserialize-local-value
-ErrorOr<JS::Value, Error> deserialize_local_value(JsonValue const& local_protocol_value, HTML::EnvironmentSettingsObject&);
-
-// https://w3c.github.io/webdriver-bidi/#stack-trace-for-an-exception
-JsonObject stack_trace_for_an_exception(JS::Value exception);
-
-// https://w3c.github.io/webdriver-bidi/#current-stack-trace
-JsonObject current_stack_trace(JS::VM&);
-
-// NB: The implementation-defined textual description of an exception that get the exception details gives.
-String textual_description_of_an_exception(HTML::EnvironmentSettingsObject&, JS::Value exception);
-
-// https://w3c.github.io/webdriver-bidi/#get-exception-details
-JsonObject get_exception_details(HTML::EnvironmentSettingsObject&, JS::Value exception, ResultOwnership);
+ErrorOr<GC::Ref<DOM::Node>, Error> deserialize_shared_reference(JsonObject const& shared_reference, HTML::EnvironmentSettingsObject&);
 
 }

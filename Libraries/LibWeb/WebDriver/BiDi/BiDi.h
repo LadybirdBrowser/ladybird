@@ -62,7 +62,6 @@ void unloading_document_cleanup_steps(DOM::Document&);
 
 // https://w3c.github.io/webdriver-bidi/#event-log-entryAdded
 WEB_API void console_steps(HTML::EnvironmentSettingsObject&, JS::Console::LogLevel, JS::ConsoleClient::PrinterArguments const&);
-void error_reporting_steps(HTML::EnvironmentSettingsObject&, JS::Value exception);
 
 // NB: A realm whose console has no client of its own gets one that only runs the console steps.
 void ensure_console_steps_run_for(DOM::Document&);

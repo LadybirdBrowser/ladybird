@@ -16,9 +16,6 @@ extern "C" {
 // https://html.spec.whatwg.org/multipage/webappapis.html#report-the-exception
 void web_html_report_the_exception(void* realm, JSValue exception);
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#report-an-exception
-void web_html_report_an_exception(JSObject* global_object, JSValue exception);
-
 // Steps 2 and 3 of the task that report an exception queues for a dedicated worker's global object: fires an error
 // event at the Worker object, and reports the exception for its relevant global object if that is not handled. Lends
 // the strings for the call.

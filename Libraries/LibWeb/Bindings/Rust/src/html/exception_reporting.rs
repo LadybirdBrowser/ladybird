@@ -12,8 +12,8 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    CompactTraceback, Error, ErrorKind, Gc, JSObject, Object, Realm, ScriptOrModule, Utf16View, Value, Vm,
-    escape_for_terminal, object_from_abi, utf16_formatted,
+    CompactTraceback, Error, ErrorKind, Gc, Object, Realm, ScriptOrModule, Utf16View, Value, Vm, escape_for_terminal,
+    utf16_formatted,
 };
 
 use crate::bindings::CallContext;
@@ -27,6 +27,7 @@ use crate::bindings::lent_string::LentUtf16String;
 use crate::dom::event::EventInit;
 use crate::html::error_event::{ErrorEvent, ErrorEventInit};
 use crate::html::module_loading::web_html_script_settings_object;
+use crate::webdriver::bidi::error_reporting_steps;
 use crate::webidl::dom_exception::DOMExceptionFields;
 
 unsafe extern "C" {
@@ -45,10 +46,6 @@ unsafe extern "C" {
     /// Sets the in error reporting mode of the global object, if it is a Window or a WorkerGlobalScope. When entering
     /// the mode, returns its EventTarget if it was not in the mode already, and null otherwise.
     fn web_html_set_in_error_reporting_mode(global_object: *mut c_void, enter: bool) -> *mut c_void;
-
-    /// The error reporting steps of WebDriver BiDi, if a session is active, for an exception that is not handled, given
-    /// the settings object of its realm.
-    fn web_driver_bidi_error_reporting_steps(settings_object: *mut c_void, exception: u64);
 
     /// Reports the exception of the DedicatedWorkerGlobalScope to its page, which tells the Worker object of the
     /// worker. Lends the strings for the call.
@@ -398,8 +395,7 @@ pub(crate) fn report_an_exception(
         // https://w3c.github.io/webdriver-bidi/#event-log-entryAdded
         // NB: WebDriver BiDi defines error reporting steps for an error that is not handled.
         let settings_object = settings_object_of_realm(vm, realm);
-        // SAFETY: The settings object and the exception are live.
-        unsafe { web_driver_bidi_error_reporting_steps(settings_object.as_ptr(), exception.to_raw()) };
+        error_reporting_steps(vm, &settings_object, exception);
 
         // 1. Set errorInfo[error] to null.
         error_info.error = Value::NULL;
@@ -483,28 +479,6 @@ pub unsafe extern "C" fn web_html_report_the_exception(realm: Gc<Realm>, excepti
     let vm = unsafe { vm_of_cell(realm.as_ptr().cast()) };
     // SAFETY: The caller passes a live value.
     report_the_exception(vm, unsafe { Value::from_raw(exception) }, realm);
-}
-
-/// report_an_exception(), for C++: reports the exception for the global object.
-///
-/// # Safety
-///
-/// `global_object` must be a live global object and `exception` a live value.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_report_an_exception(global_object: *mut JSObject, exception: u64) {
-    // SAFETY: The caller passes a live global object.
-    let global = unsafe { object_from_abi(global_object) };
-    // SAFETY: The global object is live.
-    let vm = unsafe { vm_of_cell(global.as_ptr().cast()) };
-    // SAFETY: The caller passes a live value.
-    report_an_exception(
-        vm,
-        global,
-        unsafe { Value::from_raw(exception) },
-        None,
-        OmitError::No,
-        None,
-    );
 }
 
 /// Steps 2 and 3 of the task that report an exception queues for a dedicated worker's global object

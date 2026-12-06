@@ -48,7 +48,7 @@ pub(crate) struct ErrorSlot {
 /// The parts of a JSON value in preorder, WebDriver::JSONPart in Libraries/LibWeb/WebDriver/JSON.cpp.
 #[repr(u8)]
 #[derive(Clone, Copy)]
-enum JsonPart {
+pub(crate) enum JsonPart {
     Null,
     Boolean,
     Number,
@@ -58,41 +58,46 @@ enum JsonPart {
     End,
     Key,
     Index,
+    /// A number that is an integer, which the number part holds.
+    Integer,
 }
 
 /// The codes of the errors that this reports itself, WebDriver::JSONErrorCode in Libraries/LibWeb/WebDriver/JSON.cpp.
 #[repr(u8)]
 #[derive(Clone, Copy)]
-enum ErrorCode {
+pub(crate) enum ErrorCode {
     JavascriptError,
     InvalidArgument,
+    NoSuchHandle,
 }
 
 /// The kinds of WebDriver::JSONNode, in Libraries/LibWeb/WebDriver/JSON.cpp.
-const NODE_NULL: u8 = 0;
-const NODE_BOOLEAN: u8 = 1;
-const NODE_NUMBER: u8 = 2;
-const NODE_STRING: u8 = 3;
-const NODE_ARRAY: u8 = 4;
-const NODE_OBJECT: u8 = 5;
+pub(crate) const NODE_NULL: u8 = 0;
+pub(crate) const NODE_BOOLEAN: u8 = 1;
+pub(crate) const NODE_NUMBER: u8 = 2;
+pub(crate) const NODE_STRING: u8 = 3;
+pub(crate) const NODE_ARRAY: u8 = 4;
+pub(crate) const NODE_OBJECT: u8 = 5;
+/// A number that is an integer, which the number of the node holds as well.
+pub(crate) const NODE_INTEGER: u8 = 6;
 
 /// One value of a JSON value that C++ lends in preorder, as WebDriver::JSONNode in Libraries/LibWeb/WebDriver/JSON.cpp
 /// lays it out. An array or an object is followed by its items, each of which is the value of a property of an object
 /// with the key.
 #[repr(C)]
 pub(crate) struct JsonNode<'a> {
-    kind: u8,
-    boolean: bool,
+    pub(crate) kind: u8,
+    pub(crate) boolean: bool,
     /// The size of an array or an object.
-    length: u32,
-    number: f64,
+    pub(crate) length: u32,
+    pub(crate) number: f64,
     /// The key of the property whose value this is.
-    key: Span<'a, u8>,
-    string: Span<'a, u8>,
+    pub(crate) key: Span<'a, u8>,
+    pub(crate) string: Span<'a, u8>,
 }
 
 unsafe extern "C" {
-    fn web_webdriver_json_append(
+    pub(crate) fn web_webdriver_json_append(
         builder: &JsonBuilder,
         part: JsonPart,
         boolean: bool,
@@ -100,7 +105,7 @@ unsafe extern "C" {
         length: u32,
         string: Span<'_, u8>,
     );
-    fn web_webdriver_set_error(error: &ErrorSlot, code: ErrorCode, message: Span<'_, u8>);
+    pub(crate) fn web_webdriver_set_error(error: &ErrorSlot, code: ErrorCode, message: Span<'_, u8>);
     fn web_webdriver_json_append_element_reference(
         builder: &JsonBuilder,
         error: &ErrorSlot,
@@ -714,7 +719,7 @@ fn json_value_to_js_value(
     match node.kind {
         NODE_NULL => Value::NULL,
         NODE_BOOLEAN => Value::from_bool(node.boolean),
-        NODE_NUMBER => Value::from_f64(node.number),
+        NODE_NUMBER | NODE_INTEGER => Value::from_f64(node.number),
         NODE_STRING => Value::from_string(PrimitiveString::create(vm, utf16_string_of_utf8(node.string))),
         NODE_ARRAY => {
             let array = Array::create(vm, realm, 0, None).expect("ArrayCreate(0) does not throw");

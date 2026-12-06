@@ -24,6 +24,7 @@
 #include <LibWeb/WebDriver/BiDi/Network.h>
 #include <LibWeb/WebDriver/BiDi/RemoteValue.h>
 #include <LibWeb/WebDriver/BiDi/Script.h>
+#include <LibWeb/WebDriver/JSON.h>
 
 namespace Web::WebDriver::BiDi {
 
@@ -53,6 +54,10 @@ static EventSink& event_sink()
 }
 
 static void install_console_clients_for_existing_documents();
+
+// NB: Defined in Bindings/Rust/src/webdriver/bidi.rs, which gives the text of the arguments of a console method, their
+//     serialized args, and the current stack trace unless the console gives one.
+extern "C" void web_bidi_console_arguments(JSONBuilder&, HTML::EnvironmentSettingsObject&, JSValue const* arguments, size_t count, bool has_stack);
 
 // NB: The ids of the realms that are reported as destroyed, whose documents are not destroyed yet.
 static HashTable<String>& destroyed_realm_ids()
@@ -319,51 +324,29 @@ void console_steps(HTML::EnvironmentSettingsObject& settings, JS::Console::LogLe
     auto timestamp = UnixDateTime::now().milliseconds_since_epoch();
 
     // 3. Let text be an empty string.
-    StringBuilder text;
-
     // 4. If Type(args[0]) is String, and args[0] contains a formatting specifier, let formatted args be Formatter(args).
     //    Otherwise let formatted args be args.
-    // NB: The console runs the formatter before it gives the arguments to its client.
-
     // 5. For each arg in formatted args:
-    for (size_t index = 0; index < args.size(); ++index) {
-        auto arg = args[index];
-
-        // 1. If arg is not the first entry in args, append a U+0020 SPACE to text.
-        if (index > 0)
-            text.append(' ');
-
-        // 2. If arg is a primitive ECMAScript value, append ToString(arg) to text. Otherwise append an
-        //    implementation-defined string to text.
-        if (arg.is_symbol() || !arg.is_object())
-            text.append(arg.to_utf16_string_without_side_effects().to_utf8());
-        else if (arg.as_object().is_function())
-            text.append("function"sv);
-        else
-            text.append("Object"sv);
-    }
-
     // 6. Let realm be the realm id of the current Realm Record.
     // 7. Let serialized args be a new list.
-    JsonArray serialized_args;
-
     // 8. Let serialization options be a map matching the script.SerializationOptions production with the fields set to
     //    their default values.
-    SerializationOptions serialization_options;
-
     // 9. For each arg of args:
-    for (auto arg : args) {
-        // 1. Let serialized arg be the result of serialize as a remote value with arg as value, serialization options,
-        //    none as ownership type, a new map as serialization internal map, realm and session.
-        // 2. Add serialized arg to serialized args.
-        serialized_args.must_append(serialize_as_a_remote_value(arg, serialization_options, ResultOwnership::None, settings));
-    }
+    // NB: The Rust bindings give the text, the serialized args and the current stack trace.
+    Vector<JSValue> raw_args;
+    raw_args.ensure_capacity(args.size());
+    for (auto arg : args)
+        raw_args.unchecked_append(JS::HostABI::value_to_abi(arg));
+    auto text_and_args = build_json_value([&](JSONBuilder& builder) {
+        web_bidi_console_arguments(builder, settings, raw_args.data(), raw_args.size(), trace_stack.has_value());
+    });
+    auto& parts = text_and_args.as_array();
 
     // 10. Let source be the result of get the source given current Realm Record.
     auto source = get_the_source(settings);
 
     // 11. Let stack be the current stack trace.
-    auto stack = trace_stack.has_value() ? trace_stack.release_value() : current_stack_trace(vm);
+    auto stack = trace_stack.has_value() ? trace_stack.release_value() : parts.at(2).as_object();
 
     // 12. Let entry be a map matching the log.ConsoleLogEntry production, with the the level field set to level, the
     //     text field set to text, the timestamp field set to timestamp, the stackTrace field set to stack, the method
@@ -371,12 +354,12 @@ void console_steps(HTML::EnvironmentSettingsObject& settings, JS::Console::LogLe
     JsonObject entry;
     entry.set("type"sv, "console"sv);
     entry.set("level"sv, level);
-    entry.set("text"sv, text.to_string_without_validation());
+    entry.set("text"sv, parts.at(0).as_string());
     entry.set("timestamp"sv, timestamp);
     entry.set("stackTrace"sv, move(stack));
     entry.set("method"sv, method);
     entry.set("source"sv, move(source));
-    entry.set("args"sv, move(serialized_args));
+    entry.set("args"sv, parts.at(1).as_array());
 
     // 13. Let body be a map matching the log.EntryAdded production, with the params field set to entry.
     // 14. Let settings be the current settings object
@@ -388,7 +371,9 @@ void console_steps(HTML::EnvironmentSettingsObject& settings, JS::Console::LogLe
 }
 
 // https://w3c.github.io/webdriver-bidi/#event-log-entryAdded
-void error_reporting_steps(HTML::EnvironmentSettingsObject& settings, JS::Value exception)
+// NB: The error reporting steps given the text of the error and the steps of the Rust bindings that append its stack
+//     trace, which compute them.
+static void error_reporting_steps(HTML::EnvironmentSettingsObject& settings, String message, void* context, JSONCloneSteps stack_steps)
 {
     // 1. If handled is true return.
     // NB: The caller only runs these steps for an error that is not handled.
@@ -402,13 +387,10 @@ void error_reporting_steps(HTML::EnvironmentSettingsObject& settings, JS::Value 
     auto timestamp = UnixDateTime::now().milliseconds_since_epoch();
 
     // 4. Let stack be the stack trace for an exception with the exception corresponding to the error being reported.
-    auto stack = stack_trace_for_an_exception(exception);
+    auto stack = json_clone(context, stack_steps).release_value();
 
     // 5. Let source be the result of get the source given current Realm Record.
     auto source = get_the_source(settings);
-
-    // NB: The message of an error is its name and message, as the error's toString() gives them.
-    auto message = textual_description_of_an_exception(settings, exception);
 
     // 6. Let entry be a map matching the log.JavascriptLogEntry production, with level set to "error", text set to
     //    message, source set to source, timestamp set to timestamp, and the stackTrace field set to stack.
@@ -476,14 +458,20 @@ static void install_console_clients_for_existing_documents()
     }
 }
 
-// Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/exception_reporting.rs, for an exception
-// that is not handled, given the settings object of its realm.
-extern "C" void web_driver_bidi_error_reporting_steps(HTML::EnvironmentSettingsObject*, JSValue exception);
+// NB: Called by the Rust bindings, in Bindings/Rust/src/webdriver/bidi.rs.
+extern "C" {
+bool web_bidi_is_active();
+void web_bidi_error_reporting_steps(HTML::EnvironmentSettingsObject&, ReadonlyBytes text, void* context, JSONCloneSteps stack_steps);
+}
 
-void web_driver_bidi_error_reporting_steps(HTML::EnvironmentSettingsObject* settings, JSValue exception)
+bool web_bidi_is_active()
 {
-    if (is_active())
-        error_reporting_steps(*settings, JS::HostABI::value_from_abi(exception));
+    return is_active();
+}
+
+void web_bidi_error_reporting_steps(HTML::EnvironmentSettingsObject& settings, ReadonlyBytes text, void* context, JSONCloneSteps stack_steps)
+{
+    error_reporting_steps(settings, String::from_utf8_without_validation(text), context, stack_steps);
 }
 
 }

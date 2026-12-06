@@ -32,7 +32,6 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
-#include <LibWeb/WebDriver/BiDi/BindingsGlue.h>
 #include <LibWeb/WebDriver/BiDi/BrowsingContext.h>
 #include <LibWeb/WebDriver/BiDi/RemoteValue.h>
 
@@ -368,12 +367,9 @@ Response locate_nodes(HTML::Navigable& navigable, JsonObject const& params)
 
             // 1. Let start node be the result of trying to deserialize shared reference given serialized start node,
             //    realm and session.
-            auto start_node = TRY(deserialize_shared_reference(serialized_start_node.as_object(), settings));
+            auto node = TRY(deserialize_shared_reference(serialized_start_node.as_object(), settings));
 
             // 2. Append start node to context nodes.
-            auto* node = start_node.is_object() ? Bindings::impl_from<DOM::Node>(&start_node.as_object()) : nullptr;
-            if (!node)
-                return Error::from_code(ErrorCode::NoSuchNode, "Node not found"sv);
 
             // INTEROP: A start node is a node that can have element children: an element, a document, or a document
             //          fragment.
@@ -543,8 +539,7 @@ Response locate_nodes(HTML::Navigable& navigable, JsonObject const& params)
         // 1. Let serialized node be the result of serialize as a remote value with result node, serialization options,
         //    result ownership, a new map as serialization internal map, realm and session.
         // 2. Append serialized node to serialized nodes.
-        auto value = BindingsGlue::wrap_node(settings, result_node);
-        serialized_nodes.must_append(serialize_as_a_remote_value(value, serialization_options, result_ownership, settings));
+        serialized_nodes.must_append(serialize_node_as_a_remote_value(result_node, serialization_options, result_ownership, settings));
     }
 
     // 18. Let result be a map matching the browsingContext.LocateNodesResult production, with the nodes field set
@@ -903,12 +898,12 @@ void capture_screenshot(HTML::Navigable& navigable, JsonObject const& params, On
                 // 2. Let realm be environment settings' realm execution context's Realm component.
                 // 3. Let element be the result of trying to deserialize remote reference with clip["element"], realm, and
                 //    session.
-                auto element_value = deserialize_shared_reference(*clip->get_object("element"sv), settings);
-                if (element_value.is_error())
-                    return state->complete(element_value.release_error());
+                auto element_node = deserialize_shared_reference(*clip->get_object("element"sv), settings);
+                if (element_node.is_error())
+                    return state->complete(element_node.release_error());
 
                 // 4. If element doesn't implement Element return error with error code no such element.
-                auto* element = element_value.value().is_object() ? Bindings::impl_from<DOM::Element>(&element_value.value().as_object()) : nullptr;
+                auto* element = as_if<DOM::Element>(*element_node.value());
                 if (!element)
                     return state->complete(Error::from_code(ErrorCode::NoSuchElement, "The clip is not an element"sv));
 
