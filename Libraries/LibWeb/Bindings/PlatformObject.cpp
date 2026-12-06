@@ -39,7 +39,6 @@ JSHostObjectHooks const* legacy_platform_object_hooks()
 // Libraries/LibWeb/Bindings/Rust/src/bindings/platform_object.rs, ask LibWeb's C++ for.
 extern "C" {
 void web_bindings_preserve_identity_of_platform_object(JSObject*);
-void web_bindings_finalize_platform_object(JSObject*);
 void web_bindings_preserve_wrapper_after_adding_an_own_property(JSObject*);
 void* web_bindings_dom_exception_error_data(JSObject*);
 bool web_bindings_is_main_world_document_wrapper(JSObject*);
@@ -75,19 +74,6 @@ void web_bindings_preserve_identity_of_platform_object(JSObject* abi_wrapper)
         return;
     if (auto* wrappable = wrappable_of(wrapper))
         preserve_wrapper(*wrappable, wrapper);
-}
-
-// The finalize hook of every wrapper host class, which removes the wrapper from its world.
-void web_bindings_finalize_platform_object(JSObject* abi_wrapper)
-{
-    auto& wrapper = wrapper_from_abi(abi_wrapper);
-    auto* wrappable = wrappable_of(wrapper);
-    if (!wrappable)
-        return;
-
-    auto& realm = wrapper_realm(wrapper);
-    if (realm.host_defined())
-        host_defined_wrapper_world(realm).clear_wrapper(*wrappable, wrapper);
 }
 
 // The error_data hook of DOMException wrappers.

@@ -25,19 +25,12 @@ unsafe extern "C" {
     /// agent, or null while the realm has no host defined data yet.
     pub(crate) fn web_bindings_wrapper_world(realm: *mut c_void, is_main_world: *mut bool) -> *mut c_void;
 
-    /// The wrapper that the world of the realm, which is not a main world, holds for the cell of an object of an
-    /// interface implemented in Rust, or null.
-    pub(crate) fn web_bindings_rust_wrapper_for(realm: *mut c_void, cell: *mut c_void) -> *mut c_void;
-
     /// Defines the unforgeable attributes of the interface implemented in C++ on the wrapper.
     pub(crate) fn web_bindings_define_unforgeable_attributes(
         realm: *mut c_void,
         wrapper: *mut c_void,
         interface_name: u16,
     );
-
-    /// Makes `wrapper` the wrapper that the world of its realm, which is not a main world, holds for the cell.
-    pub(crate) fn web_bindings_set_rust_wrapper(realm: *mut c_void, cell: *mut c_void, wrapper: *mut c_void);
 
     /// Pushes a new element queue onto the custom element reactions stack of the agent of the main thread, and answers
     /// that stack, an HTML::CustomElementReactionsStack, which lives as long as the agent.

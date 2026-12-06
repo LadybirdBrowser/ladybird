@@ -585,6 +585,49 @@ pub unsafe fn wrappable_main_world_wrapper(wrappable: NonNull<c_void>) -> Option
     unsafe { prefix_of::<WrappablePrefix, _>(wrappable.as_ptr()).main_world_wrapper() }
 }
 
+/// Makes the Bindings::Wrappable whose cell starts at `wrappable` remember `wrapper` as its wrapper in the main world,
+/// weakly, or forget the wrapper it has there.
+///
+/// # Safety
+///
+/// `wrappable` must be the start of the cell of a live Bindings::Wrappable, `wrapper` the start of a live cell, and the
+/// call made on the thread that owns their heap.
+#[inline]
+pub unsafe fn set_wrappable_main_world_wrapper(wrappable: NonNull<c_void>, wrapper: Option<NonNull<c_void>>) {
+    // SAFETY: As in wrappable_main_world_wrapper(), and guaranteed by the caller.
+    unsafe { prefix_of::<WrappablePrefix, _>(wrappable.as_ptr()).set_main_world_wrapper(wrapper) }
+}
+
+/// Whether the Bindings::GCAllocatedWrappable whose cell starts at `wrappable` keeps its wrapper in the main world alive.
+///
+/// # Safety
+///
+/// `wrappable` must be the start of the cell of a live Bindings::Wrappable.
+#[inline(always)]
+pub unsafe fn wrappable_main_world_wrapper_is_preserved(wrappable: NonNull<c_void>) -> bool {
+    // SAFETY: As in wrappable_main_world_wrapper().
+    unsafe {
+        prefix_of::<WrappablePrefix, _>(wrappable.as_ptr())
+            .has_preservation_flag(crate::dom::event_target::WRAPPABLE_MAIN_WORLD_WRAPPER_IS_PRESERVED)
+    }
+}
+
+/// Makes the Bindings::GCAllocatedWrappable whose cell starts at `wrappable` keep its wrapper in the main world alive,
+/// which its visit_edges() visits from now on.
+///
+/// # Safety
+///
+/// `wrappable` must be the start of the cell of a live Bindings::GCAllocatedWrappable that has a wrapper in the main
+/// world, and the call made on the thread that owns its heap.
+#[inline]
+pub unsafe fn preserve_wrappable_main_world_wrapper(wrappable: NonNull<c_void>) {
+    // SAFETY: As in wrappable_main_world_wrapper(), and guaranteed by the caller.
+    unsafe {
+        prefix_of::<WrappablePrefix, _>(wrappable.as_ptr())
+            .set_preservation_flag(crate::dom::event_target::WRAPPABLE_MAIN_WORLD_WRAPPER_IS_PRESERVED);
+    }
+}
+
 /// The node, as the steps of a member of an interface it implements hold it.
 ///
 /// # Safety

@@ -18,6 +18,7 @@ use libjs_rust::api::{
 };
 
 use crate::bindings::cpp_cell::vm_of_cell;
+use crate::bindings::wrapper::finalize_platform_object;
 use crate::html::cross_origin::{
     CrossOriginObject, cross_origin_get, cross_origin_get_own_property_helper, cross_origin_own_property_keys,
     cross_origin_property_fallback, cross_origin_security_error, cross_origin_set,
@@ -29,7 +30,6 @@ unsafe extern "C" {
 
     /// What the hooks of every other platform object do for these.
     fn web_bindings_preserve_identity_of_platform_object(wrapper: *mut JSObject);
-    fn web_bindings_finalize_platform_object(wrapper: *mut JSObject);
     fn web_bindings_preserve_wrapper_after_adding_an_own_property(wrapper: *mut JSObject);
 }
 
@@ -50,7 +50,7 @@ pub static web_html_location_wrapper_hooks: JSHostObjectHooks = JSHostObjectHook
     own_property_keys: Some(own_property_keys),
     is_cacheable_for_inherited_property: None,
     error_data: None,
-    finalize: Some(web_bindings_finalize_platform_object),
+    finalize: Some(finalize_platform_object),
     get_indexed_value: None,
     preserve_identity: Some(web_bindings_preserve_identity_of_platform_object),
 };

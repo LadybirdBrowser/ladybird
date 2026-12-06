@@ -95,38 +95,9 @@ void GCAllocatedWrappable::visit_preserved_wrapper_edges(GC::Cell::Visitor& visi
     }
 }
 
-GC::Ptr<JS::HostObject> Wrappable::cached_main_world_wrapper(WrapperWorld const& world) const
-{
-    // NB: set_cached_main_world_wrapper() verified that the wrapper belongs to the main world when it cached it, so a
-    //     read only walks to the wrapper's realm again in debug builds.
-    VERIFY(world.is_main_world());
-    ASSERT(!m_main_world_wrapper || &host_defined_wrapper_world(m_main_world_wrapper->shape().realm()) == &world);
-    return m_main_world_wrapper.ptr();
-}
-
 GC::Ptr<JS::HostObject> Wrappable::cached_main_world_wrapper() const
 {
-    return m_main_world_wrapper.ptr();
-}
-
-void Wrappable::set_cached_main_world_wrapper(JS::HostObject& wrapper)
-{
-    VERIFY(wrapper.shape().realm().host_defined());
-    auto& wrapper_world = host_defined_wrapper_world(wrapper.shape().realm());
-    VERIFY(wrapper_world.is_main_world());
-    if (m_main_world_wrapper) {
-        VERIFY(&host_defined_wrapper_world(m_main_world_wrapper->shape().realm()) == &wrapper_world);
-        VERIFY(m_main_world_wrapper.ptr().ptr() == &wrapper);
-        return;
-    }
-
-    m_main_world_wrapper = wrapper;
-}
-
-void Wrappable::clear_cached_main_world_wrapper(JS::HostObject const& wrapper)
-{
-    if (!m_main_world_wrapper || m_main_world_wrapper.ptr().ptr() == &wrapper)
-        m_main_world_wrapper = nullptr;
+    return reinterpret_cast<JS::HostObject*>(m_main_world_wrapper.ptr().ptr());
 }
 
 // Until cache_global_object_wrapper() runs for its realm, a new realm is reachable only through the realm execution
@@ -159,7 +130,7 @@ GC::Ptr<JS::HostObject> wrap(WrapperWorld& wrapper_world, JS::Realm& preferred_r
 
 JS::ThrowCompletionOr<void> set_prototype_of_cached_main_world_wrapper(Wrappable& wrappable, JS::Object& prototype)
 {
-    if (auto wrapper = wrappable.m_main_world_wrapper.ptr()) {
+    if (auto wrapper = wrappable.cached_main_world_wrapper()) {
         // Custom-element construction in an isolated world must not install
         // an isolated-world prototype on any main-world wrapper. The agent
         // ownership invariant guarantees that two main-world cells cannot
@@ -184,12 +155,6 @@ void preserve_wrapper(Wrappable& wrappable, JS::HostObject& wrapper)
     auto& gc_allocated_wrappable = as<GCAllocatedWrappable>(wrappable);
     auto& world = host_defined_wrapper_world(wrapper.shape().realm());
 
-    // Script can still run against a detached world's realm (e.g. a pending microtask after
-    // WrapperWorld::detach()). Nothing in a detached world needs to survive GC, so preservation
-    // is a no-op rather than a crash.
-    if (world.is_detached())
-        return;
-
     if (world.is_main_world()) {
         VERIFY(wrappable.m_main_world_wrapper.ptr().ptr() == &wrapper);
         gc_allocated_wrappable.set_main_world_wrapper_is_preserved(true);
@@ -204,7 +169,6 @@ void preserve_wrapper(Wrappable& wrappable, JS::HostObject& wrapper)
 
     preserved_wrappers.append({ world, &wrapper });
     gc_allocated_wrappable.set_has_non_main_world_preserved_wrappers(true);
-    world.register_preserved_wrappable(gc_allocated_wrappable);
 }
 
 bool wrapper_is_preserved(JS::HostObject const& wrapper)
@@ -240,34 +204,16 @@ bool wrapper_is_preserved(JS::HostObject const& wrapper)
     return false;
 }
 
-void GCAllocatedWrappable::clear_preserved_wrappers(WrapperWorld const& world)
-{
-    VERIFY(!world.is_main_world());
-    if (!has_non_main_world_preserved_wrappers())
-        return;
-
-    auto& preserved_wrappers_by_wrappable = non_main_world_preserved_wrappers();
-    auto it = preserved_wrappers_by_wrappable.find(this);
-    VERIFY(it != preserved_wrappers_by_wrappable.end());
-    it->value.remove_all_matching([&](auto const& entry) { return entry.world.ptr().ptr() == &world; });
-    if (it->value.is_empty()) {
-        preserved_wrappers_by_wrappable.remove(it);
-        set_has_non_main_world_preserved_wrappers(false);
-    }
-}
+// NB: Declared on the Rust side in Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
+extern "C" void web_bindings_remember_global_object_wrapper(void* realm);
 
 void cache_global_object_wrapper(JS::Realm& realm)
 {
-    auto* platform_object = as_platform_object(realm.global_object());
-    VERIFY(platform_object);
+    web_bindings_remember_global_object_wrapper(&realm);
 
-    auto* wrappable = wrappable_impl_from(platform_object);
-    VERIFY(wrappable);
-
-    host_defined_wrapper_world(realm).set_wrapper(*wrappable, *platform_object);
-
+    auto& global_object = realm.global_object();
     global_object_wrappers_of_realms_being_set_up(realm).remove_all_matching([&](auto const& wrapper) {
-        return wrapper.ptr() == platform_object;
+        return wrapper.ptr() == &global_object;
     });
 }
 

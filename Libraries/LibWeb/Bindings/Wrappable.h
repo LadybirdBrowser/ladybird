@@ -178,31 +178,27 @@ protected:
     explicit Wrappable(EmbedderTypeIdIsWritten);
 
     [[nodiscard]] GC::Ptr<JS::HostObject> cached_main_world_wrapper() const;
-    [[nodiscard]] GC::Ptr<JS::HostObject> cached_main_world_wrapper(WrapperWorld const&) const;
 
     virtual void visit_edges(GC::Cell::Visitor&) override;
 
 private:
     friend class GCAllocatedWrappable;
-    friend class WrapperWorld;
     friend WEB_API GC::Ref<JS::HostObject> create_global_object_wrapper(JS::Realm& wrapper_realm, GC::Ref<Wrappable>);
     friend WEB_API GC::Ref<JS::HostObject> wrap(WrapperWorld& wrapper_world, JS::Realm& preferred_realm, GC::Ref<Wrappable>);
     friend WEB_API JS::ThrowCompletionOr<void> set_prototype_of_cached_main_world_wrapper(Wrappable&, JS::Object&);
     friend WEB_API void preserve_wrapper(Wrappable&, JS::HostObject&);
     friend WEB_API bool wrapper_is_preserved(JS::HostObject const&);
 
-    void set_cached_main_world_wrapper(JS::HostObject&);
-    void clear_cached_main_world_wrapper(JS::HostObject const&);
-
     // NB: libweb_rust writes the id of a node's class before C++ constructs the node, see DOM::RustMadePrefix. Only
     //     GC::CellConstructionHook in DOM/Node.h writes it, into the probes of element classes.
     void set_node_class_id(DOM::NodeClassId id) { set_embedder_type_id(to_underlying(id)); }
 
-    // Main-world preservation intentionally survives document navigation: an
-    // adopted node may still be observed through its original wrapper realm,
-    // and clearing this edge would make wrapper state depend on bfcache-like
-    // resurrection timing. Non-main-world entries are removed by detach().
-    GC::Weak<JS::HostObject> m_main_world_wrapper;
+    // NB: The weak reference to the wrapper of this object in the main world, which the Rust bindings own: they read
+    //     and write it in place (Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs), and C++ only constructs and
+    //     destroys it. Main-world preservation intentionally survives document navigation: an adopted node may still
+    //     be observed through its original wrapper realm, and clearing this edge would make wrapper state depend on
+    //     bfcache-like resurrection timing.
+    GC::Weak<GC::Cell> m_main_world_wrapper;
 };
 
 static_assert(sizeof(Wrappable) == 24);
@@ -230,7 +226,6 @@ protected:
     void visit_preserved_wrapper_edges(GC::Cell::Visitor&);
 
 private:
-    friend class WrapperWorld;
     friend WEB_API void preserve_wrapper(Wrappable&, JS::HostObject&);
     friend WEB_API bool wrapper_is_preserved(JS::HostObject const&);
 
@@ -246,7 +241,6 @@ private:
     bool has_non_main_world_preserved_wrappers() const { return embedder_flags() & HasNonMainWorldPreservedWrappers; }
     void set_has_non_main_world_preserved_wrappers(bool value) { set_preservation_flag(HasNonMainWorldPreservedWrappers, value); }
     void set_preservation_flag(PreservationFlag flag, bool value) { set_embedder_flags(static_cast<u8>(value ? (embedder_flags() | flag) : (embedder_flags() & ~flag))); }
-    void clear_preserved_wrappers(WrapperWorld const&);
 };
 
 static_assert(sizeof(GCAllocatedWrappable) == sizeof(Wrappable));

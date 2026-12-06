@@ -28,19 +28,15 @@ process currently share its `SimilarOriginWindowAgent`, so they also share this
 cell; proper agent-cluster separation is future work (including the same-process
 COOP/`noopener` popup case noted in `PageClient.cpp`).
 
-Non-main worlds are realm-local wrapper-cache cells. The current concrete types
-are `Internal` and `Extension`; each has its own wrapper cache and must not
-share main-world slots. Non-main worlds that may preserve wrappers must be
-explicitly detached before the embedder drops them. The destructor verifies
-this unconditionally, except during `CollectEverything` collection where weak
-wrappable references cannot be walked safely. Wrapping, preserving, or cache
-insertion through a detached world is likewise rejected by unconditional
-`VERIFY`s, including in release builds.
+Non-main worlds are realm-local: a non-main world has one realm. The current
+concrete types are `Internal` and `Extension`; each has its own wrapper cache
+and must not share main-world slots.
 
-`Wrappable` keeps an inline weak main-world wrapper as a fast-path
-representative, but the authoritative cache is the `WrapperWorld` map. This is
-important because the same implementation object can be visible through
-different realms in the same agent without splitting identity. A main-world
+The Rust bindings own the storage of wrappers
+(`Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs`). The wrapper of an
+implementation object in the main world is in an inline weak slot of its
+`Wrappable`, which Rust reads and writes in place. The wrappers of a non-main
+world are in a weak map in the Rust data of the world's realm. A main-world
 wrapper cache hit from a different main-world cell is treated as an invariant
 violation; cross-agent object graphs are not directly shared.
 
@@ -115,8 +111,8 @@ the local wrapper reference, then re-acquires through the implementation object.
 Ordinary wrapper/implementation edges are:
 
 - wrapper to implementation: strong, generated wrapper member;
-- implementation to cached wrapper: weak, through `WrapperWorld` and the
-  inline main-world representative;
+- implementation to cached wrapper: weak, through the inline main-world slot
+  and the map of a non-main world;
 - implementation to preserved wrapper: strong, visited by `Wrappable`.
 
 LibGC finalization clears wrapper cache entries before weak pointers are
@@ -172,7 +168,7 @@ Keep new wrapper work behind the narrow binding surface:
 - `wrap()`;
 - `impl_from<T>()` / `wrappable_impl()`;
 - `preserve_wrapper()`;
-- `WrapperWorld` caches;
+- the wrapper caches of the worlds;
 - the generated root wrapper's implementation member.
 
 Do not add ad-hoc implementation-pointer plumbing or new GC-specific liveness
