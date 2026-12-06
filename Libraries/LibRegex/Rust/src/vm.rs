@@ -184,23 +184,105 @@ impl Input for &[u8] {
     }
 }
 
-/// Execute the program, writing captures directly into `out` buffer.
-/// Returns true on match. `out` should have `(capture_count + 1) * 2` i32 slots.
+/// Where a match starts and ends, in code units.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MatchPair {
+    pub start: usize,
+    pub end: usize,
+}
+
+impl MatchPair {
+    pub fn length(self) -> usize {
+        self.end - self.start
+    }
+
+    /// Where the search for the next match starts, which is past an empty match.
+    #[inline(always)]
+    pub(crate) fn next_search_position(self) -> usize {
+        if self.end == self.start { self.end + 1 } else { self.end }
+    }
+}
+
+/// A search that reached its step limit, or that the interrupt flag of its thread stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LimitExceeded;
+
+/// Where a find-all search puts its matches.
+pub(crate) trait MatchSink {
+    /// Takes a match, or returns false when it cannot, which ends the search.
+    fn push(&mut self, found: MatchPair) -> bool;
+}
+
+/// A match with u32 offsets, which keeps a list of many matches small.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CompactMatchPair {
+    start: u32,
+    end: u32,
+}
+
+impl CompactMatchPair {
+    pub fn start(self) -> usize {
+        self.start as usize
+    }
+
+    pub fn end(self) -> usize {
+        self.end as usize
+    }
+
+    pub fn length(self) -> usize {
+        (self.end - self.start) as usize
+    }
+}
+
+/// Why a find-all search stopped before it found every match.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FindAllError {
+    LimitExceeded,
+    OffsetOutOfRange,
+}
+
+/// The matches of a find-all search for callers that keep them, as compact pairs.
+pub(crate) struct CompactMatchList<'a> {
+    pub(crate) matches: &'a mut Vec<CompactMatchPair>,
+    pub(crate) offsets_fit: bool,
+}
+
+impl MatchSink for CompactMatchList<'_> {
+    fn push(&mut self, found: MatchPair) -> bool {
+        let (Ok(start), Ok(end)) = (u32::try_from(found.start), u32::try_from(found.end)) else {
+            self.offsets_fit = false;
+            return false;
+        };
+        self.matches.push(CompactMatchPair { start, end });
+        true
+    }
+}
+
+impl From<bool> for VmResult {
+    fn from(matched: bool) -> Self {
+        if matched { Self::Match } else { Self::NoMatch }
+    }
+}
+
+/// Writes `found`, a match without captures, into the capture buffer `out`.
+#[inline(always)]
+pub(crate) fn write_whole_match(found: Option<MatchPair>, out: &mut [i32]) -> VmResult {
+    let Some(found) = found else {
+        return VmResult::NoMatch;
+    };
+    if out.len() >= 2 {
+        out[0] = found.start as i32;
+        out[1] = found.end as i32;
+    }
+    VmResult::Match
+}
+
 /// Copy captures from VM registers to the output buffer.
 #[inline(always)]
 fn copy_captures_to_out(registers: &[i32], capture_count: u32, out: &mut [i32]) {
     let slots = (capture_count as usize + 1) * 2;
     let copy_len = slots.min(registers.len()).min(out.len());
     out[..copy_len].copy_from_slice(&registers[..copy_len]);
-}
-
-#[inline(always)]
-fn next_search_position(match_start: i32, match_end: i32) -> usize {
-    if match_end == match_start {
-        match_end as usize + 1
-    } else {
-        match_end as usize
-    }
 }
 
 use crate::bytecode::append_code_point_wtf16;
@@ -571,75 +653,48 @@ pub fn execute_anchored_into_with_scratch<I: Input>(
     result
 }
 
-/// Find all non-overlapping matches, writing (start, end) i32 pairs into result_buf.
-/// Returns number of matches found, or -1 if buffer is too small, or -2 if step limit exceeded.
-/// Keeps the VM alive across matches to avoid per-match setup overhead.
-pub fn find_all_with_scratch<I: Input>(
+/// Find the non-overlapping matches, pushing each to `sink` until it is full.
+pub(crate) fn find_all_with_scratch<I: Input>(
     program: &Program,
     input: I,
     start_pos: usize,
     hints: &PatternHints,
-    result_buf: &mut [i32],
+    sink: &mut impl MatchSink,
     scratch: &mut VmScratch,
-) -> i32 {
+) -> Result<(), LimitExceeded> {
     if fails_trailing_literal_hint(input, hints) {
-        return 0;
+        return Ok(());
     }
     if fails_required_literal_hint(input, start_pos, hints) {
-        return 0;
+        return Ok(());
     }
 
     // Fast path for simple single-matcher patterns: use specialized scan.
     if let Some(ref scan) = hints.simple_scan {
-        return find_all_simple_scan(program, input, start_pos, scan, result_buf);
+        find_all_simple_scan(program, input, start_pos, scan, sink);
+        return Ok(());
     }
 
     let mut vm = Vm::new(program, input, start_pos, scratch);
-    let capacity = result_buf.len();
-    let mut count = 0i32;
-    let mut pos = start_pos;
 
     // Anchored non-multiline: only try the requested start position.
     if hints.starts_with_anchor && !hints.anchor_multiline {
-        match vm.run_at_single_position(hints) {
+        return match vm.run_at_single_position(hints) {
             VmResult::Match => {
-                if capacity >= 2 {
-                    result_buf[0] = vm.registers[0];
-                    result_buf[1] = vm.registers[1];
-                    return 1;
-                }
-                return -1;
+                sink.push(vm.whole_match());
+                Ok(())
             }
-            VmResult::LimitExceeded | VmResult::Interrupted => return -2,
-            VmResult::NoMatch => return 0,
-        }
+            VmResult::LimitExceeded | VmResult::Interrupted => Err(LimitExceeded),
+            VmResult::NoMatch => Ok(()),
+        };
     }
 
     if let Some(ref start_hint) = hints.start_position_hint
         && !program.unicode
     {
-        while let Some(candidate_pos) = next_literal_start_from_hint(input, pos, start_hint) {
-            vm.reset(candidate_pos);
-            match vm.run() {
-                VmResult::Match => {
-                    let match_start = vm.registers[0];
-                    let match_end = vm.registers[1];
-                    let idx = count as usize * 2;
-                    if idx + 1 >= capacity {
-                        return -1;
-                    }
-                    result_buf[idx] = match_start;
-                    result_buf[idx + 1] = match_end;
-                    count += 1;
-                    pos = next_search_position(match_start, match_end);
-                }
-                VmResult::LimitExceeded | VmResult::Interrupted => return -2,
-                VmResult::NoMatch => {
-                    pos = candidate_pos + 1;
-                }
-            }
-        }
-        return count;
+        return vm.find_all_from_candidates(start_pos, sink, |pos| {
+            next_literal_start_from_hint(input, pos, start_hint)
+        });
     }
 
     // Fast path: non-unicode pattern starting with a literal character.
@@ -648,53 +703,11 @@ pub fn find_all_with_scratch<I: Input>(
         && ch <= 0xFFFF
     {
         let ch16 = ch as u16;
-        while let Some(candidate_pos) = input.next_literal_start(pos, ch16) {
-            vm.reset(candidate_pos);
-            match vm.run() {
-                VmResult::Match => {
-                    let match_start = vm.registers[0];
-                    let match_end = vm.registers[1];
-                    let idx = count as usize * 2;
-                    if idx + 1 >= capacity {
-                        return -1;
-                    }
-                    result_buf[idx] = match_start;
-                    result_buf[idx + 1] = match_end;
-                    count += 1;
-                    pos = next_search_position(match_start, match_end);
-                }
-                VmResult::LimitExceeded | VmResult::Interrupted => return -2,
-                VmResult::NoMatch => {
-                    pos = candidate_pos + 1;
-                }
-            }
-        }
-        return count;
+        return vm.find_all_from_candidates(start_pos, sink, |pos| input.next_literal_start(pos, ch16));
     }
 
     // General loop.
-    while let Some(candidate_pos) = next_candidate_start(program, input, hints, pos) {
-        vm.reset(candidate_pos);
-        match vm.run() {
-            VmResult::Match => {
-                let match_start = vm.registers[0];
-                let match_end = vm.registers[1];
-                let idx = count as usize * 2;
-                if idx + 1 >= capacity {
-                    return -1;
-                }
-                result_buf[idx] = match_start;
-                result_buf[idx + 1] = match_end;
-                count += 1;
-                pos = next_search_position(match_start, match_end);
-            }
-            VmResult::LimitExceeded | VmResult::Interrupted => return -2,
-            VmResult::NoMatch => {
-                pos = candidate_pos + 1;
-            }
-        }
-    }
-    count
+    vm.find_all_from_candidates(start_pos, sink, |pos| next_candidate_start(program, input, hints, pos))
 }
 
 /// Find all matches for simple scan patterns (no VM needed).
@@ -704,13 +717,11 @@ fn find_all_greedy_code_units<I: Input, F: Fn(u16) -> bool>(
     start_pos: usize,
     min: u32,
     max: Option<u32>,
-    result_buf: &mut [i32],
+    sink: &mut impl MatchSink,
     predicate: F,
-) -> i32 {
+) {
     let len = input.len();
-    let capacity = result_buf.len();
     let min = min as usize;
-    let mut count = 0i32;
     let mut pos = start_pos;
     while pos < len {
         if !predicate(input.code_unit(pos)) {
@@ -726,17 +737,15 @@ fn find_all_greedy_code_units<I: Input, F: Fn(u16) -> bool>(
         while pos < limit && predicate(input.code_unit(pos)) {
             pos += 1;
         }
-        if (pos - match_start) >= min {
-            let idx = count as usize * 2;
-            if idx + 1 >= capacity {
-                return -1;
-            }
-            result_buf[idx] = match_start as i32;
-            result_buf[idx + 1] = pos as i32;
-            count += 1;
+        if (pos - match_start) >= min
+            && !sink.push(MatchPair {
+                start: match_start,
+                end: pos,
+            })
+        {
+            return;
         }
     }
-    count
 }
 
 fn find_all_simple_scan<I: Input>(
@@ -744,8 +753,8 @@ fn find_all_simple_scan<I: Input>(
     input: I,
     start_pos: usize,
     scan: &SimpleScan,
-    result_buf: &mut [i32],
-) -> i32 {
+    sink: &mut impl MatchSink,
+) {
     if !program.unicode
         && let SimpleScan::GreedyQuantifier { matcher, min, max } = scan
         && *min >= 1
@@ -753,39 +762,35 @@ fn find_all_simple_scan<I: Input>(
         match matcher {
             SimpleMatch::CharClass { ranges, negated } => {
                 let negated = *negated;
-                return find_all_greedy_code_units(input, start_pos, *min, *max, result_buf, |cu| {
+                return find_all_greedy_code_units(input, start_pos, *min, *max, sink, |cu| {
                     ranges.contains(u32::from(cu)) != negated
                 });
             }
             SimpleMatch::BuiltinClass(BuiltinCharacterClass::Whitespace) => {
-                return find_all_greedy_code_units(input, start_pos, *min, *max, result_buf, |cu| {
+                return find_all_greedy_code_units(input, start_pos, *min, *max, sink, |cu| {
                     is_whitespace(u32::from(cu))
                 });
             }
             SimpleMatch::BuiltinClass(BuiltinCharacterClass::NonWhitespace) => {
-                return find_all_greedy_code_units(input, start_pos, *min, *max, result_buf, |cu| {
+                return find_all_greedy_code_units(input, start_pos, *min, *max, sink, |cu| {
                     !is_whitespace(u32::from(cu))
                 });
             }
             SimpleMatch::BuiltinClass(BuiltinCharacterClass::Digit) => {
-                return find_all_greedy_code_units(input, start_pos, *min, *max, result_buf, |cu| {
-                    is_digit(u32::from(cu))
-                });
+                return find_all_greedy_code_units(input, start_pos, *min, *max, sink, |cu| is_digit(u32::from(cu)));
             }
             SimpleMatch::BuiltinClass(BuiltinCharacterClass::Word) => {
-                return find_all_greedy_code_units(input, start_pos, *min, *max, result_buf, |cu| {
+                return find_all_greedy_code_units(input, start_pos, *min, *max, sink, |cu| {
                     is_word_char(u32::from(cu))
                 });
             }
             SimpleMatch::Char(c) => {
                 let target = *c;
-                return find_all_greedy_code_units(input, start_pos, *min, *max, result_buf, |cu| {
-                    u32::from(cu) == target
-                });
+                return find_all_greedy_code_units(input, start_pos, *min, *max, sink, |cu| u32::from(cu) == target);
             }
             SimpleMatch::CharNoCase(c1, c2) => {
                 let (c1, c2) = (*c1, *c2);
-                return find_all_greedy_code_units(input, start_pos, *min, *max, result_buf, |cu| {
+                return find_all_greedy_code_units(input, start_pos, *min, *max, sink, |cu| {
                     let cp = u32::from(cu);
                     cp == c1 || cp == c2
                 });
@@ -794,33 +799,26 @@ fn find_all_simple_scan<I: Input>(
         }
     }
 
-    let capacity = result_buf.len();
-    let mut count = 0i32;
-    let mut pos = start_pos;
-    loop {
-        if pos > input.len() {
-            break;
-        }
-        let mut out = [-1i32; 2];
-        if !execute_simple_scan_into(program, input, pos, scan, &mut out) {
-            break;
-        }
-        let match_start = out[0];
-        let match_end = out[1];
-        let idx = count as usize * 2;
-        if idx + 1 >= capacity {
-            return -1;
-        }
-        result_buf[idx] = match_start;
-        result_buf[idx + 1] = match_end;
-        count += 1;
-        if match_end == match_start {
-            pos = match_end as usize + 1;
-        } else {
-            pos = match_end as usize;
-        }
+    find_all_from(start_pos, input.len(), sink, |pos| {
+        find_simple_scan(program, input, pos, scan)
+    });
+}
+
+/// Pushes the matches that `search` finds, from `start` on, to `sink` until it is full.
+#[inline(always)]
+pub(crate) fn find_all_from(
+    start: usize,
+    input_len: usize,
+    sink: &mut impl MatchSink,
+    search: impl Fn(usize) -> Option<MatchPair>,
+) {
+    let mut pos = start;
+    while pos <= input_len
+        && let Some(found) = search(pos)
+        && sink.push(found)
+    {
+        pos = found.next_search_position();
     }
-    count
 }
 
 fn execute_into_impl<I: Input>(
@@ -841,11 +839,7 @@ fn execute_into_impl<I: Input>(
     // Fast path for simple single-matcher patterns.
     // NB: Simple scans never hit the step limit (no backtracking).
     if let Some(ref scan) = hints.simple_scan {
-        return if execute_simple_scan_into(program, input, start_pos, scan, out) {
-            VmResult::Match
-        } else {
-            VmResult::NoMatch
-        };
+        return write_whole_match(find_simple_scan(program, input, start_pos, scan), out);
     }
 
     // Reuse a single VM across all starting positions to avoid repeated allocation.
@@ -1025,29 +1019,20 @@ fn execute_into_impl<I: Input>(
     }
 }
 
-/// Fast path for simple scans that writes directly into caller's buffer.
-fn execute_simple_scan_into<I: Input>(
-    program: &Program,
-    input: I,
-    start_pos: usize,
-    scan: &SimpleScan,
-    out: &mut [i32],
-) -> bool {
+/// The first match of a simple scan from `start_pos`.
+fn find_simple_scan<I: Input>(program: &Program, input: I, start_pos: usize, scan: &SimpleScan) -> Option<MatchPair> {
     match scan {
         SimpleScan::GreedyQuantifier { matcher, min, max } => {
-            execute_simple_greedy_scan_into(program, input, start_pos, matcher, *min, *max, out)
+            find_simple_greedy_scan(program, input, start_pos, matcher, *min, *max)
         }
         SimpleScan::CharClass { ranges, negated } if !program.unicode => {
             // Without the u and v flags, every code unit is a character of its own.
-            for pos in start_pos..input.len() {
-                let code_unit = u32::from(input.code_unit(pos));
-                if ranges.contains(code_unit) != *negated {
-                    out[0] = pos as i32;
-                    out[1] = pos as i32 + 1;
-                    return true;
-                }
-            }
-            false
+            (start_pos..input.len())
+                .find(|&pos| ranges.contains(u32::from(input.code_unit(pos))) != *negated)
+                .map(|pos| MatchPair {
+                    start: pos,
+                    end: pos + 1,
+                })
         }
         _ => {
             let mut pos = start_pos;
@@ -1056,13 +1041,11 @@ fn execute_simple_scan_into<I: Input>(
                 let matched = match_simple_scan(scan, cp);
                 if matched {
                     let end = code_point_len(program.unicode, input, pos) + pos;
-                    out[0] = pos as i32;
-                    out[1] = end as i32;
-                    return true;
+                    return Some(MatchPair { start: pos, end });
                 }
                 pos += code_point_len(program.unicode, input, pos);
             }
-            false
+            None
         }
     }
 }
@@ -1158,15 +1141,14 @@ pub(crate) fn code_point_len<I: Input>(unicode: bool, input: I, pos: usize) -> u
 
 /// Fast path for greedy quantifier patterns like \s+, \d+.
 /// Scans for the first position where the matcher matches, then greedily consumes.
-fn execute_simple_greedy_scan_into<I: Input>(
+fn find_simple_greedy_scan<I: Input>(
     program: &Program,
     input: I,
     start_pos: usize,
     matcher: &SimpleMatch,
     min: u32,
     max: Option<u32>,
-    out: &mut [i32],
-) -> bool {
+) -> Option<MatchPair> {
     let mut pos = start_pos;
     while pos < input.len() {
         let cp = decode_code_point(program.unicode, input, pos);
@@ -1189,9 +1171,10 @@ fn execute_simple_greedy_scan_into<I: Input>(
                 count += 1;
             }
             if count >= min {
-                out[0] = match_start as i32;
-                out[1] = end as i32;
-                return true;
+                return Some(MatchPair {
+                    start: match_start,
+                    end,
+                });
             }
             // Not enough matches, advance past this position.
             pos = end;
@@ -1199,7 +1182,7 @@ fn execute_simple_greedy_scan_into<I: Input>(
             pos += code_point_len(program.unicode, input, pos);
         }
     }
-    false
+    None
 }
 
 /// Hints about the pattern structure for optimizing the starting position loop.
@@ -1764,6 +1747,40 @@ impl<'a, I: Input> Vm<'a, I> {
         }
         self.reset(start);
         self.run()
+    }
+
+    /// The whole match, after a run that matched.
+    #[inline(always)]
+    fn whole_match(&self) -> MatchPair {
+        MatchPair {
+            start: self.registers[0] as usize,
+            end: self.registers[1] as usize,
+        }
+    }
+
+    /// Appends the matches from the start positions that `next_candidate` gives, from `pos` on.
+    #[inline(always)]
+    fn find_all_from_candidates(
+        &mut self,
+        mut pos: usize,
+        sink: &mut impl MatchSink,
+        next_candidate: impl Fn(usize) -> Option<usize>,
+    ) -> Result<(), LimitExceeded> {
+        while let Some(candidate_pos) = next_candidate(pos) {
+            self.reset(candidate_pos);
+            match self.run() {
+                VmResult::Match => {
+                    let found = self.whole_match();
+                    if !sink.push(found) {
+                        break;
+                    }
+                    pos = found.next_search_position();
+                }
+                VmResult::LimitExceeded | VmResult::Interrupted => return Err(LimitExceeded),
+                VmResult::NoMatch => pos = candidate_pos + 1,
+            }
+        }
+        Ok(())
     }
 
     #[inline(always)]

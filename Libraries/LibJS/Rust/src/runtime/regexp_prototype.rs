@@ -1139,26 +1139,22 @@ impl RegExpPrototype {
 
         let string_data = string.utf16_string();
         let utf16_view = Utf16View::of_string(&string_data);
-        let num_matches = compiled_regex.find_all(utf16_view, 0);
-        if num_matches < 0 {
+        let Some(found_matches) = compiled_regex.find_all(utf16_view, 0) else {
             return Ok(None);
-        }
-        if num_matches == 0 {
+        };
+        let Some(last_match) = found_matches.last() else {
             return Ok(Some(Value::NULL));
-        }
+        };
+        let last_match_start = last_match.start();
+        let last_match_end = last_match.end();
 
-        let matches: MarkedVec<'_, Value> = MarkedVec::with_capacity(vm, num_matches as usize);
-        let mut last_match_start = 0;
-        let mut last_match_end = 0;
-        for i in 0..num_matches {
-            let found_match = compiled_regex.find_all_match(i);
-            last_match_start = found_match.start as usize;
-            last_match_end = found_match.end as usize;
+        let matches: MarkedVec<'_, Value> = MarkedVec::with_capacity(vm, found_matches.len());
+        for found_match in found_matches.iter() {
             matches.push(Value::from_string(PrimitiveString::create_from_substring(
                 vm,
                 string,
-                last_match_start,
-                last_match_end - last_match_start,
+                found_match.start(),
+                found_match.length(),
             )));
         }
 
@@ -1431,21 +1427,20 @@ impl RegExpPrototype {
 
         // OPTIMIZATION: For global, non-sticky patterns, use batch find_all
         // to find all matches in a single Rust call.
-        let num_matches = if is_global && !is_sticky && !full_unicode {
+        let found_matches = if is_global && !is_sticky && !full_unicode {
             compiled_regex.find_all(utf16_view, last_index as usize)
         } else {
-            -1
+            None
         };
-        if num_matches >= 0 {
-            if num_matches > 0 {
+        if let Some(found_matches) = found_matches {
+            if let Some(last_match) = found_matches.last() {
                 had_match = true;
-                let last_match = compiled_regex.find_all_match(num_matches - 1);
-                last_match_start = last_match.start as usize;
-                last_match_end = last_match.end as usize;
+                last_match_start = last_match.start();
+                last_match_end = last_match.end();
 
-                for i in 0..num_matches {
-                    let found_match = compiled_regex.find_all_match(i);
-                    let (match_start, match_end) = (found_match.start as usize, found_match.end as usize);
+                for found_match in found_matches.iter() {
+                    let match_start = found_match.start();
+                    let match_end = found_match.end();
                     if match_start >= next_source_position {
                         let match_len = match_end - match_start;
                         let is_noop = if let Some(unit) = single_replace_unit {
