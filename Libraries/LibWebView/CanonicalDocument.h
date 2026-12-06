@@ -87,6 +87,12 @@ public:
     bool is_completely_loaded() const { return m_completely_loaded; }
     void set_completely_loaded() { m_completely_loaded = true; }
 
+    // https://w3c.github.io/pointerlock/#dom-element-requestpointerlock
+    // Whether the document has previously released a successful pointer lock with exitPointerLock(), and has not
+    // locked the pointer since. It may then lock the pointer again without a transient activation.
+    bool has_released_pointer_lock() const { return m_has_released_pointer_lock; }
+    void set_has_released_pointer_lock(bool released) { m_has_released_pointer_lock = released; }
+
     // https://html.spec.whatwg.org/multipage/document-lifecycle.html#unload-counter
     // NB: Nonzero from when unload a document and its descendants starts for the document until the task that unloads
     //     it is queued, or until another page hosting it has unloaded it.
@@ -132,6 +138,7 @@ private:
     NonnullRefPtr<CanonicalWindow> m_relevant_global_object;
     Web::HTML::SandboxingFlagSet m_active_sandboxing_flag_set {};
     IsInitialAboutBlank m_is_initial_about_blank { IsInitialAboutBlank::No };
+    bool m_has_released_pointer_lock { false };
     Web::HTML::OpenerPolicy m_opener_policy;
     Web::HTML::EmbedderPolicy m_embedder_policy;
     Web::PermissionsPolicy::PermissionsPolicy m_permissions_policy { Web::PermissionsPolicy::PermissionsPolicy::empty_permissions_policy() };

@@ -1,0 +1,8 @@
+pointerLockElement after the press: target
+mouseup with detail 1 at (50, 50)
+click with detail 1 at (50, 50)
+mouseup with detail 1 at (50, 50)
+click with detail 1 at (50, 50)
+mouseup with detail 2 at (50, 50)
+click with detail 2 at (50, 50)
+dblclick with detail 2 at (50, 50)

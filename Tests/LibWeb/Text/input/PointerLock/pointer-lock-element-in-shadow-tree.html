@@ -1,0 +1,22 @@
+<!doctype html>
+<script src="../include.js"></script>
+<div id="host1"></div>
+<div id="host2"></div>
+<script>
+    asyncTest(async done => {
+        const root1 = document.getElementById("host1").attachShadow({ mode: "open" });
+        const root2 = document.getElementById("host2").attachShadow({ mode: "open" });
+        root1.innerHTML = `<canvas id="canvas1"></canvas>`;
+        root2.innerHTML = `<canvas id="canvas2"></canvas>`;
+
+        internals.grantTransientActivation();
+        await root1.getElementById("canvas1").requestPointerLock();
+        println(`document.pointerLockElement: ${document.pointerLockElement?.id}`);
+        println(`root1.pointerLockElement: ${root1.pointerLockElement?.id}`);
+        println(`root2.pointerLockElement: ${root2.pointerLockElement}`);
+
+        document.exitPointerLock();
+        println(`root1.pointerLockElement after exitPointerLock(): ${root1.pointerLockElement}`);
+        done();
+    });
+</script>

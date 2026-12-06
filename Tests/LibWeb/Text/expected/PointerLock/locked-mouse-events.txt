@@ -1,0 +1,16 @@
+pointerLockElement while the lock is pending: null
+pointerLockElement once the lock is acquired: target
+setPointerCapture() while locked: InvalidStateError
+mousemove at target client (50, 50) screen (50, 50) movement (10, -5) button 0
+mousemove at target client (50, 50) screen (50, 50) movement (200, 0) button 0
+mousedown at target client (50, 50) screen (50, 50) movement (0, 0) button 0
+mouseup at target client (50, 50) screen (50, 50) movement (0, 0) button 0
+click at target client (50, 50) screen (50, 50) movement (0, 0) button 0
+mousedown at target client (50, 50) screen (50, 50) movement (0, 0) button 0
+mouseup at target client (50, 50) screen (50, 50) movement (0, 0) button 0
+click at target client (50, 50) screen (50, 50) movement (0, 0) button 0
+mousemove at target client (50, 50) screen (50, 50) movement (0, 0) button 0
+wheel at target client (50, 50) screen (50, 50) movement (0, 0) button 0
+target is :active after a locked click: false
+pointerLockElement after Escape: null
+mousemove events of the ended lock: 0

@@ -1,0 +1,4 @@
+document.pointerLockElement: host1
+root1.pointerLockElement: canvas1
+root2.pointerLockElement: null
+root1.pointerLockElement after exitPointerLock(): null
