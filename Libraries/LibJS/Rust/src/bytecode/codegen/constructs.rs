@@ -765,12 +765,16 @@ impl Generator<'_> {
 
         let mut row = first_row;
         if init != 0 {
-            self.sweep_rows(row, init as usize + 1)?;
-            row = init as usize + 1;
-            if !matches!(
+            let is_expression = !matches!(
                 tree.node_tag(NodeId(init)),
                 tag::VAR | tag::LET | tag::CONST | tag::USING | tag::AWAIT_USING
-            ) {
+            );
+            if is_expression {
+                self.set_unused_value_row(init);
+            }
+            self.sweep_rows(row, init as usize + 1)?;
+            row = init as usize + 1;
+            if is_expression {
                 self.drop_value();
             }
             self.end_of_statement();
