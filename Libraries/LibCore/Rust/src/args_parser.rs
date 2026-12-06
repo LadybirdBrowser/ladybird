@@ -86,13 +86,13 @@ pub struct PositionalArgument {
     pub variadic: bool,
 }
 
-pub struct ArgsParser<T: 'static> {
+pub struct ArgsParser<'a, T> {
     pub general_help: Option<&'static str>,
-    pub options: &'static [OptionDescription<T>],
+    pub options: &'a [OptionDescription<T>],
     pub positional_arguments: &'static [PositionalArgument],
 }
 
-impl<T: Copy> ArgsParser<T> {
+impl<T: Copy> ArgsParser<'_, T> {
     const BUILT_IN_OPTIONS: [OptionDescription<T>; 2] = [
         built_in_option("Display help message and exit", "help", Target::Help),
         built_in_option("Print version", "version", Target::Version),

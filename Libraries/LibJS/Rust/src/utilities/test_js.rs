@@ -57,7 +57,7 @@ enum OptionTarget {
 }
 
 /// The options in the order JavaScriptTestRunnerMain.cpp registers them, with --test262-parser-tests last.
-const ARGS_PARSER: ArgsParser<OptionTarget> = ArgsParser {
+const ARGS_PARSER: ArgsParser<'static, OptionTarget> = ArgsParser {
     general_help: None,
     options: &[
         option(
