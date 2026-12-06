@@ -1,5 +1,5 @@
-javascript: URL document: ["the cross-site frame","this page"]
-frame in the javascript: URL document: ["this page","the cross-site frame","this page"]
+javascript: URL document: ["null","this page"]
+frame in the javascript: URL document: ["this page","null","this page"]
 frame before its referrerpolicy changed: ["the cross-site frame","this page"]
 frame navigated after its referrerpolicy changed: ["null","this page"]
 Cross-site frame is in another process: true

@@ -1579,11 +1579,6 @@ EnvironmentId const& PendingDocument::environment_id() const
     return m_navigation_params->initialization.environment_id;
 }
 
-ReferrerPolicy::ReferrerPolicy PendingDocument::iframe_element_referrer_policy() const
-{
-    return m_navigation_params->iframe_element_referrer_policy;
-}
-
 bool PendingDocument::takes_over_window_of(DOM::Document const& document) const
 {
     auto const* reused_window = m_navigation_params->initialization.window.get_pointer<ReusedWindow>();
@@ -2806,7 +2801,6 @@ void finalize_a_cross_document_navigation(GC::Ref<LocalNavigable> navigable, Use
             .user_involvement = is_javascript_url ? Optional<UserNavigationInvolvement> { user_involvement } : OptionalNone {},
             .environment_id = is_javascript_url && pending_document ? Optional<EnvironmentId> { pending_document->environment_id() } : OptionalNone {},
             .document_id = is_javascript_url && pending_document ? Optional<CrossProcessId> { pending_document->id() } : OptionalNone {},
-            .iframe_element_referrer_policy = is_javascript_url && pending_document ? pending_document->iframe_element_referrer_policy() : ReferrerPolicy::ReferrerPolicy::EmptyString,
         },
         {
             .pending_document = pending_document,

@@ -796,7 +796,6 @@ public:
     URL::Origin origin() const;
     CrossProcessId id() const;
     EnvironmentId const& environment_id() const;
-    ReferrerPolicy::ReferrerPolicy iframe_element_referrer_policy() const;
 
     bool takes_over_window_of(DOM::Document const&) const;
 

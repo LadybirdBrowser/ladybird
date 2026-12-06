@@ -2054,6 +2054,8 @@ void CanonicalTraversable::did_attempt_to_populate_the_history_entry_document(We
     response->set_url_list({ navigable->active_document_url() });
     auto policy_container = Web::HTML::PolicyContainer::create();
     policy_container->embedder_policy = navigable->active_document().embedder_policy();
+    // NB: Only the page holding the navigable's container determines the iframe element referrer policy.
+    auto iframe_element_referrer_policy = navigable->snapshot_target_snapshot_params().iframe_element_referrer_policy;
     NavigationParams navigation_params {
         .request = {},
         .response = move(response),
@@ -2063,7 +2065,7 @@ void CanonicalTraversable::did_attempt_to_populate_the_history_entry_document(We
         .origin = *initiator_origin,
         .policy_container = policy_container,
         .final_sandboxing_flag_set = navigable->active_document().active_sandboxing_flag_set(),
-        .iframe_element_referrer_policy = parameters.iframe_element_referrer_policy,
+        .iframe_element_referrer_policy = iframe_element_referrer_policy,
         .opener_policy = coop,
         .about_base_url = {},
     };
