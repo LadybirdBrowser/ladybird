@@ -24,16 +24,9 @@ class CustomElementRegistry;
 
 }
 
-namespace JS {
-
-class HostObject;
-
-}
-
 namespace Web::Bindings {
 
 WEB_API void remember_custom_element_definition_prototype(HTML::CustomElementDefinition&, JS::Object&);
-WEB_API void set_prototype_from_custom_element_definition_if_needed(DOM::Element&, JS::HostObject& wrapper);
 
 }
 

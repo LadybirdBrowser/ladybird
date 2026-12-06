@@ -12,7 +12,7 @@ use core::ptr::{NonNull, null_mut};
 use std::rc::Rc;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, GcRefCell, Object, ThrowCompletionOr, Trace, Value, Vm};
+use libjs_rust::api::{GcRefCell, ThrowCompletionOr, Trace, Value, Vm};
 use libweb_rust::{NativeRule, NativeRuleList, NativeRuleType, TextSink};
 
 use super::css_condition_rule::CSSConditionRule;
@@ -42,8 +42,8 @@ use super::css_style_sheet::CSSStyleSheet;
 use super::css_supports_rule::CSSSupportsRule;
 use crate::bindings::conversions::{CppInterface, ToJs};
 use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::interface::{Interface, Ref, Wrappable, cell_from_abi, cell_into_abi, wrap};
-use crate::bindings::services::web_bindings_wrap_wrappable;
 use crate::bindings::{CallContext, WebIdlResult};
 
 unsafe extern "C" {
@@ -56,11 +56,9 @@ unsafe extern "C" {
 
 /// The wrapper of the object of an interface implemented in C++ in the world of the call.
 pub(crate) fn wrap_cpp_cell(cx: &CallContext, cell: &CppCell) -> CppInterface {
-    // SAFETY: The realm is live, and the cell is that of an object of an interface implemented in C++.
-    let wrapper = unsafe { web_bindings_wrap_wrappable(cx.realm().as_ptr().cast(), cell.as_ptr()) };
-    let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("LibWeb returns the wrapper of the object");
-    // SAFETY: LibWeb returns a live wrapper of the object.
-    unsafe { CppInterface::from_wrapper(Gc::from_non_null(wrapper)) }
+    let cell = NonNull::new(cell.as_ptr()).expect("a cell is not null");
+    // SAFETY: The cell is that of a live object of an interface implemented in C++, whose wrapper is a wrapper of it.
+    unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, cell)) }
 }
 
 /// The text of the selector list that the pointer points to, which names the namespaces of the sheet.

@@ -14,9 +14,7 @@
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Node.h>
-#include <LibWeb/HTML/CustomElements/CustomElementAlgorithms.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
@@ -149,57 +147,6 @@ GC::Ref<JS::HostObject> create_global_object_wrapper(JS::Realm& wrapper_realm, G
     VERIFY(!wrapper_realm.host_defined());
     auto wrapper = wrappable->create_wrapper(wrapper_realm);
     global_object_wrappers_of_realms_being_set_up(wrapper_realm).append(GC::make_root(wrapper));
-    return wrapper;
-}
-
-static JS::Realm& wrapper_realm_for_node(WrapperWorld const& wrapper_world, JS::Realm& preferred_realm, DOM::Node& node)
-{
-    auto& relevant_realm = HTML::relevant_realm(node);
-    if (relevant_realm.host_defined()) {
-        auto& relevant_world = host_defined_wrapper_world(relevant_realm);
-        VERIFY(!relevant_world.is_main_world() || &relevant_world == &wrapper_world);
-        if (&relevant_world == &wrapper_world)
-            return relevant_realm;
-    }
-    return preferred_realm;
-}
-
-JS::Realm& wrapper_realm_for_wrappable(WrapperWorld const& wrapper_world, JS::Realm& preferred_realm, GC::Ref<Wrappable> wrappable)
-{
-    if (!wrapper_world.is_main_world())
-        return preferred_realm;
-
-    if (auto* node = as_if<DOM::Node>(wrappable.ptr()))
-        return wrapper_realm_for_node(wrapper_world, preferred_realm, *node);
-
-    if (auto relevant_global_impl = wrappable->relevant_global_impl()) {
-        if (auto relevant_global_wrapper = relevant_global_impl->cached_main_world_wrapper(); relevant_global_wrapper && relevant_global_wrapper->shape().realm().host_defined()) {
-            auto& relevant_global_world = host_defined_wrapper_world(relevant_global_wrapper->shape().realm());
-            if (&relevant_global_world == &wrapper_world)
-                return relevant_global_wrapper->shape().realm();
-        }
-    }
-
-    return preferred_realm;
-}
-
-GC::Ref<JS::HostObject> wrap(WrapperWorld& wrapper_world, JS::Realm& preferred_realm, GC::Ref<Wrappable> wrappable)
-{
-    if (wrapper_world.is_main_world()) {
-        if (auto cached_wrapper = wrappable->cached_main_world_wrapper(wrapper_world))
-            return *cached_wrapper;
-    }
-
-    auto& actual_wrapper_realm = wrapper_realm_for_wrappable(wrapper_world, preferred_realm, wrappable);
-    if (!wrapper_world.is_main_world()) {
-        if (auto cached_wrapper = wrapper_world.wrapper_for(wrappable, actual_wrapper_realm))
-            return *cached_wrapper;
-    }
-
-    auto wrapper = wrappable->create_wrapper(actual_wrapper_realm);
-    if (auto* element = as_if<DOM::Element>(wrappable.ptr()))
-        set_prototype_from_custom_element_definition_if_needed(*element, wrapper);
-    wrapper_world.set_wrapper(wrappable, wrapper);
     return wrapper;
 }
 
