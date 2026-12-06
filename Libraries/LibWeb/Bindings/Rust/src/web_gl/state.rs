@@ -156,6 +156,14 @@ pub(crate) enum TextureTargets {
     Texture3D,
 }
 
+/// Where a texture upload reads its pixels from.
+#[derive(Clone, Copy)]
+pub(crate) enum UploadSource<'a> {
+    ArrayBufferView,
+    PixelUnpackBuffer(i64),
+    Image(&'a TexImageSource),
+}
+
 #[derive(Trace)]
 pub(crate) struct ContextState {
     #[gc(untraced)]
@@ -558,8 +566,6 @@ impl ContextState {
         format: u32,
         r#type: u32,
     ) -> WebIdlResult<Option<(Frame, FrameUpload)>> {
-        reject_texture_image_source_that_is_not_origin_clean(source)?;
-
         let format_and_type_upload_images = texture_export_format(format, r#type).is_some();
         // https://registry.khronos.org/webgl/extensions/OES_texture_float/
         // When this extension is enabled:
@@ -641,36 +647,6 @@ impl ContextState {
     pub(crate) fn unpack_flags_allow_upload_without_conversion(&self) -> bool {
         if self.unpack_flip_y.get() || self.unpack_premultiply_alpha.get() {
             self.set_error(GL_INVALID_OPERATION);
-            return false;
-        }
-        true
-    }
-
-    /// https://registry.khronos.org/webgl/specs/latest/2.0/#3.7.6
-    /// The check that an upload from client-side data or from a TexImageSource makes:
-    /// If a WebGLBuffer is bound to the PIXEL_UNPACK_BUFFER target, generates an INVALID_OPERATION error.
-    pub(crate) fn no_pixel_unpack_buffer_is_bound(&self) -> bool {
-        if self.pixel_unpack_buffer_binding.get().is_some() {
-            self.set_error(GL_INVALID_OPERATION);
-            return false;
-        }
-        true
-    }
-
-    /// https://registry.khronos.org/webgl/specs/latest/2.0/#3.7.6
-    /// Whether an upload from the WebGLBuffer bound to the PIXEL_UNPACK_BUFFER target can go ahead, generating the error
-    /// where it can't.
-    pub(crate) fn pixel_unpack_buffer_allows_upload(&self, offset: i64) -> bool {
-        // If no WebGLBuffer is bound to the PIXEL_UNPACK_BUFFER target, generates an INVALID_OPERATION error.
-        if self.pixel_unpack_buffer_binding.get().is_none() {
-            self.set_error(GL_INVALID_OPERATION);
-            return false;
-        }
-
-        // offset is the byte offset into the WebGLBuffer's data store; generates an INVALID_VALUE error if it's less
-        // than 0.
-        if offset < 0 {
-            self.set_error(GL_INVALID_VALUE);
             return false;
         }
         true
@@ -769,14 +745,31 @@ impl ContextState {
         false
     }
 
-    /// has_texture_bound_to(), for a function that uploads `source`: A source that isn't origin-clean throws first.
-    pub(crate) fn has_texture_bound_to_upload(
+    /// The pixel unpack buffer, origin-clean and bound texture checks that every texture upload makes first.
+    pub(crate) fn allows_texture_upload(
         &self,
         target: u32,
         targets: TextureTargets,
-        source: &TexImageSource,
+        source: UploadSource,
     ) -> WebIdlResult<bool> {
-        reject_texture_image_source_that_is_not_origin_clean(source)?;
+        // https://registry.khronos.org/webgl/specs/latest/2.0/#3.7.6
+        let error = match (source, self.pixel_unpack_buffer_binding.get().is_some()) {
+            // If no WebGLBuffer is bound to the PIXEL_UNPACK_BUFFER target, generates an INVALID_OPERATION error.
+            (UploadSource::PixelUnpackBuffer(_), false) => Some(GL_INVALID_OPERATION),
+            // offset is the byte offset into the WebGLBuffer's data store; generates an INVALID_VALUE error if it's less
+            // than 0.
+            (UploadSource::PixelUnpackBuffer(offset), true) if offset < 0 => Some(GL_INVALID_VALUE),
+            // If a WebGLBuffer is bound to the PIXEL_UNPACK_BUFFER target, generates an INVALID_OPERATION error.
+            (UploadSource::ArrayBufferView | UploadSource::Image(_), true) => Some(GL_INVALID_OPERATION),
+            _ => None,
+        };
+        if let Some(error) = error {
+            self.set_error(error);
+            return Ok(false);
+        }
+        if let UploadSource::Image(image) = source {
+            reject_texture_image_source_that_is_not_origin_clean(image)?;
+        }
         Ok(self.has_texture_bound_to(target, targets))
     }
 
@@ -885,7 +878,6 @@ impl ContextState {
     }
 }
 
-/// https://html.spec.whatwg.org/multipage/canvas.html#the-image-argument-is-not-origin-clean
 // If this function is called with an HTMLImageElement or HTMLVideoElement whose origin differs from the origin of the
 // containing Document, or with an HTMLCanvasElement, ImageBitmap or OffscreenCanvas whose bitmap's origin-clean flag is
 // set to false, a SECURITY_ERR exception must be thrown. See Origin Restrictions.
@@ -900,6 +892,7 @@ fn reject_texture_image_source_that_is_not_origin_clean(source: &TexImageSource)
     Ok(())
 }
 
+/// https://html.spec.whatwg.org/multipage/canvas.html#the-image-argument-is-not-origin-clean
 fn tex_image_source_is_not_origin_clean(source: &TexImageSource) -> bool {
     match *source {
         TexImageSource::ImageBitmap(image_bitmap) => !image_bitmap.origin_clean(),

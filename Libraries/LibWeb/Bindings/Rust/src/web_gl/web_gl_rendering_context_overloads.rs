@@ -18,7 +18,7 @@ use super::constants::{
     GL_UNSIGNED_SHORT_5_6_5,
 };
 use super::proxy::recorder::Proxy;
-use super::state::{RenderingContext, TextureTargets, WebGL1};
+use super::state::{RenderingContext, TextureTargets, UploadSource, WebGL1};
 use super::types::Float32List;
 use super::web_gl_uniform_location::WebGLUniformLocation;
 use crate::bindings::conversions::{ArrayBufferView, CppInterface};
@@ -119,7 +119,7 @@ impl RenderingContext<WebGL1> {
         border: i32,
         data: ArrayBufferView,
     ) -> WebIdlResult<()> {
-        if !self.has_texture_bound_to(target, TextureTargets::Image2D) {
+        if !self.allows_texture_upload(target, TextureTargets::Image2D, UploadSource::ArrayBufferView)? {
             return Ok(());
         }
         if !self
@@ -166,7 +166,7 @@ impl RenderingContext<WebGL1> {
         format: u32,
         data: ArrayBufferView,
     ) -> WebIdlResult<()> {
-        if !self.has_texture_bound_to(target, TextureTargets::Image2D) {
+        if !self.allows_texture_upload(target, TextureTargets::Image2D, UploadSource::ArrayBufferView)? {
             return Ok(());
         }
         if !self.enabled_compressed_texture_formats.borrow().contains(&format) {
@@ -234,7 +234,7 @@ impl RenderingContext<WebGL1> {
         r#type: u32,
         pixels: Option<ArrayBufferView>,
     ) -> WebIdlResult<()> {
-        if !self.has_texture_bound_to(target, TextureTargets::Image2D) {
+        if !self.allows_texture_upload(target, TextureTargets::Image2D, UploadSource::ArrayBufferView)? {
             return Ok(());
         }
         if !self.validate_texture_upload_type(r#type, pixels) {
@@ -333,7 +333,7 @@ impl RenderingContext<WebGL1> {
         r#type: u32,
         source: TexImageSource,
     ) -> WebIdlResult<()> {
-        if !self.has_texture_bound_to_upload(target, TextureTargets::Image2D, &source)? {
+        if !self.allows_texture_upload(target, TextureTargets::Image2D, UploadSource::Image(&source))? {
             return Ok(());
         }
         let Some((frame, upload)) = self.read_texture_image_source(&source, format, r#type)? else {
@@ -357,7 +357,7 @@ impl RenderingContext<WebGL1> {
         r#type: u32,
         pixels: Option<ArrayBufferView>,
     ) -> WebIdlResult<()> {
-        if !self.has_texture_bound_to(target, TextureTargets::Image2D) {
+        if !self.allows_texture_upload(target, TextureTargets::Image2D, UploadSource::ArrayBufferView)? {
             return Ok(());
         }
         let Some(pixels) = pixels else {
@@ -429,7 +429,7 @@ impl RenderingContext<WebGL1> {
         r#type: u32,
         source: TexImageSource,
     ) -> WebIdlResult<()> {
-        if !self.has_texture_bound_to_upload(target, TextureTargets::Image2D, &source)? {
+        if !self.allows_texture_upload(target, TextureTargets::Image2D, UploadSource::Image(&source))? {
             return Ok(());
         }
         let Some((frame, upload)) = self.read_texture_image_source(&source, format, r#type)? else {
