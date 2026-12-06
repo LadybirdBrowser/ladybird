@@ -42,6 +42,7 @@ extern "C" fn ladybird_gfx_font_synthetic_small_caps_variant(
 #[unsafe(no_mangle)]
 extern "C" fn ladybird_gfx_system_fallback_font(
     _code_point: u32,
+    _base_font: *const c_void,
     _weight: u16,
     _width: u16,
     _slope: u8,

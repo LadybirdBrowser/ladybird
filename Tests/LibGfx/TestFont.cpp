@@ -18,6 +18,7 @@
 #include <LibGfx/Font/FontDatabase.h>
 #include <LibGfx/Font/PathFontProvider.h>
 #include <LibGfx/Font/SystemFallbackFonts.h>
+#include <LibGfx/Font/SystemFontMatcher.h>
 #include <LibGfx/Font/Typeface.h>
 #ifdef AK_OS_MACOS
 #    include <LibGfx/Font/TypefaceCoreText.h>
@@ -287,6 +288,20 @@ TEST_CASE(decoded_typeface_keeps_its_font_data_when_the_sender_overwrites_the_na
 #endif
 
 #ifdef AK_OS_MACOS
+TEST_CASE(code_point_fallback_searches_the_fallback_fonts_of_the_base_family)
+{
+    // Menlo has no U+2024 ONE DOT LEADER, and its fallback fonts give one as wide as its own glyphs.
+    auto base = Gfx::SystemFontMatcher::match_family_style("Menlo"sv, 400, Gfx::FontWidth::Normal, 0);
+    EXPECT(base.has_value());
+    auto fallback = Gfx::SystemFontMatcher::match_code_point(0x2024, "Menlo"sv, 400, Gfx::FontWidth::Normal, 0, false);
+    EXPECT(fallback.has_value());
+    if (!base.has_value() || !fallback.has_value())
+        return;
+    auto base_font = MUST(Gfx::SystemFontMatcher::load(*base))->font(10.5f);
+    auto fallback_font = MUST(Gfx::SystemFontMatcher::load(*fallback))->font(10.5f);
+    EXPECT_APPROXIMATE_WITH_ERROR(fallback_font->width(u"\u2024"sv), base_font->width(u"A"sv), 0.1f);
+}
+
 TEST_CASE(system_ui_italic_keeps_its_slope_with_variations)
 {
     // A system UI font is one variable face for every style, so its typeface and its fonts answer with the style
@@ -414,6 +429,7 @@ TEST_CASE(system_fallback_fonts_can_be_matched_on_several_threads)
     Gfx::clear_system_fallback_font_cache();
     IGNORE_USE_IN_ESCAPING_LAMBDA Gfx::SystemFallbackFontKey key {
         .code_point = 0x4e2d,
+        .base_family = {},
         .weight = 400,
         .width = Gfx::FontWidth::Normal,
         .slope = 0,
@@ -458,6 +474,7 @@ TEST_CASE(system_fallback_fonts_apply_the_requested_features)
     Gfx::clear_system_fallback_font_cache();
     Gfx::SystemFallbackFontKey key {
         .code_point = 'A',
+        .base_family = {},
         .weight = 400,
         .width = Gfx::FontWidth::Normal,
         .slope = 0,

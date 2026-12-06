@@ -242,7 +242,12 @@ Optional<SystemFontMatch> match_family_style(StringView family, u16 weight, u16 
     return match_of(font.Get());
 }
 
-Optional<SystemFontMatch> match_code_point(u32 code_point, u16 weight, u16 width, u8 slope, bool prefer_color_emoji)
+bool code_point_match_depends_on_base_family()
+{
+    return true;
+}
+
+Optional<SystemFontMatch> match_code_point(u32 code_point, StringView base_family, u16 weight, u16 width, u8 slope, bool prefer_color_emoji)
 {
     auto const* direct_write = SystemFontMatcher::direct_write();
     if (!direct_write || code_point > 0x10FFFF)
@@ -250,11 +255,14 @@ Optional<SystemFontMatch> match_code_point(u32 code_point, u16 weight, u16 width
 
     // https://www.unicode.org/reports/tr51/#Emoji_Script
     // The script subtag Zsye asks for emoji presentation, which DirectWrite gives with a color emoji font.
+    // A base family with a monochrome glyph for the code point would win over the color emoji font, so an emoji search
+    // goes without one.
     CodePointText text { code_point, prefer_color_emoji ? L"und-Zsye" : direct_write->user_locale.data() };
+    auto base_family_name = to_wide_string(base_family);
     UINT32 mapped_length = 0;
     ComPtr<IDWriteFont> font;
     FLOAT scale = 1;
-    if (FAILED(direct_write->system_fallback->MapCharacters(&text, 0, text.length(), direct_write->system_fonts.Get(), nullptr, direct_write_weight(weight), direct_write_style(slope), direct_write_stretch(width), &mapped_length, &font, &scale)))
+    if (FAILED(direct_write->system_fallback->MapCharacters(&text, 0, text.length(), direct_write->system_fonts.Get(), base_family.is_empty() || prefer_color_emoji ? nullptr : base_family_name.data(), direct_write_weight(weight), direct_write_style(slope), direct_write_stretch(width), &mapped_length, &font, &scale)))
         return {};
     if (!font)
         return {};

@@ -37,7 +37,7 @@ struct SharedFontProviderCallbacks {
     Function<BrokeredFont(u64 generation, u64 face_id)> open_font;
     Function<BrokeredFont(String const& name)> match_local_font;
     Function<BrokeredFont(String const& family, u16 weight, u16 width, u8 slope)> match_font;
-    Function<BrokeredFont(u32 code_point, u16 weight, u16 width, u8 slope, bool prefer_color_emoji)> match_font_for_code_point;
+    Function<BrokeredFont(u32 code_point, String const& base_family, u16 weight, u16 width, u8 slope, bool prefer_color_emoji)> match_font_for_code_point;
     Function<Optional<Utf16FlyString>(String const& family, u16 weight, u8 slope)> resolve_family;
 };
 
@@ -57,12 +57,13 @@ public:
     virtual void for_each_typeface_with_family_name(Utf16FlyString const&, Function<void(Typeface const&)>) override;
     virtual RefPtr<Typeface> get_typeface_by_id(u64 generation, u64 face_id) override;
     virtual RefPtr<Typeface> get_typeface_by_local_name(String const&) override;
-    virtual RefPtr<Gfx::Font> get_font_for_code_point(u32 code_point, float point_size, u16 weight, u16 width, u8 slope, bool prefer_color_emoji) override;
+    virtual RefPtr<Gfx::Font> get_font_for_code_point(u32 code_point, StringView base_family, float point_size, u16 weight, u16 width, u8 slope, bool prefer_color_emoji) override;
     virtual Optional<Utf16FlyString> resolve_family(StringView family_name, u16 weight, u8 slope) override;
 
 private:
     struct CodePointCacheKey {
         u32 code_point { 0 };
+        String base_family;
         u16 weight { 0 };
         u16 width { 0 };
         u8 slope { 0 };
@@ -75,7 +76,7 @@ private:
         static unsigned hash(CodePointCacheKey const& key)
         {
             auto style_hash = pair_int_hash(pair_int_hash(key.weight, key.width), pair_int_hash(key.slope, key.prefer_color_emoji));
-            return pair_int_hash(key.code_point, style_hash);
+            return pair_int_hash(pair_int_hash(key.code_point, key.base_family.hash()), style_hash);
         }
     };
 

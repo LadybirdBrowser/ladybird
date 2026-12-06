@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/RefPtr.h>
+#include <AK/String.h>
 #include <AK/Types.h>
 #include <LibGfx/Font/Typeface.h>
 #include <LibGfx/Forward.h>
@@ -16,6 +17,7 @@ namespace Gfx {
 
 struct SystemFallbackFontKey {
     u32 code_point { 0 };
+    String base_family;
     u16 weight { 0 };
     u16 width { 0 };
     u8 slope { 0 };

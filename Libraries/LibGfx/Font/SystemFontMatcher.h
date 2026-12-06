@@ -38,8 +38,12 @@ namespace SystemFontMatcher {
 // The face for a family and a style, if the family is installed.
 Optional<SystemFontMatch> match_family_style(StringView family, u16 weight, u16 width, u8 slope);
 
-// The face for a code point that the fonts of a page do not have.
-Optional<SystemFontMatch> match_code_point(u32 code_point, u16 weight, u16 width, u8 slope, bool prefer_color_emoji);
+// The face for a code point that the fonts of a page do not have. Where the platform keeps a list of fallback fonts per
+// font, the list of the installed family base_family names is searched first.
+Optional<SystemFontMatch> match_code_point(u32 code_point, StringView base_family, u16 weight, u16 width, u8 slope, bool prefer_color_emoji);
+
+// Whether match_code_point() can answer differently for different base families.
+bool code_point_match_depends_on_base_family();
 
 // The installed family that the platform matches for a family name: for a generic family, such as 'sans-serif', or for
 // a family that the platform substitutes another for, such as a metric-compatible family for 'Arial'.

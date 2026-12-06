@@ -50,7 +50,7 @@ TEST_SETUP
 TEST_CASE(fallback_skips_an_unloadable_face_with_identical_coverage)
 {
     auto path = MUST(FileSystem::real_path("test-inputs/fonts/text.ttf"sv));
-    auto match = Gfx::SystemFontMatcher::match_code_point('A', 400, Gfx::FontWidth::Normal, 0, false);
+    auto match = Gfx::SystemFontMatcher::match_code_point('A', {}, 400, Gfx::FontWidth::Normal, 0, false);
     EXPECT(match.has_value());
     if (match.has_value())
         EXPECT_EQ(match->get<Gfx::SystemFontFile>().path.bytes_as_string_view(), path.view());
@@ -59,7 +59,7 @@ TEST_CASE(fallback_skips_an_unloadable_face_with_identical_coverage)
 TEST_CASE(fallback_respects_configured_character_coverage)
 {
     auto path = MUST(FileSystem::real_path("test-inputs/fonts/styles.ttc"sv));
-    auto match = Gfx::SystemFontMatcher::match_code_point('B', 700, Gfx::FontWidth::Normal, 0, false);
+    auto match = Gfx::SystemFontMatcher::match_code_point('B', {}, 700, Gfx::FontWidth::Normal, 0, false);
     EXPECT(match.has_value());
     if (match.has_value())
         EXPECT_EQ(match->get<Gfx::SystemFontFile>().path.bytes_as_string_view(), path.view());

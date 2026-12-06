@@ -50,9 +50,9 @@ private:
         return { move(font) };
     }
 
-    virtual Messages::FontServer::MatchFontForCodePointResponse match_font_for_code_point(u32 code_point, u16 weight, u16 width, u8 slope, bool prefer_color_emoji) override
+    virtual Messages::FontServer::MatchFontForCodePointResponse match_font_for_code_point(u32 code_point, String base_family, u16 weight, u16 width, u8 slope, bool prefer_color_emoji) override
     {
-        auto font = m_font_service.match_font_for_code_point(code_point, weight, width, slope, prefer_color_emoji);
+        auto font = m_font_service.match_font_for_code_point(code_point, base_family, weight, width, slope, prefer_color_emoji);
         return { move(font) };
     }
 

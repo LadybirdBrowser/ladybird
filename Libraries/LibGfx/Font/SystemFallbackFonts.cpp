@@ -10,6 +10,7 @@
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/FontDatabase.h>
 #include <LibGfx/Font/SystemFallbackFonts.h>
+#include <LibGfx/Font/SystemFontMatcher.h>
 
 namespace Gfx {
 
@@ -19,7 +20,7 @@ struct SystemFallbackFontKeyTraits : public DefaultTraits<SystemFallbackFontKey>
     static unsigned hash(SystemFallbackFontKey const& key)
     {
         auto style = pair_int_hash(pair_int_hash(key.weight, key.width), pair_int_hash(key.slope, key.prefer_color_emoji));
-        return pair_int_hash(key.code_point, style);
+        return pair_int_hash(pair_int_hash(key.code_point, key.base_family.hash()), style);
     }
 };
 
@@ -55,7 +56,7 @@ RefPtr<Font const> system_fallback_font(SystemFallbackFontKey const& key, float 
         return (*cached)->font(point_size, {}, shape_features, synthesis);
     }
     RefPtr<Font const> font = FontDatabase::the().get_font_for_code_point(
-        key.code_point, point_size, key.weight, key.width, key.slope, key.prefer_color_emoji);
+        key.code_point, key.base_family, point_size, key.weight, key.width, key.slope, key.prefer_color_emoji);
     cache.typefaces.set(key, font ? &font->typeface() : nullptr);
     if (font && (!shape_features.is_empty() || synthesis != FontSynthesis {}))
         return font->typeface().font(point_size, {}, shape_features, synthesis);
@@ -79,18 +80,23 @@ size_t system_fallback_font_cache_size()
 }
 
 extern "C" {
-void const* ladybird_gfx_system_fallback_font(u32, u16, u16, u8, bool, float, Gfx::ShapeFeature const*, size_t, bool);
+void const* ladybird_gfx_system_fallback_font(u32, void const*, u16, u16, u8, bool, float, Gfx::ShapeFeature const*, size_t, bool);
 void const* ladybird_gfx_font_invisible_variant(void const*);
 }
 
-// Transfers one reference to the caller, or answers null where no installed font covers the code point.
-extern "C" void const* ladybird_gfx_system_fallback_font(u32 code_point, u16 weight, u16 width, u8 slope, bool prefer_color_emoji, float point_size, Gfx::ShapeFeature const* features, size_t feature_count, bool allows_small_caps_synthesis)
+// Transfers one reference to the caller, or answers null where no installed font covers the code point. The fallback
+// fonts of the base font's family are searched first, where the platform keeps fallback fonts per family.
+extern "C" void const* ladybird_gfx_system_fallback_font(u32 code_point, void const* base_font, u16 weight, u16 width, u8 slope, bool prefer_color_emoji, float point_size, Gfx::ShapeFeature const* features, size_t feature_count, bool allows_small_caps_synthesis)
 {
     Gfx::ShapeFeatures shape_features;
     shape_features.append(features, feature_count);
+    String base_family;
+    if (base_font && Gfx::SystemFontMatcher::code_point_match_depends_on_base_family())
+        base_family = MUST(static_cast<Gfx::Font const*>(base_font)->typeface().family().view().to_utf8());
     auto font = Gfx::system_fallback_font(
         {
             .code_point = code_point,
+            .base_family = move(base_family),
             .weight = weight,
             .width = width,
             .slope = slope,

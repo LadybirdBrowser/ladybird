@@ -322,16 +322,16 @@ Gfx::BrokeredFont FontService::match_font(String const& family, u16 weight, u16 
     return materialize(match.release_value(), move(cache_key));
 }
 
-Gfx::BrokeredFont FontService::match_font_for_code_point(u32 code_point, u16 weight, u16 width, u8 slope, bool prefer_color_emoji)
+Gfx::BrokeredFont FontService::match_font_for_code_point(u32 code_point, String const& base_family, u16 weight, u16 width, u8 slope, bool prefer_color_emoji)
 {
     MutexLocker locker(m_mutex);
     if (wait_until_ready().is_error())
         return {};
-    auto cache_key = MUST(String::formatted("character:{}:{}:{}:{}:{}", code_point, weight, width, slope, prefer_color_emoji));
+    auto cache_key = MUST(String::formatted("character:{}:{}:{}:{}:{}:{}", code_point, weight, width, slope, prefer_color_emoji, base_family));
     if (auto face_id = m_dynamic_match_cache.get(cache_key); face_id.has_value())
         return { .face_id = *face_id, .source = Empty {} };
 
-    auto match = Gfx::SystemFontMatcher::match_code_point(code_point, weight, width, slope, prefer_color_emoji);
+    auto match = Gfx::SystemFontMatcher::match_code_point(code_point, base_family, weight, width, slope, prefer_color_emoji);
     if (!match.has_value())
         return {};
     return materialize(match.release_value(), move(cache_key));

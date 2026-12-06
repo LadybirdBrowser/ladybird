@@ -43,7 +43,7 @@ public:
     Gfx::BrokeredFont open_font(u64 generation, u64 face_id);
     Gfx::BrokeredFont match_font(String const& family, u16 weight, u16 width, u8 slope);
     Gfx::BrokeredFont match_local_font(String const& name);
-    Gfx::BrokeredFont match_font_for_code_point(u32 code_point, u16 weight, u16 width, u8 slope, bool prefer_color_emoji);
+    Gfx::BrokeredFont match_font_for_code_point(u32 code_point, String const& base_family, u16 weight, u16 width, u8 slope, bool prefer_color_emoji);
     Optional<Utf16FlyString> resolve_family(String const& family, u16 weight, u8 slope);
 
 private:

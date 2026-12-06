@@ -101,11 +101,11 @@ Gfx::BrokeredFont FontServiceClient::match_local_font(String const& name)
     return font;
 }
 
-Gfx::BrokeredFont FontServiceClient::match_font_for_code_point(u32 code_point, u16 weight, u16 width, u8 slope, bool prefer_color_emoji)
+Gfx::BrokeredFont FontServiceClient::match_font_for_code_point(u32 code_point, String const& base_family, u16 weight, u16 width, u8 slope, bool prefer_color_emoji)
 {
     Gfx::BrokeredFont font;
     ask([&](FontServiceConnectionToServer& connection) {
-        if (auto response = connection.send_sync_but_allow_failure<Messages::FontServer::MatchFontForCodePoint>(code_point, weight, width, slope, prefer_color_emoji))
+        if (auto response = connection.send_sync_but_allow_failure<Messages::FontServer::MatchFontForCodePoint>(code_point, base_family, weight, width, slope, prefer_color_emoji))
             font = response->take_font();
     });
     return font;
@@ -181,8 +181,8 @@ ErrorOr<NonnullOwnPtr<Gfx::SharedFontProvider>> create_font_provider(IPC::Transp
     callbacks.match_font = [client](String const& family, u16 weight, u16 width, u8 slope) {
         return client->match_font(family, weight, width, slope);
     };
-    callbacks.match_font_for_code_point = [client](u32 code_point, u16 weight, u16 width, u8 slope, bool prefer_color_emoji) {
-        return client->match_font_for_code_point(code_point, weight, width, slope, prefer_color_emoji);
+    callbacks.match_font_for_code_point = [client](u32 code_point, String const& base_family, u16 weight, u16 width, u8 slope, bool prefer_color_emoji) {
+        return client->match_font_for_code_point(code_point, base_family, weight, width, slope, prefer_color_emoji);
     };
     callbacks.resolve_family = [client](String const& family, u16 weight, u8 slope) {
         return client->resolve_family(family, weight, slope);
