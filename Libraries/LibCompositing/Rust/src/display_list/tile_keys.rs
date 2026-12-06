@@ -2471,11 +2471,10 @@ mod tests {
             .collect()
     }
 
-    fn sliding_box_tree_and_list(
-        overshooting_easing: bool,
+    fn animated_box_tree_and_list(
+        animated_operation: crate::host::FfiVisualAnimationTransformOperationKind,
+        value_at_end: f32,
     ) -> (VisualContextTree, Arc<DisplayListStorage>, SpatialNodeIndex) {
-        use crate::host::FfiVisualAnimationTransformOperationKind;
-        use crate::visual_animation::VisualAnimation;
         let (mut tree, root) = tree_with_root_isolation_effect(1.0);
         let moving_node = tree.append_spatial(
             SpatialData::Transform(TransformData {
@@ -2484,25 +2483,12 @@ mod tests {
             }),
             VISUAL_VIEWPORT_NODE_INDEX,
         );
-        let easing = if overshooting_easing {
-            crate::easing::Easing::CubicBezier {
-                x1: 0.3,
-                y1: 1.6,
-                x2: 0.6,
-                y2: 1.0,
-            }
-        } else {
-            crate::easing::Easing::default()
-        };
-        tree.set_visual_animations(vec![VisualAnimation {
-            easing,
-            ..transform_animation_of(
-                moving_node,
-                FfiVisualAnimationTransformOperationKind::TranslateX,
-                0.0,
-                400.0,
-            )
-        }]);
+        tree.set_visual_animations(vec![transform_animation_of(
+            moving_node,
+            animated_operation,
+            0.0,
+            value_at_end,
+        )]);
         let moving = ContextRef {
             spatial: moving_node,
             ..root
@@ -2516,10 +2502,11 @@ mod tests {
         (tree, display_list, moving_node)
     }
 
-    // An easing that overshoots leaves nothing to bound where the box goes, so it stays in the tiles of the viewport.
+    // A skew through a right angle leaves nothing to bound where the box goes, so it stays in the tiles of the viewport.
     #[test]
     fn an_animation_sample_places_again_only_the_chunks_under_the_node_it_moves() {
-        let (tree, display_list, _) = sliding_box_tree_and_list(true);
+        let (tree, display_list, _) =
+            animated_box_tree_and_list(crate::host::FfiVisualAnimationTransformOperationKind::SkewX, 2.0);
         let at_start = tree.with_visual_animation_samples(0);
         let halfway = tree.with_visual_animation_samples(500_000_000);
         let stack = stack_of(&display_list, &at_start);
@@ -2539,7 +2526,8 @@ mod tests {
 
     #[test]
     fn an_animation_sample_leaves_the_tiles_of_the_space_of_the_node_it_moves_alike() {
-        let (tree, display_list, moving_node) = sliding_box_tree_and_list(false);
+        let (tree, display_list, moving_node) =
+            animated_box_tree_and_list(crate::host::FfiVisualAnimationTransformOperationKind::TranslateX, 400.0);
         let at_start = tree.with_visual_animation_samples(0);
         let halfway = tree.with_visual_animation_samples(500_000_000);
         let stack = stack_of(&display_list, &at_start);
@@ -3384,7 +3372,8 @@ mod tests {
     // A box that the compositor scales up from nothing shows at a tiny part of its raster scale at first.
     #[test]
     fn a_band_shown_at_a_tiny_part_of_its_raster_scale_keys_only_the_cells_its_content_reaches() {
-        let (tree, display_list, _) = sliding_box_tree_and_list(false);
+        let (tree, display_list, _) =
+            animated_box_tree_and_list(crate::host::FfiVisualAnimationTransformOperationKind::TranslateX, 400.0);
         let at_start = tree.with_visual_animation_samples(0);
         let stack = stack_of(&display_list, &at_start);
         let animated_space = RasterSpaceIndex(1);

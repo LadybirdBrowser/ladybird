@@ -79,12 +79,17 @@ impl ListBeingPlaced<'_> {
                 &placed.groups,
                 &placed.reach_of_run_by_run_index,
             );
+        let run_group_count = placed.groups.len();
         let runs = RunGroupsPlaced {
             groups: placed.groups,
             reach_of_run_by_run_index: placed.reach_of_run_by_run_index,
             run_moves_within_space_by_run_index: placed.run_moves_within_space_by_run_index,
             swept_reach_in_parent_space_by_space_index: placed.swept_reach_in_parent_space_by_space_index,
             reach_by_effect_index_once_worked_out: std::cell::OnceCell::new(),
+            reach_within_clips_fixed_in_space_once_worked_out_by_group_index: vec![
+                std::cell::OnceCell::new();
+                run_group_count
+            ],
             node_by_effect_holding_content_of_several_spaces,
         };
         (runs, placed.animations_without_layers)
@@ -193,11 +198,11 @@ impl ListBeingPlaced<'_> {
         let mut reach_read_by_records_blending_with_root_group = Reach::Nothing;
         for run_index in run_indices.clone() {
             let run = list.run(run_index);
-            let ink_bounds_unless_moving_within_space = (!moves_within_space).then(|| run.ink_bounds.to_float());
-            let reach_of_run = geometry.part_of_extent_reached_by(geometry.reach_of_content(
-                &self.filters_and_clips,
-                ink_bounds_unless_moving_within_space,
+            let reach_of_run = geometry.part_of_extent_reached_by(self.reach_of_content_in_space(
+                raster_space_index,
+                run.ink_bounds.to_float(),
                 run.context,
+                moves_within_space,
             ));
             placed.reach_of_run_by_run_index[run_index] = reach_of_run;
             reach_of_run_group = reach_of_run_group.united(reach_of_run);
@@ -226,6 +231,41 @@ impl ListBeingPlaced<'_> {
             reach_read_by_records_blending_with_root_group,
             inside_effect_holding_content_of_several_spaces,
         }
+    }
+
+    // Where the runs can show in the raster coordinates of `space` wherever anything moves them within it: within the
+    // clips fixed in the space.
+    fn reach_of_runs_within_clips_fixed_in_space(
+        &self,
+        space: RasterSpaceIndex,
+        run_indices: impl Iterator<Item = usize>,
+    ) -> Reach<IntRect> {
+        let geometry = &self.geometries[space.0];
+        run_indices.fold(Reach::Nothing, |reach, run_index| {
+            reach.united(geometry.reach_of_content_within_clips_fixed_in_space(
+                &self.filters_and_clips,
+                self.list.run(run_index).context,
+            ))
+        })
+    }
+
+    /// Where the runs of a run group can show in the raster coordinates of the space of the group wherever anything
+    /// moves them within it.
+    pub(super) fn reach_of_run_group_within_clips_fixed_in_its_space(
+        &self,
+        runs: &RunGroupsPlaced,
+        run_group_index: RunGroupIndex,
+    ) -> IntRect {
+        *runs.reach_within_clips_fixed_in_space_once_worked_out_by_group_index[run_group_index.0].get_or_init(|| {
+            let space = runs.groups[run_group_index.0].raster_space_index;
+            let (first_run_index, last_run_index) = self.run_groups.first_and_last_run_of_groups()[run_group_index.0];
+            self.geometries[space.0].part_of_extent_reached_by(
+                self.reach_of_runs_within_clips_fixed_in_space(
+                    space,
+                    first_run_index as usize..=last_run_index as usize,
+                ),
+            )
+        })
     }
 
     // Rasters of an animated space are composited through its anchor's transform (and inside any static ancestor
@@ -271,8 +311,7 @@ impl ListBeingPlaced<'_> {
         space: RasterSpaceIndex,
         run_indices_of_space: &[usize],
     ) -> Result<IntRect, WhyAnimationHasNoLayer> {
-        let (tree, list, tables, geometries) = (self.tree, self.list, &self.tables, self.geometries);
-        let filters_and_clips = &self.filters_and_clips;
+        let (list, tables) = (self.list, &self.tables);
         let raster_space = tables.spaces()[space.0];
         let RasterSpaceAnchorKind::AnimatedTransform { raster_scale } = raster_space.anchor_kind else {
             unreachable!("only spaces whose anchor the compositor animates are swept");
@@ -282,17 +321,17 @@ impl ListBeingPlaced<'_> {
             return Err(why_no_layer);
         }
 
-        let geometry = &geometries[space.0];
-        // Content that moves within the space, as a sample of an animation inside it moves it or spreads it, reaches
-        // wherever its clips fixed in the space let it.
         let content_reach_in_space = run_indices_of_space.iter().fold(Reach::Nothing, |reach, &run_index| {
             let run = list.run(run_index);
             if run.ink_bounds.is_empty() {
                 return reach;
             }
-            let drawn_within =
-                (!self.context_moves_within_space(run.context, space)).then(|| run.ink_bounds.to_float());
-            reach.united(geometry.reach_of_content(filters_and_clips, drawn_within, run.context))
+            reach.united(self.reach_of_content_in_space(
+                space,
+                run.ink_bounds.to_float(),
+                run.context,
+                self.context_moves_within_space(run.context, space),
+            ))
         });
         let content_rect_in_anchor_space = match content_reach_in_space {
             Reach::Nothing => return Ok(IntRect::default()),
@@ -306,35 +345,16 @@ impl ListBeingPlaced<'_> {
         };
 
         let parent_space = raster_space.parent_index;
-        let parent_geometry = &geometries[parent_space.0];
-        let parent_of_anchor = tree.spatial_nodes[raster_space.anchor.0 as usize].parent;
         let reach_within_clips_fixed_in_parent_space =
-            run_indices_of_space.iter().fold(Reach::Nothing, |reach, &run_index| {
-                reach.united(parent_geometry.reach_of_content(filters_and_clips, None, list.run(run_index).context))
-            });
-        let swept_bounds_in_parent_space = (!tables.spatial_moves_within_space(parent_of_anchor, parent_space))
-            .then(|| {
-                crate::display_list::animated_transform_spaces::swept_bounds_in_parent(
-                    tree,
-                    raster_space.anchor,
-                    content_rect_in_anchor_space,
-                )
-            })
-            .flatten()
-            .map(|bounds| parent_geometry.raster.world.map_rect_to_root(parent_of_anchor, bounds))
-            .filter(|bounds| is_finite_rect(*bounds));
-        let swept_reach = match swept_bounds_in_parent_space {
-            Some(bounds) => {
-                let margin = crate::display_list::placement::ANTIALIASING_MARGIN_IN_DEVICE_PIXELS;
-                let swept_rect =
-                    enclosing_int_rect_within_extent_limit(bounds).inflated_edges(margin, margin, margin, margin);
-                reach_within_clips_fixed_in_parent_space.limited_to(swept_rect)
-            }
-            None => reach_within_clips_fixed_in_parent_space,
-        };
+            self.reach_of_runs_within_clips_fixed_in_space(parent_space, run_indices_of_space.iter().copied());
+        let swept_reach =
+            match self.swept_reach_in_space(parent_space, raster_space.anchor, content_rect_in_anchor_space) {
+                Some(swept_rect) => reach_within_clips_fixed_in_parent_space.limited_to(swept_rect),
+                None => reach_within_clips_fixed_in_parent_space,
+            };
         if swept_reach == Reach::Anywhere {
             return Err(WhyAnimationHasNoLayer::NothingBoundsWhereItMoves);
         }
-        Ok(parent_geometry.part_of_extent_reached_by(swept_reach))
+        Ok(self.geometries[parent_space.0].part_of_extent_reached_by(swept_reach))
     }
 }

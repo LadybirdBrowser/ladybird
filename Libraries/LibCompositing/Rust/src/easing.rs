@@ -148,6 +148,48 @@ impl Easing {
         }
     }
 
+    /// The lowest and the highest output the function gives for an input progress from `lowest_input` to
+    /// `highest_input`, with the before flag set or not.
+    pub fn output_range_over(&self, lowest_input: f64, highest_input: f64) -> (f64, f64) {
+        let mut lowest_output = f64::INFINITY;
+        let mut highest_output = f64::NEG_INFINITY;
+        let mut widen_to = |output: f64| {
+            lowest_output = lowest_output.min(output);
+            highest_output = highest_output.max(output);
+        };
+        for input in [lowest_input, highest_input] {
+            widen_to(self.evaluate_at(input, false));
+            widen_to(self.evaluate_at(input, true));
+        }
+        match self {
+            // Between two inputs the output follows straight lines from one control point to the next.
+            Self::Linear(points) => {
+                for point in points {
+                    if (lowest_input..=highest_input).contains(&point.input) {
+                        widen_to(point.output);
+                    }
+                }
+            }
+            // Between the inputs 0 and 1 the output follows the curve, which turns where its derivative is zero, and
+            // outside them a straight line.
+            &Self::CubicBezier { y1, y2, .. } => {
+                for input_at_end_of_curve in [0.0, 1.0] {
+                    if (lowest_input..=highest_input).contains(&input_at_end_of_curve) {
+                        widen_to(input_at_end_of_curve);
+                    }
+                }
+                if lowest_input < 1.0 && highest_input > 0.0 {
+                    for parameter in parameters_where_cubic_bezier_turns(y1, y2) {
+                        widen_to(cubic_bezier_at(y1, y2, parameter));
+                    }
+                }
+            }
+            // The output never decreases as the input increases.
+            Self::Steps { .. } => {}
+        }
+        (lowest_output, highest_output)
+    }
+
     /// Whether the function can be evaluated: a linear function needs two or more finite points
     /// with non-decreasing inputs, a cubic bezier its x control points within [0, 1], and steps a
     /// positive interval count with a known position.
@@ -242,11 +284,37 @@ pub fn evaluate_linear_easing(points: &[FfiLinearEasingPoint], input_progress: f
     a.output + factor * (b.output - a.output)
 }
 
+// The a, b and c of a·t³ + b·t² + c·t, which is a coordinate of the curve at the parameter t.
+fn cubic_bezier_coefficients(first: f64, second: f64) -> (f64, f64, f64) {
+    (
+        1.0 - 3.0 * second + 3.0 * first,
+        3.0 * second - 6.0 * first,
+        3.0 * first,
+    )
+}
+
 fn cubic_bezier_at(first: f64, second: f64, parameter: f64) -> f64 {
-    let a = 1.0 - 3.0 * second + 3.0 * first;
-    let b = 3.0 * second - 6.0 * first;
-    let c = 3.0 * first;
+    let (a, b, c) = cubic_bezier_coefficients(first, second);
     (a * parameter * parameter * parameter) + (b * parameter * parameter) + (c * parameter)
+}
+
+/// The curve parameters strictly between 0 and 1 where `cubic_bezier_at(first, second, parameter)` stops rising or
+/// falling.
+fn parameters_where_cubic_bezier_turns(first: f64, second: f64) -> impl Iterator<Item = f64> {
+    let (a, b, c) = cubic_bezier_coefficients(first, second);
+    // The derivative is 3a·t² + 2b·t + c.
+    let roots = if a.abs() < 1e-12 {
+        [-c / (2.0 * b), f64::NAN]
+    } else {
+        let discriminant_root = (b * b - 3.0 * a * c).sqrt();
+        [
+            (-b + discriminant_root) / (3.0 * a),
+            (-b - discriminant_root) / (3.0 * a),
+        ]
+    };
+    roots
+        .into_iter()
+        .filter(|parameter| *parameter > 0.0 && *parameter < 1.0)
 }
 
 pub fn evaluate_cubic_bezier_easing(x1: f64, y1: f64, x2: f64, y2: f64, input_progress: f64) -> f64 {
@@ -292,9 +360,7 @@ pub fn evaluate_cubic_bezier_easing(x1: f64, y1: f64, x2: f64, y2: f64, input_pr
     // The evaluation of this curve is covered in many sources such as [FUND-COMP-GRAPHICS].
     // NB: Use Newton-Raphson iteration to solve x(t) = inputProgress, then fall back to bisection.
     let derivative = |parameter: f64| {
-        let a = 1.0 - 3.0 * x2 + 3.0 * x1;
-        let b = 3.0 * x2 - 6.0 * x1;
-        let c = 3.0 * x1;
+        let (a, b, c) = cubic_bezier_coefficients(x1, x2);
         3.0 * a * parameter * parameter + 2.0 * b * parameter + c
     };
     let epsilon = 1e-7;
@@ -419,6 +485,42 @@ mod tests {
         assert_eq!(evaluate_steps_easing(4, 1, 0.5, false), 0.5);
         assert_eq!(evaluate_steps_easing(4, 1, 0.5, true), 0.25);
         assert_eq!(evaluate_steps_easing(4, STEP_POSITION_JUMP_START, 0.0, false), 0.25);
+    }
+
+    #[test]
+    fn the_output_range_of_a_cubic_bezier_holds_where_the_curve_turns() {
+        let overshooting = cubic_bezier(0.3, 1.6, 0.6, 1.0);
+        let (lowest, highest) = overshooting.output_range_over(0.0, 1.0);
+        assert_eq!(lowest, 0.0);
+        assert!((highest - 1.110_204).abs() < 1e-6, "{highest}");
+        for hundredth in 0..=100 {
+            let output = overshooting.evaluate_at(f64::from(hundredth) / 100.0, false);
+            assert!((lowest..=highest).contains(&output), "{output}");
+        }
+
+        let dipping_below_its_start = cubic_bezier(0.5, -1.0, 0.5, 1.0);
+        let (lowest, highest) = dipping_below_its_start.output_range_over(0.0, 1.0);
+        assert!(lowest < -0.2, "{lowest}");
+        assert_eq!(highest, 1.0);
+
+        assert_eq!(
+            cubic_bezier(0.42, 0.0, 0.58, 1.0).output_range_over(0.0, 1.0),
+            (0.0, 1.0)
+        );
+    }
+
+    #[test]
+    fn the_output_range_past_the_ends_of_an_easing_follows_how_it_goes_on() {
+        // Past its ends a cubic bezier goes on along a straight line, here at twice the pace of the input.
+        assert_eq!(
+            cubic_bezier(0.5, 1.0, 1.0, 1.0).output_range_over(-0.5, 0.0),
+            (-1.0, 0.0)
+        );
+        let rising_then_falling = Easing::Linear(linear_points(&[(0.0, 0.0), (0.5, 2.0), (1.0, 1.0)]));
+        assert_eq!(rising_then_falling.output_range_over(0.0, 1.0), (0.0, 2.0));
+        assert_eq!(rising_then_falling.output_range_over(0.75, 1.5), (0.0, 1.5));
+        assert_eq!(steps(4, 1).output_range_over(0.0, 1.0), (0.0, 1.0));
+        assert_eq!(steps(4, 1).output_range_over(0.0, 1.5), (0.0, 1.5));
     }
 
     #[test]

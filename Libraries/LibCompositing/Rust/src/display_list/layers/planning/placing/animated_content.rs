@@ -314,7 +314,11 @@ impl ListBeingPlaced<'_> {
             {
                 drawn_within = part_left_by_clips;
             }
-            reach = reach.united(geometry.reach_of_content(&self.filters_and_clips, Some(drawn_within), context));
+            reach = reach.united(
+                geometry
+                    .raster
+                    .reach_of_content(&self.filters_and_clips, drawn_within, context),
+            );
         });
         geometry.part_of_extent_reached_by(reach).intersected(reach_of_run)
     }

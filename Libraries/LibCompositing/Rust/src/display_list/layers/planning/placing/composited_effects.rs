@@ -235,7 +235,8 @@ impl ListBeingPlaced<'_> {
         backdrop_reader: BackdropReader,
     ) -> (Reach<IntRect>, bool) {
         let tree = self.tree;
-        let run_group = &runs.groups[self.run_group_of_effect(effect).0];
+        let run_group_index = self.run_group_of_effect(effect);
+        let run_group = &runs.groups[run_group_index.0];
         let geometry = &self.geometries[run_group.raster_space_index.0];
         let reach_of_reading_effect = self.reach_of_effect(runs, effect);
         match backdrop_reader.effect_with_backdrop_filter {
@@ -261,7 +262,10 @@ impl ListBeingPlaced<'_> {
                         &geometry.raster.world.draw_matrix(effect_node.spatial),
                     )
                     .map_or(Reach::Anywhere, |read_reach_in_device_pixels| {
-                        Reach::Within(run_group.reach.inflated_edges(
+                        // The backdrop filter can draw past what the runs of the group draw.
+                        let reach_of_run_group_wherever_it_moves =
+                            self.reach_of_run_group_within_clips_fixed_in_its_space(runs, run_group_index);
+                        Reach::Within(reach_of_run_group_wherever_it_moves.inflated_edges(
                             read_reach_in_device_pixels,
                             read_reach_in_device_pixels,
                             read_reach_in_device_pixels,
