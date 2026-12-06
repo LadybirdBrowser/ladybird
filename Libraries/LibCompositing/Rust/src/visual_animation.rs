@@ -103,6 +103,11 @@ impl VisualAnimationTransformOperation {
         }
     }
 
+    /// The values, with zeros for those the operation does not take.
+    pub(crate) fn values_padded_with_zeros(&self) -> [f32; MAXIMUM_TRANSFORM_OPERATION_VALUE_COUNT] {
+        self.values
+    }
+
     /// The operation between this one and `other`, which has the same kind and value count.
     fn interpolated_with(&self, other: &Self, progress: f64) -> Self {
         let mut interpolated = *self;
@@ -114,7 +119,7 @@ impl VisualAnimationTransformOperation {
     }
 }
 
-fn interpolate_f32(from: f32, to: f32, progress: f64) -> f32 {
+pub(crate) fn interpolate_f32(from: f32, to: f32, progress: f64) -> f32 {
     (f64::from(from) + (f64::from(to) - f64::from(from)) * progress) as f32
 }
 

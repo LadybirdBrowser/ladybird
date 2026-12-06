@@ -383,26 +383,91 @@ fn a_fixed_slide_under_a_clip_of_the_scrolled_document_stays_in_the_tiles_of_the
     );
 }
 
-#[test]
-fn a_skew_or_an_overshooting_slide_stays_in_the_tiles_around_it() {
-    use crate::host::FfiVisualAnimationTransformOperationKind as Kind;
-    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
-    let skewed = transformed_context(&mut tree, viewport, FloatRect::new(0.0, 0.0, 50.0, 50.0));
-    let overshooting = transformed_context(&mut tree, viewport, FloatRect::new(0.0, 100.0, 50.0, 50.0));
-    let mut overshooting_slide = sliding(overshooting.spatial);
-    overshooting_slide.keyframes[0].easing = crate::easing::Easing::CubicBezier {
+fn overshooting(mut animation: crate::visual_animation::VisualAnimation) -> crate::visual_animation::VisualAnimation {
+    animation.keyframes[0].easing = crate::easing::Easing::CubicBezier {
         x1: 0.3,
         y1: 1.6,
         x2: 0.6,
         y2: 1.0,
     };
+    animation
+}
+
+// Where the node of `context` puts content within `content_rect` at each of many samples of the animations of the tree.
+fn where_samples_of_animations_put_content(
+    tree: &VisualContextTree,
+    context: ContextRef,
+    content_rect: IntRect,
+) -> Vec<FloatRect> {
+    (0..=100)
+        .map(|hundredth_of_duration| {
+            let sampled = tree.with_visual_animation_samples(hundredth_of_duration * 10_000_000);
+            let SpatialData::Transform(transform) = &sampled.spatial_nodes[context.spatial.0 as usize].data else {
+                unreachable!("the context is that of a transform");
+            };
+            transform
+                .matrix_including_origin()
+                .extract_2d_affine()
+                .map_rect(content_rect.to_float())
+        })
+        .collect()
+}
+
+#[test]
+fn a_skew_or_an_overshooting_slide_gets_a_layer_reaching_wherever_it_takes_its_content() {
+    use crate::host::FfiVisualAnimationTransformOperationKind as Kind;
+    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let skewed_box = IntRect::new(100, 0, 50, 50);
+    let sliding_box = IntRect::new(0, 100, 50, 50);
+    let skewed = transformed_context(&mut tree, viewport, skewed_box.to_float());
+    let slid_past_its_end = transformed_context(&mut tree, viewport, sliding_box.to_float());
     tree.set_visual_animations(vec![
-        transform_animation_of(skewed.spatial, Kind::SkewX, 0.0, 0.3),
-        overshooting_slide,
+        transform_animation_of(skewed.spatial, Kind::SkewX, -0.3, 0.3),
+        overshooting(sliding(slid_past_its_end.spatial)),
     ]);
+    let list = ListOfOneChunk::default()
+        .with(fill(skewed_box, GREEN), skewed)
+        .with(fill(sliding_box, GREEN), slid_past_its_end);
+    let planned = layers_planned_alike_for_every_sample(&list, &tree);
+    assert_eq!(
+        kinds_of_layers_from_base_up_that_may_hold_content(&planned.stack),
+        [
+            "base viewport band 0",
+            "painted animated@s1 in viewport band 0",
+            "painted animated@s2 in viewport band 0"
+        ]
+    );
+    assert!(planned.placement.animations_without_layers.is_empty());
+    let swept_reaches = &planned.stack.swept_reach_in_parent_space_by_space_index;
+    // The skew leans the box by the tangent of its angle times half its height to either side, and the easing takes
+    // the slide a ninth of its length past its end.
+    assert_eq!(swept_reaches[1], Some(IntRect::new(84, 0, 82, 57)));
+    assert_eq!(swept_reaches[2], Some(IntRect::new(0, 94, 390, 62)));
+    for (context, content_rect, swept_reach) in [
+        (skewed, skewed_box, swept_reaches[1]),
+        (slid_past_its_end, sliding_box, swept_reaches[2]),
+    ] {
+        let within_antialiasing_margin_of_viewport = VIEWPORT.inflated_edges(3, 3, 3, 3).to_float();
+        for shown_at in where_samples_of_animations_put_content(&tree, context, content_rect) {
+            assert!(
+                swept_reach
+                    .unwrap()
+                    .to_float()
+                    .contains_rect(shown_at.intersected(within_antialiasing_margin_of_viewport)),
+                "{shown_at:?} is outside {swept_reach:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_skew_through_a_right_angle_stays_in_the_tiles_around_it() {
+    use crate::host::FfiVisualAnimationTransformOperationKind as Kind;
+    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let skewed = transformed_context(&mut tree, viewport, FloatRect::new(0.0, 0.0, 50.0, 50.0));
+    tree.set_visual_animations(vec![transform_animation_of(skewed.spatial, Kind::SkewX, 0.0, 2.0)]);
     let planned = ListOfOneChunk::default()
         .with(fill(IntRect::new(0, 0, 50, 50), GREEN), skewed)
-        .with(fill(IntRect::new(0, 100, 50, 50), GREEN), overshooting)
         .planned(&tree, &[]);
     assert_eq!(
         kinds_of_layers_from_base_up_that_may_hold_content(&planned.stack),
@@ -410,16 +475,69 @@ fn a_skew_or_an_overshooting_slide_stays_in_the_tiles_around_it() {
     );
     assert_eq!(
         planned.placement.animations_without_layers,
-        [
-            (
-                AnimatedNode::Transform(skewed.spatial),
-                WhyAnimationHasNoLayer::NothingBoundsWhereItMoves
-            ),
-            (
-                AnimatedNode::Transform(overshooting.spatial),
-                WhyAnimationHasNoLayer::NothingBoundsWhereItMoves
-            )
-        ]
+        [(
+            AnimatedNode::Transform(skewed.spatial),
+            WhyAnimationHasNoLayer::NothingBoundsWhereItMoves
+        )]
+    );
+}
+
+#[test]
+fn two_animations_of_one_transform_reach_wherever_either_takes_its_content() {
+    use crate::host::FfiVisualAnimationTransformOperationKind as Kind;
+    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let moving = transformed_context(&mut tree, viewport, ELEMENT.to_float());
+    tree.set_visual_animations(vec![
+        transform_animation_of(moving.spatial, Kind::TranslateX, 0.0, 300.0),
+        transform_animation_of(moving.spatial, Kind::TranslateY, 0.0, 200.0),
+    ]);
+    let list = ListOfOneChunk::default().with(fill(ELEMENT, GREEN), moving);
+    let planned = layers_planned_alike_for_every_sample(&list, &tree);
+    assert!(planned.placement.animations_without_layers.is_empty());
+    assert_eq!(
+        planned.stack.swept_reach_in_parent_space_by_space_index[1],
+        Some(IntRect::new(44, 44, 352, 252))
+    );
+}
+
+#[test]
+fn a_spinner_inside_a_slide_leaves_the_slide_its_layer() {
+    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let slide = transformed_context(&mut tree, viewport, FloatRect::new(0.0, 0.0, 200.0, 200.0));
+    let spinner = transformed_context(&mut tree, slide, ELEMENT.to_float());
+    tree.set_visual_animations(vec![sliding(slide.spatial), spinning(spinner.spatial)]);
+    let list = ListOfOneChunk::default()
+        .with(fill(VIEWPORT, GREEN), viewport)
+        .with(fill(IntRect::new(0, 0, 200, 200), GREEN), slide)
+        .with(fill(ELEMENT, GREEN), spinner);
+    let planned = layers_planned_alike_for_every_sample(&list, &tree);
+    assert_eq!(
+        kinds_of_layers_from_base_up_that_may_hold_content(&planned.stack),
+        ["base viewport band 0", "painted animated@s1 in viewport band 0"]
+    );
+    assert!(planned.placement.animations_without_layers.is_empty());
+    assert_eq!(
+        planned.stack.swept_reach_in_parent_space_by_space_index[1],
+        Some(IntRect::new(0, 0, 506, 206))
+    );
+}
+
+#[test]
+fn a_spinner_whose_corners_pass_the_edge_of_the_slide_it_is_in_widens_the_reach_of_the_slide() {
+    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let slide = transformed_context(&mut tree, viewport, FloatRect::new(0.0, 100.0, 100.0, 100.0));
+    let box_at_bottom_edge_of_slide = IntRect::new(30, 160, 40, 40);
+    let spinner = transformed_context(&mut tree, slide, box_at_bottom_edge_of_slide.to_float());
+    tree.set_visual_animations(vec![sliding(slide.spatial), spinning(spinner.spatial)]);
+    let list = ListOfOneChunk::default()
+        .with(fill(IntRect::new(0, 100, 100, 100), GREEN), slide)
+        .with(fill(box_at_bottom_edge_of_slide, GREEN), spinner);
+    let planned = layers_planned_alike_for_every_sample(&list, &tree);
+    assert!(planned.placement.animations_without_layers.is_empty());
+    // A corner of the spinning box comes as far below the middle of the box as half of its diagonal.
+    assert_eq!(
+        planned.stack.swept_reach_in_parent_space_by_space_index[1],
+        Some(IntRect::new(0, 94, 406, 121))
     );
 }
 
@@ -1794,6 +1912,47 @@ fn a_slide_farther_than_extents_reach_reaches_the_whole_viewport() {
     );
 }
 
+#[test]
+fn a_slide_from_very_far_away_reaches_where_it_ends() {
+    use crate::easing::FfiLinearEasingPoint;
+    use crate::host::FfiVisualAnimationTransformOperationKind as Kind;
+    let slide_whose_keyframes_start_very_far_away = |node| transform_animation_of(node, Kind::TranslateX, -1.0e10, 0.0);
+    let slide_whose_easing_starts_very_far_away = |node| {
+        let mut animation = transform_animation_of(node, Kind::TranslateX, -20.0, 0.0);
+        animation.keyframes[0].easing = crate::easing::Easing::Linear(
+            [(0.0, -500_000_000.0), (0.5, 1.0), (1.0, 1.0)]
+                .map(|(input, output)| FfiLinearEasingPoint { input, output })
+                .to_vec(),
+        );
+        animation
+    };
+    let slides: [&dyn Fn(SpatialNodeIndex) -> crate::visual_animation::VisualAnimation; 2] = [
+        &slide_whose_keyframes_start_very_far_away,
+        &slide_whose_easing_starts_very_far_away,
+    ];
+    for slide_of in slides {
+        let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+        let track = clipped_context(
+            &mut tree,
+            viewport,
+            IntRect::new(100, 0, 200, 50),
+            libgfx_rust::CornerRadii::uniform(0),
+        );
+        let slider = transformed_context(&mut tree, track, FloatRect::new(100.0, 0.0, 50.0, 50.0));
+        tree.set_visual_animations(vec![slide_of(slider.spatial)]);
+        let stack = ListOfOneChunk::default()
+            .with(fill(IntRect::new(100, 0, 50, 50), GREEN), slider)
+            .with(fill(IntRect::new(0, 50, 100, 100), GREEN), viewport)
+            .stack(&tree, &[]);
+        assert_eq!(space_names(&stack), ["viewport", "animated@s1 in viewport"]);
+        // From the left edge of the clip to where the slide ends, with what antialiasing draws around both.
+        assert_eq!(
+            stack.swept_reach_in_parent_space_by_space_index[1],
+            Some(IntRect::new(97, 0, 59, 53))
+        );
+    }
+}
+
 #[cfg(debug_assertions)]
 #[test]
 #[should_panic(expected = "the compositor refuses a plan of layers the planner made")]
@@ -1945,7 +2104,7 @@ fn a_translation_with_a_space_reaches_wherever_it_takes_its_content() {
 }
 
 #[test]
-fn a_rotation_refused_a_space_reaches_wherever_its_clips_let_it_show() {
+fn a_rotation_refused_a_space_reaches_wherever_it_takes_its_content() {
     let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
     let blending_with_what_is_below =
         tree.append_effect_node_under(viewport, effects(1.0, CompositingAndBlendingOperator::Overlay));
@@ -1965,9 +2124,10 @@ fn a_rotation_refused_a_space_reaches_wherever_its_clips_let_it_show() {
             WhyAnimationHasNoLayer::ItHoldsAnEffectThatReadsWhatIsBelowIt
         )]
     );
+    // The corners of the box go around its middle.
     assert_eq!(
         planned.stack.reach_of_animated_content,
-        Some(vec![reach_in_viewport(0, VIEWPORT)])
+        Some(vec![reach_in_viewport(0, IntRect::new(38, 38, 64, 64))])
     );
 }
 

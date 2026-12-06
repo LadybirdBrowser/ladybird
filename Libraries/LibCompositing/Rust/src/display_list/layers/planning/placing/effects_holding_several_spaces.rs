@@ -143,13 +143,11 @@ impl ListBeingPlaced<'_> {
                     let reach_in_space_of_node = if space_of_run(run_index) == space_of_node {
                         reach_of_run
                     } else {
-                        let geometry = &self.geometries[space_of_node.0];
-                        let drawn_within = (!self.context_moves_within_space(run.context, space_of_node))
-                            .then(|| run.ink_bounds.to_float());
-                        geometry.part_of_extent_reached_by(geometry.reach_of_content(
-                            &self.filters_and_clips,
-                            drawn_within,
+                        self.geometries[space_of_node.0].part_of_extent_reached_by(self.reach_of_content_in_space(
+                            space_of_node,
+                            run.ink_bounds.to_float(),
                             run.context,
+                            self.context_moves_within_space(run.context, space_of_node),
                         ))
                     };
                     let reach = &mut reach_by_effect_index[effect.0 as usize];

@@ -8,12 +8,15 @@
 //! content is rastered at, and where that content can show around the node wherever the animation takes it.
 
 use crate::display_list::commands::{EffectNodeIndex, SpatialNodeIndex, VISUAL_VIEWPORT_NODE_INDEX};
-use crate::display_list::placement::ValuesFoldedDownSpatialChains;
-use crate::easing::Easing;
+use crate::display_list::placement::{EXTENT_LIMIT_IN_DEVICE_PIXELS, ValuesFoldedDownSpatialChains};
 use crate::host::{FfiVisualAnimationTargetKind, FfiVisualAnimationTransformOperationKind};
-use crate::visual_animation::{VisualAnimation, VisualAnimationTransformOperation, VisualAnimationValue};
-use crate::visual_context::{EffectNodeData, SpatialData, VisualContextTree};
-use libgfx_rust::{FloatMatrix4x4, FloatRect};
+use crate::visual_animation::{
+    MAXIMUM_TRANSFORM_OPERATION_VALUE_COUNT, VisualAnimation, VisualAnimationTransformOperation, VisualAnimationValue,
+    interpolate_f32,
+};
+use crate::visual_context::{EffectNodeData, SpatialData, TransformData, VisualContextTree};
+use libgfx_rust::{FloatMatrix4x4, FloatRect, IntRect};
+use std::collections::HashMap;
 
 pub const MAXIMUM_ANIMATED_TRANSFORM_SPACE_COUNT: usize = 32;
 const LARGEST_RASTER_SCALE_PAST_PARENT_SCALE: f32 = 4.0;
@@ -67,18 +70,24 @@ fn transform_keyframe_matrices(animation: &VisualAnimation) -> impl Iterator<Ite
 /// plane at every keyframe, and a rotation out of the plane has to keep its angle, as one between two angles that stay
 /// in the plane can leave it.
 pub fn transform_animation_stays_in_plane(animation: &VisualAnimation) -> bool {
-    use FfiVisualAnimationTransformOperationKind as Kind;
-    let Some(operations_of_keyframes) = animation
+    transform_operations_of_keyframes(animation)
+        .is_some_and(|operations_of_keyframes| transform_operations_stay_in_plane(&operations_of_keyframes))
+}
+
+// None for an animation with a keyframe that holds no transform.
+fn transform_operations_of_keyframes(animation: &VisualAnimation) -> Option<Vec<&[VisualAnimationTransformOperation]>> {
+    animation
         .keyframes
         .iter()
         .map(|keyframe| match &keyframe.value {
             VisualAnimationValue::Transform(operations) => Some(operations.as_slice()),
             _ => None,
         })
-        .collect::<Option<Vec<_>>>()
-    else {
-        return false;
-    };
+        .collect()
+}
+
+fn transform_operations_stay_in_plane(operations_of_keyframes: &[&[VisualAnimationTransformOperation]]) -> bool {
+    use FfiVisualAnimationTransformOperationKind as Kind;
     let each_operation_stays_in_plane = operations_of_keyframes
         .iter()
         .flat_map(|operations| operations.iter())
@@ -275,175 +284,267 @@ pub fn effect_reads_below_it(tree: &VisualContextTree, effect: EffectNodeIndex) 
     effect_reads_what_is_below_it(&tree.effect_nodes[effect.0 as usize].data)
 }
 
-pub(crate) fn easing_stays_within_unit_interval(easing: &Easing) -> bool {
-    match easing {
-        Easing::Linear(points) => points.iter().all(|point| (0.0..=1.0).contains(&point.output)),
-        Easing::CubicBezier { y1, y2, .. } => (0.0..=1.0).contains(y1) && (0.0..=1.0).contains(y2),
-        Easing::Steps { .. } => true,
-    }
-}
-
 #[derive(Clone, Copy)]
 struct ValueRange {
-    lowest: f32,
-    highest: f32,
+    lowest: f64,
+    highest: f64,
 }
 
 impl ValueRange {
     fn of(value: f32) -> Self {
         Self {
-            lowest: value,
-            highest: value,
+            lowest: f64::from(value),
+            highest: f64::from(value),
         }
     }
 
     fn widened_to(self, value: f32) -> Self {
+        self.united(Self::of(value))
+    }
+
+    fn united(self, other: Self) -> Self {
         Self {
-            lowest: self.lowest.min(value),
-            highest: self.highest.max(value),
+            lowest: self.lowest.min(other.lowest),
+            highest: self.highest.max(other.highest),
         }
     }
 
-    fn times(self, lowest_factor: f32, highest_factor: f32) -> Self {
+    fn plus(self, other: Self) -> Self {
+        Self {
+            lowest: self.lowest + other.lowest,
+            highest: self.highest + other.highest,
+        }
+    }
+
+    fn times(self, other: Self) -> Self {
         let products = [
-            self.lowest * lowest_factor,
-            self.lowest * highest_factor,
-            self.highest * lowest_factor,
-            self.highest * highest_factor,
+            self.lowest * other.lowest,
+            self.lowest * other.highest,
+            self.highest * other.lowest,
+            self.highest * other.highest,
         ];
         Self {
-            lowest: products.iter().copied().fold(f32::INFINITY, f32::min),
-            highest: products.iter().copied().fold(f32::NEG_INFINITY, f32::max),
+            lowest: products.iter().copied().fold(f64::INFINITY, f64::min),
+            highest: products.iter().copied().fold(f64::NEG_INFINITY, f64::max),
         }
+    }
+
+    /// The tangents of the angles of the range, or none where the tangent has no bound over it.
+    fn tangents(self) -> Option<Self> {
+        let half_turns_before = |angle: f64| ((angle - std::f64::consts::FRAC_PI_2) / std::f64::consts::PI).floor();
+        if half_turns_before(self.lowest) != half_turns_before(self.highest) {
+            return None;
+        }
+        let tangents = Self {
+            lowest: ak::math::tan(self.lowest),
+            highest: ak::math::tan(self.highest),
+        };
+        (tangents.lowest <= tangents.highest).then_some(tangents)
     }
 }
 
-/// What a 2D operation can do to points, over the values its keyframes give it.
+/// What a 2D operation can do to points, over the values the samples of its animation give it.
 #[derive(Clone, Copy)]
 enum SweptOperation {
-    Translate { x: ValueRange, y: ValueRange },
-    Scale { x: ValueRange, y: ValueRange },
+    Translate {
+        x: ValueRange,
+        y: ValueRange,
+    },
+    Scale {
+        x: ValueRange,
+        y: ValueRange,
+    },
     Rotate,
+    Skew {
+        tangent_of_x_angle: ValueRange,
+        tangent_of_y_angle: ValueRange,
+    },
+    KeepsPointsInPlace,
 }
 
-fn x_and_y_of_operation(operation: &VisualAnimationTransformOperation) -> Option<(f32, f32)> {
-    use FfiVisualAnimationTransformOperationKind as Kind;
-    let values = operation.values();
-    let first = values.first().copied().unwrap_or(0.0);
-    let second = values.get(1).copied();
-    Some(match operation.kind {
-        Kind::Translate => (first, second.unwrap_or(0.0)),
-        Kind::TranslateX => (first, 0.0),
-        Kind::TranslateY => (0.0, first),
-        Kind::Scale => (first, second.unwrap_or(first)),
-        Kind::ScaleX => (first, 1.0),
-        Kind::ScaleY => (1.0, first),
-        Kind::Rotate | Kind::RotateZ => (0.0, 0.0),
-        _ => return None,
-    })
-}
+type ValueRangesOfOperation = [ValueRange; MAXIMUM_TRANSFORM_OPERATION_VALUE_COUNT];
 
-fn swept_operations_of(animation: &VisualAnimation) -> Option<Vec<SweptOperation>> {
-    use FfiVisualAnimationTransformOperationKind as Kind;
-    if !easing_stays_within_unit_interval(&animation.easing)
-        || !animation
-            .keyframes
-            .iter()
-            .all(|keyframe| easing_stays_within_unit_interval(&keyframe.easing))
+// The lowest and highest value each value of each operation takes at a sample. A sample takes the keyframes around the
+// progress the easing of the animation gives, where progress before the first keyframe goes on from the first two and
+// progress past the last one from the last two, and takes each value as far from the first of the two towards the
+// second as the easing of the first says, which can be before the first or past the second.
+fn value_ranges_of_operations(
+    animation: &VisualAnimation,
+    operations_of_keyframes: &[&[VisualAnimationTransformOperation]],
+) -> Option<Vec<ValueRangesOfOperation>> {
+    let operation_count = operations_of_keyframes.first()?.len();
+    if operations_of_keyframes
+        .iter()
+        .any(|operations| operations.len() != operation_count)
     {
         return None;
     }
-    let mut swept_operations: Option<Vec<SweptOperation>> = None;
-    for keyframe in &animation.keyframes {
-        let VisualAnimationValue::Transform(operations) = &keyframe.value else {
-            return None;
+    let mut value_ranges: Vec<ValueRangesOfOperation> = operations_of_keyframes[0]
+        .iter()
+        .map(|operation| operation.values_padded_with_zeros().map(ValueRange::of))
+        .collect();
+    let (lowest_progress, highest_progress) = animation.easing.output_range_over(0.0, 1.0);
+    let last_interval = animation.keyframes.len().checked_sub(2)?;
+    for (interval, keyframes) in animation.keyframes.windows(2).enumerate() {
+        let (from, to) = (&keyframes[0], &keyframes[1]);
+        let interval_width = to.offset - from.offset;
+        let lowest_progress_in_interval = if interval == 0 {
+            ((lowest_progress - from.offset) / interval_width).min(0.0)
+        } else {
+            0.0
         };
-        let operations_of_keyframe = operations
-            .iter()
-            .map(|operation| {
-                let (x, y) = x_and_y_of_operation(operation)?;
-                Some(match operation.kind {
-                    Kind::Translate | Kind::TranslateX | Kind::TranslateY => SweptOperation::Translate {
-                        x: ValueRange::of(x),
-                        y: ValueRange::of(y),
-                    },
-                    Kind::Scale | Kind::ScaleX | Kind::ScaleY => SweptOperation::Scale {
-                        x: ValueRange::of(x),
-                        y: ValueRange::of(y),
-                    },
-                    _ => SweptOperation::Rotate,
-                })
-            })
-            .collect::<Option<Vec<_>>>()?;
-        swept_operations = Some(match swept_operations {
-            None => operations_of_keyframe,
-            Some(swept_so_far) => {
-                if swept_so_far.len() != operations_of_keyframe.len() {
-                    return None;
-                }
-                swept_so_far
-                    .into_iter()
-                    .zip(operations_of_keyframe)
-                    .map(|pair| match pair {
-                        (
-                            SweptOperation::Translate { x, y },
-                            SweptOperation::Translate {
-                                x: keyframe_x,
-                                y: keyframe_y,
-                            },
-                        ) => Some(SweptOperation::Translate {
-                            x: x.widened_to(keyframe_x.lowest),
-                            y: y.widened_to(keyframe_y.lowest),
-                        }),
-                        (
-                            SweptOperation::Scale { x, y },
-                            SweptOperation::Scale {
-                                x: keyframe_x,
-                                y: keyframe_y,
-                            },
-                        ) => Some(SweptOperation::Scale {
-                            x: x.widened_to(keyframe_x.lowest),
-                            y: y.widened_to(keyframe_y.lowest),
-                        }),
-                        (SweptOperation::Rotate, SweptOperation::Rotate) => Some(SweptOperation::Rotate),
-                        _ => None,
-                    })
-                    .collect::<Option<Vec<_>>>()?
+        let highest_progress_in_interval = if interval == last_interval {
+            ((highest_progress - from.offset) / interval_width).max(1.0)
+        } else {
+            1.0
+        };
+        let (lowest_eased_progress, highest_eased_progress) = from
+            .easing
+            .output_range_over(lowest_progress_in_interval, highest_progress_in_interval);
+        if !lowest_eased_progress.is_finite() || !highest_eased_progress.is_finite() {
+            return None;
+        }
+        for (value_ranges_of_operation, (from, to)) in value_ranges.iter_mut().zip(
+            operations_of_keyframes[interval]
+                .iter()
+                .zip(operations_of_keyframes[interval + 1]),
+        ) {
+            if from.kind != to.kind {
+                return None;
             }
-        });
+            for ((value_range, from), to) in value_ranges_of_operation
+                .iter_mut()
+                .zip(from.values_padded_with_zeros())
+                .zip(to.values_padded_with_zeros())
+            {
+                for progress in [0.0, 1.0, lowest_eased_progress, highest_eased_progress] {
+                    *value_range = value_range.widened_to(interpolate_f32(from, to, progress));
+                }
+            }
+        }
     }
-    swept_operations
+    Some(value_ranges)
 }
 
-fn swept_through(operation: SweptOperation, rect: FloatRect) -> FloatRect {
-    let (x, y) = (
-        ValueRange {
-            lowest: rect.x,
-            highest: rect.right(),
-        },
-        ValueRange {
-            lowest: rect.y,
-            highest: rect.bottom(),
-        },
-    );
+// None for an animation that can turn what it transforms out of the plane, or skew it without bound.
+fn swept_operations_of(animation: &VisualAnimation) -> Option<Vec<SweptOperation>> {
+    use FfiVisualAnimationTransformOperationKind as Kind;
+    let operations_of_keyframes = transform_operations_of_keyframes(animation)?;
+    if !transform_operations_stay_in_plane(&operations_of_keyframes) {
+        return None;
+    }
+    let (unmoved, unscaled) = (ValueRange::of(0.0), ValueRange::of(1.0));
+    value_ranges_of_operations(animation, &operations_of_keyframes)?
+        .into_iter()
+        .zip(*operations_of_keyframes.first()?)
+        .map(|([first, second, _], operation)| {
+            let takes_one_value = operation.values().len() == 1;
+            Some(match operation.kind {
+                Kind::Translate | Kind::Translate3d => SweptOperation::Translate { x: first, y: second },
+                Kind::TranslateX => SweptOperation::Translate { x: first, y: unmoved },
+                Kind::TranslateY => SweptOperation::Translate { x: unmoved, y: first },
+                Kind::Scale if takes_one_value => SweptOperation::Scale { x: first, y: first },
+                Kind::Scale | Kind::Scale3d => SweptOperation::Scale { x: first, y: second },
+                Kind::ScaleX => SweptOperation::Scale { x: first, y: unscaled },
+                Kind::ScaleY => SweptOperation::Scale { x: unscaled, y: first },
+                Kind::Rotate | Kind::RotateZ => SweptOperation::Rotate,
+                Kind::Skew => SweptOperation::Skew {
+                    tangent_of_x_angle: first.tangents()?,
+                    tangent_of_y_angle: second.tangents()?,
+                },
+                Kind::SkewX => SweptOperation::Skew {
+                    tangent_of_x_angle: first.tangents()?,
+                    tangent_of_y_angle: unmoved,
+                },
+                Kind::SkewY => SweptOperation::Skew {
+                    tangent_of_x_angle: unmoved,
+                    tangent_of_y_angle: first.tangents()?,
+                },
+                // An animation that stays in the plane keeps these at the values that leave every point in place.
+                Kind::TranslateZ | Kind::ScaleZ | Kind::RotateX | Kind::RotateY => SweptOperation::KeepsPointsInPlace,
+            })
+        })
+        .collect()
+}
+
+/// Where content can show, as the lowest and highest coordinate on each axis. A sweep that takes content very far from
+/// where it ends has one edge near the viewport and one far from it, which a rect cannot hold: adding its width to its
+/// far edge loses the near one.
+#[derive(Clone, Copy)]
+pub struct SweptBounds {
+    x: ValueRange,
+    y: ValueRange,
+}
+
+impl SweptBounds {
+    fn of(rect: FloatRect) -> Self {
+        let from_start_over = |start: f32, length: f32| ValueRange {
+            lowest: f64::from(start),
+            highest: f64::from(start) + f64::from(length),
+        };
+        Self {
+            x: from_start_over(rect.x, rect.width),
+            y: from_start_over(rect.y, rect.height),
+        }
+    }
+
+    fn if_finite(self) -> Option<Self> {
+        [self.x.lowest, self.x.highest, self.y.lowest, self.y.highest]
+            .iter()
+            .all(|edge| edge.is_finite())
+            .then_some(self)
+    }
+
+    fn translated(self, x: f32, y: f32) -> Self {
+        Self {
+            x: self.x.plus(ValueRange::of(x)),
+            y: self.y.plus(ValueRange::of(y)),
+        }
+    }
+
+    fn united(self, other: Self) -> Self {
+        Self {
+            x: self.x.united(other.x),
+            y: self.y.united(other.y),
+        }
+    }
+
+    /// The bounds of where `matrix` puts the content, or none where it takes the content out of the plane or the bounds
+    /// are not finite.
+    pub fn mapped_through(self, matrix: FloatMatrix4x4) -> Option<Self> {
+        if !matrix.is_2d_affine() {
+            return None;
+        }
+        let transform = matrix.extract_2d_affine();
+        let times = |range: ValueRange, factor: f32| range.times(ValueRange::of(factor));
+        Self {
+            x: times(self.x, transform.a())
+                .plus(times(self.y, transform.c()))
+                .plus(ValueRange::of(transform.e())),
+            y: times(self.x, transform.b())
+                .plus(times(self.y, transform.d()))
+                .plus(ValueRange::of(transform.f())),
+        }
+        .if_finite()
+    }
+
+    /// The device pixels the bounds touch, of those within the limit of extents.
+    pub fn enclosing_int_rect_within_extent_limit(self) -> IntRect {
+        let limit = f64::from(EXTENT_LIMIT_IN_DEVICE_PIXELS);
+        let within_limit = |edge: f64| edge.clamp(-limit, limit) as i32;
+        let (left, right) = (within_limit(self.x.lowest.floor()), within_limit(self.x.highest.ceil()));
+        let (top, bottom) = (within_limit(self.y.lowest.floor()), within_limit(self.y.highest.ceil()));
+        IntRect::new(left, top, right - left, bottom - top)
+    }
+}
+
+fn swept_through(operation: SweptOperation, SweptBounds { x, y }: SweptBounds) -> SweptBounds {
     let (x, y) = match operation {
         SweptOperation::Translate {
             x: translation_x,
             y: translation_y,
-        } => (
-            ValueRange {
-                lowest: x.lowest + translation_x.lowest,
-                highest: x.highest + translation_x.highest,
-            },
-            ValueRange {
-                lowest: y.lowest + translation_y.lowest,
-                highest: y.highest + translation_y.highest,
-            },
-        ),
-        SweptOperation::Scale { x: scale_x, y: scale_y } => (
-            x.times(scale_x.lowest, scale_x.highest),
-            y.times(scale_y.lowest, scale_y.highest),
-        ),
+        } => (x.plus(translation_x), y.plus(translation_y)),
+        SweptOperation::Scale { x: scale_x, y: scale_y } => (x.times(scale_x), y.times(scale_y)),
         SweptOperation::Rotate => {
             let radius = [
                 (x.lowest, y.lowest),
@@ -453,49 +554,126 @@ fn swept_through(operation: SweptOperation, rect: FloatRect) -> FloatRect {
             ]
             .iter()
             .map(|&(corner_x, corner_y)| (corner_x * corner_x + corner_y * corner_y).sqrt())
-            .fold(0.0f32, f32::max);
-            (
-                ValueRange {
-                    lowest: -radius,
-                    highest: radius,
-                },
-                ValueRange {
-                    lowest: -radius,
-                    highest: radius,
-                },
-            )
+            .fold(0.0f64, f64::max);
+            let within_radius = ValueRange {
+                lowest: -radius,
+                highest: radius,
+            };
+            (within_radius, within_radius)
         }
+        SweptOperation::Skew {
+            tangent_of_x_angle,
+            tangent_of_y_angle,
+        } => (x.plus(y.times(tangent_of_x_angle)), y.plus(x.times(tangent_of_y_angle))),
+        SweptOperation::KeepsPointsInPlace => (x, y),
     };
-    FloatRect::new(x.lowest, y.lowest, x.highest - x.lowest, y.highest - y.lowest)
+    SweptBounds { x, y }
 }
 
-/// Where content within `content_rect`, in the coordinates of `anchor`'s content, can show in those of the anchor's
-/// parent wherever the compositor's animation of the anchor takes it, or what the tree holds while the animation shows
-/// nothing; none where that cannot be bounded, as for a skew or an easing that overshoots.
-pub fn swept_bounds_in_parent(
+/// How far the transform animations of a tree can take the content of each node they animate, worked out once for the
+/// questions a plan asks.
+pub struct SweepsOfTransformAnimations {
+    // Per animated node, the operations of each of its animations, or none for an animation that can take content
+    // anywhere.
+    swept_operations_of_animations_by_spatial_index: HashMap<u32, Vec<Option<Vec<SweptOperation>>>>,
+}
+
+// The nearest node at or above `node` that `takes_node` takes, where nothing but transforms and backface visibility
+// nodes lies below it, as a sweep passes no other node.
+fn nearest_node_taken_above_nothing_but_transforms(
     tree: &VisualContextTree,
-    anchor: SpatialNodeIndex,
-    content_rect: FloatRect,
-) -> Option<FloatRect> {
-    let SpatialData::Transform(transform) = &tree.spatial_nodes[anchor.0 as usize].data else {
-        return None;
-    };
-    let mut animations_of_anchor =
-        transform_animations_of(tree).filter(|animation| animation.node_indices.contains(&anchor.0));
-    let animation = animations_of_anchor.next()?;
-    if animations_of_anchor.next().is_some() {
-        return None;
+    mut node: SpatialNodeIndex,
+    takes_node: impl Fn(SpatialNodeIndex) -> bool,
+) -> Option<SpatialNodeIndex> {
+    let mut nodes_left_to_pass = tree.spatial_nodes.len();
+    while !takes_node(node) {
+        if node == VISUAL_VIEWPORT_NODE_INDEX || nodes_left_to_pass == 0 {
+            return None;
+        }
+        nodes_left_to_pass -= 1;
+        let spatial_node = tree.spatial_nodes.get(node.0 as usize)?;
+        if !matches!(
+            spatial_node.data,
+            SpatialData::Transform(_) | SpatialData::BackfaceVisibility(_)
+        ) {
+            return None;
+        }
+        node = spatial_node.parent;
     }
-    let origin = transform.origin;
-    let mut swept = content_rect.translated(-origin.x, -origin.y);
-    for operation in swept_operations_of(animation)?.into_iter().rev() {
-        swept = swept_through(operation, swept);
+    Some(node)
+}
+
+impl SweepsOfTransformAnimations {
+    pub fn of(tree: &VisualContextTree) -> Self {
+        let mut swept_operations_of_animations_by_spatial_index: HashMap<u32, Vec<Option<Vec<SweptOperation>>>> =
+            HashMap::new();
+        for animation in transform_animations_of(tree) {
+            let swept_operations = swept_operations_of(animation);
+            for &node_index in &animation.node_indices {
+                swept_operations_of_animations_by_spatial_index
+                    .entry(node_index)
+                    .or_default()
+                    .push(swept_operations.clone());
+            }
+        }
+        Self {
+            swept_operations_of_animations_by_spatial_index,
+        }
     }
-    let swept = swept.translated(origin.x, origin.y);
-    let where_tree_holds_it = transform
-        .matrix_including_origin()
-        .extract_2d_affine()
-        .map_rect(content_rect);
-    let bounds = swept.united(where_tree_holds_it);
-    crate::display_list::placement::is_finite_rect(bounds).then_some(bounds)
+
+    // Where content within `content_bounds`, in the coordinates of the content of the node of `transform`, can show in
+    // those of the node's parent: where the tree holds it, and wherever a sample of an animation of the node takes it.
+    // None where that cannot be bounded.
+    fn swept_bounds_in_parent(
+        &self,
+        node: SpatialNodeIndex,
+        transform: &TransformData,
+        content_bounds: SweptBounds,
+    ) -> Option<SweptBounds> {
+        let mut bounds = content_bounds.mapped_through(transform.matrix_including_origin())?;
+        let Some(swept_operations_of_animations) = self.swept_operations_of_animations_by_spatial_index.get(&node.0)
+        else {
+            return Some(bounds);
+        };
+        let origin = transform.origin;
+        let content_bounds_around_origin = content_bounds.translated(-origin.x, -origin.y);
+        for swept_operations in swept_operations_of_animations {
+            let swept_around_origin = swept_operations
+                .as_ref()?
+                .iter()
+                .rev()
+                .try_fold(content_bounds_around_origin, |swept, &operation| {
+                    swept_through(operation, swept).if_finite()
+                })?;
+            bounds = bounds.united(swept_around_origin.translated(origin.x, origin.y));
+        }
+        Some(bounds)
+    }
+
+    /// Where content within `content_rect`, in the coordinates of the content of `node`, can show in the coordinates of
+    /// the content of the nearest node at or above `node` that `takes_node` takes, with that node, wherever the samples
+    /// of the transform animations of the nodes below it take the content. None where that cannot be bounded: an
+    /// animation turns the content out of the plane or skews it without bound, or something other than 2D affine
+    /// transforms lies below the node taken.
+    pub fn swept_bounds_at_nearest_node(
+        &self,
+        tree: &VisualContextTree,
+        node: SpatialNodeIndex,
+        content_rect: FloatRect,
+        takes_node: impl Fn(SpatialNodeIndex) -> bool,
+    ) -> Option<(SpatialNodeIndex, SweptBounds)> {
+        // Most content that moves is moved by something a sweep does not pass, so nothing is mapped before that is
+        // known.
+        let node_taken = nearest_node_taken_above_nothing_but_transforms(tree, node, takes_node)?;
+        let mut bounds = SweptBounds::of(content_rect).if_finite()?;
+        let mut node_below_node_taken = node;
+        while node_below_node_taken != node_taken {
+            let spatial_node = &tree.spatial_nodes[node_below_node_taken.0 as usize];
+            if let SpatialData::Transform(transform) = &spatial_node.data {
+                bounds = self.swept_bounds_in_parent(node_below_node_taken, transform, bounds)?;
+            }
+            node_below_node_taken = spatial_node.parent;
+        }
+        Some((node_taken, bounds))
+    }
 }

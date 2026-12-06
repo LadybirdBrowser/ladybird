@@ -275,22 +275,17 @@ impl<'a> RasterSpaceGeometryForPlacing<'a> {
         }
     }
 
-    /// As `RasterSpaceGeometry::reach_of_content`, or without `drawn_within`, where content of `context` can show
-    /// anywhere it can move: within the clips fixed in the space, which are some of those that rasters of the space
-    /// apply.
-    pub(super) fn reach_of_content(
+    /// Where content of `context` that moves within the space can show: within the clips fixed in the space, which are
+    /// some of those that rasters of the space apply.
+    pub(super) fn reach_of_content_within_clips_fixed_in_space(
         &self,
         list: &FiltersAndClipsOfList<'_>,
-        drawn_within: Option<FloatRect>,
         context: ContextRef,
     ) -> Reach<IntRect> {
-        match drawn_within {
-            Some(drawn_within) => self.raster.reach_of_content(list, drawn_within, context),
-            None => antialiased_reach_in_device_pixels(chain_bounds_of_clip(
-                list.clip_bounding_filter_spread(context),
-                &self.clip_chain_bounds_fixed_in_space_by_clip,
-            )),
-        }
+        antialiased_reach_in_device_pixels(chain_bounds_of_clip(
+            list.clip_bounding_filter_spread(context),
+            &self.clip_chain_bounds_fixed_in_space_by_clip,
+        ))
     }
 
     pub(super) fn part_of_extent_reached_by(&self, reach: Reach<IntRect>) -> IntRect {

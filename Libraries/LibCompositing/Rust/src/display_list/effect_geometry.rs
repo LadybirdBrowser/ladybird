@@ -11,12 +11,12 @@
 //! subtree. Content is therefore mapped into each effect's space before that effect's filter
 //! spreads it, and an effect's output becomes part of its parent's content.
 
-use crate::display_list::animated_transform_spaces::easing_stays_within_unit_interval;
 use crate::display_list::commands::{DisplayListCommandRun, EffectNodeIndex, SpatialNodeIndex};
 use crate::display_list::placement::{
     ANTIALIASING_MARGIN_IN_DEVICE_PIXELS, RasterSpaceGeometry, enclosing_int_rect_within_extent_limit, is_finite_rect,
 };
 use crate::display_list::reach::Reach;
+use crate::easing::Easing;
 use crate::filter_bytes::filter_functions_graph;
 use crate::host::FfiVisualAnimationTargetKind;
 use crate::visual_animation::VisualAnimationValue;
@@ -183,6 +183,14 @@ pub fn filter_moves_what_it_filters(node: &EffectNode) -> bool {
 pub fn filter_may_spread_at_some_sample(tree: &VisualContextTree, effect: EffectNodeIndex) -> bool {
     spreading_filter_of(&tree.effect_nodes[effect.0 as usize]).is_some()
         || tree.some_keyframe_filter_of_effect_spreads(effect)
+}
+
+fn easing_stays_within_unit_interval(easing: &Easing) -> bool {
+    match easing {
+        Easing::Linear(points) => points.iter().all(|point| (0.0..=1.0).contains(&point.output)),
+        Easing::CubicBezier { y1, y2, .. } => (0.0..=1.0).contains(y1) && (0.0..=1.0).contains(y2),
+        Easing::Steps { .. } => true,
+    }
 }
 
 /// The filters the keyframes of the filter animations of a tree give the effects they animate, which placing follows
