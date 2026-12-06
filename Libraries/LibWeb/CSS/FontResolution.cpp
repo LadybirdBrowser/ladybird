@@ -118,7 +118,29 @@ struct FontFaceSize {
     float points;
     bool apply_size_adjust;
     bool automatic_optical_size;
+    // The axes that the font-variation-settings property sets, which no @font-face descriptor changes.
+    Vector<Gfx::FourCC, 2> axes_set_by_property;
 };
+
+// https://drafts.csswg.org/css-fonts-4/#feature-variation-precedence
+static Optional<Gfx::FontVariationSettings> variations_with_face_descriptor(FontFaceSnapshot::Face const& face, FontFaceSize const& size, Gfx::FontVariationSettings const& requested_variations)
+{
+    if (face.variation_settings.is_empty())
+        return {};
+
+    // 6. If the font is defined via an @font-face rule, the font variations implied by the font-variation-settings
+    //    descriptor in the @font-face rule are applied.
+    // AD-HOC: The spec applies the optical size of font-optical-sizing in a later step, but an "opsz" value of the
+    //         descriptor takes precedence over it, as in other browsers. Only the axes of the font-variation-settings
+    //         property, which come in a later step, keep their values.
+    auto variations = requested_variations;
+    for (auto const& [tag, value] : face.variation_settings.axes) {
+        if (size.axes_set_by_property.contains_slow(tag))
+            continue;
+        variations.axes.set(tag, value);
+    }
+    return variations;
+}
 
 // What one face of the snapshot renders with. A face still waiting on its load becomes a pending entry: a cascade is
 // frozen and laid out on whichever thread resolves it, so the entry reads the snapshot and the typeface the face
@@ -130,11 +152,12 @@ static RefPtr<Gfx::FontCascadeListBuilder> font_for_face(FontFaceSnapshot::Face 
         return {};
     auto shape_features = shape_features_for_face(face, requested_shape_features);
     auto point_size = size.points;
-    Optional<Gfx::FontVariationSettings> adjusted_variations;
+    auto adjusted_variations = variations_with_face_descriptor(face, size, requested_variations);
     if (size.apply_size_adjust && face.size_adjust != 1) {
         point_size = clamp(size.points * face.size_adjust, 0.0, CSSPixels::max().to_double() * 0.75);
-        if (size.automatic_optical_size) {
-            adjusted_variations = requested_variations;
+        if (size.automatic_optical_size && !face.variation_settings.axes.contains(Gfx::FourCC("opsz"))) {
+            if (!adjusted_variations.has_value())
+                adjusted_variations = requested_variations;
             adjusted_variations->set_optical_sizing(point_size / 0.75f);
         }
     }
@@ -391,10 +414,11 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
     auto weight_axis_follows_font_weight = WeightAxisFollowsFontWeight::Yes;
     // https://drafts.csswg.org/css-fonts-5/#size-adjust-desc
     // The font-size-adjust property cancels the descriptor's scale by normalizing the font's metrics to font-size.
-    FontFaceSize face_size { .points = 0, .apply_size_adjust = !key.font_size_adjust.has_value() && !key.is_font_size_adjust_probe, .automatic_optical_size = false };
+    FontFaceSize face_size { .points = 0, .apply_size_adjust = !key.font_size_adjust.has_value() && !key.is_font_size_adjust_probe, .automatic_optical_size = false, .axes_set_by_property = {} };
     auto select_fonts_at = [&](float font_size_used_value) {
         variation = {};
         face_size.automatic_optical_size = font_optical_sizing == FontOpticalSizing::Auto;
+        face_size.axes_set_by_property.clear_with_capacity();
         variation.set_weight(font_weight);
         variation.set_width(font_width.value());
 
@@ -409,16 +433,18 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
             Gfx::FontVariationSettings& variation;
             WeightAxisFollowsFontWeight& weight_axis_follows_font_weight;
             bool& automatic_optical_size;
-        } target { variation, weight_axis_follows_font_weight, face_size.automatic_optical_size };
+            Vector<Gfx::FourCC, 2>& axes_set_by_property;
+        } target { variation, weight_axis_follows_font_weight, face_size.automatic_optical_size, face_size.axes_set_by_property };
         weight_axis_follows_font_weight = WeightAxisFollowsFontWeight::Yes;
         Parser::ValueParserFFI::rust_font_variation_axes(feature_value_data(key, FontResolutionFeatureInput::FontVariationSettings), &target, [](void* target, u32 tag, double value) {
-            auto& [variation, weight_axis_follows_font_weight, automatic_optical_size] = *static_cast<FontVariationSettingsTarget*>(target);
+            auto& [variation, weight_axis_follows_font_weight, automatic_optical_size, axes_set_by_property] = *static_cast<FontVariationSettingsTarget*>(target);
             auto four_cc = Gfx::FourCC::from_u32(tag);
             if (four_cc == Gfx::FourCC("wght"))
                 weight_axis_follows_font_weight = WeightAxisFollowsFontWeight::No;
             if (four_cc == Gfx::FourCC("opsz"))
                 automatic_optical_size = false;
             variation.axes.set(four_cc, value);
+            axes_set_by_property.append(four_cc);
         });
 
         // FIXME: Implement the full font-matching algorithm: https://www.w3.org/TR/css-fonts-4/#font-matching-algorithm
