@@ -1,0 +1,10 @@
+Ladybird refuses to bind a texture to a target other than its first
+one, before changing any binding. Blink and WebKit do the same in
+WebGLRenderingContextBase::bindTexture(), which compares the texture’s
+GetTarget() (getTarget() in WebKit) with the target, and Gecko in
+WebGLTexture::BindTexture(), which compares mTarget.
+
+Chrome 158, Firefox 151, and WebKit 26.5 all agree with Ladybird on
+every line of the test, in WebGL 1 and 2: the refused bind, the cube-map
+binding that stays, the texture’s deletion, a rebind to its own target,
+and an invalid target that doesn’t decide a texture’s target.
