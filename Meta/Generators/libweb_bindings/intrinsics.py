@@ -767,8 +767,50 @@ def write_wrapper_factory_implementation(out: TextIO, interface_sets: InterfaceS
         """
 namespace Web::Bindings {
 
+using CreateWrapperFunction = GC::Ref<JS::HostObject> (*)(JS::Realm&, GC::Ref<Wrappable>);
+using NodeWrapperCreators = Array<CreateWrapperFunction, DOM::node_class_id_count>;
+
+// Makes the function that creates the wrapper of a node of the class Implementation the one for its class id, if
+// Implementation is a class of nodes whose interface_name() is `interface_name`, so that the function is the one that
+// the switch in create_wrapper_for_wrappable() would pick for such a node.
+template<typename Implementation, InterfaceName interface_name, auto create_wrapper>
+static constexpr void add_node_wrapper_creator(NodeWrapperCreators& creators)
+{
+    if constexpr (DOM::HasNodeClassId<Implementation> && requires { Implementation::s_interface_name; }) {
+        if constexpr (Implementation::s_interface_name == interface_name) {
+            creators[to_underlying(DOM::NodeClassTraits<Implementation>::id)] = [](JS::Realm& realm, GC::Ref<Wrappable> wrappable) {
+                return create_wrapper(realm, GC::Ref { static_cast<Implementation&>(*wrappable) });
+            };
+        }
+    }
+}
+
+// The function that creates the wrapper of a node, by the id of the node's class, or null for a class whose nodes the
+// switch in create_wrapper_for_wrappable() handles.
+static constexpr NodeWrapperCreators node_wrapper_creators = [] {
+    NodeWrapperCreators creators {};
+"""
+    )
+
+    for interface in interfaces:
+        out.write(
+            f"    add_node_wrapper_creator<{fully_qualified_name_for_interface(interface)}, InterfaceName::{interface.name}, &{create_wrapper_function_name(interface)}>(creators);\n"
+        )
+
+    out.write(
+        """    return creators;
+}();
+
 GC::Ref<JS::HostObject> create_wrapper_for_wrappable(JS::Realm& realm, GC::Ref<Wrappable> wrappable)
 {
+    // OPTIMIZATION: The id of a node's class gives the function that creates its wrapper without a virtual call.
+    // NB: An object that is no node can keep an id of its own where a node keeps its class id, as a range does, which
+    //     is past the class ids.
+    if (auto index = to_underlying(wrappable->node_class_id()); index < node_wrapper_creators.size()) {
+        if (auto create_wrapper = node_wrapper_creators[index])
+            return create_wrapper(realm, wrappable);
+    }
+
     switch (wrappable->interface_name()) {
 """
     )
