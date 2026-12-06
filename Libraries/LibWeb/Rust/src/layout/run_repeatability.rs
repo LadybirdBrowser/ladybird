@@ -372,8 +372,21 @@ fn compare_links(expected: &fragment_tree::FragmentLink, fresh: &fragment_tree::
             describe_placement(fresh)
         ));
     }
-    let (expected, fresh) = (&expected.fragment, &fresh.fragment);
-    if !expected.has_same_box_properties_comparing_payloads_by_value(fresh) {
+    compare_fragments(node, &expected.fragment, &fresh.fragment)
+}
+
+/// Compares a fragment of `node` and the fragments it holds with those of a fresh layout of the box.
+pub(super) fn compare_fragments(
+    node: Node,
+    expected: &fragment_tree::Fragment,
+    fresh: &fragment_tree::Fragment,
+) -> Result<(), String> {
+    // OPTIMIZATION: A fragment both layouts share is the same.
+    if std::ptr::eq(expected, fresh) {
+        return Ok(());
+    }
+    if !expected.has_same_box_properties_comparing_payloads_by_value(fresh) || expected.outer_links != fresh.outer_links
+    {
         return Err(format!("{node:?} has box properties unlike the fresh layout"));
     }
     if expected.line_data.as_deref() != fresh.line_data.as_deref() {

@@ -83,6 +83,20 @@ const reuseScenarios = [
         () => ($("a").style.height = "20px"),
     ],
     [
+        "an abspos box after a moved box",
+        `<div id=a class=b></div><div id=b2 class=b></div><div id=ab style="position: absolute; width: 5px; height: 5px"></div><div id=b3 class=b></div>`,
+        () => ($("a").style.height = "20px"),
+        undefined,
+        () => `ab top ${$("ab").offsetTop - stage.offsetTop}`,
+    ],
+    [
+        "a column spanner after a changed box",
+        `<div style="columns: 2"><div id=a class=b></div><div id=sp class=b style="column-span: all"></div><div id=b3 class=b></div><div id=b4 class=b></div></div>`,
+        () => ($("a").style.height = "20px"),
+        undefined,
+        () => `sp top ${$("sp").offsetTop - stage.offsetTop}`,
+    ],
+    [
         "a new first list item",
         `<ul id=l style="margin: 0"><li>one</li><li>two</li><li>three</li></ul>`,
         () => $("l").prepend(Object.assign(document.createElement("li"), { textContent: "zero" })),
@@ -216,6 +230,52 @@ const reuseScenarios = [
             $("r").style.top = "5px";
         },
     ],
+    // A box whose fragment stays the same while its container changes size and changes back keeps its fragment, while
+    // the insets and margins its box was committed with change.
+    [
+        "a percentage inline inset in a container that gets wider and narrower again",
+        `<div id=a class=b></div><div id=r class=b style="position: relative; left: 10%; width: 50px"></div><div id=b3 class=b></div>`,
+        () => ($("a").style.height = "20px"),
+        () => {
+            stage.style.width = "300px";
+            stage.offsetHeight;
+            stage.style.width = "";
+            stage.offsetHeight;
+        },
+        () => `r left ${$("r").getBoundingClientRect().left - stage.getBoundingClientRect().left}`,
+    ],
+    [
+        "a percentage block inset in a container that gets taller and shorter again",
+        `<div id=o style="height: 100px"><div id=a class=b></div><div id=r class=b style="position: relative; top: 10%"></div><div id=b3 class=b></div></div>`,
+        () => ($("a").style.height = "20px"),
+        () => {
+            $("o").style.height = "200px";
+            stage.offsetHeight;
+            $("o").style.height = "100px";
+            stage.offsetHeight;
+        },
+        () => `r top ${$("r").getBoundingClientRect().top - $("o").getBoundingClientRect().top}`,
+    ],
+    [
+        "a box that cleared a float that goes away, with a float on the other side",
+        `<div id=a class=b></div><div style="float: right; width: 10px; height: 30px"></div><div id=f style="float: left; width: 10px; height: 40px"></div><div id=c style="clear: left"><div style="margin-top: 20px"></div></div><div id=b3 class=b></div>`,
+        () => $("f").remove(),
+        undefined,
+        () => `b3 top ${$("b3").offsetTop - stage.offsetTop}`,
+    ],
+    [
+        "a float before a container whose clearing box was placed again",
+        `<div id=a class=b></div><div id=x><div id=d class=b></div><div id=c class=b style="clear: left"></div></div><div id=b3 class=b></div>`,
+        () =>
+            $("x").before(
+                Object.assign(document.createElement("div"), { style: "float: left; width: 10px; height: 50px" })
+            ),
+        () => {
+            $("d").style.height = "20px";
+            stage.offsetHeight;
+        },
+        () => `c top ${$("c").offsetTop - stage.offsetTop}`,
+    ],
     [
         "a moved box removed as its container narrows",
         `<div id=w style="width: 100px"><div id=a class=b></div><div id=b2 class=b></div><div id=b3 class=b></div></div>`,
@@ -307,6 +367,68 @@ const reuseScenarios = [
         undefined,
         () => `b5 top ${$("b5").offsetTop - stage.offsetTop}`,
     ],
+    // A box that clears floats tests clearance at its border edge, which a negative margin pulls above where the
+    // contents of its container start.
+    [
+        "a float added above a clearing box pulled up by a negative margin",
+        `<div id=a class=b></div><div id=sp style="height: 100px"></div><div id=k style="padding-top: 1px"><div id=c style="clear: left; margin-top: -50px; padding-top: 80px">x</div></div><div id=b3 class=b></div>`,
+        () =>
+            $("sp").before(
+                Object.assign(document.createElement("div"), { style: "float: left; width: 10px; height: 80px" })
+            ),
+        undefined,
+        () => `c top ${$("c").offsetTop - stage.offsetTop}`,
+    ],
+    [
+        "a float added above a box clearing both sides, pulled up by a negative margin",
+        `<div id=a class=b></div><div id=sp style="height: 100px"></div><div id=k style="padding-top: 1px"><div id=c style="clear: both; margin-top: -50px; padding-top: 80px">x</div></div><div id=b3 class=b></div>`,
+        () =>
+            $("sp").before(
+                Object.assign(document.createElement("div"), { style: "float: right; width: 10px; height: 80px" })
+            ),
+        undefined,
+        () => `c top ${$("c").offsetTop - stage.offsetTop}`,
+    ],
+    [
+        "a float added above a clearing grandchild pulled up by a negative margin",
+        `<div id=a class=b></div><div id=sp style="height: 100px"></div><div id=k style="padding-top: 1px"><div><div id=c style="clear: left; margin-top: -50px; padding-top: 80px">x</div></div></div><div id=b3 class=b></div>`,
+        () =>
+            $("sp").before(
+                Object.assign(document.createElement("div"), { style: "float: left; width: 10px; height: 80px" })
+            ),
+        undefined,
+        () => `c top ${$("c").offsetTop - stage.offsetTop}`,
+    ],
+    [
+        "a float added above a box with a negative margin whose first child clears",
+        `<div id=a class=b></div><div id=sp style="height: 100px"></div><div id=k style="padding-top: 1px; margin-top: -50px"><div id=c style="clear: left; padding-top: 80px">x</div></div><div id=b3 class=b></div>`,
+        () =>
+            $("sp").before(
+                Object.assign(document.createElement("div"), { style: "float: left; width: 10px; height: 80px" })
+            ),
+        undefined,
+        () => `c top ${$("c").offsetTop - stage.offsetTop}`,
+    ],
+    [
+        "a float added above a clearing first child whose negative margin joins its container's",
+        `<div id=a class=b></div><div id=sp style="height: 60px"></div><div id=k><div id=c style="clear: left; margin-top: -60px; border-top: 1px solid">x</div></div><div id=b3 class=b></div>`,
+        () =>
+            $("sp").before(
+                Object.assign(document.createElement("div"), { style: "float: left; width: 10px; height: 25px" })
+            ),
+        undefined,
+        () => `c top ${$("c").offsetTop - stage.offsetTop}`,
+    ],
+    [
+        "a float added above a first child clearing both sides whose negative margin joins its container's",
+        `<div id=a class=b></div><div id=sp style="height: 60px"></div><div id=k><div id=c style="clear: both; margin-top: -60px; border-top: 1px solid">x</div></div><div id=b3 class=b></div>`,
+        () =>
+            $("sp").before(
+                Object.assign(document.createElement("div"), { style: "float: right; width: 10px; height: 25px" })
+            ),
+        undefined,
+        () => `c top ${$("c").offsetTop - stage.offsetTop}`,
+    ],
 ];
 
 // Scenarios that need a quirks-mode document.
@@ -325,6 +447,39 @@ const quirksReuseScenarios = [
         "quirky margins in a table cell",
         `<table><tr><td><p id=p1>one</p><div id=a class=b></div><p id=p3>three</p><p id=p4>four</p></td></tr></table>`,
         () => ($("a").style.height = "20px"),
+    ],
+];
+
+// Scenarios whose clean boxes were laid out ahead of the walk over them, on other threads, before the change.
+const parallelReuseScenarios = [
+    [
+        "a box with an SVG clip path",
+        `<div id=a class=b></div><div id=cp class=b style="clip-path: url(#reuse-clip)"><div>x</div></div><div id=b3 class=b><div>y</div></div><svg width=0 height=0><clipPath id=reuse-clip><rect width=5 height=5></rect></clipPath></svg>`,
+        () => ($("a").style.height = "20px"),
+    ],
+    [
+        "a relatively positioned box with anchor insets",
+        `<div id=a class=b></div><div id=an class=b style="anchor-name: --reuse-parallel-anchor"></div><div id=r class=b style="position: relative; top: anchor(--reuse-parallel-anchor bottom, 3px)"><div>x</div></div><div id=b4 class=b><div>y</div></div>`,
+        () => ($("a").style.height = "20px"),
+    ],
+    [
+        "a box whose layout made ahead has the host hear of a container length",
+        `<div id=a class=b></div><div id=q style="container-type: inline-size"><svg width="5cqw" height=10><rect width="5" height="5"></rect></svg></div><div id=b3 class=b><div>y</div></div>`,
+        () => ($("a").style.height = "20px"),
+    ],
+    [
+        "a clearing first child whose negative margin joins its container's, below a float",
+        `<div id=a class=b></div><div style="float: left; width: 10px; height: 25px"></div><div id=sp style="height: 60px"></div><div id=k><div id=c style="clear: left; margin-top: -60px; border-top: 1px solid"><div>x</div></div></div><div id=b3 class=b><div>y</div></div>`,
+        () => ($("a").style.height = "20px"),
+        undefined,
+        () => `c top ${$("c").offsetTop - stage.offsetTop}`,
+    ],
+    [
+        "a clearing first child whose negative margin joins its container's, beside a float that grows",
+        `<div id=a class=b></div><div id=f style="float: left; width: 10px; height: 25px"></div><div id=sp style="height: 60px"></div><div id=k><div id=c style="clear: left; margin-top: -60px; border-top: 1px solid"><div>x</div></div></div><div id=b3 class=b><div>y</div></div>`,
+        () => ($("f").style.height = "40px"),
+        undefined,
+        () => `c top ${$("c").offsetTop - stage.offsetTop}`,
     ],
 ];
 

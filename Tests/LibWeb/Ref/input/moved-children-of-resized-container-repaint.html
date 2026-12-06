@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/moved-children-of-resized-container-repaint-ref.html">
+<style>
+    body {
+        margin: 0;
+    }
+    .item {
+        display: flow-root;
+    }
+    #vertical {
+        writing-mode: vertical-rl;
+        width: 100px;
+        height: 40px;
+        background: lightgray;
+    }
+    #vertical > .item {
+        width: 20px;
+    }
+    #rtl {
+        direction: rtl;
+        width: 100px;
+        background: lightgray;
+    }
+    #rtl > .item {
+        width: 20px;
+        height: 20px;
+    }
+</style>
+<div id="vertical"><div class="item" style="background: green"></div><div class="item" style="background: blue"></div></div>
+<div id="rtl"><div class="item" style="background: green"></div><div class="item" style="background: blue"></div></div>
+<script>
+    // Widening a vertical-rl or right-to-left container moves its children, which keep their fragments. Nothing else in
+    // the container changes, and the children repaint where they went.
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.getElementById("vertical").style.width = "150px";
+            document.getElementById("rtl").style.width = "150px";
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    document.documentElement.classList.remove("reftest-wait");
+                });
+            });
+        });
+    });
+</script>
+</html>

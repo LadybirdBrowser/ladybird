@@ -336,8 +336,9 @@ pub(crate) struct PercentageBlockSizeDependency {
     pub(crate) has_descendant_that_depends_on_percentage_block_size: bool,
 }
 
-type PercentageBlockSizeDependenciesInProgress =
-    RefCell<smallvec::SmallVec<[(Node, PercentageBlockSizeDependency); 8]>>;
+pub(crate) type PercentageBlockSizeDependenciesSoFar = smallvec::SmallVec<[(Node, PercentageBlockSizeDependency); 8]>;
+
+type PercentageBlockSizeDependenciesInProgress = RefCell<PercentageBlockSizeDependenciesSoFar>;
 
 /// Keeps tracking the percentage block size dependency of a box while its layout is in progress.
 pub(crate) struct PercentageBlockSizeDependencyTracking<'state> {
@@ -547,6 +548,19 @@ impl RunState {
         self.update_percentage_block_size_dependency_of(node, |dependency| {
             dependency.depends_on_percentage_block_size = true;
         });
+    }
+
+    /// The percentage block size dependencies found so far for the run's root and the boxes whose layout is in
+    /// progress, which a check of a reused layout compares and puts back.
+    pub(crate) fn percentage_block_size_dependencies_so_far(&self) -> PercentageBlockSizeDependenciesSoFar {
+        self.percentage_block_size_dependencies_in_progress.borrow().clone()
+    }
+
+    pub(crate) fn put_back_percentage_block_size_dependencies(
+        &self,
+        dependencies: PercentageBlockSizeDependenciesSoFar,
+    ) {
+        *self.percentage_block_size_dependencies_in_progress.borrow_mut() = dependencies;
     }
 
     /// Whether this run resolves the percentage block size dependency of `node`: the run root, or a box whose layout is

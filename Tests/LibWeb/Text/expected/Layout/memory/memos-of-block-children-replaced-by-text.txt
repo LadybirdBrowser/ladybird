@@ -1,1 +1,2 @@
 memos left by earlier layouts: none
+kept by containers whose block children went: nothing

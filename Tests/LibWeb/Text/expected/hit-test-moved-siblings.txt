@@ -1,0 +1,30 @@
+before:
+(5, 5) grow
+(5, 15) plain-child
+(100, 15) plain
+(55, 35) hoisted-child
+(105, 60) absolute-child
+(5, 75) opacity-child
+(155, 95) transformed-child
+after growing the first row by 40px, at the old places:
+(5, 5) grow
+(5, 15) grow
+(100, 15) grow
+(55, 35) grow
+(105, 60) plain
+(5, 75) hoisted
+(155, 95) relative
+after growing the first row by 40px, at the new places:
+(5, 45) grow
+(5, 55) plain-child
+(100, 55) plain
+(55, 75) hoisted-child
+(105, 100) absolute-child
+(5, 115) opacity-child
+(155, 135) transformed-child
+before widening the right-to-left container:
+(85, 155) rtl-child
+(135, 155) BODY
+after widening it by 50px:
+(85, 155) rtl
+(135, 155) rtl-child

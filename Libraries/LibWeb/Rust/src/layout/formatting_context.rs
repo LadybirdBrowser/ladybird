@@ -734,7 +734,7 @@ fn resolve_containing_line_box_index(
         .then(|| u32::try_from(coordinate.line_box_index).expect("a line box index fits in 32 bits"))
 }
 
-fn committed_offset_delta_at_placement(
+pub(super) fn committed_offset_delta_at_placement(
     pass: &LayoutPass<'_>,
     node: Node,
     used_insets: run_state::UsedInsets,
@@ -1069,6 +1069,15 @@ impl DerivedBaselines {
         self.first = self.first.or(child.first);
         self.last = child.last.or(self.last);
         self.inline_alignment = child.inline_alignment.or(self.inline_alignment);
+    }
+
+    /// These baselines, `offset` further along the block axis.
+    pub(crate) fn moved_down_by(self, offset: CssPixels) -> Self {
+        Self {
+            first: self.first.map(|baseline| offset + baseline),
+            last: self.last.map(|baseline| offset + baseline),
+            inline_alignment: self.inline_alignment.map(|baseline| offset + baseline),
+        }
     }
 }
 

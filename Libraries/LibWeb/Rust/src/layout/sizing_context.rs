@@ -278,25 +278,38 @@ pub(crate) fn stretch_fit_block_margins(
     if !(facts.is_in_flow() && !facts.is_inline() && facts.parent_is_unfloated_flow_container()) {
         return (margin_top, margin_bottom);
     }
-    let containing_block = pass.in_flow_containing_block(node);
-    if containing_block.is_invalid()
-        || formatting_context::formatting_context_type_created_by_box(NodeFacts::new(pass, containing_block)).is_some()
-    {
-        return (margin_top, margin_bottom);
-    }
-    // NB: The containing block's used values belong to another run, so its padding is resolved from its style.
-    let containing_block_style = StyleValues::for_node(pass, containing_block);
-    if containing_block_style.border_top_width() == CssPixels::default()
-        && containing_block_style.padding_top().to_px(margin_basis) == CssPixels::default()
-    {
+    let (keeps_margin_top, keeps_margin_bottom) =
+        containing_block_keeps_stretch_fit_block_margins(pass, pass.in_flow_containing_block(node), margin_basis);
+    if !keeps_margin_top {
         margin_top = CssPixels::default();
     }
-    if containing_block_style.border_bottom_width() == CssPixels::default()
-        && containing_block_style.padding_bottom().to_px(margin_basis) == CssPixels::default()
-    {
+    if !keeps_margin_bottom {
         margin_bottom = CssPixels::default();
     }
     (margin_top, margin_bottom)
+}
+
+/// Whether stretch-fit sizing of an in-flow block-level child of `containing_block` keeps the child's block-start and
+/// block-end margins, which it treats as zero on a side where the containing block has no border or padding and is not
+/// an independent formatting context. `margin_basis` is the basis percentages of the padding resolve against.
+pub(crate) fn containing_block_keeps_stretch_fit_block_margins(
+    pass: &LayoutPass<'_>,
+    containing_block: Node,
+    margin_basis: CssPixels,
+) -> (bool, bool) {
+    if containing_block.is_invalid()
+        || formatting_context::formatting_context_type_created_by_box(NodeFacts::new(pass, containing_block)).is_some()
+    {
+        return (true, true);
+    }
+    // NB: The containing block's used values belong to another run, so its padding is resolved from its style.
+    let containing_block_style = StyleValues::for_node(pass, containing_block);
+    (
+        containing_block_style.border_top_width() != CssPixels::default()
+            || containing_block_style.padding_top().to_px(margin_basis) != CssPixels::default(),
+        containing_block_style.border_bottom_width() != CssPixels::default()
+            || containing_block_style.padding_bottom().to_px(margin_basis) != CssPixels::default(),
+    )
 }
 
 impl<'pass, 'container> SizingContext<'pass, 'container> {

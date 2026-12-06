@@ -124,6 +124,7 @@ impl MemoInvalidations {
                 .expect("a noted slot has its page")[slot as usize % NOTES_PER_PAGE];
             if notes.run_cache_entries_dropped {
                 run_cache.remove_entry(slot);
+                in_flow_block_cache.remove_slot(slot);
             } else if notes.structural_inline_changes > 0 || notes.fragment_cache_epoch_bumped {
                 let node = NodeSlotId::new(slot, notes.generation);
                 for _ in 0..notes.structural_inline_changes {
