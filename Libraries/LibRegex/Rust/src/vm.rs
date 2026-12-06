@@ -288,8 +288,6 @@ fn copy_captures_to_out(registers: &[i32], capture_count: u32, out: &mut [i32]) 
     out[..copy_len].copy_from_slice(&registers[..copy_len]);
 }
 
-use crate::bytecode::append_code_point_wtf16;
-
 fn extract_trailing_literal(program: &Program, assert_end_pc: usize) -> Option<Vec<u16>> {
     let instructions = &program.instructions;
     let mut trailing_code_points = Vec::new();
@@ -2059,8 +2057,7 @@ impl<'a, I: Input> Vm<'a, I> {
     #[inline(always)]
     fn handle_assert_start(&mut self, multiline: bool) -> bool {
         let multiline = multiline || self.modifiers.multiline;
-        let at_start = self.pos == 0
-            || (multiline && self.pos > 0 && is_line_terminator(self.input_code_unit(self.pos - 1) as u32));
+        let at_start = self.pos == 0 || (multiline && is_line_terminator(self.input_code_unit(self.pos - 1) as u32));
         if at_start {
             self.pc += 1;
             true
