@@ -4,23 +4,23 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/Runtime/Realm.h>
 #include <LibWeb/HTML/MessagePort.h>
+#include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/WebAudio/AudioWorkletGlobalScope.h>
 #include <LibWeb/WebAudio/AudioWorkletNode.h>
 
 namespace Web::WebAudio {
 
 extern "C" {
-AudioWorkletGlobalScope* web_audio_processor_global_scope(JS::Realm*);
+AudioWorkletGlobalScope* web_audio_processor_global_scope(HTML::EnvironmentSettingsObject*);
 AudioWorkletNode* web_audio_processor_pending_node_reference(AudioWorkletGlobalScope*);
 HTML::MessagePort* web_audio_processor_pending_transferred_port(AudioWorkletGlobalScope*);
-JS::Realm* web_audio_processor_scope_realm(AudioWorkletGlobalScope*);
+HTML::EnvironmentSettingsObject* web_audio_processor_scope_settings_object(AudioWorkletGlobalScope*);
 }
 
-AudioWorkletGlobalScope* web_audio_processor_global_scope(JS::Realm* realm)
+AudioWorkletGlobalScope* web_audio_processor_global_scope(HTML::EnvironmentSettingsObject* settings_object)
 {
-    return Bindings::impl_from<AudioWorkletGlobalScope>(&realm->global_object());
+    return Bindings::impl_from<AudioWorkletGlobalScope>(&settings_object->global_object());
 }
 
 AudioWorkletNode* web_audio_processor_pending_node_reference(AudioWorkletGlobalScope* scope)
@@ -34,9 +34,9 @@ HTML::MessagePort* web_audio_processor_pending_transferred_port(AudioWorkletGlob
     return scope->pending_processor_construction_data()->transferred_port.ptr();
 }
 
-JS::Realm* web_audio_processor_scope_realm(AudioWorkletGlobalScope* scope)
+HTML::EnvironmentSettingsObject* web_audio_processor_scope_settings_object(AudioWorkletGlobalScope* scope)
 {
-    return &scope->realm();
+    return &scope->settings_object();
 }
 
 }

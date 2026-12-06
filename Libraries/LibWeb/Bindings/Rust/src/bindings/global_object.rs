@@ -12,6 +12,7 @@ use core::ptr::NonNull;
 use libjs_rust::api::{Gc, MarkedVec, Object, Realm, Trace, Vm};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::Wrappable;
 use crate::bindings::realm_data::realm_data;
@@ -23,7 +24,7 @@ unsafe extern "C" {
     fn web_bindings_window_from_global_object(global_object: *mut c_void) -> *mut c_void;
     fn web_bindings_for_each_active_window(ctx: *mut c_void, on_window: unsafe extern "C" fn(*mut c_void, *mut c_void));
     fn web_bindings_window_associated_document(window: *mut c_void) -> *mut c_void;
-    fn web_bindings_window_realm(window: *mut c_void) -> *mut c_void;
+    fn web_bindings_window_relevant_settings_object(window: *mut c_void) -> *mut c_void;
     fn web_bindings_window_page_id(window: *mut c_void) -> u64;
     fn web_bindings_window_pdf_viewer_supported(window: *mut c_void) -> bool;
     fn web_bindings_window_has_sticky_activation(window: *mut c_void) -> bool;
@@ -162,10 +163,9 @@ impl CppWindow {
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-relevant-realm
     pub(crate) fn realm(&self) -> Gc<Realm> {
-        // SAFETY: The Window is live, and LibWeb returns its live relevant realm.
-        let realm = unsafe { web_bindings_window_realm(self.0.as_ptr()) };
-        // SAFETY: The realm is live.
-        unsafe { Gc::from_non_null(NonNull::new(realm.cast()).expect("a Window has a relevant realm")) }
+        // SAFETY: The Window is live, and LibWeb returns its live relevant settings object.
+        unsafe { CppEnvironmentSettingsObject::from_raw(web_bindings_window_relevant_settings_object(self.0.as_ptr())) }
+            .realm()
     }
 
     /// The Window as an EventTarget.

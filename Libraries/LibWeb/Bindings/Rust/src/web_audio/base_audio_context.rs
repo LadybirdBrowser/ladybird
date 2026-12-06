@@ -68,6 +68,7 @@ use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::EmptyDictionary;
 use crate::bindings::conversions::{CppInterface, ToJs};
 use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, Wrapped, cell_into_abi};
@@ -180,7 +181,7 @@ unsafe extern "C" {
         invoke: unsafe extern "C" fn(*mut c_void),
     );
     fn web_audio_context_observe_document(global: *mut c_void, cell: *mut c_void) -> *mut c_void;
-    fn web_audio_context_global_realm(global: *mut c_void) -> *mut c_void;
+    fn web_audio_context_global_settings_object(global: *mut c_void) -> *mut c_void;
     fn web_audio_context_document_is_fully_active(global: *mut c_void) -> bool;
     fn web_audio_context_navigable_is_destroyed(global: *mut c_void) -> bool;
     fn web_audio_context_get_worklet(cell: *mut c_void) -> *mut c_void;
@@ -248,9 +249,13 @@ impl BaseAudioContext {
     }
 
     pub(crate) fn realm(&self) -> Gc<Realm> {
+        // SAFETY: The global object is live, and LibWeb returns its live relevant settings object.
         unsafe {
-            Gc::from_non_null(NonNull::new(web_audio_context_global_realm(self.global_object.as_ptr()).cast()).unwrap())
+            CppEnvironmentSettingsObject::from_raw(web_audio_context_global_settings_object(
+                self.global_object.as_ptr(),
+            ))
         }
+        .realm()
     }
 
     pub(crate) fn document_is_fully_active(&self) -> bool {

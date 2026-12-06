@@ -192,15 +192,15 @@ static bool initialize(CustomElementRegistry& registry, DOM::Node& root, bool is
 
 extern "C" {
 
-WEB_API JS::Realm* web_custom_element_registry_relevant_realm(DOM::Document&);
+WEB_API EnvironmentSettingsObject* web_custom_element_registry_relevant_settings_object(DOM::Document&);
 WEB_API bool web_custom_element_registry_is_unknown_html_element(FlatPtr name);
 WEB_API bool web_custom_element_registry_steps(CustomElementRegistry&, DOM::Node&, CustomElementRegistrySteps, bool is_scoped);
 WEB_API void web_custom_element_registry_upgrade_particular_elements(CustomElementRegistry&, DOM::Document&, CustomElementDefinition&, FlatPtr local_name, FlatPtr name);
 
-JS::Realm* web_custom_element_registry_relevant_realm(DOM::Document& document)
+EnvironmentSettingsObject* web_custom_element_registry_relevant_settings_object(DOM::Document& document)
 {
     if (auto window = document.window())
-        return &HTML::relevant_realm(*window);
+        return &window->relevant_settings_object();
     return nullptr;
 }
 
