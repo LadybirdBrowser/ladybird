@@ -477,6 +477,11 @@ WebIDL::UnsignedLongLong Internals::discard_decoded_image_frames()
     return HTML::BitmapDecodedImageData::discard_all_discardable_frames();
 }
 
+void Internals::set_delay_before_decoding_images_smaller(WebIDL::UnsignedLong milliseconds)
+{
+    HTML::BitmapDecodedImageData::set_delay_before_decoding_smaller_for_testing(AK::Duration::from_milliseconds(milliseconds));
+}
+
 String Internals::decoded_image_frame_size(DOM::Element& element)
 {
     auto* image = as_if<HTML::HTMLImageElement>(element);

@@ -10,6 +10,7 @@
 #include <AK/IntrusiveList.h>
 #include <AK/Time.h>
 #include <LibCore/Forward.h>
+#include <LibGC/CellAllocator.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibGfx/Forward.h>
 #include <LibWeb/HTML/DecodedImageData.h>
@@ -66,6 +67,9 @@ public:
     static void decode_images_at_sizes_drawn(ReadonlySpan<ImageDrawScale>, double device_pixel_scale);
     // Whether an image is being decoded at another size than its frame has.
     static bool has_decodes_at_other_sizes_in_flight();
+    // For tests: how long an image is drawn smaller than its frame before it is decoded smaller, where zero decodes it
+    // smaller right away, or the default.
+    static WEB_API void set_delay_before_decoding_smaller_for_testing(Optional<AK::Duration>);
 
 private:
     BitmapDecodedImageData(Gfx::DecodedImageFrame&& frame, ByteBuffer encoded_data, Gfx::IntSize natural_size, u8 reduction_denominator, bool can_decode_at_reduced_sizes);
@@ -92,7 +96,14 @@ private:
     void did_fail_to_decode_again() const;
     void give_up_decoding_again() const;
     bool is_waiting_after_failed_decode() const;
-    void start_decode_again_timer(AK::Duration delay) const;
+
+    enum class DecodeAgainTimerPurpose : u8 {
+        None,
+        BackOffAfterFailedDecode,
+        WaitBeforeDecodingSmaller,
+    };
+    void start_decode_again_timer(DecodeAgainTimerPurpose, AK::Duration delay) const;
+    void stop_decode_again_timer() const;
 
     static void discard_idle_frames();
     static void schedule_discard_of_idle_frames(AK::Duration delay);
@@ -112,8 +123,9 @@ private:
     u64 m_image_id { 0 };
     mutable MonotonicTime m_last_used { MonotonicTime::now_coarse() };
     mutable u8 m_failed_attempts_to_decode_again { 0 };
-    // Holds a decode off after one failed.
+    // Holds a decode off: after one failed, and while an image drawn smaller than its frame waits to be decoded smaller.
     mutable RefPtr<Core::Timer> m_decode_again_timer;
+    mutable DecodeAgainTimerPurpose m_decode_again_timer_purpose { DecodeAgainTimerPurpose::None };
     mutable IntrusiveListNode<BitmapDecodedImageData> m_discardable_frame_list_node;
 
 public:
