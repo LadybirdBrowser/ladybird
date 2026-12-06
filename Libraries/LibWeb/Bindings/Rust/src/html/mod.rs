@@ -16,6 +16,8 @@ pub(crate) mod predefined_color_space;
 
 // What follows runs on the JS runtime, which the tests of the crate do not link.
 #[cfg(not(test))]
+pub(crate) mod async_wait_hooks;
+#[cfg(not(test))]
 pub(crate) mod audio_track;
 #[cfg(not(test))]
 pub(crate) mod audio_track_list;
