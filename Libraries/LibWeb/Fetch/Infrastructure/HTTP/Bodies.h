@@ -72,7 +72,7 @@ public:
     // A waiter runs at once if the resource header is available, and otherwise once, from a networking task.
     void wait_for_sniff_bytes(SniffBytesCallback on_ready);
 
-    [[nodiscard]] GC::Ref<Body> clone(JS::Realm&);
+    [[nodiscard]] GC::Ref<Body> clone(HTML::EnvironmentSettingsObject&);
 
     void fully_read(JS::Realm&, ProcessBodyCallback process_body, ProcessBodyErrorCallback process_body_error, TaskDestination) const;
     GC::Ref<Streams::ReadableStreamDefaultReader> incrementally_read(JS::Realm&, ProcessBodyChunkCallback process_body_chunk, ProcessEndOfBodyCallback process_end_of_body, ProcessBodyErrorCallback process_body_error, TaskDestination);

@@ -55,8 +55,8 @@ public:
     // https://streams.spec.whatwg.org/#generic-reader-cancel, with undefined as the reason.
     GC::Ref<WebIDL::Promise> cancel();
 
-    // The realm of the reader's [[closedPromise]].
-    JS::Realm& closed_promise_realm() const;
+    // The settings object of the realm of the reader's [[closedPromise]].
+    HTML::EnvironmentSettingsObject& closed_promise_settings_object() const;
 };
 
 }

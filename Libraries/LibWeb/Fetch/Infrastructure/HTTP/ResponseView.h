@@ -55,7 +55,7 @@ public:
     [[nodiscard]] Optional<Response::NetworkTransport> const& network_transport() const { return m_record->network_transport(); }
 
     [[nodiscard]] GC::Ref<ResponseView> unsafe_response();
-    [[nodiscard]] GC::Ref<ResponseView> clone(JS::Realm&) const;
+    [[nodiscard]] GC::Ref<ResponseView> clone(HTML::EnvironmentSettingsObject&) const;
 
     void release_request_transfer_lease() const { m_record->release_request_transfer_lease(); }
     void resume_body_delivery() const { m_record->resume_body_delivery(); }

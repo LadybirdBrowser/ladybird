@@ -95,9 +95,9 @@ GC::Ref<ResponseView> ResponseView::unsafe_response()
 }
 
 // https://fetch.spec.whatwg.org/#concept-response-clone
-GC::Ref<ResponseView> ResponseView::clone(JS::Realm& realm) const
+GC::Ref<ResponseView> ResponseView::clone(HTML::EnvironmentSettingsObject& settings_object) const
 {
-    auto body_view = m_body_view ? m_body_view->clone(realm) : GC::Ptr<Body> {};
+    auto body_view = m_body_view ? m_body_view->clone(settings_object) : GC::Ptr<Body> {};
     return create(m_record->clone(), body_view);
 }
 

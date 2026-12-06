@@ -12,6 +12,7 @@ use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::fetch::body_init::{XMLHttpRequestBodyInit, safely_extract_body};
 use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::fetch::infrastructure::http::header_list::CppHeaderList;
@@ -30,7 +31,7 @@ unsafe extern "C" {
     fn web_fetch_response_type(response: *mut c_void) -> u8;
     fn web_fetch_response_redirected(response: *mut c_void) -> bool;
     fn web_fetch_response_body(response: *mut c_void) -> *mut c_void;
-    fn web_fetch_response_clone(realm: *mut c_void, response: *mut c_void) -> *mut c_void;
+    fn web_fetch_response_clone(settings_object: *mut c_void, response: *mut c_void) -> *mut c_void;
     fn web_fetch_response_is_network_error(response: *mut c_void) -> bool;
     fn web_fetch_response_aborted(response: *mut c_void) -> bool;
     fn web_fetch_response_status(response: *mut c_void) -> u16;
@@ -175,8 +176,9 @@ impl CppResponseView {
 
     /// A copy of the response, https://fetch.spec.whatwg.org/#concept-response-clone
     pub(crate) fn clone_response(&self, realm: Gc<Realm>) -> Self {
-        // SAFETY: The realm and the response are live, and LibWeb returns a live clone.
-        unsafe { Self::from_raw(web_fetch_response_clone(realm.as_ptr().cast(), self.as_ptr())) }
+        let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm);
+        // SAFETY: The settings object and the response are live, and LibWeb returns a live clone.
+        unsafe { Self::from_raw(web_fetch_response_clone(settings_object.as_ptr(), self.as_ptr())) }
     }
 
     /// https://fetch.spec.whatwg.org/#concept-network-error

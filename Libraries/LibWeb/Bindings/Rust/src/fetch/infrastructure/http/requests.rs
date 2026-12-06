@@ -8,24 +8,33 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm};
+use libjs_rust::api::{Gc, Realm, Vm};
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::fetch::infrastructure::http::header_list::CppHeaderList;
 use crate::fetch::infrastructure::http::response_view::mime_type_if_not_null;
 
 unsafe extern "C" {
     fn web_fetch_request_create() -> *mut c_void;
-    fn web_fetch_request_create_with_parsed_url(realm: *mut c_void, input: usize, out_request: *mut *mut c_void) -> u8;
+    fn web_fetch_request_create_with_parsed_url(
+        settings_object: *mut c_void,
+        input: usize,
+        out_request: *mut *mut c_void,
+    ) -> u8;
     fn web_fetch_request_initialize_from(
         request: *mut c_void,
         input: *mut c_void,
-        realm: *mut c_void,
+        settings_object: *mut c_void,
         no_traversable: bool,
     );
     fn web_fetch_request_reset_for_non_empty_init(request: *mut c_void);
-    fn web_fetch_request_set_referrer_from_init(request: *mut c_void, realm: *mut c_void, referrer: usize) -> bool;
+    fn web_fetch_request_set_referrer_from_init(
+        request: *mut c_void,
+        settings_object: *mut c_void,
+        referrer: usize,
+    ) -> bool;
     fn web_fetch_request_header_list(request: *mut c_void) -> *mut c_void;
     fn web_fetch_request_extract_mime_type(request: *mut c_void) -> usize;
     fn web_fetch_request_has_body(request: *mut c_void) -> bool;
@@ -92,11 +101,12 @@ impl CppRequest {
     /// A new request whose URL is the result of parsing the input with the API base URL of the principal settings
     /// object of the realm.
     pub(crate) fn create_with_parsed_url(realm: Gc<Realm>, input: &Utf16String) -> Result<Self, ParseUrlError> {
+        let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm);
         let mut request = core::ptr::null_mut();
-        // SAFETY: The realm is live, the input is lent for the call, and LibWeb hands over a reference to the request
-        //         when it succeeds.
+        // SAFETY: The settings object is live, the input is lent for the call, and LibWeb hands over a reference to the
+        //         request when it succeeds.
         match unsafe {
-            web_fetch_request_create_with_parsed_url(realm.as_ptr().cast(), input.raw_identity(), &raw mut request)
+            web_fetch_request_create_with_parsed_url(settings_object.as_ptr(), input.raw_identity(), &raw mut request)
         } {
             // SAFETY: LibWeb handed over a reference to the request.
             0 => Ok(unsafe { Self::adopt(request) }),
@@ -108,9 +118,10 @@ impl CppRequest {
     /// Sets the properties of this new request that step 12 of the Request constructor steps sets from the input
     /// request, https://fetch.spec.whatwg.org/#dom-request
     pub(crate) fn initialize_from(&self, input: &CppRequest, realm: Gc<Realm>, no_traversable: bool) {
-        // SAFETY: The requests and the realm are live.
+        let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm);
+        // SAFETY: The requests and the settings object are live.
         unsafe {
-            web_fetch_request_initialize_from(self.as_ptr(), input.as_ptr(), realm.as_ptr().cast(), no_traversable);
+            web_fetch_request_initialize_from(self.as_ptr(), input.as_ptr(), settings_object.as_ptr(), no_traversable);
         };
     }
 
@@ -122,9 +133,10 @@ impl CppRequest {
 
     /// Step 14.3 of the Request constructor steps, https://fetch.spec.whatwg.org/#dom-request, or false where it throws.
     pub(crate) fn set_referrer_from_init(&self, realm: Gc<Realm>, referrer: &Utf16String) -> bool {
-        // SAFETY: The request and the realm are live, and the referrer is lent for the call.
+        let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm);
+        // SAFETY: The request and the settings object are live, and the referrer is lent for the call.
         unsafe {
-            web_fetch_request_set_referrer_from_init(self.as_ptr(), realm.as_ptr().cast(), referrer.raw_identity())
+            web_fetch_request_set_referrer_from_init(self.as_ptr(), settings_object.as_ptr(), referrer.raw_identity())
         }
     }
 

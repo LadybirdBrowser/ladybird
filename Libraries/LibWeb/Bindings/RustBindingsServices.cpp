@@ -74,8 +74,8 @@ void web_bindings_deferred_invoke(void* cell, void (*steps)(void*));
 void web_bindings_run_in_parallel(void* realm, void* cell, void (*steps)(void*));
 void web_bindings_queue_a_task(u8 task_source, void* cell, void (*steps)(void*));
 u64 web_bindings_queue_a_global_task(JSObject* global_object, u8 task_source, void* cell, void (*steps)(void*));
-void web_bindings_remove_tasks(void* realm, ReadonlySpan<u64> task_ids);
-u64 web_bindings_currently_running_task(void* realm);
+void web_bindings_remove_tasks(HTML::EnvironmentSettingsObject*, ReadonlySpan<u64> task_ids);
+u64 web_bindings_currently_running_task(HTML::EnvironmentSettingsObject*);
 void web_bindings_spin_until_promise_is_settled(JSObject* promise);
 void* web_bindings_create_callback_function(JSObject* callable, bool returns_promise);
 WebIDL::CallbackType* web_bindings_create_callback_with_context(JSObject* callable, HTML::EnvironmentSettingsObject* callback_context);
@@ -165,7 +165,7 @@ bool web_bindings_environment_settings_object_agent_cluster(HTML::EnvironmentSet
 void web_bindings_environment_settings_object_id(HTML::EnvironmentSettingsObject*, void* ctx, void (*on_id)(void*, ReadonlyBytes));
 bool web_bindings_worker_global_scope_is_closing(HTML::WorkerGlobalScope*);
 URL::FFI::RustUrl web_bindings_worker_global_scope_url(HTML::WorkerGlobalScope*);
-void web_bindings_set_has_pending_activity(void* realm, DOM::EventTarget*, bool has_pending_activity);
+void web_bindings_set_has_pending_activity(HTML::EnvironmentSettingsObject*, DOM::EventTarget*, bool has_pending_activity);
 void web_bindings_environment_settings_object_origin(HTML::EnvironmentSettingsObject*, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 void web_bindings_environment_settings_object_creation_url(HTML::EnvironmentSettingsObject*, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*));
 bool web_bindings_environment_settings_object_top_level_origin(HTML::EnvironmentSettingsObject*, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
@@ -613,9 +613,9 @@ void web_bindings_environment_settings_object_encoding_parse_url(HTML::Environme
     on_url(parsed_url, &rust_url);
 }
 
-void web_bindings_set_has_pending_activity(void* realm, DOM::EventTarget* event_target, bool has_pending_activity)
+void web_bindings_set_has_pending_activity(HTML::EnvironmentSettingsObject* settings_object, DOM::EventTarget* event_target, bool has_pending_activity)
 {
-    HTML::relevant_window_or_worker_global_scope(static_cast<JS::Realm*>(realm)->global_object()).set_has_pending_activity(*event_target, has_pending_activity);
+    HTML::relevant_window_or_worker_global_scope(settings_object->global_object()).set_has_pending_activity(*event_target, has_pending_activity);
 }
 
 void web_bindings_with_temporary_execution_context(HTML::EnvironmentSettingsObject* settings_object, bool callbacks_enabled, void* context, void (*steps)(void*))
@@ -740,17 +740,17 @@ u64 web_bindings_queue_a_global_task(JSObject* global_object, u8 task_source, vo
     return task_id.value();
 }
 
-void web_bindings_remove_tasks(void* realm, ReadonlySpan<u64> task_ids)
+void web_bindings_remove_tasks(HTML::EnvironmentSettingsObject* settings_object, ReadonlySpan<u64> task_ids)
 {
-    auto& event_loop = *HTML::relevant_agent(static_cast<JS::Realm*>(realm)->global_object()).event_loop;
+    auto& event_loop = *HTML::relevant_agent(settings_object->global_object()).event_loop;
     event_loop.task_queue().remove_tasks_matching([&](auto const& task) {
         return task_ids.contains_slow(task.id().value());
     });
 }
 
-u64 web_bindings_currently_running_task(void* realm)
+u64 web_bindings_currently_running_task(HTML::EnvironmentSettingsObject* settings_object)
 {
-    auto& event_loop = *HTML::relevant_agent(static_cast<JS::Realm*>(realm)->global_object()).event_loop;
+    auto& event_loop = *HTML::relevant_agent(settings_object->global_object()).event_loop;
     auto task_id = event_loop.currently_running_task_id();
     VERIFY(task_id.has_value());
     return task_id->value();

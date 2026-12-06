@@ -102,9 +102,9 @@ void Body::did_read_resource_header(Core::ImmutableBytes bytes, SniffOutcome out
 }
 
 // https://fetch.spec.whatwg.org/#concept-body-clone
-GC::Ref<Body> Body::clone(JS::Realm& realm)
+GC::Ref<Body> Body::clone(HTML::EnvironmentSettingsObject& settings_object)
 {
-    HTML::TemporaryExecutionContext execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    HTML::TemporaryExecutionContext execution_context { settings_object, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
 
     // To clone a body body, run these steps:
     // 1. Let « out1, out2 » be the result of teeing body’s stream.
@@ -202,7 +202,7 @@ void cancel_incremental_read(Streams::ReadableStreamDefaultReader& reader)
 {
     // Closing the stream resolves the reader's promises, which needs an execution context, and the user cancels a
     // download from outside any script.
-    HTML::TemporaryExecutionContext const execution_context { reader.closed_promise_realm(), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    HTML::TemporaryExecutionContext const execution_context { reader.closed_promise_settings_object(), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
     reader.cancel();
 }
 

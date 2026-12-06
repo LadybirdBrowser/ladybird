@@ -37,7 +37,7 @@ void IncrementalReadLoopReadRequest::on_chunk(Optional<ByteBuffer> chunk)
             process_body_chunk->function()(move(bytes));
 
             // 2. Perform the incrementally-read loop given reader, taskDestination, processBodyChunk, processEndOfBody, and processBodyError.
-            HTML::TemporaryExecutionContext execution_context { reader->closed_promise_realm(), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+            HTML::TemporaryExecutionContext execution_context { reader->closed_promise_settings_object(), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
             body->incrementally_read_loop(reader, task_destination, process_body_chunk, process_end_of_body, process_body_error);
         });
     }

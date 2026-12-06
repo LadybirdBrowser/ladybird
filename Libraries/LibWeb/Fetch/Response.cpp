@@ -29,7 +29,7 @@ HTTP::HeaderList* web_fetch_response_header_list(ResponseView*);
 u8 web_fetch_response_type(ResponseView*);
 bool web_fetch_response_redirected(ResponseView*);
 Infrastructure::Body* web_fetch_response_body(ResponseView*);
-ResponseView* web_fetch_response_clone(void* realm, ResponseView*);
+ResponseView* web_fetch_response_clone(HTML::EnvironmentSettingsObject*, ResponseView*);
 }
 
 GC::Ref<Response> Response::create(GC::Ref<ResponseView> response, Headers::Guard guard)
@@ -103,9 +103,9 @@ Infrastructure::Body* web_fetch_response_body(ResponseView* response)
     return response->body().ptr();
 }
 
-ResponseView* web_fetch_response_clone(void* realm, ResponseView* response)
+ResponseView* web_fetch_response_clone(HTML::EnvironmentSettingsObject* settings_object, ResponseView* response)
 {
-    return response->clone(*static_cast<JS::Realm*>(realm)).ptr();
+    return response->clone(*settings_object).ptr();
 }
 
 }

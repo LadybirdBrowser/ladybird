@@ -19,6 +19,7 @@ use crate::bindings::CallContext;
 use crate::bindings::callback::CallbackInterface;
 use crate::bindings::conversions::{CppInterface, window_proxy_cell};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{Interface, InterfaceCell, Ref, Wrappable, cell_from_abi, cell_into_abi};
 use crate::dom::event_handlers::{UncompiledEventHandler, event_handler_idl_attribute_value};
 
@@ -73,7 +74,11 @@ unsafe extern "C" {
         time_stamp: f64,
     ) -> *mut c_void;
     fn web_high_resolution_time_current_high_resolution_time(global_object: *mut c_void) -> f64;
-    fn web_bindings_set_has_pending_activity(realm: *mut c_void, event_target: *mut c_void, has_pending_activity: bool);
+    fn web_bindings_set_has_pending_activity(
+        settings_object: *mut c_void,
+        event_target: *mut c_void,
+        has_pending_activity: bool,
+    );
     fn web_bindings_set_event_owner(event: *mut c_void, interface_name: u16, owner: *mut c_void);
     fn web_bindings_create_rust_ui_event(
         r#type: usize,
@@ -257,8 +262,9 @@ impl CppEventTarget {
     }
 
     pub(crate) fn set_has_pending_activity(&self, realm: Gc<Realm>, has_pending_activity: bool) {
-        // SAFETY: The realm and the EventTarget are live.
-        unsafe { web_bindings_set_has_pending_activity(realm.as_ptr().cast(), self.as_ptr(), has_pending_activity) };
+        let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm);
+        // SAFETY: The settings object and the EventTarget are live.
+        unsafe { web_bindings_set_has_pending_activity(settings_object.as_ptr(), self.as_ptr(), has_pending_activity) };
     }
 
     /// Returns the legacyOutputDidListenersThrowFlag.

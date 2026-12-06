@@ -60,8 +60,8 @@ ALLOWED_REALM_MENTIONS = {
         "realm of the this value",
     ),
     "Fetch": (
-        15,
-        39,
+        14,
+        32,
         "Fetch bodies, headers, requests, responses, response views, and controllers still materialize JS values/streams; "
         "a fetch controller keeps the realm that started its fetch, in which its agent runs the rest of a response's "
         "handover; BodyStreamPullSource creates body streams and materializes their pulls and errors on the consumer side, "
@@ -79,7 +79,7 @@ ALLOWED_REALM_MENTIONS = {
     ),
     "Infra": (2, 3, "serializing an Infra value to JSON bytes takes a realm to serialize in"),
     "ServiceWorker": (1, 1, "the C++ glue of the Rust caches fetches a request in the realm of the cache"),
-    "Streams": (3, 7, "the C++ facade of the Rust streams creates streams and promises in caller-selected realms"),
+    "Streams": (2, 3, "the C++ facade of the Rust streams creates streams and promises in caller-selected realms"),
     "TrustedTypes": (2, 4, "policy creation reports CSP violations in the caller's realm"),
     "WebAssembly": (2, 3, "the C++ glue of the Rust WebAssembly JS API creates module records in a given realm"),
     "WebAudio": (
