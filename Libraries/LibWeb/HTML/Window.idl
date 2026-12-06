@@ -2,7 +2,7 @@
 [Global=Window, Exposed=Window, LegacyUnenumerableNamedProperties]
 interface Window : EventTarget {
     // the current browsing context
-    [LegacyUnforgeable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute WindowProxy window;
+    [LegacyUnforgeable, CachedAttribute, ImplementedIn=Rust, ReturnsJSValue] readonly attribute WindowProxy window;
     [Replaceable, ImplementedIn=Rust, ReturnsJSValue] readonly attribute WindowProxy self;
     [LegacyUnforgeable, CachedAttribute, ImplementedIn=Rust, ReturnsJSValue] readonly attribute Document document;
     [ImplementedIn=Rust] attribute DOMString name;
