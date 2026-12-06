@@ -853,7 +853,6 @@ fn execute_into_impl<I: Input>(
 
     // Reuse a single VM across all starting positions to avoid repeated allocation.
     let mut vm = Vm::new(program, input, start_pos, scratch);
-    let mut hit_limit = false;
 
     // Anchored non-multiline: only try the requested start position.
     if hints.starts_with_anchor && !hints.anchor_multiline {
@@ -867,53 +866,18 @@ fn execute_into_impl<I: Input>(
     if let Some(ref start_hint) = hints.start_position_hint
         && !program.unicode
     {
-        let mut pos = start_pos;
-        while let Some(candidate_pos) = next_literal_start_from_hint(input, pos, start_hint) {
-            vm.reset(candidate_pos);
-            match vm.run() {
-                VmResult::Match => {
-                    copy_captures_to_out(vm.registers, program.capture_count, out);
-                    return VmResult::Match;
-                }
-                VmResult::LimitExceeded => hit_limit = true,
-                VmResult::Interrupted => return VmResult::Interrupted,
-                VmResult::NoMatch => {}
-            }
-            pos = candidate_pos + 1;
-        }
-        return if hit_limit {
-            VmResult::LimitExceeded
-        } else {
-            VmResult::NoMatch
-        };
+        return vm.first_match_from_candidates(start_pos, out, |pos| {
+            next_literal_start_from_hint(input, pos, start_hint)
+        });
     }
 
     // Fast path: non-unicode pattern starting with a literal character.
-    // Use iter().position() for bulk scanning (LLVM can auto-vectorize this).
     if let Some((ch, false)) = hints.first_char
         && !program.unicode
         && ch <= 0xFFFF
     {
         let ch16 = ch as u16;
-        let mut pos = start_pos;
-        while let Some(candidate_pos) = input.next_literal_start(pos, ch16) {
-            vm.reset(candidate_pos);
-            match vm.run() {
-                VmResult::Match => {
-                    copy_captures_to_out(vm.registers, program.capture_count, out);
-                    return VmResult::Match;
-                }
-                VmResult::LimitExceeded => hit_limit = true,
-                VmResult::Interrupted => return VmResult::Interrupted,
-                VmResult::NoMatch => {}
-            }
-            pos = candidate_pos + 1;
-        }
-        return if hit_limit {
-            VmResult::LimitExceeded
-        } else {
-            VmResult::NoMatch
-        };
+        return vm.first_match_from_candidates(start_pos, out, |pos| input.next_literal_start(pos, ch16));
     }
 
     if let Some(ref filter) = hints.first_filter
@@ -924,79 +888,48 @@ fn execute_into_impl<I: Input>(
         #[inline(always)]
         fn run_with_first_filter<I: Input, F: Fn(u16) -> bool>(
             vm: &mut Vm<'_, I>,
-            program: &Program,
             input: I,
             start_pos: usize,
             out: &mut [i32],
             predicate: F,
         ) -> VmResult {
-            let len = input.len();
-            let mut hit_limit = false;
-            let mut pos = start_pos;
-            while pos < len {
-                if !predicate(input.code_unit(pos)) {
-                    pos += 1;
-                    continue;
-                }
-                vm.reset(pos);
-                match vm.run() {
-                    VmResult::Match => {
-                        copy_captures_to_out(vm.registers, program.capture_count, out);
-                        return VmResult::Match;
-                    }
-                    VmResult::LimitExceeded => hit_limit = true,
-                    VmResult::Interrupted => return VmResult::Interrupted,
-                    VmResult::NoMatch => {}
-                }
-                pos += 1;
-            }
-            if hit_limit {
-                VmResult::LimitExceeded
-            } else {
-                VmResult::NoMatch
-            }
+            vm.first_match_from_candidates(start_pos, out, |pos| {
+                (pos..input.len()).find(|&pos| predicate(input.code_unit(pos)))
+            })
         }
 
         match filter {
             SimpleMatch::CharClass { ranges, negated } => {
                 let negated = *negated;
-                return run_with_first_filter(&mut vm, program, input, start_pos, out, |cu| {
+                return run_with_first_filter(&mut vm, input, start_pos, out, |cu| {
                     ranges.contains(u32::from(cu)) != negated
                 });
             }
             SimpleMatch::BuiltinClass(BuiltinCharacterClass::Whitespace) => {
-                return run_with_first_filter(&mut vm, program, input, start_pos, out, |cu| {
-                    is_whitespace(u32::from(cu))
-                });
+                return run_with_first_filter(&mut vm, input, start_pos, out, |cu| is_whitespace(u32::from(cu)));
             }
             SimpleMatch::BuiltinClass(BuiltinCharacterClass::NonWhitespace) => {
-                return run_with_first_filter(&mut vm, program, input, start_pos, out, |cu| {
-                    !is_whitespace(u32::from(cu))
-                });
+                return run_with_first_filter(&mut vm, input, start_pos, out, |cu| !is_whitespace(u32::from(cu)));
             }
             SimpleMatch::BuiltinClass(BuiltinCharacterClass::Digit) => {
-                return run_with_first_filter(&mut vm, program, input, start_pos, out, |cu| is_digit(u32::from(cu)));
+                return run_with_first_filter(&mut vm, input, start_pos, out, |cu| is_digit(u32::from(cu)));
             }
             SimpleMatch::BuiltinClass(BuiltinCharacterClass::NonDigit) => {
-                return run_with_first_filter(&mut vm, program, input, start_pos, out, |cu| !is_digit(u32::from(cu)));
+                return run_with_first_filter(&mut vm, input, start_pos, out, |cu| !is_digit(u32::from(cu)));
             }
             SimpleMatch::BuiltinClass(BuiltinCharacterClass::Word) => {
-                return run_with_first_filter(&mut vm, program, input, start_pos, out, |cu| {
-                    is_word_char(u32::from(cu))
-                });
+                return run_with_first_filter(&mut vm, input, start_pos, out, |cu| is_word_char(u32::from(cu)));
             }
             SimpleMatch::BuiltinClass(BuiltinCharacterClass::NonWord) => {
-                return run_with_first_filter(&mut vm, program, input, start_pos, out, |cu| {
-                    !is_word_char(u32::from(cu))
-                });
+                return run_with_first_filter(&mut vm, input, start_pos, out, |cu| !is_word_char(u32::from(cu)));
             }
             SimpleMatch::Char(c) => {
                 let target = *c;
-                return run_with_first_filter(&mut vm, program, input, start_pos, out, |cu| u32::from(cu) == target);
+                return run_with_first_filter(&mut vm, input, start_pos, out, |cu| u32::from(cu) == target);
             }
             SimpleMatch::AnyChar { dot_all } => {
                 let dot_all = *dot_all;
-                return run_with_first_filter(&mut vm, program, input, start_pos, out, |cu| {
+                return run_with_first_filter(&mut vm, input, start_pos, out, |cu| {
                     dot_all || !is_line_terminator(u32::from(cu))
                 });
             }
@@ -1004,28 +937,7 @@ fn execute_into_impl<I: Input>(
         }
     }
 
-    // General start-position loop.
-    let mut pos = start_pos;
-    while let Some(candidate_pos) = next_candidate_start(program, input, hints, pos) {
-        // Reset VM state for this starting position.
-        vm.reset(candidate_pos);
-        match vm.run() {
-            VmResult::Match => {
-                copy_captures_to_out(vm.registers, program.capture_count, out);
-                return VmResult::Match;
-            }
-            VmResult::LimitExceeded => hit_limit = true,
-            VmResult::Interrupted => return VmResult::Interrupted,
-            VmResult::NoMatch => {}
-        }
-        pos = candidate_pos + 1;
-    }
-
-    if hit_limit {
-        VmResult::LimitExceeded
-    } else {
-        VmResult::NoMatch
-    }
+    vm.first_match_from_candidates(start_pos, out, |pos| next_candidate_start(program, input, hints, pos))
 }
 
 /// The first match of a simple scan from `start_pos`.
@@ -1764,6 +1676,35 @@ impl<'a, I: Input> Vm<'a, I> {
         MatchPair {
             start: self.registers[0] as usize,
             end: self.registers[1] as usize,
+        }
+    }
+
+    /// The first match from the start positions that `next_candidate` gives, from `pos` on, with its captures in `out`.
+    #[inline(always)]
+    fn first_match_from_candidates(
+        &mut self,
+        mut pos: usize,
+        out: &mut [i32],
+        next_candidate: impl Fn(usize) -> Option<usize>,
+    ) -> VmResult {
+        let mut hit_limit = false;
+        while let Some(candidate_pos) = next_candidate(pos) {
+            self.reset(candidate_pos);
+            match self.run() {
+                VmResult::Match => {
+                    copy_captures_to_out(self.registers, self.program.capture_count, out);
+                    return VmResult::Match;
+                }
+                VmResult::LimitExceeded => hit_limit = true,
+                VmResult::Interrupted => return VmResult::Interrupted,
+                VmResult::NoMatch => {}
+            }
+            pos = candidate_pos + 1;
+        }
+        if hit_limit {
+            VmResult::LimitExceeded
+        } else {
+            VmResult::NoMatch
         }
     }
 
