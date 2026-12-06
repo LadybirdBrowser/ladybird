@@ -190,6 +190,13 @@ fn css_box_clip_path_box(arena: &impl PaintRead, target: NodeSlotId) -> Option<(
 }
 
 fn lone_shape_of_clip_path(arena: &impl PaintRead, clip_box: NodeSlotId) -> Option<NodeSlotId> {
+    // NB: A clipping path that is clipped itself is more than its shape.
+    if arena
+        .node_style_if_live(clip_box)
+        .is_some_and(|style| style_queries::clip_path_has_value(style.mask()))
+    {
+        return None;
+    }
     let mut contributing_children = arena.children(clip_box).filter(|&child| {
         arena.paintable_row_is_populated(child)
             && arena.node_kind_if_live(child).is_some_and(node_painting::is_svg)
