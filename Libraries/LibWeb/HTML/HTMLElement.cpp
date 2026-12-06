@@ -24,6 +24,7 @@
 #include <LibWeb/DOM/Position.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/ShadowRoot.h>
+#include <LibWeb/DOM/SubtreeInsertionScope.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/CustomElements/CustomElementDefinition.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
@@ -668,7 +669,15 @@ void HTMLElement::inserted()
 
     if (is_form_associated_element()) {
         // NB: libweb_rust runs the insertion steps of a form-associated element, see Rust/src/html/form_owner.rs.
-        DOM::RustFFI::rust_html_form_associated_element_was_inserted(this);
+        //     While the insertion steps of a subtree run, the nearest form element at or above its parent is worked
+        //     out once, for every control in the subtree.
+        DOM::Node* subtree_insertion_parent = nullptr;
+        DOM::Element* nearest_inclusive_form_ancestor_of_parent = nullptr;
+        if (auto* subtree_insertion_scope = document().subtree_insertion_scope()) {
+            subtree_insertion_parent = &subtree_insertion_scope->parent();
+            nearest_inclusive_form_ancestor_of_parent = subtree_insertion_scope->nearest_inclusive_form_ancestor_of_parent();
+        }
+        DOM::RustFFI::rust_html_form_associated_element_was_inserted(this, subtree_insertion_parent, nearest_inclusive_form_ancestor_of_parent);
 
         // The control brought its constraints into a form and whatever fieldsets are above it, and
         // `:invalid` on either of those is a statement about the controls under it.
