@@ -17,6 +17,7 @@ use super::attributes::add_to_subtree_name_filter;
 use super::child_index;
 use super::node::NodeCell;
 use super::node_core::NodePointer;
+use super::node_objects::create_text;
 use super::node_ref::NodeRef;
 use super::tree_version;
 use crate::stage::MainThread;
@@ -277,6 +278,29 @@ pub unsafe extern "C" fn rust_dom_append_new_child_for_parser(parent: &NodeCell,
         )
     };
     append_new_child_for_parser(parent, node);
+}
+
+/// Makes a Text node whose data is `data`, with the node document of `parent`, and appends it to the children of
+/// `parent`, for the fragment parser, see append_new_child_for_parser().
+///
+/// # Safety
+///
+/// `parent` must be a live element that the fragment parser made and has not inserted yet, which the caller keeps alive
+/// for the call, `data` the raw word of an AK::Utf16String whose reference the caller hands over, and the call must be
+/// made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_append_new_text_for_parser(parent: &NodeCell, data: usize) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller.
+    let (parent, data) = unsafe {
+        (
+            NodeRef::from_cell(parent, &main_thread),
+            ak::Utf16String::from_raw_owned(data),
+        )
+    };
+    let text = create_text(&mut main_thread, parent.document(), data);
+    append_new_child_for_parser(parent, text);
 }
 
 /// Adds `delta` to the count of animations associated with the shadow-including inclusive subtree of `node` and of each
