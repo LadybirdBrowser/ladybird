@@ -725,6 +725,26 @@ fn set_classes(main_thread: &mut MainThread<'_>, element: NodeRef, value: Option
     // SAFETY: The caller borrows the value for the call.
     let value = unsafe { BorrowedString::from_raw(value) };
 
+    // OPTIMIZATION: A value kept in place is a few ASCII code units, and its own interned string, so a value kept in
+    //               place without ASCII whitespace is the element's one class, and needs neither splitting nor a look
+    //               at the classes of the last few values.
+    if is_short_raw(value.raw())
+        && let Utf16StringUnits::Ascii(units) = value.units()
+        && !units.is_empty()
+        && !units
+            .iter()
+            .any(|&unit| matches!(unit, 0x09 | 0x0a | 0x0c | 0x0d | 0x20))
+    {
+        // SAFETY: A short string is its own interned string, and owns no storage.
+        let class = unsafe { ak::Utf16FlyString::from_raw_owned(value.raw()) };
+        // SAFETY: The class is a live string.
+        let filter_bit = unsafe { name_filter_bit(class.raw_identity()) };
+        // SAFETY: Nothing borrows the element's classes across the change.
+        unsafe { classes.append(class) };
+        add_to_subtree_name_filter(element, filter_bit);
+        return;
+    }
+
     // OPTIMIZATION: Markup gives many elements the same class attribute value, so the classes of the last few values
     //               are kept, and an element with one of those values gets its classes and their filter bits without
     //               splitting the value, interning each class and hashing it.
