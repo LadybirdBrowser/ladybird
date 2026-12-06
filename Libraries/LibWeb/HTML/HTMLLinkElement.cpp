@@ -719,7 +719,7 @@ void HTMLLinkElement::fetch_and_process_linked_modulepreload_resource()
         // 2. Fire an event named load at el.
         link_element->dispatch_event(create_event_for_element(*link_element, HTML::EventNames::load));
     });
-    fetch_modulepreload_module_script_graph(relevant_realm(*this), *url, *destination, settings_object, options, on_complete);
+    fetch_modulepreload_module_script_graph(*url, *destination, settings_object, options, on_complete);
 }
 
 // https://html.spec.whatwg.org/multipage/links.html#link-type-prefetch:fetch-and-process-the-linked-resource-2
@@ -1067,7 +1067,7 @@ void HTMLLinkElement::modulepreload(LinkProcessingOptions const& options)
     };
 
     auto on_complete = GC::create_function(GC::Heap::the(), [](GC::Ptr<Script>) { });
-    fetch_modulepreload_module_script_graph(settings_object.realm(), *url, *options.destination, settings_object, script_fetch_options, on_complete);
+    fetch_modulepreload_module_script_graph(*url, *options.destination, settings_object, script_fetch_options, on_complete);
 }
 
 // https://html.spec.whatwg.org/multipage/semantics.html#extract-links-from-headers
