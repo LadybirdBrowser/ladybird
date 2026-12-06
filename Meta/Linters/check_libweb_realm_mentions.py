@@ -69,8 +69,8 @@ ALLOWED_REALM_MENTIONS = {
     "Streams": (2, 2, "the C++ facade of the Rust streams creates streams and promises in caller-selected realms"),
     "WebGL": (4, 6, "WebGL contexts are created in the realm of their canvas, and their events in it"),
     "WebRTC": (
-        12,
-        17,
+        8,
+        11,
         "peer connections resolve promises of operations in their relevant realm, and encoded frames are constructed "
         "and deserialized in the worker's realm",
     ),

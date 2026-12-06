@@ -12,7 +12,8 @@ use core::ptr::NonNull;
 
 use libjs_rust::api::{EmbedderClass, EmbedderValue, Gc, GcRefCell, Realm, Trace, Value, Vm};
 
-use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::promise::{WebIdlPromise, create_resolved_promise};
@@ -184,10 +185,14 @@ impl RTCRtpScriptTransformer {
     }
 }
 
-/// A new RTCRtpScriptTransformer in the realm, with the options.
+/// A new RTCRtpScriptTransformer in the realm of the settings object, with the options.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_rtp_script_transformer_create(realm: Gc<Realm>, options: Value) -> *mut c_void {
+pub extern "C" fn web_rust_rtc_rtp_script_transformer_create(
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+    options: Value,
+) -> *mut c_void {
     let vm = Vm::of_this_thread();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
     cell_into_abi(RTCRtpScriptTransformer::create(&CallContext::new(vm, realm), options))
 }
 

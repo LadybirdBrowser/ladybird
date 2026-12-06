@@ -28,7 +28,7 @@ public:
     using WriteEncodedDataAlgorithm = GC::Function<void(JS::Value frame)>;
 
     // https://w3c.github.io/webrtc-encoded-transform/#create-an-rtcrtpscripttransformer
-    static GC::Ref<RTCRtpScriptTransformer> create(JS::Realm&, JS::Value options);
+    static GC::Ref<RTCRtpScriptTransformer> create(HTML::EnvironmentSettingsObject&, JS::Value options);
 
     // Configure the action to run when the worker writes a transformed frame to
     // [[writable]]. This represents the [[frameSource]]'s "consume the transformed

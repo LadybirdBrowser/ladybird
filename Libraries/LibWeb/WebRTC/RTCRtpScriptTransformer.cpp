@@ -11,7 +11,7 @@ namespace Web::WebRTC {
 
 extern "C" {
 // Defined in Bindings/Rust/src/web_rtc/rtc_rtp_script_transformer.rs.
-RTCRtpScriptTransformer* web_rust_rtc_rtp_script_transformer_create(JS::Realm*, JSValue options);
+RTCRtpScriptTransformer* web_rust_rtc_rtp_script_transformer_create(HTML::EnvironmentSettingsObject&, JSValue options);
 void web_rust_rtc_rtp_script_transformer_set_write_encoded_data_algorithm(RTCRtpScriptTransformer*, RTCRtpScriptTransformer::WriteEncodedDataAlgorithm*);
 bool web_rust_rtc_rtp_script_transformer_enqueue_encoded_frame(RTCRtpScriptTransformer*, JSValue frame);
 
@@ -19,9 +19,9 @@ bool web_rust_rtc_rtp_script_transformer_enqueue_encoded_frame(RTCRtpScriptTrans
 void web_rtc_rtp_script_transformer_write_encoded_data(RTCRtpScriptTransformer::WriteEncodedDataAlgorithm*, JSValue frame);
 }
 
-GC::Ref<RTCRtpScriptTransformer> RTCRtpScriptTransformer::create(JS::Realm& realm, JS::Value options)
+GC::Ref<RTCRtpScriptTransformer> RTCRtpScriptTransformer::create(HTML::EnvironmentSettingsObject& settings_object, JS::Value options)
 {
-    return *web_rust_rtc_rtp_script_transformer_create(&realm, JS::HostABI::value_to_abi(options));
+    return *web_rust_rtc_rtp_script_transformer_create(settings_object, JS::HostABI::value_to_abi(options));
 }
 
 void RTCRtpScriptTransformer::set_write_encoded_data_algorithm(GC::Ptr<WriteEncodedDataAlgorithm> algorithm)
