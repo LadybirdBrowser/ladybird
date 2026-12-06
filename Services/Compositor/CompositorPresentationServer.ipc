@@ -12,4 +12,6 @@ endpoint CompositorPresentationServer
     [RustReceiver] set_client_gpu_presentation_capability(bool supported, u64 adapter_luid) =|
     [RustReceiver] set_scrollbar_track_press_jumps(bool jumps) =|
     [RustReceiver] set_scrollbars_always_shown(bool always_shown) =|
+    // Whether the user's scrolls jump to their destinations rather than animating there.
+    [RustReceiver] set_reduces_motion(bool reduces_motion) =|
 }

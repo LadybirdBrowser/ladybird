@@ -134,6 +134,7 @@ pub extern "C" fn compositor_core_register_presentation(
             scrolls_elastically: capabilities.scrolls_elastically,
             scrollbar_track_press_jumps: false,
             scrollbars_always_shown: false,
+            reduces_motion: false,
             gpu_presentation_adapter_luid: capabilities
                 .has_gpu_presentation_adapter
                 .then_some(capabilities.gpu_presentation_adapter_luid),

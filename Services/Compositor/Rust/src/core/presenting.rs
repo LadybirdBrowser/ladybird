@@ -65,6 +65,7 @@ pub struct PresentationCapabilities {
     // Whether a press on a scrollbar track beside the thumb jumps there rather than paging toward it.
     pub scrollbar_track_press_jumps: bool,
     pub scrollbars_always_shown: bool,
+    pub reduces_motion: bool,
     // LUID of the GPU adapter the presentation can present shared GPU textures on, if any.
     pub gpu_presentation_adapter_luid: Option<u64>,
     // Whether the presentation found it cannot present the shared GPU images it was given.
@@ -911,6 +912,7 @@ impl CompositorCore {
                 scroll_capabilities.scrolls_elastically = capabilities.scrolls_elastically;
                 scroll_capabilities.scrollbar_track_press_jumps = capabilities.scrollbar_track_press_jumps;
                 scroll_capabilities.scrollbars_always_shown |= capabilities.scrollbars_always_shown;
+                scroll_capabilities.user_scrolls_jump = capabilities.reduces_motion;
                 scroll_capabilities.touchpad_gesture_end = if capabilities.synthesizes_scroll_momentum {
                     TouchpadGestureEnd::AfterIdleDelay
                 } else {

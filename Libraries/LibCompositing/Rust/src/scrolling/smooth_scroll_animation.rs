@@ -47,6 +47,7 @@ pub struct SmoothScrollAnimation {
     duration: Duration,
     kind: ScrollAnimationKind,
     easing_control_point_y1: f64,
+    jumps: bool,
 }
 
 // https://drafts.csswg.org/css-easing/#cubic-bezier-algo
@@ -112,16 +113,25 @@ impl SmoothScrollAnimation {
             duration: Duration::zero(),
             kind,
             easing_control_point_y1: 0.0,
+            jumps: false,
         };
         animation.duration = animation.duration_for_distance(destination_offset - start_offset);
         animation
+    }
+
+    /// While set, the animation reaches its destination on its next sample, and on the first sample after any retarget.
+    pub fn set_jumps(&mut self, jumps: bool) {
+        self.jumps = jumps;
+        if jumps {
+            self.duration = Duration::zero();
+        }
     }
 
     fn duration_for_distance(&self, distance: FloatPoint) -> Duration {
         let horizontal_distance = distance.x as f64 / self.pixels_per_css_pixel;
         let vertical_distance = distance.y as f64 / self.pixels_per_css_pixel;
         let length = (horizontal_distance * horizontal_distance + vertical_distance * vertical_distance).sqrt();
-        if length == 0.0 {
+        if length == 0.0 || self.jumps {
             return Duration::zero();
         }
         let duration_in_seconds = match self.kind {

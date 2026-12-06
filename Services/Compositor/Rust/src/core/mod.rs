@@ -435,6 +435,16 @@ impl CompositorCore {
         self.finish_entry(now);
     }
 
+    pub fn set_reduces_motion(&self, presentation_id: PresentationId, reduces_motion: bool, now: MonotonicTime) {
+        let _entered = self.enter();
+
+        if let Some(capabilities) = self.presentations.borrow_mut().get_mut(&presentation_id) {
+            capabilities.reduces_motion = reduces_motion;
+        }
+        self.update_scroll_capabilities(now);
+        self.finish_entry(now);
+    }
+
     pub fn set_scrollbars_always_shown(&self, presentation_id: PresentationId, always_shown: bool, now: MonotonicTime) {
         let _entered = self.enter();
 
