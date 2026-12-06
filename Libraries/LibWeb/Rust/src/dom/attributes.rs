@@ -735,23 +735,37 @@ fn set_classes(main_thread: &mut MainThread<'_>, element: NodeRef, value: Option
     };
     // SAFETY: The caller borrows the value for the call.
     let value = unsafe { BorrowedString::from_raw(value) };
+    let units = value.units();
+
+    // OPTIMIZATION: Markup often gives an element an empty class attribute value, which has no classes, and needs
+    //               neither splitting nor a look at the classes of the last few values.
+    let length = match units {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.len(),
+        Utf16StringUnits::Utf16(units) => units.len(),
+    };
+    if length == 0 {
+        return;
+    }
 
     // OPTIMIZATION: A value kept in place is a few ASCII code units, and its own interned string, so a value kept in
-    //               place without ASCII whitespace is the element's one class, and needs neither splitting nor a look
-    //               at the classes of the last few values.
+    //               place without ASCII whitespace is the element's one class, and one of nothing but ASCII whitespace
+    //               has no classes. Neither needs splitting nor a look at the classes of the last few values.
     if is_short_raw(value.raw())
-        && let Utf16StringUnits::Ascii(units) = value.units()
-        && !units.is_empty()
-        && !units.iter().any(|&unit| is_ascii_whitespace(unit))
+        && let Utf16StringUnits::Ascii(short_units) = units
     {
-        // SAFETY: A short string is its own interned string, and owns no storage.
-        let class = unsafe { ak::Utf16FlyString::from_raw_owned(value.raw()) };
-        // SAFETY: The class is a live string.
-        let filter_bit = unsafe { name_filter_bit(class.raw_identity()) };
-        // SAFETY: Nothing borrows the element's classes across the change.
-        unsafe { classes.append(class) };
-        add_to_subtree_name_filter(element, filter_bit);
-        return;
+        if short_units.iter().all(|&unit| is_ascii_whitespace(unit)) {
+            return;
+        }
+        if !short_units.iter().any(|&unit| is_ascii_whitespace(unit)) {
+            // SAFETY: A short string is its own interned string, and owns no storage.
+            let class = unsafe { ak::Utf16FlyString::from_raw_owned(value.raw()) };
+            // SAFETY: The class is a live string.
+            let filter_bit = unsafe { name_filter_bit(class.raw_identity()) };
+            // SAFETY: Nothing borrows the element's classes across the change.
+            unsafe { classes.append(class) };
+            add_to_subtree_name_filter(element, filter_bit);
+            return;
+        }
     }
 
     // OPTIMIZATION: Markup gives many elements the same class attribute value, so the classes of the last few values
@@ -769,12 +783,6 @@ fn set_classes(main_thread: &mut MainThread<'_>, element: NodeRef, value: Option
         add_to_subtree_name_filter(element, filter_bits);
         return;
     }
-
-    let units = value.units();
-    let length = match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.len(),
-        Utf16StringUnits::Utf16(units) => units.len(),
-    };
 
     let keeps_classes = length <= MAX_PARSED_CLASS_VALUE_LENGTH;
     let mut filter_bits = 0u64;
@@ -853,9 +861,21 @@ impl ParsedClassValues {
     /// The classes of the value with the code units of `value`, if they are kept.
     #[inline(always)]
     fn find(&self, value: BorrowedString) -> Option<&ParsedClassValue> {
+        // OPTIMIZATION: Elements from the same markup often share the string of a value, so every entry is first
+        //               looked at for the same string, which is one compare of words, before any is compared by its
+        //               code units.
+        let raw = value.raw();
+        if let Some(parsed) = self
+            .entries
+            .iter()
+            .flatten()
+            .find(|parsed| parsed.value.raw_identity() == raw)
+        {
+            return Some(parsed);
+        }
         self.entries.iter().flatten().find(|parsed| {
             // SAFETY: The entry holds a reference to its value, and the caller borrows `value` for the call.
-            unsafe { raw_strings_equal(parsed.value.raw_identity(), value.raw()) }
+            unsafe { raw_strings_equal(parsed.value.raw_identity(), raw) }
         })
     }
 
