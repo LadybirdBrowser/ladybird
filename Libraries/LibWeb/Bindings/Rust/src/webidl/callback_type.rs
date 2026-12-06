@@ -20,7 +20,10 @@ unsafe extern "C" {
     fn web_webidl_run_native_callback_steps(steps: *mut c_void, event: *mut c_void);
 
     /// A new WebIDL::CallbackType of the object, whose callback context is the settings object.
-    fn web_bindings_create_callback_with_context(callable: *mut c_void, callback_context: *mut c_void) -> *mut c_void;
+    pub(crate) fn web_bindings_create_callback_with_context(
+        callable: *mut c_void,
+        callback_context: *mut c_void,
+    ) -> *mut c_void;
 }
 
 /// A new WebIDL::CallbackType, for C++, whose object is CreateBuiltinFunction(behaviour, 0, "", « », realm) in the realm

@@ -174,7 +174,6 @@ bool web_bindings_has_event_listeners(DOM::EventTarget*);
 WebIDL::CallbackType* web_bindings_event_handler_attribute(RustEventTarget*, ReadonlyBytes name, DOM::UncompiledEventHandler*);
 void web_bindings_set_event_handler_attribute(RustEventTarget*, ReadonlyBytes name, JSObject* value);
 void* web_bindings_create_callback_function(JSObject* callable, bool returns_promise);
-void web_bindings_add_event_listener(HTML::EnvironmentSettingsObject*, DOM::EventTarget*, ReadonlyBytes type, JSObject* callback);
 void web_bindings_add_event_listener_without_options(DOM::EventTarget*, ReadonlyBytes type, WebIDL::CallbackType*);
 void web_bindings_remove_event_listener_without_options(DOM::EventTarget*, ReadonlyBytes type, WebIDL::CallbackType*);
 DOM::Event* web_bindings_create_event(ReadonlyBytes type, bool bubbles, bool cancelable, bool composed, HighResolutionTime::DOMHighResTimeStamp time_stamp);
@@ -242,13 +241,6 @@ void web_bindings_set_event_handler_attribute(RustEventTarget* event_target, Rea
     if (value)
         callback = static_cast<WebIDL::CallbackType*>(web_bindings_create_callback_function(value, false));
     event_target->set_event_handler_attribute(Utf16FlyString::from_utf8_without_validation(name), callback);
-}
-
-// https://dom.spec.whatwg.org/#add-an-event-listener, for a listener whose callback is the function, with no options.
-void web_bindings_add_event_listener(HTML::EnvironmentSettingsObject* settings_object, DOM::EventTarget* target, ReadonlyBytes type, JSObject* callback)
-{
-    auto callback_type = GC::Heap::the().allocate<WebIDL::CallbackType>(*JS::HostABI::object_from_abi(callback), *settings_object);
-    target->add_event_listener(Utf16FlyString::from_utf8_without_validation(type), DOM::IDLEventListener::create(callback_type), {});
 }
 
 void web_bindings_add_event_listener_without_options(DOM::EventTarget* target, ReadonlyBytes type, WebIDL::CallbackType* callback)
