@@ -80,7 +80,7 @@ GC::Ref<WebIDL::Promise> Worklet::add_module(Utf16String const& module_url, Bind
             // 3. If script is null, then reject promise with an "AbortError" DOMException and abort these steps.
             TemporaryExecutionContext execution_context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
             if (!script) {
-                WebIDL::reject_promise(realm, promise,
+                WebIDL::reject_promise(promise,
                     WebIDL::AbortError::create("Failed to fetch worklet module script"_utf16));
                 return;
             }
@@ -90,7 +90,7 @@ GC::Ref<WebIDL::Promise> Worklet::add_module(Utf16String const& module_url, Bind
             // 4. If script's error to rethrow is not null, then reject promise with script's error to rethrow
             //    and abort these steps.
             if (!module_script.error_to_rethrow().is_null()) {
-                WebIDL::reject_promise(realm, promise, module_script.error_to_rethrow());
+                WebIDL::reject_promise(promise, module_script.error_to_rethrow());
                 return;
             }
 
@@ -114,7 +114,7 @@ GC::Ref<WebIDL::Promise> Worklet::add_module(Utf16String const& module_url, Bind
     auto fetch_result = fetch_worklet_module_worker_script_graph(
         *module_url_record, GC::Ref { outside_settings }, worklet_destination(), inside_settings, nullptr, on_complete, static_cast<Fetch::Infrastructure::Request::CredentialsMode>(options.credentials));
     if (fetch_result.is_exception())
-        WebIDL::reject_promise_with_exception(realm, promise, fetch_result.release_error());
+        WebIDL::reject_promise_with_exception(promise, fetch_result.release_error());
 
     // 6. Return promise.
     return promise;

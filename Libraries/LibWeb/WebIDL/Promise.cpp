@@ -127,11 +127,6 @@ JS::Realm& promise_realm(Promise const& promise)
 }
 
 // https://webidl.spec.whatwg.org/#resolve
-void resolve_promise(JS::Realm&, Promise const& promise, JS::Value value)
-{
-    web_webidl_resolve_promise(promise, JS::HostABI::value_to_abi(value));
-}
-
 void resolve_promise(Promise const& promise)
 {
     web_webidl_resolve_promise(promise, JS::HostABI::value_to_abi(JS::js_undefined()));
@@ -139,7 +134,7 @@ void resolve_promise(Promise const& promise)
 
 void resolve_promise(Promise const& promise, JS::Value value)
 {
-    resolve_promise(promise_realm(promise), promise, value);
+    web_webidl_resolve_promise(promise, JS::HostABI::value_to_abi(value));
 }
 
 void resolve_promise(Promise const& promise, Utf16String value)
@@ -173,25 +168,19 @@ void resolve_promise(JS::Realm& wrapper_realm, Promise const& promise, Bindings:
 }
 
 // https://webidl.spec.whatwg.org/#reject
-void reject_promise(JS::Realm&, Promise const& promise, JS::Value reason)
-{
-    web_webidl_reject_promise(promise, JS::HostABI::value_to_abi(reason));
-}
-
 void reject_promise(JS::Realm& realm, Promise const& promise, GC::Ref<DOMException> exception)
 {
-    reject_promise(realm, promise, Web::throw_completion(realm, exception).value());
+    reject_promise(promise, Web::throw_completion(realm, exception).value());
 }
 
 void reject_promise(Promise const& promise, JS::Value reason)
 {
-    reject_promise(promise_realm(promise), promise, reason);
+    web_webidl_reject_promise(promise, JS::HostABI::value_to_abi(reason));
 }
 
 void reject_promise(Promise const& promise, GC::Ref<DOMException> exception)
 {
-    auto& realm = promise_realm(promise);
-    reject_promise(realm, promise, Web::throw_completion(realm, exception).value());
+    reject_promise(promise, Web::throw_completion(promise_realm(promise), exception).value());
 }
 
 void reject_promise(Promise const& promise, SimpleException exception)
@@ -293,7 +282,7 @@ void reject_promise_with_exception(JS::Realm& realm, Promise const& promise, Exc
 {
     HTML::TemporaryExecutionContext execution_context { realm };
     auto throw_completion = WebIDL::exception_to_throw_completion(realm, move(exception));
-    WebIDL::reject_promise(realm, promise, throw_completion.value());
+    WebIDL::reject_promise(promise, throw_completion.value());
 }
 
 void reject_promise_with_exception(Promise const& promise, Exception exception)

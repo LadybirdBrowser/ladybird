@@ -138,7 +138,7 @@ GC::Ref<WebIDL::Promise> RTCRtpSender::replace_track(GC::Ptr<MediaCapture::Media
         }
     }
     set_track(with_track);
-    WebIDL::resolve_promise(realm, promise, JS::js_undefined());
+    WebIDL::resolve_promise(promise);
     return promise;
 }
 
@@ -174,7 +174,7 @@ GC::Ref<WebIDL::Promise> RTCRtpSender::set_parameters(RTCRtpSendParameters const
         //   8.1.2. Set sender.[[SendEncodings]] to parameters.encodings.
         self.m_send_encodings = parameters.encodings;
         //   8.1.3. Resolve p with undefined.
-        WebIDL::resolve_promise(realm, p, JS::js_undefined());
+        WebIDL::resolve_promise(p);
         // 8.2. If any error occurred while configuring the media stack, queue a task to run the following steps:
         //   8.2.1. If an error occurred due to hardware resources not being available, reject p with a newly
         //          created RTCError whose errorDetail is set to "hardware-encoder-not-available" and abort
