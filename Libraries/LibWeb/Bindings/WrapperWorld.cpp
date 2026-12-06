@@ -6,7 +6,6 @@
 
 #include <LibGC/Heap.h>
 #include <LibGC/WeakInlines.h>
-#include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Bindings/HostDefined.h>
 #include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/Wrappable.h>

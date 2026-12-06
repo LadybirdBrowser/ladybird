@@ -6,7 +6,6 @@
 
 #include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/HostModule.h>
-#include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/WebAssembly/WebAssembly.h>

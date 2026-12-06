@@ -42,7 +42,7 @@ ALLOWED_REALM_MENTIONS = {
     ),
     "DOM": (
         2,
-        5,
+        4,
         "Node helpers use callback/materialization realms; "
         "the exports for the Rust bindings of Document and Event return a WindowProxy or wrap event targets in the "
         "realm of the this value",
@@ -59,17 +59,16 @@ ALLOWED_REALM_MENTIONS = {
     "FileAPI": (2, 5, "Blob glue still creates streams and buffers in selected realms"),
     "HTML": (
         29,
-        67,
+        64,
         "HTML algorithms still contain structured serialization, including canvas, navigation transfer/reconstruction, worker/worklet, and event realm use; window postMessage glue supplies principal realms and routes remote messages; "
         "the C++ glue of the Rust structured serialization creates platform objects and SharedArrayBuffers in a given realm; "
         "the C++ glue of the Rust Storage and of the Rust events creates them in a given realm; "
         "and the exports for the Rust bindings of the global scopes wrap objects in the realm of the call",
     ),
     "ServiceWorker": (1, 1, "the C++ glue of the Rust caches fetches a request in the realm of the cache"),
-    "Streams": (2, 3, "the C++ facade of the Rust streams creates streams and promises in caller-selected realms"),
-    "WebAssembly": (2, 3, "the C++ glue of the Rust WebAssembly JS API creates module records in a given realm"),
-    "WebAudio": (1, 1, "the AudioWorklet creates its global scope in a new realm"),
-    "WebGL": (4, 7, "WebGL contexts are created in the realm of their canvas, and their events in it"),
+    "Streams": (2, 2, "the C++ facade of the Rust streams creates streams and promises in caller-selected realms"),
+    "WebAssembly": (2, 2, "the C++ glue of the Rust WebAssembly JS API creates module records in a given realm"),
+    "WebGL": (4, 6, "WebGL contexts are created in the realm of their canvas, and their events in it"),
     "WebRTC": (
         16,
         26,

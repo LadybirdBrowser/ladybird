@@ -6,7 +6,6 @@
 
 #include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/ArrayBuffer.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/WebRTC/RTCEncodedAudioFrame.h>
 
 namespace Web::WebRTC {
