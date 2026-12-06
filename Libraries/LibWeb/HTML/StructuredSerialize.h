@@ -38,10 +38,6 @@ namespace Web::HTML {
 
 using TransferAttachment = IPC::RawAttachment;
 
-struct StructuredSerializeOptions {
-    GC::RootVector<GC::Ref<JS::Object>> transfer;
-};
-
 struct DeserializedTransferRecord {
     JS::Value deserialized;
     Vector<GC::Root<JS::Object>> transferred_values;
