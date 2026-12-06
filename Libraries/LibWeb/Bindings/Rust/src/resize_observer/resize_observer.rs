@@ -269,7 +269,7 @@ impl ResizeObserver {
 
     // https://drafts.csswg.org/resize-observer-1/#resize-observer-callback
     pub(crate) fn invoke_callback(this: Ref<Self>, vm: &Vm, entries: &MarkedVec<'_, Ref<ResizeObserverEntry>>) {
-        let cx = &CallContext::new(vm, this.callback.callback_context_realm());
+        let cx = &CallContext::new(vm, this.callback.associated_realm());
         let Ok(wrapped_entries) = sequence_to_js(cx, entries.to_vec(), |entry| entry.to_js(cx)) else {
             unreachable!("creating an array of wrappers throws nothing");
         };

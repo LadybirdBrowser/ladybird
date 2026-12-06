@@ -104,7 +104,6 @@ WebIDL::CallbackType* web_bindings_create_callback_with_context(JSObject* callab
     return GC::Heap::the().allocate<WebIDL::CallbackType>(*JS::HostABI::object_from_abi(callable), *callback_context).ptr();
 }
 
-HTML::EnvironmentSettingsObject* web_bindings_callback_context(void* callback);
 JS::Realm* web_bindings_callback_associated_realm(void* callback);
 bool web_bindings_is_settings_object_of_inactive_window(HTML::EnvironmentSettingsObject*);
 HTML::CustomElementReactionsStack* web_bindings_push_element_queue();
@@ -695,11 +694,6 @@ void* web_bindings_create_callback_function(JSObject* callable, bool returns_pro
 {
     auto& object = *JS::HostABI::object_from_abi(callable);
     return GC::Heap::the().allocate<WebIDL::CallbackType>(object, HTML::incumbent_settings_object(), returns_promise ? WebIDL::OperationReturnsPromise::Yes : WebIDL::OperationReturnsPromise::No).ptr();
-}
-
-HTML::EnvironmentSettingsObject* web_bindings_callback_context(void* callback)
-{
-    return static_cast<WebIDL::CallbackType*>(callback)->callback_context.ptr();
 }
 
 JS::Realm* web_bindings_callback_associated_realm(void* callback)
