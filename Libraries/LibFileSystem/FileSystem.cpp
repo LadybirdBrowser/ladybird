@@ -355,6 +355,33 @@ ErrorOr<void> rename_without_replacing(StringView destination_path, StringView s
 #endif // !AK_OS_WINDOWS
 
 #ifdef AK_OS_WINDOWS
+static constexpr auto FILE_RENAME_INFO_EX_CLASS = static_cast<FILE_INFO_BY_HANDLE_CLASS>(22);
+
+static bool rename_replacing_open_destination(Vector<wchar_t> const& wide_destination_path, Vector<wchar_t> const& wide_source_path)
+{
+    auto source = Core::Handle::adopt(CreateFileW(
+        wide_source_path.data(),
+        DELETE | SYNCHRONIZE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr,
+        OPEN_EXISTING,
+        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+        nullptr));
+    if (!source.is_valid())
+        return false;
+
+    auto destination_name_size = (wide_destination_path.size() - 1) * sizeof(wchar_t);
+    Vector<u8> rename_information;
+    if (rename_information.try_resize(offsetof(FILE_RENAME_INFO, FileName) + destination_name_size + sizeof(wchar_t)).is_error())
+        return false;
+    auto& information = *reinterpret_cast<FILE_RENAME_INFO*>(rename_information.data());
+    information.Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
+    information.RootDirectory = nullptr;
+    information.FileNameLength = static_cast<DWORD>(destination_name_size);
+    memcpy(information.FileName, wide_destination_path.data(), destination_name_size + sizeof(wchar_t));
+    return SetFileInformationByHandle(source.native(), FILE_RENAME_INFO_EX_CLASS, &information, static_cast<DWORD>(rename_information.size()));
+}
+
 ErrorOr<void> move_file(StringView destination_path, StringView source_path, PreserveMode)
 {
     // NOTE: Unlike POSIX rename(), MoveFileExW is not guaranteed to replace an existing
@@ -362,6 +389,8 @@ ErrorOr<void> move_file(StringView destination_path, StringView source_path, Pre
     //       copy-and-delete fallback that the POSIX implementation does by hand.
     auto wide_source_path = TRY(to_wide_string(source_path));
     auto wide_destination_path = TRY(to_wide_string(destination_path));
+    if (rename_replacing_open_destination(wide_destination_path, wide_source_path))
+        return {};
     if (!MoveFileExW(wide_source_path.data(), wide_destination_path.data(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED))
         return Error::from_windows_error();
     return {};
