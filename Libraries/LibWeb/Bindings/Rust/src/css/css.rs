@@ -16,8 +16,8 @@ use libweb_rust::typed_om::{self, RegisteredSyntax, RetainedStyleValue};
 use super::css_rule::RuleText;
 use super::css_unit_value::CSSUnitValue;
 use super::highlight_registry::HighlightRegistry;
+use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{Ref, cell_from_abi};
-use crate::bindings::services::web_css_realm_document;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 unsafe extern "C" {
@@ -117,8 +117,7 @@ pub(crate) struct CSS;
 
 impl CSS {
     fn document(cx: &CallContext) -> *mut c_void {
-        // SAFETY: The realm is live.
-        unsafe { web_css_realm_document(cx.realm().as_ptr().cast()) }
+        realm_window_associated_document(cx.realm())
     }
 
     // https://www.w3.org/TR/cssom-1/#dom-css-escape
