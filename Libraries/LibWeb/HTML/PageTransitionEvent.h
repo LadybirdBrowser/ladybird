@@ -8,13 +8,14 @@
 
 #include <AK/Utf16FlyString.h>
 #include <LibGC/Ptr.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
 
 namespace Web::HTML {
 
-// The Event of a new trusted PageTransitionEvent in the realm, for the implementation to fire.
-GC::Ref<DOM::Event> create_page_transition_event(JS::Realm&, Utf16FlyString const& type, DOM::EventInit const&, bool persisted);
+// The Event of a new trusted PageTransitionEvent whose time stamp is the given one, for the implementation
+// to fire.
+GC::Ref<DOM::Event> create_page_transition_event(HighResolutionTime::DOMHighResTimeStamp, Utf16FlyString const& type, DOM::EventInit const&, bool persisted);
 
 }

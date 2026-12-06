@@ -10,11 +10,11 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::event_target::CppEvent;
+use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::{CallContext, WebIdlResult};
@@ -46,13 +46,13 @@ impl PictureInPictureEvent {
     /// `window` must be a live PictureInPictureWindow.
     pub(crate) unsafe fn create(
         vm: &Vm,
-        realm: Gc<Realm>,
+        time_stamp: f64,
         event_name: &Utf16String,
         event_init: &EventInit,
         window: *mut c_void,
     ) -> Ref<PictureInPictureEvent> {
-        let event = CppEvent::create_for_owner(
-            realm,
+        let event = CppEvent::create_for_owner_at(
+            time_stamp,
             event_name,
             event_init.bubbles,
             event_init.cancelable,
@@ -75,7 +75,15 @@ impl PictureInPictureEvent {
     ) -> WebIdlResult<Ref<PictureInPictureEvent>> {
         let window = event_init_dict.picture_in_picture_window.cell();
         // SAFETY: The window is live.
-        Ok(unsafe { Self::create(cx.vm(), cx.realm(), &r#type, &event_init_dict.parent, window.as_ptr()) })
+        Ok(unsafe {
+            Self::create(
+                cx.vm(),
+                current_high_resolution_time(cx.realm()),
+                &r#type,
+                &event_init_dict.parent,
+                window.as_ptr(),
+            )
+        })
     }
 
     pub(crate) fn event(&self) -> &CppEvent {
@@ -87,22 +95,21 @@ impl PictureInPictureEvent {
     }
 }
 
-/// The Event of a new trusted PictureInPictureEvent in the realm, for the implementation to fire.
+/// The Event of a new trusted PictureInPictureEvent, for the implementation to fire.
 ///
 /// # Safety
 ///
 /// The VM, the realm and the window must be live. The type is lent for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_picture_in_picture_event_create(
-    realm: Gc<Realm>,
+    time_stamp: f64,
     r#type: LentUtf16FlyString<'_>,
     bubbles: bool,
     cancelable: bool,
     composed: bool,
     window: *mut c_void,
 ) -> *mut c_void {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+    let vm = Vm::of_this_thread();
     let event_init = EventInit {
         bubbles,
         cancelable,
@@ -110,6 +117,6 @@ pub unsafe extern "C" fn web_rust_picture_in_picture_event_create(
     };
     let r#type: Utf16String = r#type.to_utf16_fly_string().into();
     // SAFETY: The caller passes a live PictureInPictureWindow.
-    let event = unsafe { PictureInPictureEvent::create(vm, realm, &r#type, &event_init, window) };
+    let event = unsafe { PictureInPictureEvent::create(vm, time_stamp, &r#type, &event_init, window) };
     event.event().as_ptr()
 }

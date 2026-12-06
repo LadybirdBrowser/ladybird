@@ -12,11 +12,11 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::event_target::CppEvent;
+use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::{CallContext, WebIdlResult};
@@ -45,13 +45,13 @@ impl Wrappable for SubmitEvent {
 impl SubmitEvent {
     fn create(
         vm: &Vm,
-        realm: Gc<Realm>,
+        time_stamp: f64,
         event_name: &Utf16String,
         event_init: &EventInit,
         submitter: Option<CppCell>,
     ) -> Ref<SubmitEvent> {
-        let event = CppEvent::create_for_owner(
-            realm,
+        let event = CppEvent::create_for_owner_at(
+            time_stamp,
             event_name,
             event_init.bubbles,
             event_init.cancelable,
@@ -70,7 +70,7 @@ impl SubmitEvent {
         let submitter = event_init_dict.submitter.map(CppInterface::cell);
         Ok(Self::create(
             cx.vm(),
-            cx.realm(),
+            current_high_resolution_time(cx.realm()),
             &r#type,
             &event_init_dict.parent,
             submitter,
@@ -87,18 +87,17 @@ impl SubmitEvent {
     }
 }
 
-/// The Event of a new trusted SubmitEvent in the realm, for the implementation to fire.
+/// The Event of a new trusted SubmitEvent, for the implementation to fire.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_submit_event_create(
-    realm: Gc<Realm>,
+    time_stamp: f64,
     r#type: LentUtf16FlyString<'_>,
     bubbles: bool,
     cancelable: bool,
     composed: bool,
     submitter: Option<&LentCppCell<cpp_class::Element>>,
 ) -> *mut c_void {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+    let vm = Vm::of_this_thread();
     let event_init = EventInit {
         bubbles,
         cancelable,
@@ -106,6 +105,6 @@ pub extern "C" fn web_rust_submit_event_create(
     };
     let r#type: Utf16String = r#type.to_utf16_fly_string().into();
     let submitter = submitter.map(CppCell::from_lent);
-    let event = SubmitEvent::create(vm, realm, &r#type, &event_init, submitter);
+    let event = SubmitEvent::create(vm, time_stamp, &r#type, &event_init, submitter);
     event.event().as_ptr()
 }

@@ -384,12 +384,11 @@ pub unsafe extern "C" fn web_rust_html_storage_for_each_item(
     }
 }
 
-/// The Event of a new StorageEvent in the realm whose type is the empty string and whose attributes are their
-/// defaults, for createEvent().
+/// The Event of a new StorageEvent whose type is the empty string and whose attributes are their defaults, for
+/// createEvent().
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_html_create_storage_event(realm: Gc<Realm>) -> *mut c_void {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+pub extern "C" fn web_rust_html_create_storage_event(time_stamp: f64) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     let event_init = StorageEventInit {
         parent: EventInit {
             bubbles: false,
@@ -402,7 +401,7 @@ pub extern "C" fn web_rust_html_create_storage_event(realm: Gc<Realm>) -> *mut c
         url: UsvString::from_utf8(""),
         storage_area: None,
     };
-    StorageEvent::create(vm, realm, &Utf16String::from_utf8(""), event_init)
+    StorageEvent::create(vm, time_stamp, &Utf16String::from_utf8(""), event_init)
         .event()
         .as_ptr()
 }

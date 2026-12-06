@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Bindings/RustEventTarget.h>
 #include <LibWeb/HTML/BeforeUnloadEvent.h>
 
@@ -12,19 +11,19 @@ namespace Web::HTML {
 
 extern "C" {
 // Defined in Bindings/Rust/src/html/before_unload_event.rs.
-DOM::Event* web_rust_before_unload_event_create(void* realm, FlatPtr type, bool bubbles, bool cancelable, bool composed);
-DOM::Event* web_rust_before_unload_event_create_for_create_event(void* realm);
+DOM::Event* web_rust_before_unload_event_create(HighResolutionTime::DOMHighResTimeStamp time_stamp, FlatPtr type, bool bubbles, bool cancelable, bool composed);
+DOM::Event* web_rust_before_unload_event_create_for_create_event(HighResolutionTime::DOMHighResTimeStamp time_stamp);
 FlatPtr web_rust_before_unload_event_return_value(Bindings::RustInterfaceCell* event);
 }
 
-GC::Ref<DOM::Event> create_before_unload_event(JS::Realm& realm, Utf16FlyString const& type, DOM::EventInit const& event_init)
+GC::Ref<DOM::Event> create_before_unload_event(HighResolutionTime::DOMHighResTimeStamp time_stamp, Utf16FlyString const& type, DOM::EventInit const& event_init)
 {
-    return *web_rust_before_unload_event_create(&realm, type.raw_identity(), event_init.bubbles, event_init.cancelable, event_init.composed);
+    return *web_rust_before_unload_event_create(time_stamp, type.raw_identity(), event_init.bubbles, event_init.cancelable, event_init.composed);
 }
 
-GC::Ref<DOM::Event> create_before_unload_event(JS::Realm& realm)
+GC::Ref<DOM::Event> create_before_unload_event(HighResolutionTime::DOMHighResTimeStamp time_stamp)
 {
-    return *web_rust_before_unload_event_create_for_create_event(&realm);
+    return *web_rust_before_unload_event_create_for_create_event(time_stamp);
 }
 
 Optional<Utf16String> before_unload_event_return_value(DOM::Event const& event)

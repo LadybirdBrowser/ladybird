@@ -46,7 +46,7 @@ ALLOWED_REALM_MENTIONS = {
         9,
         "CSS Typed OM, parser-facing reification, style-value JS materialization, setlike/maplike glue, and wrappers of declaration blocks owned by Rust objects",
     ),
-    "Clipboard": (4, 6, "the C++ facades create the Rust objects in a given realm"),
+    "Clipboard": (2, 3, "the C++ facades create the Rust objects in a given realm"),
     "ContentSecurityPolicy": (
         6,
         17,
@@ -75,8 +75,8 @@ ALLOWED_REALM_MENTIONS = {
     ),
     "FileAPI": (2, 5, "Blob glue still creates streams and buffers in selected realms"),
     "HTML": (
-        57,
-        123,
+        35,
+        87,
         "HTML algorithms still contain structured serialization, including canvas, navigation transfer/reconstruction, worker/worklet, and event realm use; window postMessage glue supplies principal realms and routes remote messages; "
         "the C++ glue of the Rust structured serialization creates platform objects and SharedArrayBuffers in a given realm; "
         "the C++ glue of the Rust Storage and of the Rust events creates them in a given realm; "
@@ -88,8 +88,6 @@ ALLOWED_REALM_MENTIONS = {
         "the C++ glue of the Rust IndexedDB creates the factory in a global's realm and wraps values in a given realm",
     ),
     "Infra": (2, 3, "serializing an Infra value to JSON bytes takes a realm to serialize in"),
-    "PictureInPicture": (2, 2, "the C++ glue of the Rust PictureInPictureEvent creates it in a given realm"),
-    "SVG": (2, 3, "the C++ glue of the Rust TimeEvent creates it in a given realm"),
     "ServiceWorker": (1, 1, "the C++ glue of the Rust caches fetches a request in the realm of the cache"),
     "StorageAPI": (2, 3, "the C++ glue of the Rust StorageManager creates one in a realm"),
     "Streams": (3, 9, "the C++ facade of the Rust streams creates streams and promises in caller-selected realms"),

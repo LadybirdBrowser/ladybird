@@ -9,12 +9,12 @@
 
 #include <AK/Utf16FlyString.h>
 #include <LibGC/Ptr.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
 
 namespace Web::Clipboard {
 
-GC::Ref<DOM::Event> create_clipboard_event(JS::Realm&, Utf16FlyString const& event_name, DOM::EventInit const&, HTML::DragDataStore const& store);
+GC::Ref<DOM::Event> create_clipboard_event(HighResolutionTime::DOMHighResTimeStamp, Utf16FlyString const& event_name, DOM::EventInit const&, HTML::DragDataStore const& store);
 
 }

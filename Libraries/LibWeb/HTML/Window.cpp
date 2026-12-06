@@ -543,7 +543,7 @@ void Window::fire_a_page_transition_event(Utf16FlyString const& event_name, bool
     // with the persisted attribute initialized to persisted,
     // the cancelable attribute initialized to true,
     // the bubbles attribute initialized to true,
-    auto event = create_page_transition_event(relevant_realm(*this), event_name, { .bubbles = true, .cancelable = true }, persisted);
+    auto event = create_page_transition_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*this)), event_name, { .bubbles = true, .cancelable = true }, persisted);
 
     // and legacy target override flag set.
     DOM::EventDispatcher::dispatch(*this, event, true);
