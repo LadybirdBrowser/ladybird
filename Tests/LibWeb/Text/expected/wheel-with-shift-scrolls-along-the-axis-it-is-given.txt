@@ -1,0 +1,4 @@
+wheel: deltaX=0 deltaY=50 shiftKey=true
+after a vertical step: scrollLeft=0 scrollTop=50
+wheel: deltaX=50 deltaY=0 shiftKey=true
+after a horizontal step: scrollLeft=50 scrollTop=50

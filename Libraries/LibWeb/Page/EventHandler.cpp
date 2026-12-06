@@ -1340,11 +1340,6 @@ EventResult EventHandler::handle_mousewheel(CSSPixelPoint visual_viewport_positi
         return EventResult::Dropped;
     }
 
-    if (modifiers & UIEvents::KeyModifier::Mod_Shift) {
-        swap(wheel_delta_x, wheel_delta_y);
-        swap(wheel_tick_120ths_x, wheel_tick_120ths_y);
-    }
-
     Optional<Target> hit_test_target;
     GC::Ptr<DOM::Node> wheel_event_target_node;
     Layout::Node* wheel_event_target_layout_node = nullptr;

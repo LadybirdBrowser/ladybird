@@ -9,14 +9,10 @@
 use super::*;
 
 fn wheel_delta_in_css_pixels(event: &MouseEvent) -> FloatPoint {
-    let delta = FloatPoint {
+    FloatPoint {
         x: event.wheel_delta_x as f32,
         y: event.wheel_delta_y as f32,
-    };
-    if (event.modifiers & KeyModifier::Mod_Shift).is_empty() {
-        return delta;
     }
-    FloatPoint { x: delta.y, y: delta.x }
 }
 
 fn result_of_step_that_finds_nothing_to_scroll(

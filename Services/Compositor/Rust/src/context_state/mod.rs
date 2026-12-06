@@ -96,8 +96,7 @@ impl ContextUpdateResult {
     }
 }
 
-/// A step of a wheel gesture at a position in this context's device pixels. The delta is in CSS pixels, with the axes
-/// already swapped for Shift.
+/// A step of a wheel gesture at a position in this context's device pixels. The delta is in CSS pixels.
 pub struct WheelStep {
     pub position: FloatPoint,
     pub delta_in_css_pixels: FloatPoint,

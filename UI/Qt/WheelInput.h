@@ -20,7 +20,8 @@ struct WheelDelta {
     Web::WheelDeltaPrecision precision { Web::WheelDeltaPrecision::Discrete };
 };
 
-// How far a wheel event scrolls the page, in the page's directions: Positive values scroll right and down.
+// How far a wheel event scrolls the page, in the page's directions: Positive values scroll right and down. Shift turns
+// a vertical wheel sideways.
 WheelDelta wheel_delta_from_qt_event(QWheelEvent const&);
 
 bool wheel_event_scrolls_continuously(QWheelEvent const&);

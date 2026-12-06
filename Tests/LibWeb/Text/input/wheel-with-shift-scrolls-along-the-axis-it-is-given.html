@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body { margin: 0; }
+    #box { width: 200px; height: 200px; overflow: auto; }
+    #content { width: 2000px; height: 2000px; }
+</style>
+<div id="box"><div id="content"></div></div>
+<script>
+    asyncTest(async done => {
+        const box = document.getElementById("box");
+        box.addEventListener("wheel", event => println(`wheel: deltaX=${event.deltaX} deltaY=${event.deltaY} shiftKey=${event.shiftKey}`));
+        await animationFrame();
+        await animationFrame();
+
+        await internals.wheelThroughUIProcess(100, 100, 0, 50, true, "none", {}, internals.MOD_SHIFT);
+        await animationFrame();
+        await animationFrame();
+        println(`after a vertical step: scrollLeft=${box.scrollLeft} scrollTop=${box.scrollTop}`);
+
+        await internals.wheelThroughUIProcess(100, 100, 50, 0, true, "none", {}, internals.MOD_SHIFT);
+        await animationFrame();
+        await animationFrame();
+        println(`after a horizontal step: scrollLeft=${box.scrollLeft} scrollTop=${box.scrollTop}`);
+        done();
+    });
+</script>
