@@ -294,6 +294,24 @@ impl Heap {
             allocator.class.name,
             T::CLASS.name
         );
+        // SAFETY: The allocator's cells have the size of a T, and its class extends T's, checked above.
+        unsafe { self.allocate_in_allocator_of_subclass(allocator, build) }
+    }
+
+    /// allocate_in() for a caller that knows that the class of `allocator` has cells of the size of a T and extends
+    /// the class of T, which allocate_in() checks by walking the chain of the class's parents.
+    ///
+    /// # Safety
+    ///
+    /// The class of `allocator` must have cells of the size of a T and extend the class of T.
+    pub unsafe fn allocate_in_allocator_of_subclass<T: GcCell>(
+        &self,
+        allocator: RuntimeClassAllocator,
+        build: impl FnOnce(&DeferGc<'_>) -> T,
+    ) -> Gc<T> {
+        debug_assert!(
+            allocator.class.type_info.cell_size as usize == size_of::<T>() && allocator.class.is_subclass_of(T::CLASS)
+        );
         let build = |defer_gc: &DeferGc<'_>| {
             let cell = build(defer_gc);
             // SAFETY: Every cell starts with its header.
@@ -301,8 +319,8 @@ impl Heap {
             cell
         };
         if !allocator.class_in_tail {
-            // SAFETY: The allocator's cells have the size of a T, checked above, and T's alignment, as its class extends
-            //         T's.
+            // SAFETY: The allocator's cells have the size of a T, as the caller guarantees, and T's alignment, as its
+            //         class extends T's.
             return unsafe {
                 self.allocate_with(allocator.allocator, size_of::<T>(), AllocationKind::Cell, build, |_| {})
             };

@@ -53,7 +53,7 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error_data::ErrorData;
 use crate::runtime::object::{
     CacheableGetPropertyMetadata, CacheableSetPropertyMetadata, MayInterfereWithIndexedPropertyAccess,
-    ORDINARY_OBJECT_METHODS, Object, ObjectMethods, PropertyLookupPhase, allocate_object_in,
+    ORDINARY_OBJECT_METHODS, Object, ObjectMethods, PropertyLookupPhase, allocate_object_in_allocator_of_subclass,
 };
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::property_key::PropertyKey;
@@ -458,15 +458,22 @@ impl HostObject {
         host_data: Option<NonNull<c_void>>,
     ) -> Gc<HostObject> {
         let (class, allocator) = runtime_class_and_allocator_of_host_class(vm, table, JS_HOST_CLASS_OBJECT);
-        let base = if table.has_flag(JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS) {
+        let shape = if table.has_flag(JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS) {
             let shape = Shape::create(vm, realm);
             if let Some(prototype) = prototype {
                 shape.set_prototype_without_transition(vm, prototype);
             }
-            Object::new_with_shape(class, shape, MayInterfereWithIndexedPropertyAccess::No)
+            shape
         } else {
-            Object::new_with_prototype(vm, class, realm, prototype, MayInterfereWithIndexedPropertyAccess::No)
+            Object::shape_for_new_object_with_prototype(vm, realm, prototype)
         };
+        // OPTIMIZATION: The class of a host class table of this kind extends HostObject and has cells of its size, which
+        //               was asserted once, when the allocator of the table was created (see
+        //               runtime_class_and_allocator_of_host_class()), so neither the object nor its allocation walks the
+        //               chain of the class's parents again.
+        // SAFETY: The class extends HostObject, which extends Object.
+        let base =
+            unsafe { Object::new_with_shape_of_object_class(class, shape, MayInterfereWithIndexedPropertyAccess::No) };
         copy_host_class_flags_into_object(vm, table, &base);
         let host_object = HostObject {
             base,
@@ -481,7 +488,9 @@ impl HostObject {
         }
         // NB: The class of a host class table of this kind has the ordinary initialize method (see
         //     host_object_methods()), which does nothing, so the object is not initialized through its class.
-        allocate_object_in(vm, allocator, |_| host_object)
+        // SAFETY: The allocator's class extends HostObject and has cells of its size, as the allocators of host class
+        //         tables of this kind do.
+        unsafe { allocate_object_in_allocator_of_subclass(vm, allocator, |_| host_object) }
     }
 }
 
