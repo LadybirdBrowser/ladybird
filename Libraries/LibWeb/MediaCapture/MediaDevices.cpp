@@ -824,8 +824,7 @@ void MediaDevices::get_user_media(Optional<MediaStreamConstraints> const& constr
 
     // 1. Let constraints be the method's first argument.
     if (!constraints.has_value()) {
-        auto& realm = WebIDL::promise_realm(promise);
-        WebIDL::reject_promise(promise, JS::TypeError::create(realm, "getUserMedia requires constraints"sv));
+        WebIDL::reject_promise(promise, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "getUserMedia requires constraints"_utf16 });
         return;
     }
 
@@ -859,8 +858,7 @@ void MediaDevices::get_user_media(Optional<MediaStreamConstraints> const& constr
 
     // 3. If requestedMediaTypes is the empty set, return a promise rejected with a TypeError.
     if (!audio_requested && !video_requested) {
-        auto& realm = WebIDL::promise_realm(promise);
-        WebIDL::reject_promise(promise, JS::TypeError::create(realm, "No media types requested"sv));
+        WebIDL::reject_promise(promise, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "No media types requested"_utf16 });
         return;
     }
 

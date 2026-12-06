@@ -365,7 +365,7 @@ MediaTrackSettings const& MediaStreamTrack::get_settings() const
 GC::Ref<WebIDL::Promise> MediaStreamTrack::apply_constraints(JS::Object const& relevant_global_object, Optional<MediaTrackConstraints> constraints)
 {
     apply_constraints_impl(move(constraints));
-    return WebIDL::create_resolved_promise_for(relevant_global_object, JS::js_undefined());
+    return WebIDL::create_resolved_promise(HTML::relevant_realm(relevant_global_object));
 }
 
 // https://w3c.github.io/mediacapture-main/#dom-mediastreamtrack-applyconstraints
