@@ -1,0 +1,9 @@
+setTimeout: this is window: true, arguments: 4
+  1 two true undefined
+setTimeout without arguments: this is window: true, arguments: 0
+setInterval 0: this is window: true, true second
+setInterval 1: this is window: true, true second
+strict setTimeout: this is window: true
+worker setTimeout: this is self: true, arguments: 2, one true
+worker setInterval 0: this is self: true, true
+worker setInterval 1: this is self: true, true
