@@ -1371,6 +1371,10 @@ def write_rust_attributes(
             if attribute.returns_js_value or has_cpp_steps(attribute.attribute)
             else rust_to_js_value(attribute.attribute.type, "result", "&cx", context, f"{interface.name}.{name}")
         )
+        if has_cpp_steps(attribute.attribute) and is_promise_type(attribute.attribute.type):
+            # NB: A promise that C++ keeps is of the realm of the main world, which script of another world gets a
+            #     promise of its own realm in place of, see crate::bindings::world_value.
+            conversion = "Ok(crate::bindings::world_value::promise_value_for_world_of_call(&cx, result))"
         call = f"Implementation::{attribute.getter_method}(&implementation, &mut cx)"
         if has_cpp_steps(attribute.attribute):
             call = rust_cpp_steps_call(

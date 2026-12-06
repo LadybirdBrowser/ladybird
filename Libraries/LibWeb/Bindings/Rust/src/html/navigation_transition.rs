@@ -11,6 +11,7 @@ use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::WebIdlPromise;
+use crate::bindings::world_value::promise_for_world_of_call;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::navigation_destination::NavigationDestination;
 use crate::html::navigation_history_entry::NavigationHistoryEntry;
@@ -88,14 +89,14 @@ impl NavigationTransition {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationtransition-committed
-    pub(crate) fn committed(&self, _: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn committed(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
         // The committed getter steps are to return this's committed promise.
-        Ok(self.committed_promise)
+        Ok(promise_for_world_of_call(cx, self.committed_promise))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigationtransition-finished
-    pub(crate) fn finished(&self, _: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn finished(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
         // The finished getter steps are to return this's finished promise.
-        Ok(self.finished_promise)
+        Ok(promise_for_world_of_call(cx, self.finished_promise))
     }
 }

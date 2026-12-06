@@ -14,6 +14,7 @@ use libweb_rust::dom::bindings::HookException;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::hook_exception;
 use crate::bindings::promise::{WebIdlPromise, promise_from_abi};
+use crate::bindings::world_value::promise_for_world_of_call;
 use crate::bindings::{CallContext, WebIdlResult};
 
 /// https://drafts.csswg.org/css-font-loading/#enumdef-fontfaceloadstatus
@@ -89,9 +90,11 @@ fn set_descriptor(
     Ok(())
 }
 
-fn promise(this: &CppInterface, promise: FontFacePromise) -> WebIdlResult<WebIdlPromise> {
+fn promise(this: &CppInterface, cx: &CallContext, promise: FontFacePromise) -> WebIdlResult<WebIdlPromise> {
     // SAFETY: The FontFace is live, and LibWeb returns a live promise.
-    Ok(unsafe { promise_from_abi(web_css_font_face_promise(font_face_of(this), promise)) })
+    let promise = unsafe { promise_from_abi(web_css_font_face_promise(font_face_of(this), promise)) };
+    // NB: The promise is the [[FontStatusPromise]] of the font face, which every world reads.
+    Ok(promise_for_world_of_call(cx, promise))
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-family
@@ -230,11 +233,11 @@ pub(crate) fn status(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<F
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-load
-pub(crate) fn load(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
-    promise(this, FontFacePromise::Load)
+pub(crate) fn load(this: &CppInterface, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+    promise(this, cx, FontFacePromise::Load)
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-loaded
-pub(crate) fn loaded(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
-    promise(this, FontFacePromise::Loaded)
+pub(crate) fn loaded(this: &CppInterface, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
+    promise(this, cx, FontFacePromise::Loaded)
 }

@@ -217,7 +217,8 @@ impl ServiceWorkerContainer {
     // https://w3c.github.io/ServiceWorker/#navigator-service-worker-ready
     pub(crate) fn ready(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
         let vm = cx.vm();
-        let realm = self.service_worker_client.realm();
+        // NB: The ready promise of a wrapper world is of the realm of the call.
+        let realm = cx.realm();
         let wrapper_world = wrapper_world_of(vm, realm);
 
         // 1. If this’s ready promise is null, then set this’s ready promise to a new promise.
