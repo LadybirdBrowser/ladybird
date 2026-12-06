@@ -127,6 +127,7 @@ public:
     Optional<double> max() const;
     Optional<double> allowed_value_step() const;
     bool handle_range_key(UIEvents::KeyCode, u32 modifiers);
+    bool handle_radio_button_key(UIEvents::KeyCode, u32 modifiers);
     void set_slider_value_from_position(CSSPixelPoint viewport_position);
     void finish_slider_drag(Utf16String const& value_before_edit);
     void activate_last_date_time_field();
@@ -306,6 +307,7 @@ private:
     bool installed_style_needs_shadow_tree() const;
 
     virtual EventResult handle_return_key(Utf16FlyString const& ui_input_type) override;
+    bool blocks_implicit_submission() const;
 
     // ^DOM::EventTarget
     virtual void did_lose_focus() override;

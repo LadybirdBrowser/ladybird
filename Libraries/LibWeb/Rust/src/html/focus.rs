@@ -11,6 +11,7 @@
 //! and the focus update steps, which reach navigables and their pages. Both are reached through hooks.
 
 use crate::dom::element_core::ELEMENT_IS_INERT;
+use crate::dom::element_core::INPUT_TYPE_STATE_RADIO_BUTTON;
 use crate::dom::hooks;
 use crate::dom::hooks::FocusStep;
 use crate::dom::node::NodeCell;
@@ -23,8 +24,12 @@ use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::slots;
 use crate::html::dialog;
+use crate::html::input_state::type_state;
 use crate::html::microsyntaxes::parse_integer_units;
 use crate::html::presentational_hints::attribute;
+use crate::html::radio_button_group::checked_element_in_group;
+use crate::html::radio_button_group::push_radio_button_group_members;
+use crate::html::radio_button_group::push_radio_button_group_members_in_any_order;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -580,7 +585,59 @@ fn is_suitable_sequentially_focusable_area(main_thread: &mut MainThread<'_>, ele
     if is_inert(element) || !is_sequential_focus_navigation_focusable_area(main_thread, element) {
         return false;
     }
-    tabindex_value(main_thread, element).unwrap_or(0) >= 0
+    tabindex_value(main_thread, element).unwrap_or(0) >= 0 && !is_passed_over_radio_button(main_thread, element)
+}
+
+/// Whether `element` is a radio button whose group sequential focus navigation stops at another member of.
+/// AD-HOC: The spec makes every radio button its own stop. Instead, a group is one stop, as pages expect: its checked
+///         member, or its first sequentially focusable member while none is checked.
+fn is_passed_over_radio_button(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    if element.class_id() != NodeClassId::HTMLInputElement || type_state(element) != INPUT_TYPE_STATE_RADIO_BUTTON {
+        return false;
+    }
+    if let Some(checked) = checked_element_in_group(main_thread, element)
+        && is_sequentially_focusable(main_thread, checked)
+    {
+        return checked != element;
+    }
+    // SAFETY: The call is made on the main thread.
+    unsafe {
+        with_rooted_node_list(|members| {
+            push_radio_button_group_members_in_any_order(main_thread, element, members);
+            (0..members.len()).map(|index| members.get(index)).any(|member| {
+                member != element
+                    && member.read(main_thread).is_preceding(element.read(main_thread))
+                    && is_sequentially_focusable(main_thread, member)
+            })
+        })
+    }
+}
+
+/// The member of the radio button group of `input`, a radio button, that the arrow keys move the focus to: the next
+/// focusable member in tree order if `forward`, else the previous one, wrapping around at either end.
+pub(crate) fn radio_button_group_neighbor(
+    main_thread: &mut MainThread<'_>,
+    input: NodeRef,
+    forward: bool,
+) -> Option<NodeRef> {
+    // SAFETY: The call is made on the main thread.
+    unsafe {
+        with_rooted_node_list(|members| {
+            push_radio_button_group_members(main_thread, input, members);
+            let count = members.len();
+            let index = members.as_slice().iter().position(|member| *member == input)?;
+            (1..count)
+                .map(|step| {
+                    if forward {
+                        (index + step) % count
+                    } else {
+                        (index + count - step) % count
+                    }
+                })
+                .map(|index| members.get(index))
+                .find(|member| is_focusable_area(main_thread, *member))
+        })
+    }
 }
 
 /// Calls `callback` with each shadow-including inclusive descendant of `node`, in shadow-including tree order, until it
@@ -807,4 +864,19 @@ pub unsafe extern "C" fn rust_html_is_in_sequential_focus_navigation_order(node:
     // SAFETY: The node is live.
     let node = unsafe { NodeRef::from_cell(node, &main_thread) };
     is_in_sequential_focus_navigation_order(&mut main_thread, node)
+}
+
+/// The member of the radio button group of `input` that the arrow keys move the focus to, or null, for C++.
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_radio_button_group_neighbor(input: &NodeCell, forward: bool) -> *const NodeCell {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    radio_button_group_neighbor(&mut main_thread, input, forward)
+        .map_or(core::ptr::null(), |neighbor| neighbor.cell() as *const NodeCell)
 }

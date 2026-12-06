@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<input id="before">
+<input type="radio" name="g" id="a"><input type="radio" name="g" id="b" checked><input type="radio" name="g" id="d" disabled><input type="radio" name="g" id="c">
+<input id="after">
+<div dir="rtl"><input type="radio" name="r" id="r1" checked><input type="radio" name="r" id="r2"><input type="radio" name="r" id="r3"></div>
+<input type="radio" name="n" id="n1" disabled><input type="radio" name="n" id="n2"><input type="radio" name="n" id="n3">
+<input type="radio" id="solo1"><input type="radio" id="solo2">
+<form id="with-button"><input type="radio" name="x" id="x1"><input type="checkbox" id="x2"><button>Submit</button></form>
+<form id="without-button"><input type="radio" name="y" id="y1"><input type="checkbox" id="y2"></form>
+<input id="t-start">
+<input type="radio" name="t1" id="t1a" checked tabindex="-1"><input type="radio" name="t1" id="t1b">
+<input id="t-mid">
+<input type="radio" name="t2" id="t2a" tabindex="-1"><input type="radio" name="t2" id="t2b"><input type="radio" name="t2" id="t2c">
+<input id="t-end">
+<form id="range-form"><input type="range" id="range"></form>
+<input type="radio" name="s" id="s1" checked><input type="radio" name="s" id="s2">
+<input type="radio" name="m" id="m1" checked><input type="radio" name="m" id="m2">
+<form id="color-form"><input type="color" id="color"></form>
+<form id="button-form"><input type="button" id="button-input" value="Button"></form>
+<script src="include.js"></script>
+<script>
+asyncTest(async done => {
+    const events = [];
+    for (const radio of document.querySelectorAll("[type=radio]")) {
+        for (const type of ["click", "input", "change"])
+            radio.addEventListener(type, () => events.push(`${type}:${radio.id}`));
+    }
+    for (const form of document.forms) {
+        form.addEventListener("submit", event => {
+            event.preventDefault();
+            println(`submitted ${form.id}`);
+        });
+    }
+    const press = async (key, modifiers = 0) => {
+        internals.sendKey(document.activeElement, key, modifiers);
+        await new Promise(resolve => setTimeout(resolve, 0));
+    };
+    const report = label => {
+        println(`${label}: focus=${document.activeElement.id}${events.length ? ` events=${events.join(",")}` : ""}`);
+        events.length = 0;
+    };
+
+    document.getElementById("before").focus();
+    for (let i = 0; i < 6; ++i) {
+        await press("Tab");
+        report("Tab");
+    }
+    await press("Tab", internals.MOD_SHIFT);
+    report("Shift+Tab");
+
+    document.getElementById("a").focus();
+    await press("Tab");
+    report("Tab from unchecked a");
+
+    document.getElementById("b").focus();
+    await press("Right");
+    report("Right from b");
+    await press("Down");
+    report("Down from c");
+    await press("Up");
+    report("Up from a");
+    await press("Left");
+    report("Left from c");
+
+    document.getElementById("r1").focus();
+    await press("Right");
+    report("Right from r1 in RTL");
+    await press("Left");
+    report("Left from r3 in RTL");
+
+    for (const id of ["x1", "x2", "y1", "y2"]) {
+        document.getElementById(id).focus();
+        await press("Return");
+    }
+
+    document.getElementById("t-start").focus();
+    for (let i = 0; i < 4; ++i) {
+        await press("Tab");
+        report("Tab past tabindex=-1 radios");
+    }
+
+    const range = document.getElementById("range");
+    range.addEventListener("change", () => println("change on range"));
+    range.focus();
+    await press("Return");
+    println("Enter on a range input in a form without a submit button: done");
+
+    const s2 = document.getElementById("s2");
+    s2.addEventListener("focus", () => { s2.type = "submit"; }, { once: true });
+    s2.addEventListener("click", () => println(`click on s2 as type=${s2.type}`));
+    document.getElementById("s1").focus();
+    await press("Right");
+    report("Right to a radio whose focus listener makes it a submit button");
+
+    document.getElementById("m2").addEventListener("click", event => println(`click on m2: shiftKey=${event.shiftKey}`));
+    document.getElementById("m1").focus();
+    await press("Right", internals.MOD_SHIFT);
+
+    const color = document.getElementById("color");
+    color.addEventListener("change", () => println("change on color"));
+    color.focus();
+    await press("Return");
+    println("Enter on a color input in a form without a submit button: done");
+
+    const buttonInput = document.getElementById("button-input");
+    buttonInput.addEventListener("change", () => println("change on button-input"));
+    buttonInput.focus();
+    await press("Return");
+    println("Enter on a button input in a form without a submit button: done");
+    done();
+});
+</script>
