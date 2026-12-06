@@ -53,10 +53,10 @@ unsafe extern "C" {
         name: ak::Span<'_, u8>,
     ) -> bool;
 
-    /// Runs the steps with the context while an execution context of the realm is on the stack, as an
-    /// HTML::TemporaryExecutionContext puts it there, with callbacks enabled if `callbacks_enabled`.
+    /// Runs the steps with the context while an execution context of the settings object's realm is on the stack, as
+    /// an HTML::TemporaryExecutionContext puts it there, with callbacks enabled if `callbacks_enabled`.
     pub(crate) fn web_bindings_with_temporary_execution_context(
-        realm: *mut c_void,
+        settings_object: *mut c_void,
         callbacks_enabled: bool,
         context: *mut c_void,
         steps: unsafe extern "C" fn(*mut c_void),

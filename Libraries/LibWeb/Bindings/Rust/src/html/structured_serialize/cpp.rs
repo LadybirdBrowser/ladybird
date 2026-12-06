@@ -15,11 +15,12 @@ use core::mem::ManuallyDrop;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{
-    ArrayBuffer, AsSharedMemory, Gc, NO_DESCRIPTOR, Object, RawDescriptor, Realm, Throw, Value, raw_descriptor,
+    ArrayBuffer, AsSharedMemory, Gc, NO_DESCRIPTOR, Object, RawDescriptor, Realm, Throw, Value, Vm, raw_descriptor,
     release_stores_of_lost_messages,
 };
 
 use crate::bindings::Exception;
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::services::web_bindings_create_dom_exception;
 use crate::html::structured_serialize::message_record::SharedMemory;
 
@@ -40,7 +41,6 @@ unsafe extern "C" {
 
     fn web_structured_serialize_current_settings_object_agent_cluster(agent_cluster: &mut u64) -> bool;
     fn web_structured_serialize_current_settings_object_cross_origin_isolated_capability() -> bool;
-    fn web_structured_serialize_realm_agent_cluster(realm: *mut c_void, agent_cluster: &mut u64) -> bool;
 
     fn web_structured_serialize_cpp_interface_name(object: *mut c_void, interface_name: &mut u16) -> bool;
 
@@ -233,10 +233,7 @@ pub(crate) fn current_settings_object_cross_origin_isolated_capability() -> bool
 
 /// The agent cluster of the environment settings object of the realm, if it has one.
 pub(crate) fn realm_agent_cluster(realm: Gc<Realm>) -> Option<u64> {
-    let mut agent_cluster = 0;
-    // SAFETY: The realm is live.
-    unsafe { web_structured_serialize_realm_agent_cluster(realm.as_ptr().cast(), &mut agent_cluster) }
-        .then_some(agent_cluster)
+    settings_object_of_realm(Vm::of_this_thread(), realm).agent_cluster()
 }
 
 /// The primary interface of a C++ implementation object, if the object wraps one.

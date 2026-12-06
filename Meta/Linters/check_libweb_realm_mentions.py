@@ -70,24 +70,18 @@ ALLOWED_REALM_MENTIONS = {
     ),
     "FileAPI": (2, 5, "Blob glue still creates streams and buffers in selected realms"),
     "HTML": (
-        33,
-        82,
+        32,
+        79,
         "HTML algorithms still contain structured serialization, including canvas, navigation transfer/reconstruction, worker/worklet, and event realm use; window postMessage glue supplies principal realms and routes remote messages; "
         "the C++ glue of the Rust structured serialization creates platform objects and SharedArrayBuffers in a given realm; "
         "the C++ glue of the Rust Storage and of the Rust events creates them in a given realm; "
         "and the exports for the Rust bindings of the global scopes wrap objects in the realm of the call",
     ),
-    "IndexedDB": (1, 2, "the C++ glue of the Rust IndexedDB wraps values in a given realm"),
     "Infra": (2, 3, "serializing an Infra value to JSON bytes takes a realm to serialize in"),
     "ServiceWorker": (1, 1, "the C++ glue of the Rust caches fetches a request in the realm of the cache"),
     "Streams": (3, 7, "the C++ facade of the Rust streams creates streams and promises in caller-selected realms"),
     "TrustedTypes": (2, 4, "policy creation reports CSP violations in the caller's realm"),
-    "WebAssembly": (
-        2,
-        4,
-        "the C++ glue of the Rust WebAssembly JS API creates module records in a given realm, and reads the agent "
-        "cluster of one",
-    ),
+    "WebAssembly": (2, 3, "the C++ glue of the Rust WebAssembly JS API creates module records in a given realm"),
     "WebAudio": (
         4,
         11,
@@ -95,7 +89,6 @@ ALLOWED_REALM_MENTIONS = {
         "the port passes that realm explicitly across the Rust boundary",
     ),
     "WebGL": (4, 8, "WebGL contexts are created in the realm of their canvas, and their events in it"),
-    "WebLocks": (1, 3, "the C++ glue creates a Rust LockManager and schedules Rust steps in selected realms"),
     "WebRTC": (
         16,
         26,

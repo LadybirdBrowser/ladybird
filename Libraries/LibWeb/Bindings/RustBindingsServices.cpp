@@ -161,6 +161,7 @@ JSObject* web_bindings_environment_settings_object_global_object(HTML::Environme
 JS::Realm* web_bindings_environment_settings_object_realm(HTML::EnvironmentSettingsObject*);
 double web_bindings_environment_settings_object_time_origin(HTML::EnvironmentSettingsObject*);
 bool web_bindings_environment_settings_object_is_secure_context(HTML::EnvironmentSettingsObject*);
+bool web_bindings_environment_settings_object_agent_cluster(HTML::EnvironmentSettingsObject*, u64* agent_cluster);
 void web_bindings_environment_settings_object_id(HTML::EnvironmentSettingsObject*, void* ctx, void (*on_id)(void*, ReadonlyBytes));
 bool web_bindings_worker_global_scope_is_closing(HTML::WorkerGlobalScope*);
 URL::FFI::RustUrl web_bindings_worker_global_scope_url(HTML::WorkerGlobalScope*);
@@ -172,7 +173,7 @@ void web_bindings_environment_settings_object_api_base_url(HTML::EnvironmentSett
 double web_bindings_environment_settings_object_current_wall_time(HTML::EnvironmentSettingsObject*);
 void web_bindings_environment_settings_object_parse_url(HTML::EnvironmentSettingsObject*, FlatPtr url, void* parsed_url, void (*on_url)(void*, URL::FFI::RustUrl const*));
 void web_bindings_environment_settings_object_encoding_parse_url(HTML::EnvironmentSettingsObject*, FlatPtr url, void* parsed_url, void (*on_url)(void*, URL::FFI::RustUrl const*));
-void web_bindings_with_temporary_execution_context(void* realm, bool callbacks_enabled, void* context, void (*steps)(void*));
+void web_bindings_with_temporary_execution_context(HTML::EnvironmentSettingsObject*, bool callbacks_enabled, void* context, void (*steps)(void*));
 bool web_bindings_object_implements_interface(JSObject* object, u16 interface_name);
 GC::Cell* web_bindings_cell_of_wrapper(JSObject* wrapper);
 void* web_bindings_window_proxy_in_realm(HTML::WindowProxy* window_proxy, void* realm);
@@ -550,6 +551,15 @@ URL::FFI::RustUrl web_bindings_worker_global_scope_url(HTML::WorkerGlobalScope* 
     return worker_global_scope->url().to_rust();
 }
 
+bool web_bindings_environment_settings_object_agent_cluster(HTML::EnvironmentSettingsObject* settings_object, u64* agent_cluster)
+{
+    auto id = settings_object->agent_cluster_id();
+    if (!id.has_value())
+        return false;
+    *agent_cluster = *id;
+    return true;
+}
+
 void web_bindings_environment_settings_object_origin(HTML::EnvironmentSettingsObject* settings_object, void* origin, void (*on_origin)(void*, URL::FFI::FfiOrigin const*))
 {
     URL::RustIntegration::lend_origin_to_ffi(settings_object->origin(), [&](URL::FFI::FfiOrigin const& ffi_origin) {
@@ -608,9 +618,9 @@ void web_bindings_set_has_pending_activity(void* realm, DOM::EventTarget* event_
     HTML::relevant_window_or_worker_global_scope(static_cast<JS::Realm*>(realm)->global_object()).set_has_pending_activity(*event_target, has_pending_activity);
 }
 
-void web_bindings_with_temporary_execution_context(void* realm, bool callbacks_enabled, void* context, void (*steps)(void*))
+void web_bindings_with_temporary_execution_context(HTML::EnvironmentSettingsObject* settings_object, bool callbacks_enabled, void* context, void (*steps)(void*))
 {
-    HTML::TemporaryExecutionContext execution_context { *static_cast<JS::Realm*>(realm), callbacks_enabled ? HTML::TemporaryExecutionContext::CallbacksEnabled::Yes : HTML::TemporaryExecutionContext::CallbacksEnabled::No };
+    HTML::TemporaryExecutionContext execution_context { *settings_object, callbacks_enabled ? HTML::TemporaryExecutionContext::CallbacksEnabled::Yes : HTML::TemporaryExecutionContext::CallbacksEnabled::No };
     steps(context);
 }
 

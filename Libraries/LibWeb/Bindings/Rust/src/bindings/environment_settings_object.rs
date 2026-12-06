@@ -25,6 +25,10 @@ unsafe extern "C" {
     fn web_bindings_environment_settings_object_realm(settings_object: *mut c_void) -> *mut c_void;
     fn web_bindings_environment_settings_object_time_origin(settings_object: *mut c_void) -> f64;
     fn web_bindings_environment_settings_object_is_secure_context(settings_object: *mut c_void) -> bool;
+    fn web_bindings_environment_settings_object_agent_cluster(
+        settings_object: *mut c_void,
+        agent_cluster: *mut u64,
+    ) -> bool;
     fn web_bindings_environment_settings_object_top_level_origin(
         settings_object: *mut c_void,
         origin: *mut c_void,
@@ -159,6 +163,14 @@ impl CppEnvironmentSettingsObject {
     pub(crate) fn is_secure_context(&self) -> bool {
         // SAFETY: The settings object is live.
         unsafe { web_bindings_environment_settings_object_is_secure_context(self.as_ptr()) }
+    }
+
+    /// The ID of the agent cluster of the settings object's agent, if it has one.
+    pub(crate) fn agent_cluster(&self) -> Option<u64> {
+        let mut agent_cluster = 0;
+        // SAFETY: The settings object is live, and the agent cluster is written if there is one.
+        unsafe { web_bindings_environment_settings_object_agent_cluster(self.as_ptr(), &raw mut agent_cluster) }
+            .then_some(agent_cluster)
     }
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-time-origin

@@ -5,7 +5,6 @@
  */
 
 #include <LibGC/Function.h>
-#include <LibJS/Runtime/Realm.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
@@ -18,7 +17,7 @@
 namespace Web::WebLocks {
 
 extern "C" {
-void web_locks_queue_task(JS::Realm*, GC::Cell*, void (*steps)(void*));
+void web_locks_queue_task(HTML::EnvironmentSettingsObject*, GC::Cell*, void (*steps)(void*));
 void web_locks_queue_callback_task(WebIDL::CallbackType*, GC::Cell*, void (*steps)(void*));
 void web_locks_queue_notices_task(void (*steps)());
 
@@ -39,10 +38,10 @@ static HTML::ParallelQueue& lock_task_queue()
     return *agent.lock_task_queue;
 }
 
-void web_locks_queue_task(JS::Realm* realm, GC::Cell* cell, void (*steps)(void*))
+void web_locks_queue_task(HTML::EnvironmentSettingsObject* settings_object, GC::Cell* cell, void (*steps)(void*))
 {
-    lock_task_queue().enqueue(GC::create_function(realm->heap(), GC::captures(GC::Ref { *realm }, GC::Ref { *cell }, steps), [](auto& realm, auto& cell, auto& steps) {
-        HTML::TemporaryExecutionContext execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    lock_task_queue().enqueue(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *settings_object }, GC::Ref { *cell }, steps), [](auto& settings_object, auto& cell, auto& steps) {
+        HTML::TemporaryExecutionContext execution_context { settings_object, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
         steps(cell.ptr());
     }));
 }
@@ -50,7 +49,7 @@ void web_locks_queue_task(JS::Realm* realm, GC::Cell* cell, void (*steps)(void*)
 void web_locks_queue_callback_task(WebIDL::CallbackType* callback, GC::Cell* cell, void (*steps)(void*))
 {
     auto& callback_context = callback->callback_context;
-    HTML::queue_global_task(HTML::Task::Source::WebLocks, callback_context->global_object(), GC::create_function(callback_context->realm().heap(), GC::captures(GC::Ref { *callback }, GC::Ref { *cell }, steps), [](auto& callback, auto& cell, auto& steps) {
+    HTML::queue_global_task(HTML::Task::Source::WebLocks, callback_context->global_object(), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *callback }, GC::Ref { *cell }, steps), [](auto& callback, auto& cell, auto& steps) {
         HTML::TemporaryExecutionContext execution_context { callback->callback_context, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
         steps(cell.ptr());
     }));

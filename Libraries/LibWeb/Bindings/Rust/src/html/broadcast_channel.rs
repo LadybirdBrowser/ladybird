@@ -16,10 +16,9 @@ use ak::Utf16String;
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcWeak, MarkedVec, RawDescriptor, Realm, Trace, Value, Vm,
 };
-use liburl_rust::FfiOrigin;
 use liburl_rust::origin::Origin;
 
-use crate::bindings::environment_settings_object::relevant_settings_object;
+use crate::bindings::environment_settings_object::{relevant_settings_object, settings_object_of_realm};
 use crate::bindings::event_target::{CppEventTarget, EventListenerListChanged, GetTheParent};
 use crate::bindings::global_object::{
     relevant_global_object, window_from_global_object, worker_global_scope_from_global_object,
@@ -33,18 +32,13 @@ use crate::html::structured_serialize::{structured_deserialize_message, structur
 use crate::storage_api::storage_key::{StorageKey, obtain_a_storage_key_for_non_storage_purposes};
 
 unsafe extern "C" {
-    fn web_html_broadcast_channel_relevant_settings_object_origin(
-        realm: *mut c_void,
-        ctx: *mut c_void,
-        on_origin: unsafe extern "C" fn(*mut c_void, *const FfiOrigin),
-    );
     fn web_html_broadcast_channel_set_strongly_referenced(
-        realm: *mut c_void,
+        settings_object: *mut c_void,
         event_target: *mut c_void,
         strongly_referenced: bool,
     );
     fn web_html_broadcast_channel_post_message_to_other_processes(
-        realm: *mut c_void,
+        settings_object: *mut c_void,
         channel_name: usize,
         serialized_message: ak::Span<'_, u8>,
         shared_store_lifeline: RawDescriptor,
@@ -149,24 +143,6 @@ pub(crate) fn forget_broadcast_channels_of_agent() {
     });
 }
 
-fn relevant_settings_object_origin(realm: Gc<Realm>) -> Origin {
-    unsafe extern "C" fn on_origin(ctx: *mut c_void, ffi_origin: *const FfiOrigin) {
-        // SAFETY: ctx is the origin below, and LibWeb lends the origin for the call.
-        unsafe { *ctx.cast::<Option<Origin>>() = Some((*ffi_origin).to_origin()) };
-    }
-
-    let mut origin: Option<Origin> = None;
-    // SAFETY: The realm is live, and the origin outlives the call.
-    unsafe {
-        web_html_broadcast_channel_relevant_settings_object_origin(
-            realm.as_ptr().cast(),
-            (&raw mut origin).cast(),
-            on_origin,
-        );
-    }
-    origin.expect("LibWeb lends the origin")
-}
-
 impl BroadcastChannel {
     // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-broadcastchannel
     pub(crate) fn construct(cx: &mut CallContext, name: Utf16String) -> WebIdlResult<Ref<Self>> {
@@ -179,7 +155,7 @@ impl BroadcastChannel {
             channel_name: name,
             // 2. Set this's closed flag to false.
             closed_flag: Cell::new(false),
-            origin: relevant_settings_object_origin(realm),
+            origin: settings_object_of_realm(vm, realm).origin(),
             storage_key: obtain_a_storage_key_for_non_storage_purposes(&relevant_settings_object(
                 realm.global_object(),
             )),
@@ -223,10 +199,11 @@ impl BroadcastChannel {
         let strongly_referenced = !self.closed_flag.get()
             && (self.event_target.has_event_listener("message")
                 || self.event_target.has_event_listener("messageerror"));
-        // SAFETY: The realm and the EventTarget are live.
+        let settings_object = settings_object_of_realm(Vm::of_this_thread(), self.realm);
+        // SAFETY: The settings object and the EventTarget are live.
         unsafe {
             web_html_broadcast_channel_set_strongly_referenced(
-                self.realm.as_ptr().cast(),
+                settings_object.as_ptr(),
                 self.event_target.as_ptr(),
                 strongly_referenced,
             );
@@ -269,11 +246,12 @@ impl BroadcastChannel {
         // Steps 6-9.
         Self::deliver_message_locally(cx.vm(), message, Some(*this));
 
-        // SAFETY: The realm is live, the name and the bytes are lent for the call, and the call takes over the
+        let settings_object = settings_object_of_realm(cx.vm(), this.realm);
+        // SAFETY: The settings object is live, the name and the bytes are lent for the call, and the call takes over the
         //         duplicated descriptor.
         unsafe {
             web_html_broadcast_channel_post_message_to_other_processes(
-                this.realm.as_ptr().cast(),
+                settings_object.as_ptr(),
                 message.channel_name.raw_identity(),
                 ak::Span::new(&message.serialized.bytes),
                 message.serialized.duplicate_shared_store_lifeline(),
