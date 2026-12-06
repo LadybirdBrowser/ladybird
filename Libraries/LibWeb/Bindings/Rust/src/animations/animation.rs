@@ -41,6 +41,7 @@ use crate::bindings::promise::{
     TaskSource, WebIdlPromise, create_promise, mark_promise_as_handled, queue_a_global_task,
     reject_promise_with_exception, resolve_promise,
 };
+use crate::bindings::world_value::promise_for_world_of_call;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::css::css_animation::CSSAnimation;
 use crate::css::css_keyword_value::CSSKeywordValue;
@@ -745,7 +746,7 @@ impl Animation {
     // https://www.w3.org/TR/web-animations-1/#dom-animation-ready
     pub(crate) fn ready(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
         update_style_if_needed(&self.record);
-        Ok(self.current_ready_promise(cx.vm()))
+        Ok(promise_for_world_of_call(cx, self.current_ready_promise(cx.vm())))
     }
 
     // https://www.w3.org/TR/web-animations-1/#dom-animation-finished
@@ -768,7 +769,7 @@ impl Animation {
                 timeline.set_style_sampling_override(previous_override);
             }
         }
-        Ok(self.current_finished_promise(cx.vm()))
+        Ok(promise_for_world_of_call(cx, self.current_finished_promise(cx.vm())))
     }
 
     /// Settles a promise of the animation, as a procedure asked.

@@ -29,6 +29,7 @@ use crate::bindings::promise::{
     WebIdlPromise, create_promise, deferred_invoke, promise_from_abi, promise_realm, reject_promise_with_exception,
     resolve_promise,
 };
+use crate::bindings::world_value::promise_for_world_of_call;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::clipboard::clipboard::Clipboard;
 use crate::credential_management::credentials_container::CredentialsContainer;
@@ -418,12 +419,13 @@ pub(crate) fn get_battery(this: &CppInterface, cx: &mut CallContext) -> WebIdlRe
         );
 
         // 4. Return this.[[BatteryPromise]].
-        return Ok(promise);
+        return Ok(promise_for_world_of_call(cx, promise));
     }
 
     // 4. Return this.[[BatteryPromise]].
     // SAFETY: LibWeb returns a live promise.
-    Ok(unsafe { promise_from_abi(battery_promise) })
+    let promise = unsafe { promise_from_abi(battery_promise) };
+    Ok(promise_for_world_of_call(cx, promise))
 }
 
 /// https://w3c.github.io/permissions/#navigator-and-workernavigator-extension

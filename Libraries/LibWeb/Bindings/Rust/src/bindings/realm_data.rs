@@ -96,6 +96,10 @@ pub(crate) struct RealmData {
     /// The clones in the realm of the values that objects store once for every wrapper world, keyed by the value, if
     /// the realm is of a world that read such a value of another world, see crate::bindings::world_value.
     pub(crate) world_value_clones: Cell<Option<Gc<WeakMap>>>,
+    /// The promises of the realm that mirror the promises that objects store once for every wrapper world, keyed by the
+    /// stored promise, if the realm is of a world that read such a promise of another world, see
+    /// crate::bindings::world_value.
+    pub(crate) world_promise_mirrors: Cell<Option<Gc<WeakMap>>>,
     /// The paths that the move() and remove() calls of FileSystemHandle objects that have yet to run hold.
     #[gc(untraced)]
     pub(crate) file_system_held_paths: HeldPaths,
