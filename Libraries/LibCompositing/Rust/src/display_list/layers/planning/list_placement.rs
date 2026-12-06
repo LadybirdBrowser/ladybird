@@ -33,7 +33,6 @@ pub enum WhyAnimationHasNoLayer {
     ALaterEffectReadsItAsBackdrop,
     SortedByDepthInA3DSortingContext,
     NothingBoundsWhereItMoves,
-    ItCanShowOverAnEarlierCanvasOrVideo,
     MoreAnimationsThanLayersFor,
 }
 
@@ -53,9 +52,6 @@ impl std::fmt::Display for WhyAnimationHasNoLayer {
             WhyAnimationHasNoLayer::ALaterEffectReadsItAsBackdrop => "a later effect reads it as backdrop",
             WhyAnimationHasNoLayer::SortedByDepthInA3DSortingContext => "sorted by depth in a 3D sorting context",
             WhyAnimationHasNoLayer::NothingBoundsWhereItMoves => "nothing bounds where it moves",
-            WhyAnimationHasNoLayer::ItCanShowOverAnEarlierCanvasOrVideo => {
-                "it can show over an earlier canvas or video"
-            }
             WhyAnimationHasNoLayer::MoreAnimationsThanLayersFor => "past the most animations that get layers",
         })
     }

@@ -180,7 +180,7 @@ impl ListBeingPlaced<'_> {
             }
             // NB: The last check scans the backdrop readers, so it comes once the animation could still get a layer.
             let why_no_layer = self
-                .why_animated_effect_cannot_have_layer(placed, effect)
+                .why_animated_effect_cannot_have_layer(effect)
                 .or_else(|| {
                     (animated_effects_with_layers_count == MAXIMUM_ANIMATED_NODES_WITH_LAYERS)
                         .then_some(WhyAnimationHasNoLayer::MoreAnimationsThanLayersFor)
@@ -204,13 +204,9 @@ impl ListBeingPlaced<'_> {
         }
     }
 
-    // Checks whether the effect's filter, ancestors, descendants or earlier media prevent giving its opacity or filter
-    // animation a layer.
-    fn why_animated_effect_cannot_have_layer(
-        &self,
-        placed: &PlacedBeforeEffects,
-        effect: EffectNodeIndex,
-    ) -> Option<WhyAnimationHasNoLayer> {
+    // Checks whether the effect's filter, ancestors or descendants prevent giving its opacity or filter animation a
+    // layer.
+    fn why_animated_effect_cannot_have_layer(&self, effect: EffectNodeIndex) -> Option<WhyAnimationHasNoLayer> {
         let (tree, facts) = (self.tree, self.facts_of(effect));
         if tree.effect_filter_is_animated(effect) && filter_may_spread_at_some_sample(tree, effect) {
             return Some(WhyAnimationHasNoLayer::ItsFilterSpreadsWhatItFilters);
@@ -227,20 +223,7 @@ impl ListBeingPlaced<'_> {
         if facts.holds_effect_reading_what_is_below_it {
             return Some(WhyAnimationHasNoLayer::ItHoldsAnEffectThatReadsWhatIsBelowIt);
         }
-        let (space, reach) = (
-            self.space_of_effect(&placed.runs, effect),
-            self.reach_of_effect(&placed.runs, effect),
-        );
-        placed
-            .media
-            .iter()
-            .any(|media| {
-                matches!(media.content, LiveContent::Canvas(_) | LiveContent::VideoFrame(_))
-                    && (media.run_index.0 as usize) < facts.first_run_index
-                    && (self.space_of_run(&placed.runs, media.run_index.0 as usize) != space
-                        || !media.reach.intersected(reach).is_empty())
-            })
-            .then_some(WhyAnimationHasNoLayer::ItCanShowOverAnEarlierCanvasOrVideo)
+        None
     }
 
     /// Where the effect reads the backdrop it filters or blends with, and whether its backdrop filter reads nothing

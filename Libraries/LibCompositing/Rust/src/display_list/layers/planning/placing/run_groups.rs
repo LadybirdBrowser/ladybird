@@ -98,7 +98,7 @@ impl ListBeingPlaced<'_> {
         runs_of_animated_space_by_space_index: &[Vec<usize>],
         placed: &mut RunGroupsBeingPlaced,
     ) {
-        let (list, tables, run_groups) = (self.list, &self.tables, &*self.run_groups);
+        let (list, tables) = (self.list, &self.tables);
         let spaces = tables.spaces();
         for run_index in run_indices {
             let space = tables.deepest_space_of(list.run(run_index).context.spatial);
@@ -106,24 +106,9 @@ impl ListBeingPlaced<'_> {
                 continue;
             }
             placed.animated_space_is_decided[space.0] = true;
-            let canvases_and_videos_placed_before = list
-                .summary()
-                .live_content_records
-                .iter()
-                .filter(|media| matches!(media.content, LiveContent::Canvas(_) | LiveContent::VideoFrame(_)))
-                .filter_map(|media| {
-                    let media_run_index = media.record.run_index as usize;
-                    let placed_group = placed.groups.get(run_groups.group_of_run(media_run_index).0)?;
-                    Some((
-                        placed_group.raster_space_index,
-                        placed.reach_of_run_by_run_index[media_run_index],
-                    ))
-                });
-            match self.swept_reach_of_animated_space_in_parent_space(
-                space,
-                &runs_of_animated_space_by_space_index[space.0],
-                canvases_and_videos_placed_before,
-            ) {
+            match self
+                .swept_reach_of_animated_space_in_parent_space(space, &runs_of_animated_space_by_space_index[space.0])
+            {
                 Ok(swept_reach) => placed.swept_reach_in_parent_space_by_space_index[space.0] = Some(swept_reach),
                 Err(why_no_layer) => {
                     placed.animated_space_is_refused[space.0] = true;
@@ -280,14 +265,11 @@ impl ListBeingPlaced<'_> {
 
     /// Where content of `space`, whose anchor the compositor animates, can show in the raster coordinates of the space
     /// it is in wherever the animation takes it, or why the space holds none of it: content that a frame cannot
-    /// composite through the anchor's transform, or whose reach nothing bounds, which would cut every tile around it,
-    /// or that can show over a canvas or video painted before it, which would take those from the window server for the
-    /// whole animation.
+    /// composite through the anchor's transform, or whose reach nothing bounds, which would cut every tile around it.
     fn swept_reach_of_animated_space_in_parent_space(
         &self,
         space: RasterSpaceIndex,
         run_indices_of_space: &[usize],
-        canvases_and_videos_placed_before: impl Iterator<Item = (RasterSpaceIndex, IntRect)>,
     ) -> Result<IntRect, WhyAnimationHasNoLayer> {
         let (tree, list, tables, geometries) = (self.tree, self.list, &self.tables, self.geometries);
         let filters_and_clips = &self.filters_and_clips;
@@ -353,13 +335,6 @@ impl ListBeingPlaced<'_> {
         if swept_reach == Reach::Anywhere {
             return Err(WhyAnimationHasNoLayer::NothingBoundsWhereItMoves);
         }
-        let swept_reach = parent_geometry.part_of_extent_reached_by(swept_reach);
-
-        for (space_of_media, reach_of_media) in canvases_and_videos_placed_before {
-            if space_of_media != parent_space || !reach_of_media.intersected(swept_reach).is_empty() {
-                return Err(WhyAnimationHasNoLayer::ItCanShowOverAnEarlierCanvasOrVideo);
-            }
-        }
-        Ok(swept_reach)
+        Ok(parent_geometry.part_of_extent_reached_by(swept_reach))
     }
 }
