@@ -553,7 +553,7 @@ pub(crate) fn paint_decoded_image_frame<O: Observer>(
         dest_rect.width,
         dest_rect.height,
         recorder.inputs.device_pixels_per_css_pixel,
-        frame_size,
+        frame.natural_size(),
     );
     recorder.recorder.draw_scaled_decoded_image_frame(
         dest_rect,
@@ -1079,6 +1079,7 @@ fn paint_image_layer_in_current_space<O: Observer>(
             };
             let frame_id = recorder.register_image_frame(frame);
             let frame_size = (frame.width(), frame.height());
+            let natural_size = frame.natural_size();
             let tile_device_rect = dest_rect;
             let clip_device_rect = clip_rect;
             let visible_rect = tile_device_rect.intersected(clip_device_rect);
@@ -1099,7 +1100,7 @@ fn paint_image_layer_in_current_space<O: Observer>(
                     tile_device_rect.width as f32,
                     tile_device_rect.height as f32,
                     recorder.inputs.device_pixels_per_css_pixel,
-                    frame_size,
+                    natural_size,
                 );
                 recorder.recorder.draw_scaled_decoded_image_frame(
                     visible_rect.to_float(),
@@ -1121,7 +1122,7 @@ fn paint_image_layer_in_current_space<O: Observer>(
                     tile_device_rect.width as f32,
                     tile_device_rect.height as f32,
                     recorder.inputs.device_pixels_per_css_pixel,
-                    frame_size,
+                    natural_size,
                 );
                 recorder.recorder.draw_repeated_decoded_image_frame(
                     tile_device_rect,
