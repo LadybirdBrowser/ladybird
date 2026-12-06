@@ -168,8 +168,8 @@ def write_create_wrapper_function(out: TextIO, context: GenerationContext, inter
 """
         )
     out.write(
-        f"""    static auto const& name = "{interface.namespaced_name}"_utf16_fly_string;
-    auto wrapper = JS::HostObject::create(realm, {host_class}, &ensure_web_prototype<{interface.prototype_class}>(realm, name), impl);
+        f"""    auto& prototype = ensure_web_prototype<{interface.prototype_class}>(realm, InterfaceName::{interface.name}, "{interface.namespaced_name}"sv);
+    auto wrapper = JS::HostObject::create(realm, {host_class}, &prototype, impl);
 """
     )
     # NB: The unforgeable attributes of a [Global] interface live on the global object, which its global mixin defines.

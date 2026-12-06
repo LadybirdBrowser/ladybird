@@ -11,6 +11,7 @@
 #include <LibGC/Ptr.h>
 #include <LibJS/Forward.h>
 #include <LibJS/Runtime/FunctionObject.h>
+#include <LibWeb/Bindings/IntrinsicDefinitions.h>
 #include <LibWeb/Export.h>
 
 namespace Web::Bindings {
@@ -60,6 +61,24 @@ template<typename T>
 
     create_web_prototype_and_constructor<T>(realm);
     return *find_intrinsic(realm, IntrinsicKind::Prototype, class_name);
+}
+
+// The table of interface prototype objects of the realm, by the value of InterfaceName, which the Rust bindings keep.
+WEB_API JS::Object* find_web_prototype_in_table(JS::Realm&, InterfaceName);
+WEB_API void add_web_prototype_to_table(JS::Realm&, InterfaceName, JS::Object& prototype);
+
+// ensure_web_prototype() by name for the interface that `interface_name` names, whose namespaced name is `class_name`.
+// OPTIMIZATION: Each new wrapper needs the interface prototype object of its interface, which the table of interfaces
+//               gives by the value of InterfaceName, without making a fly string of the name and hashing it.
+template<typename T>
+[[nodiscard]] JS::Object& ensure_web_prototype(JS::Realm& realm, InterfaceName interface_name, StringView class_name)
+{
+    if (auto* prototype = find_web_prototype_in_table(realm, interface_name))
+        return *prototype;
+
+    auto& prototype = ensure_web_prototype<T>(realm, Utf16FlyString::from_utf8_without_validation(class_name));
+    add_web_prototype_to_table(realm, interface_name, prototype);
+    return prototype;
 }
 
 template<typename T>

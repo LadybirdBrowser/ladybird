@@ -7,17 +7,19 @@
 //! The objects that the bindings create in a realm on first use, which Web::Bindings::Intrinsics finds here by name:
 //! the namespace objects, the interface prototype objects and the interface objects of the interfaces implemented in
 //! C++, with the named properties objects, the iterator prototypes and the legacy factory functions, and the functions
-//! of the [LegacyUnforgeable] attributes, which every wrapper in the realm shares.
+//! of the [LegacyUnforgeable] attributes, which every wrapper in the realm shares. The interface prototype objects are
+//! also in a table by the value of their interface's Web::Bindings::InterfaceName, which each new wrapper reads.
 
 use core::ffi::c_void;
 use core::hash::BuildHasherDefault;
+use core::ptr::NonNull;
 use std::collections::HashMap;
 
 use ak::{FastHasher, Utf16FlyString};
-use libjs_rust::api::{Gc, GcRefCell, JSObject, Object, Trace, Visitor, object_from_abi};
+use libjs_rust::api::{Gc, GcRefCell, JSObject, Object, Realm, Trace, Visitor, Vm, object_from_abi};
 
 use crate::bindings::interface::realm_argument;
-use crate::bindings::realm_data::realm_data;
+use crate::bindings::realm_data::{RealmData, realm_data};
 
 type IntrinsicMap<K> = HashMap<K, Gc<Object>, BuildHasherDefault<FastHasher>>;
 
@@ -44,6 +46,47 @@ pub enum UnforgeableFunctionType {
 pub(crate) struct Intrinsics {
     objects: GcRefCell<IntrinsicMap<(IntrinsicKind, Utf16FlyString)>>,
     unforgeable_functions: GcRefCell<IntrinsicMap<(Utf16FlyString, Utf16FlyString, UnforgeableFunctionType)>>,
+    /// The table of interfaces, by the value of Web::Bindings::InterfaceName, which is empty until the first interface
+    /// is added to it.
+    /// OPTIMIZATION: Each new wrapper needs the interface prototype object of its interface, which the table gives by
+    ///               the value of InterfaceName, without making a fly string of the name and hashing it.
+    interfaces: GcRefCell<Vec<InterfaceEntry>>,
+}
+
+/// What the table of interfaces of a realm keeps for an interface.
+#[derive(Clone, Copy, Default, Trace)]
+struct InterfaceEntry {
+    /// The interface prototype object of the interface in the realm.
+    prototype: Option<Gc<Object>>,
+}
+
+impl Intrinsics {
+    /// The interface prototype object of the interface that the Web::Bindings::InterfaceName `interface_name` names, if
+    /// it is in the table of interfaces.
+    #[inline]
+    pub(crate) fn interface_prototype(&self, interface_name: u16) -> Option<Gc<Object>> {
+        self.interfaces
+            .borrow()
+            .get(usize::from(interface_name))
+            .and_then(|entry| entry.prototype)
+    }
+
+    fn set_interface_prototype(&self, vm: &Vm, interface_name: u16, prototype: Gc<Object>) {
+        assert!(interface_name != 0, "an interface has a Web::Bindings::InterfaceName");
+        let index = usize::from(interface_name);
+        let mut interfaces = self.interfaces.borrow_mut(vm);
+        if interfaces.len() <= index {
+            interfaces.resize(index + 1, InterfaceEntry::default());
+        }
+        interfaces[index].prototype = Some(prototype);
+    }
+}
+
+/// The interface prototype object of the interface in the realm, if the table of interfaces of the realm has it.
+pub(crate) fn interface_prototype_in_table(realm: Gc<Realm>, interface_name: u16) -> Option<Gc<Object>> {
+    realm
+        .embedder_data::<RealmData>()
+        .and_then(|data| data.intrinsics.interface_prototype(interface_name))
 }
 
 // SAFETY: A kind holds no cells.
@@ -159,4 +202,40 @@ pub unsafe extern "C" fn web_bindings_set_unforgeable_function(
         .unforgeable_functions
         .borrow_mut(vm)
         .insert(key, function);
+}
+
+/// The interface prototype object of the interface that the Web::Bindings::InterfaceName `interface_name` names in the
+/// realm, or null if the table of interfaces of the realm does not have it yet.
+///
+/// # Safety
+///
+/// `realm` must be a live realm of LibWeb.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_interface_prototype(realm: *mut c_void, interface_name: u16) -> *mut JSObject {
+    let realm = NonNull::new(realm.cast::<Realm>()).expect("C++ passes a realm");
+    // SAFETY: Guaranteed by the caller.
+    let realm = unsafe { Gc::from_non_null(realm) };
+    interface_prototype_in_table(realm, interface_name)
+        .map_or(core::ptr::null_mut(), |prototype| prototype.as_ptr().cast())
+}
+
+/// Adds the interface prototype object of the interface that the Web::Bindings::InterfaceName `interface_name` names
+/// in the realm to the table of interfaces of the realm.
+///
+/// # Safety
+///
+/// `realm` must be a live realm of LibWeb, and `prototype` a live object.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_set_interface_prototype(
+    realm: *mut c_void,
+    interface_name: u16,
+    prototype: *mut JSObject,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let (vm, realm) = unsafe { realm_argument(realm) };
+    // SAFETY: Guaranteed by the caller.
+    let prototype = unsafe { object_from_abi(prototype) };
+    realm_data(vm, realm)
+        .intrinsics
+        .set_interface_prototype(vm, interface_name, prototype);
 }

@@ -34,6 +34,7 @@ use crate::bindings::conversions::implements_cpp_interface;
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::global_object::global_object_is_window;
+use crate::bindings::intrinsics::interface_prototype_in_table;
 use crate::bindings::platform_object::preserve_identity_of_wrapper;
 use crate::bindings::realm_data::{realm_data, wrapper_world_of};
 use crate::bindings::services::{
@@ -782,6 +783,11 @@ fn run_with_temporary_execution_context<F: FnOnce() -> R, R>(realm: Gc<Realm>, c
 
 /// The interface prototype object of the interface in the realm.
 pub(crate) fn interface_prototype_object(realm: Gc<Realm>, interface_name: u16) -> Gc<Object> {
+    // OPTIMIZATION: The table of interfaces of the realm has the prototype of each interface that LibWeb was asked for
+    //               before, which it then gives without a call into C++.
+    if let Some(prototype) = interface_prototype_in_table(realm, interface_name) {
+        return prototype;
+    }
     // SAFETY: The realm is live, and the interface is implemented in Rust.
     let prototype = unsafe { web_bindings_ensure_web_prototype(realm.as_ptr().cast(), interface_name) };
     let prototype = NonNull::new(prototype.cast::<Object>()).expect("the realm has the interface prototype object");
