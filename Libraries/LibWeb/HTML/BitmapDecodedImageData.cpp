@@ -43,6 +43,8 @@ static BitmapDecodedImageData::DiscardableFrameList& discardable_frames()
     return *list;
 }
 
+static u64 s_next_image_id = 1;
+
 // The denominator of the reduction that decodes an image of the given natural size to a frame of the given size.
 static Optional<u8> reduction_denominator_giving(Gfx::IntSize frame_size, Gfx::IntSize natural_size)
 {
@@ -97,7 +99,10 @@ BitmapDecodedImageData::BitmapDecodedImageData(Gfx::DecodedImageFrame&& frame, B
     , m_encoded_data(move(encoded_data))
     , m_frame_id(m_frame->id())
 {
+    if (can_be_decoded_at_other_sizes())
+        m_image_id = s_next_image_id++;
     m_frame->set_natural_size(m_natural_size);
+    m_frame->set_image_id(m_image_id);
     if (!m_encoded_data.is_empty())
         did_decode_frame();
 }
@@ -246,6 +251,7 @@ Optional<Gfx::DecodedImageFrame> BitmapDecodedImageData::frame_decoded_at(u8 red
         return {};
     }
     frame.value().set_natural_size(m_natural_size);
+    frame.value().set_image_id(m_image_id);
     return frame.release_value();
 }
 

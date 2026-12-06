@@ -83,6 +83,9 @@ private:
     bool m_can_decode_at_reduced_sizes { false };
     mutable ByteBuffer m_encoded_data;
     mutable u64 m_frame_id { 0 };
+    // The id that the frames of an image that can be decoded at other sizes carry, by which a recording reports how
+    // large it draws the image.
+    u64 m_image_id { 0 };
     mutable MonotonicTime m_last_used { MonotonicTime::now_coarse() };
     mutable u8 m_failed_attempts_to_decode_again { 0 };
     mutable RefPtr<Core::Timer> m_retry_decoding_again_timer;

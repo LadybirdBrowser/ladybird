@@ -159,6 +159,9 @@ pub struct DocumentHost {
     lanes_taken_in: Cell<Option<u64>>,
     /// Whether the last plan the host sealed was one, which the lanes may still follow: with none, they do nothing.
     lanes_planned: Cell<bool>,
+    /// How large the recording the document took in last draws the images that the host decodes at the size their
+    /// draws need.
+    image_draw_scales_of_landed_recording: RefCell<Arc<[crate::painting::record::image_draw_scales::ImageDrawScale]>>,
 }
 
 /// Writes the host streamed to the render state, with what the state is made from where they are the first.
@@ -249,7 +252,32 @@ impl DocumentHost {
             lane_move: Cell::default(),
             lanes_taken_in: Cell::default(),
             lanes_planned: Cell::default(),
+            image_draw_scales_of_landed_recording: RefCell::default(),
         }
+    }
+
+    /// Takes in the output of a recording that the host published or that presented itself: queues it for the render
+    /// state, and keeps how large it draws images for the host.
+    pub(crate) fn take_in_recording(
+        &self,
+        output: Arc<crate::painting::record::RecordingOutput>,
+        publishes_recording: bool,
+    ) {
+        *self.image_draw_scales_of_landed_recording.borrow_mut() = Arc::clone(&output.image_draw_scales);
+        self.queue_change(ArenaChange::Paint(
+            crate::painting::paint_changes::PaintChange::TakeInRecording {
+                output,
+                publishes_recording,
+            },
+        ));
+    }
+
+    /// How large the recording the document took in last draws the images that the host decodes at the size their
+    /// draws need.
+    pub(crate) fn image_draw_scales_of_landed_recording(
+        &self,
+    ) -> Arc<[crate::painting::record::image_draw_scales::ImageDrawScale]> {
+        Arc::clone(&self.image_draw_scales_of_landed_recording.borrow())
     }
 
     /// A host with a render state, for a unit test.

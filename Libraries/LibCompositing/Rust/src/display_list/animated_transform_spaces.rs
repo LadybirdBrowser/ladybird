@@ -109,6 +109,76 @@ fn largest_axis_scale(matrix: FloatMatrix4x4) -> f32 {
     x_axis_scale.max(y_axis_scale)
 }
 
+/// Per spatial node of the tree, how many times at most the transforms from the node's space to the viewport scale
+/// lengths along either axis at the keyframes of the transform animations that the compositor runs above it, as
+/// `raster_scale_of` takes them, or none for a node under no such animation. Empty for a tree without transform
+/// animations. `to_viewport_matrix` gives a node's matrix as the tree has it now. Each transform below the topmost
+/// animation multiplies the bound by the most it scales, so the bound is infinite where one of them or an animation
+/// leaves the plane.
+pub fn largest_scales_under_transform_animations(
+    tree: &VisualContextTree,
+    to_viewport_matrix: impl Fn(SpatialNodeIndex) -> FloatMatrix4x4,
+) -> Vec<Option<f32>> {
+    let mut largest_scale_of_samples_at_node: Vec<Option<f32>> = Vec::new();
+    for animation in transform_animations_of(tree) {
+        let largest_scale = if transform_animation_stays_in_plane(animation) {
+            transform_keyframe_matrices(animation)
+                .map(largest_axis_scale)
+                .fold(0.0f32, f32::max)
+        } else {
+            f32::INFINITY
+        };
+        for &node_index in &animation.node_indices {
+            let Some(node) = tree.spatial_nodes.get(node_index as usize) else {
+                continue;
+            };
+            if !matches!(node.data, SpatialData::Transform(_)) {
+                continue;
+            }
+            if largest_scale_of_samples_at_node.is_empty() {
+                largest_scale_of_samples_at_node = vec![None; tree.spatial_nodes.len()];
+            }
+            let slot = &mut largest_scale_of_samples_at_node[node_index as usize];
+            *slot = Some(slot.map_or(largest_scale, |other| other.max(largest_scale)));
+        }
+    }
+    if largest_scale_of_samples_at_node.is_empty() {
+        return largest_scale_of_samples_at_node;
+    }
+    let mut largest_scales: Vec<Option<f32>> = vec![None; tree.spatial_nodes.len()];
+    for index in tree.spatial_dependency_order() {
+        if index == VISUAL_VIEWPORT_NODE_INDEX.0 {
+            continue;
+        }
+        let node = SpatialNodeIndex(index);
+        let parent = tree.spatial_nodes[index as usize].parent;
+        let largest_scale_above = largest_scales[parent.0 as usize];
+        largest_scales[index as usize] = match (largest_scale_of_samples_at_node[index as usize], largest_scale_above) {
+            (Some(largest_scale_of_samples), Some(largest_scale_above)) => {
+                Some(largest_scale_above * largest_scale_of_samples)
+            }
+            (Some(largest_scale_of_samples), None) => {
+                let matrix_above = to_viewport_matrix(parent).flattened();
+                Some(if matrix_above.is_2d_affine() {
+                    largest_axis_scale(matrix_above) * largest_scale_of_samples
+                } else {
+                    f32::INFINITY
+                })
+            }
+            (None, Some(largest_scale_above)) => {
+                let local_matrix = tree.local_transform(node, &[]).matrix;
+                Some(if local_matrix.is_2d_affine() {
+                    largest_scale_above * largest_axis_scale(local_matrix)
+                } else {
+                    f32::INFINITY
+                })
+            }
+            (None, None) => None,
+        };
+    }
+    largest_scales
+}
+
 fn matrix_from_root_to_node_space(tree: &VisualContextTree, node: SpatialNodeIndex) -> FloatMatrix4x4 {
     let mut chain = Vec::new();
     let mut index = node;
