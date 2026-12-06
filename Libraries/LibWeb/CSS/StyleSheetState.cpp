@@ -333,7 +333,7 @@ GC::Ref<WebIDL::Promise> StyleSheetState::replace(Utf16String text)
 
         // 4. Unset sheet’s disallow modification flag.
         state.set_disallow_modification(false);
-        WebIDL::resolve_promise(*promise, css_style_sheet(realm, state));
+        WebIDL::resolve_promise(realm, *promise, sheet);
     }));
     return promise;
 }

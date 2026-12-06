@@ -98,7 +98,7 @@ static StyleSheetState& state_of(void* cell)
     return state_cell_of(cell).state();
 }
 
-JS::Value css_style_sheet(JS::Realm& realm, StyleSheetState& style_sheet)
+static JS::Value css_style_sheet(JS::Realm& realm, StyleSheetState& style_sheet)
 {
     return Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, GC::Ref { style_sheet.cssom_sheet() });
 }
