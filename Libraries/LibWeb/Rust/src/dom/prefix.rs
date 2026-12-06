@@ -762,7 +762,7 @@ const _: () = assert!(
 );
 const _: () = assert!(size_of::<ParentNodePrefix>() == 96);
 const _: () = assert!(size_of::<CharacterDataPrefix>() == 104 && offset_of!(CharacterDataPrefix, core) == 96);
-const _: () = assert!(size_of::<TextPrefix>() == 120 && offset_of!(TextPrefix, core) == 104);
+const _: () = assert!(size_of::<TextPrefix>() == 112 && offset_of!(TextPrefix, core) == 104);
 const _: () = assert!(size_of::<AttrPrefix>() == 120 && offset_of!(AttrPrefix, core) == 96);
 const _: () = assert!(
     size_of::<DocumentFragmentPrefix>() == 120

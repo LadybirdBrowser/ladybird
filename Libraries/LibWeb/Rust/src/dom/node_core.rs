@@ -279,8 +279,8 @@ pub struct TextCore {
     /// The maximum length of the text of the form control whose value the node holds, or TEXT_NO_MAX_LENGTH for none,
     /// which only C++ reads and writes.
     max_length: Cell<u32>,
-    /// Whether the node holds the value of a password input, which only C++ reads and writes.
-    is_password_input: Cell<bool>,
+    // NB: Whether the node holds the value of a password input is NODE_IS_PASSWORD_INPUT_TEXT, so that the core holds
+    //     only the two 32-bit fields above, and every Text node is a smaller cell.
 }
 
 /// What a Text node's max_length holds where it has no maximum length.
@@ -293,7 +293,6 @@ impl TextCore {
         Self {
             assigned_slot: ElementMember(Cell::new(0)),
             max_length: Cell::new(TEXT_NO_MAX_LENGTH),
-            is_password_input: Cell::new(false),
         }
     }
 
@@ -685,6 +684,8 @@ pub const NODE_IS_CLOSED_SHADOW_ROOT: u8 = 1 << 3;
 /// Whether the node has joined a connected tree in an insertion that has yet to run the insertion steps or the
 /// post-connection steps with it, see insert.rs. A node that leaves a connected tree loses the flag.
 pub const NODE_AWAITS_CONNECTION_STEPS: u8 = 1 << 4;
+/// Whether the node is a Text node that holds the value of a password input, which only C++ reads and writes.
+pub const NODE_IS_PASSWORD_INPUT_TEXT: u8 = 1 << 5;
 
 /// The type of a node, laid out as C++'s DOM::NodeType, which is what C++ sees it as.
 /// https://dom.spec.whatwg.org/#dom-node-nodetype
@@ -1098,7 +1099,6 @@ impl TextCore {
         Self {
             assigned_slot: ElementMember::null_for_test(),
             max_length: Cell::new(TEXT_NO_MAX_LENGTH),
-            is_password_input: Cell::new(false),
         }
     }
 

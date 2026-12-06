@@ -1177,8 +1177,8 @@ pub unsafe extern "C" fn rust_dom_create_document(
 }
 
 // NB: The C++ classes assert that they have the sizes and alignments of these.
-const _: () = assert!(size_of::<TextObject>() == 120 && align_of::<TextObject>() == 8);
-const _: () = assert!(size_of::<CDATASectionObject>() == 120 && align_of::<CDATASectionObject>() == 8);
+const _: () = assert!(size_of::<TextObject>() == 112 && align_of::<TextObject>() == 8);
+const _: () = assert!(size_of::<CDATASectionObject>() == 112 && align_of::<CDATASectionObject>() == 8);
 const _: () = assert!(size_of::<CommentObject>() == 104 && align_of::<CommentObject>() == 8);
 const _: () =
     assert!(size_of::<ProcessingInstructionObject>() == 112 && align_of::<ProcessingInstructionObject>() == 8);
