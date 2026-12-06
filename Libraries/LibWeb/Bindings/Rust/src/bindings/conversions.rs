@@ -19,16 +19,14 @@ use libjs_rust::api::{
     Trace, TypedArrayBase, TypedArrayKind, Value, Vm, completion_into_abi, create_typed_array_on_buffer,
     get_iterator_from_method_impl, get_view_byte_length, host_class_of, host_data_of, is_typed_array_out_of_bounds,
     is_view_out_of_bounds, iterator_step_value, make_data_view_with_buffer_witness_record,
-    make_typed_array_with_buffer_witness_record, to_well_formed, typed_array_byte_length,
+    make_typed_array_with_buffer_witness_record, to_well_formed, typed_array_byte_length, wrappable_of,
 };
 
 use crate::ak_format::ak_formatted;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Interface, Ref, create_dictionary_object, wrap};
 use crate::bindings::promise::WebIdlPromise;
-use crate::bindings::services::{
-    web_bindings_cell_of_wrapper, web_bindings_object_implements_interface, web_bindings_window_proxy_in_realm,
-};
+use crate::bindings::services::{web_bindings_object_implements_interface, web_bindings_window_proxy_in_realm};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::window_proxy::web_html_window_proxy_hooks;
 
@@ -1436,8 +1434,9 @@ impl CppInterface {
     }
 
     pub(crate) fn cell(self) -> CppCell {
-        // SAFETY: The wrapper is live, and LibWeb returns the live cell of the object that it wraps.
-        unsafe { CppCell::from_raw(web_bindings_cell_of_wrapper(self.0.as_ptr().cast())) }
+        let cell = wrappable_of(&self.0).expect("a wrapper of an object of a C++ interface wraps one");
+        // SAFETY: The wrapper is live, and keeps the cell of the object that it wraps alive.
+        unsafe { CppCell::from_raw(cell.as_ptr()) }
     }
 }
 

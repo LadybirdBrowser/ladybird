@@ -159,7 +159,6 @@ struct FfiFileSystemRequest {
 };
 void web_bindings_file_system_request(HTML::EnvironmentSettingsObject*, FfiFileSystemRequest const*, FfiFileSystemResponse*, void* ctx, void (*on_child_name)(void*, u8 const*, size_t));
 bool web_bindings_is_service_worker_global_scope(JSObject* global_object);
-DOM::EventTarget* web_bindings_window_as_event_target(HTML::Window*);
 HTML::LocalNavigable* web_bindings_document_navigable(DOM::Document*);
 bool web_bindings_document_is_fully_active(DOM::Document*);
 bool web_bindings_document_is_allowed_to_use_feature(DOM::Document*, u8 feature);
@@ -196,7 +195,6 @@ void web_bindings_environment_settings_object_parse_url(HTML::EnvironmentSetting
 void web_bindings_environment_settings_object_encoding_parse_url(HTML::EnvironmentSettingsObject*, FlatPtr url, void* parsed_url, void (*on_url)(void*, URL::FFI::RustUrl const*));
 void web_bindings_with_temporary_execution_context(HTML::EnvironmentSettingsObject*, bool callbacks_enabled, void* context, void (*steps)(void*));
 bool web_bindings_object_implements_interface(JSObject* object, u16 interface_name);
-GC::Cell* web_bindings_cell_of_wrapper(JSObject* wrapper);
 void* web_bindings_window_proxy_in_realm(HTML::WindowProxy* window_proxy, void* realm);
 bool web_bindings_a_require_trusted_types_for_directive_was_made();
 void* web_bindings_element_attribute_map(void* element);
@@ -387,11 +385,6 @@ bool web_bindings_is_service_worker_global_scope(JSObject* global_object)
 {
     auto* worker_global_scope = Bindings::worker_global_scope_from_global_object(*JS::HostABI::object_from_abi(global_object));
     return worker_global_scope && is<ServiceWorker::ServiceWorkerGlobalScope>(*worker_global_scope);
-}
-
-DOM::EventTarget* web_bindings_window_as_event_target(HTML::Window* window)
-{
-    return window;
 }
 
 HTML::LocalNavigable* web_bindings_document_navigable(DOM::Document* document)
@@ -610,11 +603,6 @@ bool web_bindings_object_implements_interface(JSObject* object, u16 interface_na
 {
     auto* wrappable = wrappable_impl_from(JS::HostABI::object_from_abi(object));
     return wrappable && wrappable->implements_interface(static_cast<InterfaceName>(interface_name));
-}
-
-GC::Cell* web_bindings_cell_of_wrapper(JSObject* wrapper)
-{
-    return wrappable_impl_from(JS::HostABI::object_from_abi(wrapper));
 }
 
 // The object that scripts of the realm see for the WindowProxy, or null if it is null.
