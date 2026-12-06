@@ -42,6 +42,7 @@
 #include <LibWeb/Fetch/Fetching/BodyStreamPullSource.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
+#include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/CustomElements/CustomElementDefinition.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
@@ -53,6 +54,7 @@
 #include <LibWeb/HTML/Scripting/WindowEnvironmentSettingsObject.h>
 #include <LibWeb/HTML/Scripting/WorkerAgent.h>
 #include <LibWeb/HTML/Window.h>
+#include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/HTML/WorkletGlobalScope.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
@@ -277,10 +279,61 @@ JS::VM& main_thread_vm()
     return *vm;
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-new-javascript-realm
-// NB: agent is given as its agent cluster's cross-origin isolation mode, which is all these steps read of it.
-NonnullOwnPtr<JS::ExecutionContext> create_a_new_javascript_realm(JS::VM& vm, HTML::CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode, Function<GC::Ref<JS::Object>(JS::Realm&)> create_global_object, Function<GC::Ref<JS::Object>(JS::Realm&)> create_global_this_value)
+// Until cache_global_object_wrapper() runs for its realm, a new realm is reachable only through the realm execution
+// context that creating it returned, which the GC does not see once it is off the execution context stack. Its global
+// object wrapper keeps it alive through the wrapper's shape, so the wrapper stays rooted until then. The realm's agent
+// holds the root, so that a realm whose setup never finishes does not leave a root behind that outlives its VM's heap.
+static Vector<GC::Root<JS::HostObject>>& global_object_wrappers_of_realms_being_set_up(JS::Realm& realm)
 {
+    return static_cast<HTML::Agent&>(*realm.vm().agent()).global_object_wrappers_of_realms_being_set_up;
+}
+
+static GC::Ref<JS::HostObject> create_global_object_wrapper(JS::Realm& wrapper_realm, GC::Ref<Wrappable> wrappable)
+{
+    // NB: HostDefined is not installed yet, so the wrapper is created first and cache_global_object_wrapper() must be
+    //     called after the caller installs HostDefined for the new realm.
+    VERIFY(!wrapper_realm.host_defined());
+    auto wrapper = wrappable->create_wrapper(wrapper_realm);
+    global_object_wrappers_of_realms_being_set_up(wrapper_realm).append(GC::make_root(wrapper));
+    return wrapper;
+}
+
+// NB: Declared on the Rust side in Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
+extern "C" void web_bindings_remember_global_object_wrapper(void* realm);
+
+void cache_global_object_wrapper(JS::Realm& realm)
+{
+    web_bindings_remember_global_object_wrapper(&realm);
+
+    auto& global_object = realm.global_object();
+    global_object_wrappers_of_realms_being_set_up(realm).remove_all_matching([&](auto const& wrapper) {
+        return wrapper.ptr() == &global_object;
+    });
+}
+
+// https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-new-javascript-realm
+// NB: agent is given as its agent cluster's cross-origin isolation mode, which is all these steps read of it, and is
+//     the agent of the current thread. The customizations are given as the object that the global object wraps, and
+//     the browsing context whose WindowProxy object is the global this binding, if any.
+NonnullOwnPtr<JS::ExecutionContext> create_a_new_javascript_realm(HTML::CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode, GC::Ref<Wrappable> global, GC::Ptr<HTML::BrowsingContext> browsing_context, GC::Ptr<WrapperWorld> wrapper_world)
+{
+    auto& vm = JS::VM::the();
+
+    auto create_global_object = [&](JS::Realm& realm) -> GC::Ref<JS::Object> {
+        // NB: A browsing context without a WindowProxy gets one in the new realm, before the global object exists.
+        if (browsing_context && !wrapper_world && !browsing_context->window_proxy())
+            browsing_context->set_window_proxy(HTML::WindowProxy::create(realm));
+        return create_global_object_wrapper(realm, global);
+    };
+    Function<GC::Ref<JS::Object>(JS::Realm&)> create_global_this_value;
+    if (browsing_context) {
+        create_global_this_value = [&](JS::Realm& realm) -> GC::Ref<JS::Object> {
+            if (wrapper_world)
+                return browsing_context->window_proxy_for(*wrapper_world, realm)->object();
+            return browsing_context->window_proxy()->object();
+        };
+    }
+
     // 1. Perform InitializeHostDefinedRealm() with the provided customizations for creating the global object and the global this binding.
     // 2. Let realm execution context be the running JavaScript execution context.
     auto realm_execution_context = MUST(JS::Realm::initialize_host_defined_realm(vm, move(create_global_object), move(create_global_this_value)));
@@ -332,19 +385,7 @@ GC::Ref<JS::Realm> create_a_simple_javascript_realm()
     }
 
     auto& vm = main_thread_vm();
-    GC::Ptr<HTML::Window> window;
-    GC::Ptr<JS::HostObject> global_this;
-    auto execution_context = create_a_new_javascript_realm(
-        vm,
-        HTML::CrossOriginIsolationMode::None,
-        [&](JS::Realm& realm) -> GC::Ref<JS::Object> {
-            window = HTML::Window::create();
-            global_this = create_global_object_wrapper(realm, GC::Ref { *window });
-            return global_this.as_nonnull();
-        },
-        [&](JS::Realm&) -> GC::Ref<JS::Object> {
-            return global_this.as_nonnull();
-        });
+    auto execution_context = create_a_new_javascript_realm(HTML::CrossOriginIsolationMode::None, HTML::Window::create());
 
     auto& realm = *execution_context->realm();
     auto wrapper_world = GC::Heap::the().allocate<WrapperWorld>(WrapperWorld::Type::Internal);
@@ -421,19 +462,7 @@ GC::Ref<JS::Realm> create_a_principal_javascript_realm()
     auto page = Page::create(*page_client);
     page_client->m_page = page;
 
-    GC::Ptr<HTML::Window> window;
-    GC::Ptr<JS::HostObject> global_this;
-    auto execution_context = create_a_new_javascript_realm(
-        main_thread_vm(),
-        HTML::CrossOriginIsolationMode::None,
-        [&](JS::Realm& realm) -> GC::Ref<JS::Object> {
-            window = HTML::Window::create();
-            global_this = create_global_object_wrapper(realm, GC::Ref { *window });
-            return global_this.as_nonnull();
-        },
-        [&](JS::Realm&) -> GC::Ref<JS::Object> {
-            return global_this.as_nonnull();
-        });
+    auto execution_context = create_a_new_javascript_realm(HTML::CrossOriginIsolationMode::None, HTML::Window::create());
 
     auto realm = execution_context->realm();
     HTML::WindowEnvironmentSettingsObject::setup(

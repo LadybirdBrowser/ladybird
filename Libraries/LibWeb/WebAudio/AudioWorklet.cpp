@@ -55,16 +55,8 @@ GC::Ref<HTML::WorkletGlobalScope> AudioWorklet::create_global_scope()
     //         agent per process, so the worklet realm lives in the window's agent and shares its event
     //         loop. Realm-level isolation (global object, settings object, module map, intrinsics) is
     //         preserved. Revisit when LibGC supports per-agent heaps on separate threads.
-    GC::Ptr<AudioWorkletGlobalScope> scope;
-    auto realm_execution_context = Bindings::create_a_new_javascript_realm(
-        Bindings::main_thread_vm(),
-        outside_settings.agent_cluster_cross_origin_isolation_mode(),
-        [&](JS::Realm& realm) -> GC::Ref<JS::Object> {
-            scope = AudioWorkletGlobalScope::create(*this, m_context->sample_rate());
-            return Bindings::create_global_object_wrapper(realm, GC::Ref { *scope });
-        },
-        nullptr);
-    VERIFY(scope);
+    auto scope = AudioWorkletGlobalScope::create(*this, m_context->sample_rate());
+    auto realm_execution_context = Bindings::create_a_new_javascript_realm(outside_settings.agent_cluster_cross_origin_isolation_mode(), scope);
 
     // 2. Set up a worklet environment settings object given realmExecutionContext and outsideSettings.
     (void)HTML::WorkletEnvironmentSettingsObject::setup(page, move(realm_execution_context), *scope, outside_settings);

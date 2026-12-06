@@ -59,9 +59,8 @@ decltype(auto) invoke_first_available_static(FirstCall&& first_call, SecondCall&
         return invoke_first_available_static<Implementation>(second_call, remaining_calls...);
 }
 
-// The realm passed to these helpers is the preferred realm for wrapper allocation.
+// The realm passed to this helper is the preferred realm for wrapper allocation.
 // Wrapper identity is keyed by the caller's WrapperWorld.
-WEB_API GC::Ref<JS::HostObject> create_global_object_wrapper(JS::Realm& wrapper_realm, GC::Ref<Wrappable>);
 WEB_API GC::Ref<JS::HostObject> create_wrapper_for_wrappable(JS::Realm& wrapper_realm, GC::Ref<Wrappable>);
 
 // Preserves the wrapper, as script made its identity outlive the references to it: it lives as long as its wrappable
@@ -190,7 +189,6 @@ protected:
 
 private:
     friend class GCAllocatedWrappable;
-    friend WEB_API GC::Ref<JS::HostObject> create_global_object_wrapper(JS::Realm& wrapper_realm, GC::Ref<Wrappable>);
     // NB: libweb_rust writes the id of a node's class before C++ constructs the node, see DOM::RustMadePrefix. Only
     //     GC::CellConstructionHook in DOM/Node.h writes it, into the probes of element classes.
     void set_node_class_id(DOM::NodeClassId id) { set_embedder_type_id(to_underlying(id)); }
@@ -242,13 +240,6 @@ static_assert(!IsConstructible<JS::Value, Wrappable const*>);
 static_assert(!IsConstructible<JS::Value, GC::Ptr<Wrappable>>);
 static_assert(!IsConstructible<JS::Value, GC::Ref<Wrappable>>);
 static_assert(!IsConstructible<JS::Value, GC::Root<Wrappable> const&>);
-
-template<typename T>
-requires(IsBaseOf<Wrappable, T> && !IsSameIgnoringCV<T, Wrappable>)
-[[nodiscard]] GC::Ref<JS::HostObject> create_global_object_wrapper(JS::Realm& wrapper_realm, GC::Ref<T> wrappable)
-{
-    return create_global_object_wrapper(wrapper_realm, GC::Ref<Wrappable> { wrappable });
-}
 
 // The wrapper of the wrappable in the wrapper world of the realm, which the Rust bindings find or create
 // (Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs) for the code of LibWeb that hands a wrapper to script.

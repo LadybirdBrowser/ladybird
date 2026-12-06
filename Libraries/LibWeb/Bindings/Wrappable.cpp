@@ -69,43 +69,9 @@ void GCAllocatedWrappable::visit_preserved_wrapper_edges(GC::Cell::Visitor& visi
     }
 }
 
-// Until cache_global_object_wrapper() runs for its realm, a new realm is reachable only through the realm execution
-// context that creating it returned, which the GC does not see once it is off the execution context stack. Its global
-// object wrapper keeps it alive through the wrapper's shape, so the wrapper stays rooted until then. The realm's agent
-// holds the root, so that a realm whose setup never finishes does not leave a root behind that outlives its VM's heap.
-static Vector<GC::Root<JS::HostObject>>& global_object_wrappers_of_realms_being_set_up(JS::Realm& realm)
-{
-    return static_cast<HTML::Agent&>(*realm.vm().agent()).global_object_wrappers_of_realms_being_set_up;
-}
-
-GC::Ref<JS::HostObject> create_global_object_wrapper(JS::Realm& wrapper_realm, GC::Ref<Wrappable> wrappable)
-{
-    // This helper is for JS::Realm::initialize_host_defined_realm() global
-    // object callbacks. At that point HostDefined is not installed yet, so the
-    // wrapper is created first and cache_global_object_wrapper() must be called
-    // after the caller installs HostDefined/intrinsics for the new realm.
-    VERIFY(!wrapper_realm.host_defined());
-    auto wrapper = wrappable->create_wrapper(wrapper_realm);
-    global_object_wrappers_of_realms_being_set_up(wrapper_realm).append(GC::make_root(wrapper));
-    return wrapper;
-}
-
 JS::Object& wrap(JS::Realm& realm, Wrappable& wrappable)
 {
     return *web_bindings_wrap(&realm, &wrappable);
-}
-
-// NB: Declared on the Rust side in Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
-extern "C" void web_bindings_remember_global_object_wrapper(void* realm);
-
-void cache_global_object_wrapper(JS::Realm& realm)
-{
-    web_bindings_remember_global_object_wrapper(&realm);
-
-    auto& global_object = realm.global_object();
-    global_object_wrappers_of_realms_being_set_up(realm).remove_all_matching([&](auto const& wrapper) {
-        return wrapper.ptr() == &global_object;
-    });
 }
 
 // NB: A WindowProxy is a platform object without a wrappable.

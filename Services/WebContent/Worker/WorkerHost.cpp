@@ -114,20 +114,12 @@ void WorkerHost::run(GC::Ref<Web::Page> page, Web::HTML::TransferDataEncoder mes
     // NB: A dedicated worker's agent is in its owner's agent cluster. A shared worker's is in a new one, whose
     //     cross-origin isolation mode is "none" until the worker's response sets it.
     auto agent_cluster_cross_origin_isolation_mode = is_shared ? Web::HTML::CrossOriginIsolationMode::None : outside_settings_snapshot.agent_cluster_cross_origin_isolation_mode;
-    auto realm_execution_context = Web::Bindings::create_a_new_javascript_realm(
-        JS::VM::the(),
-        agent_cluster_cross_origin_isolation_mode,
-        [page, is_shared](JS::Realm& realm) -> GC::Ref<JS::Object> {
-            // For the global object, if is shared is true, create a new SharedWorkerGlobalScope object.
-            if (is_shared) {
-                auto worker_global_scope = GC::Heap::the().allocate<Web::HTML::SharedWorkerGlobalScope>(page);
-                return Web::Bindings::create_global_object_wrapper(realm, GC::Ref { *worker_global_scope });
-            }
-            // Otherwise, create a new DedicatedWorkerGlobalScope object.
-            auto worker_global_scope = GC::Heap::the().allocate<Web::HTML::DedicatedWorkerGlobalScope>(page);
-            return Web::Bindings::create_global_object_wrapper(realm, GC::Ref { *worker_global_scope });
-        },
-        nullptr);
+    // For the global object, if is shared is true, create a new SharedWorkerGlobalScope object.
+    // Otherwise, create a new DedicatedWorkerGlobalScope object.
+    GC::Ref<Web::HTML::WorkerGlobalScope> global = is_shared
+        ? GC::Ref<Web::HTML::WorkerGlobalScope> { GC::Heap::the().allocate<Web::HTML::SharedWorkerGlobalScope>(page) }
+        : GC::Ref<Web::HTML::WorkerGlobalScope> { GC::Heap::the().allocate<Web::HTML::DedicatedWorkerGlobalScope>(page) };
+    auto realm_execution_context = Web::Bindings::create_a_new_javascript_realm(agent_cluster_cross_origin_isolation_mode, global);
 
     // 6. Let worker global scope be the global object of realm execution context's Realm component.
     // NOTE: This is the DedicatedWorkerGlobalScope or SharedWorkerGlobalScope object wrapped in the previous step.

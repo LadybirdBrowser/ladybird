@@ -37,7 +37,11 @@ WEB_API void shut_down_agent();
 // How many agents other than the window agent are alive in this process, on any thread.
 WEB_API size_t worker_agent_count();
 
-WEB_API NonnullOwnPtr<JS::ExecutionContext> create_a_new_javascript_realm(JS::VM&, HTML::CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode, Function<GC::Ref<JS::Object>(JS::Realm&)> create_global_object, Function<GC::Ref<JS::Object>(JS::Realm&)> create_global_this_value);
+// Creates a new realm in the agent of the current thread, whose global object is the wrapper of `global` in the realm.
+// Given a browsing context, the global this binding is the browsing context's WindowProxy object for the wrapper world,
+// or for the main world without one, which is created in the new realm if the browsing context has none yet. Without
+// a browsing context, it is the global object.
+WEB_API NonnullOwnPtr<JS::ExecutionContext> create_a_new_javascript_realm(HTML::CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode, GC::Ref<Wrappable> global, GC::Ptr<HTML::BrowsingContext> = nullptr, GC::Ptr<WrapperWorld> = nullptr);
 
 // Creates a bare Window-backed realm for tests and tools that do not need a full Document.
 WEB_API GC::Ref<JS::Realm> create_a_simple_javascript_realm();
