@@ -291,6 +291,20 @@ TEST_CASE(a_transport_control_of_a_network_transport_that_is_gone_does_nothing)
     EXPECT(delivery_gate->did_deliver(1) == FetchBodyDeliveryGate::DeliveryResult::Rejected);
 }
 
+TEST_CASE(a_network_transport_that_outlives_its_records_is_stopped)
+{
+    Core::EventLoop event_loop;
+
+    auto connected = connect_client();
+    auto transport = start_network_transport(*connected.client, Requests::RequestClient::TransferLease::Yes);
+    {
+        FetchEngineRecords records { make<FetchEngineRecords::Agent>() };
+        records.add_network_transport(*transport.handle, *transport.delivery_gate);
+    }
+
+    EXPECT(transport.teardowns->reasons == (Vector<Requests::Request::TeardownReason> { Requests::Request::TeardownReason::Stopped }));
+}
+
 TEST_CASE(a_transport_control_of_a_request_the_engine_never_had_dies)
 {
     Core::EventLoop event_loop;
