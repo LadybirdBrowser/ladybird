@@ -1149,7 +1149,9 @@ impl Generator<'_> {
                 }
                 Control::Iterator(iterator) => {
                     self.set_handler(iterator.outer_handler);
-                    self.put_iterator_close(iterator);
+                    let after_close = self.new_label();
+                    self.put_iterator_close(iterator, after_close);
+                    self.bind_label(after_close);
                 }
                 Control::PrivateEnvironment(private_environment) => {
                     if self.handler() != private_environment.outer_handler {
@@ -1419,25 +1421,23 @@ impl Generator<'_> {
         generate_await_with_completions(self, result, received)
     }
 
-    pub(super) fn put_iterator_close(&mut self, iterator: OpenIterator) {
+    /// Closes `iterator` for a normal completion, and goes on at `after`.
+    pub(super) fn put_iterator_close(&mut self, iterator: OpenIterator, after: Label) {
         if iterator.is_async {
             let held = self.hold_registers();
-            let end = self.new_label();
-            let result = self.put_async_iterator_return(iterator, end);
+            let result = self.put_async_iterator_return(iterator, after);
             self.put(op::ThrowIfNotObject { src: result });
-            self.bind_label(end);
             self.release_held_registers(held);
+            self.jump(after);
             return;
         }
-        let done = iterator.may_be_done.then(|| {
-            let label = self.new_label();
-            self.reference_label(label);
+        if iterator.may_be_done {
+            self.reference_label(after);
             self.put_conditional(op::JumpTrue {
                 condition: iterator.done,
-                target: label,
+                target: after,
             });
-            label
-        });
+        }
         let undefined = self.context.constants.add_undefined();
         let cache = self.next_property_lookup_cache();
         self.put(op::IteratorClose {
@@ -1448,9 +1448,7 @@ impl Generator<'_> {
             completion_value: undefined,
             cache,
         });
-        if let Some(done) = done {
-            self.bind_label(done);
-        }
+        self.jump(after);
     }
 
     /// What it takes for the function to return `value`, wherever it is.

@@ -1905,18 +1905,24 @@ impl Generator<'_> {
             label: self.new_label(),
             catches: false,
         };
+        let items = tree.node_list(tree.node_a(pattern));
+        let binds_anything = items.iter().any(|item| tree.node_tag(item) != tag::HOLE);
+        let element_handler = if binds_anything {
+            Some(close_handler)
+        } else {
+            outer_handler
+        };
         let iterator = OpenIterator {
             object,
             next,
             done,
             outer_handler,
-            may_be_done: true,
+            may_be_done: !items.is_empty(),
             is_async: false,
         };
         self.push_control(Control::Iterator(iterator));
-        self.set_handler(Some(close_handler));
+        self.set_handler(element_handler);
 
-        let items = tree.node_list(tree.node_a(pattern));
         let mut row = first_row;
         for (index, item) in items.iter().enumerate() {
             let first_temporary = self.next_temporary();
@@ -1933,7 +1939,7 @@ impl Generator<'_> {
                     iterator_next: next,
                     iterator_done: done,
                 });
-                self.set_handler(Some(close_handler));
+                self.set_handler(element_handler);
                 self.bind_label(after_step);
                 row = item.index() + 1;
                 continue;
@@ -1954,7 +1960,7 @@ impl Generator<'_> {
                     iterator_next_method: next,
                     iterator_done_property: done,
                 });
-                self.set_handler(Some(close_handler));
+                self.set_handler(element_handler);
                 if index != 0 {
                     self.jump(end);
                     self.bind_label(exhausted);
@@ -1982,7 +1988,7 @@ impl Generator<'_> {
                 iterator_next: next,
                 iterator_done: done,
             });
-            self.set_handler(Some(close_handler));
+            self.set_handler(element_handler);
             self.bind_label(have_value);
             self.bind_pattern_element(item, row, element_value, mode)?;
             self.release_temporaries_from(first_temporary);
@@ -1992,20 +1998,11 @@ impl Generator<'_> {
         self.pop_control();
         self.set_handler(outer_handler);
         let end_label = self.new_label();
-        self.jump_if(done, end_label);
-        let undefined = self.context.constants.add_undefined();
-        let cache = self.next_property_lookup_cache();
-        self.put(op::IteratorClose {
-            iterator_object: object,
-            iterator_next: next,
-            iterator_done: done,
-            completion_type: libjs_abi::CompletionType::Normal as u8,
-            completion_value: undefined,
-            cache,
-        });
-        self.jump(end_label);
-        self.bind_reachable_label(close_handler.label);
-        self.close_iterator_after_exception(iterator, entry_environment);
+        self.put_iterator_close(iterator, end_label);
+        if binds_anything {
+            self.bind_reachable_label(close_handler.label);
+            self.close_iterator_after_exception(iterator, entry_environment);
+        }
         self.bind_label(end_label);
         self.release_held_registers(held);
         Ok(())
