@@ -33,7 +33,6 @@
 #else
 #    include <fcntl.h>
 #    include <stdlib.h>
-#    include <sys/file.h>
 #    include <time.h>
 #    include <unistd.h>
 #endif
@@ -260,17 +259,6 @@ static ErrorOr<void> finish_report_file(Core::File& file, UnixDateTime crashed_a
     return {};
 }
 
-static ErrorOr<bool> try_lock_for_lifetime(Core::File& file)
-{
-    OVERLAPPED overlapped {};
-    overlapped.OffsetHigh = 0x80000000;
-    if (LockFileEx(file.handle().native(), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &overlapped))
-        return true;
-    if (GetLastError() == ERROR_LOCK_VIOLATION)
-        return false;
-    return Error::from_windows_error();
-}
-
 static void remove_path(ByteString const& path)
 {
     if (auto wide_path = to_wide_string(path); !wide_path.is_error())
@@ -367,15 +355,6 @@ static ErrorOr<void> finish_report_file(Core::File& file, UnixDateTime crashed_a
     if (fsync(file.fd()) < 0)
         return Error::from_errno(errno);
     return {};
-}
-
-static ErrorOr<bool> try_lock_for_lifetime(Core::File& file)
-{
-    if (flock(file.fd(), LOCK_EX | LOCK_NB) == 0)
-        return true;
-    if (errno == EWOULDBLOCK)
-        return false;
-    return Error::from_errno(errno);
 }
 
 static void remove_path(ByteString const& path)
@@ -723,7 +702,7 @@ ErrorOr<size_t> CrashReportStore::recover_pending_reports() const
 
         // A running browser holds this lock for its lifetime, so taking it means the owner is gone.
         // Process IDs are recycled, which makes them an unreliable way to tell.
-        if (auto locked = try_lock_for_lifetime(*file.value()); locked.is_error() || !locked.value())
+        if (auto locked = file.value()->try_lock_until_closed(); locked.is_error() || !locked.value())
             continue;
 
         auto status = owned_regular_file(*file.value());
@@ -772,7 +751,7 @@ ErrorOr<void> CrashReportStore::initialize_browser_crash_handler()
     *s_browser_pending_path = directory.path().append(pending_name).string();
 
     // Held until this process exits. Recovery takes it to tell a crashed browser from a live one.
-    if (!TRY(try_lock_for_lifetime(*file)))
+    if (!TRY(file->try_lock_until_closed()))
         return Error::from_string_literal("Could not lock the browser crash record");
 
     *s_browser_crash_report = make<CrashReport>(move(file), ProcessType::Browser);
