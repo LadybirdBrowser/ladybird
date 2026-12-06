@@ -110,16 +110,27 @@ impl SegmentedPlan {
 pub(crate) struct RecordedChunk {
     recorded: Arc<Chunk>,
     draws_vector_image_placeholders: bool,
+    /// The chunk's draws of images that the host decodes at the size their draws need, one for each image and space.
+    image_draws: Box<[crate::painting::record::image_draw_scales::ImageDraw]>,
     finished: OnceLock<Arc<Chunk>>,
 }
 
 impl RecordedChunk {
-    pub(crate) fn new(recorded: Chunk, draws_vector_image_placeholders: bool) -> Arc<Self> {
+    pub(crate) fn new(
+        recorded: Chunk,
+        draws_vector_image_placeholders: bool,
+        image_draws: Box<[crate::painting::record::image_draw_scales::ImageDraw]>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             recorded: Arc::new(recorded),
             draws_vector_image_placeholders,
+            image_draws,
             finished: OnceLock::new(),
         })
+    }
+
+    pub(crate) fn image_draws(&self) -> &[crate::painting::record::image_draw_scales::ImageDraw] {
+        &self.image_draws
     }
 
     /// The chunk as the recording that made it recorded it.

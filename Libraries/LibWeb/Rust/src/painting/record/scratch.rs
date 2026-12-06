@@ -13,6 +13,14 @@ use crate::painting::record::{BasePaintFacts, PatternTileKey};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+/// The records of a pattern tile, with what recording them noted that a run drawing them takes over.
+pub(super) struct PatternTileRecords {
+    pub(super) records: Arc<Vec<u8>>,
+    /// Whether the records draw a placeholder for an SVG image.
+    pub(super) draws_vector_image_placeholders: bool,
+    pub(super) image_draws: Vec<crate::painting::record::image_draw_scales::ImageDraw>,
+}
+
 const ROWS_PER_PAGE: usize = 64;
 
 struct Page<T> {
@@ -102,8 +110,7 @@ impl<T: Copy> StampedRows<T> {
 pub(crate) struct RecordingScratch {
     base_paint_facts: StampedRows<BasePaintFacts>,
     hit_test_facts: StampedRows<HitTestFacts>,
-    /// The records of each pattern tile, and whether they draw a placeholder for an SVG image.
-    pub(super) pattern_tile_records: HashMap<PatternTileKey, (Arc<Vec<u8>>, bool)>,
+    pub(super) pattern_tile_records: HashMap<PatternTileKey, PatternTileRecords>,
     pub(super) selection_style_cache: HashMap<u32, Arc<SelectionStyleAnswer>>,
     pub(super) search_text_style_cache: HashMap<u32, Option<Arc<SelectionStyleAnswer>>>,
     pub(super) search_text_current_style_cache: HashMap<u32, Option<Arc<SelectionStyleAnswer>>>,

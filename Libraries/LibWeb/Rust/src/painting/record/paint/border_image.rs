@@ -242,6 +242,12 @@ fn paint_border_image_slice<O: Observer>(
     let Some(tiling) = slice_tiling(dest_rect, device_tile_size, repeat_x, repeat_y) else {
         return;
     };
+    recorder.note_image_draw(
+        &image.frame,
+        (source_rect.width, source_rect.height),
+        (tiling.first_tile.width, tiling.first_tile.height),
+        image_rendering,
+    );
     let natural_source_size = (
         source_rect.width.round_ties_even() as i32,
         source_rect.height.round_ties_even() as i32,

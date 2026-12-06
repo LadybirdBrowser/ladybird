@@ -24,6 +24,7 @@ pub struct FfiImageFrameSnapshot {
     pub height: i32,
     pub natural_width: i32,
     pub natural_height: i32,
+    pub image_id: u64,
     pub bitmap_format_value: i32,
     pub alpha_type_value: i32,
     pub pixels: *const u8,
@@ -38,6 +39,7 @@ impl Default for FfiImageFrameSnapshot {
             height: 0,
             natural_width: 0,
             natural_height: 0,
+            image_id: 0,
             bitmap_format_value: 0,
             alpha_type_value: 0,
             pixels: std::ptr::null(),
@@ -118,6 +120,12 @@ impl ImageFrameHandle {
     #[inline]
     pub fn natural_size(&self) -> (i32, i32) {
         (self.0.snapshot.natural_width, self.0.snapshot.natural_height)
+    }
+
+    /// An id that the image's frames at every size share, or none for an image that is only decoded at one size.
+    #[inline]
+    pub fn image_id(&self) -> Option<std::num::NonZeroU64> {
+        std::num::NonZeroU64::new(self.0.snapshot.image_id)
     }
 
     #[inline]

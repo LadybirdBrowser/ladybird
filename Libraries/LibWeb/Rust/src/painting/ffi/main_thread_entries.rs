@@ -1121,12 +1121,25 @@ fn take_in_presented_recording(
     output: std::sync::Arc<crate::painting::record::RecordingOutput>,
     publishes_recording: bool,
 ) {
-    host.queue_change(crate::render_state::ArenaChange::Paint(
-        crate::painting::paint_changes::PaintChange::TakeInRecording {
-            output,
-            publishes_recording,
-        },
-    ));
+    host.take_in_recording(output, publishes_recording);
+}
+
+/// Hands `visit` how large the recording `host`'s document took in last draws the images that the host decodes at the
+/// size their draws need, one image at a time.
+///
+/// # Safety
+///
+/// `host` must be a live document host, on its document's thread; `sink` must stay valid for this synchronous call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn render_state_visit_image_draw_scales_of_landed_recording(
+    host: &crate::render_state::DocumentHost,
+    sink: *mut c_void,
+    visit: unsafe extern "C" fn(*mut c_void, u64, f32),
+) {
+    for scale in host.image_draw_scales_of_landed_recording().iter() {
+        // SAFETY: The C++ sink consumes the scale synchronously.
+        unsafe { visit(sink, scale.image_id.get(), scale.device_pixels_per_image_pixel) };
+    }
 }
 
 /// Answers how a recording landed, and writes what the presentation it gave back presented to

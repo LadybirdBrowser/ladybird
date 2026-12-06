@@ -517,19 +517,25 @@ pub(crate) fn background_box_for(
     background_box
 }
 
-pub(crate) fn to_gfx_scaling_mode(image_rendering: u8, source: (i32, i32), target: (i32, i32)) -> ScalingMode {
-    match image_rendering {
+/// Whether `image-rendering` lets an image be smoothed as it is scaled.
+pub(crate) fn image_rendering_smooths(image_rendering: u8) -> bool {
+    matches!(
+        image_rendering,
         css_enums::image_rendering::AUTO
-        | css_enums::image_rendering::HIGH_QUALITY
-        | css_enums::image_rendering::OPTIMIZEQUALITY
-        | css_enums::image_rendering::SMOOTH => {
-            if target.0 < source.0 && target.1 < source.1 {
-                ScalingMode::BilinearMipmap
-            } else {
-                ScalingMode::Bilinear
-            }
-        }
-        _ => ScalingMode::NearestNeighbor,
+            | css_enums::image_rendering::HIGH_QUALITY
+            | css_enums::image_rendering::OPTIMIZEQUALITY
+            | css_enums::image_rendering::SMOOTH
+    )
+}
+
+pub(crate) fn to_gfx_scaling_mode(image_rendering: u8, source: (i32, i32), target: (i32, i32)) -> ScalingMode {
+    if !image_rendering_smooths(image_rendering) {
+        return ScalingMode::NearestNeighbor;
+    }
+    if target.0 < source.0 && target.1 < source.1 {
+        ScalingMode::BilinearMipmap
+    } else {
+        ScalingMode::Bilinear
     }
 }
 
@@ -577,14 +583,23 @@ pub(crate) fn paint_image_content<O: Observer>(
 ) {
     use crate::painting::image_content::ImageContent;
     match content {
-        ImageContent::Raster(Some(frame)) => paint_decoded_image_frame(
-            recorder,
-            frame,
-            dest_rect,
-            image_rendering,
-            compositing_and_blending_operator,
-            ForceDarkRole::Background,
-        ),
+        ImageContent::Raster(Some(frame)) => {
+            let natural_size = frame.natural_size();
+            recorder.note_image_draw(
+                frame,
+                (natural_size.0 as f32, natural_size.1 as f32),
+                (dest_rect.width, dest_rect.height),
+                image_rendering,
+            );
+            paint_decoded_image_frame(
+                recorder,
+                frame,
+                dest_rect,
+                image_rendering,
+                compositing_and_blending_operator,
+                ForceDarkRole::Background,
+            );
+        }
         ImageContent::Vector {
             content_identity,
             has_active_view_box,
@@ -1083,6 +1098,14 @@ fn paint_image_layer_in_current_space<O: Observer>(
             let tile_device_rect = dest_rect;
             let clip_device_rect = clip_rect;
             let visible_rect = tile_device_rect.intersected(clip_device_rect);
+            if tile_count >= 1.0 {
+                recorder.note_image_draw(
+                    frame,
+                    (natural_size.0 as f32, natural_size.1 as f32),
+                    (tile_device_rect.width as f32, tile_device_rect.height as f32),
+                    image_rendering,
+                );
+            }
             if tile_count == 1.0 {
                 let source_rect = source_rect_for_visible_image_part(visible_rect, tile_device_rect, frame_size);
                 let scaling_mode = to_gfx_scaling_mode(

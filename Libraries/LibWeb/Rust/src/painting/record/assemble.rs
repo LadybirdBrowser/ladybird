@@ -894,7 +894,7 @@ mod tests {
 
         fn take_run_chunk(&mut self) -> Option<Arc<RecordedChunk>> {
             let chunk = self.output.take_chunk();
-            (!chunk.records.is_empty()).then(|| RecordedChunk::new(chunk, false))
+            (!chunk.records.is_empty()).then(|| RecordedChunk::new(chunk, false, Box::default()))
         }
 
         fn bound_of_item(&mut self, _scope: PaintScope, item: PaintOrderItem) -> Option<InkBound> {
