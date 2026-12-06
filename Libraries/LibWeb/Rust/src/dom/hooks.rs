@@ -1704,6 +1704,13 @@ pub enum DetailsStep {
     /// tree, the slot that takes the summary, whose next sibling is the slot that takes the other children.
     /// https://html.spec.whatwg.org/multipage/rendering.html#the-details-and-summary-elements
     CreateShadowTree,
+    /// Gives the slot of the internal shadow tree that takes the summary the default summary, which it does not have
+    /// yet, and gives the tree the style element that styles the default summary.
+    /// https://html.spec.whatwg.org/multipage/rendering.html#the-details-and-summary-elements
+    CreateDefaultSummary,
+    /// Has the element prepared for style computation, which gives it its default summary if it still needs one then,
+    /// as it has no summary element child and no default summary.
+    DefaultSummaryMayBeNeeded,
     /// Has the slot of the internal shadow tree that takes the other children show them where the flag is true, the
     /// element being open, and hide them otherwise.
     UpdateShadowTreeStyle,

@@ -4094,10 +4094,11 @@ public:
             // - The first child element is a slot that is expected to take the details element's first summary
             //   element child, if any. This element has a single child summary element called the default summary
             //   which has text content that is implementation-defined (and probably locale-specific).
+            // OPTIMIZATION: Nearly every details element has a summary element child, which takes the place of the
+            //               default summary. So the default summary and the style element that styles it are made
+            //               only for an element that has no summary element child as it is prepared for style
+            //               computation, see CreateDefaultSummary below.
             auto summary_slot = MUST(create_element(document, HTML::TagNames::slot, Namespace::HTML));
-            auto default_summary = MUST(create_element(document, HTML::TagNames::summary, Namespace::HTML));
-            MUST(default_summary->append_child(Text::create(document, "Details"_utf16)));
-            MUST(summary_slot->append_child(default_summary));
             MUST(shadow_root->append_child(summary_slot));
 
             // - The second child element is a slot that is expected to take the details element's remaining
@@ -4106,6 +4107,16 @@ public:
             auto descendants_slot = MUST(create_element(document, HTML::TagNames::slot, Namespace::HTML));
             MUST(shadow_root->append_child(descendants_slot));
             descendants_slot->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::DetailsContent);
+            return summary_slot.ptr();
+        }
+        case RustFFI::DetailsStep::CreateDefaultSummary: {
+            // NB: The default summary is the child of the first child element of the internal shadow tree, the slot
+            //     that takes the summary.
+            auto shadow_root = element.shadow_root();
+            auto& summary_slot = as<Element>(*shadow_root->first_child());
+            auto default_summary = MUST(create_element(document, HTML::TagNames::summary, Namespace::HTML));
+            MUST(default_summary->append_child(Text::create(document, "Details"_utf16)));
+            MUST(summary_slot.append_child(default_summary));
 
             // - The third child element is either a link or style element with the following styles for the default
             //   summary:
@@ -4122,8 +4133,14 @@ public:
     )~~~"_utf16);
             MUST(style->append_child(style_text));
             MUST(shadow_root->append_child(style));
-            return summary_slot.ptr();
+            return nullptr;
         }
+        case RustFFI::DetailsStep::DefaultSummaryMayBeNeeded:
+            // NB: An element that has not arrived in the style engine yet is prepared for style computation as it
+            //     arrives, see HTMLElement::prepare_for_style_computation().
+            if (element.is_connected() && element.style_node_id() != 0)
+                document.style_computer().style_engine().note_element_awaiting_preparation_for_style_computation(element);
+            return nullptr;
         case RustFFI::DetailsStep::UpdateShadowTreeStyle: {
             // https://html.spec.whatwg.org/multipage/rendering.html#the-details-and-summary-elements:the-details-element-6
             // This element is expected to have its style attribute set to "display: block; content-visibility: hidden;"

@@ -34,6 +34,7 @@
 #include <LibWeb/HTML/HTMLBRElement.h>
 #include <LibWeb/HTML/HTMLBaseElement.h>
 #include <LibWeb/HTML/HTMLBodyElement.h>
+#include <LibWeb/HTML/HTMLDetailsElement.h>
 #include <LibWeb/HTML/HTMLDialogElement.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLFrameSetElement.h>
@@ -1158,6 +1159,19 @@ void HTMLElement::computed_properties_changed()
         return;
     if (auto* slider_track = DOM::RustFFI::rust_html_slider_track(this))
         update_slider_track_style(static_cast<DOM::Element&>(*slider_track));
+}
+
+// NB: A details element gets the default summary of its internal shadow tree as it is prepared for style computation,
+//     if it needs it then, see Rust/src/html/details.rs.
+bool HTMLElement::needs_preparation_for_style_computation() const
+{
+    return is<HTMLDetailsElement>(*this);
+}
+
+void HTMLElement::prepare_for_style_computation()
+{
+    if (is<HTMLDetailsElement>(*this))
+        DOM::RustFFI::rust_html_details_create_default_summary_if_needed(this);
 }
 
 void HTMLElement::update_slider_track_style(DOM::Element& slider_track) const
