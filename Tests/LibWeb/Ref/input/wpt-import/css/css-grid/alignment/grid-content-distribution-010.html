@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>CSS Grid Layout Test: Content Distribution 'space-evenly' and gaps on 4x4 grid</title>
+<link rel="author" title="Javier Fernandez Garcia-Boente" href="mailto:jfernandez@igalia.com">
+<link rel="help" href="https://drafts.csswg.org/css-grid-1/#grid-align">
+<link rel="help" href="https://drafts.csswg.org/css-align-3/#content-distribution">
+<link rel="help" href="https://drafts.csswg.org/css-align-3/#valdef-align-content-space-evenly">
+<link rel="match" href="../../../../../expected/wpt-import/css/css-grid/alignment/../../reference/ref-filled-green-200px-square.html">
+<meta name="assert" content="Content Distribution properties with 'space-evenly' value render correcly.">
+<style>
+.block {
+  position: absolute;
+  z-index: -1;
+  background: green;
+  width: 200px;
+  height: 200px;
+}
+.block > div {
+  position: absolute;
+  background: red;
+  width: 15px;
+  height: 15px;
+}
+.grid {
+  z-index: 1;
+  display: grid;
+  width: 200px;
+  height: 200px;
+  grid-template-columns: 15px 15px 15px 15px;
+  grid-template-rows: 15px 15px 15px 15px;
+  grid-row-gap: 5px;
+  grid-column-gap: 5px;
+  align-content: space-evenly;
+  justify-content: space-evenly;
+}
+.grid > div { background: green; }
+</style>
+<p>Test passes if there is a filled green square and <strong>no red</strong>.</p>
+<div class="block">
+    <div style="top: 25px; left: 70px;"></div>
+    <div style="top: 25px; left: 115px;"></div>
+    <div style="top: 70px; left: 115px;"></div>
+    <div style="top: 115px; left: 115px;"></div>
+    <div style="top: 160px; left: 25px;"></div>
+    <div style="top: 160px; left: 160px;"></div>
+</div>
+<div class="grid">
+    <div class="item" style="grid-row: 1; grid-column: 2;"></div>
+    <div class="item" style="grid-row: 1; grid-column: 3;"></div>
+    <div class="item" style="grid-row: 2; grid-column: 3;"></div>
+    <div class="item" style="grid-row: 3; grid-column: 3;"></div>
+    <div class="item" style="grid-row: 4; grid-column: 1;"></div>
+    <div class="item" style="grid-row: 4; grid-column: 4;"></div>
+</div>

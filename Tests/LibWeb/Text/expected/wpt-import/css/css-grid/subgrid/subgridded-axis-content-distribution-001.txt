@@ -2,11 +2,10 @@ Harness status: OK
 
 Found 8 tests
 
-6 Pass
-2 Fail
+8 Pass
 Pass	.grid 1: columns, parent space-between, subgrid sets nothing
-Fail	.grid 2: columns, parent space-around
-Fail	.grid 3: columns, parent space-evenly
+Pass	.grid 2: columns, parent space-around
+Pass	.grid 3: columns, parent space-evenly
 Pass	.grid 4: columns, parent center, shift must not be applied twice
 Pass	.grid 5: columns, parent space-between, subgrid spans 2 / -1
 Pass	.grid 6: rows, parent align-content space-between
