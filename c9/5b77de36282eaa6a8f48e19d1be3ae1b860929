@@ -1,0 +1,13 @@
+Ladybird checks the binding of the active texture unit once a texture
+function’s target is one it takes, so an invalid target still gives
+INVALID_ENUM. Blink does the same in WebGLRenderingContextBase::
+ValidateTexture2DBinding() and ValidateTextureBinding(), and
+in WebGL2RenderingContextBase::ValidateTexture3DBinding();
+WebKit in validateTextureBinding(), validateTexture2DBinding(),
+validateTexture3DBinding(), and validateTextureStorage2DBinding(); and
+Gecko in WebGLContext::GetActiveTex().
+
+Chrome 158, Firefox 151, and WebKit 26.5 all give INVALID_OPERATION for
+the seventeen calls in the test, and agree with Ladybird on every target
+case in it: an invalid target, a cube-map face with a cube map bound, a
+texture bound to another unit, a deleted texture, and WebGL 1’s targets.
