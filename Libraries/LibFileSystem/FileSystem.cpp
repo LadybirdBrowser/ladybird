@@ -398,11 +398,22 @@ ErrorOr<void> remove(StringView path, RecursionMode mode)
     return {};
 }
 
-ErrorOr<off_t> size_from_stat(StringView path)
+#ifdef AK_OS_WINDOWS
+ErrorOr<u64> size_from_stat(StringView path)
+{
+    auto wide_path = TRY(to_wide_string(path));
+    WIN32_FILE_ATTRIBUTE_DATA attribute_data {};
+    if (!GetFileAttributesExW(wide_path.data(), GetFileExInfoStandard, &attribute_data))
+        return Error::from_windows_error();
+    return (static_cast<u64>(attribute_data.nFileSizeHigh) << 32) | attribute_data.nFileSizeLow;
+}
+#else
+ErrorOr<u64> size_from_stat(StringView path)
 {
     auto st = TRY(stat_path(path));
-    return st.st_size;
+    return static_cast<u64>(st.st_size);
 }
+#endif
 
 ErrorOr<DiskSpace> compute_disk_space(LexicalPath const& path)
 {

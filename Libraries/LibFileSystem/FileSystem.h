@@ -51,7 +51,7 @@ ErrorOr<void> move_file(StringView destination_path, StringView source_path, Pre
 // destination when this succeeds, even if a source the copy could not remove is left behind.
 ErrorOr<void> rename_without_replacing(StringView destination_path, StringView source_path);
 ErrorOr<void> remove(StringView path, RecursionMode);
-ErrorOr<off_t> size_from_stat(StringView path);
+ErrorOr<u64> size_from_stat(StringView path);
 
 struct DiskSpace {
     u64 free_bytes { 0 };
