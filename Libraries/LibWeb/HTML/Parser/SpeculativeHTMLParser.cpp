@@ -146,7 +146,7 @@ CORSSettingAttribute cors_setting_from_preload_scanner(RustFfiPreloadScannerCors
     VERIFY_NOT_REACHED();
 }
 
-void issue_speculative_fetch(JS::Realm& realm, DOM::Document& document, URL::URL url, Optional<Fetch::Infrastructure::Request::Destination> destination, CORSSettingAttribute cors_setting)
+void issue_speculative_fetch(DOM::Document& document, URL::URL url, Optional<Fetch::Infrastructure::Request::Destination> destination, CORSSettingAttribute cors_setting)
 {
     auto request = create_potential_CORS_request(url, destination, cors_setting);
     request->set_client(document.relevant_settings_object().address());
@@ -195,7 +195,7 @@ void issue_speculative_fetch(JS::Realm& realm, DOM::Document& document, URL::URL
 
     // The fetch stays alive via ResourceLoader's GC::Root callbacks for the duration of the
     // network request, so we don't need to retain the FetchController.
-    (void)Fetch::Fetching::fetch(realm, request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
+    (void)Fetch::Fetching::fetch(document.relevant_settings_object().realm(), request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
 }
 
 Utf16String utf16_string_from_preload_scanner(RustFfiHtmlUtf16View view)
@@ -323,7 +323,7 @@ void SpeculativeHTMLParser::process_preload_scanner_entry(RustFfiPreloadScannerE
     else if (entry.action == RustFfiPreloadScannerAction::ModuleScript)
         issue_speculative_module_script_fetch(*m_document, *url, entry);
     else
-        issue_speculative_fetch(m_document->relevant_settings_object().realm(), *m_document, *url, destination_from_preload_scanner(entry.destination), cors_setting_from_preload_scanner(entry.cors_setting));
+        issue_speculative_fetch(*m_document, *url, destination_from_preload_scanner(entry.destination), cors_setting_from_preload_scanner(entry.cors_setting));
 }
 
 }
