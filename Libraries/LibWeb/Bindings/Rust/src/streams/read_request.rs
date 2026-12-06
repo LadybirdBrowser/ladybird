@@ -12,6 +12,7 @@ use libjs_rust::api::{EmbedderCell, Gc, Realm, Trace, Value, Vm, create_iterator
 
 use crate::bindings::interface::Ref;
 use crate::bindings::promise::{WebIdlPromise, reject_promise, resolve_promise};
+use crate::fetch::fetching::ResponseBodyForwarding;
 use crate::streams::cpp::CppReadRequest;
 use crate::streams::readable_stream::async_iterator_read_request_steps;
 use crate::streams::readable_stream_default_reader::{ReadLoop, ReadableStreamDefaultReader};
@@ -39,6 +40,12 @@ pub(crate) enum ReadRequest {
     PipeTo(Gc<EmbedderCell<PipeTo>>),
     /// A read request of LibWeb's C++ code.
     Cpp(CppReadRequest),
+    /// The read request through which the stream that the chunks of a response body are forwarded into reads a chunk,
+    /// given the promise of its pull.
+    ForwardResponseBody {
+        forwarding: Gc<EmbedderCell<ResponseBodyForwarding>>,
+        promise: WebIdlPromise,
+    },
 }
 
 impl ReadRequest {
@@ -58,6 +65,9 @@ impl ReadRequest {
             Self::ByteTee(state) => ByteTeeState::default_read_request_chunk_steps(*state, vm, chunk),
             Self::PipeTo(pipe_to) => PipeTo::read_request_chunk_steps(*pipe_to, vm, chunk),
             Self::Cpp(read_request) => read_request.chunk_steps(chunk),
+            Self::ForwardResponseBody { forwarding, promise } => {
+                forwarding.read_request_chunk_steps(vm, *promise, chunk);
+            }
         }
     }
 
@@ -77,6 +87,7 @@ impl ReadRequest {
             Self::ByteTee(state) => ByteTeeState::default_read_request_close_steps(*state, vm),
             Self::PipeTo(pipe_to) => PipeTo::read_request_close_steps(*pipe_to, vm),
             Self::Cpp(read_request) => read_request.close_steps(),
+            Self::ForwardResponseBody { forwarding, promise } => forwarding.read_request_close_steps(vm, *promise),
         }
     }
 
@@ -93,6 +104,9 @@ impl ReadRequest {
             Self::ByteTee(state) => ByteTeeState::default_read_request_error_steps(*state, vm, error),
             Self::PipeTo(pipe_to) => PipeTo::read_request_error_steps(*pipe_to, vm, error),
             Self::Cpp(read_request) => read_request.error_steps(error),
+            Self::ForwardResponseBody { forwarding, promise } => {
+                forwarding.read_request_error_steps(vm, *promise, error);
+            }
         }
     }
 }

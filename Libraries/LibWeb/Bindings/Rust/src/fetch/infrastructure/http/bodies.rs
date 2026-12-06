@@ -6,17 +6,20 @@
 
 use core::ffi::c_void;
 
-use libjs_rust::api::{Gc, Realm, Trace};
+use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
+use crate::bindings::CallContext;
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::interface::{Ref, cell_from_abi};
+use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
+use crate::streams::algorithms::FlushAlgorithm;
 use crate::streams::readable_stream::ReadableStream;
+use crate::streams::transform_stream::TransformStream;
 
 unsafe extern "C" {
     fn web_fetch_body_length(body: *mut c_void, out_length: *mut u64) -> bool;
     fn web_fetch_body_stream(body: *mut c_void) -> *mut c_void;
     fn web_fetch_body_has_source(body: *mut c_void) -> bool;
-    fn web_fetch_body_create_proxy(realm: *mut c_void, body: *mut c_void) -> *mut c_void;
+    fn web_fetch_body_create_with_stream(body: *mut c_void, stream: *mut c_void) -> *mut c_void;
     fn web_fetch_body_clone(realm: *mut c_void, body: *mut c_void) -> *mut c_void;
 }
 
@@ -50,9 +53,17 @@ impl CppBody {
     }
 
     /// A new body whose stream is a proxy of the stream of this body, https://streams.spec.whatwg.org/#readablestream-create-a-proxy
-    pub(crate) fn create_proxy(&self, realm: Gc<Realm>) -> Self {
-        // SAFETY: The realm and the body are live, and LibWeb returns a live body.
-        unsafe { Self::from_raw(web_fetch_body_create_proxy(realm.as_ptr().cast(), self.as_ptr())) }
+    /// NB: The proxy keeps the source and the length of this body, so that it can still be transmitted and recreated
+    ///     like this body.
+    pub(crate) fn create_proxy(&self, vm: &Vm, realm: Gc<Realm>) -> Self {
+        // 1. Let identityTransform be the result of creating an identity TransformStream.
+        let identity_transform =
+            TransformStream::create_identity(&CallContext::new(vm, realm), FlushAlgorithm::ReturnsResolvedUndefined);
+
+        // 2. Return the result of stream piped through identityTransform.
+        let stream = ReadableStream::piped_through(self.stream(), vm, identity_transform, false, false, false, None);
+        // SAFETY: The body and the stream are live, and LibWeb returns a live body.
+        unsafe { Self::from_raw(web_fetch_body_create_with_stream(self.as_ptr(), cell_into_abi(stream))) }
     }
 
     /// https://fetch.spec.whatwg.org/#concept-body-clone

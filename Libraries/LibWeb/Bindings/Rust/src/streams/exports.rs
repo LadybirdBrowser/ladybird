@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The C ABI through which the C++ classes of Streams/ReadableStream.h and Streams/TransformStream.h set streams up and
-//! read them, for the specifications that LibWeb implements in C++.
+//! The C ABI through which the C++ class of Streams/ReadableStream.h sets streams up and reads them, for the
+//! specifications that LibWeb implements in C++.
 
 use core::ffi::c_void;
 
@@ -16,7 +16,7 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::interface::{InterfaceCell, Ref, allocate, cell_into_abi};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::{CallContext, MustNotThrow, WebIdlResult};
-use crate::streams::algorithms::{CancelAlgorithm, FlushAlgorithm, TransformAlgorithm};
+use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm};
 use crate::streams::cpp::{
     CppBytesSteps, CppPromiseAlgorithm, CppPromiseAlgorithmWithArgument, CppReadRequest, CppValueSteps,
 };
@@ -29,8 +29,6 @@ use crate::streams::readable_stream_default_controller::readable_stream_default_
 use crate::streams::readable_stream_default_reader::{ReadAllBytesSteps, ReadableStreamDefaultReader};
 use crate::streams::readable_stream_generic_reader::ReadableStreamGenericReader;
 use crate::streams::readable_stream_tee::readable_stream_tee;
-use crate::streams::transform_stream::TransformStream;
-use crate::streams::transform_stream_default_controller::transform_stream_default_controller_enqueue;
 use crate::streams::underlying_source::ReadableStreamController;
 
 fn completion(cx: &CallContext, result: WebIdlResult<()>) -> RawNativeFunctionResult {
@@ -70,7 +68,13 @@ pub extern "C" fn web_rust_readable_stream_set_up_with_byte_reading_support(
         cancel_algorithm.map(CppPromiseAlgorithmWithArgument::from_lent),
     );
     let cx = CallContext::new(vm, realm);
-    ReadableStream::set_up_with_byte_reading_support(stream, &cx, pull_algorithm, cancel_algorithm, high_water_mark);
+    ReadableStream::set_up_with_byte_reading_support(
+        stream,
+        &cx,
+        PullAlgorithm::WithByteReadingSupport(pull_algorithm),
+        CancelAlgorithm::Wrapper(cancel_algorithm),
+        high_water_mark,
+    );
 }
 
 /// The [[state]] of the stream: 0 for "readable", 1 for "closed", and 2 for "errored".
@@ -246,29 +250,6 @@ pub extern "C" fn web_rust_readable_stream_get_a_reader(
     completion(&stream.context(vm), result)
 }
 
-/// The stream piped through the TransformStream, https://streams.spec.whatwg.org/#readablestream-pipe-through
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_readable_stream_piped_through(
-    stream: &InterfaceCell,
-    transform: &InterfaceCell,
-    prevent_close: bool,
-    prevent_abort: bool,
-    prevent_cancel: bool,
-) -> *mut c_void {
-    let vm = stream.vm();
-    let (stream, transform) = (stream.object::<ReadableStream>(), transform.object::<TransformStream>());
-    let readable = ReadableStream::piped_through(
-        stream,
-        vm,
-        transform,
-        prevent_close,
-        prevent_abort,
-        prevent_cancel,
-        None,
-    );
-    cell_into_abi(readable)
-}
-
 /// The reader as a ReadableStreamReader.
 fn default_reader(reader: Ref<ReadableStreamDefaultReader>) -> ReadableStreamReader {
     ReadableStreamReader::ReadableStreamDefaultReader(reader)
@@ -340,67 +321,4 @@ pub extern "C" fn web_rust_readable_stream_default_reader_closed_promise_realm(r
     let reader = reader.object::<ReadableStreamDefaultReader>();
     let realm: libjs_rust::api::Gc<Realm> = reader.generic().closed_promise_realm();
     realm.as_ptr().cast()
-}
-
-/// A new TransformStream in the realm.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_transform_stream_create(realm: Gc<Realm>) -> *mut c_void {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
-    cell_into_abi(allocate(vm, |_| TransformStream::new(realm)))
-}
-
-/// Sets the stream up with the algorithms that C++ gives, https://streams.spec.whatwg.org/#transformstream-set-up
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_transform_stream_set_up(
-    realm: Gc<Realm>,
-    stream: &InterfaceCell,
-    transform_algorithm: &LentCppCell<cpp_class::PromiseAlgorithmWithArgument>,
-    flush_algorithm: Option<&LentCppCell<cpp_class::PromiseAlgorithm>>,
-    cancel_algorithm: Option<&LentCppCell<cpp_class::PromiseAlgorithmWithArgument>>,
-) {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
-    let (stream, transform_algorithm, flush_algorithm, cancel_algorithm) = (
-        stream.object::<TransformStream>(),
-        CppPromiseAlgorithmWithArgument::from_lent(transform_algorithm),
-        flush_algorithm.map(CppPromiseAlgorithm::from_lent),
-        cancel_algorithm.map(CppPromiseAlgorithmWithArgument::from_lent),
-    );
-    let cx = CallContext::new(vm, realm);
-    TransformStream::set_up(
-        stream,
-        &cx,
-        TransformAlgorithm::CppWrapper(transform_algorithm),
-        FlushAlgorithm::CppWrapper(flush_algorithm),
-        CancelAlgorithm::Wrapper(cancel_algorithm),
-    );
-}
-
-/// TransformStreamDefaultControllerEnqueue(stream.[[controller]], chunk), as enqueuing the chunk into the stream does,
-/// https://streams.spec.whatwg.org/#transformstream-enqueue
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_transform_stream_enqueue(stream: &InterfaceCell, chunk: Value) -> RawNativeFunctionResult {
-    let vm = stream.vm();
-    let stream = stream.object::<TransformStream>();
-    let cx = CallContext::new(vm, stream.backpressure_change_promise_realm());
-    let controller = stream
-        .controller()
-        .expect("a TransformStream that is set up has a controller");
-    let result = transform_stream_default_controller_enqueue(&cx, controller, chunk);
-    completion(&cx, result)
-}
-
-/// The stream's [[readable]].
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_transform_stream_readable(stream: &InterfaceCell) -> *mut c_void {
-    let stream = stream.object::<TransformStream>();
-    cell_into_abi(stream.readable_stream())
-}
-
-/// The stream's [[writable]].
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_transform_stream_writable(stream: &InterfaceCell) -> *mut c_void {
-    let stream = stream.object::<TransformStream>();
-    cell_into_abi(stream.writable_stream())
 }

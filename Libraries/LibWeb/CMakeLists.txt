@@ -568,7 +568,6 @@ set(SOURCES
     StorageAPI/StorageKey.cpp
     StorageAPI/StorageManager.cpp
     Streams/ReadableStream.cpp
-    Streams/TransformStream.cpp
     SVG/AttributeNames.cpp
     SVG/AttributeParsing.cpp
     SVG/Path.cpp

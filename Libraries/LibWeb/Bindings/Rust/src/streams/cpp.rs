@@ -35,6 +35,9 @@ unsafe extern "C" {
 
     /// Calls a GC::Function<void(JS::Value)>.
     fn web_streams_call_value_steps(function: *mut c_void, value: u64);
+
+    /// Calls a GC::Function<void()>.
+    fn web_streams_call_steps(function: *mut c_void);
 }
 
 /// A promise-returning algorithm with no arguments that C++ set a stream up with, a pullAlgorithm or a flushAlgorithm.
@@ -125,5 +128,20 @@ impl CppValueSteps {
     pub(crate) fn call(&self, value: Value) {
         // SAFETY: The cell is a live GC::Function<void(JS::Value)>.
         unsafe { web_streams_call_value_steps(self.0.as_ptr(), value.to_raw()) };
+    }
+}
+
+/// Steps of LibWeb's C++ code that take nothing.
+#[derive(Clone, Trace)]
+pub(crate) struct CppSteps(CppCell);
+
+impl CppSteps {
+    pub(crate) fn from_lent(cell: &LentCppCell<cpp_class::Steps>) -> Self {
+        Self(CppCell::from_lent(cell))
+    }
+
+    pub(crate) fn call(&self) {
+        // SAFETY: The cell is a live GC::Function<void()>.
+        unsafe { web_streams_call_steps(self.0.as_ptr()) };
     }
 }

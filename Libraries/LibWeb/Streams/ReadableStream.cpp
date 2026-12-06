@@ -35,7 +35,6 @@ void web_rust_readable_stream_error(void* stream, JSValue error);
 void* web_rust_readable_stream_cancel(void* stream, JSValue reason);
 JSCompletion web_rust_readable_stream_tee(void* stream, void** branch1, void** branch2);
 JSCompletion web_rust_readable_stream_get_a_reader(void* stream, void** reader);
-void* web_rust_readable_stream_piped_through(void* stream, void* transform, bool prevent_close, bool prevent_abort, bool prevent_cancel);
 void web_rust_readable_stream_default_reader_read_a_chunk(void* reader, ReadRequest* read_request);
 void web_rust_readable_stream_default_reader_read_all_bytes(void* reader, ReadableStreamDefaultReader::SuccessSteps* success_steps, ReadableStreamDefaultReader::FailureSteps* failure_steps);
 void* web_rust_readable_stream_default_reader_read(void* reader);
@@ -50,6 +49,7 @@ void web_streams_read_request_close_steps(ReadRequest*);
 void web_streams_read_request_error_steps(ReadRequest*, JSValue error);
 void web_streams_call_bytes_steps(ReadableStreamDefaultReader::SuccessSteps*, ReadonlyBytes);
 void web_streams_call_value_steps(ReadableStreamDefaultReader::FailureSteps*, JSValue);
+void web_streams_call_steps(GC::Function<void()>*);
 void web_streams_complete_rendering_pending_stream(ReadableStream*);
 }
 
@@ -172,11 +172,6 @@ WebIDL::ExceptionOr<GC::Ref<ReadableStreamDefaultReader>> ReadableStream::get_a_
     return GC::Ref { *static_cast<ReadableStreamDefaultReader*>(reader) };
 }
 
-GC::Ref<ReadableStream> ReadableStream::piped_through(GC::Ref<TransformStream> transform, bool prevent_close, bool prevent_abort, bool prevent_cancel)
-{
-    return GC::Ref { *static_cast<ReadableStream*>(web_rust_readable_stream_piped_through(this, transform.ptr(), prevent_close, prevent_abort, prevent_cancel)) };
-}
-
 GC::Ref<WebIDL::Promise> ReadableStreamDefaultReader::read()
 {
     return GC::Ref { *static_cast<WebIDL::Promise*>(web_rust_readable_stream_default_reader_read(this)) };
@@ -235,6 +230,11 @@ void web_streams_call_bytes_steps(ReadableStreamDefaultReader::SuccessSteps* ste
 void web_streams_call_value_steps(ReadableStreamDefaultReader::FailureSteps* steps, JSValue value)
 {
     steps->function()(JS::HostABI::value_from_abi(value));
+}
+
+void web_streams_call_steps(GC::Function<void()>* steps)
+{
+    steps->function()();
 }
 
 void web_streams_complete_rendering_pending_stream(ReadableStream* stream)

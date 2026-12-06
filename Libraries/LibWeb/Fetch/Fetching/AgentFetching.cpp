@@ -73,7 +73,6 @@
 #include <LibWeb/ResourceTiming/PerformanceResourceTiming.h>
 #include <LibWeb/Streams/ReadableStream.h>
 #include <LibWeb/Streams/ReadableStreamDefaultReader.h>
-#include <LibWeb/Streams/TransformStream.h>
 #include <LibWeb/WebIDL/ExceptionOrUtils.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/Statuses.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
@@ -83,61 +82,11 @@
 
 namespace Web::Fetch::Fetching {
 
-// AD-HOC: Reads one chunk of a response body's readable byte stream and forwards it into another readable byte stream,
-//         running processResponseEndOfBody once the stream has no more chunks. See finish_fetch_response_handover().
-class ResponseBodyForwardingReadRequest final : public Streams::ReadRequest {
-    GC_CELL(ResponseBodyForwardingReadRequest, Streams::ReadRequest);
-    GC_DECLARE_ALLOCATOR(ResponseBodyForwardingReadRequest);
+extern "C" {
 
-public:
-    ResponseBodyForwardingReadRequest(GC::Ref<Streams::ReadableStream> destination, GC::Ref<WebIDL::Promise> pull_promise, GC::Ref<GC::Function<void()>> process_response_end_of_body)
-        : m_destination(destination)
-        , m_pull_promise(pull_promise)
-        , m_process_response_end_of_body(process_response_end_of_body)
-    {
-    }
-
-    virtual void on_chunk(JS::Value chunk) override
-    {
-        if (m_destination->enqueue(chunk).is_error())
-            m_destination->error(JS::TypeError::create(WebIDL::promise_realm(*m_pull_promise), "Response body chunk could not be enqueued"sv));
-        WebIDL::resolve_promise(*m_pull_promise);
-    }
-
-    virtual void on_close() override
-    {
-        // NB: Canceling the destination cancels the source, which closes this read request. As with a TransformStream
-        //     whose readable side is canceled, processResponseEndOfBody does not run then.
-        if (m_destination->is_readable()) {
-            // NB: Like the flush algorithm of a TransformStream, run processResponseEndOfBody before the stream closes,
-            //     so that it runs before anything that waits for the stream to close.
-            m_process_response_end_of_body->function()();
-            m_destination->close();
-        }
-        WebIDL::resolve_promise(*m_pull_promise);
-    }
-
-    virtual void on_error(JS::Value error) override
-    {
-        m_destination->error(error);
-        WebIDL::resolve_promise(*m_pull_promise);
-    }
-
-private:
-    virtual void visit_edges(Visitor& visitor) override
-    {
-        Base::visit_edges(visitor);
-        visitor.visit(m_destination);
-        visitor.visit(m_pull_promise);
-        visitor.visit(m_process_response_end_of_body);
-    }
-
-    GC::Ref<Streams::ReadableStream> m_destination;
-    GC::Ref<WebIDL::Promise> m_pull_promise;
-    GC::Ref<GC::Function<void()>> m_process_response_end_of_body;
-};
-
-GC_DEFINE_ALLOCATOR(ResponseBodyForwardingReadRequest);
+// Defined in Bindings/Rust/src/fetch/fetching.rs.
+void* web_fetch_response_body_stream_for_consumer(void* realm, Streams::ReadableStream* stream, GC::Function<void()>* process_response_end_of_body);
+}
 
 // The view of the body of response, which takes the channel the body's bytes arrive through.
 static GC::Ptr<Infrastructure::Body> create_body_view(JS::Realm& realm, Infrastructure::Response& response)
@@ -702,54 +651,13 @@ void finish_fetch_response_handover(GC::Ref<Infrastructure::FetchController> con
         switch (body_intent) {
         case Engine::BodyIntent::DeliverStreamToConsumerAgent:
         case Engine::BodyIntent::ConsumeForCallback: {
-            HTML::TemporaryExecutionContext const execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
-
-            // AD-HOC: Piping a readable byte stream through a TransformStream results in a stream without byte reading
-            //         support, which can no longer be read with a BYOB reader. Response bodies remain readable byte streams
-            //         in other engines, so forward the chunks of such a stream into a new readable byte stream instead, and
-            //         run processResponseEndOfBody once there are no more chunks, as the flush algorithm below would.
-            if (auto stream = body_view->stream(); stream->is_readable_byte_stream() && !stream->is_locked()) {
-                auto reader = MUST(stream->get_a_reader());
-                auto forwarded_stream = Streams::ReadableStream::create(realm);
-                auto end_of_body_steps = GC::create_function(GC::Heap::the(), GC::captures(process_response_end_of_body), [](auto& process_response_end_of_body) {
-                    process_response_end_of_body->function()();
-                });
-
-                auto pull_algorithm = GC::create_function(GC::Heap::the(), GC::captures(realm, reader, forwarded_stream, end_of_body_steps), [](auto& realm, auto& reader, auto& forwarded_stream, auto& end_of_body_steps) {
-                    auto promise = WebIDL::create_promise(realm);
-                    reader->read_a_chunk(*GC::Heap::the().allocate<ResponseBodyForwardingReadRequest>(forwarded_stream, promise, end_of_body_steps));
-                    return promise;
-                });
-
-                auto cancel_algorithm = GC::create_function(GC::Heap::the(), GC::captures(reader), [](auto& reader, JS::Value reason) {
-                    return reader->cancel(reason);
-                });
-
-                forwarded_stream->set_up_with_byte_reading_support(realm, pull_algorithm, cancel_algorithm);
-                body_view->set_stream(forwarded_stream);
-            } else {
-                // 1. Let transformStream be a new TransformStream.
-                auto transform_stream = Streams::TransformStream::create(realm);
-
-                // 2. Let identityTransformAlgorithm be an algorithm which, given chunk, enqueues chunk in transformStream.
-                auto identity_transform_algorithm = GC::create_function(GC::Heap::the(), GC::captures(realm, transform_stream), [](auto& realm, auto& transform_stream, JS::Value chunk) -> GC::Ref<WebIDL::Promise> {
-                    if (auto result = transform_stream->enqueue(chunk); result.is_error())
-                        return WebIDL::create_rejected_promise_from_exception(realm, result.release_error());
-
-                    return WebIDL::create_resolved_promise(realm);
-                });
-
-                // 3. Set up transformStream with transformAlgorithm set to identityTransformAlgorithm and flushAlgorithm set
-                //    to processResponseEndOfBody.
-                auto flush_algorithm = GC::create_function(GC::Heap::the(), GC::captures(realm, process_response_end_of_body), [](auto& realm, auto& process_response_end_of_body) -> GC::Ref<WebIDL::Promise> {
-                    process_response_end_of_body->function()();
-                    return WebIDL::create_resolved_promise(realm);
-                });
-                transform_stream->set_up(realm, identity_transform_algorithm, flush_algorithm);
-
-                // 4. Set internalResponse’s body’s stream to the result of internalResponse’s body’s stream piped through transformStream.
-                body_view->set_stream(body_view->stream()->piped_through(transform_stream));
-            }
+            // 1. Let transformStream be a new TransformStream.
+            // 2. Let identityTransformAlgorithm be an algorithm which, given chunk, enqueues chunk in transformStream.
+            // 3. Set up transformStream with transformAlgorithm set to identityTransformAlgorithm and flushAlgorithm set
+            //    to processResponseEndOfBody.
+            // 4. Set internalResponse’s body’s stream to the result of internalResponse’s body’s stream piped through transformStream.
+            // NB: The stream for the consumer is set up in Bindings/Rust/src/fetch/fetching.rs.
+            body_view->set_stream(*static_cast<Streams::ReadableStream*>(web_fetch_response_body_stream_for_consumer(&realm, body_view->stream().ptr(), process_response_end_of_body.ptr())));
             break;
         }
         case Engine::BodyIntent::DrainAndDiscard: {
