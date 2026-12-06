@@ -123,6 +123,7 @@ pub use crate::runtime::realm::Realm;
 pub use crate::runtime::regexp_object::{RegExpObject, regexp_create};
 pub use crate::runtime::set::Set;
 pub use crate::runtime::set_iterator::SetIterator;
+pub use crate::runtime::shape::Shape;
 pub use crate::runtime::shared_backing_store::{
     SharedBackingStore, SharedByMessage, SharedStoreLifeline, SharedStorePin, duplicate_lifeline_from_raw_descriptor,
     lifeline_from_raw_descriptor, lifeline_into_raw_descriptor, release_stores_of_lost_messages,

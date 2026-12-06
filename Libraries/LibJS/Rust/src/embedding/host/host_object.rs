@@ -457,16 +457,68 @@ impl HostObject {
         wrappable: Option<NonNull<c_void>>,
         host_data: Option<NonNull<c_void>>,
     ) -> Gc<HostObject> {
-        let (class, allocator) = runtime_class_and_allocator_of_host_class(vm, table, JS_HOST_CLASS_OBJECT);
-        let shape = if table.has_flag(JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS) {
+        let shape = Self::shared_shape_for_new_object(vm, realm, table, prototype).unwrap_or_else(|| {
             let shape = Shape::create(vm, realm);
             if let Some(prototype) = prototype {
                 shape.set_prototype_without_transition(vm, prototype);
             }
             shape
-        } else {
-            Object::shape_for_new_object_with_prototype(vm, realm, prototype)
-        };
+        });
+        // SAFETY: The caller passes a table of this kind and absent or live cells, and the shape is a new object's.
+        unsafe { Self::create_with_shape(vm, table, shape, wrappable, host_data) }
+    }
+
+    /// The shape that create() gives each new host object of the class `table` describes with `prototype` as its
+    /// [[Prototype]] in `realm`, which all of them share, or none if each of them gets a shape of its own, as the
+    /// objects of a class with JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS do. Like any shape that objects share, it
+    /// does not change: an object that changes moves to another shape.
+    pub fn shared_shape_for_new_object(
+        vm: &Vm,
+        realm: Gc<Realm>,
+        table: &'static JSHostClass,
+        prototype: Option<Gc<Object>>,
+    ) -> Option<Gc<Shape>> {
+        if table.has_flag(JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS) {
+            return None;
+        }
+        Some(Object::shape_for_new_object_with_prototype(vm, realm, prototype))
+    }
+
+    /// create() with the shape that shared_shape_for_new_object() returned for the table, the prototype and the realm,
+    /// which an embedder that creates many objects of the class keeps, so that it does not have to be found again for
+    /// each of them.
+    ///
+    /// # Safety
+    ///
+    /// As for create(), and `shape` must be a shape that shared_shape_for_new_object() returned for `table`.
+    pub unsafe fn create_with_shared_shape(
+        vm: &Vm,
+        table: &'static JSHostClass,
+        shape: Gc<Shape>,
+        wrappable: Option<NonNull<c_void>>,
+        host_data: Option<NonNull<c_void>>,
+    ) -> Gc<HostObject> {
+        assert!(
+            !table.has_flag(JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS),
+            "the objects of the host class {} share no shape",
+            table.class_name()
+        );
+        // SAFETY: The caller passes a table of this kind, absent or live cells, and a shape that the new objects of the
+        //         table share.
+        unsafe { Self::create_with_shape(vm, table, shape, wrappable, host_data) }
+    }
+
+    /// # Safety
+    ///
+    /// As for create(), and `shape` must be the shape of a new object of the table.
+    unsafe fn create_with_shape(
+        vm: &Vm,
+        table: &'static JSHostClass,
+        shape: Gc<Shape>,
+        wrappable: Option<NonNull<c_void>>,
+        host_data: Option<NonNull<c_void>>,
+    ) -> Gc<HostObject> {
+        let (class, allocator) = runtime_class_and_allocator_of_host_class(vm, table, JS_HOST_CLASS_OBJECT);
         // OPTIMIZATION: The class of a host class table of this kind extends HostObject and has cells of its size, which
         //               was asserted once, when the allocator of the table was created (see
         //               runtime_class_and_allocator_of_host_class()), so neither the object nor its allocation walks the
