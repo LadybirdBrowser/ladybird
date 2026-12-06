@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 7 tests
+
+7 Pass
+Pass	Focus should be moved to the previously focused element (Simple dialog usage)
+Pass	Focus should be moved to the previously focused element (Complex dialog usage)
+Pass	Focus should be moved to the previously focused element even if it has moved in between show/close
+Pass	Focus should be moved to the previously focused element even if it has moved to shadow DOM root in between show/close
+Pass	Focus should be moved to the body if the previously focused element is removed
+Pass	Focus should be moved to the shadow DOM host if the previouly focused element is a shadow DOM node
+Pass	Focus should not scroll if the previously focused element is outside the viewport
