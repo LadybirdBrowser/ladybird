@@ -29,6 +29,7 @@ mod members {
     use super::EventInit;
     use crate::bindings::dom_event::DomEvent;
     use crate::bindings::dom_node::wrap_wrappable;
+    use crate::bindings::event_target::current_high_resolution_time;
     use crate::bindings::interface::ConstructedCppCell;
     use crate::bindings::{CallContext, WebIdlResult};
 
@@ -53,11 +54,11 @@ mod members {
 
     unsafe extern "C" {
         fn web_dom_event_create_for_constructor(
-            realm: *mut c_void,
             r#type: usize,
             bubbles: bool,
             cancelable: bool,
             composed: bool,
+            time_stamp: f64,
         ) -> *mut c_void;
         fn web_dom_event_type(event: *mut c_void) -> usize;
         fn web_dom_event_time_stamp(event: *mut c_void) -> f64;
@@ -251,15 +252,16 @@ mod members {
         //    eventInitDict.
         // 2. Initialize event’s type attribute to type.
         // 3. Return event.
-        // NB: C++ runs the steps, in the current realm.
-        // SAFETY: The realm is live, and the call borrows the type.
+        // NB: C++ runs the steps, given the current high resolution time of the current realm.
+        let time_stamp = current_high_resolution_time(cx.realm());
+        // SAFETY: The call borrows the type.
         let event = unsafe {
             web_dom_event_create_for_constructor(
-                cx.realm().as_ptr().cast(),
                 r#type.raw_identity(),
                 event_init_dict.bubbles,
                 event_init_dict.cancelable,
                 event_init_dict.composed,
+                time_stamp,
             )
         };
         Ok(ConstructedCppCell(
