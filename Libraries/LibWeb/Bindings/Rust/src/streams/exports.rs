@@ -21,9 +21,7 @@ use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm};
 use crate::streams::cpp::{CppBytesSteps, CppFailureSteps, CppPromiseAlgorithm, CppReadRequest};
 use crate::streams::readable_byte_stream_controller::readable_byte_stream_controller_enqueue_native_bytes;
 use crate::streams::readable_stream::ReadableStreamReader;
-use crate::streams::readable_stream::{
-    ReadableStream, ReadableStreamState, is_readable_stream_locked, readable_stream_cancel,
-};
+use crate::streams::readable_stream::{ReadableStream, ReadableStreamState, is_readable_stream_locked};
 use crate::streams::readable_stream_default_controller::readable_stream_default_controller_get_desired_size;
 use crate::streams::readable_stream_default_reader::{ReadAllBytesSteps, ReadableStreamDefaultReader};
 use crate::streams::readable_stream_generic_reader::ReadableStreamGenericReader;
@@ -137,15 +135,6 @@ pub extern "C" fn web_rust_readable_stream_desired_size(stream: &InterfaceCell, 
     true
 }
 
-/// https://streams.spec.whatwg.org/#readablestream-enqueue
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_readable_stream_enqueue(stream: &InterfaceCell, chunk: Value) -> RawNativeFunctionResult {
-    let vm = stream.vm();
-    let stream = stream.object::<ReadableStream>();
-    let result = ReadableStream::enqueue(stream, vm, chunk);
-    completion(&stream.context(vm), result)
-}
-
 /// ReadableByteStreamControllerEnqueue on the controller of the stream, a ReadableByteStreamController, with a chunk of
 /// the bytes, https://streams.spec.whatwg.org/#readable-byte-stream-controller-enqueue
 #[unsafe(no_mangle)]
@@ -161,6 +150,27 @@ pub extern "C" fn web_rust_readable_stream_enqueue_native_bytes(
     };
     let result = readable_byte_stream_controller_enqueue_native_bytes(&cx, controller, bytes.as_slice());
     completion(&cx, result)
+}
+
+/// ReadableByteStreamControllerEnqueue on the controller of the stream, a ReadableByteStreamController, with a chunk of
+/// the bytes, and if that throws, errors the stream with the exception and returns false.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_readable_stream_enqueue_native_bytes_or_error(
+    stream: &InterfaceCell,
+    bytes: ak::Span<'_, u8>,
+) -> bool {
+    let vm = stream.vm();
+    let stream = stream.object::<ReadableStream>();
+    let cx = stream.context(vm);
+    let Some(ReadableStreamController::ReadableByteStreamController(controller)) = stream.controller() else {
+        panic!("C++ enqueues bytes into a stream with a ReadableByteStreamController");
+    };
+    let Err(exception) = readable_byte_stream_controller_enqueue_native_bytes(&cx, controller, bytes.as_slice()) else {
+        return true;
+    };
+    let error = exception_value(vm, stream.realm(), exception);
+    ReadableStream::error(stream, vm, error);
+    false
 }
 
 /// The byte length of the current BYOB request view of the stream, if it has one,
@@ -236,14 +246,6 @@ pub extern "C" fn web_rust_readable_stream_error_with_type_error(stream: &Interf
     let message = unsafe { Utf16String::from_raw_owned(message) };
     let error = exception_value(vm, stream.realm(), Exception::TypeError(message));
     ReadableStream::error(stream, vm, error);
-}
-
-/// ! ReadableStreamCancel(stream, reason), https://streams.spec.whatwg.org/#readable-stream-cancel
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_readable_stream_cancel(stream: &InterfaceCell, reason: Value) -> *mut c_void {
-    let vm = stream.vm();
-    let stream = stream.object::<ReadableStream>();
-    promise_into_abi(readable_stream_cancel(&stream.context(vm), stream, reason))
 }
 
 /// To tee a ReadableStream stream, https://streams.spec.whatwg.org/#readablestream-tee, which sets the branches.

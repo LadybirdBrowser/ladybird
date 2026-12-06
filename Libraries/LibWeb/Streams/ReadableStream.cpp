@@ -26,15 +26,14 @@ bool web_rust_readable_stream_is_disturbed(void* stream);
 bool web_rust_readable_stream_close_requested(void* stream);
 bool web_rust_readable_stream_is_readable_byte_stream(void* stream);
 bool web_rust_readable_stream_desired_size(void* stream, double* desired_size);
-JSCompletion web_rust_readable_stream_enqueue(void* stream, JSValue chunk);
 JSCompletion web_rust_readable_stream_enqueue_native_bytes(void* stream, ReadonlyBytes);
+bool web_rust_readable_stream_enqueue_native_bytes_or_error(void* stream, ReadonlyBytes);
 bool web_rust_readable_stream_current_byob_request_view_byte_length(void* stream, u64* byte_length);
 JSCompletion web_rust_readable_stream_pull_from_bytes(void* stream, ReadonlyBytes);
 bool web_rust_readable_stream_pull_from_bytes_or_error_if_readable(void* stream, ReadonlyBytes);
 void web_rust_readable_stream_close(void* stream);
 void web_rust_readable_stream_error(void* stream, JSValue error);
 void web_rust_readable_stream_error_with_type_error(void* stream, FlatPtr message);
-void* web_rust_readable_stream_cancel(void* stream, JSValue reason);
 JSCompletion web_rust_readable_stream_tee(void* stream, void** branch1, void** branch2);
 JSCompletion web_rust_readable_stream_get_a_reader(void* stream, void** reader);
 void web_rust_readable_stream_default_reader_read_a_chunk(void* reader, ReadRequest* read_request);
@@ -121,14 +120,14 @@ Optional<double> ReadableStream::desired_size() const
     return desired_size;
 }
 
-WebIDL::ExceptionOr<void> ReadableStream::enqueue(JS::Value chunk)
-{
-    return exception_or_void(web_rust_readable_stream_enqueue(this, JS::HostABI::value_to_abi(chunk)));
-}
-
 WebIDL::ExceptionOr<void> ReadableStream::enqueue_bytes(ReadonlyBytes bytes)
 {
     return exception_or_void(web_rust_readable_stream_enqueue_native_bytes(this, bytes));
+}
+
+bool ReadableStream::enqueue_bytes_or_error(ReadonlyBytes bytes)
+{
+    return web_rust_readable_stream_enqueue_native_bytes_or_error(this, bytes);
 }
 
 Optional<u64> ReadableStream::current_byob_request_view_byte_length()
@@ -162,11 +161,6 @@ void ReadableStream::error(JS::Value error)
 void ReadableStream::error_with_type_error(Utf16String message)
 {
     web_rust_readable_stream_error_with_type_error(this, move(message).into_raw());
-}
-
-GC::Ref<WebIDL::Promise> ReadableStream::cancel(JS::Value reason)
-{
-    return GC::Ref { *static_cast<WebIDL::Promise*>(web_rust_readable_stream_cancel(this, JS::HostABI::value_to_abi(reason))) };
 }
 
 WebIDL::ExceptionOr<ReadableStreamPair> ReadableStream::tee()

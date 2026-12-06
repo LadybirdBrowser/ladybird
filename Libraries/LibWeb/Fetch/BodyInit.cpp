@@ -7,7 +7,6 @@
 
 #include <LibGC/Heap.h>
 #include <LibJS/Runtime/Completion.h>
-#include <LibJS/Runtime/TypedArray.h>
 #include <LibWeb/DOMURL/URLSearchParams.h>
 #include <LibWeb/Fetch/BodyInit.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
@@ -169,10 +168,7 @@ WebIDL::ExceptionOr<Infrastructure::BodyWithType> extract_body(JS::Realm& realm,
         // Whenever one or more bytes are available and stream is not errored, enqueue the result of creating a
         // Uint8Array from the available bytes into stream.
         if (!bytes.is_empty() && !stream->is_errored()) {
-            auto array_buffer = JS::ArrayBuffer::create(realm, move(bytes));
-            auto chunk = JS::Uint8Array::create(realm, array_buffer->byte_length(), *array_buffer);
-
-            stream->enqueue(chunk).release_value_but_fixme_should_propagate_errors();
+            stream->enqueue_bytes(bytes).release_value_but_fixme_should_propagate_errors();
         }
 
         // When running action is done, close stream.

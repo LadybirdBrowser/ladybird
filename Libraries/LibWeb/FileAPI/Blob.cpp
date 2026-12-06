@@ -7,17 +7,13 @@
 
 #include <LibCore/AnonymousBuffer.h>
 #include <LibGC/Heap.h>
-#include <LibJS/Runtime/ArrayBuffer.h>
 #include <LibJS/Runtime/Realm.h>
-#include <LibJS/Runtime/TypedArray.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/FileAPI/Blob.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/Streams/ReadableStream.h>
-#include <LibWeb/WebIDL/ExceptionOrUtils.h>
 
 namespace Web::FileAPI {
 
@@ -144,18 +140,10 @@ static GC::Ref<Streams::ReadableStream> get_stream(JS::Realm& realm, ReadonlyByt
 
                 // 1. If bytes is failure, then error stream with a failure reason and abort these steps.
                 // 2. Let chunk be a new Uint8Array wrapping an ArrayBuffer containing bytes. If creating the ArrayBuffer throws an exception, then error stream with that exception and abort these steps.
-                auto array_buffer = JS::ArrayBuffer::create(realm, bytes);
-                auto chunk = JS::Uint8Array::create(realm, bytes.size(), *array_buffer);
-
                 // 3. Enqueue chunk in stream.
-                auto maybe_error = WebIDL::throw_dom_exception_if_needed(realm, [&]() {
-                    return stream->enqueue(chunk);
-                });
-
-                if (maybe_error.is_error()) {
-                    stream->error(maybe_error.release_error().value());
+                // NB: The stream enqueues a chunk of the bytes, and errors itself with what that throws.
+                if (!stream->enqueue_bytes_or_error(bytes))
                     return;
-                }
 
                 // FIXME: Spec bug: https://github.com/w3c/FileAPI/issues/206
                 //
