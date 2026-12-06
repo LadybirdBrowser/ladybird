@@ -9,14 +9,13 @@
 
 use core::cell::RefCell;
 use core::ffi::c_void;
-use core::ptr::NonNull;
 
 use libjs_rust::api::{
-    ArrayBuffer, DeferGc, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, NO_DESCRIPTOR, RawDescriptor,
-    SharedStorePin, Trace, Vm, into_raw_descriptor, lifeline_into_raw_descriptor,
+    DeferGc, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, NO_DESCRIPTOR, RawDescriptor, SharedStorePin,
+    Trace, Vm, into_raw_descriptor, lifeline_into_raw_descriptor,
 };
 
-use super::cpp::{OwnedSerializedTransferRecord, SerializedTransferRecord, objects_into_abi};
+use super::cpp::{OwnedSerializedTransferRecord, SerializedTransferRecord, SharedArrayBufferSideTable};
 use super::message_record::{MessageRecord, SharedMemory};
 use super::transfer_data_holder::TransferPayload;
 use libipc_rust::wire::File;
@@ -27,8 +26,7 @@ unsafe extern "C" {
     fn web_structured_serialize_validate_shared_memory(descriptor: RawDescriptor, size: usize) -> bool;
     fn web_structured_serialize_transfer_record_create(
         bytes: ak::Span<'_, u8>,
-        array_buffers: *const *mut c_void,
-        array_buffer_count: usize,
+        side_table: *mut c_void,
         descriptors: *const RawDescriptor,
         sizes: *const usize,
         shared_memory_count: usize,
@@ -42,8 +40,7 @@ unsafe extern "C" {
         receive: unsafe extern "C" fn(
             *mut c_void,
             ak::Span<'_, u8>,
-            *const *mut c_void,
-            usize,
+            *const c_void,
             *const RawDescriptor,
             *const usize,
             usize,
@@ -196,7 +193,7 @@ impl TransferRecord {
     pub(crate) fn into_cpp(record: TransferRecordRef, vm: &Vm) -> OwnedSerializedTransferRecord {
         DeferGc::scope(vm, |_defer_gc| {
             let mut message = record.serialized.replace(None).expect("a record is handed over once");
-            let buffers = objects_into_abi(&message.shared_array_buffers);
+            let side_table = SharedArrayBufferSideTable::into_raw(&message.shared_array_buffers);
             let (descriptors, sizes): (Vec<_>, Vec<_>) = core::mem::take(&mut message.shared_memory)
                 .into_iter()
                 .map(|memory| (into_raw_descriptor(memory.descriptor), memory.size))
@@ -212,13 +209,11 @@ impl TransferRecord {
                 .drain(..)
                 .map(TransferPayload::into_cpp)
                 .collect();
-            // SAFETY: The call borrows bytes and live buffers, and takes every descriptor and holder. GC remains
-            //         deferred until the C++ carrier roots the buffer aliases.
+            // SAFETY: The call borrows the bytes, and takes the side table and every descriptor and holder.
             unsafe {
                 OwnedSerializedTransferRecord::from_raw(web_structured_serialize_transfer_record_create(
                     ak::Span::new(&message.bytes),
-                    buffers.as_ptr(),
-                    buffers.len(),
+                    side_table,
                     descriptors.as_ptr(),
                     sizes.as_ptr(),
                     descriptors.len(),
@@ -278,8 +273,7 @@ impl TransferRecord {
         unsafe extern "C" fn receive(
             context: *mut c_void,
             bytes: ak::Span<'_, u8>,
-            buffers: *const *mut c_void,
-            buffer_count: usize,
+            side_table: *const c_void,
             descriptors: *const RawDescriptor,
             sizes: *const usize,
             shared_memory_count: usize,
@@ -300,15 +294,10 @@ impl TransferRecord {
                     shared_store_lifeline,
                 )
             };
-            message.shared_array_buffers = unsafe { ak::slice_from_raw_parts(buffers, buffer_count) }
-                .iter()
-                .map(|&buffer| {
-                    // SAFETY: C++ lends live ArrayBuffers while the collector is deferred.
-                    unsafe {
-                        Gc::from_non_null(NonNull::new(buffer.cast::<ArrayBuffer>()).expect("C++ lends a buffer"))
-                    }
-                })
-                .collect();
+            // SAFETY: C++ lends the side table of the record, which keeps its buffers alive.
+            if let Some(side_table) = unsafe { SharedArrayBufferSideTable::from_raw(side_table) } {
+                message.shared_array_buffers = side_table.buffers().collect();
+            }
             received.message = Some(message);
         }
 

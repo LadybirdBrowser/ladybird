@@ -46,10 +46,12 @@ void web_html_broadcast_channel_post_message_to_other_processes(EnvironmentSetti
 
     // NB: The UI process forwards the message to the other processes hosting an environment with its storage key, and
     //     each delivers it to its own BroadcastChannel objects.
+    IPCSerializationRecord serialized;
+    serialized.data.append(serialized_message.data(), serialized_message.size());
     PostedBroadcastChannelMessage posted_message {
         .environment_id = settings_object->id,
         .channel_name = Utf16FlyString::from_utf16(name.utf16_view()),
-        .serialized_message = create_ipc_serialization_record(serialized_message, {}),
+        .serialized_message = move(serialized),
         .shared_store_lifeline = SharedStoreLifeline { Core::Handle::adopt(shared_store_lifeline) },
     };
     Bindings::principal_host_defined_page(settings_object->realm()).client().page_did_post_broadcast_channel_message(posted_message);
