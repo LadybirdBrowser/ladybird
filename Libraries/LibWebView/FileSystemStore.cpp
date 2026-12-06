@@ -17,10 +17,9 @@
 #include <LibFileSystem/FileSystem.h>
 #include <LibWebView/FileSystemStore.h>
 
-#if !defined(AK_OS_WINDOWS)
-#    include <fcntl.h>
-#    include <stdlib.h>
-#    include <sys/file.h>
+#if defined(AK_OS_WINDOWS)
+#    include <AK/Windows.h>
+#else
 #    include <unistd.h>
 #endif
 
@@ -32,44 +31,6 @@ using Web::FileSystem::LockMode;
 using Web::FileSystem::Operation;
 using Web::FileSystem::Request;
 using Web::FileSystem::Response;
-
-#if defined(AK_OS_WINDOWS)
-
-// FIXME: Keep the bucket file systems on Windows, where a process is not passed the descriptor of a file.
-ErrorOr<NonnullOwnPtr<FileSystemStore>> FileSystemStore::create(ByteString)
-{
-    return AK::Error::from_string_literal("The origin private file system is not kept on this platform");
-}
-
-ErrorOr<NonnullOwnPtr<FileSystemStore>> FileSystemStore::create_temporary()
-{
-    return AK::Error::from_string_literal("The origin private file system is not kept on this platform");
-}
-
-FileSystemStore::~FileSystemStore() = default;
-
-Response FileSystemStore::handle_request(String const&, Owner, Web::HTML::EnvironmentId const&, Request const&)
-{
-    return Response::failure(Error::Failed);
-}
-
-void FileSystemStore::release_handles_owned_by(Owner) { }
-
-u64 FileSystemStore::usage(String const&)
-{
-    return 0;
-}
-
-void FileSystemStore::clear_storage_key(String const&) { }
-
-void FileSystemStore::remove_storage_keys_modified_since(UnixDateTime) { }
-
-Requests::CacheSizes FileSystemStore::estimate_storage_size_modified_since(UnixDateTime)
-{
-    return {};
-}
-
-#else
 
 // The bytes that the file entries of a storage key may hold.
 static constexpr u64 QUOTA = 1 * GiB;
@@ -90,8 +51,8 @@ ErrorOr<NonnullOwnPtr<FileSystemStore>> FileSystemStore::create(ByteString direc
 
     // NB: The locks of the entries are kept by the one process that has the store, so no other process has it too.
     auto lock_file = TRY(Core::File::open(ByteString::formatted("{}/Lock", directory), Core::File::OpenMode::ReadWrite, 0600));
-    if (flock(lock_file->fd(), LOCK_EX | LOCK_NB) < 0)
-        return AK::Error::from_syscall("flock"sv, errno);
+    if (!TRY(lock_file->try_lock_until_closed()))
+        return AK::Error::from_string_literal("The file system store is kept by another process");
 
     auto database = TRY(Database::Database::create(directory, "Index"sv));
     auto store = TRY(create(move(directory), move(database), false));
@@ -99,12 +60,52 @@ ErrorOr<NonnullOwnPtr<FileSystemStore>> FileSystemStore::create(ByteString direc
     return store;
 }
 
+#if defined(AK_OS_WINDOWS)
+static bool is_own_directory(ByteString const& path, mode_t = 0)
+{
+    return FileSystem::is_directory(path) && !FileSystem::is_link(path);
+}
+
+static ErrorOr<void> create_private_directory(ByteString const& path)
+{
+    TRY(Core::Directory::create(path, Core::Directory::CreateDirectories::Yes, 0700));
+    if (!is_own_directory(path))
+        return AK::Error::from_errno(EACCES);
+    return {};
+}
+
+static bool process_is_gone(pid_t process_id)
+{
+    auto process = Core::Handle::adopt(OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(process_id)));
+    if (!process.is_valid())
+        return GetLastError() == ERROR_INVALID_PARAMETER;
+    return WaitForSingleObject(process.native(), 0) == WAIT_OBJECT_0;
+}
+#else
 // Whether the path is a directory, and not a link to one, that is this user's own and that grants none of the access.
 static bool is_own_directory(ByteString const& path, mode_t access_not_granted = 0)
 {
     auto status = Core::System::lstat(path);
     return !status.is_error() && S_ISDIR(status.value().st_mode) && status.value().st_uid == geteuid() && (status.value().st_mode & access_not_granted) == 0;
 }
+
+// Creates the directory for this user alone. Anyone may create what is in the directory for temporary files, so a
+// directory that is there already is only made do with if it is this user's own and no one else's to change.
+static ErrorOr<void> create_private_directory(ByteString const& path)
+{
+    if (auto result = Core::System::mkdir(path, 0700); !result.is_error() || result.error().code() != EEXIST)
+        return result;
+    if (!is_own_directory(path, 0077))
+        return AK::Error::from_errno(EACCES);
+    return {};
+}
+
+static bool process_is_gone(pid_t process_id)
+{
+    auto result = Core::System::kill(process_id, 0);
+    return result.is_error() && result.error().code() == ESRCH;
+}
+#endif
 
 // Removes what is in the directory whose name is `prefix` and then the ID of a process that is gone, which is what such
 // a process did not get to remove itself.
@@ -118,7 +119,7 @@ static void remove_leftovers_of_dead_processes(ByteString const& directory, Stri
         auto process_id = name.substring_view(prefix.length()).to_number<pid_t>();
         if (!process_id.has_value() || *process_id == Core::System::getpid())
             continue;
-        if (auto result = Core::System::kill(*process_id, 0); !result.is_error() || result.error().code() != ESRCH)
+        if (!process_is_gone(*process_id))
             continue;
         // NB: Anyone may create what is in the directory for temporary files, and what is not a directory of this
         //     user's own may lead elsewhere.
@@ -126,17 +127,6 @@ static void remove_leftovers_of_dead_processes(ByteString const& directory, Stri
         if (is_own_directory(path))
             (void)FileSystem::remove(path, FileSystem::RecursionMode::Allowed);
     }
-}
-
-// Creates the directory for this user alone. Anyone may create what is in the directory for temporary files, so a
-// directory that is there already is only made do with if it is this user's own and no one else's to change.
-static ErrorOr<void> create_private_directory(ByteString const& path)
-{
-    if (auto result = Core::System::mkdir(path, 0700); !result.is_error() || result.error().code() != EEXIST)
-        return result;
-    if (!is_own_directory(path, 0077))
-        return AK::Error::from_errno(EACCES);
-    return {};
 }
 
 ErrorOr<NonnullOwnPtr<FileSystemStore>> FileSystemStore::create_temporary()
@@ -152,7 +142,7 @@ ErrorOr<NonnullOwnPtr<FileSystemStore>> FileSystemStore::create_temporary()
     auto directory = ByteString::formatted("{}/{}", process_directory, s_count++);
     if (FileSystem::exists(directory))
         TRY(FileSystem::remove(directory, FileSystem::RecursionMode::Allowed));
-    TRY(Core::System::mkdir(directory, 0700));
+    TRY(Core::Directory::create(directory, Core::Directory::CreateDirectories::Yes, 0700));
     auto database = TRY(Database::Database::create_memory_backed());
     return create(move(directory), move(database), true);
 }
@@ -227,10 +217,10 @@ void FileSystemStore::remove_orphans()
         if (id.has_value() && files_of_entries.remove(*id))
             continue;
         auto path = ByteString::formatted("{}/files/{}", m_directory, name);
-        auto stat = Core::System::stat(path);
+        auto stat = Core::File::stat(path);
         if (stat.is_error() || now.seconds_since_epoch() - stat.value().st_mtime < 60)
             continue;
-        (void)Core::System::unlink(path);
+        (void)FileSystem::remove(path, FileSystem::RecursionMode::Disallowed);
     }
 
     // NB: What is left are the file entries that have no file, unless not all of the files were seen.
@@ -256,7 +246,7 @@ FileSystemStore::~FileSystemStore()
     if (m_is_temporary) {
         (void)FileSystem::remove(m_directory, FileSystem::RecursionMode::Allowed);
         // NB: This fails while the process has another temporary store.
-        (void)Core::System::rmdir(LexicalPath::dirname(m_directory));
+        (void)FileSystem::remove_directory(LexicalPath::dirname(m_directory));
     }
 }
 
@@ -408,10 +398,8 @@ Response FileSystemStore::get_child(String const& storage_key, Request const& re
             storage_key, *directory, request.name, static_cast<i64>(request.kind == EntryKind::File ? 0 : 1));
         if (!id.has_value())
             return AK::Error::from_string_literal("The entry was not created");
-        if (request.kind == EntryKind::File) {
-            auto fd = TRY(Core::System::open(file_path(*id), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
-            (void)Core::System::close(fd);
-        }
+        if (request.kind == EntryKind::File)
+            (void)TRY(Core::File::open(file_path(*id), Core::File::OpenMode::Write | Core::File::OpenMode::Truncate, 0600));
         return {};
     });
     if (creation.is_error())
@@ -469,7 +457,7 @@ Error FileSystemStore::remove_subtrees(String const& storage_key, ReadonlySpan<E
         return Error::Failed;
     for (auto const& entry : entries) {
         if (entry.kind == EntryKind::File)
-            (void)Core::System::unlink(file_path(entry.id));
+            (void)FileSystem::remove(file_path(entry.id), FileSystem::RecursionMode::Disallowed);
     }
     return Error::None;
 }
@@ -563,7 +551,7 @@ Response FileSystemStore::move_entry(String const& storage_key, Request const& r
     if (move.is_error())
         return failure(Error::Failed);
     if (replaced.has_value())
-        (void)Core::System::unlink(file_path(*replaced));
+        (void)FileSystem::remove(file_path(*replaced), FileSystem::RecursionMode::Disallowed);
     return {};
 }
 
@@ -594,7 +582,7 @@ Response FileSystemStore::next_child(String const& storage_key, Request const& r
 static u64 size_of(ByteString const& path)
 {
     auto size = FileSystem::size_from_stat(path);
-    return size.is_error() ? 0 : static_cast<u64>(size.value());
+    return size.is_error() ? 0 : size.value();
 }
 
 ByteString FileSystemStore::held_file_path(OpenHandle const& handle) const
@@ -695,10 +683,10 @@ Response FileSystemStore::open_file(String const& storage_key, Owner owner, Web:
     Response response;
 
     if (request.operation == Operation::OpenForReading) {
-        auto fd = Core::System::open(path, O_RDONLY | O_CLOEXEC);
-        if (fd.is_error())
+        auto file = Core::File::open(path, Core::File::OpenMode::Read);
+        if (file.is_error())
             return failure(Error::Failed);
-        response.file = IPC::File::adopt_fd(fd.value());
+        response.file = IPC::File::adopt_file(file.release_value());
         return response;
     }
 
@@ -727,29 +715,29 @@ Response FileSystemStore::open_file(String const& storage_key, Owner owner, Web:
     handle.storage_key = storage_key;
     handle.entry = *entry;
 
-    ErrorOr<int> fd = AK::Error::from_errno(EINVAL);
+    ErrorOr<NonnullOwnPtr<Core::File>> file = AK::Error::from_errno(EINVAL);
     if (!is_writable_stream) {
-        fd = Core::System::open(path, (mode == LockMode::ReadOnly ? O_RDONLY : O_RDWR) | O_CLOEXEC);
+        file = Core::File::open(path, mode == LockMode::ReadOnly ? Core::File::OpenMode::Read : Core::File::OpenMode::ReadWrite | Core::File::OpenMode::DontCreate);
     } else {
         // NB: The [[buffer]] of a FileSystemWritableFileStream is a swap file, which takes the place of the file
         //     when the stream is closed. It starts empty, and the owner copies the file into it if it is to start as
         //     that, as it does everything else that the storage quota is charged for.
         handle.swap_path = ByteString::formatted("{}/swap/{}/{}", m_directory, Core::System::getpid(), handle_id);
-        fd = Core::System::open(*handle.swap_path, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+        file = Core::File::open(*handle.swap_path, Core::File::OpenMode::ReadWrite | Core::File::OpenMode::Truncate, 0600);
     }
-    if (fd.is_error())
+    if (file.is_error())
         return failure(Error::Failed);
     auto lock_pipe = Core::System::pipe2(O_CLOEXEC);
     if (lock_pipe.is_error()) {
-        (void)Core::System::close(fd.value());
+        file.value()->close();
         if (handle.swap_path.has_value())
-            (void)Core::System::unlink(*handle.swap_path);
+            (void)FileSystem::remove(*handle.swap_path, FileSystem::RecursionMode::Disallowed);
         return failure(Error::Failed);
     }
 
     // NB: The owner holds the write end of the pipe, and nothing is ever written to it, so the read end becomes
     //     readable once the owner has closed every copy of the write end, or is gone.
-    handle.lock_pipe = lock_pipe.value()[0].release();
+    handle.lock_pipe = move(lock_pipe.value()[0]);
     handle.lock_notifier = Core::Notifier::construct(Core::Notifier::Kind::Pipe, handle.lock_pipe, Core::Notifier::Type::Read);
     handle.lock_notifier->on_activation = [this, handle_id] {
         // NB: What a stream wrote is only kept if the stream was closed.
@@ -766,7 +754,7 @@ Response FileSystemStore::open_file(String const& storage_key, Owner owner, Web:
     ++taken_lock.count;
     m_handles.set(handle_id, move(handle));
 
-    response.file = IPC::File::adopt_fd(fd.value());
+    response.file = IPC::File::adopt_file(file.release_value());
     response.handle = handle_id;
     return response;
 }
@@ -803,10 +791,10 @@ bool FileSystemStore::release(u64 handle_id, bool commit)
     if (handle->swap_path.has_value()) {
         // NB: The file was modified when the swap file took its place, whenever the swap file was written last.
         did_commit = commit
-            && !Core::System::utimensat(AT_FDCWD, *handle->swap_path, nullptr, 0).is_error()
-            && !Core::System::rename(*handle->swap_path, file_path(handle->entry)).is_error();
+            && !FileSystem::set_modification_time(*handle->swap_path, UnixDateTime::now()).is_error()
+            && !FileSystem::move_file(file_path(handle->entry), *handle->swap_path).is_error();
         if (!did_commit)
-            (void)Core::System::unlink(*handle->swap_path);
+            (void)FileSystem::remove(*handle->swap_path, FileSystem::RecursionMode::Disallowed);
     }
 
     if (handle->lock_notifier) {
@@ -814,8 +802,7 @@ bool FileSystemStore::release(u64 handle_id, bool commit)
         handle->lock_notifier->set_enabled(false);
         Core::deferred_invoke([notifier = move(handle->lock_notifier)] { });
     }
-    if (handle->lock_pipe >= 0)
-        (void)Core::System::close(handle->lock_pipe);
+    handle->lock_pipe.close();
 
     auto lock = m_locks.find(handle->entry);
     VERIFY(lock != m_locks.end());
@@ -860,10 +847,7 @@ u64 FileSystemStore::usage(String const& storage_key, HashMap<EntryID, u64> cons
         m_statements.files_of_storage_key,
         [&](auto statement_id) -> ErrorOr<void> {
             auto id = m_database->result_column<i64>(statement_id, 0);
-            u64 size = 0;
-            if (auto size_or_error = FileSystem::size_from_stat(file_path(id)); !size_or_error.is_error())
-                size = static_cast<u64>(size_or_error.value());
-            usage += max(size, granted_capacities.get(id).value_or(0));
+            usage += max(size_of(file_path(id)), granted_capacities.get(id).value_or(0));
             return {};
         },
         storage_key);
@@ -892,7 +876,7 @@ void FileSystemStore::clear_storage_key(String const& storage_key)
     m_database->execute_statement(
         m_statements.files_of_storage_key,
         [&](auto statement_id) -> ErrorOr<void> {
-            (void)Core::System::unlink(file_path(m_database->result_column<i64>(statement_id, 0)));
+            (void)FileSystem::remove(file_path(m_database->result_column<i64>(statement_id, 0)), FileSystem::RecursionMode::Disallowed);
             return {};
         },
         storage_key);
@@ -908,10 +892,11 @@ HashMap<String, FileSystemStore::StorageKeySizes> FileSystemStore::sizes_of_stor
             auto& sizes_of_storage_key = sizes.ensure(m_database->result_column<String>(statement_id, 0));
             if (m_database->result_column<i64>(statement_id, 2) != 0)
                 return {};
-            auto stat = Core::System::stat(file_path(m_database->result_column<i64>(statement_id, 1)));
+            auto path = file_path(m_database->result_column<i64>(statement_id, 1));
+            auto stat = Core::File::stat(path);
             if (stat.is_error())
                 return {};
-            sizes_of_storage_key.size += static_cast<u64>(stat.value().st_size);
+            sizes_of_storage_key.size += size_of(path);
             auto modified = UnixDateTime::from_seconds_since_epoch(stat.value().st_mtime);
             if (!sizes_of_storage_key.last_modified.has_value() || *sizes_of_storage_key.last_modified < modified)
                 sizes_of_storage_key.last_modified = modified;
@@ -939,7 +924,5 @@ Requests::CacheSizes FileSystemStore::estimate_storage_size_modified_since(UnixD
     }
     return result;
 }
-
-#endif
 
 }

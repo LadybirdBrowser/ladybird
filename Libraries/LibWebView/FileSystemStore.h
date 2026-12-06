@@ -15,6 +15,7 @@
 #include <AK/String.h>
 #include <AK/Time.h>
 #include <LibCore/Forward.h>
+#include <LibCore/Handle.h>
 #include <LibDatabase/Forward.h>
 #include <LibRequests/CacheSizes.h>
 #include <LibWebCommon/FileSystem/FileSystemRequest.h>
@@ -100,7 +101,7 @@ private:
         // The swap file of a FileSystemWritableFileStream, which takes the place of the file when the stream closes.
         Optional<ByteString> swap_path;
         // The read end of the pipe whose write end the owner holds, and what watches for the owner closing it.
-        int lock_pipe { -1 };
+        Core::Handle lock_pipe;
         RefPtr<Core::Notifier> lock_notifier;
     };
 

@@ -244,9 +244,9 @@ fn file_from_raw_descriptor(raw: RawDescriptor) -> Option<File> {
     #[cfg(unix)]
     // SAFETY: LibWeb hands the descriptor over.
     return Some(unsafe { std::os::fd::FromRawFd::from_raw_fd(raw) });
-    // FIXME: Take over what stands for an open file where descriptors are not what processes pass one another.
-    #[cfg(not(unix))]
-    return None;
+    #[cfg(windows)]
+    // SAFETY: LibWeb hands the handle over.
+    return Some(unsafe { std::os::windows::io::FromRawHandle::from_raw_handle(raw) });
 }
 
 /// Asks the bucket file system of the environment, on the thread of the environment.
