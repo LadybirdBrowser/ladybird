@@ -587,6 +587,12 @@ public:
     void js_console_input(String const&);
     void exit_fullscreen();
     void deny_fullscreen_window();
+    // The user lets go of the pointer, as with the default unlock gesture.
+    void exit_pointer_lock();
+    // The UI has the pointer that the view asked it to lock, see on_pointer_lock_change.
+    void did_capture_pointer();
+    void request_pointer_lock(Badge<WebContentPage>, WebContentPage&, Web::HTML::CrossProcessId document_id, bool has_transient_activation);
+    void release_pointer_lock(Badge<WebContentPage>, WebContentPage&, bool released_by_document);
 
     void set_is_fullscreen(Web::ViewportIsFullscreen is_fullscreen);
     Web::ViewportIsFullscreen is_fullscreen() const { return m_is_fullscreen; }
@@ -783,6 +789,10 @@ public:
     Function<void()> on_minimize_window;
     Function<void()> on_fullscreen_window;
     Function<void()> on_exit_fullscreen_window;
+    // The UI locks the pointer and answers with did_capture_pointer(), or with exit_pointer_lock() if it cannot, and lets
+    // go of the pointer as the lock ends. The host of the document that locks the pointer, which the UI names to the
+    // user, is empty for an opaque origin.
+    Function<void(bool locked, String const& host)> on_pointer_lock_change;
     Function<void(Color current_color)> on_request_color_picker;
     Function<void(Utf16String const& input_type, Utf16String const& value, Utf16String const& minimum, Utf16String const& maximum)> on_request_date_picker;
     Function<void(WebContentPage& requesting_page, u64 request_id, Web::HTML::CrossProcessId document_id)> on_request_geolocation_position;
@@ -1340,6 +1350,29 @@ protected:
     // Most recent input-method state pushed by WebContent. Used for platform IME callbacks without a sync IPC.
     InputMethodState m_input_method_state;
 
+    // https://w3c.github.io/pointerlock/
+    // NB: The tab has one locked pointer, which the page of one of its documents holds. The view alone decides who holds
+    //     it: a renderer locks the pointer only once the view grants it, and the view takes the lock away first, then
+    //     tells the renderer.
+    struct PointerLockHolder {
+        NonnullRefPtr<WebContentPage> page;
+        NonnullRefPtr<CanonicalDocument> document;
+        // The navigable whose container another page holds, under which the page hosts the document. The renderer takes
+        // the locked pointer's mouse events for it. None where the page hosts the document under the tab's top-level
+        // traversable.
+        Optional<Web::HTML::CrossProcessId> root_navigable_id;
+        // The page has the lock once the UI has the pointer.
+        bool granted { false };
+    };
+    enum class PointerLockEnd : u8 {
+        ReleasedByDocument,
+        Released,
+        TakenByUser,
+    };
+    void end_pointer_lock(PointerLockEnd);
+    Optional<PointerLockHolder> m_pointer_lock_holder;
+    // Whether the view took the press of Escape that ended a pointer lock, whose release the page does not hear of.
+    bool m_swallows_escape_key_up { false };
     Web::ViewportIsFullscreen m_is_fullscreen { Web::ViewportIsFullscreen::No };
 
     RefPtr<WebContentPage> m_color_picker_page;

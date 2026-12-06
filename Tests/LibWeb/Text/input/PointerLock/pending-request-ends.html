@@ -1,0 +1,42 @@
+<!doctype html>
+<script src="../include.js"></script>
+<div id="target">target</div>
+<script>
+    async function settle(promise) {
+        try {
+            await promise;
+            return "resolved";
+        } catch (error) {
+            return `rejected with ${error.name}`;
+        }
+    }
+
+    asyncTest(async done => {
+        const target = document.getElementById("target");
+        let errors = 0;
+        document.addEventListener("pointerlockerror", () => ++errors);
+
+        internals.grantTransientActivation();
+        let request = target.requestPointerLock();
+        println(`pointerLockElement while pending: ${document.pointerLockElement}`);
+        document.exitPointerLock();
+        println(`exitPointerLock() while pending: ${await settle(request)}`);
+        println(`pointerLockElement: ${document.pointerLockElement?.id}`);
+        document.exitPointerLock();
+        await new Promise(resolve => document.addEventListener("pointerlockchange", resolve, { once: true }));
+
+        internals.grantTransientActivation();
+        request = target.requestPointerLock();
+        target.remove();
+        println(`removal while pending: ${await settle(request)}`);
+        println(`pointerLockElement: ${document.pointerLockElement}`);
+
+        document.body.appendChild(target);
+        internals.grantTransientActivation();
+        println(`request after both: ${await settle(target.requestPointerLock())}`);
+        println(`pointerLockElement: ${document.pointerLockElement?.id}`);
+        println(`pointerlockerror events: ${errors}`);
+        document.exitPointerLock();
+        done();
+    });
+</script>

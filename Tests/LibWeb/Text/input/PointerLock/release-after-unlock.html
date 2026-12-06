@@ -1,0 +1,36 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    #target {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100px;
+        height: 100px;
+    }
+</style>
+<div id="target"></div>
+<script>
+    asyncTest(async done => {
+        const target = document.getElementById("target");
+        for (const name of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"])
+            document.addEventListener(name, event => println(`${event.type} at ${event.target.id}`));
+
+        internals.mouseMove(50, 50);
+        internals.grantTransientActivation();
+        await target.requestPointerLock();
+
+        // A button pressed under the locked pointer is released once the lock ended.
+        await internals.mouseEventThroughUIProcess("mousedown", 50, 50, { lockedPointerMovement: {} });
+        const unlocked = new Promise(resolve =>
+            document.addEventListener("pointerlockchange", resolve, { once: true })
+        );
+        document.exitPointerLock();
+        await unlocked;
+        await internals.mouseEventThroughUIProcess("mouseup", 50, 50);
+
+        // The next release without a press is still not one the page hears of.
+        await internals.mouseEventThroughUIProcess("mouseup", 50, 50);
+        done();
+    });
+</script>
