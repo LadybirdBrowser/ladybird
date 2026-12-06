@@ -17,7 +17,7 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
                   frag 0 from TextNode start: 0, length: 13, rect: [48,26 80.84375x12] baseline: 10
                       "00:00 / 00:00"
                   TextNode <#text> (not painted)
-                Box <button.control-button.mute-button.high.muted> at [276,20] flex-container(row) flex-item [0+0+0 24 0+0+0] [0+0+0 24 0+0+0] [FFC] children: not-inline
+                Box <button.control-button.mute-button.high.muted> at [276,20] flex-container(row) flex-item [139.15625+0+0 24 0+0+0] [0+0+0 24 0+0+0] [FFC] children: not-inline
                   SVGSVGBox <svg.icon> at [276,20] flex-item [0+0+0 24 0+0+0] [0+0+0 24 0+0+0] viewport-transform=[1 0 0 1 0 0] [SVG] children: not-inline
                     SVGGeometryBox <path.muted-line> at [3.5,5] [0+0+0 15.5 0+0+0] [0+0+0 15.5 0+0+0] children: not-inline
                     SVGGeometryBox <path.volume-high> at [14,4.078125] [0+0+0 6 0+0+0] [0+0+0 15.84375 0+0+0] children: not-inline

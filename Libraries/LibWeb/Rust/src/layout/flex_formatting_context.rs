@@ -3286,6 +3286,34 @@ impl<'pass> FlexFormattingContext<'pass> {
                 item.main_size,
                 Some(cross_size),
             );
+            // NB: The auto margins are their used values, which alignment resolved.
+            let margins = item.margins;
+            let cells = &mut details.cells;
+            let (main_before, main_after, cross_before, cross_after) = if main_axis_is_horizontal {
+                (
+                    &mut cells.margin_left,
+                    &mut cells.margin_right,
+                    &mut cells.margin_top,
+                    &mut cells.margin_bottom,
+                )
+            } else {
+                (
+                    &mut cells.margin_top,
+                    &mut cells.margin_bottom,
+                    &mut cells.margin_left,
+                    &mut cells.margin_right,
+                )
+            };
+            for (cell, is_auto, value) in [
+                (main_before, margins.main_before_is_auto, margins.main_before),
+                (main_after, margins.main_after_is_auto, margins.main_after),
+                (cross_before, margins.cross_before_is_auto, margins.cross_before),
+                (cross_after, margins.cross_after_is_auto, margins.cross_after),
+            ] {
+                if is_auto {
+                    *cell = value;
+                }
+            }
         }
     }
 
