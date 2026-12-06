@@ -614,12 +614,7 @@ impl RenderingContext<WebGL2> {
         if !self.allows_texture_upload(target, TextureTargets::Texture3D, UploadSource::ArrayBufferView)? {
             return Ok(());
         }
-        if !self
-            .enabled_compressed_texture_formats
-            .borrow()
-            .contains(&internalformat)
-        {
-            self.set_error(GL_INVALID_ENUM);
+        if !self.compressed_texture_format_is_enabled(internalformat) {
             return Ok(());
         }
 
@@ -667,8 +662,7 @@ impl RenderingContext<WebGL2> {
         if !self.allows_texture_upload(target, TextureTargets::Texture3D, UploadSource::ArrayBufferView)? {
             return Ok(());
         }
-        if !self.enabled_compressed_texture_formats.borrow().contains(&format) {
-            self.set_error(GL_INVALID_ENUM);
+        if !self.compressed_texture_format_is_enabled(format) {
             return Ok(());
         }
 
@@ -706,12 +700,7 @@ impl RenderingContext<WebGL2> {
         if !self.allows_texture_upload(target, TextureTargets::Texture3D, source)? {
             return Ok(());
         }
-        if !self
-            .enabled_compressed_texture_formats
-            .borrow()
-            .contains(&internalformat)
-        {
-            self.set_error(GL_INVALID_ENUM);
+        if !self.compressed_texture_format_is_enabled(internalformat) {
             return Ok(());
         }
         self.proxy.compressed_tex_image3d_from_pixel_unpack_buffer(
@@ -748,8 +737,7 @@ impl RenderingContext<WebGL2> {
         if !self.allows_texture_upload(target, TextureTargets::Texture3D, source)? {
             return Ok(());
         }
-        if !self.enabled_compressed_texture_formats.borrow().contains(&format) {
-            self.set_error(GL_INVALID_ENUM);
+        if !self.compressed_texture_format_is_enabled(format) {
             return Ok(());
         }
         self.proxy.compressed_tex_sub_image3d_from_pixel_unpack_buffer(

@@ -531,12 +531,7 @@ impl<V: Version> RenderingContext<V> {
         if !self.allows_texture_upload(target, TextureTargets::Image2D, UploadSource::ArrayBufferView)? {
             return Ok(());
         }
-        if !self
-            .enabled_compressed_texture_formats
-            .borrow()
-            .contains(&internalformat)
-        {
-            self.set_error(GL_INVALID_ENUM);
+        if !self.compressed_texture_format_is_enabled(internalformat) {
             return Ok(());
         }
         let Ok(bytes) = source_bytes(src_data.into(), src_offset, src_length_override) else {
@@ -580,8 +575,7 @@ impl<V: Version> RenderingContext<V> {
         if !self.allows_texture_upload(target, TextureTargets::Image2D, UploadSource::ArrayBufferView)? {
             return Ok(());
         }
-        if !self.enabled_compressed_texture_formats.borrow().contains(&format) {
-            self.set_error(GL_INVALID_ENUM);
+        if !self.compressed_texture_format_is_enabled(format) {
             return Ok(());
         }
         let Ok(bytes) = source_bytes(src_data.into(), src_offset, src_length_override) else {

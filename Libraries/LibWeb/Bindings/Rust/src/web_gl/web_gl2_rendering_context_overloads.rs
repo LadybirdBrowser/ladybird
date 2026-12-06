@@ -9,7 +9,7 @@
 //! The operations of a WebGL 2 context that it has more overloads of than a WebGL 1 context.
 
 use super::buffer_source::{destination_bytes, source_bytes, write_checked};
-use super::constants::{GL_INVALID_ENUM, GL_INVALID_OPERATION, GL_INVALID_VALUE, GL_OUT_OF_MEMORY};
+use super::constants::{GL_INVALID_OPERATION, GL_INVALID_VALUE, GL_OUT_OF_MEMORY};
 use super::pixel_unpacking::is_valid_2d_pixel_unpack_state;
 use super::proxy::recorder::Proxy;
 use super::state::{RenderingContext, TextureTargets, UploadSource, WebGL2};
@@ -401,12 +401,7 @@ impl RenderingContext<WebGL2> {
         if !self.allows_texture_upload(target, TextureTargets::Image2D, source)? {
             return Ok(());
         }
-        if !self
-            .enabled_compressed_texture_formats
-            .borrow()
-            .contains(&internalformat)
-        {
-            self.set_error(GL_INVALID_ENUM);
+        if !self.compressed_texture_format_is_enabled(internalformat) {
             return Ok(());
         }
         self.proxy.compressed_tex_image2d_from_pixel_unpack_buffer(
@@ -440,8 +435,7 @@ impl RenderingContext<WebGL2> {
         if !self.allows_texture_upload(target, TextureTargets::Image2D, source)? {
             return Ok(());
         }
-        if !self.enabled_compressed_texture_formats.borrow().contains(&format) {
-            self.set_error(GL_INVALID_ENUM);
+        if !self.compressed_texture_format_is_enabled(format) {
             return Ok(());
         }
         self.proxy.compressed_tex_sub_image2d_from_pixel_unpack_buffer(
