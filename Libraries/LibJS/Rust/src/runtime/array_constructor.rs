@@ -41,6 +41,8 @@ use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
 /// The getter of Array[@@species], which has_intrinsic_symbol_species_getter() looks for.
 static SYMBOL_SPECIES_GETTER: RawNativeFunctionPointer = raw_native!(ArrayConstructor::symbol_species_getter);
 
+pub(crate) static IS_ARRAY_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayConstructor::is_array);
+
 // OPTIMIZATION: Without a mapper, unobservable collection iteration can copy storage directly.
 fn array_from_array_set_or_map(
     vm: &Vm,
@@ -143,15 +145,7 @@ impl ArrayConstructor {
             1,
             attributes,
         );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.isArray,
-            raw_native!(ArrayConstructor::is_array),
-            1,
-            attributes,
-            None,
-        );
+        object.define_native_function(vm, realm, &names.isArray, IS_ARRAY_FUNCTION, 1, attributes, None);
         object.define_native_function(
             vm,
             realm,

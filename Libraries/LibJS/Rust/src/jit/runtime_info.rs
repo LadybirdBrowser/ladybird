@@ -71,6 +71,7 @@ use crate::runtime::function_environment::{
 use crate::runtime::generator_object::GeneratorObject;
 use crate::runtime::module_environment::ModuleEnvironment;
 use crate::runtime::object::{ObjectMethods, PropertyKind};
+use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::string_object::StringObject;
 use crate::runtime::string_prototype::StringPrototype;
 
@@ -284,6 +285,7 @@ fn runtime_layout() -> RuntimeLayout {
         array_iterator_kind: offset(offset_of!(ArrayIterator, iteration_kind)),
         array_iterator_kind_value: PropertyKind::Value as u8,
         generator_object_class: core::ptr::from_ref(GeneratorObject::CLASS) as u64,
+        proxy_object_class: core::ptr::from_ref(ProxyObject::CLASS) as u64,
         generator_object_pending_completion_value: offset(offset_of!(GeneratorObject, pending_completion_value)),
         generator_object_pending_completion_type: offset(offset_of!(GeneratorObject, pending_completion_type)),
         declarative_environment_binding_values_size: offset(offset_of!(DeclarativeEnvironment, binding_count)),

@@ -41,6 +41,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::MapPrototypeHas => jit_function_address!(map_has),
         Intrinsic::FunctionPrototypeApply
         | Intrinsic::FunctionPrototypeCall
+        | Intrinsic::ArrayIsArray
         | Intrinsic::ArrayPrototypePush
         | Intrinsic::ArrayPrototypeSlice
         | Intrinsic::ArrayPrototypeSplice
