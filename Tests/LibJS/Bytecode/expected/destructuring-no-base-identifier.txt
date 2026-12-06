@@ -1,9 +1,8 @@
-$548bc982 destructuring-no-base-identifier.js:1:5
+$9800b6d6 destructuring-no-base-identifier.js:1:5
   Registers: 14
-  Blocks:    12
+  Blocks:    10
   Constants:
     [0] = Undefined
-    [1] = Bool(false)
 
 block0:
   [   0] Enter
@@ -11,45 +10,38 @@ block0:
   [   4] NewObject dst:reg6
   [   8] SetGlobal `x`, src:reg6
   [   e] NewPrimitiveArray dst:reg7, elements:[42]
-  [  1c] Mov dst:reg8, src:Bool(false)
-  [  1f] GetIterator dst_iterator_object:reg9, dst_iterator_next:reg10, dst_iterator_done:reg11, iterable:reg7, fast_array_mode_allowed:true
+  [  1c] GetIterator dst_iterator_object:reg8, dst_iterator_next:reg9, dst_iterator_done:reg10, iterable:reg7, fast_array_mode_allowed:true
 
 block1:
-  [  28] GetGlobal value_feedback:0, dst:reg12, `x`
+  [  25] GetGlobal value_feedback:0, dst:reg12, `x`
 
 block2:
-  [  30] IteratorNextUnpack dst_value:reg13, dst_done:reg8, iterator_object:reg9, iterator_next:reg10, iterator_done:reg11
+  [  2d] IteratorNextUnpack dst_value:reg13, dst_done:reg11, iterator_object:reg8, iterator_next:reg9, iterator_done:reg10
 
 block3:
-  [  36] JumpFalse condition:reg8, target:block5
+  [  33] PutById base:reg12, `y`, src:reg13, kind:Normal
 
 block4:
-  [  3c] Mov dst:reg13, src:Undefined
+  [  3b] JumpTrue condition:reg10, target:block9
 
 block5:
-  [  3f] PutById base:reg12, `y`, src:reg13, kind:Normal
+  [  41] IteratorClose iterator_object:reg8, iterator_next:reg9, iterator_done:reg10, completion_value:Undefined
+  [  49] Jump target:block9
 
 block6:
-  [  47] JumpTrue condition:reg11, target:block11
+  [  4e] Catch value_feedback:1, dst:reg12
+  [  52] JumpTrue condition:reg10, target:block8
 
 block7:
-  [  4d] IteratorClose iterator_object:reg9, iterator_next:reg10, iterator_done:reg11, completion_value:Undefined
-  [  55] Jump target:block11
+  [  58] IteratorClose iterator_object:reg8, iterator_next:reg9, iterator_done:reg10, completion_value:reg12
 
 block8:
-  [  5a] Catch value_feedback:1, dst:reg12
-  [  5e] JumpTrue condition:reg11, target:block10
+  [  60] Throw src:reg12
 
 block9:
-  [  64] IteratorClose iterator_object:reg9, iterator_next:reg10, iterator_done:reg11, completion_value:reg12
-
-block10:
-  [  6c] Throw src:reg12
-
-block11:
-  [  6e] Mov dst:reg5, src:reg7
-  [  71] End value:reg5
+  [  62] Mov dst:reg5, src:reg7
+  [  65] End value:reg5
 
 Exception handlers:
-  [  28 ..   30] => handler block8
-  [  36 ..   47] => handler block8
+  [  25 ..   2d] => handler block6
+  [  33 ..   3b] => handler block6
