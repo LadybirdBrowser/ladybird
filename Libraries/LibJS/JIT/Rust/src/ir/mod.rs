@@ -640,14 +640,19 @@ define_ops! {
             stores_operands: bool,
         },
         /// The `GetById` or `GetLength` (for the getter) or `PutById` (for the
-        /// setter) at `pc` of the compiled function (never of an inlined call),
-        /// whose checks established that the property is an accessor whose
-        /// `part` is the raw native function `target`: calls it like
-        /// `CallNative` calls its target, with input 0 as the `this` value and
-        /// input 1 (for the setter) as the argument. The value is the getter's
-        /// result (for the setter, its result too).
+        /// setter) at `pc` of `executable`, whose checks established that the
+        /// property is an accessor whose `part` is the raw native function
+        /// `target`: calls it like `CallNative` calls its target, with input 0
+        /// as the `this` value and input 1 (for the setter) as the argument.
+        /// The value is the getter's result (for the setter, its result too).
+        ///
+        /// In an inlined callee (only at a `GetById` or `PutById`), the call
+        /// runs without the frames of the inlined calls it is in, with
+        /// `inlined_frame_bytes` like `CallDirect`'s.
         CallNativeAccessor {
+            executable: u32,
             pc: u32,
+            inlined_frame_bytes: u32,
             part: AccessorPart,
             target: NativeCallTarget,
         },

@@ -895,33 +895,45 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     /// `inputs` as inputs: the bytes of those frames, which the call leaves
     /// room for below its callee's frame (see `Op::CallDirect`).
     ///
-    /// Stack walks that only look at the realms and scripts of frames do
-    /// not see those frames, so they must all run in the compiled
-    /// function's script (inlined callees run in its realm). The legacy
+    /// Those frames must all run in the compiled function's script (see
+    /// `inlined_frames_run_in_compiled_function_script()`). The legacy
     /// `arguments` of those that have them come from their frame states, so
     /// their arguments must all be values.
     fn inlined_frame_bytes_of_call(&self, inputs: &[Operand]) -> Option<u32> {
         let call = self.function.inline.as_ref()?;
         if inputs.len() > crate::codegen::DIRECT_CALL_MAX_INPUTS
             || inputs.iter().any(|operand| self.holds_virtual_arguments(*operand))
+            || !self.inlined_frames_run_in_compiled_function_script()
         {
             return None;
         }
-        let compiled_function_fields = self.callers.first()?.executable.function_fields?;
+        u32::try_from(call.frame_bytes).ok()
+    }
+
+    /// Whether the inlined callee being built and the inlined callees it is
+    /// in all run in the compiled function's script, or are builtins.
+    ///
+    /// Stack walks that only look at the realms and scripts of frames do
+    /// not see the frames of inlined calls that calls run without, so they
+    /// must all run in the compiled function's script (inlined callees run
+    /// in its realm).
+    pub(super) fn inlined_frames_run_in_compiled_function_script(&self) -> bool {
+        let Some(compiled_function_fields) = self
+            .callers
+            .first()
+            .and_then(|caller| caller.executable.function_fields)
+        else {
+            return false;
+        };
         let runs_like_compiled_function = |executable: &crate::snapshot::ExecutableSnapshot| {
             executable.builtin
                 || executable
                     .function_fields
                     .is_some_and(|fields| fields.has_script_or_module_of(&compiled_function_fields))
         };
-        let inlined = core::iter::once(&self.function).chain(self.callers.iter().skip(1));
-        if !inlined
-            .into_iter()
+        core::iter::once(&self.function)
+            .chain(self.callers.iter().skip(1))
             .all(|function| runs_like_compiled_function(function.executable))
-        {
-            return None;
-        }
-        u32::try_from(call.frame_bytes).ok()
     }
 
     /// Builds a direct or native call in an inlined callee that runs without
