@@ -2146,7 +2146,10 @@ void record_shadow_root_disconnecting(DOM::ShadowRoot& shadow_root)
     shadow_root.set_style_node_id(no_style_node);
 }
 
-void record_subtree_disconnecting(DOM::Node& root)
+// `walk` calls the function it is given with each shadow-including inclusive descendant of `root`, in shadow-including
+// tree order, having numbered the scope of each shadow tree it enters, given the scope of `root`'s tree.
+template<typename Walk>
+static void record_subtree_disconnecting_in_walk(DOM::Node& root, Walk const& walk)
 {
     auto* style_engine = style_engine_for(root);
     // A hovered element that leaves the document takes the engine's hover off it, until it arrives again.
@@ -2181,7 +2184,7 @@ void record_subtree_disconnecting(DOM::Node& root)
             shadow_roots->append(*shadow_root);
         }
     };
-    for_each_shadow_including_inclusive_descendant_with_scope(root, root_tree_scope, disconnect_element);
+    walk(root_tree_scope, disconnect_element);
     if (!departing_texts.is_empty())
         StyleEngineFFI::style_engine_retire_text_style_nodes(style_engine->host(), departing_texts.span());
 
@@ -2191,6 +2194,25 @@ void record_subtree_disconnecting(DOM::Node& root)
         for (auto const& shadow_root : *shadow_roots)
             record_shadow_root_disconnecting(shadow_root);
     }
+}
+
+void record_subtree_disconnecting(DOM::Node& root)
+{
+    record_subtree_disconnecting_in_walk(root, [&](TreeScopeID root_tree_scope, auto& callback) {
+        for_each_shadow_including_inclusive_descendant_with_scope(root, root_tree_scope, callback);
+    });
+}
+
+void record_subtree_disconnecting(DOM::Node& root, ReadonlySpan<GC::Ref<DOM::Node>> shadow_including_inclusive_descendants)
+{
+    record_subtree_disconnecting_in_walk(root, [&](TreeScopeID, auto& callback) {
+        for (auto node : shadow_including_inclusive_descendants) {
+            // NB: A shadow root comes right after its host, as the walk enters the shadow tree.
+            if (auto* shadow_root = as_if<DOM::ShadowRoot>(*node))
+                (void)tree_scope_of(*shadow_root);
+            callback(*node, document_tree_scope);
+        }
+    });
 }
 
 void record_shadow_root_connected(DOM::ShadowRoot& shadow_root)

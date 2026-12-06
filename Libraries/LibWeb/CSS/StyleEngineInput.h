@@ -95,6 +95,8 @@ WEB_API void publish_withheld_element_features(StyleEngine&, StyleComputer&, Lay
 
 // Called while the subtree is still linked, so its old relations are still readable.
 WEB_API void record_subtree_disconnecting(DOM::Node&);
+// The same, given the subtree's shadow-including inclusive descendants in shadow-including tree order.
+WEB_API void record_subtree_disconnecting(DOM::Node&, ReadonlySpan<GC::Ref<DOM::Node>>);
 
 // Report that an element moved without leaving the tree. `moveBefore()` keeps the element's state
 // and its identity, so nothing disconnects and nothing connects, and only its relations move.
