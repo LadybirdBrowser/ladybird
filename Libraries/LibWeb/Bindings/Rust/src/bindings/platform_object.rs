@@ -26,8 +26,11 @@ use libjs_rust::api::{
     completion_into_abi, host_class_of, object_from_abi, property_descriptor_for_hook,
     property_descriptor_lent_to_hook, property_key_lent_to_hook, wrappable_of,
 };
+use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::cpp_cell::vm_of_cell;
+use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::wrapper::{
     finalize_platform_object, preserve_wrapper, preserve_wrapper_after_adding_an_own_property,
     web_bindings_preserve_identity_of_platform_object,
@@ -85,11 +88,8 @@ struct LegacyPlatformObjectInfo {
 }
 
 unsafe extern "C" {
-    /// The error data of the DOMException that a wrapper wraps.
-    fn web_bindings_dom_exception_error_data(wrapper: *mut JSObject) -> *mut c_void;
-
-    /// Whether the wrapper wraps a Document and lives in the main world.
-    fn web_bindings_is_main_world_document_wrapper(wrapper: *mut JSObject) -> bool;
+    /// The error data of the DOMException.
+    fn web_bindings_dom_exception_error_data(exception: *mut c_void) -> *mut c_void;
 
     /// Calls `callback` with each supported property name of an implementation object of LibWeb's C++, given as its
     /// Bindings::Wrappable, which it lends as an AK::Utf16FlyString, until `callback` returns false. Returns whether it
@@ -134,9 +134,18 @@ pub static web_bindings_platform_object_hooks: JSHostObjectHooks = JSHostObjectH
 #[unsafe(no_mangle)]
 #[allow(non_upper_case_globals, reason = "C++ names the hooks by this symbol")]
 pub static web_bindings_dom_exception_wrapper_hooks: JSHostObjectHooks = JSHostObjectHooks {
-    error_data: Some(web_bindings_dom_exception_error_data),
+    error_data: Some(dom_exception_error_data),
     ..web_bindings_platform_object_hooks
 };
+
+/// The error_data hook of DOMException wrappers.
+unsafe extern "C" fn dom_exception_error_data(wrapper: *mut JSObject) -> *mut c_void {
+    // SAFETY: The runtime lends the hook a live wrapper of its class.
+    let wrapper = unsafe { object_from_abi(wrapper) };
+    let exception = wrappable_of(&wrapper).expect("a wrapper of a DOMException wraps one");
+    // SAFETY: The wrapper keeps the DOMException that it wraps alive.
+    unsafe { web_bindings_dom_exception_error_data(exception.as_ptr()) }
+}
 
 /// The hooks of the wrappers of [Global] interfaces, whose prototype their host class flags make immutable.
 #[unsafe(no_mangle)]
@@ -1110,13 +1119,17 @@ unsafe extern "C" fn legacy_platform_object_own_property_keys(
 
 unsafe extern "C" fn legacy_platform_object_is_cacheable_for_inherited_property(wrapper: *mut JSObject) -> bool {
     // SAFETY: The runtime lends the hook a live wrapper of its class.
-    let (wrapper_object, _) = unsafe { wrapper_and_vm(wrapper) };
+    let (wrapper_object, vm) = unsafe { wrapper_and_vm(wrapper) };
     let info = legacy_platform_object_info_of(wrapper_object);
     if !info.supports_named_properties || !info.has_legacy_override_built_ins_interface_extended_attribute {
         return true;
     }
-    // SAFETY: The wrapper is live.
-    unsafe { web_bindings_is_main_world_document_wrapper(wrapper) }
+    // NB: Only a wrapper of a Document in the main world has to look up its named properties anew each time.
+    let is_document = wrappable_of(&wrapper_object).is_some_and(|wrappable| {
+        // SAFETY: The wrapper keeps the object that it wraps alive.
+        unsafe { dom_bindings::node_class_id_of_wrappable(wrappable) }.is_a(NodeClassId::Document)
+    });
+    is_document && wrapper_world_of(vm, wrapper_object.shape().realm()).is_main_world()
 }
 
 // OPTIMIZATION: [[Get]] of a supported property index returns the value of the indexed property getter, as the

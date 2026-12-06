@@ -364,7 +364,7 @@ impl CppEvent {
         unsafe {
             web_bindings_event_set_related_target(
                 self.as_ptr(),
-                related_target.map_or(core::ptr::null_mut(), |target| target.wrapper().as_ptr().cast()),
+                related_target.map_or(core::ptr::null_mut(), |target| target.cell().as_ptr()),
             );
         }
     }
