@@ -672,7 +672,7 @@ SerializedEnvironmentSettingsObject EnvironmentSettingsObject::serialize()
 GC::Ref<StorageAPI::StorageManager> EnvironmentSettingsObject::storage_manager()
 {
     if (!m_storage_manager)
-        m_storage_manager = StorageAPI::StorageManager::create(realm());
+        m_storage_manager = StorageAPI::StorageManager::create(*this);
     return *m_storage_manager;
 }
 

@@ -7,9 +7,9 @@
 
 #pragma once
 
-#include <LibJS/Forward.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Bindings/StorageManager.h>
+#include <LibWeb/Forward.h>
 
 namespace Web::StorageAPI {
 
@@ -19,7 +19,7 @@ class StorageManager : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(StorageManager, storage_manager)
 
 public:
-    [[nodiscard]] static GC::Ref<StorageManager> create(JS::Realm&);
+    [[nodiscard]] static GC::Ref<StorageManager> create(HTML::EnvironmentSettingsObject&);
 };
 
 }

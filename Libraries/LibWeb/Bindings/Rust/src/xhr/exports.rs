@@ -11,12 +11,13 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Vm};
+use libjs_rust::api::{Gc, Vm};
 
 use super::form_data::{Entry, FormData, FormDataEntryValue};
 use super::xml_http_request::{NullOrFailureOrBytes, SyncSendRef, XMLHttpRequest};
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{InterfaceCell, Ref, allocate, cell_from_abi, cell_into_abi};
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
@@ -113,9 +114,11 @@ pub extern "C" fn web_form_data_entry(cell: &InterfaceCell, index: usize) -> Ent
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_xhr_create(realm: Gc<Realm>) -> *mut c_void {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+pub extern "C" fn web_rust_xhr_create(
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) -> *mut c_void {
+    let vm = settings_object.vm();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
     cell_into_abi(XMLHttpRequest::create(vm, realm))
 }
 

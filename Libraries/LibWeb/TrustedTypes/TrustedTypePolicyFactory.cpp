@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/Runtime/Realm.h>
 #include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
 #include <LibWeb/TrustedTypes/TrustedTypePolicyFactory.h>
 
@@ -12,13 +11,13 @@ namespace Web::TrustedTypes {
 
 extern "C" {
 // Defined in Bindings/Rust/src/trusted_types/trusted_type_policy_factory.rs.
-TrustedTypePolicyFactory* web_rust_trusted_types_create_trusted_type_policy_factory(JS::Realm*);
+TrustedTypePolicyFactory* web_rust_trusted_types_create_trusted_type_policy_factory(HTML::EnvironmentSettingsObject&);
 TrustedTypePolicy* web_rust_trusted_types_trusted_type_policy_factory_default_policy(TrustedTypePolicyFactory*);
 }
 
-GC::Ref<TrustedTypePolicyFactory> TrustedTypePolicyFactory::create(JS::Realm& realm)
+GC::Ref<TrustedTypePolicyFactory> TrustedTypePolicyFactory::create(HTML::EnvironmentSettingsObject& settings_object)
 {
-    return *web_rust_trusted_types_create_trusted_type_policy_factory(&realm);
+    return *web_rust_trusted_types_create_trusted_type_policy_factory(settings_object);
 }
 
 GC::Ptr<TrustedTypePolicy> TrustedTypePolicyFactory::default_policy() const

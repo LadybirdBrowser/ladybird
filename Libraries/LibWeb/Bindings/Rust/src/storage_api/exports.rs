@@ -13,13 +13,15 @@ use core::ptr::NonNull;
 use std::rc::Rc;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Vm};
+use libjs_rust::api::Vm;
 
 use super::storage_area_mirror::{
     RemoteChanges, Requester, StorageAreaConnection, StorageAreaMirror, StorageAreaMirrorClient, StorageEndpointType,
     set_storage_area_mirror_client,
 };
 use super::storage_manager::StorageManager;
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::cell_into_abi;
 use crate::html::storage::{StorageType, dispatch_storage_events};
 
@@ -51,9 +53,11 @@ unsafe extern "C" {
 
 /// A new StorageManager in the realm, the StorageManager object of the realm's settings object.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_storage_api_create_storage_manager(realm: Gc<Realm>) -> *mut c_void {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+pub extern "C" fn web_rust_storage_api_create_storage_manager(
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) -> *mut c_void {
+    let vm = settings_object.vm();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
     cell_into_abi(StorageManager::create(vm, realm))
 }
 

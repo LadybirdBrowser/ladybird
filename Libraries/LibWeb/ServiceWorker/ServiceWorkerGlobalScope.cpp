@@ -34,7 +34,7 @@ GC::Ref<CookieStore::CookieStore> ServiceWorkerGlobalScope::cookie_store()
 {
     // The cookieStore getter steps are to return this’s associated CookieStore.
     if (!m_cookie_store)
-        m_cookie_store = CookieStore::CookieStore::create(realm());
+        m_cookie_store = CookieStore::CookieStore::create(relevant_settings_object(*this));
     return *m_cookie_store;
 }
 

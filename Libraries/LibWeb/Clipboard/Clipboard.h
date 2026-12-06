@@ -8,7 +8,6 @@
 #pragma once
 
 #include <LibGC/Ptr.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/Bindings/Clipboard.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
@@ -19,7 +18,7 @@ class Clipboard : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(Clipboard, clipboard)
 
 public:
-    static GC::Ref<Clipboard> create(JS::Realm&);
+    static GC::Ref<Clipboard> create(HTML::EnvironmentSettingsObject&);
 };
 
 }

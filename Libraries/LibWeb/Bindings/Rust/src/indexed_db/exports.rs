@@ -18,6 +18,7 @@ use libwebcommon_rust::indexed_db::backend::inspection::{
 
 use crate::bindings::CallContext;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::cell_into_abi;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::lent_string::LentUtf16String;
@@ -38,9 +39,11 @@ use crate::infra::json::serialize_a_javascript_value_to_a_json_string;
 use std::rc::Rc;
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_indexed_db_create_factory(realm: Gc<Realm>) -> *mut c_void {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+pub extern "C" fn web_rust_indexed_db_create_factory(
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) -> *mut c_void {
+    let vm = settings_object.vm();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
     cell_into_abi(IDBFactory::create(vm, realm))
 }
 
@@ -57,9 +60,11 @@ pub extern "C" fn web_rust_indexed_db_cleanup_indexed_database_transactions(
 /// Runs close a database connection with every connection of the realm's global object whose close pending flag is
 /// unset, and lets the realm's client go once what it started is done.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_indexed_db_close_all_connections(realm: Gc<Realm>) {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+pub extern "C" fn web_rust_indexed_db_close_all_connections(
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) {
+    let vm = settings_object.vm();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
     // AD-HOC: A transaction under way when its document unloads aborts, rather than committing without the writes that
     //         its event handlers, which nothing will run any more, would have made. That includes an upgrade whose
     //         connection script already closed. One that's committing already asked the backend to commit, which it

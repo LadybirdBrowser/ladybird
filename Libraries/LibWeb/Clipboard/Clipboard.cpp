@@ -5,7 +5,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Clipboard/Clipboard.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Page/Page.h>
@@ -20,7 +19,7 @@ struct SystemClipboardRepresentationABI {
 
 extern "C" {
 // Defined in Bindings/Rust/src/clipboard/exports.rs.
-void* web_rust_clipboard_create_clipboard(void* realm);
+void* web_rust_clipboard_create_clipboard(HTML::EnvironmentSettingsObject&);
 
 // Called by Bindings/Rust/src/clipboard/clipboard.rs.
 bool web_clipboard_system_clipboard_data_being_pasted(HTML::Window*, void* data, void (*on_item)(void*), void (*on_representation)(void*, ReadonlyBytes, ReadonlyBytes));
@@ -29,9 +28,9 @@ void web_clipboard_for_each_system_clipboard_item(Vector<SystemClipboardItem> co
 void web_clipboard_insert_clipboard_item(HTML::Window*, ReadonlySpan<SystemClipboardRepresentationABI>, ReadonlyBytes presentation_style);
 }
 
-GC::Ref<Clipboard> Clipboard::create(JS::Realm& realm)
+GC::Ref<Clipboard> Clipboard::create(HTML::EnvironmentSettingsObject& settings_object)
 {
-    return *static_cast<Clipboard*>(web_rust_clipboard_create_clipboard(&realm));
+    return *static_cast<Clipboard*>(web_rust_clipboard_create_clipboard(settings_object));
 }
 
 void web_clipboard_for_each_system_clipboard_item(Vector<SystemClipboardItem> const* system_clipboard_data, void* data, void (*on_item)(void*), void (*on_representation)(void*, ReadonlyBytes, ReadonlyBytes))
