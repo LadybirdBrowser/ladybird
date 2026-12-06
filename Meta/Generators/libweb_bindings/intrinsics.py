@@ -476,7 +476,7 @@ def write_interface_creation(out: TextIO, interface: Interface) -> None:
     if interface.is_callback_interface:
         out.write(
             f"""template<>
-WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototype_class}>(JS::Realm& realm)
+WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototype_class}>(JS::Realm&)
 {{
     static constexpr InterfaceObjectMetadata metadata {{
         .namespaced_name = "{interface.namespaced_name}"sv,
@@ -487,7 +487,7 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototy
         .prototype_host_class = {interface_prototype_host_class(interface)},
         .constructor_host_class = {interface_constructor_host_class(interface.name, "metadata")},
     }};
-    create_web_prototype_and_constructor(realm, metadata);
+    create_web_prototype_and_constructor(metadata);
 }}
 """
         )
@@ -499,9 +499,11 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototy
             f'extern "C" JSCompletion {legacy_constructor.entry_point}(JSObject* constructor, JSObject* new_target);\n\n'
         )
 
+    # NB: Only the named properties object is created in the given realm here.
+    realm_parameter = "JS::Realm& realm" if interface_supports_named_properties(interface) else "JS::Realm&"
     out.write(
         f"""template<>
-WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototype_class}>(JS::Realm& realm)
+WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototype_class}>({realm_parameter})
 {{
 """
     )
@@ -529,7 +531,7 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototy
 """
         )
 
-    out.write("    create_web_prototype_and_constructor(realm, metadata);\n")
+    out.write("    create_web_prototype_and_constructor(metadata);\n")
 
     legacy_constructor = lookup_legacy_constructor(interface)
     if legacy_constructor is not None:
@@ -549,7 +551,7 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototy
         .function_length = {legacy_constructor.length},
         .constructor_host_class = {interface_constructor_host_class(legacy_constructor.name, "legacy_factory_function_metadata")},
     }};
-    create_legacy_factory_function(realm, legacy_factory_function_metadata);
+    create_legacy_factory_function(legacy_factory_function_metadata);
 """
         )
 
