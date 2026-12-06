@@ -28,6 +28,7 @@ use super::remove::remove_all_children;
 use super::rooted_nodes::RootedNodeListCore;
 use super::rooted_nodes::RootedNodes;
 use super::slots::assign_slots_after_linking;
+use super::steps::ConnectingSubtreeFacts;
 use super::steps::connecting_element_insertion_steps_do_nothing;
 use super::steps::connecting_text_insertion_steps_do_nothing;
 use super::steps::insertion_steps_do_nothing;
@@ -379,6 +380,10 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
             id_map::element_connected(main_thread, inclusive_descendant);
         });
     }
+    // OPTIMIZATION: What the tests for a subtree that connects inside the scope read that is the same for every node of
+    //               the subtree is read once, and again after each call into C++, which can change it.
+    let in_scope = connects && in_subtree_insertion_scope;
+    let mut facts = in_scope.then(|| ConnectingSubtreeFacts::of(node, content_blocker_has_cosmetic_rules));
     for_each_shadow_including_inclusive_descendant(node, &mut |inclusive_descendant| {
         let has_post_connection_steps =
             inclusive_descendant.class_id().steps() & NODE_CLASS_HAS_POST_CONNECTION_STEPS != 0;
@@ -404,24 +409,19 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
         }
         // OPTIMIZATION: The cores also tell which Text nodes below the root of a subtree that connects inside the scope
         //               the insertion steps have nothing to do for, see steps.rs. Such a node has no post-connection
-        //               steps.
-        if connects
-            && in_subtree_insertion_scope
+        //               steps. The same goes for plain HTML elements, with what the scope knows of the content blocker.
+        //               Such an element has no post-connection steps either.
+        if let Some(facts) = &facts
             && inclusive_descendant != node
-            && connecting_text_insertion_steps_do_nothing(inclusive_descendant)
-        {
-            return;
-        }
-        // OPTIMIZATION: The same goes for plain HTML elements, with what the scope knows of the content blocker. Such an
-        //               element has no post-connection steps either.
-        if connects
-            && in_subtree_insertion_scope
-            && inclusive_descendant != node
-            && connecting_element_insertion_steps_do_nothing(inclusive_descendant, content_blocker_has_cosmetic_rules)
+            && (connecting_text_insertion_steps_do_nothing(inclusive_descendant, facts)
+                || connecting_element_insertion_steps_do_nothing(inclusive_descendant, facts))
         {
             return;
         }
         hooks::run_insertion_steps::<I>(main_thread, inclusive_descendant);
+        if in_scope {
+            facts = Some(ConnectingSubtreeFacts::of(node, content_blocker_has_cosmetic_rules));
+        }
         // NB: A node that is not connected has no post-connection steps to run.
         if connects && has_post_connection_steps {
             *any_node_has_post_connection_steps = true;
