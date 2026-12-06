@@ -1560,6 +1560,21 @@ impl<'pass> NodeFacts<'pass> {
         node_style_view(self.data()).is_some_and(style_has_size_containment)
     }
 
+    // https://drafts.csswg.org/css-contain-2/#containment-layout
+    // "Giving an element layout containment has no effect if [...] its inner display type is not flow or flow-root
+    //  [and] its principal box is an internal table box other than table-cell, or [...] an internal ruby box or a
+    //  non-atomic inline-level box."
+    // NB: Only boxes that run a formatting context ask, so non-atomic inline boxes never get here.
+    pub(crate) fn node_has_layout_containment(&self) -> bool {
+        let style = *self.style();
+        let display = style.display();
+        if display.is_internal_table() && !display.is_table_cell() {
+            return false;
+        }
+        style.box_values().layout_containment
+            || style.content_visibility() == crate::css::css_enums::content_visibility::AUTO
+    }
+
     // https://drafts.csswg.org/css-contain-2/#containment-inline-size
     // "Giving an element inline-size containment applies size containment to the inline-axis sizing of its principal
     //  box."

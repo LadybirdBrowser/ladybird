@@ -2715,6 +2715,15 @@ fn lay_out_run_root_and_contents<'pass>(
             },
         )
     };
+    // https://drafts.csswg.org/css-contain-2/#containment-layout
+    // "For the purpose of the vertical-align property, or any other property whose effects need to relate the position
+    //  of the layout-contained element's baseline to something other than its descendants, the containment box is
+    //  treated as having no baseline."
+    // NB: A fragmentainer run lays out one fragment of the box, whose baselines the run of the whole box still uses for
+    //     things inside it, such as an outside list marker.
+    if fragmentainer.is_none() && NodeFacts::new(&pass, box_).node_has_layout_containment() {
+        result.baselines = DerivedBaselines::default();
+    }
     let baselines_in_own_frame = result.baselines;
     // https://drafts.csswg.org/css-sizing-4/#intrinsic-size-override
     // If an element has an explicit intrinsic inner size in an axis, then after laying out the element as normal for
