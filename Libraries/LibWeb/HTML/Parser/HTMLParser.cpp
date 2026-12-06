@@ -1765,7 +1765,11 @@ public:
                         return recent_long_strings.find_or_make(code_units, [&] { return utf16_string_from_span(code_units, is_ascii); });
                     });
                 }();
-                append(DOM::Text::create(document, move(data)));
+                // OPTIMIZATION: Text in an element is made and appended to it in one call.
+                if (parents.is_empty())
+                    top_level_nodes.append(DOM::Text::create(document, move(data)));
+                else
+                    DOM::RustFFI::rust_dom_append_new_text_for_parser(parents.last().ptr(), move(data).into_raw());
                 break;
             }
             }
