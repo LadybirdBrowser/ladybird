@@ -1,0 +1,10 @@
+Ladybird’s WebGL2 texture uploads from client data or a TexImageSource
+generate INVALID_OPERATION while a buffer is bound to PIXEL_UNPACK_BUFFER,
+before any other check. Firefox 151 and WebKit 26.5 do the same in every
+case the test covers: WebKit’s WebGL2RenderingContext overloads check
+m_boundPixelUnpackBuffer first, and Gecko’s WebGLTexture::TexImage() and
+CompressedTexImage() reject an upload without a PBO offset while
+mBoundPixelUnpackBuffer is set. Blink’s WebGL2RenderingContextBase
+overloads check bound_pixel_unpack_buffer_ first too, except that its
+texImage3D() and texSubImage3D() with null data hand GL a null pointer,
+so Chrome 158 uploads from offset 0 of the buffer there instead.
