@@ -14,6 +14,7 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Vm};
 
+use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, WebIdlResult};
@@ -111,7 +112,7 @@ impl GamepadState {
 }
 
 unsafe extern "C" {
-    fn web_high_resolution_time_current_high_resolution_time(global_object: *mut c_void) -> f64;
+    fn web_high_resolution_time_current_high_resolution_time(settings_object: *mut c_void) -> f64;
     fn web_gamepad_normalize_axis_value(logical_value: i16, logical_minimum: i16, logical_maximum: i16) -> f64;
     fn web_gamepad_normalize_button_value(logical_value: i16, logical_minimum: i16, logical_maximum: i16) -> f64;
     fn web_gamepad_is_button_pressed(logical_value: i16, logical_minimum: i16, logical_maximum: i16) -> bool;
@@ -132,7 +133,11 @@ pub(crate) enum GamepadMappingType {
 
 pub(crate) fn current_high_resolution_time(window: &CppWindow) -> f64 {
     // SAFETY: The Window's global object is live.
-    unsafe { web_high_resolution_time_current_high_resolution_time(window.realm().global_object().as_ptr().cast()) }
+    unsafe {
+        web_high_resolution_time_current_high_resolution_time(
+            relevant_settings_object(window.realm().global_object()).as_ptr(),
+        )
+    }
 }
 
 struct InitializedInputs {

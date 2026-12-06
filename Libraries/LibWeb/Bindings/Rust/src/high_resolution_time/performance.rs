@@ -15,6 +15,7 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Value, Vm, utf16_formatted};
 
+use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -31,8 +32,8 @@ use crate::user_timing::performance_mark::{
 use crate::user_timing::performance_measure::{DOMStringOrDouble, PerformanceMeasure, PerformanceMeasureOptions};
 
 unsafe extern "C" {
-    fn web_high_resolution_time_current_high_resolution_time(global_object: *mut c_void) -> f64;
-    fn web_high_resolution_time_get_time_origin_timestamp(global_object: *mut c_void) -> f64;
+    fn web_high_resolution_time_current_high_resolution_time(settings_object: *mut c_void) -> f64;
+    fn web_high_resolution_time_get_time_origin_timestamp(settings_object: *mut c_void) -> f64;
 }
 
 pub(crate) enum DOMStringOrPerformanceMeasureOptions {
@@ -133,18 +134,22 @@ impl Performance {
     pub(crate) fn time_origin(&self, _: &mut CallContext) -> WebIdlResult<f64> {
         // The timeOrigin attribute MUST return the number of milliseconds in the duration returned by get time origin timestamp for the relevant global object of this.
         // SAFETY: The global object is live.
-        Ok(unsafe { web_high_resolution_time_get_time_origin_timestamp(self.realm.global_object().as_ptr().cast()) })
+        Ok(unsafe {
+            web_high_resolution_time_get_time_origin_timestamp(
+                relevant_settings_object(self.realm.global_object()).as_ptr(),
+            )
+        })
     }
 
     // https://w3c.github.io/hr-time/#now-method
     pub(crate) fn now(&self, _: &mut CallContext) -> WebIdlResult<f64> {
         // The now() method MUST return the number of milliseconds in the current high resolution time given this's relevant global object (a duration).
         // SAFETY: The global object is live.
-        Ok(
-            unsafe {
-                web_high_resolution_time_current_high_resolution_time(self.realm.global_object().as_ptr().cast())
-            },
-        )
+        Ok(unsafe {
+            web_high_resolution_time_current_high_resolution_time(
+                relevant_settings_object(self.realm.global_object()).as_ptr(),
+            )
+        })
     }
 
     // https://w3c.github.io/user-timing/#mark-method

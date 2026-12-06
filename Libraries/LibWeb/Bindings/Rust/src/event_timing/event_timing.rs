@@ -11,6 +11,7 @@ use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Trace, Vm};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{InterfaceCell, Ref, cell_into_abi};
@@ -25,7 +26,7 @@ use crate::ui_events::pointer_event::{MOUSE_POINTER_ID, PointerEvent};
 
 unsafe extern "C" {
     fn web_event_timing_request_frame(window: *mut c_void);
-    fn web_high_resolution_time_current_high_resolution_time(global_object: *mut c_void) -> f64;
+    fn web_high_resolution_time_current_high_resolution_time(settings_object: *mut c_void) -> f64;
 }
 
 /// https://w3c.github.io/event-timing/#sec-modifications-HTML
@@ -585,7 +586,9 @@ fn dispatch_pending_event_timing_entries(vm: &Vm, window: &CppWindow) {
     // 2. Let renderingTimestamp be the current high resolution time.
     // SAFETY: The Window's global object is live.
     let rendering_timestamp = unsafe {
-        web_high_resolution_time_current_high_resolution_time(window.realm().global_object().as_ptr().cast())
+        web_high_resolution_time_current_high_resolution_time(
+            relevant_settings_object(window.realm().global_object()).as_ptr(),
+        )
     };
 
     // 3. For each timingEntry in window's entries to be queued:
