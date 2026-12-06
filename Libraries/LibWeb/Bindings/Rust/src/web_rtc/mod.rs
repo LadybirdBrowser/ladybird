@@ -8,6 +8,7 @@
 //! https://w3c.github.io/webrtc-encoded-transform/
 
 pub(crate) mod key_frame_request_event;
+pub(crate) mod rtc_certificate;
 pub(crate) mod rtc_data_channel;
 pub(crate) mod rtc_data_channel_event;
 pub(crate) mod rtc_dtls_transport;
