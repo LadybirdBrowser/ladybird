@@ -358,7 +358,7 @@ JS::ThrowCompletionOr<void> OffscreenCanvas::throw_if_detached() const
         return {};
 
     auto& realm = relevant_global_object().shape().realm();
-    return throw_completion(realm, WebIDL::InvalidStateError::create(realm, "OffscreenCanvas is detached"_utf16));
+    return throw_completion(realm, WebIDL::InvalidStateError::create("OffscreenCanvas is detached"_utf16));
 }
 
 template<typename ContextType>

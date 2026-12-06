@@ -73,7 +73,7 @@ WebIDL::ExceptionOr<WebIDL::UnsignedLong> DedicatedWorkerGlobalScope::request_an
 
     // 1. If this is not supported, then throw a "NotSupportedError" DOMException.
     if (!is_supported())
-        return WebIDL::NotSupportedError::create(realm(), "requestAnimationFrame() is not supported in a dedicated worker whose owner set does not reach a Document"_utf16);
+        return WebIDL::NotSupportedError::create("requestAnimationFrame() is not supported in a dedicated worker whose owner set does not reach a Document"_utf16);
 
     // 2. Let target be this's target object.
     // NOTE: For a DedicatedWorkerGlobalScope, the target object is the DedicatedWorkerGlobalScope itself.
@@ -97,7 +97,7 @@ WebIDL::ExceptionOr<void> DedicatedWorkerGlobalScope::cancel_animation_frame(Web
 {
     // 1. If this is not supported, then throw a "NotSupportedError" DOMException.
     if (!is_supported())
-        return WebIDL::NotSupportedError::create(realm(), "cancelAnimationFrame() is not supported in a dedicated worker whose owner set does not reach a Document"_utf16);
+        return WebIDL::NotSupportedError::create("cancelAnimationFrame() is not supported in a dedicated worker whose owner set does not reach a Document"_utf16);
 
     // 2. Let callbacks be this's target object's map of animation frame callbacks.
     // 3. Remove callbacks[handle].
