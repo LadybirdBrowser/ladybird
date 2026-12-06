@@ -181,18 +181,16 @@ void RequestClient::looked_up_known_hsts_host(u64 lookup_id, bool is_known)
 
 void RequestClient::request_requires_network(u64 request_id)
 {
-    if (auto request = m_requests.get(request_id); request.has_value()) {
-        if ((*request)->on_requires_network)
-            (*request)->on_requires_network();
-    }
+    RefPtr<Request> request = m_requests.get(request_id).value_or(nullptr);
+    if (request && request->on_requires_network)
+        request->on_requires_network();
 }
 
 void RequestClient::request_upload_progress(u64 request_id, u64 bytes_sent)
 {
-    if (auto request = m_requests.get(request_id); request.has_value()) {
-        if ((*request)->on_upload_progress)
-            (*request)->on_upload_progress(bytes_sent);
-    }
+    RefPtr<Request> request = m_requests.get(request_id).value_or(nullptr);
+    if (request && request->on_upload_progress)
+        request->on_upload_progress(bytes_sent);
 }
 
 // NB: RequestServer may send a message for a request that this client already let go of, as when it stops a request
