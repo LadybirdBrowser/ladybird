@@ -42,6 +42,11 @@
 #include <LibTest/TestCase.h>
 #include <LibThreading/Thread.h>
 #include <LibURL/Parser.h>
+#include <LibWeb/Bindings/HostDefined.h>
+#include <LibWeb/Bindings/MainThreadVM.h>
+#include <LibWeb/Bindings/Wrappable.h>
+#include <LibWeb/Bindings/WrapperWorld.h>
+#include <LibWeb/DOM/BindingsGlue.h>
 #include <LibWeb/Fetch/Fetching/FetchEventSink.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
@@ -49,12 +54,14 @@
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/Fetch/Infrastructure/Task.h>
+#include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/NavigationParams.h>
 #include <LibWeb/HTML/PreloadEntry.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
+#include <LibWeb/HTML/Window.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/Page/Page.h>
@@ -3776,4 +3783,69 @@ TEST_CASE(algorithms_that_consume_a_body_need_a_consuming_intent)
     EXPECT_DEATH("algorithms that consume a body have a consuming intent", (void)algorithms_that_consume_a_body(Web::Fetch::Engine::BodyIntent::DeliverStreamToConsumerAgent));
     EXPECT_DEATH("algorithms that consume a body have a consuming intent", (void)algorithms_that_consume_a_body(Web::Fetch::Engine::BodyIntent::DrainAndDiscard));
     EXPECT_EQ(algorithms_that_consume_a_body(Web::Fetch::Engine::BodyIntent::SyncAccumulate)->body_intent(), Web::Fetch::Engine::BodyIntent::SyncAccumulate);
+}
+
+// Script of another world than the main one, such as that of a browser extension, gets the streams of the bodies that
+// it creates or fetches, and their chunks, in its own realm.
+TEST_CASE(body_streams_are_created_in_the_realm_of_the_world_of_the_script)
+{
+    Core::EventLoop event_loop;
+    install_font_plugin();
+    FetchHarness harness;
+
+    auto& vm = harness.realm->vm();
+    auto window = harness.document->window();
+    auto browsing_context = GC::Ref { *harness.document->browsing_context() };
+    auto extension_world = vm.heap().allocate<Web::Bindings::WrapperWorld>(Web::Bindings::WrapperWorld::Type::Extension);
+    auto extension_execution_context = Web::Bindings::create_a_new_javascript_realm(Web::HTML::CrossOriginIsolationMode::None, *window, browsing_context, extension_world);
+    auto& extension_realm = *extension_execution_context->realm();
+    extension_realm.set_host_defined(extension_realm.heap().allocate<Web::Bindings::HostDefined>(*extension_world, *harness.realm));
+    Web::Bindings::cache_global_object_wrapper(extension_realm);
+    MUST(Web::Bindings::initialize_window_web_interfaces(*window, extension_realm));
+
+    auto run_extension_script = [&](StringView source) {
+        auto source_text = Utf16String::from_utf8_without_validation(source.bytes());
+        auto script = JS::Script::parse(source_text.utf16_view(), extension_realm);
+        VERIFY(!script.is_error());
+        auto result = vm.run(script.value());
+        VERIFY(!result.is_throw_completion());
+        return result.release_value();
+    };
+
+    vm.push_execution_context(*extension_execution_context);
+    auto results = GC::make_root(run_extension_script(R"~~~(
+        const results = [];
+        const check = (name, value) => results.push(`${name}: ${value}`);
+        const isChunk = chunk => chunk.value instanceof Uint8Array;
+        check("new Response()", new Response("a").body instanceof ReadableStream);
+        check("Response.json()", Response.json({}).body instanceof ReadableStream);
+        check("new Request()", new Request("https://example.com/", { method: "POST", body: "a" }).body instanceof ReadableStream);
+        check("Blob.stream()", new Blob(["a"]).stream() instanceof ReadableStream);
+        new Response("a").body.getReader().read().then(chunk => check("chunk of new Response()", isChunk(chunk)));
+        new Blob(["a"]).stream().getReader().read().then(chunk => check("chunk of Blob.stream()", isChunk(chunk)));
+        fetch("data:text/plain,a").then(response => {
+            check("fetch()", response.body instanceof ReadableStream);
+            return response.body.getReader().read();
+        }).then(chunk => check("chunk of fetch()", isChunk(chunk)));
+        results;
+    )~~~"sv)
+            .as_object());
+    VERIFY(vm.pop_execution_context() == extension_execution_context.ptr());
+
+    auto& heap = harness.realm->heap();
+    harness.run_tasks_until(GC::create_function(heap, GC::captures(results), [](auto& results) {
+        return MUST(results->get(JS::PropertyKey { "length"_utf16_fly_string })).as_double() == 8;
+    }));
+
+    vm.push_execution_context(*extension_execution_context);
+    auto summary = run_extension_script("results.sort().join('\\n');"sv);
+    VERIFY(vm.pop_execution_context() == extension_execution_context.ptr());
+    EXPECT_EQ(summary.as_string().utf16_string_view(), R"~~~(Blob.stream(): true
+Response.json(): true
+chunk of Blob.stream(): true
+chunk of fetch(): false
+chunk of new Response(): false
+fetch(): true
+new Request(): true
+new Response(): true)~~~"_utf16);
 }
