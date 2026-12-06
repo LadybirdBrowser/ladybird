@@ -104,6 +104,14 @@ describe("correct behavior", () => {
         expect(class { constructor() {} }.constructor.toString()).toBe("function Function() { [native code] }");
     });
 
+    test("class source text is set before static initialization", () => {
+        class C {
+            constructor() {}
+            static source = this.toString();
+        }
+        expect(C.source).toBe(C.toString());
+    });
+
     // prettier-ignore
     test("class method", () => {
         expect(new (class { foo() {} })().foo.toString()).toBe("foo() {}");
