@@ -567,7 +567,7 @@ impl SyntaxTree<'_> {
         }
     }
 
-    fn function_kind(&self, function: u32) -> FunctionKind {
+    pub(crate) fn function_kind(&self, function: u32) -> FunctionKind {
         let flags = self.script.index.flags[self.b(function) as usize];
         FunctionKind::from_async_generator(flags & function_flag::ASYNC != 0, flags & function_flag::GENERATOR != 0)
     }

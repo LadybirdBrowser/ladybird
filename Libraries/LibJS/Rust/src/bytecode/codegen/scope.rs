@@ -1909,15 +1909,17 @@ impl Generator<'_> {
     }
 
     /// A function declaration of a block comes up, which got evaluated when the block started. In code that is not strict
-    /// a `var` of the function gets the value from here on, unless a lexical binding is in the way.
-    pub(super) fn function_declaration_in_block(&mut self, name: Name) {
+    /// a `var` of a plain function gets the value from here on, unless a lexical binding is in the way.
+    pub(super) fn function_declaration_in_block(&mut self, name: Name, kind: FunctionKind) {
         let scope = &mut self.context.scope;
         let block = scope.current_block;
         let inner = scope
             .binding_of(name)
             .filter(|&binding| scope.binding(binding).block == block)
             .expect("the block binds its functions");
-        if self.strict {
+        // B.3.2 Block-Level Function Declarations Web Legacy Compatibility Semantics, https://tc39.es/ecma262/#sec-block-level-function-declarations-web-legacy-compatibility-semantics
+        // NB: Only a FunctionDeclaration gets a var binding, not a generator or async function declaration.
+        if self.strict || kind != FunctionKind::Normal {
             return;
         }
         // NB: Only the parameter of a `catch` is no reason for a function not to hoist out of a block.

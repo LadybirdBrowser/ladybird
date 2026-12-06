@@ -400,7 +400,7 @@ impl Generator<'_> {
                 tag::FUNCTION => {
                     if tags[row + 1] == tag::FUNCTION_DECL {
                         if self.context.scope.is_in_block() {
-                            self.function_declaration_in_block(Name(b_column[row + 1]));
+                            self.function_declaration_in_block(Name(b_column[row + 1]), tree.function_kind(node.0));
                         } else {
                             self.function_declaration(Name(b_column[row + 1]), b);
                         }

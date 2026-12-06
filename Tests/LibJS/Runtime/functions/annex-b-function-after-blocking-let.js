@@ -132,3 +132,32 @@ test("a function in a block of eval code does not get past a binding of its name
     expect(deletedVar()).toEqual([true, "function"]);
     expect(Object.hasOwn(globalThis, "g")).toBeFalse();
 });
+
+test("generator and async function declarations in blocks do not hoist", () => {
+    function run() {
+        var a = 1;
+        var b = 1;
+        var c = 1;
+        {
+            function* a() {}
+            async function b() {}
+            async function* c() {}
+        }
+        return [a, b, c];
+    }
+    expect(run()).toEqual([1, 1, 1]);
+});
+
+test("a generator in a block does not hoist when a function of the same name does", () => {
+    const result = eval(`
+        var x = 1;
+        {
+            function x() {}
+        }
+        {
+            function* x() {}
+        }
+        x;
+    `);
+    expect(Object.getPrototypeOf(result)).toBe(Function.prototype);
+});
