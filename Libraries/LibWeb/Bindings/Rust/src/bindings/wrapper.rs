@@ -40,8 +40,8 @@ use core::ptr::NonNull;
 use std::collections::HashMap;
 
 use libjs_rust::api::{
-    CellHeader, Gc, GcWeak, JSHostClass, JSObject, Object, Realm, Trace, Visitor, Vm, host_class_of,
-    is_host_instance_of, object_from_abi, wrappable_of,
+    CellHeader, Gc, GcWeak, JSCompletion, JSHostClass, JSObject, Object, PropertyKey, Realm, Trace, Visitor, Vm,
+    completion_into_abi, host_class_of, is_host_instance_of, object_from_abi, wrappable_of,
 };
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_class::NodeClassId;
@@ -304,6 +304,97 @@ unsafe fn is_owned_by_rust_interface_object(wrappable: NonNull<c_void>) -> bool 
     let mut interface_name = 0;
     // SAFETY: Guaranteed by the caller.
     !unsafe { web_bindings_wrappable_rust_interface_owner(wrappable.as_ptr(), &raw mut interface_name) }.is_null()
+}
+
+/// The wrapper of the wrappable in the main world, if it has one.
+///
+/// # Safety
+///
+/// `wrappable` must be the start of the cell of a live Bindings::Wrappable.
+unsafe fn main_world_wrapper(wrappable: NonNull<c_void>) -> Option<Gc<Object>> {
+    // SAFETY: Guaranteed by the caller, and the weak reference holds a live wrapper.
+    unsafe { dom_bindings::wrappable_main_world_wrapper(wrappable).map(|wrapper| Gc::from_non_null(wrapper.cast())) }
+}
+
+/// Sets the prototype of the wrapper of the wrappable in the main world, if it has one, to the prototype, for the C++
+/// bindings of the HTML element constructors, which set the prototype of the custom element that they construct. Only
+/// a prototype of the main world goes on a wrapper of the main world: one from another world, as custom element
+/// construction in an isolated world makes, leaves the wrapper alone, as does a realm that is still being set up.
+///
+/// # Safety
+///
+/// `wrappable` must be the start of the cell of a live Bindings::Wrappable, and `prototype` a live object.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_set_prototype_of_main_world_wrapper(
+    wrappable: NonNull<c_void>,
+    prototype: *mut JSObject,
+) -> JSCompletion {
+    // SAFETY: Guaranteed by the caller.
+    let (wrapper, prototype) = unsafe { (main_world_wrapper(wrappable), object_from_abi(prototype)) };
+    let Some(wrapper) = wrapper else {
+        return completion_into_abi(Ok(()));
+    };
+    // SAFETY: The wrapper is live.
+    let vm = unsafe { vm_of_cell(wrapper.as_ptr().cast()) };
+    let is_in_main_world = |object: Gc<Object>| {
+        wrapper_world_if_set_up(vm, object.shape().realm()).is_some_and(|world| world.is_main_world())
+    };
+    if !is_in_main_world(wrapper) || !is_in_main_world(prototype) {
+        return completion_into_abi(Ok(()));
+    }
+    completion_into_abi(wrapper.internal_set_prototype_of(vm, Some(prototype)).map(|_| ()))
+}
+
+/// The realm of the wrapper of the wrappable in the main world, which it must have, for C++.
+///
+/// # Safety
+///
+/// `wrappable` must be the start of the cell of a live Bindings::Wrappable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_main_world_wrapper_realm(wrappable: NonNull<c_void>) -> *mut c_void {
+    // SAFETY: Guaranteed by the caller.
+    let wrapper = unsafe { main_world_wrapper(wrappable) }.expect("the wrappable has a wrapper in the main world");
+    wrapper.shape().realm().as_ptr().cast()
+}
+
+/// Invalidates the property lookup caches of the wrapper of the wrappable in the main world, if it has one, for C++.
+///
+/// # Safety
+///
+/// `wrappable` must be the start of the cell of a live Bindings::Wrappable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_invalidate_property_lookup_caches_of_main_world_wrapper(
+    wrappable: NonNull<c_void>,
+) {
+    // SAFETY: Guaranteed by the caller.
+    if let Some(wrapper) = unsafe { main_world_wrapper(wrappable) } {
+        // SAFETY: The wrapper is live.
+        wrapper.invalidate_property_lookup_caches(unsafe { vm_of_cell(wrapper.as_ptr().cast()) });
+    }
+}
+
+/// Clears the value that the wrapper of the wrappable in the main world, if it has one, cached for the accessor of
+/// the name, for C++.
+///
+/// # Safety
+///
+/// `wrappable` must be the start of the cell of a live Bindings::Wrappable, and `name` must point to `name_length`
+/// bytes of UTF-8.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_clear_cached_accessor_value_of_main_world_wrapper(
+    wrappable: NonNull<c_void>,
+    name: *const u8,
+    name_length: usize,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let Some(wrapper) = (unsafe { main_world_wrapper(wrappable) }) else {
+        return;
+    };
+    // SAFETY: Guaranteed by the caller.
+    let name = unsafe { core::str::from_utf8_unchecked(ak::slice_from_raw_parts(name, name_length)) };
+    // SAFETY: The wrapper is live.
+    let vm = unsafe { vm_of_cell(wrapper.as_ptr().cast()) };
+    wrapper.clear_cached_accessor_value(vm, &PropertyKey::from_utf8(name));
 }
 
 /// The preserve_identity hook of wrappers, which the C++ bindings also call: script made the identity of the wrapper

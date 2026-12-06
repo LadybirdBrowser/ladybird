@@ -9140,8 +9140,7 @@ void Document::element_with_name_was_added(Badge<DOM::Element>, GC::Ref<DOM::Ele
 
 void Document::did_add_supported_property_name()
 {
-    if (auto wrapper = cached_main_world_wrapper())
-        wrapper->invalidate_property_lookup_caches();
+    Bindings::web_bindings_invalidate_property_lookup_caches_of_main_world_wrapper(this);
 }
 
 void Document::element_with_name_was_removed(Badge<DOM::Element>, GC::Ref<DOM::Element> element)

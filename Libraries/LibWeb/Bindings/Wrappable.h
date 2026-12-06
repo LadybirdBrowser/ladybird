@@ -63,11 +63,19 @@ decltype(auto) invoke_first_available_static(FirstCall&& first_call, SecondCall&
 // Wrapper identity is keyed by the caller's WrapperWorld.
 WEB_API GC::Ref<JS::HostObject> create_global_object_wrapper(JS::Realm& wrapper_realm, GC::Ref<Wrappable>);
 WEB_API GC::Ref<JS::HostObject> create_wrapper_for_wrappable(JS::Realm& wrapper_realm, GC::Ref<Wrappable>);
-WEB_API JS::ThrowCompletionOr<void> set_prototype_of_cached_main_world_wrapper(Wrappable&, JS::Object&);
 
 // Preserves the wrapper, as script made its identity outlive the references to it: it lives as long as its wrappable
 // from now on. Defined in Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
 extern "C" void web_bindings_preserve_identity_of_platform_object(JSObject* wrapper);
+
+// What C++ asks of the wrapper of a wrappable in the main world, which the Rust bindings own, see
+// Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
+extern "C" {
+JS::Realm* web_bindings_main_world_wrapper_realm(Wrappable const*);
+void web_bindings_invalidate_property_lookup_caches_of_main_world_wrapper(Wrappable*);
+void web_bindings_clear_cached_accessor_value_of_main_world_wrapper(Wrappable*, u8 const* name, size_t name_length);
+JSCompletion web_bindings_set_prototype_of_main_world_wrapper(Wrappable*, JSObject* prototype);
+}
 
 #ifndef WEB_WRAPPABLE
 #    define WEB_WRAPPABLE(class_, base_class)                                               \
@@ -178,14 +186,11 @@ protected:
     Wrappable();
     explicit Wrappable(EmbedderTypeIdIsWritten);
 
-    [[nodiscard]] GC::Ptr<JS::HostObject> cached_main_world_wrapper() const;
-
     virtual void visit_edges(GC::Cell::Visitor&) override;
 
 private:
     friend class GCAllocatedWrappable;
     friend WEB_API GC::Ref<JS::HostObject> create_global_object_wrapper(JS::Realm& wrapper_realm, GC::Ref<Wrappable>);
-    friend WEB_API JS::ThrowCompletionOr<void> set_prototype_of_cached_main_world_wrapper(Wrappable&, JS::Object&);
     // NB: libweb_rust writes the id of a node's class before C++ constructs the node, see DOM::RustMadePrefix. Only
     //     GC::CellConstructionHook in DOM/Node.h writes it, into the probes of element classes.
     void set_node_class_id(DOM::NodeClassId id) { set_embedder_type_id(to_underlying(id)); }

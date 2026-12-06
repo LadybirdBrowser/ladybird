@@ -12,9 +12,7 @@ namespace Web::Bindings {
 
 JS::Realm& main_world_realm(HTML::WorkletGlobalScope const& worklet_global_scope)
 {
-    auto wrapper = worklet_global_scope.cached_main_world_wrapper();
-    VERIFY(wrapper);
-    return wrapper->shape().realm();
+    return *web_bindings_main_world_wrapper_realm(&worklet_global_scope);
 }
 
 }
