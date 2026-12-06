@@ -21,6 +21,7 @@ public:
     virtual IntSize size() override;
 
     virtual ErrorOr<ImageFrameDescriptor> frame(size_t index, Optional<IntSize> ideal_size = {}) override;
+    virtual bool can_decode_at_reduced_sizes() override;
 
     virtual ErrorOr<Optional<GainMap>> gain_map() override;
     virtual Optional<Metadata const&> metadata() override;

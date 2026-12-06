@@ -36,9 +36,11 @@ struct JPEGLoadingContext {
     // What the header says, before the EXIF orientation turns the image.
     IntSize stored_size;
     bool is_cmyk_or_ycck { false };
+    bool can_decode_at_reduced_sizes { false };
 
     RefPtr<Gfx::Bitmap> rgb_bitmap;
     RefPtr<Gfx::CMYKBitmap> cmyk_bitmap;
+    u8 decoded_reduction_denominator { 1 };
 
     ReadonlyBytes data;
     Vector<u8> icc_data;
@@ -53,7 +55,7 @@ struct JPEGLoadingContext {
 
     ErrorOr<void> ensure_header();
     ErrorOr<void> read_header();
-    ErrorOr<void> decode(bool decoding_gain_map = false);
+    ErrorOr<void> decode(u8 reduction_denominator, bool decoding_gain_map = false);
     ErrorOr<void> decode_gain_map();
     void read_exif_metadata(jpeg_decompress_struct const&);
     void read_icc_profile(jpeg_decompress_struct&);
@@ -116,6 +118,24 @@ private:
     jpeg_source_mgr source_manager {};
 };
 
+// NB: libjpeg can decode at 1/2, 1/4 and 1/8 of the size, but an encoder may fill the blocks past the edge of an image
+//     that ends partway through an MCU with whatever it likes, and a reduced decode folds those into the pixels along
+//     the edge. So only an image made of whole MCUs is decoded at a reduced size.
+static bool can_be_decoded_at_reduced_sizes(jpeg_decompress_struct& cinfo)
+{
+    int const mcu_width = cinfo.max_h_samp_factor * DCTSIZE;
+    int const mcu_height = cinfo.max_v_samp_factor * DCTSIZE;
+    if (mcu_width <= 0 || mcu_height <= 0 || cinfo.image_width % mcu_width != 0 || cinfo.image_height % mcu_height != 0)
+        return false;
+    // NB: Some images, e.g. lossless ones, can only be decoded at their full size.
+    cinfo.scale_num = 1;
+    cinfo.scale_denom = 8;
+    jpeg_calc_output_dimensions(&cinfo);
+    bool const is_reduced = cinfo.output_width < cinfo.image_width && cinfo.output_height < cinfo.image_height;
+    cinfo.scale_denom = 1;
+    return is_reduced;
+}
+
 ErrorOr<void> JPEGLoadingContext::ensure_header()
 {
     if (header_state == HeaderState::NotRead) {
@@ -143,12 +163,13 @@ ErrorOr<void> JPEGLoadingContext::read_header()
 
     stored_size = { static_cast<int>(read.cinfo.image_width), static_cast<int>(read.cinfo.image_height) };
     is_cmyk_or_ycck = read.cinfo.jpeg_color_space == JCS_CMYK || read.cinfo.jpeg_color_space == JCS_YCCK;
+    can_decode_at_reduced_sizes = can_be_decoded_at_reduced_sizes(read.cinfo);
     read_exif_metadata(read.cinfo);
     read_icc_profile(read.cinfo);
     return {};
 }
 
-ErrorOr<void> JPEGLoadingContext::decode(bool decoding_gain_map)
+ErrorOr<void> JPEGLoadingContext::decode(u8 reduction_denominator, bool decoding_gain_map)
 {
     JPEGRead read { data };
     auto& cinfo = read.cinfo;
@@ -160,6 +181,11 @@ ErrorOr<void> JPEGLoadingContext::decode(bool decoding_gain_map)
         return Error::from_string_literal("Failed to read JPEG header");
     if (decoding_gain_map && cinfo.jpeg_color_space != JCS_GRAYSCALE && cinfo.jpeg_color_space != JCS_RGB && cinfo.jpeg_color_space != JCS_YCbCr)
         return Error::from_string_literal("Invalid JPEG gain map color space");
+
+    // NB: An argument changed after setjmp may not survive a longjmp, so a gain map's fallback goes into cinfo alone.
+    bool const gain_map_needs_full_size = reduction_denominator > 1 && decoding_gain_map && !can_be_decoded_at_reduced_sizes(cinfo);
+    cinfo.scale_num = 1;
+    cinfo.scale_denom = gain_map_needs_full_size ? 1 : reduction_denominator;
 
     if (cinfo.jpeg_color_space == JCS_CMYK) {
         cinfo.out_color_space = JCS_CMYK;
@@ -285,8 +311,10 @@ ErrorOr<void> JPEGLoadingContext::decode(bool decoding_gain_map)
     if (cmyk_bitmap && !rgb_bitmap)
         rgb_bitmap = TRY(cmyk_bitmap->to_low_quality_rgb());
 
-    if (!decoding_gain_map)
+    if (!decoding_gain_map) {
+        decoded_reduction_denominator = reduction_denominator;
         TRY(apply_exif_orientation());
+    }
 
     return {};
 }
@@ -347,7 +375,13 @@ ErrorOr<void> JPEGLoadingContext::decode_gain_map()
         return {};
 
     JPEGLoadingContext secondary_image(secondary->jpeg);
-    TRY(secondary_image.decode(true));
+    // NB: A gain map is drawn stretched over its primary image, so it is decoded at the smallest reduction that still
+    //     has a pixel for each pixel of the primary image's frame. One that is smaller than that frame already, or
+    //     that can't be reduced, is decoded at its full size.
+    u8 gain_map_reduction_denominator = 1;
+    if (decoded_reduction_denominator > 1 && !secondary_image.ensure_header().is_error() && secondary_image.can_decode_at_reduced_sizes)
+        gain_map_reduction_denominator = reduction_denominator_covering(secondary_image.stored_size, reduced_size(stored_size, decoded_reduction_denominator));
+    TRY(secondary_image.decode(gain_map_reduction_denominator, true));
     auto image = TRY(orient_bitmap(*secondary_image.rgb_bitmap, orientation()));
     gain_map = GainMap { move(image), secondary->metadata };
     return {};
@@ -404,7 +438,7 @@ ErrorOr<NonnullOwnPtr<ImageDecoderPlugin>> JPEGImageDecoderPlugin::create(Readon
     return adopt_own(*new JPEGImageDecoderPlugin(make<JPEGLoadingContext>(data)));
 }
 
-ErrorOr<ImageFrameDescriptor> JPEGImageDecoderPlugin::frame(size_t index, Optional<IntSize>)
+ErrorOr<ImageFrameDescriptor> JPEGImageDecoderPlugin::frame(size_t index, Optional<IntSize> ideal_size)
 {
     if (index > 0)
         return Error::from_string_literal("JPEGImageDecoderPlugin: Invalid frame index");
@@ -412,12 +446,28 @@ ErrorOr<ImageFrameDescriptor> JPEGImageDecoderPlugin::frame(size_t index, Option
     if (m_context->state == JPEGLoadingContext::State::Error)
         return Error::from_string_literal("JPEGImageDecoderPlugin: Decoding failed");
 
-    if (m_context->state < JPEGLoadingContext::State::Decoded) {
-        if (auto result = m_context->ensure_header(); result.is_error()) {
-            m_context->state = JPEGLoadingContext::State::Error;
-            return result.release_error();
-        }
-        if (auto result = m_context->decode(); result.is_error()) {
+    if (auto result = m_context->ensure_header(); result.is_error()) {
+        m_context->state = JPEGLoadingContext::State::Error;
+        return result.release_error();
+    }
+
+    u8 reduction_denominator = 1;
+    if (m_context->can_decode_at_reduced_sizes && ideal_size.has_value()) {
+        // NB: The ideal size is in the coordinates of the oriented image, and turning a size back is turning it again.
+        auto stored_ideal_size = ExifOrientedBitmap::oriented_size(*ideal_size, m_context->orientation());
+        reduction_denominator = reduction_denominator_covering(m_context->stored_size, stored_ideal_size);
+    }
+
+    if (m_context->state == JPEGLoadingContext::State::Decoded && m_context->decoded_reduction_denominator != reduction_denominator) {
+        m_context->rgb_bitmap = nullptr;
+        m_context->cmyk_bitmap = nullptr;
+        m_context->gain_map = {};
+        m_context->looked_for_gain_map = false;
+        m_context->state = JPEGLoadingContext::State::NotDecoded;
+    }
+
+    if (m_context->state == JPEGLoadingContext::State::NotDecoded) {
+        if (auto result = m_context->decode(reduction_denominator); result.is_error()) {
             m_context->state = JPEGLoadingContext::State::Error;
             return result.release_error();
         }
@@ -426,6 +476,11 @@ ErrorOr<ImageFrameDescriptor> JPEGImageDecoderPlugin::frame(size_t index, Option
     }
 
     return ImageFrameDescriptor { *m_context->rgb_bitmap, 0 };
+}
+
+bool JPEGImageDecoderPlugin::can_decode_at_reduced_sizes()
+{
+    return !m_context->ensure_header().is_error() && m_context->can_decode_at_reduced_sizes;
 }
 
 ErrorOr<Optional<GainMap>> JPEGImageDecoderPlugin::gain_map()
@@ -466,11 +521,7 @@ NaturalFrameFormat JPEGImageDecoderPlugin::natural_frame_format() const
 
 ErrorOr<NonnullRefPtr<CMYKBitmap>> JPEGImageDecoderPlugin::cmyk_frame()
 {
-    if (m_context->state == JPEGLoadingContext::State::NotDecoded)
-        (void)frame(0);
-
-    if (m_context->state == JPEGLoadingContext::State::Error)
-        return Error::from_string_literal("JPEGImageDecoderPlugin: Decoding failed");
+    TRY(frame(0));
     if (!m_context->cmyk_bitmap)
         return Error::from_string_literal("JPEGImageDecoderPlugin: No CMYK data available");
     return *m_context->cmyk_bitmap;
