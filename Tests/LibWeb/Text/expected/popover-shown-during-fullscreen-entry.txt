@@ -1,0 +1,4 @@
+t open as a popover while hiding x: true
+fullscreen element: t
+t open as a popover: false
+other open as a popover: true
