@@ -286,10 +286,6 @@ impl GeneratorObject {
         self.pending_completion_type.get()
     }
 
-    pub fn set_pending_completion_type(&self, completion_type: CompletionType) {
-        self.pending_completion_type.set(completion_type);
-    }
-
     pub fn clear_pending_completion(&self) {
         self.pending_completion_value.set(Value::UNDEFINED);
         self.pending_completion_type.set(CompletionType::Normal);

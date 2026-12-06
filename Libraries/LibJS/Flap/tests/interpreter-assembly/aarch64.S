@@ -199,7 +199,6 @@ asm_dispatch_table:
     .quad asm_handler_DisposeResources
     .quad asm_handler_AsyncDisposeResourcesStep
     .quad asm_handler_GetCompletionFields
-    .quad asm_handler_SetCompletionType
     .quad asm_handler_GetTemplateObject
     .quad asm_handler_NewFunction
     .quad asm_handler_NewFunctionWide
@@ -246,6 +245,7 @@ asm_dispatch_table:
     .quad asm_handler_JumpStrictlyInequalsLoopRhsInt32
     .quad asm_handler_JumpLooselyEqualsLoopRhsInt32
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32
+    .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
@@ -1277,10 +1277,6 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_GetCompletionFields_hot_end
     .quad asm_handler_GetCompletionFields_cold
     .quad asm_handler_GetCompletionFields_cold_end
-    .quad asm_handler_SetCompletionType
-    .quad asm_handler_SetCompletionType_hot_end
-    .quad asm_handler_SetCompletionType_cold
-    .quad asm_handler_SetCompletionType_cold_end
     .quad asm_handler_GetTemplateObject
     .quad asm_handler_GetTemplateObject_hot_end
     .quad asm_handler_GetTemplateObject_cold
@@ -1465,6 +1461,10 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_hot_end
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_cold
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_cold_end
+    .quad asm_handler_fallback
+    .quad asm_handler_fallback_hot_end
+    .quad asm_handler_fallback_cold
+    .quad asm_handler_fallback_cold_end
     .quad asm_handler_fallback
     .quad asm_handler_fallback_hot_end
     .quad asm_handler_fallback_cold
@@ -18420,47 +18420,6 @@ asm_handler_GetCompletionFields:
 asm_handler_GetCompletionFields_hot_end:
 asm_handler_GetCompletionFields_cold:
 asm_handler_GetCompletionFields_cold_end:
-
-.p2align 4
-asm_handler_SetCompletionType:
-    mov x0, x20
-    sub w1, w21, w26
-    str w1, [x28, #64]
-    ldrb w9, [x21, #1]
-    ldr x10, [x27, x9, lsl #3]
-.Lasm_SetCompletionType.scalar_value_ready_0:
-    mov x3, x10
-    mov x0, x20
-    sub w1, w21, w26
-    mov x2, x21
-    bl CSYM(asm_slow_path_set_completion_type)
-    tbnz x0, #63, .Lasm_SetCompletionType.scalar_result_done_1
-    tbz x0, #32, .Lasm_SetCompletionType.scalar_result_done_1
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_SetCompletionType.scalar_result_done_1:
-    tbz x0, #63, 1f
-    b .Lexit
-1:
-    tbz x0, #32, .Lasm_SetCompletionType.slow_path_transfer_2
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_SetCompletionType.slow_path_transfer_2:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-asm_handler_SetCompletionType_hot_end:
-asm_handler_SetCompletionType_cold:
-asm_handler_SetCompletionType_cold_end:
 
 .p2align 4
 asm_handler_GetTemplateObject:

@@ -784,25 +784,6 @@ pub fn get_completion_fields(_vm: &Vm, pc: u32, values: &mut op::GetCompletionFi
     SlowPathControl::continue_at(pc + op::GetCompletionFields::LENGTH)
 }
 
-pub fn set_completion_type(
-    _vm: &Vm,
-    pc: u32,
-    instruction: &op::SetCompletionType,
-    values: &mut op::SetCompletionTypeValues,
-) -> SlowPathControl {
-    let completion_source = values.completion.as_object();
-    if let Some(generator) = completion_source.downcast::<GeneratorObject>() {
-        generator.set_pending_completion_type(completion_type_from_bytecode(instruction.completion_type));
-        return SlowPathControl::continue_at(pc + op::SetCompletionType::LENGTH);
-    }
-
-    completion_source
-        .downcast::<AsyncGenerator>()
-        .expect("a completion source is a generator or an async generator")
-        .set_pending_completion_type(completion_type_from_bytecode(instruction.completion_type));
-    SlowPathControl::continue_at(pc + op::SetCompletionType::LENGTH)
-}
-
 pub fn debugger(vm: &Vm, pc: u32) -> SlowPathControl {
     // NB: Don't pause twice if the debugger trampoline already paused before this instruction.
     if let Some(debugger) = vm.debugger()

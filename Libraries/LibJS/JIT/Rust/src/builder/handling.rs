@@ -347,7 +347,6 @@ pub fn handling(opcode: OpCode) -> Handling {
         | O::DeleteById
         | O::DeleteByValue
         | O::DeleteVariable
-        | O::SetCompletionType
         | O::GetTemplateObject
         | O::GetPrivateById
         | O::PutPrivateById

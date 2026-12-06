@@ -4811,11 +4811,6 @@ handler GetCompletionFields(
     completion: Operand
 ) @cold = call_slow_path(get_completion_fields);
 
-handler SetCompletionType(
-    completion: Operand,
-    completion_type: Completion::Type
-) @cold = call_slow_path(set_completion_type);
-
 handler GetTemplateObject(
     dst: out Operand,
     strings_are_in_array: bool,

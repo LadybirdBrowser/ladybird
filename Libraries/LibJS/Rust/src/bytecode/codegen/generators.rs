@@ -26,7 +26,7 @@ enum YieldBehavior {
 }
 
 /// Where code goes on after a yield: `resumed` with the completion still in the accumulator, and `received` once
-/// the completion registers hold it and its fields.
+/// the completion registers hold its fields.
 #[derive(Clone, Copy)]
 struct YieldContinuation {
     resumed: Label,
@@ -54,7 +54,6 @@ impl YieldContinuation {
 /// The registers that hold a completion that a suspended function was resumed with, and its fields.
 #[derive(Clone, Copy)]
 pub(super) struct CompletionRegisters {
-    pub(super) completion: Operand,
     pub(super) completion_type: Operand,
     pub(super) value: Operand,
 }
@@ -63,7 +62,6 @@ impl CompletionRegisters {
     /// The caller's held-register region owns these registers across suspension and resumption.
     pub(super) fn allocate(generator: &mut Generator<'_>) -> Self {
         Self {
-            completion: generator.held_register(),
             completion_type: generator.held_register(),
             value: generator.held_register(),
         }
@@ -89,15 +87,10 @@ impl CompletionRegisters {
 
     /// Takes the completion that the function was resumed with from the accumulator.
     fn receive(self, generator: &mut Generator<'_>) {
-        generator.emit_mov(self.completion, Operand::register(Register::ACCUMULATOR));
-        self.read_fields(generator);
-    }
-
-    fn read_fields(self, generator: &mut Generator<'_>) {
         generator.put(op::GetCompletionFields {
             type_dst: self.completion_type,
             value_dst: self.value,
-            completion: self.completion,
+            completion: Operand::register(Register::ACCUMULATOR),
         });
     }
 }
@@ -550,12 +543,8 @@ fn generate_yield(
 
     // awaited.[[Type]] is normal: set type to Return and jump to continuation.
     generator.bind_reachable_label(awaited_normal_block);
-    generator.put(op::SetCompletionType {
-        completion: received.completion,
-        completion_type: CompletionType::Return as u8,
-    });
-    // NB: SetCompletionType changes the completion itself, so its fields have to be read again.
-    received.read_fields(generator);
+    let return_type = generator.add_constant_number(f64::from(CompletionType::Return as u8));
+    generator.emit_mov(received.completion_type, return_type);
     generator.jump(continuation.received);
 }
 
