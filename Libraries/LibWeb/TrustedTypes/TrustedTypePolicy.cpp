@@ -8,7 +8,6 @@
 
 #include <LibGC/Ptr.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/Value.h>
 #include <LibWeb/Bindings/Sanitizer.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/SanitizerConfiguration.h>
@@ -39,17 +38,17 @@ struct ParserOptionsInput {
 
 extern "C" {
 // Defined in Bindings/Rust/src/trusted_types/trusted_type_policy.rs.
-CompliantParserOptionsResult web_rust_trusted_types_get_trusted_type_compliant_parser_options(JSObject* global, ParserOptionsInput const*, bool throw_if_missing, FlatPtr sink, bool options_from_author, TrustedHTMLParserOptions** options, FlatPtr* message, JSValue* exception);
-u8 web_rust_trusted_types_get_trusted_type_compliant_string(u8 expected_type, JSObject* global, u8 input_kind, void* input_cell, FlatPtr input_string, FlatPtr sink, FlatPtr sink_group, FlatPtr* string, JSValue* exception);
-u8 web_rust_trusted_types_get_trusted_types_compliant_attribute_value(FlatPtr attribute_name, FlatPtr attribute_ns, FlatPtr element_local_name, FlatPtr element_namespace, JSObject* global, u8 input_kind, void* input_cell, FlatPtr input_string, FlatPtr* string, JSValue* exception);
+CompliantParserOptionsResult web_rust_trusted_types_get_trusted_type_compliant_parser_options(HTML::EnvironmentSettingsObject& global_settings_object, ParserOptionsInput const*, bool throw_if_missing, FlatPtr sink, bool options_from_author, TrustedHTMLParserOptions** options, FlatPtr* message, JSValue* exception);
+u8 web_rust_trusted_types_get_trusted_type_compliant_string(u8 expected_type, HTML::EnvironmentSettingsObject& global_settings_object, u8 input_kind, void* input_cell, FlatPtr input_string, FlatPtr sink, FlatPtr sink_group, FlatPtr* string, JSValue* exception);
+u8 web_rust_trusted_types_get_trusted_types_compliant_attribute_value(FlatPtr attribute_name, FlatPtr attribute_ns, FlatPtr element_local_name, FlatPtr element_namespace, HTML::EnvironmentSettingsObject& global_settings_object, u8 input_kind, void* input_cell, FlatPtr input_string, FlatPtr* string, JSValue* exception);
 bool web_rust_trusted_types_process_value_with_a_default_policy(u8 trusted_type_name, HTML::EnvironmentSettingsObject& global_settings_object, u8 input_kind, void* input_cell, FlatPtr input_string, FlatPtr sink, void** result, JSValue* exception);
 }
 
 template<typename Options>
-WebIDL::ExceptionOr<CompliantParserOptions<Options>> get_trusted_type_compliant_parser_options(JS::Object& global, CompliantParserOptions<Options> const& input, ThrowIfCallbackMissing throw_if_missing, InjectionSink sink, OptionsFromAuthor options_from_author)
+WebIDL::ExceptionOr<CompliantParserOptions<Options>> get_trusted_type_compliant_parser_options(HTML::EnvironmentSettingsObject& global_settings_object, CompliantParserOptions<Options> const& input, ThrowIfCallbackMissing throw_if_missing, InjectionSink sink, OptionsFromAuthor options_from_author)
 {
     // NB: Steps 1 to 3, so that pages that don't require Trusted Types never call into Rust.
-    if (input.template has<GC::Ref<TrustedHTMLParserOptions>>() || !does_sink_require_trusted_types(HTML::relevant_settings_object(global), Script.view(), IncludeReportOnlyPolicies::Yes))
+    if (input.template has<GC::Ref<TrustedHTMLParserOptions>>() || !does_sink_require_trusted_types(global_settings_object, Script.view(), IncludeReportOnlyPolicies::Yes))
         return input;
     auto const& dictionary = input.template get<Options>();
 
@@ -58,7 +57,7 @@ WebIDL::ExceptionOr<CompliantParserOptions<Options>> get_trusted_type_compliant_
     JSValue exception {};
     auto result = CompliantParserOptionsResult::Input;
     auto get_compliant_parser_options = [&](ParserOptionsInput const& input_abi) {
-        result = web_rust_trusted_types_get_trusted_type_compliant_parser_options(JS::HostABI::object_to_abi(&global), &input_abi, throw_if_missing == ThrowIfCallbackMissing::Yes, to_string(sink).into_raw(), options_from_author == OptionsFromAuthor::Yes, &options, &message, &exception);
+        result = web_rust_trusted_types_get_trusted_type_compliant_parser_options(global_settings_object, &input_abi, throw_if_missing == ThrowIfCallbackMissing::Yes, to_string(sink).into_raw(), options_from_author == OptionsFromAuthor::Yes, &options, &message, &exception);
     };
     bool run_scripts = false;
     if constexpr (requires { dictionary.run_scripts; })
@@ -86,7 +85,7 @@ WebIDL::ExceptionOr<CompliantParserOptions<Options>> get_trusted_type_compliant_
 
 // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-input
 template<typename Options>
-WebIDL::ExceptionOr<CompliantInput<Options>> get_trusted_type_compliant_input(JS::Object& global, TrustedHTMLOrString const& input, CompliantParserOptions<Options> const& options, InjectionSink sink, DocumentType document_type, OptionsFromAuthor options_from_author)
+WebIDL::ExceptionOr<CompliantInput<Options>> get_trusted_type_compliant_input(HTML::EnvironmentSettingsObject& global_settings_object, TrustedHTMLOrString const& input, CompliantParserOptions<Options> const& options, InjectionSink sink, DocumentType document_type, OptionsFromAuthor options_from_author)
 {
     // 1. Let compliantOptions be options.
     auto compliant_options = options;
@@ -97,7 +96,7 @@ WebIDL::ExceptionOr<CompliantInput<Options>> get_trusted_type_compliant_input(JS
         //    options, false, sink, and optionsFromAuthor.
         // NOTE: Sinks that construct options themselves, rather than taking them from the author, pass false for
         //       optionsFromAuthor. For example, createContextualFragment() sets runScripts to true.
-        compliant_options = TRY(get_trusted_type_compliant_parser_options(global, options, ThrowIfCallbackMissing::No, sink, options_from_author));
+        compliant_options = TRY(get_trusted_type_compliant_parser_options(global_settings_object, options, ThrowIfCallbackMissing::No, sink, options_from_author));
 
         // 2. If compliantOptions is an instance of TrustedHTMLParserOptions, return (stringified input,
         //    compliantOptions).
@@ -112,14 +111,14 @@ WebIDL::ExceptionOr<CompliantInput<Options>> get_trusted_type_compliant_input(JS
     // 3. Let compliantHTML be the result of calling get trusted type compliant string, passing TrustedHTML, global,
     //    input, sink, and "script".
     // 4. If the algorithm threw an error, rethrow the error.
-    auto compliant_html = TRY(get_trusted_type_compliant_string(TrustedTypeName::TrustedHTML, global, input, sink, Script.view()));
+    auto compliant_html = TRY(get_trusted_type_compliant_string(TrustedTypeName::TrustedHTML, global_settings_object, input, sink, Script.view()));
 
     // 5. Return (compliantHTML, compliantOptions).
     return CompliantInput<Options> { move(compliant_html), move(compliant_options) };
 }
 
-template WebIDL::ExceptionOr<CompliantInput<Bindings::SetHTMLUnsafeOptions>> get_trusted_type_compliant_input(JS::Object&, TrustedHTMLOrString const&, CompliantParserOptions<Bindings::SetHTMLUnsafeOptions> const&, InjectionSink, DocumentType, OptionsFromAuthor);
-template WebIDL::ExceptionOr<CompliantInput<Bindings::ParseHTMLUnsafeOptions>> get_trusted_type_compliant_input(JS::Object&, TrustedHTMLOrString const&, CompliantParserOptions<Bindings::ParseHTMLUnsafeOptions> const&, InjectionSink, DocumentType, OptionsFromAuthor);
+template WebIDL::ExceptionOr<CompliantInput<Bindings::SetHTMLUnsafeOptions>> get_trusted_type_compliant_input(HTML::EnvironmentSettingsObject&, TrustedHTMLOrString const&, CompliantParserOptions<Bindings::SetHTMLUnsafeOptions> const&, InjectionSink, DocumentType, OptionsFromAuthor);
+template WebIDL::ExceptionOr<CompliantInput<Bindings::ParseHTMLUnsafeOptions>> get_trusted_type_compliant_input(HTML::EnvironmentSettingsObject&, TrustedHTMLOrString const&, CompliantParserOptions<Bindings::ParseHTMLUnsafeOptions> const&, InjectionSink, DocumentType, OptionsFromAuthor);
 
 // The kind is 0 for a string, or the TrustedTypeName plus one.
 struct InputABI {
@@ -180,7 +179,7 @@ WebIDL::ExceptionOr<Optional<TrustedType>> process_value_with_a_default_policy(T
 }
 
 // https://w3c.github.io/trusted-types/dist/spec/#get-trusted-type-compliant-string-algorithm
-WebIDL::ExceptionOr<Utf16String> get_trusted_type_compliant_string(TrustedTypeName expected_type, JS::Object& global, Variant<GC::Ref<TrustedHTML>, GC::Ref<TrustedScript>, GC::Ref<TrustedScriptURL>, Utf16String> input, InjectionSink sink, Utf16View sink_group)
+WebIDL::ExceptionOr<Utf16String> get_trusted_type_compliant_string(TrustedTypeName expected_type, HTML::EnvironmentSettingsObject& global_settings_object, Variant<GC::Ref<TrustedHTML>, GC::Ref<TrustedScript>, GC::Ref<TrustedScriptURL>, Utf16String> input, InjectionSink sink, Utf16View sink_group)
 {
     // NB: Steps 1 to 3, so that pages that don't require Trusted Types never call into Rust.
     auto input_is_expected_type = input.visit(
@@ -188,13 +187,13 @@ WebIDL::ExceptionOr<Utf16String> get_trusted_type_compliant_string(TrustedTypeNa
         [&](GC::Ref<TrustedScript> const&) { return expected_type == TrustedTypeName::TrustedScript; },
         [&](GC::Ref<TrustedScriptURL> const&) { return expected_type == TrustedTypeName::TrustedScriptURL; },
         [](Utf16String const&) { return false; });
-    if (input_is_expected_type || !does_sink_require_trusted_types(HTML::relevant_settings_object(global), sink_group, IncludeReportOnlyPolicies::Yes))
+    if (input_is_expected_type || !does_sink_require_trusted_types(global_settings_object, sink_group, IncludeReportOnlyPolicies::Yes))
         return stringified(input);
 
     auto input_abi = input_to_abi(input);
     FlatPtr string = 0;
     JSValue exception {};
-    auto result = web_rust_trusted_types_get_trusted_type_compliant_string(to_underlying(expected_type), JS::HostABI::object_to_abi(&global), input_abi.kind, input_abi.cell, input_abi.string, to_string(sink).into_raw(), Utf16String::from_utf16(sink_group).into_raw(), &string, &exception);
+    auto result = web_rust_trusted_types_get_trusted_type_compliant_string(to_underlying(expected_type), global_settings_object, input_abi.kind, input_abi.cell, input_abi.string, to_string(sink).into_raw(), Utf16String::from_utf16(sink_group).into_raw(), &string, &exception);
     return result_from_abi(result, string, exception);
 }
 
@@ -208,8 +207,6 @@ static bool attribute_values_require_trusted_types(DOM::Element const& element)
 // https://w3c.github.io/trusted-types/dist/spec/#validate-attribute-mutation
 WebIDL::ExceptionOr<Utf16String> get_trusted_types_compliant_attribute_value(Utf16FlyString const& attribute_name, Optional<Utf16FlyString> attribute_ns, DOM::Element const& element, Variant<GC::Ref<TrustedHTML>, GC::Ref<TrustedScript>, GC::Ref<TrustedScriptURL>, Utf16String> const& new_value)
 {
-    auto& global = HTML::relevant_global_object(element.document());
-
     // NB: Unless 'script' requires Trusted Types, every step returns stringified newValue.
     if (!attribute_values_require_trusted_types(element))
         return stringified(new_value);
@@ -221,7 +218,7 @@ WebIDL::ExceptionOr<Utf16String> get_trusted_types_compliant_attribute_value(Utf
         attribute_ns.has_value() ? attribute_ns->to_utf16_string().into_raw() : 0,
         element.local_name().to_utf16_string().into_raw(),
         element.namespace_uri().has_value() ? element.namespace_uri()->to_utf16_string().into_raw() : 0,
-        JS::HostABI::object_to_abi(&global),
+        HTML::relevant_settings_object(element.document()),
         input_abi.kind,
         input_abi.cell,
         input_abi.string,

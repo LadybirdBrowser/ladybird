@@ -36,7 +36,7 @@ WebIDL::ExceptionOr<GC::Root<DOM::Document>> DOMParser::parse_from_string(JS::Re
     //    TrustedHTML, this's relevant global object, string, "DOMParser parseFromString", and "script".
     auto const compliant_string = TRY(TrustedTypes::get_trusted_type_compliant_string(
         TrustedTypes::TrustedTypeName::TrustedHTML,
-        realm.global_object(),
+        principal_realm_settings_object(realm),
         move(string),
         TrustedTypes::InjectionSink::DOMParser_parseFromString,
         TrustedTypes::Script.view()));

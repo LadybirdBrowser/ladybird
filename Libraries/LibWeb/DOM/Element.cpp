@@ -6215,7 +6215,7 @@ WebIDL::ExceptionOr<void> set_html_unsafe(DOM::Element& element, Variant<GC::Ref
     // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
     //    with this's relevant global object, html, options, and "Element setHTMLUnsafe".
     auto const [compliant_html, compliant_options] = TRY(TrustedTypes::get_trusted_type_compliant_input(
-        HTML::relevant_global_object(element),
+        HTML::relevant_settings_object(element),
         html,
         options,
         TrustedTypes::InjectionSink::Element_setHTMLUnsafe));
@@ -6233,7 +6233,7 @@ WebIDL::ExceptionOr<void> append_html_unsafe(DOM::Element& element, Variant<GC::
     // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
     //    with this's relevant global object, html, options, and "Element appendHTMLUnsafe".
     auto const [compliant_html, compliant_options] = TRY(TrustedTypes::get_trusted_type_compliant_input(
-        HTML::relevant_global_object(element),
+        HTML::relevant_settings_object(element),
         html,
         options,
         TrustedTypes::InjectionSink::Element_appendHTMLUnsafe));
@@ -6251,7 +6251,7 @@ WebIDL::ExceptionOr<void> prepend_html_unsafe(DOM::Element& element, Variant<GC:
     // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
     //    with this's relevant global object, html, options, and "Element prependHTMLUnsafe".
     auto const [compliant_html, compliant_options] = TRY(TrustedTypes::get_trusted_type_compliant_input(
-        HTML::relevant_global_object(element),
+        HTML::relevant_settings_object(element),
         html,
         options,
         TrustedTypes::InjectionSink::Element_prependHTMLUnsafe));

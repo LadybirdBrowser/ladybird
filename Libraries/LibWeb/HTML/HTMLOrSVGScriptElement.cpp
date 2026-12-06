@@ -85,7 +85,7 @@ WebIDL::ExceptionOr<void> HTMLOrSVGScriptElement::prepare_script_text()
         //          in other engines, consistently with the script text setters.
         m_script_text = TRY(TrustedTypes::get_trusted_type_compliant_string(
             TrustedTypes::TrustedTypeName::TrustedScript,
-            HTML::relevant_global_object(element.document()),
+            HTML::relevant_settings_object(element.document()),
             element.child_text_content(),
             sink,
             TrustedTypes::Script.view()));

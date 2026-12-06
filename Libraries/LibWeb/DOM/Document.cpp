@@ -11484,7 +11484,7 @@ WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_html_unsafe(JS::Realm& realm,
     // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
     //    with the current global object, html, options, and "Document parseHTMLUnsafe".
     auto const [compliant_html, compliant_options] = TRY(TrustedTypes::get_trusted_type_compliant_input(
-        HTML::current_global_object(),
+        HTML::current_settings_object(),
         html,
         options,
         TrustedTypes::InjectionSink::Document_parseHTMLUnsafe));
@@ -11548,7 +11548,7 @@ static WebIDL::ExceptionOr<Utf16String> document_write_compliant_string(DOM::Doc
     if (!is_trusted) {
         auto const new_string = TRY(TrustedTypes::get_trusted_type_compliant_string(
             TrustedTypes::TrustedTypeName::TrustedHTML,
-            HTML::relevant_global_object(document),
+            HTML::relevant_settings_object(document),
             string.to_string(),
             sink,
             TrustedTypes::Script.view()));

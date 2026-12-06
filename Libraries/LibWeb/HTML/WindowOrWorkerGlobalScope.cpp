@@ -840,7 +840,7 @@ WebIDL::ExceptionOr<i32> WindowOrWorkerGlobalScopeMixin::run_timer_initializatio
         //    global, handler, sink, and "script".
         handler = TRY(TrustedTypes::get_trusted_type_compliant_string(
             TrustedTypes::TrustedTypeName::TrustedScript,
-            relevant_global_object(*this),
+            relevant_settings_object(*this),
             move(handler).downcast<Utf16String, GC::Ref<TrustedTypes::TrustedScript>>(),
             sink,
             TrustedTypes::Script.view()));
