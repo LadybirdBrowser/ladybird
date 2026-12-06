@@ -14,8 +14,6 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
 #include <LibGC/RootVector.h>
-#include <LibJS/Runtime/Date.h>
-#include <LibJS/Runtime/Promise.h>
 #include <LibMedia/MediaSupport.h>
 #include <LibMedia/PlaybackDebugInfo.h>
 #include <LibMedia/Sinks/AudioOutputFactory.h>
