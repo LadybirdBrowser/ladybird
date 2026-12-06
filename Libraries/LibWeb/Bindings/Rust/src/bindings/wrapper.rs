@@ -148,8 +148,12 @@ unsafe fn find_or_create_wrapper(
     // SAFETY: The realm and the wrappable are live.
     let wrapper = unsafe { create_wrapper(wrapper_realm, wrappable) };
 
-    // SAFETY: Guaranteed by the caller.
-    if unsafe { dom_bindings::node_class_id_of_wrappable(wrappable) }.is_a(NodeClassId::Element) {
+    // OPTIMIZATION: Only the wrapper of a custom element takes its prototype from the element's definition, and the
+    //               element says whether it is custom without a call.
+    // SAFETY: Guaranteed by the caller. A wrappable whose class is an element's is a live element.
+    if unsafe { dom_bindings::node_class_id_of_wrappable(wrappable) }.is_a(NodeClassId::Element)
+        && unsafe { dom_bindings::element_of_wrappable_is_custom(wrappable) }
+    {
         // SAFETY: The wrappable is a live element, and the wrapper its new wrapper.
         unsafe {
             web_bindings_set_prototype_from_custom_element_definition_if_needed(

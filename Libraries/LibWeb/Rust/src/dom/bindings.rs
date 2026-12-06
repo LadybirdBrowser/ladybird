@@ -92,7 +92,9 @@ use super::node_ref::NodeRef;
 pub use super::pre_insert::PreInsertValidity;
 use super::pre_insert::pre_insert as pre_insert_nodes;
 use super::prefix::AttrPrefix;
+use super::prefix::CUSTOM_ELEMENT_STATE_CUSTOM;
 use super::prefix::DocumentPrefix;
+use super::prefix::ElementPrefix;
 use super::prefix::NodePrefix;
 use super::prefix::ShadowRootPrefix;
 use super::prefix::WrappablePrefix;
@@ -433,6 +435,18 @@ pub unsafe fn node_class_id_of_wrappable(wrappable: NonNull<c_void>) -> NodeClas
     //     for a cell that is no node. See Bindings::Wrappable::node_class_id().
     // SAFETY: Guaranteed by the caller.
     unsafe { NodeClassId::of_cell(wrappable.as_ptr().cast_const()) }
+}
+
+/// Whether the element that a wrapper wraps is custom.
+///
+/// # Safety
+///
+/// `wrappable` must be the start of a live DOM::Element.
+#[inline(always)]
+pub unsafe fn element_of_wrappable_is_custom(wrappable: NonNull<c_void>) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let element = unsafe { prefix_of::<ElementPrefix, _>(wrappable.as_ptr()) };
+    element.custom_element_state.get() == CUSTOM_ELEMENT_STATE_CUSTOM
 }
 
 /// Whether the C++ object that a wrapper wraps is a range that implements `interface`.
