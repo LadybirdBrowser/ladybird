@@ -79,9 +79,9 @@ namespace Web::HTML {
 
 // NB: The media elements are not to grow.
 #if defined(AK_OS_LINUX)
-static_assert(sizeof(HTMLMediaElement) == 656);
-static_assert(sizeof(HTMLAudioElement) == 656);
-static_assert(sizeof(HTMLSourceElement) == 192);
+static_assert(sizeof(HTMLMediaElement) == 648);
+static_assert(sizeof(HTMLAudioElement) == 648);
+static_assert(sizeof(HTMLSourceElement) == 184);
 #endif
 
 // The tasks that the element queues for its text tracks.

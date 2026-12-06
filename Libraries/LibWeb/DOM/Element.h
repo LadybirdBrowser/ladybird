@@ -1031,10 +1031,6 @@ private:
         RustFFI::ElementCore m_element_core;
     };
 
-    // NB: The declarations of a style attribute, until something asks for their CSSOM object (m_inline_style), which
-    //     takes them over. At most one of the two is set.
-    CSS::Parser::ValueParserFFI::DeclarationBlock* m_inline_declarations { nullptr };
-
     // A consumer handle mirroring StyleEngine's authoritative style-record column. C++ consumers
     // borrow the record-owned computed-values view rather than retaining one complete style per
     // element.

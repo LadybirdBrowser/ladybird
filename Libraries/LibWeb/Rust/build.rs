@@ -3172,6 +3172,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("CollectionCell", "Web::Bindings::GCAllocatedWrappable"),
         // NB: The visitor LibGC hands visit_edges(), which C++ passes as the GCVisitor of LibGC/CAPI.h.
         ("GCVisitor", "::GCVisitor"),
+        // NB: The declarations of an element's style attribute, which its data keeps, as the value parser header
+        //     declares them.
+        ("DeclarationBlock", "Web::CSS::Parser::ValueParserFFI::DeclarationBlock"),
     ] {
         dom_config.export.exclude.push(rust_name.to_string());
         dom_config
@@ -3189,7 +3192,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     //     the table above.
     dom_config.export.exclude.push("ladybird_input_type_facts".to_string());
     dom_config.after_includes.get_or_insert_with(String::new).push_str(
-        "\nnamespace Web::DOM { class AbstractRange; class DOMEventListener; class Document; class Element; class Event; class EventTarget; class IDLEventListener; class MutationObserver; class Node; class ShadowRoot; struct MoveScope; }\nnamespace Web::Bindings { class GCAllocatedWrappable; }\nnamespace Web::HTML { class CustomElementRegistry; class Window; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; }",
+        "\nnamespace Web::DOM { class AbstractRange; class DOMEventListener; class Document; class Element; class Event; class EventTarget; class IDLEventListener; class MutationObserver; class Node; class ShadowRoot; struct MoveScope; }\nnamespace Web::Bindings { class GCAllocatedWrappable; }\nnamespace Web::HTML { class CustomElementRegistry; class Window; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; }\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; }",
     );
     generate_ffi_header_strict(
         dom_config,
