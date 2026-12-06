@@ -111,7 +111,7 @@ pub use crate::runtime::object_environment::ObjectEnvironment;
 pub use crate::runtime::primitive_string::PrimitiveString;
 pub use crate::runtime::promise::{Promise, PromiseState, RejectionOperation, promise_resolve, safe_promise_resolve};
 pub use crate::runtime::promise_capability::{PromiseCapability, new_promise_capability};
-pub use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
+pub use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 pub use crate::runtime::property_descriptor::PropertyDescriptor;
 pub use crate::runtime::property_key::PropertyKey;
 pub use crate::runtime::realm::Realm;
@@ -125,15 +125,17 @@ pub use crate::runtime::shared_backing_store::{
 pub use crate::runtime::source_text_module::SourceTextModule;
 pub use crate::runtime::string_object::StringObject;
 pub use crate::runtime::typed_array::{
-    Kind as TypedArrayKind, TypedArrayBase, TypedArrayWithBufferWitness, create_typed_array,
+    Kind as TypedArrayKind, TypedArrayBase, TypedArrayWithBufferWitness, Uint8Array, create_typed_array,
     create_typed_array_on_buffer, is_typed_array_out_of_bounds, make_typed_array_with_buffer_witness_record,
     typed_array_byte_length, typed_array_length,
 };
 pub use crate::runtime::value::{number_to_ascii_utf16_string, number_to_string, same_value};
 pub use crate::script::Script;
+pub use crate::standard_output;
 pub use crate::terminal::escape_for_terminal;
 pub use crate::utf16::{
     Utf16Display, Utf16StringBuilder, Utf16View, to_well_formed, utf16_formatted, utf16_from_wtf8,
     utf16_string_external_memory_size,
 };
+pub use crate::utilities::js::{error_code_to_string, system_error_string};
 pub use libgc_api::{Trace, Visitor};

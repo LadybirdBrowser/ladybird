@@ -1178,16 +1178,18 @@ fn write_error_string(error: &io::Error) -> String {
 /// How AK formats the Error of a failed system call: "<syscall>: <strerror> (errno=<code>)".
 pub fn system_error_string(syscall: &str, error: &io::Error) -> String {
     match error.raw_os_error() {
-        Some(code) => {
-            let message = io::Error::from_raw_os_error(code).to_string();
-            let message = message
-                .strip_suffix(&format!(" (os error {code})"))
-                .unwrap_or(&message)
-                .to_string();
-            format!("{syscall}: {message} (errno={code})")
-        }
+        Some(code) => format!("{syscall}: {} (errno={code})", error_code_to_string(code)),
         None => error.to_string(),
     }
+}
+
+/// The strerror message of an error code, as AK's error_code_to_string() gives it.
+pub fn error_code_to_string(code: i32) -> String {
+    let message = io::Error::from_raw_os_error(code).to_string();
+    message
+        .strip_suffix(&format!(" (os error {code})"))
+        .unwrap_or(&message)
+        .to_string()
 }
 
 /// Opens a file and reads it to its end, failing with what Core::File reports for the call that failed: the open, or
