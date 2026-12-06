@@ -47,6 +47,7 @@
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/EventNames.h>
+#include <LibWeb/HTML/Focus.h>
 #include <LibWeb/HTML/HTMLDataListElement.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
@@ -906,6 +907,9 @@ void HTMLInputElement::commit_pending_changes()
     case TypeAttributeState::URL:
     case TypeAttributeState::Checkbox:
     case TypeAttributeState::RadioButton:
+    case TypeAttributeState::Range:
+    case TypeAttributeState::Color:
+    case TypeAttributeState::FileUpload:
         if (!has_uncommitted_changes())
             return;
         break;
@@ -1644,6 +1648,40 @@ bool HTMLInputElement::handle_range_key(UIEvents::KeyCode key, u32 modifiers)
 
     if (value() != value_before_key)
         slider_value_did_change(CommitChange::Yes);
+    return true;
+}
+
+bool HTMLInputElement::handle_radio_button_key(UIEvents::KeyCode key, u32 modifiers)
+{
+    if (type_state() != TypeAttributeState::RadioButton)
+        return false;
+    if (modifiers & (UIEvents::Mod_Alt | UIEvents::Mod_Ctrl | UIEvents::Mod_Super))
+        return false;
+
+    bool forward;
+    switch (key) {
+    case UIEvents::KeyCode::Key_Down:
+        forward = true;
+        break;
+    case UIEvents::KeyCode::Key_Up:
+        forward = false;
+        break;
+    case UIEvents::KeyCode::Key_Right:
+    case UIEvents::KeyCode::Key_Left:
+        forward = (key == UIEvents::KeyCode::Key_Right) == (directionality() == Directionality::Ltr);
+        break;
+    default:
+        return false;
+    }
+
+    auto* neighbor = const_cast<DOM::Node*>(DOM::RustFFI::rust_html_radio_button_group_neighbor(this, forward));
+    if (!neighbor)
+        return false;
+    GC::Ref<HTMLInputElement> neighbor_input = as<HTMLInputElement>(*neighbor);
+    run_focusing_steps(neighbor_input, nullptr, FocusTrigger::Key);
+    // NB: A focus event listener can have changed the input's type, and then the click mustn't activate it.
+    if (neighbor_input->type_state() == TypeAttributeState::RadioButton)
+        HTMLElement::fire_a_synthetic_pointer_event(EventNames::click, neighbor_input, NotTrusted::No, modifiers);
     return true;
 }
 
@@ -2575,11 +2613,35 @@ void HTMLInputElement::form_owner_changed()
 
 EventResult HTMLInputElement::handle_return_key(Utf16FlyString const&)
 {
-    if (auto* form = this->form())
+    // NB: Without a default button, only a field that blocks implicit submission submits its form on Enter.
+    auto* form = this->form();
+    if (form && (form_default_button(*form) || blocks_implicit_submission()))
         implicitly_submit_form(*form);
-    else
+    else if (has_uncommitted_changes())
         commit_pending_changes();
     return EventResult::Handled;
+}
+
+// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#field-that-blocks-implicit-submission
+bool HTMLInputElement::blocks_implicit_submission() const
+{
+    switch (type_state()) {
+    case TypeAttributeState::Text:
+    case TypeAttributeState::Search:
+    case TypeAttributeState::Telephone:
+    case TypeAttributeState::URL:
+    case TypeAttributeState::Email:
+    case TypeAttributeState::Password:
+    case TypeAttributeState::Date:
+    case TypeAttributeState::Month:
+    case TypeAttributeState::Week:
+    case TypeAttributeState::Time:
+    case TypeAttributeState::LocalDateAndTime:
+    case TypeAttributeState::Number:
+        return true;
+    default:
+        return false;
+    }
 }
 
 // NB: libweb_rust runs the legacy activation behaviors, see Rust/src/html/radio_button_group.rs.

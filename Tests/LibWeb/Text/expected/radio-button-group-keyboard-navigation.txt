@@ -1,0 +1,25 @@
+Tab: focus=b
+Tab: focus=after
+Tab: focus=r1
+Tab: focus=n2
+Tab: focus=solo1
+Tab: focus=solo2
+Shift+Tab: focus=solo1
+Tab from unchecked a: focus=b
+Right from b: focus=c events=click:c,input:c,change:c
+Down from c: focus=a events=click:a,input:a,change:a
+Up from a: focus=c events=click:c,input:c,change:c
+Left from c: focus=b events=click:b,input:b,change:b
+Right from r1 in RTL: focus=r3 events=click:r3,input:r3,change:r3
+Left from r3 in RTL: focus=r1 events=click:r1,input:r1,change:r1
+submitted with-button
+submitted with-button
+Tab past tabindex=-1 radios: focus=t1b
+Tab past tabindex=-1 radios: focus=t-mid
+Tab past tabindex=-1 radios: focus=t2b
+Tab past tabindex=-1 radios: focus=t-end
+Enter on a range input in a form without a submit button: done
+Right to a radio whose focus listener makes it a submit button: focus=s2
+click on m2: shiftKey=true
+Enter on a color input in a form without a submit button: done
+Enter on a button input in a form without a submit button: done

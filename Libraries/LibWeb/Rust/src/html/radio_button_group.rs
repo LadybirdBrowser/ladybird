@@ -31,6 +31,7 @@ use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
+use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::strings::FlyStringField;
 use crate::dom::strings::units_equal;
 use crate::html::form::name_attribute;
@@ -165,6 +166,39 @@ fn for_each_input_in_inclusive_subtree(root: NodeRef, mut callback: impl FnMut(N
             }
             None
         });
+    }
+}
+
+/// Appends `input`, an input element, and the other members of its radio button group to `members`, in tree order.
+pub(crate) fn push_radio_button_group_members(
+    main_thread: &MainThread<'_>,
+    input: NodeRef,
+    members: &mut RootedNodes<'_>,
+) {
+    for_each_input_in_inclusive_subtree(input.root(), |element| {
+        if element == input || is_in_same_radio_button_group(main_thread, input, element) {
+            members.push(element);
+        }
+        true
+    });
+}
+
+/// Appends the members of the radio button group of `input`, an input element, to `members`, in no particular order.
+/// The group a radio button is registered with lists them, so only an unregistered one walks its tree for them.
+pub(crate) fn push_radio_button_group_members_in_any_order(
+    main_thread: &MainThread<'_>,
+    input: NodeRef,
+    members: &mut RootedNodes<'_>,
+) {
+    let Some(scope) = registered_scope(input) else {
+        return push_radio_button_group_members(main_thread, input, members);
+    };
+    let groups = groups_of(scope).borrow();
+    let group = groups
+        .get(&membership(input).name.raw_identity())
+        .expect("a registered radio button is in its group");
+    for &member in &group.members {
+        members.push(node(member));
     }
 }
 
@@ -423,7 +457,7 @@ pub(crate) fn set_checkedness(main_thread: &mut MainThread<'_>, input: NodeRef, 
 
 /// The element in the radio button group of `input` whose checkedness is true, if any, as the legacy-pre-activation
 /// behavior of input elements gets a reference to it.
-fn checked_element_in_group(main_thread: &MainThread<'_>, input: NodeRef) -> Option<NodeRef> {
+pub(crate) fn checked_element_in_group(main_thread: &MainThread<'_>, input: NodeRef) -> Option<NodeRef> {
     if let Some(scope) = registered_scope(input) {
         let groups = groups_of(scope).borrow();
         let group = groups
