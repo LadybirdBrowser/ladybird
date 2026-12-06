@@ -22,7 +22,7 @@ unsafe extern "C" {
     pub(crate) fn web_bindings_ensure_web_iterator_prototype(realm: *mut c_void, interface_name: u16) -> *mut c_void;
 
     /// The wrapper world of the realm, a cell that the realm keeps alive, and whether it is the main world of its
-    /// agent.
+    /// agent, or null while the realm has no host defined data yet.
     pub(crate) fn web_bindings_wrapper_world(realm: *mut c_void, is_main_world: *mut bool) -> *mut c_void;
 
     /// The wrapper that the world of the realm, which is not a main world, holds for the cell of an object of an
@@ -68,10 +68,6 @@ unsafe extern "C" {
 
     /// The cell of the C++ object that the wrapper wraps.
     pub(crate) fn web_bindings_cell_of_wrapper(wrapper: *mut c_void) -> *mut c_void;
-
-    /// The wrapper of the Bindings::GCAllocatedWrappable in the wrapper world of the realm, as Web::Bindings::wrap()
-    /// finds or creates it.
-    pub(crate) fn web_bindings_wrap_wrappable(realm: *mut c_void, wrappable: *mut c_void) -> *mut c_void;
 
     /// The wrapper in the wrapper world of the realm of the new Bindings::GCAllocatedWrappable of a constructor whose
     /// steps are Rust, with the prototype as its [[Prototype]], as the C++ bindings of a constructor create it. The

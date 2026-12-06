@@ -125,17 +125,23 @@ pub(crate) fn realm_data(vm: &Vm, realm: Gc<Realm>) -> Gc<EmbedderCell<RealmData
 
 /// The wrapper world of the realm, which LibWeb is asked for once per realm.
 pub(crate) fn wrapper_world_of(vm: &Vm, realm: Gc<Realm>) -> WrapperWorld {
+    // NB: LibWeb sets the host defined data of a realm up before any binding runs in it.
+    wrapper_world_if_set_up(vm, realm).expect("a realm of LibWeb has a wrapper world")
+}
+
+/// The wrapper world of the realm, or none while LibWeb has yet to set the host defined data of the realm up.
+pub(crate) fn wrapper_world_if_set_up(vm: &Vm, realm: Gc<Realm>) -> Option<WrapperWorld> {
     let data = realm_data(vm, realm);
     if let Some(wrapper_world) = data.wrapper_world.get() {
-        return wrapper_world;
+        return Some(wrapper_world);
     }
     let mut is_main_world = false;
-    // SAFETY: The realm is live, and LibWeb set its host defined data up before any binding runs in it.
+    // SAFETY: The realm is live.
     let world = unsafe { web_bindings_wrapper_world(realm.as_ptr().cast(), &raw mut is_main_world) };
     let wrapper_world = WrapperWorld {
-        world: NonNull::new(world).expect("a realm of LibWeb has a wrapper world"),
+        world: NonNull::new(world)?,
         is_main_world,
     };
     data.wrapper_world.set(Some(wrapper_world));
-    wrapper_world
+    Some(wrapper_world)
 }

@@ -61,7 +61,6 @@ decltype(auto) invoke_first_available_static(FirstCall&& first_call, SecondCall&
 // Wrapper identity is keyed by the caller's WrapperWorld.
 WEB_API GC::Ref<JS::HostObject> create_global_object_wrapper(JS::Realm& wrapper_realm, GC::Ref<Wrappable>);
 WEB_API GC::Ref<JS::HostObject> create_wrapper_for_wrappable(JS::Realm& wrapper_realm, GC::Ref<Wrappable>);
-WEB_API JS::Realm& wrapper_realm_for_wrappable(WrapperWorld const& wrapper_world, JS::Realm& preferred_realm, GC::Ref<Wrappable>);
 WEB_API GC::Ref<JS::HostObject> wrap(WrapperWorld& wrapper_world, JS::Realm& preferred_realm, GC::Ref<Wrappable>);
 WEB_API JS::ThrowCompletionOr<void> set_prototype_of_cached_main_world_wrapper(Wrappable&, JS::Object&);
 WEB_API void preserve_wrapper(Wrappable&, JS::HostObject&);
@@ -158,6 +157,10 @@ public:
 
     [[nodiscard]] virtual GC::Ptr<Wrappable> relevant_global_impl() const { return nullptr; }
 
+    // A new wrapper of this object in the realm, which the Rust bindings ask for as they wrap the object
+    // (Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs).
+    virtual GC::Ref<JS::HostObject> create_wrapper(JS::Realm& wrapper_realm);
+
     static constexpr size_t main_world_wrapper_offset() { return offsetof(Wrappable, m_main_world_wrapper); }
 
     // The class of the node this is, or DOM::NodeClassId::NotANode if it is no node. See DOM/NodeClassId.h. It is the
@@ -171,14 +174,12 @@ protected:
     [[nodiscard]] GC::Ptr<JS::HostObject> cached_main_world_wrapper() const;
     [[nodiscard]] GC::Ptr<JS::HostObject> cached_main_world_wrapper(WrapperWorld const&) const;
 
-    virtual GC::Ref<JS::HostObject> create_wrapper(JS::Realm& wrapper_realm);
     virtual void visit_edges(GC::Cell::Visitor&) override;
 
 private:
     friend class GCAllocatedWrappable;
     friend class WrapperWorld;
     friend WEB_API GC::Ref<JS::HostObject> create_global_object_wrapper(JS::Realm& wrapper_realm, GC::Ref<Wrappable>);
-    friend WEB_API JS::Realm& wrapper_realm_for_wrappable(WrapperWorld const&, JS::Realm&, GC::Ref<Wrappable>);
     friend WEB_API GC::Ref<JS::HostObject> wrap(WrapperWorld& wrapper_world, JS::Realm& preferred_realm, GC::Ref<Wrappable>);
     friend WEB_API JS::ThrowCompletionOr<void> set_prototype_of_cached_main_world_wrapper(Wrappable&, JS::Object&);
     friend WEB_API void preserve_wrapper(Wrappable&, JS::HostObject&);
