@@ -12,8 +12,6 @@
 #include <AK/String.h>
 #include <AK/Utf16String.h>
 #include <AK/kmalloc.h>
-#include <LibJS/Console.h>
-#include <LibJS/Forward.h>
 #include <LibURL/Forward.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -59,9 +57,6 @@ WEB_API void document_is_ready_for_scripts(DOM::Document&);
 
 // https://w3c.github.io/webdriver-bidi/#event-script-realmDestroyed
 void unloading_document_cleanup_steps(DOM::Document&);
-
-// https://w3c.github.io/webdriver-bidi/#event-log-entryAdded
-WEB_API void console_steps(HTML::EnvironmentSettingsObject&, JS::Console::LogLevel, JS::ConsoleClient::PrinterArguments const&);
 
 // NB: A realm whose console has no client of its own gets one that only runs the console steps.
 void ensure_console_steps_run_for(DOM::Document&);
