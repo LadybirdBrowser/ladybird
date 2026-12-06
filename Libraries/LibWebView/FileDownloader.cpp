@@ -1465,7 +1465,7 @@ bool FileDownloader::restore_persisted_download(DownloadRecord& record)
     LexicalPath temporary_destination { record.temporary_destination };
 
     auto size = FileSystem::size_from_stat(temporary_destination.string());
-    if (size.is_error() || static_cast<u64>(size.value()) < highest_next_offset)
+    if (size.is_error() || size.value() < highest_next_offset)
         return false;
 
     m_downloads.append(Download {
