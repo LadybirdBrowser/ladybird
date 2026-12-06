@@ -1,0 +1,10 @@
+Ladybird now paints a text fragment’s underlines and overlines before
+its glyphs, and its line-through after them. Run headless, Chrome 158
+renders the test and its reference identically: a thick underline and
+overline sit behind the text, and a thick line-through sits over it.
+Blink paints decorations through TextDecorationPainter’s
+PaintExceptLineThrough() before the text and PaintOnlyLineThrough()
+after it. WebKit’s TextBoxPainter has paintBackgroundDecorations()
+before the text and paintForegroundDecorations(), for line-through,
+after it, and Gecko’s nsTextFrame::DrawTextRunAndDecorations() paints
+the underlines and overlines, then the text run, then line-through.
