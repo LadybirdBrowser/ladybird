@@ -1,5 +1,5 @@
 // https://w3c.github.io/ServiceWorker/#serviceworker-interface
-[SecureContext, Exposed=(Window,Worker), Experimental, ImplementedIn=Rust]
+[SecureContext, Exposed=(Window,Worker), ImplementedIn=Rust]
 interface ServiceWorker : EventTarget {
     readonly attribute USVString scriptURL;
     readonly attribute ServiceWorkerState state;

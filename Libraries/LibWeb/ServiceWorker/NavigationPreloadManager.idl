@@ -1,5 +1,5 @@
 // https://w3c.github.io/ServiceWorker/#navigationpreloadmanager
-[SecureContext, Exposed=(Window,Worker), Experimental, ImplementedIn=Rust]
+[SecureContext, Exposed=(Window,Worker), ImplementedIn=Rust]
 interface NavigationPreloadManager {
     Promise<undefined> enable();
     Promise<undefined> disable();
