@@ -1756,12 +1756,16 @@ public:
                 parents.take_last();
                 break;
             case RustFfiHtmlFragmentOperationKind::AppendText: {
-                auto is_ascii = operation.is_ascii ? IsKnownToBeASCII::Yes : IsKnownToBeASCII::No;
-                auto data = with_code_units(operation.start, operation.length, [&](auto code_units) -> Utf16String {
-                    if (is_newline_then_spaces(code_units))
-                        return newline_then_spaces_string(whitespace_strings, code_units.size());
-                    return recent_long_strings.find_or_make(code_units, [&] { return utf16_string_from_span(code_units, is_ascii); });
-                });
+                auto data = [&]() -> Utf16String {
+                    // NB: The scanner marks a run of a newline followed by spaces, so the text is not compared with one
+                    //     here.
+                    if (operation.is_newline_then_spaces && operation.length > 1 && operation.length < newline_then_spaces_table_size)
+                        return newline_then_spaces_string(whitespace_strings, operation.length);
+                    auto is_ascii = operation.is_ascii ? IsKnownToBeASCII::Yes : IsKnownToBeASCII::No;
+                    return with_code_units(operation.start, operation.length, [&](auto code_units) {
+                        return recent_long_strings.find_or_make(code_units, [&] { return utf16_string_from_span(code_units, is_ascii); });
+                    });
+                }();
                 append(DOM::Text::create(document, move(data)));
                 break;
             }
