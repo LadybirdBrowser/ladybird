@@ -478,9 +478,8 @@ JS::Object& FontFaceState::task_global_object() const
 GC::Ref<WebIDL::Promise> FontFaceState::loaded() const
 {
     if (!m_font_status_promise) {
-        auto& realm = m_environment->realm();
-        HTML::TemporaryExecutionContext context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
-        m_font_status_promise = WebIDL::create_promise(realm);
+        HTML::TemporaryExecutionContext context { *m_environment, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+        m_font_status_promise = WebIDL::create_promise_for(*m_environment);
         if (m_status == FontFaceLoadStatus::Loaded)
             resolve_font_face_promise(*m_font_status_promise, const_cast<FontFaceState&>(*this));
         else if (m_status == FontFaceLoadStatus::Error) {

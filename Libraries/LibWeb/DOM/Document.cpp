@@ -9916,15 +9916,15 @@ bool Document::picture_in_picture_enabled() const
 //         text mutates the DOM from its parallel steps.
 GC::Ref<WebIDL::Promise> Document::exit_picture_in_picture()
 {
-    auto& realm = HTML::relevant_realm(*this);
+    auto& settings_object = relevant_settings_object();
 
     // 1. If this's Picture-in-Picture element is null or this is not fully active, return a promise rejected with
     //    InvalidStateError DOMException.
     if (!m_picture_in_picture_element || !is_fully_active())
-        return WebIDL::create_rejected_promise(realm, WebIDL::InvalidStateError::create("There is no Picture-in-Picture element to exit"_utf16));
+        return WebIDL::create_rejected_promise_for(settings_object, WebIDL::InvalidStateError::create("There is no Picture-in-Picture element to exit"_utf16));
 
     // 2. Let p be a new promise created in this's relevant realm.
-    auto promise = WebIDL::create_promise(realm);
+    auto promise = WebIDL::create_promise_for(settings_object);
 
     // 3. Return p, and enqueue the following steps to this's picture-in-picture parallel queue:
     page().picture_in_picture_controller().enqueue_exit(*this, promise);

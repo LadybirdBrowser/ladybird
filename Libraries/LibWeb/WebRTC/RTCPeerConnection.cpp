@@ -132,6 +132,11 @@ JS::Realm& RTCPeerConnection::relevant_realm() const
     return HTML::relevant_realm(HTML::relevant_window_or_worker_global_scope(*m_global_object));
 }
 
+HTML::EnvironmentSettingsObject& RTCPeerConnection::relevant_settings_object() const
+{
+    return HTML::relevant_settings_object(HTML::relevant_window_or_worker_global_scope(*m_global_object));
+}
+
 JS::Object& RTCPeerConnection::relevant_global_object() const
 {
     return HTML::relevant_global_object(HTML::relevant_window_or_worker_global_scope(*m_global_object));
@@ -161,10 +166,10 @@ void RTCPeerConnection::visit_edges(JS::Cell::Visitor& visitor)
 GC::Ref<WebIDL::Promise> RTCPeerConnection::chain_operation(GC::Ref<WebIDL::ReactionSteps> operation)
 {
     if (m_is_closed)
-        return WebIDL::create_rejected_promise(relevant_realm(), WebIDL::InvalidStateError::create("RTCPeerConnection is closed"_utf16));
+        return WebIDL::create_rejected_promise_for(relevant_settings_object(), WebIDL::InvalidStateError::create("RTCPeerConnection is closed"_utf16));
     auto previous = m_last_operation;
     if (!previous)
-        previous = WebIDL::create_resolved_promise(relevant_realm());
+        previous = WebIDL::create_resolved_promise_for(relevant_settings_object());
     m_last_operation = WebIDL::react_to_promise(*previous, operation, operation);
     return *m_last_operation;
 }
@@ -173,9 +178,9 @@ void RTCPeerConnection::on_helper_died()
 {
     HTML::TemporaryExecutionContext context(relevant_realm());
     for (auto& [_, promise] : m_pending_void_requests)
-        WebIDL::reject_promise(relevant_realm(), *promise, WebIDL::OperationError::create("WebRTC helper disconnected"_utf16));
+        WebIDL::reject_promise(relevant_settings_object(), *promise, WebIDL::OperationError::create("WebRTC helper disconnected"_utf16));
     for (auto& [_, promise] : m_pending_description_requests)
-        WebIDL::reject_promise(relevant_realm(), *promise, WebIDL::OperationError::create("WebRTC helper disconnected"_utf16));
+        WebIDL::reject_promise(relevant_settings_object(), *promise, WebIDL::OperationError::create("WebRTC helper disconnected"_utf16));
     m_pending_void_requests.clear();
     m_pending_description_requests.clear();
     m_pending_description_payloads.clear();
@@ -273,7 +278,7 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::create_offer_impl(RTCOfferOptions co
     // 2. If connection.[[IsClosed]] is true, return a promise rejected with a newly created InvalidStateError.
     if (m_is_closed) {
         auto promise = WebIDL::create_promise(realm);
-        WebIDL::reject_promise(realm, promise, WebIDL::InvalidStateError::create("RTCPeerConnection is closed"_utf16));
+        WebIDL::reject_promise(relevant_settings_object(), promise, WebIDL::InvalidStateError::create("RTCPeerConnection is closed"_utf16));
         return promise;
     }
     // FIXME: 3. Return the result of chaining the result of creating an offer with connection to connection's operations chain.
@@ -288,7 +293,7 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::create_an_offer()
     // 1. If connection.[[SignalingState]] is neither "stable" nor "have-local-offer", return a promise rejected with a newly created InvalidStateError.
     if (m_signaling_state != Bindings::RTCSignalingState::Stable && m_signaling_state != Bindings::RTCSignalingState::HaveLocalOffer) {
         auto rejected = WebIDL::create_promise(realm);
-        WebIDL::reject_promise(realm, rejected, WebIDL::InvalidStateError::create("RTCPeerConnection is not in a state to create an offer"_utf16));
+        WebIDL::reject_promise(relevant_settings_object(), rejected, WebIDL::InvalidStateError::create("RTCPeerConnection is not in a state to create an offer"_utf16));
         return rejected;
     }
     // 2. Let p be a new promise.
@@ -320,7 +325,7 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::create_answer_impl(RTCAnswerOptions 
     // 2. If connection.[[IsClosed]] is true, return a promise rejected with a newly created InvalidStateError.
     if (m_is_closed) {
         auto rejected = WebIDL::create_promise(realm);
-        WebIDL::reject_promise(realm, rejected, WebIDL::InvalidStateError::create("RTCPeerConnection is closed"_utf16));
+        WebIDL::reject_promise(relevant_settings_object(), rejected, WebIDL::InvalidStateError::create("RTCPeerConnection is closed"_utf16));
         return rejected;
     }
     // FIXME: 3. Return the result of chaining the result of creating an answer with connection to connection's operations chain.
@@ -334,7 +339,7 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::create_an_answer()
     // 1. If connection.[[SignalingState]] is neither "have-remote-offer" nor "have-local-pranswer", return a promise rejected with a newly created InvalidStateError.
     if (m_signaling_state != Bindings::RTCSignalingState::HaveRemoteOffer && m_signaling_state != Bindings::RTCSignalingState::HaveLocalPranswer) {
         auto rejected = WebIDL::create_promise(realm);
-        WebIDL::reject_promise(realm, rejected, WebIDL::InvalidStateError::create("RTCPeerConnection is not in a state to create an answer"_utf16));
+        WebIDL::reject_promise(relevant_settings_object(), rejected, WebIDL::InvalidStateError::create("RTCPeerConnection is not in a state to create an answer"_utf16));
         return rejected;
     }
     // 2. Let p be a new promise.
@@ -362,7 +367,7 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::set_local_description(RTCLocalSessio
 GC::Ref<WebIDL::Promise> RTCPeerConnection::set_local_description_impl(RTCLocalSessionDescriptionInit const& description)
 {
     if (m_is_closed)
-        return WebIDL::create_rejected_promise(relevant_realm(), WebIDL::InvalidStateError::create("RTCPeerConnection is closed"_utf16));
+        return WebIDL::create_rejected_promise_for(relevant_settings_object(), WebIDL::InvalidStateError::create("RTCPeerConnection is closed"_utf16));
     // 1. Let description be the method's first argument.
     // 2. Let connection be the RTCPeerConnection object on which the method was invoked.
     // 3. Let sdp be description.sdp.
@@ -477,7 +482,7 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::set_remote_description(RTCSessionDes
 GC::Ref<WebIDL::Promise> RTCPeerConnection::set_remote_description_impl(RTCSessionDescriptionInit const& description)
 {
     if (m_is_closed)
-        return WebIDL::create_rejected_promise(relevant_realm(), WebIDL::InvalidStateError::create("RTCPeerConnection is closed"_utf16));
+        return WebIDL::create_rejected_promise_for(relevant_settings_object(), WebIDL::InvalidStateError::create("RTCPeerConnection is closed"_utf16));
     // 1. Let description be the method's first argument.
     // 2. Let connection be the RTCPeerConnection object on which the method was invoked.
     // FIXME: 3. Return the result of chaining the following steps to connection's operations chain:
@@ -548,7 +553,7 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::add_ice_candidate(RTCIceCandidateIni
 GC::Ref<WebIDL::Promise> RTCPeerConnection::add_ice_candidate_impl(RTCIceCandidateInit const& candidate)
 {
     if (m_is_closed)
-        return WebIDL::create_rejected_promise(relevant_realm(), WebIDL::InvalidStateError::create("RTCPeerConnection is closed"_utf16));
+        return WebIDL::create_rejected_promise_for(relevant_settings_object(), WebIDL::InvalidStateError::create("RTCPeerConnection is closed"_utf16));
     auto& realm = relevant_realm();
     // 1. Let candidate be the method's argument.
     // 2. Let connection be the RTCPeerConnection object on which the method was invoked.
@@ -561,7 +566,7 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::add_ice_candidate_impl(RTCIceCandida
     // FIXME: 4. Return the result of chaining the following steps to connection's operations chain:
     auto p = WebIDL::create_promise(realm);
     if (!remote_description()) {
-        WebIDL::reject_promise(realm, p, WebIDL::InvalidStateError::create("Remote description is not set"_utf16));
+        WebIDL::reject_promise(relevant_settings_object(), p, WebIDL::InvalidStateError::create("Remote description is not set"_utf16));
         return p;
     }
     // FIXME: 4.2. If candidate.sdpMid is not null, run the following steps:
@@ -872,7 +877,7 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::get_stats(GC::Ptr<MediaCapture::Medi
     if (selector) {
         // The backend currently returns connection-wide reports. Do not silently
         // return unrelated statistics when a caller requests a particular track.
-        WebIDL::reject_promise(relevant_realm(), promise, WebIDL::NotSupportedError::create("Track-scoped RTC statistics are not supported"_utf16));
+        WebIDL::reject_promise(relevant_settings_object(), promise, WebIDL::NotSupportedError::create("Track-scoped RTC statistics are not supported"_utf16));
         return promise;
     }
     auto* client = WebRTCAgent::the().existing_client();
@@ -895,12 +900,12 @@ void RTCPeerConnection::on_stats_received(u64 request_id, String reports, String
     auto& realm = relevant_realm();
     HTML::TemporaryExecutionContext context(realm);
     if (!error.is_empty()) {
-        WebIDL::reject_promise(realm, **pending, WebIDL::OperationError::create(Utf16String::from_utf8(error)));
+        WebIDL::reject_promise(relevant_settings_object(), **pending, WebIDL::OperationError::create(Utf16String::from_utf8(error)));
         return;
     }
     auto* report = web_rust_rtc_stats_report_create(&realm, reports.bytes());
     if (!report) {
-        WebIDL::reject_promise(realm, **pending, WebIDL::OperationError::create("Invalid RTC statistics report"_utf16));
+        WebIDL::reject_promise(relevant_settings_object(), **pending, WebIDL::OperationError::create("Invalid RTC statistics report"_utf16));
         return;
     }
     WebIDL::resolve_promise(**pending, report);
@@ -2210,7 +2215,7 @@ void RTCPeerConnection::on_create_offer_result_received(u64 request_id, bool ok,
     auto& promise_ref = **promise;
     HTML::TemporaryExecutionContext context(realm);
     if (!ok) {
-        WebIDL::reject_promise(realm, promise_ref, WebIDL::OperationError::create(Utf16String::from_utf8(error_message)));
+        WebIDL::reject_promise(relevant_settings_object(), promise_ref, WebIDL::OperationError::create(Utf16String::from_utf8(error_message)));
         return;
     }
     m_last_created_offer = Utf16String::from_utf8(sdp);
@@ -2229,7 +2234,7 @@ void RTCPeerConnection::on_create_answer_result_received(u64 request_id, bool ok
     auto& promise_ref = **promise;
     HTML::TemporaryExecutionContext context(realm);
     if (!ok) {
-        WebIDL::reject_promise(realm, promise_ref, WebIDL::OperationError::create(Utf16String::from_utf8(error_message)));
+        WebIDL::reject_promise(relevant_settings_object(), promise_ref, WebIDL::OperationError::create(Utf16String::from_utf8(error_message)));
         return;
     }
     m_last_created_answer = Utf16String::from_utf8(sdp);
@@ -2299,7 +2304,7 @@ void RTCPeerConnection::settle_local_description(u64 request_id, bool ok, String
     auto& promise_ref = **promise;
     HTML::TemporaryExecutionContext context(realm);
     if (!ok) {
-        WebIDL::reject_promise(realm, promise_ref, WebIDL::OperationError::create(Utf16String::from_utf8(error_message)));
+        WebIDL::reject_promise(relevant_settings_object(), promise_ref, WebIDL::OperationError::create(Utf16String::from_utf8(error_message)));
         return;
     }
     if (payload.has_value() && payload->is_local) {
@@ -2337,7 +2342,7 @@ void RTCPeerConnection::on_set_remote_description_result_received(u64 request_id
     auto& promise_ref = **promise;
     HTML::TemporaryExecutionContext context(realm);
     if (!ok) {
-        WebIDL::reject_promise(realm, promise_ref, WebIDL::OperationError::create(Utf16String::from_utf8(error_message)));
+        WebIDL::reject_promise(relevant_settings_object(), promise_ref, WebIDL::OperationError::create(Utf16String::from_utf8(error_message)));
         return;
     }
     if (payload.has_value() && !payload->is_local) {
@@ -2372,7 +2377,7 @@ void RTCPeerConnection::on_add_ice_candidate_result_received(u64 request_id, boo
     auto& promise_ref = **promise;
     HTML::TemporaryExecutionContext context(realm);
     if (!ok)
-        WebIDL::reject_promise(realm, promise_ref, WebIDL::OperationError::create(Utf16String::from_utf8(error_message)));
+        WebIDL::reject_promise(relevant_settings_object(), promise_ref, WebIDL::OperationError::create(Utf16String::from_utf8(error_message)));
     else
         WebIDL::resolve_promise(promise_ref);
 }

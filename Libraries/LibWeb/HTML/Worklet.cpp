@@ -46,12 +46,12 @@ GC::Ref<WebIDL::Promise> Worklet::add_module(Utf16String const& module_url, Bind
 
     // 3. If moduleURLRecord is failure, then return a promise rejected with a "SyntaxError" DOMException.
     if (!module_url_record.has_value()) {
-        return WebIDL::create_rejected_promise_from_exception(realm,
+        return WebIDL::create_rejected_promise_from_exception(outside_settings,
             WebIDL::SyntaxError::create(Utf16String::formatted("addModule: '{}' is not a valid URL", module_url)));
     }
 
     // 4. Let promise be a new promise.
-    auto promise = WebIDL::create_promise(realm);
+    auto promise = WebIDL::create_promise_for(outside_settings);
 
     // 5. Run the following steps in parallel:
     //    1. If this's global scopes is empty, then:

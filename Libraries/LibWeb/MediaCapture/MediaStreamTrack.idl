@@ -19,5 +19,5 @@ interface MediaStreamTrack : EventTarget {
     [ImplementedAs=get_capabilities] MediaTrackCapabilities getCapabilities();
     MediaTrackConstraints getConstraints();
     MediaTrackSettings getSettings();
-    Promise<undefined> applyConstraints(optional MediaTrackConstraints constraints = {});
+    [CreatesPromise] Promise<undefined> applyConstraints(optional MediaTrackConstraints constraints = {});
 };

@@ -63,14 +63,12 @@ GC_DEFINE_ALLOCATOR(MediaDevices);
 
 static void resolve_media_stream_promise(WebIDL::Promise& promise, GC::Ref<MediaStream> stream)
 {
-    auto& realm = HTML::relevant_realm(*promise.promise());
-    WebIDL::resolve_promise(realm, promise, stream);
+    WebIDL::resolve_promise(promise, stream);
 }
 
 static void resolve_media_device_info_list_promise(WebIDL::Promise& promise, GC::RootVector<GC::Ref<MediaDeviceInfo>> const& result_list)
 {
-    auto& realm = HTML::relevant_realm(*promise.promise());
-    WebIDL::resolve_promise<MediaDeviceInfo>(realm, promise, result_list.span());
+    WebIDL::resolve_promise<MediaDeviceInfo>(promise, result_list.span());
 }
 
 GC::Ref<MediaDevices> MediaDevices::create(HTML::Window& window)

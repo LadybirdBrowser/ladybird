@@ -361,10 +361,10 @@ MediaTrackSettings const& MediaStreamTrack::get_settings() const
 }
 
 // https://w3c.github.io/mediacapture-main/#dom-mediastreamtrack-applyconstraints
-GC::Ref<WebIDL::Promise> MediaStreamTrack::apply_constraints(JS::Object const& relevant_global_object, Optional<MediaTrackConstraints> constraints)
+void MediaStreamTrack::apply_constraints(Optional<MediaTrackConstraints> constraints, GC::Ref<WebIDL::Promise> promise)
 {
     apply_constraints_impl(move(constraints));
-    return WebIDL::create_resolved_promise(HTML::relevant_realm(relevant_global_object));
+    WebIDL::resolve_promise(promise);
 }
 
 // https://w3c.github.io/mediacapture-main/#dom-mediastreamtrack-applyconstraints

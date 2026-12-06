@@ -122,18 +122,18 @@ GC::Ref<WebIDL::Promise> RTCRtpSender::replace_track(GC::Ptr<MediaCapture::Media
     auto& realm = relevant_realm();
     auto promise = WebIDL::create_promise(realm);
     if (m_connection->is_closed()) {
-        WebIDL::reject_promise(realm, promise, WebIDL::InvalidStateError::create("RTCPeerConnection is closed"_utf16));
+        WebIDL::reject_promise(m_connection->relevant_settings_object(), promise, WebIDL::InvalidStateError::create("RTCPeerConnection is closed"_utf16));
         return promise;
     }
     for (auto const& transceiver : m_connection->get_transceivers()) {
         if (transceiver->sender().ptr() != this)
             continue;
         if (transceiver->is_stopping() || transceiver->is_stopped()) {
-            WebIDL::reject_promise(realm, promise, WebIDL::InvalidStateError::create("Transceiver is stopped"_utf16));
+            WebIDL::reject_promise(m_connection->relevant_settings_object(), promise, WebIDL::InvalidStateError::create("Transceiver is stopped"_utf16));
             return promise;
         }
         if (with_track && with_track->track_kind() != transceiver->receiver()->track()->track_kind()) {
-            WebIDL::reject_promise_with_exception(realm, promise, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Replacement track has a different kind"_utf16 });
+            WebIDL::reject_promise_with_exception(m_connection->relevant_settings_object(), promise, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "Replacement track has a different kind"_utf16 });
             return promise;
         }
     }

@@ -28,16 +28,16 @@ using ReactionSteps = GC::Function<WebIDL::ExceptionOr<JS::Value>(JS::Value)>;
 // https://webidl.spec.whatwg.org/#es-promise
 using Promise = JS::PromiseCapability;
 
+// NB: The generated bindings create the promises of operations in the realm that they run the operation in.
 WEB_API GC::Ref<Promise> create_promise(JS::Realm&);
 WEB_API GC::Ref<Promise> create_promise_for(HTML::EnvironmentSettingsObject&);
 WEB_API GC::Ref<Promise> create_promise_for(DOM::Node const&);
 WEB_API GC::Ref<Promise> create_promise_for(HTML::Window const&);
-WEB_API GC::Ref<Promise> create_resolved_promise(JS::Realm&);
-WEB_API GC::Ref<Promise> create_resolved_promise(JS::Realm&, GC::Ref<Bindings::Wrappable>);
+WEB_API GC::Ref<Promise> create_resolved_promise_for(HTML::EnvironmentSettingsObject&);
+WEB_API GC::Ref<Promise> create_resolved_promise_for(HTML::EnvironmentSettingsObject&, GC::Ref<Bindings::Wrappable>);
 WEB_API GC::Ref<Promise> create_resolved_promise_for(DOM::Node const&);
-WEB_API GC::Ref<Promise> create_rejected_promise(JS::Realm&, GC::Ref<DOMException>);
-WEB_API GC::Ref<Promise> create_rejected_promise(JS::Realm&, SimpleException);
 WEB_API GC::Ref<Promise> create_rejected_promise_for(HTML::EnvironmentSettingsObject&, GC::Ref<DOMException>);
+WEB_API GC::Ref<Promise> create_rejected_promise_for(HTML::EnvironmentSettingsObject&, SimpleException);
 WEB_API JS::Realm& promise_realm(Promise const&);
 WEB_API void resolve_promise(Promise const&);
 WEB_API void resolve_promise(Promise const&, JS::Value);
@@ -52,17 +52,19 @@ WEB_API void resolve_promise(Promise const&, Promise const&);
 // NB: Resolves the promise with the wrapper of the wrappable in the realm of the promise, or in the given realm.
 WEB_API void resolve_promise(Promise const&, GC::Ref<Bindings::Wrappable>);
 WEB_API void resolve_promise(JS::Realm& wrapper_realm, Promise const&, GC::Ref<Bindings::Wrappable>);
-WEB_API void resolve_promise(JS::Realm& wrapper_realm, Promise const&, Bindings::InterfaceName, Bindings::RustInterfaceCell&);
-// NB: Resolves the promise with a new array, created in the given realm, of the wrappers in that realm of objects of an
-//     interface implemented in Rust, whose cells start at the given pointers.
-WEB_API void resolve_promise(JS::Realm& wrapper_realm, Promise const&, Bindings::InterfaceName, ReadonlySpan<void*> cells);
-WEB_API void reject_promise(JS::Realm&, Promise const&, GC::Ref<DOMException>);
+// NB: Resolves the promise with the wrapper, in the realm of the promise, of an object of an interface implemented in
+//     Rust.
+WEB_API void resolve_promise(Promise const&, Bindings::InterfaceName, Bindings::RustInterfaceCell&);
+// NB: Resolves the promise with a new array, created in the realm of the promise, of the wrappers in that realm of
+//     objects of an interface implemented in Rust, whose cells start at the given pointers.
+WEB_API void resolve_promise(Promise const&, Bindings::InterfaceName, ReadonlySpan<void*> cells);
 WEB_API void reject_promise(Promise const&, JS::Value);
+// NB: Rejects the promise with the wrapper of the DOMException, or with a new error of the simple exception's type,
+//     in the realm of the promise, or in the realm of the given settings object.
 WEB_API void reject_promise(Promise const&, GC::Ref<DOMException>);
-// NB: Rejects the promise with a new error of the simple exception's type, created in the realm of the promise, or in
-//     the given realm.
+WEB_API void reject_promise(HTML::EnvironmentSettingsObject&, Promise const&, GC::Ref<DOMException>);
 WEB_API void reject_promise(Promise const&, SimpleException);
-WEB_API void reject_promise(JS::Realm& error_realm, Promise const&, SimpleException);
+WEB_API void reject_promise(HTML::EnvironmentSettingsObject&, Promise const&, SimpleException);
 // NB: Rejects the promise with a new InternalError of the current realm, which says that the operation is not
 //     implemented.
 WEB_API void reject_promise_with_not_implemented_error(Promise const&, Utf16String operation);
@@ -74,44 +76,44 @@ WEB_API GC::Ref<Promise> upon_fulfillment(Promise const&, GC::Ptr<GC::Function<v
 WEB_API GC::Ref<Promise> upon_rejection(Promise const&, GC::Ref<ReactionSteps>);
 WEB_API void mark_promise_as_handled(Promise const&);
 // NB: The success steps and the failure steps of C++ take neither the results nor the reason.
-WEB_API void wait_for_all(JS::Realm&, ReadonlySpan<GC::Ref<Promise>> promises, GC::Ref<GC::Function<void()>> success_steps, GC::Ref<GC::Function<void()>> failure_steps);
+WEB_API void wait_for_all(HTML::EnvironmentSettingsObject&, ReadonlySpan<GC::Ref<Promise>> promises, GC::Ref<GC::Function<void()>> success_steps, GC::Ref<GC::Function<void()>> failure_steps);
 WEB_API GC::Ref<Promise> get_promise_for_wait_for_all(JS::Realm&, ReadonlySpan<GC::Ref<Promise>> promises);
 
 // Non-spec, convenience methods.
-WEB_API GC::Ref<Promise> create_rejected_promise_from_exception(JS::Realm&, Exception);
-WEB_API void reject_promise_with_exception(JS::Realm&, Promise const&, Exception);
+WEB_API GC::Ref<Promise> create_rejected_promise_from_exception(HTML::EnvironmentSettingsObject&, Exception);
+WEB_API void reject_promise_with_exception(HTML::EnvironmentSettingsObject&, Promise const&, Exception);
 WEB_API void reject_promise_with_exception(Promise const&, Exception);
 
-// NB: Resolves the promise with the wrapper of an object of an interface implemented in Rust in the given realm. The
-//     implementation objects of C++ interfaces name their interface too, but are Bindings::Wrappables, which the
-//     overload above takes.
+// NB: Resolves the promise with the wrapper of an object of an interface implemented in Rust in the realm of the
+//     promise. The implementation objects of C++ interfaces name their interface too, but are Bindings::Wrappables,
+//     which the overload above takes.
 template<typename T>
 requires(IsBaseOf<Bindings::RustInterfaceCell, T> && requires { T::s_interface_name; })
-void resolve_promise(JS::Realm& wrapper_realm, Promise const& promise, GC::Ref<T> object)
+void resolve_promise(Promise const& promise, GC::Ref<T> object)
 {
-    resolve_promise(wrapper_realm, promise, T::s_interface_name, *object);
+    resolve_promise(promise, T::s_interface_name, *object);
 }
 
 template<typename T>
 requires(IsBaseOf<Bindings::RustInterfaceCell, T> && requires { T::s_interface_name; })
-void resolve_promise(JS::Realm& wrapper_realm, Promise const& promise, ReadonlySpan<GC::Ref<T>> objects)
+void resolve_promise(Promise const& promise, ReadonlySpan<GC::Ref<T>> objects)
 {
     static_assert(sizeof(GC::Ref<T>) == sizeof(void*));
-    resolve_promise(wrapper_realm, promise, T::s_interface_name, ReadonlySpan<void*> { reinterpret_cast<void* const*>(objects.data()), objects.size() });
+    resolve_promise(promise, T::s_interface_name, ReadonlySpan<void*> { reinterpret_cast<void* const*>(objects.data()), objects.size() });
 }
 
 template<typename E>
 requires(IsBaseOf<DOMException, E>)
-GC::Ref<Promise> create_rejected_promise(JS::Realm& realm, GC::Ref<E> exception)
+GC::Ref<Promise> create_rejected_promise_for(HTML::EnvironmentSettingsObject& settings_object, GC::Ref<E> exception)
 {
-    return create_rejected_promise(realm, GC::Ref<DOMException> { exception });
+    return create_rejected_promise_for(settings_object, GC::Ref<DOMException> { exception });
 }
 
 template<typename E>
 requires(IsBaseOf<DOMException, E>)
-void reject_promise(JS::Realm& realm, Promise const& promise, GC::Ref<E> exception)
+void reject_promise(HTML::EnvironmentSettingsObject& settings_object, Promise const& promise, GC::Ref<E> exception)
 {
-    reject_promise(realm, promise, GC::Ref<DOMException> { exception });
+    reject_promise(settings_object, promise, GC::Ref<DOMException> { exception });
 }
 
 template<typename E>

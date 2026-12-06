@@ -216,7 +216,7 @@ void Navigator::webkit_get_user_media(MediaCapture::MediaStreamConstraints const
 
     // 4. Run the steps specified by the getUserMedia() algorithm with constraints as the argument, and let p be the
     //    resulting promise.
-    auto promise = WebIDL::create_promise(relevant_realm(*m_window));
+    auto promise = WebIDL::create_promise_for(*m_window);
     media_devices()->get_user_media(constraints, promise);
 
     // 5. Upon fulfillment of p with value stream, run the following step:

@@ -169,7 +169,7 @@ public:
     MediaTrackCapabilities get_capabilities() const { return {}; }
     MediaTrackConstraints const& get_constraints() const;
     MediaTrackSettings const& get_settings() const;
-    GC::Ref<WebIDL::Promise> apply_constraints(JS::Object const& relevant_global_object, Optional<MediaTrackConstraints> constraints);
+    void apply_constraints(Optional<MediaTrackConstraints> constraints, GC::Ref<WebIDL::Promise>);
     void set_settings(MediaTrackSettings settings);
     // The size of the latest picture from a source that gives pictures, which it does whether or not it is enabled.
     Optional<Gfx::IntSize> video_picture_size() const
