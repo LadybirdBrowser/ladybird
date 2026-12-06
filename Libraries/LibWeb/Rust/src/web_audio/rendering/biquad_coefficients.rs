@@ -35,7 +35,6 @@ pub struct BiquadCoefficients {
 // Computes filter coefficients from the BiquadFilterNode's computed parameter values. frequency is expected to already
 // include the detune factor and be given as a fraction of the Nyquist frequency, in the range [0, 1].
 // https://webaudio.github.io/web-audio-api/#filters-characteristics
-#[allow(unused_assignments)]
 pub fn compute_biquad_coefficients(
     filter_type: BiquadFilterType,
     normalized_frequency: f64,
@@ -47,12 +46,7 @@ pub fn compute_biquad_coefficients(
     let cos_omega = math::cos(omega);
     let a = math::pow(10., gain_db / 40.);
 
-    let mut b0 = 1.0;
-    let mut b1 = 0.0;
-    let mut b2 = 0.0;
-    let mut a0 = 1.0;
-    let mut a1 = 0.0;
-    let mut a2 = 0.0;
+    let (b0, b1, b2, a0, a1, a2);
 
     match filter_type {
         BiquadFilterType::Lowpass => {
