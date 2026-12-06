@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/webp-decoded-at-reduced-size-ref.html" />
+<script src="wpt-import/common/reftest-wait.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    img {
+        display: block;
+        width: 400px;
+    }
+</style>
+<img src="../../Assets/2048x1536.webp">
+<script>
+    // A still WebP decoded at half its size to cover the viewport shows its pixels where they are, in their colours.
+    const image = document.querySelector("img");
+    image.decode().then(() => {
+        // NB: The test is of an image decoded at a reduced size, so it fails if the image is not.
+        if (internals.decodedImageFrameSize(image) !== "1024x768")
+            document.body.style.background = "red";
+        requestAnimationFrame(() => requestAnimationFrame(takeScreenshot));
+    });
+</script>
+</html>

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A still WebP is decoded at the smallest reduction, 1/2, 1/4 or 1/8, that still covers the 800x600 viewport, and
+    // keeps its natural size. An animated WebP is decoded at its full size.
+    function load(url) {
+        const image = new Image();
+        image.src = url;
+        return new Promise((resolve, reject) => {
+            image.onload = () => resolve(image);
+            image.onerror = () => reject(new Error("Failed to load image"));
+        });
+    }
+
+    promiseTest(async () => {
+        for (const name of ["2048x1536.webp", "2048x1536-animated.webp"]) {
+            const image = await load(`../../../Assets/${name}`);
+            println(`${name}: natural size ${image.naturalWidth}x${image.naturalHeight}, frame ${internals.decodedImageFrameSize(image)}`);
+        }
+    });
+</script>

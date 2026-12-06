@@ -1,0 +1,2 @@
+2048x1536.webp: natural size 2048x1536, frame 1024x768
+2048x1536-animated.webp: natural size 2048x1536, frame 2048x1536
