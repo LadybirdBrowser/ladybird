@@ -1,0 +1,3 @@
+drawn at half size: 1024x768
+drawn small, before the delay: 1024x768
+drawn small, after the delay: 256x192
