@@ -760,6 +760,34 @@ impl<'a> GraphBuilder<'a, '_> {
             return Ok(None);
         };
         self.assume_no_htmldda_objects();
+        // A jump on a kind that a branch condition tests exactly branches on
+        // it, which tells the code after the branch what the value is. Only
+        // `[[IsHTMLDDA]]` objects are "undefined" and not `undefined`.
+        let condition = match kind {
+            TypeofKind::String => Some(BranchCondition::String),
+            TypeofKind::Undefined if self.runtime.no_htmldda_objects => Some(BranchCondition::Undefined),
+            _ => None,
+        };
+        if let (Some(condition), Outcome::Jump(true_target, false_target)) = (condition, outcome) {
+            let (true_target, false_target) = if equal {
+                (true_target, false_target)
+            } else {
+                (false_target, true_target)
+            };
+            let if_true = self.block_for_label(true_target)?;
+            let if_false = self.block_for_label(false_target)?;
+            self.end_with_branch(
+                |if_true, if_false| Op::Branch {
+                    condition,
+                    if_true,
+                    if_false,
+                },
+                &[value],
+                if_true,
+                if_false,
+            )?;
+            return Ok(Some(Flow::Ended));
+        }
         let result = self.emit(Op::TypeofIs { kind, equal }, &[value], Some(Repr::Bool));
         self.finish_comparison(result, outcome).map(Some)
     }
