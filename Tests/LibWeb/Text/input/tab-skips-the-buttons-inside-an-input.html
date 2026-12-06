@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<input id="first" type="text"><input id="number" type="number" value="1"><input id="file" type="file"><input id="search" type="search" value="query"><input id="last" type="text">
+<script>
+    asyncTest(async done => {
+        document.getElementById("first").focus();
+        const stops = [];
+        for (let i = 0; i < 8 && document.activeElement.id !== "last"; ++i) {
+            const moved = new Promise(resolve => document.addEventListener("focusin", resolve, { once: true }));
+            internals.sendKeyThroughUIProcess("Tab");
+            await moved;
+            stops.push(document.activeElement.id);
+        }
+        println(stops.join(" -> "));
+        done();
+    });
+</script>

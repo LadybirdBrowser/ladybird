@@ -165,8 +165,11 @@ bool HTMLElement::is_focusable() const
     // https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-button-element
     // https://html.spec.whatwg.org/multipage/semantics-other.html#concept-element-disabled
     if (is_html_button_element()) {
-        return associated_shadow_host_pseudo_element() != CSS::PseudoElement::WebkitSearchCancelButton
-            && !DOM::RustFFI::rust_html_is_disabled_form_control(this)
+        // NB: The buttons an input's own shadow tree holds, such as its spin buttons and its search clear button,
+        //     work the input from the pointer alone, and focus stays with the input.
+        if (auto shadow_root = containing_shadow_root(); shadow_root && shadow_root->is_user_agent_internal() && is<HTMLInputElement>(shadow_root->host()))
+            return false;
+        return !DOM::RustFFI::rust_html_is_disabled_form_control(this)
             && meets_focusable_area_rendering_requirements();
     }
 
