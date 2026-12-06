@@ -103,14 +103,6 @@ HTML::Window const* window_from_global_object(JS::Object const& object)
     return Bindings::impl_from<HTML::Window>(&object);
 }
 
-JS::HostObject& platform_object_for_window(HTML::Window& window)
-{
-    auto* wrapper = as_platform_object(window.principal_realm().global_object());
-    VERIFY(wrapper);
-    VERIFY(window_from_global_object(*wrapper) == &window);
-    return *wrapper;
-}
-
 JS::HostObject& platform_object_for_window(HTML::Window& window, JS::Realm& realm)
 {
     auto& wrapper_world = Bindings::host_defined_wrapper_world(realm);
