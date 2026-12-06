@@ -1,0 +1,54 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    div {
+        position: absolute;
+        top: 0;
+        width: 100px;
+        height: 100px;
+    }
+    #target {
+        left: 0;
+    }
+    #other {
+        left: 200px;
+    }
+</style>
+<div id="target"></div>
+<div id="other"></div>
+<script>
+    asyncTest(async done => {
+        const target = document.getElementById("target");
+        let locked;
+        let pointerId;
+        target.addEventListener(
+            "pointerdown",
+            event => {
+                pointerId = event.pointerId;
+                target.setPointerCapture(event.pointerId);
+                internals.grantTransientActivation();
+                locked = target.requestPointerLock();
+            },
+            { once: true }
+        );
+
+        // A press of the secondary button captures the pointer and asks for the lock.
+        await internals.mouseEventThroughUIProcess("mousedown", 50, 50, { button: 2 });
+        await locked;
+        println(`pointerLockElement after the press: ${document.pointerLockElement?.id}`);
+        println(`hasPointerCapture() once locked: ${target.hasPointerCapture(pointerId)}`);
+        await internals.mouseEventThroughUIProcess("mouseup", 50, 50, { button: 2, lockedPointerMovement: {} });
+
+        const unlocked = new Promise(resolve =>
+            document.addEventListener("pointerlockchange", resolve, { once: true })
+        );
+        document.exitPointerLock();
+        await unlocked;
+
+        // The capture of the press ended with the lock, so a press goes where the pointer is.
+        document.addEventListener("pointerdown", event => println(`pointerdown at ${event.target.id}`));
+        await internals.mouseEventThroughUIProcess("mousedown", 250, 50);
+        await internals.mouseEventThroughUIProcess("mouseup", 250, 50);
+        done();
+    });
+</script>

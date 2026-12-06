@@ -55,6 +55,7 @@
 #include <LibWebCommon/Page/Translation.h>
 #include <LibWebCommon/Page/TextReplacement.h>
 #include <LibWebCommon/Page/WritingSuggestion.h>
+#include <LibWebCommon/Page/PointerLockResponse.h>
 #include <LibWebCommon/Page/ViewportIsFullscreen.h>
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
 #include <LibWebCommon/StorageAPI/StorageAreaId.h>
@@ -160,6 +161,8 @@ endpoint WebContentServer routed by Web::PageId page_id
     set_viewport(Web::PageId page_id, Web::DevicePixelSize size, double device_pixel_ratio, Web::ViewportIsFullscreen is_fullscreen) =|
     set_viewport_is_fullscreen(Web::PageId page_id, Web::ViewportIsFullscreen is_fullscreen) =|
     deny_fullscreen_window(Web::PageId page_id) =|
+    answer_pointer_lock_request(Web::PageId page_id, Web::PointerLockResponse response) =|
+    take_pointer_lock(Web::PageId page_id) =|
 
     key_event(Web::PageId page_id, Web::KeyEvent event) =|
     mouse_event(Web::PageId page_id, Web::MouseEvent event) =|

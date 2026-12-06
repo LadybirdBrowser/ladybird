@@ -1,0 +1,73 @@
+<!doctype html>
+<script src="../include.js"></script>
+<div id="target">target</div>
+<script>
+    function nextEvent(name) {
+        return new Promise(resolve => document.addEventListener(name, resolve, { once: true }));
+    }
+
+    // Entering fullscreen consumes the user activation, which a pointer lock does not.
+    async function consumeActivation() {
+        if (!navigator.userActivation.isActive) return;
+        await document.documentElement.requestFullscreen();
+        await document.exitFullscreen();
+    }
+
+    async function request(element, options) {
+        const events = [];
+        const record = event => events.push(event.type);
+        document.addEventListener("pointerlockchange", record);
+        document.addEventListener("pointerlockerror", record);
+        let result;
+        try {
+            await element.requestPointerLock(options);
+            result = "resolved";
+        } catch (error) {
+            result = `rejected with ${error.name}`;
+        }
+        document.removeEventListener("pointerlockchange", record);
+        document.removeEventListener("pointerlockerror", record);
+        return `${result}, events: ${events.join(", ")}`;
+    }
+
+    asyncTest(async done => {
+        const target = document.getElementById("target");
+
+        println(`pointerLockElement at first: ${document.pointerLockElement}`);
+        println(`request without a user activation: ${await request(target)}`);
+
+        internals.grantTransientActivation();
+        println(`request with unadjustedMovement: ${await request(target, { unadjustedMovement: true })}`);
+
+        internals.grantTransientActivation();
+        println(`request with a user activation: ${await request(target)}`);
+        println(`pointerLockElement while locked: ${document.pointerLockElement?.id}`);
+
+        const changed = nextEvent("pointerlockchange");
+        document.exitPointerLock();
+        println(`pointerLockElement right after exitPointerLock(): ${document.pointerLockElement}`);
+        const event = await changed;
+        println(`pointerlockchange after exitPointerLock(): bubbles ${event.bubbles}, cancelable ${event.cancelable}`);
+
+        await consumeActivation();
+        println(`request again without a user activation after exitPointerLock(): ${await request(target)}`);
+        println(`pointerLockElement: ${document.pointerLockElement?.id}`);
+
+        // The user lets go of the pointer, after which the document needs a user activation again.
+        const released = nextEvent("pointerlockchange");
+        internals.sendKeyThroughUIProcess("Escape");
+        await released;
+        await consumeActivation();
+        println(`request without a user activation after Escape: ${await request(target)}`);
+        internals.grantTransientActivation();
+        println(`request with a user activation after Escape: ${await request(target)}`);
+
+        const unlocked = nextEvent("pointerlockchange");
+        target.remove();
+        await unlocked;
+        println(`pointerLockElement after the target was removed: ${document.pointerLockElement}`);
+
+        println(`request for a disconnected element: ${await request(target)}`);
+        done();
+    });
+</script>

@@ -100,6 +100,7 @@
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/FontPlugin.h>
 #include <LibWeb/Platform/RemoteImageCodecPlugin.h>
+#include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/UIEvents/InputTypes.h>
 #include <LibWeb/WebDriver/BiDi/Network.h>
@@ -303,6 +304,18 @@ void ConnectionFromClient::deny_fullscreen_window(Web::PageId page_id)
 {
     if (auto page = this->page(page_id); page.has_value())
         page->page().did_deny_fullscreen_window();
+}
+
+void ConnectionFromClient::answer_pointer_lock_request(Web::PageId page_id, Web::PointerLockResponse response)
+{
+    if (auto page = this->page(page_id); page.has_value())
+        Web::PointerLock::handle_lock_request_response(page->page(), response);
+}
+
+void ConnectionFromClient::take_pointer_lock(Web::PageId page_id)
+{
+    if (auto page = this->page(page_id); page.has_value())
+        Web::PointerLock::lose_pointer_lock(page->page());
 }
 
 void ConnectionFromClient::set_ongoing_navigation(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id)
@@ -1051,6 +1064,8 @@ void ConnectionFromClient::enqueue_mouse_event(Web::PageId page_id, Optional<Web
         if (auto const* mouse_event = m_input_event_queue.tail().event.get_pointer<Web::MouseEvent>()) {
             if (mouse_event->type != event.type)
                 return nullptr;
+            if (mouse_event->locked_pointer_movement.has_value() != event.locked_pointer_movement.has_value())
+                return nullptr;
             auto* previous_pointer = mouse_event->pointer_data.ptr();
             auto* pointer = event.pointer_data.ptr();
             if (!!previous_pointer != !!pointer)
@@ -1074,6 +1089,8 @@ void ConnectionFromClient::enqueue_mouse_event(Web::PageId page_id, Optional<Web
         event.wheel_delta_y += last_mouse_event->wheel_delta_y;
         event.wheel_tick_120ths_x += last_mouse_event->wheel_tick_120ths_x;
         event.wheel_tick_120ths_y += last_mouse_event->wheel_tick_120ths_y;
+        if (event.locked_pointer_movement.has_value())
+            event.locked_pointer_movement = *event.locked_pointer_movement + *last_mouse_event->locked_pointer_movement;
 
         auto coalesced_event_id = last_mouse_event->id;
         m_input_event_queue.tail().event = move(event);

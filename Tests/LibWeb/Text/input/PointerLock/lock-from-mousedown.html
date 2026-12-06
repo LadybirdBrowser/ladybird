@@ -1,0 +1,40 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    #target {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 100px;
+        height: 100px;
+    }
+</style>
+<div id="target"></div>
+<script>
+    asyncTest(async done => {
+        const target = document.getElementById("target");
+        let locked;
+        target.addEventListener("mousedown", () => {
+            locked = target.requestPointerLock();
+        });
+        for (const name of ["mouseup", "click", "dblclick"])
+            target.addEventListener(name, event =>
+                println(`${event.type} with detail ${event.detail} at (${event.clientX}, ${event.clientY})`)
+            );
+
+        await internals.mouseEventThroughUIProcess("mousedown", 50, 50);
+        await locked;
+        println(`pointerLockElement after the press: ${document.pointerLockElement?.id}`);
+        const locked_pointer = { lockedPointerMovement: {} };
+        await internals.mouseEventThroughUIProcess("mouseup", 50, 50, locked_pointer);
+
+        // A double click under the locked pointer.
+        for (const clickCount of [1, 2]) {
+            await internals.mouseEventThroughUIProcess("mousedown", 50, 50, { ...locked_pointer, clickCount });
+            await internals.mouseEventThroughUIProcess("mouseup", 50, 50, { ...locked_pointer, clickCount });
+        }
+
+        document.exitPointerLock();
+        done();
+    });
+</script>

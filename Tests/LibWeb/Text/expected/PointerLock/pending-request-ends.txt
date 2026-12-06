@@ -1,0 +1,8 @@
+pointerLockElement while pending: null
+exitPointerLock() while pending: resolved
+pointerLockElement: target
+removal while pending: rejected with NotSupportedError
+pointerLockElement: null
+request after both: resolved
+pointerLockElement: target
+pointerlockerror events: 1

@@ -66,6 +66,7 @@
 #include <LibWeb/Layout/Viewport.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
+#include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/Streams/ReadableStreamDefaultReader.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
 #include <LibWeb/WebDriver/InputState.h>
@@ -1116,6 +1117,16 @@ void PageClient::page_did_request_exit_fullscreen()
     client().async_did_request_exit_fullscreen(m_id);
 }
 
+void PageClient::page_did_request_pointer_lock(Web::HTML::CrossProcessId document_id, bool has_transient_activation)
+{
+    client().async_did_request_pointer_lock(m_id, document_id, has_transient_activation);
+}
+
+void PageClient::page_did_release_pointer_lock(bool released_by_document)
+{
+    client().async_did_release_pointer_lock(m_id, released_by_document);
+}
+
 void PageClient::page_did_exit_picture_in_picture()
 {
     client().async_did_exit_picture_in_picture(m_id);
@@ -1943,6 +1954,9 @@ PageClient::NewWebViewResult PageClient::page_did_request_new_web_view(Web::HTML
 
 void PageClient::page_did_close()
 {
+    // NB: The pointer lock state of a closed page would keep its pointer-lock target alive for as long as the process.
+    Web::PointerLock::release_pointer_lock(page());
+
     if (page().has_local_traversable() && page().local_traversable()->has_compositor_context())
         page().local_traversable()->compositor_context().stop_presenting_to_client();
 

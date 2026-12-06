@@ -1,0 +1,5 @@
+pointerdown at inner
+mousedown at inner
+pointerup at inner
+mouseup at inner
+click at inner
