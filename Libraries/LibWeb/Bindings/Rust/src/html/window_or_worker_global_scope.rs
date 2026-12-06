@@ -14,7 +14,9 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::{Utf16String, Utf16StringUnits};
-use libjs_rust::api::{Gc, JSObject, MarkedVec, Object, Trace, Value, Vm, object_from_abi};
+use libjs_rust::api::{
+    EmbedderCell, EmbedderClass, EmbedderValue, Gc, JSObject, MarkedVec, Object, Trace, Value, Vm, object_from_abi,
+};
 use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
 
 use crate::bindings::callback::CallbackFunction;
@@ -212,8 +214,7 @@ unsafe extern "C" {
         string: usize,
         handler: *mut c_void,
         timeout: i32,
-        arguments: *const Value,
-        argument_count: usize,
+        arguments: *mut c_void,
         repeat: bool,
         id: *mut i32,
     ) -> bool;
@@ -377,6 +378,19 @@ pub(crate) fn atob(this: &DomEventTarget, cx: &mut CallContext, data: Utf16Strin
     Ok(ByteString::from_bytes(bytes))
 }
 
+/// The arguments of a timer whose handler is a Function, which the timer initialization steps keep in the task that
+/// invokes the handler, and pass again when they run for a repeating timer.
+#[derive(Trace)]
+struct TimerArguments {
+    values: Box<[Value]>,
+}
+
+static TIMER_ARGUMENTS_CLASS: EmbedderClass<TimerArguments> = EmbedderClass::new("HTMLTimerArguments");
+
+impl EmbedderValue for TimerArguments {
+    const CLASS: &'static EmbedderClass<Self> = &TIMER_ARGUMENTS_CLASS;
+}
+
 /// The timer initialization steps of setTimeout() and setInterval(),
 /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#timer-initialisation-steps
 fn set_timer(
@@ -393,7 +407,17 @@ fn set_timer(
         TimerHandler::Function(callback) => (TimerHandlerKind::Function, 0, callback.as_ptr()),
         TimerHandler::TrustedScript(script) => (TimerHandlerKind::TrustedScript, 0, cell_into_abi(*script)),
     };
-    let arguments = arguments.values();
+    // NB: Only a Function handler is invoked with the arguments, so they are kept for no other handler, and not
+    //     when there are none.
+    let arguments = match &handler {
+        TimerHandler::Function(_) if !arguments.is_empty() => TIMER_ARGUMENTS_CLASS
+            .allocate(cx.vm(), |_| TimerArguments {
+                values: arguments.values().to_vec().into_boxed_slice(),
+            })
+            .as_ptr()
+            .cast(),
+        _ => core::ptr::null_mut(),
+    };
     let mut exception = HookException::new();
     let mut id = 0;
     // SAFETY: The slot holds no exception, the global scope, the handler and the arguments are live, and the string is
@@ -407,8 +431,7 @@ fn set_timer(
             string,
             handler_cell,
             timeout,
-            arguments.as_ptr(),
-            arguments.len(),
+            arguments,
             repeat,
             &raw mut id,
         )
@@ -417,6 +440,44 @@ fn set_timer(
         return Err(hook_exception(cx.vm(), &mut exception));
     }
     Ok(id)
+}
+
+/// Step 5 of the task of the timer initialization steps: invokes the handler, a Function, given the arguments and
+/// "report", and with callback this value set to thisArg, given the global scope, a Window or a WorkerGlobalScope, and
+/// whether it is a Window, and the arguments that set_timer() kept, or null for none,
+/// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#timer-initialisation-steps
+///
+/// # Safety
+///
+/// `global_scope` must be the live cell of the global scope, and `arguments` null or live timer arguments.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_invoke_timer_handler(
+    callback: &LentCppCell<cpp_class::CallbackType>,
+    global_scope: NonNull<c_void>,
+    is_window: bool,
+    arguments: *mut c_void,
+) {
+    let vm = Vm::of_this_thread();
+    let callback = CallbackFunction::from_lent(callback);
+
+    // 2. Let thisArg be global if that is a WorkerGlobalScope object; otherwise let thisArg be the WindowProxy that
+    //    corresponds to global.
+    // NB: That is the this value of the global environment of the relevant realm of global.
+    // SAFETY: Guaranteed by the caller, and LibWeb returns the live relevant global object.
+    let global = unsafe {
+        object_from_abi(web_html_global_scope_relevant_global_object(
+            global_scope.as_ptr(),
+            is_window,
+        ))
+    };
+    let this_value = global.shape().realm().global_environment().global_this_value();
+
+    let arguments = NonNull::new(arguments).map(|arguments| {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { Gc::<EmbedderCell<TimerArguments>>::from_non_null(arguments.cast()) }
+    });
+    let values = arguments.as_ref().map_or(&[][..], |arguments| &arguments.values[..]);
+    callback.invoke_with_this_and_report(vm, Value::from_object(this_value), values);
 }
 
 /// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-settimeout

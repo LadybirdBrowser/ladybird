@@ -236,7 +236,7 @@ bool web_html_global_scope_cancel_animation_frame(DOM::RustFFI::HookException*, 
 JSObject* web_html_global_scope_relevant_global_object(DOM::EventTarget*, bool is_window);
 bool web_html_global_scope_btoa(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, FlatPtr data, FlatPtr* result);
 bool web_html_global_scope_atob(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, FlatPtr data, FlatPtr* result);
-bool web_html_global_scope_set_timer(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, TimerHandlerKind, FlatPtr string, void* handler, i32 timeout, JSValue const* arguments, size_t argument_count, bool repeat, i32* id);
+bool web_html_global_scope_set_timer(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, TimerHandlerKind, FlatPtr string, void* handler, i32 timeout, GC::Cell* arguments, bool repeat, i32* id);
 void web_html_global_scope_clear_timer(DOM::EventTarget*, bool is_window, i32 id, bool repeat);
 bool web_html_worker_global_scope_import_scripts(DOM::RustFFI::HookException*, DOM::EventTarget*, FlatPtr const* urls, size_t count);
 MessagePort* web_html_dedicated_worker_global_scope_internal_port(DOM::EventTarget*);
@@ -670,7 +670,7 @@ bool web_html_global_scope_atob(DOM::RustFFI::HookException* exception, DOM::Eve
     return string_completed(*exception, as_window_or_worker_global_scope(target, is_window).atob(string), result);
 }
 
-bool web_html_global_scope_set_timer(DOM::RustFFI::HookException* exception, DOM::EventTarget* target, bool is_window, TimerHandlerKind kind, FlatPtr string, void* handler, i32 timeout, JSValue const* arguments, size_t argument_count, bool repeat, i32* id)
+bool web_html_global_scope_set_timer(DOM::RustFFI::HookException* exception, DOM::EventTarget* target, bool is_window, TimerHandlerKind kind, FlatPtr string, void* handler, i32 timeout, GC::Cell* arguments, bool repeat, i32* id)
 {
     *id = 0;
     TimerHandler timer_handler = [&]() -> TimerHandler {
@@ -684,13 +684,9 @@ bool web_html_global_scope_set_timer(DOM::RustFFI::HookException* exception, DOM
         }
         VERIFY_NOT_REACHED();
     }();
-    GC::RootVector<JS::Value> timer_arguments;
-    timer_arguments.ensure_capacity(argument_count);
-    for (size_t i = 0; i < argument_count; ++i)
-        timer_arguments.unchecked_append(JS::HostABI::value_from_abi(arguments[i]));
     auto& global_scope = as_window_or_worker_global_scope(target, is_window);
-    auto result = repeat ? global_scope.set_interval(move(timer_handler), timeout, move(timer_arguments))
-                         : global_scope.set_timeout(move(timer_handler), timeout, move(timer_arguments));
+    auto result = repeat ? global_scope.set_interval(move(timer_handler), timeout, arguments)
+                         : global_scope.set_timeout(move(timer_handler), timeout, arguments);
     if (!DOM::completed_normally(*exception, result))
         return false;
     *id = result.release_value();
