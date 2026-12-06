@@ -18,6 +18,13 @@
 
 namespace Web::Streams {
 
+// NB: What LibWeb's C++ code learns of the error that a stream errored with: whether it is an "AbortError"
+//     DOMException, which is all that C++ tells apart.
+enum class StreamError : u8 {
+    AbortError,
+    Other,
+};
+
 struct ReadableStreamPair {
     GC::Ref<ReadableStream> first;
     GC::Ref<ReadableStream> second;

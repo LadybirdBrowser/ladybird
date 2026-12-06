@@ -59,15 +59,13 @@ class RecordingReadRequest final : public Web::Streams::ReadRequest {
     GC_DECLARE_ALLOCATOR(RecordingReadRequest);
 
 public:
-    virtual void on_chunk(JS::Value chunk) override
+    virtual void on_chunk(Optional<ByteBuffer> bytes) override
     {
-        auto& array = as<JS::Uint8Array>(chunk.as_object());
-        auto record = JS::make_typed_array_with_buffer_witness_record(array, JS::ArrayBuffer::Order::SeqCst);
-        m_chunk = MUST(array.viewed_array_buffer()->copy_to_byte_buffer(array.byte_offset(), JS::typed_array_byte_length(record)));
+        m_chunk = bytes.release_value();
         m_chunk_received = true;
     }
     virtual void on_close() override { m_closed = true; }
-    virtual void on_error(JS::Value) override { m_errored = true; }
+    virtual void on_error(Web::Streams::StreamError) override { m_errored = true; }
 
     bool settled() const { return m_chunk_received || m_closed || m_errored; }
     StringView chunk() const { return m_chunk_received ? StringView { m_chunk } : "<no chunk>"sv; }

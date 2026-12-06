@@ -19,9 +19,9 @@ class IncrementalReadLoopReadRequest : public Streams::ReadRequest {
 public:
     IncrementalReadLoopReadRequest(GC::Ref<Body>, GC::Ref<Streams::ReadableStreamDefaultReader>, TaskDestination, Body::ProcessBodyChunkCallback, Body::ProcessEndOfBodyCallback, Body::ProcessBodyErrorCallback);
 
-    virtual void on_chunk(JS::Value chunk) override;
+    virtual void on_chunk(Optional<ByteBuffer> bytes) override;
     virtual void on_close() override;
-    virtual void on_error(JS::Value error) override;
+    virtual void on_error(Streams::StreamError) override;
 
 private:
     virtual void visit_edges(Visitor&) override;

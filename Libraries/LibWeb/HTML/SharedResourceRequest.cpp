@@ -77,7 +77,7 @@ GC::Ref<SharedResourceRequest> SharedResourceRequest::create_from_image_response
         if (on_body_read)
             on_body_read->function()();
     });
-    auto process_body_error = GC::create_function(GC::Heap::the(), GC::captures(weak_request, on_body_read), [](auto& weak_request, auto& on_body_read, JS::Value) {
+    auto process_body_error = GC::create_function(GC::Heap::the(), GC::captures(weak_request, on_body_read), [](auto& weak_request, auto& on_body_read, Streams::StreamError) {
         if (auto request = weak_request.ptr())
             request->handle_failed_fetch();
         if (on_body_read)
@@ -195,7 +195,7 @@ void SharedResourceRequest::fetch_resource(NonnullRefPtr<Fetch::Infrastructure::
                 self->m_image_mime_type = extracted_mime_type->essence();
             self->handle_successful_fetch(response->url().value_or(request->url()), is_svg_image ? IsSVGImage::Yes : IsSVGImage::No, move(data), image_data_is_cors_cross_origin);
         });
-        auto process_body_error = GC::create_function(GC::Heap::the(), GC::captures(weak_this), [](auto& weak_this, JS::Value) {
+        auto process_body_error = GC::create_function(GC::Heap::the(), GC::captures(weak_this), [](auto& weak_this, Streams::StreamError) {
             auto self = weak_this.ptr();
             if (!self)
                 return;
@@ -214,7 +214,7 @@ void SharedResourceRequest::fetch_resource(NonnullRefPtr<Fetch::Infrastructure::
             //     holding back the failure.
             auto ignore_chunk = GC::create_function(GC::Heap::the(), [](ByteBuffer) { });
             auto ignore_end_of_body = GC::create_function(GC::Heap::the(), [] { });
-            auto ignore_body_error = GC::create_function(GC::Heap::the(), [](JS::Value) { });
+            auto ignore_body_error = GC::create_function(GC::Heap::the(), [](Streams::StreamError) { });
             (void)response->body()->incrementally_read(realm, ignore_chunk, ignore_end_of_body, ignore_body_error, GC::Ref { realm.global_object() });
             self->handle_failed_fetch();
             return;

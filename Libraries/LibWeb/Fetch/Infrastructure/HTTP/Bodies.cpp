@@ -135,19 +135,19 @@ void Body::fully_read(JS::Realm& realm, Web::Fetch::Infrastructure::Body::Proces
 
     // 3. Let errorSteps optionally given an exception exception be to queue a fetch task to run processBodyError given
     //    exception, with taskDestination.
-    auto error_steps = GC::create_function(GC::Heap::the(), GC::captures(process_body_error, task_destination), [](ProcessBodyErrorCallback process_body_error, TaskDestination const& task_destination, JS::Value exception) {
-        queue_fetch_task(task_destination, GC::create_function(GC::Heap::the(), GC::captures(process_body_error, exception), [](ProcessBodyErrorCallback process_body_error, JS::Value exception) {
+    auto error_steps = GC::create_function(GC::Heap::the(), GC::captures(process_body_error, task_destination), [](ProcessBodyErrorCallback process_body_error, TaskDestination const& task_destination, Streams::StreamError exception) {
+        queue_fetch_task(task_destination, GC::create_function(GC::Heap::the(), GC::captures(process_body_error, exception), [](ProcessBodyErrorCallback process_body_error, Streams::StreamError exception) {
             process_body_error->function()(exception);
         }));
     });
 
     // 4. Let reader be the result of getting a reader for body’s stream. If that threw an exception, then run errorSteps
     //    with that exception and return.
+    // NB: Getting a reader throws only a TypeError.
     auto reader = m_stream->get_a_reader();
 
     if (reader.is_exception()) {
-        auto throw_completion = WebIDL::exception_to_throw_completion(realm, reader.release_error());
-        error_steps->function()(throw_completion.release_value());
+        error_steps->function()(Streams::StreamError::Other);
         return;
     }
 
@@ -203,7 +203,7 @@ void cancel_incremental_read(Streams::ReadableStreamDefaultReader& reader)
     // Closing the stream resolves the reader's promises, which needs an execution context, and the user cancels a
     // download from outside any script.
     HTML::TemporaryExecutionContext const execution_context { reader.closed_promise_realm(), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
-    reader.cancel({});
+    reader.cancel();
 }
 
 bool web_fetch_body_length(Body* body, u64* out_length)

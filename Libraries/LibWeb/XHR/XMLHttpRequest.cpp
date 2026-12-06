@@ -264,7 +264,7 @@ void web_xhr_incrementally_read_body(void* realm, Fetch::Infrastructure::Respons
     auto process_end_of_body = GC::create_function(GC::Heap::the(), GC::captures(xhr_cell, fetched_request), [](auto& xhr, auto& request) {
         web_rust_xhr_process_end_of_body(xhr.ptr(), request.ptr());
     });
-    auto process_body_error = GC::create_function(GC::Heap::the(), GC::captures(xhr_cell, fetched_request), [](auto& xhr, auto& request, JS::Value) {
+    auto process_body_error = GC::create_function(GC::Heap::the(), GC::captures(xhr_cell, fetched_request), [](auto& xhr, auto& request, Streams::StreamError) {
         web_rust_xhr_process_body_error(xhr.ptr(), request.ptr());
     });
 

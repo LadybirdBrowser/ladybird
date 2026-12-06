@@ -1649,7 +1649,7 @@ void HTMLLinkElement::load_fallback_favicon_if_needed(GC::Ref<DOM::Document> doc
                         navigable->page().client().page_did_change_favicon(*favicon);
                 }));
         });
-        auto process_body_error = GC::create_function(GC::Heap::the(), [](JS::Value) {
+        auto process_body_error = GC::create_function(GC::Heap::the(), [](Streams::StreamError) {
         });
 
         // Check for failed favicon response

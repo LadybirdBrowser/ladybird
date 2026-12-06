@@ -38,17 +38,18 @@ JSCompletion web_rust_readable_stream_get_a_reader(void* stream, void** reader);
 void web_rust_readable_stream_default_reader_read_a_chunk(void* reader, ReadRequest* read_request);
 void web_rust_readable_stream_default_reader_read_all_bytes(void* reader, ReadableStreamDefaultReader::SuccessSteps* success_steps, ReadableStreamDefaultReader::FailureSteps* failure_steps);
 void* web_rust_readable_stream_default_reader_read(void* reader);
-void* web_rust_readable_stream_default_reader_cancel(void* reader, JSValue reason);
+void* web_rust_readable_stream_default_reader_cancel(void* reader);
 void* web_rust_readable_stream_default_reader_closed_promise_realm(void* reader);
 
 // Called by Bindings/Rust/src/streams.
 void* web_streams_call_promise_algorithm(GC::Function<GC::Ref<WebIDL::Promise>()>*);
 void* web_streams_call_promise_algorithm_with_argument(GC::Function<GC::Ref<WebIDL::Promise>(JS::Value)>*, JSValue argument);
-void web_streams_read_request_chunk_steps(ReadRequest*, JSValue chunk);
+ByteBuffer* web_streams_copy_bytes(ReadonlyBytes);
+void web_streams_read_request_chunk_steps(ReadRequest*, ByteBuffer* bytes);
 void web_streams_read_request_close_steps(ReadRequest*);
-void web_streams_read_request_error_steps(ReadRequest*, JSValue error);
+void web_streams_read_request_error_steps(ReadRequest*, StreamError);
 void web_streams_call_bytes_steps(ReadableStreamDefaultReader::SuccessSteps*, ReadonlyBytes);
-void web_streams_call_value_steps(ReadableStreamDefaultReader::FailureSteps*, JSValue);
+void web_streams_call_failure_steps(ReadableStreamDefaultReader::FailureSteps*, StreamError);
 void web_streams_call_steps(GC::Function<void()>*);
 void web_streams_complete_rendering_pending_stream(ReadableStream*);
 }
@@ -187,9 +188,9 @@ void ReadableStreamDefaultReader::read_all_bytes(GC::Ref<SuccessSteps> success_s
     web_rust_readable_stream_default_reader_read_all_bytes(this, success_steps.ptr(), failure_steps.ptr());
 }
 
-GC::Ref<WebIDL::Promise> ReadableStreamDefaultReader::cancel(JS::Value reason)
+GC::Ref<WebIDL::Promise> ReadableStreamDefaultReader::cancel()
 {
-    return GC::Ref { *static_cast<WebIDL::Promise*>(web_rust_readable_stream_default_reader_cancel(this, JS::HostABI::value_to_abi(reason))) };
+    return GC::Ref { *static_cast<WebIDL::Promise*>(web_rust_readable_stream_default_reader_cancel(this)) };
 }
 
 JS::Realm& ReadableStreamDefaultReader::closed_promise_realm() const
@@ -207,9 +208,19 @@ void* web_streams_call_promise_algorithm_with_argument(GC::Function<GC::Ref<WebI
     return algorithm->function()(JS::HostABI::value_from_abi(argument)).ptr();
 }
 
-void web_streams_read_request_chunk_steps(ReadRequest* read_request, JSValue chunk)
+ByteBuffer* web_streams_copy_bytes(ReadonlyBytes bytes)
 {
-    read_request->on_chunk(JS::HostABI::value_from_abi(chunk));
+    return new ByteBuffer(MUST(ByteBuffer::copy(bytes)));
+}
+
+void web_streams_read_request_chunk_steps(ReadRequest* read_request, ByteBuffer* bytes)
+{
+    if (!bytes) {
+        read_request->on_chunk({});
+        return;
+    }
+    auto owned_bytes = adopt_own(*bytes);
+    read_request->on_chunk(move(*owned_bytes));
 }
 
 void web_streams_read_request_close_steps(ReadRequest* read_request)
@@ -217,9 +228,9 @@ void web_streams_read_request_close_steps(ReadRequest* read_request)
     read_request->on_close();
 }
 
-void web_streams_read_request_error_steps(ReadRequest* read_request, JSValue error)
+void web_streams_read_request_error_steps(ReadRequest* read_request, StreamError error)
 {
-    read_request->on_error(JS::HostABI::value_from_abi(error));
+    read_request->on_error(error);
 }
 
 void web_streams_call_bytes_steps(ReadableStreamDefaultReader::SuccessSteps* steps, ReadonlyBytes bytes)
@@ -227,9 +238,9 @@ void web_streams_call_bytes_steps(ReadableStreamDefaultReader::SuccessSteps* ste
     steps->function()(MUST(ByteBuffer::copy(bytes)));
 }
 
-void web_streams_call_value_steps(ReadableStreamDefaultReader::FailureSteps* steps, JSValue value)
+void web_streams_call_failure_steps(ReadableStreamDefaultReader::FailureSteps* steps, StreamError error)
 {
-    steps->function()(JS::HostABI::value_from_abi(value));
+    steps->function()(error);
 }
 
 void web_streams_call_steps(GC::Function<void()>* steps)

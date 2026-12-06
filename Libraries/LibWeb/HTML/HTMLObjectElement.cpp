@@ -251,7 +251,7 @@ void HTMLObjectElement::queue_element_task_to_run_object_representation_steps()
                     if (auto body = response->body()) {
                         auto ignore_chunk = GC::create_function(GC::Heap::the(), [](ByteBuffer) { });
                         auto ignore_end_of_body = GC::create_function(GC::Heap::the(), [] { });
-                        auto ignore_body_error = GC::create_function(GC::Heap::the(), [](JS::Value) { });
+                        auto ignore_body_error = GC::create_function(GC::Heap::the(), [](Streams::StreamError) { });
                         (void)body->incrementally_read(realm, ignore_chunk, ignore_end_of_body, ignore_body_error, GC::Ref { global });
                     }
                     self.resource_did_fail(fetch_id);
@@ -264,7 +264,7 @@ void HTMLObjectElement::queue_element_task_to_run_object_representation_steps()
                 auto on_data_read = GC::create_function(GC::Heap::the(), GC::captures(self, response, fetch_id), [](auto& self, auto& response, auto fetch_id, ByteBuffer data) {
                     self.resource_did_load(fetch_id, response, data);
                 });
-                auto on_error = GC::create_function(GC::Heap::the(), GC::captures(self, fetch_id), [](auto& self, auto fetch_id, JS::Value) {
+                auto on_error = GC::create_function(GC::Heap::the(), GC::captures(self, fetch_id), [](auto& self, auto fetch_id, Streams::StreamError) {
                     self.resource_did_fail(fetch_id);
                 });
 

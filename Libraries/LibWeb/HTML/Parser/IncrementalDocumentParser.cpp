@@ -163,8 +163,8 @@ void IncrementalDocumentParser::start_incremental_read()
         GC::create_function(GC::Heap::the(), GC::captures(parser), [](auto& parser) {
             parser->process_end_of_body();
         }),
-        GC::create_function(GC::Heap::the(), GC::captures(parser), [](auto& parser, JS::Value error) {
-            parser->process_body_error(error);
+        GC::create_function(GC::Heap::the(), GC::captures(parser), [](auto& parser, Streams::StreamError) {
+            parser->process_body_error();
         }),
         GC::Ref { m_document->relevant_settings_object().realm().global_object() });
 }
@@ -442,7 +442,7 @@ void IncrementalDocumentParser::discard_input_bytes()
     m_decoded_byte_count = 0;
 }
 
-void IncrementalDocumentParser::process_body_error(JS::Value)
+void IncrementalDocumentParser::process_body_error()
 {
     // An errored stream drops the bytes nobody has read, so a parser that got none has only the resource header.
     if (should_continue() && m_input_bytes.is_empty() && m_source.is_empty())
