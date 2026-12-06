@@ -38,7 +38,7 @@ use crate::bindings::{CallContext, Exception, WebIdlResult};
 unsafe extern "C" {
     /// The relevant agent's mutation observer counter, which the hook then increases by 1, see
     /// DOM/MutationObserver.cpp.
-    fn web_mutation_observer_take_creation_index(global_object: *mut c_void) -> u64;
+    fn web_mutation_observer_take_creation_index() -> u64;
 }
 
 // https://dom.spec.whatwg.org/#dictdef-mutationobserverinit
@@ -94,9 +94,8 @@ impl MutationObserver {
         // 1. Set this’s callback to callback.
         // 2. Set this’s creation index to this’s relevant agent’s mutation observer counter.
         // 3. Increase this’s relevant agent’s mutation observer counter by 1.
-        // SAFETY: The global object is live.
-        let creation_index =
-            unsafe { web_mutation_observer_take_creation_index(cx.realm().global_object().as_ptr().cast()) };
+        // SAFETY: The hook has no preconditions.
+        let creation_index = unsafe { web_mutation_observer_take_creation_index() };
         Ok(allocate(cx.vm(), |_| Self {
             callback,
             creation_index,
