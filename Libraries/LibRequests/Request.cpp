@@ -491,7 +491,7 @@ void Request::set_up_internal_stream_data(DataReceived on_data_available)
 
             m_internal_stream_data->delivered_size += read_bytes.size();
             m_internal_stream_data->on_data_available(ResponseData::from_bytes(read_bytes));
-            if (!m_internal_stream_data || !m_internal_stream_data->read_stream)
+            if (m_mode == Mode::Unknown || !m_internal_stream_data->read_stream)
                 return;
             account_body_delivery(read_bytes.size());
             if (m_body_delivery_paused)
