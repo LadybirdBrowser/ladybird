@@ -36,7 +36,6 @@ struct ContextCreationArguments {
     void* realm { nullptr };
     void* canvas { nullptr };
     void* canvas_host { nullptr };
-    bool canvas_is_offscreen { false };
     ContextAttributes context_attributes;
 };
 
@@ -66,7 +65,6 @@ void web_webgl_canvas_did_change_content(void* canvas_host);
 void web_webgl_canvas_did_create_backing_storage(void* canvas_host);
 DOM::EventTarget* web_webgl_canvas_event_target(void* canvas_host);
 void web_webgl_canvas_bitmap_size(void* canvas_host, i32* out_width, i32* out_height);
-void* web_webgl_canvas_wrapper(void* canvas, bool canvas_is_offscreen, void* realm);
 void* web_webgl_canvas_relevant_realm(void* canvas_host);
 bool web_webgl_expose_experimental_interfaces();
 Gfx::DecodedImageFrame* web_webgl_texture_image_frame(void* source_wrapper, TexImageSourceKind);
@@ -100,7 +98,6 @@ WebGLRenderingContextBase* WebGLRenderingContextBase::create(JS::Realm& realm, C
         .realm = &realm,
         .canvas = canvas.visit([](auto const& canvas) -> void* { return static_cast<GC::Cell*>(canvas.ptr()); }),
         .canvas_host = &canvas_host,
-        .canvas_is_offscreen = canvas.has<GC::Ref<HTML::OffscreenCanvas>>(),
         .context_attributes = context_attributes,
     };
     return static_cast<WebGLRenderingContextBase*>(web_webgl_context_create(&arguments));
@@ -172,16 +169,6 @@ void web_webgl_canvas_bitmap_size(void* canvas_host, i32* out_width, i32* out_he
     auto size = static_cast<HTML::CanvasHost*>(canvas_host)->bitmap_size_for_canvas();
     *out_width = size.width();
     *out_height = size.height();
-}
-
-void* web_webgl_canvas_wrapper(void* canvas, bool canvas_is_offscreen, void* realm_pointer)
-{
-    auto& realm = *static_cast<JS::Realm*>(realm_pointer);
-    auto& wrapper_world = Bindings::host_defined_wrapper_world(realm);
-    auto* cell = static_cast<GC::Cell*>(canvas);
-    if (canvas_is_offscreen)
-        return Bindings::wrap(wrapper_world, realm, GC::Ref { *static_cast<HTML::OffscreenCanvas*>(cell) }).ptr();
-    return Bindings::wrap(wrapper_world, realm, GC::Ref { *static_cast<HTML::HTMLCanvasElement*>(cell) }).ptr();
 }
 
 void* web_webgl_canvas_relevant_realm(void* canvas_host)

@@ -137,7 +137,7 @@ pub extern "C" fn web_webidl_resolve_promise_with_promise(promise: *mut c_void, 
 }
 
 /// resolve_promise(), for C++, with the wrapper of a Bindings::Wrappable, whose cell starts at `wrappable`, in the
-/// wrapper world of the realm, or of the realm of the promise if the realm is null, as Web::Bindings::wrap() finds or
+/// wrapper world of the realm, or of the realm of the promise if the realm is null, as wrap_wrappable_in_realm() finds or
 /// creates it there: https://webidl.spec.whatwg.org/#resolve
 #[unsafe(no_mangle)]
 pub extern "C" fn web_webidl_resolve_promise_with_wrappable(
@@ -176,7 +176,7 @@ pub extern "C" fn web_webidl_resolve_promise_with_rust_interface_object(
 }
 
 /// create_resolved_promise(), for C++, with the wrapper of a Bindings::Wrappable, whose cell starts at `wrappable`, in
-/// the wrapper world of the realm, as Web::Bindings::wrap() finds or creates it there:
+/// the wrapper world of the realm, as wrap_wrappable_in_realm() finds or creates it there:
 /// https://webidl.spec.whatwg.org/#a-promise-resolved-with
 #[unsafe(no_mangle)]
 pub extern "C" fn web_webidl_create_promise_resolved_with_wrappable(

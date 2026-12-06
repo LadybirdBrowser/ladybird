@@ -250,7 +250,8 @@ JSObject* web_dom_event_window_value(EventTarget& target, JS::Realm& realm, Even
         return JS::HostABI::object_to_abi(&browsing_context->window_proxy_for(Bindings::host_defined_wrapper_world(realm), realm)->object());
     if (which == EventWindowValue::CurrentTarget)
         return JS::HostABI::object_to_abi(&window.window()->object());
-    return JS::HostABI::object_to_abi(Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, GC::Ref<EventTarget> { window }).ptr());
+    // NB: The Rust bindings wrap the Window.
+    return nullptr;
 }
 
 void web_dom_event_init_event(Event* event, FlatPtr type, bool bubbles, bool cancelable)

@@ -98,8 +98,8 @@ pub(crate) unsafe fn wrap_wrappable_in_realm(vm: &Vm, realm: Gc<Realm>, wrappabl
     unsafe { find_or_create_wrapper(vm, realm, wrappable) }
 }
 
-/// The wrapper of the wrappable in the wrapper world of the realm, for the C++ callers that need it. C++ looks for a
-/// wrapper in the main world first, so this only runs to find a wrapper in another world, or to create one.
+/// The wrapper of the wrappable in the wrapper world of the realm, for the C++ callers that need it: the generated C++
+/// bindings, and the C++ that hands a wrapper to script.
 ///
 /// # Safety
 ///
@@ -109,7 +109,7 @@ pub unsafe extern "C" fn web_bindings_wrap(realm: *mut c_void, wrappable: NonNul
     // SAFETY: Guaranteed by the caller.
     let (vm, realm) = unsafe { realm_argument(realm) };
     // SAFETY: Guaranteed by the caller.
-    let wrapper = unsafe { find_or_create_wrapper(vm, realm, wrappable) };
+    let wrapper = unsafe { wrap_wrappable_in_realm(vm, realm, wrappable) };
     wrapper.as_ptr().cast()
 }
 

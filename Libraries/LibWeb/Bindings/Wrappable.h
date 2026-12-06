@@ -63,7 +63,6 @@ decltype(auto) invoke_first_available_static(FirstCall&& first_call, SecondCall&
 // Wrapper identity is keyed by the caller's WrapperWorld.
 WEB_API GC::Ref<JS::HostObject> create_global_object_wrapper(JS::Realm& wrapper_realm, GC::Ref<Wrappable>);
 WEB_API GC::Ref<JS::HostObject> create_wrapper_for_wrappable(JS::Realm& wrapper_realm, GC::Ref<Wrappable>);
-WEB_API GC::Ref<JS::HostObject> wrap(WrapperWorld& wrapper_world, JS::Realm& preferred_realm, GC::Ref<Wrappable>);
 WEB_API JS::ThrowCompletionOr<void> set_prototype_of_cached_main_world_wrapper(Wrappable&, JS::Object&);
 
 // Preserves the wrapper, as script made its identity outlive the references to it: it lives as long as its wrappable
@@ -186,7 +185,6 @@ protected:
 private:
     friend class GCAllocatedWrappable;
     friend WEB_API GC::Ref<JS::HostObject> create_global_object_wrapper(JS::Realm& wrapper_realm, GC::Ref<Wrappable>);
-    friend WEB_API GC::Ref<JS::HostObject> wrap(WrapperWorld& wrapper_world, JS::Realm& preferred_realm, GC::Ref<Wrappable>);
     friend WEB_API JS::ThrowCompletionOr<void> set_prototype_of_cached_main_world_wrapper(Wrappable&, JS::Object&);
     // NB: libweb_rust writes the id of a node's class before C++ constructs the node, see DOM::RustMadePrefix. Only
     //     GC::CellConstructionHook in DOM/Node.h writes it, into the probes of element classes.
@@ -247,21 +245,12 @@ requires(IsBaseOf<Wrappable, T> && !IsSameIgnoringCV<T, Wrappable>)
     return create_global_object_wrapper(wrapper_realm, GC::Ref<Wrappable> { wrappable });
 }
 
-WEB_API GC::Ptr<JS::HostObject> wrap(WrapperWorld& wrapper_world, JS::Realm& preferred_realm, GC::Ptr<Wrappable>);
+// The wrapper of the wrappable in the wrapper world of the realm, which the Rust bindings find or create
+// (Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs) for the code of LibWeb that hands a wrapper to script.
+extern "C" JS::Object* web_bindings_wrap(void* realm, Wrappable* wrappable);
 
-template<typename T>
-requires(IsBaseOf<Wrappable, T> && !IsSameIgnoringCV<T, Wrappable>)
-[[nodiscard]] GC::Ref<JS::HostObject> wrap(WrapperWorld& wrapper_world, JS::Realm& preferred_realm, GC::Ref<T> wrappable)
-{
-    return wrap(wrapper_world, preferred_realm, GC::Ref<Wrappable> { wrappable });
-}
-
-template<typename T>
-requires(IsBaseOf<Wrappable, T> && !IsSameIgnoringCV<T, Wrappable>)
-[[nodiscard]] GC::Ptr<JS::HostObject> wrap(WrapperWorld& wrapper_world, JS::Realm& preferred_realm, GC::Ptr<T> wrappable)
-{
-    return wrap(wrapper_world, preferred_realm, GC::Ptr<Wrappable> { wrappable });
-}
+// The same, for the code outside of LibWeb, which cannot call the Rust bindings directly on every platform.
+WEB_API JS::Object& wrap(JS::Realm&, Wrappable&);
 
 WEB_API void cache_global_object_wrapper(JS::Realm&);
 WEB_API Wrappable* wrappable_impl_from(JS::Object*);

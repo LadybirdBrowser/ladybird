@@ -46,40 +46,20 @@
 // What the Rust bindings of the interfaces implemented in Rust ask of LibWeb's C++ bindings, declared on the Rust
 // side in Libraries/LibWeb/Bindings/Rust/src/bindings/services.rs.
 
-// The wrapper of an object of an interface implemented in Rust that the C++ bindings name, in the wrapper world of
-// the realm, which the Rust bindings generated for those interfaces define.
-extern "C" JSObject* web_rust_bindings_wrap(void* realm, u16 interface_name, void* cell);
-
 namespace Web::Bindings {
-
-GC::Ref<JS::HostObject> wrap_rust_interface_object(WrapperWorld& wrapper_world, JS::Realm& preferred_realm, InterfaceName interface_name, RustInterfaceCell& cell)
-{
-    // NB: The Rust bindings find the wrapper world of an object through the realm that asks for its wrapper.
-    VERIFY(&wrapper_world == &host_defined_wrapper_world(preferred_realm));
-    auto* wrapper = web_rust_bindings_wrap(&preferred_realm, to_underlying(interface_name), &cell);
-    return as<JS::HostObject>(*JS::HostABI::object_from_abi(wrapper));
-}
 
 // NB: The exports for the C++ callers that need the wrapper of a wrappable, and for the Rust bindings, which wrap it,
 //     declared on the Rust side in Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
 extern "C" {
-JSObject* web_bindings_wrap(void* realm, Wrappable*);
 Wrappable* web_bindings_wrappable_relevant_global_impl(Wrappable*);
 RustInterfaceCell* web_bindings_wrappable_rust_interface_owner(Wrappable*, u16* interface_name);
 JSObject* web_bindings_create_wrapper(void* realm, Wrappable*);
 void web_bindings_set_prototype_from_custom_element_definition_if_needed(DOM::Element*, JSObject* wrapper);
 }
 
-GC::Ref<JS::HostObject> wrap(WrapperWorld& wrapper_world, JS::Realm& preferred_realm, GC::Ref<Wrappable> wrappable)
+JS::Object& wrap(JS::Realm& realm, InterfaceName interface_name, RustInterfaceCell& cell)
 {
-    if (wrapper_world.is_main_world()) {
-        if (auto cached_wrapper = wrappable->cached_main_world_wrapper())
-            return *cached_wrapper;
-    }
-
-    // NB: The Rust bindings find the wrapper world through the realm that asks for the wrapper.
-    VERIFY(&wrapper_world == &host_defined_wrapper_world(preferred_realm));
-    return as<JS::HostObject>(*JS::HostABI::object_from_abi(web_bindings_wrap(&preferred_realm, wrappable.ptr())));
+    return *web_rust_bindings_wrap(&realm, to_underlying(interface_name), &cell);
 }
 
 Wrappable* web_bindings_wrappable_relevant_global_impl(Wrappable* wrappable)

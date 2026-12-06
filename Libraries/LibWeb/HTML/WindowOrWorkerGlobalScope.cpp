@@ -187,7 +187,7 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap(ImageBitmapSource image
 
 extern "C" {
 // Defined in Bindings/Rust/src/canvas_2d/exports.rs.
-bool web_canvas_2d_read_back_video_frame(void* video_wrapper, Optional<Gfx::DecodedImageFrame>* out_frame);
+bool web_canvas_2d_read_back_video_frame(void* realm, HTMLVideoElement* video, Optional<Gfx::DecodedImageFrame>* out_frame);
 // Defined in Bindings/Rust/src/html/exports.rs.
 void web_rust_event_source_forcibly_close_all(void* realm);
 // Defined in Bindings/Rust/src/performance_timeline/exports.rs.
@@ -685,9 +685,8 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(GC::Ref<WebIDL::Pr
                     //    media resource's natural width and natural height (i.e., after any aspect-ratio correction has
                     //    been applied), cropped to the source rectangle with formatting.
                     Optional<Gfx::DecodedImageFrame> video_frame;
-                    auto wrapper = Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, video);
                     // AD-HOC: Reject promise with an "InvalidStateError" DOMException if the video has no frame to copy.
-                    if (!web_canvas_2d_read_back_video_frame(wrapper.ptr(), &video_frame)) {
+                    if (!web_canvas_2d_read_back_video_frame(&realm, video.ptr(), &video_frame)) {
                         WebIDL::reject_promise(*p, WebIDL::InvalidStateError::create("Video has no frame"_utf16));
                         return;
                     }

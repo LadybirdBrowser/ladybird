@@ -100,7 +100,7 @@ static StyleSheetState& state_of(void* cell)
 
 static JS::Value css_style_sheet(JS::Realm& realm, StyleSheetState& style_sheet)
 {
-    return Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, GC::Ref { style_sheet.cssom_sheet() });
+    return Bindings::web_rust_bindings_wrap(&realm, to_underlying(CSSStyleSheet::s_interface_name), &style_sheet.cssom_sheet());
 }
 
 GC::Ref<JS::SyntheticModule> create_css_style_sheet_default_export_module(JS::Realm& realm, StyleSheetState& style_sheet, StringView filename)

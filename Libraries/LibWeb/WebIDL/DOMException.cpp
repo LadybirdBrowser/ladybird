@@ -49,7 +49,7 @@ namespace Web {
 
 JS::Completion throw_completion(JS::Realm& realm, GC::Ref<WebIDL::DOMException> exception)
 {
-    return JS::throw_completion(Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, exception));
+    return JS::throw_completion(Bindings::web_bindings_wrap(&realm, exception.ptr()));
 }
 
 }

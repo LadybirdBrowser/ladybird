@@ -388,7 +388,7 @@ pub(crate) fn this_implementation<'vm, T: Interface>(
 }
 
 /// The wrapper of the object in the wrapper world of the realm of the call context, which the first call for that
-/// world creates, as Web::Bindings::wrap() does for a C++ implementation object.
+/// world creates, as wrap_wrappable_in_realm() does for a C++ implementation object.
 pub(crate) fn wrap<T: Interface>(cx: &CallContext, object: Ref<T>) -> Gc<Object> {
     let vm = cx.vm();
     let realm = cx.realm();

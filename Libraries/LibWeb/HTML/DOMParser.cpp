@@ -53,7 +53,7 @@ WebIDL::ExceptionOr<GC::Root<DOM::Document>> DOMParser::parse_from_string(JS::Re
         document->set_document_type(DOM::Document::Type::HTML);
 
         // 1. Parse HTML from a string given document and compliantString.
-        [[maybe_unused]] auto wrapper = Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, GC::Ref { *document });
+        Bindings::web_bindings_wrap(&realm, document.ptr());
         document->parse_html_from_a_string(compliant_string.utf16_view());
     } else {
         // -> Otherwise
