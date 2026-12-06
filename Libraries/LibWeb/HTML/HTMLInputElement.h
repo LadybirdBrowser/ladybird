@@ -298,8 +298,7 @@ private:
     void run_attribute_change_steps_left_to_reset();
     void update_radio_button_group_registration();
     virtual void computed_properties_changed() override;
-    virtual void prepare_for_style_computation() override { create_shadow_tree_if_needed(); }
-    virtual bool needs_preparation_for_style_computation() const override { return true; }
+    bool installed_style_needs_shadow_tree() const;
 
     virtual EventResult handle_return_key(Utf16FlyString const& ui_input_type) override;
 

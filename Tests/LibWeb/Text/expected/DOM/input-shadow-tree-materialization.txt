@@ -5,3 +5,7 @@ detached parsed image input: false
 detached image alt change: false
 after style computation: true
 materialized type change: true
+display:none input after style computation: false
+input in display:none subtree after style computation: false
+shown input height matches: true
+shown input after layout: true

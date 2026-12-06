@@ -1189,7 +1189,7 @@ void HTMLInputElement::update_image_button_alt_text_shadow_tree()
     // Whether an image button renders as its alternative text decides which box it asks for.
     CSS::record_element_box_kind(*this);
 
-    if (!shadow_root() && !has_style())
+    if (!shadow_root() && !installed_style_needs_shadow_tree())
         return;
 
     auto alt_text = get_attribute_value(HTML::AttributeNames::alt);
@@ -2102,8 +2102,11 @@ void HTMLInputElement::type_attribute_changed(TypeAttributeState old_state, Type
     if (is_connected())
         CSS::Invalidation::invalidate_style_after_focused_element_keyboard_input_change(document());
     clear_element_reference_pseudo_elements();
-    auto should_materialize_shadow_tree = shadow_root() || has_style();
+    auto should_materialize_shadow_tree = shadow_root() || installed_style_needs_shadow_tree();
     set_shadow_root(nullptr);
+    // NB: The shadow tree is made again below only where it is needed, so nothing of the old one may stay referenced.
+    m_text_node = nullptr;
+    m_text_input_parts = nullptr;
     if (auto* state = m_type_specific_state.ptr()) {
         state->image_button_alt_text_node = nullptr;
         state->date_time_fields_container = nullptr;
@@ -2133,9 +2136,20 @@ void HTMLInputElement::type_attribute_changed(TypeAttributeState old_state, Type
     }
 }
 
+// OPTIMIZATION: An input that generates no box needs no shadow tree, which is rendering state only. So the tree is made
+//               as the style update installs a style of the input that is not display:none and not in a display:none
+//               subtree, and its elements arrive in the next pass of that same style update, before layout reads them.
+//               An input that is display:none, such as the hidden edit field of a list row, never makes one.
+bool HTMLInputElement::installed_style_needs_shadow_tree() const
+{
+    auto const& style = installed_style();
+    return style && !has_flag(style.dependency_flags(), CSS::StyleRecordDependencyFlag::InDisplayNoneSubtree);
+}
+
 void HTMLInputElement::computed_properties_changed()
 {
-    create_shadow_tree_if_needed();
+    if (installed_style_needs_shadow_tree())
+        create_shadow_tree_if_needed();
     update_shadow_tree();
 }
 

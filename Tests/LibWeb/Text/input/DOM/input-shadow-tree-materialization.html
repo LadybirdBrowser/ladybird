@@ -32,5 +32,25 @@
         const oldShadowRoot = internals.getShadowRoot(parsedInput);
         parsedInput.type = "color";
         println(`materialized type change: ${oldShadowRoot !== internals.getShadowRoot(parsedInput)}`);
+
+        const referenceInput = document.createElement("input");
+        document.body.appendChild(referenceInput);
+
+        const hiddenInput = document.createElement("input");
+        hiddenInput.style.display = "none";
+        document.body.appendChild(hiddenInput);
+        getComputedStyle(hiddenInput).display;
+        println(`display:none input after style computation: ${internals.hasShadowRoot(hiddenInput)}`);
+
+        const hiddenParent = document.createElement("div");
+        hiddenParent.style.display = "none";
+        hiddenParent.innerHTML = "<input>";
+        document.body.appendChild(hiddenParent);
+        getComputedStyle(hiddenParent.firstElementChild).display;
+        println(`input in display:none subtree after style computation: ${internals.hasShadowRoot(hiddenParent.firstElementChild)}`);
+
+        hiddenInput.style.display = "";
+        println(`shown input height matches: ${hiddenInput.offsetHeight === referenceInput.offsetHeight}`);
+        println(`shown input after layout: ${internals.hasShadowRoot(hiddenInput)}`);
     });
 </script>
