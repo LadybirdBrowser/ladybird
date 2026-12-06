@@ -40,7 +40,7 @@ void web_rust_readable_stream_default_reader_read_a_chunk(void* reader, ReadRequ
 void web_rust_readable_stream_default_reader_read_all_bytes(void* reader, ReadableStreamDefaultReader::SuccessSteps* success_steps, ReadableStreamDefaultReader::FailureSteps* failure_steps);
 void* web_rust_readable_stream_default_reader_read(void* reader);
 void* web_rust_readable_stream_default_reader_cancel(void* reader);
-void* web_rust_readable_stream_default_reader_closed_promise_realm(void* reader);
+HTML::EnvironmentSettingsObject* web_rust_readable_stream_default_reader_closed_promise_settings_object(void* reader);
 
 // Called by Bindings/Rust/src/streams.
 void* web_streams_call_promise_algorithm(GC::Function<GC::Ref<WebIDL::Promise>()>*);
@@ -52,11 +52,6 @@ void web_streams_call_bytes_steps(ReadableStreamDefaultReader::SuccessSteps*, Re
 void web_streams_call_failure_steps(ReadableStreamDefaultReader::FailureSteps*, StreamError);
 void web_streams_call_steps(GC::Function<void()>*);
 void web_streams_complete_rendering_pending_stream(ReadableStream*);
-}
-
-static JS::Realm& realm_of(void* realm)
-{
-    return *static_cast<JS::Realm*>(realm);
 }
 
 static WebIDL::ExceptionOr<void> exception_or_void(JSCompletion completion)
@@ -198,9 +193,9 @@ GC::Ref<WebIDL::Promise> ReadableStreamDefaultReader::cancel()
     return GC::Ref { *static_cast<WebIDL::Promise*>(web_rust_readable_stream_default_reader_cancel(this)) };
 }
 
-JS::Realm& ReadableStreamDefaultReader::closed_promise_realm() const
+HTML::EnvironmentSettingsObject& ReadableStreamDefaultReader::closed_promise_settings_object() const
 {
-    return realm_of(web_rust_readable_stream_default_reader_closed_promise_realm(const_cast<ReadableStreamDefaultReader*>(this)));
+    return *web_rust_readable_stream_default_reader_closed_promise_settings_object(const_cast<ReadableStreamDefaultReader*>(this));
 }
 
 void* web_streams_call_promise_algorithm(GC::Function<GC::Ref<WebIDL::Promise>()>* algorithm)

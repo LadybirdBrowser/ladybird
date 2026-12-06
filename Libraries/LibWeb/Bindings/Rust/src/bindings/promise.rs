@@ -19,6 +19,7 @@ use libjs_rust::api::{
 };
 
 use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{with_temporary_execution_context, with_temporary_execution_context_and_callbacks};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::microtask_queue::queue_a_microtask_to_call;
@@ -50,11 +51,12 @@ unsafe extern "C" {
         steps: unsafe extern "C" fn(*mut c_void),
     ) -> u64;
 
-    /// Removes the tasks with the HTML::TaskIDs from the task queue of the event loop of the realm's agent.
-    fn web_bindings_remove_tasks(realm: *mut c_void, task_ids: ak::Span<'_, u64>);
+    /// Removes the tasks with the HTML::TaskIDs from the task queue of the event loop of the agent of the settings
+    /// object's realm.
+    fn web_bindings_remove_tasks(settings_object: *mut c_void, task_ids: ak::Span<'_, u64>);
 
-    /// The HTML::TaskID of the task that the event loop of the realm's agent is running.
-    fn web_bindings_currently_running_task(realm: *mut c_void) -> u64;
+    /// The HTML::TaskID of the task that the event loop of the agent of the settings object's realm is running.
+    fn web_bindings_currently_running_task(settings_object: *mut c_void) -> u64;
 
     /// Spins the event loop until the promise, a Promise, is no longer pending.
     fn web_bindings_spin_until_promise_is_settled(promise: *mut c_void);
@@ -773,14 +775,16 @@ pub(crate) fn queue_a_global_task<C: Trace + Clone + 'static>(
 /// Removes the tasks from the task queue of the event loop of the realm's agent.
 pub(crate) fn remove_tasks(realm: Gc<Realm>, tasks: &[TaskId]) {
     let task_ids: Vec<u64> = tasks.iter().map(|task| task.0).collect();
-    // SAFETY: The realm is live, and the task IDs are lent for the call.
-    unsafe { web_bindings_remove_tasks(realm.as_ptr().cast(), ak::Span::new(&task_ids)) };
+    let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm);
+    // SAFETY: The settings object is live, and the task IDs are lent for the call.
+    unsafe { web_bindings_remove_tasks(settings_object.as_ptr(), ak::Span::new(&task_ids)) };
 }
 
 /// The task that the event loop of the realm's agent is running.
 pub(crate) fn currently_running_task(realm: Gc<Realm>) -> TaskId {
-    // SAFETY: The realm is live.
-    TaskId(unsafe { web_bindings_currently_running_task(realm.as_ptr().cast()) })
+    let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm);
+    // SAFETY: The settings object is live.
+    TaskId(unsafe { web_bindings_currently_running_task(settings_object.as_ptr()) })
 }
 
 /// Spins the event loop until the promise is fulfilled or rejected.

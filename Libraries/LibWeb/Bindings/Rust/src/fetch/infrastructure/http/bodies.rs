@@ -10,6 +10,7 @@ use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::CallContext;
 use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::streams::algorithms::FlushAlgorithm;
 use crate::streams::readable_stream::ReadableStream;
@@ -20,7 +21,7 @@ unsafe extern "C" {
     fn web_fetch_body_stream(body: *mut c_void) -> *mut c_void;
     fn web_fetch_body_has_source(body: *mut c_void) -> bool;
     fn web_fetch_body_create_with_stream(body: *mut c_void, stream: *mut c_void) -> *mut c_void;
-    fn web_fetch_body_clone(realm: *mut c_void, body: *mut c_void) -> *mut c_void;
+    fn web_fetch_body_clone(settings_object: *mut c_void, body: *mut c_void) -> *mut c_void;
 }
 
 /// https://fetch.spec.whatwg.org/#concept-body
@@ -68,8 +69,9 @@ impl CppBody {
 
     /// https://fetch.spec.whatwg.org/#concept-body-clone
     pub(crate) fn clone_body(&self, realm: Gc<Realm>) -> Self {
-        // SAFETY: The realm and the body are live, and LibWeb returns a live body.
-        unsafe { Self::from_raw(web_fetch_body_clone(realm.as_ptr().cast(), self.as_ptr())) }
+        let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm);
+        // SAFETY: The settings object and the body are live, and LibWeb returns a live body.
+        unsafe { Self::from_raw(web_fetch_body_clone(settings_object.as_ptr(), self.as_ptr())) }
     }
 
     /// https://fetch.spec.whatwg.org/#concept-body-total-bytes

@@ -14,6 +14,7 @@ use libjs_rust::api::{Gc, RawNativeFunctionResult, Realm, ThrowCompletionOr, Val
 
 use crate::bindings::conversions::BufferSource;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{InterfaceCell, Ref, allocate, cell_into_abi};
 use crate::bindings::promise::{WebIdlPromise, exception_value};
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
@@ -344,10 +345,11 @@ pub extern "C" fn web_rust_readable_stream_default_reader_cancel(reader: &Interf
     ))
 }
 
-/// The realm of the reader's [[closedPromise]].
+/// The settings object of the realm of the reader's [[closedPromise]].
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_readable_stream_default_reader_closed_promise_realm(reader: &InterfaceCell) -> *mut c_void {
+pub extern "C" fn web_rust_readable_stream_default_reader_closed_promise_settings_object(
+    reader: &InterfaceCell,
+) -> *mut c_void {
     let reader = reader.object::<ReadableStreamDefaultReader>();
-    let realm: libjs_rust::api::Gc<Realm> = reader.generic().closed_promise_realm();
-    realm.as_ptr().cast()
+    settings_object_of_realm(Vm::of_this_thread(), reader.generic().closed_promise_realm()).as_ptr()
 }
