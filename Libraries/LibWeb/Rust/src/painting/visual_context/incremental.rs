@@ -911,7 +911,9 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
             if reconcile.shape_changed || !record_existed || contexts_changed {
                 layout_arena.note_paint_change(slot, RowPaintChange::EVERYTHING_IT_PAINTS);
             }
-            if assignment.record.owns_geometry_dependent_nodes && !subtree_may_own_geometry_dependent_nodes {
+            // Flag the paint ancestors even when the box's previous record was flagged: The box may have moved under a
+            // new one, such as an anonymous block that now wraps it.
+            if assignment.record.subtree_may_own_geometry_dependent_nodes {
                 let mut ancestor = paint_order::paint_parent(&*layout_arena, slot);
                 while let Some(current) = ancestor {
                     let ancestor_was_flagged = if let Some(&index) = assignment_index_by_slot.get(&current) {
