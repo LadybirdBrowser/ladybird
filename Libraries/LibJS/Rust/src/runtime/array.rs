@@ -27,6 +27,7 @@ use crate::runtime::property_attributes::DEFAULT_ATTRIBUTES;
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
+use crate::runtime::realm_watchpoints;
 use crate::runtime::shape::Shape;
 use crate::runtime::value::{TriState, is_less_than};
 use crate::utf16::Utf16View;
@@ -327,31 +328,9 @@ impl Array {
 
     pub fn default_prototype_chain_intact(&self) -> bool {
         let realm = self.realm();
-        let Some(array_prototype) = self.shape().prototype() else {
-            return false;
-        };
-        if array_prototype != realm.array_prototype() {
-            return false;
-        }
-        if array_prototype.indexed_array_like_size() != 0
-            || array_prototype.may_interfere_with_indexed_property_access()
-        {
-            return false;
-        }
-
-        let Some(object_prototype) = array_prototype.shape().prototype() else {
-            return false;
-        };
-        if object_prototype != realm.object_prototype() {
-            return false;
-        }
-        if object_prototype.indexed_array_like_size() != 0
-            || object_prototype.may_interfere_with_indexed_property_access()
-        {
-            return false;
-        }
-
-        object_prototype.shape().prototype().is_none()
+        // OPTIMIZATION: The realm watches whether the rest of the chain has indexed properties.
+        self.shape().prototype() == Some(realm.array_prototype())
+            && realm_watchpoints::default_array_prototype_chain_has_no_indexed_properties(realm)
     }
 
     // NON-STANDARD: Used to return the value of the ephemeral length property
