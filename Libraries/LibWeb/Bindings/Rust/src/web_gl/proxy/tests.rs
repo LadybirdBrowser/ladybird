@@ -1406,7 +1406,7 @@ fn the_drawing_buffer_is_presented_after_what_was_recorded() {
     let recorder = replayer.recorder(SMALL_CAPACITY);
     replayer.take_calls();
 
-    recorder.set_size(300, 150);
+    recorder.set_drawing_buffer_size(300, 150);
     recorder.present_canvas_for_compositing(true);
     recorder.clear_drawing_buffer();
     assert_eq!(recorder.read_back_drawing_buffer(1, 2, 3, 4), Some((1, 2, 3, 4)));

@@ -168,6 +168,22 @@ fn what_the_model_does_not_know_is_rejected() {
 }
 
 #[test]
+fn only_a_built_in_command_carries_a_frame() {
+    let functions = parse_functions(
+        r#"[{"name": "TexImage2DFromBitmap", "category": "builtin-command", "carries_frame": true, "wire_command": [
+            {"type": "u32", "name": "bitmap_index"}]}]"#,
+    )
+    .unwrap();
+    assert!(functions[0].carries_frame);
+    let gl_function = r#"[{"name": "glFlush", "carries_frame": true}]"#;
+    assert!(
+        parse_functions(gl_function)
+            .unwrap_err()
+            .contains("glFlush carries a frame")
+    );
+}
+
+#[test]
 fn what_the_replayer_needs_is_read_from_the_json() {
     let functions = parse_functions(
         r#"[

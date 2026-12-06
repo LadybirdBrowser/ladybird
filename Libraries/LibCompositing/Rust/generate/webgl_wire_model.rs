@@ -82,17 +82,19 @@ pub struct Function {
     pub return_type: Option<String>,
     pub arguments: Vec<Argument>,
     pub deletes_objects: bool,
+    pub carries_frame: bool,
     wire_command: Option<Vec<FieldSpec>>,
     wire_request: Option<Vec<FieldSpec>>,
     wire_reply: Option<Vec<FieldSpec>>,
 }
 
-const FUNCTION_KEYS: [&str; 8] = [
+const FUNCTION_KEYS: [&str; 9] = [
     "name",
     "category",
     "return",
     "args",
     "deletes_objects",
+    "carries_frame",
     "wire_command",
     "wire_request",
     "wire_reply",
@@ -231,6 +233,7 @@ fn parse_function(value: &Value) -> Result<Function, String> {
         return_type,
         arguments,
         deletes_objects: flag(object, "deletes_objects", &name)?,
+        carries_frame: flag(object, "carries_frame", &name)?,
         wire_command: parse_wire_fields(object, "wire_command", &name)?,
         wire_request: parse_wire_fields(object, "wire_request", &name)?,
         wire_reply: parse_wire_fields(object, "wire_reply", &name)?,
@@ -270,6 +273,9 @@ impl Function {
                 }
             }
             Category::Custom => {}
+        }
+        if self.carries_frame && !self.is_builtin() {
+            return Err(format!("{name} carries a frame, which only a built-in command can"));
         }
         if self.wire_request.is_some() != self.wire_reply.is_some() {
             return Err(format!("{name} has only one of \"wire_request\" and \"wire_reply\""));

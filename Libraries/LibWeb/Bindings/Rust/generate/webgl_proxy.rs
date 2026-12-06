@@ -7,7 +7,8 @@
 //! Writes the methods of the WebGL command recorder that follow from the signature of a GL function, which
 //! src/web_gl/proxy/generated.rs includes: one per command, per object creation and per synchronous call of
 //! GLFunctions.json. A method has the name and the arguments of the GL function, records the struct of the command
-//! or makes the round trip of the call, and returns what the function returns.
+//! or makes the round trip of the call, and returns what the function returns. A built-in command that carries no
+//! frame has a method that takes its fields.
 
 use std::fmt::Write;
 
@@ -160,6 +161,25 @@ fn inputs(function: &Function, struct_path: &str, fields: &[FieldSpec]) -> Resul
     Ok(inputs)
 }
 
+fn builtin_command_inputs(function: &Function, fields: &[FieldSpec]) -> Result<Inputs, String> {
+    let mut inputs = Inputs::default();
+    for field in fields {
+        let name = rust_identifier(&field.name);
+        let parameter_type = match WireType::of(&field.cpp_type) {
+            Some(WireType::DataSpan) | None => {
+                return Err(format!(
+                    "the recorder has no method for {}, whose field {} is not a plain value",
+                    function.name, field.name
+                ));
+            }
+            Some(wire_type) => wire_type.rust_type(),
+        };
+        inputs.parameters.push(format!("{name}: {parameter_type}"));
+        inputs.field_values.push((name, None));
+    }
+    Ok(inputs)
+}
+
 fn struct_expression(struct_path: &str, layout: &WireStruct, field_values: &[(String, Option<String>)]) -> String {
     if layout.fields.is_empty() {
         return format!("{struct_path}::ZEROED");
@@ -212,7 +232,11 @@ fn write_command_method(out: &mut String, function: &Function) -> Result<(), Str
     let struct_path = format!("commands::{name}");
     let fields = function.command_fields()?;
     let layout = wire_struct(format!("Commands::{name}"), fields.clone())?;
-    let inputs = inputs(function, &struct_path, &fields)?;
+    let inputs = if function.category == Category::BuiltinCommand {
+        builtin_command_inputs(function, &fields)?
+    } else {
+        inputs(function, &struct_path, &fields)?
+    };
     check_fields_have_values(function, &layout, &inputs.field_values)?;
 
     writeln!(
@@ -434,6 +458,9 @@ pub fn write_proxy(functions: &[Function]) -> Result<String, String> {
     for function in functions {
         match function.category {
             Category::Command => write_command_method(&mut methods, function)?,
+            Category::BuiltinCommand if !function.carries_frame => {
+                write_command_method(&mut methods, function)?;
+            }
             Category::Gen => write_gen_method(&mut methods, function)?,
             Category::Sync => write_sync_method(&mut methods, &mut output_structs, function)?,
             // Written by hand in src/web_gl/proxy/custom.rs.
@@ -497,6 +524,24 @@ mod tests {
         ));
         assert!(proxy.contains("copy_reply_data(reply_bytes, reply.name, leading_bytes_mut(bytes_of_mut(name), payload_size(&[i64::from(buf_size), 1])));"));
         assert!(proxy.contains("GetActiveAttribOutputs { length: reply.length, r#type: reply.r#type, }"));
+    }
+
+    #[test]
+    fn a_builtin_command_without_a_frame_takes_its_fields() {
+        let proxy = proxy_for(
+            r#"{"name": "ReadPixelsIntoPixelPackBuffer", "category": "builtin-command", "wire_command": [
+                {"type": "GLenum", "name": "type"},
+                {"type": "GLintptr", "name": "offset"}]}"#,
+        )
+        .unwrap();
+        assert!(proxy.contains("pub(crate) fn read_pixels_into_pixel_pack_buffer(&self, r#type: u32, offset: i64) {"));
+        assert!(proxy.contains("self.record(&commands::ReadPixelsIntoPixelPackBuffer { r#type, offset, "));
+        let with_a_frame = proxy_for(
+            r#"{"name": "TexImage2DFromBitmap", "category": "builtin-command", "carries_frame": true, "wire_command": [
+                {"type": "u32", "name": "bitmap_index"}]}"#,
+        )
+        .unwrap();
+        assert!(!with_a_frame.contains("fn tex_image2d_from_bitmap"));
     }
 
     #[test]
