@@ -774,11 +774,11 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
 
     // 17. Set document's internal ancestor origin objects list to the result of running the internal ancestor origin
     //     objects list creation steps given document and navigationParams's iframe element referrer policy.
-    Optional<Web::DOM::ContainerDocumentOrigins> container_document_origins;
     if (auto const* container_document = this->container_document())
-        container_document_origins = container_document->origins_as_container_document();
-    document->set_internal_ancestor_origin_objects_list(Web::DOM::internal_ancestor_origin_objects_list_creation_steps(document->origin(), container_document_origins, navigation_params.iframe_element_referrer_policy));
+        initialization.container_document_origins = container_document->origins_as_container_document();
+    document->set_internal_ancestor_origin_objects_list(Web::DOM::internal_ancestor_origin_objects_list_creation_steps(document->origin(), initialization.container_document_origins, navigation_params.iframe_element_referrer_policy));
     document->set_iframe_referrer_policy(navigation_params.iframe_element_referrer_policy);
+    initialization.internal_ancestor_origin_objects_list = document->internal_ancestor_origin_objects_list();
 
     // 22. Return document.
     return { move(document), move(initialization) };

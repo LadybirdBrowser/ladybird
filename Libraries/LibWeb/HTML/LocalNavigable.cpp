@@ -2554,6 +2554,8 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
     }
     auto new_document_id = page().client().allocate_cross_process_id();
     auto environment_id = reuse_window ? window_settings.id : page().client().derive_environment_id(new_document_id).value_or_lazy_evaluated([] { return EnvironmentId::generate(); });
+    // NB: The new document has the same container document as the one it replaces.
+    auto const& container_document_origins = displayed_document->container_document_origins();
     DocumentInitialization initialization {
         .document_id = new_document_id,
         .creation_url = displayed_document->url(),
@@ -2561,6 +2563,8 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
         .sandboxing_flags = final_sandbox_flags,
         .opener_policy = coop,
         .permissions_policy = create_a_permissions_policy_from_a_response(new_document_origin, *response->header_list()),
+        .internal_ancestor_origin_objects_list = DOM::internal_ancestor_origin_objects_list_creation_steps(new_document_origin, container_document_origins, target_snapshot_params.iframe_element_referrer_policy),
+        .container_document_origins = container_document_origins,
         .window = window_initialization.release_value(),
         .environment_id = move(environment_id),
         // NB: The navigation params have no reserved environment, so only a reused window has an active service worker.
