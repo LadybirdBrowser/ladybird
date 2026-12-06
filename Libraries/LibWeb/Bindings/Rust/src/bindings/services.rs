@@ -69,16 +69,6 @@ unsafe extern "C" {
     /// The cell of the C++ object that the wrapper wraps.
     pub(crate) fn web_bindings_cell_of_wrapper(wrapper: *mut c_void) -> *mut c_void;
 
-    /// The wrapper in the wrapper world of the realm of the new Bindings::GCAllocatedWrappable of a constructor whose
-    /// steps are Rust, with the prototype as its [[Prototype]], as the C++ bindings of a constructor create it. The
-    /// interface name is the Web::Bindings::InterfaceName of the interface.
-    pub(crate) fn web_bindings_wrap_constructed_object(
-        realm: *mut c_void,
-        wrappable: *mut c_void,
-        prototype: *mut c_void,
-        interface_name: u16,
-    ) -> *mut c_void;
-
     /// Whether a "require-trusted-types-for" Content Security Policy directive was ever made in this process.
     pub(crate) fn web_bindings_a_require_trusted_types_for_directive_was_made() -> bool;
 
@@ -116,12 +106,4 @@ unsafe extern "C" {
         ctx: *mut c_void,
         on_origin: unsafe extern "C" fn(*mut c_void, *const liburl_rust::FfiOrigin),
     ) -> bool;
-
-    /// The wrapper in the realm of a new DOMException with the name, which is ASCII, and the message, a borrowed
-    /// AK::Utf16String.
-    pub(crate) fn web_bindings_create_dom_exception(
-        realm: *mut c_void,
-        name: ak::Span<'_, u8>,
-        message: usize,
-    ) -> *mut c_void;
 }

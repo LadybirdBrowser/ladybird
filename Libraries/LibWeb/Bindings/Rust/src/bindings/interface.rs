@@ -30,15 +30,17 @@ use libjs_rust::api::{
 
 use crate::bindings::CallContext;
 use crate::bindings::conversions::implements_cpp_interface;
+use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::global_object::global_object_is_window;
+use crate::bindings::platform_object::preserve_identity_of_wrapper;
 use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::services::{
     web_bindings_define_unforgeable_attributes, web_bindings_ensure_web_constructor, web_bindings_ensure_web_prototype,
     web_bindings_rust_wrapper_for, web_bindings_set_rust_wrapper,
     web_bindings_settings_object_exposes_experimental_member, web_bindings_with_temporary_execution_context,
-    web_bindings_wrap_constructed_object,
 };
+use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::html::{cross_origin, exception_reporting};
 
 /// What an implementation can tell the bindings about its objects, as a C++ implementation object does by overriding
@@ -475,18 +477,21 @@ pub(crate) fn construct_cpp_wrapper(
     object: impl ConstructedCppObject,
     interface_name: u16,
 ) -> Gc<Object> {
-    // SAFETY: The realm, the object and the prototype are live, and the object implements the interface.
-    let wrapper = unsafe {
-        web_bindings_wrap_constructed_object(
-            realm.as_ptr().cast(),
-            object.wrappable().as_ptr(),
-            prototype.as_ptr().cast(),
-            interface_name,
-        )
-    };
-    let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("LibWeb returns the wrapper of the new object");
-    // SAFETY: LibWeb returns a live wrapper.
-    unsafe { Gc::from_non_null(wrapper) }
+    // SAFETY: The realm is live.
+    let vm = unsafe { vm_of_cell(realm.as_ptr().cast()) };
+    // SAFETY: The realm is live, and the object is a live Bindings::Wrappable.
+    let wrapper = unsafe { wrap_wrappable_in_realm(vm, realm, object.wrappable()) };
+
+    // 9. Set instance.[[Prototype]] to prototype.
+    let result = wrapper.internal_set_prototype_of(vm, Some(prototype));
+    assert!(result.is_ok(), "setting the prototype of a new wrapper does not throw");
+
+    // NB: A wrapper whose prototype is not the interface prototype object of its realm carries identity that must stay
+    //     stable for the lifetime of the object, as set_prototype_from_new_target() keeps it.
+    if prototype != interface_prototype_object(wrapper.shape().realm(), interface_name) {
+        preserve_identity_of_wrapper(wrapper);
+    }
+    wrapper
 }
 
 fn register_wrapper_outside_main_world<T: Interface>(realm: Gc<Realm>, object: Ref<T>, wrapper: Gc<HostObject>) {

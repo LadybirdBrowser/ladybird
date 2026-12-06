@@ -10,7 +10,6 @@
 #include <LibJS/Runtime/Promise.h>
 #include <LibJS/Runtime/Realm.h>
 #include <LibURL/RustIntegration.h>
-#include <LibWeb/Bindings/DOMException.h>
 #include <LibWeb/Bindings/Intrinsics.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Bindings/RustInterface.h>
@@ -40,7 +39,6 @@
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/CallbackType.h>
-#include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/ExceptionOrUtils.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Directive.h>
@@ -226,9 +224,6 @@ void web_bindings_with_temporary_execution_context(HTML::EnvironmentSettingsObje
 bool web_bindings_object_implements_interface(JSObject* object, u16 interface_name);
 GC::Cell* web_bindings_cell_of_wrapper(JSObject* wrapper);
 void* web_bindings_window_proxy_in_realm(HTML::WindowProxy* window_proxy, void* realm);
-JSObject* web_bindings_create_dom_exception(void* realm, ReadonlyBytes name, FlatPtr message);
-JSObject* web_bindings_wrap_constructed_object(void* realm, void* cell, JSObject* prototype, u16 interface_name);
-JSObject* web_bindings_ensure_web_prototype(void* realm, u16 interface_name);
 bool web_bindings_a_require_trusted_types_for_directive_was_made();
 void* web_bindings_element_attribute_map(void* element);
 void* web_bindings_relevant_global_object_of_node_document(void* node);
@@ -258,24 +253,6 @@ void web_bindings_set_rust_wrapper(void* realm, void* cell, JSObject* wrapper)
 {
     auto& host_object = as<JS::HostObject>(*JS::HostABI::object_from_abi(wrapper));
     host_defined_wrapper_world(*static_cast<JS::Realm*>(realm)).set_rust_wrapper(*static_cast<RustInterfaceCell*>(cell), host_object);
-}
-
-JSObject* web_bindings_wrap_constructed_object(void* realm, void* cell, JSObject* prototype, u16 interface_name)
-{
-    auto& js_realm = *static_cast<JS::Realm*>(realm);
-    auto& wrappable = *static_cast<GCAllocatedWrappable*>(static_cast<GC::Cell*>(cell));
-    auto wrapper = wrap(host_defined_wrapper_world(js_realm), js_realm, GC::Ref<Wrappable> { wrappable });
-    auto& prototype_object = *JS::HostABI::object_from_abi(prototype);
-
-    // 9. Set instance.[[Prototype]] to prototype.
-    MUST(wrapper->internal_set_prototype_of(&prototype_object));
-
-    // NB: A wrapper whose prototype is not the interface prototype object of its realm carries identity that must stay
-    //     stable for the lifetime of the object, as set_prototype_from_new_target() keeps it.
-    auto* interface_prototype = JS::HostABI::object_from_abi(web_bindings_ensure_web_prototype(&wrapper->shape().realm(), interface_name));
-    if (&prototype_object != interface_prototype)
-        preserve_wrapper(wrappable, *wrapper);
-    return JS::HostABI::object_to_abi(wrapper.ptr());
 }
 
 bool web_bindings_a_require_trusted_types_for_directive_was_made()
@@ -688,13 +665,6 @@ void* web_bindings_window_proxy_in_realm(HTML::WindowProxy* window_proxy, void* 
     if (auto browsing_context = window_proxy->associated_browsing_context())
         return JS::HostABI::object_to_abi(&browsing_context->window_proxy_for(host_defined_wrapper_world(js_realm), js_realm)->object());
     return JS::HostABI::object_to_abi(&window_proxy->object());
-}
-
-JSObject* web_bindings_create_dom_exception(void* realm, ReadonlyBytes name, FlatPtr message)
-{
-    auto& js_realm = *static_cast<JS::Realm*>(realm);
-    auto exception = WebIDL::DOMException::create(Utf16FlyString::from_utf8_without_validation(name), Utf16String::from_raw(message));
-    return JS::HostABI::object_to_abi(wrap(host_defined_wrapper_world(js_realm), js_realm, exception).ptr());
 }
 
 JSCompletion web_bindings_throw_hook_exception(void* realm, DOM::RustFFI::HookException* exception)
