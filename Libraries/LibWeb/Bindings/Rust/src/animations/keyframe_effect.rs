@@ -35,7 +35,6 @@ use crate::bindings::{CallContext, Exception, WebIdlResult};
 unsafe extern "C" {
     fn web_animation_effect_set_target(effect: *const c_void, element: *mut c_void, update: bool);
     fn web_animation_effect_set_keyframe_set(effect: *const c_void, keyframe_set: *const c_void);
-    fn web_animation_element_of_wrapper(wrapper: *mut c_void) -> *mut c_void;
 }
 
 // https://www.w3.org/TR/web-animations-1/#dictdef-keyframeeffectoptions
@@ -967,10 +966,7 @@ impl KeyframeEffect {
         keyframes: Option<Gc<Object>>,
         options: UnrestrictedDoubleOrKeyframeEffectOptions,
     ) -> WebIdlResult<Ref<Self>> {
-        let target = target.map_or(null_mut(), |target| {
-            // SAFETY: The wrapper is that of a live Element.
-            unsafe { web_animation_element_of_wrapper(target.wrapper().as_ptr().cast()) }
-        });
+        let target = target.map_or(null_mut(), |target| target.cell_ptr().as_ptr());
         Self::construct_for_target(cx, target, KeyframesArgument::Unprocessed(keyframes), options)
     }
 
@@ -1139,10 +1135,7 @@ impl KeyframeEffect {
     }
 
     pub(crate) fn set_target(&self, _cx: &mut CallContext, value: Option<CppInterface>) -> WebIdlResult<()> {
-        let element = value.map_or(null_mut(), |target| {
-            // SAFETY: The wrapper is that of a live Element.
-            unsafe { web_animation_element_of_wrapper(target.wrapper().as_ptr().cast()) }
-        });
+        let element = value.map_or(null_mut(), |target| target.cell_ptr().as_ptr());
         self.set_target_element(element, true);
         Ok(())
     }
