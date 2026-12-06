@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/svg-clip-path-after-svg-moves-into-anonymous-block-ref.html" />
+<svg width="0" height="0" style="position: absolute"><clipPath id="clip"><circle cx="10" cy="10" r="10" /></clipPath></svg>
+<div id="first"></div>
+<div id="second"></div>
+<script>
+    function clippedSvg() {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("width", "20");
+        svg.setAttribute("height", "20");
+        const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        rect.setAttribute("width", "20");
+        rect.setAttribute("height", "20");
+        rect.setAttribute("fill", "green");
+        rect.setAttribute("clip-path", "url(#clip)");
+        svg.append(rect);
+        return svg;
+    }
+
+    // The svgs have to be painted before a block wraps them in an anonymous block.
+    const steps = [
+        () => {
+            second.append(clippedSvg());
+            const span = document.createElement("span");
+            span.append(clippedSvg());
+            second.append(span);
+        },
+        () => second.append(document.createElement("div")),
+        () => first.append(clippedSvg()),
+    ];
+    let frame = 0;
+    function step() {
+        if (frame < steps.length)
+            steps[frame]();
+        document.body.offsetHeight;
+        if (++frame < steps.length + 2)
+            requestAnimationFrame(step);
+        else
+            document.documentElement.classList.remove("reftest-wait");
+    }
+    requestAnimationFrame(step);
+</script>
+</html>
