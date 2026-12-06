@@ -23,6 +23,15 @@ class JSONBuilder;
 //     result to and the slot for an error, which return false and fill the slot on an error.
 using JSONCloneSteps = bool (*)(void* context, JSONBuilder&, Optional<Error>&);
 
+// NB: A JSON value in preorder, as the Rust bindings take it, see JSON.cpp.
+struct JSONNode;
+
+// NB: The steps of the Rust bindings that C++ lends a JSON value to, as its nodes in preorder.
+using JSONNodeSteps = void (*)(void* context, ReadonlySpan<JSONNode>);
+
+// NB: Lends the JSON value to the steps of the Rust bindings.
+void lend_json_nodes(JsonValue const&, void* context, JSONNodeSteps);
+
 // https://w3c.github.io/webdriver/#dfn-json-clone
 // NB: Runs the steps of the Rust bindings, which JSON clone a JS value, and returns the result.
 Response json_clone(void* context, JSONCloneSteps);

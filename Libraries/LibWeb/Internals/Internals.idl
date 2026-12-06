@@ -132,7 +132,7 @@ interface Internals {
     // The scrolling state the compositor has installed from the frames rendered so far, its wheel routing admission,
     // and where, in CSS pixels, it presents the scroller and how far past the edges of its scroll range. The scroller
     // is the viewport if none is given.
-    object compositorScrollState(optional Element? scroller = null);
+    [ImplementedIn=Rust] object compositorScrollState(optional Element? scroller = null);
     undefined pinch(double x, double y, double scaleDelta, optional unsigned short modifiers = 0);
     // Sends a pinch through the UI process as it sends the user's, so that the compositor zooms for it if it can.
     undefined pinchThroughUIProcess(double x, double y, double scaleDelta, optional boolean continuesGesture = false);
@@ -248,7 +248,7 @@ interface Internals {
     // Whether the display list this document last recorded has blocking wheel event listeners take a wheel at the
     // position.
     boolean recordedDisplayListBlocksWheelEventAt(double x, double y);
-    [ImplementedAs=recorded_async_scrolling_state_object] object recordedAsyncScrollingState();
+    [ImplementedIn=Rust] object recordedAsyncScrollingState();
     undefined recordDisplayListForTesting(optional boolean paintOverlay = false, optional boolean cold = false, optional boolean finestRuns = false);
     undefined setAutoplayPolicy(DOMString policy);
 
@@ -483,7 +483,7 @@ interface Internals {
     // Snapshots the current, incrementally-updated layout tree, rebuilds it from scratch, and
     // returns { matches }, plus { incremental, full } on mismatch. This is a test oracle for
     // incremental tree builds.
-    object compareLayoutTreeWithFullRebuild();
+    [ImplementedIn=Rust] object compareLayoutTreeWithFullRebuild();
     // Makes the next layout update of the document build its layout tree again over the live one, as a full update
     // requested by the engine does, without tearing the tree down first.
     undefined requestFullLayoutTreeUpdate();
@@ -493,15 +493,15 @@ interface Internals {
     undefined forceParallelLayout();
     // What the style engine and the style updates of the document counted and measured, for the style update capture
     // tools. Tests do not read it: traces and dumps say what the engine did.
-    object styleEngineCounters();
+    [ImplementedIn=Rust] object styleEngineCounters();
     // What the document's style engine holds on the heap, by owner, with the C++ style state its elements hold:
     // { owners: { name: bytes }, elements, styledElements }.
-    object styleMemoryReport();
+    [ImplementedIn=Rust] object styleMemoryReport();
 
     // What the document's layout holds on the heap: `owners` maps each owner to its bytes, beside `slots` (the rows the
     // layout node arena has room for), `liveRows` (those of them that hold a box or a text node) and `layoutNodes`
     // (the rows a C++ layout node was made for).
-    object layoutMemoryReport();
+    [ImplementedIn=Rust] object layoutMemoryReport();
     // What the style engines of the document and the documents in its frames hold on the heap, each allocation counted
     // once however many of them share it.
     unsigned long long styleMemoryOfFrames();
