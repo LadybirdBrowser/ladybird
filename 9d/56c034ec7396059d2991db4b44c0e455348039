@@ -1,0 +1,22 @@
+Ladybird now calls a getter or a setter of the global object (or of an
+object on its prototype chain), reached by a bare name, with the
+WindowProxy as this, unless it’s a native function, which keeps the
+Window. Chrome 158 and Firefox 151 do the same in all 21 cases that
+the test checks, strict-mode accessors included. WebKit 26.5 does too,
+except that a strict-mode accessor gets undefined, since JSC’s JSValue::
+toThis() turns a this value that’s a scope object, such as the global
+object, into globalThis() only in sloppy mode.
+
+V8’s LoadGlobalIC and StoreGlobalIC read and write an own data
+property of the JSGlobalObject directly, and give every other handler
+the global proxy as the receiver. SpiderMonkey’s GetThisObject() turns
+a Window into its WindowProxy with ToWindowProxyIfWindow(), so that
+script never sees the Window.
+
+In all three engines, a native member of Window reached by a bare name
+runs on the Window of the realm that reached it: Once an iframe
+navigates away from its initial about:blank document, the old realm’s
+functions still read that about:blank document as document, though
+their globalThis now wraps the new Window. Passing the WindowProxy to
+native accessors too would run them on the new Window instead, which
+throws a SecurityError where that Window is cross-origin.
