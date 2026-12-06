@@ -573,7 +573,7 @@ TEST_CASE(any_number_of_transferred_image_bitmaps_share_one_attachment)
         values.append(wrapper);
     }
     auto buffer = MUST(JS::ArrayBuffer::create(realm, 1));
-    auto port = Web::HTML::MessagePort::create(realm);
+    auto port = Web::HTML::MessagePort::create(Web::HTML::principal_realm_settings_object(realm));
     transfer.append(buffer);
     transfer.append(Web::Bindings::wrap(realm, *port));
 
@@ -637,7 +637,7 @@ static Web::HTML::SerializedTransferRecord decode_queued_message(IPC::Decoder& d
 TEST_CASE(image_bitmaps_queued_on_a_transferred_message_port_keep_their_pixels)
 {
     auto& realm = test_realm();
-    auto port = Web::HTML::MessagePort::create(realm);
+    auto port = Web::HTML::MessagePort::create(Web::HTML::principal_realm_settings_object(realm));
     static constexpr size_t count = IPC::MAX_MESSAGE_FD_COUNT + 1;
     auto bitmap = MUST(Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, { 1, 1 }));
     bitmap->set_pixel(0, 0, Gfx::Color::Blue);

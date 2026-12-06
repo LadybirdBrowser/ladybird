@@ -21,7 +21,7 @@ namespace Web::HTML {
 extern "C" {
 
 // Defined in Bindings/Rust/src/html/exports.rs.
-void* web_rust_message_port_create(void* realm);
+void* web_rust_message_port_create(EnvironmentSettingsObject&);
 void web_rust_message_port_entangle(void* port, void* remote_port);
 void* web_rust_message_port_entangled_port(void* port);
 void web_rust_message_port_set_message_event_target(void* port, DOM::EventTarget*);
@@ -29,11 +29,11 @@ void web_rust_message_port_enable(void* port);
 size_t web_rust_message_port_pending_outgoing_message_count(void* port);
 void web_rust_message_port_fail_next_transfer_for_testing(void* port);
 void web_rust_message_port_disentangle_ports_of_environment(EnvironmentSettingsObject&);
-JSCompletion web_rust_message_port_transfer_steps(void* realm, void* port, bool may_leave_process, TransferDataEncoder** out_data_holder, u64* out_parked_end_token);
+JSCompletion web_rust_message_port_transfer_steps(EnvironmentSettingsObject&, void* port, bool may_leave_process, TransferDataEncoder** out_data_holder, u64* out_parked_end_token);
 void web_rust_message_port_give_up_on_parked_end(u64 token);
 void web_rust_message_port_entanglement_kind(void* port, ReadonlyBytes* out_kind);
 bool web_rust_message_port_transport_is_closed_for_testing(void* port);
-JSCompletion web_rust_message_port_transfer_receiving_steps(void* realm, TransferDataEncoder*);
+JSCompletion web_rust_message_port_transfer_receiving_steps(EnvironmentSettingsObject&, TransferDataEncoder*);
 
 // Declared in Bindings/Rust/src/html/message_port.rs.
 IPC::Transport* web_bindings_message_port_transport_create_paired(IPC::TransportHandle** out_remote_handle);
@@ -52,14 +52,14 @@ void web_bindings_transport_handle_take(IPC::TransportHandle*, void*, void (*)(v
 IPC::Transport* web_bindings_transport_handle_create_transport(ReadonlyBytes, TransferAttachment const*, size_t);
 }
 
-GC::Ref<MessagePort> MessagePort::create(JS::Realm& realm)
+GC::Ref<MessagePort> MessagePort::create(EnvironmentSettingsObject& settings_object)
 {
-    return GC::Ref { *static_cast<MessagePort*>(web_rust_message_port_create(&realm)) };
+    return GC::Ref { *static_cast<MessagePort*>(web_rust_message_port_create(settings_object)) };
 }
 
-GC::Ref<MessagePort> MessagePort::create_from_transfer(JS::Realm& realm, TransferDataEncoder&& data_holder)
+GC::Ref<MessagePort> MessagePort::create_from_transfer(EnvironmentSettingsObject& settings_object, TransferDataEncoder&& data_holder)
 {
-    auto wrapper = MUST(JS::HostABI::completion_from_abi<JS::Value>(web_rust_message_port_transfer_receiving_steps(&realm, new TransferDataEncoder(move(data_holder)))));
+    auto wrapper = MUST(JS::HostABI::completion_from_abi<JS::Value>(web_rust_message_port_transfer_receiving_steps(settings_object, new TransferDataEncoder(move(data_holder)))));
     return *Bindings::impl_from<MessagePort>(&wrapper.as_object());
 }
 
@@ -88,11 +88,11 @@ void MessagePort::enable()
     web_rust_message_port_enable(this);
 }
 
-WebIDL::ExceptionOr<MessagePort::TransferredToWorker> MessagePort::transfer_to_worker(JS::Realm& realm, WorkerMayBeInOtherProcess worker_may_be_in_other_process)
+WebIDL::ExceptionOr<MessagePort::TransferredToWorker> MessagePort::transfer_to_worker(EnvironmentSettingsObject& settings_object, WorkerMayBeInOtherProcess worker_may_be_in_other_process)
 {
     TransferDataEncoder* data_holder = nullptr;
     u64 parked_end_token = 0;
-    TRY(JS::HostABI::completion_from_abi<void>(web_rust_message_port_transfer_steps(&realm, this, worker_may_be_in_other_process == WorkerMayBeInOtherProcess::Yes, &data_holder, &parked_end_token)));
+    TRY(JS::HostABI::completion_from_abi<void>(web_rust_message_port_transfer_steps(settings_object, this, worker_may_be_in_other_process == WorkerMayBeInOtherProcess::Yes, &data_holder, &parked_end_token)));
     TransferredToWorker result { move(*data_holder), parked_end_token };
     delete data_holder;
     return result;
