@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A timer handler of a world other than the main one is called with the window of its own world as this.
+    asyncTest(async done => {
+        setTimeout(function () {
+            println(`this of a timer handler of the main world is its window: ${this === window}`);
+        });
+        println(await internals.evaluateInWorld("extension", `new Promise(resolve => {
+            setTimeout(function () {
+                resolve("this of a timer handler of the world is its window: " + (this === window));
+            });
+        })`));
+        done();
+    });
+</script>
