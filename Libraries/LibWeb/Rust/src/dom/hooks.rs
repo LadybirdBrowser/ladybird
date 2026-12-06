@@ -98,6 +98,9 @@ pub struct ChildrenRemoval {
     pub a_child_holds_a_propagating_state_source: bool,
     /// Whether a removed child has scheduled the renumbering of its list owner's list, which every child shares.
     pub list_owner_renumber_scheduled: bool,
+    /// How many children, from the next one to leave on, have had their removal reported to layout and the style
+    /// engine already, which a child's turn can do for it and the children after it.
+    pub children_already_reported: usize,
 }
 
 /// What the C++ side of moving a node keeps across the move, opaque to Rust: DOM::MoveScope, which lives in the C++ frame
@@ -904,6 +907,7 @@ pub(crate) fn begin_removing_all_children(main_thread: &mut MainThread<'_>, pare
         return ChildrenRemoval {
             a_child_holds_a_propagating_state_source: false,
             list_owner_renumber_scheduled: false,
+            children_already_reported: 0,
         };
     }
     // SAFETY: The callback is called on the main thread with a live node.
