@@ -25,6 +25,7 @@ use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject,
 use crate::bindings::interface::report_an_exception;
 use crate::bindings::realm_data::realm_data;
 use crate::html::async_wait_hooks::install_async_wait_hooks;
+use crate::html::diagnostic_hooks::install_diagnostic_hooks;
 use crate::html::environments::{
     agent_data, clean_up_after_running_a_callback, clean_up_after_running_script, incumbent_settings_object,
     prepare_to_run_a_callback, prepare_to_run_script, realm_execution_context, set_up_agent_data,
@@ -587,6 +588,7 @@ pub unsafe extern "C" fn web_html_initialize_agent(
     vm.set_host_get_code_for_eval(host_get_code_for_eval);
     vm.set_host_resize_array_buffer(host_resize_array_buffer);
     vm.set_host_grow_shared_array_buffer(host_grow_shared_array_buffer);
+    install_diagnostic_hooks(vm);
     if let Some(async_wait_event_loop) = async_wait_event_loop {
         // SAFETY: Guaranteed by the caller.
         unsafe { install_async_wait_hooks(vm, async_wait_event_loop) };

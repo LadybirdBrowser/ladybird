@@ -374,8 +374,6 @@ public:
 
     CommonPropertyNames names;
 
-    Function<void(Object const&, PropertyKey const&)> on_unimplemented_property_access;
-
     void set_agent(OwnPtr<Agent>);
 
     // How Error.prototype.stack writes its frames and how Function.prototype.toString writes a built-in function: the
@@ -405,7 +403,6 @@ public:
     Function<ThrowCompletionOr<Value>(JobCallback&, Value, ReadonlySpan<Value>)> host_call_job_callback;
     Function<void(PromiseJob, GC::Ptr<Realm>)> host_enqueue_promise_job;
     Function<GC::Ref<JobCallback>(FunctionObject&)> host_make_job_callback;
-    Function<void(Utf16View)> host_unrecognized_date_string;
     Function<bool()> host_promise_job_queue_is_empty;
 
     // The frames of the execution context stack from the running one down, with where in its source code each one is.
