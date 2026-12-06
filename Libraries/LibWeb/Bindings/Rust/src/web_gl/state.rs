@@ -43,7 +43,7 @@ use super::web_gl_sampler::WebGLSampler;
 use super::web_gl_texture::WebGLTexture;
 use super::web_gl_transform_feedback::{TransformFeedbackActivity, WebGLTransformFeedback};
 use super::web_gl_uniform_location::WebGLUniformLocation;
-use super::web_gl_vertex_array_object::WebGLVertexArrayObject;
+use super::web_gl_vertex_array_object::{VertexArrayState, WebGLVertexArrayObject};
 use super::web_gl_vertex_array_object_oes::WebGLVertexArrayObjectOES;
 use crate::bindings::interface::{Inherits, Interface, Ref, Wrappable};
 use crate::bindings::{Exception, WebIdlResult};
@@ -211,10 +211,7 @@ pub(crate) struct ContextState {
     pub(crate) enabled_empty_extensions: RefCell<Vec<EnabledEmptyExtension>>,
 
     pub(crate) array_buffer_binding: Binding<WebGLBuffer>,
-    /// NB: ELEMENT_ARRAY_BUFFER_BINDING is state of the bound vertex array object, so this is that of the default one.
-    default_vertex_array_element_array_buffer_binding: Binding<WebGLBuffer>,
-    /// NB: VERTEX_ATTRIB_ARRAY_BUFFER_BINDING is state of the bound vertex array object too.
-    default_vertex_array_attribute_buffer_bindings: IndexedBindings<WebGLBuffer>,
+    default_vertex_array: VertexArrayState,
     pub(crate) current_program: Binding<WebGLProgram>,
     // NB: FRAMEBUFFER_BINDING and DRAW_FRAMEBUFFER_BINDING are the same enum, and WebGL 1 has only that binding.
     pub(crate) draw_framebuffer_binding: Binding<WebGLFramebuffer>,
@@ -300,8 +297,7 @@ impl ContextState {
             enabled_extensions: GcRefCell::new(Vec::new()),
             enabled_empty_extensions: RefCell::new(Vec::new()),
             array_buffer_binding: Cell::new(None),
-            default_vertex_array_element_array_buffer_binding: Cell::new(None),
-            default_vertex_array_attribute_buffer_bindings: IndexedBindings::new(defer_gc),
+            default_vertex_array: VertexArrayState::new(defer_gc),
             current_program: Cell::new(None),
             draw_framebuffer_binding: Cell::new(None),
             renderbuffer_binding: Cell::new(None),
@@ -686,20 +682,21 @@ impl ContextState {
         send(&self.proxy, location_handle, count, values.as_bytes());
     }
 
-    pub(crate) fn element_array_buffer_binding(&self) -> Option<Ref<WebGLBuffer>> {
+    /// The state of the bound vertex array object.
+    fn vertex_array<R>(&self, f: impl FnOnce(&VertexArrayState) -> R) -> R {
         match self.current_vertex_array.get() {
-            Some(VertexArrayBinding::WebGL2(array)) => array.element_array_buffer_binding.get(),
-            Some(VertexArrayBinding::Oes(array)) => array.element_array_buffer_binding.get(),
-            None => self.default_vertex_array_element_array_buffer_binding.get(),
+            Some(VertexArrayBinding::WebGL2(array)) => f(&array.state),
+            Some(VertexArrayBinding::Oes(array)) => f(&array.state),
+            None => f(&self.default_vertex_array),
         }
     }
 
+    pub(crate) fn element_array_buffer_binding(&self) -> Option<Ref<WebGLBuffer>> {
+        self.vertex_array(|array| array.element_array_buffer_binding.get())
+    }
+
     pub(crate) fn set_element_array_buffer_binding(&self, buffer: Option<Ref<WebGLBuffer>>) {
-        match self.current_vertex_array.get() {
-            Some(VertexArrayBinding::WebGL2(array)) => array.element_array_buffer_binding.set(buffer),
-            Some(VertexArrayBinding::Oes(array)) => array.element_array_buffer_binding.set(buffer),
-            None => self.default_vertex_array_element_array_buffer_binding.set(buffer),
-        }
+        self.vertex_array(|array| array.element_array_buffer_binding.set(buffer));
     }
 
     /// The texture of the active texture unit in texture bindings of a target.
@@ -784,11 +781,7 @@ impl ContextState {
 
     /// The buffers of the vertex attributes of the bound vertex array object.
     pub(crate) fn attribute_buffer_bindings<R>(&self, f: impl FnOnce(&IndexedBindings<WebGLBuffer>) -> R) -> R {
-        match self.current_vertex_array.get() {
-            Some(VertexArrayBinding::WebGL2(array)) => f(&array.attribute_buffer_bindings),
-            Some(VertexArrayBinding::Oes(array)) => f(&array.attribute_buffer_bindings),
-            None => f(&self.default_vertex_array_attribute_buffer_bindings),
-        }
+        self.vertex_array(|array| f(&array.attribute_buffer_bindings))
     }
 
     /// The indexed TRANSFORM_FEEDBACK_BUFFER bindings of the bound transform feedback object.
@@ -852,7 +845,7 @@ impl ContextState {
 
     fn reset_client_side_state(&self) {
         self.array_buffer_binding.set(None);
-        self.default_vertex_array_element_array_buffer_binding.set(None);
+        self.default_vertex_array.element_array_buffer_binding.set(None);
         self.current_program.set(None);
         self.draw_framebuffer_binding.set(None);
         self.renderbuffer_binding.set(None);
@@ -875,7 +868,7 @@ impl ContextState {
         self.max_uniform_buffer_bindings.set(None);
         self.max_transform_feedback_separate_attribs.set(None);
         self.uniform_buffer_offset_alignment.set(None);
-        self.default_vertex_array_attribute_buffer_bindings.clear();
+        self.default_vertex_array.attribute_buffer_bindings.clear();
         self.default_transform_feedback_buffer_bindings.clear();
         self.default_transform_feedback_activity.reset();
         self.uniform_buffer_bindings.clear();

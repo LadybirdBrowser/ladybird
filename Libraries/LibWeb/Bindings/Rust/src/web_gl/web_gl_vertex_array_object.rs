@@ -8,7 +8,7 @@
 
 use core::cell::Cell;
 
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{DeferGc, Gc, Realm, Trace, Vm};
 
 use super::indexed_bindings::IndexedBindings;
 use super::state::{Binding, ContextState};
@@ -16,13 +16,27 @@ use super::web_gl_buffer::WebGLBuffer;
 use super::web_gl_object::WebGLObject;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 
+/// The state of a vertex array object, which a context also has for its default one.
+#[derive(Trace)]
+pub(crate) struct VertexArrayState {
+    pub(crate) element_array_buffer_binding: Binding<WebGLBuffer>,
+    /// NB: VERTEX_ATTRIB_ARRAY_BUFFER_BINDING of each vertex attribute.
+    pub(crate) attribute_buffer_bindings: IndexedBindings<WebGLBuffer>,
+}
+
+impl VertexArrayState {
+    pub(crate) fn new(defer_gc: &DeferGc<'_>) -> Self {
+        Self {
+            element_array_buffer_binding: Cell::new(None),
+            attribute_buffer_bindings: IndexedBindings::new(defer_gc),
+        }
+    }
+}
+
 #[derive(Trace)]
 pub(crate) struct WebGLVertexArrayObject {
     object: WebGLObject,
-    /// NB: ELEMENT_ARRAY_BUFFER_BINDING is state of the vertex array object.
-    pub(crate) element_array_buffer_binding: Binding<WebGLBuffer>,
-    /// NB: VERTEX_ATTRIB_ARRAY_BUFFER_BINDING of each vertex attribute is state of the vertex array object.
-    pub(crate) attribute_buffer_bindings: IndexedBindings<WebGLBuffer>,
+    pub(crate) state: VertexArrayState,
 }
 
 impl Wrappable for WebGLVertexArrayObject {
@@ -41,8 +55,7 @@ impl WebGLVertexArrayObject {
     pub(crate) fn create(vm: &Vm, context: &ContextState, handle: u32) -> Ref<Self> {
         allocate(vm, |defer_gc| Self {
             object: WebGLObject::new(context, handle),
-            element_array_buffer_binding: Cell::new(None),
-            attribute_buffer_bindings: IndexedBindings::new(defer_gc),
+            state: VertexArrayState::new(defer_gc),
         })
     }
 }
