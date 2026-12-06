@@ -88,17 +88,17 @@ static void read_request_body_stream(GC::Ref<Infrastructure::FetchController> co
         return;
 
     auto const& task_destination = controller->task_destination();
-    auto& realm = task_destination.get<GC::Ref<HTML::EnvironmentSettingsObject>>()->realm();
+    auto& settings_object = *task_destination.get<GC::Ref<HTML::EnvironmentSettingsObject>>();
 
     // 3. Let processBodyError given e be these steps:
-    auto process_body_error = GC::create_function(GC::Heap::the(), GC::captures(realm, controller), [](auto& realm, auto& controller, Streams::StreamError error) {
+    auto process_body_error = GC::create_function(GC::Heap::the(), GC::captures(settings_object, controller), [](auto& settings_object, auto& controller, Streams::StreamError error) {
         // 1. If fetchParams is canceled, then abort these steps.
         if (controller->control_block().is_canceled())
             return;
 
         // 2. If e is an "AbortError" DOMException, then abort fetchParams’s controller.
         if (error == Streams::StreamError::AbortError)
-            controller->abort(realm);
+            controller->abort(settings_object);
         // 3. Otherwise, terminate fetchParams’s controller.
         else
             controller->terminate();
@@ -113,7 +113,7 @@ static void read_request_body_stream(GC::Ref<Infrastructure::FetchController> co
     auto process_end_of_body_steps = GC::create_function(GC::Heap::the(), GC::captures(controller), [](auto& controller) {
         process_end_of_body(controller);
     });
-    HTML::TemporaryExecutionContext const execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    HTML::TemporaryExecutionContext const execution_context { settings_object, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
     request_body_reader->body->incrementally_read_loop(request_body_reader->reader, task_destination, process_body_chunk_steps, process_end_of_body_steps, process_body_error);
 }
 
