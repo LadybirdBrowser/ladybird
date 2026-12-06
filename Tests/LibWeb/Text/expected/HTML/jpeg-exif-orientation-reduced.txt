@@ -1,0 +1,2 @@
+natural size: 2400x3200
+frame: 1200x1600

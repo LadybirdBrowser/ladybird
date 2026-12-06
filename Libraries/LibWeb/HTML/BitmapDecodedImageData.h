@@ -14,6 +14,12 @@
 #include <LibGfx/Forward.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 
+namespace Web::Platform {
+
+struct DecodedImage;
+
+}
+
 namespace Web::HTML {
 
 class BitmapDecodedImageData final : public DecodedImageData {
@@ -49,6 +55,17 @@ public:
     // For tests: discards the frame of every image that can be decoded again, in use or not.
     static size_t discard_all_discardable_frames();
 
+    struct ImageDrawScale {
+        u64 image_id { 0 };
+        // How many device pixels the largest draw of the image spreads each of the image's own pixels over, infinite
+        // where a draw needs the image at its full size.
+        float device_pixels_per_image_pixel { 0 };
+    };
+    // Decodes the images that are drawn at another size than their frames hold pixels for again, at the size their
+    // draws need, where the device pixels the draws are in are shown at device_pixel_scale times their size.
+    static void decode_images_at_sizes_drawn(ReadonlySpan<ImageDrawScale>, double device_pixel_scale);
+    // Whether an image is being decoded at another size than its frame has.
+    static bool has_decodes_at_other_sizes_in_flight();
 
 private:
     BitmapDecodedImageData(Gfx::DecodedImageFrame&& frame, ByteBuffer encoded_data, Gfx::IntSize natural_size, u8 reduction_denominator, bool can_decode_at_reduced_sizes);
@@ -69,9 +86,13 @@ private:
     Optional<Gfx::DecodedImageFrame> frame_decoded_at(u8 reduction_denominator, Gfx::Bitmap const&, Gfx::ColorSpace, Optional<Gfx::GainMap>, Optional<u64> id_to_keep = {}) const;
     Optional<Gfx::DecodedImageFrame> decode_frame_synchronously_at(u8 reduction_denominator, Optional<u64> id_to_keep = {}) const;
     void replace_frame(Gfx::DecodedImageFrame&&, u8 reduction_denominator) const;
+    void was_drawn_at(float device_pixels_per_image_pixel) const;
+    void decode_at_wanted_size() const;
+    void did_decode_at_other_size(u8 reduction_denominator, Platform::DecodedImage*) const;
     void did_fail_to_decode_again() const;
     void give_up_decoding_again() const;
     bool is_waiting_after_failed_decode() const;
+    void start_decode_again_timer(AK::Duration delay) const;
 
     static void discard_idle_frames();
     static void schedule_discard_of_idle_frames(AK::Duration delay);
@@ -80,7 +101,10 @@ private:
     Gfx::IntSize m_natural_size;
     // The frame is the image decoded at 1/m_reduction_denominator of its natural size.
     mutable u8 m_reduction_denominator { 1 };
+    // The reduction the image's draws and reads last wanted, which it is decoded at while that is not the frame's.
+    mutable u8 m_wanted_reduction_denominator { 1 };
     bool m_can_decode_at_reduced_sizes { false };
+    mutable bool m_is_decoding_at_other_size { false };
     mutable ByteBuffer m_encoded_data;
     mutable u64 m_frame_id { 0 };
     // The id that the frames of an image that can be decoded at other sizes carry, by which a recording reports how
@@ -88,7 +112,8 @@ private:
     u64 m_image_id { 0 };
     mutable MonotonicTime m_last_used { MonotonicTime::now_coarse() };
     mutable u8 m_failed_attempts_to_decode_again { 0 };
-    mutable RefPtr<Core::Timer> m_retry_decoding_again_timer;
+    // Holds a decode off after one failed.
+    mutable RefPtr<Core::Timer> m_decode_again_timer;
     mutable IntrusiveListNode<BitmapDecodedImageData> m_discardable_frame_list_node;
 
 public:

@@ -67,6 +67,8 @@ interface Internals {
     [ImplementedIn=Rust] object? takeContextMenuRequest();
     // Selects the word at the point for a dictionary lookup, as a long press or a Look Up tap does on macOS.
     boolean selectWordForDictionaryLookup(double x, double y);
+    // Copies the image of the image context menu, as the menu's Copy Image item does.
+    undefined copyContextMenuImage();
     // Enters or exits Picture-in-Picture for the media context menu's video, as the menu's item does.
     undefined toggleMediaContextMenuPictureInPicture();
     // Sets the playback rate of the media context menu's element, as the menu's speed slider does.

@@ -91,6 +91,7 @@ public:
     void hit_test(double x, double y, void* context, WebDriver::JSONNodeSteps);
     void take_context_menu_request(void* context, WebDriver::JSONNodeSteps);
     bool select_word_for_dictionary_lookup(double x, double y);
+    void copy_context_menu_image();
     void toggle_media_context_menu_picture_in_picture();
     void set_media_context_menu_playback_rate(double);
 

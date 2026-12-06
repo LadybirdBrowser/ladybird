@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<script src="../input/wpt-import/common/reftest-wait.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    canvas {
+        position: absolute;
+        top: 0;
+    }
+</style>
+<canvas width="256" height="192" style="left: 0"></canvas>
+<canvas width="256" height="192" style="left: 272px"></canvas>
+<canvas width="256" height="192" style="left: 544px"></canvas>
+<script>
+    function checkerJPEGURL() {
+        const canvas = document.createElement("canvas");
+        canvas.width = 2048;
+        canvas.height = 1536;
+        const context = canvas.getContext("2d");
+        context.fillStyle = "white";
+        context.fillRect(0, 0, 2048, 1536);
+        context.fillStyle = "black";
+        for (let y = 0; y < 192; ++y) {
+            for (let x = y % 2; x < 256; x += 2)
+                context.fillRect(x, y, 1, 1);
+        }
+        return canvas.toDataURL("image/jpeg", 1);
+    }
+
+    const image = new Image();
+    image.src = checkerJPEGURL();
+    image.onload = () => {
+        for (const canvas of document.querySelectorAll("canvas"))
+            canvas.getContext("2d").drawImage(image, 0, 0);
+        requestAnimationFrame(() => requestAnimationFrame(takeScreenshot));
+    };
+</script>
+</html>

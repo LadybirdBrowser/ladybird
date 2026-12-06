@@ -1,0 +1,2 @@
+drawn by the probe alone: 1024x768
+drawn by a mask too: 2048x1536

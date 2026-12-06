@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // A JPEG in the document of an SVG image stays at its full size though the SVG image is drawn small, as that
+    // document is rasterized right away at whatever size the SVG image is drawn at next.
+    function checkerJPEGURL() {
+        const canvas = document.createElement("canvas");
+        canvas.width = 2048;
+        canvas.height = 1536;
+        const context = canvas.getContext("2d");
+        context.fillStyle = "white";
+        context.fillRect(0, 0, 2048, 1536);
+        context.fillStyle = "black";
+        for (let y = 0; y < 16; ++y) {
+            for (let x = y % 2; x < 16; x += 2)
+                context.fillRect(x, y, 1, 1);
+        }
+        return canvas.toDataURL("image/jpeg", 1);
+    }
+
+    function lightness(value) {
+        if (value < 64)
+            return "dark";
+        if (value > 192)
+            return "light";
+        return "mid";
+    }
+
+    function firstTwoPixels(source) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 2;
+        canvas.height = 1;
+        const context = canvas.getContext("2d");
+        context.drawImage(source, 0, 0);
+        const data = context.getImageData(0, 0, 2, 1).data;
+        return `${lightness(data[0])}, ${lightness(data[4])}`;
+    }
+
+    async function afterDrawsAreDecoded() {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        // NB: How large a recording draws an image is known once the recording lands.
+        internals.synchronizeCompositor();
+        while (internals.hasPendingImageLoads)
+            await new Promise(resolve => setTimeout(resolve, 10));
+    }
+
+    promiseTest(async () => {
+        internals.setDelayBeforeDecodingImagesSmaller(0);
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="2048" height="1536">`
+            + `<image href="${checkerJPEGURL()}" width="2048" height="1536"/></svg>`;
+        const image = document.createElement("img");
+        image.style.width = "64px";
+        image.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+        document.body.appendChild(image);
+        await new Promise((resolve, reject) => {
+            image.onload = resolve;
+            image.onerror = () => reject(new Error("Failed to load image"));
+        });
+        await afterDrawsAreDecoded();
+        println(`pixels of the SVG image drawn into a canvas: ${firstTwoPixels(image)}`);
+    });
+</script>

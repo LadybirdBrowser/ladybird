@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    img {
+        display: block;
+        width: 1024px;
+    }
+</style>
+<body>
+<script>
+    // A JPEG decoded at half its size stays so while its context menu is open, and is decoded at its full size once
+    // the menu's Copy Image item reads its pixels.
+    function jpegURL() {
+        const canvas = document.createElement("canvas");
+        canvas.width = 2048;
+        canvas.height = 1536;
+        const context = canvas.getContext("2d");
+        context.fillStyle = "white";
+        context.fillRect(0, 0, 2048, 1536);
+        return canvas.toDataURL("image/jpeg", 1);
+    }
+
+    async function afterDrawsAreDecoded() {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        // NB: How large a recording draws an image is known once the recording lands.
+        internals.synchronizeCompositor();
+        while (internals.hasPendingImageLoads)
+            await new Promise(resolve => setTimeout(resolve, 10));
+    }
+
+    promiseTest(async () => {
+        const image = document.createElement("img");
+        image.src = jpegURL();
+        document.body.appendChild(image);
+        await new Promise((resolve, reject) => {
+            image.onload = resolve;
+            image.onerror = () => reject(new Error("Failed to load image"));
+        });
+        await afterDrawsAreDecoded();
+        println(`before the context menu: ${internals.decodedImageFrameSize(image)}`);
+        internals.mouseDown(100, 100, 1, 2);
+        internals.mouseUp(100, 100, 2);
+        const request = internals.takeContextMenuRequest();
+        println(`context menu on the image: ${request !== null && request.kind === "image"}`);
+        println(`with the context menu open: ${internals.decodedImageFrameSize(image)}`);
+        internals.copyContextMenuImage();
+        println(`once the image is copied: ${internals.decodedImageFrameSize(image)}`);
+    });
+</script>

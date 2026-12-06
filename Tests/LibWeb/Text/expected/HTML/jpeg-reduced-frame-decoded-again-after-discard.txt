@@ -1,0 +1,7 @@
+frame before discard: 1024x768
+discarded at least one frame: true
+frame after discard: 1024x768
+natural size after discard: 2048x1536
+left is red: true
+right is blue: true
+frame after drawing into a canvas: 2048x1536

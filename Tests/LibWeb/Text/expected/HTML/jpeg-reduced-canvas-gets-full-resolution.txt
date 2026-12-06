@@ -1,0 +1,6 @@
+frame before drawing into a canvas: 1024x768
+pixels drawn into a canvas: dark, light
+frame after drawing into a canvas: 2048x1536
+frame before making an ImageBitmap: 1024x768
+ImageBitmap size: 2048x1536
+pixels of the ImageBitmap: dark, light

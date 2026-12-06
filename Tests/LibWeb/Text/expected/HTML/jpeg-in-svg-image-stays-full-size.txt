@@ -1,0 +1,1 @@
+pixels of the SVG image drawn into a canvas: dark, light
