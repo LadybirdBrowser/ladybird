@@ -708,6 +708,10 @@ pub(crate) fn construction_flags(kind: NodeKind, is_anonymous: bool, constructio
         (NodeFlag::UsesButtonLayout, has(fact::USES_BUTTON_LAYOUT)),
         (NodeFlag::IsEditingHost, has(fact::IS_EDITING_HOST)),
         (NodeFlag::IsBody, has(fact::IS_BODY)),
+        (
+            NodeFlag::ProducesLineBoxFragmentWhenEmpty,
+            has(fact::IS_TEXT_INPUT_INNER_EDITOR),
+        ),
     ]
     .into_iter()
     .filter(|(_, is_set)| *is_set)

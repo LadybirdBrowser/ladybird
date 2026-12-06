@@ -229,7 +229,8 @@ impl NodeFlag {
         | Self::UsesButtonLayout as u32
         | Self::IsEditingHost as u32
         | Self::IsBody as u32
-        | Self::ReplacedBoxCanHaveChildren as u32;
+        | Self::ReplacedBoxCanHaveChildren as u32
+        | Self::ProducesLineBoxFragmentWhenEmpty as u32;
 }
 
 /// Facts a node takes from its ancestors. They are derived when the node is attached or its

@@ -2140,6 +2140,15 @@ void HTMLInputElement::type_attribute_changed(TypeAttributeState old_state, Type
 //               as the style update installs a style of the input that is not display:none and not in a display:none
 //               subtree, and its elements arrive in the next pass of that same style update, before layout reads them.
 //               An input that is display:none, such as the hidden edit field of a list row, never makes one.
+bool HTMLInputElement::is_inner_editor_of_text_input(DOM::Element const& element)
+{
+    auto const* shadow_root = as_if<DOM::ShadowRoot>(element.root());
+    if (!shadow_root || !shadow_root->is_user_agent_internal())
+        return false;
+    auto const* input = as_if<HTMLInputElement>(shadow_root->host());
+    return input && input->m_text_input_parts && input->m_text_input_parts->inner_text_element.ptr() == &element;
+}
+
 bool HTMLInputElement::installed_style_needs_shadow_tree() const
 {
     auto const& style = installed_style();

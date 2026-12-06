@@ -2968,7 +2968,11 @@ pub(super) fn empty_root_needs_no_formatting_context_algorithm(
         return false;
     }
     match fc_type {
-        FormattingContextType::Block => !NodeFacts::new(pass, box_).display().is_math_inside(),
+        // NB: A box that has the baselines of an empty line while it has no content takes them from the algorithm.
+        FormattingContextType::Block => {
+            let facts = NodeFacts::new(pass, box_);
+            !facts.display().is_math_inside() && !facts.produces_line_box_fragment_when_empty()
+        }
         FormattingContextType::Flex => {
             !float_flex_container_resolves_its_own_automatic_block_size(input)
                 && !input.sizing.root_is_measured_for_its_content_block_size

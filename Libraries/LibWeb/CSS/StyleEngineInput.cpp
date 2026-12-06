@@ -1293,6 +1293,7 @@ enum ElementConstructionFact : u32 {
     // both rather than read across two.
     ConstructedAsDocumentElement = 1 << 6,
     IsSvgResourceElement = 1 << 7,
+    IsTextInputInnerEditor = 1 << 13,
 };
 
 static ElementOpenFacts element_open_facts(DOM::Element const& element)
@@ -1400,6 +1401,7 @@ static u32 open_construction_facts(DOM::Element const& element, ElementOpenFacts
     set(has_flag(open_facts, ElementOpenFacts::Body) && &element == element.document().body(), ElementConstructionFact::IsBody);
     set(element.is_document_element(), ElementConstructionFact::ConstructedAsDocumentElement);
     set(has_flag(open_facts, ElementOpenFacts::SvgElement) && static_cast<SVG::SVGElement const&>(element).is_resource_element(), ElementConstructionFact::IsSvgResourceElement);
+    set(is_in_user_agent_shadow_tree && HTML::HTMLInputElement::is_inner_editor_of_text_input(element), ElementConstructionFact::IsTextInputInnerEditor);
     return facts;
 }
 
