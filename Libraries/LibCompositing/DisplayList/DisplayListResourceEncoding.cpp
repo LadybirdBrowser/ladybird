@@ -22,6 +22,9 @@ ErrorOr<void> encode(Encoder& encoder, Compositing::DisplayListFontDescription c
     TRY(encoder.encode(description.variation_settings));
     TRY(encoder.encode(description.synthesis.bold));
     TRY(encoder.encode(description.synthesis.oblique_angle));
+    TRY(encoder.encode(description.metrics_overrides.ascent));
+    TRY(encoder.encode(description.metrics_overrides.descent));
+    TRY(encoder.encode(description.metrics_overrides.line_gap));
     TRY(encoder.encode(description.is_invisible));
     return {};
 }
@@ -38,6 +41,12 @@ ErrorOr<Compositing::DisplayListFontDescription> decode(Decoder& decoder)
     synthesis.oblique_angle = TRY(decoder.decode<float>());
     if (!__builtin_isfinite(synthesis.oblique_angle) || AK::fabs(synthesis.oblique_angle) > 90)
         return Error::from_string_literal("Invalid synthetic oblique angle");
+    Gfx::FontMetricsOverrides metrics_overrides;
+    for (auto* override : { &metrics_overrides.ascent, &metrics_overrides.descent, &metrics_overrides.line_gap }) {
+        *override = TRY(decoder.decode<Optional<float>>());
+        if (override->has_value() && (!__builtin_isfinite(**override) || **override < 0))
+            return Error::from_string_literal("Invalid font metrics override");
+    }
     auto is_invisible = TRY(decoder.decode<bool>());
 
     return Compositing::DisplayListFontDescription {
@@ -46,6 +55,7 @@ ErrorOr<Compositing::DisplayListFontDescription> decode(Decoder& decoder)
         .point_size = point_size,
         .variation_settings = move(variation_settings),
         .synthesis = synthesis,
+        .metrics_overrides = metrics_overrides,
         .is_invisible = is_invisible,
     };
 }

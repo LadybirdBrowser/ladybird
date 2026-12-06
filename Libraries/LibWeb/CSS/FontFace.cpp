@@ -780,7 +780,7 @@ WebIDL::ExceptionOr<void> FontFaceState::set_descriptor(DescriptorID descriptor,
     if (auto font_computer = registered_font_computer(); font_computer.has_value()) {
         if (changes_matching_key)
             font_computer->register_font_face(*this);
-        else if (first_is_one_of(descriptor, DescriptorID::UnicodeRange, DescriptorID::SizeAdjust))
+        else if (first_is_one_of(descriptor, DescriptorID::UnicodeRange, DescriptorID::SizeAdjust, DescriptorID::AscentOverride, DescriptorID::DescentOverride, DescriptorID::LineGapOverride))
             font_computer->did_load_font(m_family);
     }
     return {};
@@ -825,6 +825,25 @@ void FontFaceState::apply_descriptor(DescriptorID descriptor, StyleValue const& 
         m_size_adjust = computed_value->is_percentage()
             ? computed_value->as_percentage().percentage().as_fraction()
             : computed_value->as_calculated().resolve_percentage({}).value().as_fraction();
+        break;
+    }
+    case DescriptorID::AscentOverride:
+    case DescriptorID::DescentOverride:
+    case DescriptorID::LineGapOverride: {
+        auto computed_value = absolutized();
+        Optional<float> fraction;
+        if (computed_value->is_percentage())
+            fraction = computed_value->as_percentage().percentage().as_fraction();
+        else if (computed_value->is_calculated())
+            fraction = computed_value->as_calculated().resolve_percentage({}).value().as_fraction();
+        // AD-HOC: A calc() that resolves to infinity would clamp to the largest value, but a metric that large has no
+        //         use, so an infinite or NaN override counts as normal.
+        if (fraction.has_value() && !isfinite(*fraction))
+            fraction = {};
+        auto& override = descriptor == DescriptorID::AscentOverride ? m_metrics_overrides.ascent
+            : descriptor == DescriptorID::DescentOverride           ? m_metrics_overrides.descent
+                                                                    : m_metrics_overrides.line_gap;
+        override = fraction;
         break;
     }
     case DescriptorID::FontDisplay:

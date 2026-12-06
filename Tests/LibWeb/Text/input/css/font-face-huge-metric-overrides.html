@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<style>
+    @font-face {
+        font-family: Tall;
+        src: url("../../../Ref/data/fonts/Ahem.ttf");
+        ascent-override: 100000000000%;
+        descent-override: 100000000000%;
+    }
+</style>
+<div id="tall" style="font-family: Tall; font-size: 16px">x</div>
+<div id="one-lh" style="font-family: Tall; font-size: 16px; height: 1lh"></div>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const one_lh = document.getElementById("one-lh");
+        await document.fonts.ready;
+        println(`A line with huge ascent and descent overrides is taller than the viewport: ${tall.getBoundingClientRect().height > window.innerHeight}`);
+        println(`1lh of that font is taller than the viewport: ${one_lh.getBoundingClientRect().height > window.innerHeight}`);
+    });
+</script>

@@ -1,0 +1,2 @@
+A line with huge ascent and descent overrides is taller than the viewport: true
+1lh of that font is taller than the viewport: true

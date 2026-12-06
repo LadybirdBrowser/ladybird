@@ -1459,11 +1459,8 @@ const _: () = {
 
 /// The line height `normal` uses for a resolved font.
 pub(super) fn normal_line_height(resolved: &bridge::FfiResolvedFont) -> f64 {
-    f64::from(
-        resolved.ascent.round_ties_even() as i32
-            + resolved.descent.round_ties_even() as i32
-            + resolved.line_gap.round_ties_even() as i32,
-    )
+    let metric = |value: f32| i64::from(value.round_ties_even() as i32);
+    (metric(resolved.ascent) + metric(resolved.descent) + metric(resolved.line_gap)) as f64
 }
 
 /// The used line height, as the C++ working set reads it from the computed value in `values`

@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/css/font-face-infinite-metric-override-ref.html" />
+<style>
+    @font-face {
+        font-family: Overridden;
+        src: url('../../data/fonts/Ahem.ttf');
+        ascent-override: calc(infinity * 1%);
+        descent-override: calc(infinity * 1%);
+        line-gap-override: calc(infinity * 1%);
+    }
+    div {
+        font: 20px Overridden;
+    }
+</style>
+<div>Text</div>
+<div>Text</div>
