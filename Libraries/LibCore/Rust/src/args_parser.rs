@@ -161,18 +161,34 @@ impl<T: Copy> ArgsParser<'_, T> {
         output: &mut dyn Write,
         mut accept_value: impl FnMut(T, &str) -> bool,
     ) -> Result<Vec<String>, c_int> {
+        fn text(bytes: &[u8]) -> &str {
+            str::from_utf8(bytes).expect("UTF-8 arguments are only split at ASCII option names")
+        }
+        let values = self.parse_bytes(arguments.iter().map(String::as_bytes), output, |target, bytes| {
+            accept_value(target, text(bytes))
+        })?;
+        Ok(values.into_iter().map(|bytes| text(bytes).to_owned()).collect())
+    }
+
+    /// Parses arguments as the bytes the operating system passed.
+    pub fn parse_bytes<'a>(
+        &self,
+        mut arguments: impl Iterator<Item = &'a [u8]>,
+        output: &mut dyn Write,
+        mut accept_value: impl FnMut(T, &'a [u8]) -> bool,
+    ) -> Result<Vec<&'a [u8]>, c_int> {
         let built_in_options = Self::BUILT_IN_OPTIONS;
         let options = || built_in_options.iter().chain(self.options);
 
-        let argv0 = arguments.first().map_or("<exe>", String::as_str);
+        let argv0 = String::from_utf8_lossy(arguments.next().unwrap_or(b"<exe>"));
         let fail = || -> c_int {
-            let _ = self.print_usage(&mut io::stderr(), argv0);
+            let _ = self.print_usage(&mut io::stderr(), &argv0);
             1
         };
 
         let mut show_help = false;
         let mut show_version = false;
-        let mut accept = |option: &OptionDescription<T>, value: &str| -> Result<(), c_int> {
+        let mut accept = |option: &OptionDescription<T>, value: &'a [u8]| -> Result<(), c_int> {
             match option.target {
                 Target::Help => show_help = true,
                 Target::Version => show_version = true,
@@ -190,27 +206,29 @@ impl<T: Copy> ArgsParser<'_, T> {
         };
 
         let mut positional_values = Vec::new();
-        let mut remaining = arguments.iter().skip(1).map(String::as_str);
-        while let Some(argument) = remaining.next() {
-            if argument == "--" {
-                positional_values.extend(remaining.by_ref().map(str::to_string));
+        while let Some(argument) = arguments.next() {
+            if argument == b"--" {
+                positional_values.extend(arguments);
                 break;
             }
-            if !argument.starts_with('-') || argument == "-" {
-                positional_values.push(argument.to_string());
+            if !argument.starts_with(b"-") || argument == b"-" {
+                positional_values.push(argument);
                 continue;
             }
 
-            if let Some(long_argument) = argument.strip_prefix("--") {
+            if let Some(long_argument) = argument.strip_prefix(b"--") {
                 let found = options().find_map(|option| {
-                    let rest = long_argument.strip_prefix(option.long_name)?;
+                    let rest = long_argument.strip_prefix(option.long_name.as_bytes())?;
                     if rest.is_empty() {
                         return Some((option, None));
                     }
-                    rest.strip_prefix('=').map(|value| (option, Some(value)))
+                    rest.strip_prefix(b"=").map(|value| (option, Some(value)))
                 });
                 let Some((option, value)) = found else {
-                    eprintln!("Unrecognized option \x1b[1m{argument}\x1b[22m");
+                    eprintln!(
+                        "Unrecognized option \x1b[1m{}\x1b[22m",
+                        String::from_utf8_lossy(argument)
+                    );
                     return Err(fail());
                 };
                 if !option.takes_value {
@@ -221,10 +239,10 @@ impl<T: Copy> ArgsParser<'_, T> {
                         );
                         return Err(fail());
                     }
-                    accept(option, "")?;
+                    accept(option, b"")?;
                     continue;
                 }
-                let Some(value) = value.or_else(|| remaining.next()) else {
+                let Some(value) = value.or_else(|| arguments.next()) else {
                     eprintln!("Missing value for option \x1b[1m--{}\x1b[22m", option.long_name);
                     return Err(fail());
                 };
@@ -232,7 +250,7 @@ impl<T: Copy> ArgsParser<'_, T> {
                 continue;
             }
 
-            for (position, &short_name) in argument.as_bytes().iter().enumerate().skip(1) {
+            for (position, &short_name) in argument.iter().enumerate().skip(1) {
                 let Some(option) = options().find(|option| option.short_name == Some(short_name)) else {
                     eprintln!(
                         "Unrecognized option \x1b[1m-{}\x1b[22m",
@@ -241,11 +259,11 @@ impl<T: Copy> ArgsParser<'_, T> {
                     return Err(fail());
                 };
                 if !option.takes_value {
-                    accept(option, "")?;
+                    accept(option, b"")?;
                     continue;
                 }
                 let attached_value = Some(&argument[position + 1..]).filter(|value| !value.is_empty());
-                let Some(value) = attached_value.or_else(|| remaining.next()) else {
+                let Some(value) = attached_value.or_else(|| arguments.next()) else {
                     eprintln!("Missing value for option \x1b[1m-{}\x1b[22m", char::from(short_name));
                     return Err(fail());
                 };
@@ -259,7 +277,7 @@ impl<T: Copy> ArgsParser<'_, T> {
             return Err(0);
         }
         if show_help {
-            let _ = self.print_usage(output, argv0);
+            let _ = self.print_usage(output, &argv0);
             return Err(0);
         }
 
@@ -276,5 +294,32 @@ impl<T: Copy> ArgsParser<'_, T> {
             return Err(fail());
         }
         Ok(positional_values)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preserves_non_utf8_option_values_and_positional_arguments() {
+        const PARSER: ArgsParser<'static, ()> = ArgsParser {
+            general_help: None,
+            options: &[option_with_value("", "link", Some(b'l'), Some("file"), ())],
+            positional_arguments: &[PositionalArgument {
+                name: "file",
+                help_string: "",
+                required: true,
+                variadic: false,
+            }],
+        };
+        let arguments: &[&[u8]] = &[b"wasm", b"--link=\xff", b"-l\xfe", b"-l", b"\xfd", b"--", b"-\xfc"];
+        let mut values = Vec::new();
+        let positional = PARSER.parse_bytes(arguments.iter().copied(), &mut io::sink(), |(), value| {
+            values.push(value);
+            true
+        });
+        assert_eq!(values, [b"\xff", b"\xfe", b"\xfd"]);
+        assert_eq!(positional.unwrap(), [b"-\xfc"]);
     }
 }
