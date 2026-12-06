@@ -246,7 +246,6 @@ WEB_API Window& incumbent_window();
 WEB_API EnvironmentSettingsObject& principal_realm_settings_object(JS::Realm&);
 EnvironmentSettingsObject& current_settings_object();
 
-WEB_API JS::Object& current_global_object();
 WEB_API Window& current_window();
 
 WEB_API JS::Realm& relevant_realm(JS::Object const&);

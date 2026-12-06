@@ -386,16 +386,10 @@ EnvironmentSettingsObject& current_settings_object()
     return *static_cast<EnvironmentSettingsObject*>(web_html_current_settings_object());
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#current-global-object
-JS::Object& current_global_object()
-{
-    // Similarly, the current global object is the global object of the current realm.
-    return JS::VM::the().current_realm()->global_object();
-}
-
 Window& current_window()
 {
-    auto* window = window_from_global_object(current_global_object());
+    // NB: The global object of the current settings object is the current global object.
+    auto* window = window_from_global_object(current_settings_object().global_object());
     VERIFY(window);
     return *window;
 }
