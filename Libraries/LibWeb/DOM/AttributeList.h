@@ -35,7 +35,14 @@ public:
     };
 
     AttributeList() = default;
-    ~AttributeList();
+
+    ~AttributeList()
+    {
+        // NB: The list is null for an element that never had an attribute, and for one whose list libweb_rust freed as
+        //     it destroyed the element.
+        if (m_list)
+            destroy_list();
+    }
 
     size_t size() const { return m_list ? m_list->size : 0; }
     bool is_empty() const { return size() == 0; }
@@ -61,6 +68,8 @@ public:
     GC::Member<NamedNodeMap>* attribute_map_slot() const;
 
 private:
+    void destroy_list();
+
     struct Header {
         u32 size;
         u32 capacity;

@@ -24,7 +24,14 @@ public:
     ClassNames() = default;
     ClassNames(ClassNames&&);
     ClassNames& operator=(ClassNames&&);
-    ~ClassNames();
+
+    ~ClassNames()
+    {
+        // NB: Classes that never held one hold no storage, and neither do those of an element whose core libweb_rust
+        //     released as it destroyed the element.
+        if (m_value != 0)
+            clear();
+    }
 
     ReadonlySpan<Utf16FlyString> span() const
     {
