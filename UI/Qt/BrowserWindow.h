@@ -45,24 +45,37 @@ class WebContentView;
 class BrowserWindow;
 class DevToolsBanner;
 
-class ExitFullscreenButton : public QPushButton {
+// A toast at the top of the page that says which site went full screen or has control of the pointer, and how to take
+// it back.
+class ExclusiveAccessToast : public QPushButton {
     Q_OBJECT
 
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    ExitFullscreenButton(QWidget* parent = nullptr);
-    ~ExitFullscreenButton() override = default;
-    void animate_show();
-    // The site that went full screen, which the toast names.
-    void set_host(QString);
+    enum class Notice : u8 {
+        Fullscreen,
+        PointerLock,
+        FullscreenAndPointerLock,
+    };
+
+    ExclusiveAccessToast(QWidget* parent = nullptr);
+    ~ExclusiveAccessToast() override = default;
+    // Shows the toast at the top of the anchor, or of the window.
+    void animate_show(QWidget const* anchor = nullptr);
+    // The site that the toast names, and what it has.
+    void set_notice(QString host, Notice);
+    Notice notice() const { return m_notice; }
 
     virtual QSize sizeHint() const override;
 
 private:
     virtual void paintEvent(QPaintEvent*) override;
+    QString message() const;
+    QString action() const;
 
     QString m_host;
+    Notice m_notice { Notice::Fullscreen };
     QPropertyAnimation* m_widget_animation;
     QTimer* m_hide_timer { nullptr };
 };
@@ -76,7 +89,7 @@ public:
     AK_ALLOC_WITH_KMALLOC;
 
     static constexpr int button_animation_time() { return 750; }
-    explicit FullscreenMode(BrowserWindow* window, ExitFullscreenButton* exit_button);
+    explicit FullscreenMode(BrowserWindow* window, ExclusiveAccessToast* toast);
 
     enum class ExitInitiatedBy {
         UI,
@@ -90,6 +103,10 @@ public:
     // that asked for fullscreen that it has it.
     void entered_fullscreen();
     bool is_api_fullscreen() const;
+    // The host that the toast names for the page that went full screen.
+    QString host() const;
+    // The toast's notice for full screen, and for the pointer lock if the page has the pointer locked too.
+    void update_toast_notice();
 signals:
     void on_exit_fullscreen();
 
@@ -102,7 +119,7 @@ private:
     // Called when in fullscreen. Displays exit fullscreen button if mouse comes close to the top of the screen.
     void maybe_animate_show_exit_button(QPointF pos);
     BrowserWindow* m_window;
-    ExitFullscreenButton* m_exit_button;
+    ExclusiveAccessToast* m_toast;
     // Never access this directly. First check m_window->tab_index(m_fullscreen_tab) != -1, to verify it's liveness.
     Tab* m_fullscreen_tab { nullptr };
     FullscreenDebounce m_debounce;
@@ -220,6 +237,9 @@ public:
     void on_tab_load_start(Tab&);
     void on_tab_navigated_by_user(Tab&);
     FullscreenMode& fullscreen_mode();
+    void did_change_pointer_lock(Tab&);
+    // The host of the page of the current tab that has the pointer locked, if one has.
+    Optional<QString> pointer_lock_host() const;
 
     LadybirdButton& ladybird_button() const { return m_tabs_container->ladybird_button(); }
     static bool has_chrome_in_titlebar();
@@ -288,6 +308,7 @@ public slots:
     void exit_fullscreen();
 
 private:
+    void update_pointer_lock_toast();
     bool close_tab(int index, SessionStore::KeepForReopening);
     virtual bool event(QEvent*) override;
     virtual bool eventFilter(QObject*, QEvent*) override;
@@ -409,7 +430,7 @@ private:
     Function<void(bool approved)> m_window_close_preflight_on_complete;
     bool m_window_close_approved { false };
 
-    ExitFullscreenButton* m_exit_button { nullptr };
+    ExclusiveAccessToast* m_toast { nullptr };
     FullscreenMode* m_fullscreen_mode { nullptr };
     // Determine if window should restore to maximized or normal, when exiting fullscreen.
     bool m_resize_cursor_active { false };

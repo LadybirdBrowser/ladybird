@@ -33,6 +33,7 @@
 #include <UI/Qt/ScreenshotSelectionOverlay.h>
 
 #include <LibWebCommon/Page/QueuedInputEvent.h>
+#include <QCursor>
 #include <QImage>
 #include <QPixmap>
 #include <QPointer>
@@ -71,6 +72,7 @@ class QCursor;
 namespace Ladybird {
 
 class WaylandPageSurface;
+class WaylandPointerLock;
 enum class LayerUpdateStage : u8;
 
 }
@@ -176,6 +178,11 @@ public:
     Function<void(WebCompatReportCapture)> on_request_web_compat_report_review;
     Function<void(Function<void(QImage)> on_selected)> on_request_web_compat_report_screenshot;
     Function<void()> on_close_web_compat_report_tab;
+    // The view locked or unlocked the pointer, which the user is told of.
+    Function<void()> on_pointer_lock_notice;
+    // The host of the page that has the pointer locked, empty for an opaque origin, while the view keeps it locked.
+    Optional<QString> const& pointer_lock_host() const { return m_pointer_lock_host; }
+    bool pointer_is_locked() const { return m_pointer_lock_host.has_value(); }
 
     enum class PaletteMode {
         Default,
@@ -244,6 +251,15 @@ private:
 
     void enqueue_native_event(Web::KeyEvent::Type, QKeyEvent const& event);
     void finish_handling_key_event(Web::KeyEvent const&);
+
+    // https://w3c.github.io/pointerlock/#dfn-pointer-lock-state
+    void lock_pointer(QString host);
+    void unlock_pointer();
+    void give_up_pointer_lock();
+    void enqueue_locked_pointer_event(Web::MouseEvent, QPointF movement);
+    void send_locked_pointer_move(QPointF movement);
+    void recenter_locked_cursor(QPointF cursor_position);
+    static void warp_cursor(QPoint global_position);
 
     void watch_screen_geometry(QScreen&);
 
@@ -342,6 +358,23 @@ private:
         Zooming,
     };
     NativeGestureState m_native_gesture_state { NativeGestureState::None };
+
+    // While the page locks the pointer, the cursor is hidden, and the page hears how far the pointer moves, at the
+    // position where it was locked.
+    Optional<QString> m_pointer_lock_host;
+    // Where the pointer was locked, in logical pixels of the view and of the screen.
+    QPointF m_pointer_lock_position;
+    QPointF m_pointer_lock_global_position;
+    // The global position from which the next move of the pointer is measured, where the pointer was seen last.
+    QPointF m_pointer_lock_reference_position;
+    // Where the cursor was moved back to, until the move there, or one near there, arrives. The moves far from there that
+    // arrive before it happened before the cursor was moved back.
+    Optional<QPointF> m_pointer_lock_recentered_position;
+    QCursor m_cursor_before_pointer_lock;
+    Optional<Gfx::Cursor> m_cursor_requested_while_pointer_locked;
+    OwnPtr<WaylandPointerLock> m_wayland_pointer_lock;
+    // Tells a lock from the ones before it.
+    u64 m_pointer_lock_number { 0 };
 
 #ifdef AK_OS_MACOS
     void track_scroll_gesture_as_swipe(Web::MouseEvent const&, u64 appkit_gesture);
@@ -469,6 +502,7 @@ private:
     // Shows the page's frames on Wayland by handing their dma-bufs to the compositor of the desktop. Without it, the
     // page's window draws them in a swap chain of its own.
     OwnPtr<WaylandPageSurface> m_page_surface;
+
     bool m_page_surface_failed { false };
     // Where the page surface shows a frame, in device pixels of the view.
     QRect m_page_surface_rect;

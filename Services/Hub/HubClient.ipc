@@ -406,6 +406,7 @@ endpoint HubClient
     view_minimize_window(u64 view_id) =|
     view_fullscreen_window(u64 view_id) =|
     view_exit_fullscreen_window(u64 view_id) =|
+    view_pointer_lock_change(u64 view_id, bool locked, String host) =|
     view_request_color_picker(u64 view_id, Color current_color) =|
     view_cancel_permission_prompt(u64 view_id, WebView::PermissionPromptRequest request) =|
     view_request_paste_confirmation(u64 view_id, u64 answer_id) =|

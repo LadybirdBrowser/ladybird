@@ -7,7 +7,7 @@ if (LINUX AND NOT ANDROID)
     pkg_check_modules(GIO REQUIRED IMPORTED_TARGET gio-2.0 gio-unix-2.0)
     # Without the Wayland client library, a tab dragged out of a window does not take a window along with it.
     pkg_check_modules(WAYLAND_CLIENT IMPORTED_TARGET wayland-client)
-    # The Wayland scanner is used for external activation and direct page presentation.
+    # The Wayland scanner is used for external activation, direct page presentation and pointer lock.
     pkg_check_modules(WAYLAND_SCANNER wayland-scanner)
     pkg_check_modules(XCB_ICCCM REQUIRED IMPORTED_TARGET xcb-icccm)
 endif()
@@ -73,6 +73,7 @@ add_library(ladybird_impl STATIC
     TabBar.cpp
     Theme.cpp
     VersionPage.cpp
+    WaylandPointerLock.cpp
     WebCompatReportReview.cpp
     WebContentView.cpp
     WebUIPage.cpp
@@ -111,7 +112,10 @@ if (LINUX AND NOT ANDROID)
 
         # xdg-activation-v1.xml comes from the wayland-protocols:
         # https://github.com/wayland-mirror/wayland-protocols/blob/1.41/staging/xdg-activation/xdg-activation-v1.xml
-        set(wayland_protocols xdg-activation-v1)
+        # pointer-constraints-unstable-v1.xml and relative-pointer-unstable-v1.xml come from the wayland-protocols:
+        # https://github.com/wayland-mirror/wayland-protocols/blob/1.41/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml
+        # https://github.com/wayland-mirror/wayland-protocols/blob/1.41/unstable/relative-pointer/relative-pointer-unstable-v1.xml
+        set(wayland_protocols xdg-activation-v1 pointer-constraints-unstable-v1 relative-pointer-unstable-v1)
         if (USE_VULKAN_DMABUF_IMAGES)
             list(APPEND wayland_protocols linux-dmabuf-v1 viewporter)
         endif()
