@@ -374,11 +374,15 @@ enum CallKind {
 }
 
 /// The argument count, length and kind of the Call, CallConstruct or SuperCall* instruction at `pc`, or of the call of
-/// a getter a GetById instruction or of a setter a PutById instruction makes.
+/// a getter a GetById or GetLength instruction or of a setter a PutById instruction makes.
 fn call_instruction_shape(executable: &Executable, pc: u32) -> (u32, u32, CallKind) {
     let opcode = executable.bytecode()[pc as usize];
     if opcode == OpCode::GetById as u8 {
         let get = instruction_at::<op::GetById>(executable, pc);
+        return (0, get.length(), CallKind::Call);
+    }
+    if opcode == OpCode::GetLength as u8 {
+        let get = instruction_at::<op::GetLength>(executable, pc);
         return (0, get.length(), CallKind::Call);
     }
     if opcode == OpCode::PutById as u8 {
@@ -402,8 +406,8 @@ fn call_instruction_shape(executable: &Executable, pc: u32) -> (u32, u32, CallKi
 }
 
 /// The linkage of the frame of `executable` at the call of `frame_state`: its frame continues after the call (or
-/// CallConstruct, or the GetById of a getter or the PutById of a setter) instruction once the callee returns into its
-/// destination.
+/// CallConstruct, or the GetById or GetLength of a getter or the PutById of a setter) instruction once the callee
+/// returns into its destination.
 fn call_linkage(executable: &Executable, frame_state: FrameState<'_>) -> CallLinkage {
     let ResumeMode::ResumeAfter { dst } = frame_state.mode() else {
         unreachable!("frames at calls resume after them");
