@@ -166,7 +166,7 @@ void IncrementalDocumentParser::start_incremental_read()
         GC::create_function(GC::Heap::the(), GC::captures(parser), [](auto& parser, Streams::StreamError) {
             parser->process_body_error();
         }),
-        GC::Ref { m_document->relevant_settings_object().realm().global_object() });
+        GC::Ref { m_document->relevant_settings_object() });
 }
 
 bool IncrementalDocumentParser::should_continue() const

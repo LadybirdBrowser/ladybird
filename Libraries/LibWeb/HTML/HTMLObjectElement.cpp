@@ -238,7 +238,6 @@ void HTMLObjectElement::queue_element_task_to_run_object_representation_steps()
 
             fetch_algorithms_input.process_response = GC::create_function(GC::Heap::the(), GC::captures(self, fetch_id), [](auto& self, auto fetch_id, GC::Ref<Fetch::Infrastructure::ResponseView> response) {
                 auto& realm = HTML::relevant_realm(self);
-                auto& global = self.document().relevant_settings_object().realm().global_object();
 
                 if (response->is_network_error()) {
                     self.resource_did_fail(fetch_id);
@@ -252,7 +251,7 @@ void HTMLObjectElement::queue_element_task_to_run_object_representation_steps()
                         auto ignore_chunk = GC::create_function(GC::Heap::the(), [](ByteBuffer) { });
                         auto ignore_end_of_body = GC::create_function(GC::Heap::the(), [] { });
                         auto ignore_body_error = GC::create_function(GC::Heap::the(), [](Streams::StreamError) { });
-                        (void)body->incrementally_read(realm, ignore_chunk, ignore_end_of_body, ignore_body_error, GC::Ref { global });
+                        (void)body->incrementally_read(realm, ignore_chunk, ignore_end_of_body, ignore_body_error, GC::Ref { self.document().relevant_settings_object() });
                     }
                     self.resource_did_fail(fetch_id);
                     return;
@@ -273,7 +272,7 @@ void HTMLObjectElement::queue_element_task_to_run_object_representation_steps()
                     self.resource_did_load(fetch_id, response, {});
                     return;
                 }
-                response->body()->fully_read(realm, on_data_read, on_error, GC::Ref { global });
+                response->body()->fully_read(realm, on_data_read, on_error, GC::Ref { self.document().relevant_settings_object() });
             });
 
             // 5. Fetch request.

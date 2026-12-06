@@ -32,7 +32,7 @@ void web_fetch_controller_set_state_to_aborted(FetchController*);
 HTML::IPCSerializationRecord* web_fetch_controller_reset_serialized_abort_reason(FetchController*);
 void web_fetch_controller_stop_request(FetchController*);
 bool web_fetch_controller_has_report_timing_steps(FetchController*);
-void web_fetch_controller_report_timing(FetchController*, JSObject* global_object);
+void web_fetch_controller_report_timing(FetchController*, HTML::EnvironmentSettingsObject& global_settings_object);
 
 // Defined in Bindings/Rust/src/fetch/infrastructure/fetch_controller.rs.
 void web_rust_fetch_controller_abort(FetchController&, void* realm, JSValue const* error);
@@ -113,19 +113,19 @@ GC::Ref<Page> FetchController::page() const
     return *m_page;
 }
 
-void FetchController::set_report_timing_steps(GC::Ref<GC::Function<void(JS::Object&)>> report_timing_steps)
+void FetchController::set_report_timing_steps(GC::Ref<GC::Function<void(HTML::EnvironmentSettingsObject&)>> report_timing_steps)
 {
     m_report_timing_steps = report_timing_steps;
 }
 
 // https://fetch.spec.whatwg.org/#finalize-and-report-timing
-void FetchController::report_timing(JS::Object& global) const
+void FetchController::report_timing(HTML::EnvironmentSettingsObject& global_settings_object) const
 {
     // 1. Assert: this’s report timing steps is not null.
     VERIFY(m_report_timing_steps);
 
     // 2. Call this’s report timing steps with global.
-    m_report_timing_steps->function()(global);
+    m_report_timing_steps->function()(global_settings_object);
 }
 
 void FetchController::resolve_network_interception(Engine::ContinuationId continuation_id, Engine::NetworkDecision decision)
@@ -340,9 +340,9 @@ bool web_fetch_controller_has_report_timing_steps(FetchController* controller)
     return controller->has_report_timing_steps();
 }
 
-void web_fetch_controller_report_timing(FetchController* controller, JSObject* global_object)
+void web_fetch_controller_report_timing(FetchController* controller, HTML::EnvironmentSettingsObject& global_settings_object)
 {
-    controller->report_timing(*JS::HostABI::object_from_abi(global_object));
+    controller->report_timing(global_settings_object);
 }
 
 }

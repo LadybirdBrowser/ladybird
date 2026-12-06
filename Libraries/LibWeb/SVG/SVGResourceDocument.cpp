@@ -80,7 +80,7 @@ void SVGResourceDocument::fetch(NonnullRefPtr<Fetch::Infrastructure::Request> re
             auto ignore_chunk = GC::create_function(GC::Heap::the(), [](ByteBuffer) { });
             auto ignore_end_of_body = GC::create_function(GC::Heap::the(), [] { });
             auto ignore_body_error = GC::create_function(GC::Heap::the(), [](Streams::StreamError) { });
-            (void)response->body()->incrementally_read(realm, ignore_chunk, ignore_end_of_body, ignore_body_error, GC::Ref { realm.global_object() });
+            (void)response->body()->incrementally_read(realm, ignore_chunk, ignore_end_of_body, ignore_body_error, GC::Ref { HTML::principal_realm_settings_object(realm) });
             self->finish(nullptr);
             return;
         }
@@ -113,7 +113,7 @@ void SVGResourceDocument::fetch(NonnullRefPtr<Fetch::Infrastructure::Request> re
             if (auto self = weak_this.ptr())
                 self->finish(nullptr);
         });
-        response->body()->fully_read(realm, process_body, process_body_error, GC::Ref { realm.global_object() });
+        response->body()->fully_read(realm, process_body, process_body_error, GC::Ref { HTML::principal_realm_settings_object(realm) });
     });
 
     m_fetch_controller = Fetch::Fetching::fetch(realm, request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));

@@ -129,8 +129,8 @@ GC::Ref<Infrastructure::FetchController> fetch(JS::Realm& realm, Infrastructure:
         // AD-HOC: A client another process hosts has its global object there, so the fetch's tasks run in the realm
         //         that started it.
         task_destination = client->visit(
-            [](GC::Ref<HTML::EnvironmentSettingsObject> const& settings_object) { return GC::Ref { settings_object->global_object() }; },
-            [&](NonnullRefPtr<HTML::RemoteEnvironmentSettings const> const&) { return GC::Ref { realm.global_object() }; });
+            [](GC::Ref<HTML::EnvironmentSettingsObject> const& settings_object) { return settings_object; },
+            [&](NonnullRefPtr<HTML::RemoteEnvironmentSettings const> const&) { return GC::Ref { HTML::principal_realm_settings_object(realm) }; });
 
         // 2. Set crossOriginIsolatedCapability to request’s client’s cross-origin isolated capability.
         cross_origin_isolated_capability = request.client_snapshot()->cross_origin_isolated_capability;
@@ -464,7 +464,7 @@ void finish_fetch_response_handover(GC::Ref<Infrastructure::FetchController> con
     auto setup_report_timing_steps = GC::create_function(GC::Heap::the(), GC::captures(response_view->record(), request, controller, agent_timing_info, timing_reported), [](auto& response, auto& request, auto& controller, auto& timing_info, auto& timing_reported, HighResolutionTime::DOMHighResTimeStamp unsafe_end_time) {
         // 2. Set fetchParams’s controller’s report timing steps to the following steps given a global object global:
         NonnullRefPtr control_block = controller->control_block();
-        controller->set_report_timing_steps(GC::create_function(GC::Heap::the(), GC::captures(response, request, control_block, timing_info, unsafe_end_time, timing_reported), [](auto& response, auto& request, auto& control_block, auto& timing_info, auto& unsafe_end_time, auto& timing_reported, JS::Object& global) {
+        controller->set_report_timing_steps(GC::create_function(GC::Heap::the(), GC::captures(response, request, control_block, timing_info, unsafe_end_time, timing_reported), [](auto& response, auto& request, auto& control_block, auto& timing_info, auto& unsafe_end_time, auto& timing_reported, HTML::EnvironmentSettingsObject& global_settings_object) {
             // NB: Network completion and consuming the response body can both request a timing report.
             if (timing_reported->value())
                 return;
@@ -520,7 +520,7 @@ void finish_fetch_response_handover(GC::Ref<Infrastructure::FetchController> con
             //    request’s URL, request’s initiator type, global, cacheState, bodyInfo, and responseStatus.
             if (request->initiator_type().has_value()) {
                 auto initiator_type = Infrastructure::initiator_type_to_string(request->initiator_type().value());
-                ResourceTiming::mark_resource_timing(timing_info, utf16_string_from_url_ascii(request->url().serialize()), initiator_type, global, cache_state, body_info, response_status);
+                ResourceTiming::mark_resource_timing(timing_info, utf16_string_from_url_ascii(request->url().serialize()), initiator_type, global_settings_object, cache_state, body_info, response_status);
             }
         }));
     });
@@ -534,15 +534,15 @@ void finish_fetch_response_handover(GC::Ref<Infrastructure::FetchController> con
         //         entry for a preloaded resource and its consumer.
         // AD-HOC: The global object of a client another process hosts is in that process, so the fetch reports its
         //         timing to the global object of the realm that started it.
-        auto const* task_destination_global_object = controller->task_destination().get_pointer<GC::Ref<JS::Object>>();
-        if (task_destination_global_object != nullptr && request->initiator_type().has_value() && !controller->preload_reports_timing()) {
+        auto const* task_destination_settings_object = controller->task_destination().get_pointer<GC::Ref<HTML::EnvironmentSettingsObject>>();
+        if (task_destination_settings_object != nullptr && request->initiator_type().has_value() && !controller->preload_reports_timing()) {
             auto client = resolve_fetch_client(request);
             auto client_global_is_task_destination = client.has_value()
                 && client->visit(
-                    [&](GC::Ref<HTML::EnvironmentSettingsObject> const& settings_object) { return &settings_object->global_object() == task_destination_global_object->ptr(); },
+                    [&](GC::Ref<HTML::EnvironmentSettingsObject> const& settings_object) { return settings_object == *task_destination_settings_object; },
                     [](NonnullRefPtr<HTML::RemoteEnvironmentSettings const> const&) { return true; });
             if (client_global_is_task_destination)
-                controller->report_timing(**task_destination_global_object);
+                controller->report_timing(**task_destination_settings_object);
         }
     });
 

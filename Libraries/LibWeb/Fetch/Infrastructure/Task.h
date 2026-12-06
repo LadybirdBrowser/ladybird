@@ -8,17 +8,17 @@
 
 #include <AK/Variant.h>
 #include <LibGC/Ptr.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/EventLoop/Task.h>
 
 namespace Web::Fetch::Infrastructure {
 
-struct WEB_API TaskDestination : public Variant<Empty, GC::Ref<JS::Object>, NonnullRefPtr<HTML::ParallelQueue>> {
+// NB: A global object is held as its relevant settings object.
+struct WEB_API TaskDestination : public Variant<Empty, GC::Ref<HTML::EnvironmentSettingsObject>, NonnullRefPtr<HTML::ParallelQueue>> {
     TaskDestination() = default;
     TaskDestination(Empty);
-    TaskDestination(GC::Ref<JS::Object>);
+    TaskDestination(GC::Ref<HTML::EnvironmentSettingsObject>);
     TaskDestination(NonnullRefPtr<HTML::ParallelQueue>);
 
     void visit_edges(GC::Cell::Visitor&) const;

@@ -88,7 +88,7 @@ static void read_request_body_stream(GC::Ref<Infrastructure::FetchController> co
         return;
 
     auto const& task_destination = controller->task_destination();
-    auto& realm = HTML::relevant_realm(*task_destination.get<GC::Ref<JS::Object>>());
+    auto& realm = task_destination.get<GC::Ref<HTML::EnvironmentSettingsObject>>()->realm();
 
     // 3. Let processBodyError given e be these steps:
     auto process_body_error = GC::create_function(GC::Heap::the(), GC::captures(realm, controller), [](auto& realm, auto& controller, Streams::StreamError error) {
@@ -126,7 +126,7 @@ static void drain_request_body_stream(GC::Ref<Infrastructure::FetchController> c
         return;
 
     auto const& task_destination = controller->task_destination();
-    auto& realm = HTML::relevant_realm(*task_destination.get<GC::Ref<JS::Object>>());
+    auto& realm = task_destination.get<GC::Ref<HTML::EnvironmentSettingsObject>>()->realm();
     auto ignore_chunk = GC::create_function(GC::Heap::the(), [](ByteBuffer) { });
     auto ignore_end_of_body = GC::create_function(GC::Heap::the(), [] { });
     auto ignore_error = GC::create_function(GC::Heap::the(), [](Streams::StreamError) { });

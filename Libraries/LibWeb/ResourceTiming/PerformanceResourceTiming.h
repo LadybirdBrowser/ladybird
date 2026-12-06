@@ -8,9 +8,9 @@
 
 #include <AK/Utf16FlyString.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/Bindings/PerformanceResourceTiming.h>
 #include <LibWeb/Export.h>
+#include <LibWeb/Forward.h>
 #include <LibWeb/PerformanceTimeline/PerformanceEntry.h>
 
 namespace Web::ResourceTiming {
@@ -31,6 +31,6 @@ ResponseBodyInfoABI response_body_info_to_abi(Fetch::Infrastructure::Response::B
 u8 cache_state_to_abi(Optional<Fetch::Infrastructure::Response::CacheState> const&);
 
 // https://w3c.github.io/resource-timing/#dfn-mark-resource-timing
-WEB_API void mark_resource_timing(NonnullRefPtr<Fetch::Infrastructure::FetchTimingInfo>, Utf16String const& requested_url, Utf16FlyString const& initiator_type, JS::Object& global, Optional<Fetch::Infrastructure::Response::CacheState> const& cache_mode, Fetch::Infrastructure::Response::BodyInfo const&, Fetch::Infrastructure::Status response_status, Utf16FlyString const& delivery_type = ""_utf16_fly_string);
+WEB_API void mark_resource_timing(NonnullRefPtr<Fetch::Infrastructure::FetchTimingInfo>, Utf16String const& requested_url, Utf16FlyString const& initiator_type, HTML::EnvironmentSettingsObject& global_settings_object, Optional<Fetch::Infrastructure::Response::CacheState> const& cache_mode, Fetch::Infrastructure::Response::BodyInfo const&, Fetch::Infrastructure::Status response_status, Utf16FlyString const& delivery_type = ""_utf16_fly_string);
 
 }

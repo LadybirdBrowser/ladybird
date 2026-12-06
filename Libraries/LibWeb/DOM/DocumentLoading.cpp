@@ -255,7 +255,7 @@ static WebIDL::ExceptionOr<void> load_xml_document(GC::Ref<DOM::Document> docume
     });
 
     auto& realm = document->relevant_settings_object().realm();
-    navigation_params.response->body()->fully_read(realm, process_body, process_body_error, GC::Ref { realm.global_object() });
+    navigation_params.response->body()->fully_read(realm, process_body, process_body_error, GC::Ref { document->relevant_settings_object() });
 
     return {};
 }
@@ -350,7 +350,7 @@ static WebIDL::ExceptionOr<void> load_text_document(GC::Ref<DOM::Document> docum
     });
 
     auto& realm = document->relevant_settings_object().realm();
-    navigation_params.response->body()->fully_read(realm, process_body, process_body_error, GC::Ref { realm.global_object() });
+    navigation_params.response->body()->fully_read(realm, process_body, process_body_error, GC::Ref { document->relevant_settings_object() });
 
     // 6. Return document.
     return {};
@@ -446,7 +446,7 @@ static WebIDL::ExceptionOr<void> load_media_document(GC::Ref<DOM::Document> docu
             realm,
             GC::create_function(GC::Heap::the(), GC::captures(stop_parsing), [](auto& stop_parsing, ByteBuffer) { stop_parsing->function()(); }),
             GC::create_function(GC::Heap::the(), [](Streams::StreamError) { }),
-            GC::Ref { realm.global_object() });
+            GC::Ref { document->relevant_settings_object() });
     }
 
     // 9. Return document.

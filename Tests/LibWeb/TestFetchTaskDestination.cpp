@@ -21,18 +21,18 @@ TEST_CASE(a_document_override_takes_precedence_over_a_shared_global)
     auto document = create_test_document();
     auto& window = *document->window();
     auto other_document = Web::DOM::Document::create(document->page(), window);
-    auto& global = Web::HTML::relevant_global_object(*document);
+    auto& settings_object = document->relevant_settings_object();
 
-    TaskDestination for_the_global { GC::Ref { global } };
+    TaskDestination for_the_global { GC::Ref { settings_object } };
     EXPECT(for_the_global.is_for_document(*document));
     EXPECT(for_the_global.is_for_document(*other_document));
 
-    TaskDestination for_the_other_document { GC::Ref { global } };
+    TaskDestination for_the_other_document { GC::Ref { settings_object } };
     for_the_other_document.document_override = other_document;
     EXPECT(for_the_other_document.is_for_document(*other_document));
     EXPECT(!for_the_other_document.is_for_document(*document));
 
-    TaskDestination for_the_document { GC::Ref { global } };
+    TaskDestination for_the_document { GC::Ref { settings_object } };
     for_the_document.document_override = document;
     EXPECT(for_the_document.is_for_document(*document));
     EXPECT(!for_the_document.is_for_document(*other_document));

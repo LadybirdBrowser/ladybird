@@ -205,7 +205,7 @@ static NonnullRefPtr<AlgorithmCalls> deliver_to_a_fetch(FetchHarness const& harn
     auto timing_info = Web::Fetch::Infrastructure::FetchTimingInfo::create();
     auto fetch_params = controller->create_fetch_params(move(request), algorithms, move(timing_info), Web::current_loader_config());
     controller->set_realm(*harness.realm);
-    controller->set_task_destination(GC::Ref { harness.realm->global_object() });
+    controller->set_task_destination(GC::Ref { Web::HTML::principal_realm_settings_object(*harness.realm) });
     Web::Fetch::Engine::FetchId fetch_id { 1 };
     controller->set_started_fetch(fetch_id, *agent.fetch_executor);
 
