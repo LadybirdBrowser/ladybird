@@ -256,13 +256,16 @@ impl IDBFactory {
     pub(crate) fn databases(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
         let vm = cx.vm();
         let realm = self.realm;
-        let promise = create_promise(vm, realm);
+        // NB: The promise, its result and its errors are of the realm of the call, which is that of the world of the
+        //     caller, where this's relevant realm is that of the main world.
+        let call_realm = cx.realm();
+        let promise = create_promise(vm, call_realm);
 
         // 1. Let environment be this's relevant settings object.
         // 2. Let storageKey be the result of running obtain a storage key given environment.
         //    If failure is returned, then return a promise rejected with a "SecurityError" DOMException
         let Some(storage_key) = obtain_a_storage_key(&relevant_settings_object(realm.global_object())) else {
-            let cx = CallContext::new(vm, realm);
+            let cx = CallContext::new(vm, call_realm);
             let error = Exception::Dom(
                 "SecurityError",
                 Utf16String::from_utf8("Failed to obtain a storage key"),
@@ -278,7 +281,7 @@ impl IDBFactory {
         // 4. Run these steps in parallel:
         let _ = storage_key;
         let Some(client_id) = remote::client_for(vm, realm) else {
-            let cx = CallContext::new(vm, realm);
+            let cx = CallContext::new(vm, call_realm);
             let error =
                 Exception::Dom("UnknownError", Utf16String::from_utf8("The databases can't be reached")).throw(&cx);
             reject_promise(vm, promise, error.value());
@@ -290,7 +293,7 @@ impl IDBFactory {
             client_id,
             create_function_with(
                 vm,
-                (realm, promise),
+                (call_realm, promise),
                 |vm, &(realm, promise), databases: Result<Vec<DatabaseInfo>, BackendError>| {
                     // 4.1. Let databases be the set of databases in storageKey. If this cannot be determined for
                     //      any reason, then queue a database task to reject p with an appropriate error (e.g. an

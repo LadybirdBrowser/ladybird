@@ -12,7 +12,7 @@ FontFaceSet.load(): true
 HTMLImageElement.decode(): true
 HTMLMediaElement.play(): true
 HTMLVideoElement.requestPictureInPicture(): true
-IDBFactory.databases(): false
+IDBFactory.databases(): true
 LockManager.query(): true
 LockManager.request(): true
 MediaCapabilities.decodingInfo(): true
