@@ -292,6 +292,34 @@ fn bounded_window(
                 child = parent;
             }
         };
+        // NB: Whether a row of the list, neither an anonymous box the list made nor a pseudo-element box, is the box of
+        //     a node that is still in the list.
+        let row_stays = |row: NodeSlotId| {
+            !node_facts::has_flag(arena.data(row), NodeFlag::Anonymous)
+                && arena.dom_node_style_node(row).is_some_and(|node| {
+                    arena.bound_row(node) == row
+                        && (parent_of(node) == Some(element) || arena.layout_parent_with_box(node) == Some(element))
+                })
+        };
+        // OPTIMIZATION: Where the first and the last box of the list, past its own pseudo-element boxes, are boxes of
+        //               nodes that left it, the window runs from the start of the list to its end, see below, so the
+        //               list is planned whole without each marked child and each box that left being looked at first.
+        //               So it is where all children of the element were replaced.
+        if reasons & CHILD_LIST_REMOVAL != 0 {
+            let edge_box_left = |mut row: NodeSlotId, toward_end: bool| {
+                while !row.is_invalid() && arena.data(row).generated_for.get() != 0 {
+                    row = if toward_end {
+                        arena.data(row).next_sibling.get()
+                    } else {
+                        arena.data(row).previous_sibling.get()
+                    };
+                }
+                !row.is_invalid() && !arena.is_list_closure_wrapper(row) && !row_stays(row)
+            };
+            if edge_box_left(root_data.first_child.get(), true) && edge_box_left(root_data.last_child.get(), false) {
+                return None;
+            }
+        }
         // NB: What the new boxes do to counters and quotes, and what the boxes that go did, is read once the walk
         //     planned them, see `first_entry_after_changed_generated_content`.
         let marked: HashSet<StyleNodeID> = marked_children.iter().copied().collect();
@@ -343,12 +371,7 @@ fn bounded_window(
                 if row.is_wrapper || data.generated_for.get() != 0 {
                     continue;
                 }
-                let stays = !node_facts::has_flag(data, NodeFlag::Anonymous)
-                    && arena.dom_node_style_node(row.slot).is_some_and(|node| {
-                        arena.bound_row(node) == row.slot
-                            && (parent_of(node) == Some(element) || arena.layout_parent_with_box(node) == Some(element))
-                    });
-                if stays {
+                if row_stays(row.slot) {
                     continue;
                 }
                 changes.push(ListChangeAt::Box(child_of_root(row.slot)?));
