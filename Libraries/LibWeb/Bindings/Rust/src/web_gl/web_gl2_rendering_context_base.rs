@@ -11,7 +11,8 @@ use libjs_rust::api::{Array, Gc, MarkedVec, TypedArrayBase, Value, Vm};
 
 use super::buffer_kind::BufferKind;
 use super::buffer_source::{
-    copy_of_first_numbers, destination_bytes_of_get_buffer_sub_data, numbers_from_offset, source_bytes, write_checked,
+    NumberList, copy_of_first_numbers, destination_bytes_of_get_buffer_sub_data, numbers_from_offset, source_bytes,
+    write_checked,
 };
 use super::constants::{
     GL_ANY_SAMPLES_PASSED, GL_ANY_SAMPLES_PASSED_CONSERVATIVE, GL_ARRAY_BUFFER, GL_COLOR, GL_COPY_READ_BUFFER,
@@ -29,6 +30,7 @@ use super::constants::{
     GL_WAIT_FAILED,
 };
 use super::gl_string::{utf8_bytes, utf16_string_from_gl_string};
+use super::host::RemoteContext;
 use super::proxy::recorder::Proxy;
 use super::proxy::recorder::bytes_of;
 use super::state::{
@@ -1120,6 +1122,30 @@ impl RenderingContext<WebGL2> {
         Ok(())
     }
 
+    fn clear_buffer<L: NumberList>(
+        &self,
+        buffer: u32,
+        drawbuffer: i32,
+        values: &L,
+        src_offset: u64,
+        clear: impl FnOnce(&Proxy<RemoteContext>, u32, i32, &[u8]),
+    ) {
+        let Ok(values) = numbers_from_offset(values, src_offset) else {
+            self.set_error(GL_INVALID_VALUE);
+            return;
+        };
+        let Some(clear_value_count) = clear_value_count(buffer) else {
+            self.set_error(GL_INVALID_ENUM);
+            return;
+        };
+        let Some(values) = values.copy_of_first(clear_value_count) else {
+            self.set_error(GL_INVALID_VALUE);
+            return;
+        };
+        clear(&self.proxy, buffer, drawbuffer, &values);
+        self.did_update_canvas_content();
+    }
+
     pub(crate) fn clear_bufferfv(
         &self,
         _: &mut CallContext,
@@ -1128,20 +1154,7 @@ impl RenderingContext<WebGL2> {
         values: Float32List,
         src_offset: u64,
     ) -> WebIdlResult<()> {
-        let Ok(values) = numbers_from_offset(&values, src_offset) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        let Some(clear_value_count) = clear_value_count(buffer) else {
-            self.set_error(GL_INVALID_ENUM);
-            return Ok(());
-        };
-        let Some(values) = values.copy_of_first(clear_value_count) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        self.proxy.clear_bufferfv(buffer, drawbuffer, &values);
-        self.did_update_canvas_content();
+        self.clear_buffer(buffer, drawbuffer, &values, src_offset, Proxy::clear_bufferfv);
         Ok(())
     }
 
@@ -1153,20 +1166,7 @@ impl RenderingContext<WebGL2> {
         values: Int32List,
         src_offset: u64,
     ) -> WebIdlResult<()> {
-        let Ok(values) = numbers_from_offset(&values, src_offset) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        let Some(clear_value_count) = clear_value_count(buffer) else {
-            self.set_error(GL_INVALID_ENUM);
-            return Ok(());
-        };
-        let Some(values) = values.copy_of_first(clear_value_count) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        self.proxy.clear_bufferiv(buffer, drawbuffer, &values);
-        self.did_update_canvas_content();
+        self.clear_buffer(buffer, drawbuffer, &values, src_offset, Proxy::clear_bufferiv);
         Ok(())
     }
 
@@ -1178,20 +1178,7 @@ impl RenderingContext<WebGL2> {
         values: Uint32List,
         src_offset: u64,
     ) -> WebIdlResult<()> {
-        let Ok(values) = numbers_from_offset(&values, src_offset) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        let Some(clear_value_count) = clear_value_count(buffer) else {
-            self.set_error(GL_INVALID_ENUM);
-            return Ok(());
-        };
-        let Some(values) = values.copy_of_first(clear_value_count) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        self.proxy.clear_bufferuiv(buffer, drawbuffer, &values);
-        self.did_update_canvas_content();
+        self.clear_buffer(buffer, drawbuffer, &values, src_offset, Proxy::clear_bufferuiv);
         Ok(())
     }
 
