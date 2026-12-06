@@ -18,7 +18,7 @@ LockManager.request(): true
 MediaCapabilities.decodingInfo(): true
 Notification.requestPermission(): true
 OfflineAudioContext.startRendering(): true
-OffscreenCanvas.convertToBlob(): false
+OffscreenCanvas.convertToBlob(): true
 Permissions.query(): true
 Response.text(): true
 StorageManager.estimate(): true
