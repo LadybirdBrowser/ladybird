@@ -823,11 +823,12 @@ impl Notification {
 
         // 1. Let global be the current global object.
         let settings = current_settings_object(vm);
-        let realm = settings.realm();
         let global = settings.global_object();
 
         // 2. Let promise be a new promise in this's relevant Realm.
-        // NB: A static method has no "this"; the current realm is the one the call was made from.
+        // NB: A static method has no "this"; the current realm is the one the call was made from, which is that of the
+        //     world of the caller, where the current settings object names that of the main world.
+        let realm = cx.realm();
         let promise = create_promise(vm, realm);
 
         // 3. Run these steps in parallel:

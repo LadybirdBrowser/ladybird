@@ -69,7 +69,8 @@ impl StorageManager {
         let vm = cx.vm();
 
         // 1. Let promise be a new promise.
-        let promise = create_promise(vm, self.realm);
+        // NB: In the realm of the call, which is that of the world of the caller.
+        let promise = create_promise(vm, cx.realm());
 
         // 2. Let global be this's relevant global object.
         let global = relevant_global_object(self);
@@ -111,7 +112,8 @@ impl StorageManager {
         let vm = cx.vm();
 
         // 1. Let promise be a new promise.
-        let promise = create_promise(vm, self.realm);
+        // NB: In the realm of the call, which is that of the world of the caller.
+        let promise = create_promise(vm, cx.realm());
 
         // 2. Let global be this's relevant global object.
         let global = relevant_global_object(self);
@@ -165,7 +167,8 @@ impl StorageManager {
         let vm = cx.vm();
 
         // 1. Let promise be a new promise.
-        let promise = create_promise(vm, self.realm);
+        // NB: In the realm of the call, which is that of the world of the caller.
+        let promise = create_promise(vm, cx.realm());
 
         // 2. Let global be this's relevant global object.
         let global = relevant_global_object(self);

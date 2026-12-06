@@ -823,7 +823,8 @@ impl BaseAudioContext {
         error_callback: Option<Option<CallbackFunction>>,
     ) -> WebIdlResult<WebIdlPromise> {
         let vm = cx.vm();
-        let promise = create_promise(vm, self.realm());
+        // NB: The promise and the decoded buffer are of the realm of the call, which is that of the world of the caller.
+        let promise = create_promise(vm, cx.realm());
         if audio_data.is_detached() {
             let error = exception_value(
                 vm,
