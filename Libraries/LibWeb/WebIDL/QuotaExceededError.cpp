@@ -43,7 +43,7 @@ GC::Ref<QuotaExceededError> QuotaExceededError::create(Utf16FlyString name, Utf1
 extern "C" {
 
 void web_quota_exceeded_error_quota_and_requested(JSObject*, bool* has_quota, double* quota, bool* has_requested, double* requested);
-JSObject* web_quota_exceeded_error_create(void* realm, FlatPtr name, FlatPtr message, bool has_quota, double quota, bool has_requested, double requested);
+Web::WebIDL::QuotaExceededError* web_quota_exceeded_error_create(FlatPtr name, FlatPtr message, bool has_quota, double quota, bool has_requested, double requested);
 
 // Called by the Rust bindings of QuotaExceededError, which lend the message.
 WEB_API Web::WebIDL::QuotaExceededError* web_quota_exceeded_error_create_for_constructor(FlatPtr message, bool has_quota, double quota, bool has_requested, double requested);
@@ -65,11 +65,10 @@ void web_quota_exceeded_error_quota_and_requested(JSObject* object, bool* has_qu
     *requested = error.requested().value_or(0);
 }
 
-JSObject* web_quota_exceeded_error_create(void* realm, FlatPtr name, FlatPtr message, bool has_quota, double quota, bool has_requested, double requested)
+Web::WebIDL::QuotaExceededError* web_quota_exceeded_error_create(FlatPtr name, FlatPtr message, bool has_quota, double quota, bool has_requested, double requested)
 {
-    auto& js_realm = *static_cast<JS::Realm*>(realm);
     auto name_string = Utf16String::from_raw(name);
     auto error = Web::WebIDL::QuotaExceededError::create(Utf16FlyString::from_utf16(name_string.utf16_view()), Utf16String::from_raw(message),
         has_quota ? Optional<double> { quota } : OptionalNone {}, has_requested ? Optional<double> { requested } : OptionalNone {});
-    return JS::HostABI::object_to_abi(Web::Bindings::wrap(Web::Bindings::host_defined_wrapper_world(js_realm), js_realm, error).ptr());
+    return error.ptr();
 }

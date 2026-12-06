@@ -12,10 +12,11 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libjs_rust::api::{Gc, Object, Realm};
+use libjs_rust::api::{Gc, Object, Realm, Vm};
 
 use super::dom_exception::{self, DOMExceptionFields};
-use crate::bindings::WebIdlResult;
+use crate::bindings::dom_node::wrap_wrappable;
+use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::structured_serialize::reader::StructuredSerializeReader;
 use crate::html::structured_serialize::writer::StructuredSerializeWriter;
 
@@ -29,7 +30,6 @@ unsafe extern "C" {
     );
     #[allow(clippy::too_many_arguments, reason = "the fields of the error pass one by one")]
     fn web_quota_exceeded_error_create(
-        realm: *mut c_void,
         name: usize,
         message: usize,
         has_quota: bool,
@@ -74,12 +74,11 @@ impl QuotaExceededErrorFields {
     }
 }
 
-/// A new QuotaExceededError with the fields, created in the realm.
+/// A new QuotaExceededError with the fields, wrapped in the realm.
 pub(crate) fn create(realm: Gc<Realm>, fields: &QuotaExceededErrorFields) -> Gc<Object> {
-    // SAFETY: The realm is live, and the call borrows the strings.
+    // SAFETY: The call borrows the strings.
     let error = unsafe {
         web_quota_exceeded_error_create(
-            realm.as_ptr().cast(),
             fields.dom_exception.name.raw_identity(),
             fields.dom_exception.message.raw_identity(),
             fields.quota.is_some(),
@@ -88,8 +87,9 @@ pub(crate) fn create(realm: Gc<Realm>, fields: &QuotaExceededErrorFields) -> Gc<
             fields.requested.unwrap_or_default(),
         )
     };
-    // SAFETY: LibWeb returns a live object.
-    unsafe { Gc::from_non_null(NonNull::new(error.cast()).expect("LibWeb creates the error")) }
+    let error = NonNull::new(error).expect("LibWeb creates the error");
+    // SAFETY: LibWeb returns a live QuotaExceededError.
+    unsafe { wrap_wrappable(&CallContext::new(Vm::of_this_thread(), realm), error) }
 }
 
 // https://webidl.spec.whatwg.org/#ref-for-quotaexceedederror⑦

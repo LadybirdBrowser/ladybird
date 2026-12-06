@@ -59,7 +59,6 @@ JS::Completion throw_completion(JS::Realm& realm, GC::Ref<WebIDL::DOMException> 
 extern "C" {
 
 bool web_dom_exception_name_and_message(JSObject*, FlatPtr* name, FlatPtr* message);
-JSObject* web_dom_exception_create(void* realm, FlatPtr name, FlatPtr message);
 
 // Called by the Rust bindings of DOMException, which own the string this returns and lend those it takes.
 WEB_API FlatPtr web_dom_exception_name(Web::WebIDL::DOMException const*);
@@ -93,12 +92,4 @@ bool web_dom_exception_name_and_message(JSObject* object, FlatPtr* name, FlatPtr
     *name = exception->name().to_utf16_string().into_raw();
     *message = exception->message().to_utf16_string().into_raw();
     return true;
-}
-
-JSObject* web_dom_exception_create(void* realm, FlatPtr name, FlatPtr message)
-{
-    auto& js_realm = *static_cast<JS::Realm*>(realm);
-    auto name_string = Utf16String::from_raw(name);
-    auto exception = Web::WebIDL::DOMException::create(Utf16FlyString::from_utf16(name_string.utf16_view()), Utf16String::from_raw(message));
-    return JS::HostABI::object_to_abi(Web::Bindings::wrap(Web::Bindings::host_defined_wrapper_world(js_realm), js_realm, exception).ptr());
 }
