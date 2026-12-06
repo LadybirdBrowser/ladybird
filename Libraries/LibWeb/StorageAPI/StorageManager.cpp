@@ -30,8 +30,9 @@ GC::Ref<StorageManager> StorageManager::create(HTML::EnvironmentSettingsObject& 
 u64 web_storage_api_storage_usage(HTML::EnvironmentSettingsObject* environment)
 {
     // FIXME: This should be implemented in a way that works for Workers.
-    auto& window = HTML::relevant_window(environment->global_object());
-    return window.page().client().page_did_request_storage_usage(environment->id);
+    auto* window = HTML::window_from_global_object(environment->global_object());
+    VERIFY(window);
+    return window->page().client().page_did_request_storage_usage(environment->id);
 }
 
 }
