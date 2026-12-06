@@ -1,0 +1,14 @@
+Ladybird now parses block-axis and inline-axis in -webkit-box-orient as
+vertical and horizontal, so the specified value reads vertical or
+horizontal too. Gecko does the same, taking them as parse aliases of
+its BoxOrient (values/specified/box.rs). Blink and WebKit keep them as
+values of their own in the specified style, and map them to vertical
+and horizontal for the computed style (Blink’s CssValueIDToPlatformEnum
+for EBoxOrient, the -webkit-box-orient values in WebKit’s
+CSSProperties.json).
+
+Run in Chrome 158.0.8127.108, Firefox 151.0, and WebKit 26.5, all three
+compute vertical and horizontal, report both values as supported, and
+clamp a -webkit-line-clamp box with block-axis to its two lines, as
+Ladybird now does. Only element.style differs: Chrome and WebKit read
+block-axis there, and Firefox and Ladybird read vertical.
