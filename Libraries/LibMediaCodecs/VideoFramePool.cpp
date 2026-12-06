@@ -297,8 +297,8 @@ ErrorOr<NonnullRefPtr<VideoFrame>> create_received_video_frame(VideoFrameMetadat
     auto frame = make_ref_counted<VideoFrame>(metadata.timestamp, metadata.duration, metadata.size.to_type<u32>(), metadata.bit_depth, metadata.subsampling, metadata.color_metadata, move(storage), alpha_type_in_storage);
     if (!attached_alpha_pixels.has_value())
         return frame;
-    // The sender releases the attached alpha along with the frame's own pixels.
-    auto alpha_storage = make_ref_counted<VideoFrameStorage>(attached_alpha_pixels.release_value(), sender_id, [] { });
+    // The sender releases the attached alpha along with the frame's own pixels, so those are held for as long.
+    auto alpha_storage = make_ref_counted<VideoFrameStorage>(attached_alpha_pixels.release_value(), sender_id, [color_storage = frame->storage()] { });
     return frame->with_attached_alpha({ move(alpha_storage), metadata.attached_alpha_bit_depth.value() }, metadata.alpha_type.value());
 }
 

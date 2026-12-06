@@ -235,6 +235,26 @@ TEST_CASE(received_frames_take_attached_alpha_only_as_their_metadata_describes_i
     EXPECT(Media::create_received_video_frame(metadata, color_pixels(), Optional<Media::VideoFramePixels> { too_small }, 0, [] { }).is_error());
 }
 
+TEST_CASE(the_pixels_of_a_received_frame_stay_held_while_its_attached_alpha_is)
+{
+    auto pool = make_pool();
+    auto color_slot = pool->try_acquire(resolved_frame_byte_count()).release_value();
+    auto alpha_slot = pool->try_acquire(resolved_frame_byte_count()).release_value();
+
+    auto metadata = make_metadata();
+    metadata.alpha_type = Gfx::AlphaType::Unpremultiplied;
+    metadata.attached_alpha_bit_depth = RESOLVED_FRAME_BIT_DEPTH;
+    auto released = false;
+    RefPtr<Media::VideoFrame> frame = MUST(Media::create_received_video_frame(metadata, received_copy_of(color_slot.storage->pixel_buffer()), Optional<Media::VideoFramePixels> { received_copy_of(alpha_slot.storage->pixel_buffer()) }, 0, [&] { released = true; }));
+
+    // The sender takes the release to cover the alpha too, so it may not come while the alpha can still be read.
+    RefPtr<Media::VideoFrameStorage> alpha_storage = frame->attached_alpha().value().storage;
+    frame = nullptr;
+    EXPECT(!released);
+    alpha_storage = nullptr;
+    EXPECT(released);
+}
+
 TEST_CASE(shed_storage_frees_all_but_held_slots)
 {
     auto pool = make_pool();
