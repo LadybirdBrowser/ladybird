@@ -5,6 +5,7 @@
  */
 
 #include <LibURL/Site.h>
+#include <LibWebCommon/DOM/AncestorOrigins.h>
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/CanonicalBrowsingContext.h>
 #include <LibWebView/CanonicalBrowsingContextGroup.h>
@@ -54,6 +55,29 @@ CanonicalDocument::~CanonicalDocument() = default;
 bool CanonicalDocument::is_allowed_to_use(Web::PermissionsPolicy::PolicyControlledFeature feature) const
 {
     return Web::PermissionsPolicy::check_permissions_policy(m_permissions_policy, feature, m_origin, m_origin) == Web::PermissionsPolicy::FeatureValue::Enabled;
+}
+
+// https://html.spec.whatwg.org/multipage/dom.html#internal-ancestor-origin-objects-list-creation-steps
+Vector<URL::Origin> CanonicalDocument::internal_ancestor_origin_objects_list_creation_steps(Web::ReferrerPolicy::ReferrerPolicy referrer_policy, CanonicalDocument const* container_document) const
+{
+    // NB: Steps 1 and 7 to 13 are in Web::DOM::internal_ancestor_origin_objects_list_given_parent().
+
+    // 2. Let parentDoc be document's container document.
+    // AD-HOC: A document that is being created is not the active document of a navigable yet, so it has no container
+    //         document. The caller passes the node document of the container of the navigable it is created for.
+    //         See https://github.com/whatwg/html/issues/13066
+    auto const* parent_doc = container_document;
+
+    // 3. If parentDoc is null, then return output.
+    if (!parent_doc)
+        return {};
+
+    // 4. Assert: parentDoc is fully active.
+    // 5. Let ancestorOrigins be parentDoc's internal ancestor origin objects list.
+    // 6. Assert: ancestorOrigins is not null.
+    auto const& ancestor_origins = parent_doc->internal_ancestor_origin_objects_list();
+
+    return Web::DOM::internal_ancestor_origin_objects_list_given_parent(m_origin, parent_doc->origin(), ancestor_origins, referrer_policy);
 }
 
 Optional<URL::Origin> CanonicalDocument::top_level_origin() const
