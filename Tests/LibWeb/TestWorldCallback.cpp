@@ -10,7 +10,6 @@
 #include <LibJS/Runtime/NativeFunction.h>
 #include <LibTest/TestCase.h>
 #include <LibWeb/Bindings/HostDefined.h>
-#include <LibWeb/Bindings/Intrinsics.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
@@ -23,9 +22,8 @@
 
 static void install_test_host_defined(JS::Realm& realm, Web::Bindings::WrapperWorld::Type world_type, JS::Realm& principal_realm)
 {
-    auto intrinsics = realm.create<Web::Bindings::Intrinsics>(realm);
     auto wrapper_world = realm.heap().allocate<Web::Bindings::WrapperWorld>(world_type);
-    realm.set_host_defined(realm.heap().allocate<Web::Bindings::HostDefined>(intrinsics, *wrapper_world, principal_realm));
+    realm.set_host_defined(realm.heap().allocate<Web::Bindings::HostDefined>(*wrapper_world, principal_realm));
 }
 
 struct ListenerCall : RefCounted<ListenerCall> {

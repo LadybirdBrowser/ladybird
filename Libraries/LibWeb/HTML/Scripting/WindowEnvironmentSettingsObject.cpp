@@ -5,7 +5,6 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibWeb/Bindings/Intrinsics.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/Document.h>
@@ -72,9 +71,8 @@ void WindowEnvironmentSettingsObject::setup(Page& page, URL::URL const& creation
     settings_object->top_level_origin = move(top_level_origin);
 
     // 7. Set realm's [[HostDefined]] field to settings object.
-    // Non-Standard: We store the ESO next to the web intrinsics in a custom HostDefined object
-    auto intrinsics = realm->create<Bindings::Intrinsics>(*realm);
-    realm->set_host_defined(Bindings::create_principal_host_defined(settings_object, intrinsics, page));
+    // Non-Standard: We store the ESO in a custom HostDefined object
+    realm->set_host_defined(Bindings::create_principal_host_defined(settings_object, page));
     Bindings::cache_global_object_wrapper(*realm);
 
     // Non-Standard: We cannot fully initialize window object until *after* the we set up

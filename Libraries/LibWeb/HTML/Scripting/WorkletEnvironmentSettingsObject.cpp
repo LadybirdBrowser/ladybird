@@ -5,7 +5,6 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibWeb/Bindings/Intrinsics.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/Scripting/WorkletEnvironmentSettingsObject.h>
@@ -54,8 +53,7 @@ GC::Ref<WorkletEnvironmentSettingsObject> WorkletEnvironmentSettingsObject::setu
     settings_object->top_level_origin = outside_settings.top_level_origin;
 
     // 7. Set realm's [[HostDefined]] field to settings object.
-    auto intrinsics = realm->create<Bindings::Intrinsics>(*realm);
-    realm->set_host_defined(Bindings::create_principal_host_defined(settings_object, intrinsics, page));
+    realm->set_host_defined(Bindings::create_principal_host_defined(settings_object, page));
     Bindings::cache_global_object_wrapper(*realm);
 
     global_scope->set_settings_object({}, *settings_object);

@@ -11,7 +11,6 @@
 #include <LibJS/Runtime/VM.h>
 #include <LibTest/TestCase.h>
 #include <LibWeb/Bindings/HostDefined.h>
-#include <LibWeb/Bindings/Intrinsics.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Bindings/Wrappable.h>
@@ -29,9 +28,8 @@ public:
         auto& vm = Web::Bindings::main_thread_vm();
         m_extension_execution_context = Web::Bindings::create_a_new_javascript_realm(vm, Web::HTML::CrossOriginIsolationMode::None, nullptr, nullptr);
         auto& extension_realm = *m_extension_execution_context->realm();
-        auto intrinsics = extension_realm.create<Web::Bindings::Intrinsics>(extension_realm);
         auto wrapper_world = extension_realm.heap().allocate<Web::Bindings::WrapperWorld>(Web::Bindings::WrapperWorld::Type::Extension);
-        extension_realm.set_host_defined(extension_realm.heap().allocate<Web::Bindings::HostDefined>(intrinsics, *wrapper_world, *m_main_realm));
+        extension_realm.set_host_defined(extension_realm.heap().allocate<Web::Bindings::HostDefined>(*wrapper_world, *m_main_realm));
         vm.push_execution_context(*m_extension_execution_context);
     }
 

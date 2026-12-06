@@ -199,7 +199,7 @@ def define_the_attributes(
         if "LegacyUnforgeable" in attribute.extended_attributes:
             includes.add("LibWeb/Bindings/Intrinsics.h")
             definition.write(
-                f"    auto {native_getter_name} = host_defined_intrinsics(realm).ensure_web_unforgeable_function(interface_name, {cpp_name}_id, {getter_name}, UnforgeableFunctionType::Getter);\n"
+                f"    auto {native_getter_name} = ensure_web_unforgeable_function(realm, interface_name, {cpp_name}_id, {getter_name}, UnforgeableFunctionType::Getter);\n"
             )
         elif "DirectGetter" in attribute.extended_attributes:
             direct_getter_field = attribute.extended_attributes.get("DirectGetter") or idl_identifier_cpp_name(
@@ -232,7 +232,7 @@ def define_the_attributes(
             if "LegacyUnforgeable" in attribute.extended_attributes:
                 includes.add("LibWeb/Bindings/Intrinsics.h")
                 definition.write(
-                    f"    auto {native_setter_name} = host_defined_intrinsics(realm).ensure_web_unforgeable_function(interface_name, {cpp_name}_id, {setter_name}, UnforgeableFunctionType::Setter);\n"
+                    f"    auto {native_setter_name} = ensure_web_unforgeable_function(realm, interface_name, {cpp_name}_id, {setter_name}, UnforgeableFunctionType::Setter);\n"
                 )
             else:
                 definition.write(
