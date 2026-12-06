@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<div id="container"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const names = [];
+        for (let i = 0; i < 20; ++i)
+            names.push(`data-n${i}`);
+        container.innerHTML = `<span ${names.map((name, i) => `${name}="v${i}"`).join(" ")}></span><p class="a b" id="x" title="t"></p>`;
+        const span = container.firstChild;
+        println(span.getAttributeNames().join(","));
+        println(names.map(name => span.getAttribute(name)).join(","));
+        const p = container.lastChild;
+        println(`${p.getAttributeNames().join(",")} ${p.className} ${p.id} ${p.title}`);
+    });
+</script>
