@@ -8575,7 +8575,18 @@ impl<'pass> BlockFormattingContext<'pass> {
             self.outside_marker_line_box_block_size_of_root
                 .set(children_summary.outside_marker_line_box_block_size);
         }
-        let baselines = children_summary.baselines;
+        let mut baselines = children_summary.baselines;
+        // NB: The box that holds the editable text of a text input has no text in it before the input has a value. It
+        //     has the baselines of the one empty line that text would make, which the input takes its own from.
+        if baselines.first.is_none() && root_facts.produces_line_box_fragment_when_empty() {
+            let style = self.style(self.run.box_);
+            let baseline = line_builder::LineBuilder::baseline_for_style(style, style.line_height());
+            baselines = DerivedBaselines {
+                first: Some(baseline),
+                last: Some(baseline),
+                inline_alignment: Some(baseline),
+            };
+        }
         self.record_derived_baselines_of_root_box(baselines);
 
         // Fieldsets without a rendered legend skip collapsed margin assignment.
