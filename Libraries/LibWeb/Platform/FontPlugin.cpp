@@ -46,10 +46,6 @@ FontPlugin::FontPlugin(bool is_layout_test_mode, Gfx::SystemFontProvider* font_p
 
     update_generic_fonts();
 
-    auto default_fixed_width_font_name = generic_font_name(GenericFont::UiMonospace);
-    m_default_fixed_width_font = Gfx::FontDatabase::the().get(default_fixed_width_font_name, 12.0, 400, Gfx::FontWidth::Normal, 0);
-    VERIFY(m_default_fixed_width_font);
-
     if (is_layout_test_mode)
         m_symbol_font_names = { "Noto Emoji"_utf16_fly_string };
 }
@@ -59,7 +55,10 @@ FontPlugin::~FontPlugin() = default;
 RefPtr<Gfx::Font> FontPlugin::default_font(float point_size, Optional<Gfx::FontVariationSettings> const& font_variation_settings, Optional<Gfx::ShapeFeatures> const& shape_features)
 {
     auto font_name = generic_font_name(GenericFont::UiSansSerif);
-    return Gfx::FontDatabase::the().get(font_name, point_size, 400, Gfx::FontWidth::Normal, 0, font_variation_settings, shape_features);
+    if (auto font = Gfx::FontDatabase::the().get(font_name, point_size, 400, Gfx::FontWidth::Normal, 0, font_variation_settings, shape_features))
+        return font;
+    // NB: On a system with no fonts installed, text is drawn in the font that comes with Ladybird.
+    return Gfx::FontDatabase::the().get("SerenitySans"_utf16_fly_string, point_size, 400, Gfx::FontWidth::Normal, 0, font_variation_settings, shape_features);
 }
 
 Vector<Utf16FlyString> FontPlugin::symbol_font_names()
