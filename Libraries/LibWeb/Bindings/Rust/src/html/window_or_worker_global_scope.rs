@@ -22,7 +22,7 @@ use crate::bindings::conversions::{ByteString, UsvString};
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::dom_node::{hook_exception, wrap_wrappable};
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::promise::{pending_steps, run_pending_steps};
@@ -38,12 +38,12 @@ use crate::trusted_types::trusted_type_policy_factory::TrustedTypePolicyFactory;
 
 unsafe extern "C" {
     fn web_html_window_or_worker_global_scope_run_steps_after_a_timeout(
-        global_object: *mut c_void,
+        global_settings_object: *mut c_void,
         milliseconds: u64,
         cell: *mut c_void,
         steps: unsafe extern "C" fn(*mut c_void),
     );
-    fn web_html_window_or_worker_global_scope_trusted_types(global_object: *mut c_void) -> *mut c_void;
+    fn web_html_window_or_worker_global_scope_trusted_types(global_settings_object: *mut c_void) -> *mut c_void;
 }
 
 // https://html.spec.whatwg.org/multipage/structured-data.html#dom-structuredclone
@@ -61,10 +61,11 @@ pub(crate) fn structured_clone(cx: &CallContext, value: Value, transfer: &[Gc<Ob
 
 // https://w3c.github.io/trusted-types/dist/spec/#dom-windoworworkerglobalscope-trustedtypes
 pub(crate) fn trusted_types(global_object: Gc<Object>) -> Ref<TrustedTypePolicyFactory> {
-    // SAFETY: The global object is a live Window or WorkerGlobalScope, whose live factory LibWeb returns.
+    let global_settings_object = relevant_settings_object(global_object);
+    // SAFETY: The settings object is that of a live Window or WorkerGlobalScope, whose live factory LibWeb returns.
     unsafe {
         cell_from_abi(web_html_window_or_worker_global_scope_trusted_types(
-            global_object.as_ptr().cast(),
+            global_settings_object.as_ptr(),
         ))
     }
 }
@@ -83,11 +84,12 @@ impl CppWindowOrWorkerGlobalScope {
         steps: fn(&Vm, C),
     ) {
         let cell = pending_steps(vm, captures, steps);
-        // SAFETY: The global object is a live Window or WorkerGlobalScope, and LibWeb keeps the steps alive until the
-        // timeout completes.
+        let global_settings_object = relevant_settings_object(self.0);
+        // SAFETY: The settings object is that of a live Window or WorkerGlobalScope, and LibWeb keeps the steps alive
+        // until the timeout completes.
         unsafe {
             web_html_window_or_worker_global_scope_run_steps_after_a_timeout(
-                self.0.as_ptr().cast(),
+                global_settings_object.as_ptr(),
                 milliseconds,
                 cell,
                 run_pending_steps,
