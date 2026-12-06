@@ -167,11 +167,24 @@ def write_create_wrapper_function(out: TextIO, context: GenerationContext, inter
         return JS::HostObject::create(realm, {host_class}, nullptr, impl);
 """
         )
-    out.write(
-        f"""    auto& prototype = ensure_web_prototype<{interface.prototype_class}>(realm, InterfaceName::{interface.name}, "{interface.namespaced_name}"sv);
+    # NB: Each wrapper of a class that is not cacheable across realms gets a shape of its own, and a [Global] wrapper
+    #     is created once per realm.
+    if is_global or "JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS" in wrapper_host_class_flags(context, interface):
+        out.write(
+            f"""    auto& prototype = ensure_web_prototype<{interface.prototype_class}>(realm, InterfaceName::{interface.name}, "{interface.namespaced_name}"sv);
     auto wrapper = JS::HostObject::create(realm, {host_class}, &prototype, impl);
 """
-    )
+        )
+    else:
+        out.write(
+            f"""    GC::Ptr<JS::HostObject> wrapper_or_null = create_wrapper_with_kept_shape(realm, InterfaceName::{interface.name}, {host_class}, *impl);
+    if (!wrapper_or_null) [[unlikely]] {{
+        auto& prototype = ensure_web_prototype<{interface.prototype_class}>(realm, InterfaceName::{interface.name}, "{interface.namespaced_name}"sv);
+        wrapper_or_null = create_wrapper_and_keep_shape(realm, InterfaceName::{interface.name}, {host_class}, prototype, *impl);
+    }}
+    GC::Ref<JS::HostObject> wrapper = *wrapper_or_null;
+"""
+        )
     # NB: The unforgeable attributes of a [Global] interface live on the global object, which its global mixin defines.
     # OPTIMIZATION: Most interfaces have no unforgeable members, so a new wrapper does not call the empty functions of
     #               their prototype classes.

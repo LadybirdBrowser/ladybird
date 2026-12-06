@@ -8,7 +8,8 @@
 //! the namespace objects, the interface prototype objects and the interface objects of the interfaces implemented in
 //! C++, with the named properties objects, the iterator prototypes and the legacy factory functions, and the functions
 //! of the [LegacyUnforgeable] attributes, which every wrapper in the realm shares. The interface prototype objects are
-//! also in a table by the value of their interface's Web::Bindings::InterfaceName, which each new wrapper reads.
+//! also in a table by the value of their interface's Web::Bindings::InterfaceName, which each new wrapper reads, next
+//! to the shape that new wrappers of the interface share.
 
 use core::ffi::c_void;
 use core::hash::BuildHasherDefault;
@@ -16,8 +17,11 @@ use core::ptr::NonNull;
 use std::collections::HashMap;
 
 use ak::{FastHasher, Utf16FlyString};
-use libjs_rust::api::{Gc, GcRefCell, JSObject, Object, Realm, Trace, Visitor, Vm, object_from_abi};
+use libjs_rust::api::{
+    Gc, GcRefCell, HostObject, JSHostClass, JSObject, Object, Realm, Shape, Trace, Visitor, Vm, object_from_abi,
+};
 
+use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::interface::realm_argument;
 use crate::bindings::realm_data::{RealmData, realm_data};
 
@@ -58,6 +62,9 @@ pub(crate) struct Intrinsics {
 struct InterfaceEntry {
     /// The interface prototype object of the interface in the realm.
     prototype: Option<Gc<Object>>,
+    /// The shape of each new wrapper of the interface in the realm, whose prototype is the interface prototype object,
+    /// once a wrapper was created with it.
+    wrapper_shape: Option<Gc<Shape>>,
 }
 
 impl Intrinsics {
@@ -71,14 +78,32 @@ impl Intrinsics {
             .and_then(|entry| entry.prototype)
     }
 
+    /// The shape of each new wrapper of the interface that the Web::Bindings::InterfaceName `interface_name` names, if
+    /// it is in the table of interfaces.
+    #[inline]
+    pub(crate) fn wrapper_shape(&self, interface_name: u16) -> Option<Gc<Shape>> {
+        self.interfaces
+            .borrow()
+            .get(usize::from(interface_name))
+            .and_then(|entry| entry.wrapper_shape)
+    }
+
     fn set_interface_prototype(&self, vm: &Vm, interface_name: u16, prototype: Gc<Object>) {
+        self.update_interface_entry(vm, interface_name, |entry| entry.prototype = Some(prototype));
+    }
+
+    pub(crate) fn set_wrapper_shape(&self, vm: &Vm, interface_name: u16, shape: Gc<Shape>) {
+        self.update_interface_entry(vm, interface_name, |entry| entry.wrapper_shape = Some(shape));
+    }
+
+    fn update_interface_entry(&self, vm: &Vm, interface_name: u16, update: impl FnOnce(&mut InterfaceEntry)) {
         assert!(interface_name != 0, "an interface has a Web::Bindings::InterfaceName");
         let index = usize::from(interface_name);
         let mut interfaces = self.interfaces.borrow_mut(vm);
         if interfaces.len() <= index {
             interfaces.resize(index + 1, InterfaceEntry::default());
         }
-        interfaces[index].prototype = Some(prototype);
+        update(&mut interfaces[index]);
     }
 }
 
@@ -87,6 +112,43 @@ pub(crate) fn interface_prototype_in_table(realm: Gc<Realm>, interface_name: u16
     realm
         .embedder_data::<RealmData>()
         .and_then(|data| data.intrinsics.interface_prototype(interface_name))
+}
+
+/// A new wrapper of the interface that the Web::Bindings::InterfaceName `interface_name` names, of the host class
+/// `table`, with `prototype`, the interface prototype object of the interface in the realm, as its prototype.
+/// OPTIMIZATION: New wrappers of an interface in a realm share their shape, which the table of interfaces of the realm
+///               keeps, so that a new wrapper does not go through the transition from the empty object shape of the
+///               realm to the prototype. A class whose objects each get a shape of their own creates them as before.
+///
+/// # Safety
+///
+/// As for HostObject::create().
+pub(crate) unsafe fn create_wrapper_with_kept_shape(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    interface_name: u16,
+    table: &'static JSHostClass,
+    prototype: Gc<Object>,
+    wrappable: Option<NonNull<c_void>>,
+    host_data: Option<NonNull<c_void>>,
+) -> Gc<HostObject> {
+    if let Some(shape) = realm
+        .embedder_data::<RealmData>()
+        .and_then(|data| data.intrinsics.wrapper_shape(interface_name))
+    {
+        // SAFETY: Guaranteed by the caller, and the realm keeps the shape that the new wrappers of the interface share.
+        return unsafe { HostObject::create_with_shared_shape(vm, table, shape, wrappable, host_data) };
+    }
+    let Some(shape) = HostObject::shared_shape_for_new_object(vm, realm, table, Some(prototype)) else {
+        // SAFETY: Guaranteed by the caller.
+        return unsafe { HostObject::create(vm, realm, table, Some(prototype), wrappable, host_data) };
+    };
+    realm_data(vm, realm)
+        .intrinsics
+        .set_wrapper_shape(vm, interface_name, shape);
+    // SAFETY: Guaranteed by the caller, and the new objects of the class with the prototype in the realm share the
+    //         shape.
+    unsafe { HostObject::create_with_shared_shape(vm, table, shape, wrappable, host_data) }
 }
 
 // SAFETY: A kind holds no cells.
@@ -238,4 +300,75 @@ pub unsafe extern "C" fn web_bindings_set_interface_prototype(
     realm_data(vm, realm)
         .intrinsics
         .set_interface_prototype(vm, interface_name, prototype);
+}
+
+/// A new wrapper of the wrappable in the realm, of the host class, with the shape that the table of interfaces of the
+/// realm keeps for the interface that the Web::Bindings::InterfaceName `interface_name` names, or null if it keeps none
+/// yet, for the generated C++ bindings, which then find the interface prototype object and call
+/// web_bindings_create_wrapper_and_keep_shape().
+///
+/// # Safety
+///
+/// `realm` must be a live realm of LibWeb, `host_class` the host class of the wrappers of the interface, and
+/// `wrappable` a live cell.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_create_wrapper_with_kept_shape(
+    realm: *mut c_void,
+    interface_name: u16,
+    host_class: *const JSHostClass,
+    wrappable: *mut c_void,
+) -> *mut JSObject {
+    let realm = NonNull::new(realm.cast::<Realm>()).expect("C++ passes a realm");
+    // SAFETY: Guaranteed by the caller.
+    let realm = unsafe { Gc::from_non_null(realm) };
+    let Some(shape) = realm
+        .embedder_data::<RealmData>()
+        .and_then(|data| data.intrinsics.wrapper_shape(interface_name))
+    else {
+        return core::ptr::null_mut();
+    };
+    // SAFETY: Guaranteed by the caller, and the realm keeps the shape that the new wrappers of the interface share.
+    let wrapper = unsafe {
+        HostObject::create_with_shared_shape(
+            vm_of_cell(realm.as_ptr().cast()),
+            &*host_class,
+            shape,
+            NonNull::new(wrappable),
+            None,
+        )
+    };
+    wrapper.as_ptr().cast()
+}
+
+/// A new wrapper of the wrappable in the realm, of the host class, with `prototype`, the interface prototype object of
+/// the interface that the Web::Bindings::InterfaceName `interface_name` names, as its prototype, whose shape the table
+/// of interfaces of the realm keeps from then on, for the generated C++ bindings.
+///
+/// # Safety
+///
+/// `realm` must be a live realm of LibWeb, `host_class` the host class of the wrappers of the interface, `prototype`
+/// the live interface prototype object of the interface in the realm, and `wrappable` a live cell.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_create_wrapper_and_keep_shape(
+    realm: *mut c_void,
+    interface_name: u16,
+    host_class: *const JSHostClass,
+    prototype: *mut JSObject,
+    wrappable: *mut c_void,
+) -> *mut JSObject {
+    // SAFETY: Guaranteed by the caller.
+    let (vm, realm) = unsafe { realm_argument(realm) };
+    // SAFETY: Guaranteed by the caller.
+    let wrapper = unsafe {
+        create_wrapper_with_kept_shape(
+            vm,
+            realm,
+            interface_name,
+            &*host_class,
+            object_from_abi(prototype),
+            NonNull::new(wrappable),
+            None,
+        )
+    };
+    wrapper.as_ptr().cast()
 }

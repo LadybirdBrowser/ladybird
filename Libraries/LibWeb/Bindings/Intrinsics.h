@@ -81,6 +81,17 @@ template<typename T>
     return prototype;
 }
 
+// A new wrapper of `wrappable` in the realm, of the host class of the wrappers of the interface that `interface_name`
+// names, with the shape that new wrappers of the interface share in the realm, or null if the realm keeps no such
+// shape yet. Then create_wrapper_and_keep_shape() creates the wrapper with the interface prototype object, and keeps
+// the shape for the next one.
+// OPTIMIZATION: A new wrapper does not go through the transition from the empty object shape of the realm to the
+//               interface prototype object, which leads to the same shape for every wrapper of the interface.
+// NB: The objects of a host class with JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS each get a shape of their own, which
+//     no realm keeps, so their wrappers are created with JS::HostObject::create() instead.
+WEB_API JS::HostObject* create_wrapper_with_kept_shape(JS::Realm&, InterfaceName, JSHostClass const&, GC::Cell& wrappable);
+WEB_API GC::Ref<JS::HostObject> create_wrapper_and_keep_shape(JS::Realm&, InterfaceName, JSHostClass const&, JS::Object& prototype, GC::Cell& wrappable);
+
 template<typename T>
 [[nodiscard]] JS::FunctionObject& ensure_web_constructor(JS::Realm& realm, Utf16FlyString const& class_name)
 {

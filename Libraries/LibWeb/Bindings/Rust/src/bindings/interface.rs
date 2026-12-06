@@ -34,7 +34,7 @@ use crate::bindings::conversions::implements_cpp_interface;
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::global_object::global_object_is_window;
-use crate::bindings::intrinsics::interface_prototype_in_table;
+use crate::bindings::intrinsics::{create_wrapper_with_kept_shape, interface_prototype_in_table};
 use crate::bindings::platform_object::preserve_identity_of_wrapper;
 use crate::bindings::realm_data::{realm_data, wrapper_world_of};
 use crate::bindings::services::{
@@ -576,11 +576,12 @@ fn create_wrapper<T: Interface>(vm: &Vm, realm: Gc<Realm>, object: Ref<T>) -> Gc
     // SAFETY: The wrapper class's hooks expect a wrappable exactly for an interface that inherits from an interface
     //         implemented in C++, whose objects own one, and the wrappable and the host data are live cells.
     let wrapper = unsafe {
-        HostObject::create(
+        create_wrapper_with_kept_shape(
             vm,
             realm,
+            T::INTERFACE_NAME,
             T::wrapper_class(),
-            Some(prototype),
+            prototype,
             object.cpp_parent(),
             Some(object.as_non_null().cast()),
         )
