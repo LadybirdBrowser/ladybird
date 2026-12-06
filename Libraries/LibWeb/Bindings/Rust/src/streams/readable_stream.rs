@@ -624,8 +624,8 @@ impl ReadableStream {
 
         // 2. Let pullAlgorithmWrapper be an algorithm that runs these steps:
         // 3. Let cancelAlgorithmWrapper be an algorithm that runs these steps:
-        // NB: The caller gives pullAlgorithmWrapper and cancelAlgorithmWrapper, which are PullAlgorithm::WithByteReadingSupport
-        //     and CancelAlgorithm::Wrapper for the algorithms of C++.
+        // NB: The caller gives pullAlgorithmWrapper and cancelAlgorithmWrapper, which for the algorithms of C++ are
+        //     PullAlgorithm::WithByteReadingSupport and CancelAlgorithm::ReturnsResolvedUndefined.
 
         // 4. Perform ! InitializeReadableStream(stream).
         // 5. Let controller be a new ReadableByteStreamController.

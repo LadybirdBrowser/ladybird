@@ -20,9 +20,6 @@ unsafe extern "C" {
     /// Calls a GC::Function<GC::Ref<WebIDL::Promise>()>.
     fn web_streams_call_promise_algorithm(function: *mut c_void) -> *mut c_void;
 
-    /// Calls a GC::Function<GC::Ref<WebIDL::Promise>(JS::Value)>.
-    fn web_streams_call_promise_algorithm_with_argument(function: *mut c_void, argument: u64) -> *mut c_void;
-
     /// A new ByteBuffer with a copy of the bytes, which the chunk steps of a Streams::ReadRequest take over.
     fn web_streams_copy_bytes(bytes: ak::Span<'_, u8>) -> *mut c_void;
 
@@ -58,27 +55,6 @@ impl CppPromiseAlgorithm {
     pub(crate) fn call(&self) -> WebIdlPromise {
         // SAFETY: The cell is a live GC::Function<GC::Ref<WebIDL::Promise>()>, which returns a live promise.
         unsafe { promise_from_abi(web_streams_call_promise_algorithm(self.0.as_ptr())) }
-    }
-}
-
-/// A promise-returning algorithm with an argument that C++ set a stream up with, a cancelAlgorithm or a
-/// transformAlgorithm.
-#[derive(Clone, Trace)]
-pub(crate) struct CppPromiseAlgorithmWithArgument(CppCell);
-
-impl CppPromiseAlgorithmWithArgument {
-    pub(crate) fn from_lent(cell: &LentCppCell<cpp_class::PromiseAlgorithmWithArgument>) -> Self {
-        Self(CppCell::from_lent(cell))
-    }
-
-    pub(crate) fn call(&self, argument: Value) -> WebIdlPromise {
-        // SAFETY: The cell is a live GC::Function<GC::Ref<WebIDL::Promise>(JS::Value)>, which returns a live promise.
-        unsafe {
-            promise_from_abi(web_streams_call_promise_algorithm_with_argument(
-                self.0.as_ptr(),
-                argument.to_raw(),
-            ))
-        }
     }
 }
 

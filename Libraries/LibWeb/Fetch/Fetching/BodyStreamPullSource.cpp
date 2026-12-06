@@ -8,7 +8,6 @@
 #include <AK/NeverDestroyed.h>
 #include <LibGC/Root.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/Error.h>
 #include <LibWeb/Fetch/Fetching/BodyStreamPullSource.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/Task.h>
@@ -20,8 +19,14 @@
 
 namespace Web::Fetch::Fetching {
 
-// Aborts the fetch controller with the error, in the realm, see Bindings/Rust/src/fetch/infrastructure/fetch_controller.rs.
-extern "C" void web_rust_fetch_controller_abort(Infrastructure::FetchController&, void* realm, JSValue const* error);
+extern "C" {
+
+// Defined in Bindings/Rust/src/fetch/fetching.rs.
+void web_fetch_set_up_body_stream(void* realm, Streams::ReadableStream* stream, Streams::PullAlgorithm* pull_algorithm, BodyStreamPullSource* pull_source);
+
+// Called by Bindings/Rust/src/fetch/fetching.rs.
+Infrastructure::FetchController* web_fetch_body_stream_pull_source_cancel(BodyStreamPullSource*);
+}
 
 GC_DEFINE_ALLOCATOR(BodyStreamPullSource);
 
@@ -125,9 +130,8 @@ GC::Ref<WebIDL::Promise> BodyStreamPullSource::pull()
     return promise;
 }
 
-GC::Ref<WebIDL::Promise> BodyStreamPullSource::cancel(JS::Value reason)
+GC::Ptr<Infrastructure::FetchController> BodyStreamPullSource::cancel()
 {
-    auto& realm = *m_realm;
     m_channel->cancel();
     BodyStreamWakeRegistry::the().disarm(m_registry_token);
     m_detached = true;
@@ -142,12 +146,12 @@ GC::Ref<WebIDL::Promise> BodyStreamPullSource::cancel(JS::Value reason)
     if (auto on_resource_header = exchange(m_on_resource_header, nullptr))
         on_resource_header->function()({}, Infrastructure::Body::SniffOutcome::Failed);
 
-    // cancelAlgorithm: abort fetchParams's controller with reason, given reason.
-    if (m_fetch_controller) {
-        auto error = JS::HostABI::value_to_abi(reason);
-        web_rust_fetch_controller_abort(*m_fetch_controller, &realm, &error);
-    }
-    return WebIDL::create_resolved_promise(realm);
+    return m_fetch_controller;
+}
+
+Infrastructure::FetchController* web_fetch_body_stream_pull_source_cancel(BodyStreamPullSource* pull_source)
+{
+    return pull_source->cancel().ptr();
 }
 
 void BodyStreamPullSource::watch_channel()
@@ -301,8 +305,7 @@ void BodyStreamPullSource::settle_stream(Engine::FetchByteChannel::TakeResult co
         [&](Engine::FetchByteChannel::Errored const& errored) {
             // 2. Otherwise, if stream is readable, error stream with a TypeError.
             if (m_stream->is_readable()) {
-                auto message = Utf16String::from_utf8(StringView { errored.message });
-                m_stream->error(JS::TypeError::create(*m_realm, message));
+                m_stream->error_with_type_error(Utf16String::from_utf8(StringView { errored.message }));
             }
             m_detached = true;
         });
@@ -342,11 +345,8 @@ void BodyStreamPullSource::drain_into_stream()
         ByteBuffer bytes;
         for (auto const& taken : result.taken)
             bytes.append(taken.bytes());
-        if (auto pull_result = m_stream->pull_from_bytes(bytes); pull_result.is_error()) {
-            // A failed enqueue ends the whole body.
-            auto error = WebIDL::exception_to_throw_completion(realm, pull_result.release_error());
-            if (m_stream->is_readable())
-                m_stream->error(error.value());
+        // A failed enqueue ends the whole body, erroring stream with the exception if it is readable.
+        if (!m_stream->pull_from_bytes_or_error_if_readable(bytes)) {
             if (m_fetch_controller)
                 m_fetch_controller->terminate();
             m_channel->cancel();
@@ -383,12 +383,9 @@ GC::Ref<Infrastructure::Body> create_body_from_channel(JS::Realm& realm, GC::Ptr
     });
 
     // 12. Let cancelAlgorithm be an algorithm that aborts fetchParams’s controller with reason, given reason.
-    auto cancel_algorithm = GC::create_function(GC::Heap::the(), GC::captures(pull_source), [](GC::Ref<BodyStreamPullSource> pull_source, JS::Value reason) {
-        return pull_source->cancel(reason);
-    });
-
     // 13. Set up stream with byte reading support with pullAlgorithm set to pullAlgorithm, cancelAlgorithm set to cancelAlgorithm.
-    stream->set_up_with_byte_reading_support(realm, pull_algorithm, cancel_algorithm);
+    // NB: The cancelAlgorithm is in Bindings/Rust/src/fetch/fetching.rs, which cancels the pull source first.
+    web_fetch_set_up_body_stream(&realm, stream.ptr(), pull_algorithm.ptr(), pull_source.ptr());
     pull_source->watch_channel();
 
     auto read_resource_header = GC::create_function(GC::Heap::the(), GC::captures(pull_source), [](GC::Ref<BodyStreamPullSource> pull_source, Infrastructure::Body::ResourceHeaderCallback on_resource_header) {

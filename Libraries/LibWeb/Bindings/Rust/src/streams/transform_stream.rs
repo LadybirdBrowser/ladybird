@@ -297,7 +297,7 @@ impl TransformStream {
             cx,
             TransformAlgorithm::Identity(transform_stream),
             flush_algorithm,
-            CancelAlgorithm::Wrapper(None),
+            CancelAlgorithm::ReturnsResolvedUndefined,
         );
 
         // 3. Return transformStream.
