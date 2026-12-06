@@ -6152,11 +6152,6 @@ bool cached_reflected_element_array_contains_same_elements(GC::Ptr<GC::ForeignCe
     return web_bindings_frozen_element_array_contains_same_elements(*array, reinterpret_cast<DOM::Element* const*>(elements->data()), elements->size());
 }
 
-JS::Value element(JS::Realm& realm, GC::Ref<DOM::Element> element)
-{
-    return wrap(host_defined_wrapper_world(realm), realm, element);
-}
-
 WebIDL::ExceptionOr<TrustedTypes::TrustedHTMLOrString> inner_html(DOM::Element& element)
 {
     return TRY(element.inner_html());
