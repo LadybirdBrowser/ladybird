@@ -174,6 +174,14 @@ pub fn construct_class(
         running_execution_context(vm).private_environment(),
     );
 
+    if let Some(source_code) = &blueprint.source_code {
+        class_constructor.set_source_text_range(
+            source_code,
+            blueprint.source_text_offset,
+            blueprint.source_text_length,
+        );
+    }
+
     class_constructor.set_inferred_name(vm, class_name, None);
     class_constructor.set_home_object_of_class_constructor(prototype);
     class_constructor.define_direct_property(
@@ -442,14 +450,6 @@ pub fn construct_class(
                 )?;
             }
         }
-    }
-
-    if let Some(source_code) = &blueprint.source_code {
-        class_constructor.set_source_text_range(
-            source_code,
-            blueprint.source_text_offset,
-            blueprint.source_text_length,
-        );
     }
 
     Ok(class_constructor)
