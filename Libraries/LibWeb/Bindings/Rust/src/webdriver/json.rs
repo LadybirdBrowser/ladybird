@@ -858,3 +858,158 @@ pub extern "C" fn web_webdriver_get_element_property(
         true
     })
 }
+
+/// A JSON value, which this appends to a JSON builder of C++, or which C++ lends as nodes.
+pub(crate) enum Json {
+    Null,
+    Boolean(bool),
+    Integer(i64),
+    Number(f64),
+    String(Vec<u8>),
+    Array(Vec<Json>),
+    Object(JsonObject),
+}
+
+/// A JSON object, whose members keep the order they were added in.
+#[derive(Default)]
+pub(crate) struct JsonObject(pub(crate) Vec<(Vec<u8>, Json)>);
+
+impl JsonObject {
+    pub(crate) fn set(&mut self, key: &str, value: Json) {
+        if let Some(member) = self.0.iter_mut().find(|(member_key, _)| member_key == key.as_bytes()) {
+            member.1 = value;
+        } else {
+            self.0.push((key.as_bytes().to_vec(), value));
+        }
+    }
+
+    /// Sets the member whose key is the given WTF-8 bytes.
+    pub(crate) fn set_key(&mut self, key: Vec<u8>, value: Json) {
+        if let Some(member) = self.0.iter_mut().find(|(member_key, _)| *member_key == key) {
+            member.1 = value;
+        } else {
+            self.0.push((key, value));
+        }
+    }
+
+    pub(crate) fn remove(&mut self, key: &str) {
+        self.0.retain(|(member_key, _)| member_key != key.as_bytes());
+    }
+
+    pub(crate) fn get(&self, key: &str) -> Option<&Json> {
+        self.0
+            .iter()
+            .find(|(member_key, _)| member_key == key.as_bytes())
+            .map(|(_, value)| value)
+    }
+
+    pub(crate) fn get_mut(&mut self, key: &str) -> Option<&mut Json> {
+        self.0
+            .iter_mut()
+            .find(|(member_key, _)| member_key == key.as_bytes())
+            .map(|(_, value)| value)
+    }
+
+    pub(crate) fn get_string(&self, key: &str) -> Option<&[u8]> {
+        match self.get(key) {
+            Some(Json::String(string)) => Some(string),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn get_object(&self, key: &str) -> Option<&JsonObject> {
+        match self.get(key) {
+            Some(Json::Object(object)) => Some(object),
+            _ => None,
+        }
+    }
+}
+
+fn append_part(builder: &JsonBuilder, part: JsonPart, boolean: bool, number: f64, length: u32, string: &[u8]) {
+    // SAFETY: The builder is live for the call.
+    unsafe { web_webdriver_json_append(builder, part, boolean, number, length, Span::new(string)) };
+}
+
+fn length_of(length: usize) -> u32 {
+    u32::try_from(length).expect("a JSON value has fewer than 2^32 items")
+}
+
+impl Json {
+    pub(crate) fn string(string: &str) -> Self {
+        Self::String(string.as_bytes().to_vec())
+    }
+
+    /// Appends the parts of the value to the builder in preorder.
+    pub(crate) fn append_to(&self, builder: &JsonBuilder) {
+        match self {
+            Self::Null => append_part(builder, JsonPart::Null, false, 0.0, 0, &[]),
+            Self::Boolean(boolean) => append_part(builder, JsonPart::Boolean, *boolean, 0.0, 0, &[]),
+            Self::Integer(integer) => append_part(builder, JsonPart::Integer, false, *integer as f64, 0, &[]),
+            Self::Number(number) => append_part(builder, JsonPart::Number, false, *number, 0, &[]),
+            Self::String(string) => append_part(builder, JsonPart::String, false, 0.0, 0, string),
+            Self::Array(items) => {
+                append_part(builder, JsonPart::BeginArray, false, 0.0, length_of(items.len()), &[]);
+                for (index, item) in items.iter().enumerate() {
+                    append_part(builder, JsonPart::Index, false, 0.0, length_of(index), &[]);
+                    item.append_to(builder);
+                }
+                append_part(builder, JsonPart::End, false, 0.0, 0, &[]);
+            }
+            Self::Object(object) => {
+                append_part(builder, JsonPart::BeginObject, false, 0.0, 0, &[]);
+                for (key, value) in &object.0 {
+                    append_part(builder, JsonPart::Key, false, 0.0, 0, key);
+                    value.append_to(builder);
+                }
+                append_part(builder, JsonPart::End, false, 0.0, 0, &[]);
+            }
+        }
+    }
+
+    /// The JSON value of the nodes that C++ lends, given the nodes of the value at their front, which this takes off
+    /// the front along with every node of its items.
+    pub(crate) fn of_nodes(nodes: &mut core::slice::Iter<'_, JsonNode<'_>>) -> Self {
+        let node = nodes.next().expect("C++ lends every item");
+        match node.kind {
+            NODE_NULL => Self::Null,
+            NODE_BOOLEAN => Self::Boolean(node.boolean),
+            NODE_NUMBER => Self::Number(node.number),
+            // NB: An integer too large for an i64 stays the double that C++ lends, which is all a JS Number holds.
+            NODE_INTEGER if (-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&node.number) => {
+                Self::Integer(node.number as i64)
+            }
+            NODE_INTEGER => Self::Number(node.number),
+            NODE_STRING => Self::String(node.string.as_slice().to_vec()),
+            NODE_ARRAY => Self::Array((0..node.length).map(|_| Self::of_nodes(nodes)).collect()),
+            kind => {
+                assert_eq!(kind, NODE_OBJECT);
+                let mut object = JsonObject::default();
+                for _ in 0..node.length {
+                    let key = nodes.as_slice().first().expect("C++ lends every property").key;
+                    let value = Self::of_nodes(nodes);
+                    object.0.push((key.as_slice().to_vec(), value));
+                }
+                Self::Object(object)
+            }
+        }
+    }
+
+    /// The JSON value that C++ lends to the steps that it is given.
+    pub(crate) fn lent_by_cpp(lend: impl FnOnce(*mut c_void, JsonNodeSteps)) -> Self {
+        let mut result = None;
+        {
+            let mut steps = |nodes: &[JsonNode<'_>]| result = Some(Self::of_nodes(&mut nodes.iter()));
+            let (context, steps) = json_node_steps(&mut steps);
+            lend(context, steps);
+        }
+        result.expect("C++ lends a JSON value")
+    }
+
+    pub(crate) fn as_number(&self) -> Option<f64> {
+        match self {
+            Self::Integer(integer) => Some(*integer as f64),
+            Self::Number(number) => Some(*number),
+            _ => None,
+        }
+    }
+}

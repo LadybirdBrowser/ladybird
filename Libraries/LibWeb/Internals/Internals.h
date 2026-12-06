@@ -151,11 +151,12 @@ public:
 
     Utf16String selected_text_for_clipboard();
     Optional<Utf16String> generate_text_fragment_url(DOM::Range&, Utf16String const& current_url);
-    Utf16String devtools_grip(JS::Value);
-    Utf16String devtools_properties(JS::Value);
-    Utf16String devtools_log(GC::RootVector<JS::Value> const& arguments);
+    // NB: The Rust bindings give the values as JS values of the embedding ABI.
+    Utf16String devtools_grip(JSValue);
+    Utf16String devtools_properties(JSValue);
+    Utf16String devtools_log(ReadonlySpan<JSValue> arguments);
     Utf16String devtools_logged_properties(u64 object_id);
-    Utf16String devtools_log_table(GC::Root<JS::Object> const& table_data);
+    Utf16String devtools_log_table(JSValue table_data);
     void set_long_stack_traces_enabled(bool);
     Optional<Vector<String>> complete_console_input(Utf16String const& input);
 

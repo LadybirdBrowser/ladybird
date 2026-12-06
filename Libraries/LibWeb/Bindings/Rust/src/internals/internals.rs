@@ -9,7 +9,7 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Object, PropertyKey, Value};
+use libjs_rust::api::{Gc, MarkedVec, Object, PropertyKey, Value};
 use libweb_rust::dom::bindings::HookException;
 use libweb_rust::dom::node::NodeCell;
 
@@ -78,6 +78,10 @@ unsafe extern "C" {
 
     /// The node with the unique ID, or null if there is none.
     fn web_internals_node_with_unique_id(node_id: i64) -> *const NodeCell;
+    fn web_internals_devtools_grip(internals: *mut c_void, value: u64) -> usize;
+    fn web_internals_devtools_properties(internals: *mut c_void, value: u64) -> usize;
+    fn web_internals_devtools_log(internals: *mut c_void, arguments: *const u64, count: usize) -> usize;
+    fn web_internals_devtools_log_table(internals: *mut c_void, table_data: u64) -> usize;
 }
 
 /// The report that the given C++ function lends, as a script reads it, whose objects have the prototype, with the
@@ -338,4 +342,58 @@ pub(crate) fn image_animation_state_for_url(
         return Err(hook_exception(cx.vm(), &mut exception));
     }
     Ok(report.expect("C++ lends the report").as_object())
+}
+
+/// The grip that the DevTools console shows for a value, from a new table.
+pub(crate) fn devtools_grip(this: &CppInterface, _cx: &mut CallContext, value: Value) -> WebIdlResult<Utf16String> {
+    let internals = this.cell().as_ptr();
+    // SAFETY: The Internals object is live, and C++ transfers a reference to the string.
+    Ok(unsafe { Utf16String::from_raw_owned(web_internals_devtools_grip(internals, value.to_raw())) })
+}
+
+/// What DevTools lists when an object is expanded: the names of its own properties, and the class of its prototype.
+pub(crate) fn devtools_properties(
+    this: &CppInterface,
+    _cx: &mut CallContext,
+    value: Value,
+) -> WebIdlResult<Utf16String> {
+    let internals = this.cell().as_ptr();
+    // SAFETY: The Internals object is live, and C++ transfers a reference to the string.
+    Ok(unsafe { Utf16String::from_raw_owned(web_internals_devtools_properties(internals, value.to_raw())) })
+}
+
+/// The grips that the DevTools console shows for the arguments of one logged message. The objects stay in the same
+/// table across calls, as they do for a document's console.
+pub(crate) fn devtools_log(
+    this: &CppInterface,
+    _cx: &mut CallContext,
+    arguments: MarkedVec<'_, Value>,
+) -> WebIdlResult<Utf16String> {
+    let internals = this.cell().as_ptr();
+    let raw_arguments: Vec<u64> = arguments.values().iter().map(|argument| argument.to_raw()).collect();
+    // SAFETY: The Internals object is live, the marked arguments stay alive for the call, and C++ transfers a reference
+    //         to the string.
+    Ok(unsafe {
+        Utf16String::from_raw_owned(web_internals_devtools_log(
+            internals,
+            raw_arguments.as_ptr(),
+            raw_arguments.len(),
+        ))
+    })
+}
+
+/// The arguments of a console.table() message, from the rows and columns that the console made of the data.
+pub(crate) fn devtools_log_table(
+    this: &CppInterface,
+    _cx: &mut CallContext,
+    table_data: Gc<Object>,
+) -> WebIdlResult<Utf16String> {
+    let internals = this.cell().as_ptr();
+    // SAFETY: The Internals object is live, and C++ transfers a reference to the string.
+    Ok(unsafe {
+        Utf16String::from_raw_owned(web_internals_devtools_log_table(
+            internals,
+            Value::from_object(table_data).to_raw(),
+        ))
+    })
 }
