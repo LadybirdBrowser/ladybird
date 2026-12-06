@@ -29,6 +29,7 @@ use crate::bytecode::executable::{
 };
 use crate::bytecode::flushing::{CodeFlushing, CodeFlushingOptions};
 use crate::bytecode::property_access::Strict;
+use crate::console::{Console, LogLevel, PrinterArguments};
 use crate::debugger::Debugger;
 use crate::embedding::hooks::Embedder;
 use crate::embedding::host::registry::HostClassRegistry;
@@ -260,6 +261,10 @@ pub type HostSystemUTCEpochNanoseconds = fn(&Vm, &Object) -> SignedBigInteger;
 
 /// VM::host_unrecognized_date_string, which tells the host about a string that date parsing found no date in.
 pub type HostUnrecognizedDateString = fn(&Vm, Utf16View<'_>);
+
+/// Tells the host what a client of one of its consoles is about to print, with the log level and the printer
+/// arguments, before the client's printer runs.
+pub type HostConsoleWillPrint = for<'vm> fn(&'vm Vm, Gc<Console>, LogLevel, &PrinterArguments<'vm>);
 
 /// VM::on_promise_unhandled_rejection and VM::on_promise_rejection_handled, which the default
 /// HostPromiseRejectionTracker calls.
@@ -543,6 +548,8 @@ pub(crate) fn default_host_ensure_can_add_private_element(_: &Vm, _: &Object) ->
 
 pub(crate) fn default_host_unrecognized_date_string(_: &Vm, _: Utf16View<'_>) {}
 
+fn default_host_console_will_print(_: &Vm, _: Gc<Console>, _: LogLevel, _: &PrinterArguments<'_>) {}
+
 // 9.10.4.1 HostEnqueueFinalizationRegistryCleanupJob ( finalizationRegistry ), https://tc39.es/ecma262/#sec-host-cleanup-finalization-registry
 pub(crate) fn default_host_enqueue_finalization_registry_cleanup_job(
     vm: &Vm,
@@ -732,6 +739,7 @@ pub struct Vm {
     host_promise_job_queue_is_empty: Cell<HostPromiseJobQueueIsEmpty>,
     host_system_utc_epoch_nanoseconds: Cell<HostSystemUTCEpochNanoseconds>,
     host_unrecognized_date_string: Cell<HostUnrecognizedDateString>,
+    host_console_will_print: Cell<HostConsoleWillPrint>,
     on_promise_unhandled_rejection: Cell<Option<PromiseRejectionCallback>>,
     on_promise_rejection_handled: Cell<Option<PromiseRejectionCallback>>,
     job_queues: OnceCell<Gc<JobQueues>>,
@@ -919,6 +927,7 @@ impl Vm {
             host_promise_job_queue_is_empty: Cell::new(default_host_promise_job_queue_is_empty),
             host_system_utc_epoch_nanoseconds: Cell::new(default_host_system_utc_epoch_nanoseconds),
             host_unrecognized_date_string: Cell::new(default_host_unrecognized_date_string),
+            host_console_will_print: Cell::new(default_host_console_will_print),
             on_promise_unhandled_rejection: Cell::new(None),
             on_promise_rejection_handled: Cell::new(None),
             job_queues: OnceCell::new(),
@@ -2099,6 +2108,14 @@ impl Vm {
 
     pub fn set_host_unrecognized_date_string(&self, hook: HostUnrecognizedDateString) {
         self.host_unrecognized_date_string.set(hook);
+    }
+
+    pub fn host_console_will_print(&self) -> HostConsoleWillPrint {
+        self.host_console_will_print.get()
+    }
+
+    pub fn set_host_console_will_print(&self, hook: HostConsoleWillPrint) {
+        self.host_console_will_print.set(hook);
     }
 
     pub fn set_on_promise_unhandled_rejection(&self, callback: Option<PromiseRejectionCallback>) {

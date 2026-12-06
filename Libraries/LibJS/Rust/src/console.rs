@@ -113,6 +113,11 @@ impl Console {
         self.realm
     }
 
+    /// How many groups the group stack holds, which is how deep a printer indents what it prints.
+    pub fn group_stack_depth(&self) -> usize {
+        self.group_stack.borrow().len()
+    }
+
     pub fn counters(&self) -> &RefCell<HashMap<Utf16FlyString, u32>> {
         &self.counters
     }
@@ -1056,6 +1061,13 @@ impl ConsoleClient {
         }
     }
 
+    /// Creates a client of `console` whose virtual methods are `methods` and which keeps no state of its own. Install
+    /// it with Console::set_client(), which keeps it alive.
+    pub fn create(vm: &Vm, console: Gc<Console>, methods: &'static ConsoleClientMethods) -> Gc<ConsoleClient> {
+        vm.heap()
+            .allocate(|_| ConsoleClient::new(ConsoleClient::CLASS, methods, console))
+    }
+
     pub fn console(&self) -> Gc<Console> {
         self.console
     }
@@ -1066,6 +1078,8 @@ impl ConsoleClient {
         log_level: LogLevel,
         arguments: PrinterArguments<'vm>,
     ) -> ThrowCompletionOr<Value> {
+        // NB: The host sees what every client of its consoles is about to print, whichever client that is.
+        (vm.host_console_will_print())(vm, self.console, log_level, &arguments);
         (self.methods.printer)(self, vm, log_level, arguments)
     }
 

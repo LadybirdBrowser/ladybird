@@ -12,6 +12,10 @@
 pub use libgc_api::capi::GC_PRIMITIVE_STORAGE_NULL_HANDLE;
 
 pub use crate::ast::FunctionKind;
+pub use crate::console::{
+    Console, ConsoleClient, ConsoleClientMethods, Group as ConsoleGroup, PrinterArguments as ConsolePrinterArguments,
+    Trace as ConsoleTrace, TraceFrame as ConsoleTraceFrame,
+};
 pub use crate::console_log_level::ConsoleLogLevel;
 pub use crate::embedding::abi_types::{completion_from_abi, completion_into_abi, object_from_abi, vm_from_abi};
 pub use crate::embedding::async_wait::{AsyncWaitHostHooks, AsyncWaitQueue};
@@ -77,6 +81,7 @@ pub use crate::runtime::boolean_object::BooleanObject;
 pub use crate::runtime::byte_length::ByteLength;
 pub use crate::runtime::canonical_index::CanonicalIndex;
 pub use crate::runtime::completion::{Must, Throw, ThrowCompletionOr};
+pub use crate::runtime::console_object::ConsoleObject;
 pub use crate::runtime::data_view::{
     DataView, DataViewWithBufferWitness, get_view_byte_length, is_view_out_of_bounds,
     make_data_view_with_buffer_witness_record,
