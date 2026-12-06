@@ -1,5 +1,6 @@
 Blob.text(): true
 BaseAudioContext.decodeAudioData(): true
+CSSStyleSheet.replace(): true
 CacheStorage.open(): true
 Clipboard.readText(): true
 CookieStore.get(): true
