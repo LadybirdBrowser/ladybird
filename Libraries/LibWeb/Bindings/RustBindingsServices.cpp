@@ -198,7 +198,7 @@ void* web_bindings_element_attribute_map(void* element);
 void* web_bindings_relevant_global_object_of_node_document(void* node);
 size_t web_bindings_encoding_parse_and_serialize_url_relative_to_node_document(void* node, size_t url);
 JSCompletion web_bindings_throw_hook_exception(void* realm, DOM::RustFFI::HookException* exception);
-bool web_bindings_extract_an_origin(JSObject* object, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
+bool web_bindings_extract_an_origin(Wrappable* wrappable, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 
 // The wrapper world of the realm, or null while the realm has no host defined data yet.
 void* web_bindings_wrapper_world(void* realm, bool* is_main_world)
@@ -608,19 +608,9 @@ JSCompletion web_bindings_throw_hook_exception(void* realm, DOM::RustFFI::HookEx
 }
 
 // https://html.spec.whatwg.org/multipage/browsers.html#extract-an-origin
-bool web_bindings_extract_an_origin(JSObject* object, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*))
+bool web_bindings_extract_an_origin(Wrappable* wrappable, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*))
 {
-    auto* js_object = JS::HostABI::object_from_abi(object);
-    Optional<URL::Origin> origin;
-
-    // NB: IDL only ever sees HTML::WindowProxy but we want to use HTML::Window.
-    if (auto* window_proxy = HTML::WindowProxy::from_object(*js_object)) {
-        if (auto window = window_proxy->window())
-            origin = window->extract_an_origin();
-    } else if (auto const* wrappable = wrappable_impl_from(js_object)) {
-        origin = wrappable->extract_an_origin();
-    }
-
+    auto origin = wrappable->extract_an_origin();
     if (!origin.has_value())
         return false;
     URL::RustIntegration::lend_origin_to_ffi(*origin, [&](URL::FFI::FfiOrigin const& ffi_origin) {

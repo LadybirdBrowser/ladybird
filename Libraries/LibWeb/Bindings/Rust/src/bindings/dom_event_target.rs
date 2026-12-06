@@ -22,7 +22,7 @@ use crate::bindings::interface::{SecurityCheckType, perform_a_security_check};
 
 unsafe extern "C" {
     /// The Window of the HTML::WindowProxy, or null if it has none in this process.
-    fn web_bindings_window_of_window_proxy(window_proxy: *mut c_void) -> *mut EventTargetCell;
+    pub(crate) fn web_bindings_window_of_window_proxy(window_proxy: *mut c_void) -> *mut EventTargetCell;
 
     /// The Window of the HTML::WindowProxy, or null with the RemoteWindow that stands for its Window hosted by another
     /// process written to `remote_window`, which is null if it has neither.
