@@ -44,7 +44,7 @@ static GC::Ref<T> allocate_element(Document& document, QualifiedName const& qual
 }
 
 template<typename ElementType>
-static GC::Ref<ElementType> create_element_on_heap(Document& document, QualifiedName qualified_name, NewElementState state = {})
+static GC::Ref<ElementType> create_element_on_heap(Document& document, QualifiedName const& qualified_name, NewElementState state = {})
 {
     auto element = allocate_element<ElementType>(document, qualified_name, state);
     // NB: A class whose objects libweb_rust makes whole keeps the initialize_element() of DOM::Element, which does
@@ -94,20 +94,20 @@ bool is_unknown_html_element(Utf16FlyString const& tag_name)
 }
 
 template<typename T>
-static GC::Ref<Element> create_element_of_class_on_heap(Document& document, QualifiedName qualified_name, NewElementState state)
+static GC::Ref<Element> create_element_of_class_on_heap(Document& document, QualifiedName const& qualified_name, NewElementState state)
 {
     if constexpr (IsBaseOf<Element, T> && !__is_abstract(T))
-        return create_element_on_heap<T>(document, move(qualified_name), state);
+        return create_element_on_heap<T>(document, qualified_name, state);
     else
         VERIFY_NOT_REACHED();
 }
 
-static GC::Ref<Element> create_element_of_class(NodeClassId class_id, Document& document, QualifiedName qualified_name, NewElementState state = {})
+static GC::Ref<Element> create_element_of_class(NodeClassId class_id, Document& document, QualifiedName const& qualified_name, NewElementState state = {})
 {
     switch (class_id) {
 #define __CREATE_ELEMENT_OF_CLASS(T) \
     case NodeClassTraits<T>::id:     \
-        return create_element_of_class_on_heap<T>(document, move(qualified_name), state);
+        return create_element_of_class_on_heap<T>(document, qualified_name, state);
         ENUMERATE_NODE_CLASSES(__CREATE_ELEMENT_OF_CLASS)
 #undef __CREATE_ELEMENT_OF_CLASS
     default:
@@ -117,22 +117,22 @@ static GC::Ref<Element> create_element_of_class(NodeClassId class_id, Document& 
 
 // https://html.spec.whatwg.org/multipage/dom.html#elements-in-the-dom%3Aelement-interface
 // NB: libweb_rust finds the element interface for a name, see Rust/src/dom/element_interface.rs.
-static GC::Ref<Element> create_html_element(Document& document, QualifiedName qualified_name)
+static GC::Ref<Element> create_html_element(Document& document, QualifiedName const& qualified_name)
 {
     auto class_id = RustFFI::rust_dom_html_element_interface(qualified_name.identity());
-    return create_element_of_class(class_id, document, move(qualified_name));
+    return create_element_of_class(class_id, document, qualified_name);
 }
 
-static GC::Ref<Element> create_svg_element(Document& document, QualifiedName qualified_name)
+static GC::Ref<Element> create_svg_element(Document& document, QualifiedName const& qualified_name)
 {
     auto class_id = RustFFI::rust_dom_svg_element_interface(qualified_name.identity());
-    return create_element_of_class(class_id, document, move(qualified_name));
+    return create_element_of_class(class_id, document, qualified_name);
 }
 
-static GC::Ref<Element> create_mathml_element(Document& document, QualifiedName qualified_name)
+static GC::Ref<Element> create_mathml_element(Document& document, QualifiedName const& qualified_name)
 {
     auto class_id = RustFFI::rust_dom_mathml_element_interface(qualified_name.identity());
-    return create_element_of_class(class_id, document, move(qualified_name));
+    return create_element_of_class(class_id, document, qualified_name);
 }
 
 // https://dom.spec.whatwg.org/#create-an-element-internal
