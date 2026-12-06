@@ -942,6 +942,10 @@ void Tab::initialize(Optional<u64> hub_view_id)
         m_window->fullscreen_mode().exit(FullscreenMode::ExitInitiatedBy::WebContent, this);
     };
 
+    view().on_pointer_lock_notice = [this] {
+        m_window->did_change_pointer_lock(*this);
+    };
+
     view().on_screen_wake_lock_state_changed = [this](auto wake_lock_state) {
         set_screen_wake_lock_state(wake_lock_state);
     };

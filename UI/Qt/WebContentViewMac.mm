@@ -60,6 +60,15 @@ static Class core_animation_layer_host_class()
     return layer_host_class;
 }
 
+// NB: Qt moves the cursor by posting a synthetic mouse event, which macOS drops unless the user lets the browser control
+//     the computer. A warp needs no such permission. It holds the cursor still for a moment, unless the mouse and the
+//     cursor are joined again right after.
+void WebContentView::warp_cursor(QPoint global_position)
+{
+    CGWarpMouseCursorPosition(CGPointMake(global_position.x(), global_position.y()));
+    CGAssociateMouseAndMouseCursorPosition(true);
+}
+
 bool WebContentView::can_host_remote_layers()
 {
     return core_animation_layer_host_class() != nil;
