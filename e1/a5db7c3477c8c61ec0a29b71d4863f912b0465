@@ -1,0 +1,16 @@
+Ladybird’s WebGL2 texture uploads from a PIXEL_UNPACK_BUFFER generate
+INVALID_OPERATION when no buffer is bound, INVALID_VALUE for a negative
+offset, and INVALID_OPERATION for an uncompressed upload while
+UNPACK_FLIP_Y_WEBGL or UNPACK_PREMULTIPLY_ALPHA_WEBGL is set, and they
+leave the pixel store constraints and the buffer’s size to ANGLE.
+Blink’s WebGL2RenderingContextBase::texImage2D() and texSubImage2D()
+offset overloads check for the buffer and the flags in that order, and
+the offset in ValidateValueFitNonNegInt32(); its compressed overloads
+check only for the buffer. WebKit’s WebGL2RenderingContext overloads
+make the buffer and flag checks, but leave a negative offset to GL.
+Gecko’s ClientWebGLContext::TexImage() hands the offset on unchecked,
+and WebGLTexture::CompressedTexImage() checks the buffer’s selection
+and size, but neither of them checks the flags. So Chrome 158 matches
+Ladybird in every case the test covers, while Firefox 151 and WebKit
+26.5 generate INVALID_OPERATION for a negative offset, and Firefox
+ignores the two flags for these uploads.
