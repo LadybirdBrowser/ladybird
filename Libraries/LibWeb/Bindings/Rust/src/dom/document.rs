@@ -42,7 +42,7 @@ use crate::bindings::dom_node::{
 use crate::bindings::dom_range::DomRange;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
-use crate::bindings::promise::{WebIdlPromise, promise_from_abi};
+use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::css::font_face_set::FontFaceSet;
 use crate::html::custom_element_registry::CustomElementRegistry;
@@ -847,7 +847,7 @@ unsafe extern "C" {
     ) -> bool;
     fn web_dom_document_run(document: *mut c_void, steps: DocumentSteps);
     fn web_dom_document_exit_fullscreen(document: *mut c_void, promise: *mut c_void);
-    fn web_dom_document_exit_picture_in_picture(document: *mut c_void) -> *mut c_void;
+    fn web_dom_document_exit_picture_in_picture(document: *mut c_void, promise: *mut c_void);
 }
 
 /// The string of the document, which C++ keeps.
@@ -1443,9 +1443,10 @@ pub(crate) fn webkit_exit_fullscreen(this: &DomNode, _: &mut CallContext) -> Web
 }
 
 /// https://w3c.github.io/picture-in-picture/#dom-document-exitpictureinpicture
-pub(crate) fn exit_picture_in_picture(this: &DomNode, _: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
-    // SAFETY: The node is a live document, and LibWeb returns a live promise.
-    Ok(unsafe { promise_from_abi(web_dom_document_exit_picture_in_picture(document_ptr(this))) })
+pub(crate) fn exit_picture_in_picture(this: &DomNode, _: &mut CallContext, promise: WebIdlPromise) -> WebIdlResult<()> {
+    // SAFETY: The node is a live document, and the promise is live.
+    unsafe { web_dom_document_exit_picture_in_picture(document_ptr(this), promise.as_ptr().cast()) };
+    Ok(())
 }
 
 /// https://w3c.github.io/selection-api/#dom-document-getselection

@@ -2325,7 +2325,9 @@ void Page::toggle_media_picture_in_picture_state()
     HTML::TemporaryExecutionContext execution_context { document.relevant_settings_object() };
 
     // The request is the page's own, so a page that has changed since the menu opened can still reject it.
-    WebIDL::mark_promise_as_handled(video_element->request_picture_in_picture());
+    auto promise = WebIDL::create_promise_for(document.relevant_settings_object());
+    WebIDL::mark_promise_as_handled(promise);
+    video_element->request_picture_in_picture(promise);
 }
 
 void Page::toggle_media_controls_state()
