@@ -84,8 +84,8 @@ GC::Ref<SharedResourceRequest> SharedResourceRequest::create_from_image_response
             on_body_read->function()();
     });
 
-    auto& realm = HTML::relevant_realm(document);
-    body.fully_read(realm, process_body, process_body_error, GC::Ref { HTML::principal_realm_settings_object(realm) });
+    auto& settings_object = HTML::relevant_settings_object(document);
+    body.fully_read(settings_object, process_body, process_body_error, GC::Ref { settings_object });
     return request;
 }
 
@@ -161,7 +161,7 @@ void SharedResourceRequest::set_fetch_controller(GC::Ptr<Fetch::Infrastructure::
 
 void SharedResourceRequest::fetch_resource(NonnullRefPtr<Fetch::Infrastructure::Request> request)
 {
-    auto& realm = HTML::relevant_realm(*m_document);
+    auto& settings_object = HTML::relevant_settings_object(*m_document);
     VERIFY(needs_fetching());
 
     if (!ResourceLoader::is_initialized()) {
@@ -171,7 +171,7 @@ void SharedResourceRequest::fetch_resource(NonnullRefPtr<Fetch::Infrastructure::
 
     GC::Weak weak_this { *this };
     Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::DeliverStreamToConsumerAgent };
-    fetch_algorithms_input.process_response = GC::create_function<void(GC::Ref<Fetch::Infrastructure::ResponseView>)>(GC::Heap::the(), GC::captures(weak_this, realm, request), [](auto& weak_this, auto& realm, auto& request, GC::Ref<Fetch::Infrastructure::ResponseView> response) {
+    fetch_algorithms_input.process_response = GC::create_function<void(GC::Ref<Fetch::Infrastructure::ResponseView>)>(GC::Heap::the(), GC::captures(weak_this, settings_object, request), [](auto& weak_this, auto& settings_object, auto& request, GC::Ref<Fetch::Infrastructure::ResponseView> response) {
         auto self = weak_this.ptr();
         if (!self)
             return;
@@ -215,12 +215,12 @@ void SharedResourceRequest::fetch_resource(NonnullRefPtr<Fetch::Infrastructure::
             auto ignore_chunk = GC::create_function(GC::Heap::the(), [](ByteBuffer) { });
             auto ignore_end_of_body = GC::create_function(GC::Heap::the(), [] { });
             auto ignore_body_error = GC::create_function(GC::Heap::the(), [](Streams::StreamError) { });
-            (void)response->body()->incrementally_read(realm, ignore_chunk, ignore_end_of_body, ignore_body_error, GC::Ref { HTML::principal_realm_settings_object(realm) });
+            (void)response->body()->incrementally_read(settings_object, ignore_chunk, ignore_end_of_body, ignore_body_error, GC::Ref { settings_object });
             self->handle_failed_fetch();
             return;
         }
 
-        response->body()->fully_read(realm, process_body, process_body_error, GC::Ref { HTML::principal_realm_settings_object(realm) });
+        response->body()->fully_read(settings_object, process_body, process_body_error, GC::Ref { settings_object });
     });
 
     m_state = State::Fetching;
@@ -232,7 +232,7 @@ void SharedResourceRequest::fetch_resource(NonnullRefPtr<Fetch::Infrastructure::
         m_load_event_delayer.emplace(*m_document);
 
     auto fetch_controller = Fetch::Fetching::fetch(
-        realm,
+        settings_object.realm(),
         request,
         Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
 

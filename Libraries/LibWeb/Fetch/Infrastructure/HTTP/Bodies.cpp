@@ -117,9 +117,9 @@ GC::Ref<Body> Body::clone(HTML::EnvironmentSettingsObject& settings_object)
 }
 
 // https://fetch.spec.whatwg.org/#body-fully-read
-void Body::fully_read(JS::Realm& realm, Web::Fetch::Infrastructure::Body::ProcessBodyCallback process_body, Web::Fetch::Infrastructure::Body::ProcessBodyErrorCallback process_body_error, TaskDestination task_destination) const
+void Body::fully_read(HTML::EnvironmentSettingsObject& settings_object, Web::Fetch::Infrastructure::Body::ProcessBodyCallback process_body, Web::Fetch::Infrastructure::Body::ProcessBodyErrorCallback process_body_error, TaskDestination task_destination) const
 {
-    HTML::TemporaryExecutionContext execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    HTML::TemporaryExecutionContext execution_context { settings_object, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
 
     // 1. If taskDestination is null, then set taskDestination to the result of starting a new parallel queue.
     if (task_destination.has<Empty>())
@@ -155,9 +155,9 @@ void Body::fully_read(JS::Realm& realm, Web::Fetch::Infrastructure::Body::Proces
 }
 
 // https://fetch.spec.whatwg.org/#body-incrementally-read
-GC::Ref<Streams::ReadableStreamDefaultReader> Body::incrementally_read(JS::Realm& realm, ProcessBodyChunkCallback process_body_chunk, ProcessEndOfBodyCallback process_end_of_body, ProcessBodyErrorCallback process_body_error, TaskDestination task_destination)
+GC::Ref<Streams::ReadableStreamDefaultReader> Body::incrementally_read(HTML::EnvironmentSettingsObject& settings_object, ProcessBodyChunkCallback process_body_chunk, ProcessEndOfBodyCallback process_end_of_body, ProcessBodyErrorCallback process_body_error, TaskDestination task_destination)
 {
-    HTML::TemporaryExecutionContext const execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    HTML::TemporaryExecutionContext const execution_context { settings_object, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
 
     // 1. If taskDestination is null, then set taskDestination to the result of starting a new parallel queue.
     if (task_destination.has<Empty>())
@@ -176,7 +176,7 @@ GC::Ref<Streams::ReadableStreamDefaultReader> Body::incrementally_read(JS::Realm
 GC::Ref<Streams::ReadableStreamDefaultReader> Body::incrementally_read(ProcessBodyChunkCallback process_body_chunk, ProcessEndOfBodyCallback process_end_of_body, ProcessBodyErrorCallback process_body_error, TaskDestination task_destination)
 {
     VERIFY(task_destination.has<GC::Ref<HTML::EnvironmentSettingsObject>>());
-    return incrementally_read(task_destination.get<GC::Ref<HTML::EnvironmentSettingsObject>>()->realm(), move(process_body_chunk), move(process_end_of_body), move(process_body_error), move(task_destination));
+    return incrementally_read(*task_destination.get<GC::Ref<HTML::EnvironmentSettingsObject>>(), move(process_body_chunk), move(process_end_of_body), move(process_body_error), move(task_destination));
 }
 
 // https://fetch.spec.whatwg.org/#incrementally-read-loop

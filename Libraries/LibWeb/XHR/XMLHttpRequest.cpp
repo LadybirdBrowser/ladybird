@@ -74,7 +74,7 @@ bool web_xhr_document_is_html_document(DOM::Document const& document);
 Fetch::Infrastructure::Body* web_xhr_document_as_body(void* realm, DOM::Document& document);
 Fetch::Infrastructure::Request* web_xhr_create_request(HTML::EnvironmentSettingsObject*, RequestABI const*);
 Fetch::Infrastructure::FetchController* web_xhr_fetch(void* realm, Fetch::Infrastructure::Request*, void* xhr, void* sync_send, u64 request_body_length);
-void web_xhr_incrementally_read_body(void* realm, Fetch::Infrastructure::ResponseView*, void* xhr, Fetch::Infrastructure::Request*, u64 length);
+void web_xhr_incrementally_read_body(HTML::EnvironmentSettingsObject&, Fetch::Infrastructure::ResponseView*, void* xhr, Fetch::Infrastructure::Request*, u64 length);
 void web_xhr_pause_until_sync_send_is_over(void* sync_send);
 DOM::Document* web_xhr_create_document_response(JSObject* global_object, Fetch::Infrastructure::ResponseView*, ReadonlyBytes received_bytes, FlatPtr final_mime, bool final_mime_is_html, ReadonlyBytes final_encoding, bool has_final_encoding);
 }
@@ -246,9 +246,8 @@ Fetch::Infrastructure::FetchController* web_xhr_fetch(void* realm, Fetch::Infras
 }
 
 // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
-void web_xhr_incrementally_read_body(void* realm, Fetch::Infrastructure::ResponseView* response, void* xhr, Fetch::Infrastructure::Request* request, u64 length)
+void web_xhr_incrementally_read_body(HTML::EnvironmentSettingsObject& settings_object, Fetch::Infrastructure::ResponseView* response, void* xhr, Fetch::Infrastructure::Request* request, u64 length)
 {
-    auto& js_realm = *static_cast<JS::Realm*>(realm);
     GC::Ref<GC::Cell> xhr_cell = *static_cast<GC::Cell*>(xhr);
     NonnullRefPtr fetched_request { *request };
 
@@ -263,7 +262,7 @@ void web_xhr_incrementally_read_body(void* realm, Fetch::Infrastructure::Respons
     });
 
     // 13. Incrementally read this’s response’s body, given processBodyChunk, processEndOfBody, processBodyError, and this’s relevant global object.
-    response->body()->incrementally_read(js_realm, process_body_chunk, process_end_of_body, process_body_error, GC::Ref { HTML::principal_realm_settings_object(js_realm) });
+    response->body()->incrementally_read(settings_object, process_body_chunk, process_end_of_body, process_body_error, GC::Ref { settings_object });
 }
 
 // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send

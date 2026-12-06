@@ -669,7 +669,7 @@ void finish_fetch_response_handover(GC::Ref<Infrastructure::FetchController> con
                 process_response_end_of_body->function()();
             });
             auto discard_error = GC::create_function(GC::Heap::the(), [](Streams::StreamError) { });
-            body_view->incrementally_read(realm, discard_chunk, end_of_body, discard_error, controller->task_destination());
+            body_view->incrementally_read(HTML::principal_realm_settings_object(realm), discard_chunk, end_of_body, discard_error, controller->task_destination());
             break;
         }
         case Engine::BodyIntent::SyncAccumulate:
@@ -759,7 +759,7 @@ void finish_fetch_response_handover(GC::Ref<Infrastructure::FetchController> con
                 }
             }
         } else {
-            body_view->fully_read(realm, process_body, process_body_error, controller->task_destination());
+            body_view->fully_read(HTML::principal_realm_settings_object(realm), process_body, process_body_error, controller->task_destination());
         }
     }
 }
