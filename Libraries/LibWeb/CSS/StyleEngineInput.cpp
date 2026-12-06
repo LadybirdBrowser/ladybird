@@ -1294,6 +1294,7 @@ enum ElementConstructionFact : u32 {
     ConstructedAsDocumentElement = 1 << 6,
     IsSvgResourceElement = 1 << 7,
     IsTextInputInnerEditor = 1 << 13,
+    IsTextField = 1 << 15,
 };
 
 static ElementOpenFacts element_open_facts(DOM::Element const& element)
@@ -1396,6 +1397,7 @@ static u32 open_construction_facts(DOM::Element const& element, ElementOpenFacts
     };
     set(is_in_user_agent_shadow_tree, ElementConstructionFact::IsInUserAgentShadowTree);
     set(has_flag(open_facts, ElementOpenFacts::Input) && static_cast<HTML::HTMLInputElement const&>(element).uses_button_layout(), ElementConstructionFact::UsesButtonLayout);
+    set(has_flag(open_facts, ElementOpenFacts::Input) && static_cast<HTML::HTMLInputElement const&>(element).has_selectable_text(), ElementConstructionFact::IsTextField);
     set(element.may_be_editable_or_editing_host() && element.is_editing_host(), ElementConstructionFact::IsEditingHost);
     // NB: The document's body is found by walking its html element's children, which only these elements need to do.
     set(has_flag(open_facts, ElementOpenFacts::Body) && &element == element.document().body(), ElementConstructionFact::IsBody);
