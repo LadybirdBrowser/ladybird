@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/Runtime/Realm.h>
+#include <LibGC/Heap.h>
 #include <LibWeb/HTML/NavigationSourceSnapshot.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/FetchClient.h>
@@ -31,13 +31,13 @@ NavigationSourceSnapshot create_navigation_source_snapshot(SourceSnapshotParams 
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#snapshotting-source-snapshot-params
-GC::Ref<SourceSnapshotParams> create_source_snapshot_params_from_navigation_source_snapshot(JS::Realm& realm, NavigationSourceSnapshot const& snapshot)
+GC::Ref<SourceSnapshotParams> create_source_snapshot_params_from_navigation_source_snapshot(NavigationSourceSnapshot const& snapshot)
 {
     Optional<FetchClient> fetch_client;
     if (snapshot.fetch_client.has_value())
         fetch_client = RemoteEnvironmentSettings::create(*snapshot.fetch_client);
 
-    return realm.heap().allocate<SourceSnapshotParams>(
+    return GC::Heap::the().allocate<SourceSnapshotParams>(
         snapshot.has_transient_activation,
         snapshot.sandboxing_flags,
         snapshot.allows_downloading,

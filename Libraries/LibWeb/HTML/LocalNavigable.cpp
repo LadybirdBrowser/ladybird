@@ -1876,7 +1876,7 @@ void LocalNavigable::navigate_to_a_javascript_url_from_ui_process(URL::URL const
     // 20. If url's scheme is "javascript", then:
     //     1. Let request be a new request whose URL is url and whose policy container is sourceSnapshotParams's source
     //        policy container.
-    auto source_snapshot_params = create_source_snapshot_params_from_navigation_source_snapshot(relevant_realm(*window), source_snapshot);
+    auto source_snapshot_params = create_source_snapshot_params_from_navigation_source_snapshot(source_snapshot);
     auto request = Fetch::Infrastructure::Request::create();
     request->set_url(url);
     request->set_policy_container(source_snapshot_params->source_policy_container);
