@@ -87,9 +87,9 @@ ALLOWED_REALM_MENTIONS = {
     ),
     "XHR": (
         1,
-        4,
+        3,
         "XHR/FormData/FileReader-style paths still materialize JS values and events; the Rust XMLHttpRequest creates "
-        "its request, its body and its fetch in its relevant realm",
+        "its body and its fetch in its relevant realm",
     ),
 }
 

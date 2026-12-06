@@ -72,7 +72,7 @@ bool web_xhr_is_forbidden_method(ReadonlyBytes method);
 void web_xhr_normalize_method(ReadonlyBytes method, void* bytes, void (*on_bytes)(void*, ReadonlyBytes));
 bool web_xhr_document_is_html_document(JSObject* document);
 Fetch::Infrastructure::Body* web_xhr_document_as_body(void* realm, JSObject* document);
-Fetch::Infrastructure::Request* web_xhr_create_request(void* realm, RequestABI const*);
+Fetch::Infrastructure::Request* web_xhr_create_request(HTML::EnvironmentSettingsObject*, RequestABI const*);
 Fetch::Infrastructure::FetchController* web_xhr_fetch(void* realm, Fetch::Infrastructure::Request*, void* xhr, void* sync_send, u64 request_body_length);
 void web_xhr_incrementally_read_body(void* realm, Fetch::Infrastructure::ResponseView*, void* xhr, Fetch::Infrastructure::Request*, u64 length);
 void web_xhr_pause_until_sync_send_is_over(void* sync_send);
@@ -120,10 +120,9 @@ Fetch::Infrastructure::Body* web_xhr_document_as_body(void* realm, JSObject* doc
 }
 
 // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
-Fetch::Infrastructure::Request* web_xhr_create_request(void* realm, RequestABI const* request_abi)
+Fetch::Infrastructure::Request* web_xhr_create_request(HTML::EnvironmentSettingsObject* settings_object, RequestABI const* request_abi)
 {
-    auto& js_realm = *static_cast<JS::Realm*>(realm);
-    auto& relevant_settings_object = HTML::relevant_settings_object(js_realm.global_object());
+    auto& relevant_settings_object = *settings_object;
 
     // 6. Let req be a new request, initialized as follows:
     auto request = Fetch::Infrastructure::Request::create();
