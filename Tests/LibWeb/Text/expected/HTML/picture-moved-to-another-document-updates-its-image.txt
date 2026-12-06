@@ -1,0 +1,2 @@
+before the move: Assets/120.png
+after the move: error, missing/120.png

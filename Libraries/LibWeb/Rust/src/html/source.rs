@@ -43,10 +43,14 @@ fn invoke_resource_selection_of_parent(main_thread: &mut MainThread<'_>, parent:
     }
 }
 
+fn is_picture(node: NodeRef) -> bool {
+    node.class_id().is_a(NodeClassId::HTMLPictureElement)
+}
+
 /// For each child of `picture`, where it is a picture element: if child is an img element, then counts this as a
 /// relevant mutation for child.
 fn count_relevant_mutation_for_images_of(main_thread: &mut MainThread<'_>, picture: Option<NodeRef>, source: NodeRef) {
-    let Some(picture) = picture.filter(|node| node.class_id().is_a(NodeClassId::HTMLPictureElement)) else {
+    let Some(picture) = picture.filter(|node| is_picture(*node)) else {
         return;
     };
     let mut child = picture.first_child();
@@ -56,6 +60,13 @@ fn count_relevant_mutation_for_images_of(main_thread: &mut MainThread<'_>, pictu
         }
         child = node.next_sibling();
     }
+}
+
+/// The adopting steps of a source element.
+pub(crate) fn adopting_steps(_main_thread: &mut MainThread<'_>, node: NodeRef, _old_document: NodeRef) {
+    // AD-HOC: The spec has no adopting steps for source elements. A source that moves to another document with its
+    //         picture resolves its URLs against the new document, so its insertion there counts as a relevant mutation.
+    node.replace_is_source_in_picture(false);
 }
 
 /// The source HTML element insertion steps, given insertedNode.
@@ -70,7 +81,11 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
 
     // 3. If parent is a picture element, then for each child of parent's children, if child is an img element, then
     //    count this as a relevant mutation for child.
-    count_relevant_mutation_for_images_of(main_thread, parent, inserted_node);
+    // AD-HOC: The spec counts this however the source joins its parent, even when it's its picture or an ancestor that
+    //         is inserted. Only count it for a source inserted into its picture, which relevant-mutations.html expects.
+    if parent.is_some_and(is_picture) && !inserted_node.replace_is_source_in_picture(true) {
+        count_relevant_mutation_for_images_of(main_thread, parent, inserted_node);
+    }
 }
 
 /// The source HTML element moving steps, given movedNode, isSubtreeRoot, and oldAncestor.
@@ -87,9 +102,11 @@ pub(crate) fn moving_steps(
 
     // 2. If isSubtreeRoot is true and oldAncestor is a picture element, then for each child of oldAncestor's
     //    children: if child is an img element, then count this as a relevant mutation for child.
-    if is_subtree_root == IsSubtreeRoot::Yes {
-        count_relevant_mutation_for_images_of(main_thread, Some(old_ancestor), moved_node);
+    if is_subtree_root == IsSubtreeRoot::No {
+        return;
     }
+    moved_node.replace_is_source_in_picture(moved_node.parent().is_some_and(is_picture));
+    count_relevant_mutation_for_images_of(main_thread, Some(old_ancestor), moved_node);
 
     // NB: The img element may also have moved into a (new) picture parent; the "picture's children changed" mutation
     //     covers that for the new ancestor too.
@@ -108,6 +125,7 @@ pub(crate) fn removing_steps(
     // 1. If isSubtreeRoot is true and oldAncestor is a picture element, then for each child of oldAncestor's
     //    children: if child is an img element, then count this as a relevant mutation for child.
     if is_subtree_root == IsSubtreeRoot::Yes {
+        removed_node.replace_is_source_in_picture(false);
         count_relevant_mutation_for_images_of(main_thread, Some(old_ancestor), removed_node);
     }
 }

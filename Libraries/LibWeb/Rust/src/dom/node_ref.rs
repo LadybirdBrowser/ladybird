@@ -270,6 +270,11 @@ impl NodeRef {
         self.core().is_connected()
     }
 
+    #[inline(always)]
+    pub(crate) fn replace_is_source_in_picture(self, is_source_in_picture: bool) -> bool {
+        self.core().replace_is_source_in_picture(is_source_in_picture)
+    }
+
     /// https://dom.spec.whatwg.org/#concept-tree-parent
     #[inline(always)]
     pub fn parent(self) -> Option<NodeRef> {

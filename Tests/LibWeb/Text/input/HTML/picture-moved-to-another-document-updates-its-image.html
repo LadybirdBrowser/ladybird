@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    asyncTest(async done => {
+        const base = document.createElement("base");
+        base.href = new URL("../../../Assets/", location).href;
+        document.head.append(base);
+
+        const iframe = document.createElement("iframe");
+        iframe.srcdoc = `<base href="${new URL("../../../Assets/missing/", location).href}">`;
+        await new Promise(resolve => {
+            iframe.onload = resolve;
+            document.body.append(iframe);
+        });
+
+        const picture = document.createElement("picture");
+        const source = document.createElement("source");
+        source.media = "(min-width: 1px)";
+        source.srcset = "120.png";
+        const img = document.createElement("img");
+        img.src = "120.png";
+        picture.append(source, img);
+        await new Promise(resolve => {
+            img.onload = resolve;
+            document.body.append(picture);
+        });
+        const lastTwoSegments = url => url.split("/").slice(-2).join("/");
+        println(`before the move: ${lastTwoSegments(img.currentSrc)}`);
+
+        const settled = new Promise(resolve => {
+            img.onload = () => resolve("load");
+            img.onerror = () => resolve("error");
+            setTimeout(() => resolve("no event"), 1000);
+        });
+        iframe.contentDocument.body.append(picture);
+        const outcome = await settled;
+        println(`after the move: ${outcome}, ${lastTwoSegments(img.currentSrc)}`);
+        done();
+    });
+</script>

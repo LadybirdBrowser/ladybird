@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 113 tests
 
-109 Pass
-4 Fail
+111 Pass
+2 Fail
 Pass	src set
 Pass	src changed
 Pass	src removed
@@ -106,8 +106,8 @@ Pass	class on previous sibling source set
 Pass	inserted/removed children of img
 Pass	picture is inserted; img has src
 Pass	picture is inserted; img has srcset
-Fail	picture is inserted; img has previous sibling source
-Fail	picture is inserted; img has following sibling source
+Pass	picture is inserted; img has previous sibling source
+Pass	picture is inserted; img has following sibling source
 Pass	picture is removed; img has src
 Pass	picture is removed; img has srcset
 Pass	picture is removed; img has previous sibling source

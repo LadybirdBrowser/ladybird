@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<div id="container"><div id="wrapper"></div></div>
+<script>
+    asyncTest(done => {
+        const events = [];
+        const container = document.getElementById("container");
+        const wrapper = document.getElementById("wrapper");
+
+        const picture = document.createElement("picture");
+        const source = document.createElement("source");
+        source.media = "(min-width: 1px)";
+        source.srcset = "../../../Assets/120.png";
+        const img = document.createElement("img");
+        img.src = "../../../Assets/120.png";
+        picture.append(source, img);
+
+        let loads = 0;
+        img.onload = () => {
+            loads++;
+            events.push(`img load #${loads}`);
+            if (loads > 1)
+                return;
+
+            // Wrapping an ancestor of the picture in another element and unwrapping it again re-inserts the picture's
+            // source, but not into its picture.
+            const spacer = document.createElement("div");
+            container.insertBefore(spacer, wrapper);
+            spacer.appendChild(wrapper);
+            container.insertBefore(wrapper, spacer);
+            spacer.remove();
+            container.appendChild(wrapper);
+            if (container.moveBefore)
+                container.moveBefore(wrapper, null);
+
+            const sentinel = document.createElement("img");
+            sentinel.src =
+                "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNgYGBgAAAABQABh6FO1AAAAABJRU5ErkJggg==";
+            sentinel.onload = () => {
+                // Let a load event that the re-insertions queued behind the sentinel's arrive too.
+                setTimeout(() => {
+                    events.push("sentinel load");
+                    for (const event of events)
+                        println(event);
+                    done();
+                }, 100);
+            };
+        };
+        wrapper.appendChild(picture);
+    });
+</script>
