@@ -1,0 +1,7 @@
+Ladybird continues a click sequence with a press of the same
+button, at the same position, within 500ms of the last release.
+ChromeDriver’s GetMouseClickCount() applies the same rule, but allows
+2px of movement (kDoubleClickRange). Gecko’s ClickTracker, in its
+WebDriver Actions.sys.mjs, counts releases of the same button until a
+pointerMove action resets it or 640ms (CLICK_INTERVAL) pass. These come
+from reading the sources.
