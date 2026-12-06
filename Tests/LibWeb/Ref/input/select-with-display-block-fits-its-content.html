@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/select-with-display-block-fits-its-content-ref.html">
+<style>
+    select { display: block; font: 16px serif; margin-bottom: 8px; }
+    .narrow { width: 60px; }
+    .float { float: left; width: 50px; height: 30px; background: green; }
+</style>
+<select><option>display: block</option></select>
+<div class="narrow"><select><option>display: block</option></select></div>
+<div class="float"></div>
+<select><option>beside a float</option></select>
