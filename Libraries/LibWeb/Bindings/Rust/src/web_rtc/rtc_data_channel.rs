@@ -18,6 +18,8 @@ use ak::Utf16String;
 use libjs_rust::api::{ArrayBuffer, ArrayBufferShared, Gc, Object, PrimitiveString, Realm, Trace, Value, Vm};
 
 use crate::bindings::conversions::{BufferSource, UsvString};
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
 use crate::bindings::interface::{
     InterfaceCell, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context, wrap,
@@ -277,13 +279,13 @@ pub enum RTCDataChannelTransportEvent {
     BufferedAmountLow,
 }
 
-/// A new RTCDataChannel in the realm, whose underlying data transport the WebRTC helper knows by the channel ID.
-/// Takes over the label and the protocol. A negative maximum packet lifetime, maximum number of retransmits or ID
-/// stands for null.
+/// A new RTCDataChannel in the realm of the settings object, whose underlying data transport the WebRTC helper knows by
+/// the channel ID. Takes over the label and the protocol. A negative maximum packet lifetime, maximum number of
+/// retransmits or ID stands for null.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments, reason = "the slots of an RTCDataChannel")]
 pub extern "C" fn web_rust_rtc_data_channel_create(
-    realm: Gc<Realm>,
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     channel_id: u64,
     label: Utf16String,
     ordered: bool,
@@ -295,6 +297,7 @@ pub extern "C" fn web_rust_rtc_data_channel_create(
     ready_state: RTCDataChannelState,
 ) -> *mut c_void {
     let vm = Vm::of_this_thread();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
     let channel = allocate(vm, |_| RTCDataChannel {
         event_target: CppEventTarget::new(),
         realm,
