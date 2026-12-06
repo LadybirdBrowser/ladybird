@@ -27,6 +27,7 @@ pub mod secondary_stack;
 mod slice;
 pub mod stack;
 mod string_conversions;
+pub mod unicode_utils;
 mod utf16_view;
 pub mod waiter_list;
 #[cfg(all(windows, target_arch = "x86_64"))]
