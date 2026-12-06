@@ -59,11 +59,11 @@ JS::Object* web_rust_rtc_stats_report_create(JS::Realm*, ReadonlyBytes reports);
 
 GC_DEFINE_ALLOCATOR(RTCPeerConnection);
 
-WebIDL::ExceptionOr<GC::Ref<RTCPeerConnection>> RTCPeerConnection::create_for_constructor(JS::Object& relevant_global_object, RTCConfiguration const& configuration)
+WebIDL::ExceptionOr<GC::Ref<RTCPeerConnection>> RTCPeerConnection::create_for_constructor(HTML::EnvironmentSettingsObject& settings_object, RTCConfiguration const& configuration)
 {
     if (!WebRTCAgent::the().is_ready())
         return WebIDL::OperationError::create("Unable to start the WebRTC helper"_utf16);
-    auto* global_scope = HTML::window_or_worker_global_scope_from_global_object(relevant_global_object);
+    auto* global_scope = HTML::window_or_worker_global_scope_from_global_object(settings_object.global_object());
     VERIFY(global_scope);
     auto connection = GC::Heap::the().allocate<RTCPeerConnection>(global_scope->this_impl(), configuration);
     JsonArray servers;
