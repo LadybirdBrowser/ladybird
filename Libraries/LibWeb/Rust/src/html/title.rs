@@ -27,6 +27,7 @@ use crate::dom::replace::replace;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::strings::BorrowedString;
 use crate::stage::MainThread;
+use libwebcommon_rust::infra::strings::strip_and_collapse_ascii_whitespace;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -139,33 +140,6 @@ fn head_element(document: NodeRef) -> Option<NodeRef> {
     first_child_where(html, |child| child.class_id().is_a(NodeClassId::HTMLHeadElement))
 }
 
-/// Whether `code_unit` is ASCII whitespace.
-/// https://infra.spec.whatwg.org/#ascii-whitespace
-#[inline(always)]
-fn is_ascii_whitespace(code_unit: u16) -> bool {
-    matches!(code_unit, 0x09 | 0x0A | 0x0C | 0x0D | 0x20)
-}
-
-/// The code units of `units`, with each sequence of ASCII whitespace replaced by a single space, and leading and
-/// trailing ASCII whitespace removed.
-/// https://infra.spec.whatwg.org/#strip-and-collapse-ascii-whitespace
-fn strip_and_collapse_ascii_whitespace<T: Copy + Into<u16>>(units: &[T], space: T) -> Vec<T> {
-    let mut result = Vec::with_capacity(units.len());
-    let mut pending_space = false;
-    for &unit in units {
-        if is_ascii_whitespace(unit.into()) {
-            pending_space = !result.is_empty();
-            continue;
-        }
-        if pending_space {
-            result.push(space);
-            pending_space = false;
-        }
-        result.push(unit);
-    }
-    result
-}
-
 /// https://html.spec.whatwg.org/multipage/dom.html#document.title
 pub(crate) fn document_title(main_thread: &MainThread<'_>, document: NodeRef) -> ak::Utf16String {
     // 1. If the document element is an SVG svg element, then let value be the child text content of the first SVG title
@@ -187,11 +161,9 @@ pub(crate) fn document_title(main_thread: &MainThread<'_>, document: NodeRef) ->
     // 4. Return value.
     match value.as_units() {
         Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
-            ak::Utf16String::from_latin1(&strip_and_collapse_ascii_whitespace(units, b' '))
+            ak::Utf16String::from_latin1(&strip_and_collapse_ascii_whitespace(units))
         }
-        Utf16StringUnits::Utf16(units) => {
-            ak::Utf16String::from_utf16(&strip_and_collapse_ascii_whitespace(units, 0x20))
-        }
+        Utf16StringUnits::Utf16(units) => ak::Utf16String::from_utf16(&strip_and_collapse_ascii_whitespace(units)),
     }
 }
 

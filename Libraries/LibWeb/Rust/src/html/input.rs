@@ -52,7 +52,7 @@ use crate::html::text_control;
 use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
 use ak::float_format::format_f64;
-use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
+use libwebcommon_rust::infra::strings::strip_leading_and_trailing_ascii_whitespace;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -841,19 +841,6 @@ pub(crate) fn has_newline(units: ak::Utf16StringUnits<'_>) -> bool {
     }
 }
 
-/// https://infra.spec.whatwg.org/#strip-leading-and-trailing-ascii-whitespace
-fn trim_ascii_whitespace(value: &[u16]) -> &[u16] {
-    let start = value
-        .iter()
-        .position(|&unit| !is_ascii_whitespace(unit))
-        .unwrap_or(value.len());
-    let end = value
-        .iter()
-        .rposition(|&unit| !is_ascii_whitespace(unit))
-        .map_or(start, |position| position + 1);
-    &value[start..end.max(start)]
-}
-
 /// https://html.spec.whatwg.org/multipage/input.html#value-sanitization-algorithm
 ///
 /// For any type attribute state but the Color state, whose algorithm C++ runs. `dirty_value` is the dirty value flag
@@ -876,14 +863,14 @@ pub(crate) fn value_sanitization_algorithm(
         // https://html.spec.whatwg.org/multipage/input.html#url-state-(type=url):value-sanitization-algorithm
         INPUT_TYPE_STATE_URL => {
             // Strip newlines from the value, then strip leading and trailing ASCII whitespace from the value.
-            trim_ascii_whitespace(&strip_newlines(value)).to_vec()
+            strip_leading_and_trailing_ascii_whitespace(&strip_newlines(value)).to_vec()
         }
         // https://html.spec.whatwg.org/multipage/input.html#email-state-(type=email):value-sanitization-algorithm
         // https://html.spec.whatwg.org/multipage/input.html#email-state-(type=email):value-sanitization-algorithm-2
         INPUT_TYPE_STATE_EMAIL => {
             if !input_has_attribute(main_thread, input, "multiple") {
                 // Strip newlines from the value, then strip leading and trailing ASCII whitespace from the value.
-                return trim_ascii_whitespace(&strip_newlines(value)).to_vec();
+                return strip_leading_and_trailing_ascii_whitespace(&strip_newlines(value)).to_vec();
             }
 
             // 1. Split on commas the element's value, strip leading and trailing ASCII whitespace from each resulting
@@ -896,7 +883,7 @@ pub(crate) fn value_sanitization_algorithm(
                 if index > 0 {
                     result.push(u16::from(b','));
                 }
-                result.extend_from_slice(trim_ascii_whitespace(token));
+                result.extend_from_slice(strip_leading_and_trailing_ascii_whitespace(token));
             }
             result
         }

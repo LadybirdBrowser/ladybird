@@ -19,7 +19,7 @@ use crate::html::input_state::type_state;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::equals_ignoring_case;
 use crate::stage::MainThread;
-use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
+use libwebcommon_rust::infra::strings::split_on_ascii_whitespace;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -30,24 +30,6 @@ fn wears_the_autofill_anchor_mantle(element: NodeRef) -> bool {
     // On an input element whose type attribute is in the Hidden state, the autocomplete attribute wears the autofill
     // anchor mantle. In all other cases, it wears the autofill expectation mantle.
     element.class_id() == NodeClassId::HTMLInputElement && type_state(element) == INPUT_TYPE_STATE_HIDDEN
-}
-
-/// The tokens of `value` split on ASCII whitespace.
-/// https://infra.spec.whatwg.org/#split-on-ascii-whitespace
-fn split_on_ascii_whitespace(value: Utf16StringUnits<'_>) -> Vec<Utf16StringUnits<'_>> {
-    let length = value.len();
-    let mut tokens = Vec::new();
-    let mut start = 0;
-    for index in 0..=length {
-        if index != length && !is_ascii_whitespace(value.code_unit_at(index)) {
-            continue;
-        }
-        if index > start {
-            tokens.push(units_slice(value, start, index));
-        }
-        start = index + 1;
-    }
-    tokens
 }
 
 /// Prepends `token`, converted to ASCII lowercase where `lowercase` is set, and a U+0020 SPACE character to `value`.
@@ -190,7 +172,7 @@ fn autofill_processing_model(main_thread: &MainThread<'_>, element: NodeRef) -> 
     };
 
     // 2. Let tokens be the result of splitting the attribute's value on ASCII whitespace.
-    let tokens = split_on_ascii_whitespace(autocomplete.units());
+    let tokens: Vec<_> = split_on_ascii_whitespace(autocomplete.units()).collect();
 
     // 3. If tokens is empty, then jump to the step labeled default.
     if tokens.is_empty() {

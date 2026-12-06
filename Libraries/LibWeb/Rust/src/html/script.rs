@@ -28,6 +28,7 @@ use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
+use libwebcommon_rust::infra;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -131,22 +132,16 @@ fn has_content_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, nam
 
 /// `units`, with leading and trailing ASCII whitespace stripped.
 fn strip_leading_and_trailing_ascii_whitespace(units: Utf16StringUnits<'_>) -> Utf16StringUnits<'_> {
-    fn strip<T: Copy + Into<u32>>(code_units: &[T]) -> &[T] {
-        let is_ascii_whitespace = |code_unit: &T| matches!((*code_unit).into(), 0x09 | 0x0A | 0x0C | 0x0D | 0x20);
-        let start = code_units
-            .iter()
-            .position(|code_unit| !is_ascii_whitespace(code_unit))
-            .unwrap_or(code_units.len());
-        let end = code_units
-            .iter()
-            .rposition(|code_unit| !is_ascii_whitespace(code_unit))
-            .map_or(start, |end| end + 1);
-        &code_units[start..end]
-    }
     match units {
-        Utf16StringUnits::Ascii(bytes) => Utf16StringUnits::Ascii(strip(bytes)),
-        Utf16StringUnits::Latin1(bytes) => Utf16StringUnits::Latin1(strip(bytes)),
-        Utf16StringUnits::Utf16(code_units) => Utf16StringUnits::Utf16(strip(code_units)),
+        Utf16StringUnits::Ascii(bytes) => {
+            Utf16StringUnits::Ascii(infra::strings::strip_leading_and_trailing_ascii_whitespace(bytes))
+        }
+        Utf16StringUnits::Latin1(bytes) => {
+            Utf16StringUnits::Latin1(infra::strings::strip_leading_and_trailing_ascii_whitespace(bytes))
+        }
+        Utf16StringUnits::Utf16(code_units) => {
+            Utf16StringUnits::Utf16(infra::strings::strip_leading_and_trailing_ascii_whitespace(code_units))
+        }
     }
 }
 
