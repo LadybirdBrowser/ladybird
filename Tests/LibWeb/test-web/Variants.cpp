@@ -6,9 +6,12 @@
 
 #include "Variants.h"
 
+#include <AK/Atomic.h>
 #include <AK/GenericLexer.h>
 #include <AK/LexicalPath.h>
 #include <LibCore/File.h>
+#include <LibCore/System.h>
+#include <LibThreading/Thread.h>
 
 namespace TestWeb {
 
@@ -187,16 +190,46 @@ void apply_variant_to_test(Test& test, String variant)
 // https://web-platform-tests.org/writing-tests/testharness.html#variants
 ErrorOr<void> expand_tests_with_static_variants(Vector<Test>& tests, Vector<ByteString> const& skipped_tests)
 {
+    Vector<size_t> tests_to_read;
+    Vector<ErrorOr<Vector<String>>> variants_of_tests;
+    variants_of_tests.ensure_capacity(tests.size());
+    for (size_t index = 0; index < tests.size(); ++index) {
+        variants_of_tests.unchecked_append(Vector<String> {});
+        if (!tests[index].variant.has_value() && !skipped_tests.contains_slow(tests[index].input_path))
+            tests_to_read.append(index);
+    }
+
+    Atomic<size_t> next_test_to_read { 0 };
+    IGNORE_USE_IN_ESCAPING_LAMBDA auto read_variants = [&] {
+        for (;;) {
+            auto position = next_test_to_read.fetch_add(1);
+            if (position >= tests_to_read.size())
+                return;
+            auto index = tests_to_read[position];
+            variants_of_tests[index] = read_static_test_variants(tests[index]);
+        }
+    };
+
+    Vector<NonnullRefPtr<Threading::Thread>> threads;
+    auto thread_count = min<size_t>(Core::System::hardware_concurrency(), tests_to_read.size());
+    for (size_t i = 1; i < thread_count; ++i) {
+        auto thread = Threading::Thread::construct("Test variants"sv, [&]() -> intptr_t {
+            read_variants();
+            return 0;
+        });
+        thread->start();
+        threads.append(move(thread));
+    }
+    read_variants();
+    for (auto& thread : threads)
+        (void)thread->join();
+
     Vector<Test> expanded_tests;
     expanded_tests.ensure_capacity(tests.size());
 
-    for (auto& test : tests) {
-        if (test.variant.has_value() || skipped_tests.contains_slow(test.input_path)) {
-            expanded_tests.append(move(test));
-            continue;
-        }
-
-        auto variants = TRY(read_static_test_variants(test));
+    for (size_t index = 0; index < tests.size(); ++index) {
+        auto& test = tests[index];
+        auto variants = TRY(move(variants_of_tests[index]));
         if (variants.is_empty()) {
             expanded_tests.append(move(test));
             continue;
