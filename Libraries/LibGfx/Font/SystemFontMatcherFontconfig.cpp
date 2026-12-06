@@ -152,6 +152,11 @@ static OwnedPattern match_font_for_family(StringView family, u16 weight, u16 wid
     if (!font.get())
         return font;
 
+    // The font that fontconfig matches for these generic families is the user's default for them, which no rule of the
+    // configuration has to list as an alias.
+    if (family.is_one_of("serif"sv, "sans-serif"sv, "monospace"sv))
+        return font;
+
     bool has_accepted_family = false;
     for_each_string(font.get(), FC_FAMILY, [&](FcChar8 const* name, int) {
         for (auto const& accepted_family : accepted_families) {
