@@ -14,7 +14,6 @@ use libgc_api::Trace;
 use libjs_abi::Builtin;
 
 use crate::bytecode::executable::StaticPropertyLookupCacheSite as CacheSite;
-use crate::bytecode::property_access::get_own_property_without_side_effects;
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
@@ -44,10 +43,9 @@ use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::regexp_legacy_static_properties::{
     LegacyCaptureSlots, invalidate_legacy_regexp_static_properties, update_legacy_regexp_static_properties_lazy,
 };
-#[cfg(feature = "jit")]
-use crate::runtime::regexp_object::NEW_REGEXP_OBJECT_LAST_INDEX_OFFSET;
 use crate::runtime::regexp_object::{
-    REGEXP_FLAGS_WITH_CHARACTERS, RegExpFlags, RegExpObject, compile_flags_for, parse_regex_pattern,
+    NEW_REGEXP_OBJECT_LAST_INDEX_OFFSET, REGEXP_FLAGS_WITH_CHARACTERS, RegExpFlags, RegExpObject, compile_flags_for,
+    parse_regex_pattern,
 };
 use crate::runtime::regexp_string_iterator::RegExpStringIterator;
 use crate::runtime::string_prototype::code_point_at;
@@ -950,61 +948,35 @@ impl RegExpPrototype {
         ]
     }
 
-    // Whether this is a plain RegExp carrying this realm's intrinsic prototype, with nothing of its own to shadow what the
-    // algorithm reads, and the properties of the prototype that the fast paths skip reading still as the realm made them.
+    // Whether this is a RegExp that still has the shape a RegExp of this realm is created with, and the properties of
+    // the prototype that the fast paths skip reading are still as the realm made them. That shape carries this realm's
+    // intrinsic prototype and has lastIndex, writable, as its one own property, so nothing of the object's own shadows
+    // exec, a flag, constructor, or @@match, and writing lastIndex back never throws.
+    // OPTIMIZATION: One comparison of the shape confirms all of that, where asking for each would cost a lookup.
     fn is_unmodified_regexp_instance(vm: &Vm, realm: Gc<Realm>, regexp_object: &Object) -> bool {
-        if !regexp_object.is::<RegExpObject>() {
-            return false;
-        }
-
-        let regexp_prototype = realm.intrinsics().regexp_prototype(vm);
-        if regexp_object.prototype() != Some(regexp_prototype) {
-            return false;
-        }
-
-        // A RegExp is created with lastIndex as its one own property, and lastIndex can't be deleted, so a lone own
-        // property is sufficient to confirm that nothing of the object's own shadows exec, a flag, constructor, or @@match.
-        // One count confirms it for all of them at once, whereas asking by name would cost a slot lookup for each.
-        if regexp_object.shape().property_count() != 1 {
-            return false;
-        }
-
-        realm_watchpoints::regexp_primordial_properties_are_unchanged(vm, realm)
+        regexp_object.shape() == realm.intrinsics().new_regexp_object_shape(vm)
+            && regexp_object.is::<RegExpObject>()
+            && realm_watchpoints::regexp_primordial_properties_are_unchanged(vm, realm)
     }
 
-    // ToLength(Get(R, "lastIndex")) runs whatever valueOf the property holds, so the fast path needs a plain number there.
-    // V8's BranchIfFastRegExp states its smi check "is required to omit ToLength(lastIndex) calls with possible user-code
-    // execution on the fast path". JSC's getLastIndex().isNumber() is the same check.
-    fn reading_last_index_is_unobservable(vm: &Vm, regexp_object: &Object) -> bool {
-        get_own_property_without_side_effects(
-            regexp_object,
-            &vm.names.lastIndex,
-            cache(vm, CacheSite::RegExpLastIndexUnobservableLastIndex),
-        )
-        .is_number()
-    }
-
-    // RegExpBuiltinExec writes lastIndex back only if the pattern's global|sticky, and a non-writable lastIndex turns that
-    // Set into a throw. So only an op reaching the write needs the property writable. This one asks the receiver by name,
-    // where the read above goes thru a cache: It runs on the ops that walk a match, whose cost the lookup disappears into.
-    fn writing_last_index_is_unobservable(vm: &Vm, regexp_object: &Object) -> bool {
+    // ToLength(Get(R, "lastIndex")) runs whatever valueOf the property holds, so the fast path needs a plain number
+    // there. Only for a RegExp that is_unmodified_regexp_instance() accepts, whose lastIndex is where its shape has it.
+    fn reading_last_index_is_unobservable(regexp_object: &Object) -> bool {
         regexp_object
-            .storage_get(vm, &vm.names.lastIndex)
-            .is_some_and(|last_index| last_index.attributes.is_writable())
+            .get_direct(NEW_REGEXP_OBJECT_LAST_INDEX_OFFSET)
+            .is_number()
     }
 
     // 22.2.6.11 RegExp.prototype [ @@replace ] reads flags, writes lastIndex back when the pattern is global, and reads
     // it again to advance past an empty match.
     fn replace_is_fast_and_non_observable(vm: &Vm, realm: Gc<Realm>, regexp_object: &Object) -> bool {
         Self::is_unmodified_regexp_instance(vm, realm, regexp_object)
-            && Self::reading_last_index_is_unobservable(vm, regexp_object)
-            && Self::writing_last_index_is_unobservable(vm, regexp_object)
+            && Self::reading_last_index_is_unobservable(regexp_object)
     }
 
     // 22.2.6.8 RegExp.prototype [ @@match ] reads flags, and a global match writes lastIndex on every match.
     fn match_is_fast_and_non_observable(vm: &Vm, realm: Gc<Realm>, regexp_object: &Object) -> bool {
         Self::is_unmodified_regexp_instance(vm, realm, regexp_object)
-            && Self::writing_last_index_is_unobservable(vm, regexp_object)
     }
 
     // 22.2.6.14 RegExp.prototype [ @@split ] reads flags, resolves the species constructor, and constructs a splitter
@@ -1018,7 +990,7 @@ impl RegExpPrototype {
     // path runs only on a pattern that's neither global nor sticky — which is exactly when lastIndex is never written back.
     fn test_is_fast_and_non_observable(vm: &Vm, realm: Gc<Realm>, regexp_object: &Object) -> bool {
         Self::is_unmodified_regexp_instance(vm, realm, regexp_object)
-            && Self::reading_last_index_is_unobservable(vm, regexp_object)
+            && Self::reading_last_index_is_unobservable(regexp_object)
     }
 
     // 22.2.6.2 RegExp.prototype.exec ( string ), https://tc39.es/ecma262/#sec-regexp.prototype.exec
