@@ -140,6 +140,49 @@ pub(super) fn insertion_steps_do_nothing(node: NodeRef) -> bool {
     true
 }
 
+/// Whether the insertion steps with `node`, which is below the root of a subtree that has just connected and whose
+/// insertion steps the callback for the DOM's insertions into a connected parent serves (see
+/// RustDOMHooks::inserted_into_connected_children() in DOM/Node.cpp), have nothing to do because it is a Text node.
+///
+/// The insertion steps of a Text node are those of every node, Node::inserted() in DOM/Node.cpp, and what the callback
+/// that runs them does besides is for elements and shadow roots. For a Text node below the root of such a subtree:
+///
+/// - The page heard of the change from the root.
+/// - The editable flag is recomputed where the node or its parent is in an editable subtree, and the blocking wheel
+///   event handler state is only worked out in a document that may have such a handler.
+/// - A node without an identity in the style engine records its arrival, unless it waits to arrive with its parent, an
+///   element without an identity, while the style engine notes arrivals, has no deferred geometry transaction, and has
+///   no children waiting in a display:none subtree, which the document's core tells.
+/// - It records the emptiness of a parent element with an identity, and has the dir=auto ancestors of the parent
+///   resolve their directionality again, which a document where no element with auto directionality has ever been
+///   connected has none of.
+/// - It publishes paint facts for a node with an identity in the style engine only.
+/// - It publishes the focused text control state of a node in a shadow tree only.
+///
+/// https://dom.spec.whatwg.org/#concept-node-insert-ext
+pub(super) fn connecting_text_insertion_steps_do_nothing(node: NodeRef) -> bool {
+    if node.node_type() != NodeType::TEXT_NODE || node.core().style_node_id().is_some() {
+        return false;
+    }
+    let Some(parent) = node.parent() else {
+        return false;
+    };
+    if parent.element_core().is_none() || parent.core().style_node_id().is_some() {
+        return false;
+    }
+    if node.core().is_in_editable_subtree() || parent.core().is_in_editable_subtree() {
+        return false;
+    }
+    let document = node.document_core();
+    if document.may_have_blocking_wheel_event_listener()
+        || document.has_element_with_auto_directionality()
+        || !document.arrivals_wait_with_parent_elements()
+    {
+        return false;
+    }
+    !node.root().is_shadow_root()
+}
+
 /// Whether the removing steps with `node`, which is in a subtree that has just left `parent`, whose root is
 /// `parent_root`, have nothing to do, and the steps of removing a node that come with them, for a subtree the style
 /// engine did not track. If so, does what they would do to the editable flag, which is to clear it. See the module

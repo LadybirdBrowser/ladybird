@@ -392,12 +392,34 @@ void StyleEngine::note_pending_arrivals(size_t count)
     flush_deferred_geometry_transaction_before_non_replayable_input(*this, m_style_computer);
     request_frame_for_first_recorded_input(*this, m_style_computer);
     m_pending_arrival_count += count;
+    publish_arrival_state();
+}
+
+void StyleEngine::forget_pending_arrivals()
+{
+    m_pending_arrival_count = 0;
+    publish_arrival_state();
+}
+
+void StyleEngine::set_may_have_waiting_children(bool value)
+{
+    m_may_have_waiting_children = value;
+    publish_arrival_state();
 }
 
 void StyleEngine::note_waiting_arrivals_may_arrive()
 {
     request_frame_for_first_recorded_input(*this, m_style_computer);
     ++m_pending_arrival_count;
+    publish_arrival_state();
+}
+
+// NB: libweb_rust reads from the document whether a connecting node that waits to arrive with its parent element needs
+//     an arrival of its own recorded, see Node::inserted().
+void StyleEngine::publish_arrival_state() const
+{
+    if (m_style_computer)
+        m_style_computer->document().set_style_engine_notes_arrivals_without_waiting_children(has_pending_arrivals() && !m_may_have_waiting_children);
 }
 
 void StyleEngine::note_waiting_arrivals_if_keys_moved(Layout::BegunRead const& read)

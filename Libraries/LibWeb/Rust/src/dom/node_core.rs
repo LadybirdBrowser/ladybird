@@ -419,6 +419,10 @@ pub const DOCUMENT_STYLE_HAS_TOP_LAYER_ELEMENTS: u8 = 1 << 2;
 /// document, which C++ sets as it finds one. It is never cleared. Without one, the text that joins or leaves the
 /// document decides no element's directionality.
 pub const DOCUMENT_STYLE_HAS_ELEMENT_WITH_AUTO_DIRECTIONALITY: u8 = 1 << 3;
+/// Whether the document's style engine has noted arrivals it has yet to take in, and no children wait to arrive in a
+/// display:none subtree, which C++ keeps as the style engine's state of either changes. Under it, a node that waits to
+/// arrive with its parent element needs no arrival of its own recorded.
+pub const DOCUMENT_STYLE_NOTES_ARRIVALS_WITHOUT_WAITING_CHILDREN: u8 = 1 << 4;
 
 /// The state of a document that the DOM algorithms in Rust read, which C++ embeds in DOM::Document as its only storage
 /// of it.
@@ -555,6 +559,17 @@ impl DocumentCore {
     #[inline(always)]
     pub(super) fn has_element_with_auto_directionality(&self) -> bool {
         self.style_flags.get() & DOCUMENT_STYLE_HAS_ELEMENT_WITH_AUTO_DIRECTIONALITY != 0
+    }
+
+    /// Whether a connecting node that waits to arrive with its parent element needs no arrival of its own recorded: the
+    /// document's style engine notes arrivals while no children wait in a display:none subtree, and has no deferred
+    /// style change event to consume, see DOCUMENT_STYLE_NOTES_ARRIVALS_WITHOUT_WAITING_CHILDREN and
+    /// DOCUMENT_STYLE_MAY_HAVE_DEFERRED_STYLE_CHANGE_EVENT.
+    #[inline(always)]
+    pub(super) fn arrivals_wait_with_parent_elements(&self) -> bool {
+        let flags = DOCUMENT_STYLE_NOTES_ARRIVALS_WITHOUT_WAITING_CHILDREN
+            | DOCUMENT_STYLE_MAY_HAVE_DEFERRED_STYLE_CHANGE_EVENT;
+        (self.style_flags.get() & flags) == DOCUMENT_STYLE_NOTES_ARRIVALS_WITHOUT_WAITING_CHILDREN
     }
 
     /// Whether the document is in quirks mode, see DOCUMENT_STYLE_IN_QUIRKS_MODE.
