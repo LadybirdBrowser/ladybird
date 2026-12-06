@@ -300,6 +300,7 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
             pc,
             inlined_frame_bytes,
             stores_operands,
+            through_call,
         } => {
             let site = Site {
                 executable: *executable,
@@ -307,7 +308,8 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
             };
             let frames = InlinedFrames(*inlined_frame_bytes);
             let stores = if *stores_operands { " storing operands" } else { "" };
-            inputs.after(f, format_args!("CallNative {site}{frames}{stores}"))
+            let through = if *through_call { " through call" } else { "" };
+            inputs.after(f, format_args!("CallNative {site}{through}{frames}{stores}"))
         }
         Op::CallNativeAccessor {
             executable,

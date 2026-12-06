@@ -381,7 +381,13 @@ fn native_call_target(vm: &Vm, feedback: &CallFeedback) -> Option<(Gc<NativeFunc
     if feedback.flags.get() & call_feedback_flags::POLYMORPHIC != 0 {
         return None;
     }
-    let function = feedback.target()?.downcast::<NativeFunction>()?;
+    native_function_call_target(vm, feedback.target()?)
+}
+
+/// `target` if it is a native function that JIT code can call like `native_call_target()` describes, and the entry
+/// it calls it at, if it can.
+fn native_function_call_target(vm: &Vm, target: Gc<CellHeader>) -> Option<(Gc<NativeFunction>, Option<NonZeroU64>)> {
+    let function = target.downcast::<NativeFunction>()?;
     let entry = if let Some(raw) = function.downcast::<RawNativeFunction>() {
         if FunctionPrototype::is_call_function(vm, &raw) || FunctionPrototype::is_apply_function(vm, &raw) {
             return None;
@@ -927,7 +933,18 @@ impl SnapshotBuilder<'_> {
             bound_this: 0,
             bound_arguments_start: 0,
             bound_argument_count: 0,
+            native_call: None,
         };
+        if forwarding == Forwarding::Call
+            && let Some((function, entry)) = native_function_call_target(self.vm, target)
+        {
+            snapshot.native_call = Some(NativeCallTarget {
+                function: self.cell(function),
+                realm: self.cell(function.realm()),
+                entry,
+                direct_getter: None,
+            });
+        }
         // NB: Only calls of inlining candidates use the bound values.
         if let Some(bound) = bound
             && snapshot.inline_executable.is_some()

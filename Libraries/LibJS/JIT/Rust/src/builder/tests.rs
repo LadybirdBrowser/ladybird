@@ -2448,6 +2448,7 @@ pub(crate) mod inlining {
             bound_this: value::UNDEFINED,
             bound_arguments_start: 0,
             bound_argument_count: 1,
+            native_call: None,
         };
 
         // a0.call(c0, c1), with `call` found on a prototype.
