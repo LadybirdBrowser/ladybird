@@ -34,6 +34,7 @@ use crate::html::aria_role::role_from_raw;
 use crate::html::input_state::type_state;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
+use libwebcommon_rust::infra::strings::strip_and_collapse_ascii_whitespace;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -694,27 +695,7 @@ impl Computation<'_, '_> {
 /// AD-HOC: The definition doesn't strip the ends, but Gecko/WebKit/Blink all trim before they collapse: Gecko
 /// LocalAccessible::DirectName, WebKit AccessibilityNodeObject::textUnderElement, Blink AXObject::SimplifyName.
 fn to_flat_string(text: &[u16]) -> ak::Utf16String {
-    // https://infra.spec.whatwg.org/#strip-and-collapse-ascii-whitespace
-    let is_whitespace = |unit: u16| matches!(unit, 0x09 | 0x0A | 0x0C | 0x0D | 0x20);
-    // Replace any sequence of one or more consecutive code points that are ASCII whitespace in the string with a
-    // single U+0020 SPACE code point,
-    let mut flat = Vec::with_capacity(text.len());
-    for &unit in text {
-        if is_whitespace(unit) {
-            if flat.last() != Some(&u16::from(b' ')) {
-                flat.push(u16::from(b' '));
-            }
-            continue;
-        }
-        flat.push(unit);
-    }
-    // ...and then remove any leading and trailing ASCII whitespace from that string.
-    let start = flat.iter().position(|&unit| !is_whitespace(unit)).unwrap_or(flat.len());
-    let end = flat
-        .iter()
-        .rposition(|&unit| !is_whitespace(unit))
-        .map_or(start, |end| end + 1);
-    ak::Utf16String::from_utf16(&flat[start..end])
+    ak::Utf16String::from_utf16(&strip_and_collapse_ascii_whitespace(text))
 }
 
 /// The accessible name of the node, as the raw word of a reference to a string that passes to the caller. C++ passes

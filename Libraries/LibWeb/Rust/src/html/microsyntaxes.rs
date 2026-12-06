@@ -17,6 +17,7 @@ use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::named_colors::named_color_from_name;
 use crate::dom::character_data::units_of_view;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
+use libwebcommon_rust::infra::strings::strip_leading_and_trailing_ascii_whitespace;
 
 /// The code units of an attribute value, which the parsers here read one at a time.
 pub(crate) type CodeUnits = SmallVec<[u16; 32]>;
@@ -293,15 +294,7 @@ pub(crate) fn parse_legacy_color_value(input: &[u16]) -> Option<[u8; 4]> {
     }
 
     // 2. Strip leading and trailing ASCII whitespace from input.
-    let start = input
-        .iter()
-        .position(|&unit| !is_ascii_whitespace(unit))
-        .unwrap_or(input.len());
-    let end = input
-        .iter()
-        .rposition(|&unit| !is_ascii_whitespace(unit))
-        .map_or(start, |end| end + 1);
-    let input = &input[start..end];
+    let input = strip_leading_and_trailing_ascii_whitespace(input);
 
     // 3. If input is an ASCII case-insensitive match for "transparent", then return failure.
     let is_ascii_case_insensitive_match = |string: &str| {

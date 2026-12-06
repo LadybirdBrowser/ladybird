@@ -38,6 +38,7 @@ use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::equals_ignoring_case;
 use crate::stage::MainThread;
+use libwebcommon_rust::infra::strings::split_on_ascii_whitespace;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -712,31 +713,6 @@ fn role_from_string(role_name: Utf16StringUnits<'_>) -> Option<AriaRole> {
     Some(unsafe { core::mem::transmute::<u8, AriaRole>(index as u8) })
 }
 
-/// The substrings of `units` between runs of ASCII whitespace.
-fn ascii_whitespace_separated_tokens(units: Utf16StringUnits<'_>) -> impl Iterator<Item = Utf16StringUnits<'_>> {
-    let is_whitespace = |unit: u16| matches!(unit, 0x09 | 0x0A | 0x0C | 0x0D | 0x20);
-    let (one_byte, is_ascii, two_byte): (&[u8], bool, &[u16]) = match units {
-        Utf16StringUnits::Ascii(units) => (units, true, &[]),
-        Utf16StringUnits::Latin1(units) => (units, false, &[]),
-        Utf16StringUnits::Utf16(units) => (&[], false, units),
-    };
-    let one_byte_tokens = one_byte
-        .split(move |&unit| is_whitespace(u16::from(unit)))
-        .filter(|token| !token.is_empty())
-        .map(move |token| {
-            if is_ascii {
-                Utf16StringUnits::Ascii(token)
-            } else {
-                Utf16StringUnits::Latin1(token)
-            }
-        });
-    let two_byte_tokens = two_byte
-        .split(move |&unit| is_whitespace(unit))
-        .filter(|token| !token.is_empty())
-        .map(Utf16StringUnits::Utf16);
-    one_byte_tokens.chain(two_byte_tokens)
-}
-
 /// https://www.w3.org/TR/wai-aria-1.2/#abstract_roles
 fn is_abstract_role(role: AriaRole) -> bool {
     use AriaRole as Role;
@@ -794,7 +770,7 @@ fn role_from_role_value(
 
     // 2. Separate the attribute value string for that attribute into a sequence of whitespace-free substrings by separating on whitespace.
     // 3. Compare the substrings to all the names of the non-abstract WAI-ARIA roles. Case-sensitivity of the comparison inherits from the case-sensitivity of the host language.
-    for role_name in ascii_whitespace_separated_tokens(role_string) {
+    for role_name in split_on_ascii_whitespace(role_string) {
         let Some(role) = role_from_string(role_name) else {
             continue;
         };
