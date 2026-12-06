@@ -136,14 +136,20 @@ impl VisualContextTreeDump for VisualContextTree {
                 }
                 let _ = write!(
                     text,
-                    " position_relative_to_scroller={} border_box_origin={} border_box_size={} scrollport_size={} containing_block_region={} needs_parent_offset_adjustment={}",
+                    " position_relative_to_scroller={} border_box_origin={} border_box_size={} scrollport_size={} containing_block_region={}",
                     format_point(sticky.position_relative_to_scroller),
                     format_point(sticky.border_box_origin),
                     format_size(sticky.border_box_size),
                     format_size(sticky.scrollport_size),
-                    format_rect(sticky.containing_block_region),
-                    sticky.needs_parent_offset_adjustment
+                    format_rect(sticky.containing_block_region)
                 );
+                if let Some(containing_block_sticky) = sticky.containing_block_sticky {
+                    let _ = write!(
+                        text,
+                        " containing_block_sticky={}",
+                        names.spatial(containing_block_sticky)
+                    );
+                }
                 if !sticky.non_scrolling_scroll_container.is_invalid() {
                     text.push_str(" non_scrolling_scroll_container");
                 }
@@ -581,7 +587,7 @@ mod node_dump_tests {
                     height: 600.0,
                 },
                 containing_block_region: FloatRect::new(0.0, 0.0, 800.0, 16.0),
-                needs_parent_offset_adjustment: true,
+                containing_block_sticky: Some(outer_sticky),
                 non_scrolling_scroll_container: NodeSlotId::INVALID,
                 inset_top: Some(20.0),
                 inset_right: None,
@@ -657,11 +663,11 @@ mod node_dump_tests {
         assert_eq!(tree.dump_spatial_node(scroll_node), "scroll");
         assert_eq!(
             tree.dump_spatial_node(outer_sticky),
-            "sticky scroller=s3 position_relative_to_scroller=[0,0] border_box_origin=[0,0] border_box_size=[0x0] scrollport_size=[0x0] containing_block_region=[0,0 0x0] needs_parent_offset_adjustment=false insets=[]"
+            "sticky scroller=s3 position_relative_to_scroller=[0,0] border_box_origin=[0,0] border_box_size=[0x0] scrollport_size=[0x0] containing_block_region=[0,0 0x0] insets=[]"
         );
         assert_eq!(
             tree.dump_spatial_node(inner_sticky),
-            "sticky scroller=s3 parent_sticky=s4 position_relative_to_scroller=[0,0] border_box_origin=[0,0] border_box_size=[800x16] scrollport_size=[800x600] containing_block_region=[0,0 800x16] needs_parent_offset_adjustment=true insets=[top=20, bottom=1.5]"
+            "sticky scroller=s3 parent_sticky=s4 position_relative_to_scroller=[0,0] border_box_origin=[0,0] border_box_size=[800x16] scrollport_size=[800x600] containing_block_region=[0,0 800x16] containing_block_sticky=s4 insets=[top=20, bottom=1.5]"
         );
         assert_eq!(
             tree.dump_spatial_node(perspective),

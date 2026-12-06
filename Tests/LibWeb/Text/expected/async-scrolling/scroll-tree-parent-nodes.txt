@@ -7,7 +7,7 @@ AccumulatedVisualContext Tree:
   spatial:
     [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
       [s1] scroll (Viewport<#document>)
-        [s2] sticky scroller=s1 position_relative_to_scroller=[0,0] border_box_origin=[0,0] border_box_size=[800x100] scrollport_size=[800x600] containing_block_region=[0,0 800x2100] needs_parent_offset_adjustment=true insets=[top=0] (BlockContainer<DIV>#sticky)
+        [s2] sticky scroller=s1 position_relative_to_scroller=[0,0] border_box_origin=[0,0] border_box_size=[800x100] scrollport_size=[800x600] containing_block_region=[0,0 800x2100] insets=[top=0] (BlockContainer<DIV>#sticky)
           [s3] scroll (BlockContainer<DIV>#scroller)
   clips:
     [c0 in s2] clip=[0,0 100x100] (BlockContainer<DIV>#scroller)
