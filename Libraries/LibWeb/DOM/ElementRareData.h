@@ -80,6 +80,9 @@ struct Element::RareData
     // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#cryptographicnonce
     Utf16String cryptographic_nonce;
 
+    // The stamp Element::animation_style_generation() gives, or 0 while nothing has read one, see Element.cpp.
+    u64 animation_style_generation { 0 };
+
     Optional<Utf16FlyString> name;
     Optional<Dir> dir;
     CSSPixelPoint scroll_offset;

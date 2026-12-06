@@ -173,7 +173,7 @@
 namespace Web::DOM {
 
 #if ARCH(X86_64) && !defined(AK_OS_WINDOWS)
-static_assert(sizeof(Element) == 216);
+static_assert(sizeof(Element) == 208);
 #endif
 
 Element::RareData::~RareData() = default;
@@ -340,7 +340,6 @@ Element::Element(RustMadePrefix prefix)
     static_assert(offsetof(Element, m_element_core) == offsetof(RustFFI::ElementPrefix, core));
     static_assert(offsetof(Element, m_inline_declarations) == offsetof(RustFFI::ElementPrefix, inline_declarations));
     static_assert(offsetof(Element, m_installed_style) == offsetof(RustFFI::ElementPrefix, installed_style));
-    static_assert(offsetof(Element, m_animation_style_generation) == offsetof(RustFFI::ElementPrefix, animation_style_generation));
     static_assert(offsetof(Element, m_animation_subtree_style_generation) == offsetof(RustFFI::ElementPrefix, animation_subtree_style_generation));
     static_assert(offsetof(Element, m_custom_element_state) == offsetof(RustFFI::ElementPrefix, custom_element_state));
     static_assert(offsetof(Element, m_inline_style) == offsetof(RustFFI::ElementPrefix, inline_style));
@@ -1429,6 +1428,27 @@ static void record_engine_container_query_effects(Layout::BegunRead const& read,
         element.set_style_depends_on_style_container_query();
 }
 
+// OPTIMIZATION: Only an element whose style generation something read keeps one, in its rare data, so that every element
+//               is a smaller cell. An element that nothing read the generation of needs none, as no reader holds an
+//               earlier one to compare with. A generation is a stamp that no other element and no other moment takes,
+//               so a stamp read before equals one read later exactly where the element's style did not move in between.
+// NB: Only the main thread installs styles and reads the generations.
+static u64 s_last_animation_style_generation = 0;
+
+u64 Element::animation_style_generation() const
+{
+    auto& rare_data = ensure_element_rare_data();
+    if (rare_data.animation_style_generation == 0)
+        rare_data.animation_style_generation = ++s_last_animation_style_generation;
+    return rare_data.animation_style_generation;
+}
+
+void Element::note_style_moved_for_animations()
+{
+    if (auto* rare_data = element_rare_data(); rare_data && rare_data->animation_style_generation != 0)
+        rare_data->animation_style_generation = ++s_last_animation_style_generation;
+}
+
 // NB: The render side noted that the element holds the record as it published it, so the swap tells it nothing, but
 //     where the installation cleared the element's styles before, which the render side learns after the swap. The
 //     generations of the element's ancestors move with its main-side effects, as only those move what an animation
@@ -1447,7 +1467,7 @@ void Element::swap_in_style_record(Layout::BegunRead const& read, Optional<CSS::
         VERIFY(is_synthetic_pseudo_element(*pseudo_element));
         // NB: The compositor animations of a pseudo-element keep the values they took from its style for as long as
         //     the generation of its element stays the same.
-        ++m_animation_style_generation;
+        note_style_moved_for_animations();
         if (record) {
             ensure_synthetic_pseudo_element(*pseudo_element).swap_in_style_record(read, record);
             return;
@@ -1463,7 +1483,7 @@ void Element::swap_in_style_record(Layout::BegunRead const& read, Optional<CSS::
         cancel_css_animations_and_transitions_of(*pseudo_element);
         return;
     }
-    ++m_animation_style_generation;
+    note_style_moved_for_animations();
     VERIFY(record);
     m_installed_style = CSS::InstalledStyle { record };
     // A new style can change the states and the text formatting the accessibility tree reports for the element.
@@ -4545,14 +4565,14 @@ void Element::set_computed_style(Layout::BegunRead const& read, Optional<CSS::Ps
     if (pseudo_element_type.has_value()) {
         VERIFY(is_synthetic_pseudo_element(*pseudo_element_type));
         // NB: As for a pseudo-element's style record, see swap_in_style_record().
-        ++m_animation_style_generation;
+        note_style_moved_for_animations();
         if (style)
             ensure_synthetic_pseudo_element(*pseudo_element_type).set_computed_style(read, move(style));
         else if (auto existing_pseudo_element = get_synthetic_pseudo_element(*pseudo_element_type); existing_pseudo_element.has_value())
             existing_pseudo_element->set_computed_style(read, {});
         return;
     }
-    ++m_animation_style_generation;
+    note_style_moved_for_animations();
     replace_installed_style(read, move(style));
     computed_properties_changed();
 }
