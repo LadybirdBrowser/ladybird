@@ -6,7 +6,6 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibJS/Runtime/Completion.h>
 #include <LibWeb/DOMURL/URLSearchParams.h>
 #include <LibWeb/Fetch/BodyInit.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>

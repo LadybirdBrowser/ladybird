@@ -7,7 +7,6 @@
 #include <AK/Utf16String.h>
 #include <LibGC/RootVector.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Bindings/CSS.h>
 #include <LibWeb/Bindings/MessagePort.h>
 #include <LibWeb/Bindings/Wrappable.h>

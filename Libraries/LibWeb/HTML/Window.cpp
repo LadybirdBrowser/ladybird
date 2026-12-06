@@ -14,8 +14,6 @@
 #include <LibIPC/File.h>
 #include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/AbstractOperations.h>
-#include <LibJS/Runtime/Completion.h>
-#include <LibJS/Runtime/Error.h>
 #include <LibJS/Runtime/GlobalEnvironment.h>
 #include <LibTextCodec/Decoder.h>
 #include <LibURL/Origin.h>

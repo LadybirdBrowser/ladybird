@@ -36,7 +36,6 @@
 #include <LibHTTP/Cache/MemoryCache.h>
 #include <LibHTTP/Cache/Utilities.h>
 #include <LibHTTP/Method.h>
-#include <LibJS/Runtime/Completion.h>
 #include <LibMedia/ContainerID.h>
 #include <LibMedia/DemuxerRegistry.h>
 #include <LibRequests/Request.h>
