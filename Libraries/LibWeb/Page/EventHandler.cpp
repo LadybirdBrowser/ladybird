@@ -6492,6 +6492,21 @@ static Gfx::Cursor resolve_cursor(Layout::NodeWithStyle const& layout_node, Layo
     return Gfx::StandardCursor::None;
 }
 
+// https://drafts.csswg.org/css-ui/#valdef-cursor-auto
+// The UA determines the cursor to display based on the current context: auto behaves as text over selectable text or
+// editable elements, and default otherwise.
+// NB: All of a text control is the text that can be edited, including any part of it its value doesn't reach, and the
+//     parts of its shadow tree.
+static bool is_over_text_control(DOM::Node const& node)
+{
+    DOM::Node const* control = &node;
+    if (auto shadow_root = node.containing_shadow_root(); shadow_root && shadow_root->is_user_agent_internal())
+        control = shadow_root->host();
+    if (auto const* input = as_if<HTML::HTMLInputElement>(control))
+        return input->has_selectable_text();
+    return is<HTML::HTMLTextAreaElement>(control);
+}
+
 void EventHandler::update_cursor(Layout::BegunRead const& read, Layout::Node const* layout_node, GC::Ptr<DOM::Node> host_element,
     Layout::Node const* dispatch_layout_node, RefPtr<Painting::ChromeWidget> chrome_widget, bool hit_text_fragment)
 {
@@ -6517,7 +6532,7 @@ void EventHandler::update_cursor(Layout::BegunRead const& read, Layout::Node con
                 && host_layout_node
                 && host_layout_node->user_select_used_value() != CSS::UserSelect::None;
 
-            if (is_selectable_text_fragment || host_element->is_editable_or_editing_host()) {
+            if (is_selectable_text_fragment || host_element->is_editable_or_editing_host() || is_over_text_control(*host_element)) {
                 if (host_node_with_style)
                     return resolve_cursor(*host_node_with_style, cursor_values_owner, cursor_data, Gfx::StandardCursor::IBeam);
                 return resolve_cursor(*node_with_style.parent(), cursor_values_owner, cursor_data, Gfx::StandardCursor::IBeam);

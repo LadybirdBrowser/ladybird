@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    * { cursor: auto; }
+    input, textarea { display: block; margin: 6px; width: 200px; height: 40px; }
+</style>
+<input id="text" value="a">
+<input id="search" type="search" value="a">
+<input id="number" type="number" value="1">
+<textarea id="textarea">a</textarea>
+<input id="button" type="button" value="a">
+<input id="checkbox" type="checkbox">
+<script>
+    asyncTest(async done => {
+        for (const id of ["text", "search", "number", "textarea", "button", "checkbox"]) {
+            const rect = document.getElementById(id).getBoundingClientRect();
+            // NB: Past the end of the value, where no text is.
+            internals.mouseMove(rect.right - 30, rect.y + rect.height / 2);
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            println(`${id}: ${internals.currentCursor()}`);
+        }
+        done();
+    });
+</script>
