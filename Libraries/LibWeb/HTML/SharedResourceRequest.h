@@ -81,6 +81,7 @@ public:
 
     bool is_fetching() const;
     bool needs_fetching() const;
+    bool is_stopped() const;
 
 private:
     [[nodiscard]] static GC::Ref<SharedResourceRequest> get_or_create(DOM::Document&, Key);

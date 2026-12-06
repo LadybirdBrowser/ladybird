@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<div id="target" style="width: 10px; height: 10px"></div>
+<script src="include.js"></script>
+<script>
+    asyncTest(async done => {
+        const server = httpTestServer();
+        const runId = crypto.randomUUID();
+        const token = `css-background-image-window-stop-${runId}`;
+        const url = await server.createEcho("GET", `/css-background-image-window-stop/${runId}/stopped.png`, {
+            status: 200,
+            headers: { "Content-Type": "image/png", "Cache-Control": "no-store" },
+            body: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAD0lEQVR4nGNgaGAAIQgFAA4OAgFhGn2EAAAAAElFTkSuQmCC",
+            body_encoding: "base64",
+            wait_for_unblock: token,
+        });
+        const requestCount = async () => (await fetch(server.recordedRequestCountURL(url))).text();
+
+        const target = document.getElementById("target");
+        target.style.backgroundImage = `url("${url}")`;
+        target.offsetWidth;
+        await server.waitForRequest(url);
+
+        window.stop();
+
+        target.style.backgroundImage = "none";
+        target.offsetWidth;
+        target.style.backgroundImage = `url("${url}")`;
+        target.offsetWidth;
+
+        for (let i = 0; i < 50 && (await requestCount()) !== "2"; ++i) await timeout(10);
+        println(`requests: ${await requestCount()}`);
+        await fetch(new URL(`/unblock/${token}`, server.baseURL));
+        done();
+    });
+</script>
