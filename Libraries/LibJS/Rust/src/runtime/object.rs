@@ -298,20 +298,24 @@ pub static ORDINARY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
 };
 
 /// The this value to call an accessor function with, for a Get or a Set whose receiver is receiver.
-/// AD-HOC: The spec calls the function with the receiver, which is the global object for a global binding, but script
-///         must never see a Window, only its WindowProxy. So, a function that isn't native gets the global this value
-///         of the object's realm instead, and a native one keeps the global object, so that a member of a Window runs
-///         on the Window of the realm that reached it. See https://github.com/tc39/ecma262/issues/907.
+/// AD-HOC: Script must never see a global object, only its global this value, so only an accessor that the host
+///         defined on a global object is called with one. See https://github.com/tc39/ecma262/issues/907.
 #[inline(always)]
 pub fn accessor_this_value(function: &FunctionObject, receiver: Value) -> Value {
     if !receiver.is_object() {
         return receiver;
     }
     let object = receiver.as_object();
-    if !object.has_global_object_flag() || function.as_native_function().is_some() {
+    if !object.has_global_object_flag() || function.is_global_object_accessor() {
         return receiver;
     }
-    Value::from_object(object.shape().realm().global_environment().global_this_value())
+    global_this_value_of(object)
+}
+
+#[cold]
+#[inline(never)]
+fn global_this_value_of(global_object: Gc<Object>) -> Value {
+    Value::from_object(global_object.shape().realm().global_environment().global_this_value())
 }
 
 define_cell!(Object, Object, methods: ORDINARY_OBJECT_METHODS);
@@ -3289,6 +3293,11 @@ impl Object {
         setter: Option<Gc<FunctionObject>>,
         attributes: PropertyAttributes,
     ) {
+        if self.has_global_object_flag() {
+            for function in [&getter, &setter].into_iter().flatten() {
+                function.set_is_global_object_accessor();
+            }
+        }
         let existing_property = self.storage_get(vm, property_key).unwrap_or_default().value;
         if existing_property.is_accessor() {
             let accessor = existing_property.as_accessor();
@@ -3637,6 +3646,14 @@ impl Object {
 
     pub fn set_global_object_flag(&self) {
         self.set_flag(object_flag::IS_GLOBAL_OBJECT);
+    }
+
+    pub fn is_global_object_accessor(&self) -> bool {
+        self.has_flag(object_flag::IS_GLOBAL_OBJECT_ACCESSOR)
+    }
+
+    pub fn set_is_global_object_accessor(&self) {
+        self.set_flag(object_flag::IS_GLOBAL_OBJECT_ACCESSOR);
     }
 
     pub fn is_ecmascript_function_object(&self) -> bool {

@@ -18,4 +18,8 @@ repeated read: true
 repeated write: true
 strict getter: true
 strict setter: true
+Object.prototype.valueOf getter: true
+Array.prototype.concat getter: true
+callable Proxy getter: true
+Array.prototype.push setter: TypeError
 with statement gets its object: true

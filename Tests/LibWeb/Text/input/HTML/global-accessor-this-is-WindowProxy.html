@@ -39,6 +39,20 @@
         check("strict getter", () => strictProbe);
         check("strict setter", () => { strictProbe = 1; });
 
+        Object.defineProperty(window, "valueOfProbe", { get: Object.prototype.valueOf, configurable: true });
+        println(`Object.prototype.valueOf getter: ${valueOfProbe === window}`);
+        Object.defineProperty(window, "concatProbe", { get: Array.prototype.concat, configurable: true });
+        println(`Array.prototype.concat getter: ${concatProbe[0] === window}`);
+        Object.defineProperty(window, "proxyProbe", { get: new Proxy(() => {}, { apply(target, thisArgument) { seen = thisArgument; } }), configurable: true });
+        check("callable Proxy getter", () => proxyProbe);
+        Object.defineProperty(window, "pushProbe", { set: Array.prototype.push, configurable: true });
+        try {
+            pushProbe = 1;
+            println("Array.prototype.push setter: no exception");
+        } catch (e) {
+            println(`Array.prototype.push setter: ${e.name}`);
+        }
+
         const object = { get withProbe() { seen = this; return 1; } };
         seen = undefined;
         with (object) { withProbe; }

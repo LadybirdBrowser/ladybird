@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe srcdoc="<script>var marker = 'old';</script>"></iframe>
+<script>
+    function navigate(iframe, srcdoc) {
+        return new Promise(resolve => {
+            iframe.onload = resolve;
+            iframe.srcdoc = srcdoc;
+        });
+    }
+
+    asyncTest(async done => {
+        const iframe = document.querySelector("iframe");
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        const frame = iframe.contentWindow;
+        const oldDocument = frame.document;
+        const oldLocation = frame.location;
+        const bareDocument = new frame.Function("return document");
+        const bareLocation = new frame.Function("return location");
+        const windowDocument = new frame.Function("return window.document");
+        const setOnclick = new frame.Function("f", "onclick = f");
+        const bareOnclick = new frame.Function("return onclick");
+        const replaceSelf = new frame.Function("self = 1");
+        const bareSelf = new frame.Function("return self");
+        const documentGetter = Object.getOwnPropertyDescriptor(frame, "document").get;
+
+        await navigate(iframe, "<script>var marker = 'new';<\/script>");
+        const newDocument = frame.document;
+        const which = value => value === oldDocument || value === oldLocation ? "old" : value === newDocument || value === frame.location ? "new" : String(value);
+        println(`navigated: ${frame.marker}`);
+
+        println(`bare document: ${which(bareDocument())}`);
+        println(`bare location: ${which(bareLocation())}`);
+        println(`window.document: ${which(windowDocument())}`);
+
+        const handler = () => {};
+        setOnclick(handler);
+        println(`bare onclick setter sets the old Window's: ${bareOnclick() === handler && frame.onclick === null}`);
+        replaceSelf();
+        println(`bare self setter replaces the old Window's: ${bareSelf() === 1 && frame.self === frame}`);
+
+        println(`old document getter on the WindowProxy: ${which(documentGetter.call(frame))}`);
+        println(`old document getter on undefined: ${which(documentGetter.call(undefined))}`);
+        done();
+    });
+</script>
