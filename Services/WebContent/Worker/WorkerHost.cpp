@@ -422,7 +422,7 @@ void WorkerHost::connect_shared_worker_impl(Web::HTML::TransferDataEncoder messa
         event_init.ports.append(inside_port);
         event_init.source = inside_port;
 
-        auto message_event = Web::HTML::create_message_event(realm, Web::HTML::EventNames::connect, event_init);
+        auto message_event = Web::HTML::create_message_event(Web::HighResolutionTime::current_high_resolution_time(realm.global_object()), Web::HTML::EventNames::connect, event_init);
         worker_global_scope->dispatch_event(message_event);
     }));
 

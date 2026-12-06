@@ -18,7 +18,7 @@ use libjs_rust::api::{Gc, GcRefCell, MarkedVec, Must, Object, Realm, Trace, Valu
 use liburl_rust::origin::Origin;
 
 use crate::bindings::conversions::{CppInterface, UsvString, frozen_array_to_js, rooted_sequence_to_js};
-use crate::bindings::event_target::CppEvent;
+use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{Ref, Wrappable, allocate, wrap};
 use crate::bindings::setlike::WorldEntries;
 use crate::bindings::{CallContext, WebIdlResult};
@@ -103,13 +103,25 @@ impl MessageEvent {
         event_init: MessageEventInit<'_>,
         origin: Option<Origin>,
     ) -> Ref<MessageEvent> {
+        Self::create_at(vm, current_high_resolution_time(realm), event_name, event_init, origin)
+    }
+
+    /// A new MessageEvent whose time stamp is the given one, and whose origin is the origin if there is one, and the
+    /// origin member of the dictionary otherwise.
+    pub(crate) fn create_at(
+        vm: &Vm,
+        time_stamp: f64,
+        event_name: &Utf16String,
+        event_init: MessageEventInit<'_>,
+        origin: Option<Origin>,
+    ) -> Ref<MessageEvent> {
         let origin = match origin {
             Some(origin) => MessageEventOrigin::Origin(origin),
             None => MessageEventOrigin::String(event_init.origin),
         };
         Self::create_with_origin(
             vm,
-            realm,
+            time_stamp,
             event_name,
             event_init.parent,
             event_init.data,
@@ -120,12 +132,12 @@ impl MessageEvent {
         )
     }
 
-    /// A new MessageEvent in the realm whose type is the empty string, for createEvent().
-    pub(crate) fn create_for_create_event(vm: &Vm, realm: Gc<Realm>) -> Ref<MessageEvent> {
+    /// A new MessageEvent whose time stamp is the given one and whose type is the empty string, for createEvent().
+    pub(crate) fn create_for_create_event(vm: &Vm, time_stamp: f64) -> Ref<MessageEvent> {
         let event_init = MessageEventInit::new(vm);
         Self::create_with_origin(
             vm,
-            realm,
+            time_stamp,
             &Utf16String::from_utf8(""),
             event_init.parent,
             event_init.data,
@@ -139,7 +151,7 @@ impl MessageEvent {
     #[allow(clippy::too_many_arguments, reason = "the event has these attributes")]
     fn create_with_origin(
         vm: &Vm,
-        realm: Gc<Realm>,
+        time_stamp: f64,
         event_name: &Utf16String,
         event_init: EventInit,
         data: Value,
@@ -148,8 +160,8 @@ impl MessageEvent {
         source: Option<MessageEventSource>,
         ports: &MarkedVec<'_, Ref<MessagePort>>,
     ) -> Ref<MessageEvent> {
-        let event = CppEvent::create_for_owner(
-            realm,
+        let event = CppEvent::create_for_owner_at(
+            time_stamp,
             event_name,
             event_init.bubbles,
             event_init.cancelable,
