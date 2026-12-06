@@ -50,7 +50,7 @@ fn main() {
     // `secondary_stack` in AK/Rust/src/lib.rs).
     let pointer_width = env::var("CARGO_CFG_TARGET_POINTER_WIDTH").expect("CARGO_CFG_TARGET_POINTER_WIDTH");
     let is_miri = env::var_os("CARGO_CFG_MIRI").is_some();
-    if matches!(os.as_str(), "linux" | "macos") && pointer_width == "64" && !is_miri {
+    if matches!(os.as_str(), "linux" | "macos" | "windows") && pointer_width == "64" && !is_miri {
         println!("cargo:rustc-cfg=wasm_suspendable_calls");
     }
 
