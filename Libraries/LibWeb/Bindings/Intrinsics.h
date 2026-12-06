@@ -52,7 +52,7 @@ public:
         if (auto it = m_namespaces.find(namespace_name); it != m_namespaces.end())
             return *it->value;
 
-        create_web_namespace<NamespaceType>(*m_realm);
+        create_web_namespace<NamespaceType>();
         return *m_namespaces.find(namespace_name)->value;
     }
 
@@ -62,7 +62,7 @@ public:
         if (auto it = m_prototypes.find(class_name); it != m_prototypes.end())
             return *it->value;
 
-        create_web_prototype_and_constructor<PrototypeType>(*m_realm);
+        create_web_prototype_and_constructor<PrototypeType>();
         return *m_prototypes.find(class_name)->value;
     }
 
@@ -72,7 +72,7 @@ public:
         if (auto it = m_constructors.find(class_name); it != m_constructors.end())
             return *it->value;
 
-        create_web_prototype_and_constructor<PrototypeType>(*m_realm);
+        create_web_prototype_and_constructor<PrototypeType>();
         return *m_constructors.find(class_name)->value;
     }
 
@@ -86,10 +86,10 @@ private:
     virtual void visit_edges(JS::Cell::Visitor&) override;
 
     template<typename NamespaceType>
-    void create_web_namespace(JS::Realm& realm);
+    void create_web_namespace();
 
     template<typename PrototypeType>
-    void create_web_prototype_and_constructor(JS::Realm& realm);
+    void create_web_prototype_and_constructor();
     void create_web_prototype_and_constructor(InterfaceObjectMetadata const&);
     void create_web_constructor(InterfaceObjectMetadata const&, JS::Object& prototype);
     void create_legacy_factory_function(InterfaceObjectMetadata const&);

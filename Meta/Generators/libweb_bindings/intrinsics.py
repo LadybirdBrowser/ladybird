@@ -446,8 +446,9 @@ def write_global_exposed_switch(out: TextIO, global_name: str, interfaces: List[
 def write_namespace_creation(out: TextIO, interface: Interface, interfaces: List[Interface]) -> None:
     out.write(
         f"""template<>
-void Intrinsics::create_web_namespace<{interface.namespace_class}>(JS::Realm& realm)
+void Intrinsics::create_web_namespace<{interface.namespace_class}>()
 {{
+    auto& realm = *m_realm;
     // https://webidl.spec.whatwg.org/#namespace-object
     auto namespace_object = JS::Object::create(realm, realm.intrinsics().object_prototype());
     {interface.namespace_class}::initialize(realm, namespace_object);
@@ -476,7 +477,7 @@ def write_interface_creation(out: TextIO, interface: Interface) -> None:
     if interface.is_callback_interface:
         out.write(
             f"""template<>
-WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototype_class}>(JS::Realm&)
+WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototype_class}>()
 {{
     static constexpr InterfaceObjectMetadata metadata {{
         .namespaced_name = "{interface.namespaced_name}"sv,
@@ -499,11 +500,9 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototy
             f'extern "C" JSCompletion {legacy_constructor.entry_point}(JSObject* constructor, JSObject* new_target);\n\n'
         )
 
-    # NB: Only the named properties object is created in the given realm here.
-    realm_parameter = "JS::Realm& realm" if interface_supports_named_properties(interface) else "JS::Realm&"
     out.write(
         f"""template<>
-WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototype_class}>({realm_parameter})
+WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototype_class}>()
 {{
 """
     )
@@ -526,7 +525,7 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototy
     # The interface prototype object's [[Prototype]] is its named properties object, so that has to exist first.
     if interface_supports_named_properties(interface):
         out.write(
-            f"""    auto named_properties_object = {create_named_properties_object_function_name(interface)}(realm);
+            f"""    auto named_properties_object = {create_named_properties_object_function_name(interface)}(*m_realm);
     m_prototypes.set("{named_properties_object_name(interface)}"_utf16_fly_string, named_properties_object);
 """
         )
@@ -573,8 +572,9 @@ def write_iterator_prototype_creation(out: TextIO, interface: Interface) -> None
     for iterator_name, parent_prototype_intrinsic in iterator_prototypes:
         out.write(
             f"""template<>
-WEB_API void Intrinsics::create_web_prototype_and_constructor<{iterator_name}Prototype>(JS::Realm& realm)
+WEB_API void Intrinsics::create_web_prototype_and_constructor<{iterator_name}Prototype>()
 {{
+    auto& realm = *m_realm;
     auto prototype = JS::Object::create(realm, realm.intrinsics().{parent_prototype_intrinsic}());
     {iterator_name}Prototype::initialize(realm, prototype);
     m_prototypes.set("{iterator_name}"_utf16_fly_string, prototype);
