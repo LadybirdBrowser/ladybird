@@ -1333,10 +1333,10 @@ impl Generator<'_> {
             let awaited = generate_await_of_value(self, result);
             self.put(op::ThrowIfNotObject { src: awaited });
             let done_key = self.intern_property_key_text(crate::utf16::Utf16View::Ascii(b"done"));
-            emit_get_by_key(self, done, awaited, done_key);
+            self.put_get_by_key(done, awaited, done_key);
             self.jump_if(done, end_label);
             let value_key = self.intern_property_key_text(crate::utf16::Utf16View::Ascii(b"value"));
-            emit_get_by_key(self, value, awaited, value_key);
+            self.put_get_by_key(value, awaited, value_key);
             self.release_held_registers(held);
         } else {
             self.put(op::IteratorNextUnpack {
@@ -1853,7 +1853,7 @@ impl Generator<'_> {
                         self.put_get_by_id(property_value, object, Name(tree.node_a(key)));
                     } else {
                         let property_key = self.intern_property_key_text(text.view());
-                        emit_get_by_key(self, property_value, object, property_key);
+                        self.put_get_by_key(property_value, object, property_key);
                     }
                     if has_rest {
                         let name = match &text {

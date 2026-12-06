@@ -2013,6 +2013,10 @@ impl Generator<'_> {
     #[inline(always)]
     pub(super) fn put_get_by_id(&mut self, dst: Operand, base: Operand, name: Name) {
         let key = self.intern_property_key(name);
+        self.put_get_by_key(dst, base, key);
+    }
+
+    pub(super) fn put_get_by_key(&mut self, dst: Operand, base: Operand, key: PropertyKeyTableIndex) {
         if self.context.names.is_length_property_key(key) {
             self.length_identifier = Some(key);
             let cache = self.next_property_lookup_cache();
@@ -2068,7 +2072,22 @@ impl Generator<'_> {
     }
 
     pub(super) fn put_get_by_value(&mut self, dst: Operand, base: Operand, key: Operand) {
-        emit_get_by_value(self, dst, base, key);
+        if let Some(key) = self.try_constant_string_to_property_key(key) {
+            self.put_get_by_key(dst, base, key);
+            return;
+        }
+        let keyed_feedback = self.next_keyed_feedback();
+        let cache = self.next_property_lookup_cache();
+        self.put_with_destination(
+            op::GetByValue {
+                keyed_feedback,
+                dst,
+                base,
+                property: key,
+                cache,
+            },
+            dst,
+        );
     }
 
     // --- Properties of `super` and private names ---
