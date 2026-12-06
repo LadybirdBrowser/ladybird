@@ -841,12 +841,13 @@ Document::Document(RustMadePrefix prefix, Page& page, GC::Ref<EventTarget> relev
     HTML::main_thread_event_loop().register_document({}, *this);
 
     // NB: libweb_rust reads a document as the DocumentPrefix it starts with.
+    static_assert(offsetof(Document, m_tree_versions) == offsetof(RustFFI::DocumentPrefix, tree_versions));
     static_assert(offsetof(Document, m_document_core) == offsetof(RustFFI::DocumentPrefix, core));
     static_assert(offsetof(Document, m_page) == sizeof(RustFFI::DocumentPrefix));
 
     // NB: The fields libweb_rust reads start after all of the base class, where every C++ ABI places them, and not in
     //     its tail padding, where only the Itanium ABI could.
-    static_assert(offsetof(Document, m_document_core) >= sizeof(ParentNode));
+    static_assert(offsetof(Document, m_tree_versions) >= sizeof(ParentNode));
     static_assert(alignof(Document) == alignof(RustFFI::DocumentObject));
     RustFFI::rust_dom_start_tree_versions_of_document(this);
     update_has_mutation_listener();

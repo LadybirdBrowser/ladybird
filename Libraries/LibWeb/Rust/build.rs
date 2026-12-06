@@ -3057,7 +3057,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     ];
     dom_config.export.include = vec![
         "NodeCore".to_string(),
-        "ParentNodeCore".to_string(),
+        "TreeVersions".to_string(),
         "CharacterDataCore".to_string(),
         "TextCore".to_string(),
         "ProcessingInstructionCore".to_string(),

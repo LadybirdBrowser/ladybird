@@ -10,8 +10,8 @@
 //! it changes; its character data version whenever CharacterData in it is modified. A connected node's tree is its
 //! document; a disconnected node's is the tree under its root. Counting per tree keeps a document's churn from
 //! invalidating caches keyed on disconnected trees, and vice versa. A document or a DocumentFragment that heads a tree
-//! keeps its counters in its ParentNodeCore; a lone node that cannot have children heads a tree nothing can be cached
-//! on, so it keeps none.
+//! keeps its counters, see TreeVersions; a lone node that cannot have children heads a tree nothing can be cached on,
+//! so it keeps none.
 //!
 //! Every move takes a stamp from one counter no tree has had before, so a version remembered from one tree is never
 //! mistaken for the version of another.
@@ -27,7 +27,7 @@
 //! step that could run script follows.
 
 use super::node::NodeCell;
-use super::node_core::ParentNodeCore;
+use super::node_core::TreeVersions;
 use super::node_ref::NodeRef;
 use crate::stage::MainThread;
 
@@ -99,7 +99,7 @@ pub(super) fn last_stamp(main_thread: &MainThread<'_>) -> u64 {
 /// connected, otherwise those of its root where that is a DocumentFragment, or those its root's node document keeps for
 /// the trees whose root is an element. A tree whose root cannot have children has none.
 #[inline(always)]
-fn with_tree_versions<R>(node: NodeRef, f: impl FnOnce(Option<&ParentNodeCore>) -> R) -> R {
+fn with_tree_versions<R>(node: NodeRef, f: impl FnOnce(Option<&TreeVersions>) -> R) -> R {
     if node.is_connected() {
         return f(node.document().tree_versions());
     }
@@ -113,14 +113,14 @@ fn with_tree_versions<R>(node: NodeRef, f: impl FnOnce(Option<&ParentNodeCore>) 
 /// The version of the tree `node` is in that `version` reads from its counters, see with_tree_versions(), or 0 for a
 /// tree that has none.
 #[inline(always)]
-fn tree_version(node: NodeRef, version: impl FnOnce(&ParentNodeCore) -> u64) -> u64 {
+fn tree_version(node: NodeRef, version: impl FnOnce(&TreeVersions) -> u64) -> u64 {
     with_tree_versions(node, |versions| versions.map_or(0, version))
 }
 
 /// Moves a version of the tree `node` is in to a new stamp, which `set_version` stores in its counters, see
 /// with_tree_versions(). A tree that has none has no version to move.
 #[inline(always)]
-fn bump_tree_version(main_thread: &mut MainThread<'_>, node: NodeRef, set_version: impl FnOnce(&ParentNodeCore, u64)) {
+fn bump_tree_version(main_thread: &mut MainThread<'_>, node: NodeRef, set_version: impl FnOnce(&TreeVersions, u64)) {
     with_tree_versions(node, |versions| {
         if let Some(versions) = versions {
             set_version(versions, take_next_stamp(main_thread));
@@ -131,7 +131,7 @@ fn bump_tree_version(main_thread: &mut MainThread<'_>, node: NodeRef, set_versio
 /// The DOM tree version of the tree `node` is in, see tree_version().
 #[inline(always)]
 pub(crate) fn dom_tree_version(node: NodeRef) -> u64 {
-    tree_version(node, ParentNodeCore::dom_tree_version)
+    tree_version(node, TreeVersions::dom_tree_version)
 }
 
 /// The later of the DOM tree version and the character data version of the tree `node` is in, which moves whenever
@@ -166,13 +166,13 @@ pub(super) fn tree_joined_another_document(main_thread: &mut MainThread<'_>, nod
 /// Moves the DOM tree version of the tree `node` is in.
 #[inline(always)]
 pub(crate) fn bump_dom_tree_version(main_thread: &mut MainThread<'_>, node: NodeRef) {
-    bump_tree_version(main_thread, node, ParentNodeCore::set_dom_tree_version);
+    bump_tree_version(main_thread, node, TreeVersions::set_dom_tree_version);
 }
 
 /// Moves the character data version of the tree `node` is in.
 #[inline(always)]
 fn bump_character_data_version(main_thread: &mut MainThread<'_>, node: NodeRef) {
-    bump_tree_version(main_thread, node, ParentNodeCore::set_character_data_version);
+    bump_tree_version(main_thread, node, TreeVersions::set_character_data_version);
 }
 
 /// Moves the DOM tree version of the tree `node` is in, for DOM::Node.
@@ -230,12 +230,12 @@ pub unsafe extern "C" fn rust_dom_restart_tree_versions(shadow_root: &NodeCell) 
 /// The document must be live, the call must be made on the main thread, and the counters may only be read for as long
 /// as the document lives.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_rooted_tree_versions(document: &NodeCell) -> &ParentNodeCore {
+pub unsafe extern "C" fn rust_dom_element_rooted_tree_versions(document: &NodeCell) -> &TreeVersions {
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread() };
     // SAFETY: The document is live.
     let document = unsafe { NodeRef::from_cell(document, &main_thread) };
-    let versions: *const ParentNodeCore = document.document_core().element_rooted_tree_versions();
+    let versions: *const TreeVersions = document.document_core().element_rooted_tree_versions();
     // SAFETY: The counters are part of the document, which the caller keeps alive while it reads them.
     unsafe { &*versions }
 }

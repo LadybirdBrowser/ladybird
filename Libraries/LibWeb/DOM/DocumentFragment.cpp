@@ -13,15 +13,17 @@ static_assert(is_shell_of_rust_object<DocumentFragment, RustFFI::DocumentFragmen
 
 DocumentFragment::DocumentFragment(VtableProbe probe)
     : ParentNode(probe)
+    , m_tree_versions { .dom_tree_version = 0, .character_data_version = 0 }
     , m_document_fragment_core { .host = {}, .style_engine_tree_scope = {} }
 {
     // NB: libweb_rust reads a fragment as the DocumentFragmentPrefix it starts with.
     static_assert(sizeof(DocumentFragment) == sizeof(RustFFI::DocumentFragmentPrefix));
+    static_assert(offsetof(DocumentFragment, m_tree_versions) == offsetof(RustFFI::DocumentFragmentPrefix, tree_versions));
     static_assert(offsetof(DocumentFragment, m_document_fragment_core) == offsetof(RustFFI::DocumentFragmentPrefix, core));
 
     // NB: The fields libweb_rust reads start after all of the base class, where every C++ ABI places them, and not in
     //     its tail padding, where only the Itanium ABI could.
-    static_assert(offsetof(DocumentFragment, m_document_fragment_core) >= sizeof(ParentNode));
+    static_assert(offsetof(DocumentFragment, m_tree_versions) >= sizeof(ParentNode));
 }
 
 // NB: Leaves the core of the fragment as libweb_rust made it.

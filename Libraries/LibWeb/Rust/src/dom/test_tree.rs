@@ -26,8 +26,8 @@ use super::node_core::DocumentFragmentCore;
 use super::node_core::NodeCore;
 use super::node_core::NodePointer;
 use super::node_core::NodeType;
-use super::node_core::ParentNodeCore;
 use super::node_core::TextCore;
+use super::node_core::TreeVersions;
 use super::node_ref::NodeRef;
 use super::prefix::CharacterDataPrefix;
 use super::prefix::DocumentFragmentPrefix;
@@ -238,10 +238,7 @@ fn new_node<'a>(
     let mut core = NodeCore::for_test(node_type, pointer, document.unwrap_or(pointer));
     initialize(&mut core);
     let node = NodePrefix::for_test(class_id, core);
-    let parent_node = |node| ParentNodePrefix {
-        node,
-        core: ParentNodeCore::for_test(),
-    };
+    let parent_node = |node| ParentNodePrefix { node };
     let character_data = |node| CharacterDataPrefix {
         node,
         core: CharacterDataCore::for_test(""),
@@ -262,6 +259,7 @@ fn new_node<'a>(
             shadow_root: ManuallyDrop::new(ShadowRootPrefix {
                 document_fragment: DocumentFragmentPrefix {
                     parent_node: parent_node(node),
+                    tree_versions: TreeVersions::for_test(),
                     core: DocumentFragmentCore::null_for_test(),
                 },
                 core: ShadowRootCore::empty_for_test(),
@@ -270,6 +268,7 @@ fn new_node<'a>(
         NodeType::DOCUMENT_FRAGMENT_NODE => TestCell {
             document_fragment: ManuallyDrop::new(DocumentFragmentPrefix {
                 parent_node: parent_node(node),
+                tree_versions: TreeVersions::for_test(),
                 core: DocumentFragmentCore::null_for_test(),
             }),
         },

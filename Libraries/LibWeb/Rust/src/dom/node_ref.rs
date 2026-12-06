@@ -54,8 +54,8 @@ use super::node_core::NodeCore;
 use super::node_core::NodeMember;
 use super::node_core::NodePointer;
 use super::node_core::NodeType;
-use super::node_core::ParentNodeCore;
 use super::node_core::ProcessingInstructionCore;
+use super::node_core::TreeVersions;
 use super::node_objects::DocumentTypeObject;
 use super::node_objects::ProcessingInstructionObject;
 use super::prefix::AttrPrefix;
@@ -64,7 +64,6 @@ use super::prefix::DocumentPrefix;
 use super::prefix::ElementPrefix;
 use super::prefix::HTMLElementPrefix;
 use super::prefix::NodePrefix;
-use super::prefix::ParentNodePrefix;
 use super::prefix::ShadowRootPrefix;
 use super::prefix::TextPrefix;
 use super::prefix::prefix_of;
@@ -390,15 +389,19 @@ impl NodeRef {
     /// The version counters of the tree a document or a DocumentFragment heads, read for as long as the reference is
     /// borrowed, during which nothing may call into C++, or none for any other node, see tree_version.rs.
     #[inline(always)]
-    pub(super) fn tree_versions(&self) -> Option<&ParentNodeCore> {
-        if !matches!(
-            self.node_type(),
-            NodeType::DOCUMENT_NODE | NodeType::DOCUMENT_FRAGMENT_NODE
-        ) {
-            return None;
+    pub(super) fn tree_versions(&self) -> Option<&TreeVersions> {
+        match self.node_type() {
+            NodeType::DOCUMENT_NODE => {
+                // SAFETY: Every document starts with a DocumentPrefix, which Document.cpp asserts.
+                Some(&unsafe { prefix_of::<DocumentPrefix, _>(self.pinned_cell()) }.tree_versions)
+            }
+            NodeType::DOCUMENT_FRAGMENT_NODE => {
+                // SAFETY: Every DocumentFragment starts with a DocumentFragmentPrefix, which DocumentFragment.cpp
+                //         asserts.
+                Some(&unsafe { prefix_of::<DocumentFragmentPrefix, _>(self.pinned_cell()) }.tree_versions)
+            }
+            _ => None,
         }
-        // SAFETY: Every ParentNode starts with a ParentNodePrefix, which ParentNode.cpp asserts.
-        Some(&unsafe { prefix_of::<ParentNodePrefix, _>(self.pinned_cell()) }.core)
     }
 
     /// The core of the node's node document, read for as long as the reference is borrowed, during which nothing may

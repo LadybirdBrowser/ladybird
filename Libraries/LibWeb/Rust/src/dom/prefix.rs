@@ -66,8 +66,8 @@ use super::node_core::DocumentFragmentCore;
 use super::node_core::NodeCore;
 use super::node_core::NodePointer;
 use super::node_core::NodeType;
-use super::node_core::ParentNodeCore;
 use super::node_core::TextCore;
+use super::node_core::TreeVersions;
 use super::slots::ShadowRootCore;
 use crate::css::style::pipeline::Record;
 
@@ -216,12 +216,12 @@ pub struct NodePrefix {
     pub(super) rare_data: RareDataField,
 }
 
-/// The start of every DOM::ParentNode: an element, a document or a DocumentFragment.
+/// The start of every DOM::ParentNode: an element, a document or a DocumentFragment. DOM::ParentNode has no fields of
+/// its own.
 #[derive(Trace)]
 #[repr(C)]
 pub struct ParentNodePrefix {
     pub(super) node: NodePrefix,
-    pub(super) core: ParentNodeCore,
 }
 
 /// The start of every DOM::CharacterData node.
@@ -253,6 +253,8 @@ pub struct AttrPrefix {
 #[repr(C)]
 pub struct DocumentFragmentPrefix {
     pub(super) parent_node: ParentNodePrefix,
+    /// The version counters of the tree the fragment heads, see tree_version.rs.
+    pub(super) tree_versions: TreeVersions,
     pub(super) core: DocumentFragmentCore,
 }
 
@@ -269,6 +271,8 @@ pub struct ShadowRootPrefix {
 #[repr(C)]
 pub struct DocumentPrefix {
     pub(super) parent_node: ParentNodePrefix,
+    /// The version counters of the document's tree, see tree_version.rs.
+    pub(super) tree_versions: TreeVersions,
     pub(super) core: DocumentCore,
 }
 
@@ -370,10 +374,7 @@ impl ParentNodePrefix {
     /// The prefix of a new ParentNode that starts with `node`, as the constructor of DOM::ParentNode makes it.
     #[inline(always)]
     pub(super) fn new(node: NodePrefix) -> Self {
-        Self {
-            node,
-            core: ParentNodeCore::new(),
-        }
+        Self { node }
     }
 }
 
@@ -585,6 +586,7 @@ impl DocumentPrefix {
     pub(super) fn new(parent_node: ParentNodePrefix) -> Self {
         Self {
             parent_node,
+            tree_versions: TreeVersions::new(),
             core: DocumentCore::new(),
         }
     }
@@ -648,7 +650,11 @@ impl TextPrefix {
 #[cfg(test)]
 impl DocumentPrefix {
     pub(crate) fn for_test(parent_node: ParentNodePrefix, core: DocumentCore) -> Self {
-        Self { parent_node, core }
+        Self {
+            parent_node,
+            tree_versions: TreeVersions::for_test(),
+            core,
+        }
     }
 }
 
@@ -691,31 +697,39 @@ const _: () = assert!(
         && offset_of!(NodePrefix, node_directory_slot) == 84
         && offset_of!(NodePrefix, rare_data) == 88
 );
-const _: () = assert!(size_of::<ParentNodePrefix>() == 112 && offset_of!(ParentNodePrefix, core) == 96);
+const _: () = assert!(size_of::<ParentNodePrefix>() == 96);
 const _: () = assert!(size_of::<CharacterDataPrefix>() == 104 && offset_of!(CharacterDataPrefix, core) == 96);
 const _: () = assert!(size_of::<TextPrefix>() == 120 && offset_of!(TextPrefix, core) == 104);
 const _: () = assert!(size_of::<AttrPrefix>() == 120 && offset_of!(AttrPrefix, core) == 96);
-const _: () = assert!(size_of::<DocumentFragmentPrefix>() == 120 && offset_of!(DocumentFragmentPrefix, core) == 112);
+const _: () = assert!(
+    size_of::<DocumentFragmentPrefix>() == 120
+        && offset_of!(DocumentFragmentPrefix, tree_versions) == 96
+        && offset_of!(DocumentFragmentPrefix, core) == 112
+);
 const _: () = assert!(size_of::<ShadowRootPrefix>() == 168 && offset_of!(ShadowRootPrefix, core) == 120);
-const _: () = assert!(size_of::<DocumentPrefix>() == 240 && offset_of!(DocumentPrefix, core) == 112);
 const _: () = assert!(
-    size_of::<ElementPrefix>() == 232
-        && offset_of!(ElementPrefix, animations) == 112
-        && offset_of!(ElementPrefix, core) == 120
-        && offset_of!(ElementPrefix, inline_declarations) == 184
-        && offset_of!(ElementPrefix, installed_style) == 192
-        && offset_of!(ElementPrefix, animation_style_generation) == 200
-        && offset_of!(ElementPrefix, animation_subtree_style_generation) == 208
-        && offset_of!(ElementPrefix, style_flags) == 216
-        && offset_of!(ElementPrefix, custom_element_state) == 218
-        && offset_of!(ElementPrefix, inline_style) == 220
-        && offset_of!(ElementPrefix, lang_value) == 224
+    size_of::<DocumentPrefix>() == 240
+        && offset_of!(DocumentPrefix, tree_versions) == 96
+        && offset_of!(DocumentPrefix, core) == 112
 );
 const _: () = assert!(
-    size_of::<HTMLElementPrefix>() == 240
-        && offset_of!(HTMLElementPrefix, content_editable_state) == 232
-        && offset_of!(HTMLElementPrefix, click_in_progress) == 233
-        && offset_of!(HTMLElementPrefix, popover_visibility_state) == 234
-        && offset_of!(HTMLElementPrefix, popover_showing_or_hiding) == 235
+    size_of::<ElementPrefix>() == 216
+        && offset_of!(ElementPrefix, animations) == 96
+        && offset_of!(ElementPrefix, core) == 104
+        && offset_of!(ElementPrefix, inline_declarations) == 168
+        && offset_of!(ElementPrefix, installed_style) == 176
+        && offset_of!(ElementPrefix, animation_style_generation) == 184
+        && offset_of!(ElementPrefix, animation_subtree_style_generation) == 192
+        && offset_of!(ElementPrefix, style_flags) == 200
+        && offset_of!(ElementPrefix, custom_element_state) == 202
+        && offset_of!(ElementPrefix, inline_style) == 204
+        && offset_of!(ElementPrefix, lang_value) == 208
 );
-const _: () = assert!(size_of::<MathMLElementPrefix>() == 232);
+const _: () = assert!(
+    size_of::<HTMLElementPrefix>() == 224
+        && offset_of!(HTMLElementPrefix, content_editable_state) == 216
+        && offset_of!(HTMLElementPrefix, click_in_progress) == 217
+        && offset_of!(HTMLElementPrefix, popover_visibility_state) == 218
+        && offset_of!(HTMLElementPrefix, popover_showing_or_hiding) == 219
+);
+const _: () = assert!(size_of::<MathMLElementPrefix>() == 216);
