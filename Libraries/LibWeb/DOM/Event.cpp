@@ -265,12 +265,11 @@ namespace Web::DOM {
 extern "C" {
 
 // Called by the Rust bindings of Event, see Bindings/Rust/src/dom/event.rs, which lend the type.
-WEB_API Event* web_dom_event_create_for_constructor(JS::Realm*, FlatPtr type, bool bubbles, bool cancelable, bool composed);
+WEB_API Event* web_dom_event_create_for_constructor(FlatPtr type, bool bubbles, bool cancelable, bool composed, HighResolutionTime::DOMHighResTimeStamp time_stamp);
 
-Event* web_dom_event_create_for_constructor(JS::Realm* realm, FlatPtr type, bool bubbles, bool cancelable, bool composed)
+Event* web_dom_event_create_for_constructor(FlatPtr type, bool bubbles, bool cancelable, bool composed, HighResolutionTime::DOMHighResTimeStamp time_stamp)
 {
     auto type_string = Utf16String::from_raw(type);
-    auto time_stamp = HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(realm->global_object()));
     auto event = Event::create_for_constructor(Utf16FlyString::from_utf16(type_string.utf16_view()), EventInit { bubbles, cancelable, composed }, time_stamp);
     // https://dom.spec.whatwg.org/#dom-event-istrusted
     // When an event is created the attribute must be initialized to false.
