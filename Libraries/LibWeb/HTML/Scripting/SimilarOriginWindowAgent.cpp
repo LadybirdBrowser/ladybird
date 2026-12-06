@@ -22,15 +22,10 @@ NonnullOwnPtr<SimilarOriginWindowAgent> SimilarOriginWindowAgent::create(GC::Hea
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#relevant-agent
-SimilarOriginWindowAgent& relevant_similar_origin_window_agent(JS::Object const& object)
+SimilarOriginWindowAgent& relevant_similar_origin_window_agent(DOM::Node const& node)
 {
     // The relevant agent for a platform object platformObject is platformObject's relevant Realm's agent.
     // Spec Note: This pointer is not yet defined in the JavaScript specification; see tc39/ecma262#1357.
-    return as<SimilarOriginWindowAgent>(*relevant_realm(object).vm().agent());
-}
-
-SimilarOriginWindowAgent& relevant_similar_origin_window_agent(DOM::Node const& node)
-{
     return as<SimilarOriginWindowAgent>(*relevant_realm(node).vm().agent());
 }
 

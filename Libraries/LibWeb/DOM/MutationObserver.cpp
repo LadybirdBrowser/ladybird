@@ -24,12 +24,13 @@ u64 web_mutation_observer_creation_index(MutationObserver*);
 void web_mutation_observer_notify(MutationObserver*);
 
 // Called by Bindings/Rust/src/dom/mutation_observer.rs.
-u64 web_mutation_observer_take_creation_index(JS::Object* global_object);
+u64 web_mutation_observer_take_creation_index();
 }
 
-u64 web_mutation_observer_take_creation_index(JS::Object* global_object)
+u64 web_mutation_observer_take_creation_index()
 {
-    auto& relevant_agent = HTML::relevant_similar_origin_window_agent(*global_object);
+    // NB: MutationObserver is exposed only in windows, whose relevant agent is the agent of the main thread.
+    auto& relevant_agent = Bindings::main_thread_similar_origin_window_agent();
     return relevant_agent.mutation_observer_counter++;
 }
 
