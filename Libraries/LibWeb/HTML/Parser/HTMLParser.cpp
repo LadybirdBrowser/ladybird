@@ -1660,27 +1660,25 @@ public:
         auto& whitespace_strings = newline_then_spaces_strings();
         RecentLongStrings recent_long_strings;
 
-        // OPTIMIZATION: Markup repeats a few tag names, so the element interface for each one is found once.
-        struct KnownTag {
-            decltype(RustFfiHtmlFragmentOperation::tag_name) raw_name;
+        // OPTIMIZATION: Markup repeats a few tag names, so the element interface for each one is found once. The scanner
+        //               numbers the tag names of the fragment, and an element is made from the interface with the
+        //               number of its tag name.
+        ReadonlySpan<size_t> tag_names { m_scan.tag_names, m_scan.tag_name_count };
+        Vector<Optional<DOM::HTMLElementInterface>, 8> tag_interfaces;
+        tag_interfaces.ensure_capacity(tag_names.size());
+        for (auto raw_name : tag_names) {
+            auto local_name = Utf16FlyString::from_raw(raw_name);
+            // NB: The scanner takes no custom element names, which all hold a hyphen. One that it took regardless would
+            //     get its definition looked up.
             Optional<DOM::HTMLElementInterface> interface;
-        };
-        Vector<KnownTag, 8> known_tags;
-        auto create_element = [&](decltype(RustFfiHtmlFragmentOperation::tag_name) raw_name) -> GC::Ref<DOM::Element> {
-            auto index = known_tags.find_first_index_if([&](auto const& known_tag) { return known_tag.raw_name == raw_name; });
-            if (!index.has_value()) {
-                auto local_name = Utf16FlyString::from_raw(raw_name);
-                // NB: The scanner takes no custom element names, which all hold a hyphen. One that it took regardless
-                //     would get its definition looked up.
-                Optional<DOM::HTMLElementInterface> interface;
-                if (!local_name.view().contains('-'))
-                    interface = DOM::html_element_interface_for(local_name);
-                index = known_tags.size();
-                known_tags.append({ raw_name, move(interface) });
-            }
-            auto const& interface = known_tags[*index].interface;
+            if (!local_name.view().contains('-'))
+                interface = DOM::html_element_interface_for(local_name);
+            tag_interfaces.unchecked_append(move(interface));
+        }
+        auto create_element = [&](u8 tag_slot) -> GC::Ref<DOM::Element> {
+            auto const& interface = tag_interfaces[tag_slot];
             if (!interface.has_value())
-                return MUST(DOM::create_element(document, Utf16FlyString::from_raw(raw_name), Namespace::HTML, {}, {}, false, registry));
+                return MUST(DOM::create_element(document, Utf16FlyString::from_raw(tag_names[tag_slot]), Namespace::HTML, {}, {}, false, registry));
             return DOM::create_uncustomized_html_element(document, *interface, registry);
         };
         // OPTIMIZATION: Markup repeats a few attribute names too, so the qualified name of each one is found once.
@@ -1716,7 +1714,7 @@ public:
             switch (operation.kind) {
             case RustFfiHtmlFragmentOperationKind::OpenElement:
             case RustFfiHtmlFragmentOperationKind::AppendVoidElement: {
-                auto element = create_element(operation.tag_name);
+                auto element = create_element(operation.tag_slot);
                 if (operation.length > 0) {
                     // OPTIMIZATION: An input element leaves the steps for its checked and value attributes to the reset
                     //               algorithm, which runs below. The scanner only takes the Text and Checkbox states.
