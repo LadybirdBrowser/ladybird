@@ -1778,11 +1778,11 @@ ErrorOr<GC::Ptr<PendingDocument>> LocalNavigable::prepare_navigation_population(
 {
     if (!population.document.has_value())
         return GC::Ptr<PendingDocument> {};
-    auto& realm = active_window()->principal_realm();
-    TemporaryExecutionContext execution_context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
+    auto& settings_object = active_window()->relevant_settings_object();
+    TemporaryExecutionContext execution_context { settings_object, TemporaryExecutionContext::CallbacksEnabled::Yes };
 
     auto& document = *population.document;
-    auto params = TRY(create_navigation_params_from_document(realm, *this, population.navigation_timing_type, document));
+    auto params = TRY(create_navigation_params_from_document(settings_object, *this, population.navigation_timing_type, document));
     return document.content.visit(
         [&](NavigationResponseLoadsADocument& document_type) -> ErrorOr<GC::Ptr<PendingDocument>> {
             auto type = MimeSniff::MimeType::parse(document_type.type);
@@ -1795,7 +1795,7 @@ ErrorOr<GC::Ptr<PendingDocument>> LocalNavigable::prepare_navigation_population(
             }));
         },
         [&](NavigationPDFViewer& viewer) -> ErrorOr<GC::Ptr<PendingDocument>> {
-            auto pdf_response = TRY(create_pdf_navigation_response_from_descriptor(realm, *this, move(viewer.response), move(viewer.fetch_timing_info)));
+            auto pdf_response = TRY(create_pdf_navigation_response_from_descriptor(settings_object, *this, move(viewer.response), move(viewer.fetch_timing_info)));
             return load_pdf_viewer(*params, *pdf_response);
         });
 }
@@ -2399,7 +2399,6 @@ void LocalNavigable::navigate_to_a_fragment(URL::URL const& url, HistoryHandling
 GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const& url, URL::Origin const& new_document_origin, Utf16String navigation_id)
 {
     VERIFY(active_window());
-    auto& realm = active_window()->principal_realm();
 
     // 1. Let encodedScriptSource be the result of running the URL serializer on url with exclude scheme set to true.
     // NB: LibURL has no exclude scheme option, so this removes the leading "javascript:" from the serialization.
@@ -2519,7 +2518,7 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
         navigation_id,
         this,
         move(initialization),
-        Fetch::Infrastructure::ResponseView::create(realm, response),
+        Fetch::Infrastructure::ResponseView::create(active_window()->relevant_settings_object(), response),
         policy_container,
         target_snapshot_params.iframe_element_referrer_policy,
         Bindings::NavigationTimingType::Navigate,
