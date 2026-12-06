@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/css/font-face-feature-settings-repeated-tag-ref.html" />
+<style>
+    @font-face {
+        font-family: LastValueOff;
+        src: url('../../data/fonts/FontWithFancyFeatures.otf');
+        font-feature-settings: "ss01" 1, "ss01" 0;
+    }
+    @font-face {
+        font-family: LastValueOn;
+        src: url('../../data/fonts/FontWithFancyFeatures.otf');
+        font-feature-settings: "ss01" 0, "ss01" 1;
+    }
+    p {
+        font-size: 20px;
+    }
+</style>
+<p style="font-family: LastValueOff">Xnophijklmqrstuvwxyz</p>
+<p style="font-family: LastValueOn">Xnophijklmqrstuvwxyz</p>
