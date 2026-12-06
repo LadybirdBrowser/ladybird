@@ -397,16 +397,16 @@ void WorkerHost::connect_shared_worker_impl(Web::HTML::TransferDataEncoder messa
     //         frozen array containing only insidePort, and the source attribute initialized to
     //         insidePort.
     Web::HTML::queue_global_task(Web::HTML::Task::Source::DOMManipulation, Web::HTML::relevant_global_object(*m_worker_global_scope), GC::create_function(GC::Heap::the(), GC::captures(GC::Root { *m_worker_global_scope }, inside_port), [](auto& worker_global_scope, auto& inside_port) {
-        auto& realm = worker_global_scope->realm();
-        auto& vm = realm.vm();
-        Web::HTML::TemporaryExecutionContext const context(realm);
+        auto& settings_object = Web::HTML::relevant_settings_object(*worker_global_scope);
+        auto& vm = settings_object.realm().vm();
+        Web::HTML::TemporaryExecutionContext const context(settings_object);
 
         Web::HTML::MessageEventInit event_init {};
         event_init.data = GC::Ref { vm.empty_string() };
         event_init.ports.append(inside_port);
         event_init.source = inside_port;
 
-        auto message_event = Web::HTML::create_message_event(Web::HighResolutionTime::current_high_resolution_time(Web::HTML::relevant_settings_object(*worker_global_scope)), Web::HTML::EventNames::connect, event_init);
+        auto message_event = Web::HTML::create_message_event(Web::HighResolutionTime::current_high_resolution_time(settings_object), Web::HTML::EventNames::connect, event_init);
         worker_global_scope->dispatch_event(message_event);
     }));
 

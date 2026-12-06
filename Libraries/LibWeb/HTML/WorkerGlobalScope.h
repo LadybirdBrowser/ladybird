@@ -71,8 +71,6 @@ public:
 
     virtual ~WorkerGlobalScope() override;
 
-    JS::Realm& realm() const;
-
     // ^WindowOrWorkerGlobalScopeMixin
     virtual DOM::EventTarget& this_impl() override { return *this; }
     virtual DOM::EventTarget const& this_impl() const override { return *this; }

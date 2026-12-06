@@ -40,8 +40,6 @@ public:
     virtual DOM::EventTarget& this_impl() override { return *this; }
     virtual DOM::EventTarget const& this_impl() const override { return *this; }
 
-    JS::Realm& realm() const;
-
     EnvironmentSettingsObject& settings_object() const;
     void set_settings_object(Badge<WorkletEnvironmentSettingsObject>, GC::Ref<EnvironmentSettingsObject>);
 

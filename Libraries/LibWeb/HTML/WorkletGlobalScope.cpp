@@ -27,11 +27,6 @@ WorkletGlobalScope::WorkletGlobalScope()
 
 WorkletGlobalScope::~WorkletGlobalScope() = default;
 
-JS::Realm& WorkletGlobalScope::realm() const
-{
-    return Bindings::main_world_realm(*this);
-}
-
 EnvironmentSettingsObject& WorkletGlobalScope::settings_object() const
 {
     VERIFY(m_settings_object);

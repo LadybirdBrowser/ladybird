@@ -64,11 +64,6 @@ WorkerGlobalScope::WorkerGlobalScope(GC::Ref<Web::Page> page)
 
 WorkerGlobalScope::~WorkerGlobalScope() = default;
 
-JS::Realm& WorkerGlobalScope::realm() const
-{
-    return Bindings::main_world_realm(*this);
-}
-
 void WorkerGlobalScope::initialize_web_interfaces_impl()
 {
     m_navigator = WorkerNavigator::create(*this);
