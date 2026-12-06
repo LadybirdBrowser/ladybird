@@ -165,9 +165,9 @@ void keep_animation_alive_in(void* root_vector, RustFFI::AnimationCell const*);
 // Runs `run` with `run_context` in an execution context of the relevant realm of `animation`.
 void in_execution_context_of_animation(void*, RustFFI::AnimationCell const* animation, void (*run)(void*), void* run_context);
 
-// The relevant global object of an animation: that of its object, or, for an animation that has none, that of the
+// The relevant settings object of an animation: that of its object, or, for an animation that has none, that of the
 // node document of the element that owns it or whose animation element it is.
-JS::Object& relevant_global_object_of(AnimationRef const&);
+HTML::EnvironmentSettingsObject& relevant_settings_object_of(AnimationRef const&);
 
 // Performs what a procedure of an animation asked the host to do, which the host hands to the procedures to run. Only
 // settling the promises of the animation and queueing its playback events need its object, and an animation that has

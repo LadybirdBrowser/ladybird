@@ -32,6 +32,7 @@ use super::animation_playback_event::{
 use super::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record};
 use super::document_timeline::document_of_realm;
 use crate::bindings::conversions::ToJs;
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent, current_high_resolution_time};
 use crate::bindings::interface::{
     Inherits, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context,
@@ -1044,16 +1045,18 @@ pub(crate) fn parse_timeline_range_edge(
     }
 }
 
-/// The realm of the object of the animation, or null where it has none.
+/// The settings object of the realm of the object of the animation, or null where it has none.
 ///
 /// # Safety
 ///
 /// `animation` must be an animation the host holds a reference to.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_animation_object_realm(animation: *const c_void) -> *mut c_void {
+pub unsafe extern "C" fn web_animation_object_settings_object(animation: *const c_void) -> *mut c_void {
     // SAFETY: Guaranteed by the caller.
     let animation = unsafe { AnimationRecordRef::retained_from_host(animation) };
-    existing_animation_object(&animation).map_or(core::ptr::null_mut(), |object| object.realm.as_ptr().cast())
+    existing_animation_object(&animation).map_or(core::ptr::null_mut(), |object| {
+        settings_object_of_realm(Vm::of_this_thread(), object.realm).as_ptr()
+    })
 }
 
 /// The bytes of the object of the animation and of the object of its associated effect, or zero where the animation has

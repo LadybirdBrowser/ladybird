@@ -35,12 +35,6 @@ CHECKED_SUFFIXES = {
 # This is intentionally exact. If a component goes down, tighten the baseline in
 # the same change. If it goes up, justify the architecture change here.
 ALLOWED_REALM_MENTIONS = {
-    "Animations": (
-        1,
-        2,
-        "host callbacks of the Rust animation code take the realm it selects to find an animation's relevant global "
-        "object",
-    ),
     "CSS": (
         6,
         8,
