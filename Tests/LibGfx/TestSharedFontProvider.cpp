@@ -234,7 +234,7 @@ TEST_CASE(caches_code_point_fallback_matches_and_misses)
 {
     size_t match_count = 0;
     Gfx::SharedFontProviderCallbacks callbacks;
-    callbacks.match_font_for_code_point = [&](u32 code_point, u16, u16, u8, bool) {
+    callbacks.match_font_for_code_point = [&](u32 code_point, String const&, u16, u16, u8, bool) {
         ++match_count;
         if (code_point == 'A')
             return open_test_font(94);
@@ -242,16 +242,16 @@ TEST_CASE(caches_code_point_fallback_matches_and_misses)
     };
 
     auto provider = MUST(Gfx::SharedFontProvider::create_empty(9, move(callbacks)));
-    EXPECT(provider->get_font_for_code_point('A', 12, 400, Gfx::FontWidth::Normal, 0, false));
-    EXPECT(provider->get_font_for_code_point('A', 16, 400, Gfx::FontWidth::Normal, 0, false));
+    EXPECT(provider->get_font_for_code_point('A', {}, 12, 400, Gfx::FontWidth::Normal, 0, false));
+    EXPECT(provider->get_font_for_code_point('A', {}, 16, 400, Gfx::FontWidth::Normal, 0, false));
     EXPECT_EQ(match_count, 1u);
 
-    EXPECT(!provider->get_font_for_code_point('B', 12, 400, Gfx::FontWidth::Normal, 0, false));
-    EXPECT(!provider->get_font_for_code_point('B', 16, 400, Gfx::FontWidth::Normal, 0, false));
+    EXPECT(!provider->get_font_for_code_point('B', {}, 12, 400, Gfx::FontWidth::Normal, 0, false));
+    EXPECT(!provider->get_font_for_code_point('B', {}, 16, 400, Gfx::FontWidth::Normal, 0, false));
     EXPECT_EQ(match_count, 2u);
 
-    EXPECT(provider->get_font_for_code_point('A', 12, 700, Gfx::FontWidth::Normal, 0, false));
-    EXPECT(provider->get_font_for_code_point('A', 12, 400, Gfx::FontWidth::Normal, 0, true));
+    EXPECT(provider->get_font_for_code_point('A', {}, 12, 700, Gfx::FontWidth::Normal, 0, false));
+    EXPECT(provider->get_font_for_code_point('A', {}, 12, 400, Gfx::FontWidth::Normal, 0, true));
     EXPECT_EQ(match_count, 4u);
 }
 
@@ -261,13 +261,13 @@ TEST_CASE(opens_platform_fonts_by_name_in_process)
     // A platform font is opened by its PostScript name in the client, and every Mac has Helvetica.
     size_t match_count = 0;
     Gfx::SharedFontProviderCallbacks callbacks;
-    callbacks.match_font_for_code_point = [&](u32, u16, u16, u8, bool) {
+    callbacks.match_font_for_code_point = [&](u32, String const&, u16, u16, u8, bool) {
         ++match_count;
         return platform_test_font(96, "Helvetica"_string);
     };
 
     auto provider = MUST(Gfx::SharedFontProvider::create_empty(9, move(callbacks)));
-    auto font = provider->get_font_for_code_point('A', 12, 400, Gfx::FontWidth::Normal, 0, false);
+    auto font = provider->get_font_for_code_point('A', {}, 12, 400, Gfx::FontWidth::Normal, 0, false);
     EXPECT(font);
     EXPECT_EQ(font->typeface().postscript_name(), "Helvetica"_string);
     auto identifier = font->typeface().system_font_identifier();
@@ -284,14 +284,14 @@ TEST_CASE(negatively_caches_platform_fonts_that_do_not_open)
 {
     size_t match_count = 0;
     Gfx::SharedFontProviderCallbacks callbacks;
-    callbacks.match_font_for_code_point = [&](u32, u16, u16, u8, bool) {
+    callbacks.match_font_for_code_point = [&](u32, String const&, u16, u16, u8, bool) {
         ++match_count;
         return platform_test_font(97, "Ladybird-NoSuchFont"_string);
     };
 
     auto provider = MUST(Gfx::SharedFontProvider::create_empty(9, move(callbacks)));
-    EXPECT(!provider->get_font_for_code_point('A', 12, 400, Gfx::FontWidth::Normal, 0, false));
-    EXPECT(!provider->get_font_for_code_point('A', 16, 400, Gfx::FontWidth::Normal, 0, false));
+    EXPECT(!provider->get_font_for_code_point('A', {}, 12, 400, Gfx::FontWidth::Normal, 0, false));
+    EXPECT(!provider->get_font_for_code_point('A', {}, 16, 400, Gfx::FontWidth::Normal, 0, false));
     EXPECT_EQ(match_count, 1u);
 }
 

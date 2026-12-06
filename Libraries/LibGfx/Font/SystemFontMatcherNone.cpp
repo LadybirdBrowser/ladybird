@@ -14,9 +14,14 @@ Optional<SystemFontMatch> match_family_style(StringView, u16, u16, u8)
     return {};
 }
 
-Optional<SystemFontMatch> match_code_point(u32, u16, u16, u8, bool)
+Optional<SystemFontMatch> match_code_point(u32, StringView, u16, u16, u8, bool)
 {
     return {};
+}
+
+bool code_point_match_depends_on_base_family()
+{
+    return false;
 }
 
 Optional<Utf16FlyString> resolve_family(StringView, u16, u8)

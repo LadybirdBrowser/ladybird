@@ -253,7 +253,12 @@ Optional<SystemFontMatch> match_family_style(StringView family, u16 weight, u16 
     return loadable_match(file);
 }
 
-Optional<SystemFontMatch> match_code_point(u32 code_point, u16 weight, u16 width, u8 slope, bool prefer_color_emoji)
+bool code_point_match_depends_on_base_family()
+{
+    return false;
+}
+
+Optional<SystemFontMatch> match_code_point(u32 code_point, StringView, u16 weight, u16 width, u8 slope, bool prefer_color_emoji)
 {
     auto covers_code_point = [code_point](FcPattern* font) {
         FcCharSet* char_set = nullptr;

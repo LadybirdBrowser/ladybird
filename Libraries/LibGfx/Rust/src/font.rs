@@ -570,6 +570,7 @@ unsafe extern "C" {
     fn ladybird_gfx_pending_face_font_release(font: *mut c_void);
     fn ladybird_gfx_system_fallback_font(
         code_point: u32,
+        base_font: *const c_void,
         weight: u16,
         width: u16,
         slope: u8,
@@ -1330,12 +1331,19 @@ impl FrozenFontList {
             .clone()
     }
 
-    fn system_fallback_font(&self, code_point: u32, presentation: EmojiPresentation) -> Option<FontHandle> {
+    fn system_fallback_font(&self, code_point: u32, presentation: EmojiPresentation, live: bool) -> Option<FontHandle> {
         let style = self.system_fallback.as_ref()?;
-        // SAFETY: The service answers with a font it transfers one reference to, or with null.
+        let base_font = if live {
+            self.live_first_available_font()
+        } else {
+            self.first_available_font()
+        };
+        // SAFETY: The first available font stays live for the call. The service answers with a font it transfers one
+        // reference to, or with null.
         let raw = unsafe {
             ladybird_gfx_system_fallback_font(
                 code_point,
+                base_font.as_raw(),
                 style.weight,
                 style.width,
                 style.slope,
@@ -1610,7 +1618,7 @@ impl FrozenFontList {
             return finish(Cow::Borrowed(font));
         }
 
-        if let Some(fallback) = self.system_fallback_font(code_point, presentation)
+        if let Some(fallback) = self.system_fallback_font(code_point, presentation, live)
             && (presentation_matches(&fallback) || (author_glyph_match.is_none() && fallback_glyph_match.is_none()))
         {
             return finish(Cow::Owned(fallback));

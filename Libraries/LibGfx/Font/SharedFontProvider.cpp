@@ -176,20 +176,20 @@ RefPtr<Typeface> SharedFontProvider::get_typeface_by_id(u64 generation, u64 face
     return load_brokered_font(m_callbacks.open_font(generation, face_id));
 }
 
-RefPtr<Gfx::Font> SharedFontProvider::get_font_for_code_point(u32 code_point, float point_size, u16 weight, u16 width, u8 slope, bool prefer_color_emoji)
+RefPtr<Gfx::Font> SharedFontProvider::get_font_for_code_point(u32 code_point, StringView base_family, float point_size, u16 weight, u16 width, u8 slope, bool prefer_color_emoji)
 {
     MutexLocker locker(m_mutex);
     if (!m_callbacks.match_font_for_code_point)
         return nullptr;
 
-    CodePointCacheKey key { code_point, weight, width, slope, prefer_color_emoji };
+    CodePointCacheKey key { code_point, MUST(String::from_utf8(base_family)), weight, width, slope, prefer_color_emoji };
     if (auto cached_typeface = m_code_point_cache.get(key); cached_typeface.has_value()) {
         if (!cached_typeface.value())
             return nullptr;
         return cached_typeface.value()->font(point_size, {});
     }
 
-    auto typeface = load_brokered_font(m_callbacks.match_font_for_code_point(code_point, weight, width, slope, prefer_color_emoji));
+    auto typeface = load_brokered_font(m_callbacks.match_font_for_code_point(code_point, key.base_family, weight, width, slope, prefer_color_emoji));
     m_code_point_cache.set(key, typeface);
     if (!typeface)
         return nullptr;
