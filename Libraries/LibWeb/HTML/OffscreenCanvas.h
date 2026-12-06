@@ -75,6 +75,7 @@ public:
     virtual void did_change_canvas_content() override;
 
     WebIDL::ExceptionOr<GC::Ref<ImageBitmap>> transfer_to_image_bitmap();
+    void convert_to_blob(Optional<Bindings::ImageEncodeOptions> const&, GC::Ref<WebIDL::Promise>);
 
     void set_placeholder_link(Compositor::PlaceholderCanvasLink);
     void commit_to_placeholder();
