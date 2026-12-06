@@ -254,8 +254,7 @@ static WebIDL::ExceptionOr<void> load_xml_document(GC::Ref<DOM::Document> docume
         dbgln("FIXME: Load html page with an error if read of body failed.");
     });
 
-    auto& realm = document->relevant_settings_object().realm();
-    navigation_params.response->body()->fully_read(realm, process_body, process_body_error, GC::Ref { document->relevant_settings_object() });
+    navigation_params.response->body()->fully_read(document->relevant_settings_object(), process_body, process_body_error, GC::Ref { document->relevant_settings_object() });
 
     return {};
 }
@@ -349,8 +348,7 @@ static WebIDL::ExceptionOr<void> load_text_document(GC::Ref<DOM::Document> docum
         dbgln("FIXME: Load html page with an error if read of body failed.");
     });
 
-    auto& realm = document->relevant_settings_object().realm();
-    navigation_params.response->body()->fully_read(realm, process_body, process_body_error, GC::Ref { document->relevant_settings_object() });
+    navigation_params.response->body()->fully_read(document->relevant_settings_object(), process_body, process_body_error, GC::Ref { document->relevant_settings_object() });
 
     // 6. Return document.
     return {};
@@ -443,7 +441,7 @@ static WebIDL::ExceptionOr<void> load_media_document(GC::Ref<DOM::Document> docu
         image_element->set_resource_from_navigation_response(HTML::SharedResourceRequest::create_from_image_response_body(document, document->url(), *navigation_params.response->body(), false, stop_parsing));
     } else {
         navigation_params.response->body()->fully_read(
-            realm,
+            document->relevant_settings_object(),
             GC::create_function(GC::Heap::the(), GC::captures(stop_parsing), [](auto& stop_parsing, ByteBuffer) { stop_parsing->function()(); }),
             GC::create_function(GC::Heap::the(), [](Streams::StreamError) { }),
             GC::Ref { document->relevant_settings_object() });

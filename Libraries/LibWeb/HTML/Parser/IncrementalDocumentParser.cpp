@@ -155,7 +155,7 @@ void IncrementalDocumentParser::start_incremental_read()
 {
     auto parser = GC::Ref { *this };
     m_body->incrementally_read(
-        m_document->relevant_settings_object().realm(),
+        m_document->relevant_settings_object(),
         GC::create_function(GC::Heap::the(), GC::captures(parser), [](auto& parser, ByteBuffer bytes) {
             parser->process_body_chunk(move(bytes));
         }),

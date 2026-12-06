@@ -32,7 +32,9 @@ use super::xml_http_request_event_target::XMLHttpRequestEventTarget;
 use super::xml_http_request_upload::XMLHttpRequestUpload;
 use crate::bindings::conversions::{BufferSource, ByteString, CppInterface, UsvString};
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::environment_settings_object::{current_settings_object, relevant_settings_object};
+use crate::bindings::environment_settings_object::{
+    current_settings_object, relevant_settings_object, settings_object_of_realm,
+};
 use crate::bindings::event_target::{CppEvent, CppEventTarget, EventListenerListChanged, GetTheParent};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{
@@ -86,7 +88,7 @@ unsafe extern "C" {
         request_body_length: u64,
     ) -> *mut c_void;
     fn web_xhr_incrementally_read_body(
-        realm: *mut c_void,
+        settings_object: *mut c_void,
         response: *mut c_void,
         xhr: *mut c_void,
         request: *mut c_void,
@@ -1691,10 +1693,11 @@ impl XMLHttpRequest {
         // NB: See process_body_error().
 
         // 13. Incrementally read this’s response’s body, given processBodyChunk, processEndOfBody, processBodyError, and this’s relevant global object.
-        // SAFETY: The realm, the response and this are live, and the request is that of the algorithm that runs.
+        // SAFETY: The settings object, the response and this are live, and the request is that of the algorithm that
+        //         runs.
         unsafe {
             web_xhr_incrementally_read_body(
-                this.realm.as_ptr().cast(),
+                settings_object_of_realm(vm, this.realm).as_ptr(),
                 response.as_ptr(),
                 cell_into_abi(this),
                 request,
