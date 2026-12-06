@@ -228,8 +228,9 @@ impl ListBeingPlaced<'_> {
 
     /// Where content of a run can show, in the raster coordinates of a space, or none where it draws nothing: where the
     /// run reaches within its inline clips in spaces of their own, and where the backdrop filters around it read, or
-    /// for a run of a space whose anchor the compositor animates, wherever the animation takes the space's content.
-    /// Where that is not known, it is the whole viewport.
+    /// for a run of a space whose anchor the compositor animates, wherever the animation takes the space's content,
+    /// which holds what the effects around the run that only blend draw. Where that is not known, it is the whole
+    /// viewport.
     fn where_content_of_run_can_show(
         &self,
         placed: &PlacedBeforeEffects,
@@ -247,8 +248,18 @@ impl ListBeingPlaced<'_> {
         for effect in self.tree.effect_chain_from(self.list.run(run_index).context.effect) {
             match placed.backdrop_reads.reach_of(effect) {
                 Reach::Nothing => {}
-                Reach::Within(read_reach) if !space_is_animated && self.space_of_effect(runs, effect) == space => {
-                    reach = reach.united(read_reach);
+                Reach::Within(read_reach) if self.space_of_effect(runs, effect) == space => {
+                    let reads_only_pixels_it_draws = matches!(
+                        self.facts_of(effect).backdrop_reader,
+                        Some(BackdropReader {
+                            effect_with_backdrop_filter: None
+                        })
+                    );
+                    if !space_is_animated {
+                        reach = reach.united(read_reach);
+                    } else if !reads_only_pixels_it_draws {
+                        return anywhere_in_viewport;
+                    }
                 }
                 _ => return anywhere_in_viewport,
             }

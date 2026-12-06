@@ -164,9 +164,8 @@ fn effect_reads_what_is_below_it(data: &EffectNodeData) -> bool {
 }
 
 /// The spatial nodes whose transform the compositor animates that get raster spaces of their own, as the tree alone
-/// decides: the outermost of them, whose animations stay in the plane, under 2D affine
-/// transforms, holding no effect that reads what is below it and no part of a 3D sorting context, in tree order up
-/// to as many as get one.
+/// decides: the outermost of them, whose animations stay in the plane, under 2D affine transforms, holding no effect
+/// that reads the root group and no part of a 3D sorting context, in tree order up to as many as get one.
 pub fn animated_transform_anchors(tree: &VisualContextTree) -> Vec<SpatialNodeIndex> {
     let mut is_animated_by_spatial_index = vec![false; tree.spatial_nodes.len()];
     let mut stays_in_plane_by_spatial_index = vec![true; tree.spatial_nodes.len()];
@@ -228,7 +227,7 @@ pub fn animated_transform_anchors(tree: &VisualContextTree) -> Vec<SpatialNodeIn
         let subtrees = subtrees_that_keep_nodes_from_anchoring_spaces
             .get_or_insert_with(|| SubtreesThatKeepNodesFromAnchoringSpaces::of(tree));
         if subtrees.touch_sorting_context_by_spatial_index[index]
-            || subtrees.hold_effect_reading_below_it_by_spatial_index[index]
+            || subtrees.hold_effect_reading_root_group_by_spatial_index[index]
         {
             continue;
         }
@@ -238,10 +237,11 @@ pub fn animated_transform_anchors(tree: &VisualContextTree) -> Vec<SpatialNodeIn
 }
 
 // Per spatial node, whether its subtree holds part of a 3D sorting context, and whether it holds an effect that reads
-// what is below it.
+// the root group, which rasters of a space of its own would not hold. An effect that reads a group isolated inside the
+// subtree reads only what moves with it.
 struct SubtreesThatKeepNodesFromAnchoringSpaces {
     touch_sorting_context_by_spatial_index: Vec<bool>,
-    hold_effect_reading_below_it_by_spatial_index: Vec<bool>,
+    hold_effect_reading_root_group_by_spatial_index: Vec<bool>,
 }
 
 impl SubtreesThatKeepNodesFromAnchoringSpaces {
@@ -251,11 +251,13 @@ impl SubtreesThatKeepNodesFromAnchoringSpaces {
             .iter()
             .map(Option::is_some)
             .collect();
-        let mut hold_effect_reading_below_it_by_spatial_index = vec![false; tree.spatial_nodes.len()];
+        let mut hold_effect_reading_root_group_by_spatial_index = vec![false; tree.spatial_nodes.len()];
         for effect_node in &tree.effect_nodes {
-            if effect_reads_what_is_below_it(&effect_node.data)
+            let reads_root_group = effect_reads_what_is_below_it(&effect_node.data)
+                && tree.content_under_effect_composites_into_root_group(effect_node.parent);
+            if reads_root_group
                 && let Some(holds) =
-                    hold_effect_reading_below_it_by_spatial_index.get_mut(effect_node.spatial.0 as usize)
+                    hold_effect_reading_root_group_by_spatial_index.get_mut(effect_node.spatial.0 as usize)
             {
                 *holds = true;
             }
@@ -268,18 +270,17 @@ impl SubtreesThatKeepNodesFromAnchoringSpaces {
             }
             let parent = tree.spatial_nodes[index].parent.0 as usize;
             touch_sorting_context_by_spatial_index[parent] |= touch_sorting_context_by_spatial_index[index];
-            hold_effect_reading_below_it_by_spatial_index[parent] |=
-                hold_effect_reading_below_it_by_spatial_index[index];
+            hold_effect_reading_root_group_by_spatial_index[parent] |=
+                hold_effect_reading_root_group_by_spatial_index[index];
         }
         Self {
             touch_sorting_context_by_spatial_index,
-            hold_effect_reading_below_it_by_spatial_index,
+            hold_effect_reading_root_group_by_spatial_index,
         }
     }
 }
 
-/// Whether an effect reads what is below it, which content of a space whose anchor the compositor animates cannot be
-/// placed under.
+/// Whether an effect reads what is below it: it blends with it, or filters it as its backdrop.
 pub fn effect_reads_below_it(tree: &VisualContextTree, effect: EffectNodeIndex) -> bool {
     effect_reads_what_is_below_it(&tree.effect_nodes[effect.0 as usize].data)
 }

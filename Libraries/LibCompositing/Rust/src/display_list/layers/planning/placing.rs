@@ -119,16 +119,38 @@ pub(super) fn place_list(
     };
     let placing = ListBeingPlaced::new(inputs, spaces, geometries, nesting_of_live_effects, filters_and_clips)
         .with_effects_holding_content_of_several_spaces();
-    let (runs, mut animations_without_layers) = placing.place_run_groups();
-    let (media, media_without_layers) = placing.place_media(&runs, most_canvas_video_and_nested_context_layers);
-    let backdrop_reads = placing.backdrop_reads(&runs);
-    let placed = PlacedBeforeEffects {
-        runs,
-        media,
-        backdrop_reads,
+    // The tiles of a space whose anchor the compositor animates draw the effects inside it that read what is below
+    // them, which is only known to hold once the effects around them are placed. A space where it does not hold gets
+    // no content, and the list is placed again without it.
+    let mut animated_spaces_holding_readers_their_tiles_cannot_draw = Vec::new();
+    let (placed, media_without_layers, animations_without_layers, why_composited_regardless_of_layer_content) = loop {
+        let (runs, mut animations_without_layers) =
+            placing.place_run_groups(&animated_spaces_holding_readers_their_tiles_cannot_draw);
+        let (media, media_without_layers) = placing.place_media(&runs, most_canvas_video_and_nested_context_layers);
+        let backdrop_reads = placing.backdrop_reads(&runs);
+        let placed = PlacedBeforeEffects {
+            runs,
+            media,
+            backdrop_reads,
+        };
+        let why_composited_regardless_of_layer_content =
+            placing.effects_composited_regardless_of_layer_content(&placed, &mut animations_without_layers);
+        let more_animated_spaces_holding_readers_their_tiles_cannot_draw = placing
+            .animated_spaces_holding_readers_their_tiles_cannot_draw(
+                &placed,
+                &why_composited_regardless_of_layer_content,
+            );
+        if more_animated_spaces_holding_readers_their_tiles_cannot_draw.is_empty() {
+            break (
+                placed,
+                media_without_layers,
+                animations_without_layers,
+                why_composited_regardless_of_layer_content,
+            );
+        }
+        animated_spaces_holding_readers_their_tiles_cannot_draw
+            .extend(more_animated_spaces_holding_readers_their_tiles_cannot_draw);
     };
-    let why_composited_regardless_of_layer_content =
-        placing.effects_composited_regardless_of_layer_content(&placed, &mut animations_without_layers);
     let reach_of_animated_content = placing.reach_of_animated_content(&placed);
     let (placed_effects, innermost_placed_effect_at_or_around_by_effect_index) =
         placing.place_effects(&placed, &why_composited_regardless_of_layer_content);
@@ -181,8 +203,6 @@ struct EffectFacts {
     backdrop_reader: Option<BackdropReader>,
     holds_run_sorted_by_depth: bool,
     holds_records_blending_with_what_is_below_them: bool,
-    /// Includes the effect itself. Only effects that hold at least one run are considered.
-    holds_effect_reading_what_is_below_it: bool,
 }
 
 // What placing a list reads: its inputs, and what is worked out of them alone before anything is placed.
@@ -289,7 +309,6 @@ fn effect_facts_and_effects_in_paint_order(
             backdrop_reader,
             holds_run_sorted_by_depth: false,
             holds_records_blending_with_what_is_below_them: false,
-            holds_effect_reading_what_is_below_it: false,
         })
         .collect();
     tree.visit_effect_nodes_parents_first(|index| {
@@ -326,13 +345,6 @@ fn effect_facts_and_effects_in_paint_order(
         mark_effect_chain(tree, &mut effect_facts, effect, |facts| {
             &mut facts.holds_records_blending_with_what_is_below_them
         });
-    }
-    for &effect in &effects_in_paint_order_with_outer_before_inner {
-        if effect_facts[effect.0 as usize].backdrop_reader.is_some() || effect_reads_below_it(tree, effect) {
-            mark_effect_chain(tree, &mut effect_facts, effect, |facts| {
-                &mut facts.holds_effect_reading_what_is_below_it
-            });
-        }
     }
     (effect_facts, effects_in_paint_order_with_outer_before_inner)
 }

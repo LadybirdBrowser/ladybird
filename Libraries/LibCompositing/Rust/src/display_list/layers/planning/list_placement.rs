@@ -28,6 +28,7 @@ pub enum AnimatedNode {
 pub enum WhyAnimationHasNoLayer {
     InsideAnEffectTheCompositorCannotComposite(WhyCompositorCannotCompositeEffect),
     ItsFilterSpreadsWhatItFilters,
+    ItReadsWhatIsBelowIt,
     ItHoldsAnEffectThatReadsWhatIsBelowIt,
     ItHoldsRecordsThatBlendWithWhatIsBelowThem,
     ALaterEffectReadsItAsBackdrop,
@@ -43,6 +44,7 @@ impl std::fmt::Display for WhyAnimationHasNoLayer {
                 return write!(formatter, "inside a {why}");
             }
             WhyAnimationHasNoLayer::ItsFilterSpreadsWhatItFilters => "its filter spreads what it filters",
+            WhyAnimationHasNoLayer::ItReadsWhatIsBelowIt => "it reads what is below it",
             WhyAnimationHasNoLayer::ItHoldsAnEffectThatReadsWhatIsBelowIt => {
                 "it holds an effect that reads what is below it"
             }

@@ -3005,7 +3005,8 @@ mod tests {
     #[test]
     fn a_kept_tile_with_no_raster_margin_known_reads_the_sampled_opacity_of_an_effect_without_a_layer_again() {
         let (mut tree, root) = tree_with_root_isolation_effect(1.0);
-        let faded = tree.append_effect_node_under(root, effects(1.0, CompositingAndBlendingOperator::Normal));
+        // An effect that blends with what is below it gets no layer for its animated opacity.
+        let faded = tree.append_effect_node_under(root, effects(1.0, CompositingAndBlendingOperator::Overlay));
         tree.set_visual_animations(vec![opacity_animation_of(faded.effect, 1.0, 0.2)]);
         let region_of_glass = IntRect::new(590, 540, 40, 40);
         let blur_radius_past_largest_raster_margin = LARGEST_RASTER_MARGIN_IN_DEVICE_PIXELS as f32;

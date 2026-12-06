@@ -1160,6 +1160,12 @@ enum UnderAnimatedNode {
     Fill,
     Canvas,
     BackdropFilter,
+    /// A group of its own opacity, holding a fill under an element that blends with what is below it.
+    BlendModeInIsolatedGroup,
+    /// A group of its own opacity, holding a fill under frosted glass.
+    BackdropFilterInIsolatedGroup,
+    /// A group of its own opacity, holding a canvas under an element that blends with what is below it.
+    BlendModeOverCanvasInIsolatedGroup,
 }
 
 const ELEMENT: IntRect = IntRect::new(50, 50, 40, 40);
@@ -1213,6 +1219,20 @@ fn page_with_animated_element(
             let glass = frosted_glass(&mut tree, element, ELEMENT);
             list.with(fill(ELEMENT, GREEN), glass)
         }
+        UnderAnimatedNode::BlendModeInIsolatedGroup
+        | UnderAnimatedNode::BackdropFilterInIsolatedGroup
+        | UnderAnimatedNode::BlendModeOverCanvasInIsolatedGroup => {
+            let group = tree.append_effect_node_under(element, effects(0.9, CompositingAndBlendingOperator::Normal));
+            let reader = match under_animated_node {
+                UnderAnimatedNode::BackdropFilterInIsolatedGroup => frosted_glass(&mut tree, group, ELEMENT),
+                _ => tree.append_effect_node_under(group, effects(1.0, CompositingAndBlendingOperator::Multiply)),
+            };
+            let list = match under_animated_node {
+                UnderAnimatedNode::BlendModeOverCanvasInIsolatedGroup => list.with(canvas(ELEMENT, 1), group),
+                _ => list.with(fill(ELEMENT, GREEN), group),
+            };
+            list.with(fill(ELEMENT, GREEN), reader)
+        }
     };
     let list = list.with(fill(IntRect::new(0, 150, 200, 50), GREEN), viewport);
     (tree, list, element)
@@ -1234,6 +1254,9 @@ fn every_sample_of_an_animation_starting_at_the_value_of_the_tree_is_planned_as_
             UnderAnimatedNode::Fill,
             UnderAnimatedNode::Canvas,
             UnderAnimatedNode::BackdropFilter,
+            UnderAnimatedNode::BlendModeInIsolatedGroup,
+            UnderAnimatedNode::BackdropFilterInIsolatedGroup,
+            UnderAnimatedNode::BlendModeOverCanvasInIsolatedGroup,
         ] {
             let (tree, list, _) = page_with_animated_element(animated, under_animated_node);
             let stack = layers_planned_alike_for_every_sample(&list, &tree).stack;
@@ -1268,16 +1291,49 @@ fn an_opacity_animation_starting_opaque_is_composited_at_every_sample() {
 }
 
 #[test]
-fn a_backdrop_filter_in_an_element_whose_opacity_is_animated_reads_the_layer_of_the_element() {
-    let (tree, list, _) = page_with_animated_element(Animated::OpacityFromOne, UnderAnimatedNode::BackdropFilter);
-    let planned = layers_planned_alike_for_every_sample(&list, &tree);
-    assert!(
-        planned
-            .placement
-            .placed_effects
-            .iter()
-            .all(|placed| placed.why_composited_regardless_of_layer_content.is_some())
-    );
+fn an_effect_reading_what_is_below_it_in_an_element_whose_opacity_is_animated_reads_the_layer_of_the_element() {
+    for under_animated_node in [
+        UnderAnimatedNode::BackdropFilter,
+        UnderAnimatedNode::BlendModeInIsolatedGroup,
+        UnderAnimatedNode::BackdropFilterInIsolatedGroup,
+    ] {
+        let (tree, list, element) = page_with_animated_element(Animated::OpacityFromOne, under_animated_node);
+        let planned = layers_planned_alike_for_every_sample(&list, &tree);
+        assert!(planned.placement.animations_without_layers.is_empty());
+        assert_eq!(
+            whys_of_composited_effects(&planned),
+            [(element.effect, WhyEffectIsComposited::TheCompositorAnimatesIt)],
+            "{under_animated_node:?}"
+        );
+    }
+}
+
+#[test]
+fn an_element_whose_opacity_is_animated_and_which_reads_what_is_below_it_has_no_layer() {
+    for reads_through_backdrop_filter in [false, true] {
+        let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+        let element = if reads_through_backdrop_filter {
+            frosted_glass(&mut tree, viewport, ELEMENT)
+        } else {
+            tree.append_effect_node_under(viewport, effects(1.0, CompositingAndBlendingOperator::Multiply))
+        };
+        tree.set_visual_animations(vec![played_once_after_a_delay(opacity_animation_of(
+            element.effect,
+            1.0,
+            0.0,
+        ))]);
+        let list = ListOfOneChunk::default()
+            .with(fill(IntRect::new(0, 0, 200, 200), GREEN), viewport)
+            .with(fill(ELEMENT, GREEN), element);
+        let planned = layers_planned_alike_for_every_sample(&list, &tree);
+        assert_eq!(
+            planned.placement.animations_without_layers,
+            [(
+                AnimatedNode::Effect(element.effect),
+                WhyAnimationHasNoLayer::ItReadsWhatIsBelowIt
+            )]
+        );
+    }
 }
 
 // An element whose opacity is animated in a group, inside a wrapper of `wrapper_opacity` where there is one, under a
@@ -1494,6 +1550,134 @@ fn a_backdrop_filter_moved_by_a_transform_animation_reads_anywhere() {
             .iter()
             .any(|placed| placed.backdrop_read_reach == Reach::Anywhere)
     );
+}
+
+#[test]
+fn an_effect_reading_an_isolated_group_that_a_transform_animation_moves_is_drawn_in_the_space_of_the_animation() {
+    for under_animated_node in [
+        UnderAnimatedNode::BlendModeInIsolatedGroup,
+        UnderAnimatedNode::BackdropFilterInIsolatedGroup,
+    ] {
+        for animated in [Animated::Translation, Animated::Rotation, Animated::Scale] {
+            let (tree, list, _) = page_with_animated_element(animated, under_animated_node);
+            let planned = layers_planned_alike_for_every_sample(&list, &tree);
+            assert!(
+                planned.placement.animations_without_layers.is_empty(),
+                "{animated:?} over {under_animated_node:?}"
+            );
+            assert!(planned.stack.swept_reach_in_parent_space_by_space_index[1].is_some());
+            assert!(planned.placement.placed_effects.is_empty());
+        }
+    }
+}
+
+fn slide_played_once_after_a_delay(slide: SpatialNodeIndex) -> crate::visual_animation::VisualAnimation {
+    played_once_after_a_delay(transform_animation_of(
+        slide,
+        crate::host::FfiVisualAnimationTransformOperationKind::TranslateX,
+        0.0,
+        100.0,
+    ))
+}
+
+// A translucent group that holds a slide, which holds an element that blends with what is below it. Gives the tree, the
+// list, the group and the slide.
+fn page_with_blending_element_in_slide_in_group(
+    group_holds_more_than_slide: bool,
+) -> (VisualContextTree, ListOfOneChunk, ContextRef, ContextRef) {
+    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let group = tree.append_effect_node_under(viewport, effects(0.9, CompositingAndBlendingOperator::Normal));
+    let slide = transformed_context(&mut tree, group, ELEMENT.to_float());
+    let blending_element = tree.append_effect_node_under(slide, effects(1.0, CompositingAndBlendingOperator::Multiply));
+    tree.set_visual_animations(vec![slide_played_once_after_a_delay(slide.spatial)]);
+    let mut list = ListOfOneChunk::default().with(fill(IntRect::new(0, 0, 200, 200), GREEN), viewport);
+    if group_holds_more_than_slide {
+        list = list.with(fill(IntRect::new(0, 0, 200, 200), GREEN), group);
+    }
+    let list = list
+        .with(fill(ELEMENT, GREEN), slide)
+        .with(fill(ELEMENT, GREEN), blending_element);
+    (tree, list, group, slide)
+}
+
+#[test]
+fn an_effect_reading_a_group_that_holds_only_what_a_transform_animation_moves_is_drawn_in_the_space_of_the_animation() {
+    let (tree, list, group, _) = page_with_blending_element_in_slide_in_group(false);
+    let planned = layers_planned_alike_for_every_sample(&list, &tree);
+    assert!(planned.placement.animations_without_layers.is_empty());
+    assert_eq!(
+        whys_of_composited_effects(&planned),
+        [(
+            group.effect,
+            WhyEffectIsComposited::ItAppliesOverATransformTheCompositorAnimates
+        )]
+    );
+}
+
+fn assert_transform_animation_has_no_layer_as_it_holds_a_reader(planned: &PlannedLayers, animated: SpatialNodeIndex) {
+    assert_eq!(
+        planned.placement.animations_without_layers,
+        [(
+            AnimatedNode::Transform(animated),
+            WhyAnimationHasNoLayer::ItHoldsAnEffectThatReadsWhatIsBelowIt
+        )]
+    );
+    assert!(
+        planned
+            .placement
+            .run_groups
+            .iter()
+            .all(|run_group| run_group.raster_space_index == RasterSpaceIndex::VIEWPORT)
+    );
+}
+
+#[test]
+fn a_transform_animation_has_no_space_where_a_canvas_cuts_what_an_effect_it_moves_reads() {
+    let (tree, list, element) = page_with_animated_element(
+        Animated::Translation,
+        UnderAnimatedNode::BlendModeOverCanvasInIsolatedGroup,
+    );
+    let planned = layers_planned_alike_for_every_sample(&list, &tree);
+    assert_transform_animation_has_no_layer_as_it_holds_a_reader(&planned, element.spatial);
+}
+
+#[test]
+fn a_transform_animation_has_no_space_where_an_effect_it_moves_reads_a_group_that_holds_more_than_it_moves() {
+    let (tree, list, _, slide) = page_with_blending_element_in_slide_in_group(true);
+    let planned = layers_planned_alike_for_every_sample(&list, &tree);
+    assert_transform_animation_has_no_layer_as_it_holds_a_reader(&planned, slide.spatial);
+}
+
+#[test]
+fn a_transform_animation_has_no_space_where_a_clip_around_it_can_cut_what_a_backdrop_filter_it_moves_reads() {
+    for reader_has_backdrop_filter in [false, true] {
+        let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+        let clipped = clipped_context(
+            &mut tree,
+            viewport,
+            IntRect::new(0, 0, 100, 100),
+            libgfx_rust::CornerRadii::default(),
+        );
+        let slide = transformed_context(&mut tree, clipped, ELEMENT.to_float());
+        let group = tree.append_effect_node_under(slide, effects(0.9, CompositingAndBlendingOperator::Normal));
+        let reader = if reader_has_backdrop_filter {
+            frosted_glass(&mut tree, group, ELEMENT)
+        } else {
+            tree.append_effect_node_under(group, effects(1.0, CompositingAndBlendingOperator::Multiply))
+        };
+        tree.set_visual_animations(vec![slide_played_once_after_a_delay(slide.spatial)]);
+        let list = ListOfOneChunk::default()
+            .with(fill(IntRect::new(0, 0, 200, 200), GREEN), viewport)
+            .with(fill(ELEMENT, GREEN), group)
+            .with(fill(ELEMENT, GREEN), reader);
+        let planned = layers_planned_alike_for_every_sample(&list, &tree);
+        if reader_has_backdrop_filter {
+            assert_transform_animation_has_no_layer_as_it_holds_a_reader(&planned, slide.spatial);
+        } else {
+            assert!(planned.placement.animations_without_layers.is_empty());
+            assert!(planned.stack.swept_reach_in_parent_space_by_space_index[1].is_some());
+        }
+    }
 }
 
 #[test]
@@ -2101,6 +2285,52 @@ fn a_translation_with_a_space_reaches_wherever_it_takes_its_content() {
         planned.stack.reach_of_animated_content,
         Some(vec![reach_in_viewport(0, swept_reach)])
     );
+}
+
+#[test]
+fn a_translation_holding_an_effect_that_blends_within_it_reaches_wherever_it_takes_its_content() {
+    let (tree, list, _) =
+        page_with_animated_element(Animated::Translation, UnderAnimatedNode::BlendModeInIsolatedGroup);
+    let planned = layers_planned_alike_for_every_sample(&list, &tree);
+    let swept_reach = planned.stack.swept_reach_in_parent_space_by_space_index[1]
+        .expect("the translated element has a space of its own");
+    assert_eq!(
+        planned.stack.reach_of_animated_content,
+        Some(vec![reach_in_viewport(0, swept_reach)])
+    );
+}
+
+#[test]
+fn a_slide_clipped_out_of_the_viewport_that_holds_an_effect_blending_within_it_shows_nowhere() {
+    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let clipped_out_of_viewport = clipped_context(
+        &mut tree,
+        viewport,
+        IntRect::new(-400, 0, 200, 100),
+        libgfx_rust::CornerRadii::uniform(0),
+    );
+    let slide = transformed_context(
+        &mut tree,
+        clipped_out_of_viewport,
+        FloatRect::new(-400.0, 0.0, 50.0, 50.0),
+    );
+    let group = tree.append_effect_node_under(slide, effects(0.9, CompositingAndBlendingOperator::Normal));
+    let blending_element = tree.append_effect_node_under(group, effects(1.0, CompositingAndBlendingOperator::Multiply));
+    tree.set_visual_animations(vec![transform_animation_of(
+        slide.spatial,
+        crate::host::FfiVisualAnimationTransformOperationKind::TranslateX,
+        0.0,
+        100.0,
+    )]);
+    let content = IntRect::new(-400, 0, 50, 50);
+    let list = ListOfOneChunk::default()
+        .with(fill(IntRect::new(0, 0, 200, 200), GREEN), viewport)
+        .with(fill(content, GREEN), group)
+        .with(fill(content, GREEN), blending_element);
+    let planned = layers_planned_alike_for_every_sample(&list, &tree);
+    assert!(planned.placement.animations_without_layers.is_empty());
+    assert_eq!(space_names(&planned.stack), ["viewport", "animated@s1 in viewport"]);
+    assert_eq!(planned.stack.reach_of_animated_content, Some(Vec::new()));
 }
 
 #[test]
