@@ -72,6 +72,7 @@ static Utf16String generate_a_random_uuid()
 RefPtr<WebContentPage> CanonicalNavigation::worker() const
 {
     return state.visit(
+        [&](WaitingForWorker const&) -> RefPtr<WebContentPage> { return nullptr; },
         [&](Populating const& populating) -> RefPtr<WebContentPage> { return populating.loader->page_to_populate() ? nullptr : page; },
         [&](auto const& state) -> RefPtr<WebContentPage> { return state.runs_in == RunsIn::Worker ? page : nullptr; });
 }
@@ -79,6 +80,7 @@ RefPtr<WebContentPage> CanonicalNavigation::worker() const
 RefPtr<WebContentPage> CanonicalNavigation::host() const
 {
     return state.visit(
+        [&](WaitingForWorker const&) -> RefPtr<WebContentPage> { return nullptr; },
         [&](Populating const& populating) { return populating.loader->page_to_populate(); },
         [&](auto const& state) -> RefPtr<WebContentPage> { return state.runs_in == RunsIn::Host ? page : nullptr; });
 }
@@ -358,15 +360,56 @@ void CanonicalNavigable::admit_navigation(Web::HTML::NavigationStartRequest star
         retry.source_page_id = source->page->id();
     auto url = start_request.url;
     auto navigation_id = start_request.navigation_id;
+
+    // AD-HOC: Step 23 waits while a navigation being finalized is to activate a document in another page, so that it
+    //         runs in the page hosting the navigable once that is settled.
+    auto waits_for_worker = has_document_to_activate_in_another_page();
+    auto state = waits_for_worker
+        ? CanonicalNavigation::State { CanonicalNavigation::WaitingForWorker { move(start_request), move(source), worker } }
+        : CanonicalNavigation::State { CanonicalNavigation::CheckingIfUnloadingIsCanceled { move(start_request), move(source) } };
     set_ongoing_navigation({
         .url = move(url),
         .navigation_id = navigation_id,
         .retry = move(retry),
         .sequence_number = top_level_traversable().next_sequence_number(),
-        .state = CanonicalNavigation::CheckingIfUnloadingIsCanceled { move(start_request), move(source) },
-        .page = worker,
+        .state = move(state),
+        .page = waits_for_worker ? nullptr : &worker,
     });
-    worker.begin_navigation_unload_check(*this, navigation_id);
+    if (!waits_for_worker)
+        worker.begin_navigation_unload_check(*this, navigation_id);
+}
+
+bool CanonicalNavigable::has_document_to_activate_in_another_page() const
+{
+    return any_of(m_navigations, [&](auto const& navigation) {
+        if (!navigation->is_finalizing() || !navigation->history_entry)
+            return false;
+        auto const& document = navigation->history_entry->document_state->populated_document;
+        return document && document->host() && document->host() != active_document().host();
+    });
+}
+
+void CanonicalNavigable::continue_navigation_waiting_for_worker()
+{
+    auto navigation = uncommitted_navigation();
+    if (!navigation || !navigation->state.has<CanonicalNavigation::WaitingForWorker>() || has_document_to_activate_in_another_page())
+        return;
+
+    auto worker = top_level_traversable().page_hosting(*this);
+    if (!worker || !worker->is_open()) {
+        cancel_uncommitted_navigation(*navigation);
+        return;
+    }
+    auto& waiting = navigation->state.get<CanonicalNavigation::WaitingForWorker>();
+    if (worker != waiting.holding_page) {
+        if (waiting.holding_page->is_open())
+            waiting.holding_page->async_navigation_ended(id(), navigation->navigation_id);
+        worker->async_adopt_held_navigation(id(), navigation->navigation_id);
+    }
+
+    navigation->state = CanonicalNavigation::CheckingIfUnloadingIsCanceled { move(waiting.start_request), move(waiting.source) };
+    navigation->page = worker;
+    worker->begin_navigation_unload_check(*this, navigation->navigation_id);
 }
 
 // https://html.spec.whatwg.org/multipage/browsers.html#obtain-browsing-context-navigation
@@ -1865,9 +1908,19 @@ void CanonicalNavigable::end_navigation(CanonicalNavigation& navigation)
     VERIFY(index.has_value());
     auto ended_navigation = m_navigations.take(*index);
 
+    if (navigation.is_finalizing()) {
+        Core::deferred_invoke([weak_this = make_weak_ptr()] {
+            if (weak_this)
+                weak_this->continue_navigation_waiting_for_worker();
+        });
+    }
+
     // The page that started the navigation holds it until it is told to continue it, or that it creates no document.
-    if (auto worker = navigation.worker(); worker && worker->is_open())
-        worker->async_navigation_ended(id(), navigation.navigation_id);
+    auto holding_page = navigation.worker();
+    if (auto const* waiting = navigation.state.get_pointer<CanonicalNavigation::WaitingForWorker>())
+        holding_page = waiting->holding_page;
+    if (holding_page && holding_page->is_open())
+        holding_page->async_navigation_ended(id(), navigation.navigation_id);
     if (auto* populating = navigation.state.get_pointer<CanonicalNavigation::Populating>())
         populating->loader->cancel();
 
@@ -1934,6 +1987,7 @@ void CanonicalNavigable::end_handoff(Web::HTML::CrossProcessId operation_id)
         if (!weak_this || !weak_this->m_handoff.has_value() || weak_this->m_handoff->operation_id != operation_id)
             return;
         auto handoff = weak_this->m_handoff.release_value();
+        weak_this->continue_navigation_waiting_for_worker();
         for (auto& waiting : handoff.waiting_navigations) {
             if (!weak_this)
                 return;
@@ -1946,6 +2000,8 @@ void CanonicalNavigable::end_handoff(Web::HTML::CrossProcessId operation_id)
 
 void CanonicalNavigable::cancel_navigations_waiting_for_handoff()
 {
+    if (auto navigation = uncommitted_navigation(); navigation && navigation->state.has<CanonicalNavigation::WaitingForWorker>())
+        cancel_uncommitted_navigation(*navigation);
     if (!m_handoff.has_value())
         return;
     auto waiting_navigations = move(m_handoff->waiting_navigations);

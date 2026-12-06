@@ -49,6 +49,13 @@ public:
     struct EvaluatingJavaScriptURL {
         static constexpr auto runs_in = RunsIn::Host;
     };
+    // Step 23, held while a navigation being finalized is to activate a document in another page.
+    struct WaitingForWorker {
+        Web::HTML::NavigationStartRequest start_request;
+        Optional<WebContentPage::SourceOfNavigation> source;
+        // The page holding the navigation, which hosted navigable's active document when it was admitted.
+        NonnullRefPtr<WebContentPage> holding_page;
+    };
     // Step 23.1.
     struct CheckingIfUnloadingIsCanceled {
         static constexpr auto runs_in = RunsIn::Worker;
@@ -64,7 +71,7 @@ public:
         static constexpr auto runs_in = RunsIn::Host;
         RefPtr<NavigationLoader> loader;
     };
-    using State = Variant<EvaluatingJavaScriptURL, CheckingIfUnloadingIsCanceled, Populating, Finalizing>;
+    using State = Variant<EvaluatingJavaScriptURL, WaitingForWorker, CheckingIfUnloadingIsCanceled, Populating, Finalizing>;
 
     struct Start {
         URL::URL url;

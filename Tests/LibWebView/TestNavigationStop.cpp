@@ -347,6 +347,34 @@ TEST_CASE(a_browser_navigation_during_a_cross_site_handoff_preserves_the_interme
     view->on_load_finish = nullptr;
 }
 
+TEST_CASE(a_browser_navigation_before_a_cross_site_handoff_continues_after_it)
+{
+    TestFixture fixture { "TestBrowserNavigationBeforeHandoff"sv };
+    Test::PageServer server { [](StringView) { return Test::PageResponse { .body = "<!DOCTYPE html>"sv }; } };
+    auto view = fixture.create_view();
+    auto a = server.url("127.0.0.1"sv, "/a"sv);
+    auto b = server.url("localhost"sv, "/b"sv);
+    load_page(*view, a);
+    auto step_of_a = view->traversable().session_history().current_step();
+
+    IGNORE_USE_IN_ESCAPING_LAMBDA Vector<URL::URL> activated_urls;
+    view->on_top_level_navigation_commit = [&] { activated_urls.append(view->traversable().active_document().creation_url()); };
+    view->load_from_browser_ui(b);
+
+    // The page hosting B has yet to answer the job that hands the navigable over to it.
+    spin_until("B being finalized"sv, [&] { return view->traversable().navigation_being_finalized(); });
+    EXPECT(!view->traversable().is_being_handed_over());
+    view->load_from_browser_ui(a);
+
+    spin_until("both navigations ending"sv, [&] {
+        return !view->traversable().ongoing_navigation_id().has_value() && !view->traversable().navigation_being_finalized();
+    });
+    view->on_top_level_navigation_commit = nullptr;
+
+    EXPECT_EQ(activated_urls, (Vector { b, a }));
+    EXPECT_EQ(view->traversable().session_history().current_step(), step_of_a + 1);
+}
+
 TEST_CASE(a_stop_during_a_cross_site_handoff_cancels_a_waiting_browser_navigation)
 {
     TestFixture fixture { "TestStopDuringHandoff"sv };
@@ -380,6 +408,49 @@ TEST_CASE(a_stop_during_a_cross_site_handoff_cancels_a_waiting_browser_navigatio
     view->on_console_message = nullptr;
 
     EXPECT(!view->traversable().has_uncommitted_navigation());
+    EXPECT_EQ(view->traversable().active_document().creation_url(), b);
+    EXPECT_EQ(requests_for_c, 0u);
+}
+
+TEST_CASE(a_stop_during_a_cross_site_handoff_cancels_a_browser_navigation_started_before_it)
+{
+    TestFixture fixture { "TestStopDuringHandoffAfterEarlierNavigation"sv };
+    IGNORE_USE_IN_ESCAPING_LAMBDA size_t requests_for_c = 0;
+    Test::PageServer server { [&](StringView path) {
+        if (path == "/a"sv)
+            return Test::PageResponse { .body = R"(<script>onpagehide = () => console.log("leaving A");</script>)"sv };
+        if (path == "/c"sv)
+            ++requests_for_c;
+        return Test::PageResponse { .body = "<title>B</title>"sv };
+    } };
+    auto view = fixture.create_view();
+    auto a = server.url("127.0.0.1"sv, "/a"sv);
+    auto b = server.url("localhost"sv, "/b"sv);
+    auto c = server.url("127.0.0.1"sv, "/c"sv);
+    load_page(*view, a);
+
+    IGNORE_USE_IN_ESCAPING_LAMBDA bool stopped = false;
+    view->on_console_message = [&](WebView::ConsoleOutput output) {
+        auto const* log = output.output.get_pointer<WebView::ConsoleLog>();
+        if (stopped || !log || log->arguments.size() != 1 || !log->arguments[0].is_string() || log->arguments[0].as_string() != "leaving A"sv)
+            return;
+        EXPECT(view->traversable().active_document().unload_counter() > 0);
+        view->stop_loading();
+        stopped = true;
+    };
+    view->start_sending_console_output(true, false);
+    view->load_from_browser_ui(b);
+
+    // The page hosting B has yet to answer the job that hands the navigable over to it.
+    spin_until("B being finalized"sv, [&] { return view->traversable().navigation_being_finalized(); });
+    EXPECT(!view->traversable().is_being_handed_over());
+    view->load_from_browser_ui(c);
+
+    spin_until("both navigations ending"sv, [&] {
+        return stopped && !view->traversable().ongoing_navigation_id().has_value() && !view->traversable().navigation_being_finalized();
+    });
+    view->on_console_message = nullptr;
+
     EXPECT_EQ(view->traversable().active_document().creation_url(), b);
     EXPECT_EQ(requests_for_c, 0u);
 }

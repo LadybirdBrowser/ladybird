@@ -458,6 +458,12 @@ void PageClient::set_ongoing_navigation(Web::HTML::CrossProcessId navigable_id, 
         navigable->adopt_navigation_started_in_ui_process(move(navigation_id));
 }
 
+void PageClient::adopt_held_navigation(Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id)
+{
+    if (auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(navigable_id).ptr()))
+        navigable->adopt_navigation_held_in_ui_process(move(navigation_id));
+}
+
 void PageClient::navigate_to_a_fragment(Web::HTML::CrossProcessId navigable_id, URL::URL const& url, Web::HTML::HistoryHandlingBehavior history_handling, Web::HTML::UserNavigationInvolvement user_involvement, Utf16String navigation_id)
 {
     auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(navigable_id).ptr());
