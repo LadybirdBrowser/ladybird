@@ -234,8 +234,32 @@ StyleScope::~StyleScope()
     StyleEngineFFI::style_engine_published_position_try_rules_release(m_published_position_try_rules);
 }
 
+// The rule cache of every scope that defines no rule.
+static StyleRuleCache const& empty_rule_cache()
+{
+    static auto& cache = *new StyleRuleCache;
+    return cache;
+}
+
+bool StyleScope::has_active_author_sheets() const
+{
+    bool has_active_author_sheets = false;
+    for_each_active_css_style_sheet([&](auto&) { has_active_author_sheets = true; });
+    return has_active_author_sheets;
+}
+
 void StyleScope::build_rule_cache()
 {
+    // OPTIMIZATION: A shadow root's scope holds only its own sheets, so one with no active sheet defines no rule, and
+    //               has nothing to publish where it never published anything. That spares a rule cache for every shadow
+    //               root without sheets, such as the user-agent shadow tree of each form control. rule_cache() answers
+    //               with an empty one, shared by all of them, until a sheet change invalidates this scope's.
+    if (!m_rule_cache.has_value() && !m_node->is_document() && !m_has_published_named_layer_order && !m_has_published_animation_keyframes
+        && !m_published_position_try_rules && !has_active_author_sheets()) {
+        m_has_published_rule_cache = true;
+        return;
+    }
+
     if (!m_rule_cache.has_value()) {
         m_rule_cache.emplace();
         add_rules_to_rule_cache(CascadeOrigin::Author);
@@ -327,7 +351,8 @@ void StyleScope::build_user_style_sheet_if_needed()
 
 void StyleScope::build_rule_cache_if_needed() const
 {
-    if (m_rule_cache.has_value() && m_has_published_rule_cache)
+    // NB: Only build_rule_cache() sets this, and whatever makes what it built stale clears it.
+    if (m_has_published_rule_cache)
         return;
     const_cast<StyleScope&>(*this).build_rule_cache();
 }
@@ -335,7 +360,7 @@ void StyleScope::build_rule_cache_if_needed() const
 StyleRuleCache const& StyleScope::rule_cache() const
 {
     build_rule_cache_if_needed();
-    return *m_rule_cache;
+    return m_rule_cache.has_value() ? *m_rule_cache : empty_rule_cache();
 }
 
 static StyleSheetState& default_stylesheet()
