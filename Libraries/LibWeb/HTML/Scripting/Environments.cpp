@@ -209,7 +209,7 @@ RunScriptDecision can_run_script(EnvironmentSettingsObject const& settings)
 {
     // 1. If the global object specified by settings is a Window object whose Document object is not fully active,
     //     then return "do not run".
-    if (auto const* window = window_from_global_object(settings.global_object())) {
+    if (auto const* window = Bindings::window_from_global_object(settings.global_object())) {
         if (!window->associated_document().is_fully_active())
             return RunScriptDecision::DoNotRun;
     }
@@ -280,7 +280,7 @@ bool is_scripting_enabled(EnvironmentSettingsObject const& settings)
     // NOTE: This is always true in LibWeb :^)
 
     // FIXME: Do the right thing for workers.
-    auto const* window = window_from_global_object(settings.global_object());
+    auto const* window = Bindings::window_from_global_object(settings.global_object());
     if (!window)
         return true;
 
@@ -487,30 +487,11 @@ Window* window_from_global_object(JS::Object& object)
     return Bindings::window_from_global_object(object);
 }
 
-Window const* window_from_global_object(JS::Object const& object)
-{
-    return Bindings::window_from_global_object(object);
-}
-
 WindowOrWorkerGlobalScopeMixin* window_or_worker_global_scope_from_global_object(JS::Object& object)
 {
     if (auto* window = window_from_global_object(object))
         return window;
     return Bindings::worker_global_scope_from_global_object(object);
-}
-
-WindowOrWorkerGlobalScopeMixin const* window_or_worker_global_scope_from_global_object(JS::Object const& object)
-{
-    if (auto const* window = window_from_global_object(object))
-        return window;
-    return Bindings::worker_global_scope_from_global_object(object);
-}
-
-Window& relevant_window(JS::Object const& object)
-{
-    auto* window = window_from_global_object(relevant_realm(object).global_object());
-    VERIFY(window);
-    return *window;
 }
 
 Window& relevant_window(DOM::Node const& node)

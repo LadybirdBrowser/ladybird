@@ -277,7 +277,7 @@ bool is_exposed(InterfaceName name, JS::Realm const& realm)
     auto const& global_object = realm.global_object();
 
     // 1. If construct’s exposure set is not *, and realm.[[GlobalObject]] does not implement an interface that is in construct’s exposure set, then return false.
-    if (HTML::window_from_global_object(global_object)) {
+    if (window_from_global_object(global_object)) {
        if (!is_window_exposed(name))
            return false;
     } else if (impl_from<HTML::DedicatedWorkerGlobalScope>(&global_object)) {

@@ -117,7 +117,7 @@ static bool is_one_of_the_pages_of_the_browser(DOM::Document const& document)
 
 bool is_part_of_the_browser(HTML::EnvironmentSettingsObject const& client)
 {
-    if (auto const* window = HTML::window_from_global_object(client.global_object()))
+    if (auto const* window = Bindings::window_from_global_object(client.global_object()))
         return is_one_of_the_pages_of_the_browser(window->associated_document());
     if (auto const* worker_settings = as_if<HTML::WorkerEnvironmentSettingsObject>(client))
         return worker_settings->outside_settings_is_part_of_the_browser();

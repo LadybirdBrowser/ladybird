@@ -43,7 +43,9 @@ WebIDL::ExceptionOr<GC::Root<DOM::Document>> DOMParser::parse_from_string(JS::Re
 
     // 2. Let document be a new Document, whose content type is type and url is this's relevant global object's associated Document's URL.
     GC::Ptr<DOM::Document> document;
-    auto& associated_document = HTML::relevant_window(realm.global_object()).associated_document();
+    auto* window = HTML::window_from_global_object(realm.global_object());
+    VERIFY(window);
+    auto& associated_document = window->associated_document();
 
     // 3. Switch on type:
     if (type == Bindings::DOMParserSupportedType::Text_Html) {
