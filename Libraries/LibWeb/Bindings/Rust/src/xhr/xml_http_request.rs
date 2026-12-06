@@ -78,7 +78,7 @@ unsafe extern "C" {
         on_bytes: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
     );
     fn web_xhr_document_is_html_document(document: *mut c_void) -> bool;
-    fn web_xhr_document_as_body(settings_object: *mut c_void, document: *mut c_void) -> *mut c_void;
+    fn web_xhr_document_as_body(realm: *mut c_void, document: *mut c_void) -> *mut c_void;
     fn web_xhr_create_request(settings_object: *mut c_void, request: *const RequestAbi<'_>) -> *mut c_void;
     fn web_xhr_fetch(
         settings_object: *mut c_void,
@@ -1284,10 +1284,10 @@ impl XMLHttpRequest {
 
             // 2. If body is a Document, then set this’s request body to body, serialized, converted, and UTF-8 encoded.
             if let DocumentOrXMLHttpRequestBodyInit::Document(document) = &body {
-                // SAFETY: The settings object and the Document are live, and LibWeb returns a live body.
+                // SAFETY: The realm and the Document are live, and LibWeb returns a live body.
                 let request_body = unsafe {
                     CppBody::from_raw(web_xhr_document_as_body(
-                        settings_object_of_realm(vm, associated_realm).as_ptr(),
+                        associated_realm.as_ptr().cast(),
                         document.cell_ptr().as_ptr(),
                     ))
                 };

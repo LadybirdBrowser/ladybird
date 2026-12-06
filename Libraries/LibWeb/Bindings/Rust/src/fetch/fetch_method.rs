@@ -16,7 +16,6 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Roo
 
 use crate::bindings::CallContext;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{Ref, cell_into_abi, with_temporary_execution_context_and_callbacks, wrap};
 use crate::bindings::promise::{
     OnceSteps, WebIdlPromise, exception_value, reject_promise, reject_promise_with_exception, resolve_promise,
@@ -33,10 +32,9 @@ use crate::streams::readable_stream::{ReadableStream, readable_stream_cancel};
 
 unsafe extern "C" {
     /// Calls fetch given the request of the Request object and processResponse, which runs
-    /// web_rust_fetch_method_process_response() given the fetch() call, from the settings object, and returns the
-    /// controller.
+    /// web_rust_fetch_method_process_response() given the fetch() call, in the realm, and returns the controller.
     fn web_fetch_fetch_for_fetch_method(
-        settings_object: *mut c_void,
+        realm: *mut c_void,
         request_object: *mut c_void,
         fetch_call: *mut c_void,
     ) -> *mut c_void;
@@ -112,11 +110,10 @@ pub(crate) fn fetch(vm: &Vm, realm: Gc<Realm>, promise: WebIdlPromise, request_o
     // 12. Set controller to the result of calling fetch given request and processResponse given response being these
     //     steps:
     // NB: The steps are web_rust_fetch_method_process_response().
-    // SAFETY: The settings object, the Request object and the fetch() call are live, and LibWeb returns the live
-    //         controller.
+    // SAFETY: The realm, the Request object and the fetch() call are live, and LibWeb returns the live controller.
     let controller = unsafe {
         CppFetchController::from_raw(web_fetch_fetch_for_fetch_method(
-            settings_object_of_realm(vm, realm).as_ptr(),
+            realm.as_ptr().cast(),
             cell_into_abi(request_object),
             fetch_call.as_ptr().cast(),
         ))

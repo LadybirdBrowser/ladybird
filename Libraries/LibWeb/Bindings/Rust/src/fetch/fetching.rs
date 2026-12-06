@@ -9,10 +9,9 @@
 
 use core::ffi::c_void;
 
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Trace, Value, Vm};
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Trace, Value, Vm};
 
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
+use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class, vm_of_cell};
 use crate::bindings::interface::{
     InterfaceCell, Ref, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks,
 };
@@ -61,13 +60,13 @@ impl CppBodyStreamPullSource {
 /// and the cancelAlgorithm of the pull source: https://fetch.spec.whatwg.org/#concept-http-network-fetch, step 13.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_fetch_set_up_body_stream(
-    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+    realm: Gc<Realm>,
     stream: &InterfaceCell,
     pull_algorithm: &LentCppCell<cpp_class::PromiseAlgorithm>,
     pull_source: &LentCppCell<cpp_class::BodyStreamPullSource>,
 ) {
-    let vm = settings_object.vm();
-    let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { vm_of_cell(realm.as_ptr().cast()) };
     let (stream, pull_algorithm, pull_source) = (
         stream.object::<ReadableStream>(),
         CppPromiseAlgorithm::from_lent(pull_algorithm),
@@ -156,19 +155,19 @@ impl ResponseBodyForwarding {
 }
 
 /// The stream that the body of a response gets for the consumer of a fetch, given the body's stream and
-/// processResponseEndOfBody: https://fetch.spec.whatwg.org/#fetch-finale, step 8 for a non-null body.
+/// processResponseEndOfBody: https://fetch.spec.whatwg.org/#fetch-finale, step 8 for a non-null body. It is created in
+/// the realm of the body's stream, which is the realm that started the fetch.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_fetch_response_body_stream_for_consumer(
-    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     stream: &InterfaceCell,
     process_response_end_of_body: &LentCppCell<cpp_class::Steps>,
 ) -> *mut c_void {
-    let vm = settings_object.vm();
-    let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
+    let vm = stream.vm();
     let (stream, process_response_end_of_body) = (
         stream.object::<ReadableStream>(),
         CppSteps::from_lent(process_response_end_of_body),
     );
+    let realm = stream.realm();
     let cx = CallContext::new(vm, realm);
     let new_stream = with_temporary_execution_context_and_callbacks(realm, || {
         // AD-HOC: Piping a readable byte stream through a TransformStream results in a stream without byte reading

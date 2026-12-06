@@ -48,7 +48,7 @@ class BodyStreamPullSource final : public GC::Cell {
     GC_DECLARE_ALLOCATOR(BodyStreamPullSource);
 
 public:
-    BodyStreamPullSource(HTML::EnvironmentSettingsObject&, GC::Ptr<Infrastructure::FetchController>, GC::Ref<Streams::ReadableStream>, NonnullRefPtr<Engine::FetchByteChannel>, BodyStreamWakeSink const&);
+    BodyStreamPullSource(JS::Realm&, GC::Ptr<Infrastructure::FetchController>, GC::Ref<Streams::ReadableStream>, NonnullRefPtr<Engine::FetchByteChannel>, BodyStreamWakeSink const&);
     virtual ~BodyStreamPullSource() override;
 
     GC::Ref<WebIDL::Promise> pull();
@@ -82,8 +82,8 @@ private:
     void run_pull_task();
     void drain_into_stream();
 
-    // The settings object of the realm the stream is set up in.
-    GC::Ref<HTML::EnvironmentSettingsObject> m_settings_object;
+    // The realm the stream is set up in.
+    GC::Ref<JS::Realm> m_realm;
     // Null for a navigation body adopted from another process.
     GC::Ptr<Infrastructure::FetchController> m_fetch_controller;
     GC::Ref<Streams::ReadableStream> m_stream;
@@ -103,6 +103,6 @@ private:
 };
 
 // The view of a body whose bytes arrive through the channel; its stream's pull source is the channel's consumer.
-WEB_API GC::Ref<Infrastructure::Body> create_body_from_channel(HTML::EnvironmentSettingsObject&, GC::Ptr<Infrastructure::FetchController>, NonnullRefPtr<Engine::FetchByteChannel>);
+WEB_API GC::Ref<Infrastructure::Body> create_body_from_channel(JS::Realm&, GC::Ptr<Infrastructure::FetchController>, NonnullRefPtr<Engine::FetchByteChannel>);
 
 }

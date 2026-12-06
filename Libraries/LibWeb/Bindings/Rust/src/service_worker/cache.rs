@@ -18,7 +18,6 @@ use libjs_rust::api::{
 };
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{Ref, Wrappable, with_temporary_execution_context_and_callbacks, wrap};
 use crate::bindings::promise::{
     TaskSource, WebIdlPromise, create_promise, create_resolved_promise, deferred_invoke, exception_value,
@@ -51,7 +50,7 @@ unsafe extern "C" {
         context: *mut c_void,
         callback: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>) -> bool,
     ) -> bool;
-    fn web_service_worker_fetch(settings_object: *mut c_void, request: *mut c_void, fetch: *mut c_void) -> *mut c_void;
+    fn web_service_worker_fetch(realm: *mut c_void, request: *mut c_void, fetch: *mut c_void) -> *mut c_void;
 }
 
 // https://w3c.github.io/ServiceWorker/#dictdef-cachequeryoptions
@@ -590,11 +589,10 @@ impl Cache {
             });
             deferred_invoke(vm, fetch, |vm, fetch| {
                 // * Append the result of fetching r.
-                // SAFETY: The settings object, the request and the cell are live, and LibWeb returns a live fetch
-                //         controller.
+                // SAFETY: The realm, the request and the cell are live, and LibWeb returns a live fetch controller.
                 let fetch_controller = unsafe {
                     CppFetchController::from_raw(web_service_worker_fetch(
-                        settings_object_of_realm(vm, fetch.add_all.realm).as_ptr(),
+                        fetch.add_all.realm.as_ptr().cast(),
                         fetch.request.as_ptr(),
                         fetch.as_ptr().cast(),
                     ))

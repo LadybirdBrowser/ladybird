@@ -7,10 +7,9 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Object, Realm, Vm};
+use libjs_rust::api::{Gc, Object, Realm};
 
 use crate::bindings::conversions::{BufferSource, UsvString};
-use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{Ref, cell_into_abi};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::domurl::url_search_params::URLSearchParams;
@@ -41,7 +40,7 @@ pub(crate) struct BodyInitAbi<'a> {
 
 unsafe extern "C" {
     fn web_fetch_safely_extract_body(
-        settings_object: *mut c_void,
+        realm: *mut c_void,
         object: *const BodyInitAbi<'_>,
         out_type: *mut usize,
     ) -> *mut c_void;
@@ -167,11 +166,11 @@ pub(crate) fn body_init_to_abi(object: &BodyInit) -> BodyInitAbi<'_> {
 
 fn extract_abi(realm: Gc<Realm>, abi: &BodyInitAbi<'_>) -> BodyWithType {
     let mut r#type = 0;
-    // SAFETY: The settings object and the object are live, the object is lent for the call, and LibWeb returns a live
-    //         body and hands over 0 or the type.
+    // SAFETY: The realm and the object are live, the object is lent for the call, and LibWeb returns a live body and
+    //         hands over 0 or the type.
     unsafe {
         let body = CppBody::from_raw(web_fetch_safely_extract_body(
-            settings_object_of_realm(Vm::of_this_thread(), realm).as_ptr(),
+            realm.as_ptr().cast(),
             abi,
             &raw mut r#type,
         ));

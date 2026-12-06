@@ -4152,7 +4152,7 @@ struct UnpulledBytes final : public RefCounted<UnpulledBytes> {
 GC::Ref<Streams::ReadableStream> Internals::create_stream_pulling_from_bytes(String const& bytes, WebIDL::UnsignedLong pull_size)
 {
     auto& realm = window().principal_realm();
-    auto stream = Streams::ReadableStream::create(HTML::relevant_settings_object(window()));
+    auto stream = Streams::ReadableStream::create(realm);
     auto unpulled = make_ref_counted<UnpulledBytes>(MUST(ByteBuffer::copy(bytes.bytes())));
 
     auto pull_algorithm = GC::create_function(realm.heap(), GC::captures(GC::Ref { realm }, stream, unpulled, pull_size), [](auto& realm, auto& stream, auto& unpulled, auto& pull_size) {

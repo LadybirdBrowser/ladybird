@@ -32,9 +32,9 @@ GC::Ref<Body> Body::create(GC::Ref<Streams::ReadableStream> stream, FetchBody fe
     return GC::Heap::the().allocate<Body>(stream, move(fetch_body), NeverSniffed {});
 }
 
-GC::Ref<Body> Body::create_over_bytes(HTML::EnvironmentSettingsObject& settings_object, Core::ImmutableBytes bytes)
+GC::Ref<Body> Body::create_over_bytes(JS::Realm& realm, Core::ImmutableBytes bytes)
 {
-    auto [extracted_body, _] = safely_extract_body(settings_object, bytes);
+    auto [extracted_body, _] = safely_extract_body(realm, bytes);
     auto resource_header = bytes.slice(0, min(bytes.size(), MAX_SNIFF_BYTES));
     return GC::Heap::the().allocate<Body>(extracted_body->stream(), FetchBody {}, ReadResourceHeader { move(resource_header) });
 }
@@ -190,10 +190,10 @@ void Body::incrementally_read_loop(Streams::ReadableStreamDefaultReader& reader,
 }
 
 // https://fetch.spec.whatwg.org/#byte-sequence-as-a-body
-GC::Ref<Body> byte_sequence_as_body(HTML::EnvironmentSettingsObject& settings_object, ReadonlyBytes bytes)
+GC::Ref<Body> byte_sequence_as_body(JS::Realm& realm, ReadonlyBytes bytes)
 {
     // To get a byte sequence bytes as a body, return the body of the result of safely extracting bytes.
-    auto [body, _] = safely_extract_body(settings_object, bytes);
+    auto [body, _] = safely_extract_body(realm, bytes);
     return body;
 }
 

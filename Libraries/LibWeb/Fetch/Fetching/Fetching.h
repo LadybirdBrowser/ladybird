@@ -30,6 +30,9 @@ enum class CreateResponseBodyTransferLease {
 };
 
 WEB_API GC::Ref<Infrastructure::FetchController> fetch(HTML::EnvironmentSettingsObject&, Infrastructure::Request&, Infrastructure::FetchAlgorithms const&, UseParallelQueue use_parallel_queue = UseParallelQueue::No, CreateResponseBodyTransferLease = CreateResponseBodyTransferLease::No);
+// Fetch, started by script in the realm, which the response's body streams are created in. It may be that of another
+// world than the main one, which a settings object does not tell apart.
+WEB_API GC::Ref<Infrastructure::FetchController> fetch(JS::Realm&, Infrastructure::Request&, Infrastructure::FetchAlgorithms const&);
 // The controller of the fetch the fetch params are for, on the agent that started the fetch, while the fetch runs.
 [[nodiscard]] WEB_API GC::Ref<Infrastructure::FetchController> fetch_controller_of(Infrastructure::FetchParams const&);
 void main_fetch(Infrastructure::FetchParams const&, ContentSecurityPolicy::ViolationReporter const&, Engine::KnownHSTSHostProvider&);

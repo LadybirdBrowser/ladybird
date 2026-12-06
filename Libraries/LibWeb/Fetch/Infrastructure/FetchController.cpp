@@ -55,7 +55,7 @@ GC::Ref<FetchController> FetchController::create(FetchControllerRegistry& regist
 void FetchController::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    visitor.visit(m_settings_object);
+    visitor.visit(m_realm);
     visitor.visit(m_report_timing_steps);
     if (m_awaited_end_of_body.has_value())
         visitor.visit(m_awaited_end_of_body->steps);
@@ -119,6 +119,11 @@ void FetchController::set_report_timing_steps(GC::Ref<GC::Function<void(HTML::En
 }
 
 // https://fetch.spec.whatwg.org/#finalize-and-report-timing
+HTML::EnvironmentSettingsObject& FetchController::settings_object() const
+{
+    return HTML::principal_realm_settings_object(realm());
+}
+
 void FetchController::report_timing(HTML::EnvironmentSettingsObject& global_settings_object) const
 {
     // 1. Assert: this’s report timing steps is not null.
