@@ -18,7 +18,10 @@ use libjs_rust::api::{
 };
 
 use crate::bindings::cpp_cell::vm_of_cell;
-use crate::bindings::wrapper::finalize_platform_object;
+use crate::bindings::wrapper::{
+    finalize_platform_object, preserve_wrapper_after_adding_an_own_property,
+    web_bindings_preserve_identity_of_platform_object,
+};
 use crate::html::cross_origin::{
     CrossOriginObject, cross_origin_get, cross_origin_get_own_property_helper, cross_origin_own_property_keys,
     cross_origin_property_fallback, cross_origin_security_error, cross_origin_set,
@@ -27,10 +30,6 @@ use crate::html::cross_origin::{
 unsafe extern "C" {
     /// IsPlatformObjectSameOrigin(O) for the Location object, given as its Bindings::Wrappable.
     fn web_html_location_is_same_origin(location: *mut c_void) -> bool;
-
-    /// What the hooks of every other platform object do for these.
-    fn web_bindings_preserve_identity_of_platform_object(wrapper: *mut JSObject);
-    fn web_bindings_preserve_wrapper_after_adding_an_own_property(wrapper: *mut JSObject);
 }
 
 /// The hooks of the host class of the wrappers of Location objects, which the generated C++ bindings name.
@@ -178,9 +177,8 @@ unsafe extern "C" fn define_own_property(
 ) -> JSCompletion {
     // SAFETY: The runtime lends the hook a live wrapper of its class, a key, a present descriptor that it may write
     //         back, and null or the result of a [[GetOwnProperty]] it already ran.
-    let (wrapper_pointer, (wrapper, vm), property_key, mut property_descriptor, precomputed_get_own_property) = unsafe {
+    let ((wrapper, vm), property_key, mut property_descriptor, precomputed_get_own_property) = unsafe {
         (
-            wrapper,
             wrapper_and_vm(wrapper),
             property_key_lent_to_hook(&property_key),
             property_descriptor_lent_to_hook(&*descriptor).expect("the runtime passes a present descriptor"),
@@ -201,7 +199,6 @@ unsafe extern "C" fn define_own_property(
         // 2. Return ? OrdinaryDefineOwnProperty(this, P, Desc).
         ordinary_define_own_property_and_preserve_wrapper_if_needed(
             vm,
-            wrapper_pointer,
             wrapper,
             property_key,
             &mut property_descriptor,
@@ -224,7 +221,6 @@ unsafe extern "C" fn define_own_property(
 /// every other platform object.
 fn ordinary_define_own_property_and_preserve_wrapper_if_needed(
     vm: &Vm,
-    wrapper_pointer: *mut JSObject,
     wrapper: Gc<Object>,
     property_key: &PropertyKey,
     property_descriptor: &mut PropertyDescriptor,
@@ -237,8 +233,7 @@ fn ordinary_define_own_property_and_preserve_wrapper_if_needed(
     let already_had_own_property = own_property.is_some();
     let result = wrapper.ordinary_define_own_property(vm, property_key, property_descriptor, Some(&own_property))?;
     if result && !already_had_own_property {
-        // SAFETY: The wrapper is the live wrapper of a Location object.
-        unsafe { web_bindings_preserve_wrapper_after_adding_an_own_property(wrapper_pointer) };
+        preserve_wrapper_after_adding_an_own_property(vm, wrapper);
     }
     Ok(result)
 }

@@ -113,7 +113,9 @@ Ordinary wrapper/implementation edges are:
 - wrapper to implementation: strong, generated wrapper member;
 - implementation to cached wrapper: weak, through the inline main-world slot
   and the map of a non-main world;
-- implementation to preserved wrapper: strong, visited by `Wrappable`.
+- implementation to preserved wrapper: strong, visited by `Wrappable` in the
+  main world, and an ephemeron of the implementation in the Rust data of the
+  realm of any other world.
 
 LibGC finalization clears wrapper cache entries before weak pointers are
 observed as live again. Code that depends on weak wrapper caches relies on that

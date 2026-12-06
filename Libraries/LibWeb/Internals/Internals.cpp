@@ -539,14 +539,6 @@ WebIDL::ExceptionOr<Utf16String> Internals::set_time_zone(Utf16String const& tim
     return current_time_zone;
 }
 
-bool Internals::wrapper_is_preserved(JS::Object& object)
-{
-    auto* platform_object = Bindings::as_platform_object(object);
-    if (!platform_object)
-        return false;
-    return Bindings::wrapper_is_preserved(*platform_object);
-}
-
 bool Internals::has_pending_activity(JS::Object& object, GC::Ptr<DOM::Document> document)
 {
     auto* target = Bindings::impl_from<DOM::EventTarget>(&object);

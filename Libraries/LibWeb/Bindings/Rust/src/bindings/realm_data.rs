@@ -52,8 +52,8 @@ impl WrapperWorld {
 pub(crate) struct RealmData {
     #[gc(untraced)]
     wrapper_world: Cell<Option<WrapperWorld>>,
-    /// The wrappers that the wrapper world of the realm remembers, if it is no main world, which has one realm.
-    #[gc(untraced)]
+    /// The wrappers that the wrapper world of the realm remembers and preserves, if it is no main world, which has one
+    /// realm.
     pub(crate) world_wrappers: WorldWrappers,
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-realm-settings-object
     settings_object: ForeignCellSlot,
