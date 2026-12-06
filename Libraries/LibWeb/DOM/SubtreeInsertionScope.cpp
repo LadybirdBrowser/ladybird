@@ -8,6 +8,7 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/SubtreeInsertionScope.h>
 #include <LibWeb/HTML/HTMLFieldSetElement.h>
+#include <LibWeb/HTML/HTMLFormElement.h>
 
 namespace Web::DOM {
 
@@ -41,6 +42,21 @@ ReadonlySpan<GC::Ref<Element>> SubtreeInsertionScope::inclusive_fieldset_ancesto
     if (!m_inclusive_fieldset_ancestors_of_parent.has_value())
         return {};
     return *m_inclusive_fieldset_ancestors_of_parent;
+}
+
+Element* SubtreeInsertionScope::nearest_inclusive_form_ancestor_of_parent()
+{
+    if (!m_has_found_nearest_inclusive_form_ancestor_of_parent) {
+        m_has_found_nearest_inclusive_form_ancestor_of_parent = true;
+        // NB: Like the parent the walk starts at, the form is held by a scope that lives on the stack.
+        for (GC::Ptr<Node> node = m_parent; node; node = node->parent()) {
+            if (auto* form = as_if<HTML::HTMLFormElement>(*node)) {
+                m_nearest_inclusive_form_ancestor_of_parent = form;
+                break;
+            }
+        }
+    }
+    return m_nearest_inclusive_form_ancestor_of_parent.ptr();
 }
 
 }

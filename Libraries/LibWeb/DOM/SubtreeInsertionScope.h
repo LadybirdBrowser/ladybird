@@ -27,6 +27,8 @@ public:
     // The root of the subtree that has joined the parent's children.
     Node& node() const { return m_node; }
     ReadonlySpan<GC::Ref<Element>> inclusive_fieldset_ancestors_of_parent();
+    // The nearest inclusive ancestor of the parent that is a form element, if it has one.
+    Element* nearest_inclusive_form_ancestor_of_parent();
 
 private:
     GC::Ref<Node> m_parent;
@@ -35,6 +37,8 @@ private:
     SubtreeInsertionScope* m_enclosing_scope { nullptr };
     Optional<GC::RootVector<GC::Ref<Element>>> m_inclusive_fieldset_ancestors_of_parent;
     bool m_has_collected_inclusive_fieldset_ancestors_of_parent { false };
+    GC::Ptr<Element> m_nearest_inclusive_form_ancestor_of_parent;
+    bool m_has_found_nearest_inclusive_form_ancestor_of_parent { false };
 };
 
 }
