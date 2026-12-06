@@ -505,7 +505,6 @@ set(SOURCES
     MediaSession/ActiveMediaSessionTracker.cpp
     MediaSession/MediaSession.cpp
     MediaSourceExtensions/MediaSource.cpp
-    MediaSourceExtensions/MediaSourceHandle.cpp
     MediaSourceExtensions/SourceBuffer.cpp
     MixedContent/SettingsObject.cpp
     Namespace.cpp

@@ -872,7 +872,6 @@ class MediaSession;
 namespace Web::MediaSourceExtensions {
 
 class MediaSource;
-class MediaSourceHandle;
 
 }
 
