@@ -68,12 +68,13 @@ public:
     // https://streams.spec.whatwg.org/#readablestream-get-the-desired-size
     Optional<double> desired_size() const;
 
-    // https://streams.spec.whatwg.org/#readablestream-enqueue
-    WebIDL::ExceptionOr<void> enqueue(JS::Value chunk);
-
     // ReadableByteStreamControllerEnqueue on the stream's controller, a ReadableByteStreamController, with a chunk of
     // the bytes.
     WebIDL::ExceptionOr<void> enqueue_bytes(ReadonlyBytes);
+
+    // Enqueues a chunk of the bytes as enqueue_bytes() does, and if that throws, errors the stream with the exception
+    // and returns false.
+    [[nodiscard]] bool enqueue_bytes_or_error(ReadonlyBytes);
 
     // The byte length of https://streams.spec.whatwg.org/#readablestream-current-byob-request-view, if the stream,
     // which is set up with byte reading support, has one.
@@ -92,13 +93,11 @@ public:
     void close();
 
     // https://streams.spec.whatwg.org/#readablestream-error
+    // NB: Only TestFetchAlgorithms errors a stream with a JS value from C++.
     void error(JS::Value);
 
     // https://streams.spec.whatwg.org/#readablestream-error, with a new TypeError in the stream's realm.
     void error_with_type_error(Utf16String message);
-
-    // https://streams.spec.whatwg.org/#readable-stream-cancel
-    GC::Ref<WebIDL::Promise> cancel(JS::Value reason);
 
     // https://streams.spec.whatwg.org/#readablestream-tee
     WebIDL::ExceptionOr<ReadableStreamPair> tee();
