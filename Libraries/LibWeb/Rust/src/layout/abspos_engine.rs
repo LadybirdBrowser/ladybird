@@ -1983,8 +1983,54 @@ impl AbsposEngine<'_> {
         available_space: AvailableSpace,
         constraints: ContainingBlockConstraints,
     ) -> Option<CssPixels> {
+        if self.sizing().establishes_orthogonal_flow(sized.node) {
+            return None;
+        }
+        self.stretch_fit_block_size(sized, inputs, available_space, constraints)
+    }
+
+    /// Whether the automatic inline size of the box is transferred through its preferred aspect ratio from its block
+    /// size, which stretches between two insets while the inline size sizes to fit.
+    fn inline_size_transfers_from_stretched_block_size(
+        &self,
+        sized: OutOfFlowBox<'_>,
+        inputs: &abspos_inputs::AbsposLayoutInputs,
+        available_space: AvailableSpace,
+        block_equation: AxisEquation,
+    ) -> bool {
         let style = self.style_of(sized);
-        if !style.height().is_auto() || self.sizing().establishes_orthogonal_flow(sized.node) {
+        let facts = self.facts(sized.node);
+        if !facts.has_preferred_aspect_ratio()
+            || facts.is_replaced_box()
+            || !style.width().is_auto()
+            || !style.height().is_auto()
+            || self.sizes_to_fit_content(sized, block_equation, false)
+        {
+            return false;
+        }
+        let containing_block_inline_size = available_space.inline_size.to_px_or_zero();
+        let inline_equation = self.axis_equation(
+            sized,
+            inputs,
+            SizingAxis::Inline,
+            containing_block_inline_size,
+            containing_block_inline_size,
+            self.auto_margin_overflow(inputs.containing_block, SizingAxis::Inline),
+        );
+        self.sizes_to_fit_content(sized, inline_equation, true)
+    }
+
+    /// The stretch-fit block size of a box with an auto block size between two insets, within its minimum and maximum
+    /// block sizes where they are definite.
+    fn stretch_fit_block_size(
+        &self,
+        sized: OutOfFlowBox<'_>,
+        inputs: &abspos_inputs::AbsposLayoutInputs,
+        available_space: AvailableSpace,
+        constraints: ContainingBlockConstraints,
+    ) -> Option<CssPixels> {
+        let style = self.style_of(sized);
+        if !style.height().is_auto() {
             return None;
         }
         let equation = self.axis_equation(
@@ -2055,6 +2101,27 @@ impl AbsposEngine<'_> {
             inner_size(style.width())
         } else if !self.sizes_to_fit_content(sized, equation, true) {
             equation.stretch_fit_size()
+        } else if let Some(block_size) = self
+            .facts(node)
+            .has_preferred_aspect_ratio()
+            .then(|| self.stretch_fit_block_size(sized, inputs, available_space, constraints))
+            .flatten()
+        {
+            // https://drafts.csswg.org/css-sizing-4/#aspect-ratio-automatic
+            // The block size stretches between the insets, so it is definite, and the automatic inline size is
+            // transferred from it through the preferred aspect ratio.
+            let inline_size = sizing.content_inline_size_from_aspect_ratio(sized.sized_box(), block_size);
+            sizing
+                .automatic_minimum_size_from_aspect_ratio(
+                    sized.sized_box(),
+                    SizingAxis::Inline,
+                    block_size,
+                    inline_size,
+                    available_space,
+                    constraints,
+                    None,
+                )
+                .map_or(inline_size, |minimum| inline_size.max(minimum))
         } else if sizing.establishes_orthogonal_flow(node) && sized.cells.has_definite_block_size() {
             sizing.calculate_max_content_inline_size_at_definite_block_size(
                 sized.sized_box(),
@@ -2403,10 +2470,14 @@ impl AbsposEngine<'_> {
                     .measure_table_box_block_size_inside_wrapper(sized.sized_box(), available_space, constraints)
                     .wrapper_content_block_size,
             )
+        } else if !self.sizes_to_fit_content(sized, equation, false)
+            && (treats_block_size_as_auto
+                || self.inline_size_transfers_from_stretched_block_size(sized, inputs, available_space, equation))
+        {
+            // NB: Where the inline size was transferred from the stretched block size, it must not be transferred back.
+            Some(equation.stretch_fit_size())
         } else if !treats_block_size_as_auto {
             Some(inner_size(style.height()))
-        } else if !self.sizes_to_fit_content(sized, equation, false) {
-            Some(equation.stretch_fit_size())
         } else {
             self.automatic_block_size(
                 sized,
@@ -2423,7 +2494,11 @@ impl AbsposEngine<'_> {
         };
         // NB: As in the inline axis, a calc-size() with an auto basis resolves against the block size auto gives the
         //     box.
-        if treats_block_size_as_auto && style.height().is_auto() && style.height().calc_size().is_some() {
+        if (treats_block_size_as_auto
+            || self.inline_size_transfers_from_stretched_block_size(sized, inputs, available_space, equation))
+            && style.height().is_auto()
+            && style.height().calc_size().is_some()
+        {
             block_size = sizing.resolve_calc_size(
                 sized.sized_box(),
                 SizingAxis::Block,
@@ -2502,7 +2577,9 @@ impl AbsposEngine<'_> {
             available_space.inline_size.to_px_or_zero(),
             auto_margin_overflow,
         );
-        let is_replaced = is_replaced && !self.form_control_stretches(sized, equation, SizingAxis::Block);
+        let is_replaced = is_replaced
+            && !self.inline_size_transfers_from_stretched_block_size(sized, inputs, available_space, equation)
+            && !self.form_control_stretches(sized, equation, SizingAxis::Block);
         let resolved_block_size = if is_replaced {
             Ok(self.replaced_block_size(sized, inputs, available_space, constraints, pass))
         } else {
