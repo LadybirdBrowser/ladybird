@@ -10,7 +10,6 @@
 
 #include <LibGC/Function.h>
 #include <LibGC/RootVector.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/Bindings/AbortSignal.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
@@ -27,7 +26,6 @@ public:
     Optional<AbortAlgorithmID> add_abort_algorithm(GC::Ref<GC::Function<void()>>);
 
     bool aborted() const;
-    JS::Value reason() const;
 };
 
 }

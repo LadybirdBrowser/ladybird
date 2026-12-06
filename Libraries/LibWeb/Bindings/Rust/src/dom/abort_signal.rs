@@ -355,12 +355,6 @@ pub extern "C" fn web_rust_abort_signal_aborted(signal: &InterfaceCell) -> bool 
     signal.object::<AbortSignal>().aborted()
 }
 
-/// Returns the signal’s abort reason.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_abort_signal_reason(signal: &InterfaceCell) -> u64 {
-    signal.object::<AbortSignal>().reason().to_raw()
-}
-
 /// Adds a C++ abort algorithm and returns its identifier if the signal accepts it.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_abort_signal_add_abort_algorithm(
