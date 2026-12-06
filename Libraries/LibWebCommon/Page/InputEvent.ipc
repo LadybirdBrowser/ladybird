@@ -106,6 +106,7 @@ struct Web::MouseEvent {
     Optional<Web::ScrollbarDraggedByCompositor> scrollbar_dragged_by_compositor;
     Web::PointerInputData pointer_data;
     Optional<Web::WheelGestureMark> wheel_gesture_mark;
+    Optional<Gfx::FloatPoint> locked_pointer_movement;
 }
 
 [ExistingCpp]
