@@ -5,9 +5,49 @@
  */
 
 #include <AK/Format.h>
+#include <AK/RefCounted.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/ThreadEventQueue.h>
 #include <LibCore/Timer.h>
 #include <LibTest/TestCase.h>
+
+namespace {
+
+// Notes when its last reference goes away.
+class Sentinel : public RefCounted<Sentinel> {
+public:
+    explicit Sentinel(bool& freed)
+        : m_freed(freed)
+    {
+    }
+
+    ~Sentinel() { m_freed = true; }
+
+private:
+    bool& m_freed;
+};
+
+// Posts events holding a sentinel to its event loop as it is freed, enough to make the queue's storage grow.
+class PostsWhenFreed : public RefCounted<PostsWhenFreed> {
+public:
+    PostsWhenFreed(Core::EventLoop& event_loop, NonnullRefPtr<Sentinel> sentinel)
+        : m_event_loop(event_loop)
+        , m_sentinel(move(sentinel))
+    {
+    }
+
+    ~PostsWhenFreed()
+    {
+        for (size_t i = 0; i < 256; ++i)
+            m_event_loop.deferred_invoke([sentinel = m_sentinel] { });
+    }
+
+private:
+    Core::EventLoop& m_event_loop;
+    NonnullRefPtr<Sentinel> m_sentinel;
+};
+
+}
 
 TEST_CASE(deferred_invoke)
 {
@@ -22,4 +62,15 @@ TEST_CASE(deferred_invoke)
     });
 
     event_loop.exec();
+}
+
+TEST_CASE(events_posted_as_their_queue_frees_another_are_freed_with_the_queue)
+{
+    Core::EventLoop event_loop;
+    bool posted_events_freed = false;
+    event_loop.deferred_invoke([poster = make_ref_counted<PostsWhenFreed>(event_loop, make_ref_counted<Sentinel>(posted_events_freed))] { });
+
+    Core::ThreadEventQueue::destroy_current();
+
+    EXPECT(posted_events_freed);
 }

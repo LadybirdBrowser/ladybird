@@ -128,7 +128,19 @@ ThreadEventQueue::ThreadEventQueue()
 {
 }
 
-ThreadEventQueue::~ThreadEventQueue() = default;
+ThreadEventQueue::~ThreadEventQueue()
+{
+    // An event may post another to this queue as it is freed, so the queue empties until nothing is left.
+    while (true) {
+        Vector<Private::QueuedEvent> events;
+        {
+            MutexLocker lock(m_private->mutex);
+            if (m_private->queued_events.is_empty())
+                break;
+            events = move(m_private->queued_events);
+        }
+    }
+}
 
 void ThreadEventQueue::post_event(Core::EventReceiver* receiver, Core::Event::Type event_type)
 {
