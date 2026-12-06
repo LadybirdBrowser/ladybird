@@ -1,0 +1,9 @@
+Ladybird now draws a wavy text decoration as quadratic curves, one per
+quarter wavelength, keeping its wavelength and peak height. Run headless
+on 32px and 14px text, Chrome 158, Firefox 151, and WebKit 26.5 all draw
+the line as a smooth curve, with no corners at its peaks. Blink builds
+it from cubic curves in WavyCenterlinePath(), in decoration_line_-
+painter.cc, and WebKit from addBezierCurveTo() calls in strokeWavyText-
+Decoration(); Gecko draws it in WebRender’s cs_line_decoration shader
+(LINE_STYLE_WAVY). Each engine sizes its wave its own way, so Ladybird
+keeps its own wavelength and amplitude.
