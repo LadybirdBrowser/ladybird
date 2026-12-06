@@ -589,6 +589,11 @@ unsafe fn wrapper_realm_for_wrappable(
         let global = NonNull::new(global.cast::<Object>()).expect("a node document has a relevant global object");
         // SAFETY: LibWeb returns a live global object.
         let relevant_realm = unsafe { Gc::<Object>::from_non_null(global) }.shape().realm();
+        // OPTIMIZATION: The preferred realm is in the world, so a relevant realm that is the preferred one needs no
+        //               look at its world.
+        if relevant_realm == preferred_realm {
+            return relevant_realm;
+        }
         if let Some(relevant_world) = wrapper_world_if_set_up(vm, relevant_realm) {
             assert!(
                 !relevant_world.is_main_world() || relevant_world == wrapper_world,
