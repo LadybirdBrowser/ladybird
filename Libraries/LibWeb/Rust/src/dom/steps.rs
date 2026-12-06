@@ -43,11 +43,13 @@
 //! - The callbacks that run the steps also enqueue custom element reactions for connected elements, and cancel the
 //!   animations of elements the style engine tracked, which are connected.
 
+use super::element_core::Attribute;
 use super::element_core::ELEMENT_CHILD_STYLE_USES_TREE_COUNTING_FUNCTION;
 use super::element_core::ELEMENT_HAS_CONTENT_EDITABLE_STATE;
 use super::element_core::ELEMENT_IS_FORM_ASSOCIATED_CUSTOM;
 use super::element_core::ELEMENT_IS_INERT;
 use super::element_core::ELEMENT_MAY_HAVE_SYNTHETIC_PSEUDO_ELEMENTS;
+use super::element_core::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY;
 use super::hooks::IsSubtreeRoot;
 use super::hooks::RemovalFacts;
 use super::node_class::NODE_CLASS_HAS_CHILDREN_CHANGED_STEPS;
@@ -58,6 +60,9 @@ use super::node_class::NODE_CLASS_HAS_REMOVING_STEPS;
 use super::node_class::NodeClassId;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
+use super::prefix::CONTENT_EDITABLE_STATE_INHERIT;
+use super::prefix::CUSTOM_ELEMENT_STATE_UNCUSTOMIZED;
+use super::strings::units_equal_ascii;
 
 /// Whether the node's class has no insertion or removing steps beyond those of every node, which is so for the nodes
 /// that are no element, document, DocumentFragment or Attr.
@@ -181,6 +186,109 @@ pub(super) fn connecting_text_insertion_steps_do_nothing(node: NodeRef) -> bool 
         return false;
     }
     !node.root().is_shadow_root()
+}
+
+/// Whether the attribute is one whose local name the insertion steps of an HTML element read as it connects: the style
+/// attribute, whose declarations await their Content Security Policy check, the name attribute, which the document
+/// registers, the dir attribute, which can give the element auto directionality, and the nonce and autofocus attributes.
+#[inline(always)]
+fn is_attribute_read_by_connecting_element(attribute: &Attribute) -> bool {
+    let local_name = attribute.name().local_name().units();
+    ["style", "name", "dir", "nonce", "autofocus"]
+        .iter()
+        .any(|name| units_equal_ascii(local_name, name))
+}
+
+/// Whether the insertion steps with `node`, which is below the root of a subtree that has just connected and whose
+/// insertion steps the callback for the DOM's insertions into a connected parent serves (see
+/// RustDOMHooks::inserted_into_connected_children() in DOM/Node.cpp), have nothing to do because it is a plain HTML
+/// element. `content_blocker_has_cosmetic_rules` says whether the content blocker has cosmetic rules, which the callback
+/// reads as it starts the walk.
+///
+/// The insertion steps of an HTML element whose class has none of its own are those of DOM::Node, DOM::Element,
+/// HTML::HTMLOrSVGOrMathMLElement and HTML::HTMLElement, after which the callback that runs them does the steps of
+/// custom elements. For a connected HTML element below the root of such a subtree:
+///
+/// - The page heard of the change from the root.
+/// - The editable flag is recomputed where the element or its parent is in an editable subtree, or the element's
+///   contenteditable attribute is in a state other than "inherit", and the blocking wheel event handler state is only
+///   worked out in a document that may have such a handler.
+/// - An element without an identity in the style engine records its arrival, unless it waits to arrive with its parent,
+///   an element without an identity, while the style engine notes arrivals, has no deferred geometry transaction, and
+///   has no children waiting in a display:none subtree, which the document's core tells. A slot also has its parent's
+///   style invalidated.
+/// - It publishes paint facts for an element with an identity in the style engine only.
+/// - It publishes the focused text control state of a node in a shadow tree only.
+/// - It checks the declarations of a style attribute that awaits its Content Security Policy check, which only an
+///   element with a style attribute has, notes a dirty style attribute, and brings in the MathML and SVG user agent
+///   style sheets for an element that is no HTML element. It notes auto directionality, which only a bdi element or an
+///   element with a dir attribute can have, registers an ID or a name attribute, and has the content blocker look at an
+///   ID or classes where it has cosmetic rules.
+/// - It plays or cancels the CSS animations and transitions of an element that has animations.
+/// - It settles the counter style scope of a shadow host.
+/// - It acts on the nonce and autofocus attributes.
+/// - It makes the subtree inert where the nearest HTML element of the parent is inert, and runs the insertion steps of a
+///   form-associated element, whose class has the bits of them, or of a form-associated custom element.
+/// - The steps of custom elements do nothing for an uncustomized element that uses its document's effective global
+///   custom element registry.
+///
+/// https://dom.spec.whatwg.org/#concept-node-insert-ext
+pub(super) fn connecting_element_insertion_steps_do_nothing(
+    node: NodeRef,
+    content_blocker_has_cosmetic_rules: bool,
+) -> bool {
+    let Some(prefix) = node.html_element_prefix() else {
+        return false;
+    };
+    let class_id = node.class_id();
+    if class_id.steps() & (NODE_CLASS_HAS_INSERTION_STEPS | NODE_CLASS_HAS_POST_CONNECTION_STEPS) != 0
+        || class_id.is_a(NodeClassId::HTMLSlotElement)
+    {
+        return false;
+    }
+    let Some(core) = node.element_core() else {
+        return false;
+    };
+    let element_flags = core.flags();
+    if element_flags & ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY == 0
+        || element_flags & ELEMENT_IS_FORM_ASSOCIATED_CUSTOM != 0
+        || prefix.element.custom_element_state.get() != CUSTOM_ELEMENT_STATE_UNCUSTOMIZED
+        || prefix.content_editable_state.get() != CONTENT_EDITABLE_STATE_INHERIT
+    {
+        return false;
+    }
+    if node.core().style_node_id().is_some() || node.core().is_in_editable_subtree() {
+        return false;
+    }
+    if core.shadow_root().is_some() || core.style_attribute_is_dirty() || core.id().is_some() {
+        return false;
+    }
+    if content_blocker_has_cosmetic_rules && !core.classes().is_empty() {
+        return false;
+    }
+    if core.attributes().iter().any(is_attribute_read_by_connecting_element)
+        || units_equal_ascii(core.qualified_name().local_name().units(), "bdi")
+    {
+        return false;
+    }
+    // SAFETY: The prefix is that of a live element, and nothing calls into C++ while it is read.
+    if unsafe { prefix.element.has_animations() } {
+        return false;
+    }
+    let Some(parent) = node.parent() else {
+        return false;
+    };
+    if parent.element_core().is_none()
+        || parent.core().style_node_id().is_some()
+        || parent.core().is_in_editable_subtree()
+    {
+        return false;
+    }
+    let document = node.document_core();
+    if document.may_have_blocking_wheel_event_listener() || !document.arrivals_wait_with_parent_elements() {
+        return false;
+    }
+    !node.root().is_shadow_root() && !nearest_html_element_is_inert(parent)
 }
 
 /// Whether the removing steps with `node`, which is in a subtree that has just left `parent`, whose root is

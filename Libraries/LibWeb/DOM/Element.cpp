@@ -2436,6 +2436,9 @@ void Element::clone_inline_style_from(Element const& source)
 
 void Element::inserted()
 {
+    // NB: libweb_rust leaves out the call for some HTML elements where these steps have nothing to do for them, as
+    //     connecting_element_insertion_steps_do_nothing() in Rust/src/dom/steps.rs works out, which a change to these
+    //     steps must keep in step.
     Base::inserted();
 
     if (m_style_attribute_awaits_content_security_policy_check && is_connected()) {

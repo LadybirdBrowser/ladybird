@@ -659,6 +659,9 @@ WebIDL::ExceptionOr<void> HTMLElement::cloned(Web::DOM::Node& copy, bool clone_c
 
 void HTMLElement::inserted()
 {
+    // NB: libweb_rust leaves out the call for some elements where these steps have nothing to do for them, as
+    //     connecting_element_insertion_steps_do_nothing() in Rust/src/dom/steps.rs works out, which a change to these
+    //     steps must keep in step.
     Base::inserted();
     HTMLOrSVGOrMathMLElement::inserted();
 
