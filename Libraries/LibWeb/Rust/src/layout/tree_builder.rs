@@ -30,6 +30,7 @@ use crate::layout::tree_plan::table_fixup::{AnonymousTableBoxKind, display_for_t
 use crate::layout::tree_update_marks::layout_tree_update_reuse_reason;
 use crate::layout::{ComputedValuesView, FfiDisplay};
 use crate::painting::paint_read::PaintRead;
+use ak::character_types::is_ascii_space;
 use ak::unicode_utils::{code_point_at, code_unit_length_for_code_point};
 
 mod driver;
@@ -1931,7 +1932,7 @@ impl crate::layout::tree_plan::table_fixup::TableFixupTree for TreeBuilderHost<'
             .expect("text was just refreshed")
             .text
             .iter()
-            .all(|unit| matches!(unit, 0x09..=0x0d | 0x20))
+            .all(|&unit| is_ascii_space(unit))
     }
 
     fn remove(&mut self, nodes: &[LayoutNode]) {

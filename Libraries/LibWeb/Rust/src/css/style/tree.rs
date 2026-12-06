@@ -31,6 +31,7 @@ use super::column::RemovablePagedColumnPage;
 use super::index::StyleAtomID;
 use super::pipeline::projection::Projection;
 use crate::cow_column::CowColumn;
+use ak::character_types::is_ascii_space;
 
 /// What a record says of its element as a query container, read from the record's box group and
 /// the element's box kind: nothing of it is kept beside the record. Fly strings are interned, so
@@ -870,21 +871,20 @@ impl HostTree {
         if let Some(index) = node.text_index() {
             // NB: White space is a space, tab, line feed, line tabulation, form feed or carriage return, as AK's
             //     is_ascii_space() has it, which no data at all is nothing but.
-            let is_white_space = |unit: u16| matches!(unit, 0x09..=0x0d | 0x20);
             let (last_code_unit, is_ascii_whitespace) = match data.as_units() {
                 ak::Utf16StringUnits::Ascii(units) | ak::Utf16StringUnits::Latin1(units) => (
                     units.last().map(|&unit| unit.into()),
-                    units.iter().all(|&unit| is_white_space(unit.into())),
+                    units.iter().all(|&unit| is_ascii_space(unit)),
                 ),
                 ak::Utf16StringUnits::Utf16(units) => {
-                    (units.last().copied(), units.iter().all(|&unit| is_white_space(unit)))
+                    (units.last().copied(), units.iter().all(|&unit| is_ascii_space(unit)))
                 }
             };
             let mut flags = 0;
             if last_code_unit.is_some() {
                 flags |= TextFlags::HOLDS_DATA;
             }
-            if last_code_unit.is_some_and(is_white_space) {
+            if last_code_unit.is_some_and(is_ascii_space) {
                 flags |= TextFlags::ENDS_IN_WHITE_SPACE;
             }
             if is_ascii_whitespace {
