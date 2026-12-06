@@ -17,6 +17,11 @@ struct RustNodeObjectHooks {
         const_cast<Node&>(*node).visit_cxx_slot_edges(*reinterpret_cast<GC::Cell::Visitor*>(visitor));
     }
 
+    // NB: libweb_rust calls this for a node of these classes only while it has a node directory slot, which is all
+    //     that Node::finalize() frees, so none of them may override finalize().
+    template<typename T>
+    static constexpr bool keeps_node_finalize = IsSame<decltype(&T::finalize), decltype(&Node::finalize)>;
+    static_assert(keeps_node_finalize<Text> && keeps_node_finalize<CDATASection> && keeps_node_finalize<Comment> && keeps_node_finalize<ProcessingInstruction> && keeps_node_finalize<DocumentType> && keeps_node_finalize<Attr> && keeps_node_finalize<DocumentFragment>);
     static void finalize(Node const* node)
     {
         const_cast<Node&>(*node).finalize();

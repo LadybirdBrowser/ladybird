@@ -220,6 +220,10 @@ Node::Node(RustMadePrefix prefix)
 {
 }
 
+// NB: libweb_rust skips this for a node whose object it defines whole, and that has neither event target data nor rare
+//     data, once it has released the weak reference to the node's wrapper itself (see NodePrefix::needs_cxx_destroy()
+//     in Rust/src/dom/prefix.rs). A member added to Node, or to a class it derives from, with anything to release must
+//     be added to that check.
 Node::~Node() = default;
 
 // https://drafts.csswg.org/css-ui/#propdef-user-select
@@ -294,6 +298,9 @@ Node::RareData& Node::ensure_rare_data() const
     return *m_rare_data;
 }
 
+// NB: libweb_rust skips this for a node without a node directory slot, and DOM::Element::finalize() for an element
+//     without one and without animations (see Rust/src/dom/node_objects.rs and Rust/src/dom/prefix.rs). Anything
+//     added here must be added to those checks.
 void Node::finalize()
 {
     Base::finalize();

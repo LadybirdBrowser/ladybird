@@ -58,6 +58,7 @@ use super::prefix::NodePrefix;
 use super::prefix::ParentNodePrefix;
 use super::prefix::ShadowRootPrefix;
 use super::prefix::TextPrefix;
+use super::prefix::prefix_of;
 use super::qualified_name::QualifiedNameImpl;
 use super::slots::ShadowRootCore;
 use crate::stage::MainThread;
@@ -382,7 +383,25 @@ unsafe trait NodeObject: RustCell {
 const fn type_info_of<T: NodeObject>() -> CellTypeInfo {
     CellTypeInfo {
         external_memory_size: Some(external_memory_size),
-        ..cell::type_info_of::<T>(Some(finalize))
+        ..cell::type_info_of::<T>(Some(finalize_node_object))
+    }
+}
+
+/// Finalizes a node of a class whose objects Rust defines whole, which runs DOM::Node::finalize() where it has anything
+/// to do.
+///
+/// # Safety
+///
+/// Only LibGC calls it, with a dead node of a class whose objects Rust defines whole.
+unsafe extern "C" fn finalize_node_object(cell: *mut c_void) {
+    // OPTIMIZATION: DOM::Node::finalize() only frees the node's node directory slot, and none of these classes, nor
+    //               the classes DOM::Node derives from, override finalize() with anything else, which NodeObjects.cpp
+    //               asserts. A node without a slot needs no call.
+    // SAFETY: Guaranteed by the caller. Every such node starts with a NodePrefix.
+    unsafe {
+        if prefix_of::<NodePrefix, _>(cell.cast_const()).node_directory_slot.get() != 0 {
+            (node_objects().hooks.finalize)(&*cell.cast::<NodeCell>());
+        }
     }
 }
 
@@ -419,8 +438,22 @@ unsafe extern "C" fn external_memory_size(cell: *const c_void) -> usize {
 /// LibGC must be destroying the object, which nothing reads after this but its Drop.
 #[inline(always)]
 unsafe fn destroy_slots<T: NodeObject>(object: &T) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { (node_objects().hooks.destroy_slots)(object.node()) }
+    let objects = node_objects();
+    // SAFETY: Guaranteed by the caller. The object starts with its NodePrefix.
+    unsafe {
+        let node = prefix_of::<NodePrefix, _>(core::ptr::from_ref(object));
+        // OPTIMIZATION: Releasing the reference to the GC::WeakImpl of the node's wrapper here, as the destructor of
+        //               the GC::Weak would, leaves the member holding the null impl, whose destructor does nothing. The
+        //               C++ destructor runs only where another member in the slots holds something to release, see
+        //               NodePrefix::needs_cxx_destroy(). The class of the node is a shell with no members of its own,
+        //               and destroy_slots runs DOM::Node::~Node(), not the destructor of the class.
+        node.event_target
+            .wrappable
+            .release_main_world_wrapper(objects.null_weak_impl);
+        if node.needs_cxx_destroy() {
+            (objects.hooks.destroy_slots)(object.node());
+        }
+    }
 }
 
 /// Allocates a node of `T` in the heap of `document`, whose value `make` makes from its node pointer, with `allocator`,
