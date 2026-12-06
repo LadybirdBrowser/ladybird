@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <AK/Function.h>
 #include <AK/JsonValue.h>
 #include <AK/Utf16FlyString.h>
 #include <LibGC/Ptr.h>
@@ -31,6 +32,12 @@ using JSONNodeSteps = void (*)(void* context, ReadonlySpan<JSONNode>);
 
 // NB: Lends the JSON value to the steps of the Rust bindings.
 void lend_json_nodes(JsonValue const&, void* context, JSONNodeSteps);
+
+// NB: Lends the JSON value to the callback, which hands its nodes to the Rust bindings.
+void lend_json_nodes(JsonValue const&, Function<void(ReadonlySpan<JSONNode>)> const&);
+
+// NB: Runs the callback with a builder, which the Rust bindings append a JSON value to, and returns the value.
+JsonValue build_json_value(Function<void(JSONBuilder&)> const&);
 
 // https://w3c.github.io/webdriver/#dfn-json-clone
 // NB: Runs the steps of the Rust bindings, which JSON clone a JS value, and returns the result.

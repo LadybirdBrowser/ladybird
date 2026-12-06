@@ -39,6 +39,8 @@ enum class JSONPart : u8 {
     End,
     Key,
     Index,
+    // NB: A number that is an integer.
+    Integer,
 };
 
 class JSONBuilder {
@@ -77,6 +79,9 @@ public:
             return;
         case JSONPart::Index:
             m_slot = length;
+            return;
+        case JSONPart::Integer:
+            append_value(JsonValue { static_cast<i64>(number) });
             return;
         }
         VERIFY_NOT_REACHED();
@@ -125,6 +130,8 @@ struct JSONNode {
         String,
         Array,
         Object,
+        // NB: A number that is an integer, which the number holds as well.
+        Integer,
     };
 
     Kind kind;
@@ -159,7 +166,8 @@ static void append_json_nodes(Vector<JSONNode>& nodes, JsonValue const& value, R
         return;
     }
     if (auto number = value.get_double_with_precision_loss(); number.has_value()) {
-        nodes.append({ .kind = JSONNode::Kind::Number, .boolean = false, .length = 0, .number = *number, .key = key, .string = {} });
+        auto kind = value.as_number().has<double>() ? JSONNode::Kind::Number : JSONNode::Kind::Integer;
+        nodes.append({ .kind = kind, .boolean = false, .length = 0, .number = *number, .key = key, .string = {} });
         return;
     }
     if (value.is_string()) {
@@ -180,10 +188,18 @@ void lend_json_nodes(JsonValue const& value, void* context, JSONNodeSteps steps)
     steps(context, nodes.span());
 }
 
+void lend_json_nodes(JsonValue const& value, Function<void(ReadonlySpan<JSONNode>)> const& callback)
+{
+    Vector<JSONNode> nodes;
+    append_json_nodes(nodes, value, {});
+    callback(nodes.span());
+}
+
 // NB: The error codes of the errors that the Rust bindings report themselves.
 enum class JSONErrorCode : u8 {
     JavascriptError,
     InvalidArgument,
+    NoSuchHandle,
 };
 
 extern "C" {
@@ -228,6 +244,8 @@ void web_webdriver_set_error(Optional<Error>& error, JSONErrorCode code, Readonl
             return ErrorCode::JavascriptError;
         case JSONErrorCode::InvalidArgument:
             return ErrorCode::InvalidArgument;
+        case JSONErrorCode::NoSuchHandle:
+            return ErrorCode::NoSuchHandle;
         }
         VERIFY_NOT_REACHED();
     }();
@@ -314,6 +332,13 @@ HTML::WindowProxy* web_webdriver_deserialize_web_frame_or_window(Optional<Error>
         return nullptr;
     }
     return window_proxy.release_value().ptr();
+}
+
+JsonValue build_json_value(Function<void(JSONBuilder&)> const& callback)
+{
+    JSONBuilder builder;
+    callback(builder);
+    return builder.take_result();
 }
 
 Response json_clone(void* context, JSONCloneSteps steps)

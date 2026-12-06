@@ -11,7 +11,6 @@
 #include <AK/JsonValue.h>
 #include <AK/Optional.h>
 #include <LibGC/Function.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/WebDriver/Response.h>
@@ -39,9 +38,6 @@ Optional<JsonObject> get_the_realm_info(HTML::EnvironmentSettingsObject&);
 
 // https://w3c.github.io/webdriver-bidi/#get-the-source
 JsonObject get_the_source(HTML::EnvironmentSettingsObject&);
-
-// https://w3c.github.io/webdriver-bidi/#create-a-channel
-JS::Value create_a_channel(HTML::EnvironmentSettingsObject&, JsonObject const& protocol_value);
 
 // NB: The evaluations that await a promise of the realm, which is destroyed, complete with an error.
 void fail_pending_evaluations(HTML::EnvironmentSettingsObject&);
