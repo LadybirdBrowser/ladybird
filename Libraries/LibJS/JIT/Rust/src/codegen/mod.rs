@@ -1930,7 +1930,6 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 let output = self.output(node_id);
                 let count = self.frame_field(self.runtime.offsets.execution_context_passed_argument_count);
                 self.masm.load32(output, &count);
-                self.masm.or64_imm(output, output, value::int32(0));
             }
             Op::LoadArgument { arguments_base } => self.emit_load_argument(node_id, *arguments_base)?,
             Op::Jump { target } => self.jump_to(*target),
@@ -2387,12 +2386,11 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         self.masm.load64(output, &self.frame_field(offset));
     }
 
-    /// `LoadArgument`: the passed argument at the int32 index input 0, exiting
-    /// for other indices and those past the passed argument count.
+    /// `LoadArgument`: the passed argument at the `Repr::Int32` index input 0,
+    /// exiting for indices past the passed argument count.
     fn emit_load_argument(&mut self, node_id: NodeId, arguments_base: u32) -> Result<(), CompileFailure> {
         let exit = self.exit_site(node_id);
         let (index, output, scratch) = (self.input(node_id, 0), self.output(node_id), self.pinned.scratch);
-        self.branch_on_tag(Condition::NotEqual, index, value::INT32_TAG, scratch, exit);
         let count = self.frame_field(self.runtime.offsets.execution_context_passed_argument_count);
         self.masm.load32(scratch, &count);
         self.masm.move32(output, index);

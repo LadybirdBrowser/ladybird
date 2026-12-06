@@ -3580,13 +3580,18 @@ mod virtual_arguments {
 
     #[test]
     fn indices_past_the_passed_arguments_exit_with_the_object() {
-        for index in [value::int32(2), value::int32(-1), value::UNDEFINED] {
+        // NB: Indices that are no int32 exit at the check of the index.
+        for (index, kind) in [
+            (value::int32(2), ExitKind::ArgumentsIndex),
+            (value::int32(-1), ExitKind::ArgumentsIndex),
+            (value::UNDEFINED, ExitKind::NotInt32),
+        ] {
             let (result, machine, compiled) = run_arguments(index, None);
             assert_eq!(result.status, RESUME);
             let state = machine.state.borrow();
             assert_eq!(
                 compiled.artifact().site(state.exits_taken[0]).kind(),
-                SiteKind::Exit(ExitKind::ArgumentsIndex)
+                SiteKind::Exit(kind)
             );
             let (_, _, _, values) = &state.exit_frames[0][0];
             assert!(

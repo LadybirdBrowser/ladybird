@@ -262,7 +262,7 @@ impl<'a> GraphBuilder<'a, '_> {
             self.write(dst, count)?;
             return Ok(true);
         }
-        let count = self.emit(Op::ArgumentCount, &[], Some(Repr::Tagged));
+        let count = self.emit(Op::ArgumentCount, &[], Some(Repr::Int32));
         self.write(dst, count)?;
         Ok(true)
     }
@@ -291,11 +291,29 @@ impl<'a> GraphBuilder<'a, '_> {
         if !self.may_speculate(ExitKind::ArgumentsIndex) {
             return Ok(false);
         }
-        let index = self.read(property)?;
+        let Some(index) = self.argument_index(property)? else {
+            return Ok(false);
+        };
         let arguments_base = self.function.layout.arguments_base();
         let argument = self.emit_checked(Op::LoadArgument { arguments_base }, &[index], Some(Repr::Tagged));
         self.write(dst, argument)?;
         Ok(true)
+    }
+
+    /// The `Repr::Int32` index in `operand` for a `LoadArgument`, checked to
+    /// be an int32 unless it is known to be one, or `None` where that check
+    /// exited before.
+    fn argument_index(&mut self, operand: Operand) -> Result<Option<NodeId>, CompileFailure> {
+        let index = self.read_value(operand)?;
+        let known_int32 = self.int32_value_of(index).is_some()
+            || self
+                .graph
+                .constant_value(index)
+                .is_some_and(|bits| value::as_int32(bits).is_some());
+        if !known_int32 && !self.may_speculate(ExitKind::NotInt32) {
+            return Ok(None);
+        }
+        Ok(Some(self.int32(index)))
     }
 
     /// Builds `dst = arguments[index]` of a function that reads its arguments
@@ -324,7 +342,9 @@ impl<'a> GraphBuilder<'a, '_> {
         if self.function.writes_arguments || !self.may_speculate(ExitKind::ArgumentsIndex) {
             return Ok(false);
         }
-        let index = self.read(index)?;
+        let Some(index) = self.argument_index(index)? else {
+            return Ok(false);
+        };
         let arguments_base = self.function.layout.arguments_base();
         let argument = self.emit_checked(Op::LoadArgument { arguments_base }, &[index], Some(Repr::Tagged));
         self.write(dst, argument)?;
