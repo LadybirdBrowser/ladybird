@@ -958,13 +958,14 @@ fn find_simple_scan<I: Input>(program: &Program, input: I, start_pos: usize, sca
         _ => {
             let mut pos = start_pos;
             while pos < input.len() {
-                let cp = decode_code_point(program.unicode, input, pos);
-                let matched = match_simple_scan(scan, cp);
-                if matched {
-                    let end = code_point_len(program.unicode, input, pos) + pos;
-                    return Some(MatchPair { start: pos, end });
+                let (cp, length) = code_point_and_len(program.unicode, input, pos);
+                if match_simple_scan(scan, cp) {
+                    return Some(MatchPair {
+                        start: pos,
+                        end: pos + length,
+                    });
                 }
-                pos += code_point_len(program.unicode, input, pos);
+                pos += length;
             }
             None
         }
@@ -1032,32 +1033,31 @@ fn match_simple_match(matcher: &SimpleMatch, cp: u32) -> bool {
     }
 }
 
+/// The code point at a position and its length in code units, where only unicode mode decodes surrogate pairs.
+#[inline(always)]
+pub(crate) fn code_point_and_len<I: Input>(unicode: bool, input: I, pos: usize) -> (u32, usize) {
+    let code_unit = input.code_unit(pos);
+    if unicode
+        && is_utf16_high_surrogate(code_unit)
+        && pos + 1 < input.len()
+        && let next_code_unit = input.code_unit(pos + 1)
+        && is_utf16_low_surrogate(next_code_unit)
+    {
+        return (decode_utf16_surrogate_pair(code_unit, next_code_unit), 2);
+    }
+    (u32::from(code_unit), 1)
+}
+
 /// Decode a code point at a position, handling surrogate pairs in unicode mode.
 #[inline(always)]
 pub(crate) fn decode_code_point<I: Input>(unicode: bool, input: I, pos: usize) -> u32 {
-    if unicode
-        && is_utf16_high_surrogate(input.code_unit(pos))
-        && pos + 1 < input.len()
-        && is_utf16_low_surrogate(input.code_unit(pos + 1))
-    {
-        decode_utf16_surrogate_pair(input.code_unit(pos), input.code_unit(pos + 1))
-    } else {
-        input.code_unit(pos) as u32
-    }
+    code_point_and_len(unicode, input, pos).0
 }
 
 /// Get the length (in code units) of a code point at a position.
 #[inline(always)]
 pub(crate) fn code_point_len<I: Input>(unicode: bool, input: I, pos: usize) -> usize {
-    if unicode
-        && is_utf16_high_surrogate(input.code_unit(pos))
-        && pos + 1 < input.len()
-        && is_utf16_low_surrogate(input.code_unit(pos + 1))
-    {
-        2
-    } else {
-        1
-    }
+    code_point_and_len(unicode, input, pos).1
 }
 
 /// Fast path for greedy quantifier patterns like \s+, \d+.
@@ -1072,7 +1072,7 @@ fn find_simple_greedy_scan<I: Input>(
 ) -> Option<MatchPair> {
     let mut pos = start_pos;
     while pos < input.len() {
-        let cp = decode_code_point(program.unicode, input, pos);
+        let (cp, length) = code_point_and_len(program.unicode, input, pos);
         if match_simple_match(matcher, cp) {
             // Found a match start. Greedily consume as many as possible.
             let match_start = pos;
@@ -1084,11 +1084,11 @@ fn find_simple_greedy_scan<I: Input>(
                 {
                     break;
                 }
-                let cp = decode_code_point(program.unicode, input, end);
+                let (cp, length) = code_point_and_len(program.unicode, input, end);
                 if !match_simple_match(matcher, cp) {
                     break;
                 }
-                end += code_point_len(program.unicode, input, end);
+                end += length;
                 count += 1;
             }
             if count >= min {
@@ -1100,7 +1100,7 @@ fn find_simple_greedy_scan<I: Input>(
             // Not enough matches, advance past this position.
             pos = end;
         } else {
-            pos += code_point_len(program.unicode, input, pos);
+            pos += length;
         }
     }
     None
@@ -3249,8 +3249,8 @@ impl<'a, I: Input> Vm<'a, I> {
             if inp_pos >= match_limit {
                 return false;
             }
-            let cp_cap = decode_code_point(true, self.input, cap_pos);
-            let cp_inp = decode_code_point(true, self.input, inp_pos);
+            let (cp_cap, cap_length) = code_point_and_len(true, self.input, cap_pos);
+            let (cp_inp, inp_length) = code_point_and_len(true, self.input, inp_pos);
             let equal = if self.modifiers.ignore_case {
                 case_fold_eq(cp_cap, cp_inp, true)
             } else {
@@ -3259,8 +3259,8 @@ impl<'a, I: Input> Vm<'a, I> {
             if !equal {
                 return false;
             }
-            cap_pos += code_point_len(true, self.input, cap_pos);
-            inp_pos += code_point_len(true, self.input, inp_pos);
+            cap_pos += cap_length;
+            inp_pos += inp_length;
         }
         self.pos = if self.backward { match_start } else { inp_pos };
         true
