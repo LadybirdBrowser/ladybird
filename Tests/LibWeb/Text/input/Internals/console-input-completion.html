@@ -4,6 +4,7 @@
     const completionFixture = { alpha: 1, alphabet: 2, Beta: 3 };
     const completionArray = [10, 20];
     const completionEmptyKey = { "": 1, b: 2 };
+    const completionLoneSurrogate = { "\uD800xyz": 1 };
     const completionHugeTypedArray = new Uint8Array(200000);
     const completionHugeArray = new Array(200000).fill(0);
     var completionProxyTouched = false;
@@ -60,5 +61,6 @@
         show("\"doc");
         show("// doc");
         show("missingGlobal.x");
+        show("completionLoneSurrogate.\uD800");
     });
 </script>
