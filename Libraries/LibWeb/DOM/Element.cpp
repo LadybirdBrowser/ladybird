@@ -342,6 +342,7 @@ Element::Element(RustMadePrefix prefix)
     static_assert(offsetof(Element, m_installed_style) == offsetof(RustFFI::ElementPrefix, installed_style));
     static_assert(offsetof(Element, m_animation_subtree_style_generation) == offsetof(RustFFI::ElementPrefix, animation_subtree_style_generation));
     static_assert(offsetof(Element, m_custom_element_state) == offsetof(RustFFI::ElementPrefix, custom_element_state));
+    static_assert(offsetof(Element, m_html_element_state) == offsetof(RustFFI::ElementPrefix, html_element_state));
     static_assert(offsetof(Element, m_inline_style) == offsetof(RustFFI::ElementPrefix, inline_style));
     static_assert(offsetof(Element, m_lang_value) == offsetof(RustFFI::ElementPrefix, lang_value));
 

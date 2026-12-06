@@ -1073,6 +1073,13 @@ private:
     // https://dom.spec.whatwg.org/#concept-element-custom-element-state
     CustomElementState m_custom_element_state { CustomElementState::Undefined };
 
+protected:
+    // The state of an HTML::HTMLElement that fits in bits, kept here, in a byte that is free, so that an HTML element
+    // is no larger than an element. The content editable state is in the low bits.
+    // NB: libweb_rust reads and writes this as ElementPrefix::html_element_state.
+    u8 m_html_element_state { RustFFI::HTML_ELEMENT_STATE_OF_NEW_ELEMENT };
+
+private:
     // NB: This is declared next to the flags above, so that they pack without padding.
     GC::Member<CSS::CSSStyleProperties> m_inline_style;
 

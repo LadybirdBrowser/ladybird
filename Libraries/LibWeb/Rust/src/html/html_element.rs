@@ -625,7 +625,7 @@ pub(crate) fn content_editable(this: NodeRef) -> &'static str {
     // the True state, "plaintext-only" if the content attribute is set to the Plaintext-Only state, "false" if the
     // content attribute is set to the False state, and "inherit" otherwise.
     let prefix = this.html_element_prefix().expect("the node is an HTML element");
-    match prefix.content_editable_state.get() {
+    match prefix.content_editable_state() {
         CONTENT_EDITABLE_STATE_TRUE => "true",
         CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY => "plaintext-only",
         CONTENT_EDITABLE_STATE_FALSE => "false",
@@ -777,12 +777,12 @@ pub(crate) fn click(main_thread: &mut MainThread<'_>, this: NodeRef) {
 
     // 2. If this element's click in progress flag is set, then return.
     let prefix = this.html_element_prefix().expect("the node is an HTML element");
-    if prefix.click_in_progress.get() {
+    if prefix.click_in_progress() {
         return;
     }
 
     // 3. Set this element's click in progress flag.
-    prefix.click_in_progress.set(true);
+    prefix.set_click_in_progress(true);
 
     // 4. Fire a synthetic pointer event named click at this element, with the not trusted flag set.
     hooks::fire_an_untrusted_synthetic_click_event(main_thread, this);
@@ -790,8 +790,7 @@ pub(crate) fn click(main_thread: &mut MainThread<'_>, this: NodeRef) {
     // 5. Unset this element's click in progress flag.
     this.html_element_prefix()
         .expect("the node is an HTML element")
-        .click_in_progress
-        .set(false);
+        .set_click_in_progress(false);
 }
 
 /// https://html.spec.whatwg.org/multipage/sections.html#get-an-element's-computed-heading-level

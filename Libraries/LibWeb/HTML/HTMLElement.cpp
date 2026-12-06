@@ -148,14 +148,8 @@ HTMLElement::HTMLElement(DOM::RustMadePrefix prefix)
 {
     // NB: libweb_rust reads an HTML element as the HTMLElementPrefix it starts with.
     static_assert(sizeof(HTMLElement) == sizeof(DOM::RustFFI::HTMLElementPrefix));
-    static_assert(offsetof(HTMLElement, m_content_editable_state) == offsetof(DOM::RustFFI::HTMLElementPrefix, content_editable_state));
-    static_assert(offsetof(HTMLElement, m_click_in_progress) == offsetof(DOM::RustFFI::HTMLElementPrefix, click_in_progress));
-    static_assert(offsetof(HTMLElement, m_popover_visibility_state) == offsetof(DOM::RustFFI::HTMLElementPrefix, popover_visibility_state));
-    static_assert(offsetof(HTMLElement, m_popover_showing_or_hiding) == offsetof(DOM::RustFFI::HTMLElementPrefix, popover_showing_or_hiding));
-
-    // NB: The fields libweb_rust reads start after all of the base class, where every C++ ABI places them, and not in
-    //     its tail padding, where only the Itanium ABI could.
-    static_assert(offsetof(HTMLElement, m_content_editable_state) >= sizeof(DOM::Element));
+    // NB: An HTML element keeps its state in DOM::Element::m_html_element_state, and has no fields of its own.
+    static_assert(sizeof(HTMLElement) == sizeof(DOM::Element));
 }
 
 HTMLElement::~HTMLElement() = default;
@@ -542,8 +536,9 @@ void HTMLElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16St
     HTMLOrSVGOrMathMLElement::attribute_changed(name, old_value, value, namespace_);
 
     if (name == HTML::AttributeNames::contenteditable) {
-        m_content_editable_state = static_cast<ContentEditableState>(DOM::RustFFI::rust_html_content_editable_state(value.has_value() ? value->raw_identity() : 0));
-        set_element_core_flag(DOM::RustFFI::ELEMENT_HAS_CONTENT_EDITABLE_STATE, m_content_editable_state != ContentEditableState::Inherit);
+        auto state = DOM::RustFFI::rust_html_content_editable_state(value.has_value() ? value->raw_identity() : 0);
+        m_html_element_state = (m_html_element_state & ~DOM::RustFFI::HTML_ELEMENT_STATE_CONTENT_EDITABLE_MASK) | state;
+        set_element_core_flag(DOM::RustFFI::ELEMENT_HAS_CONTENT_EDITABLE_STATE, content_editable_state() != ContentEditableState::Inherit);
         recompute_editable_subtree_flags_and_repaint();
         if (previous_read_write_states.has_value()) {
             for (auto const& state : *previous_read_write_states)
@@ -585,7 +580,7 @@ void HTMLElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16St
         //    and oldValue and value are in different states,
         //    then run the hide popover algorithm given element, true, true, false, true, and null.
         // NB: libweb_rust compares the states and hides the popover, see Rust/src/html/popover.rs.
-        if (m_popover_visibility_state == PopoverVisibilityState::Showing)
+        if (popover_visibility_state() == PopoverVisibilityState::Showing)
             DOM::RustFFI::rust_html_popover_attribute_changed(this, old_value.has_value() ? old_value->raw_identity() : 0, value.has_value() ? value->raw_identity() : 0);
     }();
 
@@ -974,7 +969,7 @@ void HTMLElement::did_receive_focus()
         return;
     }
 
-    if (!first_is_one_of(m_content_editable_state, ContentEditableState::True, ContentEditableState::PlaintextOnly))
+    if (!first_is_one_of(content_editable_state(), ContentEditableState::True, ContentEditableState::PlaintextOnly))
         return;
 
     auto editing_host = document().editing_host_manager();
@@ -1022,7 +1017,7 @@ void HTMLElement::did_lose_focus()
         return;
     }
 
-    if (!first_is_one_of(m_content_editable_state, ContentEditableState::True, ContentEditableState::PlaintextOnly))
+    if (!first_is_one_of(content_editable_state(), ContentEditableState::True, ContentEditableState::PlaintextOnly))
         return;
 
     document().editing_host_manager()->set_active_contenteditable_element(nullptr);
