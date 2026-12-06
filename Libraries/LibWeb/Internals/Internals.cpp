@@ -1241,14 +1241,14 @@ Optional<Utf16String> Internals::generate_text_fragment_url(DOM::Range& range, U
 }
 
 // The grip that the DevTools console shows for a value, from a new table.
-Utf16String Internals::devtools_grip(JS::Value value)
+Utf16String Internals::devtools_grip(JSValue value)
 {
     m_devtools_object_table.emplace(HTML::DevToolsObjectTable::RootObjects::No);
     return Utf16String::from_utf8(m_devtools_object_table->serialize_value_as_grip(value).serialized());
 }
 
 // What DevTools lists when an object is expanded: the names of its own properties, and the class of its prototype.
-Utf16String Internals::devtools_properties(JS::Value value)
+Utf16String Internals::devtools_properties(JSValue value)
 {
     m_devtools_object_table.emplace(HTML::DevToolsObjectTable::RootObjects::No);
     auto serialized = m_devtools_object_table->serialize_value(value);
@@ -1272,19 +1272,19 @@ Utf16String Internals::devtools_properties(JS::Value value)
 
 // The grips that the DevTools console shows for the arguments of one logged message. The objects stay in the same table
 // across calls, as they do for a document's console.
-Utf16String Internals::devtools_log(GC::RootVector<JS::Value> const& arguments)
+Utf16String Internals::devtools_log(ReadonlySpan<JSValue> arguments)
 {
     JsonArray grips;
-    for (auto& grip : m_devtools_logged_objects.serialize_message_arguments(arguments.span()))
+    for (auto& grip : m_devtools_logged_objects.serialize_message_arguments(arguments))
         grips.must_append(move(grip));
     return Utf16String::from_utf8(grips.serialized());
 }
 
 // The arguments of a console.table() message, from the rows and columns that the console made of the data.
-Utf16String Internals::devtools_log_table(GC::Root<JS::Object> const& table_data)
+Utf16String Internals::devtools_log_table(JSValue table_data)
 {
     JsonArray arguments;
-    for (auto& argument : m_devtools_logged_objects.serialize_console_table_arguments(vm(), *table_data))
+    for (auto& argument : m_devtools_logged_objects.serialize_console_table_arguments(table_data))
         arguments.must_append(move(argument));
     return Utf16String::from_utf8(arguments.serialized());
 }
@@ -4446,6 +4446,10 @@ bool web_internals_image_animation_state_for_url(DOM::RustFFI::HookException*, I
 void web_internals_active_media_session_state(Internals&, void* context, WebDriver::JSONNodeSteps);
 void web_internals_now_playing_state_for_testing(Internals&, void* context, WebDriver::JSONNodeSteps);
 DOM::Node* web_internals_node_with_unique_id(i64);
+FlatPtr web_internals_devtools_grip(Internals&, JSValue);
+FlatPtr web_internals_devtools_properties(Internals&, JSValue);
+FlatPtr web_internals_devtools_log(Internals&, JSValue const* arguments, size_t count);
+FlatPtr web_internals_devtools_log_table(Internals&, JSValue table_data);
 }
 
 extern "C" {
@@ -4533,6 +4537,26 @@ void web_internals_now_playing_state_for_testing(Internals& internals, void* con
 DOM::Node* web_internals_node_with_unique_id(i64 node_id)
 {
     return DOM::Node::from_unique_id(UniqueNodeID { node_id });
+}
+
+FlatPtr web_internals_devtools_grip(Internals& internals, JSValue value)
+{
+    return internals.devtools_grip(value).into_raw();
+}
+
+FlatPtr web_internals_devtools_properties(Internals& internals, JSValue value)
+{
+    return internals.devtools_properties(value).into_raw();
+}
+
+FlatPtr web_internals_devtools_log(Internals& internals, JSValue const* arguments, size_t count)
+{
+    return internals.devtools_log({ arguments, count }).into_raw();
+}
+
+FlatPtr web_internals_devtools_log_table(Internals& internals, JSValue table_data)
+{
+    return internals.devtools_log_table(table_data).into_raw();
 }
 }
 

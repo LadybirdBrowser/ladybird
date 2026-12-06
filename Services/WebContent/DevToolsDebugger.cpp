@@ -7,6 +7,7 @@
 #include <AK/Enumerate.h>
 #include <AK/NumericLimits.h>
 #include <LibCore/EventLoop.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/AbstractOperations.h>
 #include <LibJS/Runtime/DeclarativeEnvironment.h>
 #include <LibJS/Runtime/FunctionEnvironment.h>
@@ -185,7 +186,7 @@ ErrorOr<void> DevToolsDebugger::remove_breakpoint(PageClient& page, WebView::Deb
 
 WebView::DebuggerValue DevToolsDebugger::serialize_value(JS::Value value)
 {
-    return m_paused_object_table.serialize_value(value);
+    return m_paused_object_table.serialize_value(JS::HostABI::value_to_abi(value));
 }
 
 Vector<WebView::DebuggerEnvironment> DevToolsDebugger::environments_for_frame(PageClient& page, u64 frame_id)

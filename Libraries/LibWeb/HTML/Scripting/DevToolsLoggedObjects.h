@@ -10,7 +10,7 @@
 #include <AK/Span.h>
 #include <AK/Vector.h>
 #include <LibGC/Cell.h>
-#include <LibJS/Forward.h>
+#include <LibJS/HostObjectABI.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/Scripting/DevToolsObjectTable.h>
 
@@ -22,10 +22,10 @@ namespace Web::HTML {
 class WEB_API DevToolsLoggedObjects {
 public:
     static constexpr size_t MESSAGES_PER_TABLE = 500;
-    static constexpr size_t MAX_CONSOLE_TABLE_ROWS = 1000;
 
-    Vector<JsonValue> serialize_message_arguments(ReadonlySpan<JS::Value>);
-    Vector<JsonValue> serialize_console_table_arguments(JS::VM&, JS::Object& table_data);
+    // NB: The arguments are JS values of the embedding ABI.
+    Vector<JsonValue> serialize_message_arguments(ReadonlySpan<JSValue>);
+    Vector<JsonValue> serialize_console_table_arguments(JSValue table_data);
     bool contains(u64 object_id) const;
     ErrorOr<WebView::DebuggerObjectProperties> properties_for_object(u64 object_id);
     void clear();

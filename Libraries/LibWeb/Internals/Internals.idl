@@ -163,11 +163,11 @@ interface Internals {
 
     // Test-only entry point for the browser's "Copy Link to Highlight" generator.
     DOMString? generateTextFragmentURL(Range range, USVString currentURL);
-    DOMString devtoolsGrip(any value);
-    DOMString devtoolsProperties(any value);
-    DOMString devtoolsLog(sequence<any> arguments);
+    [ImplementedIn=Rust] DOMString devtoolsGrip(any value);
+    [ImplementedIn=Rust] DOMString devtoolsProperties(any value);
+    [ImplementedIn=Rust] DOMString devtoolsLog(sequence<any> arguments);
     DOMString devtoolsLoggedProperties(unsigned long long objectId);
-    DOMString devtoolsLogTable(object tableData);
+    [ImplementedIn=Rust] DOMString devtoolsLogTable(object tableData);
     // Whether errors keep long stack traces, as they do while a DevTools client or a WebDriver BiDi session is attached.
     undefined setLongStackTracesEnabled(boolean enabled);
     sequence<DOMString>? completeConsoleInput(DOMString input);

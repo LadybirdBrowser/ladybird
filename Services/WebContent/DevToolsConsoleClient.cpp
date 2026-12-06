@@ -11,6 +11,7 @@
 #include <AK/StringBuilder.h>
 #include <AK/Utf16StringBuilder.h>
 #include <LibGC/Heap.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Print.h>
 #include <LibJS/Runtime/BigInt.h>
 #include <LibJS/Runtime/ErrorData.h>
@@ -135,7 +136,7 @@ void DevToolsConsoleClient::handle_result(JS::Value result)
 {
     auto& settings = Web::HTML::relevant_settings_object(m_console_global_environment_extensions->binding_object());
     Web::HTML::TemporaryExecutionContext execution_context { settings.realm() };
-    m_client->did_execute_js_console_input(m_object_table.serialize_value(result));
+    m_client->did_execute_js_console_input(m_object_table.serialize_value(JS::HostABI::value_to_abi(result)));
 }
 
 bool DevToolsConsoleClient::has_object(u64 object_id) const
@@ -314,9 +315,13 @@ JS::ThrowCompletionOr<JS::Value> DevToolsConsoleClient::printer(JS::Console::Log
     Vector<JsonValue> serialized_arguments;
     if (is_table) {
         auto table_data = argument_values.first();
-        serialized_arguments = m_logged_objects.serialize_console_table_arguments(m_console->realm().vm(), table_data.as_object());
+        serialized_arguments = m_logged_objects.serialize_console_table_arguments(JS::HostABI::value_to_abi(table_data));
     } else {
-        serialized_arguments = m_logged_objects.serialize_message_arguments(argument_values.span());
+        Vector<JSValue> raw_arguments;
+        raw_arguments.ensure_capacity(argument_values.size());
+        for (auto value : argument_values)
+            raw_arguments.unchecked_append(JS::HostABI::value_to_abi(value));
+        serialized_arguments = m_logged_objects.serialize_message_arguments(raw_arguments.span());
     }
     m_client->did_output_js_console_message(console_log(log_level, move(serialized_arguments)));
 
