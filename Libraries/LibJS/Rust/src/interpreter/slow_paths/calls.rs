@@ -221,7 +221,9 @@ pub fn new_class(
         class_name = ClassElementName::PropertyKey(asm_try!(vm, pc, values.computed_name.to_property_key(vm)));
     } else {
         class_name = ClassElementName::PropertyKey(PropertyKey::from(blueprint.name.clone()));
-        binding_name = Some(blueprint.name.clone());
+        if blueprint.has_name {
+            binding_name = Some(blueprint.name.clone());
+        }
     }
 
     let retval = asm_try!(

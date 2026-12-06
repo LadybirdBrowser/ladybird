@@ -241,17 +241,6 @@ impl Generator<'_> {
         let dst = self.temporary();
         let held = self.hold_registers();
         let environment = self.begin_class_scope(data.name);
-        if data.name.is_none() && lhs_name.is_none() && computed_name.is_none() {
-            // NB: An anonymous class binds an empty name, which an environment shape cannot hold.
-            let identifier = self.intern_identifier_text(crate::utf16::Utf16View::Ascii(b""));
-            self.put(op::CreateVariable {
-                identifier,
-                mode: libjs_abi::EnvironmentMode::Lexical as u8,
-                is_immutable: true,
-                is_global: false,
-                is_strict: true,
-            });
-        }
 
         let raw_super_class = tree.extra_at(tree.node_b(class));
         let mut row = first_row;
