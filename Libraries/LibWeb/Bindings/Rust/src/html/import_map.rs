@@ -9,16 +9,19 @@
 //! LibWeb's C++ code, in Libraries/LibWeb/HTML/Scripting/ImportMap.cpp.
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    Array, ConsoleLogLevel, Gc, JSONObject, Object, PropertyKey, Realm, Throw, Utf16View, Value, Vm, utf16_formatted,
+    Array, ConsoleLogLevel, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, Gc, JSONObject, Object, PropertyKey,
+    Realm, Throw, Trace, Utf16View, Value, Vm, utf16_formatted,
 };
 
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::with_temporary_execution_context;
 use crate::bindings::lent_string::LentUtf16String;
+use crate::html::exception_reporting::report_the_exception;
 
 /// What web_html_import_map_normalize_specifier_map_entry() did.
 const SPECIFIER_MAP_ENTRY_SET: u8 = 0;
@@ -31,11 +34,6 @@ const SPECIFIER_MAP_ENTRY_ADDRESS_DOES_NOT_END_WITH_A_SLASH: u8 = 4;
 const INTEGRITY_MAP_ENTRY_SET: u8 = 0;
 const INTEGRITY_MAP_ENTRY_KEY_FAILED_TO_RESOLVE: u8 = 1;
 const INTEGRITY_MAP_ENTRY_VALUE_IS_NOT_A_STRING: u8 = 2;
-
-/// What web_html_parse_import_map_string() did.
-const IMPORT_MAP_PARSED: u8 = 0;
-const IMPORT_MAP_THREW_TYPE_ERROR: u8 = 1;
-const IMPORT_MAP_THREW: u8 = 2;
 
 unsafe extern "C" {
     /// Steps 2.1 to 2.7 of sorting and normalizing a module specifier map, for the entry of the specifier key, an
@@ -404,15 +402,32 @@ fn normalize_a_module_integrity_map(
     Ok(())
 }
 
-/// Parses an import map string in the realm of the settings object, as an HTML::TemporaryExecutionContext of the realm
-/// does, given the input and the base URL, a URL::URL that C++ lends. Sorts and normalizes the imports, the scopes and
-/// the integrity of the import map into the maps that C++ passes, or writes the message of the TypeError that it threw,
-/// as an AK::Utf16String that the caller owns, or the exception that it threw otherwise.
+/// The error to rethrow of an import map parse result,
+/// https://html.spec.whatwg.org/multipage/webappapis.html#impr-error-to-rethrow, which C++ holds as an opaque cell.
+#[derive(Trace)]
+pub(crate) enum ImportMapErrorToRethrow {
+    /// A TypeError with the message, which is created when the error is reported.
+    TypeError(Utf16String),
+    /// The exception that parsing threw.
+    Exception(Value),
+}
+
+static IMPORT_MAP_ERROR_TO_RETHROW_CLASS: EmbedderClass<ImportMapErrorToRethrow> =
+    EmbedderClass::new("HTMLImportMapErrorToRethrow");
+
+impl EmbedderValue for ImportMapErrorToRethrow {
+    const CLASS: &'static EmbedderClass<Self> = &IMPORT_MAP_ERROR_TO_RETHROW_CLASS;
+}
+
+/// Step 2 of https://html.spec.whatwg.org/multipage/webappapis.html#create-an-import-map-parse-result, which parses an
+/// import map string in the realm of the settings object, as an HTML::TemporaryExecutionContext of the realm does,
+/// given the input and the base URL, a URL::URL that C++ lends, catching any exceptions. Sorts and normalizes the
+/// imports, the scopes and the integrity of the import map into the maps that C++ passes and returns null, or returns
+/// the error to rethrow if parsing threw, as an unrooted cell.
 ///
 /// # Safety
 ///
-/// The settings object, the URL and the maps must be live, and the out parameters writable.
-#[allow(clippy::too_many_arguments, reason = "C++ passes each map of the import map")]
+/// The settings object, the URL and the maps must be live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_html_parse_import_map_string(
     settings_object: *mut c_void,
@@ -421,9 +436,7 @@ pub unsafe extern "C" fn web_html_parse_import_map_string(
     imports: *mut c_void,
     scopes: *mut c_void,
     integrity: *mut c_void,
-    type_error_message: &mut usize,
-    exception: &mut u64,
-) -> u8 {
+) -> *mut c_void {
     // SAFETY: The caller passes the live settings object.
     let vm = unsafe { vm_of_cell(settings_object) };
     // SAFETY: As above.
@@ -438,17 +451,42 @@ pub unsafe extern "C" fn web_html_parse_import_map_string(
     let result = with_temporary_execution_context(realm, || {
         parse_an_import_map_string(vm, realm, Utf16View::of_string(&input), &maps)
     });
-    match result {
-        Ok(()) => IMPORT_MAP_PARSED,
-        Err(ParseError::TypeError(message)) => {
-            *type_error_message = message.into_raw();
-            IMPORT_MAP_THREW_TYPE_ERROR
-        }
-        Err(ParseError::Threw(value)) => {
-            *exception = value.to_raw();
-            IMPORT_MAP_THREW
-        }
-    }
+    let error_to_rethrow = match result {
+        Ok(()) => return core::ptr::null_mut(),
+        Err(ParseError::TypeError(message)) => ImportMapErrorToRethrow::TypeError(message),
+        Err(ParseError::Threw(value)) => ImportMapErrorToRethrow::Exception(value),
+    };
+    IMPORT_MAP_ERROR_TO_RETHROW_CLASS
+        .allocate(vm, |_| error_to_rethrow)
+        .as_ptr()
+        .cast()
+}
+
+/// Step 1 of https://html.spec.whatwg.org/multipage/webappapis.html#register-an-import-map, given the error to rethrow
+/// of the import map parse result, which is not null, and the principal realm of global: reports the exception given by
+/// the error to rethrow.
+///
+/// # Safety
+///
+/// The error to rethrow and the realm must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_report_import_map_error_to_rethrow(
+    error_to_rethrow: NonNull<c_void>,
+    realm: Gc<Realm>,
+) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: The caller passes a live error to rethrow, which is an ImportMapErrorToRethrow cell.
+    let error_to_rethrow =
+        unsafe { Gc::from_non_null(error_to_rethrow.cast::<EmbedderCell<ImportMapErrorToRethrow>>()) };
+    let exception = match &**error_to_rethrow {
+        ImportMapErrorToRethrow::TypeError(message) => Value::from_object(
+            ErrorKind::TypeError
+                .create(vm, realm, message.clone())
+                .upcast::<Object>(),
+        ),
+        ImportMapErrorToRethrow::Exception(value) => *value,
+    };
+    report_the_exception(vm, exception, realm);
 }
 
 /// Reports a warning about merging import maps to the console of the realm of the settings object, given the message,

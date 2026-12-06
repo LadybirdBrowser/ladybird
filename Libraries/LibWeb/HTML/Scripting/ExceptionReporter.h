@@ -7,14 +7,10 @@
 #pragma once
 
 #include <AK/Types.h>
-#include <LibJS/HostObjectABI.h>
 #include <LibWeb/Forward.h>
 
 // Reporting exceptions, which runs in Rust (Libraries/LibWeb/Bindings/Rust/src/html/exception_reporting.rs).
 extern "C" {
-
-// https://html.spec.whatwg.org/multipage/webappapis.html#report-the-exception
-void web_html_report_the_exception(void* realm, JSValue exception);
 
 // Steps 2 and 3 of the task that report an exception queues for a dedicated worker's global object: fires an error
 // event at the Worker object, and reports the exception for its relevant global object if that is not handled. Lends
