@@ -37,7 +37,7 @@ GC_DEFINE_ALLOCATOR(SpeculativeHTMLParser);
 
 GC::Ref<SpeculativeHTMLParser> SpeculativeHTMLParser::create(GC::Ref<DOM::Document> document, ParserScriptingMode scripting_mode)
 {
-    return document->relevant_settings_object().realm().create<SpeculativeHTMLParser>(document, scripting_mode);
+    return GC::Heap::the().allocate<SpeculativeHTMLParser>(document, scripting_mode);
 }
 
 SpeculativeHTMLParser::SpeculativeHTMLParser(GC::Ref<DOM::Document> document, ParserScriptingMode scripting_mode)
@@ -53,7 +53,7 @@ void SpeculativeHTMLParser::finalize()
     m_scanner = nullptr;
 }
 
-void SpeculativeHTMLParser::visit_edges(JS::Cell::Visitor& visitor)
+void SpeculativeHTMLParser::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_document);

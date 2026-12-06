@@ -6,8 +6,8 @@
 
 #pragma once
 
+#include <LibGC/Cell.h>
 #include <LibGC/Ptr.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/Parser/ParserScriptingMode.h>
@@ -19,8 +19,8 @@ struct RustFfiTokenizerHandle;
 namespace Web::HTML {
 
 // https://html.spec.whatwg.org/multipage/parsing.html#speculative-html-parser
-class SpeculativeHTMLParser final : public JS::Cell {
-    GC_CELL(SpeculativeHTMLParser, JS::Cell);
+class SpeculativeHTMLParser final : public GC::Cell {
+    GC_CELL(SpeculativeHTMLParser, GC::Cell);
     GC_DECLARE_ALLOCATOR(SpeculativeHTMLParser);
 
 public:
@@ -36,7 +36,7 @@ public:
 
 private:
     SpeculativeHTMLParser(GC::Ref<DOM::Document>, ParserScriptingMode);
-    virtual void visit_edges(JS::Cell::Visitor&) override;
+    virtual void visit_edges(Cell::Visitor&) override;
     virtual void finalize() override;
 
     void process_preload_scanner_entry(RustFfiPreloadScannerEntry const&);
