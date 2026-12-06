@@ -430,11 +430,26 @@ fn contains_u16_from<I: Input>(input: I, start: usize, needle: &[u16]) -> bool {
 }
 
 #[inline(always)]
-fn fold_ascii_for_compare(ch: u16) -> u16 {
+pub(crate) fn fold_ascii_for_compare(ch: u16) -> u16 {
     match ch {
         0x41..=0x5A => ch + 32,
         _ => ch,
     }
+}
+
+/// The first position from `start` to `end` of an ASCII code unit that matches `needle` ignoring ASCII case.
+#[inline(always)]
+pub(crate) fn find_ascii_case_insensitive_code_unit<I: Input>(
+    input: I,
+    start: usize,
+    end: usize,
+    needle: u16,
+) -> Option<usize> {
+    let folded_needle = fold_ascii_for_compare(needle);
+    (start..end).find(|&pos| {
+        let code_unit = input.code_unit(pos);
+        code_unit <= 0x7F && fold_ascii_for_compare(code_unit) == folded_needle
+    })
 }
 
 #[inline(always)]
@@ -448,30 +463,21 @@ fn contains_ascii_case_insensitive_u16_from<I: Input>(input: I, start: usize, ne
         return false;
     }
 
-    let folded_first = fold_ascii_for_compare(needle[0]);
     // OPTIMIZATION: A first code unit with only one case, like a <, is found by the input's search for one code unit,
     //               which is vectorized for Latin-1 input.
     let first_has_one_case = needle[0] <= 0x7F && !(needle[0] as u8).is_ascii_alphabetic();
     let mut pos = start;
     let end = input.len() - needle_len + 1;
     while pos < end {
-        if first_has_one_case {
-            match input.find_code_unit(pos, end, needle[0]) {
-                Some(candidate_pos) => pos = candidate_pos,
-                None => return false,
-            }
+        let candidate = if first_has_one_case {
+            input.find_code_unit(pos, end, needle[0])
         } else {
-            while pos < end {
-                let code_unit = input.code_unit(pos);
-                if code_unit <= 0x7F && fold_ascii_for_compare(code_unit) == folded_first {
-                    break;
-                }
-                pos += 1;
-            }
-            if pos >= end {
-                return false;
-            }
-        }
+            find_ascii_case_insensitive_code_unit(input, pos, end, needle[0])
+        };
+        let Some(found) = candidate else {
+            return false;
+        };
+        pos = found;
         if matches_ascii_case_insensitive_u16_at(input, pos, needle) {
             return true;
         }
@@ -481,7 +487,7 @@ fn contains_ascii_case_insensitive_u16_from<I: Input>(input: I, start: usize, ne
 }
 
 #[inline(always)]
-fn matches_ascii_case_insensitive_u16_at<I: Input>(input: I, pos: usize, needle: &[u16]) -> bool {
+pub(crate) fn matches_ascii_case_insensitive_u16_at<I: Input>(input: I, pos: usize, needle: &[u16]) -> bool {
     if pos + needle.len() > input.len() {
         return false;
     }
