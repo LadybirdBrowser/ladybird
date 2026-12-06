@@ -43,7 +43,7 @@ ALLOWED_REALM_MENTIONS = {
     ),
     "CSS": (
         6,
-        9,
+        8,
         "CSS Typed OM, parser-facing reification, style-value JS materialization, setlike/maplike glue, and wrappers of declaration blocks owned by Rust objects",
     ),
     "Clipboard": (2, 3, "the C++ facades create the Rust objects in a given realm"),
