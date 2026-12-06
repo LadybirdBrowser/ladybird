@@ -596,14 +596,6 @@ Utf16String HTMLImageElement::current_src() const
 }
 
 // https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-decode
-GC::Ref<WebIDL::Promise> HTMLImageElement::decode() const
-{
-    auto promise = WebIDL::create_promise_for(*this);
-    decode(promise);
-    return promise;
-}
-
-// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-decode
 void HTMLImageElement::decode(GC::Ref<WebIDL::Promise> promise) const
 {
     // 1. Let promise be a new promise.

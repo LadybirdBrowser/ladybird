@@ -9,7 +9,7 @@ Document.exitFullscreen(): true
 Document.exitPictureInPicture(): false
 Element.requestFullscreen(): true
 FontFaceSet.load(): true
-HTMLImageElement.decode(): false
+HTMLImageElement.decode(): true
 HTMLMediaElement.play(): true
 HTMLVideoElement.requestPictureInPicture(): false
 IDBFactory.databases(): false
