@@ -73,9 +73,17 @@ pub(super) struct Identifier {
     pub(super) local_index: u32,
     pub(super) is_global: bool,
     pub(super) declaration_kind: Option<DeclarationKind>,
+    /// Whether the binding has its value before any code can read it, like a `var`, without being one.
+    pub(super) has_value_from_start: bool,
 }
 
 impl Identifier {
+    /// Whether reads of the binding need no check that it has a value yet.
+    #[inline(always)]
+    pub(super) fn is_known_initialized(&self) -> bool {
+        self.has_value_from_start || self.declaration_kind == Some(DeclarationKind::Var)
+    }
+
     #[inline(always)]
     pub(super) fn is_local(&self) -> bool {
         self.local_type.is_some()

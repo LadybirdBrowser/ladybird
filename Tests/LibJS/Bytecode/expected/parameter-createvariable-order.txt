@@ -42,9 +42,9 @@ inner$b7faaecb parameter-createvariable-order.js:3:9
 
 block0:
   [   0] Enter
-  [   1] GetBinding value_feedback:0, dst:reg5, `a`
-  [   a] GetBinding value_feedback:1, dst:reg6, `b`
+  [   1] GetInitializedBinding value_feedback:0, dst:reg5, `a`
+  [   a] GetInitializedBinding value_feedback:1, dst:reg6, `b`
   [  13] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6
-  [  19] GetBinding value_feedback:2, dst:reg6, `c`
+  [  19] GetInitializedBinding value_feedback:2, dst:reg6, `c`
   [  22] Add arith_feedback:1, dst:reg5, lhs:reg5, rhs:reg6
   [  28] Return value:reg5

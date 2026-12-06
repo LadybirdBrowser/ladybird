@@ -168,7 +168,7 @@ pub struct Val {
     pub cache: u32,
     pub is_global: bool,
     pub is_const: bool,
-    /// A `var` binding, which is known to be initialized.
+    /// A binding that is known to be initialized, like a `var`.
     pub is_var: bool,
     /// The binding of a declaration, which this write gives its first value. An assignment to a binding doesn't.
     pub initializes: bool,
@@ -1962,12 +1962,7 @@ impl Generator<'_> {
                 dst,
             );
         } else {
-            emit_get_binding(
-                self,
-                dst,
-                identifier,
-                ident.declaration_kind == Some(DeclarationKind::Var),
-            );
+            emit_get_binding(self, dst, identifier, ident.is_known_initialized());
         }
         self.push_value(dst, first_temporary);
     }
@@ -3133,7 +3128,7 @@ impl Generator<'_> {
             cache,
             is_global: ident.is_global,
             is_const,
-            is_var: ident.declaration_kind == Some(DeclarationKind::Var),
+            is_var: ident.is_known_initialized(),
             initializes: false,
         });
     }
