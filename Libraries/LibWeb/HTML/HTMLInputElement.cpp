@@ -766,6 +766,11 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
         Painting::push_form_control_paint_facts(*this);
         set_needs_repaint(InvalidateDisplayList::PaintCommands);
         return false;
+    case DOM::RustFFI::InputStep::CheckednessOfNewElementChanged:
+        // OPTIMIZATION: The element is new and not connected, so it has no style to invalidate and no box to paint.
+        if (document().page().accessibility_interested())
+            document().invalidate_cached_accessibility_data(*this);
+        return false;
     case DOM::RustFFI::InputStep::IndeterminatenessChanged:
         CSS::Invalidation::invalidate_style_after_indeterminate_state_change(*this, flag);
         // The accessibility tree reports this state, with nothing else about the element changing.
