@@ -1,0 +1,14 @@
+Window.opener setter: false, false
+Document.adoptedStyleSheets: false, true
+ShadowRoot.adoptedStyleSheets: false
+PerformanceMark.detail: false, false, same value: true
+PerformanceMeasure.detail: false, false
+ReadableStreamDefaultReader.read() of Blob.stream(): false, true
+HTMLCanvasElement.toBlob(): false
+structuredClone(): true, true, true
+Response.json(): true, true
+FileReader.result: true, same value: true
+SubtleCrypto.generateKey(): true, true, true
+XMLHttpRequest.response: true, true
+BroadcastChannel message: true, true
+unhandledrejection: true, true, true
