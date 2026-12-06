@@ -253,7 +253,7 @@ pub(super) fn connecting_element_insertion_steps_do_nothing(
     if element_flags & ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY == 0
         || element_flags & ELEMENT_IS_FORM_ASSOCIATED_CUSTOM != 0
         || prefix.element.custom_element_state.get() != CUSTOM_ELEMENT_STATE_UNCUSTOMIZED
-        || prefix.content_editable_state.get() != CONTENT_EDITABLE_STATE_INHERIT
+        || prefix.content_editable_state() != CONTENT_EDITABLE_STATE_INHERIT
     {
         return false;
     }
