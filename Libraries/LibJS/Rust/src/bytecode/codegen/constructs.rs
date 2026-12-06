@@ -1005,7 +1005,7 @@ impl Generator<'_> {
         let mut row = first_row;
         if let Some(parameter) = parameter {
             let position = self.current_source_offset;
-            self.declare_target_names(parameter, DeclarationKind::Let)?;
+            self.declare_target_names(parameter, DeclarationKind::Let);
             self.current_source_offset = position;
             if matches!(tree.node_tag(parameter), tag::IDENT) {
                 self.note_catch_parameter(Name(tree.node_a(parameter)));
@@ -1136,7 +1136,7 @@ impl Generator<'_> {
         let environment = self.begin_scope(position, false);
         self.push_control(Control::Block { environment });
         if let LoopTarget::Declared { target, kind, .. } = target {
-            self.declare_target_names(target, kind)?;
+            self.declare_target_names(target, kind);
         }
         let value = self.sweep_value(tree.node_a(statement) as usize + 1, right)?;
         self.current_source_offset = SourceOffset(tree.node_pos(statement));
@@ -1172,8 +1172,8 @@ impl Generator<'_> {
             && tree.pattern_contains_expression(pattern.0)
         {
             // NB: The bindings of each iteration are new, and the code of the pattern sees them in their dead zone.
-            for_each_bound_name(tree, pattern, &mut |name| {
-                let ident = self.identifier_of(name);
+            for_each_bound_identifier(tree, pattern, &mut |identifier| {
+                let ident = self.identifier_of(Name(tree.node_a(identifier)));
                 self.put_in_dead_zone(ident);
             });
         }
@@ -1423,7 +1423,9 @@ impl Generator<'_> {
         } else {
             for parameter in parameters.iter() {
                 let first_name = names.len();
-                for_each_bound_name(tree, parameter, &mut |name| names.push(name));
+                for_each_bound_identifier(tree, parameter, &mut |identifier| {
+                    names.push(Name(tree.node_a(identifier)));
+                });
                 let target = match tree.node_tag(parameter) {
                     tag::REST | tag::ASSIGN_PATTERN => NodeId(tree.node_a(parameter)),
                     _ => parameter,
@@ -1517,7 +1519,7 @@ impl Generator<'_> {
         let target = NodeId(tree.node_a(declarator));
         let init = NodeId(tree.node_b(declarator));
         let position = self.current_source_offset;
-        self.declare_target_names(target, kind)?;
+        self.declare_target_names(target, kind);
         let value = self.sweep_value(target.index() + 1, init)?;
         self.current_source_offset = position;
         let mode = self.mode_of_declared_pattern(kind);
@@ -1622,36 +1624,16 @@ impl Generator<'_> {
     }
 
     /// What is bound by `target`, an identifier or a pattern, gets declared in the order of the source.
-    fn declare_target_names(&mut self, target: NodeId, kind: DeclarationKind) -> Result<(), OutOfStack> {
+    fn declare_target_names(&mut self, target: NodeId, kind: DeclarationKind) {
         let tree = self.tree;
-        match tree.node_tag(target) {
-            tag::ARRAY_PATTERN | tag::OBJECT_PATTERN => {
-                for item in tree.node_list(tree.node_a(target)).iter() {
-                    let element = match tree.node_tag(item) {
-                        tag::HOLE => continue,
-                        tag::REST => NodeId(tree.node_a(item)),
-                        tag::PROPERTY | tag::COMPUTED_PROPERTY | tag::SHORTHAND => NodeId(tree.node_b(item)),
-                        _ => item,
-                    };
-                    let element = if tree.node_tag(element) == tag::ASSIGN_PATTERN {
-                        NodeId(tree.node_a(element))
-                    } else {
-                        element
-                    };
-                    self.declare_target_names(element, kind)?;
-                }
-                Ok(())
+        for_each_bound_identifier(tree, target, &mut |identifier| {
+            self.current_source_offset = SourceOffset(tree.node_pos(identifier));
+            let ident = self.declare_binding(Name(tree.node_a(identifier)), kind);
+            // NB: Whatever a run through this code before left in a local, it is in its dead zone here.
+            if kind != DeclarationKind::Var {
+                self.put_in_dead_zone(ident);
             }
-            _ => {
-                self.current_source_offset = SourceOffset(tree.node_pos(target));
-                let ident = self.declare_binding(Name(tree.node_a(target)), kind);
-                // NB: Whatever a run through this code before left in a local, it is in its dead zone here.
-                if kind != DeclarationKind::Var {
-                    self.put_in_dead_zone(ident);
-                }
-                Ok(())
-            }
-        }
+        });
     }
 
     /// Puts a lexical binding that lives in a register back in its dead zone.
@@ -2057,24 +2039,23 @@ fn parameter_has_expression(tree: &SyntaxTree<'_>, parameter: NodeId) -> bool {
         && tree.pattern_contains_expression(target.0)
 }
 
-/// Calls `callback` with each of the BoundNames of `target`, an identifier or a binding pattern, in the order of the
-/// source.
-fn for_each_bound_name(tree: &SyntaxTree<'_>, target: NodeId, callback: &mut impl FnMut(Name)) {
+/// Calls `callback` with the identifier of each of the BoundNames of `target`, an identifier or a binding pattern, in
+/// the order of the source.
+fn for_each_bound_identifier(tree: &SyntaxTree<'_>, target: NodeId, callback: &mut impl FnMut(NodeId)) {
     match tree.node_tag(target) {
         tag::ARRAY_PATTERN | tag::OBJECT_PATTERN => {
             for item in tree.node_list(tree.node_a(target)).iter() {
                 match tree.node_tag(item) {
                     tag::HOLE => {}
-                    tag::PROPERTY | tag::COMPUTED_PROPERTY => {
-                        for_each_bound_name(tree, NodeId(tree.node_b(item)), callback);
+                    tag::PROPERTY | tag::COMPUTED_PROPERTY | tag::SHORTHAND => {
+                        for_each_bound_identifier(tree, NodeId(tree.node_b(item)), callback);
                     }
-                    tag::SHORTHAND => callback(Name(tree.node_a(item))),
-                    _ => for_each_bound_name(tree, item, callback),
+                    _ => for_each_bound_identifier(tree, item, callback),
                 }
             }
         }
-        tag::REST | tag::ASSIGN_PATTERN => for_each_bound_name(tree, NodeId(tree.node_a(target)), callback),
-        _ => callback(Name(tree.node_a(target))),
+        tag::REST | tag::ASSIGN_PATTERN => for_each_bound_identifier(tree, NodeId(tree.node_a(target)), callback),
+        _ => callback(target),
     }
 }
 
