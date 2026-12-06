@@ -11,6 +11,7 @@
 use ak::Zone;
 use ak::ZoneMap;
 use ak::ZoneVec;
+use ak::unicode_utils::code_point_to_utf16;
 
 use crate::ast::Alternative;
 use crate::ast::AssertionKind;
@@ -38,16 +39,10 @@ pub fn is_ascii_word_code_unit(ch: u16) -> bool {
 /// Encode a Unicode code point as WTF-16 into `out`.
 /// Returns `None` if the code point is out of range (> U+10FFFF).
 fn append_code_point_wtf16(out: &mut ZoneVec<'_, u16>, cp: u32) -> Option<()> {
-    if cp <= 0xFFFF {
-        out.push(cp as u16);
-        return Some(());
-    }
     if cp > 0x10FFFF {
         return None;
     }
-    let cp = cp - 0x10000;
-    out.push(0xD800 | ((cp >> 10) as u16));
-    out.push(0xDC00 | ((cp & 0x3FF) as u16));
+    code_point_to_utf16(cp, |code_unit| out.push(code_unit));
     Some(())
 }
 

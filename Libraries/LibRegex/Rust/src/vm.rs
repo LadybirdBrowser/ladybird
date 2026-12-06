@@ -16,6 +16,9 @@ use core::cell::Cell;
 use core::sync::atomic::{AtomicBool, Ordering};
 
 use crate::bytecode::*;
+use ak::unicode_utils::{
+    decode_utf16_surrogate_pair, encode_utf16_surrogate_pair, is_utf16_high_surrogate, is_utf16_low_surrogate,
+};
 
 /// Maximum number of steps before aborting (prevents ReDoS).
 const MATCH_LIMIT: u64 = 100_000_000;
@@ -545,11 +548,11 @@ fn first_char_matches<I: Input>(program: &Program, input: I, pos: usize, ch: u32
     }
 
     let input_cp = if program.unicode
-        && is_high_surrogate(input.code_unit(pos))
+        && is_utf16_high_surrogate(input.code_unit(pos))
         && pos + 1 < input.len()
-        && is_low_surrogate(input.code_unit(pos + 1))
+        && is_utf16_low_surrogate(input.code_unit(pos + 1))
     {
-        0x10000 + ((input.code_unit(pos) as u32 - 0xD800) << 10) + (input.code_unit(pos + 1) as u32 - 0xDC00)
+        decode_utf16_surrogate_pair(input.code_unit(pos), input.code_unit(pos + 1))
     } else {
         input.code_unit(pos) as u32
     };
@@ -587,8 +590,8 @@ fn next_candidate_start<I: Input>(program: &Program, input: I, hints: &PatternHi
         if program.unicode
             && pos > 0
             && pos < input.len()
-            && is_low_surrogate(input.code_unit(pos))
-            && is_high_surrogate(input.code_unit(pos - 1))
+            && is_utf16_low_surrogate(input.code_unit(pos))
+            && is_utf16_high_surrogate(input.code_unit(pos - 1))
         {
             pos += 1;
             continue;
@@ -1121,11 +1124,11 @@ fn match_simple_match(matcher: &SimpleMatch, cp: u32) -> bool {
 #[inline(always)]
 pub(crate) fn decode_code_point<I: Input>(unicode: bool, input: I, pos: usize) -> u32 {
     if unicode
-        && is_high_surrogate(input.code_unit(pos))
+        && is_utf16_high_surrogate(input.code_unit(pos))
         && pos + 1 < input.len()
-        && is_low_surrogate(input.code_unit(pos + 1))
+        && is_utf16_low_surrogate(input.code_unit(pos + 1))
     {
-        0x10000 + ((input.code_unit(pos) as u32 - 0xD800) << 10) + (input.code_unit(pos + 1) as u32 - 0xDC00)
+        decode_utf16_surrogate_pair(input.code_unit(pos), input.code_unit(pos + 1))
     } else {
         input.code_unit(pos) as u32
     }
@@ -1135,9 +1138,9 @@ pub(crate) fn decode_code_point<I: Input>(unicode: bool, input: I, pos: usize) -
 #[inline(always)]
 pub(crate) fn code_point_len<I: Input>(unicode: bool, input: I, pos: usize) -> usize {
     if unicode
-        && is_high_surrogate(input.code_unit(pos))
+        && is_utf16_high_surrogate(input.code_unit(pos))
         && pos + 1 < input.len()
-        && is_low_surrogate(input.code_unit(pos + 1))
+        && is_utf16_low_surrogate(input.code_unit(pos + 1))
     {
         2
     } else {
@@ -2312,20 +2315,19 @@ impl<'a, I: Input> Vm<'a, I> {
                         break;
                     }
                     try_pos -= 1;
-                    let cu = self.input_code_unit(try_pos) as u32;
+                    let cu = self.input_code_unit(try_pos);
                     if self.program.unicode
-                        && is_low_surrogate(cu as u16)
+                        && is_utf16_low_surrogate(cu)
                         && try_pos > 0
-                        && is_high_surrogate(self.input_code_unit(try_pos - 1))
+                        && is_utf16_high_surrogate(self.input_code_unit(try_pos - 1))
                     {
                         try_pos -= 1;
-                        let hi = self.input_code_unit(try_pos) as u32;
-                        let cp = 0x10000 + ((hi - 0xD800) << 10) + (cu - 0xDC00);
+                        let cp = decode_utf16_surrogate_pair(self.input_code_unit(try_pos), cu);
                         if cp != expected {
                             ok = false;
                             break;
                         }
-                    } else if cu != expected {
+                    } else if u32::from(cu) != expected {
                         ok = false;
                         break;
                     }
@@ -2334,21 +2336,20 @@ impl<'a, I: Input> Vm<'a, I> {
                         ok = false;
                         break;
                     }
-                    let cu = self.input_code_unit(try_pos) as u32;
+                    let cu = self.input_code_unit(try_pos);
                     if self.program.unicode
-                        && is_high_surrogate(self.input_code_unit(try_pos))
+                        && is_utf16_high_surrogate(cu)
                         && try_pos + 1 < self.input_len()
-                        && is_low_surrogate(self.input_code_unit(try_pos + 1))
+                        && is_utf16_low_surrogate(self.input_code_unit(try_pos + 1))
                     {
-                        let lo = self.input_code_unit(try_pos + 1) as u32;
-                        let cp = 0x10000 + ((cu - 0xD800) << 10) + (lo - 0xDC00);
+                        let cp = decode_utf16_surrogate_pair(cu, self.input_code_unit(try_pos + 1));
                         if cp != expected {
                             ok = false;
                             break;
                         }
                         try_pos += 2;
                     } else {
-                        if cu != expected {
+                        if u32::from(cu) != expected {
                             ok = false;
                             break;
                         }
@@ -2399,46 +2400,42 @@ impl<'a, I: Input> Vm<'a, I> {
             // complete Unicode code point immediately to its left.
             if self.program.unicode
                 && self.pos < self.input_len()
-                && is_low_surrogate(self.input_code_unit(self.pos))
-                && is_high_surrogate(self.input_code_unit(self.pos - 1))
+                && is_utf16_low_surrogate(self.input_code_unit(self.pos))
+                && is_utf16_high_surrogate(self.input_code_unit(self.pos - 1))
             {
                 return None;
             }
-            let cu = self.input_code_unit(self.pos - 1) as u32;
+            let cu = self.input_code_unit(self.pos - 1);
             // In Unicode mode, check for surrogate pair (low surrogate preceded by high).
             if self.program.unicode
-                && is_low_surrogate(cu as u16)
+                && is_utf16_low_surrogate(cu)
                 && self.pos >= 2
-                && is_high_surrogate(self.input_code_unit(self.pos - 2))
+                && is_utf16_high_surrogate(self.input_code_unit(self.pos - 2))
             {
-                let hi = self.input_code_unit(self.pos - 2) as u32;
-                let lo = cu;
-                Some(0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00))
+                Some(decode_utf16_surrogate_pair(self.input_code_unit(self.pos - 2), cu))
             } else {
-                Some(cu)
+                Some(u32::from(cu))
             }
         } else {
             if self.pos >= self.input_len() {
                 return None;
             }
-            let cu = self.input_code_unit(self.pos) as u32;
+            let cu = self.input_code_unit(self.pos);
             // Only decode surrogate pairs in Unicode mode.
             if self.program.unicode
-                && is_high_surrogate(cu as u16)
+                && is_utf16_high_surrogate(cu)
                 && self.pos + 1 < self.input_len()
-                && is_low_surrogate(self.input_code_unit(self.pos + 1))
+                && is_utf16_low_surrogate(self.input_code_unit(self.pos + 1))
             {
-                let hi = cu;
-                let lo = self.input_code_unit(self.pos + 1) as u32;
-                Some(0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00))
+                Some(decode_utf16_surrogate_pair(cu, self.input_code_unit(self.pos + 1)))
             } else if self.program.unicode
-                && is_low_surrogate(cu as u16)
+                && is_utf16_low_surrogate(cu)
                 && self.pos > 0
-                && is_high_surrogate(self.input_code_unit(self.pos - 1))
+                && is_utf16_high_surrogate(self.input_code_unit(self.pos - 1))
             {
                 None
             } else {
-                Some(cu)
+                Some(u32::from(cu))
             }
         }
     }
@@ -2454,8 +2451,8 @@ impl<'a, I: Input> Vm<'a, I> {
                 self.pos -= 1;
                 if self.program.unicode
                     && self.pos > 0
-                    && is_low_surrogate(self.input_code_unit(self.pos))
-                    && is_high_surrogate(self.input_code_unit(self.pos - 1))
+                    && is_utf16_low_surrogate(self.input_code_unit(self.pos))
+                    && is_utf16_high_surrogate(self.input_code_unit(self.pos - 1))
                 {
                     self.pos -= 1;
                 }
@@ -2464,9 +2461,9 @@ impl<'a, I: Input> Vm<'a, I> {
             let cu = self.input_code_unit(self.pos);
             self.pos += 1;
             if self.program.unicode
-                && is_high_surrogate(cu)
+                && is_utf16_high_surrogate(cu)
                 && self.pos < self.input_len()
-                && is_low_surrogate(self.input_code_unit(self.pos))
+                && is_utf16_low_surrogate(self.input_code_unit(self.pos))
             {
                 self.pos += 1;
             }
@@ -2806,8 +2803,7 @@ impl<'a, I: Input> Vm<'a, I> {
                                     }
                                 }
                                 Some(Instruction::Char(target)) if !self.modifiers.ignore_case && *target > 0xFFFF => {
-                                    let hi = ((*target - 0x10000) >> 10) as u16 + 0xD800;
-                                    let lo = ((*target - 0x10000) & 0x3FF) as u16 + 0xDC00;
+                                    let (hi, lo) = encode_utf16_surrogate_pair(*target);
                                     let mut scan_pos = self.advance_one_char(current_pos);
                                     loop {
                                         if scan_pos > max_pos {
@@ -2906,8 +2902,7 @@ impl<'a, I: Input> Vm<'a, I> {
                                     if !self.modifiers.ignore_case && *target > 0xFFFF =>
                                 {
                                     // Supplementary char: scan for the surrogate pair.
-                                    let hi = ((*target - 0x10000) >> 10) as u16 + 0xD800;
-                                    let lo = ((*target - 0x10000) & 0x3FF) as u16 + 0xDC00;
+                                    let (hi, lo) = encode_utf16_surrogate_pair(*target);
                                     let mut scan_pos = if current_pos > 1 { current_pos - 2 } else { 0 };
                                     loop {
                                         if scan_pos < min_pos {
@@ -3063,8 +3058,8 @@ impl<'a, I: Input> Vm<'a, I> {
         }
         if self.program.unicode
             && pos >= 2
-            && is_low_surrogate(self.input_code_unit(pos - 1))
-            && is_high_surrogate(self.input_code_unit(pos - 2))
+            && is_utf16_low_surrogate(self.input_code_unit(pos - 1))
+            && is_utf16_high_surrogate(self.input_code_unit(pos - 2))
         {
             pos - 2
         } else {
@@ -3081,9 +3076,9 @@ impl<'a, I: Input> Vm<'a, I> {
         let mut p = pos + 1;
         if self.program.unicode
             && p < self.input_len()
-            && is_low_surrogate(self.input_code_unit(p))
+            && is_utf16_low_surrogate(self.input_code_unit(p))
             && p >= 1
-            && is_high_surrogate(self.input_code_unit(p - 1))
+            && is_utf16_high_surrogate(self.input_code_unit(p - 1))
         {
             p += 1;
         }
@@ -3367,14 +3362,6 @@ impl<'a, I: Input> Vm<'a, I> {
 // -------------------------------------------------------------------
 // Helper functions
 // -------------------------------------------------------------------
-
-pub(crate) fn is_high_surrogate(cu: u16) -> bool {
-    (0xD800..=0xDBFF).contains(&cu)
-}
-
-pub(crate) fn is_low_surrogate(cu: u16) -> bool {
-    (0xDC00..=0xDFFF).contains(&cu)
-}
 
 #[inline(always)]
 pub(crate) fn is_line_terminator(cp: u32) -> bool {

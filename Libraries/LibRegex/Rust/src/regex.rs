@@ -16,6 +16,7 @@ use crate::vm::{
 };
 use crate::work_zone::with_work_zone;
 use ak::Zone;
+use ak::unicode_utils::{is_utf16_high_surrogate, is_utf16_low_surrogate};
 use libregex_compiler::ast::Flags;
 use libregex_compiler::compiler;
 use libregex_compiler::literal_hints;
@@ -418,7 +419,7 @@ impl Regex {
         (self.flags.unicode || self.flags.unicode_sets)
             && matches!(
                 literal.as_slice(),
-                [high, low] if (0xD800..=0xDBFF).contains(high) && (0xDC00..=0xDFFF).contains(low)
+                [high, low] if is_utf16_high_surrogate(*high) && is_utf16_low_surrogate(*low)
             )
     }
 
