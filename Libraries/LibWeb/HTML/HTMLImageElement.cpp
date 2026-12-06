@@ -261,6 +261,7 @@ static ReferrerPolicy::ReferrerPolicy referrer_policy_attribute_state(Optional<U
     return ReferrerPolicy::from_string(value.value_or({})).value_or(ReferrerPolicy::ReferrerPolicy::EmptyString);
 }
 
+// NB: own_attribute_change_step_names lists every name this acts on.
 void HTMLImageElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
 {
     Base::attribute_changed(name, old_value, value, namespace_);
