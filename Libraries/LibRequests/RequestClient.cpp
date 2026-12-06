@@ -27,14 +27,14 @@ RequestClient::~RequestClient() = default;
 
 void RequestClient::die()
 {
-    for (auto& [id, request] : m_requests) {
+    auto requests = move(m_requests);
+    for (auto& [id, request] : requests) {
         if (request)
             request->did_finish({}, {}, {}, NetworkError::RequestServerDied);
     }
 
     auto websockets = move(m_websockets);
 
-    m_requests.clear();
     m_websockets.clear();
 
     auto host_lookups = move(m_host_lookups);
