@@ -2075,14 +2075,14 @@ GC::Ref<WebIDL::Promise> Internals::is_known_hsts_host(Utf16String const& domain
     auto promise = WebIDL::create_promise_for(window());
     auto domain_utf8 = domain.to_utf8();
     if (ResourceLoader::is_preloaded_hsts_host(domain_utf8)) {
-        WebIDL::resolve_promise(promise, JS::Value(true));
+        WebIDL::resolve_promise_with_boolean(promise, true);
         return promise;
     }
 
     auto network_isolation_key = Fetch::Fetching::determine_the_network_partition_key(window().associated_document().relevant_settings_object());
     ResourceLoader::the().look_up_known_hsts_host(network_isolation_key, domain_utf8, [realm = GC::make_root(realm), promise = GC::make_root(promise)](bool is_known_hsts_host) {
         HTML::TemporaryExecutionContext execution_context { *realm };
-        WebIDL::resolve_promise(*promise, JS::Value(is_known_hsts_host));
+        WebIDL::resolve_promise_with_boolean(*promise, is_known_hsts_host);
     });
     return promise;
 }

@@ -12,8 +12,8 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, Gc, MarkedVec, Object, PrimitiveString, Realm, Throw, Trace,
-    Value, Vm,
+    Array, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, MarkedVec, Object, PrimitiveString,
+    Realm, Throw, Trace, Value, Vm,
 };
 
 use crate::bindings::cpp_cell::CppCell;
@@ -111,6 +111,37 @@ pub extern "C" fn web_webidl_reject_promise(promise: *mut c_void, reason: u64) {
     reject_promise(vm, promise, reason);
 }
 
+/// resolve_promise(), for C++, with a boolean: https://webidl.spec.whatwg.org/#resolve
+#[unsafe(no_mangle)]
+pub extern "C" fn web_webidl_resolve_promise_with_boolean(promise: *mut c_void, value: bool) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: C++ lends a live promise.
+    let promise = unsafe { promise_from_abi(promise) };
+    resolve_promise(vm, promise, Value::from_bool(value));
+}
+
+/// resolve_promise(), for C++, with null: https://webidl.spec.whatwg.org/#resolve
+#[unsafe(no_mangle)]
+pub extern "C" fn web_webidl_resolve_promise_with_null(promise: *mut c_void) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: C++ lends a live promise.
+    let promise = unsafe { promise_from_abi(promise) };
+    resolve_promise(vm, promise, Value::NULL);
+}
+
+/// reject_promise(), for C++, with a new InternalError of the current realm that says that the operation is not
+/// implemented: https://webidl.spec.whatwg.org/#reject
+#[unsafe(no_mangle)]
+pub extern "C" fn web_webidl_reject_promise_with_not_implemented_error(promise: *mut c_void, operation: Utf16String) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: C++ lends a live promise.
+    let promise = unsafe { promise_from_abi(promise) };
+    let throw = vm
+        .throw_completion::<()>(ErrorKind::InternalError, ErrorType::NotImplemented, &[&operation])
+        .expect_err("throwing a completion throws");
+    reject_promise(vm, promise, throw.value());
+}
+
 /// resolve_promise() with a string, for C++, which gives up the string: https://webidl.spec.whatwg.org/#resolve
 #[unsafe(no_mangle)]
 pub extern "C" fn web_webidl_resolve_promise_with_string(promise: *mut c_void, value: Utf16String) {
@@ -188,6 +219,36 @@ pub extern "C" fn web_webidl_resolve_promise_with_rust_interface_object(
     // SAFETY: C++ lends a live promise, and the bindings return a live wrapper.
     let (promise, wrapper) = unsafe { (promise_from_abi(promise), Gc::from_non_null(wrapper)) };
     resolve_promise(vm, promise, Value::from_object(wrapper));
+}
+
+/// resolve_promise(), for C++, with a new array of the wrappers of objects of an interface implemented in Rust, whose
+/// Web::Bindings::InterfaceName is `interface_name`, in the wrapper world of the realm, which the array is created
+/// in: https://webidl.spec.whatwg.org/#resolve
+///
+/// # Safety
+///
+/// `cells` must point to `count` live cells of objects of the interface.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_webidl_resolve_promise_with_rust_interface_objects(
+    realm: NonNull<c_void>,
+    promise: *mut c_void,
+    interface_name: u16,
+    cells: *const NonNull<c_void>,
+    count: usize,
+) {
+    let vm = Vm::of_this_thread();
+    let wrappers = MarkedVec::with_capacity(vm, count);
+    for index in 0..count {
+        // SAFETY: Guaranteed by the caller, and C++ lends a live realm.
+        let wrapper = unsafe { web_rust_bindings_wrap(realm.as_ptr(), interface_name, (*cells.add(index)).as_ptr()) };
+        let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("the bindings return the wrapper of the object");
+        // SAFETY: The bindings return a live wrapper.
+        wrappers.push(Value::from_object(unsafe { Gc::from_non_null(wrapper) }));
+    }
+    // SAFETY: C++ lends a live realm and a live promise.
+    let (realm, promise) = unsafe { (realm_from_abi(realm), promise_from_abi(promise)) };
+    let array = Array::create_from_list(vm, realm, &wrappers);
+    resolve_promise(vm, promise, Value::from_object(array.upcast::<Object>()));
 }
 
 /// create_resolved_promise(), for C++, with the wrapper of a Bindings::Wrappable, whose cell starts at `wrappable`, in
