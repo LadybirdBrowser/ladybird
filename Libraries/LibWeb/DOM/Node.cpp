@@ -422,10 +422,10 @@ template<typename VersionOf>
 static u64 tree_version(Node const& node, VersionOf version_of)
 {
     if (node.is_connected())
-        return version_of(node.document().m_parent_node_core);
+        return version_of(node.document().tree_versions());
     auto const& root = node.root();
     if (auto const* fragment = as_if<DocumentFragment>(root))
-        return version_of(fragment->m_parent_node_core);
+        return version_of(fragment->tree_versions());
     if (is<Element>(root))
         return version_of(*RustFFI::rust_dom_element_rooted_tree_versions(&root.document()));
     return 0;
@@ -433,12 +433,12 @@ static u64 tree_version(Node const& node, VersionOf version_of)
 
 u64 Node::dom_tree_version() const
 {
-    return tree_version(*this, [](RustFFI::ParentNodeCore const& versions) { return versions.dom_tree_version; });
+    return tree_version(*this, [](RustFFI::TreeVersions const& versions) { return versions.dom_tree_version; });
 }
 
 u64 Node::character_data_version() const
 {
-    return tree_version(*this, [](RustFFI::ParentNodeCore const& versions) { return versions.character_data_version; });
+    return tree_version(*this, [](RustFFI::TreeVersions const& versions) { return versions.character_data_version; });
 }
 
 void Node::bump_dom_tree_version()

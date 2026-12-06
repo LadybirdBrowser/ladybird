@@ -383,6 +383,9 @@ public:
     // libweb_rust takes (see Rust/src/dom/collection.rs), for the collections whose filters read it.
     u64 collection_attribute_version(u8 attribute_type) const { return m_document_core.collection_attribute_versions[attribute_type - 1]; }
 
+    // The version counters of the document's tree, see Node::dom_tree_version().
+    RustFFI::TreeVersions const& tree_versions() const { return m_tree_versions; }
+
     // Whether something but the document's mutation observers hears of every mutation in it: an assistive technology,
     // the document's translator or DevTools. libweb_rust reads it as well.
     bool has_mutation_listener() const { return m_document_core.flags & RustFFI::DOCUMENT_HAS_MUTATION_LISTENER; }
@@ -1997,6 +2000,13 @@ private:
     WebIDL::ExceptionOr<RegistryAndIs> flatten_element_creation_options(ElementCreationOptions const&) const;
 
     void create_style_computer();
+
+    // The counters behind Node::dom_tree_version() and Node::character_data_version(), for the document's tree, whose
+    // layout libweb_rust defines (see Rust/src/dom/tree_version.rs), which reads and moves them in place.
+    // NB: In a union, so that Document(RustMadePrefix, ...) can leave it as libweb_rust made it.
+    union {
+        RustFFI::TreeVersions m_tree_versions;
+    };
 
     // The state of the document that libweb_rust's DOM algorithms read, whose layout libweb_rust defines (see
     // Rust/src/dom/node_core.rs), which reads it in place.

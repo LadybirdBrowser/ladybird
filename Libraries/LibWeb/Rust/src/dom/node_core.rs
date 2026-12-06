@@ -462,7 +462,7 @@ pub struct DocumentCore {
     element_tree_positions_dom_tree_version: Cell<u64>,
     /// The version counters of the trees whose root is an element whose node document is the document, see
     /// tree_version.rs.
-    element_rooted_tree_versions: ParentNodeCore,
+    element_rooted_tree_versions: TreeVersions,
     /// The elements of the document tree by their IDs, see id_map.rs.
     #[gc(untraced = "the map holds its elements weakly")]
     ids: IdMapField,
@@ -496,7 +496,7 @@ impl DocumentCore {
             element_tree_version: Cell::new(0),
             collection_attribute_versions: Default::default(),
             element_tree_positions_dom_tree_version: Cell::new(0),
-            element_rooted_tree_versions: ParentNodeCore::new(),
+            element_rooted_tree_versions: TreeVersions::new(),
             ids: IdMapField::empty(),
             style_engine_host: StyleEngineHostField::null(),
         }
@@ -618,7 +618,7 @@ impl DocumentCore {
 
     /// The version counters of the trees whose root is an element whose node document is the document.
     #[inline(always)]
-    pub(super) fn element_rooted_tree_versions(&self) -> &ParentNodeCore {
+    pub(super) fn element_rooted_tree_versions(&self) -> &TreeVersions {
         &self.element_rooted_tree_versions
     }
 
@@ -912,17 +912,18 @@ impl NodeCore {
     }
 }
 
-/// The version counters of the tree a ParentNode heads, which C++ embeds in DOM::ParentNode as its only storage of them.
-/// See tree_version.rs.
+/// The version counters of the tree a document or a DocumentFragment heads, which C++ embeds in DOM::Document and
+/// DOM::DocumentFragment as their only storage of them, or of the trees whose root is an element of a document, which
+/// its DocumentCore keeps. An element keeps none. See tree_version.rs.
 #[derive(Trace)]
 #[repr(C)]
-pub struct ParentNodeCore {
+pub struct TreeVersions {
     dom_tree_version: Cell<u64>,
     character_data_version: Cell<u64>,
 }
 
-impl ParentNodeCore {
-    /// The core of a new ParentNode, whose children never changed.
+impl TreeVersions {
+    /// The counters of a new document or DocumentFragment, whose children never changed.
     #[inline(always)]
     pub(super) fn new() -> Self {
         Self {
@@ -1107,7 +1108,7 @@ impl TextCore {
 }
 
 #[cfg(test)]
-impl ParentNodeCore {
+impl TreeVersions {
     pub(crate) fn for_test() -> Self {
         Self {
             dom_tree_version: Cell::new(0),

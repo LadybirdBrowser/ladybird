@@ -47,6 +47,7 @@ use super::node_core::NODE_IS_CONNECTED;
 use super::node_core::NodePointer;
 use super::node_core::NodeType;
 use super::node_core::ProcessingInstructionCore;
+use super::node_core::TreeVersions;
 use super::node_ref::NodeRef;
 use super::prefix::AttrPrefix;
 use super::prefix::CharacterDataPrefix;
@@ -887,6 +888,7 @@ pub(crate) fn create_document_fragment(main_thread: &mut MainThread<'_>, documen
                     node,
                     document_pointer,
                 )),
+                tree_versions: TreeVersions::new(),
                 core: DocumentFragmentCore::new(),
             },
         }
@@ -921,6 +923,7 @@ pub(super) fn create_shadow_root(
             shadow_root: ShadowRootPrefix {
                 document_fragment: DocumentFragmentPrefix {
                     parent_node: ParentNodePrefix::new(node_prefix),
+                    tree_versions: TreeVersions::new(),
                     core: DocumentFragmentCore::with_host(host_pointer),
                 },
                 core: ShadowRootCore::new(),

@@ -44,16 +44,7 @@ protected:
     explicit ParentNode(RustMadePrefix);
 
 private:
-    friend class Node;
-
     GC::Ref<HTMLCollection> create_elements_by_tag_name_collection(Utf16FlyString const&);
-
-    // The counters behind Node::dom_tree_version() and Node::character_data_version(), for the tree rooted here, whose
-    // layout libweb_rust defines (see Rust/src/dom/tree_version.rs), which reads and moves them in place.
-    // NB: In a union, so that ParentNode(RustMadePrefix) can leave it as libweb_rust made it.
-    union {
-        RustFFI::ParentNodeCore m_parent_node_core;
-    };
 };
 
 enum class InTreeOrder : u8 {
