@@ -332,7 +332,7 @@ impl RenderingContext<WebGL2> {
 
     pub(crate) fn tex_image3d(
         &self,
-        _: &mut CallContext,
+        cx: &mut CallContext,
         target: u32,
         level: i32,
         internalformat: i32,
@@ -344,11 +344,9 @@ impl RenderingContext<WebGL2> {
         r#type: u32,
         src_data: Option<ArrayBufferView>,
     ) -> WebIdlResult<()> {
-        if !self.allows_texture_upload(target, TextureTargets::Texture3D, UploadSource::ArrayBufferView)? {
-            return Ok(());
-        }
-        let Some(src_data) = src_data else {
-            self.proxy.tex_image3d_robust_angle(
+        if let Some(src_data) = src_data {
+            return self.tex_image3d_with_offset(
+                cx,
                 target,
                 level,
                 internalformat,
@@ -358,38 +356,26 @@ impl RenderingContext<WebGL2> {
                 border,
                 format,
                 r#type,
+                src_data,
                 0,
-                None,
             );
-            return Ok(());
-        };
-
-        if !self.unpack_flags_allow_upload_without_conversion() {
+        }
+        if !self.allows_texture_upload(target, TextureTargets::Texture3D, UploadSource::ArrayBufferView)? {
             return Ok(());
         }
-        let Ok(bytes) = source_bytes(src_data.into(), 0, 0) else {
-            self.set_error(GL_INVALID_OPERATION);
-            return Ok(());
-        };
-        let buf_size = bytes.gl_size();
-        // SAFETY: Recording the command neither runs script nor allocates a cell.
-        unsafe {
-            self.upload_through_nullable_pointer(&bytes, |bytes| {
-                self.proxy.tex_image3d_robust_angle(
-                    target,
-                    level,
-                    internalformat,
-                    width,
-                    height,
-                    depth,
-                    border,
-                    format,
-                    r#type,
-                    buf_size,
-                    bytes,
-                );
-            });
-        }
+        self.proxy.tex_image3d_robust_angle(
+            target,
+            level,
+            internalformat,
+            width,
+            height,
+            depth,
+            border,
+            format,
+            r#type,
+            0,
+            None,
+        );
         Ok(())
     }
 

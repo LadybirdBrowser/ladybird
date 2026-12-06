@@ -73,7 +73,7 @@ impl RenderingContext<WebGL2> {
 
     pub(crate) fn tex_image2d(
         &self,
-        _: &mut CallContext,
+        cx: &mut CallContext,
         target: u32,
         level: i32,
         internalformat: i32,
@@ -84,11 +84,9 @@ impl RenderingContext<WebGL2> {
         r#type: u32,
         pixels: Option<ArrayBufferView>,
     ) -> WebIdlResult<()> {
-        if !self.allows_texture_upload(target, TextureTargets::Image2D, UploadSource::ArrayBufferView)? {
-            return Ok(());
-        }
-        let Some(pixels) = pixels else {
-            self.proxy.tex_image2d_robust_angle(
+        if let Some(pixels) = pixels {
+            return self.tex_image2d_with_offset(
+                cx,
                 target,
                 level,
                 internalformat,
@@ -97,34 +95,25 @@ impl RenderingContext<WebGL2> {
                 border,
                 format,
                 r#type,
+                pixels,
                 0,
-                None,
             );
-            return Ok(());
-        };
-
-        let Ok(texture_data) = self.texture_data_for_2d_upload(pixels, 0, width, height, format, r#type) else {
-            self.set_error(GL_INVALID_OPERATION);
-            return Ok(());
-        };
-        let buf_size = texture_data.gl_size();
-        // SAFETY: Recording the command neither runs script nor allocates a cell.
-        unsafe {
-            self.upload_texture_data(&texture_data, |texture_data| {
-                self.proxy.tex_image2d_robust_angle(
-                    target,
-                    level,
-                    internalformat,
-                    width,
-                    height,
-                    border,
-                    format,
-                    r#type,
-                    buf_size,
-                    texture_data,
-                );
-            });
         }
+        if !self.allows_texture_upload(target, TextureTargets::Image2D, UploadSource::ArrayBufferView)? {
+            return Ok(());
+        }
+        self.proxy.tex_image2d_robust_angle(
+            target,
+            level,
+            internalformat,
+            width,
+            height,
+            border,
+            format,
+            r#type,
+            0,
+            None,
+        );
         Ok(())
     }
 
@@ -205,7 +194,7 @@ impl RenderingContext<WebGL2> {
 
     pub(crate) fn tex_sub_image2d(
         &self,
-        _: &mut CallContext,
+        cx: &mut CallContext,
         target: u32,
         level: i32,
         xoffset: i32,
@@ -216,41 +205,20 @@ impl RenderingContext<WebGL2> {
         r#type: u32,
         pixels: Option<ArrayBufferView>,
     ) -> WebIdlResult<()> {
+        if let Some(pixels) = pixels {
+            return self.tex_sub_image2d_with_offset(
+                cx, target, level, xoffset, yoffset, width, height, format, r#type, pixels, 0,
+            );
+        }
         if !self.allows_texture_upload(target, TextureTargets::Image2D, UploadSource::ArrayBufferView)? {
             return Ok(());
         }
-        let Some(pixels) = pixels else {
-            if !is_valid_2d_pixel_unpack_state(width, &self.unpack_state.get()) {
-                self.set_error(GL_INVALID_OPERATION);
-                return Ok(());
-            }
-            self.proxy
-                .tex_sub_image2d_robust_angle(target, level, xoffset, yoffset, width, height, format, r#type, 0, None);
-            return Ok(());
-        };
-
-        let Ok(texture_data) = self.texture_data_for_2d_upload(pixels, 0, width, height, format, r#type) else {
+        if !is_valid_2d_pixel_unpack_state(width, &self.unpack_state.get()) {
             self.set_error(GL_INVALID_OPERATION);
             return Ok(());
-        };
-        let buf_size = texture_data.gl_size();
-        // SAFETY: Recording the command neither runs script nor allocates a cell.
-        unsafe {
-            self.upload_texture_data(&texture_data, |texture_data| {
-                self.proxy.tex_sub_image2d_robust_angle(
-                    target,
-                    level,
-                    xoffset,
-                    yoffset,
-                    width,
-                    height,
-                    format,
-                    r#type,
-                    buf_size,
-                    texture_data,
-                );
-            });
         }
+        self.proxy
+            .tex_sub_image2d_robust_angle(target, level, xoffset, yoffset, width, height, format, r#type, 0, None);
         Ok(())
     }
 
