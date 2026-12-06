@@ -50,6 +50,9 @@ void option_set_selected(HTMLOptionElement& option, bool selected)
     DOM::RustFFI::rust_html_option_set_selected(&option, selected);
 }
 
+// NB: Keep the element from growing.
+static_assert(sizeof(HTMLSelectElement) == 416);
+
 HTMLSelectElement::HTMLSelectElement(DOM::RustMadePrefix prefix)
     : HTMLElement(prefix)
 {
@@ -81,9 +84,11 @@ void HTMLSelectElement::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_label_sizer_element);
     visitor.visit(m_chevron_icon_element);
     visitor.visit(m_select_item_option_elements);
-    visitor.visit(m_list_box_element);
-    visitor.visit(m_list_box_slot);
-    visitor.visit(m_list_box_options);
+    if (m_list_box_state) {
+        visitor.visit(m_list_box_state->element);
+        visitor.visit(m_list_box_state->slot);
+        visitor.visit(m_list_box_state->options);
+    }
 }
 
 // https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-item
@@ -335,28 +340,32 @@ void HTMLSelectElement::select_step(DOM::RustFFI::SelectStep step)
     }
 
     // NB: The size and multiple attributes decide whether the select renders as a drop-down box or a list box.
-    if (shadow_root() && renders_as_list_box() != !!m_list_box_element) {
+    if (shadow_root() && renders_as_list_box() != !!list_box_element()) {
         // The removed slot and the options manually assigned to it would otherwise keep each other alive.
-        if (m_list_box_slot)
-            DOM::RustFFI::rust_html_slot_assign(m_list_box_slot.ptr(), {});
+        if (m_list_box_state && m_list_box_state->slot)
+            DOM::RustFFI::rust_html_slot_assign(m_list_box_state->slot.ptr(), {});
         shadow_root()->remove_all_children();
         m_inner_text_element = nullptr;
         m_selected_label_element = nullptr;
         m_label_sizer_element = nullptr;
         m_chevron_icon_element = nullptr;
         m_chevron_icon_hidden = false;
-        m_list_box_element = nullptr;
-        m_list_box_slot = nullptr;
+        if (m_list_box_state) {
+            m_list_box_state->element = nullptr;
+            m_list_box_state->slot = nullptr;
+        }
         for (auto& option : list_of_options()) {
             if (option->shadow_root())
                 option->set_shadow_root(nullptr);
             option_core(*option).label_sizer_text = nullptr;
         }
-        m_list_box_options.clear();
-        m_list_box_anchor_index = {};
-        m_list_box_focus_index = {};
+        if (m_list_box_state) {
+            m_list_box_state->options.clear();
+            m_list_box_state->anchor_index = {};
+            m_list_box_state->focus_index = {};
+        }
         populate_shadow_tree();
-    } else if (step == DOM::RustFFI::SelectStep::SizeAttributeChanged && m_list_box_element) {
+    } else if (step == DOM::RustFFI::SelectStep::SizeAttributeChanged && list_box_element()) {
         update_list_box();
     }
 }
@@ -657,10 +666,13 @@ bool HTMLSelectElement::renders_as_list_box() const
 
 void HTMLSelectElement::create_list_box_shadow_tree(DOM::ShadowRoot& shadow_root)
 {
-    m_list_box_element = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-    MUST(shadow_root.append_child(*m_list_box_element));
-    m_list_box_slot = as<HTMLSlotElement>(*MUST(DOM::create_element(document(), TagNames::slot, Namespace::HTML)));
-    MUST(m_list_box_element->append_child(*m_list_box_slot));
+    if (!m_list_box_state)
+        m_list_box_state = make<ListBoxState>();
+    auto& list_box = *m_list_box_state;
+    list_box.element = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
+    MUST(shadow_root.append_child(*list_box.element));
+    list_box.slot = as<HTMLSlotElement>(*MUST(DOM::create_element(document(), TagNames::slot, Namespace::HTML)));
+    MUST(list_box.element->append_child(*list_box.slot));
 
     auto mousedown_callback = WebIDL::create_native_callback(HTML::relevant_settings_object(*this), GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self, DOM::Event* event) {
         if (!event)
@@ -668,7 +680,7 @@ void HTMLSelectElement::create_list_box_shadow_tree(DOM::ShadowRoot& shadow_root
         if (auto mouse_event = UIEvents::mouse_event_attributes(*event); mouse_event.has_value())
             self.handle_list_box_mousedown(*event, *mouse_event);
     }));
-    m_list_box_element->add_event_listener(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(mousedown_callback), {});
+    list_box.element->add_event_listener(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(mousedown_callback), {});
 
     update_list_box();
 }
@@ -677,40 +689,42 @@ void HTMLSelectElement::list_box_options_did_change()
 {
     // NB: The rows are built again once for any number of changes made to the options before the next task, so that
     //     inserting the options of a long list one by one does not build its rows over and over.
-    if (!m_list_box_element || m_list_box_update_queued)
+    if (!list_box_element() || m_list_box_state->update_queued)
         return;
-    m_list_box_update_queued = true;
+    m_list_box_state->update_queued = true;
     queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
-        self.m_list_box_update_queued = false;
-        if (self.m_list_box_element)
+        // NB: The element keeps its list box state until it dies, once it has allocated it.
+        self.m_list_box_state->update_queued = false;
+        if (self.m_list_box_state->element)
             self.update_list_box();
     }));
 }
 
 void HTMLSelectElement::update_list_box()
 {
-    VERIFY(m_list_box_element);
+    VERIFY(list_box_element());
+    auto& list_box = *m_list_box_state;
 
     auto rows = max(display_size(), 1u);
-    m_list_box_element->set_attribute_value(HTML::AttributeNames::style, Utf16String::formatted("block-size: {}em; overflow-x: hidden; overflow-y: auto;", rows * list_box_row_height_in_em));
+    list_box.element->set_attribute_value(HTML::AttributeNames::style, Utf16String::formatted("block-size: {}em; overflow-x: hidden; overflow-y: auto;", rows * list_box_row_height_in_em));
 
     // NB: The rows are built again whenever the options change, so the anchor and focus of a range selection are kept
     //     on the options they were on, as long as those still have a row.
     auto option_at = [&](Optional<size_t> index) -> GC::Ptr<HTMLOptionElement> {
-        if (!index.has_value() || *index >= m_list_box_options.size())
+        if (!index.has_value() || *index >= list_box.options.size())
             return nullptr;
-        return m_list_box_options[*index];
+        return list_box.options[*index];
     };
-    auto anchor_option = option_at(m_list_box_anchor_index);
-    auto focus_option = option_at(m_list_box_focus_index);
+    auto anchor_option = option_at(list_box.anchor_index);
+    auto focus_option = option_at(list_box.focus_index);
 
-    m_list_box_options.clear();
-    m_list_box_anchor_index = {};
-    m_list_box_focus_index = {};
+    list_box.options.clear();
+    list_box.anchor_index = {};
+    list_box.focus_index = {};
     GC::RootVector<GC::Ref<DOM::Node>> assigned;
     auto append_option = [&](HTMLOptionElement& option) {
         update_option_list_box_label(option);
-        m_list_box_options.append(option);
+        list_box.options.append(option);
     };
     for (auto& child : children_as_vector()) {
         if (auto* option = as_if<HTMLOptionElement>(*child)) {
@@ -727,15 +741,15 @@ void HTMLSelectElement::update_list_box()
             });
         }
     }
-    DOM::RustFFI::rust_html_slot_assign(m_list_box_slot.ptr(), assigned.span());
+    DOM::RustFFI::rust_html_slot_assign(list_box.slot.ptr(), assigned.span());
 
     auto index_of = [&](GC::Ptr<HTMLOptionElement> option) -> Optional<size_t> {
         if (!option)
             return {};
-        return m_list_box_options.find_first_index_if([&](auto const& entry) { return entry == option; });
+        return list_box.options.find_first_index_if([&](auto const& entry) { return entry == option; });
     };
-    m_list_box_anchor_index = index_of(anchor_option);
-    m_list_box_focus_index = index_of(focus_option);
+    list_box.anchor_index = index_of(anchor_option);
+    list_box.focus_index = index_of(focus_option);
 }
 
 void HTMLSelectElement::handle_list_box_mousedown(DOM::Event const& event, UIEvents::MouseEventData const& mouse_event)
@@ -746,13 +760,14 @@ void HTMLSelectElement::handle_list_box_mousedown(DOM::Event const& event, UIEve
     auto* node = as_if<DOM::Node>(event.target().ptr());
     while (node && node != this && !is<HTMLOptionElement>(*node))
         node = node->parent();
-    if (!node || node == this || !m_list_box_element)
+    if (!node || node == this || !list_box_element())
         return;
-    if (m_list_box_update_queued)
+    auto& list_box = *m_list_box_state;
+    if (list_box.update_queued)
         update_list_box();
 
-    auto index = m_list_box_options.find_first_index_if([&](auto const& option) { return option.ptr() == node; });
-    if (!index.has_value() || option_is_disabled(*m_list_box_options[*index]))
+    auto index = list_box.options.find_first_index_if([&](auto const& option) { return option.ptr() == node; });
+    if (!index.has_value() || option_is_disabled(*list_box.options[*index]))
         return;
 
     // NB: Pressing an option chooses it. In a multiple select, a press with Ctrl or Cmd held toggles the option, and a
@@ -764,15 +779,16 @@ void HTMLSelectElement::handle_list_box_mousedown(DOM::Event const& event, UIEve
         return;
     }
 
-    auto& option = m_list_box_options[*index];
+    auto& option = list_box.options[*index];
     option_set_selected(*option, !option_selectedness(*option));
-    m_list_box_anchor_index = *index;
-    m_list_box_focus_index = *index;
+    list_box.anchor_index = *index;
+    list_box.focus_index = *index;
     send_select_update_notifications();
 }
 
 void HTMLSelectElement::choose_list_box_row(size_t index, bool extend)
 {
+    auto& list_box = *m_list_box_state;
     auto options = list_of_options();
     Vector<bool> was_selected;
     for (auto const& option : options)
@@ -785,23 +801,23 @@ void HTMLSelectElement::choose_list_box_row(size_t index, bool extend)
     };
     for (auto const& option : options)
         set_selectedness(*option, false);
-    if (extend && m_list_box_anchor_index.has_value()) {
-        auto first = min(*m_list_box_anchor_index, index);
-        auto last = max(*m_list_box_anchor_index, index);
+    if (extend && list_box.anchor_index.has_value()) {
+        auto first = min(*list_box.anchor_index, index);
+        auto last = max(*list_box.anchor_index, index);
         for (size_t i = first; i <= last; ++i) {
-            if (!option_is_disabled(*m_list_box_options[i]))
-                set_selectedness(*m_list_box_options[i], true);
+            if (!option_is_disabled(*list_box.options[i]))
+                set_selectedness(*list_box.options[i], true);
         }
     } else {
-        set_selectedness(*m_list_box_options[index], true);
-        m_list_box_anchor_index = index;
+        set_selectedness(*list_box.options[index], true);
+        list_box.anchor_index = index;
     }
     update_selectedness();
-    m_list_box_focus_index = index;
+    list_box.focus_index = index;
     HTML::ScrollIntoViewOptions scroll_options;
     scroll_options.block = Bindings::ScrollLogicalPosition::Nearest;
     scroll_options.inline_ = Bindings::ScrollLogicalPosition::Nearest;
-    m_list_box_options[index]->scroll_into_view(scroll_options, nullptr);
+    list_box.options[index]->scroll_into_view(scroll_options, nullptr);
 
     bool changed = false;
     for (size_t i = 0; i < options.size(); ++i) {
@@ -814,16 +830,17 @@ void HTMLSelectElement::choose_list_box_row(size_t index, bool extend)
 
 bool HTMLSelectElement::handle_list_box_key(UIEvents::KeyCode key, u32 modifiers)
 {
-    if (m_list_box_options.is_empty() || !is_mutable())
+    if (!m_list_box_state || m_list_box_state->options.is_empty() || !is_mutable())
         return false;
+    auto& list_box = *m_list_box_state;
     if (modifiers != UIEvents::Mod_None && modifiers != UIEvents::Mod_Shift)
         return false;
 
     // NB: The keys move from the option last chosen, or from the first selected option.
-    Optional<size_t> current = m_list_box_focus_index;
+    Optional<size_t> current = list_box.focus_index;
     if (!current.has_value()) {
-        for (size_t i = 0; i < m_list_box_options.size(); ++i) {
-            if (option_selectedness(*m_list_box_options[i])) {
+        for (size_t i = 0; i < list_box.options.size(); ++i) {
+            if (option_selectedness(*list_box.options[i])) {
                 current = i;
                 break;
             }
@@ -831,13 +848,13 @@ bool HTMLSelectElement::handle_list_box_key(UIEvents::KeyCode key, u32 modifiers
     }
 
     auto is_choosable = [&](size_t i) {
-        auto const& option = *m_list_box_options[i];
+        auto const& option = *list_box.options[i];
         return !option_is_disabled(option) && !option.get_client_rects().is_empty();
     };
     Optional<size_t> target;
     switch (key) {
     case UIEvents::KeyCode::Key_Down:
-        for (size_t i = current.has_value() ? *current + 1 : 0; i < m_list_box_options.size(); ++i) {
+        for (size_t i = current.has_value() ? *current + 1 : 0; i < list_box.options.size(); ++i) {
             if (is_choosable(i)) {
                 target = i;
                 break;
@@ -846,7 +863,7 @@ bool HTMLSelectElement::handle_list_box_key(UIEvents::KeyCode key, u32 modifiers
         break;
     case UIEvents::KeyCode::Key_Up:
         // NB: Without a current option, Up starts from the end of the list.
-        for (size_t i = current.value_or(m_list_box_options.size()); i-- > 0;) {
+        for (size_t i = current.value_or(list_box.options.size()); i-- > 0;) {
             if (is_choosable(i)) {
                 target = i;
                 break;
@@ -854,7 +871,7 @@ bool HTMLSelectElement::handle_list_box_key(UIEvents::KeyCode key, u32 modifiers
         }
         break;
     case UIEvents::KeyCode::Key_Home:
-        for (size_t i = 0; i < m_list_box_options.size(); ++i) {
+        for (size_t i = 0; i < list_box.options.size(); ++i) {
             if (is_choosable(i)) {
                 target = i;
                 break;
@@ -862,7 +879,7 @@ bool HTMLSelectElement::handle_list_box_key(UIEvents::KeyCode key, u32 modifiers
         }
         break;
     case UIEvents::KeyCode::Key_End:
-        for (size_t i = m_list_box_options.size(); i-- > 0;) {
+        for (size_t i = list_box.options.size(); i-- > 0;) {
             if (is_choosable(i)) {
                 target = i;
                 break;
