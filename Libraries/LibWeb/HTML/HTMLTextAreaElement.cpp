@@ -35,7 +35,7 @@
 namespace Web::HTML {
 
 // NB: Keep the element from growing; its state moves to Rust over time.
-static_assert(sizeof(HTMLTextAreaElement) == 360);
+static_assert(sizeof(HTMLTextAreaElement) == 352);
 
 HTMLTextAreaElement::HTMLTextAreaElement(DOM::RustMadePrefix prefix)
     : HTMLElement(prefix)

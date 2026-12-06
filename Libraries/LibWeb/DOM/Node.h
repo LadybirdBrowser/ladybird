@@ -795,7 +795,7 @@ struct CellConstructionHook<T> {
         if (!IsSame<decltype(&T::adopted_from), void (Node::*)(DOM::Document&)>)
             steps |= NODE_CLASS_HAS_ADOPTING_STEPS;
         if constexpr (IsBaseOf<HTML::HTMLElement, T>) {
-            if (!IsSame<decltype(&T::reset_algorithm), void (HTML::FormAssociatedElement::*)()>)
+            if (!IsSame<decltype(&T::reset_algorithm), void (HTML::HTMLElement::*)()>)
                 steps |= NODE_CLASS_HAS_RESET_ALGORITHM;
         }
         return steps;

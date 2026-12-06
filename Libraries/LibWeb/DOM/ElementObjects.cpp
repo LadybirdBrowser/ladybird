@@ -97,7 +97,7 @@ struct RustElementObjectHooks {
         return vtable_pointer;
     }
 
-    // The vtable pointers that libweb_rust writes into the elements of the class T, which C++ writes itself into an
+    // The vtable pointer that libweb_rust writes into the elements of the class T, which C++ writes itself into an
     // element with a payload as it constructs it.
     template<typename T>
     static RustFFI::ElementClassVtables vtables_of()
@@ -117,14 +117,10 @@ struct RustElementObjectHooks {
         static_assert(sizeof(Animations::Animatable) == sizeof(void*));
         void const* animatable = static_cast<Animations::Animatable const*>(&element);
         VERIFY(animatable == reinterpret_cast<u8 const*>(&element) + offsetof(RustFFI::ElementPrefix, animations));
-        RustFFI::ElementClassVtables vtables {
+        return {
             .vtable = vtable_pointer_of(element, element, 0),
-            .form_associated_element = nullptr,
             .probe = &element,
         };
-        if constexpr (IsBaseOf<HTML::HTMLElement, T>)
-            vtables.form_associated_element = vtable_pointer_of<HTML::FormAssociatedElement>(element, element, offsetof(RustFFI::HTMLElementPrefix, form_associated_element_vtable));
-        return vtables;
     }
 
     static RustFFI::ElementObjectHooks make()

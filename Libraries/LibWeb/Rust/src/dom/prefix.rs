@@ -35,7 +35,6 @@
 //! | ElementPrefix | style_flags | DOM::Element's one-bit flags, from m_is_being_activated to m_style_attribute_awaits_content_security_policy_check | flags Rust reads, in the core |
 //! | ElementPrefix | inline_style | DOM::Element::m_inline_style, a GC::Member<CSS::CSSStyleProperties> | the GC API crate |
 //! | ElementPrefix | lang_value | DOM::Element::m_lang_value, an Optional<Utf16String> | the lang value in the core |
-//! | HTMLElementPrefix | form_associated_element_vtable | the vtable pointer of HTML::HTMLElement's HTML::FormAssociatedElement base | FormAssociatedElement without virtual functions |
 //!
 //! Each level starts after all of the level above it, padding included, which is where #[repr(C)] places a nested
 //! struct's successor, and where every C++ ABI places the members of a derived class. The Itanium ABI could also place
@@ -300,7 +299,6 @@ pub struct ElementPrefix {
 #[repr(C)]
 pub struct HTMLElementPrefix {
     pub(super) element: ElementPrefix,
-    form_associated_element_vtable: OpaqueCxx<u64, 1>,
     /// HTML::HTMLElement::m_content_editable_state, a CONTENT_EDITABLE_STATE_* number, which C++ writes as the
     /// contenteditable attribute changes, and Rust reads.
     /// https://html.spec.whatwg.org/multipage/interaction.html#attr-contenteditable
@@ -555,13 +553,11 @@ impl ElementPrefix {
 }
 
 impl HTMLElementPrefix {
-    /// The prefix of a new HTML element that starts with `element`, as the constructor of HTML::HTMLElement makes it,
-    /// whose HTML::FormAssociatedElement base C++ gives the vtable pointer `form_associated_element_vtable`.
+    /// The prefix of a new HTML element that starts with `element`, as the constructor of HTML::HTMLElement makes it.
     #[inline(always)]
-    pub(super) fn new(element: ElementPrefix, form_associated_element_vtable: u64) -> Self {
+    pub(super) fn new(element: ElementPrefix) -> Self {
         Self {
             element,
-            form_associated_element_vtable: OpaqueCxx::new([form_associated_element_vtable]),
             content_editable_state: Cell::new(CONTENT_EDITABLE_STATE_INHERIT),
             click_in_progress: Cell::new(false),
             popover_visibility_state: Cell::new(POPOVER_VISIBILITY_STATE_HIDDEN),
@@ -569,22 +565,13 @@ impl HTMLElementPrefix {
         }
     }
 
-    /// Whether the slots of HTML::HTMLElement in the prefix hold what new() writes into them, see
+    /// Whether the fields of HTML::HTMLElement in the prefix hold what new() writes into them, see
     /// ElementPrefix::holds_new_slots().
-    ///
-    /// # Safety
-    ///
-    /// The prefix must be that of an HTML element C++ constructed, which it does not change during the call.
-    pub(super) unsafe fn holds_new_slots(&self, form_associated_element_vtable: u64) -> bool {
-        // SAFETY: Guaranteed by the caller.
-        unsafe {
-            self.form_associated_element_vtable
-                .holds([form_associated_element_vtable])
-                && self.content_editable_state.get() == CONTENT_EDITABLE_STATE_INHERIT
-                && !self.click_in_progress.get()
-                && self.popover_visibility_state.get() == POPOVER_VISIBILITY_STATE_HIDDEN
-                && !self.popover_showing_or_hiding.get()
-        }
+    pub(super) fn holds_new_slots(&self) -> bool {
+        self.content_editable_state.get() == CONTENT_EDITABLE_STATE_INHERIT
+            && !self.click_in_progress.get()
+            && self.popover_visibility_state.get() == POPOVER_VISIBILITY_STATE_HIDDEN
+            && !self.popover_showing_or_hiding.get()
     }
 }
 
@@ -732,11 +719,10 @@ const _: () = assert!(
         && offset_of!(ElementPrefix, lang_value) == 264
 );
 const _: () = assert!(
-    size_of::<HTMLElementPrefix>() == 288
-        && offset_of!(HTMLElementPrefix, form_associated_element_vtable) == 272
-        && offset_of!(HTMLElementPrefix, content_editable_state) == 280
-        && offset_of!(HTMLElementPrefix, click_in_progress) == 281
-        && offset_of!(HTMLElementPrefix, popover_visibility_state) == 282
-        && offset_of!(HTMLElementPrefix, popover_showing_or_hiding) == 283
+    size_of::<HTMLElementPrefix>() == 280
+        && offset_of!(HTMLElementPrefix, content_editable_state) == 272
+        && offset_of!(HTMLElementPrefix, click_in_progress) == 273
+        && offset_of!(HTMLElementPrefix, popover_visibility_state) == 274
+        && offset_of!(HTMLElementPrefix, popover_showing_or_hiding) == 275
 );
 const _: () = assert!(size_of::<MathMLElementPrefix>() == 272);
