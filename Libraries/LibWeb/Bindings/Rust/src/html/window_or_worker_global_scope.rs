@@ -22,7 +22,9 @@ use crate::bindings::conversions::{ByteString, UsvString};
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::dom_node::{hook_exception, wrap_wrappable};
-use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
+use crate::bindings::environment_settings_object::{
+    CppEnvironmentSettingsObject, relevant_settings_object, settings_object_of_realm,
+};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::promise::{pending_steps, run_pending_steps};
@@ -475,7 +477,16 @@ pub unsafe extern "C" fn web_html_invoke_timer_handler(
         ))
     }
     .global_object();
-    let this_value = global.shape().realm().global_environment().global_this_value();
+    // NB: A handler of another world than the main one, such as that of a browser extension, gets the WindowProxy that
+    //     script of its world sees, which is the this value of the global environment of its realm for global.
+    let global_realm = global.shape().realm();
+    let callback_realm = callback.callback_realm();
+    let realm = if settings_object_of_realm(vm, callback_realm).realm() == global_realm {
+        callback_realm
+    } else {
+        global_realm
+    };
+    let this_value = realm.global_environment().global_this_value();
 
     let arguments = NonNull::new(arguments).map(|arguments| {
         // SAFETY: Guaranteed by the caller.

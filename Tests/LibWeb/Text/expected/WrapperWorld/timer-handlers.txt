@@ -1,2 +1,2 @@
 this of a timer handler of the main world is its window: true
-this of a timer handler of the world is its window: false
+this of a timer handler of the world is its window: true
