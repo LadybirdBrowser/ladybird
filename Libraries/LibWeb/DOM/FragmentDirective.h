@@ -6,21 +6,19 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/Wrappable.h>
+#include <LibGC/Ptr.h>
+#include <LibWeb/Bindings/FragmentDirective.h>
+#include <LibWeb/Bindings/RustInterface.h>
 
 namespace Web::DOM {
 
 // https://wicg.github.io/scroll-to-text-fragment/#feature-detectability
-class FragmentDirective final : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(FragmentDirective, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(FragmentDirective);
+// FragmentDirective is implemented in Bindings/Rust/src/dom/fragment_directive.rs.
+class FragmentDirective final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(FragmentDirective, fragment_directive)
 
 public:
-    static GC::Ref<FragmentDirective> create();
-    virtual ~FragmentDirective() override = default;
-
-private:
-    FragmentDirective() = default;
+    [[nodiscard]] static GC::Ref<FragmentDirective> create();
 };
 
 }
