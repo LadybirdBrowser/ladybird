@@ -56,7 +56,7 @@ bool web_intersection_observer_parse_a_margin(size_t margin_string, Margin* marg
 size_t web_intersection_observer_serialize_margins(Margin const* margins);
 DOM::Document* web_intersection_observer_implicit_root_document(DOM::Document* associated_document);
 void web_intersection_observer_did_observe(DOM::Document* document, DOM::Element* target);
-JS::Object* web_intersection_observer_document_global_object(DOM::Document*);
+HTML::EnvironmentSettingsObject* web_intersection_observer_document_settings_object(DOM::Document*);
 bool web_intersection_observer_compute_geometry(ObserverView const*, MonotonicTime const* visual_animation_sample_time, TargetGeometry*, size_t target_count, ObserverRect* root_bounds);
 GC::ForeignCell* web_dom_document_intersection_observers(DOM::Document*);
 void web_dom_document_set_intersection_observers(DOM::Document*, GC::ForeignCell*);
@@ -223,12 +223,12 @@ void web_intersection_observer_did_observe(DOM::Document* document, DOM::Element
     document->page().client().request_frame();
 }
 
-JS::Object* web_intersection_observer_document_global_object(DOM::Document* document)
+HTML::EnvironmentSettingsObject* web_intersection_observer_document_settings_object(DOM::Document* document)
 {
     auto window = document->window();
     if (!window)
         return nullptr;
-    return &HTML::relevant_global_object(*window);
+    return &HTML::relevant_settings_object(*window);
 }
 
 GC::Ptr<DOM::Node> intersection_root_node(ObserverView const& observer)
