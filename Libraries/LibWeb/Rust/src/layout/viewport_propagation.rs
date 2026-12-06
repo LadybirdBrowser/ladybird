@@ -58,13 +58,18 @@ fn has_any_containment(style: ComputedValuesView<'_>) -> bool {
     // https://drafts.csswg.org/css-conditional-5/#valdef-container-type-inline-size
     // Applies style containment and inline-size containment to the principal box, and establishes an independent
     // formatting context.
-    values.size_containment
+    let has_style_containment = values.style_containment || values.is_size_container || values.is_inline_size_container;
+    // https://drafts.csswg.org/css-contain-2/#containment-types
+    // Size, layout and paint containment have no effect on a non-atomic inline-level box, but style containment does.
+    let display = style.display();
+    if display.is_inline_outside() && display.is_flow_inside() {
+        return has_style_containment;
+    }
+    has_style_containment
+        || values.size_containment
         || values.inline_size_containment
         || values.layout_containment
-        || values.style_containment
         || values.paint_containment
-        || values.is_size_container
-        || values.is_inline_size_container
 }
 
 /// The document element, which is the first DOM child of the style node the viewport box was
