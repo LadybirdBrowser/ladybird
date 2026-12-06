@@ -288,6 +288,8 @@ private:
     void notify_view_of_ongoing_navigation() const;
     void end_navigation(CanonicalNavigation&);
     void cancel_uncommitted_navigation(CanonicalNavigation&);
+    bool has_document_to_activate_in_another_page() const;
+    void continue_navigation_waiting_for_worker();
     OngoingNavigation m_ongoing_navigation;
     Vector<NonnullRefPtr<CanonicalNavigation>> m_navigations;
 

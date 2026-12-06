@@ -308,6 +308,12 @@ void ConnectionFromClient::set_ongoing_navigation(Web::PageId page_id, Web::HTML
         page->set_ongoing_navigation(navigable_id, move(navigation_id));
 }
 
+void ConnectionFromClient::adopt_held_navigation(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Utf16String navigation_id)
+{
+    if (auto page = this->page(page_id); page.has_value())
+        page->adopt_held_navigation(navigable_id, move(navigation_id));
+}
+
 void ConnectionFromClient::navigate_to_a_fragment(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, URL::URL url, Web::HTML::HistoryHandlingBehavior history_handling, Web::HTML::UserNavigationInvolvement user_involvement, Utf16String navigation_id)
 {
     if (auto page = this->page(page_id); page.has_value())

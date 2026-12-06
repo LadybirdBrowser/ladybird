@@ -201,6 +201,8 @@ public:
     // The navigation keeps delaying load events while it is the ongoing navigation.
     void navigation_params_creation_started(Utf16String const& navigation_id);
     void adopt_navigation_started_in_ui_process(Utf16String navigation_id);
+    void adopt_navigation_held_in_ui_process(Utf16String navigation_id);
+    bool is_superseded_by_newer_navigation(Utf16String const& navigation_id) const;
     void navigate_to_a_javascript_url_from_ui_process(URL::URL const&, HistoryHandlingBehavior, URL::Origin const& initiator_origin, NavigationSourceSnapshot const&, UserNavigationInvolvement, ContentSecurityPolicy::Directives::Directive::NavigationType csp_navigation_type, Utf16String navigation_id);
     void navigate_to_a_fragment(URL::URL const&, HistoryHandlingBehavior, UserNavigationInvolvement, GC::Ptr<DOM::Element> source_element, Optional<StorageSerializationRecord> navigation_api_state, Utf16String navigation_id, GC::Ptr<NavigationAPIMethodTracker> api_method_tracker, Optional<URL::Origin> initiator_origin);
     void deliver_posted_message_from_another_process(MessageDescriptor);

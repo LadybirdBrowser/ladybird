@@ -431,11 +431,7 @@ void LocalNavigable::continue_navigation_at_population(NavigationPopulation popu
     //         process ends this one once it hears of that one. Until then the newer navigation stays parked here, or
     //         queued if it is to a javascript: URL, and must stay the ongoing navigation: otherwise its unload check
     //         would find itself superseded, leaving no navigation to go on.
-    auto ongoing_navigation = navigable->ongoing_navigation();
-    auto const* ongoing_navigation_id = ongoing_navigation.get_pointer<Utf16String>();
-    auto is_superseded_by_newer_navigation = ongoing_navigation_id && *ongoing_navigation_id != navigation_id
-        && (navigable->has_navigation_parked_for_population(*ongoing_navigation_id) || navigable->m_queued_javascript_url_navigations.contains_slow(*ongoing_navigation_id));
-    if (is_superseded_by_newer_navigation) {
+    if (navigable->is_superseded_by_newer_navigation(navigation_id)) {
         page().client().navigation_population_failed(id(), navigation_id, ResponseBodyAdopted::No);
         return;
     }
@@ -1822,6 +1818,22 @@ WebIDL::ExceptionOr<void> LocalNavigable::continue_navigation_in_active_document
 // NB: The UI process runs navigate for a navigation from the browser's UI, from a sourceDocument in another process, or
 //     of a document that was lost, but for the steps that need navigable's container or active document. This process
 //     runs those, then the unload check and the first steps of population it is asked for.
+bool LocalNavigable::is_superseded_by_newer_navigation(Utf16String const& navigation_id) const
+{
+    auto const* ongoing_navigation_id = m_ongoing_navigation.get_pointer<Utf16String>();
+    return ongoing_navigation_id && *ongoing_navigation_id != navigation_id
+        && (has_navigation_parked_for_population(*ongoing_navigation_id) || m_queued_javascript_url_navigations.contains_slow(*ongoing_navigation_id));
+}
+
+// AD-HOC: A navigation the UI process held while another activated a document here does not replace one this process
+//         started meanwhile. The UI process ends the held one when it hears of the newer one.
+void LocalNavigable::adopt_navigation_held_in_ui_process(Utf16String navigation_id)
+{
+    if (is_superseded_by_newer_navigation(navigation_id))
+        return;
+    adopt_navigation_started_in_ui_process(move(navigation_id));
+}
+
 void LocalNavigable::adopt_navigation_started_in_ui_process(Utf16String navigation_id)
 {
     if (has_been_destroyed() || !active_window())
