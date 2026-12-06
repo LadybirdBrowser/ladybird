@@ -84,6 +84,7 @@ public:
 
     [[nodiscard]] double size_adjust() const { return m_size_adjust; }
     [[nodiscard]] Gfx::FontMetricsOverrides const& metrics_overrides() const { return m_metrics_overrides; }
+    [[nodiscard]] Gfx::ShapeFeatures const& feature_settings() const { return m_feature_settings; }
 
     // Whether the font-weight descriptor is auto, which takes the weight range of the font file in place of the
     // range the matching key carries.
@@ -152,6 +153,7 @@ private:
     bool m_weight_descriptor_is_auto { true };
     double m_size_adjust { 1 };
     Gfx::FontMetricsOverrides m_metrics_overrides;
+    Gfx::ShapeFeatures m_feature_settings;
     int m_cached_slope { 0 };
     int m_cached_width { 100 };
     GC::Ptr<FontLoader> m_font_loader;

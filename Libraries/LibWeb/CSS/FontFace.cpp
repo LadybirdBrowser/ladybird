@@ -43,6 +43,7 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/Platform/Timer.h>
+#include <LibWeb/ValueParserRustFFI.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/Promise.h>
 
@@ -780,7 +781,7 @@ WebIDL::ExceptionOr<void> FontFaceState::set_descriptor(DescriptorID descriptor,
     if (auto font_computer = registered_font_computer(); font_computer.has_value()) {
         if (changes_matching_key)
             font_computer->register_font_face(*this);
-        else if (first_is_one_of(descriptor, DescriptorID::UnicodeRange, DescriptorID::SizeAdjust, DescriptorID::AscentOverride, DescriptorID::DescentOverride, DescriptorID::LineGapOverride))
+        else if (first_is_one_of(descriptor, DescriptorID::UnicodeRange, DescriptorID::SizeAdjust, DescriptorID::AscentOverride, DescriptorID::DescentOverride, DescriptorID::LineGapOverride, DescriptorID::FontFeatureSettings))
             font_computer->did_load_font(m_family);
     }
     return {};
@@ -846,6 +847,19 @@ void FontFaceState::apply_descriptor(DescriptorID descriptor, StyleValue const& 
         override = fraction;
         break;
     }
+    case DescriptorID::FontFeatureSettings:
+        text = serialize_style_value_to_utf16(value);
+        m_feature_settings.clear();
+        Parser::ValueParserFFI::rust_font_feature_settings(value.absolutized(computation_context())->rust_style_value_data(), &m_feature_settings, [](void* features, u32 tag, u32 setting) {
+            auto four_cc = Gfx::FourCC::from_u32(tag);
+            auto& feature_list = *static_cast<Gfx::ShapeFeatures*>(features);
+            // https://drafts.csswg.org/css-fonts-4/#font-feature-settings-prop
+            // If the same feature tag appears more than once, the value associated with the last appearance supersedes
+            // any previous value for that axis.
+            feature_list.remove_all_matching([&](auto const& feature) { return memcmp(feature.tag, four_cc.cc, 4) == 0; });
+            feature_list.append({ { four_cc.cc[0], four_cc.cc[1], four_cc.cc[2], four_cc.cc[3] }, setting });
+        });
+        break;
     case DescriptorID::FontDisplay:
         text = serialize_style_value_to_utf16(value);
         m_font_display = keyword_to_font_display(value.to_keyword()).value_or(FontDisplay::Auto);

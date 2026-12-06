@@ -565,6 +565,7 @@ NonnullRefPtr<FontFaceSnapshot const> FontComputer::font_face_snapshot() const
                 .unicode_ranges = face->unicode_ranges(),
                 .size_adjust = face->size_adjust(),
                 .metrics_overrides = face->metrics_overrides(),
+                .feature_settings = face->feature_settings(),
                 .has_urls = face->has_urls(),
                 .is_unusable = face->is_unusable_for_rendering(),
                 .has_non_default_unicode_range = face->has_non_default_unicode_range(),
