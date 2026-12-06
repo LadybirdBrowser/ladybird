@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/css/font-face-settings-descriptors-with-relative-units-ref.html" />
+<style>
+    @font-face {
+        font-family: Heavy;
+        src: url('../../data/fonts/RobotoExtremo-VF.subset.ttf');
+        font-variation-settings: "wght" calc(50em / 1px);
+    }
+    @font-face {
+        font-family: Styled;
+        src: url('../../data/fonts/FontWithFancyFeatures.otf');
+        font-feature-settings: "ss01" calc(1em / 16px);
+    }
+    p {
+        font-size: 30px;
+    }
+</style>
+<p style="font-family: Heavy">Filler Text</p>
+<p style="font-family: Styled">Xnophijklmqrstuvwxyz</p>

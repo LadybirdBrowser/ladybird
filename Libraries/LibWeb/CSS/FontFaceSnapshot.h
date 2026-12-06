@@ -62,6 +62,7 @@ public:
         double size_adjust { 1 };
         Gfx::FontMetricsOverrides metrics_overrides;
         Gfx::ShapeFeatures feature_settings;
+        Gfx::FontVariationSettings variation_settings;
         bool has_urls { false };
         // Its font-display period failed or its load errored, so it contributes nothing.
         bool is_unusable { false };
