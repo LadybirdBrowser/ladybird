@@ -17,6 +17,5 @@ namespace Web::HighResolutionTime {
 DOMHighResTimeStamp get_time_origin_timestamp(JS::Object const&);
 WEB_API DOMHighResTimeStamp current_high_resolution_time(JS::Object const&);
 DOMHighResTimeStamp relative_high_resolution_time(DOMHighResTimeStamp, JS::Object const&);
-DOMHighResTimeStamp relative_high_resolution_coarsen_time(DOMHighResTimeStamp, JS::Object const&);
 
 }
