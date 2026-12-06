@@ -112,6 +112,9 @@ pub(crate) fn with_nodes_to_insert<R>(
 
 /// Appends the children of `node` to `list`, in tree order.
 pub(crate) fn push_children(node: NodeRef, list: &mut RootedNodes<'_>) {
+    // OPTIMIZATION: The node keeps no count of its children, so a cheap walk over them counts them, which lets the list
+    //               grow once instead of again and again as they are pushed.
+    list.reserve(core::iter::successors(node.first_child(), |child| child.next_sibling()).count());
     let mut child = node.first_child();
     while let Some(current) = child {
         list.push(current);
