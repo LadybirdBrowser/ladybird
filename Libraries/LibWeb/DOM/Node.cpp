@@ -1464,8 +1464,13 @@ void Node::inserted()
     //               geometry transaction to flush, and no children wait in a display:none subtree, which the root could
     //               release. Only a take-in clears the marks, and one since then has either taken the root in, which
     //               clears its own, or left children waiting.
+    //               Under the same conditions of the style engine, recording a node whose parent is an element without
+    //               an identity only notes an arrival again, as the node waits to arrive with its parent, and would
+    //               only look further up for children waiting in a display:none subtree.
     auto arrival_is_recorded = [&] {
-        if (!is_subtree_insertion_root || !style_arrival_pending())
+        auto const* parent_element = as_if<Element>(parent_node());
+        auto waits_with_parent = parent_element && parent_element->style_node_id() == 0;
+        if (!waits_with_parent && !(is_subtree_insertion_root && style_arrival_pending()))
             return false;
         auto* style_computer = document().style_computer_if_created();
         if (!style_computer)
