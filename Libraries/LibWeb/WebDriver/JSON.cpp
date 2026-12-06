@@ -173,6 +173,13 @@ static void append_json_nodes(Vector<JSONNode>& nodes, JsonValue const& value, R
     VERIFY_NOT_REACHED();
 }
 
+void lend_json_nodes(JsonValue const& value, void* context, JSONNodeSteps steps)
+{
+    Vector<JSONNode> nodes;
+    append_json_nodes(nodes, value, {});
+    steps(context, nodes.span());
+}
+
 // NB: The error codes of the errors that the Rust bindings report themselves.
 enum class JSONErrorCode : u8 {
     JavascriptError,

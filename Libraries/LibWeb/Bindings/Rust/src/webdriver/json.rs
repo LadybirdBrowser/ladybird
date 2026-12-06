@@ -168,6 +168,21 @@ pub(crate) fn json_clone_steps<F: FnMut(&JsonBuilder, &ErrorSlot) -> bool>(
     (core::ptr::from_mut(steps).cast(), run_steps::<F>)
 }
 
+/// The steps that C++ lends a JSON value to given their context, as its nodes in preorder, WebDriver::JSONNodeSteps in
+/// Libraries/LibWeb/WebDriver/JSON.h.
+pub(crate) type JsonNodeSteps = unsafe extern "C" fn(*mut c_void, Span<'_, JsonNode<'_>>);
+
+/// The context and the steps that C++ lends a JSON value to, which run the given steps and must outlive every call of
+/// them.
+pub(crate) fn json_node_steps<F: FnMut(&[JsonNode<'_>])>(steps: &mut F) -> (*mut c_void, JsonNodeSteps) {
+    unsafe extern "C" fn run_steps<F: FnMut(&[JsonNode<'_>])>(context: *mut c_void, nodes: Span<'_, JsonNode<'_>>) {
+        // SAFETY: The context is the steps, which outlive the call.
+        let steps = unsafe { &mut *context.cast::<F>() };
+        steps(nodes.as_slice());
+    }
+    (core::ptr::from_mut(steps).cast(), run_steps::<F>)
+}
+
 /// An algorithm that failed, whose error is in the error slot.
 pub(crate) struct Failed;
 
@@ -676,9 +691,25 @@ fn is_collection(value: Gc<Object>) -> bool {
         || wrappable_of(&value).is_some_and(|wrappable| unsafe { web_webdriver_is_platform_collection(wrappable.as_ptr()) })
 }
 
-/// A JSON value that C++ lends converted to a JS value in the realm, given the nodes of the value at their front,
-/// which this takes off the front along with every node of its items.
-fn json_value_to_js_value(vm: &Vm, realm: Gc<Realm>, nodes: &mut core::slice::Iter<'_, JsonNode<'_>>) -> Value {
+/// A JSON value that C++ lends converted to a JS value in the realm, whose objects have the prototype, given the nodes
+/// of the value.
+pub(crate) fn js_value_of_json_nodes(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    nodes: &[JsonNode<'_>],
+    prototype: Option<Gc<Object>>,
+) -> Value {
+    json_value_to_js_value(vm, realm, &mut nodes.iter(), prototype)
+}
+
+/// A JSON value that C++ lends converted to a JS value in the realm, whose objects have the prototype, given the nodes
+/// of the value at their front, which this takes off the front along with every node of its items.
+fn json_value_to_js_value(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    nodes: &mut core::slice::Iter<'_, JsonNode<'_>>,
+    prototype: Option<Gc<Object>>,
+) -> Value {
     let node = nodes.next().expect("C++ lends every item");
     match node.kind {
         NODE_NULL => Value::NULL,
@@ -688,7 +719,7 @@ fn json_value_to_js_value(vm: &Vm, realm: Gc<Realm>, nodes: &mut core::slice::It
         NODE_ARRAY => {
             let array = Array::create(vm, realm, 0, None).expect("ArrayCreate(0) does not throw");
             for index in 0..node.length {
-                let item = json_value_to_js_value(vm, realm, nodes);
+                let item = json_value_to_js_value(vm, realm, nodes, prototype);
                 array
                     .upcast::<Object>()
                     .create_data_property_or_throw(vm, &PropertyKey::from_number(u64::from(index)), item)
@@ -698,11 +729,11 @@ fn json_value_to_js_value(vm: &Vm, realm: Gc<Realm>, nodes: &mut core::slice::It
         }
         kind => {
             assert_eq!(kind, NODE_OBJECT);
-            let object = Object::create(vm, realm, Some(realm.intrinsics().object_prototype(vm)));
+            let object = Object::create(vm, realm, prototype);
             for _ in 0..node.length {
                 let key = nodes.as_slice().first().expect("C++ lends every property").key;
                 let key = PropertyKey::from_utf16_string(&utf16_string_of_utf8(key));
-                let value = json_value_to_js_value(vm, realm, nodes);
+                let value = json_value_to_js_value(vm, realm, nodes, prototype);
                 object
                     .create_data_property_or_throw(vm, &key, value)
                     .expect("CreateDataPropertyOrThrow does not throw on a new ordinary object");
@@ -735,7 +766,7 @@ pub extern "C" fn web_webdriver_json_deserialize_script_arguments(
         // 5. Let arguments be the result of calling the JSON deserialize algorithm with arguments args.
         let arguments = MarkedVec::with_capacity(vm, arguments_node.length as usize);
         for _ in 0..arguments_node.length {
-            let argument = json_value_to_js_value(vm, realm, &mut nodes);
+            let argument = json_value_to_js_value(vm, realm, &mut nodes, Some(realm.intrinsics().object_prototype(vm)));
             let Ok(deserialized) = session.json_deserialize(realm, argument) else {
                 return core::ptr::null_mut();
             };
@@ -775,7 +806,12 @@ pub extern "C" fn web_webdriver_json_deserialize_into_custom_event(
     // SAFETY: The browsing context is live for the call.
     let mut session = unsafe { Session::new(vm, NonNull::from(browsing_context).as_ptr().cast(), error) };
     with_temporary_execution_context(realm, || {
-        let detail = json_value_to_js_value(vm, realm, &mut nodes.as_slice().iter());
+        let detail = js_value_of_json_nodes(
+            vm,
+            realm,
+            nodes.as_slice(),
+            Some(realm.intrinsics().object_prototype(vm)),
+        );
         let Ok(detail) = session.json_deserialize(realm, detail) else {
             return core::ptr::null_mut();
         };

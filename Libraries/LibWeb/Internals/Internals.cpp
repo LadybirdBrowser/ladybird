@@ -139,6 +139,7 @@
 #include <LibWeb/StyleValueRustFFI.h>
 #include <LibWeb/WebDriver/Actions.h>
 #include <LibWeb/WebDriver/InputState.h>
+#include <LibWeb/WebDriver/JSON.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWeb/WebIDL/Promise.h>
@@ -1080,43 +1081,7 @@ static JS::Value wrapped_node_with_unique_id(HTML::Window& window, Optional<Uniq
     return Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, GC::Ref<DOM::Node> { *node });
 }
 
-// A JSON report of a testing message as a script reads it, made of objects without a prototype like the other objects
-// these hooks return.
-static JS::Value json_value_to_js_value(HTML::Window& window, JsonValue const& value)
-{
-    auto& realm = HTML::relevant_realm(window);
-    if (value.is_null())
-        return JS::js_null();
-    if (value.is_bool())
-        return JS::Value(value.as_bool());
-    if (value.is_number())
-        return JS::Value(value.get_double_with_precision_loss().value());
-    if (value.is_string())
-        return JS::PrimitiveString::create(window.vm(), Utf16String::from_utf8(value.as_string()));
-    if (value.is_array()) {
-        auto const& values = value.as_array().values();
-        auto array = MUST(JS::Array::create(realm, values.size()));
-        for (size_t i = 0; i < values.size(); ++i)
-            MUST(array->create_data_property_or_throw(i, json_value_to_js_value(window, values[i])));
-        return array;
-    }
-    auto object = JS::Object::create(realm, nullptr);
-    value.as_object().for_each_member([&](String const& name, JsonValue const& member) {
-        object->define_direct_property(Utf16FlyString::from_utf8(name), json_value_to_js_value(window, member), JS::default_attributes);
-    });
-    return object;
-}
-
-// A scrolling state as a script reads it, with the document it is the state of.
-static GC::Ref<JS::Object> scrolling_state_report_to_object(HTML::Window& window, JsonObject const& report)
-{
-    auto object = GC::Ref { json_value_to_js_value(window, report).as_object() };
-    auto document_id = report.get_i64("documentID"sv).map([](i64 id) { return UniqueNodeID { id }; });
-    object->define_direct_property("document"_utf16_fly_string, wrapped_node_with_unique_id(window, document_id), JS::default_attributes);
-    return object;
-}
-
-GC::Ref<JS::Object> Internals::compositor_scroll_state(GC::Ptr<DOM::Element> scroller)
+JsonObject Internals::compositor_scroll_state(GC::Ptr<DOM::Element> scroller)
 {
     let_compositor_take_in_every_rendered_frame(window());
 
@@ -1142,7 +1107,7 @@ GC::Ref<JS::Object> Internals::compositor_scroll_state(GC::Ptr<DOM::Element> scr
         });
         report = JsonValue::from_string(empty_scroll_state);
     }
-    return scrolling_state_report_to_object(window(), report.value().as_object());
+    return report.release_value().as_object();
 }
 
 void Internals::pinch(double x, double y, double scale_delta, WebIDL::UnsignedShort modifiers)
@@ -3509,7 +3474,7 @@ void Internals::request_reentrant_animation_style_flush_for_testing(GC::Ref<DOM:
     window().associated_document().request_reentrant_animation_style_flush_for_testing({}, node);
 }
 
-GC::Ref<JS::Object> Internals::compare_layout_tree_with_full_rebuild()
+JsonObject Internals::compare_layout_tree_with_full_rebuild()
 {
     auto& document = window().associated_document();
 
@@ -3530,12 +3495,12 @@ GC::Ref<JS::Object> Internals::compare_layout_tree_with_full_rebuild()
     document.invalidate_layout_tree(DOM::InvalidateLayoutTreeReason::InternalsFullRebuildComparison);
     auto full_tree = snapshot_layout_tree();
 
-    auto object = JS::Object::create(window().principal_realm(), nullptr);
+    JsonObject object;
     auto matches = incremental_tree == full_tree;
-    object->define_direct_property("matches"_utf16_fly_string, JS::Value(matches), JS::default_attributes);
+    object.set("matches"sv, matches);
     if (!matches) {
-        object->define_direct_property("incremental"_utf16_fly_string, JS::PrimitiveString::create(vm(), dump_string_to_utf16(incremental_tree)), JS::default_attributes);
-        object->define_direct_property("full"_utf16_fly_string, JS::PrimitiveString::create(vm(), dump_string_to_utf16(full_tree)), JS::default_attributes);
+        object.set("incremental"sv, move(incremental_tree));
+        object.set("full"sv, move(full_tree));
     }
     return object;
 }
@@ -3583,13 +3548,12 @@ static u64 animation_record_bytes(DOM::Document& document)
     return bytes;
 }
 
-GC::Ref<JS::Object> Internals::layout_memory_report()
+JsonObject Internals::layout_memory_report()
 {
     auto& document = window().associated_document();
     Layout::ForcedReadScope read { document };
-    auto& realm = HTML::relevant_realm(window());
-    auto define = [&](JS::Object& object, StringView name, u64 value) {
-        object.define_direct_property(Utf16FlyString::from_utf8(name), JS::Value(static_cast<double>(value)), JS::default_attributes);
+    auto define = [&](JsonObject& object, StringView name, u64 value) {
+        object.set(name, value);
     };
 
     Vector<u64> bytes;
@@ -3605,28 +3569,27 @@ GC::Ref<JS::Object> Internals::layout_memory_report()
     auto count = Layout::RustFFI::layout_memory_report(document.layout_node_arena().host(), read, bytes.span(), &slots, &live_rows, &layout_nodes);
     VERIFY(count == bytes.size());
 
-    auto owners = JS::Object::create(realm, nullptr);
+    JsonObject owners;
     for (size_t index = 0; index < bytes.size(); ++index) {
         size_t name_length = 0;
         auto const* name = Layout::RustFFI::layout_memory_owner_name(index, &name_length);
-        define(*owners, StringView { name, name_length }, bytes[index]);
+        define(owners, StringView { name, name_length }, bytes[index]);
     }
-    auto object = JS::Object::create(realm, nullptr);
-    object->define_direct_property("owners"_utf16_fly_string, owners, JS::default_attributes);
-    define(*object, "slots"sv, slots);
-    define(*object, "liveRows"sv, live_rows);
-    define(*object, "layoutNodes"sv, layout_nodes);
+    JsonObject object;
+    object.set("owners"sv, move(owners));
+    define(object, "slots"sv, slots);
+    define(object, "liveRows"sv, live_rows);
+    define(object, "layoutNodes"sv, layout_nodes);
     return object;
 }
 
-GC::Ref<JS::Object> Internals::style_memory_report()
+JsonObject Internals::style_memory_report()
 {
     auto& document = window().associated_document();
     Layout::ForcedReadScope read { document };
-    auto& realm = HTML::relevant_realm(window());
-    auto owners = JS::Object::create(realm, nullptr);
-    auto define = [&](JS::Object& object, StringView name, u64 value) {
-        object.define_direct_property(Utf16FlyString::from_utf8(name), JS::Value(static_cast<double>(value)), JS::default_attributes);
+    JsonObject owners;
+    auto define = [&](JsonObject& object, StringView name, u64 value) {
+        object.set(name, value);
     };
 
     Vector<u64> bytes;
@@ -3643,7 +3606,7 @@ GC::Ref<JS::Object> Internals::style_memory_report()
     for (size_t index = 0; index < bytes.size(); ++index) {
         size_t name_length = 0;
         auto const* name = CSS::StyleEngineFFI::style_engine_memory_owner_name(index, &name_length);
-        define(*owners, StringView { name, name_length }, bytes[index]);
+        define(owners, StringView { name, name_length }, bytes[index]);
     }
 
     // NB: What the elements hold of style on the C++ side: the installed style view each carries and the presentational
@@ -3655,15 +3618,15 @@ GC::Ref<JS::Object> Internals::style_memory_report()
         hint_bytes += element.published_presentational_hint_properties_heap_size();
         return TraversalDecision::Continue;
     });
-    define(*owners, "cppInstalledStyles"sv, installed_style_bytes);
-    define(*owners, "cppHintProperties"sv, hint_bytes);
-    define(*owners, "animationObjects"sv, animation_object_bytes(document));
-    define(*owners, "animationRecords"sv, animation_record_bytes(document));
+    define(owners, "cppInstalledStyles"sv, installed_style_bytes);
+    define(owners, "cppHintProperties"sv, hint_bytes);
+    define(owners, "animationObjects"sv, animation_object_bytes(document));
+    define(owners, "animationRecords"sv, animation_record_bytes(document));
 
-    auto object = JS::Object::create(realm, nullptr);
-    object->define_direct_property("owners"_utf16_fly_string, owners, JS::default_attributes);
-    define(*object, "elements"sv, elements);
-    define(*object, "styledElements"sv, styled_elements);
+    JsonObject object;
+    object.set("owners"sv, move(owners));
+    define(object, "elements"sv, elements);
+    define(object, "styledElements"sv, styled_elements);
     return object;
 }
 
@@ -3683,20 +3646,15 @@ u64 Internals::style_memory_of_frames()
     return bytes;
 }
 
-GC::Ref<JS::Object> Internals::style_engine_counters()
+JsonObject Internals::style_engine_counters()
 {
     Layout::ForcedReadScope read { window().associated_document() };
-    auto& realm = HTML::relevant_realm(window());
-    auto object = JS::Object::create(realm, nullptr);
+    JsonObject object;
     auto& style_engine = window().associated_document().style_computer().style_engine();
     StringView name;
     u64 value = 0;
-    for (size_t index = 0; style_engine.counter(read, index, name, value); ++index) {
-        object->define_direct_property(
-            Utf16FlyString::from_utf8(name),
-            JS::Value(static_cast<double>(value)),
-            JS::default_attributes);
-    }
+    for (size_t index = 0; style_engine.counter(read, index, name, value); ++index)
+        object.set(name, value);
     auto const& statistics = window().associated_document().style_update_statistics();
     struct NamedStatistic {
         StringView name;
@@ -3714,7 +3672,7 @@ GC::Ref<JS::Object> Internals::style_engine_counters()
              NamedStatistic { "styleUpdateApplyMicroseconds"sv, statistics.style_update_apply_microseconds },
              NamedStatistic { "styleUpdateRemainderMicroseconds"sv, statistics.style_update_remainder_microseconds },
          })
-        object->define_direct_property(Utf16FlyString::from_utf8(key), JS::Value(static_cast<double>(value)), JS::default_attributes);
+        object.set(key, value);
     return object;
 }
 
@@ -4459,15 +4417,70 @@ GC::Ptr<JS::Object> Internals::hit_test_result(double x, double y)
     return nullptr;
 }
 
-GC::Ref<JS::Object> Internals::recorded_async_scrolling_state_object()
+JsonObject Internals::recorded_async_scrolling_state()
 {
     auto& document = window().associated_document();
     String json;
     Layout::RustFFI::render_state_recorded_async_scrolling_state_json(document.layout_node_arena().host(), &json, [](void* receiver, u8 const* bytes, size_t byte_count) {
         *static_cast<String*>(receiver) = MUST(String::from_utf8(StringView { bytes, byte_count }));
     });
-    auto report = MUST(JsonValue::from_string(json));
-    return scrolling_state_report_to_object(window(), report.as_object());
+    return MUST(JsonValue::from_string(json)).as_object();
+}
+
+// NB: The document that a scrolling state report names by its documentID, if it is still around.
+static DOM::Node* document_of_scrolling_state_report(JsonObject const& report)
+{
+    auto document_id = report.get_i64("documentID"sv);
+    if (!document_id.has_value())
+        return nullptr;
+    return DOM::Node::from_unique_id(UniqueNodeID { *document_id });
+}
+
+// The reports of Internals that Bindings/Rust/src/internals/internals.rs lends to script as objects without a prototype.
+extern "C" {
+void web_internals_compare_layout_tree_with_full_rebuild(Internals&, void* context, WebDriver::JSONNodeSteps);
+void web_internals_style_engine_counters(Internals&, void* context, WebDriver::JSONNodeSteps);
+void web_internals_style_memory_report(Internals&, void* context, WebDriver::JSONNodeSteps);
+void web_internals_layout_memory_report(Internals&, void* context, WebDriver::JSONNodeSteps);
+DOM::Node* web_internals_compositor_scroll_state(Internals&, GC::Cell* scroller, void* context, WebDriver::JSONNodeSteps);
+DOM::Node* web_internals_recorded_async_scrolling_state(Internals&, void* context, WebDriver::JSONNodeSteps);
+}
+
+extern "C" {
+
+void web_internals_compare_layout_tree_with_full_rebuild(Internals& internals, void* context, WebDriver::JSONNodeSteps steps)
+{
+    WebDriver::lend_json_nodes(internals.compare_layout_tree_with_full_rebuild(), context, steps);
+}
+
+void web_internals_style_engine_counters(Internals& internals, void* context, WebDriver::JSONNodeSteps steps)
+{
+    WebDriver::lend_json_nodes(internals.style_engine_counters(), context, steps);
+}
+
+void web_internals_style_memory_report(Internals& internals, void* context, WebDriver::JSONNodeSteps steps)
+{
+    WebDriver::lend_json_nodes(internals.style_memory_report(), context, steps);
+}
+
+void web_internals_layout_memory_report(Internals& internals, void* context, WebDriver::JSONNodeSteps steps)
+{
+    WebDriver::lend_json_nodes(internals.layout_memory_report(), context, steps);
+}
+
+DOM::Node* web_internals_compositor_scroll_state(Internals& internals, GC::Cell* scroller, void* context, WebDriver::JSONNodeSteps steps)
+{
+    auto report = internals.compositor_scroll_state(scroller ? &as<DOM::Element>(*scroller) : nullptr);
+    WebDriver::lend_json_nodes(report, context, steps);
+    return document_of_scrolling_state_report(report);
+}
+
+DOM::Node* web_internals_recorded_async_scrolling_state(Internals& internals, void* context, WebDriver::JSONNodeSteps steps)
+{
+    auto report = internals.recorded_async_scrolling_state();
+    WebDriver::lend_json_nodes(report, context, steps);
+    return document_of_scrolling_state_report(report);
+}
 }
 
 }

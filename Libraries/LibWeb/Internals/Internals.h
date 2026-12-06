@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/JsonObject.h>
 #include <LibCompositing/Scrolling/AsyncScrollingState.h>
 #include <LibCompositing/Types.h>
 #include <LibGC/Root.h>
@@ -134,7 +135,7 @@ public:
     void click_and_hold(double x, double y, WebIDL::UnsignedShort click_count, WebIDL::UnsignedShort button, WebIDL::UnsignedShort modifiers);
     void wheel(GC::Ref<WebIDL::Promise>, double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase, Bindings::WheelTicks const&);
     void wheel(double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase, Bindings::WheelTicks const&, GC::Ref<WebIDL::Promise>);
-    GC::Ref<JS::Object> compositor_scroll_state(GC::Ptr<DOM::Element> scroller);
+    JsonObject compositor_scroll_state(GC::Ptr<DOM::Element> scroller);
     void pinch(double x, double y, double scale_delta, WebIDL::UnsignedShort modifiers);
     void pinch_through_ui_process(double x, double y, double scale_delta, bool continues_gesture);
     void reset_zoom();
@@ -212,7 +213,7 @@ public:
     GC::Ref<JS::Object> compositor_wheel_target_at(double x, double y, double delta_x, double delta_y);
     GC::Ref<JS::Object> recorded_display_list_wheel_target_at(double x, double y, double delta_x, double delta_y);
     bool recorded_display_list_blocks_wheel_event_at(double x, double y);
-    GC::Ref<JS::Object> recorded_async_scrolling_state_object();
+    JsonObject recorded_async_scrolling_state();
     void record_display_list_for_testing(bool paint_overlay, bool cold, bool finest_runs);
     void set_autoplay_policy(Utf16String const& policy);
 
@@ -357,12 +358,12 @@ public:
     void fire_compositor_animation_wakeup_for_testing(double frame_time_ms);
     void force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing();
     void request_reentrant_animation_style_flush_for_testing(GC::Ref<DOM::Node>);
-    GC::Ref<JS::Object> compare_layout_tree_with_full_rebuild();
+    JsonObject compare_layout_tree_with_full_rebuild();
     void request_full_layout_tree_update();
     void force_parallel_layout();
-    GC::Ref<JS::Object> style_engine_counters();
-    GC::Ref<JS::Object> style_memory_report();
-    GC::Ref<JS::Object> layout_memory_report();
+    JsonObject style_engine_counters();
+    JsonObject style_memory_report();
+    JsonObject layout_memory_report();
     u64 style_memory_of_frames();
     void panic_render_state_for_testing();
     Vector<String> style_self_check();
