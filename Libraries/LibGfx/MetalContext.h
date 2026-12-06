@@ -45,7 +45,7 @@ public:
     virtual OwnPtr<MetalTexture> create_texture_from_iosurface(Core::IOSurfaceHandle const&, MetalTextureFormat, size_t plane) = 0;
     // Whether the rows of the surface's plane are aligned as the GPU needs the rows of a linear texture in that format.
     virtual bool rows_have_linear_texture_alignment(Core::IOSurfaceHandle const&, MetalTextureFormat, size_t plane) const = 0;
-    // Calls back on a Metal thread.
+    // Calls back from the event loop of the calling thread.
     virtual void when_committed_work_is_scheduled(Function<void()>&&) = 0;
 
     virtual ~MetalContext() { }
