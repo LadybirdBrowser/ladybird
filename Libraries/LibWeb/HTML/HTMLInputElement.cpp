@@ -1851,7 +1851,10 @@ void HTMLInputElement::did_lose_focus()
 // NB: own_attribute_change_step_names lists every name this acts on.
 void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
 {
-    Base::attribute_changed(name, old_value, value, namespace_);
+    // OPTIMIZATION: The attribute change steps of HTMLElement and DOM::Element act on none of the type, checked and
+    //               value attributes, which change the most on an input element, so those leave them out.
+    if (namespace_.has_value() || !name.is_one_of(HTML::AttributeNames::type, HTML::AttributeNames::checked, HTML::AttributeNames::value))
+        Base::attribute_changed(name, old_value, value, namespace_);
     if (namespace_.has_value())
         return;
 
