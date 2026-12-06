@@ -13,8 +13,8 @@ HTMLImageElement.decode(): false
 HTMLMediaElement.play(): true
 HTMLVideoElement.requestPictureInPicture(): false
 IDBFactory.databases(): false
-LockManager.query(): false
-LockManager.request(): false
+LockManager.query(): true
+LockManager.request(): true
 MediaCapabilities.decodingInfo(): true
 Notification.requestPermission(): false
 OfflineAudioContext.startRendering(): true
