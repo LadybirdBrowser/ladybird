@@ -83,7 +83,6 @@ struct GetHTMLOptions;
 struct SetHTMLOptions;
 struct SetHTMLUnsafeOptions;
 WEB_API void set_prototype_from_custom_element_definition_if_needed(DOM::Element&, JS::HostObject& wrapper);
-WEB_API JS::Value element(JS::Realm&, GC::Ref<DOM::Element>);
 // NB: The frozen arrays of the reflected FrozenArray<Element>? attributes are created by the Rust bindings, see
 //     Bindings/Rust/src/bindings/reflection.rs. C++ keeps them as the foreign cells they are.
 WEB_API GC::Ptr<GC::ForeignCell> cached_reflected_element_array(DOM::Element&, WrapperWorld const&, Utf16FlyString const&);
