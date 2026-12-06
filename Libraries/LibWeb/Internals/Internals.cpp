@@ -47,6 +47,7 @@
 #include <LibMediaCodecs/CodedFrame.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Animations/RecordHandles.h>
+#include <LibWeb/Bindings/HostDefined.h>
 #include <LibWeb/Bindings/Internals.h>
 #include <LibWeb/Bindings/Intrinsics.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
@@ -209,6 +210,26 @@ void Internals::visit_edges(GC::Cell::Visitor& visitor)
     if (m_devtools_object_table.has_value())
         m_devtools_object_table->visit_edges(visitor);
     m_devtools_logged_objects.visit_edges(visitor);
+    for (auto& it : m_world_realm_execution_contexts)
+        it.value->visit_edges(visitor);
+}
+
+JS::ExecutionContext& Internals::world_realm_execution_context(Utf16String const& world_name)
+{
+    if (auto it = m_world_realm_execution_contexts.find(world_name); it != m_world_realm_execution_contexts.end())
+        return *it->value;
+
+    auto& window = this->window();
+    auto& principal_realm = window.principal_realm();
+    auto wrapper_world = heap().allocate<Bindings::WrapperWorld>(Bindings::WrapperWorld::Type::Extension);
+    auto execution_context = Bindings::create_a_new_javascript_realm(HTML::principal_realm_settings_object(principal_realm).agent_cluster_cross_origin_isolation_mode(), window, window.browsing_context(), wrapper_world);
+    auto& realm = *execution_context->realm();
+    realm.set_host_defined(realm.heap().allocate<Bindings::HostDefined>(*wrapper_world, principal_realm));
+    Bindings::cache_global_object_wrapper(realm);
+    MUST(Bindings::initialize_window_web_interfaces(window, realm));
+    auto& realm_execution_context = *execution_context;
+    m_world_realm_execution_contexts.set(world_name, move(execution_context));
+    return realm_execution_context;
 }
 
 void Internals::signal_test_is_done(Utf16String const& text)
@@ -4460,6 +4481,12 @@ FlatPtr web_internals_devtools_grip(Internals&, JSValue);
 FlatPtr web_internals_devtools_properties(Internals&, JSValue);
 FlatPtr web_internals_devtools_log(Internals&, JSValue const* arguments, size_t count);
 FlatPtr web_internals_devtools_log_table(Internals&, JSValue table_data);
+JS::ExecutionContext* web_internals_world_realm_execution_context(Internals&, FlatPtr world_name);
+}
+
+JS::ExecutionContext* web_internals_world_realm_execution_context(Internals& internals, FlatPtr world_name)
+{
+    return &internals.world_realm_execution_context(Utf16String::from_raw(world_name));
 }
 
 extern "C" {

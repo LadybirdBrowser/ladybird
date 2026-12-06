@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        println(`completion value: ${internals.evaluateInWorld("first", "1 + 2")}`);
+        internals.evaluateInWorld("first", "var declaredInFirstWorld = 'kept';");
+        println(`a later script sees its world's globals: ${internals.evaluateInWorld("first", "declaredInFirstWorld")}`);
+        println(`another world does not: ${internals.evaluateInWorld("second", "typeof declaredInFirstWorld")}`);
+        println(`the main world does not: ${typeof declaredInFirstWorld}`);
+        println(`the world sees the document: ${internals.evaluateInWorld("first", "document.documentElement instanceof HTMLHtmlElement")}`);
+        println(`the world has its own wrappers: ${internals.evaluateInWorld("first", "document") !== document}`);
+        try {
+            internals.evaluateInWorld("first", "throw new TypeError('thrown in the world')");
+        } catch (error) {
+            println(`thrown: ${error.message}, an error of the main world: ${error instanceof TypeError}`);
+        }
+        try {
+            internals.evaluateInWorld("first", "(");
+        } catch (error) {
+            println(`syntax error: ${error.name}`);
+        }
+    });
+</script>

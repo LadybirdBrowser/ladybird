@@ -7,9 +7,10 @@
 //! Internals, the interface through which tests reach into the engine.
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, MarkedVec, Object, PropertyKey, Value};
+use libjs_rust::api::{ErrorKind, ExecutionContext, Gc, MarkedVec, Object, PropertyKey, Script, Throw, Value};
 use libweb_rust::dom::bindings::HookException;
 use libweb_rust::dom::node::NodeCell;
 
@@ -19,6 +20,10 @@ use crate::bindings::{CallContext, WebIdlResult};
 use crate::webdriver::json::{JsonNode, JsonNodeSteps, js_value_of_json_nodes, json_node_steps};
 
 unsafe extern "C" {
+    /// The realm execution context of the realm that the window of the Internals object has in the world of the name,
+    /// which the Internals object owns.
+    fn web_internals_world_realm_execution_context(internals: *mut c_void, world_name: usize) -> NonNull<c_void>;
+
     fn web_internals_compare_layout_tree_with_full_rebuild(
         internals: *mut c_void,
         context: *mut c_void,
@@ -405,4 +410,33 @@ pub(crate) fn wrapper_is_preserved(
     object: Gc<Object>,
 ) -> WebIdlResult<bool> {
     Ok(crate::bindings::wrapper::wrapper_is_preserved(cx.vm(), object))
+}
+
+pub(crate) fn evaluate_in_world(
+    this: &CppInterface,
+    cx: &mut CallContext,
+    world_name: Utf16String,
+    source: Utf16String,
+) -> WebIdlResult<Value> {
+    let vm = cx.vm();
+    // SAFETY: The Internals object is live, and the name is lent for the call.
+    let execution_context =
+        unsafe { web_internals_world_realm_execution_context(this.cell().as_ptr(), world_name.raw_identity()) }
+            .cast::<ExecutionContext>();
+    // SAFETY: The Internals object keeps the context and its realm alive.
+    let realm = unsafe { execution_context.as_ref() }
+        .realm()
+        .expect("a realm execution context has a realm");
+    let script = match Script::parse(vm, &source, realm) {
+        Ok(script) => script,
+        Err(parser_errors) => {
+            let message = parser_errors.first().map(ToString::to_string).unwrap_or_default();
+            let error = ErrorKind::SyntaxError.create(vm, realm, Utf16String::from_utf8(&message));
+            return Err(Throw::new(Value::from_object(error.upcast::<Object>())).into());
+        }
+    };
+    vm.push_execution_context(execution_context);
+    let result = vm.run_script(script, None);
+    assert_eq!(vm.pop_execution_context(), execution_context);
+    Ok(result?)
 }
