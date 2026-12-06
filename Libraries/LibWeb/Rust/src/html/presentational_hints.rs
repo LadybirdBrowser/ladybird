@@ -12,7 +12,6 @@ use ak::Utf16StringUnits;
 use super::microsyntaxes::Dimension;
 use super::microsyntaxes::code_units;
 use super::microsyntaxes::is_ascii_digit;
-use super::microsyntaxes::is_ascii_whitespace;
 use super::microsyntaxes::parse_dimension_value;
 use super::microsyntaxes::parse_integer;
 use super::microsyntaxes::parse_legacy_color_value;
@@ -47,6 +46,7 @@ use crate::dom::element_steps::PresentationalHints;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal_ascii;
+use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
 /// The attributes of `element`, each as its qualified name and its value.
 pub(crate) fn attributes(

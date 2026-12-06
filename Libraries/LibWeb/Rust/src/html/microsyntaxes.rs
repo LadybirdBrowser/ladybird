@@ -16,6 +16,7 @@ use smallvec::SmallVec;
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::named_colors::named_color_from_name;
 use crate::dom::character_data::units_of_view;
+use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
 /// The code units of an attribute value, which the parsers here read one at a time.
 pub(crate) type CodeUnits = SmallVec<[u16; 32]>;
@@ -28,11 +29,6 @@ pub(crate) fn code_units(string: Utf16StringUnits<'_>) -> CodeUnits {
         }
         Utf16StringUnits::Utf16(units) => units.into(),
     }
-}
-
-/// https://infra.spec.whatwg.org/#ascii-whitespace
-pub(crate) fn is_ascii_whitespace(unit: u16) -> bool {
-    matches!(unit, 0x09 | 0x0A | 0x0C | 0x0D | 0x20)
 }
 
 /// https://infra.spec.whatwg.org/#ascii-digit

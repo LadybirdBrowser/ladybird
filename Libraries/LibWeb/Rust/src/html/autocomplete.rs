@@ -16,10 +16,10 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::units_slice;
 use crate::html::input_state::type_state;
-use crate::html::microsyntaxes::is_ascii_whitespace;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::equals_ignoring_case;
 use crate::stage::MainThread;
+use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 

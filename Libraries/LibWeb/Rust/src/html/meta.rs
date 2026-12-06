@@ -21,6 +21,7 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal_ascii;
 use crate::stage::MainThread;
+use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
 /// The standard metadata names that the meta elements of a document act on as they come, go and change.
 /// https://html.spec.whatwg.org/multipage/semantics.html#standard-metadata-names
@@ -76,11 +77,6 @@ impl HttpEquivAttributeState {
 
 fn is_in_a_document_tree(element: NodeRef) -> bool {
     element.root().node_type() == NodeType::DOCUMENT_NODE
-}
-
-/// https://infra.spec.whatwg.org/#ascii-whitespace
-fn is_ascii_whitespace(unit: u16) -> bool {
-    matches!(unit, 0x09 | 0x0A | 0x0C | 0x0D | 0x20)
 }
 
 /// The metadata name of `element`, the value of its name attribute, where it is one the element acts on.

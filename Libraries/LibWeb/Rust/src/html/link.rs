@@ -16,8 +16,8 @@ use ak::Utf16StringUnits;
 
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_slice;
-use crate::html::microsyntaxes::is_ascii_whitespace;
 use crate::html::presentational_hints::equals_ignoring_case;
+use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
 // The link types that apply to a link element, as C++'s HTMLLinkElement::Relationship has them.
 // https://html.spec.whatwg.org/multipage/links.html#linkTypes
