@@ -321,6 +321,7 @@ private:
     virtual bool supports_dimension_attributes() const override { return type_state() == TypeAttributeState::ImageButton; }
 
     virtual void visit_edges(Cell::Visitor&) override;
+    virtual void finalize() override;
     virtual void adopted_from(DOM::Document&) override;
 
     Optional<double> convert_string_to_number(Utf16View input) const;
@@ -409,6 +410,9 @@ private:
 
         virtual bool is_image_pending() const override { return m_input->is_image_pending(); }
         virtual GC::Ptr<HTML::DecodedImageData> decoded_image_data() const override { return m_input->image_data(); }
+
+        using DecodedImageData::Client::register_with_decoded_image_data_if_needed;
+        using DecodedImageData::Client::unregister_with_decoded_image_data_if_needed;
 
         void visit_edges(GC::Cell::Visitor& visitor) const { visitor.visit(m_input); }
 

@@ -81,6 +81,12 @@ void HTMLObjectElement::initialize_element()
     }));
 }
 
+void HTMLObjectElement::finalize()
+{
+    Base::finalize();
+    unregister_with_decoded_image_data_if_needed();
+}
+
 void HTMLObjectElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
@@ -530,12 +536,14 @@ void HTMLObjectElement::load_image()
 
     m_document_load_event_delayer_for_resource_load.empend(document());
 
+    unregister_with_decoded_image_data_if_needed();
     m_resource_request = HTML::SharedResourceRequest::get_or_create(document(), *url, HTML::CORSSettingAttribute::NoCORS);
     // An image representation has a box only once the new request has image data.
     CSS::record_element_box_kind(*this);
     CSS::record_element_replaced_content_input(*this);
     m_resource_request->add_callbacks(
         GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
+            self.register_with_decoded_image_data_if_needed();
             CSS::record_element_replaced_content_input(self);
             self.run_object_representation_completed_steps(Representation::Image);
             self.m_document_load_event_delayer_for_resource_load.take_last();
@@ -592,6 +600,12 @@ void HTMLObjectElement::set_natural_size_of_content_document(CSS::SizeWithAspect
     m_natural_size_of_content_document = natural_size;
     CSS::record_element_replaced_content_input(*this);
     set_needs_layout_update(DOM::SetNeedsLayoutReason::EmbeddedDocumentResized);
+}
+
+// NB: An object whose box is not an image box shows its document or its fallback content instead of its image.
+bool HTMLObjectElement::decoded_image_data_may_be_rendered() const
+{
+    return has_layout_box() && box_kind() == CSS::ElementBoxKind::Image;
 }
 
 GC::Ptr<DecodedImageData> HTMLObjectElement::image_data() const

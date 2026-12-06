@@ -29,6 +29,8 @@ extern "C" void* ladybird_gfx_decoded_image_frame_retain(void const* frame, Gfx:
         .id = typed_frame.id(),
         .width = typed_frame.width(),
         .height = typed_frame.height(),
+        .natural_width = typed_frame.natural_size().width(),
+        .natural_height = typed_frame.natural_size().height(),
         .bitmap_format_value = to_underlying(typed_frame.format()),
         .alpha_type_value = to_underlying(typed_frame.alpha_type()),
         .pixels = typed_frame.pixels().data(),
@@ -116,6 +118,7 @@ DecodedImageFrame DecodedImageFrame::with_new_id() const
     auto frame = *this;
     frame.m_identity = adopt_ref(*new SharedIdentity(next_id()));
     frame.m_identity->m_gain_map = m_identity->m_gain_map;
+    frame.m_identity->m_natural_size = m_identity->m_natural_size;
     return frame;
 }
 

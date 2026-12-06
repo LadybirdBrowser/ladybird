@@ -22,6 +22,8 @@ pub struct FfiImageFrameSnapshot {
     pub id: u64,
     pub width: i32,
     pub height: i32,
+    pub natural_width: i32,
+    pub natural_height: i32,
     pub bitmap_format_value: i32,
     pub alpha_type_value: i32,
     pub pixels: *const u8,
@@ -34,6 +36,8 @@ impl Default for FfiImageFrameSnapshot {
             id: 0,
             width: 0,
             height: 0,
+            natural_width: 0,
+            natural_height: 0,
             bitmap_format_value: 0,
             alpha_type_value: 0,
             pixels: std::ptr::null(),
@@ -108,6 +112,12 @@ impl ImageFrameHandle {
     #[inline]
     pub fn height(&self) -> i32 {
         self.0.snapshot.height
+    }
+
+    /// The size of the image in its own pixels, of which the frame may hold a reduction.
+    #[inline]
+    pub fn natural_size(&self) -> (i32, i32) {
+        (self.0.snapshot.natural_width, self.0.snapshot.natural_height)
     }
 
     #[inline]

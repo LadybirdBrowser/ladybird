@@ -81,9 +81,9 @@ protected:
 
     void set_potentially_delays_the_load_event(bool value);
 
-private:
     virtual void finalize() override;
 
+private:
     static void finish_destroying_the_child_navigable(Navigable&);
 
     void report_stats_displayed(bool);
