@@ -287,7 +287,6 @@ WebIDL::ExceptionOr<void> HTMLVideoElement::determine_element_poster_frame(Optio
     if (document().is_temporary_document_for_fragment_parsing())
         return {};
 
-    auto& realm = HTML::relevant_realm(*this);
     // 1. If there is an existing instance of this algorithm running for this video element, abort that instance of
     //    this algorithm without changing the poster frame.
     if (m_fetch_controller)
@@ -398,7 +397,7 @@ WebIDL::ExceptionOr<void> HTMLVideoElement::determine_element_poster_frame(Optio
         response->body()->fully_read(HTML::relevant_settings_object(self), on_image_data_read, on_body_read_error, GC::Ref { self.document().relevant_settings_object() });
     });
 
-    m_fetch_controller = Fetch::Fetching::fetch(realm, request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
+    m_fetch_controller = Fetch::Fetching::fetch(HTML::relevant_settings_object(*this), request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
 
     return {};
 }

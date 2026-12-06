@@ -116,7 +116,7 @@ void SVGResourceDocument::fetch(NonnullRefPtr<Fetch::Infrastructure::Request> re
         response->body()->fully_read(settings_object, process_body, process_body_error, GC::Ref { settings_object });
     });
 
-    m_fetch_controller = Fetch::Fetching::fetch(settings_object.realm(), request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
+    m_fetch_controller = Fetch::Fetching::fetch(settings_object, request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
     m_fetch_controller->set_stop_steps(GC::create_function(GC::Heap::the(), GC::captures(weak_this), [](auto& weak_this) {
         if (auto self = weak_this.ptr())
             self->stop();

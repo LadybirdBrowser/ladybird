@@ -126,11 +126,11 @@ static void drain_request_body_stream(GC::Ref<Infrastructure::FetchController> c
         return;
 
     auto const& task_destination = controller->task_destination();
-    auto& realm = task_destination.get<GC::Ref<HTML::EnvironmentSettingsObject>>()->realm();
+    auto& settings_object = *task_destination.get<GC::Ref<HTML::EnvironmentSettingsObject>>();
     auto ignore_chunk = GC::create_function(GC::Heap::the(), [](ByteBuffer) { });
     auto ignore_end_of_body = GC::create_function(GC::Heap::the(), [] { });
     auto ignore_error = GC::create_function(GC::Heap::the(), [](Streams::StreamError) { });
-    HTML::TemporaryExecutionContext const execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    HTML::TemporaryExecutionContext const execution_context { settings_object, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
     request_body_reader->body->incrementally_read_loop(request_body_reader->reader, task_destination, ignore_chunk, ignore_end_of_body, ignore_error);
 }
 
@@ -184,7 +184,7 @@ void FetchEventSink::handle_event(Engine::EngineEvent event)
             WebDriver::BiDi::receive_network_activity(controller, activity);
         },
         [&](Engine::Event::ViolationReport const& report) {
-            ContentSecurityPolicy::report_a_violation_of_a_request(HTML::principal_realm_settings_object(controller->realm()), report.violation);
+            ContentSecurityPolicy::report_a_violation_of_a_request(controller->settings_object(), report.violation);
         },
         [&](Engine::Event::RequestTransmissionEnded const& ended) {
             controller->control_block().settle_network_phases(ended.network_phases);

@@ -271,7 +271,7 @@ void HTMLEmbedElement::run_setup_steps(u64 generation)
         if (generation == self.m_setup_generation)
             self.handle_response(response, generation);
     });
-    m_fetch_controller = Fetch::Fetching::fetch(relevant_realm(*this), request, Fetch::Infrastructure::FetchAlgorithms::create(move(algorithms)));
+    m_fetch_controller = Fetch::Fetching::fetch(relevant_settings_object(*this), request, Fetch::Infrastructure::FetchAlgorithms::create(move(algorithms)));
 
     // Fetching the resource must delay the load event of element's node document.
     // NB: The delay that queue_setup_steps() started lasts until the response has been handled.

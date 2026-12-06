@@ -183,7 +183,6 @@ void HTMLObjectElement::queue_element_task_to_run_object_representation_steps()
         if (self.m_object_representation_task_count == task_number)
             self.m_document_of_queued_object_representation_task = nullptr;
 
-        auto& realm = HTML::relevant_realm(self);
         // FIXME: 1. If the user has indicated a preference that this object element's fallback content be shown instead of the
         //           element's usual behavior, then jump to the step below labeled fallback.
 
@@ -274,7 +273,7 @@ void HTMLObjectElement::queue_element_task_to_run_object_representation_steps()
             });
 
             // 5. Fetch request.
-            auto fetch_controller = Fetch::Fetching::fetch(realm, request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
+            auto fetch_controller = Fetch::Fetching::fetch(HTML::relevant_settings_object(self), request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
 
             //    Fetching the resource must delay the load event of the element's node document until the task that is
             //    queued by the networking task source once the resource has been fetched (defined next) has been run.

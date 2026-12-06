@@ -20,7 +20,7 @@ namespace Web::Fetch {
 
 extern "C" {
 // Called by Bindings/Rust/src/fetch/fetch_method.rs.
-Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(void* realm, Request* request_object, GC::Cell* fetch_call);
+Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(HTML::EnvironmentSettingsObject&, Request* request_object, GC::Cell* fetch_call);
 
 // Defined in Bindings/Rust/src/fetch/fetch_method.rs.
 void web_rust_fetch_method_process_response(GC::Cell& fetch_call, Infrastructure::ResponseView&);
@@ -29,7 +29,7 @@ void web_rust_fetch_method_process_response(GC::Cell& fetch_call, Infrastructure
 // https://fetch.spec.whatwg.org/#dom-global-fetch
 // NB: Step 12, which calls fetch given request and processResponse. The Rust bindings run the other steps, and
 //     processResponse, given the state of the fetch() call.
-Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(void* realm, Request* request_object, GC::Cell* fetch_call)
+Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(HTML::EnvironmentSettingsObject& settings_object, Request* request_object, GC::Cell* fetch_call)
 {
     auto process_response = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *fetch_call }), [](auto& fetch_call, GC::Ref<Infrastructure::ResponseView> response) {
         web_rust_fetch_method_process_response(*fetch_call, *response);
@@ -40,7 +40,7 @@ Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(void* realm, R
     //         reader is acquired here, not when fetching reads the stream, so that script cannot lock the stream first.
     if (auto body = request_object->body())
         fetch_algorithms_input.request_body_reader = Infrastructure::FetchAlgorithms::RequestBodyReader { *body, MUST(body->stream()->get_a_reader()) };
-    return Fetching::fetch(*static_cast<JS::Realm*>(realm), request_object->request(), Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input))).ptr();
+    return Fetching::fetch(settings_object, request_object->request(), Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input))).ptr();
 }
 
 }

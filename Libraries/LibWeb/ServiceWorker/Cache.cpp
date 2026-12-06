@@ -43,7 +43,7 @@ bool web_service_worker_request_urls_equal(Request* query, Request* cached, bool
 bool web_service_worker_request_header_values_match(Request*, Request* query, ReadonlyBytes name);
 void web_service_worker_request_opt_out_of_service_workers_if_needed(Request*);
 bool web_service_worker_response_for_each_vary_header(ResponseView*, void* context, bool (*callback)(void*, ReadonlyBytes field_value));
-Fetch::Infrastructure::FetchController* web_service_worker_fetch(void* realm, Request*, void* fetch);
+Fetch::Infrastructure::FetchController* web_service_worker_fetch(HTML::EnvironmentSettingsObject&, Request*, void* fetch);
 }
 
 GC::Ref<CacheStorage> CacheStorage::create()
@@ -97,16 +97,15 @@ bool web_service_worker_response_for_each_vary_header(ResponseView* response, vo
 }
 
 // Fetches the request, and hands the response to processResponse of the fetch, a cell of the Rust caller.
-Fetch::Infrastructure::FetchController* web_service_worker_fetch(void* realm, Request* request, void* fetch)
+Fetch::Infrastructure::FetchController* web_service_worker_fetch(HTML::EnvironmentSettingsObject& settings_object, Request* request, void* fetch)
 {
-    auto& js_realm = *static_cast<JS::Realm*>(realm);
     GC::Ref<GC::Cell> fetch_cell = *static_cast<GC::Cell*>(fetch);
 
     Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::DeliverStreamToConsumerAgent };
     fetch_algorithms_input.process_response = GC::create_function(GC::Heap::the(), GC::captures(fetch_cell), [](auto& fetch, GC::Ref<ResponseView> response) {
         web_rust_service_worker_cache_process_response(fetch.ptr(), response.ptr());
     });
-    return Fetch::Fetching::fetch(js_realm, *request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input))).ptr();
+    return Fetch::Fetching::fetch(settings_object, *request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input))).ptr();
 }
 
 }

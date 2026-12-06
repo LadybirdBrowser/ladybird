@@ -253,12 +253,11 @@ static GC::Ref<Fetch::Infrastructure::FetchController> fetch_job_script(Job cons
     });
 
     // FIXME: Soft-Update has no client
-    auto& realm = job.client->realm();
-    auto fetch_controller = Fetch::Fetching::fetch(realm, request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
+    auto fetch_controller = Fetch::Fetching::fetch(*job.client, request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
 
     // AD-HOC: Stopping a fetch does not guarantee that its consume-body steps run, so the stop completes the script
     //         fetch as with a network error.
-    fetch_controller->set_stop_steps(GC::create_function(realm.heap(), GC::captures(consume_body), [](auto& consume_body) {
+    fetch_controller->set_stop_steps(GC::create_function(GC::Heap::the(), GC::captures(consume_body), [](auto& consume_body) {
         consume_body->run(Fetch::Infrastructure::ResponseView::network_error("Service Worker script fetch was stopped"_string), Empty {});
     }));
     return fetch_controller;
