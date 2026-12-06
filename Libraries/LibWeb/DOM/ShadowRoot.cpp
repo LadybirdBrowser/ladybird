@@ -69,6 +69,8 @@ void ShadowRoot::adopted_from(Document& old_document)
     // tree-scoped name lookups), so adoption has to move this shadow root to the new document's list.
     old_document.unregister_shadow_root({}, *this);
     document().register_shadow_root({}, *this);
+    // NB: Unlike a new root, this one may bring sheets along.
+    document().note_style_sheet_set_change();
     if (m_shadow_root_core.flags & RustFFI::SHADOW_ROOT_HAS_SLOTS_NEEDING_ASSIGNMENT) {
         old_document.remove_shadow_root_needing_slot_assignment({}, *this);
         document().add_shadow_root_needing_slot_assignment({}, *this);
