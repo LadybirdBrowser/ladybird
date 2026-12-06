@@ -510,7 +510,8 @@ bool Internals::has_pending_image_loads() const
         if (it.value && it.value->is_fetching())
             return true;
     }
-    return false;
+    // An image that its draws have decoded again at another size is shown at that size once the decode lands.
+    return HTML::BitmapDecodedImageData::has_decodes_at_other_sizes_in_flight();
 }
 
 void Internals::set_font_display_time(CSS::FontFace& font_face, u32 milliseconds)
@@ -4340,6 +4341,11 @@ GC::Ref<WebIDL::Promise> Internals::activate_spelling_menu_item(Bindings::Spelli
         WebIDL::resolve_promise(promise, Utf16String::from_utf8(menu));
     }));
     return promise;
+}
+
+void Internals::copy_context_menu_image()
+{
+    page().copy_context_menu_image();
 }
 
 void Internals::toggle_media_context_menu_picture_in_picture()

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe style="width: 8px; height: 8px; border: 0"></iframe>
+<script>
+    // A JPEG too small to be worth discarding the frame of is still decoded at a reduced size to cover a small
+    // viewport, and reading its pixels then decodes it at its full size from the encoded data it keeps.
+    function checkerJPEGURL() {
+        const canvas = document.createElement("canvas");
+        canvas.width = 64;
+        canvas.height = 64;
+        const context = canvas.getContext("2d");
+        context.fillStyle = "white";
+        context.fillRect(0, 0, 64, 64);
+        context.fillStyle = "black";
+        for (let y = 0; y < 16; ++y) {
+            for (let x = y % 2; x < 16; x += 2)
+                context.fillRect(x, y, 1, 1);
+        }
+        return canvas.toDataURL("image/jpeg", 1);
+    }
+
+    function lightness(value) {
+        if (value < 64)
+            return "dark";
+        if (value > 192)
+            return "light";
+        return "mid";
+    }
+
+    function firstTwoPixels(source) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 2;
+        canvas.height = 1;
+        const context = canvas.getContext("2d");
+        context.drawImage(source, 0, 0);
+        const data = context.getImageData(0, 0, 2, 1).data;
+        return `${lightness(data[0])}, ${lightness(data[4])}`;
+    }
+
+    promiseTest(async () => {
+        const frameDocument = document.querySelector("iframe").contentDocument;
+        const image = frameDocument.createElement("img");
+        // NB: Drawn at the size of the viewport, the image needs no more than its reduced frame.
+        image.style.width = "8px";
+        image.style.height = "8px";
+        image.src = checkerJPEGURL();
+        frameDocument.body.appendChild(image);
+        await new Promise((resolve, reject) => {
+            image.onload = resolve;
+            image.onerror = () => reject(new Error("Failed to load image"));
+        });
+        println(`natural size: ${image.naturalWidth}x${image.naturalHeight}`);
+        println(`frame: ${internals.decodedImageFrameSize(image)}`);
+        const bitmap = await createImageBitmap(image);
+        println(`ImageBitmap size: ${bitmap.width}x${bitmap.height}`);
+        println(`pixels of the ImageBitmap: ${firstTwoPixels(bitmap)}`);
+        println(`frame after making an ImageBitmap: ${internals.decodedImageFrameSize(image)}`);
+    });
+</script>

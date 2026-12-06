@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    svg {
+        display: block;
+    }
+    #probe {
+        width: 1px;
+    }
+</style>
+<body>
+<svg width="256" height="192">
+    <mask id="mask"><image id="mask-image" width="256" height="192"/></mask>
+    <rect width="256" height="192" fill="green" mask="url(#mask)"/>
+</svg>
+<img id="probe">
+<script>
+    // An SVG mask is rastered at a scale that the recording does not follow, so a JPEG it draws is decoded at its full
+    // size, however small the mask draws it. The probe shows the same image, whose frame it shares, too small to need
+    // more pixels.
+    function jpegURL() {
+        const canvas = document.createElement("canvas");
+        canvas.width = 2048;
+        canvas.height = 1536;
+        const context = canvas.getContext("2d");
+        context.fillStyle = "white";
+        context.fillRect(0, 0, 2048, 1536);
+        return canvas.toDataURL("image/jpeg", 1);
+    }
+
+    function loaded(element) {
+        return new Promise((resolve, reject) => {
+            element.onload = resolve;
+            element.onerror = () => reject(new Error("Failed to load image"));
+        });
+    }
+
+    async function afterDrawsAreDecoded() {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        // NB: How large a recording draws an image is known once the recording lands.
+        internals.synchronizeCompositor();
+        while (internals.hasPendingImageLoads)
+            await new Promise(resolve => setTimeout(resolve, 10));
+    }
+
+    promiseTest(async () => {
+        const url = jpegURL();
+        const probe = document.getElementById("probe");
+        const probeLoaded = loaded(probe);
+        probe.src = url;
+        await probeLoaded;
+        await afterDrawsAreDecoded();
+        println(`drawn by the probe alone: ${internals.decodedImageFrameSize(probe)}`);
+        const maskImage = document.getElementById("mask-image");
+        const maskImageLoaded = loaded(maskImage);
+        maskImage.setAttribute("href", url);
+        await maskImageLoaded;
+        await afterDrawsAreDecoded();
+        println(`drawn by a mask too: ${internals.decodedImageFrameSize(probe)}`);
+    });
+</script>

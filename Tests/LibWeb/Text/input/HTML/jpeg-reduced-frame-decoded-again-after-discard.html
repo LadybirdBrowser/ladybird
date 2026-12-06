@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The frame of a JPEG decoded at a reduced size that is discarded to save memory is decoded again at the same
+    // reduced size, and its pixels can still be read at full size.
+    function jpegURL() {
+        const canvas = document.createElement("canvas");
+        canvas.width = 2048;
+        canvas.height = 1536;
+        const context = canvas.getContext("2d");
+        context.fillStyle = "rgb(0, 0, 255)";
+        context.fillRect(0, 0, 2048, 1536);
+        context.fillStyle = "rgb(255, 0, 0)";
+        context.fillRect(0, 0, 1024, 1536);
+        return canvas.toDataURL("image/jpeg", 1);
+    }
+
+    promiseTest(async () => {
+        const image = new Image();
+        image.src = jpegURL();
+        await new Promise((resolve, reject) => {
+            image.onload = resolve;
+            image.onerror = () => reject(new Error("Failed to load image"));
+        });
+
+        println(`frame before discard: ${internals.decodedImageFrameSize(image)}`);
+        println(`discarded at least one frame: ${internals.discardDecodedImageFrames() > 0}`);
+        println(`frame after discard: ${internals.decodedImageFrameSize(image)}`);
+        println(`natural size after discard: ${image.naturalWidth}x${image.naturalHeight}`);
+
+        const canvas = document.createElement("canvas");
+        canvas.width = 2048;
+        canvas.height = 1536;
+        const context = canvas.getContext("2d");
+        context.drawImage(image, 0, 0);
+        const left = context.getImageData(512, 768, 1, 1).data;
+        const right = context.getImageData(1536, 768, 1, 1).data;
+        println(`left is red: ${left[0] > 240 && left[2] < 16}`);
+        println(`right is blue: ${right[2] > 240 && right[0] < 16}`);
+        println(`frame after drawing into a canvas: ${internals.decodedImageFrameSize(image)}`);
+    });
+</script>

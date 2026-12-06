@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Drawing a JPEG decoded at a reduced size into a canvas, or making an ImageBitmap of it, reads the image's own
+    // pixels: the image is decoded at its full size first.
+    function checkerJPEGURL(cornerColor) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 2048;
+        canvas.height = 1536;
+        const context = canvas.getContext("2d");
+        context.fillStyle = "white";
+        context.fillRect(0, 0, 2048, 1536);
+        context.fillStyle = "black";
+        for (let y = 0; y < 16; ++y) {
+            for (let x = y % 2; x < 16; x += 2)
+                context.fillRect(x, y, 1, 1);
+        }
+        // NB: Each image is another one, which is decoded on its own.
+        context.fillStyle = cornerColor;
+        context.fillRect(2032, 1520, 16, 16);
+        return canvas.toDataURL("image/jpeg", 1);
+    }
+
+    function load(url) {
+        const image = new Image();
+        image.src = url;
+        return new Promise((resolve, reject) => {
+            image.onload = () => resolve(image);
+            image.onerror = () => reject(new Error("Failed to load image"));
+        });
+    }
+
+    function lightness(value) {
+        if (value < 64)
+            return "dark";
+        if (value > 192)
+            return "light";
+        return "mid";
+    }
+
+    function firstTwoPixels(source) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 2;
+        canvas.height = 1;
+        const context = canvas.getContext("2d");
+        context.drawImage(source, 0, 0);
+        const data = context.getImageData(0, 0, 2, 1).data;
+        return `${lightness(data[0])}, ${lightness(data[4])}`;
+    }
+
+    promiseTest(async () => {
+        const drawn = await load(checkerJPEGURL("red"));
+        println(`frame before drawing into a canvas: ${internals.decodedImageFrameSize(drawn)}`);
+        println(`pixels drawn into a canvas: ${firstTwoPixels(drawn)}`);
+        println(`frame after drawing into a canvas: ${internals.decodedImageFrameSize(drawn)}`);
+
+        const bitmapSource = await load(checkerJPEGURL("blue"));
+        println(`frame before making an ImageBitmap: ${internals.decodedImageFrameSize(bitmapSource)}`);
+        const bitmap = await createImageBitmap(bitmapSource);
+        println(`ImageBitmap size: ${bitmap.width}x${bitmap.height}`);
+        println(`pixels of the ImageBitmap: ${firstTwoPixels(bitmap)}`);
+    });
+</script>

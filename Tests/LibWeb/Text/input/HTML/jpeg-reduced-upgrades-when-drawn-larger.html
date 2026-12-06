@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    img {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 1024px;
+        transform-origin: 0 0;
+    }
+</style>
+<body>
+<script>
+    // A JPEG decoded at half its size stays so while it is drawn at half its size, and is decoded again at its full
+    // size once a transform, zoom or pinch zoom draws it larger, or a perspective or a transform animation that the
+    // compositor runs may draw it larger, one whose keyframes swap the scales of the axes included.
+    function jpegURL(color) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 2048;
+        canvas.height = 1536;
+        const context = canvas.getContext("2d");
+        context.fillStyle = color;
+        context.fillRect(0, 0, 2048, 1536);
+        return canvas.toDataURL("image/jpeg", 1);
+    }
+
+    function load(url) {
+        const image = document.createElement("img");
+        image.src = url;
+        document.body.appendChild(image);
+        return new Promise((resolve, reject) => {
+            image.onload = () => resolve(image);
+            image.onerror = () => reject(new Error("Failed to load image"));
+        });
+    }
+
+    async function afterDrawsAreDecoded() {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        // NB: How large a recording draws an image is known once the recording lands.
+        internals.synchronizeCompositor();
+        while (internals.hasPendingImageLoads)
+            await new Promise(resolve => setTimeout(resolve, 10));
+    }
+
+    async function check(color, enlarge, description, cleanUp = () => {}) {
+        const image = await load(jpegURL(color));
+        await afterDrawsAreDecoded();
+        println(`${description}: drawn at half size: ${internals.decodedImageFrameSize(image)}`);
+        enlarge(image);
+        await afterDrawsAreDecoded();
+        println(`${description}: drawn at full size: ${internals.decodedImageFrameSize(image)}`);
+        image.remove();
+        cleanUp();
+    }
+
+    promiseTest(async () => {
+        await check("rgb(200, 0, 0)", image => image.style.transform = "scale(2)", "transform");
+        await check("rgb(0, 200, 0)", image => image.style.zoom = "2", "zoom");
+        await check("rgb(200, 200, 0)", image => {
+            document.body.style.perspective = "1000px";
+            image.style.transform = "translateZ(500px)";
+        }, "perspective", () => document.body.style.perspective = "");
+        await check("rgb(0, 200, 200)", image => {
+            image.animate([{ transform: "scale(1)" }, { transform: "scale(2)" }], { duration: 1000000 });
+        }, "transform animation");
+        await check("rgb(200, 0, 200)", image => {
+            image.style.height = "192px";
+            image.animate([{ transform: "scale(1, 4)" }, { transform: "scale(4, 1)" }], { duration: 1000000 });
+        }, "transform animation swapping axes");
+        await check("rgb(0, 0, 200)", () => internals.pinch(0, 0, 1.0), "pinch zoom");
+        println(`visual viewport scale: ${visualViewport.scale}`);
+    });
+</script>

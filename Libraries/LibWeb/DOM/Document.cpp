@@ -131,6 +131,7 @@
 #include <LibWeb/FileSystem/Locks.h>
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/BeforeUnloadEvent.h>
+#include <LibWeb/HTML/BitmapDecodedImageData.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/CustomElements/CustomElementDefinition.h>
 #include <LibWeb/HTML/CustomElements/CustomElementReactionNames.h>
@@ -10506,6 +10507,30 @@ void Document::finish_display_list_recording(Layout::BegunRead const& read, Pain
 {
     Painting::publish_rust_display_list_recording(read, *this);
     adopt_published_recording(hit_test_items_stand, recording);
+    decode_images_at_sizes_drawn();
+}
+
+// FIXME: The pinch zoom of a top-level document in another process is not known here.
+static double pinch_zoom_scale_of_top_level_document_of(Document const& document)
+{
+    auto const* top_level_navigable = as_if<HTML::LocalNavigable>(*document.page().top_level_traversable());
+    if (!top_level_navigable)
+        return 1;
+    auto top_level_document = top_level_navigable->active_document();
+    if (!top_level_document)
+        return 1;
+    return top_level_document->visual_viewport()->scale();
+}
+
+void Document::decode_images_at_sizes_drawn()
+{
+    if (!m_layout_node_arena)
+        return;
+    Vector<HTML::BitmapDecodedImageData::ImageDrawScale> scales;
+    Layout::RustFFI::render_state_visit_image_draw_scales_of_landed_recording(m_layout_node_arena->host(), &scales, [](void* sink, u64 image_id, float device_pixels_per_image_pixel) {
+        static_cast<Vector<HTML::BitmapDecodedImageData::ImageDrawScale>*>(sink)->append({ .image_id = image_id, .device_pixels_per_image_pixel = device_pixels_per_image_pixel });
+    });
+    HTML::BitmapDecodedImageData::decode_images_at_sizes_drawn(scales, pinch_zoom_scale_of_top_level_document_of(*this));
 }
 
 bool Document::hit_test_items_on_screen_are_as_adopted() const

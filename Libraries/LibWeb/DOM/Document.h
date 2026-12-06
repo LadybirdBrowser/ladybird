@@ -1694,6 +1694,9 @@ public:
     // `presentation` beside the event loop.
     Painting::DisplayListRecording commit_display_list_recording(Layout::BegunRead const& read, HTML::PaintConfig, Compositor::FlightPresentation&& presentation);
     void finish_display_list_recording(Layout::BegunRead const& read, Painting::DisplayListRecording const&, Painting::HitTestItemsStand = Painting::HitTestItemsStand::Yes);
+    // Decodes the images that the recording that landed last draws larger than their frames hold pixels for again, at
+    // the size its draws need at the current pinch zoom.
+    void decode_images_at_sizes_drawn();
     // Takes note of the hit-test items of the frame `recording` made, where they still stand for the document's boxes.
     Painting::HitTestItemsAdoption adopt_published_recording(Painting::HitTestItemsStand, Painting::DisplayListRecording const&);
     // Whether the frame the document adopted last still places what can be hit as the document's rows do.

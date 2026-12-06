@@ -4149,7 +4149,20 @@ bool LocalNavigable::adopt_compositor_visual_viewport_scale(Optional<float> scal
     if (visual_viewport->scale() == scale_before_adoption)
         return false;
     did_store_scroll_offset({ .node_id = document->unique_id(), .kind = Web::AsyncScrollNodeKind::VisualViewport }, Painting::CompositorScrollRequest::None);
+    decode_images_at_sizes_drawn_at_visual_viewport_scale();
     return true;
+}
+
+// NB: Recordings leave the pinch zoom out, so the documents shown in this one decode their images again for each scale.
+void LocalNavigable::decode_images_at_sizes_drawn_at_visual_viewport_scale()
+{
+    auto document = active_document();
+    if (!document)
+        return;
+    for (auto& navigable : document->inclusive_descendant_navigables()) {
+        if (auto* local_navigable = as_if<LocalNavigable>(*navigable); local_navigable && local_navigable->active_document())
+            local_navigable->active_document()->decode_images_at_sizes_drawn();
+    }
 }
 
 void LocalNavigable::adopt_pending_async_scroll_offsets(Compositing::AsyncScrollUpdateFreshness freshness)
@@ -5465,6 +5478,7 @@ void LocalNavigable::finish_recording_in_flight(RecordingInFlight& in_flight, La
         auto const hit_test_items_stand = landing == Layout::RustFFI::FfiRecordingLanding::LandedBehindRows ? Painting::HitTestItemsStand::No : Painting::HitTestItemsStand::Yes;
         Painting::take_recording_trace_if_pending(read, *document);
         hit_test_items_adoption = document->adopt_published_recording(hit_test_items_stand, *in_flight.recording);
+        document->decode_images_at_sizes_drawn();
     }
     // A frame that kept its hit-test items, and sent no visual context tree, placed them as the frame before it did,
     // unless it sent other scroll offsets. The hover waits for a scroll of the user's to stop instead (see
@@ -6421,6 +6435,7 @@ void LocalNavigable::reset_zoom()
         return;
     document->visual_viewport()->reset();
     did_store_scroll_offset({ .node_id = document->unique_id(), .kind = Web::AsyncScrollNodeKind::VisualViewport }, Painting::CompositorScrollRequest::ProgrammaticJump);
+    decode_images_at_sizes_drawn_at_visual_viewport_scale();
 }
 
 bool LocalNavigable::zoom_visual_viewport(CSSPixelPoint position, double scale_delta)
@@ -6432,6 +6447,7 @@ bool LocalNavigable::zoom_visual_viewport(CSSPixelPoint position, double scale_d
     auto offset_before_zoom = visual_viewport->offset();
     visual_viewport->zoom(position, scale_delta);
     did_store_scroll_offset({ .node_id = document->unique_id(), .kind = Web::AsyncScrollNodeKind::VisualViewport }, Painting::CompositorScrollRequest::ProgrammaticJump);
+    decode_images_at_sizes_drawn_at_visual_viewport_scale();
     return visual_viewport->offset() != offset_before_zoom;
 }
 

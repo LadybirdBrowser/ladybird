@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A JPEG whose size is whole blocks is decoded at the smallest reduction, 1/2, 1/4 or 1/8, that still covers the
+    // 800x600 viewport, and keeps its natural size. Any other image is decoded at its full size.
+    function imageURL(width, height, type) {
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext("2d");
+        context.fillStyle = "rgb(200, 100, 50)";
+        context.fillRect(0, 0, width, height);
+        context.fillStyle = "rgb(20, 40, 160)";
+        context.fillRect(0, 0, width / 2, height / 2);
+        return canvas.toDataURL(type, 1);
+    }
+
+    function load(url) {
+        const image = new Image();
+        image.src = url;
+        return new Promise((resolve, reject) => {
+            image.onload = () => resolve(image);
+            image.onerror = () => reject(new Error("Failed to load image"));
+        });
+    }
+
+    promiseTest(async () => {
+        for (const [width, height, type] of [
+            [2048, 1536, "image/jpeg"],
+            [4096, 3072, "image/jpeg"],
+            [1024, 768, "image/jpeg"],
+            [2044, 1536, "image/jpeg"],
+            [2048, 1536, "image/png"],
+        ]) {
+            const image = await load(imageURL(width, height, type));
+            println(`${type} ${width}x${height}: natural size ${image.naturalWidth}x${image.naturalHeight}, frame ${internals.decodedImageFrameSize(image)}`);
+        }
+    });
+</script>

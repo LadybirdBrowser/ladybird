@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/jpeg-upgrade-shown-by-image-input-object-and-embed-ref.html" />
+<script src="wpt-import/common/reftest-wait.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    .clip {
+        position: absolute;
+        top: 0;
+        width: 256px;
+        height: 192px;
+        overflow: hidden;
+    }
+    .clip > * {
+        display: block;
+        width: 1024px;
+        height: 768px;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        transform-origin: 0 0;
+    }
+    .enlarged > * {
+        transform: scale(2);
+    }
+</style>
+<div class="clip" style="left: 0"><input type="image" alt=""></div>
+<div class="clip" style="left: 272px"><object type="image/jpeg"></object></div>
+<div class="clip" style="left: 544px"><embed type="image/jpeg"></div>
+<script>
+    // An image input, an object and an embed that show a JPEG decoded at half its size show the frame it is decoded
+    // at once a transform draws them at the image's full size.
+    function checkerJPEGURL() {
+        const canvas = document.createElement("canvas");
+        canvas.width = 2048;
+        canvas.height = 1536;
+        const context = canvas.getContext("2d");
+        context.fillStyle = "white";
+        context.fillRect(0, 0, 2048, 1536);
+        context.fillStyle = "black";
+        for (let y = 0; y < 192; ++y) {
+            for (let x = y % 2; x < 256; x += 2)
+                context.fillRect(x, y, 1, 1);
+        }
+        return canvas.toDataURL("image/jpeg", 1);
+    }
+
+    async function afterDrawsAreDecoded() {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        // NB: How large a recording draws an image is known once the recording lands.
+        internals.synchronizeCompositor();
+        while (internals.hasPendingImageLoads)
+            await new Promise(resolve => setTimeout(resolve, 10));
+    }
+
+    function loaded(element) {
+        return new Promise((resolve, reject) => {
+            element.onload = resolve;
+            element.onerror = () => reject(new Error("Failed to load image"));
+        });
+    }
+
+    (async () => {
+        const url = checkerJPEGURL();
+        const input = document.querySelector("input");
+        const object = document.querySelector("object");
+        const embed = document.querySelector("embed");
+        const loads = [loaded(input), loaded(object), loaded(embed)];
+        input.src = url;
+        object.data = url;
+        embed.src = url;
+        await Promise.all(loads);
+        await afterDrawsAreDecoded();
+        for (const clip of document.querySelectorAll(".clip"))
+            clip.classList.add("enlarged");
+        await afterDrawsAreDecoded();
+        takeScreenshot();
+    })();
+</script>
+</html>

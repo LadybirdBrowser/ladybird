@@ -19,6 +19,7 @@
 #include <LibWeb/HTML/AnimatedBitmapDecodedImageData.h>
 #include <LibWeb/HTML/BitmapDecodedImageData.h>
 #include <LibWeb/HTML/DecodedImageData.h>
+#include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/Loader/ResourceLoader.h>
@@ -314,6 +315,20 @@ void SharedResourceRequest::remove_callbacks(u64 id)
         m_load_event_delayer.clear();
 }
 
+// The size an image is decoded at first: that of the viewport, which a raster image is seldom drawn larger than. Its draws
+// have it decoded at a larger size where they need one.
+static Optional<Gfx::IntSize> ideal_size_for_first_decode_in(DOM::Document const& document)
+{
+    auto navigable = document.navigable();
+    auto const* local_navigable = navigable ? as_if<LocalNavigable>(*navigable) : nullptr;
+    if (!local_navigable)
+        return {};
+    auto viewport_size = local_navigable->viewport_size_in_device_pixels();
+    if (viewport_size.is_empty())
+        return {};
+    return viewport_size;
+}
+
 void SharedResourceRequest::handle_successful_fetch(URL::URL const& url_string, IsSVGImage is_svg_image, ByteBuffer data, bool image_data_is_cors_cross_origin)
 {
     begin_rendering_pending_operation(this, *m_document, RenderingPendingReason::ImageDecodes);
@@ -346,11 +361,15 @@ void SharedResourceRequest::handle_successful_fetch(URL::URL const& url_string, 
     if (auto sniffed_type = MimeSniff::Resource::sniff(data, { .sniffing_context = MimeSniff::SniffingContext::Image }); sniffed_type.is_image())
         m_image_mime_type = sniffed_type.essence();
 
+    // NB: Nothing tells the document of an SVG image how large it draws its images, so they are decoded at full size.
+    bool may_decode_at_reduced_sizes = !m_document->is_decoded_svg();
+    auto ideal_size = may_decode_at_reduced_sizes ? ideal_size_for_first_decode_in(*m_document) : Optional<Gfx::IntSize> {};
+
     // NB: Keeping the encoded data lets the decoded image data discard its frame while it is not in use. The decode
     //     request copies the bytes before it returns, so the handler can own the buffer they are read from.
     auto encoded_data = make<ByteBuffer>(move(data));
     auto encoded_bytes = encoded_data->bytes();
-    auto handle_successful_bitmap_decode = [strong_this = GC::Root(*this), image_data_is_cors_cross_origin, encoded_data = move(encoded_data)](Web::Platform::DecodedImage& result) mutable -> ErrorOr<void> {
+    auto handle_successful_bitmap_decode = [strong_this = GC::Root(*this), image_data_is_cors_cross_origin, may_decode_at_reduced_sizes, encoded_data = move(encoded_data)](Web::Platform::DecodedImage& result) mutable -> ErrorOr<void> {
         if (result.session_id != 0) {
             // Streaming animated decode: create AnimatedBitmapDecodedImageData.
             auto first_frame = Gfx::DecodedImageFrame::create(*result.frames.first().bitmap, result.color_space);
@@ -374,7 +393,7 @@ void SharedResourceRequest::handle_successful_fetch(URL::URL const& url_string, 
                     .duration = static_cast<int>(frame.duration),
                 });
             }
-            strong_this->m_image_data = BitmapDecodedImageData::create(move(frames), result.loop_count, result.is_animated, move(*encoded_data), result.natural_size, result.can_decode_at_reduced_sizes).release_value_but_fixme_should_propagate_errors();
+            strong_this->m_image_data = BitmapDecodedImageData::create(move(frames), result.loop_count, result.is_animated, move(*encoded_data), result.natural_size, may_decode_at_reduced_sizes && result.can_decode_at_reduced_sizes).release_value_but_fixme_should_propagate_errors();
         }
         strong_this->m_image_data->set_is_cors_cross_origin(image_data_is_cors_cross_origin);
         strong_this->handle_successful_resource_load();
@@ -385,7 +404,7 @@ void SharedResourceRequest::handle_successful_fetch(URL::URL const& url_string, 
         strong_this->handle_failed_fetch();
     };
 
-    (void)Web::Platform::ImageCodecPlugin::the().decode_image(encoded_bytes, {}, move(handle_successful_bitmap_decode), move(handle_failed_decode));
+    (void)Web::Platform::ImageCodecPlugin::the().decode_image(encoded_bytes, ideal_size, move(handle_successful_bitmap_decode), move(handle_failed_decode));
 }
 
 void SharedResourceRequest::handle_failed_fetch()

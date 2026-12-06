@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A JPEG turned by its EXIF orientation is decoded at the reduction that covers the viewport once turned: a
+    // 3200x2400 JPEG turned upright is 2400x3200, which 1/2 of covers an 800x600 viewport and 1/4 of does not.
+    function jpegBytes(width, height) {
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const context = canvas.getContext("2d");
+        context.fillStyle = "rgb(40, 160, 80)";
+        context.fillRect(0, 0, width, height);
+        const base64 = canvas.toDataURL("image/jpeg", 1).split(",")[1];
+        return Uint8Array.from(atob(base64), character => character.charCodeAt(0));
+    }
+
+    // An APP1 segment holding EXIF data that has only an orientation.
+    function exifOrientationSegment(orientation) {
+        const exif = [
+            0x45, 0x78, 0x69, 0x66, 0x00, 0x00, // "Exif\0\0"
+            0x4d, 0x4d, 0x00, 0x2a, 0x00, 0x00, 0x00, 0x08, // Big-endian TIFF header, IFD at offset 8
+            0x00, 0x01, // One entry
+            0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, orientation, 0x00, 0x00, // Orientation, one SHORT
+            0x00, 0x00, 0x00, 0x00, // No next IFD
+        ];
+        const length = exif.length + 2;
+        return [0xff, 0xe1, length >> 8, length & 0xff, ...exif];
+    }
+
+    promiseTest(async () => {
+        const jpeg = jpegBytes(3200, 2400);
+        const startOfImageAndExif = new Uint8Array([0xff, 0xd8, ...exifOrientationSegment(6)]);
+
+        const image = new Image();
+        image.src = URL.createObjectURL(new Blob([startOfImageAndExif, jpeg.subarray(2)], { type: "image/jpeg" }));
+        await new Promise((resolve, reject) => {
+            image.onload = resolve;
+            image.onerror = () => reject(new Error("Failed to load image"));
+        });
+        println(`natural size: ${image.naturalWidth}x${image.naturalHeight}`);
+        println(`frame: ${internals.decodedImageFrameSize(image)}`);
+    });
+</script>

@@ -1,0 +1,4 @@
+before the context menu: 1024x768
+context menu on the image: true
+with the context menu open: 1024x768
+once the image is copied: 2048x1536

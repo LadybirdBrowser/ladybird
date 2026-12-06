@@ -1,0 +1,5 @@
+natural size: 64x64
+frame: 8x8
+ImageBitmap size: 64x64
+pixels of the ImageBitmap: dark, light
+frame after making an ImageBitmap: 64x64

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/border-image-numeric-slices-of-reduced-jpeg-ref.html" />
+<script src="wpt-import/common/reftest-wait.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    #target {
+        width: 0;
+        height: 0;
+        border: 50px solid transparent;
+        border-image-slice: 768 1024;
+    }
+</style>
+<div id="target"></div>
+<script>
+    // Numeric border-image slices are pixels of the image, though a 2048x1536 JPEG is decoded at half its size to cover
+    // the viewport: slices of 768 and 1024 cut it into its four quadrants, which make up the four corners.
+    const canvas = document.createElement("canvas");
+    canvas.width = 2048;
+    canvas.height = 1536;
+    const context = canvas.getContext("2d");
+    for (const [x, y, color] of [
+        [0, 0, "rgb(40, 40, 40)"],
+        [1024, 0, "rgb(100, 100, 100)"],
+        [0, 768, "rgb(160, 160, 160)"],
+        [1024, 768, "rgb(220, 220, 220)"],
+    ]) {
+        context.fillStyle = color;
+        context.fillRect(x, y, 1024, 768);
+    }
+    const image = new Image();
+    image.src = canvas.toDataURL("image/jpeg", 1);
+    image.onload = () => {
+        // NB: The test is of an image decoded at a reduced size, so it fails if the image is not.
+        if (internals.decodedImageFrameSize(image) !== "1024x768")
+            document.body.style.background = "red";
+        document.getElementById("target").style.borderImageSource = `url(${image.src})`;
+        requestAnimationFrame(() => requestAnimationFrame(takeScreenshot));
+    };
+</script>
+</html>

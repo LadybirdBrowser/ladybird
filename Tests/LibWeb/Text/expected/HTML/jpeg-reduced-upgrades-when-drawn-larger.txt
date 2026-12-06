@@ -1,0 +1,13 @@
+transform: drawn at half size: 1024x768
+transform: drawn at full size: 2048x1536
+zoom: drawn at half size: 1024x768
+zoom: drawn at full size: 2048x1536
+perspective: drawn at half size: 1024x768
+perspective: drawn at full size: 2048x1536
+transform animation: drawn at half size: 1024x768
+transform animation: drawn at full size: 2048x1536
+transform animation swapping axes: drawn at half size: 1024x768
+transform animation swapping axes: drawn at full size: 2048x1536
+pinch zoom: drawn at half size: 1024x768
+pinch zoom: drawn at full size: 2048x1536
+visual viewport scale: 2

@@ -1,0 +1,5 @@
+image/jpeg 2048x1536: natural size 2048x1536, frame 1024x768
+image/jpeg 4096x3072: natural size 4096x3072, frame 1024x768
+image/jpeg 1024x768: natural size 1024x768, frame 1024x768
+image/jpeg 2044x1536: natural size 2044x1536, frame 2044x1536
+image/png 2048x1536: natural size 2048x1536, frame 2048x1536
