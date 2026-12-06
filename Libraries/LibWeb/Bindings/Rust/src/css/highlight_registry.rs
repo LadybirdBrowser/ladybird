@@ -26,7 +26,6 @@ unsafe extern "C" {
     fn web_css_highlight_registry_point_is_in_viewport(document: *mut c_void, x: f32, y: f32) -> bool;
     fn web_css_highlight_registry_shadow_root_at_point(document: *mut c_void, x: f32, y: f32) -> *mut c_void;
     fn web_css_highlight_registry_range_is_hit(range: *mut c_void, x: f32, y: f32) -> bool;
-    fn web_css_shadow_root_of_wrapper(wrapper: *mut c_void) -> *mut c_void;
     fn web_css_highlight_registry_invalidate_custom_highlights(document: *mut c_void);
 }
 
@@ -162,10 +161,11 @@ impl HighlightRegistry {
         // SAFETY: The document is live.
         let shadow_root = unsafe { web_css_highlight_registry_shadow_root_at_point(document, x, y) };
         if !shadow_root.is_null() {
-            let is_contained = options.shadow_roots.to_vec().iter().any(|allowed_shadow_root| {
-                // SAFETY: The bindings checked that the wrapper is that of a ShadowRoot.
-                unsafe { web_css_shadow_root_of_wrapper(allowed_shadow_root.wrapper().as_ptr().cast()) == shadow_root }
-            });
+            let is_contained = options
+                .shadow_roots
+                .to_vec()
+                .iter()
+                .any(|allowed_shadow_root| allowed_shadow_root.cell_ptr().as_ptr() == shadow_root);
             if !is_contained {
                 return Ok(results);
             }

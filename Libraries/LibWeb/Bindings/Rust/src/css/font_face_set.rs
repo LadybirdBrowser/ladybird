@@ -15,7 +15,7 @@ use core::ptr::NonNull;
 use std::collections::{HashMap, HashSet};
 
 use ak::Utf16String;
-use libjs_rust::api::{Array, Gc, GcRefCell, MarkedVec, Object, Realm, Set, Trace, Value, Visitor, Vm};
+use libjs_rust::api::{Array, Gc, GcRefCell, MarkedVec, Object, Realm, Set, Trace, Value, Visitor, Vm, wrappable_of};
 use libweb_rust::typed_om::font_family_names;
 
 use super::css_rule::wrap_cpp_cell;
@@ -37,7 +37,7 @@ use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::dom::event::EventInit;
 
 unsafe extern "C" {
-    fn web_css_font_face_of_wrapper(wrapper: *mut c_void) -> *mut c_void;
+    fn web_css_font_face_state_of(font_face: *mut c_void) -> *mut c_void;
     fn web_css_font_face_ref(font_face: *mut c_void);
     fn web_css_font_face_unref(font_face: *mut c_void);
     fn web_css_font_face_visit_edges(font_face: *mut c_void, visitor: *mut c_void);
@@ -109,8 +109,9 @@ impl CppFontFaceState {
     }
 
     pub(crate) fn of_wrapper(wrapper: Gc<Object>) -> Self {
+        let font_face = wrappable_of(&wrapper).expect("a wrapper of a FontFace wraps one");
         // SAFETY: The caller passes a wrapper of a FontFace, whose state is live.
-        unsafe { Self::from_raw(web_css_font_face_of_wrapper(wrapper.as_ptr().cast())) }
+        unsafe { Self::from_raw(web_css_font_face_state_of(font_face.as_ptr())) }
     }
 
     fn as_ptr(&self) -> *mut c_void {

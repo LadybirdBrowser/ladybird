@@ -64,7 +64,7 @@ DOM::EventTarget* web_webgl_canvas_event_target(void* canvas_host);
 void web_webgl_canvas_bitmap_size(void* canvas_host, i32* out_width, i32* out_height);
 void* web_webgl_canvas_relevant_realm(void* canvas_host);
 bool web_webgl_expose_experimental_interfaces();
-Gfx::DecodedImageFrame* web_webgl_texture_image_frame(void* source_wrapper, TexImageSourceKind);
+Gfx::DecodedImageFrame* web_webgl_texture_image_frame(void* source, TexImageSourceKind);
 }
 
 static void* cell_of(WebGLRenderingContextBase const& context)
@@ -179,21 +179,21 @@ bool web_webgl_expose_experimental_interfaces()
 }
 
 // The frame that a texture upload from an image or a canvas takes, allocated with new, or null.
-Gfx::DecodedImageFrame* web_webgl_texture_image_frame(void* source_wrapper, TexImageSourceKind source_kind)
+Gfx::DecodedImageFrame* web_webgl_texture_image_frame(void* source, TexImageSourceKind source_kind)
 {
     // FIXME: If source is null then an INVALID_VALUE error is generated.
-    auto& wrapper = *static_cast<JS::Object*>(source_wrapper);
+    auto& cell = *static_cast<GC::Cell*>(source);
     Optional<Gfx::DecodedImageFrame> frame;
     switch (source_kind) {
     case TexImageSourceKind::HTMLImageElement:
         // NB: The frame of an animated image that the Compositor moves through has another id than this one.
-        frame = Bindings::impl_from<HTML::HTMLImageElement>(wrapper).default_image_frame();
+        frame = as<HTML::HTMLImageElement>(cell).default_image_frame();
         break;
     case TexImageSourceKind::HTMLCanvasElement:
-        frame = Bindings::impl_from<HTML::HTMLCanvasElement>(wrapper).get_srgb_frame_from_surface();
+        frame = as<HTML::HTMLCanvasElement>(cell).get_srgb_frame_from_surface();
         break;
     case TexImageSourceKind::OffscreenCanvas:
-        frame = Bindings::impl_from<HTML::OffscreenCanvas>(wrapper).get_srgb_frame_from_surface();
+        frame = as<HTML::OffscreenCanvas>(cell).get_srgb_frame_from_surface();
         break;
     }
     // FIXME: Respect unpackColorSpace

@@ -27,8 +27,6 @@ bool web_highlight_registry_contains_range(void* registry, void* range);
 void web_highlight_registry_for_each_highlight_in_stacking_order(void* registry, void* context, void (*callback)(void* context, FlatPtr name, void* const* ranges, size_t range_count));
 
 // Declared in Bindings/Rust/src/css/highlight.rs and Bindings/Rust/src/css/highlight_registry.rs.
-void* web_css_abstract_range_of_wrapper(void* wrapper);
-void* web_css_shadow_root_of_wrapper(void* wrapper);
 bool web_css_highlight_registry_point_is_in_viewport(void* document, float x, float y);
 void* web_css_highlight_registry_shadow_root_at_point(void* document, float x, float y);
 bool web_css_highlight_registry_range_is_hit(void* abstract_range, float x, float y);
@@ -95,20 +93,6 @@ static DOM::Document& document_from_abi(void* document)
 void web_css_highlight_registry_invalidate_custom_highlights(void* raw_document)
 {
     document_from_abi(raw_document).invalidate_custom_highlights();
-}
-
-void* web_css_abstract_range_of_wrapper(void* wrapper)
-{
-    auto* range = Bindings::impl_from<DOM::AbstractRange>(static_cast<JS::Object*>(wrapper));
-    VERIFY(range);
-    return static_cast<GC::Cell*>(range);
-}
-
-void* web_css_shadow_root_of_wrapper(void* wrapper)
-{
-    auto* shadow_root = Bindings::impl_from<DOM::ShadowRoot>(static_cast<JS::Object*>(wrapper));
-    VERIFY(shadow_root);
-    return static_cast<GC::Cell*>(shadow_root);
 }
 
 bool web_css_highlight_registry_point_is_in_viewport(void* raw_document, float x, float y)

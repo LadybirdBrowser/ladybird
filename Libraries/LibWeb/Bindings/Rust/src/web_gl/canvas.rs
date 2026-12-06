@@ -36,7 +36,7 @@ unsafe extern "C" {
     fn web_webgl_canvas_bitmap_size(canvas_host: *mut c_void, out_width: *mut i32, out_height: *mut i32);
     fn web_webgl_canvas_relevant_realm(canvas_host: *mut c_void) -> *mut c_void;
     safe fn web_webgl_expose_experimental_interfaces() -> bool;
-    fn web_webgl_texture_image_frame(source_wrapper: *mut c_void, source_kind: TexImageSourceKind) -> *mut c_void;
+    fn web_webgl_texture_image_frame(source: *mut c_void, source_kind: TexImageSourceKind) -> *mut c_void;
     fn web_canvas_2d_canvas_create_transport(canvas_host: *mut c_void, out_transport: *mut TransportAbi) -> bool;
 }
 
@@ -101,8 +101,8 @@ pub(crate) fn expose_experimental_interfaces() -> bool {
 }
 
 pub(crate) fn texture_image_frame(source: CppInterface, source_kind: TexImageSourceKind) -> Option<ImageFrameHandle> {
-    // SAFETY: The wrapper is live and of the interface that the kind names, and LibWeb hands over a frame that it
+    // SAFETY: The source is live and of the interface that the kind names, and LibWeb hands over a frame that it
     //         allocated with new, or null.
-    let frame = unsafe { web_webgl_texture_image_frame(source.wrapper().as_ptr().cast(), source_kind) };
+    let frame = unsafe { web_webgl_texture_image_frame(source.cell_ptr().as_ptr(), source_kind) };
     (!frame.is_null()).then(|| unsafe { ImageFrameHandle::adopt(frame) })
 }
