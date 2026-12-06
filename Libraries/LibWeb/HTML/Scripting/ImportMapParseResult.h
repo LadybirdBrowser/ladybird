@@ -10,7 +10,6 @@
 #include <LibURL/URL.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/Scripting/ImportMap.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::HTML {
 
@@ -27,9 +26,6 @@ public:
     [[nodiscard]] Optional<ImportMap> const& import_map() const { return m_import_map; }
     void set_import_map(ImportMap const& value) { m_import_map = value; }
 
-    [[nodiscard]] Optional<WebIDL::Exception> const& error_to_rethrow() const { return m_error_to_rethrow; }
-    void set_error_to_rethrow(WebIDL::Exception const& value) { m_error_to_rethrow = value; }
-
     void register_import_map(Window& global);
 
 protected:
@@ -42,7 +38,8 @@ private:
     Optional<ImportMap> m_import_map;
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#impr-error-to-rethrow
-    Optional<WebIDL::Exception> m_error_to_rethrow;
+    // NB: The Rust bindings create, keep and report it, in Libraries/LibWeb/Bindings/Rust/src/html/import_map.rs.
+    GC::Ptr<GC::Cell> m_error_to_rethrow;
 };
 
 }

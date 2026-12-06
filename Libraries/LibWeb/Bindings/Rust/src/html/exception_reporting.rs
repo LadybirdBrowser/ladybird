@@ -457,19 +457,6 @@ pub(crate) fn report_an_exception_for_script(vm: &Vm, script: NonNull<c_void>, e
     );
 }
 
-/// report_exception(), for C++: reports the exception of the realm, as the report the exception steps do.
-///
-/// # Safety
-///
-/// `realm` must be a live realm and `exception` a live value.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_report_the_exception(realm: Gc<Realm>, exception: u64) {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { vm_of_cell(realm.as_ptr().cast()) };
-    // SAFETY: The caller passes a live value.
-    report_the_exception(vm, unsafe { Value::from_raw(exception) }, realm);
-}
-
 /// Steps 2 and 3 of the task that report an exception queues for a dedicated worker's global object
 /// (https://html.spec.whatwg.org/multipage/webappapis.html#report-an-exception), for C++: fires an error event at the
 /// Worker object, and reports the exception for its relevant global object if that is not handled.

@@ -5,13 +5,8 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/Completion.h>
-#include <LibWeb/HTML/Scripting/ExceptionReporter.h>
 #include <LibWeb/HTML/Scripting/ImportMapParseResult.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/WebIDL/DOMException.h>
-#include <LibWeb/WebIDL/ExceptionOrUtils.h>
 
 namespace Web::HTML {
 
@@ -21,19 +16,18 @@ ImportMapParseResult::ImportMapParseResult() = default;
 
 ImportMapParseResult::~ImportMapParseResult() = default;
 
-// What parsing an import map string did.
-enum class ImportMapParseStatus : u8 {
-    Parsed,
-    ThrewTypeError,
-    Threw,
-};
-
+extern "C" {
 // Parses an import map string, https://html.spec.whatwg.org/multipage/webappapis.html#parse-an-import-map-string, in
-// the realm of the settings object, given the input, which the call lends, and the base URL. Sorts and normalizes the
-// imports, the scopes and the integrity of the import map into the maps, or writes the message of the TypeError that it
-// threw, as an AK::Utf16String that the caller owns, or the exception that it threw otherwise.
+// the realm of the settings object, given the input, which the call lends, and the base URL, catching any exceptions.
+// Sorts and normalizes the imports, the scopes and the integrity of the import map into the maps and returns null, or
+// returns the error to rethrow if it threw.
 // Defined in Libraries/LibWeb/Bindings/Rust/src/html/import_map.rs.
-extern "C" u8 web_html_parse_import_map_string(EnvironmentSettingsObject*, FlatPtr input, URL::URL const* base_url, ModuleSpecifierMap* imports, ModuleScopesMap* scopes, ModuleIntegrityMap* integrity, FlatPtr* type_error_message, JSValue* exception);
+GC::Cell* web_html_parse_import_map_string(EnvironmentSettingsObject*, FlatPtr input, URL::URL const* base_url, ModuleSpecifierMap* imports, ModuleScopesMap* scopes, ModuleIntegrityMap* integrity);
+
+// Reports the exception given by the error to rethrow of an import map parse result in the realm.
+// Defined in Libraries/LibWeb/Bindings/Rust/src/html/import_map.rs.
+void web_html_report_import_map_error_to_rethrow(GC::Cell& error_to_rethrow, JS::Realm&);
+}
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#create-an-import-map-parse-result
 GC::Ref<ImportMapParseResult> ImportMapParseResult::parse(EnvironmentSettingsObject& settings, Utf16String const& input, URL::URL const& base_url)
@@ -45,28 +39,19 @@ GC::Ref<ImportMapParseResult> ImportMapParseResult::parse(EnvironmentSettingsObj
     ModuleSpecifierMap imports;
     ModuleScopesMap scopes;
     ModuleIntegrityMap integrity;
-    FlatPtr type_error_message = 0;
-    JSValue exception {};
-    auto status = static_cast<ImportMapParseStatus>(web_html_parse_import_map_string(&settings, input.raw_identity(), &base_url, &imports, &scopes, &integrity, &type_error_message, &exception));
+    auto* error_to_rethrow = web_html_parse_import_map_string(&settings, input.raw_identity(), &base_url, &imports, &scopes, &integrity);
 
-    switch (status) {
     // 2.1. If this threw an exception, then set result's error to rethrow to that exception.
-    case ImportMapParseStatus::ThrewTypeError:
-        result->set_error_to_rethrow(WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, Utf16String::adopt_raw(type_error_message) });
-        break;
-    case ImportMapParseStatus::Threw:
-        result->set_error_to_rethrow(JS::Completion { JS::Completion::Type::Throw, JS::HostABI::value_from_abi(exception) });
-        break;
-
+    if (error_to_rethrow) {
+        result->m_error_to_rethrow = error_to_rethrow;
+    }
     // 2.2. Otherwise, set result's import map to the return value.
-    case ImportMapParseStatus::Parsed: {
+    else {
         ImportMap import_map;
         import_map.set_imports(imports);
         import_map.set_scopes(scopes);
         import_map.set_integrity(integrity);
         result->set_import_map(import_map);
-        break;
-    }
     }
 
     // 3. Return result.
@@ -76,27 +61,15 @@ GC::Ref<ImportMapParseResult> ImportMapParseResult::parse(EnvironmentSettingsObj
 void ImportMapParseResult::visit_edges(Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    if (m_error_to_rethrow.has_value()) {
-        m_error_to_rethrow.value().visit(
-            [&](WebIDL::SimpleException const&) {
-                // ignore
-            },
-            [&](GC::Ref<WebIDL::DOMException> exception) {
-                visitor.visit(exception);
-            },
-            [&](JS::Completion const& completion) {
-                visitor.visit(completion.value());
-            });
-    }
+    visitor.visit(m_error_to_rethrow);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#register-an-import-map
 void ImportMapParseResult::register_import_map(Window& global)
 {
     // 1. If result's error to rethrow is not null, then report the exception given by result's error to rethrow and return.
-    if (m_error_to_rethrow.has_value()) {
-        auto completion = WebIDL::exception_to_throw_completion(global.principal_realm(), m_error_to_rethrow.value());
-        web_html_report_the_exception(&global.principal_realm(), JS::HostABI::value_to_abi(completion.value()));
+    if (m_error_to_rethrow) {
+        web_html_report_import_map_error_to_rethrow(*m_error_to_rethrow, global.principal_realm());
         return;
     }
 
