@@ -3285,72 +3285,42 @@ impl<'a, I: Input> Vm<'a, I> {
     /// units, matching `BackreferenceMatcher`'s Unicode-aware behavior.
     /// <https://tc39.es/ecma262/#sec-backreference-matcher>
     fn match_backref_unicode(&mut self, cap_start: usize, cap_end: usize) -> bool {
-        let mut cap_pos = cap_start;
-        let mut inp_pos = self.pos;
-
-        if self.backward {
-            // Count code points in captured text.
-            let mut cp_count = 0;
-            let mut p = cap_start;
-            while p < cap_end {
-                p += code_point_len(true, self.input, p);
-                cp_count += 1;
+        // NB: Backward, the match ends at the current position and is compared forward from its start.
+        let (match_start, match_limit) = if self.backward {
+            let mut capture_length = 0;
+            let mut pos = cap_start;
+            while pos < cap_end {
+                pos += code_point_len(true, self.input, pos);
+                capture_length += 1;
             }
-            // Walk backwards by code points first, then compare forward from
-            // that candidate start so surrogate pairs are decoded the same way
-            // in both the capture and the input window.
-            let mut check_pos = self.pos;
-            for _ in 0..cp_count {
-                if check_pos == 0 {
-                    return false;
-                }
-                check_pos -= 1;
-                if check_pos > 0
-                    && is_low_surrogate(self.input_code_unit(check_pos))
-                    && is_high_surrogate(self.input_code_unit(check_pos - 1))
-                {
-                    check_pos -= 1;
-                }
-            }
-            // Compare forward from check_pos against captured text.
-            let mut a = cap_start;
-            let mut b = check_pos;
-            while a < cap_end {
-                let cp_a = decode_code_point(true, self.input, a);
-                if b >= self.pos {
-                    return false;
-                }
-                let cp_b = decode_code_point(true, self.input, b);
-                if self.modifiers.ignore_case {
-                    if !case_fold_eq(cp_a, cp_b, true) {
-                        return false;
-                    }
-                } else if cp_a != cp_b {
-                    return false;
-                }
-                a += code_point_len(true, self.input, a);
-                b += code_point_len(true, self.input, b);
-            }
-            self.pos = check_pos;
+            let Some(match_start) = self.retreat_n_chars(self.pos, capture_length) else {
+                return false;
+            };
+            (match_start, self.pos)
         } else {
-            while cap_pos < cap_end {
-                if inp_pos >= self.input_len() {
-                    return false;
-                }
-                let cp_cap = decode_code_point(true, self.input, cap_pos);
-                let cp_inp = decode_code_point(true, self.input, inp_pos);
-                if self.modifiers.ignore_case {
-                    if !case_fold_eq(cp_cap, cp_inp, true) {
-                        return false;
-                    }
-                } else if cp_cap != cp_inp {
-                    return false;
-                }
-                cap_pos += code_point_len(true, self.input, cap_pos);
-                inp_pos += code_point_len(true, self.input, inp_pos);
+            (self.pos, self.input_len())
+        };
+
+        let mut cap_pos = cap_start;
+        let mut inp_pos = match_start;
+        while cap_pos < cap_end {
+            if inp_pos >= match_limit {
+                return false;
             }
-            self.pos = inp_pos;
+            let cp_cap = decode_code_point(true, self.input, cap_pos);
+            let cp_inp = decode_code_point(true, self.input, inp_pos);
+            let equal = if self.modifiers.ignore_case {
+                case_fold_eq(cp_cap, cp_inp, true)
+            } else {
+                cp_cap == cp_inp
+            };
+            if !equal {
+                return false;
+            }
+            cap_pos += code_point_len(true, self.input, cap_pos);
+            inp_pos += code_point_len(true, self.input, inp_pos);
         }
+        self.pos = if self.backward { match_start } else { inp_pos };
         true
     }
 
