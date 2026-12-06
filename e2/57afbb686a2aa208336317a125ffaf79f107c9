@@ -1,0 +1,36 @@
+Ladybird trims the block-start side of a block container’s first
+formatted line, and the block-end side of its last, to the text-box-edge
+metric of the line’s root inline box, moving the line’s content and the
+lines after it up by the start trim. Blink does the same: Its
+InlineLayoutAlgorithm::ApplyTextBoxTrim() moves the line box’s offset by
+the difference between the line’s ascent and the trimmed one, and asks
+the block layout to cut the end by the descent’s difference, with the
+edge metrics from InlineBoxState::AdjustEdges(). WebKit’s
+InlineLineBoxBuilder picks the same metrics. Firefox 151 doesn’t
+implement these properties.
+
+Run in Chrome 158.0.8127.108, Firefox 151.0, and WebKit 26.5 with a font
+whose OS/2 table gives a cap height of 550 and an x-height of 250 units,
+at 100px and a line height of 2, Ladybird matches Chrome on every case
+checked: 100px for text, 55px for cap alphabetic, 25px for ex
+alphabetic; an ancestor’s trim-start reaching an ex-edged line two
+blocks down (95px); intervening padding on an inner block stopping the
+start trim only (151px); an absolutely positioned first child and a
+floated last child being skipped (100px); no trim through a flex
+container (200px); an empty first block child taking the start trim
+(150px); two lines (300px); a taller span on the line (100px); a line
+holding only a br (100px); and a line height smaller than the content,
+where the trim grows the line (100px). WebKit differs in two of those:
+It ignores the intervening padding (101px), and doesn’t grow the line
+(50px). With padding on the trimming container itself and a cap edge on
+the inner block, Ladybird and WebKit give 76px and Chrome 101px.
+
+Blink reads the alphabetic edge from the font’s BASE table
+(FontMetrics::FixedAlphabetic()), which is what Ladybird now does;
+WebKit puts it at the baseline glyphs are drawn on. Blink passes the
+start trim only to the first in-flow child, and clears it after any
+block child, empty or not (BlockLayoutAlgorithm::UpdateTextBoxTrim()),
+and the end trim to the last in-flow child; Ladybird walks the same
+first and last in-flow children, from the line up. Like Blink, Ladybird
+doesn’t stop the trim at border or padding on the trimming container
+itself (BoxFragmentBuilder::SetInitialTextBoxTrim()).
