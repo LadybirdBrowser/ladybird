@@ -373,6 +373,15 @@ FetchEngineRecords::FetchEngineRecords(NonnullOwnPtr<Agent> agent)
 
 FetchEngineRecords::~FetchEngineRecords()
 {
+    // A request waiting for its transfer keeps its own transport alive, so the transports that outlive the engine stop.
+    Vector<NonnullRefPtr<NetworkTransportHandle>> live_transports;
+    for (auto& [transport_id, transport] : m_network_transports) {
+        if (auto handle = transport.handle.strong_ref())
+            live_transports.append(handle.release_nonnull());
+    }
+    for (auto& handle : live_transports)
+        handle->stop();
+
     // NB: A continuation that waits for the agent can hold the last reference to its own record, so the records drop
     //     those continuations, which never run.
     Vector<NonnullRefPtr<FetchEngineRecord>> waiting_records;
