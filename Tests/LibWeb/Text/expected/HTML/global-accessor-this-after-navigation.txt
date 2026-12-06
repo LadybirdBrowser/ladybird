@@ -1,0 +1,8 @@
+navigated: new
+bare document: old
+bare location: old
+window.document: new
+bare onclick setter sets the old Window's: true
+bare self setter replaces the old Window's: true
+old document getter on the WindowProxy: new
+old document getter on undefined: old
