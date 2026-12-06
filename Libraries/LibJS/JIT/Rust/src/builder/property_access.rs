@@ -531,10 +531,12 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             return Some(0);
         };
         // NB: The runtime links the frames of the inlined calls to the
-        //     accessor's frame at a `GetById` or `PutById` only.
+        //     accessor's frame at a `GetById`, `GetLength` or `PutById` only.
         let instruction = &self.function.instructions[self.function.instruction_index].instruction;
-        if !matches!(instruction, Instruction::GetById { .. } | Instruction::PutById { .. })
-            || operands.iter().any(|operand| self.holds_virtual_arguments(*operand))
+        if !matches!(
+            instruction,
+            Instruction::GetById { .. } | Instruction::GetLength { .. } | Instruction::PutById { .. }
+        ) || operands.iter().any(|operand| self.holds_virtual_arguments(*operand))
             || !self.inlined_frames_run_in_compiled_function_script()
         {
             return None;
