@@ -24,7 +24,7 @@ use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_from_abi};
-use crate::bindings::promise::{WebIdlPromise, promise_from_abi};
+use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 unsafe extern "C" {
@@ -42,7 +42,7 @@ unsafe extern "C" {
     fn web_css_sheet_state_parse_rule(state: *mut c_void, rule: usize) -> *const c_void;
     fn web_css_sheet_state_rule_inserted(state: *mut c_void, rule: *const c_void);
     fn web_css_sheet_state_remove_rule(state: *mut c_void, index: u32);
-    fn web_css_sheet_state_replace(state: *mut c_void, text: usize) -> *mut c_void;
+    fn web_css_sheet_state_replace(state: *mut c_void, text: usize, promise: *mut c_void);
     fn web_css_sheet_state_replace_rules(state: *mut c_void, text: usize);
 }
 
@@ -227,8 +227,9 @@ impl CSSStyleSheet {
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstylesheet-replace
-    pub(crate) fn replace(&self, _: &mut CallContext, text: UsvString) -> WebIdlResult<WebIdlPromise> {
+    pub(crate) fn replace(&self, _: &mut CallContext, promise: WebIdlPromise, text: UsvString) -> WebIdlResult<()> {
         // 1. Let promise be a promise.
+        // NB: The bindings create it in the realm of the call, which is that of the world of the caller.
         // 2. If the constructed flag is not set, or the disallow modification flag is set, reject promise with a
         //    NotAllowedError DOMException and return promise.
         // NB: The bindings reject a new promise with what this returns, as a sheet that is not constructed may have no
@@ -241,8 +242,9 @@ impl CSSStyleSheet {
         }
 
         let text = text.into_utf16_string().into_raw();
-        // SAFETY: The cell is live, the text is handed over, and LibWeb returns a live promise.
-        Ok(unsafe { promise_from_abi(web_css_sheet_state_replace(self.state(), text)) })
+        // SAFETY: The cell is live, the text is handed over, and the promise is live.
+        unsafe { web_css_sheet_state_replace(self.state(), text, promise.as_ptr().cast()) };
+        Ok(())
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssstylesheet-replacesync

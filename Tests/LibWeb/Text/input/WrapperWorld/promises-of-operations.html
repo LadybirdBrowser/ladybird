@@ -13,6 +13,7 @@
             };
             check("Blob.text()", () => new Blob(["a"]).text());
             check("BaseAudioContext.decodeAudioData()", () => new OfflineAudioContext(1, 1, 44100).decodeAudioData(new ArrayBuffer(1)));
+            check("CSSStyleSheet.replace()", () => new CSSStyleSheet().replace("a {}"));
             check("CacheStorage.open()", () => caches.open("world"));
             check("Clipboard.readText()", () => navigator.clipboard.readText());
             check("CookieStore.get()", () => cookieStore.get("world"));

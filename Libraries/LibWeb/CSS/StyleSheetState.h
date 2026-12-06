@@ -96,7 +96,7 @@ public:
     void rule_inserted(RustRule const&);
     void remove_rule(u32 index);
 
-    GC::Ref<WebIDL::Promise> replace(Utf16String text);
+    void replace(Utf16String text, GC::Ref<WebIDL::Promise>);
     void replace_rules(Utf16View text);
 
     void for_each_effective_rule_data(TraversalOrder, Function<void(RustRuleView const&, Utf16View)> const&) const;
