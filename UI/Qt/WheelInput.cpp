@@ -93,7 +93,7 @@ static QPointF wayland_touchpad_delta(QWheelEvent const& wheel_event)
     return QPointF { -wheel_event.pixelDelta() } * wayland_touchpad_scroll_gain;
 }
 
-WheelDelta wheel_delta_from_qt_event(QWheelEvent const& wheel_event)
+static WheelDelta wheel_delta_along_qt_axes(QWheelEvent const& wheel_event)
 {
     // NB: A slow touchpad movement can have a pixel delta of zero. It is still precise input, not a wheel step.
     if (is_running_on_wayland() && wheel_event_scrolls_continuously(wheel_event))
@@ -115,6 +115,19 @@ WheelDelta wheel_delta_from_qt_event(QWheelEvent const& wheel_event)
     }
 
     return precise_wheel_delta(pixel_delta);
+}
+
+WheelDelta wheel_delta_from_qt_event(QWheelEvent const& wheel_event)
+{
+    auto wheel_delta = wheel_delta_along_qt_axes(wheel_event);
+#if !defined(AK_OS_MACOS)
+    // macOS turns a vertical wheel sideways while Shift is held, before Qt sees it. Other platforms leave that to us.
+    if (wheel_event.modifiers().testFlag(Qt::ShiftModifier) && wheel_delta.delta.x() == 0) {
+        wheel_delta.delta = wheel_delta.delta.transposed();
+        wheel_delta.tick_120ths = wheel_delta.tick_120ths.transposed();
+    }
+#endif
+    return wheel_delta;
 }
 
 }
