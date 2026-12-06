@@ -7,16 +7,18 @@
 //! The members of WorkerGlobalScope that are implemented in Rust, https://html.spec.whatwg.org/multipage/workers.html#workerglobalscope
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
-use libjs_rust::api::Value;
+use libjs_rust::api::{Root, Throw, Value, Vm};
 use libweb_rust::dom::bindings::HookException;
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::dom_node::hook_exception;
 use crate::bindings::interface::{Ref, cell_from_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::css::font_face_set::FontFaceSet;
+use crate::html::running_scripts::run_a_classic_script;
 use crate::html::window_or_worker_global_scope::{GlobalScopeObject, global_scope_cell, global_scope_object};
 pub(crate) use crate::html::window_or_worker_global_scope::{
     atob, btoa, caches, clear_interval, clear_timeout, cross_origin_isolated, crypto, fetch, indexed_db,
@@ -30,6 +32,8 @@ unsafe extern "C" {
         worker_global_scope: *mut c_void,
         urls: *const usize,
         count: usize,
+        run_classic_script: unsafe extern "C" fn(context: *mut c_void, script: NonNull<c_void>) -> bool,
+        context: *mut c_void,
     ) -> bool;
     fn web_html_worker_global_scope_fonts(worker_global_scope: *mut c_void) -> *mut c_void;
 }
@@ -55,19 +59,39 @@ pub(crate) fn navigator(this: &DomEventTarget, cx: &mut CallContext) -> WebIdlRe
 pub(crate) fn import_scripts(this: &DomEventTarget, cx: &mut CallContext, urls: Vec<UsvString>) -> WebIdlResult<()> {
     let urls: Vec<usize> = urls.iter().map(|url| url.as_utf16_string().raw_identity()).collect();
     let mut exception = HookException::new();
-    // SAFETY: The slot holds no exception, the global scope is live, and the URLs are lent for the call.
+    let mut rethrown: Option<Root<'static, Value>> = None;
+    // SAFETY: The slot holds no exception, the global scope is live, the URLs are lent for the call, and the context
+    //         is the slot for what a script rethrows, which outlives the call.
     let completed = unsafe {
         web_html_worker_global_scope_import_scripts(
             &raw mut exception,
             global_scope_cell(this),
             urls.as_ptr(),
             urls.len(),
+            run_classic_script_rethrowing_errors,
+            (&raw mut rethrown).cast(),
         )
     };
     if !completed {
         return Err(hook_exception(cx.vm(), &mut exception));
     }
+    if let Some(rethrown) = rethrown {
+        return Err(Exception::Thrown(Throw::new(rethrown.value())));
+    }
     Ok(())
+}
+
+/// Step 6.2 of importing scripts: runs the classic script script, with rethrow errors set to true. Returns false,
+/// putting what it rethrew into the slot that the context points to, if it did, which aborts the steps.
+unsafe extern "C" fn run_classic_script_rethrowing_errors(context: *mut c_void, script: NonNull<c_void>) -> bool {
+    let vm = Vm::of_this_thread();
+    let Err(exception) = run_a_classic_script(vm, script, true, None) else {
+        return true;
+    };
+    // SAFETY: The context is the slot for what a script rethrows, which outlives the call.
+    let rethrown = unsafe { &mut *context.cast::<Option<Root<'static, Value>>>() };
+    *rethrown = Some(Root::new(vm, exception.value()));
+    false
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontfacesource-fonts
