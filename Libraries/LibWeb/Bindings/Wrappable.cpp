@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/HashMap.h>
-#include <AK/NeverDestroyed.h>
 #include <LibGC/Root.h>
 #include <LibGC/WeakInlines.h>
 #include <LibJS/Runtime/Realm.h>
@@ -28,24 +26,6 @@ Wrappable::Wrappable() = default;
 Wrappable::Wrappable(EmbedderTypeIdIsWritten tag)
     : JS::Cell(tag)
 {
-}
-
-struct PreservedWrapper {
-    GC::Weak<WrapperWorld> world;
-    GC::Ptr<JS::HostObject> wrapper;
-};
-
-static HashMap<GCAllocatedWrappable*, Vector<PreservedWrapper>>& non_main_world_preserved_wrappers()
-{
-    static thread_local NeverDestroyed<HashMap<GCAllocatedWrappable*, Vector<PreservedWrapper>>> preserved_wrappers;
-    return *preserved_wrappers;
-}
-
-void GCAllocatedWrappable::finalize()
-{
-    Base::finalize();
-    if (has_non_main_world_preserved_wrappers())
-        non_main_world_preserved_wrappers().remove(this);
 }
 
 Optional<URL::Origin> Wrappable::extract_an_origin() const
@@ -81,17 +61,11 @@ void GCAllocatedWrappable::visit_edges(GC::Cell::Visitor& visitor)
 
 void GCAllocatedWrappable::visit_preserved_wrapper_edges(GC::Cell::Visitor& visitor)
 {
+    // NB: The wrappers that a world other than the main one preserves are ephemerons of the wrappable in the data of
+    //     the world's realm, which the Rust bindings visit.
     if (main_world_wrapper_is_preserved()) {
         VERIFY(m_main_world_wrapper);
         visitor.visit(*m_main_world_wrapper);
-    }
-    if (has_non_main_world_preserved_wrappers()) {
-        auto it = non_main_world_preserved_wrappers().find(this);
-        VERIFY(it != non_main_world_preserved_wrappers().end());
-        for (auto const& entry : it->value) {
-            VERIFY(entry.wrapper);
-            visitor.visit(*entry.wrapper);
-        }
     }
 }
 
@@ -144,64 +118,6 @@ JS::ThrowCompletionOr<void> set_prototype_of_cached_main_world_wrapper(Wrappable
         TRY(wrapper->internal_set_prototype_of(&prototype));
     }
     return {};
-}
-
-void preserve_wrapper(Wrappable& wrappable, JS::HostObject& wrapper)
-{
-    // An object of an interface implemented in Rust keeps its wrappers alive itself, as wrapper_is_preserved() says.
-    if (wrappable.is_owned_by_rust_interface_object())
-        return;
-
-    auto& gc_allocated_wrappable = as<GCAllocatedWrappable>(wrappable);
-    auto& world = host_defined_wrapper_world(wrapper.shape().realm());
-
-    if (world.is_main_world()) {
-        VERIFY(wrappable.m_main_world_wrapper.ptr().ptr() == &wrapper);
-        gc_allocated_wrappable.set_main_world_wrapper_is_preserved(true);
-        return;
-    }
-
-    auto& preserved_wrappers = non_main_world_preserved_wrappers().ensure(&gc_allocated_wrappable);
-    for (auto const& entry : preserved_wrappers) {
-        if (entry.wrapper.ptr() == &wrapper && entry.world.ptr().ptr() == &world)
-            return;
-    }
-
-    preserved_wrappers.append({ world, &wrapper });
-    gc_allocated_wrappable.set_has_non_main_world_preserved_wrappers(true);
-}
-
-bool wrapper_is_preserved(JS::HostObject const& wrapper)
-{
-    // An object of an interface implemented in Rust keeps its wrapper in the main world alive itself. No other
-    // world keeps a wrapper of it alive.
-    if (JS::is_host_instance_of(wrapper, web_bindings_rust_interface_wrapper_host_class))
-        return host_defined_wrapper_world(wrapper.shape().realm()).is_main_world();
-
-    auto const* wrappable = wrappable_impl_from(&wrapper);
-    if (!wrappable)
-        return false;
-
-    // NB: The wrappers of a Rust object that inherits from a C++ interface hold the C++ object it owns as their
-    //     wrappable.
-    if (wrappable->is_owned_by_rust_interface_object())
-        return host_defined_wrapper_world(wrapper.shape().realm()).is_main_world();
-    auto const& gc_allocated_wrappable = as<GCAllocatedWrappable>(*wrappable);
-
-    auto& world = host_defined_wrapper_world(wrapper.shape().realm());
-    if (world.is_main_world())
-        return gc_allocated_wrappable.main_world_wrapper_is_preserved() && wrappable->m_main_world_wrapper.ptr().ptr() == &wrapper;
-
-    if (gc_allocated_wrappable.has_non_main_world_preserved_wrappers()) {
-        auto it = non_main_world_preserved_wrappers().find(const_cast<GCAllocatedWrappable*>(&gc_allocated_wrappable));
-        VERIFY(it != non_main_world_preserved_wrappers().end());
-        for (auto const& entry : it->value) {
-            if (entry.wrapper.ptr() == &wrapper && entry.world.ptr().ptr() == &world)
-                return true;
-        }
-    }
-
-    return false;
 }
 
 // NB: Declared on the Rust side in Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.

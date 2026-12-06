@@ -28,6 +28,10 @@
 //!
 //! Nothing here holds a wrapper strongly beyond a call: a wrapper lives in locals, which the collector scans, until the
 //! slot or the map of its world remembers it. The main-world fast path reads the slot without a call into C++.
+//!
+//! A wrapper that script gave state of its own is preserved: it lives as long as its wrappable does, so that the state
+//! does too. In the main world, a flag of the wrappable says so, and its visit_edges() visits the wrapper in the slot.
+//! In any other world, the WorldWrappers of the world's realm keep the wrapper as an ephemeron of the wrappable.
 
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
@@ -35,10 +39,14 @@ use core::hash::{Hash, Hasher};
 use core::ptr::NonNull;
 use std::collections::HashMap;
 
-use libjs_rust::api::{CellHeader, Gc, GcWeak, JSObject, Object, Realm, Vm, object_from_abi, wrappable_of};
+use libjs_rust::api::{
+    CellHeader, Gc, GcWeak, JSHostClass, JSObject, Object, Realm, Trace, Visitor, Vm, host_class_of,
+    is_host_instance_of, object_from_abi, wrappable_of,
+};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_class::NodeClassId;
 
+use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::interface::realm_argument;
 use crate::bindings::realm_data::{RealmData, WrapperWorld, realm_data, wrapper_world_if_set_up, wrapper_world_of};
 use crate::bindings::services::web_bindings_relevant_global_object_of_node_document;
@@ -57,6 +65,9 @@ unsafe extern "C" {
     /// The wrapper of an object of an interface implemented in Rust in the wrapper world of the realm, which the
     /// generated Rust bindings define.
     fn web_rust_bindings_wrap(realm: *mut c_void, interface_name: u16, cell: *mut c_void) -> *mut c_void;
+
+    /// The class that the wrapper class of every interface implemented in Rust derives from.
+    static web_bindings_rust_interface_wrapper_host_class: JSHostClass;
 
     /// Gives the new wrapper of the element the prototype of the element's custom element definition, if it is a custom
     /// element whose definition has one in the wrapper's realm.
@@ -222,15 +233,134 @@ pub(crate) unsafe extern "C" fn finalize_platform_object(wrapper: *mut JSObject)
     }
 }
 
+/// Preserves the wrapper: script gave it state of its own, so it lives as long as its wrappable does from now on, and
+/// is not dropped and recreated anymore. A wrapper of an object of an interface implemented in Rust, whose object keeps
+/// its wrapper alive itself, and an object without a wrappable or outside a realm of LibWeb, are left as they are.
+pub(crate) fn preserve_wrapper(vm: &Vm, wrapper: Gc<Object>) {
+    let realm = wrapper.shape().realm();
+    let Some(wrapper_world) = wrapper_world_if_set_up(vm, realm) else {
+        return;
+    };
+    let Some(wrappable) = wrappable_of(&wrapper) else {
+        return;
+    };
+    // SAFETY: The wrapper keeps its wrappable alive.
+    if unsafe { is_owned_by_rust_interface_object(wrappable) } {
+        return;
+    }
+    if wrapper_world.is_main_world() {
+        // SAFETY: As above.
+        let main_world_wrapper = unsafe { dom_bindings::wrappable_main_world_wrapper(wrappable) };
+        assert!(
+            main_world_wrapper == Some(wrapper.as_non_null().cast()),
+            "a wrapper in the main world is the wrapper of its wrappable there"
+        );
+        // SAFETY: As above, and a wrappable that no object of an interface implemented in Rust owns is a
+        //         Bindings::GCAllocatedWrappable.
+        unsafe { dom_bindings::preserve_wrappable_main_world_wrapper(wrappable) };
+        return;
+    }
+    // SAFETY: As above.
+    let cell = unsafe { cell_header(wrappable) };
+    realm_data(vm, realm).world_wrappers.preserve_wrapper(vm, cell, wrapper);
+}
+
+/// Whether the wrapper is preserved, see preserve_wrapper().
+pub(crate) fn wrapper_is_preserved(vm: &Vm, wrapper: Gc<Object>) -> bool {
+    let realm = wrapper.shape().realm();
+    // NB: An object of an interface implemented in Rust keeps its wrapper in the main world alive itself. No other world
+    //     keeps a wrapper of it alive.
+    // SAFETY: LibWeb defines the class as a constant.
+    if is_host_instance_of(&wrapper, unsafe { &web_bindings_rust_interface_wrapper_host_class }) {
+        return wrapper_world_of(vm, realm).is_main_world();
+    }
+    let Some(wrappable) = wrappable_of(&wrapper) else {
+        return false;
+    };
+    // NB: The wrappers of a Rust object that inherits from a C++ interface hold the C++ object it owns as their
+    //     wrappable.
+    // SAFETY: The wrapper keeps its wrappable alive.
+    if unsafe { is_owned_by_rust_interface_object(wrappable) } {
+        return wrapper_world_of(vm, realm).is_main_world();
+    }
+    if wrapper_world_of(vm, realm).is_main_world() {
+        // SAFETY: As above.
+        return unsafe {
+            dom_bindings::wrappable_main_world_wrapper_is_preserved(wrappable)
+                && dom_bindings::wrappable_main_world_wrapper(wrappable) == Some(wrapper.as_non_null().cast())
+        };
+    }
+    // SAFETY: As above.
+    let cell = unsafe { cell_header(wrappable) };
+    realm_data(vm, realm).world_wrappers.wrapper_is_preserved(cell, wrapper)
+}
+
+/// Whether an object of an interface implemented in Rust owns the wrappable, whose wrappers are then the owner's.
+///
+/// # Safety
+///
+/// `wrappable` must be the start of the cell of a live Bindings::Wrappable.
+unsafe fn is_owned_by_rust_interface_object(wrappable: NonNull<c_void>) -> bool {
+    let mut interface_name = 0;
+    // SAFETY: Guaranteed by the caller.
+    !unsafe { web_bindings_wrappable_rust_interface_owner(wrappable.as_ptr(), &raw mut interface_name) }.is_null()
+}
+
+/// The preserve_identity hook of wrappers, which the C++ bindings also call: script made the identity of the wrapper
+/// outlive the references to it, so the wrapper must not be dropped and recreated anymore.
+///
+/// # Safety
+///
+/// `wrapper` must be a live object.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_preserve_identity_of_platform_object(wrapper: *mut JSObject) {
+    // SAFETY: Guaranteed by the caller.
+    let (wrapper, vm) = unsafe { (object_from_abi(wrapper), vm_of_cell(wrapper.cast_const().cast())) };
+    preserve_wrapper(vm, wrapper);
+}
+
+/// Preserves the wrapper so that an own property that script added to it stays alive as long as the wrappable does.
+pub(crate) fn preserve_wrapper_after_adding_an_own_property(vm: &Vm, wrapper: Gc<Object>) {
+    if wrapper_world_if_set_up(vm, wrapper.shape().realm()).is_none() || wrappable_of(&wrapper).is_none() {
+        return;
+    }
+    preserve_wrapper(vm, wrapper);
+    // NB: Preservation is one-shot and sticky (append-only per wrapper), so once a non-legacy wrapper has been preserved
+    //     there is no reason to keep routing its expando writes through the slow add-own-property path: clearing the
+    //     flag lets subsequent adds use the AddOwnProperty inline cache. Legacy platform objects keep the slow path,
+    //     since their named-property visibility is impl-data-dependent rather than shape-dependent and must not be
+    //     bypassed by the cache.
+    let is_legacy_platform_object = host_class_of(&wrapper).is_some_and(|host_class| !host_class.user_data.is_null());
+    if !is_legacy_platform_object {
+        wrapper.clear_requires_slow_add_own_property();
+    }
+}
+
 /// The wrappers that a wrapper world other than the main one remembers, which the data of the world's only realm holds:
 /// the wrapper of each object of the world that has one there, by the identity hash of the object's cell, which stays
 /// the same wherever the collector moves the cell. Both sides of an entry are weak, so that the map keeps neither the
 /// object nor the wrapper alive; the entries of dead cells stay until the map prunes them.
+///
+/// The world also keeps the wrappers it preserves, as ephemerons: a preserved wrapper is alive while its object is.
 #[derive(Default)]
 pub(crate) struct WorldWrappers {
     entries: RefCell<HashMap<u32, Vec<WorldWrapper>>>,
     entry_count: Cell<usize>,
     entry_count_to_prune_at: Cell<usize>,
+    preserved: RefCell<Vec<WorldWrapper>>,
+    preserved_count_to_prune_at: Cell<usize>,
+}
+
+// SAFETY: Visits each preserved wrapper as reachable only while its object is. The weak references of the entries
+//         follow both cells wherever a collection moves them, and forget them once they die.
+unsafe impl Trace for WorldWrappers {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        for entry in self.preserved.borrow().iter() {
+            if let (Some(cell), Some(wrapper)) = (entry.cell.get(), entry.wrapper.get()) {
+                visitor.visit_ephemeron_cell(cell, wrapper);
+            }
+        }
+    }
 }
 
 struct WorldWrapper {
@@ -323,6 +453,32 @@ impl WorldWrappers {
             entries.remove(&hash);
         }
         self.entry_count.set(self.entry_count.get() - 1);
+    }
+
+    /// Keeps the wrapper of the cell alive while the cell is.
+    pub(crate) fn preserve_wrapper(&self, vm: &Vm, cell: Gc<CellHeader>, wrapper: Gc<Object>) {
+        if self.wrapper_is_preserved(cell, wrapper) {
+            return;
+        }
+        let entry = WorldWrapper {
+            cell: GcWeak::new(vm.heap(), cell),
+            wrapper: GcWeak::new(vm.heap(), wrapper),
+        };
+        let mut preserved = self.preserved.borrow_mut();
+        if preserved.len() >= self.preserved_count_to_prune_at.get() {
+            preserved.retain(WorldWrapper::is_live);
+            self.preserved_count_to_prune_at
+                .set((preserved.len() * 2).max(Self::MINIMUM_ENTRY_COUNT_TO_PRUNE_AT));
+        }
+        preserved.push(entry);
+    }
+
+    /// Whether the world keeps the wrapper of the cell alive.
+    pub(crate) fn wrapper_is_preserved(&self, cell: Gc<CellHeader>, wrapper: Gc<Object>) -> bool {
+        self.preserved
+            .borrow()
+            .iter()
+            .any(|entry| entry.cell.get() == Some(cell) && entry.wrapper.get() == Some(wrapper))
     }
 
     /// Drops the entries whose cell or wrapper died, and lets the map grow to twice what is left before the next prune.

@@ -141,8 +141,7 @@ JS::ThrowCompletionOr<void> set_prototype_from_new_target(JS::Realm& target_real
     if (auto* wrapper = as_platform_object(object)) {
         auto& interface_prototype = ensure_web_prototype<PrototypeType>(wrapper->shape().realm(), interface_name);
         if (&prototype.as_object() != &interface_prototype) {
-            if (auto* wrappable = wrappable_impl_from(wrapper))
-                preserve_wrapper(*wrappable, *wrapper);
+            web_bindings_preserve_identity_of_platform_object(reinterpret_cast<JSObject*>(wrapper));
         }
     }
     return {};

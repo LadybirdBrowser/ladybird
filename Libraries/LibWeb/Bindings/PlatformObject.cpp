@@ -38,42 +38,10 @@ JSHostObjectHooks const* legacy_platform_object_hooks()
 // What the internal methods of platform objects, which the Rust bindings define in
 // Libraries/LibWeb/Bindings/Rust/src/bindings/platform_object.rs, ask LibWeb's C++ for.
 extern "C" {
-void web_bindings_preserve_identity_of_platform_object(JSObject*);
-void web_bindings_preserve_wrapper_after_adding_an_own_property(JSObject*);
 void* web_bindings_dom_exception_error_data(JSObject*);
 bool web_bindings_is_main_world_document_wrapper(JSObject*);
 bool web_bindings_wrappable_for_each_supported_property_name(Wrappable*, void* context, bool (*callback)(void* context, FlatPtr name));
 bool web_bindings_wrappable_is_supported_property_name(Wrappable*, FlatPtr name);
-}
-
-// Preserves the wrapper so that an own property that script added to it stays alive as long as the wrappable does.
-void web_bindings_preserve_wrapper_after_adding_an_own_property(JSObject* abi_wrapper)
-{
-    auto& object = wrapper_from_abi(abi_wrapper);
-    if (!wrapper_realm(object).host_defined())
-        return;
-    if (auto* wrappable = wrappable_of(object)) {
-        preserve_wrapper(*wrappable, object);
-        // Preservation is one-shot and sticky (append-only per wrapper), so once a
-        // non-legacy wrapper has been preserved there is no reason to keep routing its
-        // expando writes through the slow add-own-property path: clearing the flag lets
-        // subsequent adds use the AddOwnProperty inline cache. Legacy platform objects
-        // keep the slow path, since their named-property visibility is impl-data-dependent
-        // rather than shape-dependent and must not be bypassed by the cache.
-        if (!legacy_platform_object_info_of(object))
-            object.clear_requires_slow_add_own_property();
-    }
-}
-
-// The preserve_identity hook of wrappers: script made the identity of the wrapper outlive the references to it, so the
-// wrapper must not be dropped and recreated anymore.
-void web_bindings_preserve_identity_of_platform_object(JSObject* abi_wrapper)
-{
-    auto& wrapper = wrapper_from_abi(abi_wrapper);
-    if (!wrapper_realm(wrapper).host_defined())
-        return;
-    if (auto* wrappable = wrappable_of(wrapper))
-        preserve_wrapper(*wrappable, wrapper);
 }
 
 // The error_data hook of DOMException wrappers.

@@ -118,7 +118,7 @@ JS::HostObject& WindowProxy::cross_origin_window_wrapper() const
         return *m_cross_origin_window_wrapper;
 
     auto& window_wrapper = Bindings::platform_object_for_window(*const_cast<Window*>(m_window.ptr()), realm());
-    Bindings::preserve_wrapper(*const_cast<Window*>(m_window.ptr()), window_wrapper);
+    Bindings::web_bindings_preserve_identity_of_platform_object(reinterpret_cast<JSObject*>(&window_wrapper));
     m_cross_origin_window_wrapper = window_wrapper;
     return window_wrapper;
 }

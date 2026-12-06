@@ -65,8 +65,10 @@ WEB_API GC::Ref<JS::HostObject> create_global_object_wrapper(JS::Realm& wrapper_
 WEB_API GC::Ref<JS::HostObject> create_wrapper_for_wrappable(JS::Realm& wrapper_realm, GC::Ref<Wrappable>);
 WEB_API GC::Ref<JS::HostObject> wrap(WrapperWorld& wrapper_world, JS::Realm& preferred_realm, GC::Ref<Wrappable>);
 WEB_API JS::ThrowCompletionOr<void> set_prototype_of_cached_main_world_wrapper(Wrappable&, JS::Object&);
-WEB_API void preserve_wrapper(Wrappable&, JS::HostObject&);
-WEB_API bool wrapper_is_preserved(JS::HostObject const&);
+
+// Preserves the wrapper, as script made its identity outlive the references to it: it lives as long as its wrappable
+// from now on. Defined in Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
+extern "C" void web_bindings_preserve_identity_of_platform_object(JSObject* wrapper);
 
 #ifndef WEB_WRAPPABLE
 #    define WEB_WRAPPABLE(class_, base_class)                                               \
@@ -186,9 +188,6 @@ private:
     friend WEB_API GC::Ref<JS::HostObject> create_global_object_wrapper(JS::Realm& wrapper_realm, GC::Ref<Wrappable>);
     friend WEB_API GC::Ref<JS::HostObject> wrap(WrapperWorld& wrapper_world, JS::Realm& preferred_realm, GC::Ref<Wrappable>);
     friend WEB_API JS::ThrowCompletionOr<void> set_prototype_of_cached_main_world_wrapper(Wrappable&, JS::Object&);
-    friend WEB_API void preserve_wrapper(Wrappable&, JS::HostObject&);
-    friend WEB_API bool wrapper_is_preserved(JS::HostObject const&);
-
     // NB: libweb_rust writes the id of a node's class before C++ constructs the node, see DOM::RustMadePrefix. Only
     //     GC::CellConstructionHook in DOM/Node.h writes it, into the probes of element classes.
     void set_node_class_id(DOM::NodeClassId id) { set_embedder_type_id(to_underlying(id)); }
@@ -220,27 +219,17 @@ protected:
     }
 
     virtual void visit_edges(GC::Cell::Visitor&) override;
-    virtual void finalize() override;
 
     // Visits the wrappers the object preserves.
     void visit_preserved_wrapper_edges(GC::Cell::Visitor&);
 
 private:
-    friend WEB_API void preserve_wrapper(Wrappable&, JS::HostObject&);
-    friend WEB_API bool wrapper_is_preserved(JS::HostObject const&);
+    // NB: The flag of the embedder flags of the cell that says that the wrapper in the main world is preserved, which
+    //     the Rust bindings set (Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs), and which this reads to visit
+    //     the wrapper. DOM::EventTarget keeps one more flag there, RustFFI::WRAPPABLE_IS_EVENT_TARGET_THAT_IS_NO_NODE.
+    static constexpr u8 main_world_wrapper_is_preserved_flag = 1 << 0;
 
-    // NB: The preservation flags are the embedder flags of the cell, where libweb_rust reads them. DOM::EventTarget
-    //     keeps one more flag there, RustFFI::WRAPPABLE_IS_EVENT_TARGET_THAT_IS_NO_NODE.
-    enum PreservationFlag : u8 {
-        MainWorldWrapperIsPreserved = 1 << 0,
-        HasNonMainWorldPreservedWrappers = 1 << 1,
-    };
-
-    bool main_world_wrapper_is_preserved() const { return embedder_flags() & MainWorldWrapperIsPreserved; }
-    void set_main_world_wrapper_is_preserved(bool value) { set_preservation_flag(MainWorldWrapperIsPreserved, value); }
-    bool has_non_main_world_preserved_wrappers() const { return embedder_flags() & HasNonMainWorldPreservedWrappers; }
-    void set_has_non_main_world_preserved_wrappers(bool value) { set_preservation_flag(HasNonMainWorldPreservedWrappers, value); }
-    void set_preservation_flag(PreservationFlag flag, bool value) { set_embedder_flags(static_cast<u8>(value ? (embedder_flags() | flag) : (embedder_flags() & ~flag))); }
+    bool main_world_wrapper_is_preserved() const { return embedder_flags() & main_world_wrapper_is_preserved_flag; }
 };
 
 static_assert(sizeof(GCAllocatedWrappable) == sizeof(Wrappable));

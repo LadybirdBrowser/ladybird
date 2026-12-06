@@ -45,7 +45,7 @@ interface Internals {
     // Clears a named environment binding and forces its current cell to be treated as garbage.
     // This does not work for values stored only in optimized locals or registers.
     undefined markAsGarbage(DOMString variableName);
-    boolean wrapperIsPreserved(object object);
+    [ImplementedIn=Rust] boolean wrapperIsPreserved(object object);
     // Asks the global of the given document, or else the global of the object's realm.
     boolean hasPendingActivity(object object, optional Document document);
     unsigned long long messagePortPendingOutgoingMessageCount(MessagePort port);

@@ -28,7 +28,10 @@ use libjs_rust::api::{
 };
 
 use crate::bindings::cpp_cell::vm_of_cell;
-use crate::bindings::wrapper::finalize_platform_object;
+use crate::bindings::wrapper::{
+    finalize_platform_object, preserve_wrapper, preserve_wrapper_after_adding_an_own_property,
+    web_bindings_preserve_identity_of_platform_object,
+};
 
 /// Reads the value of an indexed property, if the index is a supported property index.
 type IndexedPropertyGetter = unsafe extern "C" fn(wrapper: *mut JSObject, index: u32, out_value: *mut JSValue) -> bool;
@@ -82,10 +85,6 @@ struct LegacyPlatformObjectInfo {
 }
 
 unsafe extern "C" {
-    /// What every wrapper does when script gives it state of its own.
-    fn web_bindings_preserve_identity_of_platform_object(wrapper: *mut JSObject);
-    fn web_bindings_preserve_wrapper_after_adding_an_own_property(wrapper: *mut JSObject);
-
     /// The error data of the DOMException that a wrapper wraps.
     fn web_bindings_dom_exception_error_data(wrapper: *mut JSObject) -> *mut c_void;
 
@@ -649,8 +648,7 @@ fn ordinary_define_own_property_and_preserve_wrapper_if_needed(
     let already_had_own_property = own_property.is_some();
     let result = wrapper.ordinary_define_own_property(vm, property_key, property_descriptor, Some(&own_property))?;
     if result && !already_had_own_property {
-        // SAFETY: The wrapper is live.
-        unsafe { web_bindings_preserve_wrapper_after_adding_an_own_property(wrapper_into_abi(wrapper)) };
+        preserve_wrapper_after_adding_an_own_property(vm, wrapper);
     }
     Ok(result)
 }
@@ -707,8 +705,7 @@ unsafe extern "C" fn set_prototype_of(wrapper: *mut JSObject, prototype: *mut JS
     let old_prototype = wrapper.prototype();
     let result = wrapper.ordinary_set_prototype_of(vm, prototype);
     if matches!(result, Ok(true)) && old_prototype != wrapper.prototype() {
-        // SAFETY: The wrapper is live.
-        unsafe { web_bindings_preserve_identity_of_platform_object(wrapper_into_abi(wrapper)) };
+        preserve_wrapper(vm, wrapper);
     }
     completion_into_abi(result)
 }
@@ -720,8 +717,7 @@ unsafe extern "C" fn prevent_extensions(wrapper: *mut JSObject) -> JSCompletion 
     let was_extensible = wrapper.extensible();
     let result = wrapper.ordinary_prevent_extensions(vm);
     if matches!(result, Ok(true)) && was_extensible && !wrapper.extensible() {
-        // SAFETY: The wrapper is live.
-        unsafe { web_bindings_preserve_identity_of_platform_object(wrapper_into_abi(wrapper)) };
+        preserve_wrapper(vm, wrapper);
     }
     completion_into_abi(result)
 }

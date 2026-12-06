@@ -397,3 +397,12 @@ pub(crate) fn devtools_log_table(
         ))
     })
 }
+
+/// Whether the object is a wrapper that is preserved, so that it lives as long as the object it wraps.
+pub(crate) fn wrapper_is_preserved(
+    _this: &CppInterface,
+    cx: &mut CallContext,
+    object: Gc<Object>,
+) -> WebIdlResult<bool> {
+    Ok(crate::bindings::wrapper::wrapper_is_preserved(cx.vm(), object))
+}
