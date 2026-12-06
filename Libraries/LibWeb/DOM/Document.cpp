@@ -3741,7 +3741,7 @@ void Document::dispatch_boundary_events(GC::Ptr<Node> old_hovered_node, GC::Ptr<
         entered_ancestors.append(make_hover_event_target(*target));
 
     auto current_event_time_stamp = [&] {
-        return HighResolutionTime::current_high_resolution_time(relevant_global_object(*this));
+        return HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this));
     };
     auto create_pointer_event = [&](Utf16FlyString const& event_name, UIEvents::PointerEventOptions options, CSSPixelPoint offset) {
         // https://w3c.github.io/pointerevents/#the-button-property
@@ -4051,8 +4051,7 @@ GC::Ref<Range> Document::create_range()
 // https://dom.spec.whatwg.org/#dom-document-createevent
 WebIDL::ExceptionOr<GC::Ref<Event>> Document::create_event(Utf16FlyString const& interface)
 {
-    auto& realm = relevant_settings_object().realm();
-    auto time_stamp = HighResolutionTime::current_high_resolution_time(realm.global_object());
+    auto time_stamp = HighResolutionTime::current_high_resolution_time(relevant_settings_object());
 
     // NOTE: This is named event here, since we do step 5 and 6 as soon as possible for each case.
     // 1. Let constructor be null.
@@ -4876,7 +4875,7 @@ void Document::scroll_to_the_fragment(bool allow_text_directive_scroll)
 
                     // 2. Fire an event named beforematch at ancestorToReveal with the bubbles
                     //    attribute initialized to true.
-                    ancestor_to_reveal->dispatch_event(Event::create(HTML::relevant_global_object(*ancestor_to_reveal), HTML::EventNames::beforematch, { .bubbles = true }));
+                    ancestor_to_reveal->dispatch_event(Event::create(HTML::relevant_settings_object(*ancestor_to_reveal), HTML::EventNames::beforematch, { .bubbles = true }));
 
                     // 3. If ancestorToReveal is not connected, then return.
                     if (!ancestor_to_reveal->is_connected())
@@ -5089,7 +5088,7 @@ void Document::update_readiness(HTML::DocumentReadyState readiness_value)
     // 3. If document is associated with an HTML parser, then:
     if (m_parser) {
         // 1. Let now be the current high resolution time given document's relevant global object.
-        auto now = HighResolutionTime::current_high_resolution_time(relevant_global_object(*this));
+        auto now = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this));
 
         // 2. If readinessValue is "complete", and document's load timing info's DOM complete time is 0,
         //    then set document's load timing info's DOM complete time to now.
@@ -5106,7 +5105,7 @@ void Document::update_readiness(HTML::DocumentReadyState readiness_value)
     // 4. Fire an event named readystatechange at document.
     dispatch_event(Event::create(
         HTML::EventNames::readystatechange,
-        HighResolutionTime::current_high_resolution_time(relevant_global_object(*this))));
+        HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this))));
 
     if (readiness_value == HTML::DocumentReadyState::Complete) {
         auto navigable = this->navigable();
@@ -5474,7 +5473,7 @@ void Document::update_the_visibility_state(HTML::VisibilityState visibility_stat
 
     // 3. Queue a new VisibilityStateEntry whose visibility state is visibilityState and whose timestamp is the current
     //    high resolution time given document's relevant global object.
-    queue_a_new_visibility_state_entry(visibility_state, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*this)));
+    queue_a_new_visibility_state_entry(visibility_state, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
 
     // FIXME: 4. Run the screen orientation change steps with document.
 
@@ -5494,7 +5493,7 @@ void Document::update_the_visibility_state(HTML::VisibilityState visibility_stat
     // 7. Fire an event named visibilitychange at document, with its bubbles attribute initialized to true.
     auto event = DOM::Event::create(
         HTML::EventNames::visibilitychange,
-        HighResolutionTime::current_high_resolution_time(relevant_global_object(*this)));
+        HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
     event->set_bubbles(true);
     dispatch_event(event);
 
@@ -5533,14 +5532,14 @@ void Document::run_the_resize_steps()
         if (viewport_size_changed) {
             auto window_resize_event = DOM::Event::create(
                 UIEvents::EventNames::resize,
-                HighResolutionTime::current_high_resolution_time(relevant_global_object(*this)));
+                HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
             window()->dispatch_event(window_resize_event);
         }
 
         if (visual_viewport_state_changed) {
             auto visual_viewport_resize_event = DOM::Event::create(
                 UIEvents::EventNames::resize,
-                HighResolutionTime::current_high_resolution_time(relevant_global_object(*this)));
+                HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
             visual_viewport.event_target()->dispatch_event(visual_viewport_resize_event);
         }
     }
@@ -5611,7 +5610,7 @@ void Document::run_the_scroll_steps(double frame_timestamp)
         if (is<Document>(*target) && (type == HTML::EventNames::scroll || type == HTML::EventNames::scrollend)) {
             auto event = DOM::Event::create(
                 type,
-                HighResolutionTime::current_high_resolution_time(relevant_global_object(*this)));
+                HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
             event->set_bubbles(true);
             target->dispatch_event(event);
         }
@@ -5621,7 +5620,7 @@ void Document::run_the_scroll_steps(double frame_timestamp)
         else {
             auto event = DOM::Event::create(
                 type,
-                HighResolutionTime::current_high_resolution_time(relevant_global_object(*this)));
+                HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
             target->dispatch_event(event);
         }
     }
@@ -5923,13 +5922,13 @@ void Document::run_the_printing_steps()
     //     that are in this process.
     auto fire_print_event = [&](Utf16FlyString const& event_name) {
         auto& window = HTML::relevant_window(*this);
-        window.dispatch_event(Event::create(event_name, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(window))));
+        window.dispatch_event(Event::create(event_name, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(window))));
         for (auto const& child_navigable : document_tree_child_navigables()) {
             auto* local_child_navigable = as_if<HTML::LocalNavigable>(*child_navigable);
             if (!local_child_navigable)
                 continue;
             if (auto child_window = local_child_navigable->active_window())
-                child_window->dispatch_event(Event::create(event_name, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*child_window))));
+                child_window->dispatch_event(Event::create(event_name, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*child_window))));
         }
     };
 
@@ -6791,7 +6790,7 @@ void Document::unload(GC::Ptr<Document> new_document, Optional<UnloadOfReplacedD
     //     resolution time given newDocument's relevant global object, coarsened given oldDocument's relevant settings
     //     object's cross-origin isolated capability.
     if (unload_timing_info.has_value() && new_document) {
-        auto current_high_resolution_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*new_document));
+        auto current_high_resolution_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*new_document));
         unload_timing_info->unload_event_start_time = HighResolutionTime::coarsen_time(current_high_resolution_time, HTML::relevant_settings_object(*this).cross_origin_isolated_capability());
     } else if (unload_timing_info.has_value()) {
         unload_event_start_shared_time = HighResolutionTime::unsafe_shared_current_time();
@@ -6802,7 +6801,7 @@ void Document::unload(GC::Ptr<Document> new_document, Optional<UnloadOfReplacedD
     if (!m_salvageable) {
         auto event = DOM::Event::create(
             HTML::EventNames::unload,
-            HighResolutionTime::current_high_resolution_time(relevant_global_object(*this)));
+            HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
         EventDispatcher::dispatch(HTML::relevant_window(*this), event, true);
     }
 
@@ -6810,7 +6809,7 @@ void Document::unload(GC::Ptr<Document> new_document, Optional<UnloadOfReplacedD
     //     resolution time given newDocument's relevant global object, coarsened given oldDocument's relevant settings
     //     object's cross-origin isolated capability.
     if (unload_timing_info.has_value() && new_document) {
-        auto current_high_resolution_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*new_document));
+        auto current_high_resolution_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*new_document));
         unload_timing_info->unload_event_end_time = HighResolutionTime::coarsen_time(current_high_resolution_time, HTML::relevant_settings_object(*this).cross_origin_isolated_capability());
     } else if (unload_timing_info.has_value()) {
         *unload_of_replaced_document = UnloadOfReplacedDocument {
@@ -6865,10 +6864,10 @@ void Document::take_unload_timing_of_replaced_document(UnloadOfReplacedDocument 
     // 13. If unloadTimingInfo is not null, then set unloadTimingInfo's unload event end time to the current high
     //     resolution time given newDocument's relevant global object, coarsened given oldDocument's relevant settings
     //     object's cross-origin isolated capability.
-    auto& global = HTML::relevant_global_object(*this);
+    auto& global_settings_object = relevant_settings_object();
     DocumentUnloadTimingInfo unload_timing_info {
-        .unload_event_start_time = HighResolutionTime::coarsen_time(HighResolutionTime::relative_high_resolution_time(unload.unload_event_start_time, global), unload.cross_origin_isolated_capability),
-        .unload_event_end_time = HighResolutionTime::coarsen_time(HighResolutionTime::relative_high_resolution_time(unload.unload_event_end_time, global), unload.cross_origin_isolated_capability),
+        .unload_event_start_time = HighResolutionTime::coarsen_time(HighResolutionTime::relative_high_resolution_time(unload.unload_event_start_time, global_settings_object), unload.cross_origin_isolated_capability),
+        .unload_event_end_time = HighResolutionTime::coarsen_time(HighResolutionTime::relative_high_resolution_time(unload.unload_event_end_time, global_settings_object), unload.cross_origin_isolated_capability),
     };
 
     // 22. If newDocument is given, newDocument's was created via cross-origin redirects is false, and newDocument's
@@ -7871,7 +7870,7 @@ void Document::update_for_history_step_application(NonnullRefPtr<HTML::SessionHi
             // FIXME: Initialise hasUAVisualTransition
             auto& relevant_global_object = HTML::relevant_global_object(*this);
             auto& window = HTML::relevant_window(*this);
-            auto pop_state_event = HTML::create_pop_state_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*this)), HTML::EventNames::popstate, *history());
+            auto pop_state_event = HTML::create_pop_state_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)), HTML::EventNames::popstate, *history());
             window.dispatch_event(pop_state_event);
 
             // 4. Restore persisted state given entry.
@@ -7883,7 +7882,7 @@ void Document::update_for_history_step_application(NonnullRefPtr<HTML::SessionHi
             //    using HashChangeEvent, with the oldURL attribute initialized to the serialization of oldURL and the newURL attribute
             //    initialized to the serialization of entry's URL.
             if (old_url.fragment() != entry->url().fragment()) {
-                auto hashchange_event = HTML::create_hash_change_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*this)), HTML::EventNames::hashchange, old_url.serialize(), entry->url().serialize());
+                auto hashchange_event = HTML::create_hash_change_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)), HTML::EventNames::hashchange, old_url.serialize(), entry->url().serialize());
                 HTML::queue_global_task(HTML::Task::Source::DOMManipulation, relevant_global_object, GC::create_function(GC::Heap::the(), GC::captures(hashchange_event, window), [](auto& hashchange_event, auto& window) {
                     window.dispatch_event(hashchange_event);
                 }));
@@ -8722,7 +8721,7 @@ void Document::schedule_compositor_animation_wakeup(double delay_ms)
             // nothing due and leaves the timer idle unless another effect supplies a deadline.
             document.m_compositor_animation_wakeup_deadline.clear();
             auto timestamp = HighResolutionTime::relative_high_resolution_time(
-                HighResolutionTime::unsafe_shared_current_time(), document.relevant_settings_object().global_object());
+                HighResolutionTime::unsafe_shared_current_time(), document.relevant_settings_object());
             document.service_compositor_animation_wakeup(timestamp);
         }));
     }
@@ -8919,7 +8918,7 @@ void Document::update_animations_and_send_events(double timestamp)
         Animations::RustFFI::FfiQueueAnimationEventsHost host {
             .context = &animations,
             .keep_alive = Animations::keep_animation_alive_in,
-            .time_stamp = [](void*, void* element) { return HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*static_cast<DOM::Element*>(element))); },
+            .time_stamp = [](void*, void* element) { return HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*static_cast<DOM::Element*>(element))); },
             .queue_time_events = [](void*, void* animation_element) { static_cast<SVG::SVGAnimationElement*>(animation_element)->queue_time_events_if_necessary(); },
             .perform = Animations::web_animation_perform_host_effect,
         };
@@ -9692,7 +9691,7 @@ bool Document::is_render_blocked() const
     //       Other browsers are willing to wait longer, but let's start with 30 seconds.
     static constexpr auto max_time_to_block_rendering_in_ms = 30000.0;
 
-    auto now = HighResolutionTime::current_high_resolution_time(relevant_global_object(*this));
+    auto now = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this));
     if (now > max_time_to_block_rendering_in_ms)
         return false;
 
@@ -10638,7 +10637,7 @@ Document::StepsToFireBeforeunloadResult Document::steps_to_fire_beforeunload(boo
     // 4. Let eventFiringResult be the result of firing an event named beforeunload at document's relevant global object,
     //    using BeforeUnloadEvent, with the cancelable attribute initialized to true.
     auto& window = HTML::relevant_window(*this);
-    auto beforeunload_event = HTML::create_before_unload_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*this)), HTML::EventNames::beforeunload, { .cancelable = true });
+    auto beforeunload_event = HTML::create_before_unload_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)), HTML::EventNames::beforeunload, { .cancelable = true });
     auto event_firing_result = window.dispatch_event(*beforeunload_event);
 
     // 5. Decrease document's relevant agent's event loop's termination nesting level by 1.

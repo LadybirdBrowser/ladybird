@@ -304,7 +304,7 @@ void FormAssociatedTextControlElement::run_text_control_step(DOM::RustFFI::TextC
                 auto select_event = DOM::Event::create(
                     EventNames::select,
                     { .bubbles = true },
-                    HighResolutionTime::current_high_resolution_time(relevant_global_object(html_element)));
+                    HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(html_element)));
                 static_cast<DOM::EventTarget*>(&html_element)->dispatch_event(select_event);
             }));
         }

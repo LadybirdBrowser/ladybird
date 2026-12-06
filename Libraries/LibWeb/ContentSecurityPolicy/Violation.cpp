@@ -363,7 +363,7 @@ void Violation::report_a_violation(HTML::EnvironmentSettingsObject& settings_obj
             //    violation's sample
             event_init.sample = self.m_sample;
 
-            auto event = create_security_policy_violation_event(HighResolutionTime::current_high_resolution_time(settings_object->global_object()), HTML::EventNames::securitypolicyviolation, event_init);
+            auto event = create_security_policy_violation_event(HighResolutionTime::current_high_resolution_time(*settings_object), HTML::EventNames::securitypolicyviolation, event_init);
             event_target->dispatch_event(event);
         }
 

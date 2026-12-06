@@ -316,7 +316,7 @@ void web_bindings_window_consume_user_activation(HTML::Window* window)
 
 void web_bindings_window_give_transient_activation(HTML::Window* window)
 {
-    window->set_last_activation_timestamp(HighResolutionTime::current_high_resolution_time(HTML::relevant_realm(*window).global_object()));
+    window->set_last_activation_timestamp(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*window)));
     window->set_has_sticky_activation(true);
 }
 

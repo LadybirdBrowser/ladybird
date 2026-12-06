@@ -66,7 +66,7 @@ void fire_a_selectionchange_event(T& target, Document& document)
     auto event = DOM::Event::create(
         HTML::EventNames::selectionchange,
         event_init,
-        HighResolutionTime::current_high_resolution_time(relevant_global_object(document)));
+        HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(document)));
     target.dispatch_event(event);
 
     // AD-HOC: When the selection changes, inform the UI to update the primary pasteboard.

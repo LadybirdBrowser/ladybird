@@ -225,7 +225,7 @@ bool EventDispatcher::dispatch(GC::Ref<EventTarget> target, Event& event, bool l
 
             // 2. Let timingEntry be the result of initializing event timing given event, the current high resolution
             //    time, and interactionId.
-            timing_entry = EventTiming::initialize_event_timing(event, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*timing_window)), interaction_id);
+            timing_entry = EventTiming::initialize_event_timing(event, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*timing_window)), interaction_id);
         }
     }
 
@@ -267,7 +267,7 @@ bool EventDispatcher::dispatch(GC::Ref<EventTarget> target, Event& event, bool l
     // https://w3c.github.io/event-timing/#sec-modifications-DOM
     // 1. Finalize event timing passing timingEntry, event, target, and the current high resolution time as inputs.
     if (timing_entry)
-        EventTiming::finalize_event_timing(timing_entry, event, const_cast<EventTarget&>(*last_target), HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*timing_window)));
+        EventTiming::finalize_event_timing(timing_entry, event, const_cast<EventTarget&>(*last_target), HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*timing_window)));
 
     // 13. Return false if event's canceled flag is set; otherwise true.
     return !event.cancelled();

@@ -299,7 +299,7 @@ void HTMLEmbedElement::handle_response(Fetch::Infrastructure::ResponseView& resp
     // AD-HOC: The spec leaves whatever a previous src loaded in place. Instead, display no plugin, as nothing loaded.
     auto handle_network_error = [&] {
         stop_loading();
-        dispatch_event(DOM::Event::create(EventNames::load, HighResolutionTime::current_high_resolution_time(relevant_global_object(*this))));
+        dispatch_event(DOM::Event::create(EventNames::load, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this))));
     };
     // NB: A response without a URL has nothing to navigate to, so it's handled as a network error.
     if (response.is_network_error() || !response.url().has_value()) {
@@ -348,7 +348,7 @@ void HTMLEmbedElement::handle_response(Fetch::Infrastructure::ResponseView& resp
             self.update_representation();
             self.m_load_event_delayer.clear();
             self.m_fetch_controller = nullptr;
-            self.dispatch_event(DOM::Event::create(EventNames::load, HighResolutionTime::current_high_resolution_time(relevant_global_object(self))));
+            self.dispatch_event(DOM::Event::create(EventNames::load, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(self))));
         });
         auto discard = GC::create_function(heap(), GC::captures(*this, generation), [](auto& self, auto generation) {
             if (generation == self.m_setup_generation)

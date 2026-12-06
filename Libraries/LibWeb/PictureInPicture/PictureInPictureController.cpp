@@ -66,7 +66,7 @@ static void reject_promise_with_invalid_state_error(WebIDL::Promise& promise, Ut
 
 static void fire_picture_in_picture_event(DOM::Element& element, Utf16FlyString const& event_name, PictureInPictureWindow& window)
 {
-    auto event = create_picture_in_picture_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(element)), event_name, { .bubbles = true }, window);
+    auto event = create_picture_in_picture_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(element)), event_name, { .bubbles = true }, window);
     element.dispatch_event(event);
 }
 
@@ -364,7 +364,7 @@ void PictureInPictureController::window_did_resize(Gfx::IntSize window_size)
     // event named resize at pipWindow.
     auto& video = m_open_window->video();
     HTML::queue_global_task(video.media_element_event_task_source(), HTML::relevant_global_object(video), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *m_open_window }), [](auto& window) {
-        window->dispatch_event(DOM::Event::create(HTML::relevant_global_object(window->video()), HTML::EventNames::resize));
+        window->dispatch_event(DOM::Event::create(HTML::relevant_settings_object(window->video()), HTML::EventNames::resize));
     }));
 }
 

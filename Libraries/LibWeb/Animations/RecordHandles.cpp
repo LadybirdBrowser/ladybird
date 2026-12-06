@@ -519,12 +519,11 @@ RustFFI::DocumentAnimations* web_animation_document_animations(DOM::Document* do
 RustFFI::FfiDocumentClock web_animation_document_clock(DOM::Document* document)
 {
     auto& settings = document->relevant_settings_object();
-    auto& global = settings.global_object();
     return {
-        .now = HighResolutionTime::relative_high_resolution_time(HighResolutionTime::unsafe_shared_current_time(), global),
+        .now = HighResolutionTime::relative_high_resolution_time(HighResolutionTime::unsafe_shared_current_time(), settings),
         .task_generation = settings.responsible_event_loop().task_generation(),
         .timeline_start_time = document->last_animation_frame_timestamp().value_or_lazy_evaluated([&] {
-            return HighResolutionTime::relative_high_resolution_time(document->load_timing_info().navigation_start_time, global);
+            return HighResolutionTime::relative_high_resolution_time(document->load_timing_info().navigation_start_time, settings);
         }),
     };
 }

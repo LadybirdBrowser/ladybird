@@ -159,13 +159,13 @@ void HTMLSelectElement::send_select_update_notifications()
     DOM::RustFFI::rust_html_select_update_selectedcontent(this);
 
     // 4. Fire an event named input at element, with the bubbles and composed attributes initialized to true.
-    auto input_event = DOM::Event::create(HTML::relevant_global_object(*this), HTML::EventNames::input);
+    auto input_event = DOM::Event::create(HTML::relevant_settings_object(*this), HTML::EventNames::input);
     input_event->set_bubbles(true);
     input_event->set_composed(true);
     dispatch_event(input_event);
 
     // 5. Fire an event named change at element, with the bubbles attribute initialized to true.
-    auto change_event = DOM::Event::create(HTML::relevant_global_object(*this), HTML::EventNames::change);
+    auto change_event = DOM::Event::create(HTML::relevant_settings_object(*this), HTML::EventNames::change);
     change_event->set_bubbles(true);
     dispatch_event(*change_event);
 }

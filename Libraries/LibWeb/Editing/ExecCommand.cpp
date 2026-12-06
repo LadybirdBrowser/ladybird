@@ -509,7 +509,7 @@ WebIDL::ExceptionOr<bool> Document::exec_command_internal(Utf16FlyString const& 
         // before the corresponding compositionend event.
         event_init.is_composing = is_input_method_composing();
 
-        auto event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, event_init, {}, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*this)));
+        auto event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, event_init, {}, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
 
         auto preserved_selection_offsets = m_document_core.flags & RustFFI::DOCUMENT_PRESERVES_SELECTION_OFFSETS_DURING_IDENTICAL_REPLACEMENT;
         m_document_core.flags |= RustFFI::DOCUMENT_PRESERVES_SELECTION_OFFSETS_DURING_IDENTICAL_REPLACEMENT;

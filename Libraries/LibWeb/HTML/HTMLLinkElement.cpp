@@ -69,7 +69,7 @@ static double device_pixel_ratio_of(EnvironmentSettingsObject& environment)
 
 static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16FlyString const& event_name)
 {
-    return DOM::Event::create(event_name, HighResolutionTime::current_high_resolution_time(relevant_global_object(element)));
+    return DOM::Event::create(event_name, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(element)));
 }
 
 HTMLLinkElement::HTMLLinkElement(DOM::RustMadePrefix prefix)

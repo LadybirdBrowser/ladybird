@@ -517,7 +517,7 @@ void SVGAnimationElement::queue_time_event(Animations::RustFFI::TimeEventType ty
                                                                 .current_time = {},
                                                                 .timeline_time = {},
                                                                 .scheduled_event_time = {},
-                                                                .time_stamp = HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*this)),
+                                                                .time_stamp = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)),
                                                             });
 }
 

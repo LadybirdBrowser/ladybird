@@ -305,7 +305,7 @@ void Canvas2DContextBase::notify_backing_storage_lost()
         //    attribute initialized to true.
         DOM::EventInit context_lost_event_init;
         context_lost_event_init.cancelable = true;
-        bool should_restore = canvas.canvas_event_target().dispatch_event(DOM::Event::create(canvas.canvas_relevant_global_object(), HTML::EventNames::contextlost, context_lost_event_init));
+        bool should_restore = canvas.canvas_event_target().dispatch_event(DOM::Event::create(HTML::relevant_settings_object(canvas.canvas_relevant_global_object()), HTML::EventNames::contextlost, context_lost_event_init));
 
         // 6. If shouldRestore is false, then abort these steps.
         if (!should_restore)
@@ -321,7 +321,7 @@ void Canvas2DContextBase::notify_backing_storage_lost()
         web_canvas_2d_context_set_lost(context.ptr(), false);
 
         // 9. Fire an event named contextrestored at canvas.
-        canvas.canvas_event_target().dispatch_event(DOM::Event::create(canvas.canvas_relevant_global_object(), HTML::EventNames::contextrestored));
+        canvas.canvas_event_target().dispatch_event(DOM::Event::create(HTML::relevant_settings_object(canvas.canvas_relevant_global_object()), HTML::EventNames::contextrestored));
     }));
 }
 

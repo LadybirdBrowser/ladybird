@@ -733,7 +733,7 @@ static void fire_load_event_at_svg_elements(DOM::Document& document, u64 parser_
         if (&svg_element->document() != &document || !svg_element->is_connected() || !document.browsing_context())
             continue;
         svg_element->dispatch_event(DOM::Event::create(EventNames::load,
-            HighResolutionTime::current_high_resolution_time(relevant_global_object(svg_element))));
+            HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(svg_element))));
     }
 }
 
@@ -1014,7 +1014,7 @@ void HTMLParserEndState::advance_to_dom_content_loaded_phase()
         if (state->m_phase != Phase::WaitingForDOMContentLoaded)
             return;
         // 1. Set the Document's load timing info's DOM content loaded event start time to the current high resolution time given the Document's relevant global object.
-        document->load_timing_info().dom_content_loaded_event_start_time = HighResolutionTime::current_high_resolution_time(relevant_global_object(*document));
+        document->load_timing_info().dom_content_loaded_event_start_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*document));
 
         if (Core::StatsLog::the())
             log_document_stats_event(*document, "DOMContentLoaded"sv);
@@ -1022,7 +1022,7 @@ void HTMLParserEndState::advance_to_dom_content_loaded_phase()
         // 2. Fire an event named DOMContentLoaded at the Document object, with its bubbles attribute initialized to true.
         auto content_loaded_event = DOM::Event::create(
             HTML::EventNames::DOMContentLoaded,
-            HighResolutionTime::current_high_resolution_time(relevant_global_object(*document)));
+            HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*document)));
         content_loaded_event->set_bubbles(true);
         document->dispatch_event(content_loaded_event);
 
@@ -1039,7 +1039,7 @@ void HTMLParserEndState::advance_to_dom_content_loaded_phase()
         }
 
         // 3. Set the Document's load timing info's DOM content loaded event end time to the current high resolution time given the Document's relevant global object.
-        document->load_timing_info().dom_content_loaded_event_end_time = HighResolutionTime::current_high_resolution_time(relevant_global_object(*document));
+        document->load_timing_info().dom_content_loaded_event_end_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*document));
 
         // FIXME: 4. Enable the client message queue of the ServiceWorkerContainer object whose associated service worker client is the Document object's relevant settings object.
 
@@ -1142,13 +1142,13 @@ void HTMLParserEndState::complete()
             return;
 
         // 4. Set the Document's load timing info's load event start time to the current high resolution time given window.
-        document->load_timing_info().load_event_start_time = HighResolutionTime::current_high_resolution_time(relevant_global_object(window));
+        document->load_timing_info().load_event_start_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(window));
 
         if (Core::StatsLog::the())
             log_document_stats_event(*document, "load"sv);
 
         // 5. Fire an event named load at window, with legacy target override flag set.
-        DOM::EventDispatcher::dispatch(window, DOM::Event::create(HTML::EventNames::load, HighResolutionTime::current_high_resolution_time(relevant_global_object(window))), true);
+        DOM::EventDispatcher::dispatch(window, DOM::Event::create(HTML::EventNames::load, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(window))), true);
 
         // INTEROP: A load event handler can call document.open(), which associates a replacement parser after the old
         //          parser was detached above. Do not let this completion continue into the replacement document.
@@ -1195,7 +1195,7 @@ void HTMLParserEndState::complete()
         document->set_during_loading_navigation_id_for_webdriver_bidi({});
 
         // 8. Set the Document's load timing info's load event end time to the current high resolution time given window.
-        document->load_timing_info().load_event_end_time = HighResolutionTime::current_high_resolution_time(relevant_global_object(window));
+        document->load_timing_info().load_event_end_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(window));
 
         // 9. Assert: Document's page showing is false.
         VERIFY(!document->page_showing());

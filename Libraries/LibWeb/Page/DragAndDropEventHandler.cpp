@@ -573,7 +573,7 @@ GC::Ref<DOM::Event> DragAndDropEventHandler::fire_a_drag_and_drop_event(
     event_init.button = button;
     event_init.buttons = buttons;
 
-    auto event = HTML::create_drag_event(name, event_init, page_offset.x().to_double(), page_offset.y().to_double(), offset.x().to_double(), offset.y().to_double(), HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(document)), *m_drag_data_store, m_current_drag_operation);
+    auto event = HTML::create_drag_event(name, event_init, page_offset.x().to_double(), page_offset.y().to_double(), offset.x().to_double(), offset.y().to_double(), HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(document)), *m_drag_data_store, m_current_drag_operation);
 
     // The "create an event" AO in step 9 should set these.
     event->set_initialized(true);

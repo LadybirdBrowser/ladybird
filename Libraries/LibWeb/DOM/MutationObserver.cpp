@@ -76,7 +76,7 @@ void queue_mutation_observer_microtask(HTML::SimilarOriginWindowAgent& surroundi
         for (auto& slot : signal_set) {
             EventInit event_init;
             event_init.bubbles = true;
-            slot->dispatch_event(Event::create(HTML::EventNames::slotchange, event_init, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*slot))));
+            slot->dispatch_event(Event::create(HTML::EventNames::slotchange, event_init, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*slot))));
         }
     }));
 }

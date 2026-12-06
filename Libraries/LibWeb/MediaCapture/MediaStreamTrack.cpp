@@ -250,7 +250,7 @@ void MediaStreamTrack::set_muted(bool muted)
     // 3. If newState is true let eventName be mute, otherwise unmute.
     // 4. Fire an event named eventName on track.
     dispatch_event(DOM::Event::create(muted ? HTML::EventNames::mute : HTML::EventNames::unmute,
-        HighResolutionTime::current_high_resolution_time(HTML::current_global_object())));
+        HighResolutionTime::current_high_resolution_time(HTML::current_settings_object())));
 }
 
 void MediaStreamTrack::end()
@@ -259,7 +259,7 @@ void MediaStreamTrack::end()
         return;
     stop();
     dispatch_event(DOM::Event::create(HTML::EventNames::ended,
-        HighResolutionTime::current_high_resolution_time(HTML::current_global_object())));
+        HighResolutionTime::current_high_resolution_time(HTML::current_settings_object())));
 }
 
 // https://w3c.github.io/mediacapture-main/#dom-mediastreamtrack-clone

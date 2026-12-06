@@ -1098,7 +1098,7 @@ RefPtr<ComputedStyleWorkingSet> StyleComputer::start_needed_transitions(Layout::
     if (!event_loop.running_rendering_task() && !event_loop.has_rendering_update_in_flight_of(document())) {
         auto generation = document().transition_generation();
         if (!m_style_change_event_time_outside_rendering.has_value() || m_style_change_event_time_generation != generation) {
-            m_style_change_event_time_outside_rendering = HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*m_document));
+            m_style_change_event_time_outside_rendering = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*m_document));
             m_style_change_event_time_generation = generation;
         }
         style_change_event_time = max(style_change_event_time, *m_style_change_event_time_outside_rendering);

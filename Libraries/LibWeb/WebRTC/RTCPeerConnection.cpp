@@ -186,7 +186,7 @@ void RTCPeerConnection::on_helper_died()
     m_pending_description_payloads.clear();
     m_held_ice_events.clear();
     close();
-    dispatch_event(DOM::Event::create(relevant_global_object(), HTML::EventNames::connectionstatechange));
+    dispatch_event(DOM::Event::create(relevant_settings_object(), HTML::EventNames::connectionstatechange));
 }
 
 // https://www.w3.org/TR/webrtc/#dom-rtcpeerconnection-close
@@ -982,7 +982,7 @@ void RTCPeerConnection::on_signaling_state_event(String state)
     if (auto parsed = parse_signaling_state(state); parsed.has_value()) {
         m_signaling_state = *parsed;
         HTML::TemporaryExecutionContext context(relevant_realm());
-        dispatch_event(DOM::Event::create(relevant_global_object(), HTML::EventNames::signalingstatechange));
+        dispatch_event(DOM::Event::create(relevant_settings_object(), HTML::EventNames::signalingstatechange));
     }
 }
 
@@ -998,7 +998,7 @@ void RTCPeerConnection::on_connection_state_event(String state)
                 request_key_frame_for_outgoing_video(video);
         }
         HTML::TemporaryExecutionContext context(relevant_realm());
-        dispatch_event(DOM::Event::create(relevant_global_object(), HTML::EventNames::connectionstatechange));
+        dispatch_event(DOM::Event::create(relevant_settings_object(), HTML::EventNames::connectionstatechange));
     }
 }
 
@@ -1014,7 +1014,7 @@ void RTCPeerConnection::on_ice_gathering_state_event(String state)
     if (auto parsed = parse_ice_gathering(state); parsed.has_value()) {
         m_ice_gathering_state = *parsed;
         HTML::TemporaryExecutionContext context(relevant_realm());
-        dispatch_event(DOM::Event::create(relevant_global_object(), HTML::EventNames::icegatheringstatechange));
+        dispatch_event(DOM::Event::create(relevant_settings_object(), HTML::EventNames::icegatheringstatechange));
     }
 }
 
@@ -1025,7 +1025,7 @@ void RTCPeerConnection::on_ice_connection_state_event(String state)
     if (auto parsed = parse_ice_connection(state); parsed.has_value()) {
         m_ice_connection_state = *parsed;
         HTML::TemporaryExecutionContext context(relevant_realm());
-        dispatch_event(DOM::Event::create(relevant_global_object(), HTML::EventNames::iceconnectionstatechange));
+        dispatch_event(DOM::Event::create(relevant_settings_object(), HTML::EventNames::iceconnectionstatechange));
     }
 }
 
@@ -1062,7 +1062,7 @@ void RTCPeerConnection::on_ice_candidate_error_received(Optional<String>, Option
 {
     // FIXME: dispatch an RTCPeerConnectionIceErrorEvent with the right fields.
     HTML::TemporaryExecutionContext context(relevant_realm());
-    dispatch_event(DOM::Event::create(relevant_global_object(), HTML::EventNames::icecandidateerror));
+    dispatch_event(DOM::Event::create(relevant_settings_object(), HTML::EventNames::icecandidateerror));
 }
 
 void RTCPeerConnection::on_negotiation_needed_received()
@@ -1070,7 +1070,7 @@ void RTCPeerConnection::on_negotiation_needed_received()
     if (m_is_closed)
         return;
     HTML::TemporaryExecutionContext context(relevant_realm());
-    dispatch_event(DOM::Event::create(relevant_global_object(), HTML::EventNames::negotiationneeded));
+    dispatch_event(DOM::Event::create(relevant_settings_object(), HTML::EventNames::negotiationneeded));
 }
 
 namespace {
@@ -2104,7 +2104,7 @@ void RTCPeerConnection::deliver_received_video_frame(u64 receiver_id, EncodedFra
     RefPtr source = (*receiver)->encoded_video_source();
     if (!source)
         return;
-    (*receiver)->delivered_frame(frame.ssrc, frame.rtp_timestamp, HighResolutionTime::get_time_origin_timestamp(relevant_global_object()) + HighResolutionTime::current_high_resolution_time(relevant_global_object()));
+    (*receiver)->delivered_frame(frame.ssrc, frame.rtp_timestamp, HighResolutionTime::get_time_origin_timestamp(relevant_settings_object()) + HighResolutionTime::current_high_resolution_time(relevant_settings_object()));
     source->deliver({
         .codec_id = video.codec,
         .is_key_frame = video.is_key_frame,
@@ -2191,7 +2191,7 @@ void RTCPeerConnection::feed_decoded_audio(u64 receiver_id, u32 ssrc, u8 payload
     m_decoded_audio_scratch.resize(block.sample_count());
     block.copy_to_interleaved(m_decoded_audio_scratch.span());
     dbgln_if(WEBRTC_DEBUG, "RTCPeerConnection: decoded audio receiver={} frames={} spec={}", receiver_id, block.frame_count(), block.sample_specification());
-    (*receiver)->delivered_frame(ssrc, rtp_timestamp, HighResolutionTime::get_time_origin_timestamp(relevant_global_object()) + HighResolutionTime::current_high_resolution_time(relevant_global_object()));
+    (*receiver)->delivered_frame(ssrc, rtp_timestamp, HighResolutionTime::get_time_origin_timestamp(relevant_settings_object()) + HighResolutionTime::current_high_resolution_time(relevant_settings_object()));
     (*receiver)->track()->deliver_audio_frames(m_decoded_audio_scratch.data(), block.frame_count(), block.channel_count(), block.sample_specification().sample_rate(), captured_at);
 }
 

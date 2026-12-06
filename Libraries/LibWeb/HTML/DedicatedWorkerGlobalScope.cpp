@@ -151,7 +151,7 @@ void DedicatedWorkerGlobalScope::run_rendering_update()
     // its rendering updated at this time:
 
     // 1. Let now be the current high resolution time given the DedicatedWorkerGlobalScope.
-    auto now = HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*this));
+    auto now = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this));
 
     // 2. Run the animation frame callbacks for that DedicatedWorkerGlobalScope, passing in now
     //    as the timestamp.
