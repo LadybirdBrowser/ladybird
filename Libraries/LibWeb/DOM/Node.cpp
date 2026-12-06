@@ -2628,8 +2628,26 @@ public:
     }
 
     // https://dom.spec.whatwg.org/#concept-node-insert
-    // NB: Only the DOM's insertions into a connected parent call this, see Rust/src/dom/insert.rs.
-    static void inserted_into_connected_children(Node* parent, Node* node, bool* any_node_has_post_connection_steps)
+    // NB: Only the DOM's insertions into a connected parent call this, once for all of the subtrees they insert, see
+    //     Rust/src/dom/insert.rs. The scope lives in this frame, and serves the insertion steps of each subtree as
+    //     inserted_into_connected_children() runs them.
+    static void with_subtree_insertion_scope(Node* parent, void* context, void (*steps)(void* context, void* scope, bool content_blocker_has_cosmetic_rules))
+    {
+        SubtreeInsertionScope subtree_insertion_scope { *parent };
+
+        // NB: libweb_rust leaves out the insertion steps of plain HTML elements below the root of each subtree where
+        //     they have nothing to do, see connecting_element_insertion_steps_do_nothing() in Rust/src/dom/steps.rs.
+        //     Whether those of an element with classes do depends on the content blocker, which is read once for all
+        //     of the subtrees, as the walk over each subtree reads it once for all of its elements.
+        auto content_blocker_has_cosmetic_rules = ContentBlocker::the().has_cosmetic_rules();
+
+        steps(context, &subtree_insertion_scope, content_blocker_has_cosmetic_rules);
+    }
+
+    // https://dom.spec.whatwg.org/#concept-node-insert
+    // NB: Only the DOM's insertions into a connected parent call this, inside the scope that
+    //     with_subtree_insertion_scope() opened, see Rust/src/dom/insert.rs.
+    static void inserted_into_connected_children(void* scope, bool content_blocker_has_cosmetic_rules, Node* parent, Node* node, bool* any_node_has_post_connection_steps)
     {
         // NB: libweb_rust can leave the nodes below node with the root they had until the walk of step 7 below gives
         //     them theirs, see subtree_roots_for_insertion() in Rust/src/dom/insert.rs. The steps before the walk read
@@ -2649,15 +2667,14 @@ public:
 
         CSS::record_subtree_connecting(*node);
 
-        SubtreeInsertionScope subtree_insertion_scope { *parent, *node };
-
-        // NB: libweb_rust leaves out the insertion steps of plain HTML elements below node where they have nothing to
-        //     do, see connecting_element_insertion_steps_do_nothing() in Rust/src/dom/steps.rs. Whether those of an
-        //     element with classes do depends on the content blocker, which is read once for the walk.
-        auto content_blocker_has_cosmetic_rules = ContentBlocker::the().has_cosmetic_rules();
+        auto& subtree_insertion_scope = *static_cast<SubtreeInsertionScope*>(scope);
+        VERIFY(&subtree_insertion_scope.parent() == parent);
+        subtree_insertion_scope.enter(*node);
 
         // 7. For each shadow-including inclusive descendant inclusiveDescendant of node, in shadow-including tree order:
         RustFFI::rust_dom_run_insertion_steps(node, content_blocker_has_cosmetic_rules, any_node_has_post_connection_steps);
+
+        subtree_insertion_scope.leave();
     }
 
     // https://dom.spec.whatwg.org/#concept-node-insert
@@ -4480,6 +4497,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .insertion = s_rust_insertion_hooks<RustFFI::InsertionKind::Dom>,
     .parser_insertion = s_rust_insertion_hooks<RustFFI::InsertionKind::Parser>,
     .begin_insertion = RustDOMHooks::begin_insertion,
+    .with_subtree_insertion_scope = RustDOMHooks::with_subtree_insertion_scope,
     .inserted_into_connected_children = RustDOMHooks::inserted_into_connected_children,
     .run_post_connection_steps = RustDOMHooks::run_post_connection_steps,
     .schedule_list_item_renumbering = RustDOMHooks::schedule_list_item_renumbering,
