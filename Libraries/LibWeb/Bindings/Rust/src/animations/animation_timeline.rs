@@ -29,10 +29,6 @@ use crate::bindings::{CallContext, WebIdlResult};
 use crate::css::css_numeric_value::CSSNumberish;
 use crate::internals::internal_animation_timeline::InternalAnimationTimeline;
 
-unsafe extern "C" {
-    fn web_animation_element_of_wrapper(wrapper: *mut c_void) -> *mut c_void;
-}
-
 // https://drafts.csswg.org/web-animations-2/#the-animationtimeline-interface
 pub(crate) struct AnimationTimeline {
     record: TimelineRecordRef,
@@ -162,9 +158,7 @@ pub(crate) fn element_wrapper(cx: &CallContext, element: NonNull<c_void>) -> Cpp
 
 /// The host's `DOM::Element` of a wrapper of an Element.
 pub(crate) fn element_of_wrapper(element: CppInterface) -> NonNull<c_void> {
-    // SAFETY: The wrapper is that of a live Element.
-    NonNull::new(unsafe { web_animation_element_of_wrapper(element.wrapper().as_ptr().cast()) })
-        .expect("a wrapper of an Element wraps an element")
+    element.cell_ptr()
 }
 
 /// An object script sees of a timeline, of the interface that inherits from AnimationTimeline it is of.

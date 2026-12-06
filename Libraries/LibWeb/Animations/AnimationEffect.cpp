@@ -5,7 +5,6 @@
  */
 
 #include <LibGC/RootVector.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Animations/AnimationEffect.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
@@ -73,7 +72,6 @@ extern "C" {
 void web_animation_effect_visit_host_cells(RustFFI::AnimationEffectCell const*, void* visitor);
 void web_animation_effect_set_target(RustFFI::AnimationEffectCell const*, DOM::Element*, bool update);
 void web_animation_effect_set_keyframe_set(RustFFI::AnimationEffectCell const*, RustFFI::KeyframeSet const*);
-DOM::Element* web_animation_element_of_wrapper(JSObject*);
 }
 
 void EffectRef::visit_edges(GC::Cell::Visitor& visitor) const
@@ -123,11 +121,6 @@ void web_animation_effect_set_keyframe_set(RustFFI::AnimationEffectCell const* r
     if (auto* target = effect.target())
         CSS::record_attr_names_read_by_keyframes(*target, effect.keyframe_set());
     effect.invalidate();
-}
-
-DOM::Element* web_animation_element_of_wrapper(JSObject* wrapper)
-{
-    return Bindings::impl_from<DOM::Element>(JS::HostABI::object_from_abi(wrapper));
 }
 
 AnimationUpdateContext::~AnimationUpdateContext()
