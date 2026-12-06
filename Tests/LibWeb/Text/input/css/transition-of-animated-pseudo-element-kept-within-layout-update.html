@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+#row { display: flex; width: 500px; }
+#container { flex: 1; container-type: inline-size; }
+.wide { width: 300px; flex: none; }
+@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(10deg); } }
+#target::before { content: "x"; display: block; color: rgb(255, 0, 0); }
+#target.moved::before { color: rgb(0, 255, 0); animation: spin 100s paused; }
+@container (max-width: 250px) { #target.moved::before { color: rgb(0, 0, 255); transition: color 100s steps(2, start); } }
+</style>
+<div id="row"><div id="container"><div id="target"></div></div></div>
+<script>
+asyncTest(async done => {
+    container.offsetWidth;
+    await animationFrame();
+    target.classList.add("moved");
+    const wide = document.createElement("div");
+    wide.className = "wide";
+    row.prepend(wide);
+    println(`container width: ${container.offsetWidth}`);
+    const transitions = target.getAnimations({ subtree: true }).filter(animation => animation instanceof CSSTransition).length;
+    println(`color ${getComputedStyle(target, "::before").color}, transitions ${transitions}`);
+    done();
+});
+</script>

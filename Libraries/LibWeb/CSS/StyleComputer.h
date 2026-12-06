@@ -183,8 +183,9 @@ public:
     // Keeps `before_change_style` as the style a later pass of the stabilization epoch decides the element's
     // transitions against, unless a pass already kept one.
     void record_transition_stabilization_baseline(DOM::AbstractElement, InstalledStyle const& before_change_style) const;
-    // Keeps `before_change_style` that way where the element's style scope can run a later pass at all.
+    // Keeps `before_change_style` that way for a later pass of the stabilization epoch, should one run.
     void record_transition_baseline_for_later_passes(DOM::AbstractElement, InstalledStyle const& before_change_style) const;
+    void record_first_pass_transition_baselines() const;
     // Runs the whole transition step for an installed record, against the record the element moved away from.
     // Returns what publishing a started transition's values invalidates, which the caller reacts to like to the rest
     // of the style change.
@@ -322,6 +323,7 @@ private:
 
     // Whether the engine keeps a before-change style the current stabilization epoch recorded.
     mutable bool m_transition_baselines_recorded { false };
+    mutable HashMap<u64, InstalledStyle> m_first_pass_transition_baselines;
 
     // What a sampled element's lengths resolve against, by when in the cascade they compute.
     enum class LengthResolutionPhase : u8 {

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+#row { display: flex; width: 500px; }
+#container { flex: 1; container-type: inline-size; }
+.wide { width: 300px; flex: none; }
+@function --duration() {
+    result: 0s;
+    @container (max-width: 250px) { result: 100s; }
+}
+#target { color: rgb(255, 0, 0); transition: color --duration() steps(2, start); }
+#target.moved { color: rgb(0, 0, 255); }
+</style>
+<div id="row"><div id="container"><div id="target"></div></div></div>
+<script>
+asyncTest(async done => {
+    container.offsetWidth;
+    await animationFrame();
+    target.classList.add("moved");
+    const wide = document.createElement("div");
+    wide.className = "wide";
+    row.prepend(wide);
+    println(`container width: ${container.offsetWidth}`);
+    const transitions = target.getAnimations().filter(animation => animation instanceof CSSTransition).length;
+    println(`color ${getComputedStyle(target).color}, transitions ${transitions}`);
+    done();
+});
+</script>

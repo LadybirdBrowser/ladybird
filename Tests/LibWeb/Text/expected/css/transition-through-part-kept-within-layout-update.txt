@@ -1,0 +1,2 @@
+container width: 200
+color rgb(128, 0, 128), transitions 1
