@@ -25,10 +25,10 @@ mod vector;
 pub(crate) use vector::{is_vector_shift, vector_temps};
 
 use crate::RuntimeInfo;
-use crate::asm::aarch64::{Assembler, Cond, Extend, FloatSize, MemOp, MemOperand, PairOperand, Shift, X16, X17, XZR};
+use crate::asm::aarch64::{Assembler, Cond, Extend, FloatSize, MemOp, MemOperand, PairOperand, X16, X17, XZR};
 use crate::asm::{Fpr, Gpr, Label, Width};
 use crate::convention::{self, Register};
-use crate::ir::{BlockId, FloatCondition, Func, IntCondition, NONE, Op, Type, Value};
+use crate::ir::{BlockId, FloatCondition, Func, IntCondition, Op, Type, Value};
 use crate::regalloc::{Allocation, Location, Move, NO_REGISTER, NO_SLOT};
 use libwasm_module::abi::{ExecutionContext, InstanceData};
 use std::mem::offset_of;
@@ -793,6 +793,5 @@ pub fn generate(
     _stack_limit: u64,
     memory: &mut crate::CodeMemory,
 ) -> Result<Generated, crate::CompileFailure> {
-    let _ = (NONE, Shift::Lsl);
     CodeGenerator::new(func, allocation, runtime, memory).generate()
 }

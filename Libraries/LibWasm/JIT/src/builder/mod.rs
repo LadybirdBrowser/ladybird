@@ -32,8 +32,8 @@ mod simd;
 mod tables;
 
 use crate::decode::{BlockType, Decoder, Instruction};
+use crate::ir::FLAG_IMMUTABLE;
 use crate::ir::{BlockId, Func, IntCondition, LoadKind, Loop, NONE, Node, Op, Type, Value};
-use crate::ir::{FLAG_IMMUTABLE, FloatCondition};
 use crate::table::Table;
 use calls::CallKind;
 use fold::Folded;
@@ -2045,14 +2045,4 @@ fn store_size_log2(opcode: u8) -> u8 {
         opcode::I32_STORE | opcode::F32_STORE | opcode::I64_STORE32 => 2,
         _ => 3,
     }
-}
-
-#[allow(dead_code)]
-fn condition_name(flags: u8) -> &'static str {
-    IntCondition::from_flags(flags).name()
-}
-
-#[allow(dead_code)]
-fn float_condition_name(flags: u8) -> &'static str {
-    FloatCondition::from_flags(flags).name()
 }
