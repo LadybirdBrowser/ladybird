@@ -55,17 +55,19 @@ GC::Ref<JS::NativeFunction> Intrinsics::ensure_web_unforgeable_function(
     return *function;
 }
 
-void Intrinsics::create_web_prototype_and_constructor(JS::Realm& realm, InterfaceObjectMetadata const& metadata)
+void Intrinsics::create_web_prototype_and_constructor(InterfaceObjectMetadata const& metadata)
 {
+    auto& realm = *m_realm;
     auto prototype = JS::HostObject::create(realm, metadata.prototype_host_class, nullptr);
     metadata.initialize_prototype(realm, prototype);
     m_prototypes.set(Utf16FlyString::from_utf16(metadata.utf16_namespaced_name), prototype);
 
-    create_web_constructor(realm, metadata, prototype);
+    create_web_constructor(metadata, prototype);
 }
 
-void Intrinsics::create_web_constructor(JS::Realm& realm, InterfaceObjectMetadata const& metadata, JS::Object& prototype)
+void Intrinsics::create_web_constructor(InterfaceObjectMetadata const& metadata, JS::Object& prototype)
 {
+    auto& realm = *m_realm;
     auto& vm = realm.vm();
 
     auto constructor = JS::HostFunction::create_without_own_properties(realm, metadata.constructor_host_class, Utf16FlyString::from_utf16(metadata.utf16_name));
@@ -76,8 +78,9 @@ void Intrinsics::create_web_constructor(JS::Realm& realm, InterfaceObjectMetadat
 }
 
 // https://webidl.spec.whatwg.org/#legacy-factory-functions
-void Intrinsics::create_legacy_factory_function(JS::Realm& realm, InterfaceObjectMetadata const& metadata)
+void Intrinsics::create_legacy_factory_function(InterfaceObjectMetadata const& metadata)
 {
+    auto& realm = *m_realm;
     auto& vm = realm.vm();
 
     // Legacy factory functions have never had a NativeFunction name, so Function.prototype.toString() renders them as

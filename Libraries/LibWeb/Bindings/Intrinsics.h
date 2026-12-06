@@ -90,9 +90,9 @@ private:
 
     template<typename PrototypeType>
     void create_web_prototype_and_constructor(JS::Realm& realm);
-    void create_web_prototype_and_constructor(JS::Realm& realm, InterfaceObjectMetadata const&);
-    void create_web_constructor(JS::Realm& realm, InterfaceObjectMetadata const&, JS::Object& prototype);
-    void create_legacy_factory_function(JS::Realm& realm, InterfaceObjectMetadata const&);
+    void create_web_prototype_and_constructor(InterfaceObjectMetadata const&);
+    void create_web_constructor(InterfaceObjectMetadata const&, JS::Object& prototype);
+    void create_legacy_factory_function(InterfaceObjectMetadata const&);
 
     // NB: The maps hold members, which visit_edges() visits as owned slots, so that collections can move the objects.
     HashMap<Utf16FlyString, GC::NonnullMember<JS::Object>> m_namespaces;
