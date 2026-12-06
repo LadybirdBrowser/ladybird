@@ -37,9 +37,9 @@ CHECKED_SUFFIXES = {
 ALLOWED_REALM_MENTIONS = {
     "Animations": (
         2,
-        4,
-        "host callbacks of the Rust animation code take the realm it selects to read the current high resolution time, "
-        "find an animation's relevant global object and wrap elements",
+        3,
+        "host callbacks of the Rust animation code take the realm it selects to find an animation's relevant global "
+        "object and wrap elements",
     ),
     "CSS": (
         6,

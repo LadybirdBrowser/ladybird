@@ -334,7 +334,6 @@ enum class StyleUpdateScope : u8 {
 void web_animation_update_style_of_element(DOM::Element*, bool has_pseudo_element, u8 pseudo_element, StyleUpdateScope);
 void* web_animation_realm_of_element(DOM::Element*);
 void* web_animation_realm_of_document(DOM::Document*);
-double web_animation_current_high_resolution_time(void* realm);
 void web_animation_append_pending_playback_event(DOM::Document*, RustFFI::AnimationCell const*, RustFFI::PlaybackEventType, RustFFI::OptionalTimeValue current_time, RustFFI::OptionalTimeValue timeline_time, RustFFI::OptionalNumber scheduled_event_time, double time_stamp);
 void web_animation_event_set_time_stamp(DOM::Event*, double time_stamp);
 }
@@ -359,11 +358,6 @@ void* web_animation_realm_of_element(DOM::Element* element)
 void* web_animation_realm_of_document(DOM::Document* document)
 {
     return &HTML::relevant_realm(*document);
-}
-
-double web_animation_current_high_resolution_time(void* realm)
-{
-    return HighResolutionTime::current_high_resolution_time(static_cast<JS::Realm*>(realm)->global_object());
 }
 
 void web_animation_append_pending_playback_event(DOM::Document* document, RustFFI::AnimationCell const* animation, RustFFI::PlaybackEventType type, RustFFI::OptionalTimeValue current_time, RustFFI::OptionalTimeValue timeline_time, RustFFI::OptionalNumber scheduled_event_time, double time_stamp)

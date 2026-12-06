@@ -32,7 +32,7 @@ use super::animation_playback_event::{
 use super::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record};
 use super::document_timeline::document_of_realm;
 use crate::bindings::conversions::ToJs;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::{CppEventTarget, GetTheParent, current_high_resolution_time};
 use crate::bindings::interface::{
     Inherits, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context,
 };
@@ -59,7 +59,6 @@ unsafe extern "C" {
     fn web_animation_realm_of_element(element: *mut c_void) -> *mut c_void;
     fn web_animation_absolutize_style_value(document: *mut c_void, value: *const c_void) -> *const c_void;
     fn web_animation_realm_of_document(document: *mut c_void) -> *mut c_void;
-    fn web_animation_current_high_resolution_time(realm: *mut c_void) -> f64;
     fn web_animation_append_pending_playback_event(
         document: *mut c_void,
         animation: *const c_void,
@@ -183,13 +182,6 @@ fn realm_of_document(document: NonNull<c_void>) -> Gc<Realm> {
                 .expect("a document has a relevant realm"),
         )
     }
-}
-
-/// https://w3c.github.io/hr-time/#dfn-current-high-resolution-time
-/// Of the global object of the realm.
-fn current_high_resolution_time(realm: Gc<Realm>) -> f64 {
-    // SAFETY: The realm is live.
-    unsafe { web_animation_current_high_resolution_time(realm.as_ptr().cast()) }
 }
 
 // NB: A remove event is created in the realm of the document whose replaced animations are removed, which is the
