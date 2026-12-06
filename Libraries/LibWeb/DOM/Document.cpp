@@ -803,9 +803,8 @@ GC::Ref<Document> Document::create(Page& page, GC::Ref<EventTarget> relevant_glo
     return document;
 }
 
-GC::Ref<Document> Document::create_for_constructor(JS::Object& relevant_global_object)
+GC::Ref<Document> Document::create_for_constructor(HTML::Window& window)
 {
-    auto& window = HTML::relevant_window(relevant_global_object);
     auto document = DOM::Document::create(window.page(), window);
     document->set_origin(window.associated_document().origin());
     return document;
@@ -11587,11 +11586,11 @@ namespace Web::DOM {
 extern "C" {
 
 // Called by the Rust bindings of Document, see Bindings/Rust/src/dom/document.rs.
-WEB_API Document* web_dom_document_create_for_constructor(JS::Realm*);
+WEB_API Document* web_dom_document_create_for_constructor(HTML::Window*);
 
-Document* web_dom_document_create_for_constructor(JS::Realm* realm)
+Document* web_dom_document_create_for_constructor(HTML::Window* window)
 {
-    return Document::create_for_constructor(realm->global_object()).ptr();
+    return Document::create_for_constructor(*window).ptr();
 }
 }
 

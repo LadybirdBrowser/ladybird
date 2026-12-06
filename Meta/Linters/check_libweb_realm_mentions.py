@@ -56,9 +56,8 @@ ALLOWED_REALM_MENTIONS = {
     "CookieStore": (2, 3, "the C++ facade creates the Rust CookieStore in a given realm"),
     "DOM": (
         4,
-        9,
+        7,
         "Node helpers use callback/materialization realms; "
-        "the constructor export for the Rust bindings of Document creates it in the realm of the call; "
         "the exports for the Rust bindings of Document and Event return a WindowProxy or wrap event targets in the "
         "realm of the this value",
     ),
