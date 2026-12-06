@@ -13,6 +13,7 @@
 #include <AK/JsonObjectSerializer.h>
 #include <AK/Utf16StringBuilder.h>
 #include <AK/Vector.h>
+#include <LibFetch/Loader/ContentBlocker.h>
 #include <LibGC/DeferGC.h>
 #include <LibGC/Heap.h>
 #include <LibGC/HeapRegion.h>
@@ -1461,7 +1462,9 @@ void Node::inserted()
     // NB: libweb_rust sets the connected flag of a whole subtree before its insertion steps run, see
     //     Rust/src/dom/insert.rs. It leaves out the call for a Text node below the root of a subtree whose insertion
     //     steps a SubtreeInsertionScope serves where these steps have nothing to do for it, as
-    //     connecting_text_insertion_steps_do_nothing() in Rust/src/dom/steps.rs works out.
+    //     connecting_text_insertion_steps_do_nothing() in Rust/src/dom/steps.rs works out, and likewise for a plain
+    //     HTML element, as connecting_element_insertion_steps_do_nothing() works out, which a change to these steps
+    //     must keep in step.
     // OPTIMIZATION: The DOM's insertions into a connected parent run the insertion steps of the subtree they connect in
     //               a SubtreeInsertionScope that names its root, and the page hears of the change from the root alone.
     //               What the page checks for a node below the root, it has checked for the root already:
@@ -2566,8 +2569,13 @@ public:
 
         SubtreeInsertionScope subtree_insertion_scope { *parent, *node };
 
+        // NB: libweb_rust leaves out the insertion steps of plain HTML elements below node where they have nothing to
+        //     do, see connecting_element_insertion_steps_do_nothing() in Rust/src/dom/steps.rs. Whether those of an
+        //     element with classes do depends on the content blocker, which is read once for the walk.
+        auto content_blocker_has_cosmetic_rules = ContentBlocker::the().has_cosmetic_rules();
+
         // 7. For each shadow-including inclusive descendant inclusiveDescendant of node, in shadow-including tree order:
-        RustFFI::rust_dom_run_insertion_steps(node, any_node_has_post_connection_steps);
+        RustFFI::rust_dom_run_insertion_steps(node, content_blocker_has_cosmetic_rules, any_node_has_post_connection_steps);
     }
 
     // https://dom.spec.whatwg.org/#concept-node-insert
@@ -2590,6 +2598,7 @@ public:
             // OPTIMIZATION: An uncustomized element is not custom and tries no upgrade, and the registry of an element
             //               that uses its document's effective global custom element registry is not scoped, so such
             //               an element, which most are, has nothing to do here, and its registry is not looked up.
+            //               connecting_element_insertion_steps_do_nothing() in Rust/src/dom/steps.rs relies on this.
             auto uses_document_global_registry = element->has_element_core_flag(RustFFI::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY);
             if (uses_document_global_registry && element->custom_element_state() == CustomElementState::Uncustomized)
                 return;

@@ -589,6 +589,17 @@ impl ElementPrefix {
         }
     }
 
+    /// Whether the element has animations, which C++ keeps as DOM::Element::element_animations_if_created().
+    ///
+    /// # Safety
+    ///
+    /// As for has_cxx_edges().
+    #[inline(always)]
+    pub(super) unsafe fn has_animations(&self) -> bool {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { !self.animations.holds([0]) }
+    }
+
     /// Whether the element has rare data, which C++ keeps.
     ///
     /// # Safety

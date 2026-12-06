@@ -153,6 +153,9 @@ WebIDL::ExceptionOr<void> HTMLOrSVGOrMathMLElement<ElementBase>::cloned(DOM::Nod
 template<typename ElementBase>
 void HTMLOrSVGOrMathMLElement<ElementBase>::inserted()
 {
+    // NB: libweb_rust leaves out the call for an HTML element with neither a nonce nor an autofocus attribute, among
+    //     others, see connecting_element_insertion_steps_do_nothing() in Rust/src/dom/steps.rs.
+
     // Whenever an element including HTMLOrSVGOrMathMLElement becomes browsing-context connected, the user
     // agent must execute the following steps on the element:
     DOM::Element& element = *static_cast<ElementBase*>(this);
