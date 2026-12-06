@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body><canvas id="canvas" width="2" height="2"></canvas>
+<script>
+    // Script of a world other than the main one gets the values of the APIs it uses in its own realm.
+    asyncTest(async done => {
+        println(await internals.evaluateInWorld("extension", `(async () => {
+            const lines = [];
+            const check = async (name, read) => lines.push(name + ": " + await read());
+            await check("Window.opener setter", () => {
+                window.opener = { list: [1] };
+                return (window.opener instanceof Object) + ", " + (window.opener !== null && window.opener.list instanceof Array);
+            });
+            await check("Document.adoptedStyleSheets", () => {
+                const sheet = new CSSStyleSheet();
+                document.adoptedStyleSheets = [sheet];
+                return (document.adoptedStyleSheets instanceof Array) + ", " + (document.adoptedStyleSheets[0] === sheet);
+            });
+            await check("ShadowRoot.adoptedStyleSheets", () => {
+                const root = document.createElement("div").attachShadow({ mode: "open" });
+                return root.adoptedStyleSheets instanceof Array;
+            });
+            await check("PerformanceMark.detail", () => {
+                const mark = performance.mark("world-mark", { detail: { list: [1] } });
+                return (mark.detail instanceof Object) + ", " + (mark.detail.list instanceof Array) + ", same value: " + (mark.detail === mark.detail);
+            });
+            await check("PerformanceMeasure.detail", () => {
+                const measure = performance.measure("world-measure", { start: 0, detail: { list: [1] } });
+                return (measure.detail instanceof Object) + ", " + (measure.detail.list instanceof Array);
+            });
+            await check("ReadableStreamDefaultReader.read() of Blob.stream()", async () => {
+                const result = await new Blob(["a"]).stream().getReader().read();
+                return (result instanceof Object) + ", " + (result.value instanceof Uint8Array);
+            });
+            await check("HTMLCanvasElement.toBlob()", () => new Promise(resolve => document.getElementById("canvas").toBlob(blob => resolve(blob instanceof Blob))));
+            await check("structuredClone()", () => {
+                const clone = structuredClone({ map: new Map(), error: new TypeError("a"), exception: new DOMException("a") });
+                return (clone.map instanceof Map) + ", " + (clone.error instanceof TypeError) + ", " + (clone.exception instanceof DOMException);
+            });
+            await check("Response.json()", async () => {
+                const json = await new Response('{"list":[1]}').json();
+                return (json instanceof Object) + ", " + (json.list instanceof Array);
+            });
+            await check("FileReader.result", () => new Promise(resolve => {
+                const reader = new FileReader();
+                reader.onload = () => resolve((reader.result instanceof ArrayBuffer) + ", same value: " + (reader.result === reader.result));
+                reader.readAsArrayBuffer(new Blob(["a"]));
+            }));
+            await check("SubtleCrypto.generateKey()", async () => {
+                const key = await crypto.subtle.generateKey({ name: "HMAC", hash: "SHA-256" }, true, ["sign"]);
+                return (key instanceof CryptoKey) + ", " + (key.algorithm instanceof Object) + ", " + (key.usages instanceof Array);
+            });
+            await check("XMLHttpRequest.response", () => new Promise(resolve => {
+                const request = new XMLHttpRequest();
+                request.open("GET", 'data:application/json,{"list":[1]}');
+                request.responseType = "json";
+                request.onload = () => resolve((request.response instanceof Object) + ", " + (request.response.list instanceof Array));
+                request.send();
+            }));
+            await check("BroadcastChannel message", () => new Promise(resolve => {
+                const sender = new BroadcastChannel("world-channel");
+                const receiver = new BroadcastChannel("world-channel");
+                receiver.onmessage = event => {
+                    resolve((event.data instanceof Object) + ", " + (event.data.list instanceof Array));
+                    sender.close();
+                    receiver.close();
+                };
+                sender.postMessage({ list: [1] });
+            }));
+            await check("unhandledrejection", () => new Promise(resolve => {
+                window.addEventListener("unhandledrejection", event => {
+                    event.preventDefault();
+                    resolve((event instanceof PromiseRejectionEvent) + ", " + (event.promise instanceof Promise) + ", " + (event.reason instanceof RangeError));
+                }, { once: true });
+                Promise.reject(new RangeError("a"));
+            }));
+            return lines.join("\\n");
+        })()`));
+        done();
+    });
+</script>
