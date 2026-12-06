@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<input id="input" type="submit">
+<script src="include.js"></script>
+<script>
+    test(() => {
+        document.body.offsetWidth;
+        input.style.display = "none";
+        document.body.offsetWidth;
+        input.type = "hidden";
+        input.type = "text";
+        input.setRangeText("X", 0, 0);
+        println(`value: "${input.value}"`);
+    });
+</script>

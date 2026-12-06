@@ -613,6 +613,11 @@ static void update_style(Layout::BegunRead const& read, DOM::Document& document,
     timing_counters.style_engine_published_reactions += applied.published_reactions;
     timing_counters.style_update_pass_guard_hits += applied.pass_guard_hits;
     timing_counters.style_update_apply_microseconds += applied.apply_microseconds;
+    // NB: A control that makes its internal shadow tree as its style is installed, such as an input that got a box,
+    //     joins a shadow root in the middle of the update. Its scope settles here, so that the update leaves a settled
+    //     document behind it.
+    if (document.counter_style_scopes_need_update())
+        document.settle_counter_style_scopes(read);
     constexpr auto assigned_slot_changes = drains_flown_transaction ? DOM::Document::AssignedSlotChanges::FlewPast : DOM::Document::AssignedSlotChanges::Recorded;
     document.settle_elements_whose_assigned_slot_changed(assigned_slot_changes, read, [](DOM::Element& element) {
         // The animations a slot change terminated compose no more over the record.
