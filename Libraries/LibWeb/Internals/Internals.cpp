@@ -2667,7 +2667,7 @@ bool Internals::is_in_realm_of_destroyed_document(JS::Object& object)
     if (&HTML::relevant_realm(object) == &object.vm().empty_realm())
         return false;
 
-    auto* window = HTML::window_from_global_object(HTML::relevant_global_object(object));
+    auto* window = HTML::window_from_global_object(HTML::relevant_realm(object).global_object());
     if (!window)
         return false;
     return window->associated_document().has_been_destroyed();

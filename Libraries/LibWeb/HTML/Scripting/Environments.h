@@ -261,7 +261,6 @@ EnvironmentSettingsObject& relevant_settings_object(Window const&);
 WEB_API EnvironmentSettingsObject& relevant_settings_object(WorkerGlobalScope const&);
 WEB_API EnvironmentSettingsObject& relevant_settings_object(WindowOrWorkerGlobalScopeMixin const&);
 
-WEB_API JS::Object& relevant_global_object(JS::Object const&);
 WEB_API JS::Object& relevant_global_object(DOM::Node const&);
 WEB_API JS::Object& relevant_global_object(Window const&);
 WEB_API JS::Object& relevant_global_object(WorkerGlobalScope const&);
@@ -276,9 +275,7 @@ WEB_API WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(J
 WEB_API WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(DOM::Node const&);
 WEB_API WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(DOM::EventTarget const&);
 
-JS::Realm& entry_realm();
 EnvironmentSettingsObject& entry_settings_object();
-JS::Object& entry_global_object();
 [[nodiscard]] WEB_API bool is_secure_context(Environment const&);
 [[nodiscard]] bool is_non_secure_context(Environment const&);
 

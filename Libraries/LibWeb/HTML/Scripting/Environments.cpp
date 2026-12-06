@@ -52,7 +52,8 @@ void web_html_clean_up_after_running_script(EnvironmentSettingsObject&);
 void web_html_prepare_to_run_a_callback(EnvironmentSettingsObject&);
 void web_html_clean_up_after_running_a_callback(EnvironmentSettingsObject&);
 void* web_html_incumbent_settings_object();
-void* web_html_entry_realm();
+void* web_html_entry_settings_object();
+void* web_html_current_settings_object();
 
 // NB: What the Rust bindings read of an environment settings object.
 extern size_t const web_html_environment_settings_object_realm_execution_context_offset;
@@ -382,8 +383,7 @@ EnvironmentSettingsObject& principal_realm_settings_object(JS::Realm& realm)
 // https://html.spec.whatwg.org/multipage/webappapis.html#current-settings-object
 EnvironmentSettingsObject& current_settings_object()
 {
-    // Then, the current settings object is the environment settings object of the current realm.
-    return principal_realm_settings_object(*JS::VM::the().current_realm());
+    return *static_cast<EnvironmentSettingsObject*>(web_html_current_settings_object());
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#current-global-object
@@ -462,12 +462,6 @@ EnvironmentSettingsObject& relevant_settings_object(DOM::Node const& node)
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#concept-relevant-global
-JS::Object& relevant_global_object(JS::Object const& object)
-{
-    // Similarly, the relevant global object for a platform object o is the global object of the relevant Realm for o.
-    return relevant_realm(object).global_object();
-}
-
 JS::Object& relevant_global_object(DOM::Node const& node)
 {
     return relevant_realm(node).global_object();
@@ -514,7 +508,7 @@ WindowOrWorkerGlobalScopeMixin const* window_or_worker_global_scope_from_global_
 
 Window& relevant_window(JS::Object const& object)
 {
-    auto* window = window_from_global_object(relevant_global_object(object));
+    auto* window = window_from_global_object(relevant_realm(object).global_object());
     VERIFY(window);
     return *window;
 }
@@ -528,7 +522,7 @@ Window& relevant_window(DOM::Node const& node)
 
 WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(JS::Object const& object)
 {
-    auto* global_scope = window_or_worker_global_scope_from_global_object(relevant_global_object(object));
+    auto* global_scope = window_or_worker_global_scope_from_global_object(relevant_realm(object).global_object());
     VERIFY(global_scope);
     return *global_scope;
 }
@@ -550,23 +544,10 @@ WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(DOM::Even
     return *worker_global_scope;
 }
 
-JS::Realm& entry_realm()
-{
-    return *static_cast<JS::Realm*>(web_html_entry_realm());
-}
-
 // https://html.spec.whatwg.org/multipage/webappapis.html#entry-settings-object
 EnvironmentSettingsObject& entry_settings_object()
 {
-    // Then, the entry settings object is the environment settings object of the entry realm.
-    return Bindings::principal_host_defined_environment_settings_object(entry_realm());
-}
-
-// https://html.spec.whatwg.org/multipage/webappapis.html#entry-global-object
-JS::Object& entry_global_object()
-{
-    // Similarly, the entry global object is the global object of the entry realm.
-    return entry_realm().global_object();
+    return *static_cast<EnvironmentSettingsObject*>(web_html_entry_settings_object());
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#secure-context
