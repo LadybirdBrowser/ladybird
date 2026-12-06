@@ -18,7 +18,8 @@ use std::collections::HashMap;
 
 use ak::{FastHasher, Utf16FlyString};
 use libjs_rust::api::{
-    Gc, GcRefCell, HostObject, JSHostClass, JSObject, Object, Realm, Shape, Trace, Visitor, Vm, object_from_abi,
+    Gc, GcRefCell, HostObject, HostObjectAllocator, JSHostClass, JSObject, Object, Realm, Shape, Trace, Visitor, Vm,
+    object_from_abi,
 };
 
 use crate::bindings::cpp_cell::vm_of_cell;
@@ -65,6 +66,10 @@ struct InterfaceEntry {
     /// The shape of each new wrapper of the interface in the realm, whose prototype is the interface prototype object,
     /// once a wrapper was created with it.
     wrapper_shape: Option<Gc<Shape>>,
+    /// The allocator of each new wrapper of the interface in the realm, which is kept with the shape.
+    /// OPTIMIZATION: A new wrapper finds its shape, its runtime class and its allocator with one look at the table.
+    #[gc(untraced)]
+    wrapper_allocator: Option<HostObjectAllocator>,
 }
 
 impl Intrinsics {
@@ -78,22 +83,31 @@ impl Intrinsics {
             .and_then(|entry| entry.prototype)
     }
 
-    /// The shape of each new wrapper of the interface that the Web::Bindings::InterfaceName `interface_name` names, if
-    /// it is in the table of interfaces.
+    /// The shape and the allocator of each new wrapper of the interface that the Web::Bindings::InterfaceName
+    /// `interface_name` names, if they are in the table of interfaces.
     #[inline]
-    pub(crate) fn wrapper_shape(&self, interface_name: u16) -> Option<Gc<Shape>> {
+    fn wrapper_shape_and_allocator(&self, interface_name: u16) -> Option<(Gc<Shape>, HostObjectAllocator)> {
         self.interfaces
             .borrow()
             .get(usize::from(interface_name))
-            .and_then(|entry| entry.wrapper_shape)
+            .and_then(|entry| Some((entry.wrapper_shape?, entry.wrapper_allocator?)))
     }
 
     fn set_interface_prototype(&self, vm: &Vm, interface_name: u16, prototype: Gc<Object>) {
         self.update_interface_entry(vm, interface_name, |entry| entry.prototype = Some(prototype));
     }
 
-    pub(crate) fn set_wrapper_shape(&self, vm: &Vm, interface_name: u16, shape: Gc<Shape>) {
-        self.update_interface_entry(vm, interface_name, |entry| entry.wrapper_shape = Some(shape));
+    fn set_wrapper_shape_and_allocator(
+        &self,
+        vm: &Vm,
+        interface_name: u16,
+        shape: Gc<Shape>,
+        allocator: HostObjectAllocator,
+    ) {
+        self.update_interface_entry(vm, interface_name, |entry| {
+            entry.wrapper_shape = Some(shape);
+            entry.wrapper_allocator = Some(allocator);
+        });
     }
 
     fn update_interface_entry(&self, vm: &Vm, interface_name: u16, update: impl FnOnce(&mut InterfaceEntry)) {
@@ -132,22 +146,49 @@ pub(crate) unsafe fn create_wrapper_with_kept_shape(
     wrappable: Option<NonNull<c_void>>,
     host_data: Option<NonNull<c_void>>,
 ) -> Gc<HostObject> {
-    if let Some(shape) = realm
+    if let Some((shape, allocator)) = realm
         .embedder_data::<RealmData>()
-        .and_then(|data| data.intrinsics.wrapper_shape(interface_name))
+        .and_then(|data| data.intrinsics.wrapper_shape_and_allocator(interface_name))
     {
         // SAFETY: Guaranteed by the caller, and the realm keeps the shape that the new wrappers of the interface share.
-        return unsafe { HostObject::create_with_shared_shape(vm, table, shape, wrappable, host_data) };
+        return unsafe { create_wrapper_with_shape_and_allocator(vm, table, shape, allocator, wrappable, host_data) };
     }
     let Some(shape) = HostObject::shared_shape_for_new_object(vm, realm, table, Some(prototype)) else {
         // SAFETY: Guaranteed by the caller.
         return unsafe { HostObject::create(vm, realm, table, Some(prototype), wrappable, host_data) };
     };
+    let allocator = HostObjectAllocator::of(vm, table);
     realm_data(vm, realm)
         .intrinsics
-        .set_wrapper_shape(vm, interface_name, shape);
+        .set_wrapper_shape_and_allocator(vm, interface_name, shape, allocator);
     // SAFETY: Guaranteed by the caller, and the new objects of the class with the prototype in the realm share the
     //         shape.
+    unsafe { HostObject::create_with_shared_shape_and_allocator(vm, allocator, shape, wrappable, host_data) }
+}
+
+/// A new wrapper of the host class `table` with `shape` and `allocator`, which the table of interfaces of a realm keeps
+/// for the wrappers of an interface.
+///
+/// # Safety
+///
+/// As for HostObject::create_with_shared_shape(), and `allocator` must be one of the VM's heap.
+#[inline(always)]
+unsafe fn create_wrapper_with_shape_and_allocator(
+    vm: &Vm,
+    table: &'static JSHostClass,
+    shape: Gc<Shape>,
+    allocator: HostObjectAllocator,
+    wrappable: Option<NonNull<c_void>>,
+    host_data: Option<NonNull<c_void>>,
+) -> Gc<HostObject> {
+    // NB: The wrappers of an interface have one host class. A call with another one finds the allocator of its class.
+    if core::ptr::eq(allocator.table(), table) {
+        // SAFETY: Guaranteed by the caller, and the allocator is the one of the table.
+        return unsafe {
+            HostObject::create_with_shared_shape_and_allocator(vm, allocator, shape, wrappable, host_data)
+        };
+    }
+    // SAFETY: Guaranteed by the caller.
     unsafe { HostObject::create_with_shared_shape(vm, table, shape, wrappable, host_data) }
 }
 
@@ -321,18 +362,20 @@ pub unsafe extern "C" fn web_bindings_create_wrapper_with_kept_shape(
     let realm = NonNull::new(realm.cast::<Realm>()).expect("C++ passes a realm");
     // SAFETY: Guaranteed by the caller.
     let realm = unsafe { Gc::from_non_null(realm) };
-    let Some(shape) = realm
+    let Some((shape, allocator)) = realm
         .embedder_data::<RealmData>()
-        .and_then(|data| data.intrinsics.wrapper_shape(interface_name))
+        .and_then(|data| data.intrinsics.wrapper_shape_and_allocator(interface_name))
     else {
         return core::ptr::null_mut();
     };
-    // SAFETY: Guaranteed by the caller, and the realm keeps the shape that the new wrappers of the interface share.
+    // SAFETY: Guaranteed by the caller, and the realm keeps the shape and the allocator of the new wrappers of the
+    //         interface.
     let wrapper = unsafe {
-        HostObject::create_with_shared_shape(
+        create_wrapper_with_shape_and_allocator(
             vm_of_cell(realm.as_ptr().cast()),
             &*host_class,
             shape,
+            allocator,
             NonNull::new(wrappable),
             None,
         )
