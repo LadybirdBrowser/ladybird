@@ -222,7 +222,6 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationDocument const& docu
     TRY(encoder.encode(document.response));
     TRY(encoder.encode(document.fetch_timing_info));
     TRY(encoder.encode(document.policy_container));
-    TRY(encoder.encode(document.iframe_element_referrer_policy));
     TRY(encoder.encode(document.about_base_url));
     return encoder.encode(document.content);
 }
@@ -236,7 +235,6 @@ ErrorOr<Web::HTML::NavigationDocument> decode(Decoder& decoder)
         .response = TRY(decoder.decode<Web::HTML::NavigationResponseDescriptor>()),
         .fetch_timing_info = TRY(decoder.decode<Optional<Web::HTML::NavigationFetchTimingInfoDescriptor>>()),
         .policy_container = TRY(decoder.decode<Web::HTML::SerializedPolicyContainer>()),
-        .iframe_element_referrer_policy = TRY(decoder.decode<Web::ReferrerPolicy::ReferrerPolicy>()),
         .about_base_url = TRY(decoder.decode<Optional<URL::URL>>()),
         .content = TRY(decoder.decode<Web::HTML::NavigationDocumentContent>()),
     };

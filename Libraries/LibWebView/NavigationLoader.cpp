@@ -970,7 +970,6 @@ Web::HTML::NavigationPopulation NavigationLoader::take_population()
             .response = take_response_for_document(params),
             .fetch_timing_info = timing_info_for_document(params),
             .policy_container = params.policy_container->serialize(),
-            .iframe_element_referrer_policy = params.iframe_element_referrer_policy,
             .about_base_url = move(params.about_base_url),
             .content = content.release_value(),
         };
