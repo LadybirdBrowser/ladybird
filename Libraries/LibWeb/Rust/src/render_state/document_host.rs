@@ -1427,6 +1427,18 @@ impl DocumentHost {
         if let Some(rows) = held.as_ref().filter(|rows| self.knows_rows_read_as_arena(rows)) {
             return Rc::clone(rows);
         }
+        // Where the owner publishes rows anew for certain, the host lets go of the ones it has first, so that the
+        // owner writes the chunks nothing else holds in place rather than copying them. Rows an outer call still
+        // reads stay with it.
+        let held = held.filter(|rows| {
+            !self
+                .facts
+                .get()
+                .is_some_and(|facts| facts.rows_version.is_past(rows.version()))
+        });
+        if held.is_none() {
+            self.let_go_of_rows();
+        }
         let held_version = held.as_ref().map(|rows| rows.version());
         let published = self.ask(wait, |state| {
             let arena = state.arena_mut();

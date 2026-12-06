@@ -568,6 +568,11 @@ impl RowsVersion {
     pub(crate) fn has_population_of(&self, version: RowsVersion) -> bool {
         self.identity == version.identity && self.population == version.population
     }
+
+    /// Whether the arena was written past `earlier` at this version, which it never goes back from.
+    pub(crate) fn is_past(&self, earlier: RowsVersion) -> bool {
+        self.writes > earlier.writes || self.table_writes > earlier.table_writes
+    }
 }
 
 /// How many slots a chunk of [`LayoutNodeArena::replaced_content_facts`] holds: a write after a fork copies this many.
