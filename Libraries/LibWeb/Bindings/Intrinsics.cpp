@@ -23,6 +23,8 @@ JSObject* web_bindings_unforgeable_function(void* realm, FlatPtr interface_name,
 void web_bindings_set_unforgeable_function(void* realm, FlatPtr interface_name, FlatPtr attribute_name, UnforgeableFunctionType, JSObject*);
 JSObject* web_bindings_interface_prototype(void* realm, u16 interface_name);
 void web_bindings_set_interface_prototype(void* realm, u16 interface_name, JSObject* prototype);
+JSObject* web_bindings_create_wrapper_with_kept_shape(void* realm, u16 interface_name, JSHostClass const* host_class, void* wrappable);
+JSObject* web_bindings_create_wrapper_and_keep_shape(void* realm, u16 interface_name, JSHostClass const* host_class, JSObject* prototype, void* wrappable);
 }
 
 JS::Object* find_intrinsic(JS::Realm& realm, IntrinsicKind kind, Utf16FlyString const& name)
@@ -43,6 +45,18 @@ JS::Object* find_web_prototype_in_table(JS::Realm& realm, InterfaceName interfac
 void add_web_prototype_to_table(JS::Realm& realm, InterfaceName interface_name, JS::Object& prototype)
 {
     web_bindings_set_interface_prototype(&realm, to_underlying(interface_name), JS::HostABI::object_to_abi(&prototype));
+}
+
+JS::HostObject* create_wrapper_with_kept_shape(JS::Realm& realm, InterfaceName interface_name, JSHostClass const& host_class, GC::Cell& wrappable)
+{
+    auto* wrapper = web_bindings_create_wrapper_with_kept_shape(&realm, to_underlying(interface_name), &host_class, &wrappable);
+    return static_cast<JS::HostObject*>(JS::HostABI::object_from_abi(wrapper));
+}
+
+GC::Ref<JS::HostObject> create_wrapper_and_keep_shape(JS::Realm& realm, InterfaceName interface_name, JSHostClass const& host_class, JS::Object& prototype, GC::Cell& wrappable)
+{
+    auto* wrapper = web_bindings_create_wrapper_and_keep_shape(&realm, to_underlying(interface_name), &host_class, JS::HostABI::object_to_abi(&prototype), &wrappable);
+    return static_cast<JS::HostObject&>(*JS::HostABI::object_from_abi(wrapper));
 }
 
 GC::Ref<JS::NativeFunction> ensure_web_unforgeable_function(
