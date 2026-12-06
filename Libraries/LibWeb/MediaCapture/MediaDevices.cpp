@@ -13,8 +13,6 @@
 #include <LibGC/Heap.h>
 #include <LibGC/Root.h>
 #include <LibGC/RootVector.h>
-#include <LibJS/Runtime/NativeFunction.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/Document.h>
@@ -97,13 +95,10 @@ MediaDevices::MediaDevices(HTML::Window& window)
 
 void MediaDevices::initialize_pending_request_state_change_listener()
 {
-    auto& realm = m_window->principal_realm();
-    auto pending_request_state_change_callback_function = JS::NativeFunction::create(realm, GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& media_devices, JS::VM&) -> JS::ThrowCompletionOr<JS::Value> {
+    auto pending_request_state_change_callback = WebIDL::create_native_callback(m_window->relevant_settings_object(), GC::create_function(GC::Heap::the(), GC::captures(*this), [](MediaDevices& media_devices, DOM::Event*) {
         media_devices.process_pending_enumerate_devices_requests();
         media_devices.process_pending_get_user_media_requests();
-        return JS::js_undefined(); }), 0, Utf16FlyString {}, &realm);
-
-    auto pending_request_state_change_callback = GC::Heap::the().allocate<WebIDL::CallbackType>(*pending_request_state_change_callback_function, realm);
+    }));
     m_pending_request_state_change_listener = DOM::IDLEventListener::create(pending_request_state_change_callback);
 
     m_window->associated_document().add_event_listener(HTML::EventNames::visibilitychange, m_pending_request_state_change_listener, {});
