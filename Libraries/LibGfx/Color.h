@@ -22,7 +22,7 @@ namespace Gfx {
 // e.g. 0xAARRGGBB
 using BGRA8888 = u32;
 
-enum class AlphaType {
+enum class AlphaType : u8 {
     Premultiplied,
     Unpremultiplied,
 };
