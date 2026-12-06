@@ -35,7 +35,7 @@ enum class ContentEditableState : u8 {
 
 // NB: libweb_rust defines, allocates and destroys every element whose class is HTMLElement, see
 //     Rust/src/dom/element_objects.rs. Its subclasses with members of their own C++ allocates.
-class WEB_API HTMLElement
+class WEB_API AK_COMPACT_EMPTY_BASES HTMLElement
     : public DOM::Element
     , public HTML::GlobalEventHandlers
     , public HTML::HTMLOrSVGOrMathMLElement<HTMLElement>
@@ -163,6 +163,10 @@ public:
     static u8 rust_aria_step(DOM::Node*, DOM::RustFFI::AriaStep);
     static bool rust_offset_parent_step(void const* read, DOM::Node*, DOM::RustFFI::OffsetParentStep);
 
+    // The event target whose event handler of the name the event handler IDL attributes of HTML::GlobalEventHandlers
+    // get and set on the element.
+    GC::Ptr<DOM::EventTarget> global_event_handlers_to_event_target(Utf16FlyString const& event_name);
+
 protected:
     explicit HTMLElement(DOM::VtableProbe);
     explicit HTMLElement(DOM::RustMadePrefix);
@@ -204,8 +208,6 @@ private:
     // ^FormAssociatedElement
     virtual HTMLElement& form_associated_element_to_html_element() override { return *this; }
 
-    // ^HTML::GlobalEventHandlers
-    virtual GC::Ptr<DOM::EventTarget> global_event_handlers_to_event_target(Utf16FlyString const& event_name) override;
     virtual void did_receive_focus() override;
     virtual void did_lose_focus() override;
 

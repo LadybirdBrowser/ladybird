@@ -350,7 +350,7 @@ using PolicyControlledFeature = PermissionsPolicy::PolicyControlledFeature;
 
 // NB: libweb_rust allocates, traces and destroys every document, and makes the prefix of each, over which C++
 //     constructs the rest, see Rust/src/dom/node_objects.rs.
-class WEB_API Document
+class WEB_API AK_COMPACT_EMPTY_BASES Document
     : public ParentNode
     , public HTML::GlobalEventHandlers {
     WEB_WRAPPABLE(Document, ParentNode);
@@ -1931,9 +1931,6 @@ private:
 
     void set_needs_repaint(InvalidateDisplayList = InvalidateDisplayList::PaintCommandsAndHitTestList);
     void request_frame_for_pending_repaint();
-
-    // ^HTML::GlobalEventHandlers
-    virtual GC::Ptr<EventTarget> global_event_handlers_to_event_target(Utf16FlyString const&) final { return *this; }
 
     virtual void finalize() override final;
 

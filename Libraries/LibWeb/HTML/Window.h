@@ -85,7 +85,7 @@ struct SpecifierResolution {
     bool specifier_is_null_or_url_like_that_is_special { false };
 };
 
-class WEB_API Window final
+class WEB_API AK_COMPACT_EMPTY_BASES Window final
     : public DOM::EventTarget
     , public GlobalEventHandlers
     , public WindowOrWorkerGlobalScopeMixin {
@@ -301,9 +301,6 @@ private:
 
     virtual void visit_edges(Cell::Visitor&) override;
     virtual void finalize() override;
-
-    // ^HTML::GlobalEventHandlers
-    virtual GC::Ptr<DOM::EventTarget> global_event_handlers_to_event_target(Utf16FlyString const&) override { return *this; }
 
     void invoke_idle_callbacks();
     void invoke_idle_callback_timeout(u32 handle);

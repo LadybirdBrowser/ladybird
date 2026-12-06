@@ -114,12 +114,10 @@
 
 namespace Web::HTML {
 
+// OPTIMIZATION: The event handler IDL attributes of the mixin get and set the event handlers of the object they are on,
+//               but for those of an HTML element, which HTMLElement::global_event_handlers_to_event_target() finds. So
+//               this has no virtual functions, and adds no vtable pointer to every element.
 class WEB_API GlobalEventHandlers {
-public:
-    virtual ~GlobalEventHandlers();
-
-    // NB: The event target whose event handler of the name the event handler IDL attributes of the mixin get and set.
-    virtual GC::Ptr<DOM::EventTarget> global_event_handlers_to_event_target(Utf16FlyString const& event_name) = 0;
 };
 
 }
