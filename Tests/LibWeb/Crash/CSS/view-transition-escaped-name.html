@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<style>
+    #first { view-transition-name: first\!; }
+    #second { view-transition-name: secon\'d; }
+    #third { view-transition-name: third\000021; }
+</style>
+<div id="first"></div>
+<div id="second"></div>
+<div id="third"></div>
+<script>
+    document.startViewTransition(() => {
+        first.style.background = "green";
+    });
+</script>

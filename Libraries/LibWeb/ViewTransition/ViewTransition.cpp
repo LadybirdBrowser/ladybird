@@ -9,6 +9,7 @@
 #include <LibWeb/CSS/CSSKeyframesRule.h>
 #include <LibWeb/CSS/CSSStyleRule.h>
 #include <LibWeb/CSS/PropertyID.h>
+#include <LibWeb/CSS/Serialize.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/CSS/TransformFunctions.h>
 #include <LibWeb/CSS/Units.h>
@@ -452,6 +453,9 @@ void ViewTransition::setup_transition_pseudo_elements()
 
     // 3. For each transitionName → capturedElement of transition’s named elements:
     for (auto [transition_name, captured_element] : m_named_elements) {
+        // NB: The name is an arbitrary identifier, which must be escaped where it goes into CSS text.
+        auto serialized_transition_name = CSS::serialize_an_identifier_to_utf16(transition_name);
+        auto serialized_keyframes_name = CSS::serialize_an_identifier_to_utf16(Utf16String::formatted("-ua-view-transition-group-anim-{}", transition_name));
         // 1. Let group be a new '::view-transition-group()', with its view transition name set to transitionName.
         auto group = GC::Heap::the().allocate<NamedViewTransitionPseudoElement>(CSS::PseudoElement::ViewTransitionGroup, transition_name);
 
@@ -501,7 +505,7 @@ void ViewTransition::setup_transition_pseudo_elements()
                     animation-name: -ua-view-transition-fade-in;
                 }}
             )",
-                                                              transition_name),
+                                                              serialized_transition_name),
                 stylesheet->native_rules().size()));
             captured_element->image_animation_name_rule = as<CSS::CSSStyleRule>(stylesheet->css_rules()->item(index));
         }
@@ -522,7 +526,7 @@ void ViewTransition::setup_transition_pseudo_elements()
                     animation-name: -ua-view-transition-fade-out;
                 }}
             )",
-                                                              transition_name),
+                                                              serialized_transition_name),
                 stylesheet->native_rules().size()));
             captured_element->image_animation_name_rule = as<CSS::CSSStyleRule>(stylesheet->css_rules()->item(index));
         }
@@ -557,7 +561,7 @@ void ViewTransition::setup_transition_pseudo_elements()
             //     }
             //    NOTE: The above code example contains variables to be replaced.
             unsigned index = MUST(stylesheet->insert_rule(Utf16String::formatted(R"(
-                @keyframes -ua-view-transition-group-anim-{} {{
+                @keyframes {} {{
                     from {{
                         transform: {};
                         width: {};
@@ -566,7 +570,7 @@ void ViewTransition::setup_transition_pseudo_elements()
                     }}
                 }}
             )",
-                                                              transition_name, "transform", width, height, "backdrop_filter"),
+                                                              serialized_keyframes_name, "transform", width, height, "backdrop_filter"),
                 stylesheet->native_rules().size()));
             // FIXME: all the strings above should be the identically named variables, serialized somehow.
             captured_element->group_keyframes = as<CSS::CSSKeyframesRule>(stylesheet->css_rules()->item(index));
@@ -579,10 +583,10 @@ void ViewTransition::setup_transition_pseudo_elements()
             //    NOTE: The above code example contains variables to be replaced.
             index = MUST(stylesheet->insert_rule(Utf16String::formatted(R"(
                 :root::view-transition-group({0}) {{
-                    animation-name: -ua-view-transition-group-anim-{0};
+                    animation-name: {1};
                 }}
             )",
-                                                     transition_name),
+                                                     serialized_transition_name, serialized_keyframes_name),
                 stylesheet->native_rules().size()));
             captured_element->group_animation_name_rule = as<CSS::CSSStyleRule>(stylesheet->css_rules()->item(index));
 
@@ -597,7 +601,7 @@ void ViewTransition::setup_transition_pseudo_elements()
                     isolation: isolate;
                 }}
             )",
-                                                     transition_name),
+                                                     serialized_transition_name),
                 stylesheet->native_rules().size()));
             captured_element->image_pair_isolation_rule = as<CSS::CSSStyleRule>(stylesheet->css_rules()->item(index));
 
@@ -625,7 +629,7 @@ void ViewTransition::setup_transition_pseudo_elements()
                     }}
                 }}
             )",
-                                                     transition_name),
+                                                     serialized_transition_name),
                 stylesheet->native_rules().size()));
             captured_element->image_animation_name_rule = as<CSS::CSSStyleRule>(stylesheet->css_rules()->item(index));
         }
@@ -841,6 +845,8 @@ ErrorOr<void> ViewTransition::update_pseudo_element_styles()
 
     // 1. For each transitionName → capturedElement of transition’s named elements:
     for (auto [transition_name, captured_element] : m_named_elements) {
+        // NB: The name is an arbitrary identifier, which must be escaped where it goes into CSS text.
+        auto serialized_transition_name = CSS::serialize_an_identifier_to_utf16(transition_name);
         // 1. Let width, height, transform, writingMode, direction, textOrientation, mixBlendMode, backdropFilter and
         //    colorScheme be null.
         Optional<CSSPixels> width = {};
@@ -975,7 +981,7 @@ ErrorOr<void> ViewTransition::update_pseudo_element_styles()
                     color-scheme: {};
                 }}
             )",
-                                                              transition_name, width, height, "transform", "writing_mode", "direction", "text_orientation", "mix_blend_mode", "backdrop_filter", "color_scheme"),
+                                                              serialized_transition_name, width, height, "transform", "writing_mode", "direction", "text_orientation", "mix_blend_mode", "backdrop_filter", "color_scheme"),
                 stylesheet->native_rules().size()));
             // FIXME: all the strings above should be the identically named variables, serialized somehow.
             captured_element->group_styles_rule = as<CSS::CSSStyleRule>(stylesheet->css_rules()->item(index));
@@ -994,7 +1000,7 @@ ErrorOr<void> ViewTransition::update_pseudo_element_styles()
         // }
         // NOTE: The above code example contains variables to be replaced.
         else {
-            captured_element->group_styles_rule->set_selector_text(Utf16String::formatted(":root::view-transition-group({0})", transition_name));
+            captured_element->group_styles_rule->set_selector_text(Utf16String::formatted(":root::view-transition-group({0})", serialized_transition_name));
         }
 
         // 5. If capturedElement’s new element is not null, then:
