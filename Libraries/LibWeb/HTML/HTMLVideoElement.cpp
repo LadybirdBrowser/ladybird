@@ -11,7 +11,6 @@
 #include <LibGC/Heap.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/DecodedImageFrame.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
@@ -60,7 +59,7 @@ static_assert(offsetof(VideoFrameCallbackMetadata, media_time) == 24 && sizeof(V
 extern "C" {
 // Defined by Bindings/Rust/src/html/html_video_element.rs. Invokes each callback being run, in order, unless it is
 // canceled, with the timestamp and the metadata.
-void web_html_run_video_frame_request_callbacks(HTMLVideoElement&, JSObject* global_object, double now, VideoFrameCallbackMetadata const&);
+void web_html_run_video_frame_request_callbacks(HTMLVideoElement&, EnvironmentSettingsObject&, double now, VideoFrameCallbackMetadata const&);
 // Called by Bindings/Rust/src/html/html_video_element.rs.
 bool web_html_video_element_running_video_frame_request_callback(HTMLVideoElement&, size_t index, WebIDL::CallbackType** callback);
 }
@@ -637,7 +636,6 @@ void HTMLVideoElement::run_the_video_frame_request_callbacks(HighResolutionTime:
     // 5. Set the last presented frame identifier to presentedFrames.
     m_last_presented_frame_identifier = presented_frames;
 
-    auto& global = relevant_global_object(*this);
     auto presentation_time = HighResolutionTime::relative_high_resolution_time(presented_frame->presentation_time.to_seconds_f64() * 1000.0, relevant_settings_object(*this));
     VideoFrameCallbackMetadata metadata {
         .presentation_time = max(0.0, presentation_time),
@@ -662,7 +660,7 @@ void HTMLVideoElement::run_the_video_frame_request_callbacks(HighResolutionTime:
     //    2. Invoke entry with « now, metadata » and "report".
     // NB: The Rust bindings convert the metadata to a dictionary object of the relevant realm of the video, and
     //     report what a callback throws to its console.
-    web_html_run_video_frame_request_callbacks(*this, JS::HostABI::object_to_abi(&global), now, metadata);
+    web_html_run_video_frame_request_callbacks(*this, relevant_settings_object(*this), now, metadata);
 }
 
 bool HTMLVideoElement::running_video_frame_request_callback(size_t index, GC::Ptr<WebIDL::CallbackType>& callback) const
