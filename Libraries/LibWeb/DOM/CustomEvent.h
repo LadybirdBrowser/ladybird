@@ -10,15 +10,15 @@
 
 #include <AK/Utf16FlyString.h>
 #include <LibGC/Ptr.h>
-#include <LibJS/Forward.h>
 #include <LibJS/Runtime/Value.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
 
 namespace Web::DOM {
 
-WEB_API GC::Ref<Event> create_custom_event(JS::Realm&, Utf16FlyString const& type, JS::Value detail);
+WEB_API GC::Ref<Event> create_custom_event(HighResolutionTime::DOMHighResTimeStamp, Utf16FlyString const& type, JS::Value detail);
 
-GC::Ref<Event> create_custom_event(JS::Realm&);
+GC::Ref<Event> create_custom_event(HighResolutionTime::DOMHighResTimeStamp);
 
 }
