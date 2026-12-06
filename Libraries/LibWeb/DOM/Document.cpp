@@ -8047,11 +8047,56 @@ CSS::ImageStyleValueResource& Document::create_css_image_resource(CSS::ImageStyl
     return resource_ref;
 }
 
-void Document::remove_css_image_resource_if_unused(CSS::ImageStyleValueResourceKey const& key)
+void Document::note_css_image_resource_unused(CSS::ImageStyleValueResourceKey const& key)
 {
+    // OPTIMIZATION: A resource whose last user leaves stays until the rendering is next updated, see
+    //               remove_unused_css_image_resources(). Elements replaced by others that take the same image, as a
+    //               subtree rebuilt from markup is, let the new users take the resource the old ones left rather than
+    //               fetch the image anew. The resource stops animating its image as its last user leaves, and the
+    //               resources left unused are bounded, so one left behind holds only memory, and not for long.
+    static constexpr size_t unused_css_image_resource_limit = 32;
+
     auto* resource = css_image_resource(key);
     if (!resource || !resource->can_be_removed())
         return;
+    m_unused_css_image_resource_keys.append(key);
+    if (m_unused_css_image_resource_keys.size() > unused_css_image_resource_limit)
+        remove_unused_css_image_resources();
+}
+
+CSS::ImageStyleValueResource* Document::css_image_resource_for_new_user(CSS::ImageStyleValueResourceKey const& key)
+{
+    // NB: A resource that waits for a new user, see note_css_image_resource_unused(), is not taken once its fetch was
+    //     stopped, as that fetch never loads the image. The new user fetches the image anew, as it did when the
+    //     resource went with its last user.
+    auto* resource = css_image_resource(key);
+    if (resource && resource->can_be_removed() && resource->fetch_was_stopped()) {
+        remove_css_image_resource(key);
+        return nullptr;
+    }
+    return resource;
+}
+
+void Document::remove_unused_css_image_resources()
+{
+    // NB: A key can be noted more than once, and a resource noted can have taken a new user since.
+    bool removed_any = false;
+    for (auto const& key : exchange(m_unused_css_image_resource_keys, {})) {
+        auto* resource = css_image_resource(key);
+        if (!resource || !resource->can_be_removed())
+            continue;
+        remove_css_image_resource(key);
+        removed_any = true;
+    }
+
+    // NB: A request whose fetch completed while a removed resource still waited was kept from pruning by that
+    //     resource, so prune once more now that it went.
+    if (removed_any)
+        prune_image_resource_caches();
+}
+
+void Document::remove_css_image_resource(CSS::ImageStyleValueResourceKey const& key)
+{
     if (key.has_request_url_modifiers())
         m_css_image_resources_with_request_url_modifiers.remove(key);
     else

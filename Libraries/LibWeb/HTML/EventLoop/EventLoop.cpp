@@ -1484,6 +1484,11 @@ void EventLoop::update_the_rendering_after_style_and_layout(Vector<GC::Root<DOM:
         DOM::RustFFI::rust_dom_process_top_layer_removals(document.ptr());
     }
 
+    // AD-HOC: The CSS image resources whose last user left before this update, and that the update gave no new user,
+    //         go now. See Document::note_css_image_resource_unused().
+    for (auto& document : docs)
+        document->remove_unused_css_image_resources();
+
     // NB: Where the update's layout flew, this runs once the docs no longer read as that layout left them: a FontFaceSet
     //     that stops being pending on the environment resolves its ready promise, whose reactions run script that may
     //     write to the docs and read their layout.

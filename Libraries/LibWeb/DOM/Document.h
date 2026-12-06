@@ -1434,8 +1434,10 @@ public:
     void set_svg_resource_document_owner(GC::Ref<Document> owner) { m_svg_resource_document_owner = owner; }
     CSS::ImageStyleValueResource* css_image_resource(URL::URL const&);
     CSS::ImageStyleValueResource& create_css_image_resource(CSS::ImageStyleValueResourceKey, GC::Ref<HTML::SharedResourceRequest>);
-    void remove_css_image_resource_if_unused(CSS::ImageStyleValueResourceKey const&);
+    void note_css_image_resource_unused(CSS::ImageStyleValueResourceKey const&);
+    void remove_unused_css_image_resources();
     CSS::ImageStyleValueResource* css_image_resource(CSS::ImageStyleValueResourceKey const&);
+    CSS::ImageStyleValueResource* css_image_resource_for_new_user(CSS::ImageStyleValueResourceKey const&);
     void prune_image_resource_caches();
 
     void restore_the_history_object_state(NonnullRefPtr<HTML::SessionHistoryEntry> entry);
@@ -1907,6 +1909,8 @@ private:
     void set_the_frozen_base_url(HTML::HTMLBaseElement const&, URL::URL const& old_base_url);
 
     void cancel_active_refresh();
+
+    void remove_css_image_resource(CSS::ImageStyleValueResourceKey const&);
 
     Vector<GC::Root<Range>> find_matching_text(Utf16View, CaseSensitivity, Optional<BoundaryPoint> const& search_start, bool first_match_only);
 
@@ -2459,6 +2463,8 @@ private:
     // NB: The resources of url() values with request modifiers. m_css_image_resources holds those without any, which
     //     most url() values are.
     HashMap<CSS::ImageStyleValueResourceKey, OwnPtr<CSS::ImageStyleValueResource>> m_css_image_resources_with_request_url_modifiers;
+    // The keys of the resources above whose last user left since the rendering was last updated.
+    Vector<CSS::ImageStyleValueResourceKey> m_unused_css_image_resource_keys;
 
     Vector<GC::Ref<SVG::SMILTimeContainer>> m_smil_time_containers_to_begin;
     Vector<GC::Ref<SVG::SVGAnimateMotionElement>> m_animate_motion_elements_to_update;

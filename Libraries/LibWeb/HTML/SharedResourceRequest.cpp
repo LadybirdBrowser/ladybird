@@ -449,4 +449,9 @@ bool SharedResourceRequest::is_fetching() const
     return m_state == State::Fetching;
 }
 
+bool SharedResourceRequest::is_stopped() const
+{
+    return m_state == State::Stopped;
+}
+
 }
