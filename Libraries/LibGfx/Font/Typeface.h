@@ -106,11 +106,22 @@ struct FontSynthesisRequest {
     bool allows_small_caps { true };
 };
 
+// https://drafts.csswg.org/css-fonts-4/#font-metrics-override-desc
+// The ascent, descent and line gap that an @font-face rule gives its face, as fractions of the font's size.
+struct FontMetricsOverrides {
+    Optional<float> ascent;
+    Optional<float> descent;
+    Optional<float> line_gap;
+
+    bool operator==(FontMetricsOverrides const&) const = default;
+};
+
 struct FontCacheKey {
     float point_size;
     Vector<FontVariationAxis> axes;
     Gfx::ShapeFeatures shape_features;
     FontSynthesis synthesis;
+    FontMetricsOverrides metrics_overrides;
 
     // Sizes and values compare by their bits, as the hash reads them, so that a key with NaN finds itself.
     bool operator==(FontCacheKey const& other) const
@@ -118,7 +129,7 @@ struct FontCacheKey {
         if (bit_cast<u32>(point_size) != bit_cast<u32>(other.point_size) || axes.size() != other.axes.size() || shape_features != other.shape_features
             || synthesis.bold != other.synthesis.bold || bit_cast<u32>(synthesis.oblique_angle) != bit_cast<u32>(other.synthesis.oblique_angle)
             || synthesis.small_caps != other.synthesis.small_caps || synthesis.case_language != other.synthesis.case_language
-            || synthesis.allows_small_caps != other.synthesis.allows_small_caps)
+            || synthesis.allows_small_caps != other.synthesis.allows_small_caps || metrics_overrides != other.metrics_overrides)
             return false;
         for (size_t index = 0; index < axes.size(); ++index) {
             if (axes[index].tag != other.axes[index].tag || bit_cast<u32>(axes[index].value) != bit_cast<u32>(other.axes[index].value))
@@ -134,6 +145,8 @@ struct FontCacheKey {
             h = pair_int_hash(h, pair_int_hash(axis.tag.to_u32(), bit_cast<u32>(axis.value)));
         h = pair_int_hash(h, Traits<Gfx::ShapeFeatures>::hash(shape_features));
         h = pair_int_hash(h, pair_int_hash(synthesis.bold | (to_underlying(synthesis.small_caps) << 1) | (synthesis.allows_small_caps << 3) | (to_underlying(synthesis.case_language) << 4), bit_cast<u32>(synthesis.oblique_angle)));
+        for (auto override : { metrics_overrides.ascent, metrics_overrides.descent, metrics_overrides.line_gap })
+            h = pair_int_hash(h, override.has_value() ? (*override == 0 ? 0u : bit_cast<u32>(*override)) : 0xffffffffu);
         return h;
     }
 };
@@ -179,9 +192,9 @@ public:
     RefPtr<FontDataBacking> font_data_backing() const { return m_font_data; }
     u32 collection_index() const { return m_ttc_index; }
 
-    [[nodiscard]] NonnullRefPtr<Font> font(float point_size, FontVariationSettings const& variations = {}, Gfx::ShapeFeatures const& shape_features = {}, FontSynthesis synthesis = {}) const;
+    [[nodiscard]] NonnullRefPtr<Font> font(float point_size, FontVariationSettings const& variations = {}, Gfx::ShapeFeatures const& shape_features = {}, FontSynthesis synthesis = {}, FontMetricsOverrides const& metrics_overrides = {}) const;
     // A font that measures and shapes text like font() but draws nothing. Each call makes a new font.
-    [[nodiscard]] NonnullRefPtr<Font> invisible_font(float point_size, FontVariationSettings const& variations = {}, Gfx::ShapeFeatures const& shape_features = {}, FontSynthesis synthesis = {}) const;
+    [[nodiscard]] NonnullRefPtr<Font> invisible_font(float point_size, FontVariationSettings const& variations = {}, Gfx::ShapeFeatures const& shape_features = {}, FontSynthesis synthesis = {}, FontMetricsOverrides const& metrics_overrides = {}) const;
 
     void set_system_font_identifier(SystemFontIdentifier identifier) { m_system_font_identifier = identifier; }
     Optional<SystemFontIdentifier> system_font_identifier() const { return m_system_font_identifier; }

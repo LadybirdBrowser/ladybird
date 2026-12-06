@@ -60,6 +60,7 @@ public:
         Gfx::PendingFontState rendering_state { Gfx::PendingFontState::Visible };
         Vector<Gfx::UnicodeRange> unicode_ranges;
         double size_adjust { 1 };
+        Gfx::FontMetricsOverrides metrics_overrides;
         bool has_urls { false };
         // Its font-display period failed or its load errored, so it contributes nothing.
         bool is_unusable { false };
