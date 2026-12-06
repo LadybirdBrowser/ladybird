@@ -22,8 +22,6 @@ pub(crate) mod instance;
 pub(crate) mod memory;
 pub(crate) mod module;
 pub(crate) mod module_record;
-// idl_files.cmake leaves Suspending.idl out for Windows, see WebAssembly::initialize().
-#[cfg(not(windows))]
 pub(crate) mod suspending;
 pub(crate) mod table;
 pub(crate) mod tag;

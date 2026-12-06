@@ -408,16 +408,9 @@ fn carry_on_with_rejection(vm: &Vm, awaiting: &AwaitingCall) -> ThrowCompletionO
     Ok(Value::UNDEFINED)
 }
 
-#[cfg(not(windows))]
 pub(crate) fn wrapped_function_of_suspending(value: Value) -> Option<Gc<FunctionObject>> {
     let suspending = crate::web_assembly::suspending::Suspending::from_value(value)?;
     Some(suspending.wrapped_function())
-}
-
-/// No value is a Suspending object where there is no such interface, see WebAssembly::initialize().
-#[cfg(windows)]
-pub(crate) fn wrapped_function_of_suspending(_value: Value) -> Option<Gc<FunctionObject>> {
-    None
 }
 
 /// https://webassembly.github.io/js-promise-integration/js-api/#create-a-suspending-function
