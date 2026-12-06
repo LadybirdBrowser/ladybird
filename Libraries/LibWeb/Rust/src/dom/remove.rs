@@ -14,6 +14,7 @@ use super::id_map;
 use super::links;
 use super::links::SubtreeRoots;
 use super::mutation_observers::add_transient_registered_observers;
+use super::mutation_observers::may_add_transient_registered_observers;
 use super::mutation_observers::queue_a_tree_mutation_record;
 use super::node::NodeCell;
 use super::node_ref::NodeRef;
@@ -27,6 +28,7 @@ use super::traversal::run_node_iterator_pre_remove_steps;
 use super::tree::for_each_shadow_including_descendant;
 use super::tree::for_each_shadow_including_inclusive_descendant;
 use super::tree_version::bump_dom_tree_version;
+use super::tree_version::dom_tree_version;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -127,6 +129,16 @@ pub(crate) fn remove_all_children(main_thread: &mut MainThread<'_>, parent: Node
     //     (parent, 0).
     live_range_pre_remove_steps_for_all_children(main_thread, parent);
 
+    // OPTIMIZATION: Whether step 15 may add a transient registered observer depends on the registered observers of
+    //               parent's inclusive ancestors alone, the same for every child, and step 15 adds observers only to
+    //               the removed child, which is no inclusive ancestor of parent. So it is worked out once for all of
+    //               them. Script can run as a child leaves, as that of an iframe's document can, and register an
+    //               observer or move parent, so a no is worked out again where an observer was appended or parent's
+    //               tree changed since the last child left.
+    let mut step_15_may_add_observers = may_add_transient_registered_observers(parent);
+    let mut observer_appends = parent.document_core().registered_observer_appends();
+    let mut parent_tree_version = dom_tree_version(parent);
+
     while let Some(node) = parent.first_child() {
         // 1. Let parent be node’s parent.
         // 2. Assert: parent is non-null.
@@ -172,7 +184,15 @@ pub(crate) fn remove_all_children(main_thread: &mut MainThread<'_>, parent: Node
         );
 
         // 15. Add transient registered observers given node and parent.
-        add_transient_registered_observers(main_thread, node, parent);
+        if !step_15_may_add_observers
+            && (parent.document_core().registered_observer_appends() != observer_appends
+                || dom_tree_version(parent) != parent_tree_version)
+        {
+            step_15_may_add_observers = may_add_transient_registered_observers(parent);
+        }
+        if step_15_may_add_observers {
+            add_transient_registered_observers(main_thread, node, parent);
+        }
 
         // 16. If suppressObservers is false, then queue a tree mutation record for parent with « », « node »,
         //     oldPreviousSibling, and oldNextSibling.
@@ -186,6 +206,10 @@ pub(crate) fn remove_all_children(main_thread: &mut MainThread<'_>, parent: Node
 
         // NB: The removed node heads a tree of its own again, see remove().
         bump_dom_tree_version(main_thread, node);
+
+        // NB: Where parent's tree is one whose root is an element, it shares its versions with that of node.
+        observer_appends = parent.document_core().registered_observer_appends();
+        parent_tree_version = dom_tree_version(parent);
     }
 
     // 17. Run the children changed steps for parent.

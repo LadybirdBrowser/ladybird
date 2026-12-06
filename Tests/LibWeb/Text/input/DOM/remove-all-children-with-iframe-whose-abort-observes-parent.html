@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<div id="container"><span id="last"></span></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(done => {
+        const container = document.getElementById("container");
+        const iframe = document.createElement("iframe");
+        const last = document.getElementById("last");
+        iframe.addEventListener("load", () => {
+            const navigation = iframe.contentWindow.navigation;
+            let signal = null;
+            navigation.addEventListener("navigate", event => {
+                signal = event.signal;
+                event.intercept({ handler: () => new Promise(() => {}) });
+            });
+            navigation.navigate("#pending");
+
+            const observer = new MutationObserver(() => {});
+            AbortSignal.any([signal]).addEventListener("abort", () => {
+                observer.observe(container, { subtree: true, attributes: true });
+                println("abort listener ran");
+            });
+
+            container.replaceChildren();
+            last.setAttribute("title", "changed");
+            const records = observer.takeRecords();
+            println(`records: ${records.length}`);
+            for (const record of records) println(`${record.type} ${record.target.id} ${record.attributeName}`);
+            done();
+        });
+        iframe.src = "../../data/blank.html";
+        container.prepend(iframe);
+    });
+</script>
