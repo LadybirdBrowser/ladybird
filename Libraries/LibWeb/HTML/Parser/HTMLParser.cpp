@@ -1648,13 +1648,14 @@ public:
         auto registry = look_up_a_custom_element_registry(context);
         GC::RootVector<GC::Ref<DOM::Node>, 32> parents;
         // OPTIMIZATION: Each parent is an element made here, which takes any child and is not connected, and each node is
-        //               new and has no parent, so the node is linked without checking those. Inserting the top-level
-        //               nodes runs the insertion steps for every node.
+        //               new and has no parent or children yet, so the node is linked without checking those, and
+        //               without the steps of linking it that can do nothing for a tree no one has seen. Inserting the
+        //               top-level nodes runs the insertion steps for every node.
         auto append = [&](GC::Ref<DOM::Node> node) {
             if (parents.is_empty())
                 top_level_nodes.append(node);
             else
-                DOM::RustFFI::rust_dom_insert_child(parents.last().ptr(), node.ptr(), nullptr);
+                DOM::RustFFI::rust_dom_append_new_child_for_parser(parents.last().ptr(), node.ptr());
         };
 
         auto& whitespace_strings = newline_then_spaces_strings();
