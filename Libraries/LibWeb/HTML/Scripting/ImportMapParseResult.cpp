@@ -26,7 +26,7 @@ GC::Cell* web_html_parse_import_map_string(EnvironmentSettingsObject*, FlatPtr i
 
 // Reports the exception given by the error to rethrow of an import map parse result in the realm.
 // Defined in Libraries/LibWeb/Bindings/Rust/src/html/import_map.rs.
-void web_html_report_import_map_error_to_rethrow(GC::Cell& error_to_rethrow, JS::Realm&);
+void web_html_report_import_map_error_to_rethrow(GC::Cell& error_to_rethrow, EnvironmentSettingsObject&);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#create-an-import-map-parse-result
@@ -69,7 +69,7 @@ void ImportMapParseResult::register_import_map(Window& global)
 {
     // 1. If result's error to rethrow is not null, then report the exception given by result's error to rethrow and return.
     if (m_error_to_rethrow) {
-        web_html_report_import_map_error_to_rethrow(*m_error_to_rethrow, global.principal_realm());
+        web_html_report_import_map_error_to_rethrow(*m_error_to_rethrow, global.relevant_settings_object());
         return;
     }
 

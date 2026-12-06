@@ -4443,7 +4443,7 @@ void LocalNavigable::inform_the_navigation_api_about_aborting_navigation()
     if (!active_window())
         return;
 
-    HTML::TemporaryExecutionContext execution_context { active_window()->principal_realm() };
+    HTML::TemporaryExecutionContext execution_context { active_window()->relevant_settings_object() };
 
     // 2. Let navigation be navigable's active window's navigation API.
     auto navigation = active_window()->navigation();

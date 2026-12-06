@@ -19,8 +19,8 @@ namespace Web::HTML {
 WebIDL::ExceptionOr<bool> NavigatorBeaconPartial::send_beacon(Utf16View url, Fetch::BodyInitABI const* data)
 {
     auto& navigator = as<Navigator>(*this);
-    auto& realm = navigator.window().principal_realm();
     auto& relevant_settings_object = HTML::relevant_settings_object(navigator.window());
+    auto& realm = relevant_settings_object.realm();
 
     // 1. Set base to this's relevant settings object's API base URL.
     // NB: This is handled by the encoding_parse_url() call below.

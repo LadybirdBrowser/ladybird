@@ -463,18 +463,20 @@ pub unsafe extern "C" fn web_html_parse_import_map_string(
 }
 
 /// Step 1 of https://html.spec.whatwg.org/multipage/webappapis.html#register-an-import-map, given the error to rethrow
-/// of the import map parse result, which is not null, and the principal realm of global: reports the exception given by
-/// the error to rethrow.
+/// of the import map parse result, which is not null, and the relevant settings object of global: reports the exception
+/// given by the error to rethrow in the realm of the settings object.
 ///
 /// # Safety
 ///
-/// The error to rethrow and the realm must be live.
+/// The error to rethrow and the settings object must be live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_html_report_import_map_error_to_rethrow(
     error_to_rethrow: NonNull<c_void>,
-    realm: Gc<Realm>,
+    settings_object: *mut c_void,
 ) {
     let vm = Vm::of_this_thread();
+    // SAFETY: The caller passes the live settings object.
+    let realm = unsafe { CppEnvironmentSettingsObject::from_raw(settings_object) }.realm();
     // SAFETY: The caller passes a live error to rethrow, which is an ImportMapErrorToRethrow cell.
     let error_to_rethrow =
         unsafe { Gc::from_non_null(error_to_rethrow.cast::<EmbedderCell<ImportMapErrorToRethrow>>()) };
