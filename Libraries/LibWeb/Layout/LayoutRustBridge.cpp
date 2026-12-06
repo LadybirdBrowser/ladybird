@@ -189,6 +189,13 @@ static Array<CSS::StyleAtomID, 4> svg_style_reference_atoms(DOM::Element& elemen
         atoms[1] = svg_style_reference_fragment_atom(element, css_box_clip_path_url(element));
         return atoms;
     }
+    // NB: A <clipPath> is clipped by the clipping path its own clip-path references.
+    //     https://drafts.fxtf.org/css-masking/#ClipPathElement
+    if (is<SVG::SVGClipPathElement>(element)) {
+        Array<CSS::StyleAtomID, 4> atoms {};
+        atoms[1] = svg_style_reference_fragment_atom(element, clip_path_url(element.style_record_groups()));
+        return atoms;
+    }
     if (!is<SVG::SVGGraphicsElement>(element))
         return {};
     auto urls = svg_style_reference_urls(element.style_record_groups());
@@ -202,7 +209,7 @@ static Array<CSS::StyleAtomID, 4> svg_style_reference_atoms(DOM::Element& elemen
 
 bool element_publishes_svg_style_references(DOM::Element const& element)
 {
-    return is<SVG::SVGGraphicsElement>(element) || !is<SVG::SVGElement>(element);
+    return is<SVG::SVGGraphicsElement>(element) || is<SVG::SVGClipPathElement>(element) || !is<SVG::SVGElement>(element);
 }
 
 bool clip_path_is_url(CSS::InstalledStyle const& style)

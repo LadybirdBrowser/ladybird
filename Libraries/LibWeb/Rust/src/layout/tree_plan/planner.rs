@@ -2690,6 +2690,20 @@ impl<'a> Planner<'a> {
             let in_unit_list = std::mem::take(&mut self.in_unit_list);
             self.plan_svg_resources(element, node, *svg_attributes);
             self.in_unit_list = in_unit_list;
+        } else if self.engine.element_adjustment_facts(element) & element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT != 0
+            && let Some(clip_path) = self
+                .arena
+                .element_by_svg_reference(element, svg_attributes.clip_path_reference_atom)
+                .filter(|&resolved| {
+                    self.engine.element_adjustment_facts(resolved) & element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT
+                        != 0
+                })
+        {
+            // NB: A <clipPath> is clipped by the clipping path its own clip-path references.
+            //     https://drafts.fxtf.org/css-masking/#ClipPathElement
+            let in_unit_list = std::mem::take(&mut self.in_unit_list);
+            self.plan_svg_mask_or_clip_path(element, node, clip_path);
+            self.in_unit_list = in_unit_list;
         }
         if can_have_children && !children_are_discarded && !self.has_svg_root && !plans_window {
             // Add ::marker and ::after once normal children are complete.

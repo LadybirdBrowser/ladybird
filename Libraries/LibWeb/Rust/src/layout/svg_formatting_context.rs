@@ -4181,6 +4181,13 @@ impl<'pass> SvgFormattingContext<'pass> {
             CssPixels::default(),
             resource_rect,
         );
+        // NB: A <clipPath> is clipped by the clipping path its own clip-path references, which applies to the same
+        //     element, so it resolves against that element's bounding box too.
+        if kind == NodeKind::SVGClipBox
+            && let Some(clip) = self.first_child_of_kind(resource, NodeKind::SVGClipBox)
+        {
+            self.layout_mask_or_clip(run, clip, target_bounding_box);
+        }
     }
 
     fn layout_container_element(

@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<svg width="200" height="200">
+    <clipPath id="small"><rect x="50" y="50" width="100" height="100"/></clipPath>
+    <clipPath id="large"><rect width="150" height="150"/></clipPath>
+    <clipPath id="clip"><circle cx="100" cy="100" r="100"/></clipPath>
+    <rect width="200" height="200" fill="green" clip-path="url(#clip)"/>
+</svg>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const clip = document.getElementById("clip");
+        const check = name => {
+            document.body.offsetWidth;
+            const nested = internals.dumpLayoutTree(document.querySelector("svg")).match(/SVGClipBox <clipPath#(small|large)>/)?.[1] ?? "none";
+            const rebuild = internals.compareLayoutTreeWithFullRebuild().matches ? "matches" : "differs from";
+            println(`${name}: nested clip ${nested}, tree ${rebuild} a full rebuild`);
+        };
+        check("no clip-path");
+        clip.setAttribute("clip-path", "url(#small)");
+        check("clip-path set");
+        clip.style.clipPath = "url(#large)";
+        check("clip-path changed");
+        clip.style.clipPath = "";
+        clip.removeAttribute("clip-path");
+        check("clip-path removed");
+    });
+</script>

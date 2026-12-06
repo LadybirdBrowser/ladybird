@@ -1,0 +1,4 @@
+no clip-path: nested clip none, tree matches a full rebuild
+clip-path set: nested clip small, tree matches a full rebuild
+clip-path changed: nested clip large, tree matches a full rebuild
+clip-path removed: nested clip none, tree matches a full rebuild

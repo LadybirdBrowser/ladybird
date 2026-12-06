@@ -72,6 +72,7 @@ pub(crate) const fn supports_svg_masking(kind: NodeKind) -> bool {
             | NodeKind::SVGTextPathBox
             | NodeKind::SVGImageBox
             | NodeKind::SVGMaskBox
+            | NodeKind::SVGClipBox
             | NodeKind::SVGForeignObjectBox
     )
 }
