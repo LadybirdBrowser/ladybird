@@ -1817,6 +1817,8 @@ pub(crate) fn register_table_abspos_descendants(run: &FormattingContextRun, pare
                         inline_alignment: AxisEdge::Start,
                         block_alignment: AxisEdge::Start,
                         alignment_derives_from_own_computed_values: false,
+                        inline_safe_fallback: None,
+                        block_safe_fallback: None,
                     },
                     None,
                 );

@@ -622,6 +622,8 @@ impl LayoutNodeArena {
                 inline_alignment: AxisEdge::Start,
                 block_alignment: AxisEdge::Start,
                 alignment_derives_from_own_computed_values: false,
+                inline_safe_fallback: None,
+                block_safe_fallback: None,
             },
             containing_block_info: AbsposContainingBlockInfo {
                 rect: LogicalRect {

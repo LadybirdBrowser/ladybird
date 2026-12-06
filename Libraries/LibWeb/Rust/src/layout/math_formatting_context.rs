@@ -2718,6 +2718,8 @@ impl<'pass> MathFormattingContext<'pass> {
                 inline_alignment: AxisEdge::Start,
                 block_alignment: AxisEdge::Start,
                 alignment_derives_from_own_computed_values: false,
+                inline_safe_fallback: None,
+                block_safe_fallback: None,
             };
             formatting_context::register_contained_abspos_child(
                 &self.run.pass,

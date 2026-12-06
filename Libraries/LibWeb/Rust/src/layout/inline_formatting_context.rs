@@ -4458,6 +4458,8 @@ impl<'context> InlineFormattingContext<'context> {
                 inline_alignment: AxisEdge::Start,
                 block_alignment: AxisEdge::Start,
                 alignment_derives_from_own_computed_values: false,
+                inline_safe_fallback: None,
+                block_safe_fallback: None,
             };
             'lines: for line in &self.line_data().line_boxes {
                 for marker in &line.static_position_markers {
