@@ -567,16 +567,10 @@ pub fn put_by_property_key(
             }
         }
         PutKind::Normal => {
-            // NB: The this value of a super property reference need not be an object, e.g. for `super.x = v` in a method
-            //     called with a null this. [[Set]] handles a non-object receiver by failing to create or change a data
-            //     property (https://tc39.es/ecma262/#sec-ordinarysetwithowndescriptor, step 2.b), but the caches below
-            //     assume an object one, so don't use them for such a receiver.
-            let (caches, from_shape) = if this_value.is_object() {
-                (caches, this_value.as_object().shape())
-            } else {
-                (None, object.shape())
-            };
-            let from_shape = ShapeKey::of(from_shape);
+            // NB: The caches below only hold puts whose receiver is the object the lookup starts from, which the this
+            //     value of a super property reference need not be.
+            let caches = caches.filter(|_| this_value.is_object() && this_value.as_object() == object);
+            let from_shape = ShapeKey::of(object.shape());
             if let Some(caches) = caches {
                 // NB: The entries are read where they are, and the put they lead to is done after the last look at
                 //     them, since a setter may change the cache.
