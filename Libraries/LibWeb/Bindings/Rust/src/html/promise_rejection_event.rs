@@ -16,6 +16,7 @@ use libjs_rust::api::{Gc, Object, Realm, Trace, Value, Vm};
 
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::world_value::value_for_world_of_call;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
 
@@ -81,7 +82,7 @@ impl PromiseRejectionEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#dom-promiserejectionevent-reason
-    pub(crate) fn reason(&self, _: &mut CallContext) -> WebIdlResult<Value> {
-        Ok(self.reason)
+    pub(crate) fn reason(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+        Ok(value_for_world_of_call(cx, self.reason))
     }
 }

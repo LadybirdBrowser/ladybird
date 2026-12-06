@@ -14,7 +14,7 @@ use core::ptr::NonNull;
 
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, ForeignCellSlot, FunctionObject, Gc, GcRefCell, GcWeak, Object,
-    Promise, Realm, Trace, Vm,
+    Promise, Realm, Trace, Vm, WeakMap,
 };
 
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
@@ -93,6 +93,9 @@ pub(crate) struct RealmData {
     /// document, which only the realm of a window of a decoded SVG image has.
     #[gc(untraced)]
     pub(crate) has_no_decoded_svg_documents: Cell<bool>,
+    /// The clones in the realm of the values that objects store once for every wrapper world, keyed by the value, if
+    /// the realm is of a world that read such a value of another world, see crate::bindings::world_value.
+    pub(crate) world_value_clones: Cell<Option<Gc<WeakMap>>>,
     /// The paths that the move() and remove() calls of FileSystemHandle objects that have yet to run hold.
     #[gc(untraced)]
     pub(crate) file_system_held_paths: HeldPaths,

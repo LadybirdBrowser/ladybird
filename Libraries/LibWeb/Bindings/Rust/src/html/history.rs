@@ -21,6 +21,7 @@ use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{
     InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context,
 };
+use crate::bindings::world_value::value_for_world_of_call;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::document::CppDocument;
 use crate::html::navigate_event::dom_exception;
@@ -103,7 +104,7 @@ impl History {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-history-state
-    pub(crate) fn state(&self, _: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn state(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
         // 1. If this's relevant global object's associated Document is not fully active, then throw a "SecurityError" DOMException.
         if !self.document.is_fully_active() {
             return Err(dom_exception(
@@ -113,7 +114,8 @@ impl History {
         }
 
         // 2. Return this's state.
-        Ok(self.state.get())
+        // NB: Script of another world than the main one sees the state in its own realm.
+        Ok(value_for_world_of_call(cx, self.state.get()))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#delta-traverse

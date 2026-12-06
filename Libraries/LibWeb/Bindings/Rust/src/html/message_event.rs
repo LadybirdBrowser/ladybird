@@ -21,6 +21,7 @@ use crate::bindings::conversions::{CppInterface, UsvString, frozen_array_to_js, 
 use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{Ref, Wrappable, allocate, wrap};
 use crate::bindings::setlike::WorldEntries;
+use crate::bindings::world_value::value_for_world_of_call;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
 use crate::html::message_port::MessagePort;
@@ -199,8 +200,8 @@ impl MessageEvent {
         self.state.borrow().data
     }
 
-    pub(crate) fn data(&self, _: &mut CallContext) -> WebIdlResult<Value> {
-        Ok(self.data_value())
+    pub(crate) fn data(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+        Ok(value_for_world_of_call(cx, self.data_value()))
     }
 
     // https://html.spec.whatwg.org/multipage/comms.html#dom-messageevent-origin

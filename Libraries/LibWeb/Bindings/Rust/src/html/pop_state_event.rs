@@ -16,6 +16,7 @@ use libjs_rust::api::{Trace, Value, Vm};
 use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
+use crate::bindings::world_value::value_for_world_of_call;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
 use crate::html::history::history_state;
@@ -82,8 +83,8 @@ impl PopStateEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-popstateevent-state
-    pub(crate) fn state(&self, _: &mut CallContext) -> WebIdlResult<Value> {
-        Ok(self.state)
+    pub(crate) fn state(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+        Ok(value_for_world_of_call(cx, self.state))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-popstateevent-hasuavisualtransition

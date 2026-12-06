@@ -1,5 +1,5 @@
 MessageEvent.data of MessagePort.postMessage(): true, true
-MessageEvent.data of postMessage(): false, false
+MessageEvent.data of postMessage(): true, true
 MessageEvent.source of postMessage(): true
 MouseEvent.view of click(): true
 structuredClone(): true, true, true
