@@ -397,9 +397,7 @@ private:
     template<typename ErrorType>
     void reject_pending_play_promises(ReadonlySpan<GC::Ref<WebIDL::Promise>> promises, Utf16String message)
     {
-        auto& realm = document().relevant_settings_object().realm();
-
-        auto error = ErrorType::create(realm, move(message));
+        auto error = ErrorType::create(move(message));
         reject_pending_play_promises(promises, error);
     }
 

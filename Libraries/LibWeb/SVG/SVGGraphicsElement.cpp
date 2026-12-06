@@ -235,9 +235,7 @@ WebIDL::ExceptionOr<GC::Ref<Geometry::DOMRect>> SVGGraphicsElement::get_b_box(Bi
             // (e.g. elements inside <marker>, <pattern>, etc.).
             if (is<SVGSVGElement>(*this))
                 return Geometry::DOMRect::create();
-            return WebIDL::InvalidStateError::create(
-                HTML::relevant_realm(*this),
-                "Element is not rendered and geometry is not computable"_utf16);
+            return WebIDL::InvalidStateError::create("Element is not rendered and geometry is not computable"_utf16);
         }
     } else if (!is<SVGSVGElement>(*this)) {
         return Geometry::DOMRect::create();

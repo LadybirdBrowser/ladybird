@@ -694,7 +694,7 @@ static void reject_job_promise(GC::Ref<Job> job, Utf16String message)
             if constexpr (IsSame<Error, WebIDL::SimpleException>)
                 WebIDL::reject_promise(realm, *job->job_promise, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, message });
             else
-                WebIDL::reject_promise(*job->job_promise, Error::create(realm, message));
+                WebIDL::reject_promise(*job->job_promise, Error::create(message));
         }));
     }
 
@@ -713,7 +713,7 @@ static void reject_job_promise(GC::Ref<Job> job, Utf16String message)
             if constexpr (IsSame<Error, WebIDL::SimpleException>)
                 WebIDL::reject_promise(realm, *equivalent_job->job_promise, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, message });
             else
-                WebIDL::reject_promise(*equivalent_job->job_promise, Error::create(realm, message));
+                WebIDL::reject_promise(*equivalent_job->job_promise, Error::create(message));
         }));
     }
 }

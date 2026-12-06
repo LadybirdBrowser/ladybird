@@ -83,17 +83,13 @@ protected:
     Utf16FlyString m_message;
 };
 
-#define __ENUMERATE(ErrorName)                                                      \
-    class ErrorName final {                                                         \
-    public:                                                                         \
-        static GC::Ref<DOMException> create(Utf16String const& message)             \
-        {                                                                           \
-            return DOMException::create(#ErrorName##_utf16_fly_string, message);    \
-        }                                                                           \
-        static GC::Ref<DOMException> create(JS::Realm&, Utf16String const& message) \
-        {                                                                           \
-            return DOMException::create(#ErrorName##_utf16_fly_string, message);    \
-        }                                                                           \
+#define __ENUMERATE(ErrorName)                                                   \
+    class ErrorName final {                                                      \
+    public:                                                                      \
+        static GC::Ref<DOMException> create(Utf16String const& message)          \
+        {                                                                        \
+            return DOMException::create(#ErrorName##_utf16_fly_string, message); \
+        }                                                                        \
     };
 ENUMERATE_DOM_EXCEPTION_ERROR_NAMES
 #undef __ENUMERATE

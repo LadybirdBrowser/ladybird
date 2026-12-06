@@ -157,7 +157,7 @@ WebIDL::ExceptionOr<bool> SVGGeometryElement::is_point_in_fill(Bindings::DOMPoin
         });
     });
     if (!has_geometry)
-        return WebIDL::InvalidStateError::create(HTML::relevant_realm(*this), "The element's geometry cannot be computed"_utf16);
+        return WebIDL::InvalidStateError::create("The element's geometry cannot be computed"_utf16);
     return is_point_in_fill;
 }
 
@@ -201,7 +201,7 @@ WebIDL::ExceptionOr<bool> SVGGeometryElement::is_point_in_stroke(Bindings::DOMPo
         });
     });
     if (!has_geometry)
-        return WebIDL::InvalidStateError::create(HTML::relevant_realm(*this), "The element's geometry cannot be computed"_utf16);
+        return WebIDL::InvalidStateError::create("The element's geometry cannot be computed"_utf16);
     return is_point_in_stroke;
 }
 
@@ -235,7 +235,7 @@ WebIDL::ExceptionOr<GC::Ref<Geometry::DOMPoint>> SVGGeometryElement::get_point_a
         });
     });
     if (!point_along_path.has_value())
-        return WebIDL::InvalidStateError::create(HTML::relevant_realm(*this), "The element's path is empty"_utf16);
+        return WebIDL::InvalidStateError::create("The element's path is empty"_utf16);
 
     // 2. Let length be the user agent's computed value for the total length of the path, in user units.
     // 3. Clamp distance to [0, length].

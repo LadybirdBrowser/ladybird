@@ -77,7 +77,7 @@ static void resolve_media_device_info_list_promise(WebIDL::Promise& promise, GC:
         JS::PropertyKey property_index { index };
         auto* wrapper = Bindings::web_rust_bindings_wrap(&realm, to_underlying(MediaDeviceInfo::s_interface_name), result_list[index].ptr());
         if (array->create_data_property(property_index, wrapper).is_error()) {
-            WebIDL::reject_promise(promise, WebIDL::OperationError::create(realm, "Failed to build enumerateDevices result"_utf16));
+            WebIDL::reject_promise(promise, WebIDL::OperationError::create("Failed to build enumerateDevices result"_utf16));
             return;
         }
     }

@@ -178,11 +178,11 @@ WebIDL::ExceptionOr<GC::Ref<MediaCapture::MediaStream>> HTMLCanvasElement::captu
 {
     // If frameRequestRate is negative, then the User Agent MUST throw a NotSupportedError.
     if (frame_request_rate.has_value() && (*frame_request_rate < 0 || isnan(*frame_request_rate)))
-        return WebIDL::NotSupportedError::create(HTML::relevant_realm(*this), "The frame rate can't be negative"_utf16);
+        return WebIDL::NotSupportedError::create("The frame rate can't be negative"_utf16);
 
     // If the origin-clean flag of the canvas is false, then the User Agent MUST throw a SecurityError.
     if (!is_origin_clean())
-        return WebIDL::SecurityError::create(HTML::relevant_realm(*this), "Canvas is not origin-clean"_utf16);
+        return WebIDL::SecurityError::create("Canvas is not origin-clean"_utf16);
 
     // The resulting media stream has a single video CanvasCaptureMediaStreamTrack that matches the dimensions of
     // the canvas element.
@@ -374,7 +374,7 @@ JS::ThrowCompletionOr<void> HTMLCanvasElement::throw_if_control_transferred_to_o
         return {};
 
     auto& realm = HTML::relevant_realm(*this);
-    return throw_completion(realm, WebIDL::InvalidStateError::create(realm, "Canvas has transferred control to an OffscreenCanvas"_utf16));
+    return throw_completion(realm, WebIDL::InvalidStateError::create("Canvas has transferred control to an OffscreenCanvas"_utf16));
 }
 
 template<typename ContextType>
@@ -483,13 +483,13 @@ WebIDL::ExceptionOr<Utf16String> HTMLCanvasElement::to_data_url(Utf16View type, 
 {
     // 1. If this canvas element's bitmap's origin-clean flag is set to false, then throw a "SecurityError" DOMException.
     if (!is_origin_clean())
-        return WebIDL::SecurityError::create(HTML::relevant_realm(*this), "Canvas is not origin-clean"_utf16);
+        return WebIDL::SecurityError::create("Canvas is not origin-clean"_utf16);
 
     // 2. If this canvas element's bitmap has no pixels (i.e. either its horizontal dimension or its vertical dimension is zero),
     //    then return the string "data:,". (This is the shortest data: URL; it represents the empty string in a text/plain resource.)
     auto bitmap = get_frame_for_serialization(type);
     if (!is_origin_clean())
-        return WebIDL::SecurityError::create(HTML::relevant_realm(*this), "Canvas is not origin-clean"_utf16);
+        return WebIDL::SecurityError::create("Canvas is not origin-clean"_utf16);
     if (!bitmap.has_value())
         return "data:,"_utf16;
 
@@ -517,14 +517,14 @@ WebIDL::ExceptionOr<void> HTMLCanvasElement::to_blob(GC::Ref<WebIDL::CallbackTyp
 {
     // 1. If this canvas element's bitmap's origin-clean flag is set to false, then throw a "SecurityError" DOMException.
     if (!is_origin_clean())
-        return WebIDL::SecurityError::create(HTML::relevant_realm(*this), "Canvas is not origin-clean"_utf16);
+        return WebIDL::SecurityError::create("Canvas is not origin-clean"_utf16);
 
     // 2. Let result be null.
     // 3. If this canvas element's bitmap has pixels (i.e., neither its horizontal dimension nor its vertical dimension is zero),
     //    then set result to a copy of this canvas element's bitmap.
     auto bitmap_result = get_frame_for_serialization(type);
     if (!is_origin_clean())
-        return WebIDL::SecurityError::create(HTML::relevant_realm(*this), "Canvas is not origin-clean"_utf16);
+        return WebIDL::SecurityError::create("Canvas is not origin-clean"_utf16);
 
     // 4. Run these steps in parallel:
     auto type_string = Utf16String::from_utf16(type);

@@ -392,7 +392,7 @@ WebIDL::ExceptionOr<float> SVGAnimationElement::get_start_time()
     // INVALID_STATE_ERR is thrown.
     auto begin_time = is_connected() && time_container() ? interval_begin_time() : Optional<double> {};
     if (!begin_time.has_value())
-        return WebIDL::InvalidStateError::create(HTML::relevant_realm(*this), "The animation element has no current interval"_utf16);
+        return WebIDL::InvalidStateError::create("The animation element has no current interval"_utf16);
     return static_cast<float>(*begin_time / 1000.);
 }
 
@@ -416,7 +416,7 @@ WebIDL::ExceptionOr<float> SVGAnimationElement::get_simple_duration()
     // NB: The exception is a DOMException with code NOT_SUPPORTED_ERR.
     auto duration = simple_duration();
     if (isinf(duration))
-        return WebIDL::NotSupportedError::create(HTML::relevant_realm(*this), "The simple duration is indefinite"_utf16);
+        return WebIDL::NotSupportedError::create("The simple duration is indefinite"_utf16);
     return static_cast<float>(duration / 1000.);
 }
 

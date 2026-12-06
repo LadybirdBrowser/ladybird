@@ -142,7 +142,7 @@ WebIDL::ExceptionOr<Utf16String> WindowOrWorkerGlobalScopeMixin::btoa(Utf16View 
     byte_string.ensure_capacity(data.length_in_code_units());
     for (u32 code_point : data) {
         if (code_point > 0xff)
-            return WebIDL::InvalidCharacterError::create(*vm.current_realm(), "Data contains characters outside the range U+0000 and U+00FF"_utf16);
+            return WebIDL::InvalidCharacterError::create("Data contains characters outside the range U+0000 and U+00FF"_utf16);
         byte_string.append(code_point);
     }
 
@@ -155,7 +155,6 @@ WebIDL::ExceptionOr<Utf16String> WindowOrWorkerGlobalScopeMixin::btoa(Utf16View 
 WebIDL::ExceptionOr<Utf16String> WindowOrWorkerGlobalScopeMixin::atob(Utf16View data) const
 {
     auto& vm = this_impl().vm();
-    auto& realm = *vm.current_realm();
 
     // 1. Let decodedData be the result of running forgiving-base64 decode on data.
     ByteBuffer decoded_data;
@@ -164,7 +163,7 @@ WebIDL::ExceptionOr<Utf16String> WindowOrWorkerGlobalScopeMixin::atob(Utf16View 
 
     // 2. If decodedData is failure, then throw an "InvalidCharacterError" DOMException.
     if (decode_result.is_error())
-        return WebIDL::InvalidCharacterError::create(realm, "Input string is not valid base64 data"_utf16);
+        return WebIDL::InvalidCharacterError::create("Input string is not valid base64 data"_utf16);
 
     // 3. Return decodedData.
     Utf16StringBuilder builder { decoded_data.size() };
