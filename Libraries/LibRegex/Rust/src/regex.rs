@@ -10,7 +10,10 @@
 use crate::bytecode::NamedGroupEntry;
 use crate::copy_out;
 use crate::vm;
-use crate::vm::{CompactMatchList, CompactMatchPair, FindAllError, LimitExceeded, MatchPair, MatchSink};
+use crate::vm::{
+    CompactMatchList, CompactMatchPair, FindAllError, LimitExceeded, MatchPair, MatchSink,
+    find_ascii_case_insensitive_code_unit, fold_ascii_for_compare, matches_ascii_case_insensitive_u16_at,
+};
 use crate::work_zone::with_work_zone;
 use ak::Zone;
 use libregex_compiler::ast::Flags;
@@ -199,7 +202,7 @@ impl Regex {
                 let mut pos = start;
                 let end = input.len() - needle_len + 1;
                 while pos < end {
-                    let next = if is_ascii_alpha(first) {
+                    let next = if u8::try_from(first).is_ok_and(|first| first.is_ascii_alphabetic()) {
                         find_ascii_case_insensitive_code_unit(input, pos, end, first)
                     } else {
                         input.find_code_unit(pos, end, first)
@@ -367,7 +370,7 @@ impl Regex {
             .iter()
             .all(|alt| alt[0] == alts[0][0])
             .then_some(alts[0][0])
-            .filter(|&first| first <= 0x7F && !is_ascii_alpha(first));
+            .filter(|&first| first <= 0x7F && !(first as u8).is_ascii_alphabetic());
 
         let mut pos = start;
         let end = input.len() - min_alt_len + 1;
@@ -473,38 +476,6 @@ impl Regex {
 }
 
 #[inline(always)]
-fn is_ascii_alpha(ch: u16) -> bool {
-    matches!(ch, 0x41..=0x5A | 0x61..=0x7A)
-}
-
-#[inline(always)]
-fn fold_ascii_for_compare(ch: u16) -> u16 {
-    match ch {
-        0x41..=0x5A => ch + 32,
-        _ => ch,
-    }
-}
-
-#[inline(always)]
-fn find_ascii_case_insensitive_code_unit<I: vm::Input>(
-    input: I,
-    start: usize,
-    end: usize,
-    needle: u16,
-) -> Option<usize> {
-    let folded_needle = fold_ascii_for_compare(needle);
-    let mut pos = start;
-    while pos < end {
-        let code_unit = input.code_unit(pos);
-        if code_unit <= 0x7F && fold_ascii_for_compare(code_unit) == folded_needle {
-            return Some(pos);
-        }
-        pos += 1;
-    }
-    None
-}
-
-#[inline(always)]
 fn find_ascii_case_insensitive_code_unit_in_set<I: vm::Input>(
     input: I,
     start: usize,
@@ -520,20 +491,6 @@ fn find_ascii_case_insensitive_code_unit_in_set<I: vm::Input>(
         pos += 1;
     }
     None
-}
-
-#[inline(always)]
-fn matches_ascii_case_insensitive_u16_at<I: vm::Input>(input: I, pos: usize, needle: &[u16]) -> bool {
-    if pos + needle.len() > input.len() {
-        return false;
-    }
-    for (offset, expected) in needle.iter().enumerate() {
-        let actual = input.code_unit(pos + offset);
-        if actual > 0x7F || fold_ascii_for_compare(actual) != fold_ascii_for_compare(*expected) {
-            return false;
-        }
-    }
-    true
 }
 
 #[inline(always)]
