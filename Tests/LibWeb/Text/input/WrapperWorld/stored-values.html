@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // Script of a world other than the main one sees the values that an object stores once, as the data of a message
+    // or the state of the history, in its own realm, the same value on each read, and script of the main world sees
+    // the values that script of another world stores in its own realm.
+    asyncTest(async done => {
+        internals.evaluateInWorld("extension", `
+            var lines = [];
+            var check = (name, value, again) => {
+                lines.push(name + ": " + (value instanceof Object) + ", " + (value.list instanceof Array) + ", same value: " + (value === again));
+            };
+            window.addEventListener("message", event => check("MessageEvent.data of postMessage()", event.data, event.data));
+            window.addEventListener("popstate", event => check("PopStateEvent.state", event.state, event.state));
+            document.body.addEventListener("main", event => check("CustomEvent.detail", event.detail, event.detail));
+            document.body.addEventListener("main-error", event => check("ErrorEvent.error", event.error, event.error));
+        `);
+        const lines = [];
+        document.body.addEventListener("world", event => {
+            lines.push("CustomEvent.detail of the world in the main world: " + (event.detail instanceof Object) + ", " + (event.detail.list instanceof Array));
+        });
+        history.replaceState({ list: [1] }, "");
+        internals.evaluateInWorld("extension", `check("History.state", history.state, history.state);`);
+        window.dispatchEvent(new PopStateEvent("popstate", { state: { list: [1] } }));
+        document.body.dispatchEvent(new CustomEvent("main", { detail: { list: [1] } }));
+        document.body.dispatchEvent(new ErrorEvent("main-error", { error: { list: [1] } }));
+        internals.evaluateInWorld("extension", `document.body.dispatchEvent(new CustomEvent("world", { detail: { list: [1] } }));`);
+        window.postMessage({ list: [1] }, "*");
+        await new Promise(resolve => window.addEventListener("message", resolve, { once: true }));
+        println(internals.evaluateInWorld("extension", "lines.join('\\n')"));
+        println(lines.join("\n"));
+        done();
+    });
+</script>
