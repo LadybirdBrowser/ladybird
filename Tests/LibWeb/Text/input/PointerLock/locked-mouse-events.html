@@ -1,0 +1,84 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    div {
+        position: absolute;
+        width: 100px;
+        height: 100px;
+    }
+    #target {
+        left: 0;
+        top: 0;
+    }
+    #other {
+        left: 200px;
+        top: 0;
+    }
+</style>
+<div id="target"></div>
+<div id="other"></div>
+<script>
+    asyncTest(async done => {
+        const target = document.getElementById("target");
+        const other = document.getElementById("other");
+        const log = [];
+        for (const name of ["mousemove", "mousedown", "mouseup", "click", "mouseover", "mouseout", "wheel"]) {
+            document.addEventListener(name, event => {
+                if (!document.pointerLockElement) return;
+                log.push(
+                    `${event.type} at ${event.target.id} client (${event.clientX}, ${event.clientY}) screen (${event.screenX}, ${event.screenY}) movement (${event.movementX}, ${event.movementY}) button ${event.button}`
+                );
+            });
+        }
+
+        internals.mouseMove(50, 50);
+        internals.grantTransientActivation();
+        const locked = target.requestPointerLock();
+        println(`pointerLockElement while the lock is pending: ${document.pointerLockElement}`);
+        await locked;
+        println(`pointerLockElement once the lock is acquired: ${document.pointerLockElement?.id}`);
+
+        // The UI tells how far the locked pointer moves, and keeps it where it was locked.
+        const locked_pointer = { lockedPointerMovement: {} };
+        await internals.mouseEventThroughUIProcess("mousemove", 60, 45, { lockedPointerMovement: { x: 10, y: -5 } });
+        await internals.mouseEventThroughUIProcess("mousemove", 260, 45, { lockedPointerMovement: { x: 200, y: 0 } });
+        await internals.mouseEventThroughUIProcess("mousedown", 260, 45, locked_pointer);
+        await internals.mouseEventThroughUIProcess("mouseup", 260, 45, locked_pointer);
+        const activeAfterClick = target.matches(":active");
+        let pointerId;
+        document.addEventListener("pointerdown", event => (pointerId = event.pointerId), { once: true });
+        await internals.mouseEventThroughUIProcess("mousedown", 260, 45, locked_pointer);
+        try {
+            target.setPointerCapture(pointerId);
+            println("setPointerCapture() while locked: no exception");
+        } catch (error) {
+            println(`setPointerCapture() while locked: ${error.name}`);
+        }
+        await internals.mouseEventThroughUIProcess("mouseup", 260, 45, locked_pointer);
+        // A move that the UI sent before it locked the pointer goes to the pointer-lock target, and moved nothing.
+        await internals.mouseEventThroughUIProcess("mousemove", 270, 45);
+        await internals.wheelThroughUIProcess(260, 45, 0, 10);
+
+        // A layout change under the locked pointer moves no cursor over another element.
+        target.style.left = "300px";
+        other.style.left = "0";
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+        for (const line of log) println(line);
+        println(`target is :active after a locked click: ${activeAfterClick}`);
+
+        const unlocked = new Promise(resolve =>
+            document.addEventListener("pointerlockchange", resolve, { once: true })
+        );
+        internals.sendKeyThroughUIProcess("Escape");
+        await unlocked;
+        println(`pointerLockElement after Escape: ${document.pointerLockElement}`);
+
+        // A move of the lock that ended, which the UI sent before it heard of the end, goes nowhere.
+        let movesAfterUnlock = 0;
+        document.addEventListener("mousemove", () => ++movesAfterUnlock);
+        await internals.mouseEventThroughUIProcess("mousemove", 50, 50, { lockedPointerMovement: { x: 5, y: 5 } });
+        println(`mousemove events of the ended lock: ${movesAfterUnlock}`);
+        done();
+    });
+</script>

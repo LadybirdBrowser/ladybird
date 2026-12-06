@@ -1,0 +1,3 @@
+pointerLockElement after the press: target
+hasPointerCapture() once locked: false
+pointerdown at other

@@ -1,0 +1,13 @@
+pointerLockElement at first: null
+request without a user activation: rejected with NotAllowedError, events: pointerlockerror
+request with unadjustedMovement: rejected with NotSupportedError, events: pointerlockerror
+request with a user activation: resolved, events: pointerlockchange
+pointerLockElement while locked: target
+pointerLockElement right after exitPointerLock(): null
+pointerlockchange after exitPointerLock(): bubbles true, cancelable false
+request again without a user activation after exitPointerLock(): resolved, events: pointerlockchange
+pointerLockElement: target
+request without a user activation after Escape: rejected with NotAllowedError, events: pointerlockerror
+request with a user activation after Escape: resolved, events: pointerlockchange
+pointerLockElement after the target was removed: null
+request for a disconnected element: rejected with WrongDocumentError, events: pointerlockerror

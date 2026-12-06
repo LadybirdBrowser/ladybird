@@ -717,6 +717,9 @@ static void dismiss_passkey_prompt(WebContentPage&, AuthenticatorManager::Ceremo
 
 void WebContentPage::close()
 {
+    // NB: A page whose process is gone, or that is discarded, cannot tell that its lock ended.
+    if (auto* view = view_if_exists())
+        view->release_pointer_lock({}, *this, false);
     if (m_traversable) {
         if (auto view = m_traversable->view(); view.has_value())
             Application::the().media_session_coordinator().remove({ view->view_id(), m_id, view->is_private() == IsPrivate::Yes });
@@ -1715,6 +1718,21 @@ void WebContentPage::did_request_exit_fullscreen()
 {
     if (view().on_exit_fullscreen_window)
         view().on_exit_fullscreen_window();
+}
+
+void WebContentPage::did_request_pointer_lock(Web::HTML::CrossProcessId document_id, bool has_transient_activation)
+{
+    // NB: A page that lost its view, as one that is closing, has no pointer to lock.
+    if (auto* view = view_if_exists())
+        view->request_pointer_lock({}, *this, document_id, has_transient_activation);
+    else
+        async_answer_pointer_lock_request(Web::PointerLockResponse::Denied);
+}
+
+void WebContentPage::did_release_pointer_lock(bool released_by_document)
+{
+    if (auto* view = view_if_exists())
+        view->release_pointer_lock({}, *this, released_by_document);
 }
 
 void WebContentPage::did_exit_picture_in_picture()
