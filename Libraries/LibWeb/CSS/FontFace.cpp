@@ -15,7 +15,6 @@
 #include <LibGC/Weak.h>
 #include <LibGfx/Font/FontSupport.h>
 #include <LibGfx/Font/Typeface.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/Object.h>
 #include <LibJS/Runtime/Realm.h>
 #include <LibJS/Runtime/VM.h>
@@ -1019,15 +1018,15 @@ enum class FontFacePromise : u8 {
 };
 
 extern "C" {
-FlatPtr web_css_font_face_descriptor(JSObject* font_face_wrapper, FontFaceDescriptor);
-bool web_css_font_face_set_descriptor(DOM::RustFFI::HookException*, JSObject* font_face_wrapper, FontFaceDescriptor, FlatPtr value);
-u8 web_css_font_face_status(JSObject* font_face_wrapper);
-WebIDL::Promise* web_css_font_face_promise(JSObject* font_face_wrapper, FontFacePromise);
+FlatPtr web_css_font_face_descriptor(FontFace& font_face, FontFaceDescriptor);
+bool web_css_font_face_set_descriptor(DOM::RustFFI::HookException*, FontFace& font_face, FontFaceDescriptor, FlatPtr value);
+u8 web_css_font_face_status(FontFace& font_face);
+WebIDL::Promise* web_css_font_face_promise(FontFace& font_face, FontFacePromise);
 }
 
-static FontFaceState& state_of(JSObject* font_face_wrapper)
+static FontFaceState& state_of(FontFace& font_face)
 {
-    return Bindings::impl_from<FontFace>(JS::HostABI::object_from_abi(font_face_wrapper))->state();
+    return font_face.state();
 }
 
 static DescriptorID descriptor_id(FontFaceDescriptor descriptor)
@@ -1061,21 +1060,21 @@ static DescriptorID descriptor_id(FontFaceDescriptor descriptor)
     VERIFY_NOT_REACHED();
 }
 
-FlatPtr web_css_font_face_descriptor(JSObject* font_face_wrapper, FontFaceDescriptor descriptor)
+FlatPtr web_css_font_face_descriptor(FontFace& font_face, FontFaceDescriptor descriptor)
 {
-    return Utf16String { state_of(font_face_wrapper).descriptor_text(descriptor_id(descriptor)) }.into_raw();
+    return Utf16String { state_of(font_face).descriptor_text(descriptor_id(descriptor)) }.into_raw();
 }
 
-bool web_css_font_face_set_descriptor(DOM::RustFFI::HookException* exception, JSObject* font_face_wrapper, FontFaceDescriptor descriptor, FlatPtr value)
+bool web_css_font_face_set_descriptor(DOM::RustFFI::HookException* exception, FontFace& font_face, FontFaceDescriptor descriptor, FlatPtr value)
 {
     auto string = Utf16String::from_raw(value);
-    auto result = state_of(font_face_wrapper).set_descriptor(descriptor_id(descriptor), string);
+    auto result = state_of(font_face).set_descriptor(descriptor_id(descriptor), string);
     return DOM::completed_normally(*exception, result);
 }
 
-u8 web_css_font_face_status(JSObject* font_face_wrapper)
+u8 web_css_font_face_status(FontFace& font_face)
 {
-    switch (state_of(font_face_wrapper).status()) {
+    switch (state_of(font_face).status()) {
     case FontFaceLoadStatus::Unloaded:
         return 0;
     case FontFaceLoadStatus::Loading:
@@ -1088,9 +1087,9 @@ u8 web_css_font_face_status(JSObject* font_face_wrapper)
     VERIFY_NOT_REACHED();
 }
 
-WebIDL::Promise* web_css_font_face_promise(JSObject* font_face_wrapper, FontFacePromise promise)
+WebIDL::Promise* web_css_font_face_promise(FontFace& font_face, FontFacePromise promise)
 {
-    auto& state = state_of(font_face_wrapper);
+    auto& state = state_of(font_face);
     switch (promise) {
     case FontFacePromise::Load:
         return state.load().ptr();

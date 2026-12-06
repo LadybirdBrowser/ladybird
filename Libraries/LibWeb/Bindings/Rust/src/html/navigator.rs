@@ -79,17 +79,17 @@ enum NavigatorBoolean {
 }
 
 unsafe extern "C" {
-    fn web_html_navigator_window(navigator_wrapper: *mut c_void) -> *mut c_void;
+    fn web_html_navigator_window(navigator: *mut c_void) -> *mut c_void;
     fn web_html_navigator_window_and_current_window(
-        navigator_wrapper: *mut c_void,
+        navigator: *mut c_void,
         current_window: *mut *mut c_void,
     ) -> *mut c_void;
-    fn web_html_navigator_object(navigator_wrapper: *mut c_void, which: NavigatorObject) -> *mut c_void;
-    fn web_html_navigator_boolean(navigator_wrapper: *mut c_void, which: NavigatorBoolean) -> bool;
-    fn web_html_navigator_set_battery_promise(navigator_wrapper: *mut c_void, promise: *mut c_void);
+    fn web_html_navigator_object(navigator: *mut c_void, which: NavigatorObject) -> *mut c_void;
+    fn web_html_navigator_boolean(navigator: *mut c_void, which: NavigatorBoolean) -> bool;
+    fn web_html_navigator_set_battery_promise(navigator: *mut c_void, promise: *mut c_void);
     fn web_html_navigator_send_beacon(
         exception: *mut HookException,
-        navigator_wrapper: *mut c_void,
+        navigator: *mut c_void,
         url: usize,
         data: *const BodyInitAbi<'_>,
         result: *mut bool,
@@ -98,8 +98,8 @@ unsafe extern "C" {
 
 /// https://html.spec.whatwg.org/multipage/system-state.html#navigator
 fn window_of(navigator: &CppInterface) -> CppWindow {
-    // SAFETY: The wrapper is a live Navigator wrapper, and LibWeb returns the live Window of the Navigator.
-    unsafe { CppWindow::from_raw(web_html_navigator_window(navigator.wrapper().as_ptr().cast())) }
+    // SAFETY: The Navigator is live, and LibWeb returns the live Window of the Navigator.
+    unsafe { CppWindow::from_raw(web_html_navigator_window(navigator.cell_ptr().as_ptr())) }
 }
 
 /// What the parallel steps of requestMediaKeySystemAccess() capture.
@@ -326,9 +326,9 @@ pub(crate) fn global_privacy_control(_: &CppInterface, _: &mut CallContext) -> W
 }
 
 fn navigator_object(this: &CppInterface, which: NavigatorObject) -> *mut c_void {
-    // SAFETY: The wrapper is a live Navigator wrapper, and LibWeb returns the live object of the interface that the IDL
+    // SAFETY: The Navigator is live, and LibWeb returns the live object of the interface that the IDL
     //         names, which the Navigator keeps alive.
-    unsafe { web_html_navigator_object(this.wrapper().as_ptr().cast(), which) }
+    unsafe { web_html_navigator_object(this.cell_ptr().as_ptr(), which) }
 }
 
 /// The object of the Navigator that is implemented in Rust.
@@ -338,8 +338,8 @@ fn navigator_rust_object<T: Interface>(this: &CppInterface, which: NavigatorObje
 }
 
 fn navigator_boolean(this: &CppInterface, which: NavigatorBoolean) -> bool {
-    // SAFETY: The wrapper is a live Navigator wrapper.
-    unsafe { web_html_navigator_boolean(this.wrapper().as_ptr().cast(), which) }
+    // SAFETY: The Navigator is live.
+    unsafe { web_html_navigator_boolean(this.cell_ptr().as_ptr(), which) }
 }
 
 /// https://w3c.github.io/clipboard-apis/#dom-navigator-clipboard
@@ -401,8 +401,8 @@ pub(crate) fn get_battery(this: &CppInterface, cx: &mut CallContext) -> WebIdlRe
     // NB: Steps 2 and 3 only run when the promise is new, as a promise that is rejected stays rejected.
     if battery_promise.is_null() {
         let promise = create_promise(cx.vm(), window_of(this).realm());
-        // SAFETY: The wrapper is a live Navigator wrapper, which keeps the promise alive from now on.
-        unsafe { web_html_navigator_set_battery_promise(this.wrapper().as_ptr().cast(), promise.as_ptr().cast()) };
+        // SAFETY: The Navigator is live, which keeps the promise alive from now on.
+        unsafe { web_html_navigator_set_battery_promise(this.cell_ptr().as_ptr(), promise.as_ptr().cast()) };
 
         // 2. If this's relevant global object's associated Document is not allowed to use the "battery"
         //    policy-controlled feature, then reject this.[[BatteryPromise]] with a "NotAllowedError" DOMException.
@@ -468,10 +468,10 @@ pub(crate) fn get_gamepads<'vm>(
     cx: &mut CallContext<'vm>,
 ) -> WebIdlResult<MarkedVec<'vm, Option<Ref<Gamepad>>>> {
     let mut current_window = core::ptr::null_mut();
-    // SAFETY: The wrapper is a live Navigator wrapper, and LibWeb returns its live Window and the live current Window.
+    // SAFETY: The Navigator is live, and LibWeb returns its live Window and the live current Window.
     let (navigator_window, current_window) = unsafe {
         let navigator_window =
-            web_html_navigator_window_and_current_window(this.wrapper().as_ptr().cast(), &raw mut current_window);
+            web_html_navigator_window_and_current_window(this.cell_ptr().as_ptr(), &raw mut current_window);
         (
             CppWindow::from_raw(navigator_window),
             CppWindow::from_raw(current_window),
@@ -491,12 +491,12 @@ pub(crate) fn send_beacon(
     let data = data.as_ref().map(body_init_to_abi);
     let mut exception = HookException::new();
     let mut result = false;
-    // SAFETY: The slot holds no exception, the wrapper is a live Navigator wrapper, and the URL and the data are lent
+    // SAFETY: The slot holds no exception, the Navigator is live, and the URL and the data are lent
     //         for the call.
     let completed = unsafe {
         web_html_navigator_send_beacon(
             &raw mut exception,
-            this.wrapper().as_ptr().cast(),
+            this.cell_ptr().as_ptr(),
             url.as_utf16_string().raw_identity(),
             data.as_ref().map_or(core::ptr::null(), |data| data),
             &raw mut result,
