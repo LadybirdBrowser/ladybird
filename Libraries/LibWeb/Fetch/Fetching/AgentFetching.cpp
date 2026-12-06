@@ -88,19 +88,19 @@ void* web_fetch_response_body_stream_for_consumer(HTML::EnvironmentSettingsObjec
 }
 
 // The view of the body of response, which takes the channel the body's bytes arrive through.
-static GC::Ptr<Infrastructure::Body> create_body_view(JS::Realm& realm, Infrastructure::Response& response)
+static GC::Ptr<Infrastructure::Body> create_body_view(HTML::EnvironmentSettingsObject& settings_object, Infrastructure::Response& response)
 {
     auto body = response.body();
     if (!body.has_value())
         return {};
 
     if (auto const* bytes = body->bytes().get_pointer<Core::ImmutableBytes>())
-        return Infrastructure::Body::create_over_bytes(realm, *bytes);
+        return Infrastructure::Body::create_over_bytes(settings_object, *bytes);
 
     auto channel = body->bytes().get<NonnullRefPtr<Engine::FetchByteChannel>>();
     auto length = body->length();
     response.set_body(Infrastructure::ResponseBody { Infrastructure::ResponseBody::ReadThroughStream {}, length });
-    return create_body_from_channel(realm, nullptr, move(channel));
+    return create_body_from_channel(settings_object, nullptr, move(channel));
 }
 
 // https://fetch.spec.whatwg.org/#concept-fetch
@@ -433,8 +433,8 @@ void finish_fetch_response_handover(GC::Ref<Infrastructure::FetchController> con
         [](Engine::NullBody) -> GC::Ptr<Infrastructure::Body> { return {}; },
         [&](Engine::Delivered<Engine::NonNullLocalBodyHandle> const& delivered) {
             return delivered.handle().visit(
-                [&](Core::ImmutableBytes const& bytes) -> GC::Ptr<Infrastructure::Body> { return Infrastructure::Body::create_over_bytes(settings_object.realm(), bytes); },
-                [&](NonnullRefPtr<Engine::FetchByteChannel> const& channel) -> GC::Ptr<Infrastructure::Body> { return create_body_from_channel(settings_object.realm(), controller, channel); });
+                [&](Core::ImmutableBytes const& bytes) -> GC::Ptr<Infrastructure::Body> { return Infrastructure::Body::create_over_bytes(settings_object, bytes); },
+                [&](NonnullRefPtr<Engine::FetchByteChannel> const& channel) -> GC::Ptr<Infrastructure::Body> { return create_body_from_channel(settings_object, controller, channel); });
         });
     auto response_view = Infrastructure::ResponseView::create(delivery.response, body_view);
 
@@ -874,7 +874,7 @@ GC::Ptr<Infrastructure::Body> adopt_navigation_response_body(HTML::EnvironmentSe
         .body_delivery_gate = body_pump->delivery_gate(),
         .body_channel = body_pump->channel(),
     });
-    return create_body_view(settings_object.realm(), response);
+    return create_body_view(settings_object, response);
 }
 
 void clear_http_memory_cache()

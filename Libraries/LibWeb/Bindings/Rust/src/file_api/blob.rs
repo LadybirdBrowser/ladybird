@@ -15,12 +15,13 @@ use ak::{Utf16String, Utf16StringUnits};
 use encoding_rs::UTF_8;
 use libjs_rust::api::{
     ArrayBuffer, ArrayBufferShared, Gc, MarkedVec, Object, PrimitiveString, Realm, ThrowCompletionOr, Trace,
-    TypedArrayKind, Value, create_typed_array_on_buffer,
+    TypedArrayKind, Value, Vm, create_typed_array_on_buffer,
 };
 
 use super::file::File;
 use crate::bindings::conversions::{BufferSource, ToJs, UsvString};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_from_abi, cell_if_abi, cell_into_abi};
+use crate::bindings::environment_settings_object::settings_object_of_realm;
+use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_if_abi, cell_into_abi};
 use crate::bindings::promise::{
     ReactionSteps, WebIdlPromise, create_rejected_promise_from_exception, upon_fulfillment,
 };
@@ -32,8 +33,14 @@ use crate::streams::readable_stream_default_reader::ReadableStreamDefaultReader;
 
 /// The result of get stream on a blob of the bytes in the realm, https://w3c.github.io/FileAPI/#blob-get-stream
 fn web_blob_get_stream_of(realm: Gc<Realm>, bytes: &[u8]) -> Ref<ReadableStream> {
-    // SAFETY: The realm is live, LibWeb copies the bytes, and it returns a new ReadableStream.
-    unsafe { cell_from_abi(web_blob_get_stream(realm.as_ptr().cast(), ak::Span::new(bytes))) }
+    let vm = Vm::of_this_thread();
+    // 1. Let stream be a new ReadableStream created in blob’s relevant Realm.
+    // NB: The realm may be that of another world than the main one, which the settings object does not tell apart.
+    let stream = allocate(vm, |_| ReadableStream::new(realm));
+    let settings_object = settings_object_of_realm(vm, realm);
+    // SAFETY: The stream and the settings object are live, and LibWeb copies the bytes.
+    unsafe { web_blob_set_up_stream(cell_into_abi(stream), settings_object.as_ptr(), ak::Span::new(bytes)) };
+    stream
 }
 
 /// The ArrayBuffer that reading all bytes fulfills its promise with.
@@ -46,7 +53,7 @@ fn array_buffer_of(value: Value) -> Gc<ArrayBuffer> {
 
 unsafe extern "C" {
     fn web_blob_bytes_destroy(owner: *mut c_void);
-    fn web_blob_get_stream(realm: *mut c_void, bytes: ak::Span<'_, u8>) -> *mut c_void;
+    fn web_blob_set_up_stream(stream: *mut c_void, settings_object: *mut c_void, bytes: ak::Span<'_, u8>);
 }
 
 /// The enumeration EndingType of FileAPI/Blob.idl.

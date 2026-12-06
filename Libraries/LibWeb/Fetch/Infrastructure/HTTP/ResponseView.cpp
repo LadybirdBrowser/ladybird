@@ -43,7 +43,7 @@ GC::Ref<ResponseView> ResponseView::create(HTML::EnvironmentSettingsObject& sett
     auto body = record->unsafe_response()->body();
     if (!body.has_value())
         return create(record, nullptr);
-    return create(record, Body::create_over_bytes(settings_object.realm(), body->bytes().get<Core::ImmutableBytes>()));
+    return create(record, Body::create_over_bytes(settings_object, body->bytes().get<Core::ImmutableBytes>()));
 }
 
 GC::Ref<ResponseView> ResponseView::network_error(String message)

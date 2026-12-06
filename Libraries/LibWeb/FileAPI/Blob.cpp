@@ -7,7 +7,6 @@
 
 #include <LibCore/AnonymousBuffer.h>
 #include <LibGC/Heap.h>
-#include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/FileAPI/Blob.h>
@@ -51,7 +50,7 @@ bool web_blob_is_file(void* blob);
 
 // Called by Bindings/Rust/src/file_api/blob.rs.
 void web_blob_bytes_destroy(BlobBytes*);
-void* web_blob_get_stream(void* realm, ReadonlyBytes);
+void web_blob_set_up_stream(Streams::ReadableStream&, HTML::EnvironmentSettingsObject&, ReadonlyBytes);
 }
 
 GC::Ref<Blob> Blob::create(ByteBuffer bytes, Utf16String type)
@@ -118,11 +117,9 @@ bool Blob::is_file() const
 }
 
 // https://w3c.github.io/FileAPI/#blob-get-stream
-static GC::Ref<Streams::ReadableStream> get_stream(JS::Realm& realm, ReadonlyBytes blob_bytes)
+// NB: The steps of get stream after the first one, which creates the stream.
+static void set_up_stream(GC::Ref<Streams::ReadableStream> stream, HTML::EnvironmentSettingsObject& settings_object, ReadonlyBytes blob_bytes)
 {
-    // 1. Let stream be a new ReadableStream created in blob’s relevant Realm.
-    auto stream = Streams::ReadableStream::create(realm);
-
     // 2. Set up stream with byte reading support.
     stream->set_up_with_byte_reading_support();
 
@@ -135,8 +132,8 @@ static GC::Ref<Streams::ReadableStream> get_stream(JS::Realm& realm, ReadonlyByt
             auto bytes = MUST(ByteBuffer::copy(blob_bytes));
 
             // 2. Queue a global task on the file reading task source given blob’s relevant global object to perform the following steps:
-            HTML::queue_global_task(HTML::Task::Source::FileReading, realm.global_object(), GC::create_function(GC::Heap::the(), GC::captures(realm, stream, move(bytes)), [](auto& realm, auto& stream, auto& bytes) {
-                HTML::TemporaryExecutionContext const execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+            HTML::queue_global_task(HTML::Task::Source::FileReading, settings_object.global_object(), GC::create_function(GC::Heap::the(), GC::captures(settings_object, stream, move(bytes)), [](auto& settings_object, auto& stream, auto& bytes) {
+                HTML::TemporaryExecutionContext const execution_context { settings_object, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
 
                 // 1. If bytes is failure, then error stream with a failure reason and abort these steps.
                 // 2. Let chunk be a new Uint8Array wrapping an ArrayBuffer containing bytes. If creating the ArrayBuffer throws an exception, then error stream with that exception and abort these steps.
@@ -152,21 +149,25 @@ static GC::Ref<Streams::ReadableStream> get_stream(JS::Realm& realm, ReadonlyByt
             }));
         }
     }
+}
+
+// https://w3c.github.io/FileAPI/#blob-get-stream
+GC::Ref<Streams::ReadableStream> Blob::get_stream(HTML::EnvironmentSettingsObject& settings_object) const
+{
+    // 1. Let stream be a new ReadableStream created in blob’s relevant Realm.
+    auto stream = Streams::ReadableStream::create(settings_object);
+
+    set_up_stream(stream, settings_object, raw_bytes());
 
     // 4. Return stream.
     return stream;
 }
 
-GC::Ref<Streams::ReadableStream> Blob::get_stream(JS::Realm& realm) const
+// https://w3c.github.io/FileAPI/#blob-get-stream
+// NB: Rust creates the stream in the realm of the call, and C++ runs the remaining steps.
+void web_blob_set_up_stream(Streams::ReadableStream& stream, HTML::EnvironmentSettingsObject& settings_object, ReadonlyBytes blob_bytes)
 {
-    return FileAPI::get_stream(realm, raw_bytes());
-}
-
-// https://w3c.github.io/FileAPI/#dom-blob-stream
-void* web_blob_get_stream(void* realm, ReadonlyBytes blob_bytes)
-{
-    // The stream() method, when invoked, must return the result of calling get stream on this.
-    return get_stream(*static_cast<JS::Realm*>(realm), blob_bytes).ptr();
+    set_up_stream(stream, settings_object, blob_bytes);
 }
 
 void web_blob_bytes_destroy(BlobBytes* bytes)

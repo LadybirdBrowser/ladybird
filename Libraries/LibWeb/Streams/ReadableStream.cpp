@@ -17,7 +17,7 @@ namespace Web::Streams {
 extern "C" {
 
 // Defined in Bindings/Rust/src/streams/exports.rs.
-void* web_rust_readable_stream_create(void* realm);
+void* web_rust_readable_stream_create(HTML::EnvironmentSettingsObject&);
 void web_rust_readable_stream_set_up_with_byte_reading_support(void* stream, PullAlgorithm* pull_algorithm, double high_water_mark);
 u8 web_rust_readable_stream_state(void* stream);
 bool web_rust_readable_stream_is_locked(void* stream);
@@ -61,9 +61,9 @@ static WebIDL::ExceptionOr<void> exception_or_void(JSCompletion completion)
     return {};
 }
 
-GC::Ref<ReadableStream> ReadableStream::create(JS::Realm& realm)
+GC::Ref<ReadableStream> ReadableStream::create(HTML::EnvironmentSettingsObject& settings_object)
 {
-    return GC::Ref { *static_cast<ReadableStream*>(web_rust_readable_stream_create(&realm)) };
+    return GC::Ref { *static_cast<ReadableStream*>(web_rust_readable_stream_create(settings_object)) };
 }
 
 void ReadableStream::set_up_with_byte_reading_support(GC::Ptr<PullAlgorithm> pull_algorithm, double high_water_mark)

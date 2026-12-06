@@ -47,15 +47,6 @@ ALLOWED_REALM_MENTIONS = {
         "the exports for the Rust bindings of Document and Event return a WindowProxy or wrap event targets in the "
         "realm of the this value",
     ),
-    "Fetch": (
-        7,
-        15,
-        "Fetch bodies, headers, requests, responses and response views still materialize JS values/streams; "
-        "BodyStreamPullSource creates body streams and materializes their pulls and errors on the consumer side, "
-        "each in its stream's realm; Body.textStream() creates its empty stream or streaming decoder in the receiver's "
-        "realm; the Rust XMLHttpRequest extracts bodies in its relevant realm",
-    ),
-    "FileAPI": (2, 5, "Blob glue still creates streams and buffers in selected realms"),
     "HTML": (
         21,
         42,
@@ -64,19 +55,12 @@ ALLOWED_REALM_MENTIONS = {
         "the C++ glue of the Rust Storage and of the Rust events creates them in a given realm; "
         "and the exports for the Rust bindings of the global scopes wrap objects in the realm of the call",
     ),
-    "Streams": (2, 2, "the C++ facade of the Rust streams creates streams and promises in caller-selected realms"),
     "WebGL": (4, 6, "WebGL contexts are created in the realm of their canvas, and their events in it"),
     "WebRTC": (
         8,
         11,
         "peer connections resolve promises of operations in their relevant realm, and encoded frames are constructed "
         "and deserialized in the worker's realm",
-    ),
-    "XHR": (
-        1,
-        1,
-        "XHR/FormData/FileReader-style paths still materialize JS values and events; the Rust XMLHttpRequest creates "
-        "its body in its relevant realm",
     ),
 }
 

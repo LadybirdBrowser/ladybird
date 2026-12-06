@@ -58,7 +58,7 @@ public:
 
     // A body that extraction made keeps its source and length, and is never sniffed.
     [[nodiscard]] static GC::Ref<Body> create(GC::Ref<Streams::ReadableStream>, FetchBody = {});
-    [[nodiscard]] static GC::Ref<Body> create_over_bytes(JS::Realm&, Core::ImmutableBytes);
+    [[nodiscard]] static GC::Ref<Body> create_over_bytes(HTML::EnvironmentSettingsObject&, Core::ImmutableBytes);
     // The reader reads the resource header from where the body's bytes arrive.
     [[nodiscard]] static GC::Ref<Body> create_over_arriving_bytes(GC::Ref<Streams::ReadableStream>, ResourceHeaderReader);
 
@@ -114,7 +114,7 @@ struct BodyWithType {
     Optional<Utf16String> type;
 };
 
-WEB_API GC::Ref<Body> byte_sequence_as_body(JS::Realm&, ReadonlyBytes);
+WEB_API GC::Ref<Body> byte_sequence_as_body(HTML::EnvironmentSettingsObject&, ReadonlyBytes);
 WEB_API void cancel_incremental_read(Streams::ReadableStreamDefaultReader&);
 
 }

@@ -564,7 +564,7 @@ static FetchAlgorithms::Input upload_algorithms(GC::Heap& heap, NonnullRefPtr<Up
 static FetchAlgorithms::RequestBodyReader create_request_body_reader(JS::Realm& realm, Function<void(Web::Streams::ReadableStream&)> set_up_stream, GC::Ptr<Web::Streams::PullAlgorithm> pull = {})
 {
     Web::HTML::TemporaryExecutionContext execution_context { realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
-    auto stream = Web::Streams::ReadableStream::create(realm);
+    auto stream = Web::Streams::ReadableStream::create(Web::HTML::principal_realm_settings_object(realm));
     stream->set_up_with_byte_reading_support(pull);
     set_up_stream(stream);
     auto reader = MUST(stream->get_a_reader());

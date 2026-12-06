@@ -22,8 +22,8 @@ using XMLHttpRequestBodyInit = Variant<GC::Ref<FileAPI::Blob>, GC::Ref<XHR::Form
 using BodyInit = FlattenVariant<Variant<GC::Ref<Streams::ReadableStream>>, XMLHttpRequestBodyInit>;
 
 using BodyInitOrReadableBytes = FlattenVariant<BodyInit, Variant<ReadonlyBytes, Core::ImmutableBytes>>;
-WEB_API Infrastructure::BodyWithType safely_extract_body(JS::Realm&, BodyInitOrReadableBytes const&);
-WEB_API WebIDL::ExceptionOr<Infrastructure::BodyWithType> extract_body(JS::Realm&, BodyInitOrReadableBytes const&, bool keepalive = false);
+WEB_API Infrastructure::BodyWithType safely_extract_body(HTML::EnvironmentSettingsObject&, BodyInitOrReadableBytes const&);
+WEB_API WebIDL::ExceptionOr<Infrastructure::BodyWithType> extract_body(HTML::EnvironmentSettingsObject&, BodyInitOrReadableBytes const&, bool keepalive = false);
 
 // NB: A BodyInit or readable bytes as Bindings/Rust/src/fetch/body_init.rs lends it.
 struct BodyInitABI {
