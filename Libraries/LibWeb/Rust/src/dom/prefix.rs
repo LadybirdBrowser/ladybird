@@ -127,6 +127,17 @@ impl<T: Copy + PartialEq, const N: usize> OpaqueCxx<T, N> {
         // SAFETY: As in holds().
         unsafe { (*self.0.get()).assume_init_read() }
     }
+
+    /// Makes the slot hold `units`, for a member that Rust owns once the object exists.
+    ///
+    /// # Safety
+    ///
+    /// As for holds(), and nothing may hold a reference into the slot during the call.
+    #[inline(always)]
+    pub(super) unsafe fn write(&self, units: [T; N]) {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { *self.0.get() = MaybeUninit::new(units) };
+    }
 }
 
 #[cfg(test)]
@@ -147,6 +158,8 @@ pub struct WrappablePrefix {
     /// The class of the node this is, which Rust writes as it makes the prefix of the node, or NodeClassId::NotANode,
     /// which C++ writes as it constructs an event target that is no node.
     class_id: NodeClassId,
+    /// Bindings::Wrappable::m_main_world_wrapper, a GC::Weak, which C++ only constructs and destroys, and which the Rust
+    /// bindings read and write in place: the weak reference to the wrapper of the wrappable in the main world.
     main_world_wrapper: OpaqueCxx<u64, 1>,
 }
 
@@ -185,6 +198,56 @@ impl WrappablePrefix {
             let weak_impl = (*self.main_world_wrapper.0.get()).assume_init_read()[0];
             let weak_impl = core::ptr::with_exposed_provenance_mut(weak_impl as usize);
             libgc_api::WeakImpl::cell_of_raw(NonNull::new_unchecked(weak_impl))
+        }
+    }
+
+    /// Makes Bindings::Wrappable::m_main_world_wrapper hold a weak reference to `wrapper`, or to none.
+    ///
+    /// # Safety
+    ///
+    /// The prefix must be one of a live wrappable that C++ constructed, or whose prefix Rust made, `wrapper` the start of
+    /// a live cell, and the call made on the thread that owns the wrappable's heap.
+    #[inline]
+    pub(crate) unsafe fn set_main_world_wrapper(&self, wrapper: Option<NonNull<c_void>>) {
+        let weak_impl = match wrapper {
+            // SAFETY: Guaranteed by the caller.
+            Some(wrapper) => unsafe { libgc_api::WeakImpl::for_cell(wrapper) },
+            None => libgc_api::WeakImpl::null(),
+        };
+        let new_weak_impl = weak_impl.into_raw().as_ptr().expose_provenance() as u64;
+        // SAFETY: Guaranteed by the caller: the member is a GC::Weak, which owns a reference to the GC::WeakImpl at
+        //         its address, which this hands to a WeakImpl to drop once the member holds the new one.
+        unsafe {
+            let old_weak_impl = self.main_world_wrapper.read()[0];
+            self.main_world_wrapper.write([new_weak_impl]);
+            drop(libgc_api::WeakImpl::from_raw(NonNull::new_unchecked(
+                core::ptr::with_exposed_provenance_mut(old_weak_impl as usize),
+            )));
+        }
+    }
+
+    /// Whether the wrapper preservation flag `flag` of the wrappable is set, see WRAPPABLE_MAIN_WORLD_WRAPPER_IS_PRESERVED.
+    ///
+    /// # Safety
+    ///
+    /// As for main_world_wrapper().
+    #[inline(always)]
+    pub(crate) unsafe fn has_preservation_flag(&self, flag: u8) -> bool {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { self.preservation_flags.read()[0] & flag != 0 }
+    }
+
+    /// Sets the wrapper preservation flag `flag` of the wrappable, which C++ reads as an embedder flag of the cell.
+    ///
+    /// # Safety
+    ///
+    /// As for main_world_wrapper(), and the wrappable must be a Bindings::GCAllocatedWrappable.
+    #[inline(always)]
+    pub(crate) unsafe fn set_preservation_flag(&self, flag: u8) {
+        // SAFETY: Guaranteed by the caller. The embedder flags of a cell are plain bits that only its thread touches.
+        unsafe {
+            let flags = self.preservation_flags.read()[0];
+            self.preservation_flags.write([flags | flag]);
         }
     }
 }

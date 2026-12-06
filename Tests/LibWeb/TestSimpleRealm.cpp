@@ -29,5 +29,4 @@ TEST_CASE(simple_javascript_realm_caches_global_window_wrapper)
     auto& wrapper_world = Web::Bindings::host_defined_wrapper_world(*realm);
     auto wrapper = Web::Bindings::wrap(wrapper_world, *realm, GC::Ref<Web::Bindings::Wrappable> { static_cast<Web::Bindings::Wrappable&>(*window) });
     EXPECT(wrapper.ptr() == global);
-    EXPECT(wrapper_world.wrapper_for(*window, *realm).ptr() == global);
 }

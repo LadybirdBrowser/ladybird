@@ -68,14 +68,12 @@ Wrappable* web_bindings_wrappable_relevant_global_impl(Wrappable*);
 RustInterfaceCell* web_bindings_wrappable_rust_interface_owner(Wrappable*, u16* interface_name);
 JSObject* web_bindings_create_wrapper(void* realm, Wrappable*);
 void web_bindings_set_prototype_from_custom_element_definition_if_needed(DOM::Element*, JSObject* wrapper);
-JSObject* web_bindings_wrapper_world_wrapper_for(WrapperWorld*, Wrappable*, void* realm);
-void web_bindings_wrapper_world_set_wrapper(WrapperWorld*, Wrappable*, JSObject* wrapper);
 }
 
 GC::Ref<JS::HostObject> wrap(WrapperWorld& wrapper_world, JS::Realm& preferred_realm, GC::Ref<Wrappable> wrappable)
 {
     if (wrapper_world.is_main_world()) {
-        if (auto cached_wrapper = wrappable->cached_main_world_wrapper(wrapper_world))
+        if (auto cached_wrapper = wrappable->cached_main_world_wrapper())
             return *cached_wrapper;
     }
 
@@ -107,25 +105,12 @@ void web_bindings_set_prototype_from_custom_element_definition_if_needed(DOM::El
     set_prototype_from_custom_element_definition_if_needed(*element, as<JS::HostObject>(*JS::HostABI::object_from_abi(wrapper)));
 }
 
-JSObject* web_bindings_wrapper_world_wrapper_for(WrapperWorld* world, Wrappable* wrappable, void* realm)
-{
-    VERIFY(!world->is_main_world());
-    return JS::HostABI::object_to_abi(world->wrapper_for(*wrappable, *static_cast<JS::Realm*>(realm)).ptr());
-}
-
-void web_bindings_wrapper_world_set_wrapper(WrapperWorld* world, Wrappable* wrappable, JSObject* wrapper)
-{
-    world->set_wrapper(*wrappable, as<JS::HostObject>(*JS::HostABI::object_from_abi(wrapper)));
-}
-
 constexpr JSHostClass web_bindings_rust_interface_wrapper_host_class = JS::make_host_class(JS_HOST_CLASS_OBJECT, "RustInterface"sv,
     nullptr, nullptr, nullptr, JS_HOST_CLASS_IS_PLATFORM_OBJECT);
 
 extern "C" {
 
 void* web_bindings_wrapper_world(void* realm, bool* is_main_world);
-JSObject* web_bindings_rust_wrapper_for(void* realm, void* cell);
-void web_bindings_set_rust_wrapper(void* realm, void* cell, JSObject* wrapper);
 void web_bindings_deferred_invoke(void* cell, void (*steps)(void*));
 void web_bindings_run_in_parallel(HTML::EnvironmentSettingsObject*, void* cell, void (*steps)(void*));
 void web_bindings_queue_a_task(u8 task_source, void* cell, void (*steps)(void*));
@@ -249,19 +234,6 @@ void* web_bindings_wrapper_world(void* realm, bool* is_main_world)
     auto& wrapper_world = host_defined_wrapper_world(js_realm);
     *is_main_world = wrapper_world.is_main_world();
     return &wrapper_world;
-}
-
-JSObject* web_bindings_rust_wrapper_for(void* realm, void* cell)
-{
-    auto& js_realm = *static_cast<JS::Realm*>(realm);
-    auto wrapper = host_defined_wrapper_world(js_realm).rust_wrapper_for(*static_cast<RustInterfaceCell*>(cell), js_realm);
-    return JS::HostABI::object_to_abi(wrapper.ptr());
-}
-
-void web_bindings_set_rust_wrapper(void* realm, void* cell, JSObject* wrapper)
-{
-    auto& host_object = as<JS::HostObject>(*JS::HostABI::object_from_abi(wrapper));
-    host_defined_wrapper_world(*static_cast<JS::Realm*>(realm)).set_rust_wrapper(*static_cast<RustInterfaceCell*>(cell), host_object);
 }
 
 bool web_bindings_a_require_trusted_types_for_directive_was_made()

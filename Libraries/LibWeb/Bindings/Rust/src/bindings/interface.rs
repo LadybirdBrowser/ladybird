@@ -22,10 +22,11 @@ use core::ptr::NonNull;
 
 use ak::Utf16FlyString;
 use libjs_rust::api::{
-    Attribute, DeferGc, DirectGetterConfiguration, DirectGetterFunction, EmbedderCell, EmbedderClass, EmbedderValue,
-    ErrorKind, ErrorType, ExternalMemorySize, FunctionObject, Gc, HostObject, JS_HOST_OBJECT_WRAPPABLE_OFFSET,
-    JSHostClass, Object, PrimitiveString, PropertyAttributes, PropertyKey, RawNativeFunction, RawNativeFunctionPointer,
-    Realm, ThrowCompletionOr, Trace, Value, Vm, get_function_realm, host_class_of, host_data_of, is_host_instance_of,
+    Attribute, CellHeader, DeferGc, DirectGetterConfiguration, DirectGetterFunction, EmbedderCell, EmbedderClass,
+    EmbedderValue, ErrorKind, ErrorType, ExternalMemorySize, FunctionObject, Gc, HostObject,
+    JS_HOST_OBJECT_WRAPPABLE_OFFSET, JSHostClass, Object, PrimitiveString, PropertyAttributes, PropertyKey,
+    RawNativeFunction, RawNativeFunctionPointer, Realm, ThrowCompletionOr, Trace, Value, Vm, get_function_realm,
+    host_class_of, host_data_of, is_host_instance_of,
 };
 
 use crate::bindings::CallContext;
@@ -34,10 +35,9 @@ use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::global_object::global_object_is_window;
 use crate::bindings::platform_object::preserve_identity_of_wrapper;
-use crate::bindings::realm_data::wrapper_world_of;
+use crate::bindings::realm_data::{realm_data, wrapper_world_of};
 use crate::bindings::services::{
     web_bindings_define_unforgeable_attributes, web_bindings_ensure_web_constructor, web_bindings_ensure_web_prototype,
-    web_bindings_rust_wrapper_for, web_bindings_set_rust_wrapper,
     web_bindings_settings_object_exposes_experimental_member, web_bindings_with_temporary_execution_context,
 };
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
@@ -418,14 +418,11 @@ pub(crate) fn wrap<T: Interface>(cx: &CallContext, object: Ref<T>) -> Gc<Object>
         return wrapper.upcast();
     }
 
-    // SAFETY: The realm and the cell are live.
-    let wrapper = unsafe { web_bindings_rust_wrapper_for(realm.as_ptr().cast(), object.as_ptr().cast()) };
-    if let Some(wrapper) = NonNull::new(wrapper.cast::<Object>()) {
-        // SAFETY: LibWeb returns a live wrapper.
-        return unsafe { Gc::from_non_null(wrapper) };
+    if let Some(wrapper) = realm_data(vm, realm).world_wrappers.wrapper_for(cell_header_of(object)) {
+        return wrapper;
     }
     let wrapper = create_wrapper(vm, realm, object);
-    register_wrapper_outside_main_world(realm, object, wrapper);
+    register_wrapper_outside_main_world(vm, realm, object, wrapper);
     wrapper.upcast()
 }
 
@@ -457,7 +454,7 @@ pub(crate) fn construct_wrapper<T: Interface>(
     if wrapper_world_of(vm, realm).is_main_world() {
         object.main_world_wrapper.set(Some(wrapper));
     } else {
-        register_wrapper_outside_main_world(realm, object, wrapper);
+        register_wrapper_outside_main_world(vm, realm, object, wrapper);
     }
     wrapper
 }
@@ -494,11 +491,21 @@ pub(crate) fn construct_cpp_wrapper(
     wrapper
 }
 
-fn register_wrapper_outside_main_world<T: Interface>(realm: Gc<Realm>, object: Ref<T>, wrapper: Gc<HostObject>) {
-    // SAFETY: The realm, the cell and the wrapper are live, and the wrapper is in the realm.
-    unsafe {
-        web_bindings_set_rust_wrapper(realm.as_ptr().cast(), object.as_ptr().cast(), wrapper.as_ptr().cast());
-    }
+/// The cell of the object, as the map of a wrapper world keys it.
+fn cell_header_of<T: Interface>(object: Ref<T>) -> Gc<CellHeader> {
+    // SAFETY: The object is a live cell.
+    unsafe { Gc::from_non_null(object.as_non_null().cast()) }
+}
+
+fn register_wrapper_outside_main_world<T: Interface>(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    object: Ref<T>,
+    wrapper: Gc<HostObject>,
+) {
+    realm_data(vm, realm)
+        .world_wrappers
+        .set_wrapper(vm, cell_header_of(object), wrapper.upcast());
 }
 
 /// A new wrapper of the object, which always starts from the interface's own prototype. Shapes do not know the class of

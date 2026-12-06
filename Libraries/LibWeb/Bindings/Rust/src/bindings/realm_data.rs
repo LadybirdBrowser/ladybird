@@ -21,6 +21,7 @@ use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::Ref;
 
 use crate::bindings::services::web_bindings_wrapper_world;
+use crate::bindings::wrapper::WorldWrappers;
 use crate::event_timing::event_timing::WindowEventTimingStateRef;
 use crate::file_system::file_system_handle::HeldPaths;
 use crate::gamepad::navigator_gamepad::NavigatorGamepadRef;
@@ -51,6 +52,9 @@ impl WrapperWorld {
 pub(crate) struct RealmData {
     #[gc(untraced)]
     wrapper_world: Cell<Option<WrapperWorld>>,
+    /// The wrappers that the wrapper world of the realm remembers, if it is no main world, which has one realm.
+    #[gc(untraced)]
+    pub(crate) world_wrappers: WorldWrappers,
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-realm-settings-object
     settings_object: ForeignCellSlot,
     /// https://streams.spec.whatwg.org/#count-queuing-strategy-size-function
