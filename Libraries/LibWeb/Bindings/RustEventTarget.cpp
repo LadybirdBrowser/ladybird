@@ -187,7 +187,7 @@ void web_bindings_ui_event_set_view(RustUIEvent*, HTML::WindowProxy* view);
 void web_bindings_ui_event_set_view_and_detail(RustUIEvent*, HTML::WindowProxy* view, i32 detail);
 void web_bindings_event_set_target(DOM::Event*, DOM::EventTarget* target);
 DOM::EventTarget* web_bindings_event_related_target(DOM::Event*);
-void web_bindings_event_set_related_target(DOM::Event*, JSObject* related_target);
+void web_bindings_event_set_related_target(DOM::Event*, Wrappable* related_target);
 void web_bindings_event_set_is_trusted(DOM::Event*, bool is_trusted);
 bool web_bindings_dispatch_event(DOM::EventTarget*, DOM::Event*);
 bool web_bindings_dispatch_event_with_legacy_output_did_listeners_throw_flag(DOM::EventTarget*, DOM::Event*);
@@ -318,9 +318,9 @@ DOM::EventTarget* web_bindings_event_related_target(DOM::Event* event)
     return event->related_target().ptr();
 }
 
-void web_bindings_event_set_related_target(DOM::Event* event, JSObject* related_target)
+void web_bindings_event_set_related_target(DOM::Event* event, Wrappable* related_target)
 {
-    event->set_related_target(related_target ? Bindings::impl_from<DOM::EventTarget>(JS::HostABI::object_from_abi(related_target)) : nullptr);
+    event->set_related_target(related_target ? as_if<DOM::EventTarget>(*related_target) : nullptr);
 }
 
 void web_bindings_event_set_is_trusted(DOM::Event* event, bool is_trusted)
