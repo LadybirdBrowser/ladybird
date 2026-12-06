@@ -69,6 +69,7 @@ pub use crate::runtime::array_buffer::{
     ArrayBuffer, DataBlock, DataBlockStorage, ExternalPrimitiveStorage, Order as ArrayBufferOrder, OutOfMemory,
     OwnedBackingStore, Shared as ArrayBufferShared, clone_array_buffer, create_byte_data_block, detach_array_buffer,
 };
+pub use crate::runtime::async_generator::AsyncGenerator;
 pub use crate::runtime::big_int::BigInt;
 pub use crate::runtime::big_int_object::BigIntObject;
 pub use crate::runtime::boolean_object::BooleanObject;
@@ -79,13 +80,14 @@ pub use crate::runtime::data_view::{
     DataView, DataViewWithBufferWitness, get_view_byte_length, is_view_out_of_bounds,
     make_data_view_with_buffer_witness_record,
 };
-pub use crate::runtime::date::Date;
+pub use crate::runtime::date::{Date, make_date, make_day, make_time, time_clip};
 pub use crate::runtime::environment::InitializeBindingHint;
 pub use crate::runtime::error::{Error, ErrorKind};
-pub use crate::runtime::error_data::CompactTraceback;
+pub use crate::runtime::error_data::{CompactTraceback, ErrorData};
 pub use crate::runtime::error_types::ErrorType;
 pub use crate::runtime::finalization_registry::FinalizationRegistry;
 pub use crate::runtime::function_constructor::compile_dynamic_function;
+pub use crate::runtime::generator_object::GeneratorObject;
 pub use crate::runtime::intrinsics::Intrinsics;
 pub use crate::runtime::iterator::{
     IteratorHint, IteratorRecord, create_iterator_result_object, get_iterator, get_iterator_from_method_impl,
@@ -114,6 +116,7 @@ pub use crate::runtime::promise_capability::{PromiseCapability, new_promise_capa
 pub use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 pub use crate::runtime::property_descriptor::PropertyDescriptor;
 pub use crate::runtime::property_key::PropertyKey;
+pub use crate::runtime::proxy_object::ProxyObject;
 pub use crate::runtime::realm::Realm;
 pub use crate::runtime::regexp_object::{RegExpObject, regexp_create};
 pub use crate::runtime::set::Set;
@@ -130,6 +133,9 @@ pub use crate::runtime::typed_array::{
     typed_array_byte_length, typed_array_length,
 };
 pub use crate::runtime::value::{number_to_ascii_utf16_string, number_to_string, same_value};
+pub use crate::runtime::value_conversions::string_to_bigint;
+pub use crate::runtime::weak_map::WeakMap;
+pub use crate::runtime::weak_set::WeakSet;
 pub use crate::script::Script;
 pub use crate::terminal::escape_for_terminal;
 pub use crate::utf16::{
