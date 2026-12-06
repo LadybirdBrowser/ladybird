@@ -795,7 +795,7 @@ enum OptionTarget {
     DisableCoreDump,
 }
 
-const ARGS_PARSER: ArgsParser<OptionTarget> = ArgsParser {
+const ARGS_PARSER: ArgsParser<'static, OptionTarget> = ArgsParser {
     general_help: Some("LibJS test262 runner for streaming tests"),
     options: &[
         option_with_value(

@@ -101,7 +101,7 @@ enum OptionTarget {
     ExposeJitTesting,
 }
 
-const ARGS_PARSER: ArgsParser<OptionTarget> = ArgsParser {
+const ARGS_PARSER: ArgsParser<'static, OptionTarget> = ArgsParser {
     general_help: Some("This is a JavaScript interpreter."),
     options: &[
         option("Parse only", "parse-only", Some(b'p'), OptionTarget::ParseOnly),
