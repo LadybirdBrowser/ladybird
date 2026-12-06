@@ -703,8 +703,50 @@ bool Node::schedule_list_item_renumber_for_removal()
     return true;
 }
 
+// The layout nodes a removal leaves for the parent's rebuild stop being the removed nodes' layout nodes once the style
+// engine retires their StyleNodeIDs, so anything the removal does to them has to happen before. The detach pins the
+// style record of each box the rebuild still reads and frees the boxes of synthetic pseudo-elements, so a removal that
+// detaches has no style records left to pin itself. `for_each_node` calls the function it is given with each node of
+// the removed subtree.
+template<typename ForEachNode>
+static void detach_remaining_layout_nodes(Document& document, ForEachNode const& for_each_node)
+{
+    auto* arena = document.layout_node_arena_if_created();
+    if (!arena)
+        return;
+    // The nodes' boxes, their pseudo-elements' and their top layer placements, are found by the nodes' StyleNodeIDs.
+    // OPTIMIZATION: Most removed subtrees are small, and the render state takes a copy of their identities, so they are
+    //               gathered on the stack.
+    Vector<u32, 64> style_nodes;
+    for_each_node([&](Node& node) {
+        // OPTIMIZATION: An element or a text node holds its StyleNodeID in its core, which its node type tells without
+        //               asking Layout::Node::style_node_of() for it. No other node of a subtree has a box.
+        if (!node.is_element() && !node.is_text())
+            return;
+        if (auto style_node = node.style_node_id().value())
+            style_nodes.append(style_node);
+    });
+    if (style_nodes.is_empty())
+        return;
+    // The detach is queued for the render state, and the host pays what it owes once the job that applies it is done.
+    Layout::RustFFI::render_state_detach_remaining_rows_for_removal(arena->host(), style_nodes.span());
+}
+
 void Node::report_removal_to_style_engine(Node& parent)
 {
+    // OPTIMIZATION: Layout goes first, while the removed nodes still have the StyleNodeIDs the style engine retires,
+    //               and one walk of the subtree gathers its nodes for both. Nothing that runs before the style engine
+    //               hears of the last of them changes the subtree.
+    GC::RootVector<GC::Ref<Node>, 64> nodes;
+    for_each_shadow_including_inclusive_descendant([&](Node& node) {
+        nodes.append(node);
+        return TraversalDecision::Continue;
+    });
+    detach_remaining_layout_nodes(document(), [&](auto const& visit) {
+        for (auto node : nodes)
+            visit(*node);
+    });
+
     // A text or comment node leaving connects no element to record a delta from, but it can
     // leave its parent empty, and `:empty` is about the parent.
     if (!is<Element>(*this)) {
@@ -716,7 +758,7 @@ void Node::report_removal_to_style_engine(Node& parent)
 
     // NB: Recorded here rather than in removed_from(), because StyleEngine's tree delta carries
     //     the old relations and this is the last point at which they are still readable.
-    CSS::record_subtree_disconnecting(*this);
+    CSS::record_subtree_disconnecting(*this, nodes.span());
 }
 
 void Node::update_layout_tree_for_removal(Node& parent)
@@ -735,32 +777,14 @@ void Node::update_layout_tree_for_removal(Node& parent)
     parent.set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::NodeRemove);
 }
 
-// The layout nodes a removal leaves for the parent's rebuild stop being the removed nodes' layout nodes once the style
-// engine retires their StyleNodeIDs, so anything the removal does to them has to happen before. The detach pins the
-// style record of each box the rebuild still reads and frees the boxes of synthetic pseudo-elements, so a removal that
-// detaches has no style records left to pin itself.
 void Node::detach_remaining_layout_nodes_for_removal()
 {
-    auto* arena = document().layout_node_arena_if_created();
-    if (!arena)
-        return;
-    // The nodes' boxes, their pseudo-elements' and their top layer placements, are found by the nodes' StyleNodeIDs.
-    // OPTIMIZATION: Most removed subtrees are small, and the render state takes a copy of their identities, so they are
-    //               gathered on the stack.
-    Vector<u32, 64> style_nodes;
-    for_each_shadow_including_inclusive_descendant([&](Node& node) {
-        // OPTIMIZATION: An element or a text node holds its StyleNodeID in its core, which its node type tells without
-        //               asking Layout::Node::style_node_of() for it. No other node of a subtree has a box.
-        if (!node.is_element() && !node.is_text())
+    detach_remaining_layout_nodes(document(), [&](auto const& visit) {
+        for_each_shadow_including_inclusive_descendant([&](Node& node) {
+            visit(node);
             return TraversalDecision::Continue;
-        if (auto style_node = node.style_node_id().value())
-            style_nodes.append(style_node);
-        return TraversalDecision::Continue;
+        });
     });
-    if (style_nodes.is_empty())
-        return;
-    // The detach is queued for the render state, and the host pays what it owes once the job that applies it is done.
-    Layout::RustFFI::render_state_detach_remaining_rows_for_removal(arena->host(), style_nodes.span());
 }
 
 // The chain :focus-within leaves as a subtree does starts at the slot its root was assigned to, where it was an element
@@ -2734,7 +2758,6 @@ public:
         if (facts.was_tracked_by_style_engine) {
             // Layout goes first, while the removed nodes still have the StyleNodeIDs the style engine retires.
             node->update_layout_tree_for_removal(*parent);
-            node->detach_remaining_layout_nodes_for_removal();
             node->report_removal_to_style_engine(*parent);
         }
 
