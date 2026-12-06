@@ -12,7 +12,7 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libjs_rust::api::{Gc, Object, Realm, Vm};
+use libjs_rust::api::{Gc, Object, Realm, Vm, wrappable_of};
 
 use super::dom_exception::{self, DOMExceptionFields};
 use crate::bindings::dom_node::wrap_wrappable;
@@ -63,7 +63,9 @@ impl QuotaExceededErrorFields {
         // SAFETY: The object is a live QuotaExceededError.
         unsafe {
             web_quota_exceeded_error_quota_and_requested(
-                error.as_ptr().cast(),
+                wrappable_of(&error)
+                    .expect("a wrapper of a QuotaExceededError wraps one")
+                    .as_ptr(),
                 &mut has_quota,
                 &mut quota,
                 &mut has_requested,

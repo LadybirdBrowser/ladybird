@@ -52,24 +52,24 @@ enum FontFacePromise {
 }
 
 unsafe extern "C" {
-    fn web_css_font_face_descriptor(font_face_wrapper: *mut c_void, descriptor: FontFaceDescriptor) -> usize;
+    fn web_css_font_face_descriptor(font_face: *mut c_void, descriptor: FontFaceDescriptor) -> usize;
     fn web_css_font_face_set_descriptor(
         exception: *mut HookException,
-        font_face_wrapper: *mut c_void,
+        font_face: *mut c_void,
         descriptor: FontFaceDescriptor,
         value: usize,
     ) -> bool;
-    fn web_css_font_face_status(font_face_wrapper: *mut c_void) -> u8;
-    fn web_css_font_face_promise(font_face_wrapper: *mut c_void, promise: FontFacePromise) -> *mut c_void;
+    fn web_css_font_face_status(font_face: *mut c_void) -> u8;
+    fn web_css_font_face_promise(font_face: *mut c_void, promise: FontFacePromise) -> *mut c_void;
 }
 
-fn wrapper_of(this: &CppInterface) -> *mut c_void {
-    this.wrapper().as_ptr().cast()
+fn font_face_of(this: &CppInterface) -> *mut c_void {
+    this.cell_ptr().as_ptr()
 }
 
 fn descriptor(this: &CppInterface, descriptor: FontFaceDescriptor) -> WebIdlResult<Utf16String> {
-    // SAFETY: The wrapper is a live FontFace wrapper, and LibWeb returns an owned string.
-    Ok(unsafe { Utf16String::from_raw_owned(web_css_font_face_descriptor(wrapper_of(this), descriptor)) })
+    // SAFETY: The FontFace is live, and LibWeb returns an owned string.
+    Ok(unsafe { Utf16String::from_raw_owned(web_css_font_face_descriptor(font_face_of(this), descriptor)) })
 }
 
 fn set_descriptor(
@@ -79,9 +79,9 @@ fn set_descriptor(
     value: Utf16String,
 ) -> WebIdlResult<()> {
     let mut exception = HookException::new();
-    // SAFETY: The slot holds no exception, the wrapper is a live FontFace wrapper, and the string is lent for the call.
+    // SAFETY: The slot holds no exception, the FontFace is live, and the string is lent for the call.
     let completed = unsafe {
-        web_css_font_face_set_descriptor(&raw mut exception, wrapper_of(this), descriptor, value.raw_identity())
+        web_css_font_face_set_descriptor(&raw mut exception, font_face_of(this), descriptor, value.raw_identity())
     };
     if !completed {
         return Err(hook_exception(cx.vm(), &mut exception));
@@ -90,8 +90,8 @@ fn set_descriptor(
 }
 
 fn promise(this: &CppInterface, promise: FontFacePromise) -> WebIdlResult<WebIdlPromise> {
-    // SAFETY: The wrapper is a live FontFace wrapper, and LibWeb returns a live promise.
-    Ok(unsafe { promise_from_abi(web_css_font_face_promise(wrapper_of(this), promise)) })
+    // SAFETY: The FontFace is live, and LibWeb returns a live promise.
+    Ok(unsafe { promise_from_abi(web_css_font_face_promise(font_face_of(this), promise)) })
 }
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-family
@@ -220,8 +220,8 @@ pub(crate) fn set_size_adjust(this: &CppInterface, cx: &mut CallContext, value: 
 
 /// https://drafts.csswg.org/css-font-loading/#dom-fontface-status
 pub(crate) fn status(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<FontFaceLoadStatus> {
-    // SAFETY: The wrapper is a live FontFace wrapper.
-    Ok(match unsafe { web_css_font_face_status(wrapper_of(this)) } {
+    // SAFETY: The FontFace is live.
+    Ok(match unsafe { web_css_font_face_status(font_face_of(this)) } {
         0 => FontFaceLoadStatus::Unloaded,
         1 => FontFaceLoadStatus::Loading,
         2 => FontFaceLoadStatus::Loaded,

@@ -5,7 +5,6 @@
  */
 
 #include <AK/Math.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/DedicatedWorkerExposedInterfaces.h>
 #include <LibWeb/Bindings/DedicatedWorkerGlobalScope.h>
 #include <LibWeb/Bindings/Intrinsics.h>
@@ -197,12 +196,11 @@ void DedicatedWorkerGlobalScope::set_onmessage(WebIDL::CallbackType* callback)
 }
 
 // Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/exception_reporting.rs.
-extern "C" void web_html_dedicated_worker_report_exception_to_page(JSObject* global_object, FlatPtr message, FlatPtr filename, u32 lineno, u32 colno);
+extern "C" void web_html_dedicated_worker_report_exception_to_page(DedicatedWorkerGlobalScope&, FlatPtr message, FlatPtr filename, u32 lineno, u32 colno);
 
 // Reports the exception of the DedicatedWorkerGlobalScope to its page, which tells the Worker object of the worker.
-void web_html_dedicated_worker_report_exception_to_page(JSObject* global_object, FlatPtr message, FlatPtr filename, u32 lineno, u32 colno)
+void web_html_dedicated_worker_report_exception_to_page(DedicatedWorkerGlobalScope& dedicated_worker_global_scope, FlatPtr message, FlatPtr filename, u32 lineno, u32 colno)
 {
-    auto& dedicated_worker_global_scope = Bindings::impl_from<DedicatedWorkerGlobalScope>(*JS::HostABI::object_from_abi(global_object));
     if (auto* page = dedicated_worker_global_scope.page())
         page->client().page_did_report_worker_exception(Utf16String::from_raw(message), Utf16String::from_raw(filename), lineno, colno);
 }

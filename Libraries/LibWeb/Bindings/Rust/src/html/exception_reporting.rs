@@ -13,7 +13,7 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{
     CompactTraceback, Error, ErrorKind, Gc, Object, Realm, ScriptOrModule, Utf16View, Value, Vm, escape_for_terminal,
-    utf16_formatted,
+    utf16_formatted, wrappable_of,
 };
 
 use crate::bindings::CallContext;
@@ -50,7 +50,7 @@ unsafe extern "C" {
     /// Reports the exception of the DedicatedWorkerGlobalScope to its page, which tells the Worker object of the
     /// worker. Lends the strings for the call.
     fn web_html_dedicated_worker_report_exception_to_page(
-        global_object: *mut c_void,
+        global_scope: *mut c_void,
         message: usize,
         filename: usize,
         lineno: u32,
@@ -408,10 +408,11 @@ pub(crate) fn report_an_exception(
         // 2. If global implements DedicatedWorkerGlobalScope, queue a global task on the DOM manipulation
         //    task source with the global's associated Worker's relevant global object to run these steps:
         if is_dedicated_worker_global_scope(global) {
-            // SAFETY: The global object is live, and the call borrows the strings.
+            let global_scope = wrappable_of(&global).expect("a DedicatedWorkerGlobalScope has its object");
+            // SAFETY: The global scope is live, and the call borrows the strings.
             unsafe {
                 web_html_dedicated_worker_report_exception_to_page(
-                    global.as_ptr().cast(),
+                    global_scope.as_ptr(),
                     error_info.message.raw_identity(),
                     error_info.filename.raw_identity(),
                     error_info.lineno,

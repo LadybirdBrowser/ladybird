@@ -10,7 +10,6 @@
 #include <LibCore/System.h>
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibGC/Heap.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Clipboard/Clipboard.h>
 #include <LibWeb/CredentialManagement/CredentialsContainer.h>
@@ -58,12 +57,12 @@ enum class NavigatorBoolean : u8 {
 };
 
 // Called by Bindings/Rust/src/html/navigator.rs.
-Window* web_html_navigator_window(JSObject* navigator_wrapper);
-Window* web_html_navigator_window_and_current_window(JSObject* navigator_wrapper, Window** current_window);
-void* web_html_navigator_object(JSObject* navigator_wrapper, NavigatorObject);
-bool web_html_navigator_boolean(JSObject* navigator_wrapper, NavigatorBoolean);
-void web_html_navigator_set_battery_promise(JSObject* navigator_wrapper, WebIDL::Promise*);
-bool web_html_navigator_send_beacon(DOM::RustFFI::HookException*, JSObject* navigator_wrapper, FlatPtr url, Fetch::BodyInitABI const* data, bool* result);
+Window* web_html_navigator_window(Navigator&);
+Window* web_html_navigator_window_and_current_window(Navigator&, Window** current_window);
+void* web_html_navigator_object(Navigator&, NavigatorObject);
+bool web_html_navigator_boolean(Navigator&, NavigatorBoolean);
+void web_html_navigator_set_battery_promise(Navigator&, WebIDL::Promise*);
+bool web_html_navigator_send_beacon(DOM::RustFFI::HookException*, Navigator&, FlatPtr url, Fetch::BodyInitABI const* data, bool* result);
 
 // Called by Bindings/Rust/src/html/navigator_mixins.rs.
 void web_html_environment_default_user_agent_value(EnvironmentSettingsObject*, void* context, void (*on_value)(void*, ReadonlyBytes));
@@ -241,25 +240,19 @@ GC::Ref<PermissionsAPI::Permissions> Navigator::permissions()
     return *m_permissions;
 }
 
-static Navigator& navigator_of(JSObject* navigator_wrapper)
+Window* web_html_navigator_window(Navigator& navigator)
 {
-    return *Bindings::impl_from<Navigator>(JS::HostABI::object_from_abi(navigator_wrapper));
+    return &navigator.window();
 }
 
-Window* web_html_navigator_window(JSObject* navigator_wrapper)
-{
-    return &navigator_of(navigator_wrapper).window();
-}
-
-Window* web_html_navigator_window_and_current_window(JSObject* navigator_wrapper, Window** current_window)
+Window* web_html_navigator_window_and_current_window(Navigator& navigator, Window** current_window)
 {
     *current_window = &HTML::current_window();
-    return &navigator_of(navigator_wrapper).window();
+    return &navigator.window();
 }
 
-void* web_html_navigator_object(JSObject* navigator_wrapper, NavigatorObject which)
+void* web_html_navigator_object(Navigator& navigator, NavigatorObject which)
 {
-    auto& navigator = navigator_of(navigator_wrapper);
     switch (which) {
     case NavigatorObject::Clipboard:
         return navigator.clipboard().ptr();
@@ -290,14 +283,13 @@ void* web_html_navigator_object(JSObject* navigator_wrapper, NavigatorObject whi
     VERIFY_NOT_REACHED();
 }
 
-void web_html_navigator_set_battery_promise(JSObject* navigator_wrapper, WebIDL::Promise* promise)
+void web_html_navigator_set_battery_promise(Navigator& navigator, WebIDL::Promise* promise)
 {
-    navigator_of(navigator_wrapper).set_battery_promise(*promise);
+    navigator.set_battery_promise(*promise);
 }
 
-bool web_html_navigator_boolean(JSObject* navigator_wrapper, NavigatorBoolean which)
+bool web_html_navigator_boolean(Navigator& navigator, NavigatorBoolean which)
 {
-    auto& navigator = navigator_of(navigator_wrapper);
     switch (which) {
     case NavigatorBoolean::PdfViewerEnabled:
         return navigator.pdf_viewer_enabled();
@@ -307,10 +299,10 @@ bool web_html_navigator_boolean(JSObject* navigator_wrapper, NavigatorBoolean wh
     VERIFY_NOT_REACHED();
 }
 
-bool web_html_navigator_send_beacon(DOM::RustFFI::HookException* exception, JSObject* navigator_wrapper, FlatPtr url, Fetch::BodyInitABI const* data, bool* result)
+bool web_html_navigator_send_beacon(DOM::RustFFI::HookException* exception, Navigator& navigator, FlatPtr url, Fetch::BodyInitABI const* data, bool* result)
 {
     *result = false;
-    auto sent = navigator_of(navigator_wrapper).send_beacon(Utf16String::from_raw(url), data);
+    auto sent = navigator.send_beacon(Utf16String::from_raw(url), data);
     if (!DOM::completed_normally(*exception, sent))
         return false;
     *result = sent.release_value();

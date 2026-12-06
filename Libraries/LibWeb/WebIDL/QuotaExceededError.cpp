@@ -5,7 +5,6 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/QuotaExceededError.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/WebIDL/QuotaExceededError.h>
@@ -42,7 +41,7 @@ GC::Ref<QuotaExceededError> QuotaExceededError::create(Utf16FlyString name, Utf1
 // read of a QuotaExceededError and create one with. Rust lends the strings that it creates one with.
 extern "C" {
 
-void web_quota_exceeded_error_quota_and_requested(JSObject*, bool* has_quota, double* quota, bool* has_requested, double* requested);
+void web_quota_exceeded_error_quota_and_requested(Web::WebIDL::QuotaExceededError const&, bool* has_quota, double* quota, bool* has_requested, double* requested);
 Web::WebIDL::QuotaExceededError* web_quota_exceeded_error_create(FlatPtr name, FlatPtr message, bool has_quota, double quota, bool has_requested, double requested);
 
 // Called by the Rust bindings of QuotaExceededError, which lend the message.
@@ -56,9 +55,8 @@ Web::WebIDL::QuotaExceededError* web_quota_exceeded_error_create_for_constructor
     return error.ptr();
 }
 
-void web_quota_exceeded_error_quota_and_requested(JSObject* object, bool* has_quota, double* quota, bool* has_requested, double* requested)
+void web_quota_exceeded_error_quota_and_requested(Web::WebIDL::QuotaExceededError const& error, bool* has_quota, double* quota, bool* has_requested, double* requested)
 {
-    auto& error = Web::Bindings::impl_from<Web::WebIDL::QuotaExceededError>(*JS::HostABI::object_from_abi(object));
     *has_quota = error.quota().has_value();
     *quota = error.quota().value_or(0);
     *has_requested = error.requested().has_value();

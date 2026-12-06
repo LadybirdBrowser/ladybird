@@ -8,7 +8,6 @@
 #include <AK/TypeCasts.h>
 #include <LibGC/Heap.h>
 #include <LibGfx/Bitmap.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/CanvasRenderingContext2DSettings.h>
 #include <LibWeb/Bindings/ImageBitmapRenderingContextSettings.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
@@ -487,7 +486,7 @@ JS::ThrowCompletionOr<HTML::OffscreenRenderingContext> get_context(HTML::Offscre
 extern "C" {
 
 u16 web_offscreen_canvas_interface_name();
-bool web_offscreen_canvas_is_detached(JSObject*);
+bool web_offscreen_canvas_is_detached(Web::HTML::OffscreenCanvas const&);
 // The fields that the transfer steps set the data holder's fields to.
 struct OffscreenCanvasTransferredFields {
     u64 width;
@@ -497,7 +496,7 @@ struct OffscreenCanvasTransferredFields {
     u64 placeholder_secret;
 };
 
-bool web_offscreen_canvas_transfer_steps(Web::DOM::RustFFI::HookException*, JSObject*, OffscreenCanvasTransferredFields*);
+bool web_offscreen_canvas_transfer_steps(Web::DOM::RustFFI::HookException*, Web::HTML::OffscreenCanvas&, OffscreenCanvasTransferredFields*);
 Web::HTML::OffscreenCanvas* web_offscreen_canvas_create_from_transfer(void* realm, OffscreenCanvasTransferredFields const*);
 
 u16 web_offscreen_canvas_interface_name()
@@ -505,15 +504,14 @@ u16 web_offscreen_canvas_interface_name()
     return to_underlying(Web::Bindings::InterfaceName::OffscreenCanvas);
 }
 
-bool web_offscreen_canvas_is_detached(JSObject* object)
+bool web_offscreen_canvas_is_detached(Web::HTML::OffscreenCanvas const& offscreen_canvas)
 {
-    return Web::Bindings::impl_from<Web::HTML::OffscreenCanvas>(JS::HostABI::object_from_abi(object))->is_detached();
+    return offscreen_canvas.is_detached();
 }
 
-bool web_offscreen_canvas_transfer_steps(Web::DOM::RustFFI::HookException* exception, JSObject* object, OffscreenCanvasTransferredFields* fields)
+bool web_offscreen_canvas_transfer_steps(Web::DOM::RustFFI::HookException* exception, Web::HTML::OffscreenCanvas& offscreen_canvas, OffscreenCanvasTransferredFields* fields)
 {
-    auto* offscreen_canvas = Web::Bindings::impl_from<Web::HTML::OffscreenCanvas>(JS::HostABI::object_from_abi(object));
-    auto result = offscreen_canvas->transfer_steps();
+    auto result = offscreen_canvas.transfer_steps();
     if (!Web::DOM::completed_normally(*exception, result))
         return false;
     auto transferred = result.release_value();
