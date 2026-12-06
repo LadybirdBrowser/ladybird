@@ -23,7 +23,7 @@ use crate::bindings::promise::{
 };
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::fetch::body::FullyReadSteps;
-use crate::streams::cpp::{CppBytesSteps, CppReadRequest, CppValueSteps};
+use crate::streams::cpp::{CppBytesSteps, CppFailureSteps, CppReadRequest};
 use crate::streams::read_request::ReadRequest;
 use crate::streams::readable_byte_stream_controller::ReadableByteStreamController;
 use crate::streams::readable_stream::{
@@ -236,7 +236,7 @@ impl ReadAllBytesIntoPromise {
 pub(crate) enum ReadAllBytesSteps {
     Cpp {
         success_steps: CppBytesSteps,
-        failure_steps: CppValueSteps,
+        failure_steps: CppFailureSteps,
     },
     /// The steps of fully reading a Fetch body.
     FullyRead(FullyReadSteps),

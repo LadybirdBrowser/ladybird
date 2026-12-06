@@ -52,6 +52,8 @@ pub(crate) mod cpp_class {
     pub(crate) enum EventLoop {}
     /// A DOM::EventTarget.
     pub(crate) enum EventTarget {}
+    /// A GC::Function<void(Streams::StreamError)>, a Streams::ReadableStreamDefaultReader::FailureSteps.
+    pub(crate) enum FailureSteps {}
     /// A Fetch::Infrastructure::FetchController.
     pub(crate) enum FetchController {}
     /// A WebIDL::NativeCallbackSteps, a GC::Function<void(DOM::Event*)>.
@@ -74,8 +76,6 @@ pub(crate) mod cpp_class {
     pub(crate) enum StyleSheetStateCell {}
     /// An HTML::TextTrack.
     pub(crate) enum TextTrack {}
-    /// A GC::Function<void(JS::Value)>, a Streams::ReadableStreamDefaultReader::FailureSteps.
-    pub(crate) enum ValueSteps {}
     /// An HTML::Window.
     pub(crate) enum Window {}
 }

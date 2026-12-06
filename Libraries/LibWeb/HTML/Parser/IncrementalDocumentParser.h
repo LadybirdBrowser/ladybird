@@ -45,7 +45,7 @@ private:
     void start_incremental_read();
     void process_body_chunk(ByteBuffer);
     void process_end_of_body();
-    void process_body_error(JS::Value);
+    void process_body_error();
     void process_link_headers_after_first_task();
     ErrorOr<bool> change_encoding(StringView);
 

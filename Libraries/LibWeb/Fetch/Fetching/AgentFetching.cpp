@@ -669,7 +669,7 @@ void finish_fetch_response_handover(GC::Ref<Infrastructure::FetchController> con
             auto end_of_body = GC::create_function(GC::Heap::the(), GC::captures(process_response_end_of_body), [](auto& process_response_end_of_body) {
                 process_response_end_of_body->function()();
             });
-            auto discard_error = GC::create_function(GC::Heap::the(), [](JS::Value) { });
+            auto discard_error = GC::create_function(GC::Heap::the(), [](Streams::StreamError) { });
             body_view->incrementally_read(realm, discard_chunk, end_of_body, discard_error, controller->task_destination());
             break;
         }
@@ -703,7 +703,7 @@ void finish_fetch_response_handover(GC::Ref<Infrastructure::FetchController> con
 
         // 2. Let processBodyError be this step: run fetchParams’s process response consume body given response and
         //    failure.
-        auto process_body_error = GC::create_function(GC::Heap::the(), GC::captures(algorithms, response_view, controller, setup_report_timing_steps), [](auto& algorithms, auto& response_view, auto& controller, auto& setup_report_timing_steps, JS::Value) {
+        auto process_body_error = GC::create_function(GC::Heap::the(), GC::captures(algorithms, response_view, controller, setup_report_timing_steps), [](auto& algorithms, auto& response_view, auto& controller, auto& setup_report_timing_steps, Streams::StreamError) {
             // AD-HOC: See comment on setup_report_timing_steps above.
             setup_report_timing_steps->function()(HighResolutionTime::unsafe_shared_current_time());
             // NB: A failed read does not always close or error the body's stream, which would otherwise end this.
@@ -751,10 +751,10 @@ void finish_fetch_response_handover(GC::Ref<Infrastructure::FetchController> con
                 if (network_transport.has_value())
                     network_transport->handle->post_stop();
             } else {
+                // NB: Getting a reader throws only a TypeError.
                 auto reader = body_view->stream()->get_a_reader();
                 if (reader.is_exception()) {
-                    auto throw_completion = WebIDL::exception_to_throw_completion(realm, reader.release_error());
-                    process_body_error->function()(throw_completion.release_value());
+                    process_body_error->function()(Streams::StreamError::Other);
                 } else {
                     reader.value()->read_all_bytes(success_steps, process_body_error);
                 }

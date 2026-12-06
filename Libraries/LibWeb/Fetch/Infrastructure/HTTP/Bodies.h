@@ -34,7 +34,8 @@ public:
     // processBody must be an algorithm accepting a byte sequence.
     using ProcessBodyCallback = GC::Ref<GC::Function<void(ByteBuffer)>>;
     // processBodyError must be an algorithm optionally accepting an exception.
-    using ProcessBodyErrorCallback = GC::Ref<GC::Function<void(JS::Value)>>;
+    // NB: The algorithm gets what LibWeb's C++ code learns of the exception.
+    using ProcessBodyErrorCallback = GC::Ref<GC::Function<void(Streams::StreamError)>>;
     // processBodyChunk must be an algorithm accepting a byte sequence.
     using ProcessBodyChunkCallback = GC::Ref<GC::Function<void(ByteBuffer)>>;
     // processEndOfBody must be an algorithm accepting no arguments

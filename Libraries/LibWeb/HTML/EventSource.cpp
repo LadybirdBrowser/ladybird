@@ -85,7 +85,7 @@ void web_html_event_source_incrementally_read_body(void* realm, Fetch::Infrastru
     });
     // NB: processEventSourceEndOfBody handles the end of the body and its errors.
     auto process_end_of_body = GC::create_function(GC::Heap::the(), [] { });
-    auto process_body_error = GC::create_function(GC::Heap::the(), [](JS::Value) { });
+    auto process_body_error = GC::create_function(GC::Heap::the(), [](Streams::StreamError) { });
 
     response->body()->incrementally_read(js_realm, process_body_chunk, process_end_of_body, process_body_error, { js_realm.global_object() });
 }

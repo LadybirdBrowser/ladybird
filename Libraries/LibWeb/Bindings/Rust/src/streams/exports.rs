@@ -18,7 +18,7 @@ use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::{CallContext, MustNotThrow, WebIdlResult};
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm};
 use crate::streams::cpp::{
-    CppBytesSteps, CppPromiseAlgorithm, CppPromiseAlgorithmWithArgument, CppReadRequest, CppValueSteps,
+    CppBytesSteps, CppFailureSteps, CppPromiseAlgorithm, CppPromiseAlgorithmWithArgument, CppReadRequest,
 };
 use crate::streams::readable_byte_stream_controller::readable_byte_stream_controller_enqueue_native_bytes;
 use crate::streams::readable_stream::ReadableStreamReader;
@@ -276,13 +276,13 @@ pub extern "C" fn web_rust_readable_stream_default_reader_read_a_chunk(
 pub extern "C" fn web_rust_readable_stream_default_reader_read_all_bytes(
     reader: &InterfaceCell,
     success_steps: &LentCppCell<cpp_class::BytesSteps>,
-    failure_steps: &LentCppCell<cpp_class::ValueSteps>,
+    failure_steps: &LentCppCell<cpp_class::FailureSteps>,
 ) {
     let vm = reader.vm();
     let (reader, success_steps, failure_steps) = (
         reader.object::<ReadableStreamDefaultReader>(),
         CppBytesSteps::from_lent(success_steps),
-        CppValueSteps::from_lent(failure_steps),
+        CppFailureSteps::from_lent(failure_steps),
     );
     ReadableStreamDefaultReader::read_all_bytes(
         vm,
@@ -303,15 +303,15 @@ pub extern "C" fn web_rust_readable_stream_default_reader_read(reader: &Interfac
     promise_into_abi(ReadableStreamDefaultReader::read(&reader, &mut cx).must())
 }
 
-/// The steps of the reader's cancel(), https://streams.spec.whatwg.org/#generic-reader-cancel
+/// The steps of the reader's cancel() with undefined as the reason, https://streams.spec.whatwg.org/#generic-reader-cancel
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_readable_stream_default_reader_cancel(reader: &InterfaceCell, reason: Value) -> *mut c_void {
+pub extern "C" fn web_rust_readable_stream_default_reader_cancel(reader: &InterfaceCell) -> *mut c_void {
     let vm = reader.vm();
     let reader = reader.object::<ReadableStreamDefaultReader>();
     promise_into_abi(ReadableStreamGenericReader::cancel(
         vm,
         default_reader(reader),
-        Some(reason),
+        Some(Value::UNDEFINED),
     ))
 }
 

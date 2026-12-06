@@ -249,7 +249,7 @@ static WebIDL::ExceptionOr<void> load_xml_document(GC::Ref<DOM::Document> docume
         }
     });
 
-    auto process_body_error = GC::create_function(GC::Heap::the(), [](JS::Value) {
+    auto process_body_error = GC::create_function(GC::Heap::the(), [](Streams::StreamError) {
         dbgln("FIXME: Load html page with an error if read of body failed.");
     });
 
@@ -344,7 +344,7 @@ static WebIDL::ExceptionOr<void> load_text_document(GC::Ref<DOM::Document> docum
         }
     });
 
-    auto process_body_error = GC::create_function(GC::Heap::the(), [](JS::Value) {
+    auto process_body_error = GC::create_function(GC::Heap::the(), [](Streams::StreamError) {
         dbgln("FIXME: Load html page with an error if read of body failed.");
     });
 
@@ -444,7 +444,7 @@ static WebIDL::ExceptionOr<void> load_media_document(GC::Ref<DOM::Document> docu
         navigation_params.response->body()->fully_read(
             realm,
             GC::create_function(GC::Heap::the(), GC::captures(stop_parsing), [](auto& stop_parsing, ByteBuffer) { stop_parsing->function()(); }),
-            GC::create_function(GC::Heap::the(), [](JS::Value) { }),
+            GC::create_function(GC::Heap::the(), [](Streams::StreamError) { }),
             GC::Ref { realm.global_object() });
     }
 

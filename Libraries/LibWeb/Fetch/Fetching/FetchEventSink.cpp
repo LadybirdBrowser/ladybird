@@ -18,7 +18,6 @@
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/WebDriver/BiDi/Network.h>
-#include <LibWeb/WebIDL/DOMException.h>
 
 namespace Web::Fetch::Fetching {
 
@@ -92,14 +91,13 @@ static void read_request_body_stream(GC::Ref<Infrastructure::FetchController> co
     auto& realm = HTML::relevant_realm(*task_destination.get<GC::Ref<JS::Object>>());
 
     // 3. Let processBodyError given e be these steps:
-    auto process_body_error = GC::create_function(GC::Heap::the(), GC::captures(realm, controller), [](auto& realm, auto& controller, JS::Value error) {
+    auto process_body_error = GC::create_function(GC::Heap::the(), GC::captures(realm, controller), [](auto& realm, auto& controller, Streams::StreamError error) {
         // 1. If fetchParams is canceled, then abort these steps.
         if (controller->control_block().is_canceled())
             return;
 
         // 2. If e is an "AbortError" DOMException, then abort fetchParams’s controller.
-        auto const* exception = error.is_object() ? Bindings::dom_exception_from_object(error.as_object()) : nullptr;
-        if (exception && exception->name() == "AbortError"_utf16_fly_string)
+        if (error == Streams::StreamError::AbortError)
             controller->abort(realm);
         // 3. Otherwise, terminate fetchParams’s controller.
         else
@@ -131,7 +129,7 @@ static void drain_request_body_stream(GC::Ref<Infrastructure::FetchController> c
     auto& realm = HTML::relevant_realm(*task_destination.get<GC::Ref<JS::Object>>());
     auto ignore_chunk = GC::create_function(GC::Heap::the(), [](ByteBuffer) { });
     auto ignore_end_of_body = GC::create_function(GC::Heap::the(), [] { });
-    auto ignore_error = GC::create_function(GC::Heap::the(), [](JS::Value) { });
+    auto ignore_error = GC::create_function(GC::Heap::the(), [](Streams::StreamError) { });
     HTML::TemporaryExecutionContext const execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
     request_body_reader->body->incrementally_read_loop(request_body_reader->reader, task_destination, ignore_chunk, ignore_end_of_body, ignore_error);
 }
