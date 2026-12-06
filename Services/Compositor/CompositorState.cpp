@@ -1456,18 +1456,15 @@ void CompositorState::hand_off_once_gpu_work_is_scheduled(u64 token)
     if (m_frame_submitted_with_no_gpu_work_in_flight == token)
         return;
 #if defined(AK_OS_MACOS) || (defined(AK_OS_WINDOWS) && defined(USE_DIRECTX))
-    auto& event_loop = Core::EventLoop::current();
-    auto deliver = [self = NonnullRefPtr { *this }, &event_loop, token] {
-        event_loop.deferred_invoke([self, token] {
-            RustFFI::compositor_core_frame_ready_for_hand_off(self->m_core, token, now_nanoseconds());
-        });
+    auto deliver = [self = NonnullRefPtr { *this }, token] {
+        RustFFI::compositor_core_frame_ready_for_hand_off(self->m_core, token, now_nanoseconds());
     };
 #endif
 #ifdef AK_OS_MACOS
     // The window server's reads of an IOSurface wait for GPU work that is already scheduled to write it.
     m_skia_backend_context->metal_context().when_committed_work_is_scheduled(move(deliver));
 #elif defined(AK_OS_WINDOWS) && defined(USE_DIRECTX)
-    deliver();
+    Core::deferred_invoke(move(deliver));
 #else
     VERIFY_NOT_REACHED();
 #endif

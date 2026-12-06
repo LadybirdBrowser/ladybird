@@ -19,9 +19,9 @@ if (USE_VULKAN_DMABUF_IMAGES)
     list(APPEND TEST_SOURCES TestLinuxDmaBufFormat.cpp)
 endif()
 
-# Imports images through IOSurfaces, which only macOS has.
+# Imports images through IOSurfaces, and drives Metal, which only macOS has.
 if (APPLE)
-    list(APPEND TEST_SOURCES TestSharedImageBuffer.cpp)
+    list(APPEND TEST_SOURCES TestMetalContext.cpp TestSharedImageBuffer.cpp)
 endif()
 
 # Opens the LibGfx and LibWeb shared libraries by name to reach their copies of the Rust graphics crate.
