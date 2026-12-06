@@ -14,7 +14,7 @@ pub fn format_f32(value: f32) -> String {
         value.is_infinite(),
         value == 0.0,
         value < 0.0,
-        |_| true,
+        |digits| digits.parse::<f32>() == Ok(value.abs()),
     )
 }
 
@@ -133,5 +133,12 @@ mod tests {
     fn floats_break_ties_toward_the_even_significand() {
         assert_eq!(format_f32(134.390625), "134.39062");
         assert_eq!(format_f32(33555510.0), "33555510");
+    }
+
+    #[test]
+    fn floats_read_back_as_themselves() {
+        assert_eq!(format_f32(f32::from_bits(0x6b00_0000)), "1.5474251e+26");
+        assert_eq!(format_f32(f32::from_bits(0x0f80_0000)), "1.2621775e-29");
+        assert_eq!(format_f32(f32::from_bits(0x6c80_0000)), "1.2379401e+27");
     }
 }
