@@ -22,7 +22,9 @@
         const check = name => {
             const topmost = document.elementFromPoint(50, 50).closest("[popover], dialog")?.id ?? "nothing";
             const rebuild = internals.compareLayoutTreeWithFullRebuild().matches ? "matches" : "differs from";
-            println(`${name}: ${topmost} on top, tree ${rebuild} a full rebuild`);
+            // NB: Hit testing skips the elements a modal dialog makes inert, so the boxes of the top layer tell its order.
+            const order = [...internals.dumpLayoutTree(document).matchAll(/<(?:div|dialog)#(first|second|third)>/g)].map(match => match[1]);
+            println(`${name}: ${topmost} on top, top layer boxes [${order.join(", ")}], tree ${rebuild} a full rebuild`);
         };
 
         check("nothing open");

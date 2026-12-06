@@ -2244,6 +2244,9 @@ pub enum DialogStep {
     /// Has the style engine restyle the element, whose open attribute was set where the flag is true, and removed
     /// otherwise, and the elements whose style depends on it.
     OpenStateChanged,
+    /// Updates the inertness that a modal dialog blocking the element's node document gives, as the element's is modal
+    /// flag changed to the flag, once the top layer of the document is up to date with it.
+    BlockingChanged,
     /// Queues an element task on the user interaction task source given the element to fire an event named close at it.
     QueueCloseEventTask,
 }

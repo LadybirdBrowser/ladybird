@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<button id="outside">outside</button>
+<div id="host"><button id="slotted">slotted</button><button id="reassigned" slot="elsewhere">reassigned</button><button id="named" slot="named">named</button><button id="moved" slot="moved">moved</button><svg id="svg" width="100" height="40"><foreignObject width="100" height="40"></foreignObject></svg></div>
+<button id="moved-into-svg">moved into svg</button>
+<script>
+    test(() => {
+        const shadow = host.attachShadow({ mode: "open" });
+        shadow.innerHTML = '<dialog><slot></slot><slot name="named"><button id="fallback">fallback</button></slot></dialog><div id="wrapper"><slot name="moved"></slot></div>';
+        shadow.querySelector("dialog").showModal();
+
+        outside.focus();
+        println(`outside is focusable: ${document.activeElement === outside}`);
+        slotted.focus();
+        println(`slotted is focusable: ${document.activeElement === slotted}`);
+
+        const rect = slotted.getBoundingClientRect();
+        println(`slotted is hit: ${document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === slotted}`);
+
+        reassigned.focus();
+        println(`unassigned is focusable: ${document.activeElement === reassigned}`);
+        reassigned.removeAttribute("slot");
+        reassigned.focus();
+        println(`assigned to the dialog's slot is focusable: ${document.activeElement === reassigned}`);
+        reassigned.slot = "elsewhere";
+        slotted.focus();
+        reassigned.focus();
+        println(`unassigned again is focusable: ${document.activeElement === reassigned}`);
+
+        const fallback = shadow.getElementById("fallback");
+        named.removeAttribute("slot");
+        fallback.focus();
+        println(`fallback of a slot that lost its slottable is focusable: ${shadow.activeElement === fallback}`);
+
+        moved.focus();
+        println(`assigned to a slot outside the dialog is focusable: ${document.activeElement === moved}`);
+        shadow.querySelector("dialog").moveBefore(shadow.getElementById("wrapper"), null);
+        moved.focus();
+        println(`after its slot moves into the dialog it is focusable: ${document.activeElement === moved}`);
+
+        // The svg is slotted into the dialog, but its DOM parent, the host, is outside it.
+        const movedIntoSvg = document.getElementById("moved-into-svg");
+        movedIntoSvg.focus();
+        println(`outside button is focusable: ${document.activeElement === movedIntoSvg}`);
+        svg.querySelector("foreignObject").moveBefore(movedIntoSvg, null);
+        movedIntoSvg.focus();
+        println(`after moving into slotted svg it is focusable: ${document.activeElement === movedIntoSvg}`);
+    });
+</script>

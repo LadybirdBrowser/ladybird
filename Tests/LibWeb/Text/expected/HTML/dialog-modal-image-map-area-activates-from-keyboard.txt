@@ -1,0 +1,2 @@
+area is focused: true
+Enter activates the area: true

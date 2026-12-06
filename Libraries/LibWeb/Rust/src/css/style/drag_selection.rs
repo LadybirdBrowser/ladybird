@@ -130,14 +130,18 @@ impl StyleEngine {
                 .is_some_and(|view| ComputedValuesView::of(view.payloads).display().is_contents())
     }
 
-    /// The used value of `user-select` on `element`, as `DOM::Node::user_select_used_value` decides it. An editing host
-    /// or a mutable form control contains the selection, whatever its style says.
+    /// The used value of `user-select` on `element`, as `DOM::Node::user_select_used_value` decides it. An inert element
+    /// is not selectable, and an editing host or a mutable form control contains the selection, whatever its style says.
+    /// Inertness doesn't pass down the way `none` does, since the inert flag of each element already tells it.
     ///
     /// NB: The mirror tells an editing host from the elements in it by nothing, and a form control not at all, so every
     ///     editable element answers `Contain`, and a text control that is not editable answers as its style says. A
     ///     drag that reaches either stays in a text control's user agent shadow tree, or is the host's by the answer.
     pub(crate) fn drag_used_user_select(&self, element: StyleNodeID) -> UsedUserSelect {
         use crate::css::css_enums::user_select;
+        if self.drag_is_inert(element) {
+            return UsedUserSelect::None;
+        }
         let mut node = element;
         loop {
             if self.tree().dom_paint_facts(node) & DomPaintFact::EditableOrEditingHost as u8 != 0 {

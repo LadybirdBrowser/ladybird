@@ -1,0 +1,21 @@
+Harness status: OK
+
+Found 16 tests
+
+16 Pass
+Pass	#html is not  focusable
+Pass	#body is not  focusable
+Pass	#top-dialog is  focusable
+Pass	#top-dialog-button is  focusable
+Pass	#bottom-dialog is not  focusable
+Pass	#bottom-dialog-button is not  focusable
+Pass	#container is not  focusable
+Pass	#text is not  focusable
+Pass	#datetime is not  focusable
+Pass	#color is not  focusable
+Pass	#select is not  focusable
+Pass	#optgroup is not  focusable
+Pass	#option is not  focusable
+Pass	#contenteditable-div is not  focusable
+Pass	#tabindex-span is not  focusable
+Pass	#anchor is not  focusable

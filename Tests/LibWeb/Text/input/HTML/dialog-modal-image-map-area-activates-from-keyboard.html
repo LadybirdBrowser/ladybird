@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<map name="map"><area id="area" shape="rect" coords="0,0,50,50" href="#activated"></map>
+<dialog id="dialog"><img usemap="#map" width="50" height="50" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></dialog>
+<script>
+    asyncTest(async done => {
+        dialog.showModal();
+        await new Promise(resolve => requestAnimationFrame(resolve));
+
+        // The area's map is outside the dialog, but its image is inside it, so the area is not inert to focus.
+        area.focus();
+        println(`area is focused: ${document.activeElement === area}`);
+        let clicked = false;
+        area.addEventListener("click", event => {
+            clicked = true;
+            event.preventDefault();
+        });
+        internals.sendKey(area, "Return");
+        println(`Enter activates the area: ${clicked}`);
+        done();
+    });
+</script>

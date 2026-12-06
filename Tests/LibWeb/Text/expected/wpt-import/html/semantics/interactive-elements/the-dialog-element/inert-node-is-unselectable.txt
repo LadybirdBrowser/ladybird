@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	Test that inert nodes cannot be selected. The test passes if the only text you can select is inside the dialog.

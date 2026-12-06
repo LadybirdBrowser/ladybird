@@ -3276,7 +3276,8 @@ static GC::Ptr<DOM::Element> keyboard_activation_target(DOM::Node& target, UIEve
     // INTEROP: Like WebKit and Gecko, only activate controls that remain focused after their key event handlers run.
     if (!element || element->document().focused_area().ptr() != element || !element->is_connected() || !element->is_focusable())
         return nullptr;
-    if (element->find_in_shadow_including_ancestry([](auto const& ancestor) { return ancestor.is_inert(); }))
+    // NB: Inertness as focus sees it, where an area of an image map follows its image, which is_focusable() checks.
+    if (DOM::RustFFI::rust_html_is_inert_for_focus(element))
         return nullptr;
 
     if (auto* button = as_if<HTML::HTMLButtonElement>(*element))

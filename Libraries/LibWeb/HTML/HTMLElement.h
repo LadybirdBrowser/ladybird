@@ -184,6 +184,10 @@ public:
     // get and set on the element.
     GC::Ptr<DOM::EventTarget> global_event_handlers_to_event_target(Utf16FlyString const& event_name);
 
+    static void update_inertness_after_modal_blocking_change(HTMLElement& dialog);
+    static HTMLElement const* blocking_modal_dialog(DOM::Document const&);
+    static void update_inertness_after_assigned_slot_change(DOM::Node& slottable, DOM::Node* old_slot, DOM::Node* new_slot);
+
 protected:
     explicit HTMLElement(DOM::VtableProbe);
     explicit HTMLElement(DOM::RustMadePrefix);
@@ -194,7 +198,8 @@ protected:
     virtual void inserted() override;
 
     void set_inert(bool inert) { set_element_core_flag(DOM::RustFFI::ELEMENT_IS_INERT, inert); }
-    void set_subtree_inertness(bool is_inert);
+    static void update_inertness(DOM::Node& root, HTMLElement const* blocking_modal_dialog);
+    static void update_inertness_where_stale(DOM::Node&, HTMLElement const* blocking_modal_dialog);
 
     [[nodiscard]] Utf16String get_the_text_steps();
 

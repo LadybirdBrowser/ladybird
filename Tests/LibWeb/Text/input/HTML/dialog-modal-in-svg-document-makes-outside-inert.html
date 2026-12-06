@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xhtml="http://www.w3.org/1999/xhtml" width="300" height="200">
+            <style>dialog::backdrop { pointer-events: none; }</style>
+            <a id="outside-link" href="#"><rect width="50" height="50" fill="green"/></a>
+            <foreignObject id="dialog-host" x="0" y="60" width="300" height="60">
+                <xhtml:dialog id="dialog"><xhtml:button id="inside">inside</xhtml:button></xhtml:dialog>
+            </foreignObject>
+            <foreignObject id="other-host" x="0" y="130" width="300" height="60"></foreignObject>
+        </svg>`;
+        const iframe = document.createElement("iframe");
+        iframe.src = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+        await new Promise(resolve => {
+            iframe.onload = resolve;
+            document.body.appendChild(iframe);
+        });
+        const doc = iframe.contentDocument;
+        const link = doc.getElementById("outside-link");
+        doc.getElementById("dialog").showModal();
+
+        link.focus();
+        println(`outside link is focused: ${doc.activeElement === link}`);
+        println(`outside link is hit: ${doc.elementFromPoint(10, 10)?.closest("a") === link}`);
+
+        const button = doc.createElementNS("http://www.w3.org/1999/xhtml", "button");
+        doc.getElementById("other-host").appendChild(button);
+        button.focus();
+        println(`appended button is focused: ${doc.activeElement === button}`);
+
+        const inside = doc.getElementById("inside");
+        inside.focus();
+        println(`inside button is focused: ${doc.activeElement === inside}`);
+
+        doc.getElementById("dialog").close();
+        link.focus();
+        println(`outside link is focused after close: ${doc.activeElement === link}`);
+        println(`outside link is hit after close: ${doc.elementFromPoint(10, 10)?.closest("a") === link}`);
+        button.focus();
+        println(`appended button is focused after close: ${doc.activeElement === button}`);
+        done();
+    });
+</script>
