@@ -110,20 +110,31 @@ impl InstallScratch {
     /// parent it inherits from, visiting only the subtrees that hold one.
     pub(super) fn order(&mut self, tree: &Projection, root: StyleNodeID, nodes: impl IntoIterator<Item = StyleNodeID>) {
         self.ordered.clear();
-        let mut any = false;
+        let mut listed = 0usize;
+        let mut last_listed = root;
+        let mut last_reaches_root = false;
         for node in nodes {
             if !tree.is_live(node) || !self.mark(node, LISTED) {
                 continue;
             }
-            any = true;
+            listed += 1;
+            last_listed = node;
+            let mut top = node;
             let mut ancestor = tree.inheritance_parent(node);
             while let Some(current) = ancestor
                 && self.mark(current, HOLDING)
             {
+                top = current;
                 ancestor = tree.inheritance_parent(current);
             }
+            last_reaches_root = ancestor.is_none() && top == root;
         }
-        if !any {
+        if listed == 0 {
+            return;
+        }
+        // One element under the root is in order by itself.
+        if listed == 1 && last_reaches_root {
+            self.ordered.push(last_listed);
             return;
         }
         self.stack.clear();
@@ -135,7 +146,11 @@ impl InstallScratch {
             }
             if marks & HOLDING != 0 {
                 let first = self.stack.len();
-                self.stack.extend(tree.style_children(node));
+                for child in tree.style_children(node) {
+                    if self.marks_of(child) & (LISTED | HOLDING) != 0 {
+                        self.stack.push(child);
+                    }
+                }
                 self.stack[first..].reverse();
             }
         }
@@ -265,5 +280,18 @@ mod tests {
         assert_eq!(scratch.hidden_before(nodes[3]), None);
         scratch.order(tree, nodes[0], [nodes[0], nodes[1]]);
         assert_eq!(scratch.ordered, [nodes[0], nodes[1]]);
+
+        // One element is ordered under a root above it that is not its topmost ancestor, and not
+        // at all outside the root.
+        let (mut engine, nodes) = nested_document();
+        start_live(&mut engine, nodes[0]);
+        let tree = &engine.retained.projection;
+        let mut scratch = InstallScratch::default();
+        scratch.start(tree);
+        scratch.order(tree, nodes[1], [nodes[3]]);
+        assert_eq!(scratch.ordered, [nodes[3]]);
+        scratch.start(tree);
+        scratch.order(tree, nodes[3], [nodes[1]]);
+        assert!(scratch.ordered.is_empty());
     }
 }
