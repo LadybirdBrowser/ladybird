@@ -217,8 +217,8 @@ static RefPtr<Gfx::FontCascadeListBuilder> font_matching_algorithm(FontFaceSnaps
             }
         }
     }
-    if (matching_family_fonts.is_empty()) {
-        Gfx::FontDatabase::the().for_each_typeface_with_family_name(family_name, [&](Gfx::Typeface const& typeface) {
+    auto add_installed_family = [&](Utf16FlyString const& name) {
+        Gfx::FontDatabase::the().for_each_typeface_with_family_name(name, [&](Gfx::Typeface const& typeface) {
             matching_family_fonts.append({
                 .key = {
                     .family_name = typeface.family(),
@@ -230,6 +230,22 @@ static RefPtr<Gfx::FontCascadeListBuilder> font_matching_algorithm(FontFaceSnaps
                 .system_typeface = &typeface,
             });
         });
+    };
+    if (matching_family_fonts.is_empty())
+        add_installed_family(family_name);
+
+    // https://drafts.csswg.org/css-fonts-4/#font-matching-algorithm
+    // 3. For other family names, the user agent attempts to find the family name among fonts defined via @font-face
+    //    rules and then among available installed fonts (this may include font aliases), ...
+    // NB: A quoted generic family name, such as "monospace", names a family, so the platform's default font for that
+    //     generic family isn't an alias of it.
+    if (matching_family_fonts.is_empty()) {
+        auto family_name_utf8 = MUST(family_name.view().to_utf8());
+        auto keyword = keyword_from_string(family_name_utf8);
+        auto names_generic_family = keyword.has_value() && keyword_to_generic_font_family(*keyword).has_value();
+        auto alias = names_generic_family ? Optional<Utf16FlyString> {} : Gfx::FontDatabase::the().resolve_family(family_name_utf8, 400, 0);
+        if (alias.has_value() && !alias->equals_ignoring_ascii_case(family_name))
+            add_installed_family(*alias);
     }
 
     if (matching_family_fonts.is_empty())

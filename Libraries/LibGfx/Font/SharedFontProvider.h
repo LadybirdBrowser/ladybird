@@ -99,6 +99,7 @@ private:
     HashMap<u64, NonnullRefPtr<Typeface>> m_typeface_cache;
     HashTable<u64> m_failed_face_ids;
     HashMap<CodePointCacheKey, RefPtr<Typeface>, CodePointCacheKeyTraits> m_code_point_cache;
+    HashMap<String, Optional<Utf16FlyString>> m_resolved_family_cache;
 };
 
 }

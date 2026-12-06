@@ -204,7 +204,12 @@ Optional<Utf16FlyString> SharedFontProvider::resolve_family(StringView family_na
     auto family = String::from_utf8(family_name);
     if (family.is_error())
         return {};
-    return m_callbacks.resolve_family(family.release_value(), weight, slope);
+    auto cache_key = MUST(String::formatted("{}:{}:{}", family.value(), weight, slope));
+    if (auto cached = m_resolved_family_cache.get(cache_key); cached.has_value())
+        return *cached;
+    auto resolved = m_callbacks.resolve_family(family.release_value(), weight, slope);
+    m_resolved_family_cache.set(move(cache_key), resolved);
+    return resolved;
 }
 
 RefPtr<Typeface> SharedFontProvider::load_catalog_face(FontCatalogFace const& face)

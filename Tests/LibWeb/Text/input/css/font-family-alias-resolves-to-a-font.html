@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<style>
+    @font-face { font-family: AhemFallback; src: url(../wpt-import/fonts/Ahem.ttf); }
+    div { font-size: 20px; white-space: pre; }
+</style>
+<div style="font-family: Arial, AhemFallback"><span id="arial">xxxxx</span></div>
+<div style="font-family: 'Times New Roman', AhemFallback"><span id="times">xxxxx</span></div>
+<div style="font-family: 'Courier New', AhemFallback"><span id="courier">xxxxx</span></div>
+<div style="font-family: NoSuchFamilyAnywhere, AhemFallback"><span id="missing">xxxxx</span></div>
+<div style="font-family: 'monospace', AhemFallback"><span id="quoted-generic">xxxxx</span></div>
+<div style="font-family: 'cursive', AhemFallback"><span id="quoted-cursive">xxxxx</span></div>
+<div style="font-family: 'fantasy', AhemFallback"><span id="quoted-fantasy">xxxxx</span></div>
+<div style="font-family: 'math', AhemFallback"><span id="quoted-math">xxxxx</span></div>
+<div style="font-family: AhemFallback"><span id="ahem">xxxxx</span></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        await document.fonts.load("20px AhemFallback");
+        // Where these families aren't installed, as on Linux, the platform's metric-compatible aliases stand in for them.
+        const width = id => document.getElementById(id).getBoundingClientRect().width;
+        for (const [id, family] of [["arial", "Arial"], ["times", "Times New Roman"], ["courier", "Courier New"]])
+            println(`${family} draws the text, not the font after it: ${width(id) !== width("ahem")}`);
+        println(`A family with no alias falls through to the font after it: ${width("missing") === width("ahem")}`);
+        println(`A quoted generic family name falls through to the font after it: ${width("quoted-generic") === width("ahem")}`);
+        for (const name of ["cursive", "fantasy", "math"])
+            println(`A quoted "${name}" falls through to the font after it: ${width(`quoted-${name}`) === width("ahem")}`);
+        done();
+    });
+</script>

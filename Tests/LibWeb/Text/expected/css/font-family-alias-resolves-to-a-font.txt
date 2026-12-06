@@ -1,0 +1,8 @@
+Arial draws the text, not the font after it: true
+Times New Roman draws the text, not the font after it: true
+Courier New draws the text, not the font after it: true
+A family with no alias falls through to the font after it: true
+A quoted generic family name falls through to the font after it: true
+A quoted "cursive" falls through to the font after it: true
+A quoted "fantasy" falls through to the font after it: true
+A quoted "math" falls through to the font after it: true
