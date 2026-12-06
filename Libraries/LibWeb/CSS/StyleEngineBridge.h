@@ -346,7 +346,7 @@ public:
     // Nodes that connected without taking an identity yet count as recorded input: they arrive when the input is
     // next submitted.
     void note_pending_arrivals(size_t count);
-    void forget_pending_arrivals() { m_pending_arrival_count = 0; }
+    void forget_pending_arrivals();
     // The nodes marked as waiting to arrive since the last take-in, which it takes in without walking the marks down
     // from the document where the list holds every node marked since.
     void list_arrival(DOM::Node&);
@@ -375,7 +375,7 @@ public:
     // Whether children waited in a display:none subtree as of the last take-in that looked at them, or were released
     // since.
     bool may_have_waiting_children() const { return m_may_have_waiting_children; }
-    void set_may_have_waiting_children(bool value) { m_may_have_waiting_children = value; }
+    void set_may_have_waiting_children(bool value);
     // Whether no pending arrival can affect the style of an element in the chain, given by its elements' style nodes.
     [[nodiscard]] bool pending_arrivals_cannot_affect_chain(Layout::BegunRead const&, ReadonlySpan<u32> chain_style_nodes) const;
     // A rule a style update compiled can move the keys the waiting children were looked at against, and the
@@ -465,6 +465,7 @@ private:
     void gather_computation_inputs(LentComputationInputs&);
 
     void submit_recorded_input();
+    void publish_arrival_state() const;
     void note_style_update_for_scratch_trim();
     void publish_attribute_value_texts_if_requirements_moved(Layout::BegunRead const& read);
 

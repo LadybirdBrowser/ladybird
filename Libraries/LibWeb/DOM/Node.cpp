@@ -1435,7 +1435,9 @@ static void derive_inside_blocking_wheel_event_handler_state_after_tree_change(N
 void Node::inserted()
 {
     // NB: libweb_rust sets the connected flag of a whole subtree before its insertion steps run, see
-    //     Rust/src/dom/insert.rs.
+    //     Rust/src/dom/insert.rs. It leaves out the call for a Text node below the root of a subtree whose insertion
+    //     steps a SubtreeInsertionScope serves where these steps have nothing to do for it, as
+    //     connecting_text_insertion_steps_do_nothing() in Rust/src/dom/steps.rs works out.
     // OPTIMIZATION: The DOM's insertions into a connected parent run the insertion steps of the subtree they connect in
     //               a SubtreeInsertionScope that names its root, and the page hears of the change from the root alone.
     //               What the page checks for a node below the root, it has checked for the root already:
