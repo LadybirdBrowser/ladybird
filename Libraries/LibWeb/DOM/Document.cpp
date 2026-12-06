@@ -1591,7 +1591,8 @@ WebIDL::ExceptionOr<Document*> Document::open(Optional<Utf16String> const&, Opti
         return WebIDL::InvalidStateError::create("throw-on-dynamic-markup-insertion-counter greater than zero."_utf16);
 
     // 3. Let entryDocument be the entry global object's associated Document.
-    auto* entry_window = HTML::window_from_global_object(HTML::entry_global_object());
+    // NB: The entry global object is the global object of the entry settings object.
+    auto* entry_window = HTML::window_from_global_object(HTML::entry_settings_object().global_object());
     VERIFY(entry_window);
     auto& entry_document = entry_window->associated_document();
 
