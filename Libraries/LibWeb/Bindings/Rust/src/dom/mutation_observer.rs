@@ -311,7 +311,7 @@ impl MutationObserver {
     }
 
     fn invoke_callback(this: Ref<Self>, vm: &Vm, records: &MarkedVec<'_, Ref<MutationRecord>>) {
-        let cx = &CallContext::new(vm, this.callback.callback_context_realm());
+        let cx = &CallContext::new(vm, this.callback.associated_realm());
         let Ok(wrapped_records) = sequence_to_js(cx, records.to_vec(), |record| record.to_js(cx)) else {
             unreachable!("creating an array of wrappers throws nothing");
         };

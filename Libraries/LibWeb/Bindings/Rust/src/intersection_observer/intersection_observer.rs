@@ -492,7 +492,7 @@ impl IntersectionObserver {
     /// Invokes [[callback]] with the queue as the first argument, the observer as the second argument, and the
     /// observer as the callback this value, reporting the exception that it throws.
     pub(crate) fn invoke_callback(this: Ref<Self>, vm: &Vm, queue: &MarkedVec<'_, Ref<IntersectionObserverEntry>>) {
-        let cx = &CallContext::new(vm, this.callback.callback_context_realm());
+        let cx = &CallContext::new(vm, this.callback.associated_realm());
         let Ok(wrapped_queue) = sequence_to_js(cx, queue.to_vec(), |entry| entry.to_js(cx)) else {
             unreachable!("creating an array of wrappers throws nothing");
         };
