@@ -1652,11 +1652,13 @@ impl LayoutNodeArena {
         );
         let mut data = self.write_shape(slot);
         data.set_kind(construction_facts.kind);
+        let construction_fact_word = super::node_facts::construction_fact_word(&construction_facts);
         data.set_flags(super::node_facts::construction_flags(
             construction_facts.kind,
             construction_facts.is_anonymous,
-            super::node_facts::construction_fact_word(&construction_facts),
+            construction_fact_word,
         ));
+        data.set_element_facts(super::node_facts::construction_element_facts(construction_fact_word));
         data.set_dom_paint_facts(construction_facts.dom_paint_facts);
         self.set_node_style_node(slot, StyleNodeID::from_raw(construction_facts.style_node));
         self.enroll_node_for_replaced_content_facts_sync_if_eligible(slot);
@@ -4663,6 +4665,7 @@ impl LayoutNodeArena {
         let mut data = self.write_shape(slot);
         data.set_kind(kind);
         data.set_flags(super::node_facts::construction_flags(kind, false, construction_facts));
+        data.set_element_facts(super::node_facts::construction_element_facts(construction_facts));
         let math_layout_kind =
             super::math_formatting_context::MathLayoutKind::from_construction_facts(construction_facts);
         if math_layout_kind != super::math_formatting_context::MathLayoutKind::NotMathML {

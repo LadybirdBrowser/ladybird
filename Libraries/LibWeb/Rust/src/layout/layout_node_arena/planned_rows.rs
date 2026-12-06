@@ -555,6 +555,7 @@ impl LayoutNodeArena {
             data.set_last_child(NodeSlotId::INVALID);
             data.set_kind(NodeKind::Unset);
             data.set_flags(0);
+            data.set_element_facts(0);
             data.set_generated_for(0);
             taken
         };

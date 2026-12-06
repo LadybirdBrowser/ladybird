@@ -203,6 +203,10 @@ impl ShapeWriter<'_> {
         self.write_identity(|data| &mut data.generated_for, generated_for);
     }
 
+    pub(crate) fn set_element_facts(&mut self, facts: u8) {
+        self.write_identity(|data| &mut data.element_facts, facts);
+    }
+
     pub(crate) fn set_flags(&mut self, flags: u32) {
         if (self.data.flags.get() ^ flags) & NodeFlag::IDENTITY != 0 {
             self.write_identity(|data| &mut data.flags, flags);

@@ -1,0 +1,8 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/select-beside-a-float-establishes-its-own-formatting-context-ref.html">
+<style>
+    .float { float: left; width: 50px; height: 60px; background: green; }
+    select { width: 150px; font: 16px serif; }
+</style>
+<div class="float"></div>
+<select style="display: block"><option>display: block</option></select>
