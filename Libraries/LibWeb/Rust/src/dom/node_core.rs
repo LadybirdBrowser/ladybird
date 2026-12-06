@@ -419,6 +419,10 @@ pub const DOCUMENT_STYLE_IN_QUIRKS_MODE: u8 = 1 << 1;
 /// layer only where it has members, such as as an element is removed.
 /// https://drafts.csswg.org/css-position-4/#document-top-layer
 pub const DOCUMENT_STYLE_HAS_TOP_LAYER_ELEMENTS: u8 = 1 << 2;
+/// Whether an element with auto directionality, such as a dir=auto or bdi element, has ever been connected in the
+/// document, which C++ sets as it finds one. It is never cleared. Without one, the text that joins or leaves the
+/// document decides no element's directionality.
+pub const DOCUMENT_STYLE_HAS_ELEMENT_WITH_AUTO_DIRECTIONALITY: u8 = 1 << 3;
 
 /// The state of a document that the DOM algorithms in Rust read, which C++ embeds in DOM::Document as its only storage
 /// of it.
