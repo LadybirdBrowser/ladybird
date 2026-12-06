@@ -204,6 +204,7 @@
 #include <LibWebCommon/CSS/SystemColor.h>
 #include <LibWebCommon/ContentSecurityPolicy/Policy.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
+#include <LibWebCommon/DOM/AncestorOrigins.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebCommon/Infra/CharacterTypes.h>
 #include <LibWebCommon/Infra/Strings.h>
@@ -7920,50 +7921,6 @@ void Document::ensure_cookie_version_index(URL::URL const& new_url, URL::URL con
     m_cookie_version_index = {};
 }
 
-// https://html.spec.whatwg.org/multipage/dom.html#internal-ancestor-origin-objects-list-creation-steps
-// NB: These are steps 1 and 7 to 13. They take origins instead of documents, so that they also work for a container
-//     document that is hosted by another process.
-static Vector<URL::Origin> internal_ancestor_origin_objects_list_given_parent(URL::Origin const& document_origin, URL::Origin const& parent_origin, Vector<URL::Origin> const& ancestor_origins, ReferrerPolicy::ReferrerPolicy referrer_policy)
-{
-    // 1. Let output be « ».
-    Vector<URL::Origin> output;
-
-    // 7. Let masked be false.
-    auto masked = false;
-
-    // 8. If referrerPolicy is "no-referrer", then set masked to true.
-    if (referrer_policy == ReferrerPolicy::ReferrerPolicy::NoReferrer)
-        masked = true;
-
-    // 9. Otherwise, if referrerPolicy is "same-origin" and parentDoc's origin is not same origin with document's origin, then set masked to true.
-    else if (referrer_policy == ReferrerPolicy::ReferrerPolicy::SameOrigin && !parent_origin.is_same_origin(document_origin))
-        masked = true;
-
-    // 10. If masked is true, then append a new opaque origin to output.
-    if (masked)
-        output.append(URL::Origin::create_opaque());
-
-    // 11. Otherwise, append parentDoc's origin to output.
-    else
-        output.append(parent_origin);
-
-    // 12. For each ancestorOrigin of ancestorOrigins:
-    for (auto const& ancestor_origin : ancestor_origins) {
-        // 1. If masked is true and ancestorOrigin is same origin with parentDoc's origin, then append a new opaque origin to output and continue.
-        if (masked && ancestor_origin.is_same_origin(parent_origin)) {
-            output.append(URL::Origin::create_opaque());
-            continue;
-        }
-
-        // 2. Append ancestorOrigin to output and set masked to false.
-        output.append(ancestor_origin);
-        masked = false;
-    }
-
-    // 13. Return output.
-    return output;
-}
-
 static URL::Origin active_document_origin_or_opaque(HTML::Navigable const& navigable)
 {
     return navigable.active_document_origin().value_or_lazy_evaluated([] { return URL::Origin::create_opaque(); });
@@ -7987,15 +7944,18 @@ static Vector<URL::Origin> internal_ancestor_origin_objects_list_of_active_docum
     auto parent = navigable.parent();
     if (!parent)
         return {};
-    return internal_ancestor_origin_objects_list_given_parent(active_document_origin_or_opaque(navigable), active_document_origin_or_opaque(*parent), internal_ancestor_origin_objects_list_of_active_document(*parent), referrer_policy);
+    ContainerDocumentOrigins container_document_origins {
+        .origin = active_document_origin_or_opaque(*parent),
+        .internal_ancestor_origin_objects_list = internal_ancestor_origin_objects_list_of_active_document(*parent),
+    };
+    return DOM::internal_ancestor_origin_objects_list_creation_steps(active_document_origin_or_opaque(navigable), container_document_origins, referrer_policy);
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#internal-ancestor-origin-objects-list-creation-steps
 Vector<URL::Origin> Document::internal_ancestor_origin_objects_list_creation_steps(ReferrerPolicy::ReferrerPolicy referrer_policy, GC::Ptr<Element> embedder) const
 {
-    // NB: Steps 1 and 7 to 13 are in internal_ancestor_origin_objects_list_given_parent().
+    // NB: This finds document's container document for DOM::internal_ancestor_origin_objects_list_creation_steps().
 
-    // 2. Let parentDoc be document's container document.
     // AD-HOC: A document that is being created is not the active document of a navigable yet, so it has no node
     //         navigable. We use the navigable it will become active in. The first document of a new child navigable
     //         has no navigable at all yet, so we use the node document of the embedder for it.
@@ -8004,24 +7964,24 @@ Vector<URL::Origin> Document::internal_ancestor_origin_objects_list_creation_ste
 
     // AD-HOC: A container document hosted by another process is null here, but the document still has a parent. We get
     //         the parent's origin and list from the navigable that represents it in this process.
-    if (auto remote_parent = !parent_doc && node_navigable ? node_navigable->parent() : nullptr)
-        return internal_ancestor_origin_objects_list_given_parent(origin(), active_document_origin_or_opaque(*remote_parent), internal_ancestor_origin_objects_list_of_active_document(*remote_parent), referrer_policy);
+    Optional<ContainerDocumentOrigins> container_document_origins;
+    if (auto remote_parent = !parent_doc && node_navigable ? node_navigable->parent() : nullptr) {
+        container_document_origins = ContainerDocumentOrigins {
+            .origin = active_document_origin_or_opaque(*remote_parent),
+            .internal_ancestor_origin_objects_list = internal_ancestor_origin_objects_list_of_active_document(*remote_parent),
+        };
+    } else if (parent_doc) {
+        VERIFY(parent_doc->is_fully_active());
 
-    // 3. If parentDoc is null, then return output.
-    if (!parent_doc)
-        return {};
+        // AD-HOC: A document that was not created in a browsing context, such as the document of an SVG image, has no
+        //         list. We treat it as a document without ancestors.
+        container_document_origins = ContainerDocumentOrigins {
+            .origin = parent_doc->origin(),
+            .internal_ancestor_origin_objects_list = parent_doc->internal_ancestor_origin_objects_list().value_or({}),
+        };
+    }
 
-    // 4. Assert: parentDoc is fully active.
-    VERIFY(parent_doc->is_fully_active());
-
-    // 5. Let ancestorOrigins be parentDoc's internal ancestor origin objects list.
-    // AD-HOC: A document that was not created in a browsing context, such as the document of an SVG image, has no list.
-    //         We treat it as a document without ancestors.
-    auto ancestor_origins = parent_doc->internal_ancestor_origin_objects_list().value_or({});
-
-    // 6. Assert: ancestorOrigins is not null.
-
-    return internal_ancestor_origin_objects_list_given_parent(origin(), parent_doc->origin(), ancestor_origins, referrer_policy);
+    return DOM::internal_ancestor_origin_objects_list_creation_steps(origin(), container_document_origins, referrer_policy);
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#ancestor-origins-list-creation-steps
