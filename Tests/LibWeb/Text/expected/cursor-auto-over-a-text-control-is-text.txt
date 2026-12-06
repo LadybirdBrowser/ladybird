@@ -1,0 +1,6 @@
+text: IBeam
+search: IBeam
+number: IBeam
+textarea: IBeam
+button: Arrow
+checkbox: Arrow
