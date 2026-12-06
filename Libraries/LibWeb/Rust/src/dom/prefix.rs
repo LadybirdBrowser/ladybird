@@ -353,6 +353,9 @@ pub struct ElementPrefix {
     /// changes, and which Rust reads and writes as it clones an element.
     /// https://dom.spec.whatwg.org/#concept-element-custom-element-state
     pub(super) custom_element_state: Cell<u8>,
+    /// DOM::Element::m_html_element_state, the state of an HTML::HTMLElement that fits in bits, see the
+    /// HTML_ELEMENT_STATE_* masks. Only an HTML element reads or writes it.
+    pub(super) html_element_state: Cell<u8>,
     inline_style: OpaqueCxx<u32, 1>,
     lang_value: OpaqueCxx<u64, 1>,
 }
@@ -362,25 +365,17 @@ pub struct ElementPrefix {
 #[repr(C)]
 pub struct HTMLElementPrefix {
     pub(super) element: ElementPrefix,
-    /// HTML::HTMLElement::m_content_editable_state, a CONTENT_EDITABLE_STATE_* number, which C++ writes as the
-    /// contenteditable attribute changes, and Rust reads.
-    /// https://html.spec.whatwg.org/multipage/interaction.html#attr-contenteditable
-    pub(crate) content_editable_state: Cell<u8>,
-    /// HTML::HTMLElement::m_click_in_progress, which only Rust reads and writes.
-    /// https://html.spec.whatwg.org/multipage/interaction.html#click-in-progress-flag
-    pub(crate) click_in_progress: Cell<bool>,
-    /// HTML::HTMLElement::m_popover_visibility_state, POPOVER_VISIBILITY_STATE_HIDDEN or
-    /// POPOVER_VISIBILITY_STATE_SHOWING, which Rust writes and the style engine reads in C++, see html/popover.rs.
-    /// https://html.spec.whatwg.org/multipage/popover.html#popover-visibility-state
-    pub(crate) popover_visibility_state: Cell<u8>,
-    /// HTML::HTMLElement::m_popover_showing_or_hiding, which only Rust reads and writes.
-    /// https://html.spec.whatwg.org/multipage/popover.html#popover-showing-or-hiding
-    pub(crate) popover_showing_or_hiding: Cell<bool>,
 }
 
-/// The popover visibility states, as HTML::HTMLElement::PopoverVisibilityState numbers them.
-pub(crate) const POPOVER_VISIBILITY_STATE_HIDDEN: u8 = 0;
-pub(crate) const POPOVER_VISIBILITY_STATE_SHOWING: u8 = 1;
+/// The bits of ElementPrefix::html_element_state, which DOM::Element::HTMLElementState mirrors. The content editable
+/// state is a CONTENT_EDITABLE_STATE_* number in the low bits.
+pub const HTML_ELEMENT_STATE_CONTENT_EDITABLE_MASK: u8 = 0b11;
+pub const HTML_ELEMENT_STATE_CLICK_IN_PROGRESS: u8 = 1 << 2;
+pub const HTML_ELEMENT_STATE_POPOVER_SHOWING: u8 = 1 << 3;
+pub const HTML_ELEMENT_STATE_POPOVER_SHOWING_OR_HIDING: u8 = 1 << 4;
+/// The state of a new element: the inherit content editable state, and no flag.
+pub const HTML_ELEMENT_STATE_OF_NEW_ELEMENT: u8 = 3;
+const _: () = assert!(HTML_ELEMENT_STATE_OF_NEW_ELEMENT == CONTENT_EDITABLE_STATE_INHERIT);
 
 /// The start of every MathML::MathMLElement.
 #[derive(Trace)]
@@ -470,6 +465,7 @@ impl ElementPrefix {
             animation_subtree_style_generation: OpaqueCxx::new([0]),
             style_flags: OpaqueCxx::new([0; 2]),
             custom_element_state: Cell::new(CUSTOM_ELEMENT_STATE_UNDEFINED),
+            html_element_state: Cell::new(HTML_ELEMENT_STATE_OF_NEW_ELEMENT),
             inline_style: OpaqueCxx::new([0]),
             lang_value: OpaqueCxx::new([0]),
         }
@@ -490,6 +486,7 @@ impl ElementPrefix {
                 && self.animation_subtree_style_generation.holds([0])
                 && self.style_flags.holds([0; 2])
                 && self.custom_element_state.get() == CUSTOM_ELEMENT_STATE_UNDEFINED
+                && self.html_element_state.get() == HTML_ELEMENT_STATE_OF_NEW_ELEMENT
                 && self.inline_style.holds([0])
                 && self.lang_value.holds([0])
         }
@@ -611,22 +608,65 @@ impl HTMLElementPrefix {
     /// The prefix of a new HTML element that starts with `element`, as the constructor of HTML::HTMLElement makes it.
     #[inline(always)]
     pub(super) fn new(element: ElementPrefix) -> Self {
-        Self {
-            element,
-            content_editable_state: Cell::new(CONTENT_EDITABLE_STATE_INHERIT),
-            click_in_progress: Cell::new(false),
-            popover_visibility_state: Cell::new(POPOVER_VISIBILITY_STATE_HIDDEN),
-            popover_showing_or_hiding: Cell::new(false),
-        }
+        Self { element }
     }
 
-    /// Whether the fields of HTML::HTMLElement in the prefix hold what new() writes into them, see
+    /// Whether the state of HTML::HTMLElement in the prefix holds what a new element has, see
     /// ElementPrefix::holds_new_slots().
     pub(super) fn holds_new_slots(&self) -> bool {
-        self.content_editable_state.get() == CONTENT_EDITABLE_STATE_INHERIT
-            && !self.click_in_progress.get()
-            && self.popover_visibility_state.get() == POPOVER_VISIBILITY_STATE_HIDDEN
-            && !self.popover_showing_or_hiding.get()
+        self.element.html_element_state.get() == HTML_ELEMENT_STATE_OF_NEW_ELEMENT
+    }
+
+    #[inline(always)]
+    fn has_state(&self, mask: u8) -> bool {
+        self.element.html_element_state.get() & mask != 0
+    }
+
+    #[inline(always)]
+    fn set_state(&self, mask: u8, value: bool) {
+        let state = self.element.html_element_state.get();
+        self.element
+            .html_element_state
+            .set(if value { state | mask } else { state & !mask });
+    }
+
+    /// HTML::HTMLElement::content_editable_state(), a CONTENT_EDITABLE_STATE_* number, which C++ writes as the
+    /// contenteditable attribute changes, and Rust reads.
+    /// https://html.spec.whatwg.org/multipage/interaction.html#attr-contenteditable
+    #[inline(always)]
+    pub(crate) fn content_editable_state(&self) -> u8 {
+        self.element.html_element_state.get() & HTML_ELEMENT_STATE_CONTENT_EDITABLE_MASK
+    }
+
+    /// The click in progress flag, which only Rust reads and writes.
+    /// https://html.spec.whatwg.org/multipage/interaction.html#click-in-progress-flag
+    pub(crate) fn click_in_progress(&self) -> bool {
+        self.has_state(HTML_ELEMENT_STATE_CLICK_IN_PROGRESS)
+    }
+
+    pub(crate) fn set_click_in_progress(&self, value: bool) {
+        self.set_state(HTML_ELEMENT_STATE_CLICK_IN_PROGRESS, value);
+    }
+
+    /// Whether the popover visibility state is showing, which Rust writes and the style engine reads in C++, see
+    /// html/popover.rs.
+    /// https://html.spec.whatwg.org/multipage/popover.html#popover-visibility-state
+    pub(crate) fn popover_is_showing(&self) -> bool {
+        self.has_state(HTML_ELEMENT_STATE_POPOVER_SHOWING)
+    }
+
+    pub(crate) fn set_popover_is_showing(&self, value: bool) {
+        self.set_state(HTML_ELEMENT_STATE_POPOVER_SHOWING, value);
+    }
+
+    /// The popover showing or hiding flag, which only Rust reads and writes.
+    /// https://html.spec.whatwg.org/multipage/popover.html#popover-showing-or-hiding
+    pub(crate) fn popover_showing_or_hiding(&self) -> bool {
+        self.has_state(HTML_ELEMENT_STATE_POPOVER_SHOWING_OR_HIDING)
+    }
+
+    pub(crate) fn set_popover_showing_or_hiding(&self, value: bool) {
+        self.set_state(HTML_ELEMENT_STATE_POPOVER_SHOWING_OR_HIDING, value);
     }
 }
 
@@ -729,6 +769,7 @@ impl ElementPrefix {
             animation_subtree_style_generation: OpaqueCxx::zeroed_for_test(),
             style_flags: OpaqueCxx::zeroed_for_test(),
             custom_element_state: Cell::new(0),
+            html_element_state: Cell::new(HTML_ELEMENT_STATE_OF_NEW_ELEMENT),
             inline_style: OpaqueCxx::zeroed_for_test(),
             lang_value: OpaqueCxx::zeroed_for_test(),
         }
@@ -779,14 +820,9 @@ const _: () = assert!(
         && offset_of!(ElementPrefix, animation_subtree_style_generation) == 184
         && offset_of!(ElementPrefix, style_flags) == 192
         && offset_of!(ElementPrefix, custom_element_state) == 194
+        && offset_of!(ElementPrefix, html_element_state) == 195
         && offset_of!(ElementPrefix, inline_style) == 196
         && offset_of!(ElementPrefix, lang_value) == 200
 );
-const _: () = assert!(
-    size_of::<HTMLElementPrefix>() == 216
-        && offset_of!(HTMLElementPrefix, content_editable_state) == 208
-        && offset_of!(HTMLElementPrefix, click_in_progress) == 209
-        && offset_of!(HTMLElementPrefix, popover_visibility_state) == 210
-        && offset_of!(HTMLElementPrefix, popover_showing_or_hiding) == 211
-);
+const _: () = assert!(size_of::<HTMLElementPrefix>() == 208);
 const _: () = assert!(size_of::<MathMLElementPrefix>() == 208);

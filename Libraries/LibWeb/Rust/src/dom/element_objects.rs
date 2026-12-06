@@ -766,5 +766,5 @@ pub unsafe extern "C" fn rust_dom_create_element(
 
 // NB: The C++ layout classes assert that they have the sizes and alignments of these.
 const _: () = assert!(size_of::<ElementObject>() == 208 && align_of::<ElementObject>() == 8);
-const _: () = assert!(size_of::<HTMLElementObject>() == 216 && align_of::<HTMLElementObject>() == 8);
+const _: () = assert!(size_of::<HTMLElementObject>() == 208 && align_of::<HTMLElementObject>() == 8);
 const _: () = assert!(size_of::<MathMLElementObject>() == 208 && align_of::<MathMLElementObject>() == 8);
