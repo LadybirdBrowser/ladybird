@@ -175,7 +175,6 @@ class MediaStreamTrack;
 
 namespace Web::WebRTC {
 
-class RTCCertificate;
 class RTCDataChannel;
 class RTCEncodedAudioFrame;
 class RTCEncodedVideoFrame;

@@ -708,7 +708,6 @@ set(SOURCES
     WebIDL/DOMException.cpp
     WebIDL/Promise.cpp
     WebIDL/QuotaExceededError.cpp
-    WebRTC/RTCCertificate.cpp
     WebRTC/RTCDataChannel.cpp
     WebRTC/RTCEncodedAudioFrame.cpp
     WebRTC/RTCEncodedVideoFrame.cpp
