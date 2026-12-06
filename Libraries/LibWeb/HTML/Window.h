@@ -54,7 +54,7 @@ WEB_API HTML::Window const* window_from_global_object(JS::Object const&);
 WEB_API JS::HostObject& platform_object_for_window(HTML::Window&, JS::Realm&);
 WEB_API WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window&);
 WEB_API WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window&, JS::Realm&);
-WEB_API JS::Value window_named_item_value(WrapperWorld&, JS::Realm&, HTML::Window const&, Utf16FlyString const&);
+WEB_API JS::Value window_named_item_value(JS::Realm&, HTML::Window const&, Utf16FlyString const&);
 
 }
 

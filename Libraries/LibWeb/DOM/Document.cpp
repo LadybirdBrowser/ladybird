@@ -11446,7 +11446,7 @@ WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_html(JS::Object& global, Utf1
     VERIFY(sanitizer_config.has_value());
 
     // 5. Parse HTML from a string given document, html, and sanitizerConfig.
-    [[maybe_unused]] auto wrapper = wrap(host_defined_wrapper_world(realm), realm, GC::Ref { *document });
+    web_bindings_wrap(&realm, document.ptr());
     document->parse_html_from_a_string(html.utf16_view(), &*sanitizer_config);
 
     // 6. Return document.
@@ -11482,7 +11482,7 @@ WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_html_unsafe(JS::Realm& realm,
     auto sanitizer_config = TRY(HTML::get_a_sanitizer_config_from_options(HTML::to_sanitizer_options(compliant_options), HTML::SanitizerSafety::Unsafe));
 
     // 5. Parse HTML from a string given document, compliantHTML, and sanitizerConfig.
-    [[maybe_unused]] auto wrapper = wrap(host_defined_wrapper_world(realm), realm, GC::Ref { *document });
+    web_bindings_wrap(&realm, document.ptr());
     document->parse_html_from_a_string(compliant_html.utf16_view(), sanitizer_config.has_value() ? &*sanitizer_config : nullptr);
 
     auto& associated_document = window->associated_document();
@@ -11554,7 +11554,7 @@ GC::Ptr<ViewTransition::ViewTransition> start_view_transition(DOM::Document& doc
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#dom-document-nameditem
-JS::Value document_named_item_value(WrapperWorld& wrapper_world, JS::Realm& realm, DOM::Document const& document, Utf16FlyString const& name)
+JS::Value document_named_item_value(JS::Realm& realm, DOM::Document const& document, Utf16FlyString const& name)
 {
     // 1. Let elements be the list of named elements with the name name that are in a document tree with the Document as their root.
     // NOTE: There will be at least one such element, since the algorithm would otherwise not have been invoked by Web IDL.
@@ -11572,11 +11572,11 @@ JS::Value document_named_item_value(WrapperWorld& wrapper_world, JS::Realm& real
 
     // 3. Otherwise, if elements has only one element, return that element.
     if (elements.size() == 1)
-        return wrap(wrapper_world, realm, elements.first()).ptr();
+        return web_bindings_wrap(&realm, elements.first().ptr());
 
     // 4. Otherwise return an HTMLCollection rooted at the Document node, whose filter matches only named elements with the name name.
     auto collection = DOM::HTMLCollection::create(*const_cast<DOM::Document*>(&document), DOM::HTMLCollection::Scope::Descendants, GC::create_function(document.heap(), GC::captures(name), [](auto const& name, DOM::Element const& element) { return DOM::Document::is_named_element_with_name(element, name); }), DOM::HTMLCollection::AttributeInvalidationType::IdOrName);
-    return wrap(wrapper_world, realm, collection);
+    return web_bindings_wrap(&realm, collection.ptr());
 }
 
 }

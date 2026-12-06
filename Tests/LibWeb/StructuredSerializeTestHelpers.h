@@ -195,16 +195,16 @@ requires(IsConvertible<T*, Web::Bindings::Wrappable*>)
 inline Web::HTML::StorageSerializationRecord storage_serialize(GC::Ref<T> object)
 {
     auto& realm = test_realm();
-    auto wrapper = Web::Bindings::wrap(Web::Bindings::host_defined_wrapper_world(realm), realm, GC::Ref<Web::Bindings::Wrappable> { object });
-    return MUST(Web::HTML::structured_serialize_for_storage(JS::Value(wrapper.ptr())));
+    auto& wrapper = Web::Bindings::wrap(realm, static_cast<Web::Bindings::Wrappable&>(*object));
+    return MUST(Web::HTML::structured_serialize_for_storage(JS::Value(&wrapper)));
 }
 
 template<Web::Bindings::RustInterfaceHandle T>
 inline Web::HTML::StorageSerializationRecord storage_serialize(GC::Ref<T> object)
 {
     auto& realm = test_realm();
-    auto wrapper = Web::Bindings::wrap(Web::Bindings::host_defined_wrapper_world(realm), realm, object);
-    return MUST(Web::HTML::structured_serialize_for_storage(JS::Value(static_cast<JS::Object*>(wrapper.ptr()))));
+    auto& wrapper = Web::Bindings::wrap(realm, *object);
+    return MUST(Web::HTML::structured_serialize_for_storage(JS::Value(&wrapper)));
 }
 
 template<typename T>
@@ -212,16 +212,16 @@ requires(IsConvertible<T*, Web::Bindings::Wrappable*>)
 inline Web::HTML::IPCSerializationRecord structured_serialize(GC::Ref<T> object)
 {
     auto& realm = test_realm();
-    auto wrapper = Web::Bindings::wrap(Web::Bindings::host_defined_wrapper_world(realm), realm, GC::Ref<Web::Bindings::Wrappable> { object });
-    return MUST(Web::HTML::structured_serialize(JS::Value(wrapper.ptr())));
+    auto& wrapper = Web::Bindings::wrap(realm, static_cast<Web::Bindings::Wrappable&>(*object));
+    return MUST(Web::HTML::structured_serialize(JS::Value(&wrapper)));
 }
 
 template<Web::Bindings::RustInterfaceHandle T>
 inline Web::HTML::IPCSerializationRecord structured_serialize(GC::Ref<T> object)
 {
     auto& realm = test_realm();
-    auto wrapper = Web::Bindings::wrap(Web::Bindings::host_defined_wrapper_world(realm), realm, object);
-    return MUST(Web::HTML::structured_serialize(JS::Value(static_cast<JS::Object*>(wrapper.ptr()))));
+    auto& wrapper = Web::Bindings::wrap(realm, *object);
+    return MUST(Web::HTML::structured_serialize(JS::Value(&wrapper)));
 }
 
 // The value of the property of the object, which is a wrapper that the test reads as script would.

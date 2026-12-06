@@ -15,6 +15,7 @@ from Generators.libweb_bindings.rust_types import rust_member_definition_entry_p
 from Generators.libweb_bindings.rust_types import without_rust_bindings
 from Generators.libweb_bindings.to_idl_value import to_idl_value
 from Generators.libweb_bindings.to_js_value import to_javascript_value
+from Generators.libweb_bindings.to_js_value import wrap_object_expression
 from Generators.libweb_bindings.wrappers import interface_and_inherited_interfaces
 from Generators.libweb_bindings.wrappers import wrapper_name
 from Utils.utils import title_case_to_snake_case
@@ -513,7 +514,7 @@ def write_named_item_value_implementation(
         out.write(
             f"""{legacy_platform_object_steps_signature(interface, "named_item_value")}
 {{
-    return document_named_item_value(wrapper_world, realm, wrapped_implementation_of<DOM::Document const>(wrapper), name);
+    return document_named_item_value(realm, wrapped_implementation_of<DOM::Document const>(wrapper), name);
 }}
 
 """
@@ -539,7 +540,7 @@ def write_named_item_value_implementation(
     auto const& impl = wrapped_implementation_of<{fully_qualified_name_for_interface(interface)} const>(wrapper);
     return {value_source_by_interface[interface.name]}.visit(
         [](Empty) -> JS::Value {{ return JS::js_undefined(); }},
-        [&wrapper_world, &realm](auto const& value) -> JS::Value {{ return wrap(wrapper_world, realm, value); }});
+        [&realm](auto const& value) -> JS::Value {{ return {wrap_object_expression("value", "realm")}; }});
 }}
 
 """
@@ -661,7 +662,7 @@ struct {traits} {{
 
         if (TRY(JS::HostABI::completion_from_abi<bool>(web_bindings_is_named_property_exposed_on_object(JS::HostABI::object_to_abi(&window_wrapper), JS::HostABI::property_key_to_abi(property_name))))) {{
             auto property_name_string = Utf16FlyString {{ property_name.to_utf16_string() }};
-            auto value = window_named_item_value(host_defined_wrapper_world(realm), realm, *window, property_name_string);
+            auto value = window_named_item_value(realm, *window, property_name_string);
             return JS::PropertyDescriptor {{ .value = value, .writable = true, .enumerable = {enumerable}, .configurable = true }};
         }}
 

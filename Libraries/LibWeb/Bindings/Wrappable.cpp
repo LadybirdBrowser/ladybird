@@ -95,11 +95,9 @@ GC::Ref<JS::HostObject> create_global_object_wrapper(JS::Realm& wrapper_realm, G
     return wrapper;
 }
 
-GC::Ptr<JS::HostObject> wrap(WrapperWorld& wrapper_world, JS::Realm& preferred_realm, GC::Ptr<Wrappable> wrappable)
+JS::Object& wrap(JS::Realm& realm, Wrappable& wrappable)
 {
-    if (!wrappable)
-        return nullptr;
-    return wrap(wrapper_world, preferred_realm, GC::Ref { *wrappable });
+    return *web_bindings_wrap(&realm, &wrappable);
 }
 
 JS::ThrowCompletionOr<void> set_prototype_of_cached_main_world_wrapper(Wrappable& wrappable, JS::Object& prototype)

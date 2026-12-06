@@ -288,8 +288,9 @@ def interface_to_javascript_value(
             if (auto browsing_context = window->browsing_context())
                 return JS::Value(&browsing_context->window_proxy_for({wrapper_world_argument}, {realm})->object());
         }}
-        return JS::Value(static_cast<JS::Object*>(wrap({wrapper_world_argument}, {realm}, GC::Ref {{ *object }}).ptr()));
+        return JS::Value(web_bindings_wrap(&{realm}, object.ptr()));
     }}()"""
+    includes.add("LibWeb/Bindings/RustInterface.h")
     includes.add("LibWeb/Bindings/Wrappable.h")
     includes.add("LibWeb/Bindings/WrapperWorld.h")
     # The result of converting an IDL interface type value to a JavaScript value is the Object value that represents a
@@ -304,8 +305,22 @@ def interface_to_javascript_value(
         auto object = GC::Ptr {{ object_ptr }};
         if (!object)
             return JS::js_null();
-        return wrap({wrapper_world_argument}, {realm}, object).ptr();
+        return JS::Value({wrap_object_expression("object", realm)});
     }}()"""
+
+
+def wrap_object_expression(object_expression: str, realm: str) -> str:
+    """The wrapper, a JS::Object*, of the non-null object that `object_expression` names in the wrapper world of the
+    realm: the Rust bindings find or create the wrapper of an implementation object of a C++ interface, a
+    Bindings::Wrappable, and the Rust bindings generated for the interfaces implemented in Rust that of their objects."""
+    return f"""[&](auto const& object_to_wrap) -> JS::Object* {{
+            using ObjectType = RemoveCVReference<decltype(*object_to_wrap)>;
+            auto* object_pointer = const_cast<ObjectType*>(&*object_to_wrap);
+            if constexpr (IsBaseOf<RustInterfaceCell, ObjectType>)
+                return web_rust_bindings_wrap(&{realm}, to_underlying(ObjectType::s_interface_name), object_pointer);
+            else
+                return web_bindings_wrap(&{realm}, object_pointer);
+        }}({object_expression})"""
 
 
 # 3.2.16. Callback interface types, https://webidl.spec.whatwg.org/#js-callback-interface

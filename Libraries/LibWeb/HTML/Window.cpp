@@ -105,13 +105,12 @@ HTML::Window const* window_from_global_object(JS::Object const& object)
 
 JS::HostObject& platform_object_for_window(HTML::Window& window, JS::Realm& realm)
 {
-    auto& wrapper_world = Bindings::host_defined_wrapper_world(realm);
-    return *Bindings::wrap(wrapper_world, realm, GC::Ref { window });
+    return as<JS::HostObject>(*Bindings::web_bindings_wrap(&realm, &window));
 }
 
 static void define_internals_property(JS::Realm& realm, HTML::Window& window, JS::Object& global_object)
 {
-    global_object.define_direct_property("internals"_utf16_fly_string, wrap(host_defined_wrapper_world(realm), realm, GC::Heap::the().allocate<Internals::Internals>(window)), JS::default_attributes);
+    global_object.define_direct_property("internals"_utf16_fly_string, web_bindings_wrap(&realm, GC::Heap::the().allocate<Internals::Internals>(window).ptr()), JS::default_attributes);
 }
 
 WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window& window)
@@ -145,13 +144,13 @@ WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window& window,
     return {};
 }
 
-JS::Value window_named_item_value(WrapperWorld& wrapper_world, JS::Realm& realm, HTML::Window const& window, Utf16FlyString const& name)
+JS::Value window_named_item_value(JS::Realm& realm, HTML::Window const& window, Utf16FlyString const& name)
 {
     return window.named_item(name).visit(
         [](Empty) -> JS::Value { return JS::js_undefined(); },
         [](GC::Ref<HTML::WindowProxy> const& value) -> JS::Value { return &value->object(); },
-        [&wrapper_world, &realm](GC::Ref<DOM::Element> const& value) -> JS::Value { return wrap(wrapper_world, realm, value); },
-        [&wrapper_world, &realm](GC::Ref<DOM::HTMLCollection> const& value) -> JS::Value { return wrap(wrapper_world, realm, value); });
+        [&realm](GC::Ref<DOM::Element> const& value) -> JS::Value { return web_bindings_wrap(&realm, value.ptr()); },
+        [&realm](GC::Ref<DOM::HTMLCollection> const& value) -> JS::Value { return web_bindings_wrap(&realm, value.ptr()); });
 }
 
 }

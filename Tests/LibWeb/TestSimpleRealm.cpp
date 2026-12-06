@@ -26,7 +26,6 @@ TEST_CASE(simple_javascript_realm_caches_global_window_wrapper)
 
     // Wrapping the global's impl in its own realm must return the global itself,
     // not mint a second Window identity.
-    auto& wrapper_world = Web::Bindings::host_defined_wrapper_world(*realm);
-    auto wrapper = Web::Bindings::wrap(wrapper_world, *realm, GC::Ref<Web::Bindings::Wrappable> { static_cast<Web::Bindings::Wrappable&>(*window) });
-    EXPECT(wrapper.ptr() == global);
+    auto& wrapper = Web::Bindings::wrap(*realm, static_cast<Web::Bindings::Wrappable&>(*window));
+    EXPECT(&wrapper == global);
 }

@@ -128,13 +128,13 @@ def cpp_construction_steps(
         )
     lines.extend(
         [
-            "auto wrapper = wrap(host_defined_wrapper_world(realm), realm, impl);",
+            "auto* wrapper = web_bindings_wrap(&realm, impl.ptr());",
             "// 7. Set instance.[[Prototype]] to prototype.",
             f"TRY(set_prototype_from_new_target<{interface.prototype_class}>(realm, &prototype, interface_name, *wrapper));",
             f'// FIXME: Steps 8...11. of the "internally create a new object implementing the interface {interface.name}" algorithm',
             "//        (https://webidl.spec.whatwg.org/#js-platform-objects) are currently not handled, or are handled within",
             f"//        {fully_qualified_name_for_interface(interface)}::construct_impl().",
-            "return wrapper;",
+            "return JS::Value(wrapper);",
         ]
     )
     return lines
@@ -231,7 +231,7 @@ def write_html_constructor_steps(
         //     RustElementObjectHooks::is_payload_class() in DOM/ElementObjects.cpp.
         auto element = DOM::allocate_element<{fully_qualified_name_for_interface(interface)}>(window.associated_document(), DOM::QualifiedName {{ definition->local_name(), {{}}, Namespace::HTML }});
 
-        auto wrapper = wrap(host_defined_wrapper_world(realm), realm, element);
+        auto* wrapper = web_bindings_wrap(&realm, element.ptr());
 
         // https://webidl.spec.whatwg.org/#internally-create-a-new-object-implementing-the-interface
         TRY(set_prototype_from_new_target<{interface.prototype_class}>(vm, new_target, interface_name, *wrapper));
@@ -274,7 +274,7 @@ def write_html_constructor_steps(
 
     // 14. Perform ? element.[[SetPrototypeOf]](prototype).
     GC::Ref<DOM::Element> actual_element = *last_entry.element;
-    auto wrapper = wrap(host_defined_wrapper_world(realm), realm, actual_element);
+    auto* wrapper = web_bindings_wrap(&realm, actual_element.ptr());
     remember_custom_element_definition_prototype(*definition, prototype.as_object());
     TRY(wrapper->internal_set_prototype_of(&prototype.as_object()));
     TRY(set_prototype_of_cached_main_world_wrapper(actual_element, prototype.as_object()));

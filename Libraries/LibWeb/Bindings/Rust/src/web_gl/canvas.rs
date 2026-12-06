@@ -11,10 +11,12 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libjs_rust::api::{Gc, Object, Realm};
+use libjs_rust::api::{Gc, Realm};
 
 use crate::bindings::conversions::CppInterface;
+use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::event_target::CppEventTarget;
+use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::canvas_2d::host::TransportAbi;
 use crate::compositor_connection::CompositorConnection;
 
@@ -32,7 +34,6 @@ unsafe extern "C" {
     fn web_webgl_canvas_did_create_backing_storage(canvas_host: *mut c_void);
     fn web_webgl_canvas_event_target(canvas_host: *mut c_void) -> *mut c_void;
     fn web_webgl_canvas_bitmap_size(canvas_host: *mut c_void, out_width: *mut i32, out_height: *mut i32);
-    fn web_webgl_canvas_wrapper(canvas: *mut c_void, canvas_is_offscreen: bool, realm: *mut c_void) -> *mut c_void;
     fn web_webgl_canvas_relevant_realm(canvas_host: *mut c_void) -> *mut c_void;
     safe fn web_webgl_expose_experimental_interfaces() -> bool;
     fn web_webgl_texture_image_frame(source_wrapper: *mut c_void, source_kind: TexImageSourceKind) -> *mut c_void;
@@ -44,7 +45,6 @@ pub(crate) struct Canvas {
     /// The cell of the canvas, which the context keeps alive through a slot of its own.
     pub(crate) cell: NonNull<c_void>,
     pub(crate) host: NonNull<c_void>,
-    pub(crate) is_offscreen: bool,
 }
 
 // SAFETY (of every call below): The context that holds the canvas keeps its cell alive, and the host is the same
@@ -80,10 +80,12 @@ impl Canvas {
     }
 
     pub(crate) fn wrapper(self, realm: Gc<Realm>) -> CppInterface {
-        let wrapper = unsafe { web_webgl_canvas_wrapper(self.cell.as_ptr(), self.is_offscreen, realm.as_ptr().cast()) };
-        let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("LibWeb returns the wrapper of the canvas");
-        // SAFETY: LibWeb returns a live wrapper of an HTMLCanvasElement or an OffscreenCanvas.
-        unsafe { CppInterface::from_wrapper(Gc::from_non_null(wrapper)) }
+        // SAFETY: The realm is live.
+        let vm = unsafe { vm_of_cell(realm.as_ptr().cast()) };
+        // SAFETY: The canvas, an HTMLCanvasElement or an OffscreenCanvas, is a live Bindings::Wrappable.
+        let wrapper = unsafe { wrap_wrappable_in_realm(vm, realm, self.cell) };
+        // SAFETY: The wrapper is a live wrapper of an HTMLCanvasElement or an OffscreenCanvas.
+        unsafe { CppInterface::from_wrapper(wrapper) }
     }
 
     /// The realm of the relevant global object of the canvas, once that global object has a wrapper.

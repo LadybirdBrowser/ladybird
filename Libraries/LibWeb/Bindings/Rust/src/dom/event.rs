@@ -78,7 +78,8 @@ mod members {
     }
 
     /// An event target as the bindings of Event convert it to a JS value in the realm of the call context: a Window
-    /// as the WindowProxy of its browsing context, which C++ finds.
+    /// as the WindowProxy of its browsing context, which C++ finds, and every other event target, a Window without a
+    /// WindowProxy among them, as its wrapper.
     ///
     /// # Safety
     ///
@@ -93,9 +94,10 @@ mod members {
             // SAFETY: The Window and the realm are live.
             let object =
                 unsafe { web_dom_event_window_value(target.as_ptr().cast(), cx.realm().as_ptr().cast(), which) };
-            let object = NonNull::new(object.cast::<Object>()).expect("a Window has a JS value");
-            // SAFETY: LibWeb returns a live object.
-            return unsafe { Gc::from_non_null(object) };
+            if let Some(object) = NonNull::new(object.cast::<Object>()) {
+                // SAFETY: LibWeb returns a live object.
+                return unsafe { Gc::from_non_null(object) };
+            }
         }
         // SAFETY: An event target is a live Bindings::GCAllocatedWrappable.
         unsafe { wrap_wrappable(cx, target.cast()) }

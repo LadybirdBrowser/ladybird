@@ -19,11 +19,13 @@ use libgfx_rust::filter::Filter;
 use libgfx_rust::font::FrozenFontList;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{Color, IntSize};
-use libjs_rust::api::{Gc, Object, Realm};
+use libjs_rust::api::{Gc, Realm};
 
 use super::drawing_state::{CanvasColor, DrawingState};
 use super::host::{CompositorTransport, TransportAbi, VideoFrameHold};
 use crate::bindings::conversions::CppInterface;
+use crate::bindings::cpp_cell::vm_of_cell;
+use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::html::canvas_text_drawing_styles::{
     CanvasFontKerning, CanvasFontStretch, CanvasFontVariantCaps, CanvasTextRendering,
 };
@@ -33,7 +35,6 @@ unsafe extern "C" {
     fn web_canvas_2d_canvas_did_change_content(canvas_host: *mut c_void);
     fn web_canvas_2d_canvas_did_create_backing_storage(canvas_host: *mut c_void);
     fn web_canvas_2d_canvas_create_transport(canvas_host: *mut c_void, out_transport: *mut TransportAbi) -> bool;
-    fn web_canvas_2d_canvas_wrapper(canvas: *mut c_void, canvas_is_offscreen: bool, realm: *mut c_void) -> *mut c_void;
     fn web_canvas_2d_canvas_relevant_realm(canvas_host: *mut c_void) -> *mut c_void;
     fn web_canvas_2d_canvas_font_environment_generation(canvas_host: *mut c_void) -> u64;
     fn web_canvas_2d_canvas_directionality_is_rtl(canvas: *mut c_void, canvas_is_offscreen: bool) -> bool;
@@ -292,11 +293,12 @@ impl Canvas {
     }
 
     pub(crate) fn wrapper(self, realm: Gc<Realm>) -> CppInterface {
-        let wrapper =
-            unsafe { web_canvas_2d_canvas_wrapper(self.cell.as_ptr(), self.is_offscreen, realm.as_ptr().cast()) };
-        let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("LibWeb returns the wrapper of the canvas");
-        // SAFETY: LibWeb returns a live wrapper of an HTMLCanvasElement or an OffscreenCanvas.
-        unsafe { CppInterface::from_wrapper(Gc::from_non_null(wrapper)) }
+        // SAFETY: The realm is live.
+        let vm = unsafe { vm_of_cell(realm.as_ptr().cast()) };
+        // SAFETY: The canvas, an HTMLCanvasElement or an OffscreenCanvas, is a live Bindings::Wrappable.
+        let wrapper = unsafe { wrap_wrappable_in_realm(vm, realm, self.cell) };
+        // SAFETY: The wrapper is a live wrapper of an HTMLCanvasElement or an OffscreenCanvas.
+        unsafe { CppInterface::from_wrapper(wrapper) }
     }
 
     /// The realm of the relevant global object of the canvas, once that global object has a wrapper.
