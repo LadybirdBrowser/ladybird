@@ -80,11 +80,8 @@ impl Maplike for RTCStatsReport {
 /// The wrapper in the realm of a new RTCStatsReport of the statistics that the WebRTC helper reported, as the UTF-8
 /// JSON text of an object whose properties are the statistics, or null where the text is not such an object.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_stats_report_create(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    reports: ak::Span<'_, u8>,
-) -> *mut c_void {
+pub extern "C" fn web_rust_rtc_stats_report_create(realm: Gc<Realm>, reports: ak::Span<'_, u8>) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     let reports = Utf16String::from_utf8(&String::from_utf8_lossy(reports.as_slice()));
     let Ok(parsed) = JSONObject::parse_json(vm, Utf16View::of_string(&reports), None) else {
         return core::ptr::null_mut();

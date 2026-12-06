@@ -92,12 +92,12 @@ impl RTCPeerConnectionIceEvent {
 /// strings.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_rtc_peer_connection_ice_event_create(
-    vm: &Vm,
     realm: Gc<Realm>,
     candidate: usize,
     sdp_mid: usize,
     sdp_m_line_index: i32,
 ) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     // SAFETY: LibWeb hands over the strings, or passes zero for none.
     let candidate = (candidate != 0).then(|| unsafe { Utf16String::from_raw_owned(candidate) });
     // SAFETY: As above.

@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/MediaCapture/MediaStream.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
 
@@ -42,12 +41,12 @@ public:
 
 extern "C" {
 // Defined in Bindings/Rust/src/media_capture/media_stream.rs.
-MediaStream* web_rust_media_stream_create(JSVM*, FlatPtr id);
+MediaStream* web_rust_media_stream_create(FlatPtr id);
 FlatPtr web_rust_media_stream_id(MediaStream const*);
 bool web_rust_media_stream_active(MediaStream const*);
-void web_rust_media_stream_for_each_track(JSVM*, MediaStream const*, TrackKind, void* context, void (*callback)(void*, MediaStreamTrack*));
-void web_rust_media_stream_add_track(JSVM*, MediaStream*, MediaStreamTrack*, bool fire_event);
-void web_rust_media_stream_remove_a_track(JSVM*, MediaStream*, MediaStreamTrack*);
+void web_rust_media_stream_for_each_track(MediaStream const*, TrackKind, void* context, void (*callback)(void*, MediaStreamTrack*));
+void web_rust_media_stream_add_track(MediaStream*, MediaStreamTrack*, bool fire_event);
+void web_rust_media_stream_remove_a_track(MediaStream*, MediaStreamTrack*);
 void web_rust_media_stream_add_observer(MediaStream*, ObserverReference*);
 void web_rust_media_stream_remove_observer(MediaStream*, Observer*);
 
@@ -65,19 +64,14 @@ bool web_media_stream_observer_is_gone_or(ObserverReference*, Observer*);
 void web_media_stream_observer_destroy(ObserverReference*);
 }
 
-static JSVM* vm_abi()
-{
-    return JS::HostABI::vm_to_abi(JS::VM::the());
-}
-
 GC::Ref<MediaStream> MediaStream::create()
 {
-    return *web_rust_media_stream_create(vm_abi(), 0);
+    return *web_rust_media_stream_create(0);
 }
 
 GC::Ref<MediaStream> MediaStream::create_with_id(Utf16String id)
 {
-    return *web_rust_media_stream_create(vm_abi(), move(id).into_raw());
+    return *web_rust_media_stream_create(move(id).into_raw());
 }
 
 Utf16String MediaStream::id() const
@@ -93,7 +87,7 @@ bool MediaStream::active() const
 static GC::RootVector<GC::Ref<MediaStreamTrack>> tracks_of_kind(MediaStream const& stream, TrackKind kind)
 {
     GC::RootVector<GC::Ref<MediaStreamTrack>> tracks;
-    web_rust_media_stream_for_each_track(vm_abi(), &stream, kind, &tracks, [](void* context, MediaStreamTrack* track) {
+    web_rust_media_stream_for_each_track(&stream, kind, &tracks, [](void* context, MediaStreamTrack* track) {
         static_cast<GC::RootVector<GC::Ref<MediaStreamTrack>>*>(context)->append(*track);
     });
     return tracks;
@@ -111,17 +105,17 @@ GC::RootVector<GC::Ref<MediaStreamTrack>> MediaStream::get_tracks() const
 
 void MediaStream::add_track(GC::Ref<MediaStreamTrack> track)
 {
-    web_rust_media_stream_add_track(vm_abi(), this, track.ptr(), false);
+    web_rust_media_stream_add_track(this, track.ptr(), false);
 }
 
 void MediaStream::add_a_track(GC::Ref<MediaStreamTrack> track)
 {
-    web_rust_media_stream_add_track(vm_abi(), this, track.ptr(), true);
+    web_rust_media_stream_add_track(this, track.ptr(), true);
 }
 
 void MediaStream::remove_a_track(GC::Ref<MediaStreamTrack> track)
 {
-    web_rust_media_stream_remove_a_track(vm_abi(), this, track.ptr());
+    web_rust_media_stream_remove_a_track(this, track.ptr());
 }
 
 void MediaStream::add_observer(Observer& observer)

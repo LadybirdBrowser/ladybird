@@ -134,7 +134,6 @@ impl RTCTrackEvent {
 /// classes, which the caller keeps alive for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_rtc_track_event_create(
-    vm: &Vm,
     realm: Gc<Realm>,
     receiver: *mut c_void,
     track: *mut c_void,
@@ -142,6 +141,7 @@ pub unsafe extern "C" fn web_rust_rtc_track_event_create(
     stream_count: usize,
     transceiver: *mut c_void,
 ) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     // SAFETY: The caller passes live cells.
     let (receiver, track, transceiver) = unsafe {
         (

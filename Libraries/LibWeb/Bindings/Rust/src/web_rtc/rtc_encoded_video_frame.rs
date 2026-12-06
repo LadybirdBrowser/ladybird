@@ -13,7 +13,7 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{ArrayBuffer, Gc, Object, Trace, clone_array_buffer};
 
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, realm_arguments, wrap};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, realm_argument, wrap};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 // https://w3c.github.io/webcodecs/#enumdef-encodedvideochunktype
@@ -192,18 +192,17 @@ impl RTCEncodedVideoFrame {
 ///
 /// # Safety
 ///
-/// The pointers must be the VM, a live realm and a live ArrayBuffer, and the MIME type the raw word of a string that
+/// The pointers must be a live realm and a live ArrayBuffer, and the MIME type the raw word of a string that
 /// the call borrows.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_rtc_encoded_video_frame_create(
-    vm: *mut c_void,
     realm: *mut c_void,
     data: *mut c_void,
     packet: &RTCEncodedVideoFramePacket,
     mime_type: usize,
 ) -> *mut c_void {
-    // SAFETY: The caller passes the VM and a live realm.
-    let (vm, realm) = unsafe { realm_arguments(vm, realm) };
+    // SAFETY: The caller passes a live realm.
+    let (vm, realm) = unsafe { realm_argument(realm) };
     // SAFETY: The caller passes a live ArrayBuffer.
     let data = unsafe { Gc::<Object>::from_non_null(NonNull::new(data.cast()).expect("LibWeb passes the data")) }
         .downcast::<ArrayBuffer>()

@@ -84,10 +84,7 @@ impl RTCSessionDescription {
 
 /// A new RTCSessionDescription of the type and the SDP. Takes over the SDP.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_session_description_create(
-    vm: &Vm,
-    r#type: RTCSdpType,
-    sdp: Utf16String,
-) -> *mut c_void {
+pub extern "C" fn web_rust_rtc_session_description_create(r#type: RTCSdpType, sdp: Utf16String) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     cell_into_abi(allocate(vm, |_| RTCSessionDescription { r#type, sdp }))
 }

@@ -80,11 +80,8 @@ impl RTCDataChannelEvent {
 
 /// The Event of a new datachannel event in the realm, for an RTCPeerConnection to fire, of the channel.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_data_channel_event_create(
-    vm: &Vm,
-    realm: Gc<Realm>,
-    channel: &InterfaceCell,
-) -> *mut c_void {
+pub extern "C" fn web_rust_rtc_data_channel_event_create(realm: Gc<Realm>, channel: &InterfaceCell) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     let event = RTCDataChannelEvent::create(
         vm,
         realm,

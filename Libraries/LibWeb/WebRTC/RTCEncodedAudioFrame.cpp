@@ -21,7 +21,7 @@ struct RTCEncodedAudioFramePacket {
 
 extern "C" {
 // Defined in Bindings/Rust/src/web_rtc/rtc_encoded_audio_frame.rs.
-JSObject* web_rust_rtc_encoded_audio_frame_create(JSVM*, JS::Realm*, JSObject* data, RTCEncodedAudioFramePacket const*);
+JSObject* web_rust_rtc_encoded_audio_frame_create(JS::Realm*, JSObject* data, RTCEncodedAudioFramePacket const*);
 JSObject* web_rust_rtc_encoded_audio_frame_packet(RTCEncodedAudioFrame const*, RTCEncodedAudioFramePacket*);
 }
 
@@ -34,7 +34,7 @@ GC::Ref<JS::Object> RTCEncodedAudioFrame::create_from_encoded_frame(JS::Realm& r
         .rtp_timestamp = encoded_frame.rtp_timestamp,
         .sequence_number = encoded_frame.sequence_number,
     };
-    return *JS::HostABI::object_from_abi(web_rust_rtc_encoded_audio_frame_create(JS::HostABI::vm_to_abi(realm.vm()), &realm, JS::HostABI::object_to_abi(data.ptr()), &packet));
+    return *JS::HostABI::object_from_abi(web_rust_rtc_encoded_audio_frame_create(&realm, JS::HostABI::object_to_abi(data.ptr()), &packet));
 }
 
 ErrorOr<EncodedFrame> RTCEncodedAudioFrame::to_encoded_frame() const

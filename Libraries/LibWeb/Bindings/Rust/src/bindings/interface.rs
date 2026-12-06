@@ -848,17 +848,6 @@ pub(crate) unsafe fn wrapper_entry_point_arguments<'vm>(wrapper: *mut c_void) ->
     (vm, object.shape().realm(), object)
 }
 
-/// Unwraps the VM and the realm that LibWeb's C++ bindings pass an entry point.
-///
-/// # Safety
-///
-/// The pointers must be the live VM and a live realm.
-pub(crate) unsafe fn realm_arguments<'vm>(vm: *mut c_void, realm: *mut c_void) -> (&'vm Vm, Gc<Realm>) {
-    let realm = NonNull::new(realm.cast::<Realm>()).expect("C++ passes a realm");
-    // SAFETY: The caller guarantees that the pointers are live.
-    unsafe { (&*vm.cast::<Vm>(), Gc::from_non_null(realm)) }
-}
-
 /// Unwraps the realm that LibWeb's C++ bindings pass an entry point, along with the VM whose heap it lives in.
 ///
 /// # Safety

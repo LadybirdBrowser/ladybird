@@ -30,7 +30,7 @@ struct RTCEncodedVideoFramePacket {
 
 extern "C" {
 // Defined in Bindings/Rust/src/web_rtc/rtc_encoded_video_frame.rs.
-JSObject* web_rust_rtc_encoded_video_frame_create(JSVM*, JS::Realm*, JSObject* data, RTCEncodedVideoFramePacket const*, size_t mime_type);
+JSObject* web_rust_rtc_encoded_video_frame_create(JS::Realm*, JSObject* data, RTCEncodedVideoFramePacket const*, size_t mime_type);
 JSObject* web_rust_rtc_encoded_video_frame_packet(RTCEncodedVideoFrame const*, RTCEncodedVideoFramePacket*);
 }
 
@@ -65,7 +65,7 @@ GC::Ref<JS::Object> RTCEncodedVideoFrame::create_from_encoded_frame(JS::Realm& r
         },
     };
     auto data = JS::ArrayBuffer::create(realm, move(encoded_frame.payload));
-    return *JS::HostABI::object_from_abi(web_rust_rtc_encoded_video_frame_create(JS::HostABI::vm_to_abi(realm.vm()), &realm, JS::HostABI::object_to_abi(data.ptr()), &packet, mime_type.raw_identity()));
+    return *JS::HostABI::object_from_abi(web_rust_rtc_encoded_video_frame_create(&realm, JS::HostABI::object_to_abi(data.ptr()), &packet, mime_type.raw_identity()));
 }
 
 ErrorOr<EncodedFrame> RTCEncodedVideoFrame::to_encoded_frame() const

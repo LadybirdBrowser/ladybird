@@ -13,12 +13,12 @@ namespace Web::WebRTC {
 
 extern "C" {
 // Defined in Bindings/Rust/src/web_rtc/rtc_transform_event.rs.
-DOM::Event* web_rust_rtc_transform_event_create(JSVM*, JS::Realm*, RTCRtpScriptTransformer*);
+DOM::Event* web_rust_rtc_transform_event_create(JS::Realm*, RTCRtpScriptTransformer*);
 }
 
 GC::Ref<DOM::Event> create_rtc_transform_event(JS::Realm& realm, RTCRtpScriptTransformer& transformer)
 {
-    return *web_rust_rtc_transform_event_create(JS::HostABI::vm_to_abi(realm.vm()), &realm, &transformer);
+    return *web_rust_rtc_transform_event_create(&realm, &transformer);
 }
 
 }
