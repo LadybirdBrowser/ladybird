@@ -98,12 +98,12 @@ private:
     DOM::RustFFI::SelectCore m_select_core { 0, false };
 
     bool m_is_open { false };
+    bool m_chevron_icon_hidden { false };
     Vector<GC::Ref<HTMLOptionElement>> m_select_item_option_elements;
     GC::Ptr<DOM::Element> m_inner_text_element;
     GC::Ptr<DOM::Element> m_selected_label_element;
     GC::Ptr<DOM::Element> m_label_sizer_element;
     GC::Ptr<DOM::Element> m_chevron_icon_element;
-    bool m_chevron_icon_hidden { false };
 
     void create_list_box_shadow_tree(DOM::ShadowRoot&);
     void update_list_box();
