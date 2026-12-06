@@ -62,7 +62,6 @@ ALLOWED_HEADERS = {
     "LibJS/Runtime/PrimitiveString.h",
     "LibJS/Runtime/Promise.h",
     "LibJS/Runtime/PromiseCapability.h",
-    "LibJS/Runtime/PromiseConstructor.h",
     "LibJS/Runtime/PropertyDescriptor.h",
     "LibJS/Runtime/PropertyKey.h",
     "LibJS/Runtime/Realm.h",

@@ -2740,10 +2740,10 @@ ErrorOr<void> PageClient::connect_to_web_ui(IPC::TransportHandle handle)
     return {};
 }
 
-void PageClient::received_message_from_web_ui(Utf16String const& name, JS::Value data)
+void PageClient::received_message_from_web_ui(Utf16String const& name, JsonValue data)
 {
     if (m_web_ui)
-        m_web_ui->received_message_from_web_ui(name, data);
+        m_web_ui->received_message_from_web_ui(name, move(data));
 }
 
 void PageClient::page_did_block_resource(URL::URL const& url, StringView kind)

@@ -790,7 +790,7 @@ pub(crate) fn spin_until_promise_is_settled(promise: WebIdlPromise) {
 }
 
 /// The [[Promise]] of a promise capability that LibWeb created, which is a Promise.
-fn promise_object(promise: WebIdlPromise) -> Gc<Promise> {
+pub(crate) fn promise_object(promise: WebIdlPromise) -> Gc<Promise> {
     promise
         .promise()
         .downcast::<Promise>()

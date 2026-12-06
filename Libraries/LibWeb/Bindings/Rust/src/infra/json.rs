@@ -74,7 +74,8 @@ pub struct InfraJSONNode<'a> {
     string: Span<'a, u8>,
 }
 
-fn utf16_string_of_utf8(bytes: Span<'_, u8>) -> Utf16String {
+/// The string whose bytes an AK string of C++ holds, which are UTF-8 with lone surrogates.
+pub(crate) fn utf16_string_of_utf8(bytes: Span<'_, u8>) -> Utf16String {
     let bytes = bytes.as_slice();
     match core::str::from_utf8(bytes) {
         Ok(string) => Utf16String::from_utf8(string),

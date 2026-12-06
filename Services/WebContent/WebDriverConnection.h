@@ -133,10 +133,10 @@ private:
 
     struct ScriptArguments {
         String script;
-        GC::RootVector<JS::Value> arguments;
+        GC::Root<GC::Cell> arguments;
     };
     ErrorOr<ScriptArguments, Web::WebDriver::Error> extract_the_script_arguments_from_a_request(JsonValue const& payload);
-    void handle_script_response(Web::WebDriver::ExecutionResult, size_t script_execution_id);
+    void handle_script_response(Function<Web::WebDriver::Response()> make_response, size_t script_execution_id);
 
     void delete_cookies(Optional<StringView> const& name = {});
 
