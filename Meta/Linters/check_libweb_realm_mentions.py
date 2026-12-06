@@ -36,9 +36,9 @@ CHECKED_SUFFIXES = {
 # the same change. If it goes up, justify the architecture change here.
 ALLOWED_REALM_MENTIONS = {
     "CSS": (
+        4,
         6,
-        8,
-        "CSS Typed OM, parser-facing reification, style-value JS materialization, setlike/maplike glue, and wrappers of declaration blocks owned by Rust objects",
+        "CSS Typed OM, parser-facing reification, style-value JS materialization, and setlike/maplike glue",
     ),
     "DOM": (
         2,

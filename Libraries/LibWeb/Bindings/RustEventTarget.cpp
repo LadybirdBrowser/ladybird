@@ -20,20 +20,11 @@
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 
-// Defined by the generated Rust bindings.
-extern "C" JSObject* web_rust_bindings_wrap(void* realm, u16 interface_name, void* cell);
-
 namespace Web::Bindings {
 
 GC_DEFINE_ALLOCATOR(RustEventTarget);
 GC_DEFINE_ALLOCATOR(RustEvent);
 GC_DEFINE_ALLOCATOR(RustUIEvent);
-
-static GC::Ref<JS::HostObject> wrapper_of_owner(JS::Realm& realm, InterfaceName interface_name, RustInterfaceCell& owner)
-{
-    auto* wrapper = web_rust_bindings_wrap(&realm, to_underlying(interface_name), &owner);
-    return as<JS::HostObject>(*JS::HostABI::object_from_abi(wrapper));
-}
 
 GC::Ref<RustEventTarget> RustEventTarget::create()
 {
@@ -60,10 +51,11 @@ void RustEventTarget::event_listener_list_changed()
         m_event_listener_list_changed(m_owner.ptr());
 }
 
-GC::Ref<JS::HostObject> RustEventTarget::create_wrapper(JS::Realm& realm)
+RustInterfaceCell* RustEventTarget::rust_interface_owner(InterfaceName& interface_name)
 {
     VERIFY(m_owner);
-    return wrapper_of_owner(realm, m_owner_interface_name, *m_owner);
+    interface_name = m_owner_interface_name;
+    return m_owner.ptr();
 }
 
 void RustEventTarget::visit_edges(Visitor& visitor)
@@ -94,10 +86,11 @@ RustInterfaceCell* RustEventOwner::get(InterfaceName interface_name) const
     return m_interface_name == interface_name ? m_cell.ptr() : nullptr;
 }
 
-GC::Ref<JS::HostObject> RustEventOwner::create_wrapper(JS::Realm& realm) const
+RustInterfaceCell* RustEventOwner::owner(InterfaceName& interface_name) const
 {
     VERIFY(m_cell);
-    return wrapper_of_owner(realm, m_interface_name, *m_cell);
+    interface_name = m_interface_name;
+    return m_cell.ptr();
 }
 
 void RustEventOwner::visit_edges(GC::Cell::Visitor& visitor)
@@ -110,9 +103,9 @@ void RustEvent::set_owner(InterfaceName interface_name, RustInterfaceCell& owner
     m_owner.set(interface_name, owner);
 }
 
-GC::Ref<JS::HostObject> RustEvent::create_wrapper(JS::Realm& realm)
+RustInterfaceCell* RustEvent::rust_interface_owner(InterfaceName& interface_name)
 {
-    return m_owner.create_wrapper(realm);
+    return m_owner.owner(interface_name);
 }
 
 void RustEvent::visit_edges(Visitor& visitor)
@@ -150,9 +143,9 @@ u32 RustUIEvent::which() const
     return m_which(m_owner.cell());
 }
 
-GC::Ref<JS::HostObject> RustUIEvent::create_wrapper(JS::Realm& realm)
+RustInterfaceCell* RustUIEvent::rust_interface_owner(InterfaceName& interface_name)
 {
-    return m_owner.create_wrapper(realm);
+    return m_owner.owner(interface_name);
 }
 
 void RustUIEvent::visit_edges(Visitor& visitor)

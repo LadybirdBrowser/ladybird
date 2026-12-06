@@ -65,6 +65,7 @@ GC::Ref<JS::HostObject> wrap_rust_interface_object(WrapperWorld& wrapper_world, 
 extern "C" {
 JSObject* web_bindings_wrap(void* realm, Wrappable*);
 Wrappable* web_bindings_wrappable_relevant_global_impl(Wrappable*);
+RustInterfaceCell* web_bindings_wrappable_rust_interface_owner(Wrappable*, u16* interface_name);
 JSObject* web_bindings_create_wrapper(void* realm, Wrappable*);
 void web_bindings_set_prototype_from_custom_element_definition_if_needed(DOM::Element*, JSObject* wrapper);
 JSObject* web_bindings_wrapper_world_wrapper_for(WrapperWorld*, Wrappable*, void* realm);
@@ -86,6 +87,14 @@ GC::Ref<JS::HostObject> wrap(WrapperWorld& wrapper_world, JS::Realm& preferred_r
 Wrappable* web_bindings_wrappable_relevant_global_impl(Wrappable* wrappable)
 {
     return wrappable->relevant_global_impl().ptr();
+}
+
+RustInterfaceCell* web_bindings_wrappable_rust_interface_owner(Wrappable* wrappable, u16* interface_name)
+{
+    auto name = InterfaceName::Unknown;
+    auto* owner = wrappable->rust_interface_owner(name);
+    *interface_name = to_underlying(name);
+    return owner;
 }
 
 JSObject* web_bindings_create_wrapper(void* realm, Wrappable* wrappable)
