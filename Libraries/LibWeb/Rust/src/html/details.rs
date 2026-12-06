@@ -293,7 +293,9 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
 
     // https://html.spec.whatwg.org/multipage/rendering.html#the-details-and-summary-elements
     // The details element is expected to have an internal shadow tree with three child elements:
-    if inserted_node.shadow_root().is_none() {
+    // OPTIMIZATION: Only a connected element is rendered, so the tree is made as the element connects, which runs these
+    //               steps again. An element in the contents of a template, or in a fragment it never left, has none.
+    if inserted_node.shadow_root().is_none() && inserted_node.is_connected() {
         let summary_slot = hooks::details_step(main_thread, inserted_node, DetailsStep::CreateShadowTree, false)
             .expect("the internal shadow tree of a details element has a summary slot");
         let descendants_slot = summary_slot

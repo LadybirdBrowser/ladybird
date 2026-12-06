@@ -48,7 +48,10 @@ fn parse_attribute(element: Element<'_>, name: &str) -> Option<f64> {
 /// Gives `host`, a progress or meter element, its shadow tree if it has none yet, and returns the bar of the tree and
 /// the element in it that draws the value.
 fn create_shadow_tree_if_needed(main_thread: &mut MainThread<'_>, host: NodeRef) -> Option<(NodeRef, NodeRef)> {
-    if host.shadow_root().is_some() {
+    // OPTIMIZATION: Only a connected element is rendered, so the tree is made as the element connects, which runs its
+    //               insertion steps again. An element in the contents of a template, or in a fragment it never left,
+    //               has none.
+    if host.shadow_root().is_some() || !host.is_connected() {
         return None;
     }
     let bar = hooks::create_slider_shadow_tree(main_thread, host);
@@ -291,12 +294,16 @@ pub(crate) fn meter_attribute_change_steps(
 
 /// The insertion steps of a meter element.
 pub(crate) fn meter_insertion_steps(main_thread: &mut MainThread<'_>, meter: NodeRef) {
-    let Some((bar, fill)) = create_shadow_tree_if_needed(main_thread, meter) else {
+    if meter.shadow_root().is_some() {
         return;
-    };
-    let core = meter_core(&meter);
-    core.bar.set(Some(bar.pointer()));
-    core.fill.set(Some(fill.pointer()));
+    }
+    if let Some((bar, fill)) = create_shadow_tree_if_needed(main_thread, meter) {
+        let core = meter_core(&meter);
+        core.bar.set(Some(bar.pointer()));
+        core.fill.set(Some(fill.pointer()));
+    }
+    // NB: An element that is not connected has no shadow tree yet, but still works out the region its actual value is
+    //     in, which its pseudo-classes match.
     update_meter_value_element(main_thread, meter);
 }
 
