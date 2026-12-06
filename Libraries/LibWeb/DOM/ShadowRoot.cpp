@@ -376,7 +376,7 @@ WebIDL::ExceptionOr<void> set_html_unsafe(DOM::ShadowRoot& shadow_root, Variant<
     // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
     //    with this's relevant global object, html, options, and "ShadowRoot setHTMLUnsafe".
     auto const [compliant_html, compliant_options] = TRY(TrustedTypes::get_trusted_type_compliant_input(
-        HTML::relevant_global_object(shadow_root),
+        HTML::relevant_settings_object(shadow_root),
         html,
         options,
         TrustedTypes::InjectionSink::ShadowRoot_setHTMLUnsafe));
@@ -391,7 +391,7 @@ WebIDL::ExceptionOr<void> append_html_unsafe(DOM::ShadowRoot& shadow_root, Varia
     // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
     //    with this's relevant global object, html, options, and "ShadowRoot appendHTMLUnsafe".
     auto const [compliant_html, compliant_options] = TRY(TrustedTypes::get_trusted_type_compliant_input(
-        HTML::relevant_global_object(shadow_root),
+        HTML::relevant_settings_object(shadow_root),
         html,
         options,
         TrustedTypes::InjectionSink::ShadowRoot_appendHTMLUnsafe));
@@ -406,7 +406,7 @@ WebIDL::ExceptionOr<void> prepend_html_unsafe(DOM::ShadowRoot& shadow_root, Vari
     // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
     //    with this's relevant global object, html, options, and "ShadowRoot prependHTMLUnsafe".
     auto const [compliant_html, compliant_options] = TRY(TrustedTypes::get_trusted_type_compliant_input(
-        HTML::relevant_global_object(shadow_root),
+        HTML::relevant_settings_object(shadow_root),
         html,
         options,
         TrustedTypes::InjectionSink::ShadowRoot_prependHTMLUnsafe));

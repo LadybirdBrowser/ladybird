@@ -890,7 +890,7 @@ fn trusted_type_or_string_from_abi(
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_trusted_types_get_trusted_type_compliant_string(
     expected_type: u8,
-    global: Gc<Object>,
+    global_settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     input_kind: u8,
     input_cell: Option<&InterfaceCell>,
     input_string: Option<Utf16String>,
@@ -899,7 +899,8 @@ pub extern "C" fn web_rust_trusted_types_get_trusted_type_compliant_string(
     string: &mut usize,
     exception: &mut u64,
 ) -> u8 {
-    let vm = Vm::of_this_thread();
+    let vm = global_settings_object.vm();
+    let global = CppEnvironmentSettingsObject::from_lent(global_settings_object).global_object();
     let input = trusted_type_or_string_from_abi(input_kind, input_cell, input_string);
     let result = get_trusted_type_compliant_string(
         vm,
@@ -919,14 +920,15 @@ pub extern "C" fn web_rust_trusted_types_get_trusted_types_compliant_attribute_v
     attribute_ns: Option<Utf16String>,
     element_local_name: Utf16String,
     element_namespace: Option<Utf16String>,
-    global: Gc<Object>,
+    global_settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     input_kind: u8,
     input_cell: Option<&InterfaceCell>,
     input_string: Option<Utf16String>,
     string: &mut usize,
     exception: &mut u64,
 ) -> u8 {
-    let vm = Vm::of_this_thread();
+    let vm = global_settings_object.vm();
+    let global = CppEnvironmentSettingsObject::from_lent(global_settings_object).global_object();
     let input = trusted_type_or_string_from_abi(input_kind, input_cell, input_string);
     let result = get_trusted_types_compliant_attribute_value(
         vm,
@@ -1000,7 +1002,7 @@ pub(crate) enum CompliantParserOptionsResultAbi {
 /// What `input` points to must be live for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_trusted_types_get_trusted_type_compliant_parser_options(
-    global: Gc<Object>,
+    global_settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     input: &ParserOptionsInputAbi,
     throw_if_missing: bool,
     sink: Utf16String,
@@ -1009,7 +1011,8 @@ pub unsafe extern "C" fn web_rust_trusted_types_get_trusted_type_compliant_parse
     message: &mut usize,
     exception: &mut u64,
 ) -> CompliantParserOptionsResultAbi {
-    let vm = Vm::of_this_thread();
+    let vm = global_settings_object.vm();
+    let global = CppEnvironmentSettingsObject::from_lent(global_settings_object).global_object();
     let sanitizer = match input.sanitizer_kind {
         SanitizerInputKind::None => None,
         // SAFETY: C++ lends the sanitizer input of the kind for the call.

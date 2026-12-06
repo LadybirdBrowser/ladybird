@@ -182,7 +182,7 @@ WebIDL::ExceptionOr<bool> Document::exec_command(Utf16FlyString const& command, 
         TemporaryChange guard_recursion { m_inside_exec_command, true };
         compliant_value = TRY(TrustedTypes::get_trusted_type_compliant_string(
             TrustedTypes::TrustedTypeName::TrustedHTML,
-            HTML::relevant_global_object(*this),
+            HTML::relevant_settings_object(*this),
             trusted_value,
             TrustedTypes::InjectionSink::Document_execCommand,
             TrustedTypes::Script.view()));

@@ -187,7 +187,7 @@ WebIDL::ExceptionOr<LegacySinkCompliantInput> get_trusted_type_compliant_input_f
     options.run_scripts = run_scripts == LegacySinkRunScripts::Yes;
     auto document_type = node.document().is_xml_document() ? TrustedTypes::DocumentType::XML : TrustedTypes::DocumentType::HTML;
     auto compliant_input = TRY(TrustedTypes::get_trusted_type_compliant_input(
-        relevant_global_object(node),
+        relevant_settings_object(node),
         value,
         TrustedTypes::CompliantParserOptions<Bindings::SetHTMLUnsafeOptions> { move(options) },
         sink,
