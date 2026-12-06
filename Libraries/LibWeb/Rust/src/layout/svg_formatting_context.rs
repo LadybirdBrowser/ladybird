@@ -6,6 +6,9 @@
 
 use super::*;
 use crate::layout::used_transform;
+use ak::unicode_utils::{
+    code_point_at, code_unit_length_for_code_point, is_utf16_high_surrogate, is_utf16_low_surrogate,
+};
 use libgfx_rust::{FloatPoint, FloatRect, FloatSize};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -1191,20 +1194,7 @@ fn process_svg_text_white_space(sources: &[(&[u16], u8)]) -> Vec<Vec<u16>> {
 }
 
 fn code_point_length_at(text: &[u16], offset: usize) -> usize {
-    let is_leading_surrogate = (0xd800..0xdc00).contains(&text[offset]);
-    let has_trailing_surrogate = offset + 1 < text.len() && (0xdc00..0xe000).contains(&text[offset + 1]);
-    if is_leading_surrogate && has_trailing_surrogate {
-        2
-    } else {
-        1
-    }
-}
-
-fn code_point_at(text: &[u16], offset: usize) -> u32 {
-    if code_point_length_at(text, offset) == 2 {
-        return 0x10000 + ((u32::from(text[offset]) - 0xd800) << 10) + (u32::from(text[offset + 1]) - 0xdc00);
-    }
-    u32::from(text[offset])
+    code_unit_length_for_code_point(code_point_at(text, offset))
 }
 
 pub(super) struct SvgFormattingContext<'pass> {
@@ -2033,9 +2023,7 @@ impl<'pass> SvgFormattingContext<'pass> {
             //     of a surrogate pair is part of the code point before it, and takes no entry of its own.
             let starts_code_point: Vec<bool> = (0..text.len())
                 .map(|index| {
-                    !(index > 0
-                        && (0xdc00..=0xdfff).contains(&text[index])
-                        && (0xd800..=0xdbff).contains(&text[index - 1]))
+                    !(index > 0 && is_utf16_low_surrogate(text[index]) && is_utf16_high_surrogate(text[index - 1]))
                 })
                 .collect();
             let code_point_count = starts_code_point.iter().filter(|&&starts| starts).count();
