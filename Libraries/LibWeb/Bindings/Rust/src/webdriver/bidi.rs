@@ -13,8 +13,9 @@ use std::collections::{HashMap, HashSet};
 
 use ak::Span;
 use libjs_rust::api::{
-    Array, ArrayBuffer, AsyncGenerator, BigInt, Date, EmbedderCell, EmbedderClass, EmbedderValue, ErrorData, ErrorKind,
-    Gc, GeneratorObject, Map, MarkedVec, NativeFunction, Object, PrimitiveString, Promise, PropertyKey, PropertyKind,
+    Array, ArrayBuffer, AsyncGenerator, BigInt, Console, ConsoleClient, ConsoleClientMethods, ConsoleLogLevel,
+    ConsolePrinterArguments, Date, EmbedderCell, EmbedderClass, EmbedderValue, ErrorData, ErrorKind, Gc,
+    GeneratorObject, Map, MarkedVec, NativeFunction, Object, PrimitiveString, Promise, PropertyKey, PropertyKind,
     ProxyObject, Realm, RegExpObject, Root, Set, ThrowCompletionOr, Trace, Utf16View, Value, Vm, WeakMap, WeakSet,
     call, make_date, make_day, make_time, regexp_create, string_to_bigint, time_clip, wrappable_of,
 };
@@ -24,7 +25,9 @@ use libweb_rust::dom::node_class::NodeClassId;
 use crate::bindings::conversions::{window_proxy_cell, window_proxy_from_object};
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::{DomNode, wrap_node_in_realm};
-use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, current_settings_object};
+use crate::bindings::environment_settings_object::{
+    CppEnvironmentSettingsObject, current_settings_object, settings_object_of_realm,
+};
 use crate::bindings::interface::{with_temporary_execution_context, with_temporary_execution_context_and_callbacks};
 use crate::bindings::promise::{WebIdlPromise, create_resolved_promise, react_to_promise};
 use crate::crypto::crypto::generate_random_uuid;
@@ -104,6 +107,10 @@ unsafe extern "C" {
         context: *mut c_void,
         steps: JsonCloneSteps,
     );
+
+    /// The console steps of log.entryAdded given the method of the console, and the JSON clone steps that give the
+    /// text of the arguments, their serialized args and the stack trace.
+    fn web_bidi_console_steps(settings: *mut c_void, method: Span<'_, u8>, context: *mut c_void, steps: JsonCloneSteps);
 }
 
 /// The string that C++ gives to the steps that it is given, if it gives one.
@@ -2451,29 +2458,111 @@ pub(crate) fn error_reporting_steps(vm: &Vm, settings: &CppEnvironmentSettingsOb
     unsafe { web_bidi_error_reporting_steps(settings.as_ptr(), Span::new(&message), context, steps) };
 }
 
-/// Appends the text of the arguments of a console method and their serialized args, which the console steps of
-/// log.entryAdded give, to the builder as an array, followed by the current stack trace unless `has_stack`,
+fn method_for_log_level(log_level: ConsoleLogLevel) -> &'static str {
+    match log_level {
+        ConsoleLogLevel::Assert => "assert",
+        ConsoleLogLevel::Count => "count",
+        ConsoleLogLevel::CountReset => "countReset",
+        ConsoleLogLevel::Debug => "debug",
+        ConsoleLogLevel::Dir => "dir",
+        ConsoleLogLevel::DirXML => "dirxml",
+        ConsoleLogLevel::Error => "error",
+        ConsoleLogLevel::Group => "group",
+        ConsoleLogLevel::GroupCollapsed => "groupCollapsed",
+        ConsoleLogLevel::Info => "info",
+        ConsoleLogLevel::Log => "log",
+        ConsoleLogLevel::TimeEnd => "timeEnd",
+        ConsoleLogLevel::TimeLog => "timeLog",
+        ConsoleLogLevel::Table => "table",
+        ConsoleLogLevel::Trace => "trace",
+        ConsoleLogLevel::Warn => "warn",
+    }
+}
+
 /// https://w3c.github.io/webdriver-bidi/#event-log-entryAdded
-///
-/// # Safety
-///
-/// `arguments` must point to `count` live values.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bidi_console_arguments(
-    builder: &JsonBuilder,
-    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    arguments: *const u64,
-    count: usize,
-    has_stack: bool,
+/// NB: The console steps, which the VM runs before a client of a console prints what a console method gives it. C++
+///     builds the entry, and the JSON clone steps give it the text of the arguments, their serialized args and the
+///     stack trace.
+pub(crate) fn console_steps(
+    vm: &Vm,
+    console: Gc<Console>,
+    log_level: ConsoleLogLevel,
+    arguments: &ConsolePrinterArguments<'_>,
 ) {
-    let vm = settings.vm();
-    let settings = CppEnvironmentSettingsObject::from_lent(settings);
-    let args = MarkedVec::with_capacity(vm, count);
-    for index in 0..count {
-        // SAFETY: Guaranteed by the caller.
-        args.push(unsafe { Value::from_raw(*arguments.add(index)) });
+    // SAFETY: This runs on the thread of the VM.
+    if !unsafe { web_bidi_is_active() } {
+        return;
     }
 
+    let settings = settings_object_of_realm(vm, console.realm());
+    let method = method_for_log_level(log_level);
+
+    // NB: The console groups and traces give their label, which the console formatted from the arguments.
+    let args = MarkedVec::new(vm);
+    let mut trace_stack = None;
+    match arguments {
+        ConsolePrinterArguments::Group(group) => {
+            args.push(Value::from_string(PrimitiveString::create(vm, group.label.clone())));
+        }
+        ConsolePrinterArguments::Trace(trace) => {
+            if !trace.label.is_empty() {
+                args.push(Value::from_string(PrimitiveString::create(vm, trace.label.clone())));
+            }
+
+            let call_frames = trace
+                .stack
+                .iter()
+                .filter_map(|frame| {
+                    let source_file = frame.source_file.as_ref()?;
+                    let mut frame_info = JsonObject::default();
+                    frame_info.set("columnNumber", Json::Integer(zero_based(frame.column)));
+                    frame_info.set(
+                        "functionName",
+                        Json::String(Utf16View::of_string(&frame.function_name).to_wtf8()),
+                    );
+                    frame_info.set("lineNumber", Json::Integer(zero_based(frame.line)));
+                    frame_info.set("url", Json::String(Utf16View::of_string(source_file).to_wtf8()));
+                    Some(Json::Object(frame_info))
+                })
+                .collect();
+            let mut stack = JsonObject::default();
+            stack.set("callFrames", Json::Array(call_frames));
+            trace_stack = Some(Json::Object(stack));
+        }
+        ConsolePrinterArguments::Values(values) => {
+            for value in values.values().iter() {
+                args.push(*value);
+            }
+        }
+    }
+
+    let mut steps = |builder: &JsonBuilder, _: &ErrorSlot| {
+        console_arguments(builder, vm, &settings, &args, trace_stack.take());
+        true
+    };
+    let (context, steps) = json_clone_steps(&mut steps);
+    // SAFETY: The settings object is live, and the context outlives the call.
+    unsafe { web_bidi_console_steps(settings.as_ptr(), Span::new(method.as_bytes()), context, steps) };
+}
+
+/// The zero-based number of a one-based line or column of a trace frame, which is 0 if the frame has none.
+fn zero_based(number: Option<usize>) -> i64 {
+    match number {
+        Some(number) if number > 0 => i64::try_from(number - 1).unwrap_or(i64::MAX),
+        _ => 0,
+    }
+}
+
+/// Appends the text of the arguments of a console method and their serialized args, which the console steps of
+/// log.entryAdded give, to the builder as an array, followed by the stack, which is the current stack trace unless
+/// a trace gives its own, https://w3c.github.io/webdriver-bidi/#event-log-entryAdded
+fn console_arguments(
+    builder: &JsonBuilder,
+    vm: &Vm,
+    settings: &CppEnvironmentSettingsObject,
+    args: &MarkedVec<'_, Value>,
+    trace_stack: Option<Json>,
+) {
     // 3. Let text be an empty string.
     let mut text = Vec::new();
 
@@ -2511,7 +2600,7 @@ pub unsafe extern "C" fn web_bidi_console_arguments(
             let arg = args.get(index).expect("the index is in range");
             Serializer::serialize(
                 vm,
-                &settings,
+                settings,
                 arg,
                 SerializationOptions::default(),
                 ResultOwnership::None,
@@ -2522,9 +2611,37 @@ pub unsafe extern "C" fn web_bidi_console_arguments(
     let mut result = vec![Json::String(text), Json::Array(serialized_args)];
 
     // 11. Let stack be the current stack trace.
-    if !has_stack {
-        result.push(current_stack_trace(vm));
-    }
+    result.push(trace_stack.unwrap_or_else(|| current_stack_trace(vm)));
 
     Json::Array(result).append_to(builder);
+}
+
+/// The console client of a realm whose console has none of its own, which prints nothing: the VM runs the console
+/// steps before any client prints.
+static CONSOLE_STEPS_CLIENT_METHODS: ConsoleClientMethods = ConsoleClientMethods {
+    printer: console_steps_client_printer,
+    add_css_style_to_current_message: |_, _| {},
+    report_exception: |_, _, _, _, _| {},
+    clear: |_| {},
+    end_group: |_| {},
+};
+
+#[expect(clippy::unnecessary_wraps, reason = "the printer of a console client can throw")]
+fn console_steps_client_printer<'vm>(
+    _: &ConsoleClient,
+    _: &'vm Vm,
+    _: ConsoleLogLevel,
+    _: ConsolePrinterArguments<'vm>,
+) -> ThrowCompletionOr<Value> {
+    Ok(Value::UNDEFINED)
+}
+
+/// Gives the console of the realm of the settings object a client that prints nothing, such that the console steps
+/// run for what its console methods log.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_bidi_install_console_steps_client(settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>) {
+    let vm = settings.vm();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
+    let console = realm.intrinsics().console_object(vm).console();
+    console.set_client(ConsoleClient::create(vm, console, &CONSOLE_STEPS_CLIENT_METHODS));
 }

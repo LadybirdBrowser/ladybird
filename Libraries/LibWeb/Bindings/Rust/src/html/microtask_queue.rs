@@ -604,6 +604,7 @@ pub unsafe extern "C" fn web_html_initialize_agent(
     vm.set_host_get_code_for_eval(host_get_code_for_eval);
     vm.set_host_resize_array_buffer(host_resize_array_buffer);
     vm.set_host_grow_shared_array_buffer(host_grow_shared_array_buffer);
+    vm.set_host_console_will_print(crate::webdriver::bidi::console_steps);
     install_diagnostic_hooks(vm);
     if let Some(async_wait_event_loop) = async_wait_event_loop {
         // SAFETY: Guaranteed by the caller.

@@ -9,9 +9,6 @@
 #include <AK/StringBuilder.h>
 #include <AK/Time.h>
 #include <LibGC/Function.h>
-#include <LibJS/Console.h>
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
@@ -19,7 +16,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
-#include <LibWeb/WebDriver/BiDi/BindingsGlue.h>
 #include <LibWeb/WebDriver/BiDi/Network.h>
 #include <LibWeb/WebDriver/BiDi/RemoteValue.h>
 #include <LibWeb/WebDriver/BiDi/Script.h>
@@ -54,9 +50,9 @@ static EventSink& event_sink()
 
 static void install_console_clients_for_existing_documents();
 
-// NB: Defined in Bindings/Rust/src/webdriver/bidi.rs, which gives the text of the arguments of a console method, their
-//     serialized args, and the current stack trace unless the console gives one.
-extern "C" void web_bidi_console_arguments(JSONBuilder&, HTML::EnvironmentSettingsObject&, JSValue const* arguments, size_t count, bool has_stack);
+// NB: Defined in Bindings/Rust/src/webdriver/bidi.rs, which gives the console of the realm of the settings object a
+//     client that prints nothing, such that the console steps run for it.
+extern "C" void web_bidi_install_console_steps_client(HTML::EnvironmentSettingsObject&);
 
 // NB: The ids of the realms that are reported as destroyed, whose documents are not destroyed yet.
 static HashTable<String>& destroyed_realm_ids()
@@ -208,45 +204,6 @@ void unloading_document_cleanup_steps(DOM::Document& document)
     fail_pending_evaluations(settings);
 }
 
-static StringView method_for_log_level(JS::Console::LogLevel log_level)
-{
-    switch (log_level) {
-    case JS::Console::LogLevel::Assert:
-        return "assert"sv;
-    case JS::Console::LogLevel::Count:
-        return "count"sv;
-    case JS::Console::LogLevel::CountReset:
-        return "countReset"sv;
-    case JS::Console::LogLevel::Debug:
-        return "debug"sv;
-    case JS::Console::LogLevel::Dir:
-        return "dir"sv;
-    case JS::Console::LogLevel::DirXML:
-        return "dirxml"sv;
-    case JS::Console::LogLevel::Error:
-        return "error"sv;
-    case JS::Console::LogLevel::Group:
-        return "group"sv;
-    case JS::Console::LogLevel::GroupCollapsed:
-        return "groupCollapsed"sv;
-    case JS::Console::LogLevel::Info:
-        return "info"sv;
-    case JS::Console::LogLevel::Log:
-        return "log"sv;
-    case JS::Console::LogLevel::TimeEnd:
-        return "timeEnd"sv;
-    case JS::Console::LogLevel::TimeLog:
-        return "timeLog"sv;
-    case JS::Console::LogLevel::Table:
-        return "table"sv;
-    case JS::Console::LogLevel::Trace:
-        return "trace"sv;
-    case JS::Console::LogLevel::Warn:
-        return "warn"sv;
-    }
-    VERIFY_NOT_REACHED();
-}
-
 // https://w3c.github.io/webdriver-bidi/#get-related-navigables
 static GC::Ptr<HTML::Navigable> related_navigable(HTML::EnvironmentSettingsObject& settings)
 {
@@ -264,48 +221,13 @@ static GC::Ptr<HTML::Navigable> related_navigable(HTML::EnvironmentSettingsObjec
 }
 
 // https://w3c.github.io/webdriver-bidi/#event-log-entryAdded
-void console_steps(HTML::EnvironmentSettingsObject& settings, JS::Console::LogLevel log_level, JS::ConsoleClient::PrinterArguments const& arguments)
+// NB: The console steps given the method of the console and the steps of the Rust bindings that give the text of the
+//     arguments, their serialized args and the stack trace, which compute them.
+static void console_steps(HTML::EnvironmentSettingsObject& settings, StringView method, void* context, JSONCloneSteps steps)
 {
-    if (!is_active())
-        return;
-
     auto navigable = related_navigable(settings);
     if (!navigable)
         return;
-
-    auto& vm = settings.global_object().vm();
-    auto method = method_for_log_level(log_level);
-
-    // NB: The console groups and traces give their label, which the console formatted from the arguments.
-    GC::RootVector<JS::Value> args;
-    Optional<JsonObject> trace_stack;
-    arguments.visit(
-        [&](JS::Console::Group const& group) {
-            args.append(JS::PrimitiveString::create(vm, group.label));
-        },
-        [&](JS::Console::Trace const& trace) {
-            if (!trace.label.is_empty())
-                args.append(JS::PrimitiveString::create(vm, trace.label));
-
-            JsonArray call_frames;
-            for (auto const& frame : trace.stack) {
-                if (!frame.source_file.has_value())
-                    continue;
-                JsonObject frame_info;
-                frame_info.set("columnNumber"sv, frame.column.has_value() && *frame.column > 0 ? *frame.column - 1 : 0);
-                frame_info.set("functionName"sv, frame.function_name.to_utf8());
-                frame_info.set("lineNumber"sv, frame.line.has_value() && *frame.line > 0 ? *frame.line - 1 : 0);
-                frame_info.set("url"sv, frame.source_file->to_utf8());
-                call_frames.must_append(move(frame_info));
-            }
-            JsonObject stack;
-            stack.set("callFrames"sv, move(call_frames));
-            trace_stack = move(stack);
-        },
-        [&](GC::RootVector<JS::Value> const& values) {
-            for (auto value : values)
-                args.append(value);
-        });
 
     // 1. For each session in active BiDi sessions:
 
@@ -331,21 +253,16 @@ void console_steps(HTML::EnvironmentSettingsObject& settings, JS::Console::LogLe
     // 8. Let serialization options be a map matching the script.SerializationOptions production with the fields set to
     //    their default values.
     // 9. For each arg of args:
-    // NB: The Rust bindings give the text, the serialized args and the current stack trace.
-    Vector<JSValue> raw_args;
-    raw_args.ensure_capacity(args.size());
-    for (auto arg : args)
-        raw_args.unchecked_append(JS::HostABI::value_to_abi(arg));
-    auto text_and_args = build_json_value([&](JSONBuilder& builder) {
-        web_bidi_console_arguments(builder, settings, raw_args.data(), raw_args.size(), trace_stack.has_value());
-    });
+    // NB: The Rust bindings give the text, the serialized args and the stack, which is the current stack trace
+    //     unless the console method is a trace.
+    auto text_and_args = json_clone(context, steps).release_value();
     auto& parts = text_and_args.as_array();
 
     // 10. Let source be the result of get the source given current Realm Record.
     auto source = get_the_source(settings);
 
     // 11. Let stack be the current stack trace.
-    auto stack = trace_stack.has_value() ? trace_stack.release_value() : parts.at(2).as_object();
+    auto stack = parts.at(2).as_object();
 
     // 12. Let entry be a map matching the log.ConsoleLogEntry production, with the the level field set to level, the
     //     text field set to text, the timestamp field set to timestamp, the stackTrace field set to stack, the method
@@ -411,42 +328,13 @@ static void error_reporting_steps(HTML::EnvironmentSettingsObject& settings, Str
     emit_event(*navigable, "log.entryAdded"_string, move(entry));
 }
 
-namespace {
-
-// NB: The console client of a realm whose console has none of its own, which only runs the console steps.
-class ConsoleStepsClient final : public JS::ConsoleClient {
-    GC_CELL(ConsoleStepsClient, JS::ConsoleClient);
-    GC_DECLARE_ALLOCATOR(ConsoleStepsClient);
-
-public:
-    explicit ConsoleStepsClient(JS::Console& console)
-        : ConsoleClient(console)
-    {
-    }
-
-    virtual void clear() override { }
-    virtual void end_group() override { }
-
-    virtual JS::ThrowCompletionOr<JS::Value> printer(JS::Console::LogLevel log_level, PrinterArguments arguments) override
-    {
-        console_steps(BindingsGlue::console_settings(*m_console), log_level, arguments);
-        return JS::js_undefined();
-    }
-};
-
-GC_DEFINE_ALLOCATOR(ConsoleStepsClient);
-
-}
-
 void ensure_console_steps_run_for(DOM::Document& document)
 {
     // NB: A document that has a console client of its own runs the console steps through it.
     if (document.console_client())
         return;
 
-    auto& settings = document.relevant_settings_object();
-    auto& console = BindingsGlue::console_for(settings);
-    console.set_client(GC::Heap::the().allocate<ConsoleStepsClient>(console));
+    web_bidi_install_console_steps_client(document.relevant_settings_object());
 }
 
 static void install_console_clients_for_existing_documents()
@@ -461,6 +349,7 @@ static void install_console_clients_for_existing_documents()
 extern "C" {
 bool web_bidi_is_active();
 void web_bidi_error_reporting_steps(HTML::EnvironmentSettingsObject&, ReadonlyBytes text, void* context, JSONCloneSteps stack_steps);
+void web_bidi_console_steps(HTML::EnvironmentSettingsObject&, ReadonlyBytes method, void* context, JSONCloneSteps steps);
 }
 
 bool web_bidi_is_active()
@@ -471,6 +360,11 @@ bool web_bidi_is_active()
 void web_bidi_error_reporting_steps(HTML::EnvironmentSettingsObject& settings, ReadonlyBytes text, void* context, JSONCloneSteps stack_steps)
 {
     error_reporting_steps(settings, String::from_utf8_without_validation(text), context, stack_steps);
+}
+
+void web_bidi_console_steps(HTML::EnvironmentSettingsObject& settings, ReadonlyBytes method, void* context, JSONCloneSteps steps)
+{
+    console_steps(settings, StringView { method }, context, steps);
 }
 
 }
