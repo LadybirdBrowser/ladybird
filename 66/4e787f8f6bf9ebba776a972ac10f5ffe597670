@@ -1,0 +1,13 @@
+At a device pixel ratio of 1.25, Ladybird now paints 1px, 2px, 3px,
+and 4px borders 1, 2, 3, and 5 device pixels thick: Each snapped width
+is taken to device pixels by rounding, so the fixed-point error in the
+snapped CSS length no longer adds a pixel. Run headless on the test’s
+boxes at 1.25, WebKit 26.5 paints the same widths. WebKit snaps in
+float, in snapLengthAsBorderWidth() (from Evaluation<LineWidth, float>),
+so nothing is lost to rounding. Blink’s
+StyleBuilderConverter::ClampLineWidth() stores a border width as a
+floored integer of zoomed pixels, and Gecko’s snap_as_border_width() as
+a whole multiple of the app units per device pixel, so both hold the
+snapped width exactly; read from source only, since Playwright’s
+emulated scale factor paints Chrome 158 and Firefox 151 unsnapped (3.75
+device pixels for 3px).
