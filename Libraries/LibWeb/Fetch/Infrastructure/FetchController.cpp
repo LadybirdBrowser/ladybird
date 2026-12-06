@@ -166,9 +166,9 @@ void FetchController::did_end_fetch()
 }
 
 // https://fetch.spec.whatwg.org/#fetch-controller-abort
-void FetchController::abort(JS::Realm& realm)
+void FetchController::abort(HTML::EnvironmentSettingsObject& settings_object)
 {
-    web_rust_fetch_controller_abort(*this, &realm, nullptr);
+    web_rust_fetch_controller_abort(*this, &settings_object.realm(), nullptr);
 }
 
 // https://fetch.spec.whatwg.org/#fetch-controller-abort

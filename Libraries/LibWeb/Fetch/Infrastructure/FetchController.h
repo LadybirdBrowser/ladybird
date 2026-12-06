@@ -64,7 +64,7 @@ public:
     // https://fetch.spec.whatwg.org/#fetch-controller-abort
     // NB: Aborts the controller without an error. The Rust bindings run the steps, given the realm to create the
     //     fallback error in.
-    void abort(JS::Realm&);
+    void abort(HTML::EnvironmentSettingsObject&);
     // Step 1 of aborting the controller, for the Rust bindings.
     void set_state_to_aborted();
     Optional<HTML::IPCSerializationRecord> const& serialized_abort_reason() const { return m_serialized_abort_reason; }
