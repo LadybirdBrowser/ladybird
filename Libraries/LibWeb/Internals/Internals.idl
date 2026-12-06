@@ -559,9 +559,9 @@ interface Internals {
     boolean mediaElementIsPlayingAudio(HTMLMediaElement element);
     [ImplementedIn=Rust] any activeMediaSessionState();
     [ImplementedIn=Rust] any nowPlayingStateForTesting();
-    undefined triggerNowPlayingActionForTesting(MediaSessionAction action, optional object? details = null);
+    undefined triggerNowPlayingActionForTesting(MediaSessionAction action, optional InternalMediaSessionActionDetails details = {});
     Promise<undefined> waitForMediaSessionArtwork();
-    undefined triggerMediaSessionAction(MediaSessionAction action, optional object? details = null);
+    undefined triggerMediaSessionAction(MediaSessionAction action, optional InternalMediaSessionActionDetails details = {});
     boolean documentIsPlayingAudio(Document document);
     // Whether the UI process shows this window's tab as playing audio: while the AudioServer has recently heard the tab,
     // and for a while after.
@@ -629,6 +629,13 @@ dictionary DisplayListDumpOptions {
 
 dictionary LayoutTraceOptions {
     boolean treeBuilds = false;
+};
+
+// The members of a MediaSessionActionDetails that a media session action passes on.
+dictionary InternalMediaSessionActionDetails {
+    double seekOffset;
+    double seekTime;
+    boolean fastSeek;
 };
 
 // How many wheel ticks a wheel step amounts to on each axis. By default, they are counted from the pixel delta.
