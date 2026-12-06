@@ -631,7 +631,10 @@ void StyleScope::build_counter_style_cache(Layout::BegunRead const& read)
     // Publish this scope's layer order before comparing definitions from different layers.
     build_rule_cache_if_needed();
 
-    auto* rules = Parser::ValueParserFFI::rust_counter_style_rules_create();
+    bool const is_document = m_node->is_document();
+    // OPTIMIZATION: A shadow root's scope holds only its own sheets, so one without an active sheet has no rule to
+    //               collect.
+    auto* rules = (is_document || has_active_author_sheets()) ? Parser::ValueParserFFI::rust_counter_style_rules_create() : nullptr;
     ScopeGuard release_rules = [&] { Parser::ValueParserFFI::rust_counter_style_rules_release(rules); };
     auto& style_engine = document().style_computer().style_engine();
     auto const tree_scope = style_engine_tree_scope();
@@ -642,16 +645,16 @@ void StyleScope::build_counter_style_cache(Layout::BegunRead const& read)
         Parser::ValueParserFFI::rust_counter_style_rules_add_rules_from_sheet(rules, rule_sheet.native_sheet().handle(), cascade_origin_precedence(cascade_origin));
     };
 
-    bool const is_document = m_node->is_document();
     if (is_document)
         for_each_stylesheet(CSS::CascadeOrigin::User, [&](auto& sheet) { collect_counter_style_rules(CSS::CascadeOrigin::User, sheet); });
-    for_each_stylesheet(CSS::CascadeOrigin::Author, [&](auto& sheet) { collect_counter_style_rules(CSS::CascadeOrigin::Author, sheet); });
+    if (rules)
+        for_each_stylesheet(CSS::CascadeOrigin::Author, [&](auto& sheet) { collect_counter_style_rules(CSS::CascadeOrigin::Author, sheet); });
 
     // OPTIMIZATION: The predefined counter styles are the same for every document (they all come from Default.css),
     //               and so is what a document that defines no counter style of its own registers. Every new iframe
     //               and SVG image registers them in its first style update, so they are made once.
     static Parser::ValueParserFFI::RegisteredCounterStyles const* user_agent_counter_styles = nullptr;
-    m_sheets_define_counter_styles = !Parser::ValueParserFFI::rust_counter_style_rules_is_empty(rules);
+    m_sheets_define_counter_styles = rules && !Parser::ValueParserFFI::rust_counter_style_rules_is_empty(rules);
     bool const registers_only_user_agent_counter_styles = is_document && !m_sheets_define_counter_styles;
     // OPTIMIZATION: A shadow root's scope registers only the counter styles its own sheets define, and leaves every other
     //               name to the outer scopes, so one whose sheets define none registers nothing. That spares asking the
