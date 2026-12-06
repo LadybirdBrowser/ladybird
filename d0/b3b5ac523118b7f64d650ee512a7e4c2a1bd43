@@ -1,0 +1,10 @@
+Ladybird now names a legacy factory function when it creates it, so
+Function.prototype.toString() renders Image as “function Image()
+{ [native code] }”. Blink passes the identifier as the function’s
+name to bindings::CreateLegacyFactoryFunctionFunction(), in the code
+that make_legacy_factory_function_property_callback_def() generates.
+WebKit’s generated initializeProperties() sets the m_originalName
+that its InternalFunction’s toString() reads. And Gecko passes the
+name to CreateBuiltinFunctionForConstructor() in BindingUtils.cpp.
+Chrome 158, Firefox 151, and WebKit 26.5 all render the name for
+Image, Audio, and Option.
