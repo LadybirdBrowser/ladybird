@@ -7,7 +7,6 @@
 #include <AK/CharacterTypes.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
-#include <LibJS/Runtime/Value.h>
 #include <LibWeb/Crypto/Crypto.h>
 #include <LibWeb/HTML/DocumentState.h>
 #include <LibWeb/HTML/SameDocumentNavigationEntry.h>
@@ -73,8 +72,8 @@ SessionHistoryEntry::SessionHistoryEntry()
 }
 
 SessionHistoryEntry::SessionHistoryEntry(NonnullRefPtr<DirectiveState> directive_state)
-    : m_classic_history_api_state(structured_serialize_undefined_or_null_for_storage(JS::js_null()))
-    , m_navigation_api_state(structured_serialize_undefined_or_null_for_storage(JS::js_undefined()))
+    : m_classic_history_api_state(storage_serialization_record_for_null())
+    , m_navigation_api_state(storage_serialization_record_for_undefined())
     , m_navigation_api_key(generate_random_uuid_utf16())
     , m_navigation_api_id(generate_random_uuid_utf16())
     , m_directive_state(move(directive_state))

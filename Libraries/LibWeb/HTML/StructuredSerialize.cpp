@@ -112,14 +112,6 @@ WebIDL::ExceptionOr<StorageSerializationRecord> structured_serialize_for_storage
     return serialized;
 }
 
-// https://html.spec.whatwg.org/multipage/structured-data.html#structuredserializeforstorage
-// NB: StructuredSerializeInternal returns undefined and null as primitives at step 4, which needs no VM.
-StorageSerializationRecord structured_serialize_undefined_or_null_for_storage(JS::Value value)
-{
-    VERIFY(value.is_undefined() || value.is_null());
-    return value.is_undefined() ? storage_serialization_record_for_undefined() : storage_serialization_record_for_null();
-}
-
 // https://html.spec.whatwg.org/multipage/structured-data.html#structureddeserialize
 WebIDL::ExceptionOr<JS::Value> structured_deserialize(IPCSerializationRecord const& serialized, JS::Realm& target_realm)
 {
