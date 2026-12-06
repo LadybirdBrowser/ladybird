@@ -728,7 +728,7 @@ TEST_CASE(image_bitmap_transfer_rejects_invalid_shared_pixels)
         MUST(encoder.encode(width));
         MUST(encoder.encode(1));
         MUST(encoder.encode(format));
-        MUST(encoder.encode(Gfx::AlphaType::Premultiplied));
+        MUST(encoder.encode(static_cast<i32>(Gfx::AlphaType::Premultiplied)));
         MUST(encoder.encode(static_cast<u8>(0))); // sRGB
         return receive_transfer_data_holder(move(holder), buffers ? *buffers : Vector<Core::AnonymousBuffer> {});
     };
@@ -798,7 +798,7 @@ TEST_CASE(image_bitmap_transfer_rejects_unsealed_backing)
     MUST(encoder.encode(16));
     MUST(encoder.encode(1));
     MUST(encoder.encode(Gfx::BitmapFormat::BGRA8888));
-    MUST(encoder.encode(Gfx::AlphaType::Premultiplied));
+    MUST(encoder.encode(static_cast<i32>(Gfx::AlphaType::Premultiplied)));
     MUST(encoder.encode(static_cast<u8>(0))); // sRGB
     EXPECT(receive_transfer_data_holder(move(holder), { shared_buffer }).is_error());
     EXPECT_EQ(ftruncate(shared_buffer.fd(), 0), 0);
@@ -818,7 +818,7 @@ TEST_CASE(image_bitmap_transfer_rejects_invalid_inline_pixels)
         MUST(encoder.encode(1));
         MUST(encoder.encode(static_cast<u64>(pitch)));
         MUST(encoder.encode(format));
-        MUST(encoder.encode(Gfx::AlphaType::Premultiplied));
+        MUST(encoder.encode(static_cast<i32>(Gfx::AlphaType::Premultiplied)));
         MUST(encoder.encode(pixels));
         return receive_transfer_data_holder(move(holder));
     };
