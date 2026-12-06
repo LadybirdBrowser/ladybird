@@ -745,6 +745,15 @@ impl ContextState {
         false
     }
 
+    /// Whether `format` is a compressed texture format of an enabled extension, generating the error if not.
+    pub(crate) fn compressed_texture_format_is_enabled(&self, format: u32) -> bool {
+        if self.enabled_compressed_texture_formats.borrow().contains(&format) {
+            return true;
+        }
+        self.set_error(GL_INVALID_ENUM);
+        false
+    }
+
     /// The pixel unpack buffer, origin-clean and bound texture checks that every texture upload makes first.
     pub(crate) fn allows_texture_upload(
         &self,
