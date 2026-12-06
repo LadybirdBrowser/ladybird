@@ -19,51 +19,12 @@ use super::web_gl_uniform_location::WebGLUniformLocation;
 use crate::bindings::conversions::ArrayBufferView;
 use crate::bindings::interface::Ref;
 use crate::bindings::{CallContext, WebIdlResult};
-use crate::webidl::buffers::AllowSharedBufferSource;
 
 #[expect(
     clippy::too_many_arguments,
     reason = "the operations have the arguments of the GL functions"
 )]
 impl RenderingContext<WebGL2> {
-    pub(crate) fn buffer_data_with_size(
-        &self,
-        _: &mut CallContext,
-        target: u32,
-        size: i64,
-        usage: u32,
-    ) -> WebIdlResult<()> {
-        self.proxy.buffer_data(target, size, None, usage);
-        Ok(())
-    }
-
-    pub(crate) fn buffer_data(
-        &self,
-        _: &mut CallContext,
-        target: u32,
-        src_data: Option<AllowSharedBufferSource>,
-        usage: u32,
-    ) -> WebIdlResult<()> {
-        // https://registry.khronos.org/webgl/specs/latest/1.0/#5.14.5
-        // If the passed data is null then an INVALID_VALUE error is generated.
-        let Some(src_data) = src_data else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        let Ok(bytes) = source_bytes(src_data.into(), 0, 0) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        let size = i64::from(bytes.gl_size());
-        // SAFETY: Recording the command neither runs script nor allocates a cell.
-        unsafe {
-            self.upload_through_nullable_pointer(&bytes, |bytes| {
-                self.proxy.buffer_data(target, size, bytes, usage);
-            });
-        }
-        Ok(())
-    }
-
     pub(crate) fn buffer_data_with_offset(
         &self,
         _: &mut CallContext,
@@ -82,27 +43,6 @@ impl RenderingContext<WebGL2> {
         unsafe {
             self.upload_through_nullable_pointer(&bytes, |bytes| {
                 self.proxy.buffer_data(target, size, bytes, usage);
-            });
-        }
-        Ok(())
-    }
-
-    pub(crate) fn buffer_sub_data(
-        &self,
-        _: &mut CallContext,
-        target: u32,
-        dst_byte_offset: i64,
-        src_data: AllowSharedBufferSource,
-    ) -> WebIdlResult<()> {
-        let Ok(bytes) = source_bytes(src_data.into(), 0, 0) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        let size = i64::from(bytes.gl_size());
-        // SAFETY: Recording the command neither runs script nor allocates a cell.
-        unsafe {
-            self.upload(&bytes, |bytes| {
-                self.proxy.buffer_sub_data(target, dst_byte_offset, size, bytes);
             });
         }
         Ok(())
@@ -185,27 +125,6 @@ impl RenderingContext<WebGL2> {
                 );
             });
         }
-        Ok(())
-    }
-
-    pub(crate) fn tex_image2d_with_source(
-        &self,
-        _: &mut CallContext,
-        target: u32,
-        level: i32,
-        internalformat: i32,
-        format: u32,
-        r#type: u32,
-        source: TexImageSource,
-    ) -> WebIdlResult<()> {
-        if !self.allows_texture_upload(target, TextureTargets::Image2D, UploadSource::Image(&source))? {
-            return Ok(());
-        }
-        let Some((frame, upload)) = self.read_texture_image_source(&source, format, r#type)? else {
-            return Ok(());
-        };
-        self.proxy
-            .tex_image2d_from_bitmap(target, level, internalformat, format, r#type, frame, upload);
         Ok(())
     }
 
@@ -332,28 +251,6 @@ impl RenderingContext<WebGL2> {
                 );
             });
         }
-        Ok(())
-    }
-
-    pub(crate) fn tex_sub_image2d_with_source(
-        &self,
-        _: &mut CallContext,
-        target: u32,
-        level: i32,
-        xoffset: i32,
-        yoffset: i32,
-        format: u32,
-        r#type: u32,
-        source: TexImageSource,
-    ) -> WebIdlResult<()> {
-        if !self.allows_texture_upload(target, TextureTargets::Image2D, UploadSource::Image(&source))? {
-            return Ok(());
-        }
-        let Some((frame, upload)) = self.read_texture_image_source(&source, format, r#type)? else {
-            return Ok(());
-        };
-        self.proxy
-            .tex_sub_image2d_from_bitmap(target, level, xoffset, yoffset, format, r#type, frame, upload);
         Ok(())
     }
 
@@ -484,91 +381,6 @@ impl RenderingContext<WebGL2> {
         self.proxy.tex_sub_image2d_from_pixel_unpack_buffer(
             target, level, xoffset, yoffset, width, height, format, r#type, offset,
         );
-        Ok(())
-    }
-
-    pub(crate) fn compressed_tex_image2d(
-        &self,
-        _: &mut CallContext,
-        target: u32,
-        level: i32,
-        internalformat: u32,
-        width: i32,
-        height: i32,
-        border: i32,
-        src_data: ArrayBufferView,
-        src_offset: u64,
-        src_length_override: u32,
-    ) -> WebIdlResult<()> {
-        if !self.allows_texture_upload(target, TextureTargets::Image2D, UploadSource::ArrayBufferView)? {
-            return Ok(());
-        }
-        if !self
-            .enabled_compressed_texture_formats
-            .borrow()
-            .contains(&internalformat)
-        {
-            self.set_error(GL_INVALID_ENUM);
-            return Ok(());
-        }
-        let Ok(bytes) = source_bytes(src_data.into(), src_offset, src_length_override) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        let size = bytes.gl_size();
-        // SAFETY: Recording the command neither runs script nor allocates a cell.
-        unsafe {
-            self.upload(&bytes, |bytes| {
-                self.proxy.compressed_tex_image2d_robust_angle(
-                    target,
-                    level,
-                    internalformat,
-                    width,
-                    height,
-                    border,
-                    size,
-                    size,
-                    bytes,
-                );
-            });
-        }
-        Ok(())
-    }
-
-    pub(crate) fn compressed_tex_sub_image2d(
-        &self,
-        _: &mut CallContext,
-        target: u32,
-        level: i32,
-        xoffset: i32,
-        yoffset: i32,
-        width: i32,
-        height: i32,
-        format: u32,
-        src_data: ArrayBufferView,
-        src_offset: u64,
-        src_length_override: u32,
-    ) -> WebIdlResult<()> {
-        if !self.allows_texture_upload(target, TextureTargets::Image2D, UploadSource::ArrayBufferView)? {
-            return Ok(());
-        }
-        if !self.enabled_compressed_texture_formats.borrow().contains(&format) {
-            self.set_error(GL_INVALID_ENUM);
-            return Ok(());
-        }
-        let Ok(bytes) = source_bytes(src_data.into(), src_offset, src_length_override) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        let size = bytes.gl_size();
-        // SAFETY: Recording the command neither runs script nor allocates a cell.
-        unsafe {
-            self.upload(&bytes, |bytes| {
-                self.proxy.compressed_tex_sub_image2d_robust_angle(
-                    target, level, xoffset, yoffset, width, height, format, size, size, bytes,
-                );
-            });
-        }
         Ok(())
     }
 
