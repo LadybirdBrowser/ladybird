@@ -1016,6 +1016,9 @@ pub enum InputStep {
     /// Updates what shows the checkedness of the target, which just changed to the flag: its style, its accessibility
     /// data and its painting.
     CheckednessChanged,
+    /// CheckednessChanged for a target that the fragment parser just made and has not inserted yet, which is not
+    /// connected and has no style and no box, so that only its accessibility data can show its checkedness.
+    CheckednessOfNewElementChanged,
     /// Updates what shows the indeterminateness of the target, which just changed to the flag: its style, its
     /// accessibility data and its painting.
     IndeterminatenessChanged,

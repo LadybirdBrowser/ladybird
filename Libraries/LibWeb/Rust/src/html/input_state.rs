@@ -502,6 +502,28 @@ fn set_checkedness_to_attribute(main_thread: &mut MainThread<'_>, input: NodeRef
     text_control_core(&input).set(INPUT_DIRTY_CHECKEDNESS, false);
 }
 
+/// set_checkedness_to_attribute() for `input`, an input element in the Text or the Checkbox state that the fragment
+/// parser just made and has not inserted yet, see reset_algorithm_of_new_input().
+///
+/// NB: Only a radio button joins a radio button group, so changing the checkedness of the element changes that of no
+///     other element. The element is not connected and has no style and no box, so of what shows its checkedness, only
+///     its accessibility data can change. The dirty checkedness flag, which radio_button_group::set_checkedness() sets
+///     and set_checkedness_to_attribute() sets back to false, is set to false once.
+fn set_checkedness_of_new_input(main_thread: &mut MainThread<'_>, input: NodeRef, has_checked_attribute: bool) {
+    let core = text_control_core(&input);
+    core.set(INPUT_DIRTY_CHECKEDNESS, false);
+    if core.has(INPUT_CHECKED) == has_checked_attribute {
+        return;
+    }
+    core.set(INPUT_CHECKED, has_checked_attribute);
+    hooks::input_step(
+        main_thread,
+        input,
+        InputStep::CheckednessOfNewElementChanged,
+        has_checked_attribute,
+    );
+}
+
 /// https://html.spec.whatwg.org/multipage/input.html#the-input-element:concept-form-reset-control
 pub(crate) fn reset_algorithm(main_thread: &mut MainThread<'_>, input: NodeRef) {
     reset_algorithm_of(main_thread, input, ResetInput::Any);
@@ -557,7 +579,11 @@ fn reset_algorithm_of(main_thread: &mut MainThread<'_>, input: NodeRef, reset_in
 
     // set the checkedness of the element to true if the element has a checked content attribute and false if it does
     // not,
-    set_checkedness_to_attribute(main_thread, input, has_checked_attribute);
+    if without_user_interface {
+        set_checkedness_of_new_input(main_thread, input, has_checked_attribute);
+    } else {
+        set_checkedness_to_attribute(main_thread, input, has_checked_attribute);
+    }
 
     // empty the list of selected files,
     if !without_user_interface {
