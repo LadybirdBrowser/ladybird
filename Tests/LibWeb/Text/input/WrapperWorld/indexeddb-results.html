@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Script of a world other than the main one gets the results of its IndexedDB requests in its own realm.
+    asyncTest(async done => {
+        println(await internals.evaluateInWorld("extension", `(async () => {
+            const lines = [];
+            const done = request => new Promise((resolve, reject) => {
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+            });
+            indexedDB.deleteDatabase("world-results");
+            const openRequest = indexedDB.open("world-results", 1);
+            openRequest.onupgradeneeded = () => openRequest.result.createObjectStore("store").createIndex("index", "name");
+            const database = await done(openRequest);
+            lines.push("IDBOpenDBRequest.result: " + (database instanceof IDBDatabase) + ", same value: " + (openRequest.result === database));
+            const store = () => database.transaction("store", "readwrite").objectStore("store");
+            await done(store().put({ name: "a", list: [1] }, 1));
+            const value = await done(store().get(1));
+            lines.push("IDBObjectStore.get(): " + (value instanceof Object) + ", " + (value.list instanceof Array));
+            const values = await done(store().getAll());
+            lines.push("IDBObjectStore.getAll(): " + (values instanceof Array) + ", " + (values[0] instanceof Object));
+            const keys = await done(store().getAllKeys());
+            lines.push("IDBObjectStore.getAllKeys(): " + (keys instanceof Array));
+            const indexValue = await done(store().index("index").get("a"));
+            lines.push("IDBIndex.get(): " + (indexValue instanceof Object) + ", " + (indexValue.list instanceof Array));
+            const cursor = await done(store().openCursor());
+            lines.push("IDBCursorWithValue.value: " + (cursor instanceof IDBCursorWithValue) + ", " + (cursor.value instanceof Object) + ", " + (cursor.value.list instanceof Array));
+            const indexCursor = await done(store().index("index").openCursor());
+            lines.push("IDBCursorWithValue.value of an index: " + (indexCursor.value instanceof Object));
+            database.close();
+            return lines.join("\\n");
+        })()`));
+        done();
+    });
+</script>
