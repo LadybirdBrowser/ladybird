@@ -134,7 +134,9 @@ pub fn runtime_class_of_host_class(vm: &Vm, table: &'static JSHostClass) -> &'st
 
 /// The runtime class of `table`, which must be of `kind`, and the allocator its cells come from: the one that all
 /// the host classes of the kind share. Their cells have one layout, that of the root class of the kind, and each cell
-/// keeps its class, so no cell can be taken for one with another layout.
+/// keeps its class, so no cell can be taken for one with another layout. The class extends the root class of the kind
+/// and has cells of its size, which Heap::shared_runtime_class_allocator() asserts once, when it creates the allocator,
+/// so that allocations from the allocator do not need to check it again.
 pub fn runtime_class_and_allocator_of_host_class(
     vm: &Vm,
     table: &'static JSHostClass,

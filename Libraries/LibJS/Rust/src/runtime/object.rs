@@ -519,6 +519,20 @@ pub fn allocate_object_in<T: GcCell + Extends<Object>>(
     set_up_named_storage(vm.heap().allocate_in(allocator, build))
 }
 
+/// allocate_object_in() with Heap::allocate_in_allocator_of_subclass().
+///
+/// # Safety
+///
+/// As for Heap::allocate_in_allocator_of_subclass().
+pub unsafe fn allocate_object_in_allocator_of_subclass<T: GcCell + Extends<Object>>(
+    vm: &Vm,
+    allocator: RuntimeClassAllocator,
+    build: impl FnOnce(&DeferGc<'_>) -> T,
+) -> Gc<T> {
+    // SAFETY: The caller guarantees what the heap requires of the allocator.
+    set_up_named_storage(unsafe { vm.heap().allocate_in_allocator_of_subclass(allocator, build) })
+}
+
 #[inline(always)]
 fn set_up_named_storage<T: GcCell + Extends<Object>>(cell: Gc<T>) -> Gc<T> {
     let object = cell.upcast::<Object>();
@@ -551,6 +565,22 @@ impl Object {
         may_interfere_with_indexed_property_access: MayInterfereWithIndexedPropertyAccess,
     ) -> Object {
         assert!(class.is_subclass_of(Self::CLASS));
+        // SAFETY: The class extends Object, checked above.
+        unsafe { Self::new_with_shape_of_object_class(class, shape, may_interfere_with_indexed_property_access) }
+    }
+
+    /// new_with_shape() for a caller that knows that `class` extends Object, which new_with_shape() checks by walking
+    /// the chain of the class's parents.
+    ///
+    /// # Safety
+    ///
+    /// `class` must extend Object.
+    pub unsafe fn new_with_shape_of_object_class(
+        class: &'static Class,
+        shape: Gc<Shape>,
+        may_interfere_with_indexed_property_access: MayInterfereWithIndexedPropertyAccess,
+    ) -> Object {
+        debug_assert!(class.is_subclass_of(Self::CLASS));
         let object = Object {
             shape: Member::new(shape),
             indexed_array_like_size: Cell::new(0),
@@ -607,11 +637,21 @@ impl Object {
         prototype: Option<Gc<Object>>,
         may_interfere_with_indexed_property_access: MayInterfereWithIndexedPropertyAccess,
     ) -> Object {
-        let mut shape = realm.empty_object_shape();
+        Self::new_with_shape(
+            class,
+            Self::shape_for_new_object_with_prototype(vm, realm, prototype),
+            may_interfere_with_indexed_property_access,
+        )
+    }
+
+    /// The shape that new_with_prototype() gives an object: the empty object shape of `realm`, or the shape that the
+    /// prototype transition from it to `prototype` leads to.
+    pub fn shape_for_new_object_with_prototype(vm: &Vm, realm: Gc<Realm>, prototype: Option<Gc<Object>>) -> Gc<Shape> {
+        let shape = realm.empty_object_shape();
         if prototype.is_some() && shape.prototype() != prototype {
-            shape = shape.create_prototype_transition(vm, prototype);
+            return shape.create_prototype_transition(vm, prototype);
         }
-        Self::new_with_shape(class, shape, may_interfere_with_indexed_property_access)
+        shape
     }
 
     // 10.1.12 OrdinaryObjectCreate ( proto [ , additionalInternalSlotsList ] ), https://tc39.es/ecma262/#sec-ordinaryobjectcreate
