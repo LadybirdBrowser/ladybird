@@ -744,6 +744,9 @@ pub const NODE_IS_CLOSED_SHADOW_ROOT: u8 = 1 << 3;
 pub const NODE_AWAITS_CONNECTION_STEPS: u8 = 1 << 4;
 /// Whether the node is a Text node that holds the value of a password input, which only C++ reads and writes.
 pub const NODE_IS_PASSWORD_INPUT_TEXT: u8 = 1 << 5;
+/// Whether the node is a source element that was inserted into its picture parent and hasn't been removed from it
+/// since, see source.rs.
+pub const NODE_IS_SOURCE_IN_PICTURE: u8 = 1 << 6;
 
 /// The type of a node, laid out as C++'s DOM::NodeType, which is what C++ sees it as.
 /// https://dom.spec.whatwg.org/#dom-node-nodetype
@@ -869,6 +872,18 @@ impl NodeCore {
         let flags = self.flags.get();
         self.flags.set(flags & !NODE_AWAITS_CONNECTION_STEPS);
         flags & NODE_AWAITS_CONNECTION_STEPS != 0
+    }
+
+    /// Sets or clears NODE_IS_SOURCE_IN_PICTURE, and answers whether it was set.
+    #[inline(always)]
+    pub(crate) fn replace_is_source_in_picture(&self, is_source_in_picture: bool) -> bool {
+        let flags = self.flags.get();
+        if is_source_in_picture {
+            self.flags.set(flags | NODE_IS_SOURCE_IN_PICTURE);
+        } else {
+            self.flags.set(flags & !NODE_IS_SOURCE_IN_PICTURE);
+        }
+        flags & NODE_IS_SOURCE_IN_PICTURE != 0
     }
 
     #[inline(always)]
