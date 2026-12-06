@@ -141,6 +141,15 @@ void* {export}(DOM::Node* node, u8 attribute)
     )
 
 
+def has_unforgeable_members(interface: Interface) -> bool:
+    """Whether the define_unforgeable_attributes() of the prototype class of the interface defines anything."""
+    if any("LegacyUnforgeable" in attribute.extended_attributes for attribute in interface.regular_attributes):
+        return True
+    if any("LegacyUnforgeable" in operation.extended_attributes for operation in interface.regular_operations):
+        return True
+    return interface.stringifier is not None and "LegacyUnforgeable" in interface.stringifier.extended_attributes
+
+
 def write_create_wrapper_function(out: TextIO, context: GenerationContext, interface: Interface) -> None:
     impl_type = fully_qualified_name_for_interface(interface)
     host_class = wrapper_host_class_name(interface)
@@ -164,8 +173,12 @@ def write_create_wrapper_function(out: TextIO, context: GenerationContext, inter
 """
     )
     # NB: The unforgeable attributes of a [Global] interface live on the global object, which its global mixin defines.
+    # OPTIMIZATION: Most interfaces have no unforgeable members, so a new wrapper does not call the empty functions of
+    #               their prototype classes.
     for interface_in_chain in reversed(interface_and_inherited_interfaces(context, interface)):
         if "Global" in interface_in_chain.extended_attributes:
+            continue
+        if not has_unforgeable_members(interface_in_chain):
             continue
         out.write(f"    {interface_in_chain.prototype_class}::define_unforgeable_attributes(realm, *wrapper);\n")
     if interface.name == "Location":
