@@ -135,8 +135,7 @@ pub(super) struct RasterSpaceAnchorsOfTree {
 impl RasterSpaceAnchorsOfTree {
     pub(super) fn of(tree: &VisualContextTree) -> Self {
         let anchors = raster_space_anchors(tree);
-        let spatial_node_moves_on_its_own =
-            spatial_nodes_that_move_on_their_own_relative_to_spaces_at(tree, Some(&anchors));
+        let spatial_node_moves_on_its_own = spatial_nodes_that_move_on_their_own_relative_to_spaces_at(tree, &anchors);
         Self {
             leaves_out_scroll_offset_of_node: spatial_nodes_whose_scroll_offset_placement_leaves_out_of_nodes_moving(
                 tree,

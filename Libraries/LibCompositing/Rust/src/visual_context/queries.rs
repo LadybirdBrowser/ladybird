@@ -288,7 +288,8 @@ impl VisualContextTree {
     }
 
     /// Whether the node's scroll translations and the origins drawn in its space round to whole device pixels: no
-    /// transform but identities lies above it. A table of world transforms answers the same for every node at once.
+    /// transform but translations by whole device pixels lies above it. A table of world transforms answers the same
+    /// for every node at once.
     pub fn translations_snap_to_device_pixels(&self, node: SpatialNodeIndex) -> bool {
         let mut index = node;
         loop {
@@ -301,8 +302,7 @@ impl VisualContextTree {
             if index == VISUAL_VIEWPORT_NODE_INDEX {
                 return true;
             }
-            let local = self.local_transform(index, &[]);
-            if local.is_transform_or_perspective() && local.matrix != FloatMatrix4x4::identity() {
+            if !self.local_transform(index, &[]).keeps_content_on_whole_device_pixels() {
                 return false;
             }
             index = spatial_node.parent;
@@ -894,13 +894,48 @@ mod tests {
     }
 
     #[test]
-    fn translations_snap_under_identities_as_the_world_transforms_table_says() {
+    fn translations_snap_under_whole_pixel_translations_as_the_world_transforms_table_says() {
         let mut tree = identity_tree();
         let scroller = tree.append_spatial(scroll(), VISUAL_VIEWPORT_NODE_INDEX);
         let identity = tree.append_spatial(SpatialData::Transform(transform(FloatMatrix4x4::identity())), scroller);
         let scroller_under_identity = tree.append_spatial(scroll(), identity);
         let scaled = tree.append_spatial(SpatialData::Transform(transform(scale_matrix(2.0, 2.0, 1.0))), scroller);
         let scroller_under_scale = tree.append_spatial(scroll(), scaled);
+        let mut append_scroller_translated_by = |x: f32, y: f32| {
+            let translated = tree.append_spatial(
+                SpatialData::Transform(transform(translation_matrix(x, y, 0.0))),
+                scroller,
+            );
+            tree.append_spatial(scroll(), translated)
+        };
+        let scroller_under_whole_pixel_translation = append_scroller_translated_by(-150.0, 20.0);
+        let scroller_under_half_pixel_translation = append_scroller_translated_by(-150.5, 20.0);
+        let scroller_translated_out_of_plane = {
+            let translated = tree.append_spatial(
+                SpatialData::Transform(transform(translation_matrix(0.0, 0.0, 10.0))),
+                scroller,
+            );
+            tree.append_spatial(scroll(), translated)
+        };
+        let scroller_under_whole_pixel_translation_around_fractional_origin = {
+            let translated = tree.append_spatial(
+                SpatialData::Transform(TransformData {
+                    origin: FloatPoint { x: 100.3, y: 0.7 },
+                    ..transform(translation_matrix(200.0, 20.0, 0.0))
+                }),
+                scroller,
+            );
+            tree.append_spatial(scroll(), translated)
+        };
+        let scroller_under_many_translations_by_part_of_a_pixel = {
+            let innermost_translation = (0..32).fold(scroller, |parent, _| {
+                tree.append_spatial(
+                    SpatialData::Transform(transform(translation_matrix(0.0, 1.0 / 64.0, 0.0))),
+                    parent,
+                )
+            });
+            tree.append_spatial(scroll(), innermost_translation)
+        };
         let removed = tree.append_spatial(scroll(), VISUAL_VIEWPORT_NODE_INDEX);
         assert!(tree.tombstone_spatial_slot(removed));
 
@@ -912,6 +947,11 @@ mod tests {
             (scroller_under_identity, true),
             (scaled, false),
             (scroller_under_scale, false),
+            (scroller_under_whole_pixel_translation, true),
+            (scroller_under_half_pixel_translation, false),
+            (scroller_under_whole_pixel_translation_around_fractional_origin, true),
+            (scroller_under_many_translations_by_part_of_a_pixel, false),
+            (scroller_translated_out_of_plane, false),
             (removed, false),
             (SpatialNodeIndex(tree.spatial_nodes.len() as u32), false),
         ];

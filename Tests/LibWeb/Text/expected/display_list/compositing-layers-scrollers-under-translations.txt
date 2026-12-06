@@ -1,0 +1,25 @@
+AccumulatedVisualContext Tree:
+  spatial:
+    [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
+      [s1] scroll (Viewport<#document>)
+        [s2] transform=[1,0,0,1,40,10] origin=(110,50) bounds=[0,0 220x100] (BlockContainer<DIV>#by-whole-pixels.translated)
+          [s3] scroll (BlockContainer<DIV>.scroller)
+        [s4] transform=[1,0,0,1,40.5,0] origin=(110,160) bounds=[0,110 220x100] (BlockContainer<DIV>#by-half-a-pixel.translated)
+          [s5] scroll (BlockContainer<DIV>.scroller)
+  clips:
+    [c0 in s2] clip=[0,0 200x100] (BlockContainer<DIV>.scroller)
+    [c1 in s4] clip=[0,110 200x100] (BlockContainer<DIV>.scroller)
+  effects:
+    [e0 in s0] effects=[]
+
+ScrollNodes:
+ScrollNode scroll_node_index=s3 parent_scroll_node_index=s0 scrollport_rect=[0,0 200x100] min_scroll_offset=[0,0] max_scroll_offset=[0,300] is_viewport=false
+ScrollNode scroll_node_index=s5 parent_scroll_node_index=s0 scrollport_rect=[0,110 200x100] min_scroll_offset=[0,0] max_scroll_offset=[0,300] is_viewport=false
+
+Layers (for a window server that shows tiles and filters what is below layers):
+  [L0] base space=viewport
+  [L1] painted space=scroller@s3 in viewport composited within [40,10 200x100] of viewport
+  [L3] vertical scroll bar #0 space=viewport region=[222,7 21x106]
+  [L4] painted space=viewport above L3
+  [L5] vertical scroll bar #0 space=viewport region=[222,107 22x106]
+

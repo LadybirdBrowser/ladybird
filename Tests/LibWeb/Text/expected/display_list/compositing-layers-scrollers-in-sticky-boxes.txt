@@ -1,0 +1,27 @@
+AccumulatedVisualContext Tree:
+  spatial:
+    [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
+      [s1] scroll (Viewport<#document>)
+        [s2] sticky scroller=s1 position_relative_to_scroller=[0,0] border_box_origin=[0,0] border_box_size=[800x60] scrollport_size=[800x600] containing_block_region=[0,0 800x3000] insets=[top=0] (BlockContainer<DIV>#header)
+          [s3] scroll (BlockContainer<DIV>#tabs)
+        [s4] sticky scroller=s1 position_relative_to_scroller=[0,60] border_box_origin=[0,60] border_box_size=[200x300] scrollport_size=[800x600] containing_block_region=[0,0 800x3000] insets=[top=60] (BlockContainer<DIV>#side-bar)
+          [s5] scroll (BlockContainer<DIV>#side-bar)
+  clips:
+    [c0 in s2] clip=[0,0 300x40] (BlockContainer<DIV>#tabs)
+    [c1 in s4] clip=[0,60 200x300] (BlockContainer<DIV>#side-bar)
+  effects:
+    [e0 in s0] effects=[]
+
+ScrollNodes:
+ScrollNode scroll_node_index=s1 parent_scroll_node_index=s0 scrollport_rect=[0,0 800x600] min_scroll_offset=[0,0] max_scroll_offset=[0,2400] is_viewport=true
+ScrollNode scroll_node_index=s3 parent_scroll_node_index=s1 scrollport_rect=[0,0 300x40] min_scroll_offset=[0,0] max_scroll_offset=[600,0] is_viewport=false
+ScrollNode scroll_node_index=s5 parent_scroll_node_index=s1 scrollport_rect=[0,60 200x300] min_scroll_offset=[0,0] max_scroll_offset=[0,600] is_viewport=false
+
+Layers (for a window server that shows tiles and filters what is below layers):
+  [L0] base space=viewport
+  [L2] painted space=sticky@s2 in document
+  [L3] painted space=scroller@s3 in sticky@s2 in document composited within [0,0 300x40] of sticky@s2 in document
+  [L5] horizontal scroll bar #0 space=sticky@s2 in document region=[-1,22 304x21]
+  [L8] painted space=sticky@s4 in document
+  [L9] painted space=scroller@s5 in sticky@s4 in document composited within [0,60 200x300] of sticky@s4 in document
+

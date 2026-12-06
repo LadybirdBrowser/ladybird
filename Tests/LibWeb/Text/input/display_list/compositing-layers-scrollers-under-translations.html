@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; }
+    .translated { width: 220px; margin-bottom: 10px; }
+    #by-whole-pixels { transform: translate(40px, 10px); }
+    #by-half-a-pixel { transform: translateX(40.5px); }
+    .scroller { width: 200px; height: 100px; overflow: auto; background: white; }
+    .scroller div { height: 400px; background: linear-gradient(orange, purple); }
+</style>
+<div class="translated" id="by-whole-pixels"><div class="scroller"><div></div></div></div>
+<div class="translated" id="by-half-a-pixel"><div class="scroller"><div></div></div></div>
+<script>
+    test(() => {
+        println(internals.dumpDisplayList().split("\nDisplayList:")[0]);
+    });
+</script>

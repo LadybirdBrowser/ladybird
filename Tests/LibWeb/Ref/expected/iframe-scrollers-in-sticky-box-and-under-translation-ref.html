@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<style>
+    iframe { display: block; width: 300px; height: 300px; border: 0; }
+</style>
+<iframe></iframe>
+<script>
+    const iframe = document.querySelector("iframe");
+    iframe.srcdoc = `<!DOCTYPE html>
+        <style>
+            body { margin: 0; height: 2000px; background: white; }
+            #header { position: sticky; top: 0; height: 50px; background: silver; }
+            #tabs { width: 200px; height: 40px; }
+            #tabs div { width: 800px; height: 40px; background: repeating-linear-gradient(to right, orange 0 20px, purple 20px 40px); }
+            #moved { width: 200px; margin-top: 130px; }
+            #list { width: 180px; height: 100px; }
+            #list div { height: 600px; background: repeating-linear-gradient(to bottom, teal 0 20px, gold 20px 40px); }
+            #tabs, #list { overflow: clip; }
+            #tabs div { position: relative; left: -70px; }
+            #list div { position: relative; top: -31px; }
+            #moved { position: relative; left: 30px; top: 20px; }
+        </style>
+        <div id="header"><div id="tabs"><div></div></div></div>
+        <div id="moved"><div id="list"><div></div></div></div>`;
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    window.onload = async () => {
+        for (let i = 0; i < 4; ++i)
+            await frame();
+        iframe.contentWindow.scrollTo(0, 100);
+        for (let i = 0; i < 4; ++i)
+            await frame();
+        document.documentElement.classList.remove("reftest-wait");
+    };
+</script>

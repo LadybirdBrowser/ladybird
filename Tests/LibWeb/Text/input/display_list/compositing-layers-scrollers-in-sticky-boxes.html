@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; height: 3000px; }
+    #header { position: sticky; top: 0; height: 60px; background: white; }
+    #tabs { width: 300px; overflow-x: auto; white-space: nowrap; }
+    #tabs div { width: 900px; height: 40px; background: linear-gradient(to right, orange, purple); }
+    #side-bar { position: sticky; top: 60px; width: 200px; height: 300px; overflow: auto; background: white; }
+    #side-bar div { height: 900px; background: linear-gradient(orange, purple); }
+</style>
+<div id="header"><div id="tabs"><div></div></div></div>
+<div id="side-bar"><div></div></div>
+<script>
+    test(() => {
+        println(internals.dumpDisplayList().split("\nDisplayList:")[0]);
+    });
+</script>
