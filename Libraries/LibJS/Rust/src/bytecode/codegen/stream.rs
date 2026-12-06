@@ -1419,7 +1419,7 @@ impl Generator<'_> {
         generate_await_with_completions(self, result, received)
     }
 
-    fn put_iterator_close(&mut self, iterator: OpenIterator) {
+    pub(super) fn put_iterator_close(&mut self, iterator: OpenIterator) {
         if iterator.is_async {
             let held = self.hold_registers();
             let end = self.new_label();

@@ -15,7 +15,7 @@ block0:
   [  30] End value:reg5
 
 
-delegate$40183890 async-generator-yield-star.js:2:5
+delegate$cc904111 async-generator-yield-star.js:2:5
   Registers: 18
   Blocks:    51
   Constants:
@@ -139,97 +139,96 @@ block26:
   [ 193] Await continuation_label:block27, argument:reg16
 
 block27:
-  [ 199] Mov dst:reg5, src:reg0
-  [ 19c] GetCompletionFields type_dst:reg6, value_dst:reg7, completion:reg5
-  [ 1a0] JumpStrictlyEqualsRhsInt32 arith_feedback:8, lhs:reg6, rhs:1, true_target:block29, false_target:block28
+  [ 199] Mov dst:reg15, src:reg0
+  [ 19c] GetCompletionFields type_dst:reg16, value_dst:reg17, completion:reg15
+  [ 1a0] JumpStrictlyEqualsRhsInt32 arith_feedback:8, lhs:reg16, rhs:1, true_target:block29, false_target:block28
 
 block28:
-  [ 1b0] Throw src:reg7
+  [ 1b0] Throw src:reg17
 
 block29:
-  [ 1b2] ThrowIfNotObject src:reg7
-  [ 1b4] Jump target:block30
+  [ 1b2] ThrowIfNotObject src:reg17
 
 block30:
-  [ 1b9] NewTypeError dst:reg17, yield* protocol violation: iterator must have a throw method
-  [ 1bd] Throw src:reg17
+  [ 1b4] NewTypeError dst:reg15, yield* protocol violation: iterator must have a throw method
+  [ 1b8] Throw src:reg15
 
 block31:
-  [ 1bf] GetMethod dst:reg13, object:reg8, `return`
-  [ 1c6] JumpUndefined condition:reg13, true_target:block32, false_target:block36
+  [ 1ba] GetMethod dst:reg13, object:reg8, `return`
+  [ 1c1] JumpUndefined condition:reg13, true_target:block32, false_target:block36
 
 block32:
-  [ 1d0] Await continuation_label:block33, argument:reg7
+  [ 1cb] Await continuation_label:block33, argument:reg7
 
 block33:
-  [ 1d6] Mov dst:reg5, src:reg0
-  [ 1d9] GetCompletionFields type_dst:reg6, value_dst:reg7, completion:reg5
-  [ 1dd] JumpStrictlyEqualsRhsInt32 arith_feedback:9, lhs:reg6, rhs:1, true_target:block35, false_target:block34
+  [ 1d1] Mov dst:reg5, src:reg0
+  [ 1d4] GetCompletionFields type_dst:reg6, value_dst:reg7, completion:reg5
+  [ 1d8] JumpStrictlyEqualsRhsInt32 arith_feedback:9, lhs:reg6, rhs:1, true_target:block35, false_target:block34
 
 block34:
-  [ 1ed] Throw src:reg7
+  [ 1e8] Throw src:reg7
 
 block35:
-  [ 1ef] Yield value:reg7
+  [ 1ea] Yield value:reg7
 
 block36:
-  [ 1f6] Call call_feedback:3, dst:reg14, callee:reg13, this_value:reg8, arguments:[reg7]
-  [ 1fe] Await continuation_label:block37, argument:reg14
+  [ 1f1] Call call_feedback:3, dst:reg14, callee:reg13, this_value:reg8, arguments:[reg7]
+  [ 1f9] Await continuation_label:block37, argument:reg14
 
 block37:
-  [ 204] Mov dst:reg5, src:reg0
-  [ 207] GetCompletionFields type_dst:reg6, value_dst:reg7, completion:reg5
-  [ 20b] JumpStrictlyEqualsRhsInt32 arith_feedback:10, lhs:reg6, rhs:1, true_target:block39, false_target:block38
+  [ 1ff] Mov dst:reg5, src:reg0
+  [ 202] GetCompletionFields type_dst:reg6, value_dst:reg7, completion:reg5
+  [ 206] JumpStrictlyEqualsRhsInt32 arith_feedback:10, lhs:reg6, rhs:1, true_target:block39, false_target:block38
 
 block38:
-  [ 21b] Throw src:reg7
+  [ 216] Throw src:reg7
 
 block39:
-  [ 21d] Mov dst:reg14, src:reg7
-  [ 220] ThrowIfNotObject src:reg14
-  [ 222] GetById dst:reg11, base:reg14, `done`
-  [ 229] JumpIf condition:reg11, true_target:block40, false_target:block41
+  [ 218] Mov dst:reg14, src:reg7
+  [ 21b] ThrowIfNotObject src:reg14
+  [ 21d] GetById dst:reg11, base:reg14, `done`
+  [ 224] JumpIf condition:reg11, true_target:block40, false_target:block41
 
 block40:
-  [ 233] GetById dst:reg15, base:reg14, `value`
-  [ 23a] Yield value:reg15
+  [ 22e] GetById dst:reg15, base:reg14, `value`
+  [ 235] Yield value:reg15
 
 block41:
-  [ 241] GetById dst:reg16, base:reg14, `value`
-  [ 248] Yield continuation_label:block42, value:reg16
+  [ 23c] GetById dst:reg16, base:reg14, `value`
+  [ 243] Yield continuation_label:block42, value:reg16
 
 block42:
-  [ 24f] Mov dst:reg5, src:reg0
-  [ 252] GetCompletionFields type_dst:reg6, value_dst:reg7, completion:reg5
-  [ 256] JumpStrictlyEqualsRhsInt32 arith_feedback:11, lhs:reg6, rhs:4, true_target:block43, false_target:block46
+  [ 24a] Mov dst:reg5, src:reg0
+  [ 24d] GetCompletionFields type_dst:reg6, value_dst:reg7, completion:reg5
+  [ 251] JumpStrictlyEqualsRhsInt32 arith_feedback:11, lhs:reg6, rhs:4, true_target:block43, false_target:block46
 
 block43:
-  [ 266] Await continuation_label:block44, argument:reg7
+  [ 261] Await continuation_label:block44, argument:reg7
 
 block44:
-  [ 26c] Mov dst:reg5, src:reg0
-  [ 26f] GetCompletionFields type_dst:reg6, value_dst:reg7, completion:reg5
-  [ 273] JumpStrictlyEqualsRhsInt32 arith_feedback:12, lhs:reg6, rhs:5, true_target:block46, false_target:block45
+  [ 267] Mov dst:reg5, src:reg0
+  [ 26a] GetCompletionFields type_dst:reg6, value_dst:reg7, completion:reg5
+  [ 26e] JumpStrictlyEqualsRhsInt32 arith_feedback:12, lhs:reg6, rhs:5, true_target:block46, false_target:block45
 
 block45:
-  [ 283] SetCompletionType completion:reg5
-  [ 286] GetCompletionFields type_dst:reg6, value_dst:reg7, completion:reg5
+  [ 27e] SetCompletionType completion:reg5
+  [ 281] GetCompletionFields type_dst:reg6, value_dst:reg7, completion:reg5
 
 block46:
-  [ 28a] Jump target:block2
+  [ 285] Jump target:block2
 
 block47:
-  [ 28f] Mov dst:reg5, src:reg12
-  [ 292] Await continuation_label:block48, argument:reg5
+  [ 28a] Mov dst:reg5, src:reg12
+  [ 28d] Await continuation_label:block48, argument:reg5
 
 block48:
-  [ 298] Mov dst:reg6, src:reg0
-  [ 29b] GetCompletionFields type_dst:reg7, value_dst:reg8, completion:reg6
-  [ 29f] JumpStrictlyEqualsRhsInt32 arith_feedback:13, lhs:reg7, rhs:1, true_target:block50, false_target:block49
+  [ 293] Mov dst:reg6, src:reg0
+  [ 296] GetCompletionFields type_dst:reg7, value_dst:reg8, completion:reg6
+  [ 29a] JumpStrictlyEqualsRhsInt32 arith_feedback:13, lhs:reg7, rhs:1, true_target:block50, false_target:block49
 
 block49:
-  [ 2af] Throw src:reg8
+  [ 2aa] Throw src:reg8
 
 block50:
-  [ 2b1] Mov dst:reg5, src:reg8
-  [ 2b4] Yield value:reg5
+  [ 2ac] Mov dst:reg5, src:reg8
+  [ 2af] Yield value:reg5
