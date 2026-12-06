@@ -73,6 +73,15 @@ impl NodeClassId {
         ladybird_dom_node_class_steps[self.index()]
     }
 
+    /// The subtree name filter bits of the local names that the attribute change steps of the C++ class act on for an
+    /// attribute without a namespace, beyond those of every element and every HTML element: all of them, but for a
+    /// class that lists the names, see GC::CellConstructionHook in DOM/Node.h. A name whose bit is not set is surely
+    /// none of those, while a name whose bit is set may be one.
+    #[inline(always)]
+    pub(super) fn cxx_attribute_change_name_mask(self) -> u64 {
+        ladybird_dom_node_class_attribute_change_name_masks[self.index()]
+    }
+
     /// What C++ works out of the class for Rust, which defines its objects.
     #[inline(always)]
     pub fn facts(self) -> NodeClassFacts {
@@ -158,6 +167,20 @@ static ladybird_dom_node_class_steps: [u16; NODE_CLASS_ID_COUNT] = {
         | NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
     steps
 };
+
+#[cfg(not(test))]
+#[allow(non_upper_case_globals, reason = "the table is named as in C++")]
+unsafe extern "C" {
+    /// The subtree name filter bits of the local names that the attribute change steps of each C++ class of nodes act
+    /// on, by class id, which DOM/NodeClassSteps.cpp defines.
+    safe static ladybird_dom_node_class_attribute_change_name_masks: [u64; NODE_CLASS_ID_COUNT];
+}
+
+/// The unit tests take the attribute change steps of every class to act on every name.
+#[cfg(test)]
+#[allow(non_upper_case_globals, reason = "the table is named as in C++")]
+static ladybird_dom_node_class_attribute_change_name_masks: [u64; NODE_CLASS_ID_COUNT] =
+    [u64::MAX; NODE_CLASS_ID_COUNT];
 
 /// The NODE_CLASS_HAS_* bits of each class of nodes, by class id, for the steps it has in C++ or in Rust: those of the
 /// steps Rust runs for it, to which add_cxx_class_steps() adds those of its C++ class as C++ registers its hooks,

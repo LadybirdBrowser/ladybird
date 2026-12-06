@@ -580,7 +580,7 @@ fn handle_attribute_changes_of(
         }
     }
     let class_has_steps = element.class_id().steps() & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS != 0;
-    let has_own_steps = class_has_steps && has_own_cxx_attribute_change_steps(element);
+    let has_own_steps = class_has_steps && has_own_cxx_attribute_change_steps(element, parts);
     if !style_engine_hears
         && !has_own_steps
         && ascii_local_name_without_namespace.is_some_and(|ascii| run_core_attribute_change_steps(element, ascii))
@@ -948,10 +948,17 @@ fn bump_dom_tree_version_for_attribute_change(main_thread: &mut MainThread<'_>, 
 }
 
 /// Whether `element`, whose class has attribute change steps, has some in C++ beyond those of every element and every
-/// HTML element: those of its C++ class, which overrides attribute_changed().
+/// HTML element for a change to its attribute named `name`: those of its C++ class, which overrides
+/// attribute_changed(), for every attribute in a namespace and for those whose local names the class may act on.
 #[inline(always)]
-fn has_own_cxx_attribute_change_steps(element: NodeRef) -> bool {
-    element.class_id().cxx_steps() & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS != 0
+fn has_own_cxx_attribute_change_steps(element: NodeRef, name: &QualifiedNameImpl) -> bool {
+    let class_id = element.class_id();
+    // OPTIMIZATION: A class that lists the local names its steps act on has the subtree name filter bits of those
+    //               names, so a change to an attribute whose bit it lacks skips the steps of the class, which do
+    //               nothing for it. Those of every element and every HTML element still run for it where they act on
+    //               it.
+    class_id.cxx_steps() & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS != 0
+        && (name.namespace().is_some() || class_id.cxx_attribute_change_name_mask() & name.local_name_filter_bit() != 0)
 }
 
 /// Whether the attribute change steps for a change to the attribute of an element whose local name is `local_name`, in
