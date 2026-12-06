@@ -1,0 +1,7 @@
+IDBOpenDBRequest.result: false, same value: true
+IDBObjectStore.get(): false, false
+IDBObjectStore.getAll(): false, false
+IDBObjectStore.getAllKeys(): false
+IDBIndex.get(): false, false
+IDBCursorWithValue.value: false, false, false
+IDBCursorWithValue.value of an index: false
