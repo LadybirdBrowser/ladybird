@@ -5,7 +5,6 @@
  */
 
 #include <AK/TypeCasts.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/WebIDL/DOMException.h>
