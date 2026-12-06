@@ -70,6 +70,21 @@ pub(crate) fn window_from_global_object(global_object: Gc<Object>) -> Option<Cpp
     unsafe { cell_if_not_null(web_bindings_window_from_global_object(global_object.as_ptr().cast())) }.map(CppWindow)
 }
 
+/// The associated Document of the Window that is the global object of the realm, as the start of its cell.
+pub(crate) fn realm_window_associated_document(realm: Gc<Realm>) -> *mut c_void {
+    // SAFETY: The global object is live, and LibWeb returns null or the live Window that it is.
+    let window = unsafe { web_bindings_window_from_global_object(realm.global_object().as_ptr().cast()) };
+    assert!(!window.is_null(), "the global object of the realm is a Window");
+    // SAFETY: The Window is live, and LibWeb returns its live associated Document.
+    unsafe { web_bindings_window_associated_document(window) }
+}
+
+/// Whether the global object is a Window.
+pub(crate) fn global_object_is_window(global_object: Gc<Object>) -> bool {
+    // SAFETY: The global object is live.
+    !unsafe { web_bindings_window_from_global_object(global_object.as_ptr().cast()) }.is_null()
+}
+
 /// The WorkerGlobalScope that the global object is, if it is one.
 pub(crate) fn worker_global_scope_from_global_object(global_object: Gc<Object>) -> Option<CppWorkerGlobalScope> {
     // SAFETY: The global object is live, and LibWeb returns null or the live WorkerGlobalScope that it is.

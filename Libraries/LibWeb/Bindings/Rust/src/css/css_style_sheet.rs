@@ -22,9 +22,9 @@ use super::media_list::MediaList;
 use super::style_sheet::StyleSheet;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_from_abi};
 use crate::bindings::promise::{WebIdlPromise, promise_from_abi};
-use crate::bindings::services::web_css_realm_document;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 unsafe extern "C" {
@@ -103,8 +103,7 @@ impl CSSStyleSheet {
 
     // https://drafts.csswg.org/cssom/#dom-cssstylesheet-cssstylesheet
     pub(crate) fn construct(cx: &mut CallContext, options: CSSStyleSheetInit) -> WebIdlResult<Ref<Self>> {
-        // SAFETY: The realm is live.
-        let document = unsafe { web_css_realm_document(cx.realm().as_ptr().cast()) };
+        let document = realm_window_associated_document(cx.realm());
         let has_base_url = options.base_url.is_some();
         let base_url = options
             .base_url

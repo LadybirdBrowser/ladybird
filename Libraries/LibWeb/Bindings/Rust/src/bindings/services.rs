@@ -47,11 +47,11 @@ unsafe extern "C" {
     /// element reactions in it.
     pub(crate) fn web_bindings_pop_element_queue_and_invoke_reactions(reactions_stack: *mut c_void);
 
-    /// Whether the global object of the realm is a Window.
-    pub(crate) fn web_bindings_realm_is_window(realm: *mut c_void) -> bool;
-    pub(crate) fn web_bindings_realm_is_secure_context(realm: *mut c_void) -> bool;
-    /// Whether the realm exposes the [Experimental] member with the name, which is ASCII.
-    pub(crate) fn web_bindings_realm_exposes_experimental_member(realm: *mut c_void, name: ak::Span<'_, u8>) -> bool;
+    /// Whether the settings object exposes the [Experimental] member with the name, which is ASCII.
+    pub(crate) fn web_bindings_settings_object_exposes_experimental_member(
+        settings_object: *mut c_void,
+        name: ak::Span<'_, u8>,
+    ) -> bool;
 
     /// Runs the steps with the context while an execution context of the realm is on the stack, as an
     /// HTML::TemporaryExecutionContext puts it there, with callbacks enabled if `callbacks_enabled`.
@@ -72,9 +72,6 @@ unsafe extern "C" {
     /// The wrapper of the Bindings::GCAllocatedWrappable in the wrapper world of the realm, as Web::Bindings::wrap()
     /// finds or creates it.
     pub(crate) fn web_bindings_wrap_wrappable(realm: *mut c_void, wrappable: *mut c_void) -> *mut c_void;
-
-    /// The associated Document of the Window that is the global object of the realm, as the start of its cell.
-    pub(crate) fn web_css_realm_document(realm: *mut c_void) -> *mut c_void;
 
     /// The wrapper in the wrapper world of the realm of the new Bindings::GCAllocatedWrappable of a constructor whose
     /// steps are Rust, with the prototype as its [[Prototype]], as the C++ bindings of a constructor create it. The

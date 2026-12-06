@@ -89,10 +89,8 @@ JS::Realm* web_bindings_callback_associated_realm(void* callback);
 bool web_bindings_is_settings_object_of_inactive_window(HTML::EnvironmentSettingsObject*);
 HTML::CustomElementReactionsStack* web_bindings_push_element_queue();
 void web_bindings_pop_element_queue_and_invoke_reactions(HTML::CustomElementReactionsStack*);
-bool web_bindings_realm_is_window(void* realm);
 u8 web_navigator_compatibility_mode();
-bool web_bindings_realm_is_secure_context(void* realm);
-bool web_bindings_realm_exposes_experimental_member(void* realm, ReadonlyBytes name);
+bool web_bindings_settings_object_exposes_experimental_member(HTML::EnvironmentSettingsObject*, ReadonlyBytes name);
 HTML::Window* web_bindings_window_from_global_object(JSObject* global_object);
 void web_bindings_for_each_active_window(void* ctx, void (*on_window)(void*, HTML::Window*));
 DOM::Document* web_bindings_window_associated_document(HTML::Window*);
@@ -189,8 +187,6 @@ size_t web_bindings_encoding_parse_and_serialize_url_relative_to_node_document(v
 JSCompletion web_bindings_throw_hook_exception(void* realm, DOM::RustFFI::HookException* exception);
 bool web_bindings_extract_an_origin(JSObject* object, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 
-void* web_css_realm_document(void* realm);
-
 void* web_bindings_wrapper_world(void* realm, bool* is_main_world)
 {
     auto& wrapper_world = host_defined_wrapper_world(*static_cast<JS::Realm*>(realm));
@@ -262,20 +258,9 @@ size_t web_bindings_encoding_parse_and_serialize_url_relative_to_node_document(v
     return static_cast<size_t>(move(*url_string).into_raw());
 }
 
-void* web_css_realm_document(void* realm)
+bool web_bindings_settings_object_exposes_experimental_member(HTML::EnvironmentSettingsObject* settings_object, ReadonlyBytes name)
 {
-    return static_cast<GC::Cell*>(const_cast<DOM::Document*>(HTML::relevant_window(static_cast<JS::Realm*>(realm)->global_object()).document().ptr()));
-}
-
-bool web_bindings_realm_is_secure_context(void* realm)
-{
-    return HTML::is_secure_context(principal_host_defined_environment_settings_object(*static_cast<JS::Realm*>(realm)));
-}
-
-bool web_bindings_realm_exposes_experimental_member(void* realm, ReadonlyBytes name)
-{
-    auto& settings = principal_host_defined_environment_settings_object(*static_cast<JS::Realm*>(realm));
-    return HTML::WindowOrWorkerGlobalScopeMixin::expose_experimental_interface(settings, StringView { name });
+    return HTML::WindowOrWorkerGlobalScopeMixin::expose_experimental_interface(*settings_object, StringView { name });
 }
 
 HTML::CustomElementReactionsStack* web_bindings_push_element_queue()
@@ -301,11 +286,6 @@ void web_bindings_pop_element_queue_and_invoke_reactions(HTML::CustomElementReac
 u8 web_navigator_compatibility_mode()
 {
     return to_underlying(ResourceLoader::navigator_compatibility_mode());
-}
-
-bool web_bindings_realm_is_window(void* realm)
-{
-    return HTML::window_from_global_object(static_cast<JS::Realm*>(realm)->global_object());
 }
 
 HTML::Window* web_bindings_window_from_global_object(JSObject* global_object)

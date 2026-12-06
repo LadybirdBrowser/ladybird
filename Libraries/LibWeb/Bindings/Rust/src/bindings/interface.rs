@@ -30,11 +30,13 @@ use libjs_rust::api::{
 
 use crate::bindings::CallContext;
 use crate::bindings::conversions::implements_cpp_interface;
+use crate::bindings::environment_settings_object::settings_object_of_realm;
+use crate::bindings::global_object::global_object_is_window;
 use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::services::{
     web_bindings_define_unforgeable_attributes, web_bindings_ensure_web_constructor, web_bindings_ensure_web_prototype,
-    web_bindings_realm_exposes_experimental_member, web_bindings_realm_is_secure_context, web_bindings_realm_is_window,
-    web_bindings_rust_wrapper_for, web_bindings_set_rust_wrapper, web_bindings_with_temporary_execution_context,
+    web_bindings_rust_wrapper_for, web_bindings_set_rust_wrapper,
+    web_bindings_settings_object_exposes_experimental_member, web_bindings_with_temporary_execution_context,
     web_bindings_wrap_constructed_object,
 };
 use crate::html::{cross_origin, exception_reporting};
@@ -609,8 +611,7 @@ pub(crate) unsafe fn cell_if_abi<T: Interface>(cell: *mut c_void) -> Option<Ref<
 /// Whether the global object of the realm is a Window, which the members that only a Window has, [Exposed=Window] on
 /// an interface exposed elsewhere as well, are defined for.
 pub(crate) fn realm_is_window(realm: Gc<Realm>) -> bool {
-    // SAFETY: The realm is live.
-    unsafe { web_bindings_realm_is_window(realm.as_ptr().cast()) }
+    global_object_is_window(realm.global_object())
 }
 
 /// The navigator compatibility mode, numbered as Web::NavigatorCompatibilityMode is.
@@ -639,14 +640,19 @@ pub(crate) fn navigator_compatibility_mode_is(mode: NavigatorCompatibilityMode) 
 
 /// Whether the realm is a secure context, which the [SecureContext] members are defined for.
 pub(crate) fn realm_is_secure_context(realm: Gc<Realm>) -> bool {
-    // SAFETY: The realm is live.
-    unsafe { web_bindings_realm_is_secure_context(realm.as_ptr().cast()) }
+    settings_object_of_realm(Vm::of_this_thread(), realm).is_secure_context()
 }
 
 /// Whether the realm exposes the [Experimental] member with the name, "Interface.member".
 pub(crate) fn realm_exposes_experimental_member(realm: Gc<Realm>, name: &str) -> bool {
-    // SAFETY: The realm is live, and the name is lent for the call.
-    unsafe { web_bindings_realm_exposes_experimental_member(realm.as_ptr().cast(), ak::Span::new(name.as_bytes())) }
+    let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm);
+    // SAFETY: The settings object is live, and the name is lent for the call.
+    unsafe {
+        web_bindings_settings_object_exposes_experimental_member(
+            settings_object.as_ptr(),
+            ak::Span::new(name.as_bytes()),
+        )
+    }
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#report-the-exception
