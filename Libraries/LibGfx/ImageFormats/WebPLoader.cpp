@@ -37,6 +37,8 @@ struct WebPLoadingContext {
     Vector<int> frame_durations;
 
     Vector<ImageFrameDescriptor> frame_descriptors;
+    // The reduction the still image's frame was decoded at.
+    u8 decoded_reduction_denominator { 1 };
 
     // Incremental animation decoder state.
     WebPAnimDecoder* anim_decoder { nullptr };
@@ -182,19 +184,36 @@ static ErrorOr<ImageFrameDescriptor> decode_next_webp_animation_frame(WebPLoadin
     return ImageFrameDescriptor { bitmap, duration };
 }
 
-static ErrorOr<void> decode_webp_image(WebPLoadingContext& context)
+static ErrorOr<void> decode_webp_image(WebPLoadingContext& context, u8 reduction_denominator)
 {
     VERIFY(context.state >= WebPLoadingContext::State::HeaderDecoded);
     VERIFY(!context.has_animation);
 
     auto bitmap_format = context.has_alpha ? BitmapFormat::BGRA8888 : BitmapFormat::BGRx8888;
-    auto bitmap = TRY(Bitmap::create_shareable_with_gpu_access(bitmap_format, Gfx::AlphaType::Unpremultiplied, context.size));
+    auto size = reduced_size(context.size, reduction_denominator);
+    auto bitmap = TRY(Bitmap::create_shareable_with_gpu_access(bitmap_format, Gfx::AlphaType::Unpremultiplied, size));
 
-    auto image_data = WebPDecodeBGRAInto(context.data.data(), context.data.size(), bitmap->scanline_u8(0), bitmap->data_size(), bitmap->pitch());
-    if (image_data == nullptr)
+    WebPDecoderConfig config;
+    if (!WebPInitDecoderConfig(&config))
+        return Error::from_string_literal("Failed to set up webp decoder");
+    if (reduction_denominator != 1) {
+        config.options.use_scaling = 1;
+        config.options.scaled_width = size.width();
+        config.options.scaled_height = size.height();
+    }
+    config.output.colorspace = MODE_BGRA;
+    config.output.is_external_memory = 1;
+    config.output.u.RGBA.rgba = bitmap->scanline_u8(0);
+    config.output.u.RGBA.stride = static_cast<int>(bitmap->pitch());
+    config.output.u.RGBA.size = bitmap->data_size();
+    auto status = WebPDecode(context.data.data(), context.data.size(), &config);
+    WebPFreeDecBuffer(&config.output);
+    if (status != VP8_STATUS_OK)
         return Error::from_string_literal("Failed to decode webp image into bitmap");
 
+    context.frame_descriptors.clear();
     context.frame_descriptors.append(ImageFrameDescriptor { bitmap, 0 });
+    context.decoded_reduction_denominator = reduction_denominator;
 
     return {};
 }
@@ -240,7 +259,12 @@ size_t WebPImageDecoderPlugin::first_animated_frame_index()
     return 0;
 }
 
-ErrorOr<ImageFrameDescriptor> WebPImageDecoderPlugin::frame(size_t index, Optional<IntSize>)
+bool WebPImageDecoderPlugin::can_decode_at_reduced_sizes()
+{
+    return !m_context->has_animation;
+}
+
+ErrorOr<ImageFrameDescriptor> WebPImageDecoderPlugin::frame(size_t index, Optional<IntSize> ideal_size)
 {
     if (index >= frame_count())
         return Error::from_string_literal("WebPImageDecoderPlugin: Invalid frame index");
@@ -266,8 +290,9 @@ ErrorOr<ImageFrameDescriptor> WebPImageDecoderPlugin::frame(size_t index, Option
         return TRY(decode_next_webp_animation_frame(*m_context));
     }
 
-    if (m_context->state < WebPLoadingContext::State::BitmapDecoded) {
-        TRY(decode_webp_image(*m_context));
+    auto reduction_denominator = reduction_denominator_covering(m_context->size, ideal_size);
+    if (m_context->state < WebPLoadingContext::State::BitmapDecoded || m_context->decoded_reduction_denominator != reduction_denominator) {
+        TRY(decode_webp_image(*m_context, reduction_denominator));
         m_context->state = WebPLoadingContext::State::BitmapDecoded;
     }
 
