@@ -41,6 +41,9 @@ WEB_API GC::Ref<Promise> create_rejected_promise_for(HTML::EnvironmentSettingsOb
 WEB_API JS::Realm& promise_realm(Promise const&);
 WEB_API void resolve_promise(Promise const&);
 WEB_API void resolve_promise(Promise const&, JS::Value);
+// NB: Resolves the promise with a boolean, or with null.
+WEB_API void resolve_promise_with_boolean(Promise const&, bool);
+WEB_API void resolve_promise_with_null(Promise const&);
 // NB: Resolves or rejects the promise with a string.
 WEB_API void resolve_promise(Promise const&, Utf16String);
 WEB_API void reject_promise(Promise const&, Utf16String);
@@ -50,6 +53,9 @@ WEB_API void resolve_promise(Promise const&, Promise const&);
 WEB_API void resolve_promise(Promise const&, GC::Ref<Bindings::Wrappable>);
 WEB_API void resolve_promise(JS::Realm& wrapper_realm, Promise const&, GC::Ref<Bindings::Wrappable>);
 WEB_API void resolve_promise(JS::Realm& wrapper_realm, Promise const&, Bindings::InterfaceName, Bindings::RustInterfaceCell&);
+// NB: Resolves the promise with a new array, created in the given realm, of the wrappers in that realm of objects of an
+//     interface implemented in Rust, whose cells start at the given pointers.
+WEB_API void resolve_promise(JS::Realm& wrapper_realm, Promise const&, Bindings::InterfaceName, ReadonlySpan<void*> cells);
 WEB_API void reject_promise(JS::Realm&, Promise const&, GC::Ref<DOMException>);
 WEB_API void reject_promise(Promise const&, JS::Value);
 WEB_API void reject_promise(Promise const&, GC::Ref<DOMException>);
@@ -57,6 +63,9 @@ WEB_API void reject_promise(Promise const&, GC::Ref<DOMException>);
 //     the given realm.
 WEB_API void reject_promise(Promise const&, SimpleException);
 WEB_API void reject_promise(JS::Realm& error_realm, Promise const&, SimpleException);
+// NB: Rejects the promise with a new InternalError of the current realm, which says that the operation is not
+//     implemented.
+WEB_API void reject_promise_with_not_implemented_error(Promise const&, Utf16String operation);
 WEB_API GC::Ref<Promise> react_to_promise(Promise const&, GC::Ptr<ReactionSteps> on_fulfilled_callback, GC::Ptr<ReactionSteps> on_rejected_callback);
 WEB_API GC::Ref<Promise> upon_fulfillment(Promise const&, GC::Ref<ReactionSteps>);
 // NB: The steps take neither the value nor return one, so the promise this returns is fulfilled with undefined. Null
@@ -81,6 +90,14 @@ requires(IsBaseOf<Bindings::RustInterfaceCell, T> && requires { T::s_interface_n
 void resolve_promise(JS::Realm& wrapper_realm, Promise const& promise, GC::Ref<T> object)
 {
     resolve_promise(wrapper_realm, promise, T::s_interface_name, *object);
+}
+
+template<typename T>
+requires(IsBaseOf<Bindings::RustInterfaceCell, T> && requires { T::s_interface_name; })
+void resolve_promise(JS::Realm& wrapper_realm, Promise const& promise, ReadonlySpan<GC::Ref<T>> objects)
+{
+    static_assert(sizeof(GC::Ref<T>) == sizeof(void*));
+    resolve_promise(wrapper_realm, promise, T::s_interface_name, ReadonlySpan<void*> { reinterpret_cast<void* const*>(objects.data()), objects.size() });
 }
 
 template<typename E>

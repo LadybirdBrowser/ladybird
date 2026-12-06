@@ -13,7 +13,6 @@
 #include <LibGC/Heap.h>
 #include <LibGC/Root.h>
 #include <LibGC/RootVector.h>
-#include <LibJS/Runtime/Array.h>
 #include <LibJS/Runtime/NativeFunction.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/Wrappable.h>
@@ -71,16 +70,7 @@ static void resolve_media_stream_promise(WebIDL::Promise& promise, GC::Ref<Media
 static void resolve_media_device_info_list_promise(WebIDL::Promise& promise, GC::RootVector<GC::Ref<MediaDeviceInfo>> const& result_list)
 {
     auto& realm = HTML::relevant_realm(*promise.promise());
-    GC::Ref<JS::Array> array = MUST(JS::Array::create(realm, result_list.size()));
-    for (size_t index = 0; index < result_list.size(); ++index) {
-        JS::PropertyKey property_index { index };
-        auto* wrapper = Bindings::web_rust_bindings_wrap(&realm, to_underlying(MediaDeviceInfo::s_interface_name), result_list[index].ptr());
-        if (array->create_data_property(property_index, wrapper).is_error()) {
-            WebIDL::reject_promise(promise, WebIDL::OperationError::create("Failed to build enumerateDevices result"_utf16));
-            return;
-        }
-    }
-    WebIDL::resolve_promise(promise, array);
+    WebIDL::resolve_promise<MediaDeviceInfo>(realm, promise, result_list.span());
 }
 
 GC::Ref<MediaDevices> MediaDevices::create(HTML::Window& window)
