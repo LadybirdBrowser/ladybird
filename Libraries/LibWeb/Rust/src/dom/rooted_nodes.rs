@@ -148,6 +148,18 @@ impl<'a> RootedNodes<'a> {
         self.core.set_vector(vector);
     }
 
+    /// Makes room for `additional` more nodes, so that pushing that many does not grow the buffer again.
+    #[inline]
+    pub fn reserve(&mut self, additional: usize) {
+        if self.core.capacity.get() - self.len() >= additional {
+            return;
+        }
+        // SAFETY: The core keeps the buffer the vector grows into, and the old one is not read again.
+        let mut vector = unsafe { self.core.vector() };
+        vector.reserve(additional);
+        self.core.set_vector(vector);
+    }
+
     /// Swaps the nodes at `a` and `b`, which must be less than the length.
     #[inline(always)]
     pub fn swap(&mut self, a: usize, b: usize) {
