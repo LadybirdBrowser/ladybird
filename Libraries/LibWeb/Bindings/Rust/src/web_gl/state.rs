@@ -731,6 +731,17 @@ impl ContextState {
         units.get(self.active_texture_unit.get())
     }
 
+    /// The texture bindings of a target that bindTexture() takes.
+    pub(crate) fn texture_units(&self, target: u32) -> Option<&IndexedBindings<WebGLTexture>> {
+        match target {
+            GL_TEXTURE_2D => Some(&self.texture_2d_units),
+            GL_TEXTURE_CUBE_MAP => Some(&self.texture_cube_map_units),
+            GL_TEXTURE_2D_ARRAY if self.is_webgl2() => Some(&self.texture_2d_array_units),
+            GL_TEXTURE_3D if self.is_webgl2() => Some(&self.texture_3d_units),
+            _ => None,
+        }
+    }
+
     /// https://registry.khronos.org/webgl/specs/latest/1.0/#5.14.8
     /// "If no WebGLTexture is bound (e.g., passing null or 0 to bindTexture) then attempts to modify or query the
     /// texture object shall generate an INVALID_OPERATION error."
@@ -738,19 +749,18 @@ impl ContextState {
     /// Generates that error, and returns false, when `target` is one that a function of `targets` takes, and no texture
     /// is bound to it. Any other target is left for GL to reject.
     pub(crate) fn has_texture_bound_to(&self, target: u32, targets: TextureTargets) -> bool {
-        let units = match (targets, target) {
-            (TextureTargets::Texture | TextureTargets::Texture2D | TextureTargets::Image2D, GL_TEXTURE_2D) => {
-                &self.texture_2d_units
+        let bind_target = match (targets, target) {
+            (TextureTargets::Texture, _)
+            | (TextureTargets::Texture2D, GL_TEXTURE_2D | GL_TEXTURE_CUBE_MAP)
+            | (TextureTargets::Image2D, GL_TEXTURE_2D)
+            | (TextureTargets::Texture3D, GL_TEXTURE_2D_ARRAY | GL_TEXTURE_3D) => target,
+            (TextureTargets::Image2D, GL_TEXTURE_CUBE_MAP_POSITIVE_X..=GL_TEXTURE_CUBE_MAP_NEGATIVE_Z) => {
+                GL_TEXTURE_CUBE_MAP
             }
-            (TextureTargets::Texture | TextureTargets::Texture2D, GL_TEXTURE_CUBE_MAP)
-            | (TextureTargets::Image2D, GL_TEXTURE_CUBE_MAP_POSITIVE_X..=GL_TEXTURE_CUBE_MAP_NEGATIVE_Z) => {
-                &self.texture_cube_map_units
-            }
-            (TextureTargets::Texture, GL_TEXTURE_2D_ARRAY) if self.is_webgl2() => &self.texture_2d_array_units,
-            (TextureTargets::Texture, GL_TEXTURE_3D) if self.is_webgl2() => &self.texture_3d_units,
-            (TextureTargets::Texture3D, GL_TEXTURE_2D_ARRAY) => &self.texture_2d_array_units,
-            (TextureTargets::Texture3D, GL_TEXTURE_3D) => &self.texture_3d_units,
             _ => return true,
+        };
+        let Some(units) = self.texture_units(bind_target) else {
+            return true;
         };
         if self.bound_texture(units).is_some() {
             return true;
