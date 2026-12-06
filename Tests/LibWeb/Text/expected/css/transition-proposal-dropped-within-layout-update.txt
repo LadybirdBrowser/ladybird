@@ -1,0 +1,2 @@
+container width: 200
+opacity 1, --fade 1, transitions 0

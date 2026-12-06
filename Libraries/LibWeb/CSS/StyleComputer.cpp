@@ -1038,6 +1038,8 @@ RefPtr<ComputedStyleWorkingSet> StyleComputer::start_needed_transitions(Layout::
         effects.append(*animation.effect());
     if (!effects.is_empty())
         collect_animations_into(read, abstract_element, effects, *new_style);
+    else
+        stop_publishing_animated_custom_properties(abstract_element);
 
     if (outcome.started_transitions) {
         // NB: Construction does not invalidate animated style because the effects were just evaluated. Request the

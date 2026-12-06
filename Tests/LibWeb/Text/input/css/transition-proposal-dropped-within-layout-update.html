@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+@property --fade { syntax: "<number>"; inherits: false; initial-value: 1; }
+#row { display: flex; width: 500px; }
+#container { flex: 1; container-type: inline-size; }
+.wide { width: 300px; flex: none; }
+#target { opacity: 1; --fade: 1; transition: opacity 100s steps(2, start), --fade 100s steps(2, start); }
+#target.faded { opacity: 0; --fade: 0; }
+@container (max-width: 250px) { #target.faded { opacity: 1; --fade: 1; } }
+</style>
+<div id="row"><div id="container"><div id="target"></div></div></div>
+<script>
+asyncTest(async done => {
+    container.offsetWidth;
+    await animationFrame();
+    target.classList.add("faded");
+    const wide = document.createElement("div");
+    wide.className = "wide";
+    row.prepend(wide);
+    println(`container width: ${container.offsetWidth}`);
+    const style = getComputedStyle(target);
+    const transitions = target.getAnimations().filter(animation => animation instanceof CSSTransition).length;
+    println(`opacity ${style.opacity}, --fade ${style.getPropertyValue("--fade")}, transitions ${transitions}`);
+    done();
+});
+</script>

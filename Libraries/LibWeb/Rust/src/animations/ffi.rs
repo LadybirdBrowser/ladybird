@@ -1774,7 +1774,7 @@ pub struct FfiTransitionStepOutcome {
 }
 
 /// Records the decision `action` for the provisional state at `index` of `document`, which supersedes any an earlier
-/// pass of the epoch made, discarding the transition that one started, if any.
+/// pass of the epoch made, discarding the transition that one started, if any. Returns whether it discarded one.
 ///
 /// # Safety
 /// `document` must be live, and no reference to it may be held across the call.
@@ -1783,7 +1783,7 @@ unsafe fn decide_provisional_transition(
     index: usize,
     action: FfiTransitionActionKind,
     perform: HostEffectPerformer,
-) {
+) -> bool {
     let discarded = {
         // SAFETY: Guaranteed by the caller.
         let state = unsafe { &mut *document }.provisional_transitions.state_mut(index);
@@ -1795,9 +1795,11 @@ unsafe fn decide_provisional_transition(
         state.action = action;
         state.proposed.take()
     };
-    if let Some(discarded) = discarded {
-        discard_provisional_transition(&discarded, perform);
-    }
+    let Some(discarded) = discarded else {
+        return false;
+    };
+    discard_provisional_transition(&discarded, perform);
+    true
 }
 
 /// https://drafts.csswg.org/css-transitions/#starting
@@ -1860,6 +1862,7 @@ pub unsafe extern "C" fn animations_document_animations_run_transition_step(
     let mut timeline = None;
     let mut started: SmallVec<[AnimationHandle; 2]> = SmallVec::new();
     let mut replaced: SmallVec<[AnimationEffectId; 2]> = SmallVec::new();
+    let mut discarded_proposals = false;
     let input = crate::css::transition::FfiTransitionInput {
         target_node: step.target_node,
         target_pseudo_kind: step.target_pseudo_kind,
@@ -1880,7 +1883,7 @@ pub unsafe extern "C" fn animations_document_animations_run_transition_step(
             };
             decided.push(index);
             // SAFETY: Guaranteed by the caller.
-            unsafe { decide_provisional_transition(document, index, action.kind, perform) };
+            discarded_proposals |= unsafe { decide_provisional_transition(document, index, action.kind, perform) };
             if action.kind != FfiTransitionActionKind::None && action.kind != FfiTransitionActionKind::Start {
                 // SAFETY: Guaranteed by the caller.
                 let state = unsafe { &*document }.provisional_transitions.state(index);
@@ -1933,9 +1936,8 @@ pub unsafe extern "C" fn animations_document_animations_run_transition_step(
         for index in indices {
             if !decided.contains(&index) {
                 // SAFETY: Guaranteed by the caller.
-                unsafe {
-                    decide_provisional_transition(document, index, FfiTransitionActionKind::None, perform);
-                };
+                discarded_proposals |=
+                    unsafe { decide_provisional_transition(document, index, FfiTransitionActionKind::None, perform) };
             }
         }
     };
@@ -1954,8 +1956,8 @@ pub unsafe extern "C" fn animations_document_animations_run_transition_step(
 
     // NB: A transition action is provisional until the stabilization epoch commits, but the style published by this
     //     pass must already reflect that decision. The effect stack is rebuilt without the transitions being removed,
-    //     and with any proposed replacements on top.
-    if replaced.is_empty() && started.is_empty() {
+    //     and with any proposed replacements on top, but without the discarded proposals of earlier passes.
+    if replaced.is_empty() && started.is_empty() && !discarded_proposals {
         return outcome;
     }
     outcome.changes_effects = true;
