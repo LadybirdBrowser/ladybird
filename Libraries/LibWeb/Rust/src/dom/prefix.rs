@@ -697,7 +697,7 @@ const _: () = assert!(size_of::<TextPrefix>() == 120 && offset_of!(TextPrefix, c
 const _: () = assert!(size_of::<AttrPrefix>() == 120 && offset_of!(AttrPrefix, core) == 96);
 const _: () = assert!(size_of::<DocumentFragmentPrefix>() == 120 && offset_of!(DocumentFragmentPrefix, core) == 112);
 const _: () = assert!(size_of::<ShadowRootPrefix>() == 168 && offset_of!(ShadowRootPrefix, core) == 120);
-const _: () = assert!(size_of::<DocumentPrefix>() == 224 && offset_of!(DocumentPrefix, core) == 112);
+const _: () = assert!(size_of::<DocumentPrefix>() == 240 && offset_of!(DocumentPrefix, core) == 112);
 const _: () = assert!(
     size_of::<ElementPrefix>() == 232
         && offset_of!(ElementPrefix, animations) == 112

@@ -387,13 +387,13 @@ impl NodeRef {
         })
     }
 
-    /// The core of a ParentNode, an element, a document or a DocumentFragment, read for as long as the reference is
-    /// borrowed, during which nothing may call into C++, or none for any other node.
+    /// The version counters of the tree a document or a DocumentFragment heads, read for as long as the reference is
+    /// borrowed, during which nothing may call into C++, or none for any other node, see tree_version.rs.
     #[inline(always)]
-    pub(super) fn parent_node_core(&self) -> Option<&ParentNodeCore> {
+    pub(super) fn tree_versions(&self) -> Option<&ParentNodeCore> {
         if !matches!(
             self.node_type(),
-            NodeType::ELEMENT_NODE | NodeType::DOCUMENT_NODE | NodeType::DOCUMENT_FRAGMENT_NODE
+            NodeType::DOCUMENT_NODE | NodeType::DOCUMENT_FRAGMENT_NODE
         ) {
             return None;
         }
