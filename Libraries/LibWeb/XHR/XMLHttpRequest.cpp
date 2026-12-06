@@ -268,8 +268,7 @@ void web_xhr_incrementally_read_body(void* realm, Fetch::Infrastructure::Respons
     });
 
     // 13. Incrementally read this’s response’s body, given processBodyChunk, processEndOfBody, processBodyError, and this’s relevant global object.
-    GC::Ref<JS::Object> global_object = js_realm.global_object();
-    response->body()->incrementally_read(js_realm, process_body_chunk, process_end_of_body, process_body_error, global_object);
+    response->body()->incrementally_read(js_realm, process_body_chunk, process_end_of_body, process_body_error, GC::Ref { HTML::principal_realm_settings_object(js_realm) });
 }
 
 // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send

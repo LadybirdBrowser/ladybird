@@ -176,8 +176,8 @@ GC::Ref<Streams::ReadableStreamDefaultReader> Body::incrementally_read(JS::Realm
 
 GC::Ref<Streams::ReadableStreamDefaultReader> Body::incrementally_read(ProcessBodyChunkCallback process_body_chunk, ProcessEndOfBodyCallback process_end_of_body, ProcessBodyErrorCallback process_body_error, TaskDestination task_destination)
 {
-    VERIFY(task_destination.has<GC::Ref<JS::Object>>());
-    return incrementally_read(HTML::relevant_realm(*task_destination.get<GC::Ref<JS::Object>>()), move(process_body_chunk), move(process_end_of_body), move(process_body_error), move(task_destination));
+    VERIFY(task_destination.has<GC::Ref<HTML::EnvironmentSettingsObject>>());
+    return incrementally_read(task_destination.get<GC::Ref<HTML::EnvironmentSettingsObject>>()->realm(), move(process_body_chunk), move(process_end_of_body), move(process_body_error), move(task_destination));
 }
 
 // https://fetch.spec.whatwg.org/#incrementally-read-loop

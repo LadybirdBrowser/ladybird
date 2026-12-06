@@ -342,7 +342,6 @@ WebIDL::ExceptionOr<void> HTMLVideoElement::determine_element_poster_frame(Optio
             return;
         auto& self = *weak_self;
         auto& realm = HTML::relevant_realm(self);
-        auto& global = self.document().relevant_settings_object().realm().global_object();
 
         if (response->is_network_error()) {
             finalize(self, nullptr);
@@ -398,7 +397,7 @@ WebIDL::ExceptionOr<void> HTMLVideoElement::determine_element_poster_frame(Optio
             finalize(*weak_self, nullptr);
         });
 
-        response->body()->fully_read(realm, on_image_data_read, on_body_read_error, GC::Ref { global });
+        response->body()->fully_read(realm, on_image_data_read, on_body_read_error, GC::Ref { self.document().relevant_settings_object() });
     });
 
     m_fetch_controller = Fetch::Fetching::fetch(realm, request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));

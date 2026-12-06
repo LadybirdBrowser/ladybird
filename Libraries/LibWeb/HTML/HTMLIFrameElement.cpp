@@ -277,7 +277,8 @@ void run_iframe_load_event_steps(HTMLIFrameElement& element)
         VERIFY(element.pending_resource_timing_url().has_value());
 
         // 2. Let global be element's node document's relevant global object.
-        auto& global = relevant_global_object(element.document());
+        // NB: Mark resource timing takes the relevant settings object of global.
+        auto& global_settings_object = relevant_settings_object(element.document());
 
         // 3. Let fallbackTimingInfo be a new fetch timing info whose start time is element's pending resource-timing
         //    start time and whose response end time is the current high resolution time given global.
@@ -293,7 +294,7 @@ void run_iframe_load_event_steps(HTMLIFrameElement& element)
             fallback_timing_info,
             utf16_string_from_url_ascii(element.pending_resource_timing_url()->to_string()),
             "iframe"_utf16_fly_string,
-            global,
+            global_settings_object,
             Optional<Fetch::Infrastructure::Response::CacheState> {},
             Fetch::Infrastructure::Response::BodyInfo {},
             0);

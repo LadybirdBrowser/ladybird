@@ -32,7 +32,7 @@ use super::xml_http_request_event_target::XMLHttpRequestEventTarget;
 use super::xml_http_request_upload::XMLHttpRequestUpload;
 use crate::bindings::conversions::{BufferSource, ByteString, CppInterface, UsvString};
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::environment_settings_object::relevant_settings_object;
+use crate::bindings::environment_settings_object::{current_settings_object, relevant_settings_object};
 use crate::bindings::event_target::{CppEvent, CppEventTarget, EventListenerListChanged, GetTheParent};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{
@@ -1573,8 +1573,7 @@ impl XMLHttpRequest {
             // AD-HOC: A request that timed out before its fetch set up the report timing steps has no timing to report.
             //         Spec issue: https://github.com/whatwg/xhr/issues/412
             if !this.timed_out.get() || fetch_controller.has_report_timing_steps() {
-                let current_realm = vm.current_realm().expect("send() runs in a realm");
-                fetch_controller.report_timing(current_realm.global_object());
+                fetch_controller.report_timing(&current_settings_object(vm));
             }
 
             // 8. Run handle response end-of-body for this.

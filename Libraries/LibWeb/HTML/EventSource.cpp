@@ -87,7 +87,7 @@ void web_html_event_source_incrementally_read_body(void* realm, Fetch::Infrastru
     auto process_end_of_body = GC::create_function(GC::Heap::the(), [] { });
     auto process_body_error = GC::create_function(GC::Heap::the(), [](Streams::StreamError) { });
 
-    response->body()->incrementally_read(js_realm, process_body_chunk, process_end_of_body, process_body_error, { js_realm.global_object() });
+    response->body()->incrementally_read(js_realm, process_body_chunk, process_end_of_body, process_body_error, GC::Ref { HTML::principal_realm_settings_object(js_realm) });
 }
 
 }

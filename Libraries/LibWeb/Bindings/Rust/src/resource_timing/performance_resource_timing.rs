@@ -13,7 +13,8 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Vm};
 
 use crate::bindings::conversions::ByteString;
-use crate::bindings::environment_settings_object::relevant_settings_object;
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::{CallContext, WebIdlResult};
@@ -494,12 +495,13 @@ fn mark_resource_timing(
 ///
 /// # Safety
 ///
-/// `realm` must be the live realm of the global object, `timing_info` a fetch timing info that LibWeb
-/// hands over a reference to, `requested_url` and the content type of `body_info` raw AK::Utf16Strings that LibWeb hands
-/// over, and `initiator_type` and `delivery_type` raw AK::Utf16FlyStrings that LibWeb lends for the call.
+/// `global_settings_object` must be the relevant settings object of the global object, `timing_info` a fetch timing
+/// info that LibWeb hands over a reference to, `requested_url` and the content type of `body_info` raw AK::Utf16Strings
+/// that LibWeb hands over, and `initiator_type` and `delivery_type` raw AK::Utf16FlyStrings that LibWeb lends for the
+/// call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_resource_timing_mark_resource_timing(
-    realm: Gc<Realm>,
+    global_settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     timing_info: *mut c_void,
     requested_url: Utf16String,
     initiator_type: LentUtf16FlyString<'_>,
@@ -508,8 +510,8 @@ pub unsafe extern "C" fn web_rust_resource_timing_mark_resource_timing(
     response_status: u16,
     delivery_type: LentUtf16FlyString<'_>,
 ) {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+    let vm = global_settings_object.vm();
+    let realm = CppEnvironmentSettingsObject::from_lent(global_settings_object).realm();
     // SAFETY: The caller hands over a reference to the timing info and the strings, and lends the fly strings.
     unsafe {
         mark_resource_timing(
