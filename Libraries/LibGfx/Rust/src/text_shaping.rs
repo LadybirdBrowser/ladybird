@@ -13,6 +13,7 @@
 use crate::font::{CaseLanguage, CaseMapping, FfiShapeFeature, FfiShapingFont, FontHandle};
 use crate::harfbuzz::{self, HbBuffer, HbFeature, HbFont, HbGlyphInfo, HbGlyphPosition};
 use crate::text_layout::{JoiningContext, ShapedGlyph, TextType};
+use ak::unicode_utils::code_point_at;
 use std::ffi::{c_int, c_uint, c_void};
 
 /// HarfBuzz positions glyphs in 1/64ths of a pixel, as `Gfx::text_shaping_resolution` says.
@@ -392,46 +393,10 @@ fn is_cursive_script(code_point: u32) -> bool {
     }
 }
 
-fn is_utf16_high_surrogate(code_unit: u16) -> bool {
-    (0xD800..=0xDBFF).contains(&code_unit)
-}
-
-fn is_utf16_low_surrogate(code_unit: u16) -> bool {
-    (0xDC00..=0xDFFF).contains(&code_unit)
-}
-
-fn decode_utf16_surrogate_pair(high_surrogate: u16, low_surrogate: u16) -> u32 {
-    ((u32::from(high_surrogate) - 0xD800) << 10) + (u32::from(low_surrogate) - 0xDC00) + 0x10000
-}
-
-/// The code point at `index`, as `Utf16View::code_point_at()` gives it: a lone surrogate stands for itself.
-fn code_point_at(text: &[u16], index: usize) -> u32 {
-    let code_unit = text[index];
-    if !is_utf16_high_surrogate(code_unit) || index + 1 == text.len() {
-        return u32::from(code_unit);
-    }
-    let second = text[index + 1];
-    if !is_utf16_low_surrogate(second) {
-        return u32::from(code_unit);
-    }
-    decode_utf16_surrogate_pair(code_unit, second)
-}
-
 /// The code points of the text, as a `Utf16View` iterates them: a lone surrogate stands for itself.
 fn code_points(text: &[u16]) -> impl Iterator<Item = u32> + '_ {
-    let mut index = 0;
-    std::iter::from_fn(move || {
-        let &code_unit = text.get(index)?;
-        if is_utf16_high_surrogate(code_unit)
-            && let Some(&next_code_unit) = text.get(index + 1)
-            && is_utf16_low_surrogate(next_code_unit)
-        {
-            index += 2;
-            return Some(decode_utf16_surrogate_pair(code_unit, next_code_unit));
-        }
-        index += 1;
-        Some(u32::from(code_unit))
-    })
+    char::decode_utf16(text.iter().copied())
+        .map(|decoded| decoded.map_or_else(|error| u32::from(error.unpaired_surrogate()), u32::from))
 }
 
 // Whether letter-spacing goes after the last glyph of the cluster starting at cluster_start: Every cluster takes it but
