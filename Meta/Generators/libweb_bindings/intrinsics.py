@@ -472,6 +472,8 @@ void create_web_namespace<{interface.namespace_class}>(JS::Realm& realm)
     )
 
 
+# FIXME: The interface prototype objects and the interface objects of the interfaces implemented in Rust are still
+#        created by this generated C++, which only finds and remembers them through the Rust tables of the realm.
 def write_interface_creation(out: TextIO, interface: Interface) -> None:
     if interface.is_callback_interface:
         out.write(
