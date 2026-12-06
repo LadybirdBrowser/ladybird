@@ -10,7 +10,6 @@
 
 #include <LibGC/Ptr.h>
 #include <LibGC/RootVector.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/Bindings/MessagePort.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
