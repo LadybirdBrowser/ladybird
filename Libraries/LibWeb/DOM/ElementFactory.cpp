@@ -20,14 +20,39 @@
 
 namespace Web::DOM {
 
-template<typename ElementType>
-static GC::Ref<ElementType> create_element_on_heap(Document& document, QualifiedName qualified_name)
+// How a new element starts out where that is not as the constructors of its class make it: the ELEMENT_* flags of its
+// core, and its custom element state.
+struct NewElementState {
+    u8 core_flags { 0 };
+    CustomElementState custom_element_state { CustomElementState::Undefined };
+};
+
+// A new element of the class T with the node document `document`, the name `qualified_name` and the state `state`, and
+// otherwise as T's constructor makes it. libweb_rust allocates every element (see Rust/src/dom/element_objects.rs), and
+// makes it whole, or makes its prefix, over which C++ then constructs the payload of T.
+template<typename T>
+static GC::Ref<T> allocate_element(Document& document, QualifiedName const& qualified_name, NewElementState state)
 {
-    auto element = allocate_element<ElementType>(document, qualified_name);
+    // NB: The constructor of DOM::Element gives an element with a payload the state "undefined" again, so that state is
+    //     set once the payload is constructed.
+    auto made_state = element_class_has_payload<T> ? CustomElementState::Undefined : state.custom_element_state;
+    auto& element = *RustFFI::rust_dom_create_element(&document, NodeClassTraits<T>::id, qualified_name.identity(), state.core_flags, to_underlying(made_state));
+    if constexpr (element_class_has_payload<T>)
+        return GC::CellConstructionHook<T>::construct_payload(element);
+    else
+        return static_cast<T&>(element);
+}
+
+template<typename ElementType>
+static GC::Ref<ElementType> create_element_on_heap(Document& document, QualifiedName qualified_name, NewElementState state = {})
+{
+    auto element = allocate_element<ElementType>(document, qualified_name, state);
     // NB: A class whose objects libweb_rust makes whole keeps the initialize_element() of DOM::Element, which does
     //     nothing, see GC::CellConstructionHook::adds_nothing_to().
-    if constexpr (element_class_has_payload<ElementType>)
+    if constexpr (element_class_has_payload<ElementType>) {
         static_cast<Element&>(*element).initialize_element();
+        static_cast<Element&>(*element).set_custom_element_state(state.custom_element_state);
+    }
     return element;
 }
 
@@ -69,20 +94,20 @@ bool is_unknown_html_element(Utf16FlyString const& tag_name)
 }
 
 template<typename T>
-static GC::Ref<Element> create_element_of_class_on_heap(Document& document, QualifiedName qualified_name)
+static GC::Ref<Element> create_element_of_class_on_heap(Document& document, QualifiedName qualified_name, NewElementState state)
 {
     if constexpr (IsBaseOf<Element, T> && !__is_abstract(T))
-        return create_element_on_heap<T>(document, move(qualified_name));
+        return create_element_on_heap<T>(document, move(qualified_name), state);
     else
         VERIFY_NOT_REACHED();
 }
 
-static GC::Ref<Element> create_element_of_class(NodeClassId class_id, Document& document, QualifiedName qualified_name)
+static GC::Ref<Element> create_element_of_class(NodeClassId class_id, Document& document, QualifiedName qualified_name, NewElementState state = {})
 {
     switch (class_id) {
 #define __CREATE_ELEMENT_OF_CLASS(T) \
     case NodeClassTraits<T>::id:     \
-        return create_element_of_class_on_heap<T>(document, move(qualified_name));
+        return create_element_of_class_on_heap<T>(document, move(qualified_name), state);
         ENUMERATE_NODE_CLASSES(__CREATE_ELEMENT_OF_CLASS)
 #undef __CREATE_ELEMENT_OF_CLASS
     default:
@@ -138,11 +163,24 @@ HTMLElementInterface html_element_interface_for(Utf16FlyString const& local_name
     return { move(qualified_name), class_id };
 }
 
-GC::Ref<Element> create_uncustomized_html_element(Document& document, HTMLElementInterface const& interface, GC::Ptr<HTML::CustomElementRegistry> registry)
+NewElementRegistry new_element_registry(Document const& document, GC::Ptr<HTML::CustomElementRegistry> registry)
 {
-    auto element = create_element_of_class(interface.class_id, document, interface.qualified_name);
-    element->set_custom_element_registry(registry);
-    element->set_custom_element_state(CustomElementState::Uncustomized);
+    // NB: This is the test of Element::set_custom_element_registry().
+    return { registry, HTML::is_a_global_custom_element_registry(registry) && registry == document.custom_element_registry() };
+}
+
+GC::Ref<Element> create_uncustomized_html_element(Document& document, HTMLElementInterface const& interface, NewElementRegistry const& registry)
+{
+    // OPTIMIZATION: The element is made with the custom element state "uncustomized", and with the flag that stands for
+    //               the document's global registry where that is its registry, as setting them would give it. Any other
+    //               registry is set as it is for every element.
+    NewElementState state {
+        .core_flags = registry.is_global_registry_of_document ? RustFFI::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY : static_cast<u8>(0),
+        .custom_element_state = CustomElementState::Uncustomized,
+    };
+    auto element = create_element_of_class(interface.class_id, document, interface.qualified_name, state);
+    if (!registry.is_global_registry_of_document && registry.registry)
+        element->set_custom_element_registry(registry.registry);
     return element;
 }
 

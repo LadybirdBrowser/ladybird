@@ -733,18 +733,22 @@ pub(super) fn clone_element(
 }
 
 /// A new element of the class `class_id`, whose objects Rust defines, with the node document `document`, named `name`,
-/// as the constructors of the class make it, for DOM::allocate_element(), which constructs the payload of an element of
-/// a class with one.
+/// with the ELEMENT_* flags `flags` and the custom element state `custom_element_state`, and otherwise as the
+/// constructors of the class make it, for DOM::allocate_element(), which constructs the payload of an element of a
+/// class with one.
 ///
 /// # Safety
 ///
-/// `document` must be a live document, `name` live parts of a qualified name, and the call must be made on the main
+/// `document` must be a live document, `name` live parts of a qualified name, `custom_element_state` a value of
+/// DOM::CustomElementState, which is "undefined" for a class with a C++ payload, and the call must be made on the main
 /// thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_create_element(
     document: &NodeCell,
     class_id: NodeClassId,
     name: &QualifiedNameImpl,
+    flags: u8,
+    custom_element_state: u8,
 ) -> NonNull<NodeCell> {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
@@ -758,8 +762,8 @@ pub unsafe extern "C" fn rust_dom_create_element(
         document,
         usize::from(index),
         name,
-        0,
-        CUSTOM_ELEMENT_STATE_UNDEFINED,
+        flags,
+        custom_element_state,
     );
     NonNull::from(element.cell())
 }

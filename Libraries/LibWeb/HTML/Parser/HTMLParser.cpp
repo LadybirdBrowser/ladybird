@@ -1646,6 +1646,8 @@ public:
     {
         auto& document = context.document();
         auto registry = look_up_a_custom_element_registry(context);
+        // OPTIMIZATION: What the registry gives each element is found once.
+        auto new_element_registry = DOM::new_element_registry(document, registry);
         GC::RootVector<GC::Ref<DOM::Node>, 32> parents;
         // OPTIMIZATION: Each parent is an element made here, which takes any child and is not connected, and each node is
         //               new and has no parent or children yet, so the node is linked without checking those, and
@@ -1680,7 +1682,7 @@ public:
             auto const& interface = tag_interfaces[tag_slot];
             if (!interface.has_value())
                 return MUST(DOM::create_element(document, Utf16FlyString::from_raw(tag_names[tag_slot]), Namespace::HTML, {}, {}, false, registry));
-            return DOM::create_uncustomized_html_element(document, *interface, registry);
+            return DOM::create_uncustomized_html_element(document, *interface, new_element_registry);
         };
         // OPTIMIZATION: Markup repeats a few attribute names too, so the qualified name of each one is found once.
         struct KnownAttributeName {
