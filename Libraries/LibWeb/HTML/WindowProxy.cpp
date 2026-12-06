@@ -5,7 +5,6 @@
  */
 
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/GlobalObject.h>
 #include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>

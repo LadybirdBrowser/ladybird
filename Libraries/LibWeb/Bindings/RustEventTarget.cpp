@@ -6,7 +6,6 @@
 
 #include <LibGC/Heap.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Bindings/RustEventTarget.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/AbortSignal.h>
