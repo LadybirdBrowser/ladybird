@@ -192,7 +192,7 @@ void web_bindings_environment_settings_object_parse_url(HTML::EnvironmentSetting
 void web_bindings_environment_settings_object_encoding_parse_url(HTML::EnvironmentSettingsObject*, FlatPtr url, void* parsed_url, void (*on_url)(void*, URL::FFI::RustUrl const*));
 void web_bindings_with_temporary_execution_context(HTML::EnvironmentSettingsObject*, bool callbacks_enabled, void* context, void (*steps)(void*));
 bool web_bindings_wrappable_implements_interface(Wrappable*, u16 interface_name);
-void* web_bindings_window_proxy_in_realm(HTML::WindowProxy* window_proxy, void* realm);
+HTML::WindowProxy* web_bindings_window_proxy_in_realm(HTML::WindowProxy* window_proxy, void* realm);
 bool web_bindings_a_require_trusted_types_for_directive_was_made();
 void* web_bindings_element_attribute_map(void* element);
 void* web_bindings_relevant_global_object_of_node_document(void* node);
@@ -589,15 +589,15 @@ bool web_bindings_wrappable_implements_interface(Wrappable* wrappable, u16 inter
     return wrappable->implements_interface(static_cast<InterfaceName>(interface_name));
 }
 
-// The object that scripts of the realm see for the WindowProxy, or null if it is null.
-void* web_bindings_window_proxy_in_realm(HTML::WindowProxy* window_proxy, void* realm)
+// The WindowProxy whose object scripts of the realm see for the WindowProxy, or null if it is null.
+HTML::WindowProxy* web_bindings_window_proxy_in_realm(HTML::WindowProxy* window_proxy, void* realm)
 {
     if (!window_proxy)
         return nullptr;
     auto& js_realm = *static_cast<JS::Realm*>(realm);
     if (auto browsing_context = window_proxy->associated_browsing_context())
-        return JS::HostABI::object_to_abi(&browsing_context->window_proxy_for(host_defined_wrapper_world(js_realm), js_realm)->object());
-    return JS::HostABI::object_to_abi(&window_proxy->object());
+        return browsing_context->window_proxy_for(host_defined_wrapper_world(js_realm), js_realm);
+    return window_proxy;
 }
 
 JSCompletion web_bindings_throw_hook_exception(void* realm, DOM::RustFFI::HookException* exception)

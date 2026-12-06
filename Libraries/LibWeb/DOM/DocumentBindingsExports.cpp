@@ -106,7 +106,7 @@ bool web_dom_document_boolean(Document*, DocumentBoolean);
 u8 web_dom_document_ready_state(Document*);
 Element* web_dom_document_element(Document*, DocumentElement);
 void* web_dom_document_object(Document*, DocumentObject);
-void* web_dom_document_default_view(Document*);
+HTML::WindowProxy* web_dom_document_default_view(Document*);
 bool web_dom_document_create_element(RustFFI::HookException*, Document*, bool is_namespaced, bool has_namespace, FlatPtr namespace_, FlatPtr name, bool options_is_string, bool has_is, FlatPtr is, bool has_registry, HTML::CustomElementRegistry* registry, Element** result);
 bool web_dom_document_import_node(RustFFI::HookException*, Document*, Node*, bool self_only, HTML::CustomElementRegistry* registry, Node** result);
 bool web_dom_document_create_event(RustFFI::HookException*, Document*, FlatPtr interface, Event** result);
@@ -226,10 +226,9 @@ void* web_dom_document_object(Document* document, DocumentObject which)
 }
 
 // NB: The bindings convert the WindowProxy to the object that scripts of the realm of the call see for it.
-void* web_dom_document_default_view(Document* document)
+HTML::WindowProxy* web_dom_document_default_view(Document* document)
 {
-    auto window_proxy = document->default_view();
-    return window_proxy ? &window_proxy->object() : nullptr;
+    return document->default_view().ptr();
 }
 
 bool web_dom_document_create_element(RustFFI::HookException* exception, Document* document, bool is_namespaced, bool has_namespace, FlatPtr namespace_, FlatPtr name, bool options_is_string, bool has_is, FlatPtr is, bool has_registry, HTML::CustomElementRegistry* registry, Element** result)

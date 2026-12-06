@@ -13,10 +13,9 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libjs_rust::api::{Gc, Object};
 use libweb_rust::dom::node::NodeCell;
 
-use crate::bindings::conversions::CppInterface;
+use crate::bindings::conversions::{CppInterface, window_proxy_object};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::{CallContext, WebIdlResult};
 
@@ -52,10 +51,8 @@ pub(crate) fn content_document(this: &DomNode, _: &mut CallContext) -> WebIdlRes
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#dom-iframe-contentwindow
 pub(crate) fn content_window(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<CppInterface>> {
     // NB: The bindings convert the WindowProxy to its object in the wrapper world of the realm of the call.
-    let window_proxy = steps(this, NavigableContainerSteps::ContentWindow);
-    // SAFETY: C++ returns the live object of the WindowProxy, or null.
-    Ok(NonNull::new(window_proxy.cast::<Object>())
-        .map(|object| unsafe { CppInterface::from_wrapper(Gc::from_non_null(object)) }))
+    // SAFETY: C++ returns a live WindowProxy, or null.
+    Ok(unsafe { window_proxy_object(steps(this, NavigableContainerSteps::ContentWindow)) })
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content-other.html#dom-media-getsvgdocument

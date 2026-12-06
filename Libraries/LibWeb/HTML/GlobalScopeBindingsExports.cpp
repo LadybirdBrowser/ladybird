@@ -217,7 +217,7 @@ bool web_html_window_confirm(DOM::EventTarget*, FlatPtr message);
 bool web_html_window_prompt(DOM::EventTarget*, FlatPtr message, FlatPtr default_, FlatPtr* result);
 bool web_html_window_find(DOM::EventTarget*, FlatPtr string);
 bool web_html_window_open(DOM::RustFFI::HookException*, DOM::EventTarget*, FlatPtr url, FlatPtr target, FlatPtr features, WindowProxy** result);
-JSObject* web_html_window_cross_origin_window_proxy(DOM::EventTarget*, RemoteWindow*, void* realm, WindowCrossOriginValue);
+WindowProxy* web_html_window_cross_origin_window_proxy(DOM::EventTarget*, RemoteWindow*, WindowCrossOriginValue);
 GC::Cell* web_html_window_cross_origin_location(DOM::EventTarget*, RemoteWindow*);
 u32 web_html_window_cross_origin_number(DOM::EventTarget*, RemoteWindow*, WindowCrossOriginValue);
 void web_html_window_cross_origin_steps(DOM::EventTarget*, RemoteWindow*, WindowCrossOriginSteps);
@@ -447,10 +447,9 @@ bool web_html_window_open(DOM::RustFFI::HookException* exception, DOM::EventTarg
     return true;
 }
 
-// NB: The object that scripts of the realm see for the WindowProxy that a member of a Window, or of the RemoteWindow
-//     that stands for one, returns, which cross-origin access allows, or null if it returns null. A RemoteWindow
-//     declares those members as Window does. The opener is the object of the WindowProxy itself.
-JSObject* web_html_window_cross_origin_window_proxy(DOM::EventTarget* target, RemoteWindow* remote_window, void* realm, WindowCrossOriginValue which)
+// NB: The WindowProxy that a member of a Window, or of the RemoteWindow that stands for one, returns, which cross-origin
+//     access allows, or null if it returns null. A RemoteWindow declares those members as Window does.
+WindowProxy* web_html_window_cross_origin_window_proxy(DOM::EventTarget* target, RemoteWindow* remote_window, WindowCrossOriginValue which)
 {
     auto window_proxy = [&](auto& window) -> GC::Ptr<WindowProxy const> {
         switch (which) {
@@ -470,16 +469,7 @@ JSObject* web_html_window_cross_origin_window_proxy(DOM::EventTarget* target, Re
             VERIFY_NOT_REACHED();
         }
     };
-    auto* proxy = const_cast<WindowProxy*>(remote_window ? window_proxy(*remote_window).ptr() : window_proxy(as_window(target)).ptr());
-    if (!proxy)
-        return nullptr;
-    if (which != WindowCrossOriginValue::Opener) {
-        if (auto browsing_context = proxy->associated_browsing_context()) {
-            auto& js_realm = *static_cast<JS::Realm*>(realm);
-            return JS::HostABI::object_to_abi(&browsing_context->window_proxy_for(Bindings::host_defined_wrapper_world(js_realm), js_realm)->object());
-        }
-    }
-    return JS::HostABI::object_to_abi(&proxy->object());
+    return const_cast<WindowProxy*>(remote_window ? window_proxy(*remote_window).ptr() : window_proxy(as_window(target)).ptr());
 }
 
 GC::Cell* web_html_window_cross_origin_location(DOM::EventTarget* target, RemoteWindow* remote_window)

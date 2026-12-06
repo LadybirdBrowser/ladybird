@@ -754,7 +754,7 @@ extern "C" {
 
 WEB_API void* web_html_navigable_container_steps(DOM::Node&, NavigableContainerSteps);
 
-// Returns the document, or the object of the WindowProxy, or null.
+// Returns the document, or the WindowProxy, or null.
 void* web_html_navigable_container_steps(DOM::Node& node, NavigableContainerSteps steps)
 {
     auto& container = static_cast<NavigableContainer&>(node);
@@ -762,8 +762,7 @@ void* web_html_navigable_container_steps(DOM::Node& node, NavigableContainerStep
     case NavigableContainerSteps::ContentDocument:
         return const_cast<DOM::Document*>(container.content_document());
     case NavigableContainerSteps::ContentWindow: {
-        auto* window_proxy = container.content_window();
-        return window_proxy ? JS::HostABI::object_to_abi(&window_proxy->object()) : nullptr;
+        return container.content_window();
     }
     case NavigableContainerSteps::GetSVGDocument:
         return const_cast<DOM::Document*>(container.get_svg_document());

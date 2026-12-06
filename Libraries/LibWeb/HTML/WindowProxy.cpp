@@ -140,12 +140,19 @@ GC::Ptr<Navigable> WindowProxy::navigable() const
 
 // The state of a WindowProxy that the internal methods of its exotic object, which the Rust bindings define, read.
 extern "C" {
+JSObject* web_html_window_proxy_object(WindowProxy* window_proxy);
 JSObject* web_html_window_proxy_same_origin_window_wrapper(WindowProxy* window_proxy, bool* is_of_main_world);
 bool web_html_window_proxy_is_same_origin(WindowProxy* window_proxy);
 u32 web_html_window_proxy_document_tree_child_navigable_count(WindowProxy* window_proxy);
-bool web_html_window_proxy_document_tree_child_navigable(WindowProxy* window_proxy, u32 index, JSValue* value);
-bool web_html_window_proxy_document_tree_child_navigable_target_named(WindowProxy* window_proxy, FlatPtr name, JSValue* value);
+bool web_html_window_proxy_document_tree_child_navigable(WindowProxy* window_proxy, u32 index, WindowProxy** active_window_proxy);
+bool web_html_window_proxy_document_tree_child_navigable_target_named(WindowProxy* window_proxy, FlatPtr name, WindowProxy** active_window_proxy);
 JSObject* web_html_window_proxy_cross_origin_window_wrapper(WindowProxy* window_proxy);
+}
+
+// The exotic object of the WindowProxy, which the Rust bindings convert a WindowProxy that C++ hands them to.
+JSObject* web_html_window_proxy_object(WindowProxy* window_proxy)
+{
+    return JS::HostABI::object_to_abi(&window_proxy->object());
 }
 
 static bool is_platform_object_same_origin(WindowProxy const& window_proxy)
@@ -179,14 +186,6 @@ static Vector<GC::Root<Navigable>> document_tree_child_navigables(WindowProxy co
     return window_proxy.window()->associated_document().document_tree_child_navigables();
 }
 
-static JSValue active_window_proxy_value(Navigable& navigable)
-{
-    auto window_proxy = navigable.active_window_proxy();
-    if (!window_proxy)
-        return JS::HostABI::value_to_abi(JS::js_null());
-    return JS::HostABI::value_to_abi(&window_proxy->object());
-}
-
 // The size of the document-tree child navigables of W's associated Document.
 u32 web_html_window_proxy_document_tree_child_navigable_count(WindowProxy* window_proxy)
 {
@@ -196,19 +195,19 @@ u32 web_html_window_proxy_document_tree_child_navigable_count(WindowProxy* windo
 // The active WindowProxy of the document-tree child navigable of W's associated Document at the index, sorted in
 // ascending order, with navigableA being less than navigableB if navigableA's container was inserted into W's
 // associated Document earlier than navigableB's container was, or null if it has none, if there is one at the index.
-bool web_html_window_proxy_document_tree_child_navigable(WindowProxy* window_proxy, u32 index, JSValue* value)
+bool web_html_window_proxy_document_tree_child_navigable(WindowProxy* window_proxy, u32 index, WindowProxy** active_window_proxy)
 {
     // NOTE: children are coming sorted in required order from document_tree_child_navigables()
     auto children = document_tree_child_navigables(*window_proxy);
     if (index >= children.size())
         return false;
-    *value = active_window_proxy_value(*children[index]);
+    *active_window_proxy = children[index]->active_window_proxy().ptr();
     return true;
 }
 
 // The active WindowProxy of the named object of W with the name, if the name is in W's document-tree child navigable
 // target name property set.
-bool web_html_window_proxy_document_tree_child_navigable_target_named(WindowProxy* window_proxy, FlatPtr name, JSValue* value)
+bool web_html_window_proxy_document_tree_child_navigable_target_named(WindowProxy* window_proxy, FlatPtr name, WindowProxy** active_window_proxy)
 {
     auto navigable_property_set = window_proxy->remote_window()
         ? window_proxy->remote_window()->document_tree_child_navigable_target_name_property_set()
@@ -216,7 +215,7 @@ bool web_html_window_proxy_document_tree_child_navigable_target_named(WindowProx
     auto navigable = navigable_property_set.get(Utf16FlyString::from_raw(name));
     if (!navigable.has_value())
         return false;
-    *value = active_window_proxy_value(*navigable.value());
+    *active_window_proxy = navigable.value()->active_window_proxy().ptr();
     return true;
 }
 
