@@ -55,9 +55,9 @@ static void report_a_violation_of_a_remote_client(Page& page, u64 policy_index, 
     page.client().page_did_report_violation_of_remote_client(policy_index, directive.view().to_utf8_but_should_be_ported_to_utf16(), url);
 }
 
-void report_a_violation_of_a_request(JS::Realm& realm, RequestViolation const& violation)
+void report_a_violation_of_a_request(HTML::EnvironmentSettingsObject& reporting_settings_object, RequestViolation const& violation)
 {
-    auto& page = Bindings::principal_host_defined_page(realm);
+    auto& page = Bindings::principal_host_defined_page(reporting_settings_object.realm());
     violation.reported_to.visit(
         [&](RequestViolation::LocalClient const& client) {
             // https://w3c.github.io/webappsec-csp/#create-violation-for-request
@@ -69,7 +69,7 @@ void report_a_violation_of_a_request(JS::Realm& realm, RequestViolation const& v
             auto settings_object = HTML::environment_settings_object_at(client.address);
             if (!settings_object)
                 return;
-            auto violation_object = Violation::create_a_violation_object_for_global_policy_and_directive(settings_object->global_object(), violation.policy, String { violation.effective_directive.view().to_utf8_but_should_be_ported_to_utf16() });
+            auto violation_object = Violation::create_a_violation_object_for_global_policy_and_directive(settings_object, violation.policy, String { violation.effective_directive.view().to_utf8_but_should_be_ported_to_utf16() });
 
             // 3. Set violation’s resource to request’s url.
             // Spec Note: We use request’s url, and not its current url, as the latter might contain information about redirect
@@ -78,7 +78,7 @@ void report_a_violation_of_a_request(JS::Realm& realm, RequestViolation const& v
 
             // 4. Return violation.
             // NB: The callers of this algorithm report the violation it returns.
-            violation_object->report_a_violation(realm);
+            violation_object->report_a_violation(reporting_settings_object);
         },
         [&](RequestViolation::RemoteClient const& client) {
             report_a_violation_of_a_remote_client(page, client.policy_index, violation.effective_directive, violation.resource);
@@ -90,10 +90,10 @@ void report_a_violation_of_a_request(JS::Realm& realm, RequestViolation const& v
         });
 }
 
-ViolationReporter violation_reporter_for_request(JS::Realm& realm, NonnullRefPtr<Fetch::Infrastructure::Request> request)
+ViolationReporter violation_reporter_for_request(HTML::EnvironmentSettingsObject& settings_object, NonnullRefPtr<Fetch::Infrastructure::Request> request)
 {
-    return [&realm, request](NonnullRefPtr<Policy const> policy) {
-        report_a_violation_of_a_request(realm, violation_of_request(request, move(policy)));
+    return [&settings_object, request](NonnullRefPtr<Policy const> policy) {
+        report_a_violation_of_a_request(settings_object, violation_of_request(request, move(policy)));
     };
 }
 
@@ -117,9 +117,9 @@ void report_a_violation_found_in_another_process(HTML::EnvironmentSettingsObject
     if (policy_index >= policies.size() || !policy_governs_directive(policies[policy_index], directive))
         return;
 
-    auto violation = Violation::create_a_violation_object_for_global_policy_and_directive(settings.global_object(), policies[policy_index], directive.view().to_utf8_but_should_be_ported_to_utf16());
+    auto violation = Violation::create_a_violation_object_for_global_policy_and_directive(settings, policies[policy_index], directive.view().to_utf8_but_should_be_ported_to_utf16());
     violation->set_resource(move(resource));
-    violation->report_a_violation(settings.realm());
+    violation->report_a_violation(settings);
 }
 
 void report_a_violation_found_in_another_process(HTML::EnvironmentSettingsObject& settings, u64 policy_index, RemoteViolationDirective directive, URL::URL resource)
@@ -128,7 +128,7 @@ void report_a_violation_found_in_another_process(HTML::EnvironmentSettingsObject
 }
 
 // https://w3c.github.io/webappsec-csp/#should-block-navigation-response
-void report_a_navigation_response_violation(JS::Realm& realm, SerializedPolicy const& serialized_policy, Utf16FlyString const& directive, URL::URL resource)
+void report_a_navigation_response_violation(HTML::EnvironmentSettingsObject& settings_object, SerializedPolicy const& serialized_policy, Utf16FlyString const& directive, URL::URL resource)
 {
     // 2. For each policy of response CSP list:
     //    1. For each directive of policy:
@@ -145,7 +145,7 @@ void report_a_navigation_response_violation(JS::Realm& realm, SerializedPolicy c
     violation->set_resource(move(resource));
 
     //       4. Execute § 5.5 Report a violation on violation.
-    violation->report_a_violation(realm);
+    violation->report_a_violation(settings_object);
 }
 
 // https://w3c.github.io/webappsec-csp/#should-block-navigation-request
@@ -171,14 +171,13 @@ Directives::Directive::Result should_navigation_request_of_type_be_blocked_by_co
             } else {
                 // 2. Otherwise, let violation be the result of executing § 2.4.1 Create a violation object for global, policy, and directive on navigation request’s
                 //    client’s global object, policy, and directive’s name.
-                auto& realm = client->realm();
-                auto violation = Violation::create_a_violation_object_for_global_policy_and_directive(client->global_object(), policy, directive.name().view().to_utf8_but_should_be_ported_to_utf16());
+                auto violation = Violation::create_a_violation_object_for_global_policy_and_directive(client, policy, directive.name().view().to_utf8_but_should_be_ported_to_utf16());
 
                 // 3. Set violation’s resource to navigation request’s URL.
                 violation->set_resource(navigation_request->url());
 
                 // 4. Execute § 5.5 Report a violation on violation.
-                violation->report_a_violation(realm);
+                violation->report_a_violation(*client);
             }
 
             // 5. If policy’s disposition is "enforce", then set result to "Blocked".
@@ -220,14 +219,13 @@ Directives::Directive::Result should_navigation_request_of_type_be_blocked_by_co
                 } else {
                     // 3. Otherwise, let violation be the result of executing § 2.4.1 Create a violation object for global,
                     //    policy, and directive on navigation request’s client’s global object, policy, and directive-name.
-                    auto& realm = client->realm();
-                    auto violation = Violation::create_a_violation_object_for_global_policy_and_directive(client->global_object(), policy, directive_name.view().to_utf8_but_should_be_ported_to_utf16());
+                    auto violation = Violation::create_a_violation_object_for_global_policy_and_directive(client, policy, directive_name.view().to_utf8_but_should_be_ported_to_utf16());
 
                     // 4. Set violation’s resource to "inline".
                     violation->set_resource(Violation::Resource::Inline);
 
                     // 5. Execute § 5.5 Report a violation on violation.
-                    violation->report_a_violation(realm);
+                    violation->report_a_violation(*client);
                 }
 
                 // 6. If policy’s disposition is "enforce", then set result to "Blocked".
@@ -267,7 +265,6 @@ Directives::Directive::Result should_elements_inline_type_behavior_be_blocked_by
 
     // 3. For each policy of element’s Document's global object’s CSP list:
     auto& settings = element->document().relevant_settings_object();
-    auto& global_object = settings.global_object();
     auto const& csp_list = settings.policy_container()->csp_list;
 
     for (auto const& policy : csp_list.policies()) {
@@ -286,7 +283,7 @@ Directives::Directive::Result should_elements_inline_type_behavior_be_blocked_by
             //   policy, and directive on the current settings object’s global object, policy, and directive-name.
             // FIXME: File spec issue about using "current settings object" here, as it can run outside of a script
             //        context (for example, a just parsed inline script being prepared)
-            auto violation = Violation::create_a_violation_object_for_global_policy_and_directive(global_object, policy, directive_name.view().to_utf8_but_should_be_ported_to_utf16());
+            auto violation = Violation::create_a_violation_object_for_global_policy_and_directive(settings, policy, directive_name.view().to_utf8_but_should_be_ported_to_utf16());
 
             // 4. Set violation’s resource to "inline".
             violation->set_resource(Violation::Resource::Inline);
@@ -307,7 +304,7 @@ Directives::Directive::Result should_elements_inline_type_behavior_be_blocked_by
             }
 
             // 7. Execute § 5.5 Report a violation on violation.
-            violation->report_a_violation(HTML::relevant_realm(element->document()));
+            violation->report_a_violation(HTML::relevant_settings_object(element->document()));
 
             // 8. If policy’s disposition is "enforce", then set result to "Blocked".
             if (policy->disposition() == Policy::Disposition::Enforce) {
@@ -323,13 +320,13 @@ Directives::Directive::Result should_elements_inline_type_behavior_be_blocked_by
 // https://w3c.github.io/webappsec-csp/#can-compile-strings
 // NB: Steps 1 and 2, which check Trusted Types, run in Rust, in
 //     Libraries/LibWeb/Bindings/Rust/src/content_security_policy/blocking_algorithms.rs, as does throwing the
-//     EvalError of step 6. These are the remaining steps, given realm and sourceString, which return whether result
-//     is "Blocked". Unless the 'script' sink group requires Trusted Types, getting a Trusted Type compliant string in
+//     EvalError of step 6. These are the remaining steps, given the settings object of realm and sourceString, which
+//     return whether result is "Blocked". Unless the 'script' sink group requires Trusted Types, getting a Trusted Type compliant string in
 //     step 2 returns sourceString, so with check_trusted_types, this returns TrustedTypesRequired without running the
 //     steps if the 'script' sink group requires Trusted Types, and runs them right away otherwise.
-StringCompilationResult web_content_security_policy_ensure_does_not_block_string_compilation(JS::Realm& realm, FlatPtr source_string_identity, bool check_trusted_types)
+StringCompilationResult web_content_security_policy_ensure_does_not_block_string_compilation(HTML::EnvironmentSettingsObject& settings_object, FlatPtr source_string_identity, bool check_trusted_types)
 {
-    if (check_trusted_types && TrustedTypes::does_sink_require_trusted_types(realm.global_object(), TrustedTypes::Script.view(), TrustedTypes::IncludeReportOnlyPolicies::Yes))
+    if (check_trusted_types && TrustedTypes::does_sink_require_trusted_types(settings_object, TrustedTypes::Script.view(), TrustedTypes::IncludeReportOnlyPolicies::Yes))
         return StringCompilationResult::TrustedTypesRequired;
     auto source_string = Utf16String::from_raw(source_string_identity);
 
@@ -337,10 +334,10 @@ StringCompilationResult web_content_security_policy_ensure_does_not_block_string
     auto result = Directives::Directive::Result::Allowed;
 
     // 4. Let global be realm’s global object.
-    auto& global = realm.global_object();
+    // NB: The settings object of realm is the relevant settings object of global.
 
     // 5. For each policy of global’s CSP list:
-    auto const& csp_list = HTML::relevant_settings_object(global).policy_container()->csp_list;
+    auto const& csp_list = settings_object.policy_container()->csp_list;
     for (auto const& policy : csp_list.policies()) {
         // 1. Let source-list be null.
         Optional<Vector<Utf16String>> maybe_source_list;
@@ -368,7 +365,7 @@ StringCompilationResult web_content_security_policy_ensure_does_not_block_string
             auto const& source_list = maybe_source_list.value();
 
             // 1. Let trustedTypesRequired be the result of executing does sink type require trusted types?, with realm, 'script', and false.
-            auto const trusted_types_required = TrustedTypes::does_sink_require_trusted_types(global, TrustedTypes::Script.view(), TrustedTypes::IncludeReportOnlyPolicies::No);
+            auto const trusted_types_required = TrustedTypes::does_sink_require_trusted_types(settings_object, TrustedTypes::Script.view(), TrustedTypes::IncludeReportOnlyPolicies::No);
 
             // 2. If trustedTypesRequired is true and source-list contains a source expression which is an ASCII case-insensitive match for the string "'trusted-types-eval'", then skip the following steps.
             if (trusted_types_required && any_of(source_list, [](auto const& value) {
@@ -384,7 +381,7 @@ StringCompilationResult web_content_security_policy_ensure_does_not_block_string
 
             // 4. Let violation be the result of executing § 2.4.1 Create a violation object for global, policy, and directive on global, policy, and "script-src".
             auto script_src_string = Directives::Names::ScriptSrc.view().to_utf8_but_should_be_ported_to_utf16();
-            auto violation = Violation::create_a_violation_object_for_global_policy_and_directive(global, policy, script_src_string);
+            auto violation = Violation::create_a_violation_object_for_global_policy_and_directive(settings_object, policy, script_src_string);
 
             // 5. Set violation’s resource to "eval".
             violation->set_resource(Violation::Resource::Eval);
@@ -401,7 +398,7 @@ StringCompilationResult web_content_security_policy_ensure_does_not_block_string
             }
 
             // 7. Execute § 5.5 Report a violation on violation.
-            violation->report_a_violation(realm);
+            violation->report_a_violation(settings_object);
 
             // 8. If policy’s disposition is "enforce", then set result to "Blocked".
             if (policy->disposition() == Policy::Disposition::Enforce)
@@ -416,16 +413,16 @@ StringCompilationResult web_content_security_policy_ensure_does_not_block_string
 // NB: Rust throws the CompileError of step 4, in
 //     Libraries/LibWeb/Bindings/Rust/src/content_security_policy/blocking_algorithms.rs, if this returns that result
 //     is "Blocked".
-bool web_content_security_policy_ensure_does_not_block_wasm_byte_compilation(JS::Realm& realm)
+bool web_content_security_policy_ensure_does_not_block_wasm_byte_compilation(HTML::EnvironmentSettingsObject& settings_object)
 {
     // 1. Let global be realm’s global object.
-    auto& global = realm.global_object();
+    // NB: The settings object of realm is the relevant settings object of global.
 
     // 2. Let result be "Allowed".
     auto result = Directives::Directive::Result::Allowed;
 
     // 3. For each policy of global’s CSP list:
-    auto const& csp_list = HTML::relevant_settings_object(global).policy_container()->csp_list;
+    auto const& csp_list = settings_object.policy_container()->csp_list;
     for (auto const& policy : csp_list.policies()) {
         // 1. Let source-list be null.
         Optional<Vector<Utf16String>> maybe_source_list;
@@ -463,13 +460,13 @@ bool web_content_security_policy_ensure_does_not_block_wasm_byte_compilation(JS:
                 // 1. Let violation be the result of executing § 2.4.1 Create a violation object for global, policy,
                 //    and directive on global, policy, and "script-src".
                 auto script_src_string = Directives::Names::ScriptSrc.view().to_utf8_but_should_be_ported_to_utf16();
-                auto violation = Violation::create_a_violation_object_for_global_policy_and_directive(global, policy, script_src_string);
+                auto violation = Violation::create_a_violation_object_for_global_policy_and_directive(settings_object, policy, script_src_string);
 
                 // 2. Set violation’s resource to "wasm-eval".
                 violation->set_resource(Violation::Resource::WasmEval);
 
                 // 3. Execute § 5.5 Report a violation on violation.
-                violation->report_a_violation(realm);
+                violation->report_a_violation(settings_object);
 
                 // 4. If policy’s disposition is "enforce", then set result to "Blocked".
                 if (policy->disposition() == Policy::Disposition::Enforce)
@@ -510,13 +507,13 @@ Directives::Directive::Result is_base_allowed_for_document(URL::URL const& base,
             // 1. Let violation be the result of executing § 2.4.1 Create a violation object for global, policy, and
             //    directive on document’s global object, policy, and "base-uri".
             auto base_uri_string = Directives::Names::BaseUri.view().to_utf8_but_should_be_ported_to_utf16();
-            auto violation = Violation::create_a_violation_object_for_global_policy_and_directive(document->relevant_settings_object().global_object(), policy, base_uri_string);
+            auto violation = Violation::create_a_violation_object_for_global_policy_and_directive(document->relevant_settings_object(), policy, base_uri_string);
 
             // 2. Set violation’s resource to "inline".
             violation->set_resource(Violation::Resource::Inline);
 
             // 3. Execute § 5.5 Report a violation on violation.
-            violation->report_a_violation(document->relevant_settings_object().realm());
+            violation->report_a_violation(document->relevant_settings_object());
 
             // 4. If policy’s disposition is "enforce", return "Blocked".
             if (policy->disposition() == Policy::Disposition::Enforce)

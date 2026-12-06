@@ -31,7 +31,7 @@ struct InfraJSONNode {
 };
 
 // NB: The Rust bindings serialize the value, in Libraries/LibWeb/Bindings/Rust/src/infra/json.rs.
-extern "C" void web_infra_serialize_an_infra_value_to_json_bytes(JS::Realm&, ReadonlySpan<InfraJSONNode>, ByteBuffer* bytes, void (*copy)(ByteBuffer*, ReadonlyBytes));
+extern "C" void web_infra_serialize_an_infra_value_to_json_bytes(HTML::EnvironmentSettingsObject&, ReadonlySpan<InfraJSONNode>, ByteBuffer* bytes, void (*copy)(ByteBuffer*, ReadonlyBytes));
 
 static void append_base_value_nodes(Vector<InfraJSONNode>& nodes, JSONBaseValue const& value, ReadonlyBytes key)
 {
@@ -65,7 +65,7 @@ static void append_object_nodes(Vector<InfraJSONNode>& nodes, JSONObject const& 
 }
 
 // https://infra.spec.whatwg.org/#serialize-a-javascript-value-to-json-bytes
-ByteBuffer serialize_an_infra_value_to_json_bytes(JS::Realm& realm, JSONTopLevel const& value)
+ByteBuffer serialize_an_infra_value_to_json_bytes(HTML::EnvironmentSettingsObject& settings_object, JSONTopLevel const& value)
 {
     Vector<InfraJSONNode> nodes;
     value.visit(
@@ -73,7 +73,7 @@ ByteBuffer serialize_an_infra_value_to_json_bytes(JS::Realm& realm, JSONTopLevel
         [&](JSONObject const& object) { append_object_nodes(nodes, object, {}); });
 
     ByteBuffer bytes;
-    web_infra_serialize_an_infra_value_to_json_bytes(realm, nodes, &bytes, [](ByteBuffer* bytes, ReadonlyBytes serialized) {
+    web_infra_serialize_an_infra_value_to_json_bytes(settings_object, nodes, &bytes, [](ByteBuffer* bytes, ReadonlyBytes serialized) {
         *bytes = MUST(ByteBuffer::copy(serialized));
     });
     return bytes;

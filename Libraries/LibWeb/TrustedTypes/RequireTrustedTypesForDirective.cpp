@@ -8,7 +8,6 @@
 
 #include <AK/Utf16StringBuilder.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/ContentSecurityPolicy/Directives/KeywordTrustedTypes.h>
 #include <LibWeb/ContentSecurityPolicy/Violation.h>
 #include <LibWeb/DOM/Document.h>
@@ -61,8 +60,9 @@ static bool is_tt_policy_name(Utf16View token)
     return true;
 }
 
-static ContentSecurityPolicy::PolicyList const* csp_list_of_global(JS::Object& global)
+static ContentSecurityPolicy::PolicyList const* csp_list_of_global(HTML::EnvironmentSettingsObject& global_settings_object)
 {
+    auto& global = global_settings_object.global_object();
     if (auto* window = Bindings::window_from_global_object(global))
         return &window->associated_document().policy_container()->csp_list;
 
@@ -104,7 +104,7 @@ ContentSecurityPolicy::Directives::Directive::Result require_trusted_types_for_p
     auto client = Fetch::Fetching::resolve_client(request);
     auto converted_script_source = process_value_with_a_default_policy(
         TrustedTypeName::TrustedScript,
-        client->global_object(),
+        *client,
         Utf16String::from_utf8(encoded_script_source),
         InjectionSink::Location_href);
 
@@ -133,10 +133,10 @@ ContentSecurityPolicy::Directives::Directive::Result require_trusted_types_for_p
 }
 
 // https://w3c.github.io/trusted-types/dist/spec/#does-sink-require-trusted-types
-bool does_sink_require_trusted_types(JS::Object& global, Utf16View sink_group, IncludeReportOnlyPolicies include_report_only_policies)
+bool does_sink_require_trusted_types(HTML::EnvironmentSettingsObject& global_settings_object, Utf16View sink_group, IncludeReportOnlyPolicies include_report_only_policies)
 {
     // 1. For each policy in global’s CSP list:
-    auto const* csp_list = csp_list_of_global(global);
+    auto const* csp_list = csp_list_of_global(global_settings_object);
     if (!csp_list)
         return false;
     for (auto const& policy : csp_list->policies()) {
@@ -171,10 +171,8 @@ bool does_sink_require_trusted_types(JS::Object& global, Utf16View sink_group, I
 }
 
 // https://w3c.github.io/trusted-types/dist/spec/#should-block-sink-type-mismatch
-ContentSecurityPolicy::Directives::Directive::Result should_sink_type_mismatch_violation_be_blocked_by_content_security_policy(JS::Object& global, Utf16View sink, Utf16View sink_group, Utf16String source)
+ContentSecurityPolicy::Directives::Directive::Result should_sink_type_mismatch_violation_be_blocked_by_content_security_policy(HTML::EnvironmentSettingsObject& global_settings_object, Utf16View sink, Utf16View sink_group, Utf16String source)
 {
-    auto& realm = HTML::relevant_realm(global);
-
     // 1. Let result be "Allowed".
     auto result = ContentSecurityPolicy::Directives::Directive::Result::Allowed;
 
@@ -205,7 +203,7 @@ ContentSecurityPolicy::Directives::Directive::Result should_sink_type_mismatch_v
     }
 
     // 4. For each policy in global’s CSP list:
-    auto const* csp_list = csp_list_of_global(global);
+    auto const* csp_list = csp_list_of_global(global_settings_object);
     if (!csp_list)
         return result;
     for (auto const& policy : csp_list->policies()) {
@@ -224,7 +222,7 @@ ContentSecurityPolicy::Directives::Directive::Result should_sink_type_mismatch_v
             continue;
 
         // 4. Let violation be the result of executing Create a violation object for global, policy, and directive on global, policy and "require-trusted-types-for"
-        auto violation = ContentSecurityPolicy::Violation::create_a_violation_object_for_global_policy_and_directive(global, policy, ContentSecurityPolicy::Directives::Names::RequireTrustedTypesFor.view().to_utf8_but_should_be_ported_to_utf16());
+        auto violation = ContentSecurityPolicy::Violation::create_a_violation_object_for_global_policy_and_directive(global_settings_object, policy, ContentSecurityPolicy::Directives::Names::RequireTrustedTypesFor.view().to_utf8_but_should_be_ported_to_utf16());
 
         // 5. Set violation’s resource to "trusted-types-sink".
         violation->set_resource(ContentSecurityPolicy::Violation::Resource::TrustedTypesSink);
@@ -240,7 +238,7 @@ ContentSecurityPolicy::Directives::Directive::Result should_sink_type_mismatch_v
         violation->set_sample(sample_builder.to_string());
 
         // 8. Execute Report a violation on violation.
-        violation->report_a_violation(realm);
+        violation->report_a_violation(global_settings_object);
 
         // 9. If policy’s disposition is "enforce", then set result to "Blocked".
         if (policy->disposition() == ContentSecurityPolicy::Policy::Disposition::Enforce)
@@ -252,13 +250,13 @@ ContentSecurityPolicy::Directives::Directive::Result should_sink_type_mismatch_v
 }
 
 // https://w3c.github.io/trusted-types/dist/spec/#should-block-create-policy
-ContentSecurityPolicy::Directives::Directive::Result should_trusted_type_policy_creation_be_blocked_by_content_security_policy(JS::Realm& realm, JS::Object& global, Utf16String const& policy_name, ReadonlySpan<Utf16String> created_policy_names)
+ContentSecurityPolicy::Directives::Directive::Result should_trusted_type_policy_creation_be_blocked_by_content_security_policy(HTML::EnvironmentSettingsObject& reporting_settings_object, HTML::EnvironmentSettingsObject& global_settings_object, Utf16String const& policy_name, ReadonlySpan<Utf16String> created_policy_names)
 {
     // 1. Let result be "Allowed".
     auto result = ContentSecurityPolicy::Directives::Directive::Result::Allowed;
 
     // 2. For each policy in global’s CSP list:
-    auto const& csp_list = HTML::relevant_settings_object(global).policy_container()->csp_list;
+    auto const& csp_list = global_settings_object.policy_container()->csp_list;
     for (auto const& policy : csp_list.policies()) {
         // 1. Let createViolation be false.
         bool create_violation = false;
@@ -301,7 +299,7 @@ ContentSecurityPolicy::Directives::Directive::Result should_trusted_type_policy_
             continue;
 
         // 8. Let violation be the result of executing Create a violation object for global, policy, and directive on global, policy and "trusted-types"
-        auto const violation = ContentSecurityPolicy::Violation::create_a_violation_object_for_global_policy_and_directive(global, policy, ContentSecurityPolicy::Directives::Names::TrustedTypes.view().to_utf8_but_should_be_ported_to_utf16());
+        auto const violation = ContentSecurityPolicy::Violation::create_a_violation_object_for_global_policy_and_directive(global_settings_object, policy, ContentSecurityPolicy::Directives::Names::TrustedTypes.view().to_utf8_but_should_be_ported_to_utf16());
 
         // 9. Set violation’s resource to "trusted-types-policy".
         violation->set_resource(ContentSecurityPolicy::Violation::Resource::TrustedTypesPolicy);
@@ -310,7 +308,7 @@ ContentSecurityPolicy::Directives::Directive::Result should_trusted_type_policy_
         violation->set_sample(Utf16String::from_utf16(first_40_characters(policy_name)));
 
         // 11. Execute Report a violation on violation.
-        violation->report_a_violation(realm);
+        violation->report_a_violation(reporting_settings_object);
 
         // 12. If policy’s disposition is "enforce", then set result to "Blocked".
         if (policy->disposition() == ContentSecurityPolicy::Policy::Disposition::Enforce)
@@ -324,28 +322,28 @@ ContentSecurityPolicy::Directives::Directive::Result should_trusted_type_policy_
 extern "C" {
 
 // Called by Bindings/Rust/src/trusted_types/require_trusted_types_for_directive.rs.
-bool web_trusted_types_does_sink_require_trusted_types(JSObject* global, FlatPtr sink_group, bool include_report_only_policies);
-bool web_trusted_types_should_sink_type_mismatch_violation_be_blocked_by_content_security_policy(JSObject* global, FlatPtr sink, FlatPtr sink_group, FlatPtr source);
-bool web_trusted_types_should_trusted_type_policy_creation_be_blocked_by_content_security_policy(JS::Realm*, JSObject* global, FlatPtr policy_name, ReadonlySpan<FlatPtr> created_policy_names);
+bool web_trusted_types_does_sink_require_trusted_types(HTML::EnvironmentSettingsObject& global_settings_object, FlatPtr sink_group, bool include_report_only_policies);
+bool web_trusted_types_should_sink_type_mismatch_violation_be_blocked_by_content_security_policy(HTML::EnvironmentSettingsObject& global_settings_object, FlatPtr sink, FlatPtr sink_group, FlatPtr source);
+bool web_trusted_types_should_trusted_type_policy_creation_be_blocked_by_content_security_policy(HTML::EnvironmentSettingsObject& reporting_settings_object, HTML::EnvironmentSettingsObject& global_settings_object, FlatPtr policy_name, ReadonlySpan<FlatPtr> created_policy_names);
 
-bool web_trusted_types_does_sink_require_trusted_types(JSObject* global, FlatPtr sink_group, bool include_report_only_policies)
+bool web_trusted_types_does_sink_require_trusted_types(HTML::EnvironmentSettingsObject& global_settings_object, FlatPtr sink_group, bool include_report_only_policies)
 {
-    return does_sink_require_trusted_types(*JS::HostABI::object_from_abi(global), Utf16String::from_raw(sink_group), include_report_only_policies ? IncludeReportOnlyPolicies::Yes : IncludeReportOnlyPolicies::No);
+    return does_sink_require_trusted_types(global_settings_object, Utf16String::from_raw(sink_group), include_report_only_policies ? IncludeReportOnlyPolicies::Yes : IncludeReportOnlyPolicies::No);
 }
 
-bool web_trusted_types_should_sink_type_mismatch_violation_be_blocked_by_content_security_policy(JSObject* global, FlatPtr sink, FlatPtr sink_group, FlatPtr source)
+bool web_trusted_types_should_sink_type_mismatch_violation_be_blocked_by_content_security_policy(HTML::EnvironmentSettingsObject& global_settings_object, FlatPtr sink, FlatPtr sink_group, FlatPtr source)
 {
-    return should_sink_type_mismatch_violation_be_blocked_by_content_security_policy(*JS::HostABI::object_from_abi(global), Utf16String::from_raw(sink), Utf16String::from_raw(sink_group), Utf16String::from_raw(source))
+    return should_sink_type_mismatch_violation_be_blocked_by_content_security_policy(global_settings_object, Utf16String::from_raw(sink), Utf16String::from_raw(sink_group), Utf16String::from_raw(source))
         == ContentSecurityPolicy::Directives::Directive::Result::Blocked;
 }
 
-bool web_trusted_types_should_trusted_type_policy_creation_be_blocked_by_content_security_policy(JS::Realm* realm, JSObject* global, FlatPtr policy_name, ReadonlySpan<FlatPtr> created_policy_names)
+bool web_trusted_types_should_trusted_type_policy_creation_be_blocked_by_content_security_policy(HTML::EnvironmentSettingsObject& reporting_settings_object, HTML::EnvironmentSettingsObject& global_settings_object, FlatPtr policy_name, ReadonlySpan<FlatPtr> created_policy_names)
 {
     Vector<Utf16String> names;
     names.ensure_capacity(created_policy_names.size());
     for (auto name : created_policy_names)
         names.unchecked_append(Utf16String::from_raw(name));
-    return should_trusted_type_policy_creation_be_blocked_by_content_security_policy(*realm, *JS::HostABI::object_from_abi(global), Utf16String::from_raw(policy_name), names)
+    return should_trusted_type_policy_creation_be_blocked_by_content_security_policy(reporting_settings_object, global_settings_object, Utf16String::from_raw(policy_name), names)
         == ContentSecurityPolicy::Directives::Directive::Result::Blocked;
 }
 }

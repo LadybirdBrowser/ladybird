@@ -184,7 +184,7 @@ void FetchEventSink::handle_event(Engine::EngineEvent event)
             WebDriver::BiDi::receive_network_activity(controller, activity);
         },
         [&](Engine::Event::ViolationReport const& report) {
-            ContentSecurityPolicy::report_a_violation_of_a_request(controller->realm(), report.violation);
+            ContentSecurityPolicy::report_a_violation_of_a_request(HTML::principal_realm_settings_object(controller->realm()), report.violation);
         },
         [&](Engine::Event::RequestTransmissionEnded const& ended) {
             controller->control_block().settle_network_phases(ended.network_phases);

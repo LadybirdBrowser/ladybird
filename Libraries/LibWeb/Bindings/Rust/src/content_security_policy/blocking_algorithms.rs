@@ -12,6 +12,7 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libjs_rust::api::{CompilationType, ErrorKind, Gc, Realm, ThrowCompletionOr, Utf16View, Value, Vm};
 
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::implementation_if_wrapper;
 use crate::trusted_types::trusted_script::TrustedScript;
 use crate::trusted_types::trusted_type_policy::{
@@ -20,18 +21,19 @@ use crate::trusted_types::trusted_type_policy::{
 use crate::web_assembly::errors::{WebAssemblyError, throw_webassembly_error};
 
 unsafe extern "C" {
-    /// Returns STRING_COMPILATION_ALLOWED if steps 3 to 5 of EnsureCSPDoesNotBlockStringCompilation, given the realm
-    /// and the source string, result in "Allowed", and STRING_COMPILATION_BLOCKED if they result in "Blocked". With
-    /// check_trusted_types, returns STRING_COMPILATION_REQUIRES_TRUSTED_TYPES without running them if the 'script' sink
-    /// group requires Trusted Types.
+    /// Returns STRING_COMPILATION_ALLOWED if steps 3 to 5 of EnsureCSPDoesNotBlockStringCompilation, given the
+    /// settings object of the realm and the source string, result in "Allowed", and STRING_COMPILATION_BLOCKED if they
+    /// result in "Blocked". With check_trusted_types, returns STRING_COMPILATION_REQUIRES_TRUSTED_TYPES without running
+    /// them if the 'script' sink group requires Trusted Types.
     fn web_content_security_policy_ensure_does_not_block_string_compilation(
-        realm: *mut c_void,
+        settings_object: *mut c_void,
         source_string: usize,
         check_trusted_types: bool,
     ) -> u8;
 
-    /// Whether steps 1 to 3 of EnsureCSPDoesNotBlockWasmByteCompilation, given the realm, result in "Blocked".
-    fn web_content_security_policy_ensure_does_not_block_wasm_byte_compilation(realm: *mut c_void) -> bool;
+    /// Whether steps 1 to 3 of EnsureCSPDoesNotBlockWasmByteCompilation, given the settings object of the realm, result
+    /// in "Blocked".
+    fn web_content_security_policy_ensure_does_not_block_wasm_byte_compilation(settings_object: *mut c_void) -> bool;
 }
 
 // NB: The values of ContentSecurityPolicy::StringCompilationResult.
@@ -73,12 +75,13 @@ pub(crate) fn ensure_csp_does_not_block_string_compilation(
     // NB: Unless the 'script' sink group requires Trusted Types, getting a Trusted Type compliant string in step 2.4.1
     //     returns codeString, so sourceString stays codeString. LibWeb checks that, and runs steps 3 to 5 right away
     //     if it does not.
+    let settings_object = settings_object_of_realm(vm, realm);
     let mut result = STRING_COMPILATION_REQUIRES_TRUSTED_TYPES;
     if !matches!(compilation_type, CompilationType::Timer) {
-        // SAFETY: The realm is live, and the source string is lent for the call.
+        // SAFETY: The settings object is live, and the source string is lent for the call.
         result = unsafe {
             web_content_security_policy_ensure_does_not_block_string_compilation(
-                realm.as_ptr().cast(),
+                settings_object.as_ptr(),
                 source_string.raw_identity(),
                 true,
             )
@@ -142,10 +145,10 @@ pub(crate) fn ensure_csp_does_not_block_string_compilation(
         // 3. Let result be "Allowed".
         // 4. Let global be realm’s global object.
         // 5. For each policy of global’s CSP list:
-        // SAFETY: The realm is live, and the source string is lent for the call.
+        // SAFETY: The settings object is live, and the source string is lent for the call.
         result = unsafe {
             web_content_security_policy_ensure_does_not_block_string_compilation(
-                realm.as_ptr().cast(),
+                settings_object.as_ptr(),
                 source_string.raw_identity(),
                 false,
             )
@@ -165,9 +168,10 @@ pub(crate) fn ensure_csp_does_not_block_wasm_byte_compilation(vm: &Vm, realm: Gc
     // 1. Let global be realm’s global object.
     // 2. Let result be "Allowed".
     // 3. For each policy of global’s CSP list:
-    // SAFETY: The realm is live.
+    let settings_object = settings_object_of_realm(vm, realm);
+    // SAFETY: The settings object is live.
     let blocked =
-        unsafe { web_content_security_policy_ensure_does_not_block_wasm_byte_compilation(realm.as_ptr().cast()) };
+        unsafe { web_content_security_policy_ensure_does_not_block_wasm_byte_compilation(settings_object.as_ptr()) };
 
     // 4. If result is "Blocked", throw a WebAssembly.CompileError exception.
     if blocked {

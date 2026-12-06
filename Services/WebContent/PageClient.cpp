@@ -400,7 +400,7 @@ void PageClient::report_navigation_response_violation(Web::HTML::CrossProcessId 
     auto* navigable = as_if<Web::HTML::LocalNavigable>(page().navigable_with_id(navigable_id).ptr());
     if (!navigable || navigable->has_been_destroyed() || !navigable->active_window())
         return;
-    Web::ContentSecurityPolicy::report_a_navigation_response_violation(Web::HTML::relevant_realm(*navigable->active_window()), policy, directive, move(resource));
+    Web::ContentSecurityPolicy::report_a_navigation_response_violation(navigable->active_window()->relevant_settings_object(), policy, directive, move(resource));
 }
 
 void PageClient::changing_navigable_history_job_reached_population(Web::HTML::CrossProcessId operation_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::NavigationSourceSnapshot active_document_source_snapshot_params)

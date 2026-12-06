@@ -288,7 +288,7 @@ GC::Ref<Infrastructure::FetchController> fetch(JS::Realm& realm, Infrastructure:
         begin_rendering_pending_operation(controller.ptr(), client_window->associated_document(), RenderingPendingReason::ResourceFetchesInFlight);
 
     // 17. Run main fetch given fetchParams.
-    main_fetch(fetch_params, ContentSecurityPolicy::violation_reporter_for_request(realm, request), agent.fetch_executor->known_hsts_host_provider());
+    main_fetch(fetch_params, ContentSecurityPolicy::violation_reporter_for_request(HTML::principal_realm_settings_object(realm), request), agent.fetch_executor->known_hsts_host_provider());
 
     // 18. Return fetchParams’s controller.
     return controller;

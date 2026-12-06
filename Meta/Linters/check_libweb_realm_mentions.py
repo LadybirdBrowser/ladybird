@@ -40,12 +40,6 @@ ALLOWED_REALM_MENTIONS = {
         8,
         "CSS Typed OM, parser-facing reification, style-value JS materialization, setlike/maplike glue, and wrappers of declaration blocks owned by Rust objects",
     ),
-    "ContentSecurityPolicy": (
-        4,
-        14,
-        "CSP violation/report objects and callbacks still materialize JS-facing values, "
-        "and a navigation response's violation that the Hub found is reported in its navigable's active document's realm",
-    ),
     "DOM": (
         2,
         5,
@@ -71,10 +65,8 @@ ALLOWED_REALM_MENTIONS = {
         "the C++ glue of the Rust Storage and of the Rust events creates them in a given realm; "
         "and the exports for the Rust bindings of the global scopes wrap objects in the realm of the call",
     ),
-    "Infra": (2, 3, "serializing an Infra value to JSON bytes takes a realm to serialize in"),
     "ServiceWorker": (1, 1, "the C++ glue of the Rust caches fetches a request in the realm of the cache"),
     "Streams": (2, 3, "the C++ facade of the Rust streams creates streams and promises in caller-selected realms"),
-    "TrustedTypes": (2, 4, "policy creation reports CSP violations in the caller's realm"),
     "WebAssembly": (2, 3, "the C++ glue of the Rust WebAssembly JS API creates module records in a given realm"),
     "WebAudio": (1, 2, "the AudioWorklet creates its global scope in a new realm"),
     "WebGL": (4, 8, "WebGL contexts are created in the realm of their canvas, and their events in it"),

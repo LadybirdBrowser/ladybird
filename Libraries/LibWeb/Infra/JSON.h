@@ -12,7 +12,6 @@
 #include <AK/Types.h>
 #include <AK/Utf16View.h>
 #include <AK/Variant.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 
@@ -25,6 +24,7 @@ struct JSONObject {
 };
 using JSONTopLevel = Variant<JSONValue, JSONObject>;
 
-WEB_API ByteBuffer serialize_an_infra_value_to_json_bytes(JS::Realm&, JSONTopLevel const&);
+// NB: The value is serialized in the realm of the settings object.
+WEB_API ByteBuffer serialize_an_infra_value_to_json_bytes(HTML::EnvironmentSettingsObject&, JSONTopLevel const&);
 
 }
