@@ -226,7 +226,7 @@ pub(crate) struct LineRootFragmentation {
 /// The layout of a box in the pass that measures the contents of a multicol container, which later passes over the
 /// columns place wherever the box stays unbroken.
 pub(super) struct ColumnBoxLayout {
-    pub(super) entry: std::sync::Arc<in_flow_block_cache::InFlowBlockEntry>,
+    pub(super) kept: block_formatting_context::KeptLayout,
     pub(super) fragment: std::sync::Arc<fragment_tree::Fragment>,
     /// How far a column has to reach below the start of the box's border box for nothing in the box to break.
     pub(super) block_size_that_stays_unbroken: CssPixels,

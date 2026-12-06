@@ -14,12 +14,14 @@ moved: a percentage block inset: reused [#r.b #b3.b], matches a full rebuild
 moved: an abspos box after the changed box: reused [#b3.b], matches a full rebuild
 moved: an abspos box held by the moved box: reused [#h.b #b3.b], matches a full rebuild
 moved: an abspos box positioned by the container: reused [#b3.b], matches a full rebuild
+moved: an abspos box after a moved box: reused [#b2.b #b3.b], ab top 30, matches a full rebuild
+moved: a column spanner after a changed box: reused [#b3.b], sp top 10, matches a full rebuild
 moved: a new first list item: reused [ListItemBox<LI>], matches a full rebuild
 moved: a new first ordered list item: reused [], matches a full rebuild
 moved: a list item whose first box gets a line: reused [#b3.b], matches a full rebuild
 moved: anonymous boxes around text: reused [BlockContainer(anonymous) #b3.b], matches a full rebuild
 moved: a vertical-rl container: reused [], matches a full rebuild
-moved: a right-to-left container: reused [#b2.b #b3.b], matches a full rebuild
+moved: a right-to-left container: reused [#b3.b], matches a full rebuild
 moved: a table between the boxes: reused [#b3.b], matches a full rebuild
 moved: a table with collapsed borders between the boxes: reused [#b3.b], matches a full rebuild
 moved: a list item whose empty first box grows: reused [#t #b3.b], matches a full rebuild
@@ -38,16 +40,26 @@ moved: a line-clamp container: reused [], matches a full rebuild
 moved: a clip-path that starts naming an SVG clip path: reused [#b3.b BlockContainer(anonymous)], matches a full rebuild
 moved: a box that becomes an anchor: reused [#b4.b], matches a full rebuild
 moved: a changed relative offset: reused [#b3.b], matches a full rebuild
+moved: a percentage inline inset in a container that gets wider and narrower again: reused [#b3.b], r left 20, matches a full rebuild
+moved: a percentage block inset in a container that gets taller and shorter again: reused [#b3.b], r top 30, matches a full rebuild
+moved: a box that cleared a float that goes away, with a float on the other side: reused [#a.b #b3.b], b3 top 30, matches a full rebuild
+moved: a float before a container whose clearing box was placed again: reused [#a.b #b3.b], c top 60, matches a full rebuild
 moved: a moved box removed as its container narrows: reused [], matches a full rebuild
 moved: three boxes removed between moved boxes: reused [#b5.b #b6.b], matches a full rebuild
 moved: a box inserted between moved boxes: reused [#b2.b #b3.b], matches a full rebuild
 moved: a moved box that goes to the end: reused [#b3.b #b4.b], matches a full rebuild
 moved: moved boxes that differ in margins, heights and lines: reused [#m1 #m2 #m3 #m4 #m5], matches a full rebuild
 moved: a container whose align-content changes: reused [], b3 top 55, matches a full rebuild
-moved: a container that gets block-end padding, with a stretched box: reused [#a.b], s height 90, matches a full rebuild
-moved: a container that gets a block-end border, with a stretched box: reused [#a.b], s height 90, matches a full rebuild
-moved: a container that gets block-end padding, with plain boxes: reused [#a.b #b2.b], matches a full rebuild
+moved: a container that gets block-end padding, with a stretched box: reused [], s height 90, matches a full rebuild
+moved: a container that gets a block-end border, with a stretched box: reused [], s height 90, matches a full rebuild
+moved: a container that gets block-end padding, with plain boxes: reused [], matches a full rebuild
 moved: a box moved past an eighth of the largest coordinate: reused [#b2.b #b3.b], b2 top 4194300, matches a full rebuild
 moved: a box with a margin and a relative offset that moves near the largest coordinate: reused [#a.b #r.b #b5.b], r top 33554402, matches a full rebuild
 moved: a box whose block end reaches the largest coordinate, moved back: reused [#a.b #s2 #e #b5.b], b5 top 33554350, matches a full rebuild
+moved: a float added above a clearing box pulled up by a negative margin: reused [#a.b #sp #b3.b], c top 90, matches a full rebuild
+moved: a float added above a box clearing both sides, pulled up by a negative margin: reused [#a.b #sp #b3.b], c top 90, matches a full rebuild
+moved: a float added above a clearing grandchild pulled up by a negative margin: reused [#a.b #sp #b3.b], c top 90, matches a full rebuild
+moved: a float added above a box with a negative margin whose first child clears: reused [#a.b #sp #b3.b], c top 90, matches a full rebuild
+moved: a float added above a clearing first child whose negative margin joins its container's: reused [#a.b #sp #b3.b], c top 35, matches a full rebuild
+moved: a float added above a first child clearing both sides whose negative margin joins its container's: reused [#a.b #sp #b3.b], c top 35, matches a full rebuild
 moved: reads after each write: 31 33 35 37 39

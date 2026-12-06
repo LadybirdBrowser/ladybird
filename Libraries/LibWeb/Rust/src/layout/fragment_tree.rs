@@ -504,8 +504,15 @@ const _: () = assert!(size_of::<FragmentLink>() == 56);
 
 impl PartialEq for LinkPlacement {
     fn eq(&self, other: &Self) -> bool {
+        self.block_end_margin_collapsed_in_flow() == other.block_end_margin_collapsed_in_flow()
+            && self.places_as_apart_from_margin_collapsed_in_flow(other)
+    }
+}
+
+impl LinkPlacement {
+    /// Whether this places the box as `other` does, apart from the margin the flow leaves past its block end.
+    pub(crate) fn places_as_apart_from_margin_collapsed_in_flow(&self, other: &Self) -> bool {
         self.margins == other.margins
-            && self.block_end_margin_collapsed_in_flow() == other.block_end_margin_collapsed_in_flow()
             && self.size_held == other.size_held
             && self.containing_block == other.containing_block
             && self.containing_line_box_index == other.containing_line_box_index
@@ -625,6 +632,11 @@ impl LinkPlacement {
         }
     }
 
+    pub(crate) fn set_block_end_margin_collapsed_in_flow(&mut self, margin: CssPixels) {
+        self.block_end_margin_collapsed_in_flow = margin;
+        self.has_block_end_margin_collapsed_in_flow = true;
+    }
+
     pub(crate) fn block_end_margin_collapsed_in_flow(&self) -> Option<CssPixels> {
         self.has_block_end_margin_collapsed_in_flow
             .then_some(self.block_end_margin_collapsed_in_flow)
@@ -738,6 +750,61 @@ pub(crate) struct PendingLink {
 }
 
 impl PendingLink {
+    /// A link of `fragment` at `offset_in_frame` in `frame`, placed as `placement` says, whose containing block's size
+    /// the builder works out once it attaches the link.
+    pub(crate) fn new(
+        fragment: std::sync::Arc<Fragment>,
+        offset_in_frame: FfiCssPixelPoint,
+        frame: geometry::Frame,
+        placement: LinkPlacement,
+    ) -> Self {
+        Self {
+            fragment,
+            offset_in_frame,
+            frame,
+            placement,
+            containing_block_size: None,
+        }
+    }
+
+    pub(crate) fn placement(&self) -> &LinkPlacement {
+        &self.placement
+    }
+
+    /// What this link places otherwise than `other`: which of the fragment, or what it holds, the offset, the frame,
+    /// the placement and the containing block size differ.
+    pub(crate) fn differences_from(&self, other: &Self) -> Vec<String> {
+        let mut differences = Vec::new();
+        if let Err(difference) =
+            super::run_repeatability::compare_fragments(self.fragment.node, &other.fragment, &self.fragment)
+        {
+            differences.push(difference);
+        }
+        if self.offset_in_frame != other.offset_in_frame {
+            differences.push(format!(
+                "offset {:?} / {:?}",
+                self.offset_in_frame, other.offset_in_frame
+            ));
+        }
+        if self.frame != other.frame {
+            differences.push("frame".to_owned());
+        }
+        if self.placement != other.placement {
+            differences.push(format!(
+                "placement {:?} / {:?}",
+                self.placement.shown_as(),
+                other.placement.shown_as()
+            ));
+        }
+        if self.containing_block_size != other.containing_block_size {
+            differences.push(format!(
+                "containing block size {:?} / {:?}",
+                self.containing_block_size, other.containing_block_size
+            ));
+        }
+        differences
+    }
+
     fn into_link(self, containing_block_size: FfiCssPixelSize) -> FragmentLink {
         FragmentLink {
             offset: physical_offset(
@@ -2833,6 +2900,63 @@ impl RunFragmentBuilder {
             exports_payloads,
             abspos_boxes_placed_with_it: Vec::new(),
         }
+    }
+
+    /// Attaches `link`, the link a box committed, placed again without laying the box out. The run notes no placement
+    /// of the box and keeps no cells of it for absolutely positioned boxes, as only its own subtree reads those.
+    pub(crate) fn attach_link_of_reused_box(&self, pass: &LayoutPass<'_>, link: PendingLink) {
+        let containing_block = link.placement.containing_block;
+        let mut inner = self.inner.borrow_mut();
+        self.attach(
+            pass,
+            &mut inner,
+            link,
+            (!containing_block.is_invalid()).then_some(containing_block),
+        );
+    }
+
+    /// The links the run attached last in `containing_block` and at its top, the one `node` would be among.
+    fn last_links_attached_for(
+        inner: &mut RunFragmentBuilderInner,
+        containing_block: crate::layout::node_data::NodeSlotId,
+    ) -> [Option<&mut Vec<PendingLink>>; 2] {
+        [
+            inner
+                .pending_fragments
+                .get_mut(&containing_block.slot_index())
+                .map(|pending_fragment| &mut pending_fragment.children),
+            Some(&mut inner.top_scope_links),
+        ]
+    }
+
+    /// Calls `inspect` with the link the run attached last in `containing_block`, where it is one for `node`, and
+    /// answers what it answers, or none where it is not.
+    pub(crate) fn with_last_link_attached_for<R>(
+        &self,
+        node: crate::layout::node_data::NodeSlotId,
+        containing_block: crate::layout::node_data::NodeSlotId,
+        inspect: impl FnOnce(&PendingLink) -> R,
+    ) -> Option<R> {
+        let mut inner = self.inner.borrow_mut();
+        Self::last_links_attached_for(&mut inner, containing_block)
+            .into_iter()
+            .flatten()
+            .find_map(|links| links.last().filter(|attached| attached.fragment.node == node))
+            .map(inspect)
+    }
+
+    /// Takes back the link the run attached last in `containing_block`, where it is one for `node`.
+    pub(crate) fn detach_last_link_attached_for(
+        &self,
+        node: crate::layout::node_data::NodeSlotId,
+        containing_block: crate::layout::node_data::NodeSlotId,
+    ) -> Option<PendingLink> {
+        let mut inner = self.inner.borrow_mut();
+        Self::last_links_attached_for(&mut inner, containing_block)
+            .into_iter()
+            .flatten()
+            .find(|links| links.last().is_some_and(|attached| attached.fragment.node == node))?
+            .pop()
     }
 
     /// How many abspos containing block contributions the run has collected so far.

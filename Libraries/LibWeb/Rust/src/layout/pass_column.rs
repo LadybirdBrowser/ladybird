@@ -660,6 +660,14 @@ impl<T: Clone + Default> ForkSharedRows<T> {
         unsafe { &mut *self.host_rows.rows.get() }.row_mut(index)
     }
 
+    /// Writes the row at `index` with `write` where `holds` holds for it, and leaves it, and the chunk a fork shares,
+    /// alone otherwise.
+    pub(crate) fn write_row_where(&self, index: usize, holds: impl Fn(&T) -> bool, write: impl FnOnce(&mut T)) {
+        if self.with_row(index, |row| row.is_some_and(holds)) {
+            self.with_row_mut(index, write);
+        }
+    }
+
     pub(crate) fn reset_row_where(&mut self, index: usize, holds: impl Fn(&T) -> bool) {
         if self.fork_side.is_none() && self.live_fork().is_none() {
             // SAFETY: As in `row_mut`.

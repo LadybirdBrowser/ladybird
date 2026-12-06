@@ -1,0 +1,10 @@
+parallel: a box with an SVG clip path: reused [BlockContainer<DIV> #b3.b BlockContainer(anonymous)], matches a full rebuild
+parallel: a relatively positioned box with anchor insets: reused [BlockContainer<DIV> #b4.b], matches a full rebuild
+parallel: a box whose layout made ahead has the host hear of a container length: reused [#b3.b], matches a full rebuild
+parallel: a clearing first child whose negative margin joins its container's, below a float: reused [#sp #k #b3.b], c top 45, matches a full rebuild
+parallel: a clearing first child whose negative margin joins its container's, beside a float that grows: reused [#a.b #sp BlockContainer<DIV> #b3.b], c top 50, matches a full rebuild
+parallel, checked: a box with an SVG clip path: reused [BlockContainer<DIV> #b3.b BlockContainer(anonymous)], matches a full rebuild
+parallel, checked: a relatively positioned box with anchor insets: reused [BlockContainer<DIV> #b4.b], matches a full rebuild
+parallel, checked: a box whose layout made ahead has the host hear of a container length: reused [#b3.b], matches a full rebuild
+parallel, checked: a clearing first child whose negative margin joins its container's, below a float: reused [#sp #k #b3.b], c top 45, matches a full rebuild
+parallel, checked: a clearing first child whose negative margin joins its container's, beside a float that grows: reused [#a.b #sp BlockContainer<DIV> #b3.b], c top 50, matches a full rebuild

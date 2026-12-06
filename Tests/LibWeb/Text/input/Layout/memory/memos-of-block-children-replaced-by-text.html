@@ -28,6 +28,29 @@
             return memos;
         }
 
+        // Containers whose block-level children become text or go keep nothing of what they handed those children. The
+        // layout memory is compared against the same containers that held text from the start.
+        function memosOfContainersThatLoseBlockChildren(childrenAtFirst) {
+            const holder = document.createElement("div");
+            for (let i = 0; i < 200; ++i) holder.appendChild(document.createElement("div")).innerHTML = childrenAtFirst;
+            document.body.appendChild(holder);
+            for (const width of ["201px", ""]) {
+                holder.style.width = width;
+                document.body.getBoundingClientRect();
+            }
+            for (const [index, container] of [...holder.children].entries()) {
+                if (index % 2) container.textContent = "text";
+                else container.replaceChildren();
+            }
+            document.body.getBoundingClientRect();
+            holder.style.width = "202px";
+            document.body.getBoundingClientRect();
+            const memos = internals.layoutMemoryReport().owners.memos;
+            holder.remove();
+            document.body.getBoundingClientRect();
+            return memos;
+        }
+
         test(() => {
             // Settle what the first layouts of the document leave behind.
             memosAfterReplacingChildren(1);
@@ -35,6 +58,13 @@
             const laidOutThrice = memosAfterReplacingChildren(3);
             const difference = laidOutThrice - laidOutOnce;
             println(`memos left by earlier layouts: ${difference <= 1024 ? "none" : `${difference} bytes`}`);
+            memosOfContainersThatLoseBlockChildren("<div class=item></div>");
+            const keptByContainers =
+                memosOfContainersThatLoseBlockChildren("<div class=item></div>") -
+                memosOfContainersThatLoseBlockChildren("x");
+            println(
+                `kept by containers whose block children went: ${keptByContainers <= 1024 ? "nothing" : `${keptByContainers} bytes`}`
+            );
         });
     </script>
 </body>

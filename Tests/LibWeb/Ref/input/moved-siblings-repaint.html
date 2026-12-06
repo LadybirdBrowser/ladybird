@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/moved-siblings-repaint-ref.html">
+<style>
+    body {
+        margin: 0;
+        font: 10px/10px SerenitySans;
+    }
+    .row {
+        width: 200px;
+        height: 20px;
+        margin-bottom: 4px;
+        background: lightblue;
+    }
+    .mark {
+        width: 30px;
+        height: 10px;
+    }
+</style>
+<div id="grow" class="row" style="height: 10px; background: green"></div>
+<div id="text" class="row">text row</div>
+<div id="hoisted" class="row"><div class="mark" style="position: relative; z-index: 1; left: 30px; top: 15px; background: red"></div></div>
+<div id="opacity" class="row"><div class="mark" style="opacity: 0.5; background: black"></div></div>
+<div id="filter" class="row"><div class="mark" style="filter: invert(1); background: white"></div></div>
+<div id="relative" class="row" style="position: relative"><div class="mark" style="position: absolute; left: 150px; top: 5px; background: navy"></div></div>
+<div id="shadow" class="row" style="box-shadow: 3px 3px 0 gray"></div>
+<div id="transformed" class="row"><div class="mark" style="transform: translateX(40px) rotate(10deg); background: orange"></div></div>
+<div id="clipped" class="row" style="overflow: hidden"><div style="width: 300px; height: 40px; background: purple"></div></div>
+<div id="clip-path" class="row"><div class="mark" style="clip-path: inset(2px); background: teal"></div></div>
+<div id="sticky" class="row"><div class="mark" style="position: sticky; top: 0; background: brown"></div></div>
+<div id="anchor" class="row"><div class="mark" style="anchor-name: --moved-anchor; background: pink"></div></div>
+<div style="position: absolute; position-anchor: --moved-anchor; top: anchor(bottom); left: anchor(right); width: 10px; height: 10px; background: gold"></div>
+<script>
+    // Growing the first row moves every row after it, and each is placed again from its kept layout, also those with a
+    // transform, a clip, a sticky box or a scroll container below them. All repaint where they went.
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.getElementById("grow").style.height = "40px";
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    document.documentElement.classList.remove("reftest-wait");
+                });
+            });
+        });
+    });
+</script>
+</html>

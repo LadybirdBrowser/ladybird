@@ -1,0 +1,62 @@
+<!doctype html>
+<style>
+    body {
+        margin: 0;
+    }
+    .row {
+        width: 200px;
+        height: 20px;
+    }
+    .mark {
+        width: 30px;
+        height: 10px;
+    }
+</style>
+<body>
+<div id="grow" class="row" style="height: 10px"></div>
+<div id="plain" class="row"><div id="plain-child" class="mark"></div></div>
+<div id="hoisted" class="row"><div id="hoisted-child" class="mark" style="position: relative; z-index: 1; left: 50px"></div></div>
+<div id="relative" class="row" style="position: relative"><div id="absolute-child" class="mark" style="position: absolute; left: 100px; top: 5px"></div></div>
+<div id="opacity" class="row"><div id="opacity-child" class="mark" style="opacity: 0.5"></div></div>
+<div id="transformed" class="row"><div id="transformed-child" class="mark" style="transform: translateX(150px)"></div></div>
+<div id="rtl" style="direction: rtl; width: 100px"><div id="rtl-child" style="display: flow-root; width: 20px; height: 20px"></div></div>
+<script src="include.js"></script>
+<script>
+    // Growing the first row moves every row after it, each placed again from its kept layout. What a point hits
+    // follows the rows and their descendants to where they went, and nothing is left at the old places.
+    // Points inside each row before the move, as the row's offset from the top of the page and a point within it.
+    const points = [[0, 5, 5], [10, 5, 5], [10, 100, 5], [30, 55, 5], [50, 105, 10], [70, 5, 5], [90, 155, 5]];
+
+    function hits(shift) {
+        return points
+            .map(([top, x, y]) => {
+                const target = document.elementFromPoint(x, top + y + shift);
+                return `(${x}, ${top + y + shift}) ${target?.id || target?.tagName}`;
+            })
+            .join("\n");
+    }
+
+    test(() => {
+        document.body.offsetHeight;
+        println("before:");
+        println(hits(0));
+        document.getElementById("grow").style.height = "50px";
+        println("after growing the first row by 40px, at the old places:");
+        println(hits(0));
+        println("after growing the first row by 40px, at the new places:");
+        println(hits(40));
+
+        // Widening a right-to-left container moves its child, which keeps its fragment, and nothing else in the
+        // container changes.
+        const top = document.getElementById("rtl").offsetTop;
+        const hit = x => {
+            const target = document.elementFromPoint(x, top + 5);
+            return `(${x}, ${top + 5}) ${target?.id || target?.tagName}`;
+        };
+        println("before widening the right-to-left container:");
+        println(`${hit(85)}\n${hit(135)}`);
+        document.getElementById("rtl").style.width = "150px";
+        println("after widening it by 50px:");
+        println(`${hit(85)}\n${hit(135)}`);
+    });
+</script>
