@@ -85,8 +85,8 @@ OwnPtr<Canvas2DCommandPlayer> CanvasHost::create_2d_command_player(Gfx::IntSize 
             return nullptr;
         return &image_frame->frame();
     };
-    auto video_frame_image_resolver = [this, skia_backend_context_of_canvas](u64 video_sink_handle, u64 generation) {
-        return held_video_frame_image(Media::VideoSinkHandle { video_sink_handle }, generation, skia_backend_context_of_canvas);
+    auto video_frame_image_resolver = [this, skia_backend_context_of_canvas](u64 video_sink_handle, u64 generation, Gfx::IntSize& picture_size) {
+        return held_video_frame_image(Media::VideoSinkHandle { video_sink_handle }, generation, skia_backend_context_of_canvas, picture_size);
     };
     auto player_or_error = Canvas2DCommandPlayer::create(skia_backend_context_of_canvas, size, format, Gfx::AlphaType::Premultiplied, color_space,
         Canvas2DCommandPlayer::Resolvers {
@@ -235,7 +235,7 @@ void CanvasHost::flush_2d_contexts(ReadonlySpan<Compositing::CanvasId> canvas_id
         m_skia_backend_context->flush_and_submit(canvas_2d_context(canvas_id).command_player->surface());
 }
 
-sk_sp<SkImage> CanvasHost::held_video_frame_image(Media::VideoSinkHandle handle, u64 generation, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context_of_canvas)
+sk_sp<SkImage> CanvasHost::held_video_frame_image(Media::VideoSinkHandle handle, u64 generation, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context_of_canvas, Gfx::IntSize& picture_size)
 {
     auto* video_frame_image = m_video_frame_images.get(handle).value_or(nullptr);
     if (!video_frame_image || video_frame_image->generation != generation) {
@@ -246,6 +246,7 @@ sk_sp<SkImage> CanvasHost::held_video_frame_image(Media::VideoSinkHandle handle,
         video_frame_image = new_video_frame_image.ptr();
         m_video_frame_images.set(handle, move(new_video_frame_image));
     }
+    picture_size = video_frame_image->frame->size().to_type<int>();
 
     if (!skia_backend_context_of_canvas) {
         if (!video_frame_image->image_in_memory)

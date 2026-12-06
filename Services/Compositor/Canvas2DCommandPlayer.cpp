@@ -618,10 +618,32 @@ void Canvas2DCommandPlayer::play_command(Canvas2DDrawVideoFrame const& command)
 {
     if (!m_resolvers.video_frame_image)
         return;
-    auto image = m_resolvers.video_frame_image(command.video_sink_handle, command.generation);
+    Gfx::IntSize picture_size;
+    auto image = m_resolvers.video_frame_image(command.video_sink_handle, command.generation, picture_size);
     if (!image)
         return;
-    draw_image(*image, command.dst_rect, command.src_rect, command.scaling_mode, command.compositing);
+
+    // https://html.spec.whatwg.org/multipage/canvas.html#drawing-images
+    // "When the source rectangle is outside the source image, the source rectangle must be clipped to the source
+    // image and the destination rectangle must be clipped in the same proportion."
+    // NB: The image of a decoder's surface holds whatever the decoder left around the picture, and the renderer that
+    //     sent the rectangle is not trusted to keep within the picture.
+    auto src_rect = command.src_rect;
+    auto dst_rect = command.dst_rect;
+    if (!isfinite(src_rect.x()) || !isfinite(src_rect.y()) || !isfinite(src_rect.width()) || !isfinite(src_rect.height()))
+        return;
+    auto clipped_src_rect = src_rect.intersected(Gfx::FloatRect { 0, 0, static_cast<float>(picture_size.width()), static_cast<float>(picture_size.height()) });
+    if (clipped_src_rect.is_empty())
+        return;
+    auto horizontal_scale = dst_rect.width() / src_rect.width();
+    auto vertical_scale = dst_rect.height() / src_rect.height();
+    Gfx::FloatRect clipped_dst_rect {
+        dst_rect.x() + ((clipped_src_rect.x() - src_rect.x()) * horizontal_scale),
+        dst_rect.y() + ((clipped_src_rect.y() - src_rect.y()) * vertical_scale),
+        clipped_src_rect.width() * horizontal_scale,
+        clipped_src_rect.height() * vertical_scale,
+    };
+    draw_image(*image, clipped_dst_rect, clipped_src_rect, command.scaling_mode, command.compositing);
 }
 
 void Canvas2DCommandPlayer::draw_image(SkImage const& image, Gfx::FloatRect const& dst_rect, Gfx::FloatRect const& src_rect, Gfx::ScalingMode scaling_mode, Canvas2DCompositing const& compositing)
