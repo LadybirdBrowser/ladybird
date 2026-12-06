@@ -1,0 +1,94 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // Each frame tells the origins of its ancestors, nearest first. The cross-site frame is hosted by another process,
+    // and so is the parent of each frame nested in it.
+    const crossSiteServer = new HTTPTestServer(`http://127.0.0.1:${internals.getEchoServerPort()}`);
+
+    function report(name) {
+        return `top.postMessage({ name: "${name}", origins: [...location.ancestorOrigins] }, "*");`;
+    }
+
+    async function echo(server, path, body) {
+        return server.createEcho("GET", `/Location-ancestorOrigins-remote-parent/${path}`, {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body,
+        });
+    }
+
+    promiseTest(async () => {
+        const crossSiteOrigin = new URL(crossSiteServer.baseURL).origin;
+        const label = origin =>
+            origin === location.origin ? "this page" : origin === crossSiteOrigin ? "the cross-site frame" : origin;
+
+        const frameInJavaScriptURLDocumentURL = await echo(
+            crossSiteServer,
+            "frame-in-javascript-url-document.html",
+            `<!DOCTYPE html><script>${report("frame in the javascript: URL document")}<\/script>`
+        );
+        const javaScriptURLFrameURL = await echo(
+            httpTestServer(),
+            "javascript-url-frame.html",
+            `<!DOCTYPE html><script>
+                const markup = "<!DOCTYPE html><script>" + ${JSON.stringify(report("javascript: URL document"))}
+                    + "<\\/script><iframe src='${frameInJavaScriptURLDocumentURL}'><\\/iframe>";
+                location.href = "javascript:" + encodeURIComponent(JSON.stringify(markup));
+            <\/script>`
+        );
+        const navigatedFrameURL = await echo(
+            httpTestServer(),
+            "navigated-frame.html",
+            `<!DOCTYPE html><script>${report("frame navigated after its referrerpolicy changed")}<\/script>`
+        );
+        const policyFrameURL = await echo(
+            httpTestServer(),
+            "policy-frame.html",
+            `<!DOCTYPE html><script>
+                ${report("frame before its referrerpolicy changed")}
+                addEventListener("message", event => {
+                    if (event.data === "navigate")
+                        location.href = "${navigatedFrameURL}";
+                });
+            <\/script>`
+        );
+        const crossSiteFrameURL = await echo(
+            crossSiteServer,
+            "cross-site.html",
+            `<!DOCTYPE html><script>
+                addEventListener("message", event => {
+                    if (event.data !== "change referrerpolicy")
+                        return;
+                    const iframe = document.getElementById("policy");
+                    iframe.referrerPolicy = "no-referrer";
+                    iframe.contentWindow.postMessage("navigate", "*");
+                });
+            <\/script>
+            <iframe src="${javaScriptURLFrameURL}"></iframe>
+            <iframe id="policy" src="${policyFrameURL}"></iframe>`
+        );
+
+        const reports = new Map();
+        const allReported = new Promise(resolve =>
+            addEventListener("message", event => {
+                reports.set(event.data.name, event.data.origins);
+                if (event.data.name === "frame before its referrerpolicy changed")
+                    iframe.contentWindow.postMessage("change referrerpolicy", "*");
+                if (reports.size === 4) resolve();
+            })
+        );
+        const iframe = document.createElement("iframe");
+        iframe.src = crossSiteFrameURL;
+        document.body.appendChild(iframe);
+        await allReported;
+
+        for (const name of [
+            "javascript: URL document",
+            "frame in the javascript: URL document",
+            "frame before its referrerpolicy changed",
+            "frame navigated after its referrerpolicy changed",
+        ])
+            println(`${name}: ${JSON.stringify(reports.get(name).map(label))}`);
+        println(`Cross-site frame is in another process: ${remoteFrameCount() > 0}`);
+    });
+</script>
