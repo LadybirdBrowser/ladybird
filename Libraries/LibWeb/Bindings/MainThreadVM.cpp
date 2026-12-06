@@ -46,9 +46,7 @@
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
-#include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/ModuleScript.h>
 #include <LibWeb/HTML/Scripting/Script.h>
 #include <LibWeb/HTML/Scripting/SimilarOriginWindowAgent.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
@@ -87,26 +85,6 @@ static HTML::SimilarOriginWindowAgent*& main_thread_similar_origin_window_agent_
 {
     static HTML::SimilarOriginWindowAgent* agent;
     return agent;
-}
-
-// https://html.spec.whatwg.org/multipage/webappapis.html#active-script
-HTML::Script* active_script()
-{
-    // 1. Let record be GetActiveScriptOrModule().
-    auto record = JS::VM::the().get_active_script_or_module();
-
-    // 2. If record is null, return null.
-    // 3. Return record.[[HostDefined]].
-    return record.visit(
-        [](GC::Ref<JS::Script>& js_script) -> HTML::Script* {
-            return as<HTML::ClassicScript>(HTML::script_from_host_defined(js_script->host_defined()));
-        },
-        [](GC::Ref<JS::Module>& js_module) -> HTML::Script* {
-            return as<HTML::ModuleScript>(HTML::script_from_host_defined(js_module->host_defined()));
-        },
-        [](Empty) -> HTML::Script* {
-            return nullptr;
-        });
 }
 
 static NonnullOwnPtr<HTML::Agent> create_agent(GC::Heap& heap, HTML::AgentType type)

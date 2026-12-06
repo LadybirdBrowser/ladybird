@@ -776,6 +776,9 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(GC::Ref<WebIDL::Pr
 
 // Invokes the handler of a timer, a Function, given the global scope, whether it is a Window, and the arguments that
 // the Rust bindings keep for the timer, or null for none. See Bindings/Rust/src/html/window_or_worker_global_scope.rs.
+// NB: The active script, which the Rust bindings find, in Libraries/LibWeb/Bindings/Rust/src/html/microtask_queue.rs.
+extern "C" Script* web_html_active_script();
+
 extern "C" void web_html_invoke_timer_handler(WebIDL::CallbackType&, DOM::EventTarget& global_scope, bool is_window, GC::Cell* arguments);
 
 // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#dom-settimeout
@@ -883,7 +886,7 @@ WebIDL::ExceptionOr<i32> WindowOrWorkerGlobalScopeMixin::run_timer_initializatio
         throttling_class = TimerThrottlingClass::Immediate;
 
     // 7. Let initiating script be the active script.
-    auto const* initiating_script = Web::Bindings::active_script();
+    auto const* initiating_script = web_html_active_script();
 
     // FIXME: 8. Let uniqueHandle be null.
 
