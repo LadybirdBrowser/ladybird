@@ -35,6 +35,7 @@ pub(crate) mod event_target;
 pub(crate) mod generated;
 pub(crate) mod global_object;
 pub(crate) mod interface;
+pub(crate) mod intrinsics;
 pub(crate) mod iterable;
 pub(crate) mod lent_string;
 pub(crate) mod location;

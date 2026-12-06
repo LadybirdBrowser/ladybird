@@ -24,17 +24,26 @@ namespace Web::Bindings {
 
 struct InterfaceObjectMetadata;
 
-struct UnforgeableKey {
-    enum class Type {
-        Setter,
-        Getter,
-    };
-    Utf16FlyString interface_name;
-    Utf16FlyString attribute_name;
-    Type type {};
-
-    bool operator==(UnforgeableKey const&) const = default;
+// `IntrinsicKind` of Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs.
+enum class IntrinsicKind : u8 {
+    Namespace = 0,
+    Prototype = 1,
+    Constructor = 2,
 };
+
+// `UnforgeableFunctionType` of Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs.
+enum class UnforgeableFunctionType : u8 {
+    Getter = 0,
+    Setter = 1,
+};
+
+// NB: The Rust bindings keep the objects of each realm, see Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs.
+extern "C" {
+JSObject* web_bindings_intrinsic(void* realm, IntrinsicKind, FlatPtr name);
+void web_bindings_set_intrinsic(void* realm, IntrinsicKind, FlatPtr name, JSObject*);
+JSObject* web_bindings_unforgeable_function(void* realm, FlatPtr interface_name, FlatPtr attribute_name, UnforgeableFunctionType);
+void web_bindings_set_unforgeable_function(void* realm, FlatPtr interface_name, FlatPtr attribute_name, UnforgeableFunctionType, JSObject*);
+}
 
 class WEB_API Intrinsics final : public JS::Cell {
     GC_CELL(Intrinsics, JS::Cell);
@@ -49,38 +58,38 @@ public:
     template<typename NamespaceType>
     JS::Object& ensure_web_namespace(Utf16FlyString const& namespace_name)
     {
-        if (auto it = m_namespaces.find(namespace_name); it != m_namespaces.end())
-            return *it->value;
+        if (auto* object = find(IntrinsicKind::Namespace, namespace_name))
+            return *object;
 
         create_web_namespace<NamespaceType>();
-        return *m_namespaces.find(namespace_name)->value;
+        return *find(IntrinsicKind::Namespace, namespace_name);
     }
 
     template<typename PrototypeType>
     JS::Object& ensure_web_prototype(Utf16FlyString const& class_name)
     {
-        if (auto it = m_prototypes.find(class_name); it != m_prototypes.end())
-            return *it->value;
+        if (auto* object = find(IntrinsicKind::Prototype, class_name))
+            return *object;
 
         create_web_prototype_and_constructor<PrototypeType>();
-        return *m_prototypes.find(class_name)->value;
+        return *find(IntrinsicKind::Prototype, class_name);
     }
 
     template<typename PrototypeType>
-    JS::NativeFunction& ensure_web_constructor(Utf16FlyString const& class_name)
+    JS::FunctionObject& ensure_web_constructor(Utf16FlyString const& class_name)
     {
-        if (auto it = m_constructors.find(class_name); it != m_constructors.end())
-            return *it->value;
+        if (auto* object = find(IntrinsicKind::Constructor, class_name))
+            return static_cast<JS::FunctionObject&>(*object);
 
         create_web_prototype_and_constructor<PrototypeType>();
-        return *m_constructors.find(class_name)->value;
+        return static_cast<JS::FunctionObject&>(*find(IntrinsicKind::Constructor, class_name));
     }
 
     GC::Ref<JS::NativeFunction> ensure_web_unforgeable_function(
         Utf16FlyString const& interface_name,
         Utf16FlyString const& attribute_name,
         JS::NativeFunctionPointer behaviour,
-        UnforgeableKey::Type);
+        UnforgeableFunctionType);
 
 private:
     virtual void visit_edges(JS::Cell::Visitor&) override;
@@ -94,11 +103,9 @@ private:
     void create_web_constructor(InterfaceObjectMetadata const&, JS::Object& prototype);
     void create_legacy_factory_function(InterfaceObjectMetadata const&);
 
-    // NB: The maps hold members, which visit_edges() visits as owned slots, so that collections can move the objects.
-    HashMap<Utf16FlyString, GC::NonnullMember<JS::Object>> m_namespaces;
-    HashMap<Utf16FlyString, GC::NonnullMember<JS::Object>> m_prototypes;
-    HashMap<Utf16FlyString, GC::Member<JS::NativeFunction>> m_constructors;
-    HashMap<UnforgeableKey, GC::NonnullMember<JS::NativeFunction>> m_unforgeable_functions;
+    JS::Object* find(IntrinsicKind, Utf16FlyString const& name) const;
+    void remember(IntrinsicKind, Utf16FlyString const& name, JS::Object&);
+
     GC::Ref<JS::Realm> m_realm;
 };
 
@@ -171,18 +178,9 @@ JS::ThrowCompletionOr<void> set_prototype_from_new_target(JS::VM& vm, JS::Functi
 }
 
 template<typename T>
-[[nodiscard]] JS::NativeFunction& ensure_web_constructor(JS::Realm& realm, Utf16FlyString const& class_name)
+[[nodiscard]] JS::FunctionObject& ensure_web_constructor(JS::Realm& realm, Utf16FlyString const& class_name)
 {
     return host_defined_intrinsics(realm).ensure_web_constructor<T>(class_name);
 }
 
 }
-
-namespace AK {
-
-template<>
-struct Traits<Web::Bindings::UnforgeableKey> : public DefaultTraits<Web::Bindings::UnforgeableKey> {
-    static unsigned hash(Web::Bindings::UnforgeableKey const&);
-};
-
-} // namespace AK

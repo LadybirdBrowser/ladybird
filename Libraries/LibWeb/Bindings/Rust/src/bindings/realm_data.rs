@@ -19,6 +19,7 @@ use libjs_rust::api::{
 
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::Ref;
+use crate::bindings::intrinsics::Intrinsics;
 
 use crate::bindings::services::web_bindings_wrapper_world;
 use crate::bindings::wrapper::WorldWrappers;
@@ -55,6 +56,8 @@ pub(crate) struct RealmData {
     /// The wrappers that the wrapper world of the realm remembers and preserves, if it is no main world, which has one
     /// realm.
     pub(crate) world_wrappers: WorldWrappers,
+    /// The objects that the bindings created in the realm on first use.
+    pub(crate) intrinsics: Intrinsics,
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-realm-settings-object
     settings_object: ForeignCellSlot,
     /// https://streams.spec.whatwg.org/#count-queuing-strategy-size-function
