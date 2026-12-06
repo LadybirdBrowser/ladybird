@@ -10,11 +10,11 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{RawNativeFunctionResult, ThrowCompletionOr, Value, Vm};
+use libjs_rust::api::{Gc, RawNativeFunctionResult, Realm, ThrowCompletionOr, Value, Vm};
 
 use crate::bindings::conversions::BufferSource;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{InterfaceCell, Ref, allocate, cell_into_abi};
 use crate::bindings::promise::{WebIdlPromise, exception_value};
 use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
@@ -40,13 +40,11 @@ fn promise_into_abi(promise: WebIdlPromise) -> *mut c_void {
     promise.as_ptr().cast()
 }
 
-/// A new ReadableStream in the realm of the settings object.
+/// A new ReadableStream in the realm.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_readable_stream_create(
-    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-) -> *mut c_void {
-    let vm = settings_object.vm();
-    let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
+pub extern "C" fn web_rust_readable_stream_create(realm: Gc<Realm>) -> *mut c_void {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     cell_into_abi(allocate(vm, |_| ReadableStream::new(realm)))
 }
 

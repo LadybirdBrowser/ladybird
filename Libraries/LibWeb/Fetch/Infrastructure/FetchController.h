@@ -78,13 +78,16 @@ public:
     // The request the controller's fetch params were created with.
     [[nodiscard]] NonnullRefPtr<Request> request() const;
 
-    // The settings object of the realm that started the fetch.
-    void set_settings_object(HTML::EnvironmentSettingsObject& settings_object) { m_settings_object = settings_object; }
-    [[nodiscard]] HTML::EnvironmentSettingsObject& settings_object() const
+    // The realm that started the fetch, which the response's body streams are created in. It may be that of another
+    // world than the main one, which a settings object does not tell apart.
+    void set_realm(JS::Realm& realm) { m_realm = realm; }
+    [[nodiscard]] JS::Realm& realm() const
     {
-        VERIFY(m_settings_object);
-        return *m_settings_object;
+        VERIFY(m_realm);
+        return *m_realm;
     }
+    // The settings object of the principal realm of the realm that started the fetch.
+    [[nodiscard]] HTML::EnvironmentSettingsObject& settings_object() const;
 
     // AD-HOC: Whether the preload whose response the fetch consumes reports its own timing to Resource Timing.
     [[nodiscard]] bool preload_reports_timing() const { return m_preload_reports_timing; }
@@ -140,7 +143,7 @@ private:
     FetchControllerToken m_token;
     NonnullRefPtr<FetchControlBlock> m_control_block;
     RefPtr<Request> m_request;
-    GC::Ptr<HTML::EnvironmentSettingsObject> m_settings_object;
+    GC::Ptr<JS::Realm> m_realm;
     RefPtr<NetworkObservation> m_network_observation;
     Optional<Engine::Event::ObservedRequest> m_observed_request;
     bool m_has_reported_network_activity { false };
