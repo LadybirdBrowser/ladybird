@@ -560,8 +560,16 @@ impl WorldWrappers {
 /// `realm` must be a live realm of LibWeb, and `wrappable` the start of the cell of a live Bindings::Wrappable.
 unsafe fn create_wrapper(realm: Gc<Realm>, wrappable: NonNull<c_void>) -> Gc<Object> {
     let mut interface_name = 0;
+    // OPTIMIZATION: No node is owned by an object of an interface implemented in Rust: only RustEventTarget, RustEvent,
+    //               RustUIEvent and CSSStyleDeclaration override Wrappable::rust_interface_owner(), and none of them is
+    //               a node. A new wrapper of a node needs no call into C++ to ask.
     // SAFETY: Guaranteed by the caller.
-    let owner = unsafe { web_bindings_wrappable_rust_interface_owner(wrappable.as_ptr(), &raw mut interface_name) };
+    let owner = if unsafe { dom_bindings::node_class_id_of_wrappable(wrappable) }.is_a(NodeClassId::Node) {
+        core::ptr::null_mut()
+    } else {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { web_bindings_wrappable_rust_interface_owner(wrappable.as_ptr(), &raw mut interface_name) }
+    };
     let wrapper = if owner.is_null() {
         // SAFETY: Guaranteed by the caller.
         unsafe { web_bindings_create_wrapper(realm.as_ptr().cast(), wrappable.as_ptr()) }
