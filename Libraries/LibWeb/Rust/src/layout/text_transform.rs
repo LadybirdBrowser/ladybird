@@ -5,8 +5,8 @@
  */
 
 use super::rendered_text::{RenderedTextBoundary, RenderedTextEdit, rendered_text_offset_for_dom_offset};
-use super::text_chunker::{code_point_at, code_unit_length_for_code_point};
 use crate::css::css_enums::{text_security, text_transform, white_space_collapse};
+use ak::unicode_utils::{code_point_at, code_point_to_utf16, code_unit_length_for_code_point};
 use std::ffi::c_void;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -216,14 +216,7 @@ fn map_code_points(source: &[u16], mapping: impl Fn(u32) -> u32) -> TransformedT
             result.text.len(),
             code_unit_length_for_code_point(mapped),
         );
-        if mapped < 0x10000 {
-            // Preserve lone surrogates, as AK::Utf16View does.
-            result.text.push(mapped as u16);
-        } else {
-            let value = mapped - 0x10000;
-            result.text.push(0xd800 + (value >> 10) as u16);
-            result.text.push(0xdc00 + (value & 0x3ff) as u16);
-        }
+        code_point_to_utf16(mapped, |code_unit| result.text.push(code_unit));
         offset += source_length;
     }
     result

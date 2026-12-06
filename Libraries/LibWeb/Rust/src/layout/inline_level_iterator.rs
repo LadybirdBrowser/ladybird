@@ -1774,12 +1774,12 @@ impl<'pass> InlineContentPreparer<'pass> {
                 || text_is_set_upright(
                     text_context.writing_mode,
                     text_context.text_orientation,
-                    text_chunker::code_point_at(text_context.text, chunk.start()),
+                    ak::unicode_utils::code_point_at(text_context.text, chunk.start()),
                 )
                 || text_is_set_upright(
                     text_context.writing_mode,
                     text_context.text_orientation,
-                    text_chunker::code_point_at(text_context.text, next.start()),
+                    ak::unicode_utils::code_point_at(text_context.text, next.start()),
                 )
             {
                 break;
@@ -1857,7 +1857,7 @@ impl<'pass> InlineContentPreparer<'pass> {
                 && text_is_set_upright(
                     text_context.writing_mode,
                     text_context.text_orientation,
-                    text_chunker::code_point_at(text, 0),
+                    ak::unicode_utils::code_point_at(text, 0),
                 )
         };
         let mut shape = libgfx_rust::text_layout::shape_text_shared(

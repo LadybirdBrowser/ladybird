@@ -8,6 +8,11 @@ use super::*;
 
 use std::borrow::Cow;
 
+use ak::unicode_utils::{
+    code_point_at, code_unit_length_for_code_point, is_utf16_high_surrogate, is_utf16_low_surrogate,
+    previous_code_point_at,
+};
+
 use libgfx_rust::font::{EmojiPresentation, FontHandle, FrozenFontList, emoji_presentation_for_code_point};
 
 #[derive(Clone, Copy)]
@@ -772,14 +777,6 @@ impl<'text> LineSegmenter<'text> {
     }
 }
 
-fn is_utf16_high_surrogate(code_unit: u16) -> bool {
-    (0xd800..=0xdbff).contains(&code_unit)
-}
-
-fn is_utf16_low_surrogate(code_unit: u16) -> bool {
-    (0xdc00..=0xdfff).contains(&code_unit)
-}
-
 /// Whether a code point is typeset upright in vertical text whose text orientation is 'mixed'.
 // https://drafts.csswg.org/css-writing-modes-4/#vertical-orientations
 // "When text-orientation is mixed, the UA must determine the orientation of each typographic character unit by its
@@ -789,39 +786,6 @@ pub(crate) fn code_point_is_upright_in_mixed_orientation(code_point: u32) -> boo
     // LibUnicode's VerticalOrientation, in declaration order: Rotated comes first.
     const ROTATED: u8 = 0;
     unicode_layout_vertical_orientation(code_point) != ROTATED
-}
-
-/// Mirrors AK::Utf16View::code_point_at, including its lone-surrogate
-/// pass-through behavior.
-pub(crate) fn code_point_at(text: &[u16], index: usize) -> u32 {
-    let code_unit = text[index];
-    let code_point = u32::from(code_unit);
-    if !is_utf16_high_surrogate(code_unit) && !is_utf16_low_surrogate(code_unit) {
-        return code_point;
-    }
-    if is_utf16_low_surrogate(code_unit) || index + 1 == text.len() {
-        return code_point;
-    }
-    let second = text[index + 1];
-    if !is_utf16_low_surrogate(second) {
-        return code_point;
-    }
-    0x10000 + ((code_point - 0xd800) << 10) + (u32::from(second) - 0xdc00)
-}
-
-/// Mirrors AK::Utf16View::previous_code_point_at: steps `index` back over one
-/// code point (surrogate-pair aware) and decodes it.
-fn previous_code_point_at(text: &[u16], index: &mut usize) -> u32 {
-    assert!(*index > 0 && *index <= text.len());
-    *index -= 1;
-    if *index > 0 && is_utf16_low_surrogate(text[*index]) && is_utf16_high_surrogate(text[*index - 1]) {
-        *index -= 1;
-    }
-    code_point_at(text, *index)
-}
-
-pub(super) fn code_unit_length_for_code_point(code_point: u32) -> usize {
-    if code_point >= 0x10000 { 2 } else { 1 }
 }
 
 fn code_point_is_ascii_space(code_point: u32) -> bool {
