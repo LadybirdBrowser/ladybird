@@ -392,7 +392,7 @@ pub extern "C" fn web_webidl_mark_promise_as_handled(promise: *mut c_void) {
 /// get_promise_for_wait_for_all(), for C++: https://webidl.spec.whatwg.org/#waiting-for-all-promise
 #[unsafe(no_mangle)]
 pub extern "C" fn web_webidl_get_promise_for_wait_for_all(
-    realm: NonNull<c_void>,
+    promise_of_realm: *mut c_void,
     promises: *const *mut c_void,
     promise_count: usize,
 ) -> *mut c_void {
@@ -404,8 +404,10 @@ pub extern "C" fn web_webidl_get_promise_for_wait_for_all(
         // SAFETY: C++ lends live promises.
         marked_promises.push(unsafe { promise_from_abi(*promise) });
     }
-    // SAFETY: C++ lends a live realm.
-    let realm = unsafe { Gc::from_non_null(realm.cast()) };
+    // NB: The promise is created in the realm of the promise that C++ names, which may be that of another world than
+    //     the main one.
+    // SAFETY: C++ lends a live promise.
+    let realm = promise_realm(unsafe { promise_from_abi(promise_of_realm) });
     promise_into_abi(get_promise_for_wait_for_all(vm, realm, &marked_promises.values()))
 }
 

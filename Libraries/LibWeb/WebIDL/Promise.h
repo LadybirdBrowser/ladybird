@@ -38,7 +38,7 @@ WEB_API GC::Ref<Promise> create_resolved_promise_for(HTML::EnvironmentSettingsOb
 WEB_API GC::Ref<Promise> create_resolved_promise_for(DOM::Node const&);
 WEB_API GC::Ref<Promise> create_rejected_promise_for(HTML::EnvironmentSettingsObject&, GC::Ref<DOMException>);
 WEB_API GC::Ref<Promise> create_rejected_promise_for(HTML::EnvironmentSettingsObject&, SimpleException);
-WEB_API JS::Realm& promise_realm(Promise const&);
+WEB_API HTML::EnvironmentSettingsObject& promise_relevant_settings_object(Promise const&);
 WEB_API void resolve_promise(Promise const&);
 WEB_API void resolve_promise(Promise const&, JS::Value);
 // NB: Resolves the promise with a boolean, or with null.
@@ -77,7 +77,8 @@ WEB_API GC::Ref<Promise> upon_rejection(Promise const&, GC::Ref<ReactionSteps>);
 WEB_API void mark_promise_as_handled(Promise const&);
 // NB: The success steps and the failure steps of C++ take neither the results nor the reason.
 WEB_API void wait_for_all(HTML::EnvironmentSettingsObject&, ReadonlySpan<GC::Ref<Promise>> promises, GC::Ref<GC::Function<void()>> success_steps, GC::Ref<GC::Function<void()>> failure_steps);
-WEB_API GC::Ref<Promise> get_promise_for_wait_for_all(JS::Realm&, ReadonlySpan<GC::Ref<Promise>> promises);
+// NB: The promise is created in the realm of promise_of_realm.
+WEB_API GC::Ref<Promise> get_promise_for_wait_for_all(Promise const& promise_of_realm, ReadonlySpan<GC::Ref<Promise>> promises);
 
 // Non-spec, convenience methods.
 WEB_API GC::Ref<Promise> create_rejected_promise_from_exception(HTML::EnvironmentSettingsObject&, Exception);

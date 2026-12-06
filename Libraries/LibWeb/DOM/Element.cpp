@@ -3862,8 +3862,7 @@ void scroll_a_target_into_view(Layout::BegunRead const& read, ScrollIntoViewTarg
     // 4. Return scrollPromise, and run the remaining steps in parallel.
     // 5. Resolve scrollPromise when all Promises in ancestorPromises have settled.
     if (promise) {
-        auto& realm = WebIDL::promise_realm(*promise);
-        auto all_promises = WebIDL::get_promise_for_wait_for_all(realm, ancestor_promises.span());
+        auto all_promises = WebIDL::get_promise_for_wait_for_all(*promise, ancestor_promises.span());
         auto completion_promise = WebIDL::upon_fulfillment(*all_promises, nullptr);
         WebIDL::resolve_promise(*promise, *completion_promise);
     }

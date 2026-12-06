@@ -457,7 +457,7 @@ static Optional<VectorImageRaster> rasterize_vector_image_for_resize(Layout::Ima
 void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(GC::Ref<WebIDL::Promise> p, ImageBitmapSource& image, Optional<WebIDL::Long> sx, Optional<WebIDL::Long> sy, Optional<WebIDL::Long> sw, Optional<WebIDL::Long> sh, ImageBitmapOptions options) const
 {
     // NB: The bindings create the promise in the realm of the call.
-    auto& realm = WebIDL::promise_realm(*p);
+    auto& settings_object = WebIDL::promise_relevant_settings_object(*p);
 
     // 1. If either sw or sh is given and is 0, then return a promise rejected with a RangeError.
     if (sw == 0 || sh == 0) {
@@ -503,7 +503,7 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(GC::Ref<WebIDL::Pr
         // -> Blob
         [&](GC::Ref<FileAPI::Blob> blob) {
             if (Core::StatsLog::the()) {
-                if (auto* window = window_from_global_object(realm.global_object()))
+                if (auto* window = window_from_global_object(settings_object.global_object()))
                     begin_rendering_pending_operation(GC::as_cell(p.ptr()), window->associated_document(), RenderingPendingReason::ImageDecodes);
             }
             // Run these step in parallel:
@@ -525,10 +525,10 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(GC::Ref<WebIDL::Pr
                     //    imageData is corrupted in some fatal way such that the image dimensions cannot be obtained
                     //    (e.g., a vector graphic with no natural size), then queue a global task, using the bitmap
                     //    task source, to reject promise with an "InvalidStateError" DOMException and abort these steps.
-                    auto& realm = WebIDL::promise_realm(*p);
-                    queue_global_task(Task::Source::BitmapTask, principal_realm_settings_object(realm), GC::create_function(GC::Heap::the(), GC::captures(p), [](auto& p) {
-                        auto& realm = WebIDL::promise_realm(*p);
-                        TemporaryExecutionContext const context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
+                    auto& settings_object = WebIDL::promise_relevant_settings_object(*p);
+                    queue_global_task(Task::Source::BitmapTask, settings_object, GC::create_function(GC::Heap::the(), GC::captures(p), [](auto& p) {
+                        auto& settings_object = WebIDL::promise_relevant_settings_object(*p);
+                        TemporaryExecutionContext const context { settings_object, TemporaryExecutionContext::CallbacksEnabled::Yes };
                         WebIDL::reject_promise(*p, WebIDL::InvalidStateError::create("Image does not contain a supported image format"_utf16));
                     }));
                 };
@@ -543,26 +543,26 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(GC::Ref<WebIDL::Pr
                     // If this is an animated image, imageBitmap's bitmap data must only be taken from the default image
                     // of the animation (the one that the format defines is to be used when animation is not supported
                     // or is disabled), or, if there is no such image, the first frame of the animation.
-                    auto cropped_bitmap_or_error = crop_to_the_source_rectangle_with_formatting(compositor_host_for(WebIDL::promise_realm(*p).global_object()), *result.frames.take_first().bitmap, result.color_space, sx, sy, sw, sh, options, ImageIsImageElementOrBlob::Yes);
+                    auto cropped_bitmap_or_error = crop_to_the_source_rectangle_with_formatting(compositor_host_for(WebIDL::promise_relevant_settings_object(*p).global_object()), *result.frames.take_first().bitmap, result.color_space, sx, sy, sw, sh, options, ImageIsImageElementOrBlob::Yes);
                     // AD-HOC: Reject promise with an "InvalidStateError" DOMException on allocation failure
                     // Spec issue: https://github.com/whatwg/html/issues/3323
                     if (cropped_bitmap_or_error.is_error()) {
-                        auto& realm = WebIDL::promise_realm(*p);
-                        queue_global_task(Task::Source::BitmapTask, principal_realm_settings_object(realm), GC::create_function(GC::Heap::the(), GC::captures(p), [](auto& p) {
-                            auto& realm = WebIDL::promise_realm(*p);
-                            TemporaryExecutionContext const context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
+                        auto& settings_object = WebIDL::promise_relevant_settings_object(*p);
+                        queue_global_task(Task::Source::BitmapTask, settings_object, GC::create_function(GC::Heap::the(), GC::captures(p), [](auto& p) {
+                            auto& settings_object = WebIDL::promise_relevant_settings_object(*p);
+                            TemporaryExecutionContext const context { settings_object, TemporaryExecutionContext::CallbacksEnabled::Yes };
                             WebIDL::reject_promise(*p, WebIDL::InvalidStateError::create("Image size is invalid"_utf16));
                         }));
                         return {};
                     }
                     auto image_bitmap = ImageBitmap::create(cropped_bitmap_or_error.release_value());
 
-                    auto& realm = WebIDL::promise_realm(*p);
+                    auto& settings_object = WebIDL::promise_relevant_settings_object(*p);
 
                     // 5. Queue a global task, using the bitmap task source, to resolve promise with imageBitmap.
-                    queue_global_task(Task::Source::BitmapTask, principal_realm_settings_object(realm), GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
-                        auto& realm = WebIDL::promise_realm(*p);
-                        TemporaryExecutionContext const context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
+                    queue_global_task(Task::Source::BitmapTask, settings_object, GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
+                        auto& settings_object = WebIDL::promise_relevant_settings_object(*p);
+                        TemporaryExecutionContext const context { settings_object, TemporaryExecutionContext::CallbacksEnabled::Yes };
                         WebIDL::resolve_promise(*p, GC::Ref { *image_bitmap });
                     }));
                     return {};
@@ -593,7 +593,7 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(GC::Ref<WebIDL::Pr
             }
 
             // 3. Set imageBitmap's bitmap data to image's image data, cropped to the source rectangle with formatting.
-            auto cropped_bitmap_or_error = crop_to_the_source_rectangle_with_formatting(compositor_host_for(realm.global_object()), *bitmap_or_error.release_value(), Compositing::gfx_color_space_for(image_data->color_space()), sx, sy, sw, sh, options);
+            auto cropped_bitmap_or_error = crop_to_the_source_rectangle_with_formatting(compositor_host_for(settings_object.global_object()), *bitmap_or_error.release_value(), Compositing::gfx_color_space_for(image_data->color_space()), sx, sy, sw, sh, options);
             // AD-HOC: Reject promise with an "InvalidStateError" DOMException on allocation failure
             // Spec issue: https://github.com/whatwg/html/issues/3323
             if (cropped_bitmap_or_error.is_error()) {
@@ -603,9 +603,9 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(GC::Ref<WebIDL::Pr
             auto image_bitmap = ImageBitmap::create(cropped_bitmap_or_error.release_value());
 
             // 4. Queue a global task, using the bitmap task source, to resolve promise with imageBitmap.
-            queue_global_task(Task::Source::BitmapTask, principal_realm_settings_object(realm), GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
-                auto& realm = WebIDL::promise_realm(*p);
-                TemporaryExecutionContext const context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
+            queue_global_task(Task::Source::BitmapTask, settings_object, GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
+                auto& settings_object = WebIDL::promise_relevant_settings_object(*p);
+                TemporaryExecutionContext const context { settings_object, TemporaryExecutionContext::CallbacksEnabled::Yes };
                 WebIDL::resolve_promise(*p, image_bitmap);
             }));
         },
@@ -622,7 +622,7 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(GC::Ref<WebIDL::Pr
                         WebIDL::reject_promise(*p, WebIDL::InvalidStateError::create("Image size is invalid"_utf16));
                         return;
                     }
-                    auto cropped_bitmap_or_error = crop_to_the_source_rectangle_with_formatting(compositor_host_for(realm.global_object()), *canvas_frame->bitmap_sharing_pixels(), canvas_frame->color_space(), sx, sy, sw, sh, options);
+                    auto cropped_bitmap_or_error = crop_to_the_source_rectangle_with_formatting(compositor_host_for(settings_object.global_object()), *canvas_frame->bitmap_sharing_pixels(), canvas_frame->color_space(), sx, sy, sw, sh, options);
                     // AD-HOC: Reject promise with an "InvalidStateError" DOMException on allocation failure
                     // Spec issue: https://github.com/whatwg/html/issues/3323
                     if (cropped_bitmap_or_error.is_error()) {
@@ -635,9 +635,9 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(GC::Ref<WebIDL::Pr
                     image_bitmap->set_origin_clean(canvas->is_origin_clean());
 
                     // 3. Queue a global task, using the bitmap task source, to resolve promise with imageBitmap.
-                    queue_global_task(Task::Source::BitmapTask, principal_realm_settings_object(realm), GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
-                        auto& realm = WebIDL::promise_realm(*p);
-                        TemporaryExecutionContext const context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
+                    queue_global_task(Task::Source::BitmapTask, settings_object, GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
+                        auto& settings_object = WebIDL::promise_relevant_settings_object(*p);
+                        TemporaryExecutionContext const context { settings_object, TemporaryExecutionContext::CallbacksEnabled::Yes };
                         WebIDL::resolve_promise(*p, image_bitmap);
                     }));
                 },
@@ -651,7 +651,7 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(GC::Ref<WebIDL::Pr
                     }
 
                     // 1. Set imageBitmap's bitmap data to a copy of image's bitmap data, cropped to the source rectangle with formatting.
-                    auto cropped_bitmap_or_error = crop_to_the_source_rectangle_with_formatting(compositor_host_for(realm.global_object()), *source_image_bitmap->frame()->bitmap_sharing_pixels(), source_image_bitmap->frame()->color_space(), sx, sy, sw, sh, options);
+                    auto cropped_bitmap_or_error = crop_to_the_source_rectangle_with_formatting(compositor_host_for(settings_object.global_object()), *source_image_bitmap->frame()->bitmap_sharing_pixels(), source_image_bitmap->frame()->color_space(), sx, sy, sw, sh, options);
                     // AD-HOC: Reject promise with an "InvalidStateError" DOMException on allocation failure
                     // Spec issue: https://github.com/whatwg/html/issues/3323
                     if (cropped_bitmap_or_error.is_error()) {
@@ -664,9 +664,9 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(GC::Ref<WebIDL::Pr
                     image_bitmap->set_origin_clean(source_image_bitmap->is_origin_clean());
 
                     // 3. Queue a global task, using the bitmap task source, to resolve promise with imageBitmap.
-                    queue_global_task(Task::Source::BitmapTask, principal_realm_settings_object(realm), GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
-                        auto& realm = WebIDL::promise_realm(*p);
-                        TemporaryExecutionContext const context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
+                    queue_global_task(Task::Source::BitmapTask, settings_object, GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
+                        auto& settings_object = WebIDL::promise_relevant_settings_object(*p);
+                        TemporaryExecutionContext const context { settings_object, TemporaryExecutionContext::CallbacksEnabled::Yes };
                         WebIDL::resolve_promise(*p, image_bitmap);
                     }));
                 },
@@ -684,11 +684,11 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(GC::Ref<WebIDL::Pr
                     //    been applied), cropped to the source rectangle with formatting.
                     Optional<Gfx::DecodedImageFrame> video_frame;
                     // AD-HOC: Reject promise with an "InvalidStateError" DOMException if the video has no frame to copy.
-                    if (!web_canvas_2d_read_back_video_frame(&realm, video.ptr(), &video_frame)) {
+                    if (!web_canvas_2d_read_back_video_frame(&settings_object.realm(), video.ptr(), &video_frame)) {
                         WebIDL::reject_promise(*p, WebIDL::InvalidStateError::create("Video has no frame"_utf16));
                         return;
                     }
-                    auto cropped_bitmap_or_error = crop_to_the_source_rectangle_with_formatting(compositor_host_for(realm.global_object()), *video_frame->bitmap_sharing_pixels(), video_frame->color_space(), sx, sy, sw, sh, options);
+                    auto cropped_bitmap_or_error = crop_to_the_source_rectangle_with_formatting(compositor_host_for(settings_object.global_object()), *video_frame->bitmap_sharing_pixels(), video_frame->color_space(), sx, sy, sw, sh, options);
                     // AD-HOC: Reject promise with an "InvalidStateError" DOMException on allocation failure
                     // Spec issue: https://github.com/whatwg/html/issues/3323
                     if (cropped_bitmap_or_error.is_error()) {
@@ -702,9 +702,9 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(GC::Ref<WebIDL::Pr
                         image_bitmap->set_origin_clean(false);
 
                     // 4. Queue a global task, using the bitmap task source, to resolve promise with imageBitmap.
-                    queue_global_task(Task::Source::BitmapTask, principal_realm_settings_object(realm), GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
-                        auto& realm = WebIDL::promise_realm(*p);
-                        TemporaryExecutionContext const context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
+                    queue_global_task(Task::Source::BitmapTask, settings_object, GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
+                        auto& settings_object = WebIDL::promise_relevant_settings_object(*p);
+                        TemporaryExecutionContext const context { settings_object, TemporaryExecutionContext::CallbacksEnabled::Yes };
                         WebIDL::resolve_promise(*p, image_bitmap);
                     }));
                 },
@@ -749,7 +749,7 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(GC::Ref<WebIDL::Pr
                         WebIDL::reject_promise(*p, WebIDL::InvalidStateError::create("Image could not be rendered"_utf16));
                         return;
                     }
-                    auto cropped_bitmap_or_error = crop_to_the_source_rectangle_with_formatting(compositor_host_for(realm.global_object()), *decoded_frame->bitmap_sharing_pixels(), decoded_frame->color_space(), sx, sy, sw, sh, options, ImageIsImageElementOrBlob::Yes);
+                    auto cropped_bitmap_or_error = crop_to_the_source_rectangle_with_formatting(compositor_host_for(settings_object.global_object()), *decoded_frame->bitmap_sharing_pixels(), decoded_frame->color_space(), sx, sy, sw, sh, options, ImageIsImageElementOrBlob::Yes);
                     // AD-HOC: Reject promise with an "InvalidStateError" DOMException on allocation failure
                     // Spec issue: https://github.com/whatwg/html/issues/3323
                     if (cropped_bitmap_or_error.is_error()) {
@@ -763,9 +763,9 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(GC::Ref<WebIDL::Pr
                         image_bitmap->set_origin_clean(false);
 
                     // 5. Queue a global task, using the bitmap task source, to resolve promise with imageBitmap.
-                    queue_global_task(Task::Source::BitmapTask, principal_realm_settings_object(realm), GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
-                        auto& realm = WebIDL::promise_realm(*p);
-                        TemporaryExecutionContext const context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
+                    queue_global_task(Task::Source::BitmapTask, settings_object, GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
+                        auto& settings_object = WebIDL::promise_relevant_settings_object(*p);
+                        TemporaryExecutionContext const context { settings_object, TemporaryExecutionContext::CallbacksEnabled::Yes };
                         WebIDL::resolve_promise(*p, image_bitmap);
                     }));
                 });

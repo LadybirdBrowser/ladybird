@@ -49,8 +49,8 @@ void PictureInPictureController::WindowAwaitingOpen::visit_edges(GC::Cell::Visit
 
 static void resolve_promise(WebIDL::Promise& promise, GC::Ptr<PictureInPictureWindow> window = nullptr)
 {
-    auto& realm = WebIDL::promise_realm(promise);
-    HTML::TemporaryExecutionContext execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    auto& settings_object = WebIDL::promise_relevant_settings_object(promise);
+    HTML::TemporaryExecutionContext execution_context { settings_object, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
     if (window)
         WebIDL::resolve_promise(promise, GC::Ref<Bindings::Wrappable> { *window });
     else
@@ -59,8 +59,8 @@ static void resolve_promise(WebIDL::Promise& promise, GC::Ptr<PictureInPictureWi
 
 static void reject_promise_with_invalid_state_error(WebIDL::Promise& promise, Utf16String const& message)
 {
-    auto& realm = WebIDL::promise_realm(promise);
-    HTML::TemporaryExecutionContext execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    auto& settings_object = WebIDL::promise_relevant_settings_object(promise);
+    HTML::TemporaryExecutionContext execution_context { settings_object, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
     WebIDL::reject_promise(promise, WebIDL::InvalidStateError::create(message));
 }
 

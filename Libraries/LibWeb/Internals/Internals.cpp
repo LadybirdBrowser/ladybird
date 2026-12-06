@@ -448,7 +448,7 @@ static void collect_garbage_from_the_outermost_event_loop_turn(MoveCells move_ce
             collect_garbage_from_the_outermost_event_loop_turn(move_cells, move(promise));
             return;
         }
-        auto& realm = WebIDL::promise_realm(*promise);
+        auto& realm = WebIDL::promise_relevant_settings_object(*promise).realm();
         HTML::TemporaryExecutionContext execution_context { realm };
         auto& heap = realm.vm().heap();
         if (move_cells == MoveCells::Yes)

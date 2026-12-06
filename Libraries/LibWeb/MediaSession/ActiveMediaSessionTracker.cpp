@@ -715,7 +715,7 @@ void ActiveMediaSessionTracker::report_state()
         GC::RootVector<GC::Ref<WebIDL::Promise>> waiters { move(m_artwork_waiters) };
         m_artwork_waiters.clear();
         for (auto const& promise : waiters) {
-            HTML::TemporaryExecutionContext context { WebIDL::promise_realm(promise) };
+            HTML::TemporaryExecutionContext context { WebIDL::promise_relevant_settings_object(promise) };
             WebIDL::resolve_promise(promise);
         }
     }
