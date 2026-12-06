@@ -48,8 +48,8 @@ inline GC::Ptr<HTML::HTMLSlotElement> Text::assigned_slot_internal() const
     return static_cast<HTML::HTMLSlotElement*>(assigned_slot_in_core());
 }
 
-// NB: Elements and Text nodes keep their assigned slot in their cores. Ancestor walks ask this of every node they pass,
-//     so it is inline and checks the node's flag before finding the core.
+// NB: Elements keep their assigned slot in their cores, and Text nodes in the cores in their rare data. Ancestor walks
+//     ask this of every node they pass, so it is inline and checks the node's flag before finding the core.
 inline GC::Ptr<HTML::HTMLSlotElement> assigned_slot_for_node(GC::Ref<Node> node)
 {
     if (!node->has_assigned_slot())

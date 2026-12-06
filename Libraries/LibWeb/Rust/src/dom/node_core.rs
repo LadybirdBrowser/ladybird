@@ -269,9 +269,13 @@ impl StyleEngineHostField {
     }
 }
 
-/// The state of a Text node beyond that of every CharacterData node, which C++ embeds in DOM::Text as its only storage
-/// of it.
+/// The state of a Text node beyond that of every CharacterData node, which C++ embeds in DOM::Text::RareData as its only
+/// storage of it, at TEXT_RARE_DATA_CORE_OFFSET. A Text node without rare data has no assigned slot and no maximum
+/// length.
 /// https://dom.spec.whatwg.org/#text
+///
+/// OPTIMIZATION: Only a Text node assigned to a slot, or the text node of a text control, has any of this state, so it
+///               lives in the rare data, and every Text node is a smaller cell.
 #[derive(Trace)]
 #[repr(C)]
 pub struct TextCore {
@@ -279,23 +283,16 @@ pub struct TextCore {
     /// The maximum length of the text of the form control whose value the node holds, or TEXT_NO_MAX_LENGTH for none,
     /// which only C++ reads and writes.
     max_length: Cell<u32>,
-    // NB: Whether the node holds the value of a password input is NODE_IS_PASSWORD_INPUT_TEXT, so that the core holds
-    //     only the two 32-bit fields above, and every Text node is a smaller cell.
+    // NB: Whether the node holds the value of a password input is NODE_IS_PASSWORD_INPUT_TEXT.
 }
 
 /// What a Text node's max_length holds where it has no maximum length.
 pub const TEXT_NO_MAX_LENGTH: u32 = u32::MAX;
 
-impl TextCore {
-    /// The core of a new Text node: one without an assigned slot, a maximum length, or a password to hold.
-    #[inline(always)]
-    pub(super) fn new() -> Self {
-        Self {
-            assigned_slot: ElementMember(Cell::new(0)),
-            max_length: Cell::new(TEXT_NO_MAX_LENGTH),
-        }
-    }
+/// Where DOM::Text::RareData keeps its TextCore, in bytes from its start, which Text.cpp asserts.
+pub const TEXT_RARE_DATA_CORE_OFFSET: usize = 88;
 
+impl TextCore {
     /// https://dom.spec.whatwg.org/#slotable-assigned-slot
     #[inline(always)]
     pub fn assigned_slot(&self) -> Option<NodePointer> {
@@ -1106,6 +1103,8 @@ impl TextCore {
         self.assigned_slot.set_for_test(slot);
     }
 }
+
+const _: () = assert!(size_of::<TextCore>() == 8 && align_of::<TextCore>() == 4);
 
 #[cfg(test)]
 impl TreeVersions {
