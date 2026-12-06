@@ -2480,9 +2480,9 @@ void HTMLInputElement::inserted()
 {
     Base::inserted();
 
-    // NB: The user-agent shadow tree is rendering state. It is created when a connected control first participates in
-    //     a style update, before computed properties are assigned. Creating it in the insertion steps would also
-    //     materialize controls in detached and short-lived trees.
+    // NB: The user-agent shadow tree is rendering state. It is created when a style update installs a style that gives
+    //     the connected control a box, see installed_style_needs_shadow_tree(). Creating it in the insertion steps
+    //     would also materialize controls in detached and short-lived trees, and in display:none ones.
 
     // https://html.spec.whatwg.org/multipage/input.html#radio-button-state-(type=radio)
     // When any of the following phenomena occur, if the element's checkedness state is true after the occurrence,
