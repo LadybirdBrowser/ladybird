@@ -406,17 +406,17 @@ pub extern "C" fn web_rust_html_create_storage_event(time_stamp: f64) -> *mut c_
         .as_ptr()
 }
 
-/// The Event of a new trusted MessageEvent in the realm, for C++ to fire. Its origin is the origin if there is one,
-/// and the empty string otherwise.
+/// The Event of a new trusted MessageEvent whose time stamp is the given one, for C++ to fire. Its origin is the
+/// origin if there is one, and the empty string otherwise.
 ///
 /// # Safety
 ///
-/// The VM, the realm, the data and each port must be live, and so must the source if it is not null. The type, the
-/// port array and the origin are lent for the call.
+/// The data and each port must be live, and so must the source if it is not null. The type, the port array and the
+/// origin are lent for the call.
 #[allow(clippy::too_many_arguments, reason = "C++ passes each member of the dictionary")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_html_create_message_event(
-    realm: Gc<Realm>,
+    time_stamp: f64,
     r#type: LentUtf16FlyString<'_>,
     data: Value,
     ports: *const *mut c_void,
@@ -424,8 +424,7 @@ pub unsafe extern "C" fn web_rust_html_create_message_event(
     source: Option<&InterfaceCell>,
     origin: *const FfiOrigin,
 ) -> *mut c_void {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+    let vm = Vm::of_this_thread();
     let mut event_init = MessageEventInit::new(vm);
     event_init.data = data;
     // SAFETY: The caller lends the ports for the call.
@@ -439,16 +438,16 @@ pub unsafe extern "C" fn web_rust_html_create_message_event(
     // SAFETY: An origin that is not null is lent for the call.
     let origin = (!origin.is_null()).then(|| unsafe { (*origin).to_origin() });
     let r#type: Utf16String = r#type.to_utf16_fly_string().into();
-    let event = MessageEvent::create(vm, realm, &r#type, event_init, origin);
+    let event = MessageEvent::create_at(vm, time_stamp, &r#type, event_init, origin);
     event.event().as_ptr()
 }
 
-/// The Event of a new MessageEvent in the realm whose type is the empty string, for createEvent().
+/// The Event of a new MessageEvent whose time stamp is the given one and whose type is the empty string, for
+/// createEvent().
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_html_create_message_event_for_create_event(realm: Gc<Realm>) -> *mut c_void {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
-    MessageEvent::create_for_create_event(vm, realm).event().as_ptr()
+pub extern "C" fn web_rust_html_create_message_event_for_create_event(time_stamp: f64) -> *mut c_void {
+    let vm = Vm::of_this_thread();
+    MessageEvent::create_for_create_event(vm, time_stamp).event().as_ptr()
 }
 
 /// # Safety
