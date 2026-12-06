@@ -291,10 +291,7 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
         //               compare the text with one again.
         let mut spaces_end = start;
         if input[start].into() == u16::from(b'\n') {
-            spaces_end += 1;
-            while spaces_end < input.len() && input[spaces_end].into() == u16::from(b' ') {
-                spaces_end += 1;
-            }
+            spaces_end += 1 + scan::space_run(&input[start + 1..]);
             if spaces_end == input.len() || input[spaces_end].into() == u16::from(b'<') {
                 self.push_text(start, spaces_end, true, true);
                 return true;
@@ -690,6 +687,19 @@ mod tests {
         assert_eq!(marks("\n  <br>\n"), [(3, true), (1, true)]);
         assert_eq!(marks("\n  x<br> \n<br>\n\n"), [(4, false), (2, false), (2, false)]);
         assert_eq!(scan_str("\n  caf\u{E9}").unwrap(), "text \"\\n  caf\u{E9}\"~\n");
+        for spaces in [14, 15, 16, 17, 31, 32, 33, 40] {
+            let indent = format!("\n{}", " ".repeat(spaces));
+            let length = indent.len() as u32;
+            assert_eq!(
+                marks(&format!("{indent}<br>{indent}")),
+                [(length, true), (length, true)]
+            );
+            assert_eq!(marks(&format!("{indent}x<br>")), [(length + 1, false)]);
+            assert_eq!(
+                scan_str(&format!("<b>{indent}</b>")).unwrap(),
+                format!("open #{}\ntext {indent:?}\nclose\n", tag_id!("b").index())
+            );
+        }
     }
 
     #[test]
