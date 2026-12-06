@@ -39,6 +39,9 @@ use crate::token::TokenType;
 use crate::u32_from_usize;
 use crate::utf16::Utf16View;
 use ak::Utf16String;
+use ak::unicode_utils::{
+    code_point_to_utf16, decode_utf16_surrogate_pair, is_utf16_high_surrogate, is_utf16_low_surrogate,
+};
 
 /// State for tracking template literal nesting.
 #[derive(Clone)]
@@ -100,14 +103,6 @@ fn is_binary_digit(cu: u16) -> bool {
     cu == ch(b'0') || cu == ch(b'1')
 }
 
-fn is_utf16_high_surrogate(cu: u16) -> bool {
-    (0xD800..=0xDBFF).contains(&cu)
-}
-
-fn is_utf16_low_surrogate(cu: u16) -> bool {
-    (0xDC00..=0xDFFF).contains(&cu)
-}
-
 /// Decode a code point from a UTF-16 slice starting at `pos`.
 /// Returns (code_point, number_of_code_units_consumed).
 fn decode_code_point(source: Utf16View<'_>, pos: usize) -> (u32, usize) {
@@ -116,11 +111,12 @@ fn decode_code_point(source: Utf16View<'_>, pos: usize) -> (u32, usize) {
         return (0xFFFD, 1);
     }
     let cu = source.code_unit_at(pos);
-    if is_utf16_high_surrogate(cu) && pos + 1 < length && is_utf16_low_surrogate(source.code_unit_at(pos + 1)) {
-        let hi = cu as u32;
-        let lo = source.code_unit_at(pos + 1) as u32;
-        let cp = 0x10000 + ((hi - 0xD800) << 10) + (lo - 0xDC00);
-        (cp, 2)
+    if is_utf16_high_surrogate(cu)
+        && pos + 1 < length
+        && let next = source.code_unit_at(pos + 1)
+        && is_utf16_low_surrogate(next)
+    {
+        (decode_utf16_surrogate_pair(cu, next), 2)
     } else {
         (cu as u32, 1)
     }
@@ -615,7 +611,7 @@ impl<'a> Lexer<'a> {
                         if i < raw.len() {
                             i += 1; // skip '}'
                         }
-                        encode_utf16(cp, &mut result);
+                        code_point_to_utf16(cp, |code_unit| result.push(code_unit));
                     } else {
                         let mut cp: u32 = 0;
                         for _ in 0..4 {
@@ -624,7 +620,7 @@ impl<'a> Lexer<'a> {
                                 i += 1;
                             }
                         }
-                        encode_utf16(cp, &mut result);
+                        code_point_to_utf16(cp, |code_unit| result.push(code_unit));
                     }
                 }
             } else {
@@ -1240,15 +1236,5 @@ fn hex_value(cu: u16) -> u32 {
         0x41..=0x46 => (cu - 0x41 + 10) as u32,
         0x61..=0x66 => (cu - 0x61 + 10) as u32,
         _ => unreachable!("hex_value is only called for validated hex digits"),
-    }
-}
-
-fn encode_utf16(cp: u32, buffer: &mut Vec<u16>) {
-    if cp <= 0xFFFF {
-        buffer.push(cp as u16);
-    } else {
-        let cp = cp - 0x10000;
-        buffer.push((0xD800 + (cp >> 10)) as u16);
-        buffer.push((0xDC00 + (cp & 0x3FF)) as u16);
     }
 }
