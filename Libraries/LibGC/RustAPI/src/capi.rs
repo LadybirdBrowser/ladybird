@@ -128,6 +128,7 @@ unsafe extern "C" {
     pub safe fn gc_heap_set_moves_everything_for_testing(heap: &GCHeap, moves_everything: bool);
     pub safe fn gc_heap_is_marking_for_collection(heap: &GCHeap) -> bool;
     pub safe fn gc_heap_is_returning_memory_to_system(heap: &GCHeap) -> bool;
+    pub safe fn gc_heap_defer_gc(heap: &GCHeap);
     pub safe fn gc_heap_undefer_gc(heap: &GCHeap);
     pub safe fn gc_heap_deferral_state(
         heap: &GCHeap,

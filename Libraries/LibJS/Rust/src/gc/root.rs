@@ -9,9 +9,8 @@
 use core::cell::{OnceCell, Ref, RefCell};
 use core::marker::PhantomData;
 use core::ops::{Deref, DerefMut};
-use core::ptr::NonNull;
 
-use libgc_api::capi::{self, GCRoot};
+use libgc_api::ForeignCellRoot;
 
 use super::gc_ref_cell::{GcRefCell, GcRefMut};
 use super::visitor::{Trace, Visitor};
@@ -85,34 +84,23 @@ impl<T: Trace + 'static> Drop for Root<'_, T> {
 /// Keeps a cell alive for as long as it exists, through a root of LibGC, without borrowing the VM: for a cell to hold
 /// while it must stay alive without being referenced, and to drop once it may be collected.
 pub struct CellRoot<T> {
-    root: NonNull<GCRoot>,
+    root: ForeignCellRoot,
     // NB: A CellRoot holds its cell through LibGC, not through a pointer of its own.
     _cell: PhantomData<fn() -> Gc<T>>,
 }
 
 impl<T> CellRoot<T> {
     pub fn new(cell: Gc<T>) -> Self {
-        // SAFETY: The cell is live. The root comes with a reference this value owns.
-        let root = unsafe { capi::gc_root_create(cell.as_ptr().cast()) };
         Self {
-            root: NonNull::new(root).expect("LibGC creates the root"),
+            // SAFETY: The cell is live.
+            root: unsafe { ForeignCellRoot::new(cell.as_non_null().cast()) },
             _cell: PhantomData,
         }
     }
 
     pub fn cell(&self) -> Gc<T> {
         // SAFETY: The root holds the live cell it was created with, of type T.
-        unsafe {
-            let cell = capi::gc_root_cell(self.root.as_ptr());
-            Gc::from_non_null(NonNull::new(cell.cast()).expect("a root holds a cell"))
-        }
-    }
-}
-
-impl<T> Drop for CellRoot<T> {
-    fn drop(&mut self) {
-        // SAFETY: This value owns the root.
-        unsafe { capi::gc_root_destroy(self.root.as_ptr()) };
+        unsafe { Gc::from_non_null(self.root.cell().cast()) }
     }
 }
 
