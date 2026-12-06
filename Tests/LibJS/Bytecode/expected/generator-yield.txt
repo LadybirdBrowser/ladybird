@@ -19,8 +19,8 @@ block0:
   [  45] End value:reg5
 
 
-multi_yield$16e7a897 generator-yield.js:7:5
-  Registers: 8
+multi_yield$d5ab8269 generator-yield.js:7:5
+  Registers: 7
   Blocks:    12
   Constants:
     [0] = Undefined
@@ -35,37 +35,35 @@ block1:
   [   8] Yield continuation_label:block2, value:Int32(1)
 
 block2:
-  [   f] Mov dst:reg5, src:reg0
-  [  12] GetCompletionFields type_dst:reg6, value_dst:reg7, completion:reg5
-  [  16] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg6, rhs:1, true_target:block6, false_target:block3
+  [   f] GetCompletionFields type_dst:reg5, value_dst:reg6, completion:reg0
+  [  13] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg5, rhs:1, true_target:block6, false_target:block3
 
 block3:
-  [  26] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:reg6, rhs:5, true_target:block4, false_target:block5
+  [  23] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:reg5, rhs:5, true_target:block4, false_target:block5
 
 block4:
-  [  36] Throw src:reg7
+  [  33] Throw src:reg6
 
 block5:
-  [  38] Yield value:reg7
+  [  35] Yield value:reg6
 
 block6:
-  [  3f] Mov dst:reg5, src:reg7
-  [  42] Yield continuation_label:block7, value:Int32(2)
+  [  3c] Mov dst:reg5, src:reg6
+  [  3f] Yield continuation_label:block7, value:Int32(2)
 
 block7:
-  [  49] Mov dst:reg5, src:reg0
-  [  4c] GetCompletionFields type_dst:reg6, value_dst:reg7, completion:reg5
-  [  50] JumpStrictlyEqualsRhsInt32 arith_feedback:2, lhs:reg6, rhs:1, true_target:block11, false_target:block8
+  [  46] GetCompletionFields type_dst:reg5, value_dst:reg6, completion:reg0
+  [  4a] JumpStrictlyEqualsRhsInt32 arith_feedback:2, lhs:reg5, rhs:1, true_target:block11, false_target:block8
 
 block8:
-  [  60] JumpStrictlyEqualsRhsInt32 arith_feedback:3, lhs:reg6, rhs:5, true_target:block9, false_target:block10
+  [  5a] JumpStrictlyEqualsRhsInt32 arith_feedback:3, lhs:reg5, rhs:5, true_target:block9, false_target:block10
 
 block9:
-  [  70] Throw src:reg7
+  [  6a] Throw src:reg6
 
 block10:
-  [  72] Yield value:reg7
+  [  6c] Yield value:reg6
 
 block11:
-  [  79] Mov dst:reg5, src:reg7
-  [  7c] Yield value:Undefined
+  [  73] Mov dst:reg5, src:reg6
+  [  76] Yield value:Undefined

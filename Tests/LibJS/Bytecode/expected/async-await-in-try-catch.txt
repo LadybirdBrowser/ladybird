@@ -13,8 +13,8 @@ block0:
   [  18] End value:reg5
 
 
-f$a1d5011b async-await-in-try-catch.js:2:5
-  Registers: 9
+f$b15043e8 async-await-in-try-catch.js:2:5
+  Registers: 8
   Blocks:    7
   Locals:    e~0
   Constants:
@@ -31,27 +31,26 @@ block1:
   [   6] Await continuation_label:block2, argument:Int32(1)
 
 block2:
-  [   c] Mov dst:reg6, src:reg0
-  [   f] GetCompletionFields type_dst:reg7, value_dst:reg8, completion:reg6
-  [  13] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg7, rhs:1, true_target:block4, false_target:block3
+  [   c] GetCompletionFields type_dst:reg6, value_dst:reg7, completion:reg0
+  [  10] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg6, rhs:1, true_target:block4, false_target:block3
 
 block3:
-  [  23] Throw src:reg8
+  [  20] Throw src:reg7
 
 block4:
-  [  25] Mov dst:reg6, src:reg8
-  [  28] SetLexicalEnvironment environment:reg4
-  [  2a] Jump target:block6
+  [  22] Mov dst:reg6, src:reg7
+  [  25] SetLexicalEnvironment environment:reg4
+  [  27] Jump target:block6
 
 block5:
-  [  2f] Catch value_feedback:0, dst:reg5
-  [  33] SetLexicalEnvironment environment:reg4
-  [  35] Mov dst:e~0, src:<Empty>
-  [  38] Mov dst:e~0, src:reg5
-  [  3b] Jump target:block6
+  [  2c] Catch value_feedback:0, dst:reg5
+  [  30] SetLexicalEnvironment environment:reg4
+  [  32] Mov dst:e~0, src:<Empty>
+  [  35] Mov dst:e~0, src:reg5
+  [  38] Jump target:block6
 
 block6:
-  [  40] Yield value:Undefined
+  [  3d] Yield value:Undefined
 
 Exception handlers:
-  [   3 ..   2f] => handler block5
+  [   3 ..   2c] => handler block5

@@ -16,8 +16,8 @@ block0:
   [  24] End value:reg5
 
 
-awaitValue$d94b9f31 await-completion.js:2:5
-  Registers: 8
+awaitValue$4b3254ec await-completion.js:2:5
+  Registers: 7
   Blocks:    4
 
 block0:
@@ -25,20 +25,19 @@ block0:
   [   1] Await continuation_label:block1, argument:arg0
 
 block1:
-  [   7] Mov dst:reg5, src:reg0
-  [   a] GetCompletionFields type_dst:reg6, value_dst:reg7, completion:reg5
-  [   e] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg6, rhs:1, true_target:block3, false_target:block2
+  [   7] GetCompletionFields type_dst:reg5, value_dst:reg6, completion:reg0
+  [   b] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg5, rhs:1, true_target:block3, false_target:block2
 
 block2:
-  [  1e] Throw src:reg7
+  [  1b] Throw src:reg6
 
 block3:
-  [  20] Mov dst:reg5, src:reg7
-  [  23] Yield value:reg5
+  [  1d] Mov dst:reg5, src:reg6
+  [  20] Yield value:reg5
 
 
-disposeResource$76784907 await-completion.js:6:5
-  Registers: 13
+disposeResource$e59b0db2 await-completion.js:6:5
+  Registers: 12
   Blocks:    10
   Locals:    resource~0
   Constants:
@@ -61,30 +60,29 @@ block2:
   [  19] Mov dst:reg6, src:Int32(1)
 
 block3:
-  [  1c] Mov dst:reg9, src:Int32(1)
-  [  1f] Mov dst:reg10, src:Undefined
+  [  1c] Mov dst:reg8, src:Int32(1)
+  [  1f] Mov dst:reg9, src:Undefined
   [  22] Jump target:block4
 
 block4:
-  [  27] AsyncDisposeResourcesStep done:reg11, awaited_value:reg12, stack:reg5, completion_type:reg6, completion_value:reg7, await_completion_type:reg9, await_completion_value:reg10
-  [  2f] JumpIf condition:reg11, true_target:block7, false_target:block5
+  [  27] AsyncDisposeResourcesStep done:reg10, awaited_value:reg11, stack:reg5, completion_type:reg6, completion_value:reg7, await_completion_type:reg8, await_completion_value:reg9
+  [  2f] JumpIf condition:reg10, true_target:block7, false_target:block5
 
 block5:
-  [  39] Await continuation_label:block6, argument:reg12
+  [  39] Await continuation_label:block6, argument:reg11
 
 block6:
-  [  3f] Mov dst:reg8, src:reg0
-  [  42] GetCompletionFields type_dst:reg9, value_dst:reg10, completion:reg8
-  [  46] Jump target:block4
+  [  3f] GetCompletionFields type_dst:reg8, value_dst:reg9, completion:reg0
+  [  43] Jump target:block4
 
 block7:
-  [  4b] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg6, rhs:0, true_target:block9, false_target:block8
+  [  48] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg6, rhs:0, true_target:block9, false_target:block8
 
 block8:
-  [  5b] Throw src:reg7
+  [  58] Throw src:reg7
 
 block9:
-  [  5d] Yield value:Undefined
+  [  5a] Yield value:Undefined
 
 Exception handlers:
   [   3 ..   15] => handler block2

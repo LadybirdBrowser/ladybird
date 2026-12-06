@@ -1414,9 +1414,8 @@ impl Generator<'_> {
         });
         // NB: The method is dead after the call, and the result once the await takes it.
         let received = CompletionRegisters {
-            completion: method,
-            completion_type: result,
-            value: self.held_register(),
+            completion_type: method,
+            value: result,
         };
         generate_await_with_completions(self, result, received)
     }

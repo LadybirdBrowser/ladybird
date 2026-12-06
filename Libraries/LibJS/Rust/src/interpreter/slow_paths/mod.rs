@@ -1680,15 +1680,6 @@ impl RuntimeFunctions for Runtime {
         control::get_completion_fields(vm, pc, values)
     }
 
-    fn set_completion_type(
-        vm: &Vm,
-        pc: u32,
-        instruction: &op::SetCompletionType,
-        values: &mut op::SetCompletionTypeValues,
-    ) -> SlowPathControl {
-        control::set_completion_type(vm, pc, instruction, values)
-    }
-
     fn debugger(vm: &Vm, pc: u32, _instruction: &op::Debugger, _values: &mut op::DebuggerValues) -> SlowPathControl {
         control::debugger(vm, pc)
     }
