@@ -59,9 +59,6 @@ unsafe extern "C" {
     /// an interface that LibWeb implements in C++.
     pub(crate) fn web_bindings_object_implements_interface(object: *mut c_void, interface_name: u16) -> bool;
 
-    /// The cell of the C++ object that the wrapper wraps.
-    pub(crate) fn web_bindings_cell_of_wrapper(wrapper: *mut c_void) -> *mut c_void;
-
     /// Whether a "require-trusted-types-for" Content Security Policy directive was ever made in this process.
     pub(crate) fn web_bindings_a_require_trusted_types_for_directive_was_made() -> bool;
 

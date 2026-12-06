@@ -33,7 +33,6 @@ unsafe extern "C" {
     fn web_bindings_window_give_transient_activation(window: *mut c_void);
     fn web_bindings_is_dedicated_worker_global_scope(global_object: *mut c_void) -> bool;
     fn web_bindings_is_service_worker_global_scope(global_object: *mut c_void) -> bool;
-    fn web_bindings_window_as_event_target(window: *mut c_void) -> *mut c_void;
     fn web_bindings_worker_global_scope_from_global_object(global_object: *mut c_void) -> *mut c_void;
     fn web_bindings_worker_global_scope_is_closing(worker_global_scope: *mut c_void) -> bool;
     fn web_bindings_worker_global_scope_url(worker_global_scope: *mut c_void) -> liburl_rust::RustUrl;
@@ -170,8 +169,9 @@ impl CppWindow {
 
     /// The Window as an EventTarget.
     pub(crate) fn as_event_target(&self) -> CppEventTarget {
-        // SAFETY: The Window is live, and LibWeb returns it as an EventTarget.
-        unsafe { CppEventTarget::from_raw(web_bindings_window_as_event_target(self.0.as_ptr())) }
+        // SAFETY: The Window is live, and is an EventTarget whose cell starts where the Window's does, as EventTarget is
+        //         its primary base class.
+        unsafe { CppEventTarget::from_raw(self.0.as_ptr()) }
     }
 
     /// The id of the page whose traversable navigable the Window's navigable belongs to.
