@@ -41,9 +41,6 @@ unsafe extern "C" {
 
     /// The serialized abort reason of the fetch controller, an HTML::IPCSerializationRecord, or null.
     fn web_fetch_controller_serialized_abort_reason(controller: *mut c_void) -> *const c_void;
-
-    /// Aborts the fetch controller with the error, in the realm.
-    fn web_fetch_controller_abort_with_error(controller: *mut c_void, realm: *mut c_void, error: Value);
 }
 
 /// The state of a call of fetch() that its processResponse and its abort steps share.
@@ -131,14 +128,9 @@ pub(crate) fn fetch(vm: &Vm, realm: Gc<Realm>, promise: WebIdlPromise, request_o
         // 2. Assert: controller is non-null.
         // 3. Abort controller with requestObject’s signal’s abort reason.
         let reason = fetch_call.request_object.abort_signal().reason();
-        // SAFETY: The controller and the realm are live, and so is the reason, which the signal holds.
-        unsafe {
-            web_fetch_controller_abort_with_error(
-                fetch_call.controller().as_ptr(),
-                fetch_call.relevant_realm.as_ptr().cast(),
-                reason,
-            );
-        }
+        fetch_call
+            .controller()
+            .abort_with_error(vm, fetch_call.relevant_realm, Some(reason));
 
         // AD-HOC: An execution context is required for Promise functions.
         with_temporary_execution_context_and_callbacks(fetch_call.relevant_realm, || {

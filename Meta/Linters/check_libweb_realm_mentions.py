@@ -66,12 +66,12 @@ ALLOWED_REALM_MENTIONS = {
     ),
     "Fetch": (
         15,
-        42,
+        40,
         "Fetch bodies, headers, requests, responses, response views, and controllers still materialize JS values/streams; "
         "a fetch controller keeps the realm that started its fetch, in which its agent runs the rest of a response's "
         "handover; BodyStreamPullSource creates body streams and materializes their pulls and errors on the consumer side, "
         "each in its stream's realm; Body.textStream() creates its empty stream or streaming decoder in the receiver's "
-        "realm; the Rust XMLHttpRequest extracts bodies and aborts fetch controllers in its relevant realm",
+        "realm; the Rust XMLHttpRequest extracts bodies in its relevant realm",
     ),
     "FileAPI": (2, 5, "Blob glue still creates streams and buffers in selected realms"),
     "HTML": (

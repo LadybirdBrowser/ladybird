@@ -100,7 +100,7 @@ static void read_request_body_stream(GC::Ref<Infrastructure::FetchController> co
         // 2. If e is an "AbortError" DOMException, then abort fetchParams’s controller.
         auto const* exception = error.is_object() ? Bindings::dom_exception_from_object(error.as_object()) : nullptr;
         if (exception && exception->name() == "AbortError"_utf16_fly_string)
-            controller->abort(realm, {});
+            controller->abort(realm);
         // 3. Otherwise, terminate fetchParams’s controller.
         else
             controller->terminate();

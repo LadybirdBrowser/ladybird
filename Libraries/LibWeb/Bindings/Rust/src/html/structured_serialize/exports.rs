@@ -62,6 +62,26 @@ fn structured_serialize_in_current_realm<'vm>(
     })
 }
 
+/// StructuredSerialize, which runs in the current realm, into a writer whose IPC record the caller sets.
+pub(crate) fn structured_serialize_to_ipc_writer(vm: &Vm, value: Value) -> WebIdlResult<StructuredSerializeWriter<'_>> {
+    let serialized = StructuredSerializeWriter::new(vm, SerializationType::Ipc);
+    let memory = SerializationMemory::new(vm);
+    // NB: See structured_serialize_in_current_realm().
+    let realm = vm
+        .current_realm()
+        .or_else(|| value.is_object().then(|| value.as_object().shape().realm()));
+    structured_serialize_internal(
+        vm,
+        realm,
+        &serialized,
+        value,
+        false,
+        &memory,
+        AllowSharedArrayBuffers::CrossOriginIsolatedOnly,
+    )?;
+    Ok(serialized)
+}
+
 /// StructuredSerialize, which runs in the current realm, and sets the record.
 ///
 /// # Safety

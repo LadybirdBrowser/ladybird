@@ -7,6 +7,7 @@
 #include <AK/HashMap.h>
 #include <AK/NeverDestroyed.h>
 #include <LibGC/Root.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/Error.h>
 #include <LibWeb/Fetch/Fetching/BodyStreamPullSource.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
@@ -18,6 +19,9 @@
 #include <LibWeb/WebIDL/Promise.h>
 
 namespace Web::Fetch::Fetching {
+
+// Aborts the fetch controller with the error, in the realm, see Bindings/Rust/src/fetch/infrastructure/fetch_controller.rs.
+extern "C" void web_rust_fetch_controller_abort(Infrastructure::FetchController&, void* realm, JSValue const* error);
 
 GC_DEFINE_ALLOCATOR(BodyStreamPullSource);
 
@@ -139,8 +143,10 @@ GC::Ref<WebIDL::Promise> BodyStreamPullSource::cancel(JS::Value reason)
         on_resource_header->function()({}, Infrastructure::Body::SniffOutcome::Failed);
 
     // cancelAlgorithm: abort fetchParams's controller with reason, given reason.
-    if (m_fetch_controller)
-        m_fetch_controller->abort(realm, reason);
+    if (m_fetch_controller) {
+        auto error = JS::HostABI::value_to_abi(reason);
+        web_rust_fetch_controller_abort(*m_fetch_controller, &realm, &error);
+    }
     return WebIDL::create_resolved_promise(realm);
 }
 
