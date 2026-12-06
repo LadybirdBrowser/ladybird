@@ -34,7 +34,7 @@ static RefPtr<Gfx::Font> fallback_font_of_overlay_labels(float font_size_in_poin
     static Optional<Utf16FlyString> s_system_sans_serif_family;
     auto& font_database = Gfx::FontDatabase::the();
     if (!s_system_sans_serif_family.has_value())
-        s_system_sans_serif_family = font_database.resolve_generic_family("sans-serif"sv, 400, 0);
+        s_system_sans_serif_family = font_database.resolve_family("sans-serif"sv, 400, 0);
     if (s_system_sans_serif_family.has_value()) {
         if (auto font = font_database.get(*s_system_sans_serif_family, font_size_in_points, 400, Gfx::FontWidth::Normal, 0))
             return font;

@@ -308,7 +308,7 @@ Optional<SystemFontMatch> match_code_point(u32 code_point, u16 weight, u16 width
     return {};
 }
 
-Optional<Utf16FlyString> resolve_generic_family(StringView family, u16 weight, u8 slope)
+Optional<Utf16FlyString> resolve_family(StringView family, u16 weight, u8 slope)
 {
     ByteString family_name;
     {

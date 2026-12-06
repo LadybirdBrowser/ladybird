@@ -337,12 +337,12 @@ Gfx::BrokeredFont FontService::match_font_for_code_point(u32 code_point, u16 wei
     return materialize(match.release_value(), move(cache_key));
 }
 
-Optional<Utf16FlyString> FontService::resolve_generic_family(String const& family, u16 weight, u8 slope)
+Optional<Utf16FlyString> FontService::resolve_family(String const& family, u16 weight, u8 slope)
 {
     MutexLocker locker(m_mutex);
     if (wait_until_ready().is_error())
         return {};
-    return Gfx::SystemFontMatcher::resolve_generic_family(family, weight, slope);
+    return Gfx::SystemFontMatcher::resolve_family(family, weight, slope);
 }
 
 }

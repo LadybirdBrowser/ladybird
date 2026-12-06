@@ -196,15 +196,15 @@ RefPtr<Gfx::Font> SharedFontProvider::get_font_for_code_point(u32 code_point, fl
     return typeface->font(point_size, {});
 }
 
-Optional<Utf16FlyString> SharedFontProvider::resolve_generic_family(StringView family_name, u16 weight, u8 slope)
+Optional<Utf16FlyString> SharedFontProvider::resolve_family(StringView family_name, u16 weight, u8 slope)
 {
     MutexLocker locker(m_mutex);
-    if (!m_callbacks.resolve_generic_family)
+    if (!m_callbacks.resolve_family)
         return {};
     auto family = String::from_utf8(family_name);
     if (family.is_error())
         return {};
-    return m_callbacks.resolve_generic_family(family.release_value(), weight, slope);
+    return m_callbacks.resolve_family(family.release_value(), weight, slope);
 }
 
 RefPtr<Typeface> SharedFontProvider::load_catalog_face(FontCatalogFace const& face)

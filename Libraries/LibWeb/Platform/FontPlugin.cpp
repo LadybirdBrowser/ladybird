@@ -166,7 +166,7 @@ Utf16FlyString FontPlugin::compute_generic_font_name(GenericFont generic_font)
             return m_system_font_family.value();
     }
 
-    auto name = Gfx::FontDatabase::the().resolve_generic_family(generic_family_name, 400, 0);
+    auto name = Gfx::FontDatabase::the().resolve_family(generic_family_name, 400, 0);
     if (name.has_value()) {
         if (Gfx::FontDatabase::the().get(name.value(), 16, 400, Gfx::FontWidth::Normal, 0))
             return name.release_value();
