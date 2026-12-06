@@ -270,7 +270,6 @@
 #include <LibWebCommon/CSS/SystemColor.h>
 #include <LibWebCommon/ContentSecurityPolicy/Policy.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
-#include <LibWebCommon/DOM/AncestorOrigins.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebCommon/Infra/CharacterTypes.h>
 #include <LibWebCommon/Infra/Strings.h>
@@ -635,7 +634,9 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
 
     // 17. Set document's internal ancestor origin objects list to the result of running the internal ancestor origin
     //     objects list creation steps given document and navigationParams's iframe element referrer policy.
-    document->set_internal_ancestor_origin_objects_list(document->internal_ancestor_origin_objects_list_creation_steps(navigation_params.iframe_element_referrer_policy));
+    // NB: The steps ran where navigationParams's document initialization was prepared.
+    document->set_internal_ancestor_origin_objects_list(navigation_params.initialization.internal_ancestor_origin_objects_list);
+    document->set_container_document_origins(navigation_params.initialization.container_document_origins);
     document->set_internal_ancestor_origin_objects_list_iframe_referrer_policy(navigation_params.iframe_element_referrer_policy);
 
     // 18. Set document's ancestor origins list to the result of running the ancestor origins list creation steps given
@@ -11120,32 +11121,6 @@ void Document::ensure_cookie_version_index(URL::URL const& new_url, URL::URL con
     m_cookie_version_index = {};
 }
 
-static URL::Origin active_document_origin_or_opaque(HTML::Navigable const& navigable)
-{
-    return navigable.active_document_origin().value_or_lazy_evaluated([] { return URL::Origin::create_opaque(); });
-}
-
-// AD-HOC: Returns the internal ancestor origin objects list of the active document of the given navigable. A document
-//         hosted by another process has no list here, so we rebuild it from the replicated origins of its ancestors
-//         and the iframe referrer policies that their lists were created with. Every document's list is created once,
-//         from the origins of its ancestors, which stay the same while it is active, so the rebuilt list is the one
-//         the hosting process created.
-static Vector<URL::Origin> internal_ancestor_origin_objects_list_of_active_document(HTML::Navigable const& navigable)
-{
-    auto referrer_policy = navigable.container_iframe_referrer_policy();
-    if (auto const* local_navigable = as_if<HTML::LocalNavigable>(navigable)) {
-        if (auto document = local_navigable->active_document(); document && document->internal_ancestor_origin_objects_list().has_value())
-            return *document->internal_ancestor_origin_objects_list();
-    } else if (auto const* remote_navigable = as_if<HTML::RemoteNavigable>(navigable)) {
-        // NB: The container's iframe referrer policy can have changed since the active document was created.
-        referrer_policy = remote_navigable->replicated_state().active_document_iframe_referrer_policy;
-    }
-    auto parent = navigable.parent();
-    if (!parent)
-        return {};
-    return DOM::internal_ancestor_origin_objects_list_given_parent(active_document_origin_or_opaque(navigable), active_document_origin_or_opaque(*parent), internal_ancestor_origin_objects_list_of_active_document(*parent), referrer_policy);
-}
-
 // https://html.spec.whatwg.org/multipage/dom.html#internal-ancestor-origin-objects-list-creation-steps
 Vector<URL::Origin> Document::internal_ancestor_origin_objects_list_creation_steps(ReferrerPolicy::ReferrerPolicy referrer_policy, GC::Ptr<Element> embedder) const
 {
@@ -11153,15 +11128,9 @@ Vector<URL::Origin> Document::internal_ancestor_origin_objects_list_creation_ste
 
     // 2. Let parentDoc be document's container document.
     // AD-HOC: A document that is being created is not the active document of a navigable yet, so it has no node
-    //         navigable. We use the navigable it will become active in. The first document of a new child navigable
-    //         has no navigable at all yet, so we use the node document of the embedder for it.
-    auto node_navigable = navigable() ? navigable() : navigable_awaiting_activation();
-    auto parent_doc = node_navigable ? node_navigable->container_document() : (embedder ? &embedder->document() : nullptr);
-
-    // AD-HOC: A container document hosted by another process is null here, but the document still has a parent. We get
-    //         the parent's origin and list from the navigable that represents it in this process.
-    if (auto remote_parent = !parent_doc && node_navigable ? node_navigable->parent() : nullptr)
-        return DOM::internal_ancestor_origin_objects_list_given_parent(origin(), active_document_origin_or_opaque(*remote_parent), internal_ancestor_origin_objects_list_of_active_document(*remote_parent), referrer_policy);
+    //         navigable. The first document of a new child navigable has no navigable at all yet, so we use the node
+    //         document of the embedder for it. See https://github.com/whatwg/html/issues/13066
+    auto parent_doc = embedder ? &embedder->document() : nullptr;
 
     // 3. If parentDoc is null, then return output.
     if (!parent_doc)

@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibIPC/Decoder.h>
+#include <LibIPC/Encoder.h>
 #include <LibWebCommon/DOM/AncestorOrigins.h>
 
 namespace Web::DOM {
@@ -50,6 +52,26 @@ Vector<URL::Origin> internal_ancestor_origin_objects_list_given_parent(URL::Orig
 
     // 13. Return output.
     return output;
+}
+
+}
+
+namespace IPC {
+
+template<>
+ErrorOr<void> encode(Encoder& encoder, Web::DOM::ContainerDocumentOrigins const& origins)
+{
+    TRY(encoder.encode(origins.origin));
+    return encoder.encode(origins.internal_ancestor_origin_objects_list);
+}
+
+template<>
+ErrorOr<Web::DOM::ContainerDocumentOrigins> decode(Decoder& decoder)
+{
+    return Web::DOM::ContainerDocumentOrigins {
+        .origin = TRY(decoder.decode<URL::Origin>()),
+        .internal_ancestor_origin_objects_list = TRY(decoder.decode<Vector<URL::Origin>>()),
+    };
 }
 
 }

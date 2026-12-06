@@ -612,6 +612,13 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
     //     objects list creation steps given document and navigationParams's iframe element referrer policy.
     document->set_internal_ancestor_origin_objects_list(document->internal_ancestor_origin_objects_list_creation_steps(navigation_params.iframe_element_referrer_policy, m_container_document.ptr()));
     document->set_iframe_referrer_policy(navigation_params.iframe_element_referrer_policy);
+    initialization.internal_ancestor_origin_objects_list = document->internal_ancestor_origin_objects_list();
+    if (m_container_document) {
+        initialization.container_document_origins = Web::DOM::ContainerDocumentOrigins {
+            .origin = m_container_document->origin(),
+            .internal_ancestor_origin_objects_list = m_container_document->internal_ancestor_origin_objects_list(),
+        };
+    }
 
     // 22. Return document.
     return { move(document), move(initialization) };

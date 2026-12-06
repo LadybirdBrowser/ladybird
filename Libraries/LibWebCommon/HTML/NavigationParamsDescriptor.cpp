@@ -124,6 +124,8 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::DocumentInitialization const& 
     TRY(encoder.encode(initialization.sandboxing_flags));
     TRY(encoder.encode(initialization.opener_policy));
     TRY(encoder.encode(initialization.permissions_policy));
+    TRY(encoder.encode(initialization.internal_ancestor_origin_objects_list));
+    TRY(encoder.encode(initialization.container_document_origins));
     TRY(encoder.encode(initialization.window));
     TRY(encoder.encode(initialization.environment_id));
     TRY(encoder.encode(initialization.agent_cluster_is_origin_keyed));
@@ -179,6 +181,8 @@ ErrorOr<Web::HTML::DocumentInitialization> decode(Decoder& decoder)
         .sandboxing_flags = TRY(decoder.decode<Web::HTML::SandboxingFlagSet>()),
         .opener_policy = TRY(decoder.decode<Web::HTML::OpenerPolicy>()),
         .permissions_policy = TRY(decoder.decode<Web::PermissionsPolicy::PermissionsPolicy>()),
+        .internal_ancestor_origin_objects_list = TRY(decoder.decode<Vector<URL::Origin>>()),
+        .container_document_origins = TRY(decoder.decode<Optional<Web::DOM::ContainerDocumentOrigins>>()),
         .window = TRY((decoder.decode<Variant<Web::HTML::ReusedWindow, Web::HTML::NewWindow>>())),
         .environment_id = TRY(decoder.decode<Web::HTML::EnvironmentId>()),
         .agent_cluster_is_origin_keyed = TRY(decoder.decode<bool>()),

@@ -2500,6 +2500,11 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
             .cross_origin_isolation_mode = window_settings.agent_cluster_cross_origin_isolation_mode(),
         };
     }
+    // NB: The new document has the same container document as the one it replaces.
+    auto const& container_document_origins = displayed_document->container_document_origins();
+    Vector<URL::Origin> internal_ancestor_origin_objects_list;
+    if (container_document_origins.has_value())
+        internal_ancestor_origin_objects_list = DOM::internal_ancestor_origin_objects_list_given_parent(new_document_origin, container_document_origins->origin, container_document_origins->internal_ancestor_origin_objects_list, target_snapshot_params.iframe_element_referrer_policy);
     DocumentInitialization initialization {
         .document_id = page().client().allocate_cross_process_id(),
         .creation_url = displayed_document->url(),
@@ -2507,6 +2512,8 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
         .sandboxing_flags = final_sandbox_flags,
         .opener_policy = coop,
         .permissions_policy = create_a_permissions_policy_from_a_response(new_document_origin, *response->header_list()),
+        .internal_ancestor_origin_objects_list = move(internal_ancestor_origin_objects_list),
+        .container_document_origins = container_document_origins,
         .window = window_initialization.release_value(),
         .environment_id = reuse_window ? window_settings.id : EnvironmentId::generate(),
         .agent_cluster_is_origin_keyed = window_settings.agent_cluster_is_origin_keyed() || new_document_origin.is_opaque() || window_settings.agent_cluster_cross_origin_isolation_mode() != CrossOriginIsolationMode::None,

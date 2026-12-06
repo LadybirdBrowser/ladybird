@@ -21,6 +21,7 @@
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/Bindings/PerformanceNavigationTiming.h>
+#include <LibWebCommon/DOM/AncestorOrigins.h>
 #include <LibWebCommon/Export.h>
 #include <LibWebCommon/Fetch/Infrastructure/ConnectionTimingInfo.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/RequestReferrer.h>
@@ -133,6 +134,8 @@ struct DocumentInitialization {
     SandboxingFlagSet sandboxing_flags {};
     OpenerPolicy opener_policy;
     PermissionsPolicy::PermissionsPolicy permissions_policy;
+    Vector<URL::Origin> internal_ancestor_origin_objects_list {};
+    Optional<DOM::ContainerDocumentOrigins> container_document_origins {};
 
     Variant<ReusedWindow, NewWindow> window;
     EnvironmentId environment_id;
