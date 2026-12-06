@@ -26,6 +26,7 @@ unsafe extern "C" {
     fn web_fetch_is_no_cors_safelisted_request_header_name(name: ak::Span<'_, u8>) -> bool;
     fn web_fetch_is_privileged_no_cors_request_header_name(name: ak::Span<'_, u8>) -> bool;
     fn web_fetch_is_no_cors_safelisted_request_header(name: ak::Span<'_, u8>, value: ak::Span<'_, u8>) -> bool;
+    fn web_fetch_is_cors_safelisted_request_header(name: ak::Span<'_, u8>, value: ak::Span<'_, u8>) -> bool;
 }
 
 /// https://fetch.spec.whatwg.org/#forbidden-request-header
@@ -52,6 +53,12 @@ fn is_privileged_no_cors_request_header_name(name: &[u8]) -> bool {
 fn is_no_cors_safelisted_request_header(name: &[u8], value: &[u8]) -> bool {
     // SAFETY: The name and the value are lent for the call.
     unsafe { web_fetch_is_no_cors_safelisted_request_header(ak::Span::new(name), ak::Span::new(value)) }
+}
+
+/// https://fetch.spec.whatwg.org/#cors-safelisted-request-header
+pub(crate) fn is_cors_safelisted_request_header(name: &[u8], value: &[u8]) -> bool {
+    // SAFETY: The name and the value are lent for the call.
+    unsafe { web_fetch_is_cors_safelisted_request_header(ak::Span::new(name), ak::Span::new(value)) }
 }
 
 /// The union (sequence<sequence<ByteString>> or record<ByteString, ByteString>) of Fetch/Headers.idl, whose members

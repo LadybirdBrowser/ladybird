@@ -16,12 +16,14 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, MarkedVec, NativeFunctionSourceSyntax, Realm, StackFrameSyntax, Trace, Value, Vm};
+use libjs_rust::api::{
+    Gc, MarkedVec, NativeFunctionSourceSyntax, Realm, StackFrameSyntax, Trace, Value, Vm, utf16_formatted,
+};
 use liburl_rust::origin::Origin;
-use libweb_rust::dom::bindings::HookException;
+use liburl_rust::{FfiOrigin, RustUrl};
 
 use crate::bindings::conversions::{CppInterface, UsvString};
-use crate::bindings::dom_node::{dom_exception, hook_exception, wrapped_cpp_object};
+use crate::bindings::dom_node::{dom_exception, wrapped_cpp_object};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Interface, Ref, cell_from_abi, with_temporary_execution_context_and_callbacks, wrap};
@@ -37,7 +39,11 @@ use crate::encrypted_media_extensions::algorithms::{
     get_supported_configuration, is_supported_key_system, key_system_from_string,
 };
 use crate::encrypted_media_extensions::media_key_system_access::{MediaKeySystemAccess, MediaKeySystemConfiguration};
-use crate::fetch::body_init::{BodyInit, BodyInitAbi, body_init_to_abi};
+use crate::fetch::body_init::{BodyInit, extract_body};
+use crate::fetch::headers::{is_cors_safelisted_request_header, isomorphic_encode};
+use crate::fetch::infrastructure::http::bodies::CppBody;
+use crate::fetch::infrastructure::http::header_list::CppHeaderList;
+use crate::fetch::request::RequestMode;
 use crate::gamepad::gamepad::Gamepad;
 use crate::gamepad::navigator_gamepad::get_gamepads as navigator_get_gamepads;
 use crate::geolocation::geolocation::Geolocation;
@@ -88,13 +94,15 @@ unsafe extern "C" {
     fn web_html_navigator_object(navigator: *mut c_void, which: NavigatorObject) -> *mut c_void;
     fn web_html_navigator_boolean(navigator: *mut c_void, which: NavigatorBoolean) -> bool;
     fn web_html_navigator_set_battery_promise(navigator: *mut c_void, promise: *mut c_void);
-    fn web_html_navigator_send_beacon(
-        exception: *mut HookException,
-        navigator: *mut c_void,
-        url: usize,
-        data: *const BodyInitAbi<'_>,
-        result: *mut bool,
-    ) -> bool;
+    fn web_html_beacon_keepalive_maximum_size() -> u64;
+    fn web_html_beacon_fetch(
+        relevant_settings_object: *mut c_void,
+        url: *const RustUrl,
+        origin: *const FfiOrigin,
+        header_list: *mut c_void,
+        transmitted_data: *mut c_void,
+        cors_mode: u8,
+    );
 }
 
 /// https://html.spec.whatwg.org/multipage/system-state.html#navigator
@@ -486,28 +494,94 @@ pub(crate) fn get_gamepads<'vm>(
 /// https://w3c.github.io/beacon/#sendbeacon-method
 pub(crate) fn send_beacon(
     this: &CppInterface,
-    cx: &mut CallContext,
+    _: &mut CallContext,
     url: UsvString,
     data: Option<BodyInit>,
 ) -> WebIdlResult<bool> {
-    let data = data.as_ref().map(body_init_to_abi);
-    let mut exception = HookException::new();
-    let mut result = false;
-    // SAFETY: The slot holds no exception, the Navigator is live, and the URL and the data are lent
-    //         for the call.
-    let completed = unsafe {
-        web_html_navigator_send_beacon(
-            &raw mut exception,
-            this.cell_ptr().as_ptr(),
-            url.as_utf16_string().raw_identity(),
-            data.as_ref().map_or(core::ptr::null(), |data| data),
-            &raw mut result,
-        )
+    let relevant_settings_object = settings_of(this);
+    let realm = relevant_settings_object.realm();
+
+    // 1. Set base to this's relevant settings object's API base URL.
+    // NB: This is handled by the encoding_parse_url() call below.
+
+    // 2. Set origin to this's relevant settings object's origin.
+    let origin = relevant_settings_object.origin();
+
+    // 3. Set parsedUrl to the result of the URL parser steps with url and base. If the algorithm returns an error, or if parsedUrl's scheme is not "http" or "https", throw a "TypeError" exception and terminate these steps.
+    let url = url.as_utf16_string();
+    let Some(parsed_url) = relevant_settings_object.encoding_parse_url(url) else {
+        return Err(Exception::TypeError(utf16_formatted(
+            "Beacon URL {} is invalid.",
+            &[url],
+        )));
     };
-    if !completed {
-        return Err(hook_exception(cx.vm(), &mut exception));
+    if parsed_url.scheme() != "http" && parsed_url.scheme() != "https" {
+        return Err(Exception::TypeError(utf16_formatted(
+            "Beacon URL {} must be either http:// or https://.",
+            &[url],
+        )));
     }
-    Ok(result)
+
+    // 4. Let headerList be an empty list.
+    let header_list = CppHeaderList::create();
+
+    // 5. Let corsMode be "no-cors".
+    let mut cors_mode = RequestMode::NoCors;
+
+    // 6. If data is not null:
+    let mut transmitted_data = None;
+    if let Some(data) = &data {
+        // 6.1 Set transmittedData and contentType to the result of extracting data's byte stream with the keepalive flag set.
+        let body_with_type = extract_body(realm, data, true)?;
+        let content_type = body_with_type.r#type;
+
+        // 6.2 If the amount of data that can be queued to be sent by keepalive enabled requests is exceeded by the size of transmittedData (as defined in HTTP-network-or-cache fetch), set the return value to false and terminate these steps.
+        // SAFETY: The call has no preconditions.
+        let keepalive_maximum_size = unsafe { web_html_beacon_keepalive_maximum_size() };
+        if body_with_type
+            .body
+            .length()
+            .is_some_and(|length| length > keepalive_maximum_size)
+        {
+            return Ok(false);
+        }
+
+        // 6.3 If contentType is not null:
+        if let Some(content_type) = content_type {
+            // Set corsMode to "cors".
+            cors_mode = RequestMode::Cors;
+
+            // If contentType value is a CORS-safelisted request-header value for the Content-Type header, set corsMode to "no-cors".
+            let content_type = isomorphic_encode(&content_type);
+            if is_cors_safelisted_request_header(b"Content-Type", &content_type) {
+                cors_mode = RequestMode::NoCors;
+            }
+
+            // Append a Content-Type header with value contentType to headerList.
+            header_list.append(b"Content-Type", &content_type);
+        }
+
+        transmitted_data = Some(body_with_type.body);
+    }
+
+    // FIXME: 7. Set the return value to true, return the sendBeacon() call, and continue to run the following steps in parallel:
+    let parsed_url = RustUrl::from_url(&parsed_url);
+    FfiOrigin::with_origin(&origin, |origin| {
+        // SAFETY: The settings object, the header list and the body are live, and the URL and the origin outlive the
+        //         call.
+        unsafe {
+            web_html_beacon_fetch(
+                relevant_settings_object.as_ptr(),
+                &raw const parsed_url,
+                origin,
+                header_list.as_ptr(),
+                transmitted_data.as_ref().map_or(core::ptr::null_mut(), CppBody::as_ptr),
+                cors_mode as u8,
+            );
+        }
+    });
+
+    Ok(true)
 }
 
 /// Makes the two strings that a script reads to tell engines apart, and that no navigator attribute covers, follow the

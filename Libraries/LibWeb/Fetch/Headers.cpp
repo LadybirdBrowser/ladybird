@@ -33,6 +33,7 @@ bool web_fetch_is_forbidden_response_header_name(ReadonlyBytes name);
 bool web_fetch_is_no_cors_safelisted_request_header_name(ReadonlyBytes name);
 bool web_fetch_is_privileged_no_cors_request_header_name(ReadonlyBytes name);
 bool web_fetch_is_no_cors_safelisted_request_header(ReadonlyBytes name, ReadonlyBytes value);
+bool web_fetch_is_cors_safelisted_request_header(ReadonlyBytes name, ReadonlyBytes value);
 }
 
 HTTP::HeaderList* web_fetch_header_list_create()
@@ -134,6 +135,11 @@ bool web_fetch_is_privileged_no_cors_request_header_name(ReadonlyBytes name)
 bool web_fetch_is_no_cors_safelisted_request_header(ReadonlyBytes name, ReadonlyBytes value)
 {
     return Infrastructure::is_no_cors_safelisted_request_header(StringView { name }, StringView { value });
+}
+
+bool web_fetch_is_cors_safelisted_request_header(ReadonlyBytes name, ReadonlyBytes value)
+{
+    return Infrastructure::is_cors_safelisted_request_header(HTTP::Header { .name = ByteString { name }, .value = ByteString { value } });
 }
 
 }

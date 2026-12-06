@@ -444,10 +444,15 @@ u8 web_fetch_request_mode(InfrastructureRequest const* request)
     VERIFY_NOT_REACHED();
 }
 
-void web_fetch_request_set_mode(InfrastructureRequest* request, u8 mode)
+InfrastructureRequest::Mode request_mode_from_idl_index(u8 mode)
 {
     static constexpr Array modes { InfrastructureRequest::Mode::Navigate, InfrastructureRequest::Mode::SameOrigin, InfrastructureRequest::Mode::NoCORS, InfrastructureRequest::Mode::CORS };
-    request->set_mode(modes[mode]);
+    return modes[mode];
+}
+
+void web_fetch_request_set_mode(InfrastructureRequest* request, u8 mode)
+{
+    request->set_mode(request_mode_from_idl_index(mode));
 }
 
 u8 web_fetch_request_credentials_mode(InfrastructureRequest const* request)

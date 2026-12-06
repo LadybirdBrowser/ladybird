@@ -36,4 +36,7 @@ public:
     [[nodiscard]] GC::Ptr<Infrastructure::Body> body() const;
 };
 
+// The request mode at the index of its value in RequestMode of Fetch/Request.idl.
+Infrastructure::Request::Mode request_mode_from_idl_index(u8);
+
 }
