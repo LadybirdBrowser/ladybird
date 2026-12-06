@@ -1,51 +1,30 @@
 /*
+ * Copyright (c) 2022-2023, Linus Groh <linusg@serenityos.org>
+ * Copyright (c) 2022-2024, Kenneth Myhra <kennethmyhra@serenityos.org>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
 use core::ffi::c_void;
+use std::borrow::Cow;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Object, Realm, Vm};
+use encoding_rs::UTF_8;
+use libjs_rust::api::{Gc, Realm, Vm};
 
 use crate::bindings::conversions::{BufferSource, UsvString};
-use crate::bindings::interface::{Ref, allocate, cell_into_abi};
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::interface::{InterfaceCell, Ref, allocate, with_temporary_execution_context_and_callbacks};
+use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::domurl::url_search_params::URLSearchParams;
-use crate::fetch::infrastructure::http::bodies::CppBody;
+use crate::fetch::infrastructure::http::bodies::{BodySource, CppBody};
 use crate::file_api::blob::AnyBlob;
+use crate::html::form_submission::multipart_form_data_encode;
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm};
-use crate::streams::readable_stream::{ReadableStream, is_readable_stream_locked};
+use crate::streams::readable_byte_stream_controller::readable_byte_stream_controller_enqueue_native_bytes;
+use crate::streams::readable_stream::{ReadableStream, ReadableStreamState, is_readable_stream_locked};
+use crate::streams::underlying_source::ReadableStreamController;
 use crate::xhr::form_data::FormData;
-
-#[repr(u8)]
-enum BodyInitKind {
-    Blob = 0,
-    Bytes = 1,
-    FormData = 2,
-    URLSearchParams = 3,
-    String = 4,
-    ReadableStream = 5,
-    BufferSource = 6,
-}
-
-/// Web::Fetch::BodyInitABI.
-#[repr(C)]
-pub(crate) struct BodyInitAbi<'a> {
-    kind: BodyInitKind,
-    cell: *mut c_void,
-    bytes: ak::Span<'a, u8>,
-    string: usize,
-}
-
-unsafe extern "C" {
-    fn web_fetch_safely_extract_body(
-        stream: *mut c_void,
-        object: *const BodyInitAbi<'_>,
-        out_type: *mut usize,
-    ) -> *mut c_void;
-}
 
 /// https://fetch.spec.whatwg.org/#typedefdef-xmlhttprequestbodyinit
 pub(crate) enum XMLHttpRequestBodyInit {
@@ -88,125 +67,231 @@ pub(crate) fn new_stream_with_byte_reading_support(vm: &Vm, realm: Gc<Realm>) ->
     stream
 }
 
-/// https://fetch.spec.whatwg.org/#bodyinit-safely-extract
-pub(crate) fn safely_extract_body(realm: Gc<Realm>, object: &XMLHttpRequestBodyInit) -> BodyWithType {
-    let vm = Vm::of_this_thread();
-    let mut abi = empty_abi();
-    // NB: These are steps 1 to 4 of extracting the object, which create its stream in the realm. LibWeb's C++ code
-    //     runs the others.
-    let stream = match object {
-        XMLHttpRequestBodyInit::Blob(blob) => blob.get_stream(realm),
-        _ => new_stream_with_byte_reading_support(vm, realm),
-    };
-    match object {
-        XMLHttpRequestBodyInit::Blob(blob) => {
-            abi.kind = BodyInitKind::Blob;
-            abi.cell = blob.clone().cell_into_abi();
-        }
-        XMLHttpRequestBodyInit::Bytes(bytes) => abi.bytes = ak::Span::new(bytes),
-        XMLHttpRequestBodyInit::FormData(form_data) => {
-            abi.kind = BodyInitKind::FormData;
-            abi.cell = cell_into_abi(*form_data);
-        }
-        XMLHttpRequestBodyInit::URLSearchParams(url_search_params) => {
-            abi.kind = BodyInitKind::URLSearchParams;
-            abi.cell = cell_into_abi(*url_search_params);
-        }
-        XMLHttpRequestBodyInit::String(string) => {
-            abi.kind = BodyInitKind::String;
-            abi.string = string.as_utf16_string().raw_identity();
-        }
-    }
-    extract_abi(stream, &abi)
+/// What extracting takes: a BodyInit or a byte sequence.
+enum Extractable<'a> {
+    ReadableStream(Ref<ReadableStream>),
+    Blob(&'a AnyBlob),
+    BufferSource(&'a BufferSource),
+    ByteSequence(&'a [u8]),
+    FormData(Ref<FormData>),
+    URLSearchParams(Ref<URLSearchParams>),
+    String(&'a UsvString),
 }
 
-fn empty_abi() -> BodyInitAbi<'static> {
-    BodyInitAbi {
-        kind: BodyInitKind::Bytes,
-        cell: core::ptr::null_mut(),
-        bytes: ak::Span::new(&[]),
-        string: 0,
+impl<'a> From<&'a BodyInit> for Extractable<'a> {
+    fn from(object: &'a BodyInit) -> Self {
+        match object {
+            BodyInit::ReadableStream(stream) => Self::ReadableStream(*stream),
+            BodyInit::Blob(blob) => Self::Blob(blob),
+            BodyInit::BufferSource(buffer_source) => Self::BufferSource(buffer_source),
+            BodyInit::FormData(form_data) => Self::FormData(*form_data),
+            BodyInit::URLSearchParams(url_search_params) => Self::URLSearchParams(*url_search_params),
+            BodyInit::USVString(string) => Self::String(string),
+        }
     }
+}
+
+impl<'a> From<&'a XMLHttpRequestBodyInit> for Extractable<'a> {
+    fn from(object: &'a XMLHttpRequestBodyInit) -> Self {
+        match object {
+            XMLHttpRequestBodyInit::Blob(blob) => Self::Blob(blob),
+            XMLHttpRequestBodyInit::Bytes(bytes) => Self::ByteSequence(bytes),
+            XMLHttpRequestBodyInit::FormData(form_data) => Self::FormData(*form_data),
+            XMLHttpRequestBodyInit::URLSearchParams(url_search_params) => Self::URLSearchParams(*url_search_params),
+            XMLHttpRequestBodyInit::String(string) => Self::String(string),
+        }
+    }
+}
+
+/// https://fetch.spec.whatwg.org/#bodyinit-safely-extract
+pub(crate) fn safely_extract_body(realm: Gc<Realm>, object: &XMLHttpRequestBodyInit) -> BodyWithType {
+    // 1. If object is a ReadableStream object, then:
+    //     1. Assert: object is neither disturbed nor locked.
+    // NB: An XMLHttpRequestBodyInit is never a ReadableStream.
+
+    // 2. Return the result of extracting object.
+    extract(realm, object.into(), false).must()
 }
 
 /// https://fetch.spec.whatwg.org/#concept-bodyinit-extract
 pub(crate) fn extract_body(realm: Gc<Realm>, object: &BodyInit, keepalive: bool) -> WebIdlResult<BodyWithType> {
-    if let BodyInit::ReadableStream(stream) = object {
-        // NB: These are the steps of extracting a ReadableStream that can throw, which run before LibWeb extracts
-        //     it. Nothing can observe that they run first.
-        // If keepalive is true, then throw a TypeError.
-        if keepalive {
-            return Err(Exception::type_error(
-                "Cannot extract body from stream when keepalive is set",
-            ));
-        }
+    extract(realm, object.into(), keepalive)
+}
 
-        // If object is disturbed or locked, then throw a TypeError.
-        if stream.disturbed() || is_readable_stream_locked(*stream) {
-            return Err(Exception::type_error(
-                "Cannot extract body from disturbed or locked stream",
-            ));
-        }
-    }
-    // NB: These are steps 1 to 4 of extracting the object, which create its stream in the realm. LibWeb's C++ code
-    //     runs the others.
-    let stream = match object {
-        BodyInit::ReadableStream(stream) => *stream,
-        BodyInit::Blob(blob) => blob.get_stream(realm),
+/// https://fetch.spec.whatwg.org/#byte-sequence-as-a-body
+/// The body of the result of safely extracting the bytes that C++ lends for the call into the stream, which LibWeb
+/// takes over.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_fetch_byte_sequence_as_body(stream: &InterfaceCell, bytes: ak::Span<'_, u8>) -> *mut c_void {
+    extract_into_stream(stream.object(), Extractable::ByteSequence(bytes.as_slice()), false)
+        .must()
+        .body
+        .as_ptr()
+}
+
+/// https://fetch.spec.whatwg.org/#concept-bodyinit-extract
+fn extract(realm: Gc<Realm>, object: Extractable<'_>, keepalive: bool) -> WebIdlResult<BodyWithType> {
+    // 1. Let stream be null.
+    // 2. If object is a ReadableStream object, then set stream to object.
+    // 3. Otherwise, if object is a Blob object, set stream to the result of running object’s get stream.
+    // 4. Otherwise, set stream to a new ReadableStream object, and set up stream with byte reading support.
+    let stream = match &object {
+        Extractable::ReadableStream(stream) => *stream,
+        Extractable::Blob(blob) => blob.get_stream(realm),
         _ => new_stream_with_byte_reading_support(Vm::of_this_thread(), realm),
     };
-    Ok(extract_abi(stream, &body_init_to_abi(object)))
+
+    extract_into_stream(stream, object, keepalive)
 }
 
-/// The object as LibWeb's C++ code takes it, which it lends for as long as the object lives.
-pub(crate) fn body_init_to_abi(object: &BodyInit) -> BodyInitAbi<'_> {
-    let mut abi = empty_abi();
-    match object {
-        BodyInit::ReadableStream(stream) => {
-            abi.kind = BodyInitKind::ReadableStream;
-            abi.cell = cell_into_abi(*stream);
-        }
-        BodyInit::Blob(blob) => {
-            abi.kind = BodyInitKind::Blob;
-            abi.cell = blob.clone().cell_into_abi();
-        }
-        BodyInit::BufferSource(buffer_source) => {
-            abi.kind = BodyInitKind::BufferSource;
-            abi.cell = match buffer_source {
-                BufferSource::ArrayBuffer(buffer) => buffer.upcast::<Object>().as_ptr().cast(),
-                BufferSource::DataView(view) => view.upcast::<Object>().as_ptr().cast(),
-                BufferSource::TypedArray(typed_array) => typed_array.upcast::<Object>().as_ptr().cast(),
-            };
-        }
-        BodyInit::FormData(form_data) => {
-            abi.kind = BodyInitKind::FormData;
-            abi.cell = cell_into_abi(*form_data);
-        }
-        BodyInit::URLSearchParams(url_search_params) => {
-            abi.kind = BodyInitKind::URLSearchParams;
-            abi.cell = cell_into_abi(*url_search_params);
-        }
-        BodyInit::USVString(string) => {
-            abi.kind = BodyInitKind::String;
-            abi.string = string.as_utf16_string().raw_identity();
-        }
-    }
-    abi
-}
+/// Steps 5 to 14 of extracting the object, given the stream of steps 1 to 4.
+/// https://fetch.spec.whatwg.org/#concept-bodyinit-extract
+fn extract_into_stream(
+    stream: Ref<ReadableStream>,
+    object: Extractable<'_>,
+    keepalive: bool,
+) -> WebIdlResult<BodyWithType> {
+    with_temporary_execution_context_and_callbacks(stream.realm(), || {
+        let vm = Vm::of_this_thread();
 
-fn extract_abi(stream: Ref<ReadableStream>, abi: &BodyInitAbi<'_>) -> BodyWithType {
-    let mut r#type = 0;
-    // SAFETY: The stream and the object are live, the object is lent for the call, and LibWeb returns a live body and
-    //         hands over 0 or the type.
-    unsafe {
-        let body = CppBody::from_raw(web_fetch_safely_extract_body(
-            cell_into_abi(stream),
-            abi,
-            &raw mut r#type,
-        ));
-        BodyWithType {
-            body,
-            r#type: (r#type != 0).then(|| Utf16String::from_raw_owned(r#type)),
+        // 5. Assert: stream is a ReadableStream object.
+
+        // 6. Let action be null.
+        // NB: The action that LibWeb runs is the one that returns a byte sequence source, see step 11.
+
+        // 7. Let source be null.
+        let source: Option<BodySource<'_>>;
+
+        // 8. Let length be null.
+        let mut length: Option<u64> = None;
+
+        // 9. Let type be null.
+        let mut r#type: Option<Utf16String> = None;
+
+        // 10. Switch on object.
+        match object {
+            // Blob
+            Extractable::Blob(blob) => {
+                // Set source to object.
+                source = Some(BodySource::Blob(blob));
+
+                // Set length to object’s size.
+                length = Some(blob.raw_bytes().len() as u64);
+
+                // If object’s type attribute is not the empty byte sequence, set type to its value.
+                if !blob.type_string().is_empty() {
+                    r#type = Some(blob.type_string().clone());
+                }
+            }
+            // byte sequence
+            Extractable::ByteSequence(bytes) => {
+                // Set source to object.
+                source = Some(BodySource::ByteSequence(Cow::Borrowed(bytes)));
+            }
+            // BufferSource
+            Extractable::BufferSource(buffer_source) => {
+                // Set source to a copy of the bytes held by object.
+                let mut bytes = Vec::new();
+                // SAFETY: Copying the bytes neither runs script nor allocates a cell.
+                unsafe { buffer_source.with_bytes(|held| bytes.extend_from_slice(held)) };
+                source = Some(BodySource::ByteSequence(Cow::Owned(bytes)));
+            }
+            // FormData
+            Extractable::FormData(form_data) => {
+                // Set action to this step: run the multipart/form-data encoding algorithm, with object’s entry list
+                // and UTF-8.
+                let (bytes, boundary) = multipart_form_data_encode(&form_data.entry_list(), UTF_8);
+
+                // Set source to object.
+                // NB: LibWeb runs the action here, and holds the source as the bytes that it gives.
+                source = Some(BodySource::ByteSequence(Cow::Owned(bytes)));
+
+                // FIXME: Set length to unclear, see html/6424 for improving this.
+
+                // Set type to `multipart/form-data; boundary=`, followed by the multipart/form-data boundary string
+                // generated by the multipart/form-data encoding algorithm.
+                r#type = Some(Utf16String::from_utf8(&format!(
+                    "multipart/form-data; boundary={boundary}"
+                )));
+            }
+            // URLSearchParams
+            Extractable::URLSearchParams(url_search_params) => {
+                // Set source to the result of running the application/x-www-form-urlencoded serializer with object’s
+                // list.
+                source = Some(BodySource::ByteSequence(Cow::Owned(
+                    url_search_params.serialize().into_bytes(),
+                )));
+
+                // Set type to `application/x-www-form-urlencoded;charset=UTF-8`.
+                r#type = Some(Utf16String::from_ascii(
+                    b"application/x-www-form-urlencoded;charset=UTF-8",
+                ));
+            }
+            // scalar value string
+            Extractable::String(string) => {
+                // Set source to the UTF-8 encoding of object.
+                source = Some(BodySource::ByteSequence(Cow::Owned(
+                    String::from_utf16_lossy(string.as_utf16_string().to_utf16().as_ref()).into_bytes(),
+                )));
+
+                // Set type to `text/plain;charset=UTF-8`.
+                r#type = Some(Utf16String::from_ascii(b"text/plain;charset=UTF-8"));
+            }
+            // ReadableStream
+            Extractable::ReadableStream(stream) => {
+                // If keepalive is true, then throw a TypeError.
+                if keepalive {
+                    return Err(Exception::type_error(
+                        "Cannot extract body from stream when keepalive is set",
+                    ));
+                }
+
+                // If object is disturbed or locked, then throw a TypeError.
+                if stream.disturbed() || is_readable_stream_locked(stream) {
+                    return Err(Exception::type_error(
+                        "Cannot extract body from disturbed or locked stream",
+                    ));
+                }
+
+                source = None;
+            }
         }
-    }
+
+        // 11. If source is a byte sequence, then set action to a step that returns source and length to source’s
+        //     length.
+        let action = match &source {
+            Some(BodySource::ByteSequence(bytes)) => {
+                length = Some(bytes.len() as u64);
+                Some(bytes)
+            }
+            _ => None,
+        };
+
+        // 12. If action is non-null, then run these steps in parallel:
+        if let Some(bytes) = action {
+            // AD-HOC: There is a race condition between document population (Ex: load_html_document->fully_read->
+            //         read_all_bytes->readable_stream_default_reader_read) and stream population. So currently we run
+            //         stream population synchronously.
+
+            // 1. Run action.
+            // Whenever one or more bytes are available and stream is not errored, enqueue the result of creating a
+            // Uint8Array from the available bytes into stream.
+            if !bytes.is_empty() && stream.state() != ReadableStreamState::Errored {
+                let Some(ReadableStreamController::ReadableByteStreamController(controller)) = stream.controller()
+                else {
+                    unreachable!("a stream set up with byte reading support has a ReadableByteStreamController");
+                };
+                readable_byte_stream_controller_enqueue_native_bytes(&stream.context(vm), controller, bytes).must();
+            }
+
+            // When running action is done, close stream.
+            ReadableStream::close(stream, vm);
+        }
+
+        // 13. Let body be a body whose stream is stream, source is source, and length is length.
+        let body = CppBody::create(stream, source.as_ref(), length);
+
+        // 14. Return (body, type).
+        Ok(BodyWithType { body, r#type })
+    })
 }

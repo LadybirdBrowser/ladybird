@@ -566,8 +566,6 @@ class Request;
 class Response;
 class ResponseView;
 
-struct BodyWithType;
-
 }
 
 namespace Web::FileAPI {
@@ -1067,12 +1065,6 @@ namespace Web::UIEvents {
 struct MouseEventData;
 class Touch;
 class UIEvent;
-
-}
-
-namespace Web::DOMURL {
-
-class URLSearchParams;
 
 }
 

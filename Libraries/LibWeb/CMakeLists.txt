@@ -206,7 +206,6 @@ set(SOURCES
     DOM/Utils.cpp
     DOM/XMLDocument.cpp
     DOMURL/DOMURL.cpp
-    DOMURL/URLSearchParams.cpp
     Dump.cpp
     Editing/CommandNames.cpp
     Editing/Commands.cpp
@@ -239,7 +238,6 @@ set(SOURCES
     Editing/VisiblePosition.cpp
     Editing/ReplaceSelection.cpp
     EventTiming/EventTiming.cpp
-    Fetch/BodyInit.cpp
     Fetch/Fetching/AgentFetching.cpp
     Fetch/Fetching/BodyStreamPullSource.cpp
     Fetch/Fetching/ClientContextSnapshots.cpp

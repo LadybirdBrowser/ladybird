@@ -108,13 +108,6 @@ private:
     GC::Ptr<GC::Function<void(SniffBytes)>> m_sniff_bytes_callback;
 };
 
-// https://fetch.spec.whatwg.org/#body-with-type
-// A body with type is a tuple that consists of a body (a body) and a type (a header value or null).
-struct BodyWithType {
-    GC::Ref<Body> body;
-    Optional<Utf16String> type;
-};
-
 // NB: The stream is that of steps 1 to 4 of extracting the bytes, a new ReadableStream set up with byte reading support
 //     in the realm of the caller.
 WEB_API GC::Ref<Body> byte_sequence_as_body(GC::Ref<Streams::ReadableStream>, ReadonlyBytes);
