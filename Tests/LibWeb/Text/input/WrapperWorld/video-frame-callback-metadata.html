@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<video id="video" muted></video>
+<script>
+    // A video frame callback of a world other than the main one gets the metadata in its own realm.
+    asyncTest(async done => {
+        const video = document.getElementById("video");
+        const mainWorldCallback = new Promise(resolve => {
+            video.requestVideoFrameCallback((now, metadata) => resolve(metadata));
+        });
+        internals.evaluateInWorld("extension", `
+            var worldCallback = new Promise(resolve => {
+                document.getElementById("video").requestVideoFrameCallback((now, metadata) => {
+                    resolve("metadata of the world: " + (metadata instanceof Object) + ", width: " + metadata.width);
+                });
+            });
+        `);
+        video.src = "../wpt-import/media/movie_5.webm";
+        await video.play();
+        const metadata = await mainWorldCallback;
+        println(`metadata of the main world: ${metadata instanceof Object}, width: ${metadata.width}`);
+        println(await internals.evaluateInWorld("extension", "worldCallback"));
+        done();
+    });
+</script>
