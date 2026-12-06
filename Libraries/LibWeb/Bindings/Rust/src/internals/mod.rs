@@ -7,6 +7,7 @@
 //! The interfaces that tests reach through window.internals.
 
 pub(crate) mod internal_animation_timeline;
+pub(crate) mod internal_gamepad;
 #[allow(clippy::module_inception, reason = "the module mirrors the Internals interface file")]
 pub(crate) mod internals;
 pub(crate) mod web_ui;

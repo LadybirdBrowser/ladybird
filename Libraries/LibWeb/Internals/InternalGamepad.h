@@ -11,12 +11,6 @@
 #include <LibWeb/Export.h>
 #include <LibWebCommon/Gamepad/GamepadSnapshot.h>
 
-namespace JS {
-
-class Object;
-
-}
-
 namespace Web::Internals {
 
 class InternalGamepad : public Bindings::GCAllocatedWrappable {
@@ -37,8 +31,8 @@ public:
     void set_button(i32 button, bool down);
     void set_axis(i32 axis, i16 value);
 
-    GC::RootVector<GC::Ref<JS::Object>> get_received_rumble_effects(JS::Object& relevant_global_object) const;
-    GC::RootVector<GC::Ref<JS::Object>> get_received_rumble_trigger_effects(JS::Object& relevant_global_object) const;
+    JsonArray received_rumble_effects() const;
+    JsonArray received_rumble_trigger_effects() const;
 
     void disconnect();
 
