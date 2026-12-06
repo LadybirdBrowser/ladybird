@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script>
+    let armed = false;
+    function moveParent() {
+        if (!armed) return;
+        armed = false;
+        document.getElementById("second").moveBefore(document.getElementById("parent"), null);
+    }
+</script>
+<svg>
+    <defs>
+        <g id="template">
+            <foreignObject><iframe xmlns="http://www.w3.org/1999/xhtml" onload="moveParent()"></iframe></foreignObject>
+        </g>
+    </defs>
+</svg>
+<form id="first"><div id="parent"></div></form>
+<form id="second"></form>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
+        use.setAttribute("href", "#template");
+        svg.appendChild(use);
+        const earlierInput = document.createElement("input");
+        const laterInput = document.createElement("input");
+
+        armed = true;
+        document.getElementById("parent").append(earlierInput, svg, laterInput);
+        println(`parent moved: ${document.getElementById("parent").parentNode.id === "second"}`);
+        println(`earlier input form: ${earlierInput.form?.id}`);
+        println(`later input form: ${laterInput.form?.id}`);
+    });
+</script>
