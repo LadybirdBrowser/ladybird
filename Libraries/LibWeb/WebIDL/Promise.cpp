@@ -12,6 +12,7 @@
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
+#include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/ExceptionOrUtils.h>
 #include <LibWeb/WebIDL/Promise.h>
 
@@ -20,9 +21,10 @@ namespace Web::WebIDL {
 // NB: The Rust bindings perform the promise operations, in Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs.
 extern "C" {
 Promise* web_webidl_create_promise(JS::Realm&);
-Promise* web_webidl_create_resolved_promise(JS::Realm&, JSValue value);
-Promise* web_webidl_create_rejected_promise(JS::Realm&, JSValue reason);
+Promise* web_webidl_create_promise_resolved_with_undefined(JS::Realm&);
+Promise* web_webidl_create_promise_rejected_with_dom_exception(JS::Realm&, GC::Cell* exception);
 void web_webidl_resolve_promise(Promise const&, JSValue value);
+void web_webidl_resolve_promise_with_undefined(Promise const&);
 void web_webidl_reject_promise(Promise const&, JSValue reason);
 void web_webidl_resolve_promise_with_string(Promise const&, FlatPtr value);
 void web_webidl_reject_promise_with_string(Promise const&, FlatPtr reason);
@@ -34,6 +36,7 @@ void web_webidl_resolve_promise_with_promise(Promise const&, Promise const& valu
 void web_webidl_resolve_promise_with_wrappable(JS::Realm*, Promise const&, GC::Cell* wrappable);
 void web_webidl_resolve_promise_with_rust_interface_object(JS::Realm&, Promise const&, Bindings::InterfaceName, Bindings::RustInterfaceCell*);
 Promise* web_webidl_create_promise_resolved_with_wrappable(JS::Realm&, GC::Cell* wrappable);
+void web_webidl_reject_promise_with_dom_exception(JS::Realm*, Promise const&, GC::Cell* exception);
 void web_webidl_reject_promise_with_simple_exception(JS::Realm*, Promise const&, SimpleExceptionType, FlatPtr message);
 Promise* web_webidl_create_promise_rejected_with_simple_exception(JS::Realm&, SimpleExceptionType, FlatPtr message);
 Promise* web_webidl_upon_fulfillment_with_undefined(Promise const&, GC::Function<void()>* steps);
@@ -72,22 +75,12 @@ GC::Ref<Promise> create_promise_for(HTML::Window const& window)
 // https://webidl.spec.whatwg.org/#a-promise-resolved-with
 GC::Ref<Promise> create_resolved_promise(JS::Realm& realm)
 {
-    return create_resolved_promise(realm, JS::js_undefined());
-}
-
-GC::Ref<Promise> create_resolved_promise(JS::Realm& realm, JS::Value value)
-{
-    return *web_webidl_create_resolved_promise(realm, JS::HostABI::value_to_abi(value));
+    return *web_webidl_create_promise_resolved_with_undefined(realm);
 }
 
 GC::Ref<Promise> create_resolved_promise(JS::Realm& realm, GC::Ref<Bindings::Wrappable> wrappable)
 {
     return *web_webidl_create_promise_resolved_with_wrappable(realm, static_cast<GC::Cell*>(wrappable.ptr()));
-}
-
-GC::Ref<Promise> create_resolved_promise_for(JS::Object const& object, JS::Value value)
-{
-    return create_resolved_promise(HTML::relevant_realm(object), value);
 }
 
 GC::Ref<Promise> create_resolved_promise_for(DOM::Node const& node)
@@ -96,14 +89,9 @@ GC::Ref<Promise> create_resolved_promise_for(DOM::Node const& node)
 }
 
 // https://webidl.spec.whatwg.org/#a-promise-rejected-with
-GC::Ref<Promise> create_rejected_promise(JS::Realm& realm, JS::Value reason)
-{
-    return *web_webidl_create_rejected_promise(realm, JS::HostABI::value_to_abi(reason));
-}
-
 GC::Ref<Promise> create_rejected_promise(JS::Realm& realm, GC::Ref<DOMException> exception)
 {
-    return create_rejected_promise(realm, Web::throw_completion(realm, exception).value());
+    return *web_webidl_create_promise_rejected_with_dom_exception(realm, static_cast<GC::Cell*>(exception.ptr()));
 }
 
 GC::Ref<Promise> create_rejected_promise(JS::Realm& realm, SimpleException exception)
@@ -124,7 +112,7 @@ JS::Realm& promise_realm(Promise const& promise)
 // https://webidl.spec.whatwg.org/#resolve
 void resolve_promise(Promise const& promise)
 {
-    web_webidl_resolve_promise(promise, JS::HostABI::value_to_abi(JS::js_undefined()));
+    web_webidl_resolve_promise_with_undefined(promise);
 }
 
 void resolve_promise(Promise const& promise, JS::Value value)
@@ -165,7 +153,7 @@ void resolve_promise(JS::Realm& wrapper_realm, Promise const& promise, Bindings:
 // https://webidl.spec.whatwg.org/#reject
 void reject_promise(JS::Realm& realm, Promise const& promise, GC::Ref<DOMException> exception)
 {
-    reject_promise(promise, Web::throw_completion(realm, exception).value());
+    web_webidl_reject_promise_with_dom_exception(&realm, promise, static_cast<GC::Cell*>(exception.ptr()));
 }
 
 void reject_promise(Promise const& promise, JS::Value reason)
@@ -175,7 +163,7 @@ void reject_promise(Promise const& promise, JS::Value reason)
 
 void reject_promise(Promise const& promise, GC::Ref<DOMException> exception)
 {
-    reject_promise(promise, Web::throw_completion(promise_realm(promise), exception).value());
+    web_webidl_reject_promise_with_dom_exception(nullptr, promise, static_cast<GC::Cell*>(exception.ptr()));
 }
 
 void reject_promise(Promise const& promise, SimpleException exception)
@@ -265,19 +253,26 @@ GC::Ref<Promise> get_promise_for_wait_for_all(JS::Realm& realm, ReadonlySpan<GC:
 
 GC::Ref<Promise> create_rejected_promise_from_exception(JS::Realm& realm, Exception exception)
 {
-    // Simple Web IDL exceptions are materialized through VM::throw_completion(),
-    // which uses the VM's current realm. Ensure cross-realm callers still get
-    // the exception object in the realm that owns the promise.
+    // NB: The exception object is created in the realm that owns the promise, which is also the current realm while
+    //     the promise is rejected.
     HTML::TemporaryExecutionContext execution_context { realm };
-    auto throw_completion = WebIDL::exception_to_throw_completion(realm, move(exception));
-    return WebIDL::create_rejected_promise(realm, throw_completion.value());
+    return exception.visit(
+        [&](SimpleException& exception) { return create_rejected_promise(realm, move(exception)); },
+        [&](GC::Ref<DOMException> exception) { return create_rejected_promise(realm, exception); },
+        [&](JS::Completion const& completion) {
+            auto promise = create_promise(realm);
+            reject_promise(promise, completion.value());
+            return promise;
+        });
 }
 
 void reject_promise_with_exception(JS::Realm& realm, Promise const& promise, Exception exception)
 {
     HTML::TemporaryExecutionContext execution_context { realm };
-    auto throw_completion = WebIDL::exception_to_throw_completion(realm, move(exception));
-    WebIDL::reject_promise(promise, throw_completion.value());
+    exception.visit(
+        [&](SimpleException& exception) { reject_promise(realm, promise, move(exception)); },
+        [&](GC::Ref<DOMException> exception) { reject_promise(realm, promise, exception); },
+        [&](JS::Completion const& completion) { reject_promise(promise, completion.value()); });
 }
 
 void reject_promise_with_exception(Promise const& promise, Exception exception)

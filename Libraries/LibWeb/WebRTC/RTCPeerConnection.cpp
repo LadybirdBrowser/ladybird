@@ -165,7 +165,7 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::chain_operation(GC::Ref<WebIDL::Reac
         return WebIDL::create_rejected_promise(relevant_realm(), WebIDL::InvalidStateError::create("RTCPeerConnection is closed"_utf16));
     auto previous = m_last_operation;
     if (!previous)
-        previous = WebIDL::create_resolved_promise(relevant_realm(), JS::js_undefined());
+        previous = WebIDL::create_resolved_promise(relevant_realm());
     m_last_operation = WebIDL::react_to_promise(*previous, operation, operation);
     return *m_last_operation;
 }
@@ -556,7 +556,7 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::add_ice_candidate_impl(RTCIceCandida
     // 3. If candidate.candidate is not an empty string and both candidate.sdpMid and candidate.sdpMLineIndex are null, return a promise rejected with a newly created TypeError.
     if (!candidate.candidate.is_empty() && !candidate.sdp_mid.has_value() && !candidate.sdp_m_line_index.has_value()) {
         auto rejected = WebIDL::create_promise(realm);
-        WebIDL::reject_promise(rejected, JS::TypeError::create(realm, "addIceCandidate: sdpMid and sdpMLineIndex are both null"_utf16));
+        WebIDL::reject_promise(rejected, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, "addIceCandidate: sdpMid and sdpMLineIndex are both null"_utf16 });
         return rejected;
     }
     // FIXME: 4. Return the result of chaining the following steps to connection's operations chain:

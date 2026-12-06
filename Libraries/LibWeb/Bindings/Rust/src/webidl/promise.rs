@@ -60,22 +60,28 @@ pub extern "C" fn web_webidl_create_promise(realm: NonNull<c_void>) -> *mut c_vo
     promise_into_abi(create_promise(vm, unsafe { realm_from_abi(realm) }))
 }
 
-/// create_resolved_promise(), for C++: https://webidl.spec.whatwg.org/#a-promise-resolved-with
+/// create_resolved_promise(), for C++, with undefined: https://webidl.spec.whatwg.org/#a-promise-resolved-with
 #[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_create_resolved_promise(realm: NonNull<c_void>, value: u64) -> *mut c_void {
+pub extern "C" fn web_webidl_create_promise_resolved_with_undefined(realm: NonNull<c_void>) -> *mut c_void {
     let vm = Vm::of_this_thread();
-    // SAFETY: C++ lends a live realm and a live value.
-    let (realm, value) = unsafe { (realm_from_abi(realm), Value::from_raw(value)) };
-    promise_into_abi(create_resolved_promise(vm, realm, value))
+    // SAFETY: C++ lends a live realm.
+    let realm = unsafe { realm_from_abi(realm) };
+    promise_into_abi(create_resolved_promise(vm, realm, Value::UNDEFINED))
 }
 
-/// create_rejected_promise(), for C++: https://webidl.spec.whatwg.org/#a-promise-rejected-with
+/// create_rejected_promise(), for C++, with the wrapper of a DOMException, whose cell starts at `exception`, in the
+/// wrapper world of the realm: https://webidl.spec.whatwg.org/#a-promise-rejected-with
 #[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_create_rejected_promise(realm: NonNull<c_void>, reason: u64) -> *mut c_void {
+pub extern "C" fn web_webidl_create_promise_rejected_with_dom_exception(
+    realm: NonNull<c_void>,
+    exception: NonNull<c_void>,
+) -> *mut c_void {
     let vm = Vm::of_this_thread();
-    // SAFETY: C++ lends a live realm and a live reason.
-    let (realm, reason) = unsafe { (realm_from_abi(realm), Value::from_raw(reason)) };
-    promise_into_abi(create_rejected_promise(vm, realm, reason))
+    // SAFETY: C++ lends a live realm.
+    let realm = unsafe { realm_from_abi(realm) };
+    // SAFETY: C++ lends the start of the cell of a live DOMException.
+    let wrapper = unsafe { wrap_wrappable(&CallContext::new(vm, realm), exception) };
+    promise_into_abi(create_rejected_promise(vm, realm, Value::from_object(wrapper)))
 }
 
 /// resolve_promise(), for C++: https://webidl.spec.whatwg.org/#resolve
@@ -85,6 +91,15 @@ pub extern "C" fn web_webidl_resolve_promise(promise: *mut c_void, value: u64) {
     // SAFETY: C++ lends a live promise and a live value.
     let (promise, value) = unsafe { (promise_from_abi(promise), Value::from_raw(value)) };
     resolve_promise(vm, promise, value);
+}
+
+/// resolve_promise(), for C++, with undefined: https://webidl.spec.whatwg.org/#resolve
+#[unsafe(no_mangle)]
+pub extern "C" fn web_webidl_resolve_promise_with_undefined(promise: *mut c_void) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: C++ lends a live promise.
+    let promise = unsafe { promise_from_abi(promise) };
+    resolve_promise(vm, promise, Value::UNDEFINED);
 }
 
 /// reject_promise(), for C++: https://webidl.spec.whatwg.org/#reject
@@ -189,6 +204,25 @@ pub extern "C" fn web_webidl_create_promise_resolved_with_wrappable(
     // SAFETY: C++ lends the start of the cell of a live Bindings::GCAllocatedWrappable.
     let wrapper = unsafe { wrap_wrappable(&CallContext::new(vm, realm), wrappable) };
     promise_into_abi(create_resolved_promise(vm, realm, Value::from_object(wrapper)))
+}
+
+/// reject_promise(), for C++, with the wrapper of a DOMException, whose cell starts at `exception`, in the wrapper
+/// world of the realm, or of the realm of the promise if the realm is null: https://webidl.spec.whatwg.org/#reject
+#[unsafe(no_mangle)]
+pub extern "C" fn web_webidl_reject_promise_with_dom_exception(
+    realm: *mut c_void,
+    promise: *mut c_void,
+    exception: NonNull<c_void>,
+) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: C++ lends a live promise, and null or a live realm.
+    let (promise, realm) = unsafe {
+        let promise = promise_from_abi(promise);
+        (promise, realm_or_promise_realm(realm, promise))
+    };
+    // SAFETY: C++ lends the start of the cell of a live DOMException.
+    let wrapper = unsafe { wrap_wrappable(&CallContext::new(vm, realm), exception) };
+    reject_promise(vm, promise, Value::from_object(wrapper));
 }
 
 /// The WebIDL::SimpleExceptionType of C++.
