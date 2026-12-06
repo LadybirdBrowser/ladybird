@@ -26,3 +26,4 @@ proxy trap ran: false
 "\"doc": null
 "// doc": null
 "missingGlobal.x": null
+"completionLoneSurrogate.\ud800": ["\ud800xyz"]
