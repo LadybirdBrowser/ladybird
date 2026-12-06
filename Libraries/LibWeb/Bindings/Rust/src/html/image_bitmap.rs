@@ -64,7 +64,6 @@ unsafe extern "C" {
     fn web_image_bitmap_frame_color_space(frame: *const c_void, color_space: &mut FrameColorSpace);
     fn web_image_bitmap_create_frame(
         exception: *mut HookException,
-        realm: *mut c_void,
         pixels: &FramePixels,
         out_frame: &mut *mut c_void,
     ) -> bool;
@@ -76,7 +75,6 @@ unsafe extern "C" {
     ) -> bool;
     fn web_image_bitmap_create_frame_from_shared_pixels(
         exception: *mut HookException,
-        realm: *mut c_void,
         data_holder: *mut c_void,
         buffer_index: u32,
         offset: u64,
@@ -332,11 +330,10 @@ fn read_transferred_bitmap_data(data_holder: &mut TransferDataReader) -> WebIdlR
         pixels.alpha_type = data_holder.read()?;
         read_transferred_color_space(data_holder, &mut pixels.color_space)?;
         let shared_pixels = data_holder.shared_pixels_as_raw()?;
-        // SAFETY: The realm is live, the data holder is lent for the steps, and the call borrows the bytes.
+        // SAFETY: The data holder is lent for the steps, and the call borrows the bytes.
         run_frame_steps(realm, |exception| unsafe {
             web_image_bitmap_create_frame_from_shared_pixels(
                 exception,
-                realm.as_ptr().cast(),
                 shared_pixels,
                 buffer_index,
                 offset,
@@ -363,9 +360,9 @@ fn read_transferred_bitmap_data(data_holder: &mut TransferDataReader) -> WebIdlR
         if kind == BITMAP_KIND_WITH_COLOR_SPACE {
             read_transferred_color_space(data_holder, &mut pixels.color_space)?;
         }
-        // SAFETY: The realm is live, and the call borrows the bytes.
+        // SAFETY: The call borrows the bytes.
         run_frame_steps(realm, |exception| unsafe {
-            web_image_bitmap_create_frame(exception, realm.as_ptr().cast(), &pixels, &mut frame)
+            web_image_bitmap_create_frame(exception, &pixels, &mut frame)
         })?;
     }
     // SAFETY: C++ hands over the frame it created.
@@ -431,9 +428,9 @@ fn deserialize_bitmap_data(cx: &CallContext, serialized: &mut SerializationReade
     };
     let mut frame = core::ptr::null_mut();
     let realm = cx.realm();
-    // SAFETY: The realm is live, and the call borrows the bytes.
+    // SAFETY: The call borrows the bytes.
     run_frame_steps(realm, |exception| unsafe {
-        web_image_bitmap_create_frame(exception, realm.as_ptr().cast(), &pixels, &mut frame)
+        web_image_bitmap_create_frame(exception, &pixels, &mut frame)
     })?;
     // SAFETY: C++ hands over the frame it created.
     Ok(unsafe { BitmapData::from_handed_over_frame(frame) })

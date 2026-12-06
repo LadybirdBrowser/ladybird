@@ -68,7 +68,7 @@ WEB_API WebIDL::ExceptionOr<StorageSerializationRecord> structured_serialize_for
 WEB_API WebIDL::ExceptionOr<JS::Value> structured_deserialize(IPCSerializationRecord const&, JS::Realm&);
 WEB_API WebIDL::ExceptionOr<JS::Value> structured_deserialize(StorageSerializationRecord const&, JS::Realm&);
 
-WEB_API WebIDL::Exception data_clone_error_from_serialization_error(JS::Realm&, AK::Error const&);
+WEB_API WebIDL::Exception data_clone_error_from_serialization_error(AK::Error const&);
 
 // Pairs each serializable interface with its storage identifier.
 struct SerializableRegistryEntry {
