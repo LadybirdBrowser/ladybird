@@ -1,0 +1,15 @@
+When a /v character class can’t be folded into one set of code-point
+ranges, Ladybird checks each length’s alternatives in a positive
+lookaround and then consumes that many code points, so no choice among
+same-length alternatives is left to backtrack into.
+
+V8 folds the class at compile time into one set of ranges plus a list
+of strings, in its ClassSetExpression::ComputeExpression() — and
+Gecko runs the same irregexp code. WebKit’s Yarr merges the ranges
+and strings of nested classes in CharacterClassConstructor::append()
+and appendInverted(). So none of the three engines leaves overlapping
+alternatives to backtrack into.
+
+Run in Chrome 158, Firefox 151, and WebKit 26.5, every case of the test
+finishes at once, with the results Ladybird now gives — except
+/^([[^a][^b]])*$/v, for which WebKit returns null rather than the match.
