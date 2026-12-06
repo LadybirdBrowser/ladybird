@@ -1,0 +1,4 @@
+aria-label-tab: "Content"
+aria-label-line-tabulation: "\u000b"
+labelled-by-tab: "Fallback"
+labelled-by-line-tabulation: "\u000b"

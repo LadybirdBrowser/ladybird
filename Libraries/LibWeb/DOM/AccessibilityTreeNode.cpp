@@ -52,6 +52,7 @@
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/PaintableTypes.h>
 #include <LibWeb/Selection/Selection.h>
+#include <LibWebCommon/Infra/CharacterTypes.h>
 #include <LibWebCommon/WebView/AccessibilityNodeData.h>
 
 namespace Web::DOM {
@@ -273,7 +274,7 @@ Document::CachedAccessibleText AccessibilityTreeNode::compute_accessible_text(El
     } else {
         text.name = MUST(element.accessible_name(document, ShouldComputeRole::Yes, &name_used_title)).to_utf8();
     }
-    if (auto trimmed = text.name.bytes_as_string_view().trim_whitespace(); trimmed != text.name.bytes_as_string_view())
+    if (auto trimmed = text.name.bytes_as_string_view().trim(Infra::ASCII_WHITESPACE); trimmed != text.name.bytes_as_string_view())
         text.name = MUST(String::from_utf8(trimmed));
     text.description = MUST(element.accessible_description(document, name_used_title)).to_utf8();
     return text;
