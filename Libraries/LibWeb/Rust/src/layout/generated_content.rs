@@ -18,6 +18,7 @@ use crate::css::css_enums::keyword;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style_value::{COUNTER_FUNCTION_COUNTER, StyleValueData};
 use crate::css::style_value::{ContentPayload, CounterPayload};
+use ak::character_types::is_ascii_space;
 use std::sync::Arc;
 
 /// What a list marker whose `content` is `normal` shows, resolved from the published records of the
@@ -408,9 +409,7 @@ pub(crate) fn content_is_white_space(style: ComputedValuesView<'_>) -> bool {
     value_list(content_payload.content.optional_data())
         .iter()
         .all(|item| match item.optional_data() {
-            Some(StyleValueData::String { string, .. }) => {
-                string.units().iter().all(|unit| matches!(unit, 0x09..=0x0d | 0x20))
-            }
+            Some(StyleValueData::String { string, .. }) => string.units().iter().all(|&unit| is_ascii_space(unit)),
             Some(StyleValueData::Keyword { keyword }) => {
                 !matches!(*keyword, keyword::OPEN_QUOTE | keyword::CLOSE_QUOTE)
             }

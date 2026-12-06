@@ -8,6 +8,7 @@ use super::LayoutNodeArena;
 use super::node_data::NodeSlotId;
 use super::text_transform::{TextRenderingOptions, may_require_bidi_processing, render_text};
 use crate::css::css_enums::text_transform;
+use ak::character_types::is_ascii_space;
 use std::sync::Arc;
 
 /// Selects the beginning or end of a transformed span for offsets inside it.
@@ -651,8 +652,7 @@ fn sync_text_content(arena: &mut LayoutNodeArena, id: NodeSlotId) {
         let source = input.data.to_utf16().into_owned();
         let masks_text =
             options.text_security != crate::css::css_enums::text_security::NONE || options.is_password_input;
-        let untransformed_text_is_ascii_whitespace =
-            !masks_text && source.iter().all(|unit| matches!(unit, 0x09..=0x0d | 0x20));
+        let untransformed_text_is_ascii_whitespace = !masks_text && source.iter().all(|&unit| is_ascii_space(unit));
         let is_svg = super::node_facts::kind_is_svg_box(arena.data(parent).kind.get());
         let svg_source_text = (is_svg && !masks_text).then(|| Box::from(&source[..]));
         let rendered = render_text(source, key.locale.as_deref(), key.options);

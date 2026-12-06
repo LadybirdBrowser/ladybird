@@ -5,6 +5,7 @@
  */
 
 use super::*;
+use ak::character_types::is_ascii_space;
 
 pub(super) struct ContentSizingScope {
     node: Node,
@@ -289,7 +290,7 @@ fn text_is_collapsible_whitespace(pass: &LayoutPass<'_>, text_node: Node) -> boo
             .text_content(text_node)
             .text
             .iter()
-            .all(|unit| matches!(unit, 0x09..=0x0d | 0x20))
+            .all(|&unit| is_ascii_space(unit))
 }
 
 fn inline_content_has_no_in_flow_content(pass: &LayoutPass<'_>, block_container: Node) -> bool {

@@ -33,13 +33,9 @@ use crate::dom::strings::BorrowedString;
 use crate::layout::layout_changes::LayoutChange;
 use crate::render_state::ArenaChange;
 use crate::stage::MainThread;
+use ak::character_types::is_ascii_space;
 
 crate::stage::main_thread_ffi_entries!(without_host);
-
-/// Whether `unit` is ASCII whitespace as AK's is_ascii_space() has it, which counts U+000B LINE TABULATION as such.
-fn is_ascii_space(unit: u16) -> bool {
-    matches!(unit, 0x09..=0x0D | 0x20)
-}
 
 /// `input` without the ASCII whitespace at its start and end, as AK's trim_ascii_whitespace() has it.
 fn trim_ascii_space(input: &[u16]) -> &[u16] {

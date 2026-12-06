@@ -5,6 +5,7 @@
  */
 
 use super::*;
+use ak::character_types::is_ascii_space;
 use prepared_inline_content::{
     InlineBoxEvent, InlineContentPreparationBuffers, PreparedBidi, PreparedInlineContent, PreparedItem, PreparedTabStop,
 };
@@ -535,7 +536,7 @@ impl Item {
         let text = &context.pass.text_content(self.node).text;
         text[self.offset_in_node..self.offset_in_node + self.length_in_node]
             .last()
-            .is_some_and(|unit| line_box_fragment::is_ascii_space(*unit))
+            .is_some_and(|unit| is_ascii_space(*unit))
     }
 
     pub(crate) fn allows_overflow_break(
@@ -1445,7 +1446,7 @@ impl<'pass> InlineContentPreparer<'pass> {
                 } else if item.length_in_node() > 0 {
                     let text = &self.pass.text_content(item.node()).text;
                     let last_code_unit = text[item.offset_in_node() + item.length_in_node() - 1];
-                    *follows_collapsible_space = line_box_fragment::is_ascii_space(last_code_unit)
+                    *follows_collapsible_space = is_ascii_space(last_code_unit)
                         && matches!(
                             self.style(self.pass.parent(item.node())).white_space_collapse(),
                             white_space_collapse::COLLAPSE | white_space_collapse::PRESERVE_BREAKS

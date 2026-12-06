@@ -5,16 +5,13 @@
  */
 
 use super::*;
+use ak::character_types::is_ascii_space;
 
 pub(crate) const GLYPH_TEXT_TYPE_COMMON: u8 = 0;
 pub(crate) const GLYPH_TEXT_TYPE_CONTEXT_DEPENDENT: u8 = 1;
 pub(crate) const GLYPH_TEXT_TYPE_END_PADDING: u8 = 2;
 pub(crate) const GLYPH_TEXT_TYPE_LTR: u8 = 3;
 pub(crate) const GLYPH_TEXT_TYPE_RTL: u8 = 4;
-
-pub(crate) fn is_ascii_space(code_unit: u16) -> bool {
-    matches!(code_unit, 0x09..=0x0d | 0x20)
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct GlyphData {
