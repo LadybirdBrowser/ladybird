@@ -78,7 +78,7 @@ fn normalized_annotation(input: &[u16]) -> Utf16String {
     // browser engines keep "&notit;" literal in voice annotations, so decode annotations in the attribute context.
     let decoded = decode_character_references(input, CharacterReferenceContext::Attribute);
     let words: Vec<_> = decoded
-        .split(|unit| is_ascii_whitespace((*unit).into()))
+        .split(|unit| is_ascii_whitespace(*unit))
         .filter(|word| !word.is_empty())
         .collect();
     Utf16String::from_utf16(&words.join(&u16::from(b' ')))
