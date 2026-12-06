@@ -3055,6 +3055,9 @@ void Document::set_quirks_mode(QuirksMode mode)
     if (m_query_selector_result_cache)
         m_query_selector_result_cache->clear();
 
+    // The data that new elements can adopt holds declarations of style attributes parsed in the old mode.
+    drop_shared_element_data_cache();
+
     // It also changes which case a rule cache buckets id and class selectors under, and brings a user
     // agent stylesheet with it, so no scope's rule cache and no element's style survives it either.
     if (auto* style_computer = style_computer_if_created())

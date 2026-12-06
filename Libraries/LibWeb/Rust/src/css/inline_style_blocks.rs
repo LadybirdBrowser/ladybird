@@ -96,9 +96,14 @@ impl InlineStyleBlocks {
         self.collisions.iter().find(matches).map(|entry| entry.block.clone())
     }
 
-    pub(crate) fn insert(&mut self, text: TokenizerInput<'_>, quirks: bool, block: &SharedDeclarationBlock) {
-        if !is_cacheable(text) || self.find(text, quirks).is_some() {
-            return;
+    /// Keeps `block` for `text`, and answers whether the cache holds a block for it, which every element that writes
+    /// the text then gets: false for a text whose block can differ from one element to the next.
+    pub(crate) fn insert(&mut self, text: TokenizerInput<'_>, quirks: bool, block: &SharedDeclarationBlock) -> bool {
+        if !is_cacheable(text) {
+            return false;
+        }
+        if self.find(text, quirks).is_some() {
+            return true;
         }
         if self.entry_count() >= self.sweep_threshold {
             self.sweep();
@@ -114,6 +119,7 @@ impl InlineStyleBlocks {
             }
             std::collections::hash_map::Entry::Occupied(_) => self.collisions.push(entry),
         }
+        true
     }
 
     /// Drops the entries whose block no element holds any more.
@@ -149,16 +155,17 @@ pub extern "C" fn rust_inline_style_blocks_find(
     })
 }
 
+/// Keeps the block of an element that wrote `text`, and answers whether every element that writes the text gets the
+/// block from it.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_inline_style_blocks_insert(
     blocks: &mut InlineStyleBlocks,
     text: FfiUtf16View,
     quirks: bool,
     block: &DeclarationBlock,
-) {
-    if let Some(text) = text.units() {
-        blocks.insert(text, quirks, &block.data());
-    }
+) -> bool {
+    text.units()
+        .is_some_and(|text| blocks.insert(text, quirks, &block.data()))
 }
 
 #[cfg(test)]

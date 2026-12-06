@@ -362,7 +362,15 @@ struct ElementDataHeader {
     /// never written: an element that changes what its list holds first takes a copy of its own, see make_unique().
     /// Only the main thread counts.
     reference_count: Cell<u32>,
-    _padding: u32,
+    /// Whether `inline_declarations` are the block that every element of the document whose style attribute has the
+    /// value the list holds gets from it, which an element that adopts the list then takes as its own, see
+    /// DOM::Element::attribute_changed().
+    inline_declarations_are_shareable: Cell<bool>,
+    /// Whether another element adopted the list while it held `inline_declarations`. Each of them can have handed the
+    /// block to the style engine, which can share the block's state with it, so the block is never changed in place,
+    /// see take_inline_declarations().
+    inline_declarations_were_adopted: Cell<bool>,
+    _padding: [u8; 2],
     /// The value of the element's id attribute, or none where it has none or an empty one.
     id: OptionalFlyStringField,
     /// The tokens of the element's class attribute.
@@ -377,6 +385,8 @@ const _: () = assert!(size_of::<ElementDataHeader>() == 40 && align_of::<Element
 const _: () = assert!(offset_of!(ElementDataHeader, size) == 0);
 const _: () = assert!(offset_of!(ElementDataHeader, capacity) == 4);
 const _: () = assert!(offset_of!(ElementDataHeader, reference_count) == 8);
+const _: () = assert!(offset_of!(ElementDataHeader, inline_declarations_are_shareable) == 12);
+const _: () = assert!(offset_of!(ElementDataHeader, inline_declarations_were_adopted) == 13);
 const _: () = assert!(offset_of!(ElementDataHeader, id) == 16);
 const _: () = assert!(offset_of!(ElementDataHeader, classes) == 24);
 const _: () = assert!(offset_of!(ElementDataHeader, inline_declarations) == 32);
@@ -489,7 +499,7 @@ impl ElementDataField {
                 classes.append(class.to_fly_string());
             }
             // NB: The copy gets a block of its own, which starts from the same declarations and changes apart from the
-            //     block the others keep.
+            //     block the others keep. The copy is about to change, so it is no list for another element to adopt.
             let inline_declarations = match (*old_list).inline_declarations.get().as_ref() {
                 Some(block) => Box::into_raw(Box::new(DeclarationBlock::new(block.data()))),
                 None => core::ptr::null_mut(),
@@ -498,7 +508,9 @@ impl ElementDataField {
                 size: UnsafeCell::new(size as u32),
                 capacity: UnsafeCell::new(capacity_u32),
                 reference_count: Cell::new(1),
-                _padding: 0,
+                inline_declarations_are_shareable: Cell::new(false),
+                inline_declarations_were_adopted: Cell::new(false),
+                _padding: [0; 2],
                 id: OptionalFlyStringField::from_owned((*old_list).id.get().map(FlyStringField::to_fly_string)),
                 classes,
                 inline_declarations: Cell::new(inline_declarations),
@@ -542,9 +554,13 @@ impl ElementDataField {
         // SAFETY: `shared` keeps the list live, only the main thread counts, and nothing reads the field as it is
         //         written.
         unsafe {
-            let count = &(*shared.0.as_ptr()).reference_count;
+            let list = shared.0.as_ptr();
+            let count = &(*list).reference_count;
             count.set(count.get().checked_add(1).expect("a list has fewer holders"));
-            *self.0.get() = shared.0.as_ptr();
+            if !(*list).inline_declarations.get().is_null() {
+                (*list).inline_declarations_were_adopted.set(true);
+            }
+            *self.0.get() = list;
         }
     }
 
@@ -598,13 +614,14 @@ impl ElementDataField {
     }
 
     /// Makes `declarations`, a block whose ownership passes to the list, or null, the declarations of the element's
-    /// style attribute, and drops those it had.
+    /// style attribute, and drops those it had. `are_shareable` says whether every element of the document whose style
+    /// attribute has the value the list holds gets the same block from it, see ElementDataHeader.
     ///
     /// # Safety
     ///
     /// `declarations` must be null or a block that Box::into_raw() made, which nothing else owns, and nothing may
     /// borrow the declarations the list had. The call must be made on the main thread.
-    pub(super) unsafe fn set_inline_declarations(&self, declarations: *mut DeclarationBlock) {
+    pub(super) unsafe fn set_inline_declarations(&self, declarations: *mut DeclarationBlock, are_shareable: bool) {
         if declarations.is_null() && self.inline_declarations().is_none() {
             return;
         }
@@ -612,6 +629,10 @@ impl ElementDataField {
         // SAFETY: The header is that of a list only this element holds, which owns its declarations, and the rest is
         //         guaranteed by the caller.
         unsafe {
+            (*list)
+                .inline_declarations_are_shareable
+                .set(are_shareable && !declarations.is_null());
+            (*list).inline_declarations_were_adopted.set(false);
             let old_declarations = (*list).inline_declarations.replace(declarations);
             if !old_declarations.is_null() {
                 drop(Box::from_raw(old_declarations));
@@ -619,20 +640,40 @@ impl ElementDataField {
         }
     }
 
+    /// The header of a list that only this element holds, whose declarations, which it has, no other element ever
+    /// held: a block that other elements held too is replaced with a block of the element's own, which starts from the
+    /// same declarations, so that a change to it reaches no other element.
+    fn ensure_own_inline_declarations(&self) -> *mut ElementDataHeader {
+        let list = self.ensure_header();
+        // SAFETY: The header is that of a list only this element holds, which owns its declarations, which it has.
+        unsafe {
+            if (*list).inline_declarations_were_adopted.replace(false) {
+                let old_declarations = Box::from_raw((*list).inline_declarations.get());
+                let declarations = Box::into_raw(Box::new(DeclarationBlock::new(old_declarations.data())));
+                (*list).inline_declarations.set(declarations);
+            }
+        }
+        list
+    }
+
     /// Takes the declarations of the element's style attribute out of the list, and gives them back, whose ownership
-    /// passes to the caller, or null where it has none. Where others hold the list too, the element first takes a copy
-    /// of its own, whose block starts from the same declarations, so that the others keep theirs.
+    /// passes to the caller, or null where it has none. Where others hold the list too, or held it with them, the
+    /// element first takes a block of its own, which starts from the same declarations, so that the others keep theirs.
     pub(super) fn take_inline_declarations(&self) -> *mut DeclarationBlock {
         if self.inline_declarations().is_none() {
             return core::ptr::null_mut();
         }
-        let list = self.ensure_header();
+        let list = self.ensure_own_inline_declarations();
         // SAFETY: The header is that of a list only this element holds, whose declarations pass to the caller.
-        unsafe { (*list).inline_declarations.replace(core::ptr::null_mut()) }
+        unsafe {
+            (*list).inline_declarations_are_shareable.set(false);
+            (*list).inline_declarations.replace(core::ptr::null_mut())
+        }
     }
 
     /// Replaces what the declarations of the element's style attribute hold with what `source` holds, in place, where
-    /// the element has declarations. Where others hold the list too, the element first takes a copy of its own.
+    /// the element has declarations. Where others hold the list too, or held it with them, the element first takes a
+    /// block of its own.
     ///
     /// # Safety
     ///
@@ -642,10 +683,13 @@ impl ElementDataField {
         if self.inline_declarations().is_none() {
             return;
         }
-        let list = self.ensure_header();
+        let list = self.ensure_own_inline_declarations();
         // SAFETY: The header is that of a list only this element holds, which owns its declarations, and the rest is
         //         guaranteed by the caller.
-        unsafe { (*(*list).inline_declarations.get()).replace(source) };
+        unsafe {
+            (*list).inline_declarations_are_shareable.set(false);
+            (*(*list).inline_declarations.get()).replace(source);
+        }
     }
 
     /// The size of the memory outside the heap that the list holds, as DOM::Element::external_memory_size() measures
@@ -741,16 +785,20 @@ impl ElementDataField {
             }
             // NB: The ID, the classes and the declarations each are a word that holds what it owns, which moves with
             //     the word.
-            let (id, classes, inline_declarations) = match old_list.is_null() {
+            let (id, classes, inline_declarations, are_shareable, were_adopted) = match old_list.is_null() {
                 true => (
                     OptionalFlyStringField::from_owned(None),
                     ClassNamesField::new(),
                     core::ptr::null_mut(),
+                    false,
+                    false,
                 ),
                 false => (
                     (&raw const (*old_list).id).read(),
                     (&raw const (*old_list).classes).read(),
                     (*old_list).inline_declarations.get(),
+                    (*old_list).inline_declarations_are_shareable.get(),
+                    (*old_list).inline_declarations_were_adopted.get(),
                 ),
             };
             new_list.write(ElementDataHeader {
@@ -760,7 +808,9 @@ impl ElementDataField {
                     false => capacity_u32,
                 }),
                 reference_count: Cell::new(1),
-                _padding: 0,
+                inline_declarations_are_shareable: Cell::new(are_shareable),
+                inline_declarations_were_adopted: Cell::new(were_adopted),
+                _padding: [0; 2],
                 id,
                 classes,
                 inline_declarations: Cell::new(inline_declarations),
@@ -1033,6 +1083,17 @@ impl SharedElementData {
                         unsafe { core::ptr::from_ref(attribute).cast::<*mut QualifiedNameImpl>().read() };
                     attribute_name == name && values_match(attribute.value.raw(), value)
                 })
+    }
+
+    /// Whether an element that adopts the list can take the declarations it holds as its own: where it holds none, or
+    /// where they are shareable, see ElementDataHeader.
+    #[inline(always)]
+    pub(super) fn inline_declarations_can_be_adopted(&self) -> bool {
+        // SAFETY: This holds a reference to the list, which nothing writes while it does.
+        unsafe {
+            let list = self.0.as_ptr();
+            (*list).inline_declarations.get().is_null() || (*list).inline_declarations_are_shareable.get()
+        }
     }
 
     /// Gives the reference back, which frees the list where no one else holds it.
