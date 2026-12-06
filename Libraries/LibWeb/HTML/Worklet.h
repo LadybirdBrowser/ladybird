@@ -22,7 +22,7 @@ public:
     virtual ~Worklet() override;
 
     // https://html.spec.whatwg.org/multipage/worklets.html#dom-worklet-addmodule
-    GC::Ref<WebIDL::Promise> add_module(Utf16String const& module_url, Bindings::WorkletOptions const&);
+    void add_module(Utf16String const& module_url, Bindings::WorkletOptions const&, GC::Ref<WebIDL::Promise>);
 
 protected:
     explicit Worklet(GC::Ref<DOM::EventTarget> relevant_global);

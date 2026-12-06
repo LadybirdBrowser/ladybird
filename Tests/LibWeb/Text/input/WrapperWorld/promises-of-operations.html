@@ -37,6 +37,7 @@
             check("StorageManager.estimate()", () => navigator.storage.estimate());
             check("StorageManager.persisted()", () => navigator.storage.persisted());
             check("SubtleCrypto.digest()", () => crypto.subtle.digest("SHA-256", new Uint8Array(1)));
+            check("Worklet.addModule()", () => new OfflineAudioContext(1, 1, 44100).audioWorklet.addModule("missing-worklet.js"));
             check("createImageBitmap()", () => createImageBitmap(new ImageData(1, 1)));
             check("fetch()", () => fetch("data:,a"));
             lines.join("\\n");

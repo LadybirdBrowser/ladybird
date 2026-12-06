@@ -24,5 +24,6 @@ Response.text(): true
 StorageManager.estimate(): true
 StorageManager.persisted(): true
 SubtleCrypto.digest(): true
+Worklet.addModule(): true
 createImageBitmap(): true
 fetch(): true
