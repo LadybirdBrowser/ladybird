@@ -676,7 +676,7 @@ JSObject* {function}(void* realm, u16 interface_name)
         "web_bindings_ensure_web_prototype",
         prototype_interfaces,
         lambda interface: (
-            f'ensure_web_prototype<{interface.prototype_class}>(js_realm, "{interface.namespaced_name}"_utf16_fly_string)'
+            f'ensure_web_prototype<{interface.prototype_class}>(js_realm, InterfaceName::{interface.name}, "{interface.namespaced_name}"sv)'
         ),
     )
     write_switch(

@@ -21,6 +21,8 @@ JSObject* web_bindings_intrinsic(void* realm, IntrinsicKind, FlatPtr name);
 void web_bindings_set_intrinsic(void* realm, IntrinsicKind, FlatPtr name, JSObject*);
 JSObject* web_bindings_unforgeable_function(void* realm, FlatPtr interface_name, FlatPtr attribute_name, UnforgeableFunctionType);
 void web_bindings_set_unforgeable_function(void* realm, FlatPtr interface_name, FlatPtr attribute_name, UnforgeableFunctionType, JSObject*);
+JSObject* web_bindings_interface_prototype(void* realm, u16 interface_name);
+void web_bindings_set_interface_prototype(void* realm, u16 interface_name, JSObject* prototype);
 }
 
 JS::Object* find_intrinsic(JS::Realm& realm, IntrinsicKind kind, Utf16FlyString const& name)
@@ -31,6 +33,16 @@ JS::Object* find_intrinsic(JS::Realm& realm, IntrinsicKind kind, Utf16FlyString 
 void remember_intrinsic(JS::Realm& realm, IntrinsicKind kind, Utf16FlyString const& name, JS::Object& object)
 {
     web_bindings_set_intrinsic(&realm, kind, name.raw_identity(), JS::HostABI::object_to_abi(&object));
+}
+
+JS::Object* find_web_prototype_in_table(JS::Realm& realm, InterfaceName interface_name)
+{
+    return JS::HostABI::object_from_abi(web_bindings_interface_prototype(&realm, to_underlying(interface_name)));
+}
+
+void add_web_prototype_to_table(JS::Realm& realm, InterfaceName interface_name, JS::Object& prototype)
+{
+    web_bindings_set_interface_prototype(&realm, to_underlying(interface_name), JS::HostABI::object_to_abi(&prototype));
 }
 
 GC::Ref<JS::NativeFunction> ensure_web_unforgeable_function(
