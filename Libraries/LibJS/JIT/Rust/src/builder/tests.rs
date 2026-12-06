@@ -2477,6 +2477,14 @@ pub(crate) mod inlining {
         assert!(text.contains("CheckValue 0xfff9000000005000 (v6)"), "{text}");
         assert!(text.contains("Return (#10)"), "{text}");
 
+        // Calls that went to closures of that function accept any of them.
+        let calls = snapshot.executables[0].feedback.call;
+        snapshot[calls][0].flags |= crate::snapshot::call_feedback_flags::FORWARDED_CLOSURES;
+        let text = dump(&optimized_graph(&snapshot), &test_layout());
+        assert!(text.contains("CheckClosure"), "{text}");
+        assert!(!text.contains("CheckValue 0xfff9000000005000"), "{text}");
+        assert!(text.contains("Return (#10)"), "{text}");
+
         // A bound function in a0 called with c1, bound to 7.
         let caller = assemble(|_| {
             vec![

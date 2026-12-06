@@ -1068,6 +1068,10 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let Some(index) = forwarded.inline_executable else {
             return Ok(None);
         };
+        // NB: Calls through `call` and `apply` that went to closures of one
+        //     function check the function they call is one of them, and
+        //     inline it with the environments of the closure called.
+        let forwarded_closures = feedback.flags & call_feedback_flags::FORWARDED_CLOSURES != 0;
         let call = match forwarded.forwarding {
             // NB: Callbacks are inlined into the builtin they were passed to.
             Forwarding::Callback => return Ok(None),
@@ -1075,10 +1079,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 if self.constant_intrinsic(*callee) != Some(Intrinsic::FunctionPrototypeCall) {
                     return Ok(None);
                 }
-                InlinedCallSite {
-                    callee: Some(*this_value),
-                    ..InlinedCallSite::through_call(index, arguments, *argument_count, *dst, self.work)
-                }
+                let call = InlinedCallSite::through_call(index, arguments, *argument_count, *dst, self.work);
+                self.forwarded_call_target(call, *this_value, forwarded_closures)?
             }
             Forwarding::Apply => {
                 let [this, forwarded_arguments] = *arguments else {
@@ -1097,10 +1099,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                     ),
                     None => return Ok(None),
                 };
-                InlinedCallSite {
-                    callee: Some(*this_value),
-                    ..InlinedCallSite::forwarded(index, InlineValue::Operand(*this), arguments, count, *dst)
-                }
+                let call = InlinedCallSite::forwarded(index, InlineValue::Operand(*this), arguments, count, *dst);
+                self.forwarded_call_target(call, *this_value, forwarded_closures)?
             }
             Forwarding::Bound => {
                 let Some(bound_function) = feedback.target else {
@@ -1148,6 +1148,29 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             }
         };
         self.inline_call(call)
+    }
+
+    /// `call`, a call through `Function.prototype.call` or `apply` of the
+    /// function in `function`, checking it is the function the calls went
+    /// to, or with `closures`, any closure of that function's code.
+    fn forwarded_call_target(
+        &mut self,
+        call: InlinedCallSite<'a>,
+        function: Operand,
+        closures: bool,
+    ) -> Result<InlinedCallSite<'a>, CompileFailure> {
+        if !closures {
+            return Ok(InlinedCallSite {
+                callee: Some(function),
+                ..call
+            });
+        }
+        let closure = self.read(function)?;
+        Ok(InlinedCallSite {
+            closure: Some(closure),
+            check_closure: true,
+            ..call
+        })
     }
 
     /// Inlines a `Call` of a function the code holds as a constant, which
