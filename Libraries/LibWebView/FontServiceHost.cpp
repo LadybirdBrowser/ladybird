@@ -56,9 +56,9 @@ private:
         return { move(font) };
     }
 
-    virtual Messages::FontServer::ResolveGenericFamilyResponse resolve_generic_family(String family, u16 weight, u8 slope) override
+    virtual Messages::FontServer::ResolveFamilyResponse resolve_family(String family, u16 weight, u8 slope) override
     {
-        auto resolved = m_font_service.resolve_generic_family(family, weight, slope);
+        auto resolved = m_font_service.resolve_family(family, weight, slope);
         return resolved;
     }
 

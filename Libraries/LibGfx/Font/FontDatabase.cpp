@@ -51,9 +51,9 @@ RefPtr<Gfx::Font> SystemFontProvider::get_font_for_code_point(u32 code_point, fl
     return typeface.value()->font(point_size, {});
 }
 
-Optional<Utf16FlyString> SystemFontProvider::resolve_generic_family(StringView family_name, u16 weight, u8 slope)
+Optional<Utf16FlyString> SystemFontProvider::resolve_family(StringView family_name, u16 weight, u8 slope)
 {
-    return SystemFontMatcher::resolve_generic_family(family_name, weight, slope);
+    return SystemFontMatcher::resolve_family(family_name, weight, slope);
 }
 
 FontDatabase& FontDatabase::the()
@@ -87,9 +87,9 @@ RefPtr<Typeface> FontDatabase::get_typeface_by_id(u64 generation, u64 face_id)
     return m_system_font_provider->get_typeface_by_id(generation, face_id);
 }
 
-Optional<Utf16FlyString> FontDatabase::resolve_generic_family(StringView family_name, u16 weight, u8 slope)
+Optional<Utf16FlyString> FontDatabase::resolve_family(StringView family_name, u16 weight, u8 slope)
 {
-    return m_system_font_provider->resolve_generic_family(family_name, weight, slope);
+    return m_system_font_provider->resolve_family(family_name, weight, slope);
 }
 
 void FontDatabase::for_each_typeface_with_family_name(Utf16FlyString const& family_name, Function<void(Typeface const&)> callback)

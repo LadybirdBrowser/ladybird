@@ -41,8 +41,9 @@ Optional<SystemFontMatch> match_family_style(StringView family, u16 weight, u16 
 // The face for a code point that the fonts of a page do not have.
 Optional<SystemFontMatch> match_code_point(u32 code_point, u16 weight, u16 width, u8 slope, bool prefer_color_emoji);
 
-// The installed family for a generic family, such as 'sans-serif'.
-Optional<Utf16FlyString> resolve_generic_family(StringView family, u16 weight, u8 slope);
+// The installed family that the platform matches for a family name: for a generic family, such as 'sans-serif', or for
+// a family that the platform substitutes another for, such as a metric-compatible family for 'Arial'.
+Optional<Utf16FlyString> resolve_family(StringView family, u16 weight, u8 slope);
 
 ErrorOr<NonnullRefPtr<Typeface>> load(SystemFontMatch const&);
 

@@ -111,11 +111,11 @@ Gfx::BrokeredFont FontServiceClient::match_font_for_code_point(u32 code_point, u
     return font;
 }
 
-Optional<Utf16FlyString> FontServiceClient::resolve_generic_family(String const& family, u16 weight, u8 slope)
+Optional<Utf16FlyString> FontServiceClient::resolve_family(String const& family, u16 weight, u8 slope)
 {
     Optional<Utf16FlyString> resolved_family;
     ask([&](FontServiceConnectionToServer& connection) {
-        if (auto response = connection.send_sync_but_allow_failure<Messages::FontServer::ResolveGenericFamily>(family, weight, slope))
+        if (auto response = connection.send_sync_but_allow_failure<Messages::FontServer::ResolveFamily>(family, weight, slope))
             resolved_family = response->take_resolved_family();
     });
     return resolved_family;
@@ -184,8 +184,8 @@ ErrorOr<NonnullOwnPtr<Gfx::SharedFontProvider>> create_font_provider(IPC::Transp
     callbacks.match_font_for_code_point = [client](u32 code_point, u16 weight, u16 width, u8 slope, bool prefer_color_emoji) {
         return client->match_font_for_code_point(code_point, weight, width, slope, prefer_color_emoji);
     };
-    callbacks.resolve_generic_family = [client](String const& family, u16 weight, u8 slope) {
-        return client->resolve_generic_family(family, weight, slope);
+    callbacks.resolve_family = [client](String const& family, u16 weight, u8 slope) {
+        return client->resolve_family(family, weight, slope);
     };
     return Gfx::SharedFontProvider::create_from_catalog_file_or_empty(move(catalog), catalog_size, generation, move(callbacks));
 }

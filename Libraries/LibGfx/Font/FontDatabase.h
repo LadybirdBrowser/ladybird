@@ -26,7 +26,7 @@ public:
     virtual RefPtr<Typeface> get_typeface_by_id(u64 generation, u64 face_id);
     virtual RefPtr<Typeface> get_typeface_by_local_name(String const&);
     virtual RefPtr<Gfx::Font> get_font_for_code_point(u32 code_point, float point_size, u16 weight, u16 width, u8 slope, bool prefer_color_emoji);
-    virtual Optional<Utf16FlyString> resolve_generic_family(StringView family_name, u16 weight, u8 slope);
+    virtual Optional<Utf16FlyString> resolve_family(StringView family_name, u16 weight, u8 slope);
 };
 
 class FontDatabase {
@@ -40,7 +40,7 @@ public:
     RefPtr<Gfx::Font> get_font_for_code_point(u32 code_point, float point_size, u16 weight, u16 width, u8 slope, bool prefer_color_emoji);
     RefPtr<Typeface> get_typeface_by_id(u64 generation, u64 face_id);
     RefPtr<Typeface> get_typeface_by_local_name(String const&);
-    Optional<Utf16FlyString> resolve_generic_family(StringView family_name, u16 weight, u8 slope);
+    Optional<Utf16FlyString> resolve_family(StringView family_name, u16 weight, u8 slope);
     void for_each_typeface_with_family_name(Utf16FlyString const& family_name, Function<void(Typeface const&)>);
 
     static ErrorOr<Vector<String>> font_directories();
