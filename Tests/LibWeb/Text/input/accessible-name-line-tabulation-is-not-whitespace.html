@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<button id="aria-label-tab">Content</button>
+<button id="aria-label-line-tabulation">Content</button>
+<span id="tab-text"></span>
+<button id="labelled-by-tab" aria-labelledby="tab-text" aria-label="Fallback">Content</button>
+<span id="line-tabulation-text"></span>
+<button id="labelled-by-line-tabulation" aria-labelledby="line-tabulation-text" aria-label="Fallback">Content</button>
+<script>
+    test(() => {
+        document.getElementById("aria-label-tab").setAttribute("aria-label", "\t");
+        document.getElementById("aria-label-line-tabulation").setAttribute("aria-label", "\v");
+        document.getElementById("tab-text").textContent = "\t";
+        document.getElementById("line-tabulation-text").textContent = "\v";
+        for (const id of ["aria-label-tab", "aria-label-line-tabulation", "labelled-by-tab", "labelled-by-line-tabulation"])
+            println(`${id}: ${JSON.stringify(internals.getComputedLabel(document.getElementById(id)))}`);
+    });
+</script>

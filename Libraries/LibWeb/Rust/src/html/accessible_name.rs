@@ -34,6 +34,7 @@ use crate::html::aria_role::role_from_raw;
 use crate::html::input_state::type_state;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
+use libwebcommon_rust::infra::character_types;
 use libwebcommon_rust::infra::strings::strip_and_collapse_ascii_whitespace;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -71,17 +72,12 @@ fn to_vec(string: &ak::Utf16String) -> Vec<u16> {
     text
 }
 
-/// AK's is_ascii_space(), which Utf16View::is_ascii_whitespace() asks of each code unit.
-fn is_ascii_space(unit: u16) -> bool {
-    matches!(unit, 0x09..=0x0D | 0x20)
-}
-
 fn is_ascii_whitespace(units: Utf16StringUnits<'_>) -> bool {
     match units {
         Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
-            units.iter().all(|&unit| is_ascii_space(u16::from(unit)))
+            units.iter().all(|&unit| character_types::is_ascii_whitespace(unit))
         }
-        Utf16StringUnits::Utf16(units) => units.iter().all(|&unit| is_ascii_space(unit)),
+        Utf16StringUnits::Utf16(units) => units.iter().all(|&unit| character_types::is_ascii_whitespace(unit)),
     }
 }
 
@@ -304,7 +300,9 @@ impl Computation<'_, '_> {
                     // falls back to aria-label” subtest at https://wpt.fyi/results/accname/name/comp_labelledby.html won’t pass
                     // unless we do this check.
                     // https://github.com/w3c/aria/issues/2388
-                    if total_accumulated_text.iter().all(|&unit| is_ascii_space(unit))
+                    if total_accumulated_text
+                        .iter()
+                        .all(|&unit| character_types::is_ascii_whitespace(unit))
                         && let Some(label) = self.non_blank_aria_label(element)
                     {
                         return Some(to_vec(&label));
