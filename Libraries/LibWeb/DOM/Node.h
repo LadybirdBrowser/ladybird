@@ -142,7 +142,11 @@ struct VtableProbe { };
 // layout class lays out, and C++ constructs the members that come after that, its payload, in place. The constructors
 // of the classes of the prefix leave what libweb_rust owns as it is, and give C++'s own members in the prefix the
 // values libweb_rust gave them.
-struct RustMadePrefix { };
+struct RustMadePrefix {
+    // The custom element state that libweb_rust gave the element, a DOM::CustomElementState, which the constructor of
+    // DOM::Element gives it again.
+    u8 custom_element_state { 0 };
+};
 
 // The C++ half of the elements whose objects libweb_rust defines (see DOM/ElementObjects.cpp), which the shells of
 // their classes befriend.
@@ -877,18 +881,26 @@ struct CellConstructionHook<T> {
     // Whether the constructor that makes a node of T over the prefix libweb_rust made is one C++ can call here.
     static constexpr bool constructs_over_rust_made_prefix = requires(void* storage) { ::new (storage) T(Web::DOM::RustMadePrefix {}); };
 
-    // Constructs the payload of `node`, a new node of T whose prefix libweb_rust made (see Web::DOM::RustMadePrefix),
-    // with the constructor that takes the prefix and `args`, as Heap::allocate() constructs a cell: with collections
-    // deferred until the constructor is done, so that none traces a payload half made.
+    // Constructs the payload of `node`, a new node of T whose prefix libweb_rust made as `prefix` describes (see
+    // Web::DOM::RustMadePrefix), with the constructor that takes `prefix` and `args`, as Heap::allocate() constructs a
+    // cell: with collections deferred until the constructor is done, so that none traces a payload half made.
     template<typename... Args>
-    static T& construct_payload(Web::DOM::Node& node, Args&&... args)
+    static T& construct_payload_over(Web::DOM::Node& node, Web::DOM::RustMadePrefix prefix, Args&&... args)
     {
         static_assert(T::cell_kind_for_class == CellKind::Other, "libweb_rust makes a node a cell of GC::CellKind::Other");
         // NB: libweb_rust wrote the id of T's class into the prefix, see NodeClassTraits<T>::id. DOM/NodeClassSteps.cpp
         //     checks that DOM/NodeClasses.json has T under the class it derives from.
         static_assert(Web::DOM::HasNodeClassId<T>, "DOM/NodeClasses.json must list every class of nodes");
         DeferGC defer_gc { node.heap() };
-        return *::new (static_cast<void*>(&node)) T(Web::DOM::RustMadePrefix {}, forward<Args>(args)...);
+        return *::new (static_cast<void*>(&node)) T(prefix, forward<Args>(args)...);
+    }
+
+    // construct_payload_over() for a prefix that libweb_rust made as for every new node of T, which for an element
+    // includes the custom element state "undefined".
+    template<typename... Args>
+    static T& construct_payload(Web::DOM::Node& node, Args&&... args)
+    {
+        return construct_payload_over(node, Web::DOM::RustMadePrefix {}, forward<Args>(args)...);
     }
 
     // Gives `probe`, a probe of T that C++ constructed (see Web::DOM::VtableProbe), the id of its class, which

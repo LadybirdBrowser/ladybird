@@ -33,12 +33,13 @@ struct NewElementState {
 template<typename T>
 static GC::Ref<T> allocate_element(Document& document, QualifiedName const& qualified_name, NewElementState state)
 {
-    // NB: The constructor of DOM::Element gives an element with a payload the state "undefined" again, so that state is
-    //     set once the payload is constructed.
-    auto made_state = element_class_has_payload<T> ? CustomElementState::Undefined : state.custom_element_state;
-    auto& element = *RustFFI::rust_dom_create_element(&document, NodeClassTraits<T>::id, qualified_name.identity(), state.core_flags, to_underlying(made_state));
+    auto custom_element_state = to_underlying(state.custom_element_state);
+    auto& element = *RustFFI::rust_dom_create_element(&document, NodeClassTraits<T>::id, qualified_name.identity(), state.core_flags, custom_element_state);
+    // OPTIMIZATION: The constructor of DOM::Element gives an element with a payload the state that libweb_rust gave it
+    //               again, so the state is not set once more after the payload is constructed. Setting it would compare
+    //               the states and call the style invalidation for the change, which does nothing for a new element.
     if constexpr (element_class_has_payload<T>)
-        return GC::CellConstructionHook<T>::construct_payload(element);
+        return GC::CellConstructionHook<T>::construct_payload_over(element, RustMadePrefix { .custom_element_state = custom_element_state });
     else
         return static_cast<T&>(element);
 }
@@ -62,7 +63,6 @@ static GC::Ref<ElementType> create_element_on_heap(Document& document, Qualified
         //               of virtual functions, which would do nothing, is left out for them.
         if constexpr (!keeps_initialize_element_of_element<ElementType>)
             static_cast<Element&>(*element).initialize_element();
-        static_cast<Element&>(*element).set_custom_element_state(state.custom_element_state);
     }
     return element;
 }
