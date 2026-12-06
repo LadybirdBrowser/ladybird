@@ -1583,8 +1583,10 @@ impl LayerStack {
     /// inside. Below the topmost layer the frame holds, the window server still shows a canvas or video it can show,
     /// that is inside no composited effect, where no layer above it that the frame holds can show over it.
     ///
-    /// The window server shows every layer above the topmost one the frame must hold, and the base layer too where the
-    /// frame must hold none, so that the frame holds nothing.
+    /// Above the topmost layer the frame must hold, the window server shows every layer but those the frame must hold,
+    /// which show nowhere in the viewport: the frame holds them and draws nothing of them, so that the window server is
+    /// given no layer it cannot show. It shows the base layer too where the frame must hold no layer that can show in
+    /// the viewport, so that the frame draws nothing.
     fn layers_the_window_server_shows(
         &self,
         composite_offsets: &[IntPoint],
@@ -1626,7 +1628,7 @@ impl LayerStack {
         let count_up_to_topmost_layer_frame_must_hold =
             position_of_topmost_layer_frame_must_hold.map_or(0, |position| position + 1);
         for &layer in &layers_above_base_that_may_hold_content[count_up_to_topmost_layer_frame_must_hold..] {
-            shown_by_window_server[layer.0] = true;
+            shown_by_window_server[layer.0] = !frame_must_hold(layer);
         }
         let mut reach_in_viewport_of_held_layers_above = IntRect::default();
         for &layer in layers_above_base_that_may_hold_content[..count_up_to_topmost_layer_frame_must_hold]
