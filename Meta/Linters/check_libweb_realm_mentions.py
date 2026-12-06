@@ -60,9 +60,9 @@ ALLOWED_REALM_MENTIONS = {
     "FileAPI": (2, 2, "Blob glue still creates streams and buffers in selected realms"),
     "HTML": (
         20,
-        40,
+        36,
         "HTML algorithms still contain structured serialization, including canvas, navigation transfer/reconstruction, worker/worklet, and event realm use; window postMessage glue supplies principal realms and routes remote messages; "
-        "the C++ entry points of the Rust structured serialization deserialize in a given realm; "
+        "WebRTC's C++ entry points of the Rust structured serialization with transfer take a realm; "
         "the C++ glue of the Rust Storage and of the Rust events creates them in a given realm; "
         "and the exports for the Rust bindings of the global scopes wrap objects in the realm of the call",
     ),

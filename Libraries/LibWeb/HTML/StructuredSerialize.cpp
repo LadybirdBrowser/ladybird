@@ -9,7 +9,6 @@
 
 #include <AK/Debug.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/WebIDL/DOMException.h>
 
@@ -23,10 +22,6 @@ WebIDL::Exception data_clone_error_from_serialization_error(AK::Error const& err
 
 // The algorithms of structured serialization, which Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize runs.
 extern "C" {
-JSCompletion web_rust_structured_serialize(JSValue, u8 allow_shared_array_buffers, IPCSerializationRecord*);
-JSCompletion web_rust_structured_serialize_for_storage(JSValue, StorageSerializationRecord*);
-JSCompletion web_rust_structured_deserialize(void* target_realm, IPCSerializationRecord const*);
-JSCompletion web_rust_structured_deserialize_for_storage(void* target_realm, ReadonlyBytes);
 JSCompletion web_rust_structured_serialize_with_transfer(void* realm, JSValue, JSObject* const* transfer_list, size_t count, SerializedTransferRecord** out_record);
 JSCompletion web_rust_structured_deserialize_with_transfer(void* target_realm, SerializedTransferRecord*, Vector<GC::Root<JS::Object>>* transferred_values);
 void web_rust_serializable_storage_registry(void* context, void (*append)(void*, u16 interface_name, ReadonlyBytes identifier));
@@ -53,43 +48,6 @@ WebIDL::ExceptionOr<DeserializedTransferRecord> structured_deserialize_with_tran
     Vector<GC::Root<JS::Object>> transferred_values;
     auto deserialized = TRY(JS::HostABI::completion_from_abi<JS::Value>(web_rust_structured_deserialize_with_transfer(&target_realm, &serialize_with_transfer_result, &transferred_values)));
     return DeserializedTransferRecord { .deserialized = deserialized, .transferred_values = move(transferred_values) };
-}
-
-// https://html.spec.whatwg.org/multipage/structured-data.html#structuredserialize
-WebIDL::ExceptionOr<IPCSerializationRecord> structured_serialize(JS::Value value)
-{
-    return structured_serialize(value, AllowSharedArrayBuffers::CrossOriginIsolatedOnly);
-}
-
-// https://html.spec.whatwg.org/multipage/structured-data.html#structuredserialize
-WebIDL::ExceptionOr<IPCSerializationRecord> structured_serialize(JS::Value value, AllowSharedArrayBuffers allow_shared_array_buffers)
-{
-    // 1. Return ? StructuredSerializeInternal(value, false).
-    IPCSerializationRecord serialized;
-    TRY(JS::HostABI::completion_from_abi<JS::Value>(web_rust_structured_serialize(JS::HostABI::value_to_abi(value), to_underlying(allow_shared_array_buffers), &serialized)));
-    return serialized;
-}
-
-// https://html.spec.whatwg.org/multipage/structured-data.html#structuredserializeforstorage
-WebIDL::ExceptionOr<StorageSerializationRecord> structured_serialize_for_storage(JS::Value value)
-{
-    // 1. Return ? StructuredSerializeInternal(value, true).
-    StorageSerializationRecord serialized;
-    TRY(JS::HostABI::completion_from_abi<JS::Value>(web_rust_structured_serialize_for_storage(JS::HostABI::value_to_abi(value), &serialized)));
-    return serialized;
-}
-
-// https://html.spec.whatwg.org/multipage/structured-data.html#structureddeserialize
-WebIDL::ExceptionOr<JS::Value> structured_deserialize(IPCSerializationRecord const& serialized, JS::Realm& target_realm)
-{
-    TemporaryExecutionContext execution_context { target_realm };
-    return TRY(JS::HostABI::completion_from_abi<JS::Value>(web_rust_structured_deserialize(&target_realm, &serialized)));
-}
-
-WebIDL::ExceptionOr<JS::Value> structured_deserialize(StorageSerializationRecord const& serialized, JS::Realm& target_realm)
-{
-    TemporaryExecutionContext execution_context { target_realm };
-    return TRY(JS::HostABI::completion_from_abi<JS::Value>(web_rust_structured_deserialize_for_storage(&target_realm, serialized.data.bytes())));
 }
 
 Vector<SerializableRegistryEntry> serializable_storage_registry()

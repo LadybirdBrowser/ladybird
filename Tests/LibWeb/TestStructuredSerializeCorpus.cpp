@@ -396,7 +396,7 @@ TEST_CASE(corpus_files_are_present_and_decode)
 
         Web::HTML::StorageSerializationRecord record { move(bytes) };
         auto result = principal_storage_deserialize(record);
-        if (result.is_exception())
+        if (result.is_error())
             FAIL(MUST(String::formatted("Corpus file {} no longer deserializes", name)));
         ++decoded_count;
     }
