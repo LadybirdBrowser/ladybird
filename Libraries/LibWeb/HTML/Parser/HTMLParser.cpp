@@ -1588,18 +1588,17 @@ public:
     {
         if constexpr (sizeof(CodeUnit) == 1) {
             if (code_units.size() > AK::Detail::MAX_SHORT_STRING_BYTE_COUNT) {
-                // OPTIMIZATION: The length of each string is kept beside it, so that only a string of the same length
-                //               is looked at and compared.
+                // OPTIMIZATION: The code units of each string are kept beside it, so that a string of another length
+                //               is passed over with one compare, and one of the same length is compared without
+                //               looking at how the string is stored.
                 for (size_t index = 0; index < m_strings.size(); ++index) {
-                    if (m_lengths[index] != code_units.size())
-                        continue;
-                    auto view = m_strings[index].utf16_view();
-                    if (view.has_latin1_storage() && view.latin1_span() == code_units)
+                    if (m_code_units[index] == code_units)
                         return m_strings[index];
                 }
                 auto string = make_string();
                 m_strings[m_next_index] = string;
-                m_lengths[m_next_index] = code_units.size();
+                auto view = m_strings[m_next_index].utf16_view();
+                m_code_units[m_next_index] = view.has_latin1_storage() ? view.latin1_span() : ReadonlyBytes {};
                 m_next_index = (m_next_index + 1) % m_strings.size();
                 return string;
             }
@@ -1609,8 +1608,9 @@ public:
 
 private:
     Array<Utf16String, 8> m_strings;
-    // NB: A slot that holds no string yet has length 0, which no string looked up here has.
-    Array<size_t, 8> m_lengths {};
+    // NB: These point into the strings, which keep them alive. A slot that holds no string yet, or one that is not
+    //     stored at one byte per code unit, has no code units, which no string looked up here has.
+    Array<ReadonlyBytes, 8> m_code_units {};
     size_t m_next_index { 0 };
 };
 
