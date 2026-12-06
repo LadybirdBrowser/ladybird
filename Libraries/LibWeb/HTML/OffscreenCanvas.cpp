@@ -190,6 +190,69 @@ Canvas2DContextBase* OffscreenCanvas::canvas_2d_context() const
     return nullptr;
 }
 
+// https://html.spec.whatwg.org/multipage/canvas.html#dom-offscreencanvas-converttoblob
+// NB: The bindings create the promise in the realm of the call, which is that of the world of the caller.
+void OffscreenCanvas::convert_to_blob(Optional<Bindings::ImageEncodeOptions> const& options, GC::Ref<WebIDL::Promise> result_promise)
+{
+    // 1. If the value of this's [[Detached]] internal slot is true, then return a promise rejected with an "InvalidStateError" DOMException.
+    if (is_detached()) {
+        WebIDL::reject_promise(result_promise, WebIDL::InvalidStateError::create("OffscreenCanvas is detached"_utf16));
+        return;
+    }
+
+    // 2. If this's context mode is 2d and the rendering context's output bitmap's origin-clean flag is set to false, then return a promise rejected with a "SecurityError" DOMException.
+    if (!is_origin_clean()) {
+        WebIDL::reject_promise(result_promise, WebIDL::SecurityError::create("OffscreenCanvas is not origin-clean"_utf16));
+        return;
+    }
+
+    // 3. If this's bitmap has no pixels (i.e., either its horizontal dimension or its vertical dimension is zero), then return a promise rejected with an "IndexSizeError" DOMException.
+    if (width() == 0 || height() == 0) {
+        WebIDL::reject_promise(result_promise, WebIDL::IndexSizeError::create("OffscreenCanvas has invalid dimensions. The bitmap has no pixels"_utf16));
+        return;
+    }
+
+    auto image_encode_options = options.value_or({});
+
+    // 4. Let bitmap be a copy of this's bitmap.
+    auto bitmap = get_frame_for_serialization(image_encode_options.type);
+
+    // 5. Let result be a new promise object.
+
+    // 6. Let global be this's relevant global object.
+    auto& global = relevant_global_object();
+
+    // 7. Run these steps in parallel:
+    Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(global, result_promise, bitmap, image_encode_options), [](auto& global, auto& result_promise, auto& bitmap, auto& image_encode_options) {
+        // 1. Let file be a serialization of bitmap as a file, with options's type and quality if present.
+        Optional<SerializeBitmapResult> file_result {};
+
+        if (bitmap.has_value()) {
+            if (auto result = serialize_bitmap(*bitmap, image_encode_options.type, image_encode_options.quality); !result.is_error())
+                file_result = result.release_value();
+        }
+
+        // 2. Queue a global task on the canvas blob serialization task source given global to run these steps:
+        queue_global_task(Task::Source::CanvasBlobSerializationTask, HTML::relevant_settings_object(global), GC::create_function(GC::Heap::the(), GC::captures(result_promise, move(file_result)), [](auto& result_promise, auto& file_result) -> void {
+            TemporaryExecutionContext context(WebIDL::promise_relevant_settings_object(*result_promise), TemporaryExecutionContext::CallbacksEnabled::Yes);
+
+            // 1. If file is null, then reject result with an "EncodingError" DOMException.
+            if (!file_result.has_value()) {
+                auto error = WebIDL::EncodingError::create("Failed to convert OffscreenCanvas to Blob"_utf16);
+                WebIDL::reject_promise(result_promise, error);
+            }
+            // 2. Otherwise, resolve result with a new Blob object, created in global's relevant realm, representing file. [FILEAPI]
+            // NB: The blob is created in the realm of result, which is that of the call.
+            else {
+                auto blob = FileAPI::Blob::create(file_result->buffer, Utf16String::from_utf8(serialized_bitmap_mime_type_to_byte_string(file_result->mime_type)));
+                WebIDL::resolve_promise(*result_promise, blob);
+            }
+        }));
+    }));
+
+    // 8. Return result.
+}
+
 // https://html.spec.whatwg.org/multipage/canvas.html#dom-offscreencanvas-transfertoimagebitmap
 WebIDL::ExceptionOr<GC::Ref<ImageBitmap>> OffscreenCanvas::transfer_to_image_bitmap()
 {
@@ -384,72 +447,6 @@ WebIDL::ExceptionOr<GC::Ref<HTML::OffscreenCanvas>> construct_offscreen_canvas(J
     auto* global_scope = HTML::window_or_worker_global_scope_from_global_object(realm.global_object());
     VERIFY(global_scope);
     return HTML::OffscreenCanvas::create(global_scope->this_impl(), width, height);
-}
-
-GC::Ref<WebIDL::Promise> convert_to_blob(JS::Realm& realm, HTML::OffscreenCanvas& offscreen_canvas, Optional<ImageEncodeOptions> const& options)
-{
-    // NB: The promise and the blob are of the realm of the call, which is that of the world of the caller.
-    auto reject_with = [&](auto exception) {
-        auto promise = WebIDL::create_promise(realm);
-        WebIDL::reject_promise(*promise, exception);
-        return promise;
-    };
-
-    // 1. If the value of this's [[Detached]] internal slot is true, then return a promise rejected with an "InvalidStateError" DOMException.
-    if (offscreen_canvas.is_detached())
-        return reject_with(WebIDL::InvalidStateError::create("OffscreenCanvas is detached"_utf16));
-
-    // 2. If this's context mode is 2d and the rendering context's output bitmap's origin-clean flag is set to false, then return a promise rejected with a "SecurityError" DOMException.
-    if (!offscreen_canvas.is_origin_clean())
-        return reject_with(WebIDL::SecurityError::create("OffscreenCanvas is not origin-clean"_utf16));
-
-    // 3. If this's bitmap has no pixels (i.e., either its horizontal dimension or its vertical dimension is zero), then return a promise rejected with an "IndexSizeError" DOMException.
-    if (offscreen_canvas.width() == 0 || offscreen_canvas.height() == 0) {
-        auto error = WebIDL::IndexSizeError::create("OffscreenCanvas has invalid dimensions. The bitmap has no pixels"_utf16);
-
-        return reject_with(error);
-    }
-
-    auto image_encode_options = options.value_or({});
-
-    // 4. Let bitmap be a copy of this's bitmap.
-    auto bitmap = offscreen_canvas.get_frame_for_serialization(image_encode_options.type);
-
-    // 5. Let result be a new promise object.
-    auto result_promise = WebIDL::create_promise(realm);
-
-    // 6. Let global be this's relevant global object.
-    auto& global = offscreen_canvas.relevant_global_object();
-
-    // 7. Run these steps in parallel:
-    Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref(realm), global, result_promise, bitmap, image_encode_options), [](auto& realm, auto& global, auto& result_promise, auto& bitmap, auto& image_encode_options) {
-        // 1. Let file be a serialization of bitmap as a file, with options's type and quality if present.
-        Optional<HTML::SerializeBitmapResult> file_result {};
-
-        if (bitmap.has_value()) {
-            if (auto result = HTML::serialize_bitmap(*bitmap, image_encode_options.type, image_encode_options.quality); !result.is_error())
-                file_result = result.release_value();
-        }
-
-        // 2. Queue a global task on the canvas blob serialization task source given global to run these steps:
-        HTML::queue_global_task(HTML::Task::Source::CanvasBlobSerializationTask, HTML::relevant_settings_object(global), GC::create_function(GC::Heap::the(), GC::captures(realm, result_promise, move(file_result)), [](auto& realm, auto& result_promise, auto& file_result) -> void {
-            HTML::TemporaryExecutionContext context(realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
-
-            // 1. If file is null, then reject result with an "EncodingError" DOMException.
-            if (!file_result.has_value()) {
-                auto error = WebIDL::EncodingError::create("Failed to convert OffscreenCanvas to Blob"_utf16);
-                WebIDL::reject_promise(result_promise, error);
-            }
-            // 2. Otherwise, resolve result with a new Blob object, created in global's relevant realm, representing file. [FILEAPI]
-            else {
-                auto blob = FileAPI::Blob::create(file_result->buffer, Utf16String::from_utf8(serialized_bitmap_mime_type_to_byte_string(file_result->mime_type)));
-                WebIDL::resolve_promise(result_promise, &Bindings::wrap(realm, *blob));
-            }
-        }));
-    }));
-
-    // 8. Return result.
-    return result_promise;
 }
 
 JS::ThrowCompletionOr<HTML::OffscreenRenderingContext> get_context(HTML::OffscreenCanvas& offscreen_canvas, OffscreenRenderingContextId context_id, JS::Value options)

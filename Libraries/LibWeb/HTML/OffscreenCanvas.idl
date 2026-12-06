@@ -20,7 +20,7 @@ interface OffscreenCanvas : EventTarget {
 
     [ImplementedInBindings] OffscreenRenderingContext? getContext(OffscreenRenderingContextId contextId, optional any options = null);
     ImageBitmap transferToImageBitmap();
-    [ImplementedInBindings] Promise<Blob> convertToBlob(optional ImageEncodeOptions options = {});
+    [CreatesPromise] Promise<Blob> convertToBlob(optional ImageEncodeOptions options = {});
 
     attribute EventHandler oncontextlost;
     attribute EventHandler oncontextrestored;
