@@ -1,0 +1,13 @@
+Ladybird hands copyTexSubImage3D() to GL as it is, and leaves the
+argument checks to ANGLE, as its copyTexSubImage2D() does; a drawing
+buffer without preserveDrawingBuffer reads as cleared after a present,
+since the compositor clears it. Blink’s WebGL2RenderingContextBase::
+copyTexSubImage3D() checks the target in ValidateTexture3DBinding()
+and the read buffer in ValidateReadBufferAndGetInfo(), and it calls
+ClearIfComposited() before the copy. WebKit’s WebGL2RenderingContext::
+copyTexSubImage3D() does the same, in validateTexture3DBinding(),
+validateDefaultFramebufferRead(), and clearIfComposited(). Gecko’s
+WebGLTexture::CopyTexImage() rejects a feedback loop in its own
+ValidateCopyTexImageForFeedback(). Ladybird’s results match Chrome 158,
+Firefox 151, and WebKit 26.5 in every case the test covers, and for a
+copy made after a present.
