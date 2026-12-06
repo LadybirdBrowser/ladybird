@@ -561,7 +561,7 @@ fn current_global_object_is_window(vm: &Vm) -> bool {
 impl XMLHttpRequest {
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>) -> Ref<Self> {
         let upload_object = XMLHttpRequestUpload::create(vm);
-        let fetch_controller = CppFetchController::create(realm.global_object());
+        let fetch_controller = CppFetchController::create();
         let xhr = allocate(vm, |_| Self {
             target: XMLHttpRequestEventTarget::new(),
             realm,
