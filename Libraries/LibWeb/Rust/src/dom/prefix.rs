@@ -17,8 +17,8 @@
 //!
 //! For the classes whose objects Rust defines whole (see node_objects.rs and element_objects.rs), Rust writes each slot
 //! of a new node as the C++ constructors would, and C++ visits, finalizes and destroys what the slots hold through
-//! hooks. For an element, Rust compares the slots with what they start out as, so that it only calls a hook when C++
-//! has something to do.
+//! hooks. For an element, and as it finalizes or destroys any other node Rust defines whole, Rust compares the slots
+//! with what they start out as, so that it only calls a hook when C++ has something to do.
 //!
 //! | Prefix | Slot | What C++ keeps there | What would let Rust own it |
 //! |---|---|---|---|
@@ -456,6 +456,24 @@ impl NodePrefix {
             rare_data: RareDataField::null(),
         }
     }
+
+    /// Whether a C++ member in the slots of the finalized node holds anything the destructor of DOM::Node has to
+    /// release: its event target data or its rare data. The caller releases the weak reference to its wrapper first,
+    /// see WrappablePrefix::release_main_world_wrapper().
+    ///
+    /// NB: The other members that destructor and those of the classes it derives from destroy have nothing to release:
+    ///     the cores of DOM::Node and DOM::EventTarget are trivially destructible fields in unions, the counters of
+    ///     DOM::Node are u32s, the header of GC::Cell is plain data, and the GC::Weak then holds the null impl, which
+    ///     counts no references.
+    ///
+    /// # Safety
+    ///
+    /// The prefix must be that of a node LibGC is destroying, which C++ does not change during the call.
+    #[inline(always)]
+    pub(super) unsafe fn needs_cxx_destroy(&self) -> bool {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { !self.event_target.data.is_null() || !self.rare_data.is_null() }
+    }
 }
 
 impl ParentNodePrefix {
@@ -597,11 +615,9 @@ impl ElementPrefix {
     /// As for has_cxx_edges().
     #[inline(always)]
     pub(super) unsafe fn needs_cxx_destroy(&self) -> bool {
-        let node = &self.parent_node.node;
         // SAFETY: Guaranteed by the caller.
         unsafe {
-            !node.event_target.data.is_null()
-                || !node.rare_data.is_null()
+            self.parent_node.node.needs_cxx_destroy()
                 || !self.animations.holds([0])
                 || !self.installed_style.holds([0])
                 || !self.lang_value.holds([0])
