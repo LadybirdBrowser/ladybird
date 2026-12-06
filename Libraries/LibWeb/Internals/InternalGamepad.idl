@@ -7,8 +7,8 @@ interface InternalGamepad {
     undefined setButton(long button, boolean down);
     undefined setAxis(long axis, short value);
 
-    sequence<object> getReceivedRumbleEffects();
-    sequence<object> getReceivedRumbleTriggerEffects();
+    [ImplementedIn=Rust] any getReceivedRumbleEffects();
+    [ImplementedIn=Rust] any getReceivedRumbleTriggerEffects();
 
     undefined disconnect();
 };

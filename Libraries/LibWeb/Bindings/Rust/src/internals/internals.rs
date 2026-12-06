@@ -87,7 +87,7 @@ unsafe extern "C" {
 /// The report that the given C++ function lends, as a script reads it, whose objects have the prototype, with the
 /// result of the function. The unique ID of a node at one of the node keys of the report, or of an item of it, stands
 /// for the node, which C++ keeps alive while it lends the report.
-fn report_value<R>(
+pub(crate) fn report_value<R>(
     cx: &CallContext,
     prototype: Option<Gc<Object>>,
     node_keys: &[&str],
