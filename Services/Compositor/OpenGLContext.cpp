@@ -263,6 +263,15 @@ OwnPtr<OpenGLContext> OpenGLContext::create(RefPtr<Gfx::SkiaBackendContext> skia
         display_attributes.append(static_cast<u32>(adapter_luid));
     }
 #    endif
+#    if defined(AK_OS_MACOS)
+    // By default ANGLE's Metal backend writes an empty inline assembly statement into every loop body, so that the
+    // Metal compiler does not delete loops that never end. In a shader compiled without fast math, which is any
+    // shader that calls isnan() or isinf(), that statement can make the loops several times slower. With this
+    // feature ANGLE marks only the loops it cannot prove to end. ANGLE keeps the pointer, hence the static array.
+    static char const* angle_features_to_enable[] = { "ensureLoopForwardProgress", nullptr };
+    display_attributes.append(EGL_FEATURE_OVERRIDES_ENABLED_ANGLE);
+    display_attributes.append(reinterpret_cast<EGLAttrib>(angle_features_to_enable));
+#    endif
     display_attributes.append(EGL_NONE);
 
     auto display = eglGetPlatformDisplay(EGL_PLATFORM_ANGLE_ANGLE, reinterpret_cast<void*>(EGL_DEFAULT_DISPLAY), display_attributes.data());
