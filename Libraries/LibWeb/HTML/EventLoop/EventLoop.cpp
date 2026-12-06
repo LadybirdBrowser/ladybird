@@ -53,6 +53,7 @@
 #include <LibWeb/Painting/DocumentPaintState.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/Timer.h>
+#include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWebCommon/Page/QueuedInputEvent.h>
 
@@ -607,6 +608,15 @@ void EventLoop::process_input_events() const
                 [&](Web::MouseEvent const& mouse_event) {
                     if (auto* pointer = mouse_event.pointer_data.ptr(); pointer && pointer->pointer_type != PointerType::Mouse)
                         return root->event_handler().handle_pointer_event(mouse_event, page.device_to_css_point(mouse_event.position), page.device_to_css_point(mouse_event.screen_position), &remote_target);
+                    // NB: The event of a lock that ended before the UI heard of it is not where the pointer is. The
+                    //     release of a button is the exception: the page would otherwise keep a press that never ends.
+                    //     The UI sends it from where the pointer was locked, which is where the cursor shows again.
+                    if (mouse_event.locked_pointer_movement.has_value() && mouse_event.type != Web::MouseEvent::Type::MouseUp && !PointerLock::pointer_lock_target(page))
+                        return EventResult::Dropped;
+                    // NB: The UI measures how far a locked pointer moves, as it keeps the cursor from the edge of the
+                    //     screen.
+                    auto locked_pointer_movement = mouse_event.locked_pointer_movement.value_or({}).scaled(1 / page.client().device_pixels_per_css_pixel());
+                    TemporaryChange movement_of_locked_pointer { page.locked_pointer_movement({}), CSSPixelPoint { locked_pointer_movement.x(), locked_pointer_movement.y() } };
                     switch (mouse_event.type) {
                     case Web::MouseEvent::Type::MouseDown:
                         return page.handle_mousedown(*root, mouse_event.position, mouse_event.screen_position, mouse_event.button, mouse_event.buttons, mouse_event.modifiers, mouse_event.click_count, mouse_event.scrollbar_dragged_by_compositor, &remote_target);

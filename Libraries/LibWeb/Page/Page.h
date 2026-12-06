@@ -316,6 +316,12 @@ public:
     GC::Ptr<HTML::LocalNavigable> middle_button_scrolling_navigable() const { return m_middle_button_scrolling_navigable.ptr(); }
     bool press_ends_a_middle_button_scroll() const { return m_press_ends_a_middle_button_scroll; }
 
+    void did_lock_pointer(DOM::Document&);
+    void did_unlock_pointer(DOM::Document&);
+    // How far the locked pointer moved with the mouse event that is handled now.
+    CSSPixelPoint& locked_pointer_movement(Badge<HTML::EventLoop>) { return m_locked_pointer_movement; }
+    CSSPixelPoint locked_pointer_movement() const { return m_locked_pointer_movement; }
+
     Gfx::Cursor current_cursor() const { return m_cursor->current(); }
     PageCursor& cursor() { return *m_cursor; }
     PageHoverLink& hover_link() { return *m_hover_link; }
@@ -650,9 +656,18 @@ private:
     GC::Ref<PageClient> m_client;
 
     GC::Weak<HTML::Navigable> m_focused_navigable;
+
+    struct MousePointer {
+        EventHandler& event_handler;
+        CSSPixelPoint position;
+        CSSPixelPoint screen_position;
+    };
+    MousePointer mouse_pointer(HTML::LocalNavigable& root, DevicePixelPoint position, DevicePixelPoint screen_position);
+
     // Mouse events are hit-tested independently, so a release can target an ancestor document after a press began in
     // a child navigable. Retain the interaction owner separately from focus to clear its non-DOM input state.
     GC::Weak<HTML::LocalNavigable> m_mouse_event_tracking_navigable;
+    CSSPixelPoint m_locked_pointer_movement;
     // The navigable whose event handler reported the hovered link or tooltip the client shows, while it shows one. Only
     // that handler ends the hover when its document is replaced; another navigable's replacement (an iframe the pointer
     // once passed through, e.g.) leaves the report standing.
@@ -959,6 +974,8 @@ public:
     virtual void page_did_request_exit_fullscreen() { }
     virtual void page_did_exit_picture_in_picture() { }
     virtual void page_did_change_picture_in_picture_video_size(Gfx::IntSize) { }
+    virtual void page_did_request_pointer_lock([[maybe_unused]] HTML::CrossProcessId document_id, [[maybe_unused]] bool has_transient_activation) { }
+    virtual void page_did_release_pointer_lock([[maybe_unused]] bool released_by_document) { }
     virtual void page_did_change_picture_in_picture_player_controls_visibility(bool) { }
     virtual void page_did_change_active_document_in_top_level_browsing_context(Web::DOM::Document&) { }
     virtual void page_did_change_active_document_in_child_navigable(Web::DOM::Document&) { }

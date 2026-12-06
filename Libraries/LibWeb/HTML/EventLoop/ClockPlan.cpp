@@ -24,6 +24,7 @@
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/BoxViews.h>
+#include <LibWeb/PointerLock/PointerLock.h>
 
 namespace Web::HTML {
 
@@ -209,11 +210,12 @@ bool seal_clock_plan(DOM::Document& document, bool may_plan, u64 update_serial)
             last_end = -AK::Infinity<double>;
         }
         // The lane's ticks may also follow the pointer, and hover what is under it while a task runs.
+        // NB: Nothing hovers under a locked pointer, see EventHandler::update_hover_where_the_pointer_rests().
         Optional<Layout::RustFFI::FfiHoverPlanInputs> hover;
         Vector<u32> effect_timing_nodes;
         Vector<Animations::RustFFI::AnimationEffectId> effect_timing_identities;
         Vector<Animations::RustFFI::EffectTimingSnapshot> effect_timings;
-        if (hover_lane_is_enabled() && document.is_fully_active() && !document.hidden() && document.window()) {
+        if (hover_lane_is_enabled() && document.is_fully_active() && !document.hidden() && document.window() && !PointerLock::pointer_lock_target(document.page())) {
             // A hover decides over the transitions the host runs as they run, where the host runs them without
             // sampling them, which leaves the timing the engine holds of them behind.
             // OPTIMIZATION: An animation whose effect produces nothing leaves the animations associated with its
