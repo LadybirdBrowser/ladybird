@@ -11,7 +11,7 @@
 use libregex_compiler::ast::Flags;
 
 use crate::regex::Regex;
-use crate::vm::{MatchPair, MatchSink};
+use crate::vm::{MatchPair, MatchSink, VmResult};
 
 /// Opaque regex handle.
 pub struct RustRegex(Regex);
@@ -139,6 +139,15 @@ pub unsafe extern "C" fn rust_regex_free(regex: *mut RustRegex) {
     }
 }
 
+/// 1 for a match, 0 for no match, and -1 for a search that was cut short.
+fn match_result_code(result: VmResult) -> i32 {
+    match result {
+        VmResult::Match => 1,
+        VmResult::NoMatch => 0,
+        VmResult::LimitExceeded | VmResult::Interrupted => -1,
+    }
+}
+
 fn exec_into_internal<I: crate::vm::Input>(
     regex: &RustRegex,
     input: I,
@@ -146,24 +155,12 @@ fn exec_into_internal<I: crate::vm::Input>(
     out_captures: *mut i32,
     out_capture_slots: u32,
 ) -> i32 {
-    use crate::vm::VmResult;
-
     let out = unsafe { ak::slice_from_raw_parts_mut(out_captures, out_capture_slots as usize) };
-    match regex.0.exec_into_input(input, start_pos, out) {
-        VmResult::Match => 1,
-        VmResult::NoMatch => 0,
-        VmResult::LimitExceeded | VmResult::Interrupted => -1,
-    }
+    match_result_code(regex.0.exec_into_input(input, start_pos, out))
 }
 
 fn test_internal<I: crate::vm::Input>(regex: &RustRegex, input: I, start_pos: usize) -> i32 {
-    use crate::vm::VmResult;
-
-    match regex.0.test_input(input, start_pos) {
-        VmResult::Match => 1,
-        VmResult::NoMatch => 0,
-        VmResult::LimitExceeded | VmResult::Interrupted => -1,
-    }
+    match_result_code(regex.0.test_input(input, start_pos))
 }
 
 /// The (start, end) i32 pairs of a C caller's find-all buffer, which ends the search when it is full.
@@ -229,11 +226,7 @@ pub unsafe extern "C" fn rust_regex_exec_into(
         return 0;
     }
     let regex = unsafe { &*regex };
-    let input = if input.is_null() {
-        &[]
-    } else {
-        unsafe { ak::slice_from_raw_parts(input, input_len) }
-    };
+    let input = unsafe { ak::slice_from_raw_parts(input, input_len) };
     exec_into_internal(regex, input, start_pos, out_captures, out_capture_slots)
 }
 
@@ -256,11 +249,7 @@ pub unsafe extern "C" fn rust_regex_exec_into_latin1(
         return 0;
     }
     let regex = unsafe { &*regex };
-    let input = if input.is_null() {
-        &[]
-    } else {
-        unsafe { ak::slice_from_raw_parts(input, input_len) }
-    };
+    let input = unsafe { ak::slice_from_raw_parts(input, input_len) };
     exec_into_internal(regex, input, start_pos, out_captures, out_capture_slots)
 }
 
@@ -280,11 +269,7 @@ pub unsafe extern "C" fn rust_regex_test(
         return 0;
     }
     let regex = unsafe { &*regex };
-    let input = if input.is_null() {
-        &[]
-    } else {
-        unsafe { ak::slice_from_raw_parts(input, input_len) }
-    };
+    let input = unsafe { ak::slice_from_raw_parts(input, input_len) };
     test_internal(regex, input, start_pos)
 }
 
@@ -303,11 +288,7 @@ pub unsafe extern "C" fn rust_regex_test_latin1(
         return 0;
     }
     let regex = unsafe { &*regex };
-    let input = if input.is_null() {
-        &[]
-    } else {
-        unsafe { ak::slice_from_raw_parts(input, input_len) }
-    };
+    let input = unsafe { ak::slice_from_raw_parts(input, input_len) };
     test_internal(regex, input, start_pos)
 }
 
@@ -359,11 +340,7 @@ pub unsafe extern "C" fn rust_regex_find_all(
         return 0;
     }
     let regex = unsafe { &*regex };
-    let input = if input.is_null() {
-        &[]
-    } else {
-        unsafe { ak::slice_from_raw_parts(input, input_len) }
-    };
+    let input = unsafe { ak::slice_from_raw_parts(input, input_len) };
     find_all_internal(regex, input, start_pos, out, out_capacity)
 }
 
@@ -386,11 +363,7 @@ pub unsafe extern "C" fn rust_regex_find_all_latin1(
         return 0;
     }
     let regex = unsafe { &*regex };
-    let input = if input.is_null() {
-        &[]
-    } else {
-        unsafe { ak::slice_from_raw_parts(input, input_len) }
-    };
+    let input = unsafe { ak::slice_from_raw_parts(input, input_len) };
     find_all_internal(regex, input, start_pos, out, out_capacity)
 }
 
