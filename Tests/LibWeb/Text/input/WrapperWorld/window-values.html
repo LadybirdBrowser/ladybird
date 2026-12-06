@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // Script of a world other than the main one sees the window, and the values that messages carry, in its own realm.
+    asyncTest(async done => {
+        internals.evaluateInWorld("extension", `
+            var lines = [];
+            document.body.addEventListener("click", event => {
+                lines.push("MouseEvent.view of click(): " + (event.view === window));
+            });
+            window.addEventListener("message", event => {
+                lines.push("MessageEvent.source of postMessage(): " + (event.source === window));
+                lines.push("MessageEvent.data of postMessage(): " + (event.data instanceof Object) + ", " + (event.data.list instanceof Array));
+            });
+            const clone = structuredClone({ list: [1], blob: new Blob(["a"]) });
+            lines.push("structuredClone(): " + (clone instanceof Object) + ", " + (clone.list instanceof Array) + ", " + (clone.blob instanceof Blob));
+            var channel = new MessageChannel();
+            var portMessage = new Promise(resolve => {
+                channel.port2.onmessage = event => {
+                    lines.push("MessageEvent.data of MessagePort.postMessage(): " + (event.data instanceof Object) + ", " + (event.data.list instanceof Array));
+                    resolve();
+                };
+            });
+            channel.port1.postMessage({ list: [1] });
+        `);
+        document.body.click();
+        window.postMessage({ list: [1] }, "*");
+        await new Promise(resolve => window.addEventListener("message", resolve, { once: true }));
+        await internals.evaluateInWorld("extension", "portMessage");
+        println(internals.evaluateInWorld("extension", "lines.sort().join('\\n')"));
+        done();
+    });
+</script>
