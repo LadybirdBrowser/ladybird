@@ -1,0 +1,2 @@
+before: rgb(255, 0, 0) true
+after: rgb(0, 0, 0) false
