@@ -38,7 +38,7 @@ void web_font_face_set_font_started_loading(void* set, void* font_face);
 void web_font_face_set_font_finished_loading(void* set, void* font_face, bool succeeded);
 
 // Declared in Bindings/Rust/src/css/font_face_set.rs.
-void* web_css_font_face_of_wrapper(void* wrapper);
+void* web_css_font_face_state_of(void* font_face);
 void web_css_font_face_ref(void* font_face);
 void web_css_font_face_unref(void* font_face);
 void web_css_font_face_visit_edges(void* font_face, void* visitor);
@@ -113,11 +113,9 @@ void FontFaceSet::font_finished_loading(FontFaceState& font_face, bool succeeded
     web_font_face_set_font_finished_loading(this, &font_face, succeeded);
 }
 
-void* web_css_font_face_of_wrapper(void* wrapper)
+void* web_css_font_face_state_of(void* font_face)
 {
-    auto* font_face = Bindings::impl_from<FontFace>(static_cast<JS::Object*>(wrapper));
-    VERIFY(font_face);
-    return &font_face->state();
+    return &as<FontFace>(*static_cast<GC::Cell*>(font_face)).state();
 }
 
 void web_css_font_face_ref(void* font_face)

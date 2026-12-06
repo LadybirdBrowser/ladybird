@@ -50,7 +50,7 @@ DragImageView web_rust_drag_data_store_bitmap(RustDragDataStore const*);
 
 void web_drag_data_store_delete_byte_buffer(ByteBuffer*);
 void web_drag_data_store_encode_file_data(ReadonlyBytes, ErrorOr<String>*);
-DragImage* web_drag_data_store_generate_drag_image(JS::Object* element_wrapper);
+DragImage* web_drag_data_store_generate_drag_image(DOM::Element&);
 void web_drag_data_store_delete_drag_image(DragImage*);
 }
 
@@ -159,9 +159,9 @@ static Optional<DragImage> generate_drag_image(DOM::Element& element)
     return DragImage { move(raster->frame), raster->size };
 }
 
-DragImage* web_drag_data_store_generate_drag_image(JS::Object* element_wrapper)
+DragImage* web_drag_data_store_generate_drag_image(DOM::Element& element)
 {
-    auto image = generate_drag_image(Bindings::impl_from<DOM::Element>(*element_wrapper));
+    auto image = generate_drag_image(element);
     if (!image.has_value())
         return nullptr;
     return new DragImage { image.release_value() };

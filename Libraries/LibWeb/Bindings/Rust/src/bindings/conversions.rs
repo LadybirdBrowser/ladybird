@@ -7,6 +7,7 @@
 //! Conversions between JS values and the Rust types of IDL values,
 //! https://webidl.spec.whatwg.org/#es-type-mapping
 
+use core::ffi::c_void;
 use core::mem::MaybeUninit;
 use core::ops::Range;
 use core::ptr::NonNull;
@@ -1434,9 +1435,13 @@ impl CppInterface {
     }
 
     pub(crate) fn cell(self) -> CppCell {
-        let cell = wrappable_of(&self.0).expect("a wrapper of an object of a C++ interface wraps one");
         // SAFETY: The wrapper is live, and keeps the cell of the object that it wraps alive.
-        unsafe { CppCell::from_raw(cell.as_ptr()) }
+        unsafe { CppCell::from_raw(self.cell_ptr().as_ptr()) }
+    }
+
+    /// The cell of the object, which the wrapper keeps alive while it is live.
+    pub(crate) fn cell_ptr(self) -> NonNull<c_void> {
+        wrappable_of(&self.0).expect("a wrapper of an object of a C++ interface wraps one")
     }
 }
 

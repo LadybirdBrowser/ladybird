@@ -72,9 +72,8 @@ pub(super) struct DragImage(NonNull<NativeDragImage>);
 
 impl DragImage {
     pub(super) fn generate_from(element: CppInterface) -> Option<Self> {
-        // SAFETY: The wrapper is a live Element, and LibWeb hands over an image that it allocated with new, or null.
-        NonNull::new(unsafe { web_drag_data_store_generate_drag_image(element.wrapper().as_non_null().cast()) })
-            .map(Self)
+        // SAFETY: The element is live, and LibWeb hands over an image that it allocated with new, or null.
+        NonNull::new(unsafe { web_drag_data_store_generate_drag_image(element.cell_ptr()) }).map(Self)
     }
 }
 

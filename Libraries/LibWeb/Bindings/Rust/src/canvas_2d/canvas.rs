@@ -86,35 +86,34 @@ unsafe extern "C" {
     ) -> *mut c_void;
 
     fn web_canvas_2d_check_usability_of_image(
-        source_wrapper: *mut c_void,
+        source: *mut c_void,
         source_kind: CanvasImageSourceKind,
         out_message: *mut usize,
     ) -> u8;
     fn web_canvas_2d_image_source_size(
-        source_wrapper: *mut c_void,
+        source: *mut c_void,
         source_kind: CanvasImageSourceKind,
         default_width: i32,
         default_height: i32,
         out_width: *mut i32,
         out_height: *mut i32,
     );
-    fn web_canvas_2d_image_is_not_origin_clean(source_wrapper: *mut c_void, source_kind: CanvasImageSourceKind)
-    -> bool;
+    fn web_canvas_2d_image_is_not_origin_clean(source: *mut c_void, source_kind: CanvasImageSourceKind) -> bool;
     fn web_canvas_2d_image_source_canvas_id(
-        source_wrapper: *mut c_void,
+        source: *mut c_void,
         source_kind: CanvasImageSourceKind,
         out_canvas_id: *mut u64,
         out_source_is_2d: *mut bool,
     ) -> bool;
     fn web_canvas_2d_image_source_frame(
-        source_wrapper: *mut c_void,
+        source: *mut c_void,
         source_kind: CanvasImageSourceKind,
         raster_width: i32,
         raster_height: i32,
         out_rasterized: *mut bool,
     ) -> *mut c_void;
-    fn web_canvas_2d_capture_video_frame(source_wrapper: *mut c_void, out_frame: *mut CapturedVideoFrameAbi) -> bool;
-    fn web_canvas_2d_video_transport(source_wrapper: *mut c_void, out_transport: *mut TransportAbi) -> bool;
+    fn web_canvas_2d_capture_video_frame(source: *mut c_void, out_frame: *mut CapturedVideoFrameAbi) -> bool;
+    fn web_canvas_2d_video_transport(source: *mut c_void, out_transport: *mut TransportAbi) -> bool;
 }
 
 /// What a CSS value of a context is resolved with besides its canvas: the font of the context, if it has one yet.
@@ -494,7 +493,7 @@ impl CanvasImageSourceKind {
     pub(crate) fn check_usability(self, source: CppInterface) -> Usability {
         let mut message = 0;
         let usability =
-            unsafe { web_canvas_2d_check_usability_of_image(source.wrapper().as_ptr().cast(), self, &raw mut message) };
+            unsafe { web_canvas_2d_check_usability_of_image(source.cell_ptr().as_ptr(), self, &raw mut message) };
         match usability {
             USABILITY_GOOD => Usability::Good,
             USABILITY_BAD => Usability::Bad,
@@ -510,7 +509,7 @@ impl CanvasImageSourceKind {
         let (mut width, mut height) = (0, 0);
         unsafe {
             web_canvas_2d_image_source_size(
-                source.wrapper().as_ptr().cast(),
+                source.cell_ptr().as_ptr(),
                 self,
                 default_object_size.width,
                 default_object_size.height,
@@ -523,7 +522,7 @@ impl CanvasImageSourceKind {
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#the-image-argument-is-not-origin-clean
     pub(crate) fn is_not_origin_clean(self, source: CppInterface) -> bool {
-        unsafe { web_canvas_2d_image_is_not_origin_clean(source.wrapper().as_ptr().cast(), self) }
+        unsafe { web_canvas_2d_image_is_not_origin_clean(source.cell_ptr().as_ptr(), self) }
     }
 
     /// The id of the canvas that a canvas or an OffscreenCanvas draws into, readied to be drawn, and whether a 2D
@@ -532,7 +531,7 @@ impl CanvasImageSourceKind {
         let (mut canvas_id, mut source_is_2d) = (0, false);
         let has_id = unsafe {
             web_canvas_2d_image_source_canvas_id(
-                source.wrapper().as_ptr().cast(),
+                source.cell_ptr().as_ptr(),
                 self,
                 &raw mut canvas_id,
                 &raw mut source_is_2d,
@@ -558,7 +557,7 @@ impl CanvasImageSourceKind {
         let mut rasterized = false;
         let frame = unsafe {
             web_canvas_2d_image_source_frame(
-                source.wrapper().as_ptr().cast(),
+                source.cell_ptr().as_ptr(),
                 self,
                 raster_width,
                 raster_height,
@@ -578,7 +577,7 @@ pub(crate) fn capture_video_frame(video: CppInterface) -> Option<CapturedVideoFr
         generation: 0,
     };
     // SAFETY: The wrapper is a live HTMLVideoElement, and LibWeb hands over a reference to the hold.
-    if !unsafe { web_canvas_2d_capture_video_frame(video.wrapper().as_ptr().cast(), &raw mut frame) } {
+    if !unsafe { web_canvas_2d_capture_video_frame(video.cell_ptr().as_ptr(), &raw mut frame) } {
         return None;
     }
     let hold = NonNull::new(frame.hold).expect("LibWeb passes the hold of the frame");
@@ -594,6 +593,6 @@ pub(crate) fn capture_video_frame(video: CppInterface) -> Option<CapturedVideoFr
 pub(crate) fn video_transport(video: CppInterface) -> Option<CompositorTransport> {
     let mut transport = TransportAbi::default();
     // SAFETY: The wrapper is a live HTMLVideoElement, and LibWeb hands over the transport where it answers true.
-    unsafe { web_canvas_2d_video_transport(video.wrapper().as_ptr().cast(), &raw mut transport) }
+    unsafe { web_canvas_2d_video_transport(video.cell_ptr().as_ptr(), &raw mut transport) }
         .then(|| unsafe { CompositorTransport::adopt(transport) })
 }

@@ -21,10 +21,6 @@ use crate::bindings::setlike::context_of_set;
 use crate::bindings::setlike::{Setlike, WorldEntries, WritableSetlike};
 use crate::bindings::{CallContext, WebIdlResult};
 
-unsafe extern "C" {
-    fn web_css_abstract_range_of_wrapper(wrapper: *mut c_void) -> *mut c_void;
-}
-
 /// The enumeration HighlightType of CSS/Highlight.idl.
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(crate) enum HighlightType {
@@ -36,7 +32,7 @@ pub(crate) enum HighlightType {
 /// The AbstractRange that a JS value of the value type of the setlike declaration wraps.
 fn range_of_value(value: Value) -> CppCell {
     // SAFETY: The bindings checked that the value is a wrapper of an AbstractRange.
-    unsafe { CppCell::from_raw(web_css_abstract_range_of_wrapper(value.as_object().as_ptr().cast())) }
+    unsafe { CppInterface::from_wrapper(value.as_object()) }.cell()
 }
 
 fn range_wrapper(cx: &CallContext, range: &CppCell) -> Value {
