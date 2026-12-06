@@ -142,7 +142,7 @@ fn cell_ptr<Class>(cell: &LentCppCell<Class>) -> *mut c_void {
 }
 
 /// The realm of the relevant settings object of the document.
-fn document_relevant_realm(document: *mut c_void) -> Gc<Realm> {
+pub(crate) fn document_relevant_realm(document: *mut c_void) -> Gc<Realm> {
     // SAFETY: The caller passes a live document, whose relevant settings object has a live realm.
     unsafe {
         Gc::from_non_null(

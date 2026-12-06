@@ -1,0 +1,6 @@
+// https://w3c.github.io/pointerlock/#extensions-to-the-document-interface
+partial interface Document {
+    attribute EventHandler onpointerlockchange;
+    attribute EventHandler onpointerlockerror;
+    [ImplementedIn=Rust] undefined exitPointerLock();
+};

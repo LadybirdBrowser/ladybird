@@ -913,6 +913,10 @@ void Internals::mouse_event_through_ui_process(Bindings::MouseEventThroughUIProc
         event.buttons = event.button;
     event.modifiers = static_cast<UIEvents::KeyModifier>(options.modifiers);
     event.click_count = options.click_count;
+    if (auto const& movement = options.locked_pointer_movement; movement.has_value()) {
+        auto device_pixels_per_css_pixel = page().client().device_pixels_per_css_pixel();
+        event.locked_pointer_movement = Gfx::FloatPoint { movement->x * device_pixels_per_css_pixel, movement->y * device_pixels_per_css_pixel };
+    }
     if (options.pointer.has_value() && (options.pointer->pointer_type == u"pen"sv || options.pointer->pointer_type == u"touch"sv)) {
         auto const& init = *options.pointer;
         PointerProperties properties;
