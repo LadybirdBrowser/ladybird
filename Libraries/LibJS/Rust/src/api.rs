@@ -111,6 +111,7 @@ pub use crate::runtime::object::{
 };
 pub use crate::runtime::object_environment::ObjectEnvironment;
 pub use crate::runtime::primitive_string::PrimitiveString;
+pub use crate::runtime::print::{PrintContext, print};
 pub use crate::runtime::promise::{Promise, PromiseState, RejectionOperation, promise_resolve, safe_promise_resolve};
 pub use crate::runtime::promise_capability::{PromiseCapability, new_promise_capability};
 pub use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
