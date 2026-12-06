@@ -45,6 +45,8 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Platform/FontPlugin.h>
 
+#include "StructuredSerializeEntryPoints.h"
+
 #include <openssl/core_names.h>
 #include <openssl/evp.h>
 
@@ -150,7 +152,7 @@ inline Web::WebIDL::ExceptionOr<JS::Value> receive_transfer_data_holder(IPC::Mes
 {
     auto& realm = test_realm();
     Web::HTML::SerializedTransferRecord record;
-    record.serialized = MUST(Web::HTML::structured_serialize(JS::js_undefined()));
+    record.serialized = MUST(structured_serialize(JS::js_undefined()));
     record.transfer_data_holders.append(Web::HTML::TransferDataEncoder { carried_transfer_data_holder(move(data_holder)) });
     record.shared_buffers = move(shared_buffers);
     auto deserialized = TRY(Web::HTML::structured_deserialize_with_transfer(record, realm));
@@ -187,7 +189,7 @@ inline T& unwrap_wrappable(JS::Value value)
 
 inline Web::HTML::StorageSerializationRecord storage_serialize(GC::Ref<JS::Object> object)
 {
-    return MUST(Web::HTML::structured_serialize_for_storage(object));
+    return MUST(structured_serialize_for_storage(object));
 }
 
 template<typename T>
@@ -196,7 +198,7 @@ inline Web::HTML::StorageSerializationRecord storage_serialize(GC::Ref<T> object
 {
     auto& realm = test_realm();
     auto& wrapper = Web::Bindings::wrap(realm, static_cast<Web::Bindings::Wrappable&>(*object));
-    return MUST(Web::HTML::structured_serialize_for_storage(JS::Value(&wrapper)));
+    return MUST(structured_serialize_for_storage(JS::Value(&wrapper)));
 }
 
 template<Web::Bindings::RustInterfaceHandle T>
@@ -204,7 +206,7 @@ inline Web::HTML::StorageSerializationRecord storage_serialize(GC::Ref<T> object
 {
     auto& realm = test_realm();
     auto& wrapper = Web::Bindings::wrap(realm, *object);
-    return MUST(Web::HTML::structured_serialize_for_storage(JS::Value(&wrapper)));
+    return MUST(structured_serialize_for_storage(JS::Value(&wrapper)));
 }
 
 template<typename T>
@@ -213,7 +215,7 @@ inline Web::HTML::IPCSerializationRecord structured_serialize(GC::Ref<T> object)
 {
     auto& realm = test_realm();
     auto& wrapper = Web::Bindings::wrap(realm, static_cast<Web::Bindings::Wrappable&>(*object));
-    return MUST(Web::HTML::structured_serialize(JS::Value(&wrapper)));
+    return MUST(structured_serialize(JS::Value(&wrapper)));
 }
 
 template<Web::Bindings::RustInterfaceHandle T>
@@ -221,7 +223,7 @@ inline Web::HTML::IPCSerializationRecord structured_serialize(GC::Ref<T> object)
 {
     auto& realm = test_realm();
     auto& wrapper = Web::Bindings::wrap(realm, *object);
-    return MUST(Web::HTML::structured_serialize(JS::Value(&wrapper)));
+    return MUST(structured_serialize(JS::Value(&wrapper)));
 }
 
 // The value of the property of the object, which is a wrapper that the test reads as script would.
@@ -241,10 +243,10 @@ inline Utf16String string_property(JS::Value object, StringView name)
     return property_of(object, name).as_string().utf16_string();
 }
 
-inline Web::WebIDL::ExceptionOr<JS::Value> storage_deserialize(Web::HTML::StorageSerializationRecord const& record)
+inline JS::ThrowCompletionOr<JS::Value> storage_deserialize(Web::HTML::StorageSerializationRecord const& record)
 {
     auto& realm = test_realm();
-    return Web::HTML::structured_deserialize(record, realm);
+    return structured_deserialize(record, realm);
 }
 
 inline void append_little_endian_double(Vector<u8>& bytes, double value)
@@ -466,7 +468,7 @@ inline Vector<FileSystemHandleGolden> file_system_handle_goldens()
     return goldens;
 }
 
-inline Web::WebIDL::ExceptionOr<JS::Value> principal_storage_deserialize(Web::HTML::StorageSerializationRecord const& record)
+inline JS::ThrowCompletionOr<JS::Value> principal_storage_deserialize(Web::HTML::StorageSerializationRecord const& record)
 {
     auto& realm = principal_test_realm();
     auto& vm = realm.vm();
@@ -474,7 +476,7 @@ inline Web::WebIDL::ExceptionOr<JS::Value> principal_storage_deserialize(Web::HT
     auto depth = vm.execution_context_stack().size();
     vm.push_execution_context(settings.realm_execution_context());
 
-    auto result = Web::HTML::structured_deserialize(record, realm);
+    auto result = structured_deserialize(record, realm);
 
     while (vm.execution_context_stack().size() > depth)
         vm.pop_execution_context();

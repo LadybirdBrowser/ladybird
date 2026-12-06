@@ -28,12 +28,6 @@
 #include <LibWeb/HTML/StructuredSerializeTypes.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 
-namespace JS {
-
-class HostObject;
-
-}
-
 namespace Web::HTML {
 
 using TransferAttachment = IPC::RawAttachment;
@@ -42,23 +36,6 @@ struct DeserializedTransferRecord {
     JS::Value deserialized;
     Vector<GC::Root<JS::Object>> transferred_values;
 };
-
-// AD-HOC: Serializing a SharedArrayBuffer is normally gated on the current settings object's
-//         cross-origin isolated capability (a Spectre mitigation for data that may reach another
-//         agent). SameAgentAlways bypasses that gate for internal clones that never leave the
-//         surrounding agent, where the gate's threat model does not apply. Web-visible entry points
-//         must use CrossOriginIsolatedOnly.
-enum class AllowSharedArrayBuffers : u8 {
-    CrossOriginIsolatedOnly,
-    SameAgentAlways,
-};
-
-WEB_API WebIDL::ExceptionOr<IPCSerializationRecord> structured_serialize(JS::Value);
-WEB_API WebIDL::ExceptionOr<IPCSerializationRecord> structured_serialize(JS::Value, AllowSharedArrayBuffers);
-WEB_API WebIDL::ExceptionOr<StorageSerializationRecord> structured_serialize_for_storage(JS::Value);
-
-WEB_API WebIDL::ExceptionOr<JS::Value> structured_deserialize(IPCSerializationRecord const&, JS::Realm&);
-WEB_API WebIDL::ExceptionOr<JS::Value> structured_deserialize(StorageSerializationRecord const&, JS::Realm&);
 
 WEB_API WebIDL::Exception data_clone_error_from_serialization_error(AK::Error const&);
 

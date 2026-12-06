@@ -20,7 +20,8 @@
 #include <LibTest/TestCase.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
-#include <LibWeb/HTML/StructuredSerialize.h>
+
+#include "StructuredSerializeEntryPoints.h"
 
 // NOTE: These tests use the persistent main-thread VM, so they must not share a
 // process with tests that create their own JS::VM.
@@ -60,12 +61,12 @@ static GC::Ref<JS::ArrayBuffer> make_array_buffer_in_shared_store(JS::Realm& rea
 
 static Web::HTML::IPCSerializationRecord serialize_same_agent(JS::Value value)
 {
-    return MUST(Web::HTML::structured_serialize(value, Web::HTML::AllowSharedArrayBuffers::SameAgentAlways));
+    return MUST(structured_serialize(value, AllowSharedArrayBuffers::SameAgentAlways));
 }
 
 static JS::Value deserialize(Web::HTML::IPCSerializationRecord const& record, JS::Realm& realm)
 {
-    return MUST(Web::HTML::structured_deserialize(record, realm));
+    return MUST(structured_deserialize(record, realm));
 }
 
 static JS::ArrayBuffer& as_array_buffer(JS::Value value)
@@ -226,7 +227,7 @@ TEST_CASE(cross_origin_isolation_gate_still_applies_by_default)
 
     // The default serialization mode keeps the cross-origin isolated capability check, and
     // the capability is never granted today, so web-visible SharedArrayBuffer clones throw.
-    auto result = Web::HTML::structured_serialize(JS::Value { source.ptr() });
+    auto result = structured_serialize(JS::Value { source.ptr() });
     EXPECT(result.is_error());
 }
 
@@ -234,6 +235,6 @@ TEST_CASE(storage_serialization_rejects_shared_array_buffers)
 {
     auto source = make_shared_array_buffer(source_realm(), "not for storage"sv.bytes());
 
-    auto result = Web::HTML::structured_serialize_for_storage(JS::Value { source.ptr() });
+    auto result = structured_serialize_for_storage(JS::Value { source.ptr() });
     EXPECT(result.is_error());
 }

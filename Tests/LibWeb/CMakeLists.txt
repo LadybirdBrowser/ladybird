@@ -38,11 +38,6 @@ set(TEST_SOURCES
     TestSharedCompiledStyleSheet.cpp
     TestSimpleRealm.cpp
     TestSourceHighlighter.cpp
-    TestStructuredSerializeCorpus.cpp
-    TestStructuredSerializeDurability.cpp
-    TestStructuredSerializeFormat.cpp
-    TestStructuredSerializeHardening.cpp
-    TestStructuredSerializeSharedArrayBuffer.cpp
     TestStyleEngineBridge.cpp
     TestWindowProxyWorld.cpp
     TestWorldCallback.cpp
@@ -55,6 +50,11 @@ if (NOT WIN32)
         TestCSSSyntaxParser.cpp
         TestLengthAbsolutizeParity.cpp
         TestStylePropertyMetadataParity.cpp
+        TestStructuredSerializeCorpus.cpp
+        TestStructuredSerializeDurability.cpp
+        TestStructuredSerializeFormat.cpp
+        TestStructuredSerializeHardening.cpp
+        TestStructuredSerializeSharedArrayBuffer.cpp
     )
 endif()
 

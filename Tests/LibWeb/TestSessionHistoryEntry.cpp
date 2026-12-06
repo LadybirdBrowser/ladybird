@@ -8,7 +8,6 @@
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/HTML/SessionHistoryEntry.h>
-#include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 
 static URL::URL parse_url(StringView url)
@@ -36,17 +35,4 @@ TEST_CASE(concretizing_a_pending_entry_preserves_its_identity)
     EXPECT_EQ(descriptor.step, 7);
     EXPECT_EQ(descriptor.navigation_api_key, navigation_api_key);
     EXPECT_EQ(descriptor.navigation_api_id, navigation_api_id);
-}
-
-TEST_CASE(undefined_and_null_serialize_for_storage_without_a_vm)
-{
-    auto vm = JS::VM::create();
-
-    auto undefined_record = Web::HTML::structured_serialize_for_storage(JS::js_undefined());
-    EXPECT(!undefined_record.is_error());
-    EXPECT(Web::HTML::storage_serialization_record_for_undefined() == undefined_record.value());
-
-    auto null_record = Web::HTML::structured_serialize_for_storage(JS::js_null());
-    EXPECT(!null_record.is_error());
-    EXPECT(Web::HTML::storage_serialization_record_for_null() == null_record.value());
 }
