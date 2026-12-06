@@ -1692,6 +1692,35 @@ impl<'pass> FlexFormattingContext<'pass> {
             let sizes = self.measure_table_wrapper_block_sizes(index);
             flex_base_size += sizes.wrapper_content_block_size - sizes.table_box_border_box_block_size;
         }
+        // NB: And a definite flex-basis along the inline axis of a content-box table is the size of its content box,
+        //     unlike its width, which is the size of its border box.
+        if inputs.is_table_wrapper
+            && basis_is_definite
+            && matches!(basis, UsedFlexBasis::Size { value } if matches!(
+                value.kind,
+                ComputedSizeKind::Length | ComputedSizeKind::Percentage | ComputedSizeKind::Calculated
+            ))
+            && self.main_axis_is_parallel_to_inline_axis_of_item(index)
+            && !self.style(node).flex_basis().is_auto()
+        {
+            let table_style = self.style(self.sizing().table_box_inside_wrapper(node));
+            if table_style.box_sizing() != box_sizing::BORDER_BOX
+                && table_style.border_collapse() == table_formatting_context::BORDER_COLLAPSE_SEPARATE
+            {
+                let padding_basis = self.container_cells.content_inline_size();
+                flex_base_size += if self.main_axis_is_horizontal() {
+                    table_style.border_left_width()
+                        + table_style.padding_left().to_px(padding_basis)
+                        + table_style.padding_right().to_px(padding_basis)
+                        + table_style.border_right_width()
+                } else {
+                    table_style.border_top_width()
+                        + table_style.padding_top().to_px(padding_basis)
+                        + table_style.padding_bottom().to_px(padding_basis)
+                        + table_style.border_bottom_width()
+                };
+            }
+        }
         // NOTE: We don't clamp the main size until we have them for all items.
         self.flex_items[index].flex_base_size = flex_base_size;
         self.flex_items[index].automatic_minimum_size_before_flexing = None;
