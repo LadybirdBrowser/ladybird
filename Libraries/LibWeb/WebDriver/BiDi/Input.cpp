@@ -91,7 +91,7 @@ struct ActionsInFlight : RefCounted<ActionsInFlight> {
 
     AK_ALLOC_WITH_KMALLOC;
 
-    Optional<GC::Root<JS::Cell>> executor;
+    Optional<GC::Root<GC::Cell>> executor;
     GC::Root<GC::Function<void(Response)>> on_complete;
     bool completed { false };
 };

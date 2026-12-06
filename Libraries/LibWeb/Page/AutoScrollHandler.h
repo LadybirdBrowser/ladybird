@@ -7,8 +7,8 @@
 #pragma once
 
 #include <AK/OwnPtr.h>
+#include <LibGC/Cell.h>
 #include <LibGC/Ptr.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/PixelUnits.h>
 
@@ -21,7 +21,7 @@ public:
     AutoScrollHandler(HTML::LocalNavigable&, DOM::Element& container);
     ~AutoScrollHandler();
 
-    void visit_edges(JS::Cell::Visitor&) const;
+    void visit_edges(GC::Cell::Visitor&) const;
 
     CSSPixelPoint process(CSSPixelPoint mouse_position);
     void perform_tick();

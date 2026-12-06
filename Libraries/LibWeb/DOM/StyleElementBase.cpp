@@ -382,7 +382,7 @@ CSS::StyleSheetState const* StyleElementBase::sheet() const
     return m_associated_css_style_sheet.ptr();
 }
 
-void StyleElementBase::visit_style_element_edges(JS::Cell::Visitor& visitor)
+void StyleElementBase::visit_style_element_edges(GC::Cell::Visitor& visitor)
 {
     visitor.visit(m_associated_css_style_sheet);
     if (m_style_sheet_scope)

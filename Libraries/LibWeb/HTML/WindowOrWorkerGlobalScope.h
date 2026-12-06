@@ -117,7 +117,7 @@ public:
     [[nodiscard]] GC::Ref<TrustedTypes::TrustedTypePolicyFactory> trusted_types();
 
 protected:
-    void visit_edges(JS::Cell::Visitor&);
+    void visit_edges(GC::Cell::Visitor&);
     void finalize();
 
     Optional<URL::Origin> window_or_worker_global_scope_extract_an_origin() const;

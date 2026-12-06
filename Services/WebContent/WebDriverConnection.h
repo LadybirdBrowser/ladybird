@@ -167,7 +167,7 @@ private:
     friend class ElementLocator;
     GC::Ptr<ElementLocator> m_element_locator;
 
-    GC::Ptr<JS::Cell> m_action_executor;
+    GC::Ptr<GC::Cell> m_action_executor;
 
     GC::Ptr<Web::DOM::DocumentObserver> m_document_observer;
     GC::Ptr<Web::HTML::NavigationObserver> m_navigation_observer;

@@ -83,7 +83,7 @@ AutoScrollHandler::AutoScrollHandler(HTML::LocalNavigable& navigable, DOM::Eleme
 
 AutoScrollHandler::~AutoScrollHandler() = default;
 
-void AutoScrollHandler::visit_edges(JS::Cell::Visitor& visitor) const
+void AutoScrollHandler::visit_edges(GC::Cell::Visitor& visitor) const
 {
     visitor.visit(m_navigable);
     visitor.visit(m_container_element);

@@ -29,7 +29,7 @@
 
 namespace Web {
 
-void DragAndDropEventHandler::visit_edges(JS::Cell::Visitor& visitor) const
+void DragAndDropEventHandler::visit_edges(GC::Cell::Visitor& visitor) const
 {
     visitor.visit(m_source_node);
     visitor.visit(m_immediate_user_selection);

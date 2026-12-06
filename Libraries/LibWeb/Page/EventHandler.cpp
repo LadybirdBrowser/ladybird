@@ -242,7 +242,7 @@ GC::Ptr<DOM::Node> EventHandler::Target::dom_node() const
     return node.resolve(*document);
 }
 
-void EventHandler::visit_edges(JS::Cell::Visitor& visitor) const
+void EventHandler::visit_edges(GC::Cell::Visitor& visitor) const
 {
     if (m_mouse_selection_target)
         visitor.visit(m_mouse_selection_target->as_cell());

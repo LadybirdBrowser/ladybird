@@ -54,7 +54,7 @@ void MiddleButtonScrollHandler::request_indicator_repaint()
     static_cast<DOM::Node&>(*m_document).set_needs_repaint(InvalidateDisplayList::PaintCommands);
 }
 
-void MiddleButtonScrollHandler::visit_edges(JS::Cell::Visitor& visitor) const
+void MiddleButtonScrollHandler::visit_edges(GC::Cell::Visitor& visitor) const
 {
     visitor.visit(m_document);
     visitor.visit(m_scrollers.horizontal);

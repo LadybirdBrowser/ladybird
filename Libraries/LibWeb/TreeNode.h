@@ -10,9 +10,9 @@
 #include <AK/IterationDecision.h>
 #include <AK/TypeCasts.h>
 #include <AK/Vector.h>
+#include <LibGC/Cell.h>
 #include <LibGC/Member.h>
 #include <LibGC/Ptr.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/TraversalDecision.h>
 
@@ -419,7 +419,7 @@ public:
 protected:
     TreeNode() = default;
 
-    void visit_edges(JS::Cell::Visitor& visitor)
+    void visit_edges(GC::Cell::Visitor& visitor)
     {
         visitor.visit(links().parent);
         visitor.visit(links().first_child);

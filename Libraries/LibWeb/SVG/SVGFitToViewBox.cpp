@@ -18,7 +18,7 @@ void SVGFitToViewBox::initialize_fit_to_view_box(SVGElement& element)
     m_preserve_aspect_ratio_for_bindings = SVGAnimatedPreserveAspectRatio::create(element);
 }
 
-void SVGFitToViewBox::visit_edges(JS::Cell::Visitor& visitor)
+void SVGFitToViewBox::visit_edges(GC::Cell::Visitor& visitor)
 {
     visitor.visit(m_view_box_for_bindings);
     visitor.visit(m_preserve_aspect_ratio_for_bindings);

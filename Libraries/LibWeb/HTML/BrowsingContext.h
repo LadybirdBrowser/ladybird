@@ -7,7 +7,7 @@
 #pragma once
 
 #include <AK/Noncopyable.h>
-#include <LibJS/Heap/Cell.h>
+#include <LibGC/Cell.h>
 #include <LibURL/Origin.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/Export.h>
@@ -21,8 +21,8 @@
 
 namespace Web::HTML {
 
-class WEB_API BrowsingContext final : public JS::Cell {
-    GC_CELL(BrowsingContext, JS::Cell);
+class WEB_API BrowsingContext final : public GC::Cell {
+    GC_CELL(BrowsingContext, GC::Cell);
     GC_DECLARE_ALLOCATOR(BrowsingContext);
 
 public:

@@ -31,7 +31,7 @@ public:
     GC::Ref<SVGAnimatedString> result();
 
 protected:
-    void visit_edges(JS::Cell::Visitor& visitor)
+    void visit_edges(GC::Cell::Visitor& visitor)
     {
         visitor.visit(m_result_animated_string);
     }

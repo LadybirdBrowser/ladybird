@@ -15,7 +15,7 @@
 
 namespace Web::DOM {
 
-void SlottableMixin::RareData::visit_edges(JS::Cell::Visitor& visitor)
+void SlottableMixin::RareData::visit_edges(GC::Cell::Visitor& visitor)
 {
     visitor.visit(manual_slot_assignment);
 }

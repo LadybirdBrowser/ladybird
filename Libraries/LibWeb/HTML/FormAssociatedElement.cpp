@@ -191,7 +191,7 @@ void FormAssociatedElement::set_face_state(Badge<ElementInternals>, FACESubmissi
     ensure_face_rare_data().state = value;
 }
 
-void FormAssociatedElement::RareData::visit_edges(JS::Cell::Visitor& visitor)
+void FormAssociatedElement::RareData::visit_edges(GC::Cell::Visitor& visitor)
 {
     if (!face_rare_data)
         return;
@@ -244,7 +244,7 @@ void FormAssociatedTextControlElement::relevant_value_was_changed()
     DOM::RustFFI::rust_html_text_control_relevant_value_was_changed(&text_control_to_html_element());
 }
 
-void FormAssociatedTextControlElement::visit_edges(JS::Cell::Visitor& visitor)
+void FormAssociatedTextControlElement::visit_edges(GC::Cell::Visitor& visitor)
 {
     visitor.visit(m_text_node);
 }

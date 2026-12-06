@@ -265,7 +265,7 @@ EnvironmentSettingsObject& Window::relevant_settings_object() const
     return Bindings::principal_host_defined_environment_settings_object(principal_realm());
 }
 
-void Window::visit_edges(JS::Cell::Visitor& visitor)
+void Window::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     WindowOrWorkerGlobalScopeMixin::visit_edges(visitor);

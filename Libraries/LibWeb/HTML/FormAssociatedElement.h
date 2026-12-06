@@ -115,7 +115,7 @@ protected:
     // NB: libweb_rust keeps the form owner, the parser inserted flag and the custom validity error message, see
     //     Rust/src/html/form_owner.rs and Rust/src/html/constraint_validation.rs.
     struct RareData {
-        void visit_edges(JS::Cell::Visitor&);
+        void visit_edges(GC::Cell::Visitor&);
 
         // State used only by form-associated custom elements.
         OwnPtr<FACERareData> face_rare_data;
@@ -256,7 +256,7 @@ protected:
         .line_move_inline_coordinate = 0,
     };
 
-    void visit_edges(JS::Cell::Visitor&);
+    void visit_edges(GC::Cell::Visitor&);
 
     // NB: libweb_rust finds this right after the core, see Rust/src/html/text_control.rs.
     GC::Ptr<DOM::Text> m_text_node;

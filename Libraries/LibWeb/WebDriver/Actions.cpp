@@ -1451,8 +1451,8 @@ static ErrorOr<void, WebDriver::Error> dispatch_scroll_action(ActionObject::Scro
 // https://w3c.github.io/webdriver/#dfn-dispatch-actions-inner
 static ErrorOr<void, WebDriver::Error> dispatch_tick_actions(InputState&, ReadonlySpan<ActionObject>, AK::Duration, HTML::BrowsingContext&, ActionsOptions const&, DispatchMouseEvent const&);
 
-class ActionExecutor final : public JS::Cell {
-    GC_CELL(ActionExecutor, JS::Cell);
+class ActionExecutor final : public GC::Cell {
+    GC_CELL(ActionExecutor, GC::Cell);
     GC_DECLARE_ALLOCATOR(ActionExecutor);
 
 public:
@@ -1595,7 +1595,7 @@ void wait_for_an_action_queue_token(InputState& input_state)
 }
 
 // https://w3c.github.io/webdriver/#dfn-dispatch-actions
-GC::Ref<JS::Cell> dispatch_actions(InputState& input_state, Vector<Vector<ActionObject>> actions_by_tick, HTML::BrowsingContext& browsing_context, ActionsOptions actions_options, OnActionsComplete on_complete)
+GC::Ref<GC::Cell> dispatch_actions(InputState& input_state, Vector<Vector<ActionObject>> actions_by_tick, HTML::BrowsingContext& browsing_context, ActionsOptions actions_options, OnActionsComplete on_complete)
 {
     // 1. Wait for an action queue token with input state.
     wait_for_an_action_queue_token(input_state);
@@ -1719,7 +1719,7 @@ static ErrorOr<void, WebDriver::Error> dispatch_tick_actions(InputState& input_s
 }
 
 // https://w3c.github.io/webdriver/#dfn-dispatch-a-list-of-actions
-GC::Ref<JS::Cell> dispatch_list_of_actions(InputState& input_state, Vector<ActionObject> actions, HTML::BrowsingContext& browsing_context, ActionsOptions actions_options, OnActionsComplete on_complete)
+GC::Ref<GC::Cell> dispatch_list_of_actions(InputState& input_state, Vector<ActionObject> actions, HTML::BrowsingContext& browsing_context, ActionsOptions actions_options, OnActionsComplete on_complete)
 {
     // 1. Let tick actions be the list «actions»
     // 2. Let actions by tick be the list «tick actions».
@@ -1731,7 +1731,7 @@ GC::Ref<JS::Cell> dispatch_list_of_actions(InputState& input_state, Vector<Actio
 }
 
 // https://w3c.github.io/webdriver/#dfn-dispatch-the-events-for-a-typeable-string
-static GC::Ref<JS::Cell> dispatch_the_events_for_a_typeable_string(Web::WebDriver::InputState& input_state, String const& input_id, Web::WebDriver::InputSource& source, StringView text, Web::HTML::BrowsingContext& browsing_context, Web::WebDriver::OnActionsComplete on_complete)
+static GC::Ref<GC::Cell> dispatch_the_events_for_a_typeable_string(Web::WebDriver::InputState& input_state, String const& input_id, Web::WebDriver::InputSource& source, StringView text, Web::HTML::BrowsingContext& browsing_context, Web::WebDriver::OnActionsComplete on_complete)
 {
     auto& input_source = source.get<Web::WebDriver::KeyInputSource>();
 
@@ -1804,7 +1804,7 @@ static GC::Ref<JS::Cell> dispatch_the_events_for_a_typeable_string(Web::WebDrive
 }
 
 // https://w3c.github.io/webdriver/#dfn-dispatch-actions-for-a-string
-GC::Ref<JS::Cell> dispatch_actions_for_a_string(Web::WebDriver::InputState& input_state, String const& input_id, Web::WebDriver::InputSource& source, StringView text, Web::HTML::BrowsingContext& browsing_context, Web::WebDriver::OnActionsComplete on_complete)
+GC::Ref<GC::Cell> dispatch_actions_for_a_string(Web::WebDriver::InputState& input_state, String const& input_id, Web::WebDriver::InputSource& source, StringView text, Web::HTML::BrowsingContext& browsing_context, Web::WebDriver::OnActionsComplete on_complete)
 {
     // FIXME: 1. Let clusters be an array created by breaking text into extended grapheme clusters.
     // FIXME: 2. Let undo actions be an empty map.
