@@ -12,6 +12,8 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, WebIdlResult};
@@ -86,18 +88,19 @@ impl RTCPeerConnectionIceEvent {
     }
 }
 
-/// The Event of a new icecandidate event in the realm, for the RTCPeerConnection to fire, of an RTCIceCandidate with
-/// the candidate, the media stream identification tag (zero where it has none) and the index of the media description
-/// (negative where it has none), or of none where the candidate is zero, which ends the candidates. Takes over the
-/// strings.
+/// The Event of a new icecandidate event in the realm of the settings object, for the RTCPeerConnection to fire, of an
+/// RTCIceCandidate with the candidate, the media stream identification tag (zero where it has none) and the index of
+/// the media description (negative where it has none), or of none where the candidate is zero, which ends the
+/// candidates. Takes over the strings.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_rtc_peer_connection_ice_event_create(
-    realm: Gc<Realm>,
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     candidate: usize,
     sdp_mid: usize,
     sdp_m_line_index: i32,
 ) -> *mut c_void {
     let vm = Vm::of_this_thread();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
     // SAFETY: LibWeb hands over the strings, or passes zero for none.
     let candidate = (candidate != 0).then(|| unsafe { Utf16String::from_raw_owned(candidate) });
     // SAFETY: As above.

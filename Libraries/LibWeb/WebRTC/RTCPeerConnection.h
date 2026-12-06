@@ -62,7 +62,6 @@ public:
 
     JS::Realm& relevant_realm() const;
     HTML::EnvironmentSettingsObject& relevant_settings_object() const;
-    JS::Object& relevant_global_object() const;
     virtual GC::Ptr<Bindings::Wrappable> relevant_global_impl() const override { return m_global_object; }
 
     Bindings::RTCSignalingState signaling_state() const { return m_signaling_state; }

@@ -10,12 +10,14 @@ use core::ffi::c_void;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    Gc, JSONObject, Map, MarkedVec, Must, Object, PropertyKey, PropertyKind, Realm, ThrowCompletionOr, Trace,
-    Utf16View, Value, Vm,
+    Gc, JSONObject, Map, MarkedVec, Must, Object, PropertyKey, PropertyKind, ThrowCompletionOr, Trace, Utf16View,
+    Value, Vm,
 };
 
 use crate::bindings::CallContext;
 use crate::bindings::conversions::{ToJs, to_dom_string};
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{SecurityCheckType, Wrappable, allocate, this_implementation, wrap};
 use crate::bindings::maplike::Maplike;
 
@@ -77,11 +79,16 @@ impl Maplike for RTCStatsReport {
     }
 }
 
-/// The wrapper in the realm of a new RTCStatsReport of the statistics that the WebRTC helper reported, as the UTF-8
-/// JSON text of an object whose properties are the statistics, or null where the text is not such an object.
+/// The wrapper in the realm of the settings object of a new RTCStatsReport of the statistics that the WebRTC helper
+/// reported, as the UTF-8 JSON text of an object whose properties are the statistics, or null where the text is not
+/// such an object.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_stats_report_create(realm: Gc<Realm>, reports: ak::Span<'_, u8>) -> *mut c_void {
+pub extern "C" fn web_rust_rtc_stats_report_create(
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+    reports: ak::Span<'_, u8>,
+) -> *mut c_void {
     let vm = Vm::of_this_thread();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
     let reports = Utf16String::from_utf8(&String::from_utf8_lossy(reports.as_slice()));
     let Ok(parsed) = JSONObject::parse_json(vm, Utf16View::of_string(&reports), None) else {
         return core::ptr::null_mut();

@@ -12,6 +12,8 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, WebIdlResult};
@@ -78,10 +80,15 @@ impl RTCDataChannelEvent {
     }
 }
 
-/// The Event of a new datachannel event in the realm, for an RTCPeerConnection to fire, of the channel.
+/// The Event of a new datachannel event in the realm of the settings object, for an RTCPeerConnection to fire, of the
+/// channel.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_data_channel_event_create(realm: Gc<Realm>, channel: &InterfaceCell) -> *mut c_void {
+pub extern "C" fn web_rust_rtc_data_channel_event_create(
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+    channel: &InterfaceCell,
+) -> *mut c_void {
     let vm = Vm::of_this_thread();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
     let event = RTCDataChannelEvent::create(
         vm,
         realm,
