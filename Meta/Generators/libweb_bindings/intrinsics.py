@@ -24,6 +24,8 @@ from Generators.libweb_bindings.rust_types import legacy_factory_function
 from Generators.libweb_bindings.rust_types import rust_legacy_factory_function_entry_point
 from Generators.libweb_bindings.wrappers import create_wrapper_function_name
 from Generators.libweb_bindings.wrappers import interface_needs_wrapper as wrapper_interface_needs_wrapper
+from Generators.libweb_bindings.wrappers import wrapper_host_class_name
+from Generators.libweb_bindings.wrappers import wrapper_is_only_created_with_kept_shape
 from Utils.utils import title_case_to_snake_case
 from Utils.webidl_parser import Interface
 from Utils.webidl_parser import Module
@@ -742,7 +744,9 @@ def interface_inherits_from(
     return False
 
 
-def write_wrapper_factory_implementation(out: TextIO, interface_sets: InterfaceSets) -> None:
+def write_wrapper_factory_implementation(
+    out: TextIO, interface_sets: InterfaceSets, context: GenerationContext
+) -> None:
     # NB: The implementation of an interface implemented in Rust is not a Wrappable, so it never reaches the factory.
     interfaces = [
         interface
@@ -800,6 +804,52 @@ static constexpr NodeWrapperCreators node_wrapper_creators = [] {
     out.write(
         """    return creators;
 }();
+
+// The interface and the host class of the wrappers of the nodes of a class, by class id, for a class whose wrappers are
+// created with nothing beyond the shape that the realm keeps for the wrappers of the interface, once it keeps one. The
+// entries of any other class are 0 and null.
+// OPTIMIZATION: The Rust bindings then create the wrapper of such a node themselves, without a call into C++, see
+//               create_wrapper() in Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
+extern "C" WEB_API Array<u16, DOM::node_class_id_count> const web_bindings_node_wrapper_interface_names;
+extern "C" WEB_API Array<JSHostClass const*, DOM::node_class_id_count> const web_bindings_node_wrapper_host_classes;
+
+struct NodeWrapperClasses {
+    Array<u16, DOM::node_class_id_count> interface_names {};
+    Array<JSHostClass const*, DOM::node_class_id_count> host_classes {};
+};
+
+// Makes the interface and the host class of the wrappers of nodes of the class Implementation the ones for its class
+// id, under the same condition as add_node_wrapper_creator().
+template<typename Implementation, InterfaceName interface_name>
+static constexpr void add_node_wrapper_class(NodeWrapperClasses& classes, JSHostClass const& host_class)
+{
+    if constexpr (DOM::HasNodeClassId<Implementation> && requires { Implementation::s_interface_name; }) {
+        if constexpr (Implementation::s_interface_name == interface_name) {
+            auto index = to_underlying(DOM::NodeClassTraits<Implementation>::id);
+            classes.interface_names[index] = to_underlying(interface_name);
+            classes.host_classes[index] = &host_class;
+        }
+    }
+}
+
+static constexpr NodeWrapperClasses node_wrapper_classes = [] {
+    NodeWrapperClasses classes {};
+"""
+    )
+
+    for interface in interfaces:
+        if not wrapper_is_only_created_with_kept_shape(context, interface):
+            continue
+        out.write(
+            f"    add_node_wrapper_class<{fully_qualified_name_for_interface(interface)}, InterfaceName::{interface.name}>(classes, {wrapper_host_class_name(interface)});\n"
+        )
+
+    out.write(
+        """    return classes;
+}();
+
+constinit Array<u16, DOM::node_class_id_count> const web_bindings_node_wrapper_interface_names = node_wrapper_classes.interface_names;
+constinit Array<JSHostClass const*, DOM::node_class_id_count> const web_bindings_node_wrapper_host_classes = node_wrapper_classes.host_classes;
 
 GC::Ref<JS::HostObject> create_wrapper_for_wrappable(JS::Realm& realm, GC::Ref<Wrappable> wrappable)
 {

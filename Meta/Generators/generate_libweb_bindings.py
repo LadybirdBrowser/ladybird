@@ -350,7 +350,9 @@ def main() -> int:
             output_files.append(global_mixin_header_path)
 
     wrapper_factory_implementation_path = output_directory / "WrapperFactory.cpp"
-    write_generated_file(wrapper_factory_implementation_path, write_wrapper_factory_implementation, interface_sets)
+    write_generated_file(
+        wrapper_factory_implementation_path, write_wrapper_factory_implementation, interface_sets, context
+    )
     output_files.append(wrapper_factory_implementation_path)
 
     rust_bindings_path = output_directory / "RustBindings.rs"

@@ -166,6 +166,30 @@ pub(crate) unsafe fn create_wrapper_with_kept_shape(
     unsafe { HostObject::create_with_shared_shape_and_allocator(vm, allocator, shape, wrappable, host_data) }
 }
 
+/// A new wrapper of the wrappable in the realm, of the host class `table`, with the shape and the allocator that the
+/// table of interfaces of the realm keeps for the interface that the Web::Bindings::InterfaceName `interface_name`
+/// names, or None if it keeps none yet.
+///
+/// # Safety
+///
+/// `realm` must be a live realm of the VM, `table` the host class of the wrappers of the interface, and `wrappable` a
+/// live cell.
+#[inline(always)]
+pub(crate) unsafe fn create_wrapper_with_shape_kept_in_realm(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    interface_name: u16,
+    table: &'static JSHostClass,
+    wrappable: Option<NonNull<c_void>>,
+) -> Option<Gc<HostObject>> {
+    let (shape, allocator) = realm
+        .embedder_data::<RealmData>()
+        .and_then(|data| data.intrinsics.wrapper_shape_and_allocator(interface_name))?;
+    // SAFETY: Guaranteed by the caller, and the realm keeps the shape and the allocator of the new wrappers of the
+    //         interface.
+    Some(unsafe { create_wrapper_with_shape_and_allocator(vm, table, shape, allocator, wrappable, None) })
+}
+
 /// A new wrapper of the host class `table` with `shape` and `allocator`, which the table of interfaces of a realm keeps
 /// for the wrappers of an interface.
 ///
@@ -362,25 +386,17 @@ pub unsafe extern "C" fn web_bindings_create_wrapper_with_kept_shape(
     let realm = NonNull::new(realm.cast::<Realm>()).expect("C++ passes a realm");
     // SAFETY: Guaranteed by the caller.
     let realm = unsafe { Gc::from_non_null(realm) };
-    let Some((shape, allocator)) = realm
-        .embedder_data::<RealmData>()
-        .and_then(|data| data.intrinsics.wrapper_shape_and_allocator(interface_name))
-    else {
-        return core::ptr::null_mut();
-    };
-    // SAFETY: Guaranteed by the caller, and the realm keeps the shape and the allocator of the new wrappers of the
-    //         interface.
+    // SAFETY: Guaranteed by the caller.
     let wrapper = unsafe {
-        create_wrapper_with_shape_and_allocator(
+        create_wrapper_with_shape_kept_in_realm(
             vm_of_cell(realm.as_ptr().cast()),
+            realm,
+            interface_name,
             &*host_class,
-            shape,
-            allocator,
             NonNull::new(wrappable),
-            None,
         )
     };
-    wrapper.as_ptr().cast()
+    wrapper.map_or(core::ptr::null_mut(), |wrapper| wrapper.as_ptr().cast())
 }
 
 /// A new wrapper of the wrappable in the realm, of the host class, with `prototype`, the interface prototype object of
