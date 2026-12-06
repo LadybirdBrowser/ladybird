@@ -696,11 +696,12 @@ fn run_with_temporary_execution_context<F: FnOnce() -> R, R>(realm: Gc<Realm>, c
         *result = Some(steps.take().expect("LibWeb runs the steps once")());
     }
 
+    let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm);
     let mut context = (Some(steps), None);
-    // SAFETY: The realm is live, and the context outlives the call, which runs the steps once.
+    // SAFETY: The settings object is live, and the context outlives the call, which runs the steps once.
     unsafe {
         web_bindings_with_temporary_execution_context(
-            realm.as_ptr().cast(),
+            settings_object.as_ptr(),
             callbacks_enabled,
             (&raw mut context).cast(),
             run_steps::<F, R>,

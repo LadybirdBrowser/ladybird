@@ -44,7 +44,6 @@ void web_structured_serialize_ipc_record_data(IPCSerializationRecord const*, Rea
 JSObject* web_structured_serialize_ipc_record_shared_array_buffer(IPCSerializationRecord const*, u32 side_table_index);
 bool web_structured_serialize_current_settings_object_agent_cluster(u64* agent_cluster);
 bool web_structured_serialize_current_settings_object_cross_origin_isolated_capability();
-bool web_structured_serialize_realm_agent_cluster(void* realm, u64* agent_cluster);
 
 bool web_structured_serialize_cpp_interface_name(JSObject*, u16* interface_name);
 bool web_structured_serialize_is_exposed(u16 interface_name, void* realm);
@@ -117,15 +116,6 @@ bool web_structured_serialize_current_settings_object_agent_cluster(u64* agent_c
 bool web_structured_serialize_current_settings_object_cross_origin_isolated_capability()
 {
     return current_settings_object().cross_origin_isolated_capability() == CanUseCrossOriginIsolatedAPIs::Yes;
-}
-
-bool web_structured_serialize_realm_agent_cluster(void* realm, u64* agent_cluster)
-{
-    auto id = Bindings::principal_host_defined_environment_settings_object(realm_from_abi(realm)).agent_cluster_id();
-    if (!id.has_value())
-        return false;
-    *agent_cluster = *id;
-    return true;
 }
 
 bool web_structured_serialize_cpp_interface_name(JSObject* object, u16* interface_name)

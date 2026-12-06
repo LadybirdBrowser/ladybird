@@ -10,7 +10,6 @@
 #include <LibGC/Heap.h>
 #include <LibGC/Weak.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Bindings/Wrappable.h>
@@ -36,11 +35,11 @@ void* web_indexed_db_create_dom_exception(ReadonlyBytes name, FlatPtr message);
 void* web_indexed_db_dom_exception_from_value(JSValue);
 void web_indexed_db_queue_a_database_task(void* cell, void (*steps)(void*));
 void* web_indexed_db_current_event_loop();
-bool web_indexed_db_devtools_client_is_active(void* realm);
-bool web_indexed_db_responsible_document_is_fully_active(void* realm);
+bool web_indexed_db_devtools_client_is_active(HTML::EnvironmentSettingsObject*);
+bool web_indexed_db_responsible_document_is_fully_active(HTML::EnvironmentSettingsObject*);
 IndexedDB::TransactionChanges* web_indexed_db_create_transaction_changes();
 void web_indexed_db_append_transaction_change(IndexedDB::TransactionChanges*, u8 kind, FlatPtr database_name, FlatPtr object_store_name, JsonValue* key);
-void web_indexed_db_notify_devtools(void* realm, IndexedDB::TransactionChanges*);
+void web_indexed_db_notify_devtools(HTML::EnvironmentSettingsObject*, IndexedDB::TransactionChanges*);
 JsonValue* web_indexed_db_json_number(double);
 JsonValue* web_indexed_db_json_string(FlatPtr);
 JsonValue* web_indexed_db_json_binary(ReadonlyBytes);
@@ -88,21 +87,15 @@ void* web_indexed_db_current_event_loop()
     return &HTML::current_event_loop();
 }
 
-static GC::Ptr<DOM::Document> responsible_document(void* realm)
+bool web_indexed_db_responsible_document_is_fully_active(HTML::EnvironmentSettingsObject* settings_object)
 {
-    auto& js_realm = *static_cast<JS::Realm*>(realm);
-    return HTML::relevant_settings_object(js_realm.global_object()).responsible_document();
-}
-
-bool web_indexed_db_responsible_document_is_fully_active(void* realm)
-{
-    auto document = responsible_document(realm);
+    auto document = settings_object->responsible_document();
     return !document || document->is_fully_active();
 }
 
-bool web_indexed_db_devtools_client_is_active(void* realm)
+bool web_indexed_db_devtools_client_is_active(HTML::EnvironmentSettingsObject* settings_object)
 {
-    auto document = responsible_document(realm);
+    auto document = settings_object->responsible_document();
     return document && document->page().client().has_active_devtools_client();
 }
 
@@ -133,10 +126,10 @@ void web_indexed_db_append_transaction_change(IndexedDB::TransactionChanges* cha
     }
 }
 
-void web_indexed_db_notify_devtools(void* realm, IndexedDB::TransactionChanges* changes)
+void web_indexed_db_notify_devtools(HTML::EnvironmentSettingsObject* settings_object, IndexedDB::TransactionChanges* changes)
 {
     ScopeGuard delete_changes = [&] { delete changes; };
-    auto document = responsible_document(realm);
+    auto document = settings_object->responsible_document();
     if (!document)
         return;
     document->page().client().page_did_update_indexed_database(document->url().serialize(), *changes);

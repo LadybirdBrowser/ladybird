@@ -19,7 +19,6 @@ JSCompletion web_rust_web_assembly_parse_a_webassembly_module(void* realm, u8 co
 // What the WebAssembly JavaScript Interface asks of LibWeb, declared on the Rust side in
 // Libraries/LibWeb/Bindings/Rust/src/web_assembly.
 bool web_bindings_current_agent_cluster(u64* agent_cluster);
-bool web_bindings_agent_cluster_of_realm(void* realm, u64* agent_cluster);
 }
 
 namespace Web::WebAssembly {
@@ -51,12 +50,5 @@ static bool write_agent_cluster(Optional<u64> agent_cluster_id, u64* agent_clust
 bool web_bindings_current_agent_cluster(u64* agent_cluster)
 {
     return write_agent_cluster(Web::HTML::current_settings_object().agent_cluster_id(), agent_cluster);
-}
-
-// The realm's corresponding agent cluster.
-bool web_bindings_agent_cluster_of_realm(void* realm, u64* agent_cluster)
-{
-    auto& settings = Web::Bindings::principal_host_defined_environment_settings_object(*static_cast<JS::Realm*>(realm));
-    return write_agent_cluster(settings.agent_cluster_id(), agent_cluster);
 }
 }
