@@ -12,7 +12,6 @@
 #include <LibFetch/Fetch/Fetching/EngineFetching.h>
 #include <LibGC/Forward.h>
 #include <LibGC/Ptr.h>
-#include <LibJS/Forward.h>
 #include <LibRequests/RequestTransferLease.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>

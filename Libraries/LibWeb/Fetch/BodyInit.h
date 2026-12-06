@@ -10,7 +10,6 @@
 #include <AK/Utf16String.h>
 #include <AK/Variant.h>
 #include <LibCore/ImmutableBytes.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 
