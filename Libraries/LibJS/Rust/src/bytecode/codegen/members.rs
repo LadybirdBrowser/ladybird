@@ -17,29 +17,6 @@ use crate::bytecode::operand::*;
 
 use super::context::Generator;
 
-/// Emit a property access by key, using GetLength for the "length" property.
-pub(super) fn emit_get_by_key(generator: &mut Generator<'_>, dst: Operand, base: Operand, key: PropertyKeyTableIndex) {
-    if generator.context.names.is_length_property_key(key) {
-        generator.length_identifier = Some(key);
-        let cache = generator.next_property_lookup_cache();
-        let keyed_feedback = generator.next_keyed_feedback();
-        generator.put(op::GetLength {
-            keyed_feedback,
-            dst,
-            base,
-            cache,
-        });
-    } else {
-        let cache = generator.next_property_lookup_cache();
-        generator.put(op::GetById {
-            dst,
-            base,
-            property: key,
-            cache,
-        });
-    }
-}
-
 /// Emit a property access by name with a this value.
 pub(super) fn emit_get_by_id_with_this(
     generator: &mut Generator<'_>,
@@ -79,23 +56,6 @@ fn emit_get_by_key_with_this(
             cache,
         });
     }
-}
-
-/// Emit a property read by value, optimizing constant string properties to GetById.
-pub(super) fn emit_get_by_value(generator: &mut Generator<'_>, dst: Operand, base: Operand, property: Operand) {
-    if let Some(key) = generator.try_constant_string_to_property_key(property) {
-        emit_get_by_key(generator, dst, base, key);
-        return;
-    }
-    let keyed_feedback = generator.next_keyed_feedback();
-    let cache = generator.next_property_lookup_cache();
-    generator.put(op::GetByValue {
-        keyed_feedback,
-        dst,
-        base,
-        property,
-        cache,
-    });
 }
 
 /// Emit a property read by value with explicit this, optimizing constant string properties.
