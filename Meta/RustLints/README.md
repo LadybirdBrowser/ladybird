@@ -21,9 +21,10 @@ plugin:
   untraced or its type holds no GC pointer and no type with a hand-written `Trace`. Such state takes a `RefCell`.
 
 A GC pointer is a reference to a `GcCell`, a value of a type of the crate that implements `Trace` by hand, as `Gc`,
-`Value` and `PropertyKey` do, or a trait object whose trait requires `Trace`. A type that hides cell pointers in its
-bits has to trace them to keep their cells alive, so no type can hide them from the lints. What `#[derive(Trace)]`
-implements is checked through the fields.
+`Value` and `PropertyKey` do, a trait object whose trait requires `Trace`, or LibWasm's runtime `Value`. A type that
+hides cell pointers in its bits has to trace them to keep their cells alive, so it shows itself to the lints. LibWasm's
+`Value` cannot trace itself, since only a reference's Wasm type says how, so it is listed by path. What
+`#[derive(Trace)]` implements is checked through the fields.
 
 The check reads types after inference, so `let cells = make_cells();` is checked as `Vec<Gc<Cell>>`. Std containers
 need no list: a container owns its storage through a `PhantomData<T>` next to its pointer, and the lint treats that `T`
@@ -32,8 +33,8 @@ as heap memory. `SmallVec` keeps its spill behind a bare pointer, so it is liste
 These pass:
 
 - Types that implement the unsafe `KeepsAlive` marker: `Root` and `MarkedVec`, whose values are roots, `Deferred`,
-  which cannot outlive the `DeferGc` it is tied to, and the `Vm`, which is the root set. References and slices borrow,
-  and pass too.
+  which cannot outlive the `DeferGc` it is tied to, and the `Vm`, which is the root set. LibWasm's `MarkedValues`,
+  whose store traces its values, is listed by path. References and slices borrow, and pass too.
 - Types that implement the unsafe `SweptAfterCollection` marker, whose pointers do not keep cells alive, or the unsafe
   `HoldsNoCells` marker, like `NonSymbolPropertyKey`.
 - The parameters, locals and return values of a function or closure that takes a `&DeferGc` (a type that implements
@@ -63,8 +64,8 @@ with the driver as `RUSTC_WORKSPACE_WRAPPER`. Dependencies outside the workspace
 `LADYBIRD_RUST_LINTS_WARN=1` to report hits as warnings, so crates that depend on one with hits are still checked, and
 `LIBWEB_RUST_BINDINGS` to the `RustBindings.rs` of a build to check the generated bindings too.
 
-The tests compile each `tests/ui/*.rs` against stand-ins for libjs_rust and smallvec and compare the diagnostics with
-the `//~ ERROR` annotations:
+The tests compile each `tests/ui/*.rs` against stand-ins for libjs_rust, smallvec and libwasm_engine and compare the
+diagnostics with the `//~ ERROR` annotations:
 
 ```bash
 cargo test --manifest-path Meta/RustLints/Cargo.toml

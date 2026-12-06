@@ -15,6 +15,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use js::{Cell, Gc, GcWeak, MarkedVec, Root, Value, Vm};
+use libwasm_engine::runtime::{MarkedValues, Value as WasmValue};
 use smallvec::SmallVec;
 
 pub struct Entry {
@@ -51,6 +52,7 @@ pub fn make_value() -> Value {
 pub fn unrooted_locals(cell: Gc<Cell>) {
     let refs: Vec<Gc<Cell>> = Vec::new(); //~ ERROR `refs` of type 'Vec<Gc<Cell>>' keeps GC pointers in heap memory
     let values: Vec<Value> = Vec::new(); //~ ERROR 'Vec<Value>' keeps GC pointers
+    let wasm_values: Vec<WasmValue> = Vec::new(); //~ ERROR keeps GC pointers in heap memory
     let optional_refs: Vec<Option<Gc<Cell>>> = Vec::new(); //~ ERROR 'Vec<Option<Gc<Cell>>>'
     let nested: Vec<Vec<Gc<Cell>>> = Vec::new(); //~ ERROR 'Vec<Vec<Gc<Cell>>>'
     let entries: Vec<Entry> = Vec::new(); //~ ERROR 'Vec<Entry>'
@@ -139,6 +141,7 @@ pub fn rooted_or_borrowed_parameters(
 
 pub fn rooted_or_not_holding_gc_pointers(vm: &Vm, state: &State, cell: Gc<Cell>) {
     let marked = MarkedVec::<Gc<Cell>>::new(vm);
+    let marked_wasm_values = MarkedValues::new();
     let roots: Vec<Root<'_, Gc<Cell>>> = Vec::new();
     let weak_refs: Vec<GcWeak<Cell>> = Vec::new();
     let entries_without_gc_pointers: Vec<EntryWithoutGcPointers> = Vec::new();
