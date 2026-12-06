@@ -135,14 +135,6 @@ partial interface Document {
     [SameObject, ImplementedIn=Rust] readonly attribute HTMLAllCollection all;
 };
 
-// https://w3c.github.io/pointerlock/#extensions-to-the-document-interface
-// FIXME: Move this to a proper home when we have a pointerlock spec folder.
-partial interface Document {
-    [FIXME] attribute EventHandler onpointerlockchange;
-    [FIXME] attribute EventHandler onpointerlockerror;
-    [ImplementedIn=Rust] undefined exitPointerLock();
-};
-
 Document includes DocumentOrShadowRoot;
 Document includes FontFaceSource;
 Document includes GlobalEventHandlers;

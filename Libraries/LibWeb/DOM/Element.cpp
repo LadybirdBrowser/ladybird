@@ -148,6 +148,7 @@
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
+#include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/SVG/AttributeNames.h>
 #include <LibWeb/SVG/SVGAElement.h>
 #include <LibWeb/SVG/SVGElement.h>
@@ -2507,6 +2508,13 @@ void Element::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor, No
     //     no such element.
     if (document().has_top_layer_elements())
         RustFFI::rust_dom_fullscreen_removing_steps(this);
+
+    // https://w3c.github.io/pointerlock/#requirements
+    // Pointer lock must be exited if the pointer-lock target becomes disconnected, or the user agent, window, or tab
+    // loses focus.
+    // NB: The target is this element or one in the subtree that left with it.
+    if (is_subtree_root == IsSubtreeRoot::Yes && old_root.is_connected())
+        PointerLock::removing_steps(*this);
 
     if (has_style()) {
         Layout::ForcedReadScope read { document() };
@@ -5876,8 +5884,10 @@ WebIDL::ExceptionOr<void> Element::set_pointer_capture(WebIDL::Long pointer_id)
     if (!is_connected())
         return WebIDL::InvalidStateError::create("Cannot set pointer capture on an element that is not connected"_utf16);
 
-    // FIXME: 4. If this method is invoked while the element's node document has a locked element, throw an
-    //           "InvalidStateError" DOMException.
+    // 4. If this method is invoked while the element's node document has a locked element, throw an "InvalidStateError"
+    //    DOMException.
+    if (auto locked_element = PointerLock::pointer_lock_target(document().page()); locked_element && &locked_element->document() == &document())
+        return WebIDL::InvalidStateError::create("Cannot set pointer capture while the pointer is locked"_utf16);
 
     // 5. If the pointer is not in the active buttons state or the element's node document is not the active document
     //    of the pointer, then terminate these steps.

@@ -1,0 +1,1 @@
+request in a removed frame: rejected with WrongDocumentError

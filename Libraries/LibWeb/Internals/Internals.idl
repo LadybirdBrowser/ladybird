@@ -677,4 +677,11 @@ dictionary MouseEventThroughUIProcessOptions {
     unsigned short buttons;
     unsigned short modifiers = 0;
     unsigned short clickCount = 1;
+    // How far the pointer moved, in CSS pixels, as a UI that has the pointer locked tells of it.
+    LockedPointerMovement lockedPointerMovement;
+};
+
+dictionary LockedPointerMovement {
+    double x = 0;
+    double y = 0;
 };

@@ -753,8 +753,7 @@ enum DocumentObject {
 #[derive(Clone, Copy)]
 #[repr(u8)]
 enum DocumentSteps {
-    ExitPointerLock = 0,
-    WebkitExitFullscreen = 1,
+    WebkitExitFullscreen = 0,
 }
 
 /// The queries of the editing commands that web_dom_document_query_command() runs.
@@ -977,7 +976,8 @@ pub(crate) enum BooleanOrImportNodeOptions {
 pub(crate) use super::document_or_shadow_root::{
     active_element, adopted_style_sheets, children, custom_element_registry, element_from_point, elements_from_point,
     fullscreen_element, get_elements_by_class_name, get_elements_by_tag_name, get_elements_by_tag_name_ns, move_before,
-    picture_in_picture_element, query_selector, query_selector_all, set_adopted_style_sheets, style_sheets,
+    picture_in_picture_element, pointer_lock_element, query_selector, query_selector_all, set_adopted_style_sheets,
+    style_sheets,
 };
 
 fn document_ptr(this: &DomNode) -> *mut c_void {
@@ -1422,9 +1422,8 @@ pub(crate) fn query_command_value(
 }
 
 /// https://w3c.github.io/pointerlock/#dom-document-exitpointerlock
-pub(crate) fn exit_pointer_lock(this: &DomNode, _: &mut CallContext) -> WebIdlResult<()> {
-    // SAFETY: The node is a live document.
-    unsafe { web_dom_document_run(document_ptr(this), DocumentSteps::ExitPointerLock) };
+pub(crate) fn exit_pointer_lock(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<()> {
+    crate::pointer_lock::exit_pointer_lock_of_document(cx.vm(), *this);
     Ok(())
 }
 

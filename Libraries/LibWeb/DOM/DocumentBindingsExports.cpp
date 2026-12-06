@@ -76,7 +76,6 @@ enum class DocumentObject : u8 {
 
 // The steps of a document without arguments that web_dom_document_run() runs.
 enum class DocumentSteps : u8 {
-    ExitPointerLock,
     WebkitExitFullscreen,
 };
 
@@ -362,8 +361,6 @@ bool web_dom_document_query_command(RustFFI::HookException* exception, Document*
 void web_dom_document_run(Document* document, DocumentSteps steps)
 {
     switch (steps) {
-    case DocumentSteps::ExitPointerLock:
-        return document->exit_pointer_lock();
     case DocumentSteps::WebkitExitFullscreen:
         return document->webkit_exit_fullscreen();
     }

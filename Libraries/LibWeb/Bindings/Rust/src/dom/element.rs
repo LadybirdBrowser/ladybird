@@ -29,12 +29,12 @@ use crate::bindings::dom_node::{
     DomNode, dom_exception, hook_exception, validate_and_extract_exception, wrap_wrappable,
 };
 use crate::bindings::interface::{Interface, Ref, cell_from_abi, cell_into_abi};
-use crate::bindings::promise::{WebIdlPromise, create_rejected_promise_from_exception};
+use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::services::{
     web_bindings_a_require_trusted_types_for_directive_was_made, web_bindings_element_attribute_map,
     web_bindings_relevant_global_object_of_node_document,
 };
-use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::bindings::{CallContext, WebIdlResult};
 use crate::css::css::{
     CheckVisibilityOptions, ScrollBehavior, ScrollIntoViewContainer, ScrollIntoViewOptions, ScrollLogicalPosition,
     ScrollToOptions,
@@ -670,15 +670,6 @@ pub(crate) struct ShadowRootInit {
     pub(crate) slot_assignment: SlotAssignmentMode,
 }
 
-/// https://w3c.github.io/pointerlock/#dom-pointerlockoptions
-pub(crate) struct PointerLockOptions {
-    #[cfg_attr(
-        web_idl_bindings,
-        expect(dead_code, reason = "requestPointerLock() is not implemented")
-    )]
-    pub(crate) unadjusted_movement: bool,
-}
-
 /// (boolean or ScrollIntoViewOptions), the argument of scrollIntoView().
 pub(crate) enum BooleanOrScrollIntoViewOptions {
     Boolean(bool),
@@ -1115,19 +1106,13 @@ pub(crate) fn has_pointer_capture(this: &DomNode, cx: &mut CallContext, pointer_
 
 /// https://w3c.github.io/pointerlock/#dom-element-requestpointerlock
 pub(crate) fn request_pointer_lock(
-    _: &DomNode,
+    this: &DomNode,
     cx: &mut CallContext,
-    _: PointerLockOptions,
-) -> WebIdlResult<WebIdlPromise> {
-    // FIXME: Implement requestPointerLock().
-    Ok(create_rejected_promise_from_exception(
-        cx.vm(),
-        cx.realm(),
-        Exception::Dom(
-            "NotSupportedError",
-            Utf16String::from_utf8("request_pointer_lock() is not implemented"),
-        ),
-    ))
+    promise: WebIdlPromise,
+    options: crate::pointer_lock::pointer_lock_element_extensions::PointerLockOptions,
+) -> WebIdlResult<()> {
+    crate::pointer_lock::request_pointer_lock(cx.vm(), *this, promise, options.unadjusted_movement);
+    Ok(())
 }
 
 /// https://fullscreen.spec.whatwg.org/#dom-element-requestfullscreen
