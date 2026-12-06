@@ -2091,7 +2091,7 @@ void Element::set_inline_style(GC::Ptr<CSS::CSSStyleProperties> style)
     if (m_inline_style == style)
         return;
     auto had_declarations = has_inline_style_declarations();
-    RustFFI::rust_dom_element_set_inline_declarations(this, nullptr);
+    RustFFI::rust_dom_element_set_inline_declarations(this, nullptr, false);
     m_inline_style = style;
     if (auto* rare_data = element_rare_data())
         rare_data->attribute_style_map = nullptr;
@@ -2445,7 +2445,7 @@ void Element::inserted()
                 if (m_inline_style)
                     m_inline_style->set_declarations_from_text({});
                 else
-                    RustFFI::rust_dom_element_set_inline_declarations(this, nullptr);
+                    RustFFI::rust_dom_element_set_inline_declarations(this, nullptr, false);
             }
         }
     }
@@ -5406,18 +5406,21 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
         // The new declaration block has not replaced the old one yet, so this is the last point at
         // which a deferred geometry-read boundary can commit its before-change style.
         document().flush_deferred_style_change_event();
-        auto set_inline_style_declarations_from_text = [&](Utf16View text) {
+        // NB: The text is the value of the attribute where `text_is_value` says so, and otherwise stands in for it.
+        auto set_inline_style_declarations_from_text = [&](Utf16View text, bool text_is_value) {
             if (m_inline_style) {
                 m_inline_style->set_declarations_from_text(text);
                 return;
             }
             // NB: Elements that write the same text share its block, which an edit through the CSSOM replaces
-            //     rather than changes. The element's data keeps the block, see Rust/src/dom/element_core.rs.
+            //     rather than changes. The element's data keeps the block, see Rust/src/dom/element_core.rs, and says
+            //     whether it is the block every element that writes the value gets, which elements that adopt the data
+            //     take as theirs.
             auto& inline_style_blocks = document().inline_style_blocks();
             bool quirks = document().in_quirks_mode();
             if (!text.is_empty()) {
                 if (auto* shared = inline_style_blocks.find(text, quirks)) {
-                    RustFFI::rust_dom_element_set_inline_declarations(this, shared);
+                    RustFFI::rust_dom_element_set_inline_declarations(this, shared, text_is_value);
                     return;
                 }
             }
@@ -5426,9 +5429,10 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
             // NB: Only a block whose parse reported nothing is shared, so that a hit never hides a report.
             bool parsed_cleanly = false;
             auto* declarations = parse_css_property_declaration_block(parsing_params, text, &parsed_cleanly).leak_handle();
-            if (parsed_cleanly && !text.is_empty())
-                inline_style_blocks.insert(text, quirks, *declarations);
-            RustFFI::rust_dom_element_set_inline_declarations(this, declarations);
+            bool is_shared = false;
+            if (parsed_cleanly)
+                is_shared = text.is_empty() || inline_style_blocks.insert(text, quirks, *declarations);
+            RustFFI::rust_dom_element_set_inline_declarations(this, declarations, text_is_value && is_shared);
         };
         // https://html.spec.whatwg.org/multipage/dom.html#the-style-attribute
         // However, if the Should element's inline behavior be blocked by Content Security Policy? algorithm returns
@@ -5439,15 +5443,25 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
         //     element that is not connected becomes connected, and the resources its declarations use are fetched then.
         if (value.has_value() && !is_connected()) {
             m_style_attribute_awaits_content_security_policy_check = true;
-            set_inline_style_declarations_from_text(*value);
+            // OPTIMIZATION: An element that adopted the data of another element with the same attributes, as the
+            //               fragment parser has it do, has the declarations that the other got from the same value,
+            //               which every element of the document gets from it. Every write of an attribute leaves the
+            //               element with data of its own before this runs, so data that others hold too is adopted.
+            if (!m_inline_style && m_element_core.data.holder_count() > 1 && m_element_core.data.inline_declarations_are_shareable())
+                return;
+            set_inline_style_declarations_from_text(*value, true);
             return;
         }
         m_style_attribute_awaits_content_security_policy_check = false;
         if (!value.has_value()) {
-            set_inline_style_declarations_from_text({});
+            set_inline_style_declarations_from_text({}, false);
             return;
         }
-        set_inline_style_declarations_from_text(style_attribute_is_blocked_by_content_security_policy(*this, *value) ? Utf16View {} : *value);
+        if (style_attribute_is_blocked_by_content_security_policy(*this, *value)) {
+            set_inline_style_declarations_from_text({}, false);
+            return;
+        }
+        set_inline_style_declarations_from_text(*value, true);
     } else if (local_name == HTML::AttributeNames::dir || local_name == HTML::AttributeNames::lang) {
         bool const is_dir = local_name == HTML::AttributeNames::dir;
         if (is_dir) {

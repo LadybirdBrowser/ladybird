@@ -21,6 +21,8 @@ void ElementData::destroy_data()
     static_assert(offsetof(Header, size) == 0);
     static_assert(offsetof(Header, capacity) == 4);
     static_assert(offsetof(Header, reference_count) == 8);
+    static_assert(offsetof(Header, inline_declarations_are_shareable) == 12);
+    static_assert(offsetof(Header, inline_declarations_were_adopted) == 13);
     static_assert(offsetof(Header, id) == 16);
     static_assert(offsetof(Header, classes) == 24);
     static_assert(offsetof(Header, inline_declarations) == 32);

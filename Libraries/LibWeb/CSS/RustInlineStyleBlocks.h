@@ -33,9 +33,11 @@ public:
         return Parser::ValueParserFFI::rust_inline_style_blocks_find(m_blocks, Parser::ffi_utf16_view(text), quirks);
     }
 
-    void insert(Utf16View text, bool quirks, Parser::ValueParserFFI::DeclarationBlock const& block)
+    // Keeps the block of an element that wrote `text`, and answers whether every element that writes it gets the block
+    // that element got: false for a text whose block can differ from one element to the next.
+    bool insert(Utf16View text, bool quirks, Parser::ValueParserFFI::DeclarationBlock const& block)
     {
-        Parser::ValueParserFFI::rust_inline_style_blocks_insert(m_blocks, Parser::ffi_utf16_view(text), quirks, &block);
+        return Parser::ValueParserFFI::rust_inline_style_blocks_insert(m_blocks, Parser::ffi_utf16_view(text), quirks, &block);
     }
 
 private:
