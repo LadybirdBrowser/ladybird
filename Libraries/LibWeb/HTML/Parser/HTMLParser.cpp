@@ -1691,17 +1691,24 @@ public:
             DOM::QualifiedName qualified_name;
         };
         Vector<KnownAttributeName, 8> known_attribute_names;
-        auto qualified_attribute_name = [&](RustFfiHtmlFragmentAttribute const& attribute) -> DOM::QualifiedName {
+        Vector<DOM::QualifiedName, 4> unknown_attribute_names;
+        // NB: The parts of the name given back live until unknown_attribute_names is cleared.
+        auto qualified_attribute_name = [&](RustFfiHtmlFragmentAttribute const& attribute) -> DOM::QualifiedName::Impl* {
             for (auto const& known : known_attribute_names) {
                 if (attribute.known_name != 0 ? known.known_name == attribute.known_name : (known.known_name == 0 && names_are_equal(known.name_start, known.name_length, attribute.name_start, attribute.name_length)))
-                    return known.qualified_name;
+                    return const_cast<DOM::QualifiedName::Impl*>(known.qualified_name.identity());
             }
             DOM::QualifiedName qualified_name { attribute_name(attribute), {}, {} };
+            auto* parts = const_cast<DOM::QualifiedName::Impl*>(qualified_name.identity());
             // NB: Markup with more names than this is rare, and its other names are found for each attribute.
             if (known_attribute_names.size() < 16)
-                known_attribute_names.append({ attribute.known_name, attribute.name_start, attribute.name_length, qualified_name });
-            return qualified_name;
+                known_attribute_names.append({ attribute.known_name, attribute.name_start, attribute.name_length, move(qualified_name) });
+            else
+                unknown_attribute_names.append(move(qualified_name));
+            return parts;
         };
+        Vector<DOM::QualifiedName::Impl*, 8> attribute_names;
+        Vector<size_t, 8> attribute_values;
 
         ReadonlySpan<RustFfiHtmlFragmentOperation> operations { m_scan.operations, m_scan.operation_count };
         ReadonlySpan<RustFfiHtmlFragmentAttribute> attributes { m_scan.attributes, m_scan.attribute_count };
@@ -1716,18 +1723,22 @@ public:
                     auto* input_element = as_if<HTMLInputElement>(*element);
                     if (input_element)
                         input_element->set_parser_is_appending_attributes(HTMLInputElement::ParserIsAppendingAttributes::Yes);
-                    element->ensure_attribute_capacity(operation.length);
+                    attribute_names.clear_with_capacity();
+                    attribute_values.clear_with_capacity();
                     for (auto const& attribute : attributes.slice(operation.start, operation.length)) {
                         auto is_ascii = attribute.value_is_ascii ? IsKnownToBeASCII::Yes : IsKnownToBeASCII::No;
                         auto value = with_code_units(attribute.value_start, attribute.value_length, [&](auto code_units) {
                             return recent_long_strings.find_or_make(code_units, [&] { return utf16_string_from_span(code_units, is_ascii); });
                         });
-                        // OPTIMIZATION: The element is new and has no parent yet, and no script runs until it is
-                        //               inserted, so the steps for the change that can do nothing for it are left
-                        //               out. The name is held here for the call.
-                        auto name = qualified_attribute_name(attribute);
-                        DOM::RustFFI::rust_dom_append_an_attribute_to_new_element(element.ptr(), const_cast<DOM::QualifiedName::Impl*>(name.identity()), move(value).into_raw());
+                        attribute_names.append(qualified_attribute_name(attribute));
+                        attribute_values.append(move(value).into_raw());
                     }
+                    // OPTIMIZATION: The element is new and has no parent yet, and no script runs until it is inserted,
+                    //               so the steps for the change that can do nothing for it are left out. All of its
+                    //               attributes are appended in one call, which makes its list with room for them at
+                    //               once. The names are held here for the call.
+                    DOM::RustFFI::rust_dom_append_attributes_to_new_element(element.ptr(), attribute_names.data(), attribute_values.data(), attribute_values.size());
+                    unknown_attribute_names.clear_with_capacity();
                     if (input_element)
                         input_element->set_parser_is_appending_attributes(HTMLInputElement::ParserIsAppendingAttributes::No);
                 }
