@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Non-modal dialog should let parent visibility inherit
+Pass	Modal dialog should have visibility: visible by default in UA sheet
+Pass	Modal dialog visibility should be overridable

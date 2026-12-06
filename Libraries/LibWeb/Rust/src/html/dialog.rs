@@ -452,7 +452,11 @@ fn show_a_modal_dialog(
         top_layer::add_an_element_to_the_top_layer(main_thread, subject);
     }
 
-    // FIXME: 16. Set subject's previously focused element to the focused element.
+    // 16. Set subject's previously focused element to the focused element.
+    let focused_element = focused_area(main_thread, subject);
+    dialog_core(&subject)
+        .previously_focused_element
+        .set(focused_element.map(NodeRef::pointer));
 
     // 17. Let document be subject's node document.
     // 18. Let hideUntil be the result of running topmost popover ancestor given subject, document's showing hint
@@ -607,7 +611,12 @@ pub(crate) fn close_the_dialog(
         let is_focus_within_dialog =
             focused_element.is_some_and(|focused| is_shadow_including_inclusive_descendant_of(focused, subject));
         if is_focus_within_dialog || was_modal {
-            hooks::run_focusing_steps(main_thread, element);
+            hooks::popover_step(
+                main_thread,
+                element,
+                PopoverStep::RunFocusingStepsWithoutScrolling,
+                None,
+            );
         }
     }
 
