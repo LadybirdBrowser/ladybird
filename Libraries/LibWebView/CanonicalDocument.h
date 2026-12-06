@@ -16,6 +16,7 @@
 #include <AK/Weakable.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
+#include <LibWebCommon/DOM/AncestorOrigins.h>
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicy.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/HTML/EmbedderPolicy.h>
@@ -84,6 +85,11 @@ public:
     Web::PermissionsPolicy::PermissionsPolicy const& permissions_policy() const { return m_permissions_policy; }
     void set_permissions_policy(Web::PermissionsPolicy::PermissionsPolicy permissions_policy) { m_permissions_policy = move(permissions_policy); }
     bool is_allowed_to_use(Web::PermissionsPolicy::PolicyControlledFeature) const;
+
+    // https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
+    Vector<URL::Origin> const& internal_ancestor_origin_objects_list() const { return m_internal_ancestor_origin_objects_list; }
+    void set_internal_ancestor_origin_objects_list(Vector<URL::Origin> list) { m_internal_ancestor_origin_objects_list = move(list); }
+    Web::DOM::ContainerDocumentOrigins origins_as_container_document() const { return { m_origin, m_internal_ancestor_origin_objects_list }; }
 
     // https://html.spec.whatwg.org/multipage/dom.html#internal-ancestor-origin-objects-list-creation-steps
     // The iframe referrer policy that the process hosting the document creates its internal ancestor origin objects
@@ -198,6 +204,7 @@ private:
     Web::HTML::EmbedderPolicy m_embedder_policy;
     Web::PermissionsPolicy::PermissionsPolicy m_permissions_policy { Web::PermissionsPolicy::PermissionsPolicy::empty_permissions_policy() };
     Web::ReferrerPolicy::ReferrerPolicy m_iframe_referrer_policy { Web::ReferrerPolicy::ReferrerPolicy::EmptyString };
+    Vector<URL::Origin> m_internal_ancestor_origin_objects_list;
     bool m_completely_loaded { false };
     bool m_has_dispatched_dom_content_loaded { false };
     bool m_extensions_were_told_of_completion { false };
