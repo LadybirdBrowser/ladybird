@@ -1487,7 +1487,9 @@ void Node::inserted()
 
         // A dir=auto ancestor resolves its direction from the text under it, and this text is now
         // part of that answer.
-        if (text)
+        // OPTIMIZATION: The call does nothing in a document that has never connected an element with auto
+        //               directionality, which most are, so that is checked before the call.
+        if (text && document().has_element_with_auto_directionality())
             CSS::Invalidation::invalidate_style_after_text_change_under(*parent);
     }
 
