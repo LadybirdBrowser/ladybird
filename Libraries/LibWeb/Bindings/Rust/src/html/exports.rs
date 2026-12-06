@@ -257,29 +257,28 @@ pub extern "C" fn web_rust_message_port_transport_is_closed_for_testing(port: &I
     port.object::<MessagePort>().transport_is_closed_for_testing()
 }
 
-/// The transfer-receiving steps of a MessagePort that C++ runs outside StructuredDeserializeWithTransfer, which return
-/// the wrapper of the new MessagePort.
+/// The transfer-receiving steps of a MessagePort that C++ runs outside StructuredDeserializeWithTransfer, which wrap the
+/// new MessagePort in the realm of the settings object and return it. The steps cannot throw for a MessagePort.
 ///
 /// # Safety
 ///
-/// `realm` must be a live realm, and `data_holder` an HTML::TransferDataEncoder that C++ hands over.
+/// `data_holder` must be an HTML::TransferDataEncoder that C++ hands over.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_message_port_transfer_receiving_steps(
     settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     data_holder: *mut c_void,
-) -> RawNativeFunctionResult {
+) -> *mut c_void {
     let vm = settings.vm();
     let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
     // SAFETY: The caller hands over the data holder.
     let mut payload = unsafe { TransferPayload::from_cpp(data_holder) };
     let mut cx = CallContext::new(vm, realm);
     let mut data_holder = TransferDataReader::new(&mut payload, realm);
-    let result = MessagePort::transfer_receiving_steps(&mut cx, &mut data_holder);
-    RawNativeFunctionResult::from_completion(
-        result
-            .map(|port| Value::from_object(wrap(&cx, port)))
-            .map_err(|exception| exception.throw(&cx)),
-    )
+    let Ok(port) = MessagePort::transfer_receiving_steps(&mut cx, &mut data_holder) else {
+        panic!("the transfer-receiving steps of a MessagePort do not throw");
+    };
+    wrap(&cx, port);
+    cell_into_abi(port)
 }
 
 #[unsafe(no_mangle)]

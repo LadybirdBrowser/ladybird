@@ -33,7 +33,7 @@ JSCompletion web_rust_message_port_transfer_steps(EnvironmentSettingsObject&, vo
 void web_rust_message_port_give_up_on_parked_end(u64 token);
 void web_rust_message_port_entanglement_kind(void* port, ReadonlyBytes* out_kind);
 bool web_rust_message_port_transport_is_closed_for_testing(void* port);
-JSCompletion web_rust_message_port_transfer_receiving_steps(EnvironmentSettingsObject&, TransferDataEncoder*);
+void* web_rust_message_port_transfer_receiving_steps(EnvironmentSettingsObject&, TransferDataEncoder*);
 
 // Declared in Bindings/Rust/src/html/message_port.rs.
 IPC::Transport* web_bindings_message_port_transport_create_paired(IPC::TransportHandle** out_remote_handle);
@@ -59,8 +59,7 @@ GC::Ref<MessagePort> MessagePort::create(EnvironmentSettingsObject& settings_obj
 
 GC::Ref<MessagePort> MessagePort::create_from_transfer(EnvironmentSettingsObject& settings_object, TransferDataEncoder&& data_holder)
 {
-    auto wrapper = MUST(JS::HostABI::completion_from_abi<JS::Value>(web_rust_message_port_transfer_receiving_steps(settings_object, new TransferDataEncoder(move(data_holder)))));
-    return *Bindings::impl_from<MessagePort>(&wrapper.as_object());
+    return *static_cast<MessagePort*>(web_rust_message_port_transfer_receiving_steps(settings_object, new TransferDataEncoder(move(data_holder))));
 }
 
 void MessagePort::disentangle_ports_of_environment(EnvironmentSettingsObject& environment)
