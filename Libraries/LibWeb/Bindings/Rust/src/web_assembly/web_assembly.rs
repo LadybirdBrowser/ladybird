@@ -454,22 +454,12 @@ impl WebAssembly {
     pub(crate) fn initialize(cx: &mut CallContext, namespace_object: Gc<Object>) {
         let vm = cx.vm();
 
-        // AD-HOC: WebAssembly calls are not suspended on Windows, so the namespace has none of the members of
-        //         JavaScript Promise Integration there, and a page that looks for one finds that it cannot use them.
-        let has_promise_integration = cfg!(not(windows));
-        if !has_promise_integration {
-            namespace_object.storage_delete(vm, &PropertyKey::from_utf8("promising"));
-        }
-
         // 1. Let namespaceObject be the namespace object.
         // 2. For each error of « "CompileError", "LinkError", "RuntimeError", "SuspendError" »,
         // 2.1. Let constructor be a new object, implementing the NativeError Object Structure, with NativeError set to error.
         // 2.2. ! DefineMethodProperty(namespaceObject, error, constructor, false).
         let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         for error in WebAssemblyError::ALL {
-            if error == WebAssemblyError::Suspend && !has_promise_integration {
-                continue;
-            }
             let constructor = error_constructor(vm, cx.realm(), error);
             namespace_object.define_direct_property(
                 vm,
