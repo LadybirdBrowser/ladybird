@@ -11,6 +11,7 @@ use core::cell::Cell;
 use core::num::NonZeroU32;
 
 use libgc_api::Trace;
+use libgc_api::capi::GCHeap;
 use libgc_api::member::write_barrier;
 
 use super::event_target::EventTargetMember;
@@ -468,6 +469,10 @@ pub struct DocumentCore {
     ids: IdMapField,
     /// The host of the style engine that tracks the document's tree, which the DOM algorithms tell of what they change.
     style_engine_host: StyleEngineHostField,
+    /// The address of the heap the document was allocated in, which every node whose node document it is is allocated
+    /// in too, see node_objects.rs. Rust writes it as it makes the document, and it never changes.
+    #[gc(untraced = "the heap is no cell")]
+    heap: usize,
 }
 
 /// The number of attribute types whose changes DocumentCore counts for the collections.
@@ -479,11 +484,11 @@ const _: () = assert!(core::mem::offset_of!(DocumentCore, window) == 4);
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
 
-    /// The core of a new document, which has no flags, Window, live ranges, NodeIterators or elements with IDs, and
-    /// whose tree versions rust_dom_start_tree_versions_of_document() starts, as the constructor of DOM::Document makes
-    /// it.
+    /// The core of a new document allocated in `heap`, which has no flags, Window, live ranges, NodeIterators or elements
+    /// with IDs, and whose tree versions rust_dom_start_tree_versions_of_document() starts, as the constructor of
+    /// DOM::Document makes it.
     #[inline(always)]
-    pub(super) fn new() -> Self {
+    pub(super) fn new(heap: *mut GCHeap) -> Self {
         Self {
             flags: Cell::new(0),
             custom_element_registry_is_global: Cell::new(false),
@@ -499,7 +504,14 @@ impl DocumentCore {
             element_rooted_tree_versions: TreeVersions::new(),
             ids: IdMapField::empty(),
             style_engine_host: StyleEngineHostField::null(),
+            heap: heap.expose_provenance(),
         }
+    }
+
+    /// The heap the document was allocated in.
+    #[inline(always)]
+    pub(super) fn heap(&self) -> *mut GCHeap {
+        core::ptr::with_exposed_provenance_mut(self.heap)
     }
 
     /// Releases the document's map of elements by ID and its NodeIterators, as LibGC destroys the document.
@@ -1001,7 +1013,7 @@ impl DocumentFragmentCore {
 #[cfg(test)]
 impl DocumentCore {
     pub(crate) fn for_test() -> Self {
-        Self::new()
+        Self::new(core::ptr::null_mut())
     }
 
     pub(crate) fn set_flags_for_test(&self, flags: u8) {
