@@ -9,9 +9,7 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
       frag 4 from TextAreaBox start: 0, length: 0, rect: [614.625,11 159.6875x28] baseline: 34
       TextInputBox <input> at [13,31] inline-block [0+2+3 159.6875 3+2+0] [0+2+1 14 1+2+0] [BFC] children: not-inline
         Box <div> at [13,31] flex-container(row) [0+0+0 159.6875 0+0+0] [0+0+0 14 0+0+0] [FFC] children: not-inline
-          BlockContainer <div> at [13,31] flex-item [0+0+0 159.6875 0+0+0] [0+0+0 14 0+0+0] [BFC] children: inline
-            frag 0 from TextNode start: 0, length: 0, rect: [13,31 0x14] baseline: 11
-            TextNode <#text> (not painted)
+          BlockContainer <div> at [13,31] flex-item [0+0+0 159.6875 0+0+0] [0+0+0 14 0+0+0] [BFC] children: not-inline
       InlineNode <span> at [177.6875,29] [0+0+0 30.1875 0+0+0] [0+0+0 16 0+0+0]
         frag 0 from TextNode start: 0, length: 3, rect: [177.6875,29 30.1875x16] baseline: 13
             "boo"
@@ -27,9 +25,7 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
         TextNode <#text> (not painted)
       TextInputBox <input> at [408.75,31] inline-block [0+2+3 159.6875 3+2+0] [0+2+1 14 1+2+0] [BFC] children: not-inline
         Box <div> at [408.75,31] flex-container(row) [0+0+0 159.6875 0+0+0] [0+0+0 14 0+0+0] [FFC] children: not-inline
-          BlockContainer <div> at [408.75,31] flex-item [0+0+0 159.6875 0+0+0] [0+0+0 14 0+0+0] [BFC] children: inline
-            frag 0 from TextNode start: 0, length: 0, rect: [408.75,31 0x14] baseline: 11
-            TextNode <#text> (not painted)
+          BlockContainer <div> at [408.75,31] flex-item [0+0+0 159.6875 0+0+0] [0+0+0 14 0+0+0] [BFC] children: not-inline
           BlockContainer <div> at [408.75,31] flex-item [-159.6875+0+0 159.6875 0+0+0] [0+0+0 14 0+0+0] [BFC] children: inline
             frag 0 from TextNode start: 0, length: 5, rect: [408.75,31 30.703125x14] baseline: 11
                 "hello"

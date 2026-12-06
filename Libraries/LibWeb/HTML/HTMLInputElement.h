@@ -283,6 +283,8 @@ public:
     bool suffering_from_a_pattern_mismatch() const;
 
     virtual bool is_mutable() const override;
+    virtual GC::Ptr<DOM::Text> ensure_text_node() override;
+
     // Whether the element holds the editable text of a text input, inside the input's internal shadow tree.
     static bool is_inner_editor_of_text_input(DOM::Element const&);
 

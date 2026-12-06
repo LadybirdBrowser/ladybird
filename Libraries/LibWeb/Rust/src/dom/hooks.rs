@@ -1040,6 +1040,9 @@ pub enum InputStep {
     ForgetUndoHistory,
     /// Shows or hides the decorations of the text input of the target, which follow its relevant value.
     UpdateTextInputDecorations,
+    /// Makes the text node of the editor of the target, a text input, where it has an editor but no text node yet, so
+    /// that the node can hold the raw text that is about to be written.
+    EnsureTextNode,
     /// Whether the value of the target parses as a URL.
     ValueParsesAsAURL,
     /// Whether the target shows the fields of a date and time control.

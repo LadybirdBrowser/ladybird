@@ -388,6 +388,11 @@ pub(crate) fn set_relevant_value(main_thread: &mut MainThread<'_>, input: NodeRe
     //         Otherwise, offsets into the relevant value would count line breaks that the value does not have.
     let value = strip_newlines(raw_value);
 
+    // NB: An input makes the text node of its editor only once it has text to show. The node holds the raw text, which
+    //     sanitization below may change, so it is made before that text is written.
+    if text_node(&input).is_none() && !value.is_empty() {
+        hooks::input_step(main_thread, input, InputStep::EnsureTextNode, false);
+    }
     if let Some(text_node) = text_node(&input) {
         set_text_node_data(main_thread, text_node, &value);
     }

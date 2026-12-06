@@ -794,6 +794,8 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
             // AD-HOC: Changing the value may change which validity pseudo-classes match.
             CSS::Invalidation::invalidate_style_after_validity_change(*this);
 
+            if (!value.is_empty())
+                ensure_text_node();
             if (m_text_node) {
                 m_text_node->set_data(value);
                 update_text_input_decorations();
@@ -816,6 +818,8 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
         return false;
     }
     case DOM::RustFFI::InputStep::ShowResetValue:
+        if (!m_text_control_core.value.is_empty())
+            ensure_text_node();
         if (m_text_node) {
             m_text_node->set_data(m_text_control_core.value);
             update_text_input_decorations();
@@ -839,6 +843,9 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
         return false;
     case DOM::RustFFI::InputStep::UpdateTextInputDecorations:
         update_text_input_decorations();
+        return false;
+    case DOM::RustFFI::InputStep::EnsureTextNode:
+        ensure_text_node();
         return false;
     }
     VERIFY_NOT_REACHED();
@@ -1287,11 +1294,12 @@ void HTMLInputElement::create_text_input_shadow_tree()
         }
         MUST(text_container->append_child(*text_input_parts.inner_text_element));
 
-        m_text_node = DOM::Text::create(document(), m_text_control_core.value);
-        if (type_state() == TypeAttributeState::Password)
-            m_text_node->set_is_password_input({}, true);
-        handle_maxlength_attribute();
-        MUST(text_input_parts.inner_text_element->append_child(*m_text_node));
+        // OPTIMIZATION: An input with no value shows no text, so it makes the text node only once it has a value to
+        //               show or is focused, where the caret is painted in the node. Until then the box of the element
+        //               above has the baselines of the empty line the node would make.
+        m_text_node = nullptr;
+        if (!m_text_control_core.value.is_empty() || document().focused_area().ptr() == this)
+            ensure_text_node();
     }
 
     text_input_parts.placeholder_element = nullptr;
@@ -1814,7 +1822,8 @@ void HTMLInputElement::did_receive_focus()
         update_date_time_field_elements();
     }
 
-    if (!m_text_node)
+    // NB: The caret of a focused input is painted in its text node, which an input with no value has not made yet.
+    if (!ensure_text_node())
         return;
     m_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
@@ -1999,6 +2008,8 @@ void HTMLInputElement::value_attribute_changed(Optional<Utf16String> const& valu
     else
         m_text_control_core.value = {};
 
+    if (!m_text_control_core.value.is_empty())
+        ensure_text_node();
     if (m_text_node)
         m_text_node->set_data(m_text_control_core.value);
 
@@ -2140,6 +2151,22 @@ void HTMLInputElement::type_attribute_changed(TypeAttributeState old_state, Type
 //               as the style update installs a style of the input that is not display:none and not in a display:none
 //               subtree, and its elements arrive in the next pass of that same style update, before layout reads them.
 //               An input that is display:none, such as the hidden edit field of a list row, never makes one.
+GC::Ptr<DOM::Text> HTMLInputElement::ensure_text_node()
+{
+    if (m_text_node)
+        return m_text_node;
+    auto* text_input_parts = m_text_input_parts.ptr();
+    if (!text_input_parts || !text_input_parts->inner_text_element)
+        return nullptr;
+    // NB: An input without the node has an empty value, or a value that the steps that called this are about to show.
+    m_text_node = DOM::Text::create(document(), m_text_control_core.value);
+    if (type_state() == TypeAttributeState::Password)
+        m_text_node->set_is_password_input({}, true);
+    handle_maxlength_attribute();
+    MUST(text_input_parts->inner_text_element->append_child(*m_text_node));
+    return m_text_node;
+}
+
 bool HTMLInputElement::is_inner_editor_of_text_input(DOM::Element const& element)
 {
     auto const* shadow_root = as_if<DOM::ShadowRoot>(element.root());

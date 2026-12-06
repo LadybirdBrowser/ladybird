@@ -15,9 +15,7 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
         frag 6 from TextAreaBox start: 0, length: 0, rect: [556.0625,27 159.6875x28] baseline: 34
         TextInputBox <input> at [13,47] inline-block [0+2+3 167.6875 3+2+0] [0+2+1 14 1+2+0] [BFC] children: not-inline
           Box <div> at [13,47] flex-container(row) [0+0+0 167.6875 0+0+0] [0+0+0 14 0+0+0] [FFC] children: not-inline
-            BlockContainer <div> at [13,47] flex-item [0+0+0 167.6875 0+0+0] [0+0+0 14 0+0+0] [BFC] children: inline
-              frag 0 from TextNode start: 0, length: 0, rect: [13,47 0x14] baseline: 11
-              TextNode <#text> (not painted)
+            BlockContainer <div> at [13,47] flex-item [0+0+0 167.6875 0+0+0] [0+0+0 14 0+0+0] [BFC] children: not-inline
             BlockContainer <div> at [13,47] flex-item [-167.6875+0+0 167.6875 0+0+0] [0+0+0 14 0+0+0] [BFC] children: inline
               frag 0 from TextNode start: 0, length: 5, rect: [13,47 30.703125x14] baseline: 11
                   "hello"
@@ -35,9 +33,7 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
         TextNode <#text> (not painted)
         TextInputBox <input> at [372.375,47] inline-block [0+2+3 167.6875 3+2+0] [0+2+1 14 1+2+0] [BFC] children: not-inline
           Box <div> at [372.375,47] flex-container(row) [0+0+0 167.6875 0+0+0] [0+0+0 14 0+0+0] [FFC] children: not-inline
-            BlockContainer <div> at [372.375,47] flex-item [0+0+0 167.6875 0+0+0] [0+0+0 14 0+0+0] [BFC] children: inline
-              frag 0 from TextNode start: 0, length: 0, rect: [372.375,47 0x14] baseline: 11
-              TextNode <#text> (not painted)
+            BlockContainer <div> at [372.375,47] flex-item [0+0+0 167.6875 0+0+0] [0+0+0 14 0+0+0] [BFC] children: not-inline
         TextNode <#text> (not painted)
         TextAreaBox <textarea> at [556.0625,27] inline-block [0+1+2 159.6875 2+1+0] [0+1+2 28 2+1+0] [BFC] children: not-inline
           Box <div> at [556.0625,27] flex-container(row) [0+0+0 159.6875 0+0+0] [0+0+0 14 0+0+0] [FFC] children: not-inline

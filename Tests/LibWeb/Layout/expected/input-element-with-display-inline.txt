@@ -4,9 +4,7 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
       frag 0 from TextInputBox start: 0, length: 0, rect: [14,12 200x20] baseline: 18
       TextInputBox <input> at [14,12] inline-block [0+1+3 200 3+1+0] [0+1+1 20 1+1+0] [BFC] children: not-inline
         Box <div> at [14,12] flex-container(row) [0+0+0 200 0+0+0] [0+0+0 20 0+0+0] [FFC] children: not-inline
-          BlockContainer <div> at [14,12] flex-item [0+0+0 200 0+0+0] [0+0+0 20 0+0+0] [BFC] children: inline
-            frag 0 from TextNode start: 0, length: 0, rect: [14,12 0x20] baseline: 16
-            TextNode <#text> (not painted)
+          BlockContainer <div> at [14,12] flex-item [0+0+0 200 0+0+0] [0+0+0 20 0+0+0] [BFC] children: not-inline
 
 SC for Viewport<#document> [0,0 800x600] (z-index: auto)
  SC for BlockContainer<HTML> [1,1 798x42] (z-index: auto)
