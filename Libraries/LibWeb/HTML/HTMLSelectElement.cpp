@@ -601,6 +601,10 @@ void HTMLSelectElement::clone_selected_option_into_select_button()
         text = option_label(*option);
 
     // 4. Set select's select fallback button text to text.
+    // NB: An empty label still takes up a line, as other engines show it, so the select keeps its block size and
+    //     baseline. A zero width space gives it that line.
+    if (text.is_empty())
+        text = Utf16String::from_code_point(0x200B);
     m_selected_label_element->string_replace_all(move(text));
 }
 
