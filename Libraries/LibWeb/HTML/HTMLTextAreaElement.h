@@ -97,10 +97,10 @@ private:
     // NB: libweb_rust finds this right after the bases of the element, see Rust/src/html/text_area.rs.
     DOM::RustFFI::TextAreaCore m_text_area_core {};
 
-    GC::Ptr<DOM::Element> m_placeholder_element;
-    GC::Ptr<DOM::Text> m_placeholder_text_node;
+    GC::Member<DOM::Element> m_placeholder_element;
+    GC::Member<DOM::Text> m_placeholder_text_node;
 
-    GC::Ptr<DOM::Element> m_inner_text_element;
+    GC::Member<DOM::Element> m_inner_text_element;
 
     // NB: A missing value means that no uncommitted user edit remains.
     Optional<Utf16String> m_value_before_first_user_edit;
