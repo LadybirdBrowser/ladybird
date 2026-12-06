@@ -355,11 +355,15 @@ impl LayoutChange {
                 arena.set_node_needs_compositor_animation_frame(node, kind, value);
             }
             Self::SetNodeStyle { node, record, payloads } => {
+                let previous_record = arena.slot_is_live(node).then(|| arena.node_style_record(node));
                 if arena.slot_is_live(node) && arena.node_style_record_is_derived(node) {
                     arena.install_style_record_in_place_of_derived_style(node, record, payloads);
                 } else {
                     let previous_payloads = arena.slot_is_live(node).then(|| arena.data(node).style.get());
                     arena.install_style_record(node, record, payloads, previous_payloads);
+                }
+                if let Some(previous_record) = previous_record {
+                    arena.install_host_style_in_rows_sharing_dom_node_with(node, previous_record, record);
                 }
             }
             Self::PinBoundBoxStyleRecordForDetachment {
