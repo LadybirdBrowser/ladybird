@@ -260,8 +260,12 @@ fn find_first<T: CodeUnit, const N: usize>(code_units: &[T], stops: [u8; N], see
 
 /// The bytes of `name`, which has to be ASCII, if they fit in `buffer`.
 #[inline(always)]
-pub fn ascii_name_bytes<'a, T: CodeUnit, const N: usize>(name: &[T], buffer: &'a mut [u8; N]) -> Option<&'a [u8]> {
+pub fn ascii_name_bytes<'a, T: CodeUnit, const N: usize>(name: &'a [T], buffer: &'a mut [u8; N]) -> Option<&'a [u8]> {
     let bytes = buffer.get_mut(..name.len())?;
+    // OPTIMIZATION: Code units of one byte each are the bytes already, so they are not copied.
+    if let Utf16View::Latin1(latin1) = T::view(name) {
+        return Some(latin1);
+    }
     for (byte, &code_unit) in bytes.iter_mut().zip(name) {
         *byte = code_unit.into() as u8;
     }
