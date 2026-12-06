@@ -414,25 +414,31 @@ WebIDL::ExceptionOr<void> Node::set_text_content(Optional<Utf16String> const& ma
     return {};
 }
 
-// The node holding the version counters of the tree a node is in: its document while connected, otherwise its root.
-// A lone node that cannot have children heads a tree nothing can be cached on, so it holds no counters.
-static ParentNode* tree_version_holder(Node const& node)
+// The version of the tree a node is in that version_of reads from its counters: those of its document while connected,
+// otherwise those of its root, where that is a DocumentFragment. The trees whose root is an element share the counters
+// their root's node document keeps for them, see Rust/src/dom/tree_version.rs. A lone node that cannot have children
+// heads a tree nothing can be cached on, so its tree has no versions.
+template<typename VersionOf>
+static u64 tree_version(Node const& node, VersionOf version_of)
 {
     if (node.is_connected())
-        return const_cast<Document*>(&node.document());
-    return const_cast<ParentNode*>(as_if<ParentNode>(node.root()));
+        return version_of(node.document().m_parent_node_core);
+    auto const& root = node.root();
+    if (auto const* fragment = as_if<DocumentFragment>(root))
+        return version_of(fragment->m_parent_node_core);
+    if (is<Element>(root))
+        return version_of(*RustFFI::rust_dom_element_rooted_tree_versions(&root.document()));
+    return 0;
 }
 
 u64 Node::dom_tree_version() const
 {
-    auto const* holder = tree_version_holder(*this);
-    return holder ? holder->m_parent_node_core.dom_tree_version : 0;
+    return tree_version(*this, [](RustFFI::ParentNodeCore const& versions) { return versions.dom_tree_version; });
 }
 
 u64 Node::character_data_version() const
 {
-    auto const* holder = tree_version_holder(*this);
-    return holder ? holder->m_parent_node_core.character_data_version : 0;
+    return tree_version(*this, [](RustFFI::ParentNodeCore const& versions) { return versions.character_data_version; });
 }
 
 void Node::bump_dom_tree_version()

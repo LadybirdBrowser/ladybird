@@ -460,6 +460,9 @@ pub struct DocumentCore {
     /// The DOM tree version of the document that the tree positions of its elements, which C++ keeps to sort its
     /// animations, were taken at. An attribute change moves no element, so it keeps them, see attributes.rs.
     element_tree_positions_dom_tree_version: Cell<u64>,
+    /// The version counters of the trees whose root is an element whose node document is the document, see
+    /// tree_version.rs.
+    element_rooted_tree_versions: ParentNodeCore,
     /// The elements of the document tree by their IDs, see id_map.rs.
     #[gc(untraced = "the map holds its elements weakly")]
     ids: IdMapField,
@@ -493,6 +496,7 @@ impl DocumentCore {
             element_tree_version: Cell::new(0),
             collection_attribute_versions: Default::default(),
             element_tree_positions_dom_tree_version: Cell::new(0),
+            element_rooted_tree_versions: ParentNodeCore::new(),
             ids: IdMapField::empty(),
             style_engine_host: StyleEngineHostField::null(),
         }
@@ -610,6 +614,12 @@ impl DocumentCore {
         if elements_changed {
             self.element_tree_version.set(stamp);
         }
+    }
+
+    /// The version counters of the trees whose root is an element whose node document is the document.
+    #[inline(always)]
+    pub(super) fn element_rooted_tree_versions(&self) -> &ParentNodeCore {
+        &self.element_rooted_tree_versions
     }
 
     #[inline(always)]

@@ -8,8 +8,13 @@
         println(`first: ${result.iterateNext() === root.firstChild}`);
 
         // A change to another tree leaves the iterator alone.
-        document.body.appendChild(document.createElement("p")).remove();
+        document.body.appendChild(document.createTextNode("p")).remove();
         println(`invalid after a change elsewhere: ${result.invalidIteratorState}`);
+
+        // So does a change to a detached tree of another document.
+        const otherDocument = document.implementation.createHTMLDocument();
+        otherDocument.createElement("div").appendChild(otherDocument.createElement("p"));
+        println(`invalid after a change in another document: ${result.invalidIteratorState}`);
 
         // A change to the tree the nodes were selected in invalidates it.
         root.appendChild(document.createElement("x"));
@@ -51,5 +56,12 @@
         detached.appendChild(document.createElement("p"));
         println(`invalid with id() after a change to the detached tree: ${withIdInDetachedTree.invalidIteratorState}`);
         target.remove();
+
+        // A detached tree whose root is an element shares its versions with the other such trees of its document, so a
+        // change to one of those invalidates an iterator too.
+        const shared = document.evaluate(".//x", root, null, XPathResult.ORDERED_NODE_ITERATOR_TYPE, null);
+        println(`invalid before a change to another detached tree: ${shared.invalidIteratorState}`);
+        document.createElement("div").appendChild(document.createElement("p"));
+        println(`invalid after a change to another detached tree: ${shared.invalidIteratorState}`);
     });
 </script>

@@ -1,5 +1,6 @@
 first: true
 invalid after a change elsewhere: false
+invalid after a change in another document: false
 invalid after a change to its tree: true
 InvalidStateError
 invalid before a change to its text: false
@@ -9,3 +10,5 @@ invalid after a change while connected: true
 invalid with id() before a change: false
 invalid with id() after a change to the document: true
 invalid with id() after a change to the detached tree: true
+invalid before a change to another detached tree: false
+invalid after a change to another detached tree: true

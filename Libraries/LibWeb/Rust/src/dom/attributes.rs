@@ -366,10 +366,11 @@ fn append_an_attribute_named(
 ///       the element only joins after the change, and then also finds that the children of a node changed: the element
 ///       tree version of the document, the generation of the root's children or the node tree version move as the
 ///       element joins them.
-///     - Moving the DOM tree version of the element's tree, but for its first attribute. The element is the root of
-///       its tree, which no one can have looked at yet, so the stamps between are never seen. The version moves once,
-///       as for an element whose version is 0 the first move is the only one that can also move the document's version
-///       of its tree positions, so the document ends as it would have.
+///     - Moving the DOM tree version of the element's tree. The element is the root of its tree, which shares its
+///       versions with the other trees whose root is an element of its node document, see tree_version.rs. No one can
+///       have looked at the element's tree yet, and none of the others changed, so no cache needs to find them changed.
+///       Nor would the move change the document's version of its tree positions, which only ever equals a version of
+///       the document's own tree.
 ///     The editing history, the mutation record, the custom element reaction and the attribute change steps of the
 ///     element, in C++ and in Rust, still run as they do for every element, as do the steps of slots and slottables.
 ///     Those of the element's id and classes then set its ID and its classes alone.
@@ -639,21 +640,14 @@ fn handle_attribute_changes_of(
         } else if name_steps & LOCAL_NAME_IS_NAME != 0 && slots::is_slot(element) {
             slots::run_name_attribute_change_steps(main_thread, element, IsSlotName::Yes, old_value, new_value);
         }
-        match changed_element {
-            ChangedElement::Any => {
-                let attribute_types = name_steps & LOCAL_NAME_COLLECTION_ATTRIBUTE_TYPES;
-                if attribute_types != 0 {
-                    collection_attributes_changed(main_thread, element, attribute_types);
-                }
-                bump_dom_tree_version_for_attribute_change(main_thread, element);
+        // NB: See append_an_attribute_to_new_element() for why no collection needs to hear of a change to a new element
+        //     from the parser, and why its tree version stays.
+        if changed_element == ChangedElement::Any {
+            let attribute_types = name_steps & LOCAL_NAME_COLLECTION_ATTRIBUTE_TYPES;
+            if attribute_types != 0 {
+                collection_attributes_changed(main_thread, element, attribute_types);
             }
-            // NB: See append_an_attribute_to_new_element() for why no collection needs to hear of the change, and why
-            //     the tree version moves for the first attribute only.
-            ChangedElement::NewFromParser => {
-                if dom_tree_version(element) == 0 {
-                    bump_dom_tree_version_for_attribute_change(main_thread, element);
-                }
-            }
+            bump_dom_tree_version_for_attribute_change(main_thread, element);
         }
     }
 }
