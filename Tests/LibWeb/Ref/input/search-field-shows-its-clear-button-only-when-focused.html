@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/search-field-shows-its-clear-button-only-when-focused-ref.html">
+<style>
+    input { font: 16px serif; width: 220px; margin: 6px; display: block; border: 1px solid gray; padding: 4px; outline: none; }
+    
+</style>
+<input type="search" value="not focused">
+<input type="search" value="appearance: none" style="appearance: none">
+<input type="search" value="focused" id="focused">
+<script>document.getElementById("focused").focus();</script>

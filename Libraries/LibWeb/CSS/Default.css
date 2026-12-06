@@ -79,6 +79,13 @@ input::-webkit-search-cancel-button {
     font-weight: bold;
     line-height: 1;
     text-align: center;
+    opacity: 0;
+    pointer-events: none;
+}
+
+input[type="search" i]:enabled:read-write:is(:focus, :hover)::-webkit-search-cancel-button {
+    opacity: 1;
+    pointer-events: auto;
 }
 
 input[type="search" i]:read-only::-webkit-search-cancel-button,
