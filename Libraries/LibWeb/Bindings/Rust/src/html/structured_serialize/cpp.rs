@@ -15,39 +15,33 @@ use core::mem::ManuallyDrop;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{
-    ArrayBuffer, AsSharedMemory, Gc, NO_DESCRIPTOR, Object, RawDescriptor, Realm, Throw, Value, Vm, raw_descriptor,
-    release_stores_of_lost_messages,
+    ArrayBuffer, AsSharedMemory, CellRoot, Gc, NO_DESCRIPTOR, Object, RawDescriptor, Realm, Throw, Value, Vm,
+    raw_descriptor, release_stores_of_lost_messages, wrappable_of,
 };
 
 use crate::bindings::Exception;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
+use crate::bindings::interface::implementation_if_wrapper;
+use crate::html::image_bitmap::ImageBitmap;
 use crate::html::structured_serialize::message_record::SharedMemory;
 use crate::webidl::dom_exception::{self, DOMExceptionFields};
 
 unsafe extern "C" {
-    fn web_structured_serialize_set_ipc_record(
-        record: *mut c_void,
-        data: ak::Span<'_, u8>,
-        shared_array_buffers: *const *mut c_void,
-        count: usize,
-    );
+    fn web_structured_serialize_set_ipc_record(record: *mut c_void, data: ak::Span<'_, u8>, side_table: *mut c_void);
     fn web_structured_serialize_set_storage_record(record: *mut c_void, data: ak::Span<'_, u8>);
 
     fn web_structured_serialize_ipc_record_data(record: *const c_void, data: &mut ak::Span<'static, u8>);
-    fn web_structured_serialize_ipc_record_shared_array_buffer(
-        record: *const c_void,
-        side_table_index: u32,
-    ) -> *mut c_void;
+    fn web_structured_serialize_ipc_record_side_table(record: *const c_void) -> *const c_void;
 
     fn web_structured_serialize_current_settings_object_agent_cluster(agent_cluster: &mut u64) -> bool;
     fn web_structured_serialize_current_settings_object_cross_origin_isolated_capability() -> bool;
 
-    fn web_structured_serialize_cpp_interface_name(object: *mut c_void, interface_name: &mut u16) -> bool;
+    fn web_structured_serialize_cpp_interface_name(wrappable: *mut c_void, interface_name: &mut u16) -> bool;
 
-    fn web_structured_serialize_is_exposed(interface_name: u16, realm: *mut c_void) -> bool;
+    fn web_structured_serialize_is_exposed(interface_name: u16, settings_object: *mut c_void) -> bool;
 
     fn web_structured_serialize_gather_image_bitmap_pixels(
-        transfer_list: *const *mut c_void,
+        frames: *const *const c_void,
         count: usize,
         buffer_index: u32,
         shared_memory: &mut RawDescriptor,
@@ -69,17 +63,51 @@ fn object_into_abi<T>(object: Gc<T>) -> *mut c_void {
     object.as_ptr().cast()
 }
 
-/// # Safety
-///
-/// `object` must be a live object or null.
-unsafe fn object_from_abi(object: *mut c_void) -> Option<Gc<Object>> {
-    // SAFETY: The caller passes a live object or null.
-    NonNull::new(object.cast::<Object>()).map(|object| unsafe { Gc::from_non_null(object) })
+/// The same-agent side table of an HTML::IPCSerializationRecord: the SharedArrayBuffers that the record aliases instead
+/// of copying, which it keeps alive for as long as the record exists. C++ owns it with the record.
+pub(crate) struct SharedArrayBufferSideTable(Vec<CellRoot<ArrayBuffer>>);
+
+impl SharedArrayBufferSideTable {
+    /// The side table of the SharedArrayBuffers, which the caller hands over to a C++ record, or null for none.
+    pub(crate) fn into_raw(shared_array_buffers: &[Gc<ArrayBuffer>]) -> *mut c_void {
+        if shared_array_buffers.is_empty() {
+            return core::ptr::null_mut();
+        }
+        let side_table = Self(
+            shared_array_buffers
+                .iter()
+                .map(|buffer| CellRoot::new(*buffer))
+                .collect(),
+        );
+        Box::into_raw(Box::new(side_table)).cast()
+    }
+
+    /// # Safety
+    ///
+    /// `side_table` must be null or a side table that a C++ record owns for `'a`.
+    pub(crate) unsafe fn from_raw<'a>(side_table: *const c_void) -> Option<&'a Self> {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { side_table.cast::<Self>().as_ref() }
+    }
+
+    pub(crate) fn get(&self, side_table_index: u32) -> Option<Gc<ArrayBuffer>> {
+        self.0.get(side_table_index as usize).map(CellRoot::cell)
+    }
+
+    pub(crate) fn buffers(&self) -> impl Iterator<Item = Gc<ArrayBuffer>> + '_ {
+        self.0.iter().map(CellRoot::cell)
+    }
 }
 
-/// The values of an array of objects, as the C ABI takes them.
-pub(crate) fn objects_into_abi<T>(objects: &[Gc<T>]) -> Vec<*mut c_void> {
-    objects.iter().map(|object| object_into_abi(*object)).collect()
+/// Destroys the side table of a record that C++ destroys.
+///
+/// # Safety
+///
+/// `side_table` must be a side table that SharedArrayBufferSideTable::into_raw() created, which C++ hands back.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_structured_serialize_side_table_destroy(side_table: *mut c_void) {
+    // SAFETY: Guaranteed by the caller.
+    drop(unsafe { Box::from_raw(side_table.cast::<SharedArrayBufferSideTable>()) });
 }
 
 /// An HTML::IPCSerializationRecord that C++ lends for a serialization to set.
@@ -95,16 +123,9 @@ impl IPCSerializationRecord {
 
     /// Sets the record to the bytes, with the SharedArrayBuffers of its same-agent side table.
     pub(crate) fn set(self, data: &[u8], shared_array_buffers: &[Gc<ArrayBuffer>]) {
-        let shared_array_buffers = objects_into_abi(shared_array_buffers);
-        // SAFETY: The record is lent, the call borrows the bytes, and the buffers are live.
-        unsafe {
-            web_structured_serialize_set_ipc_record(
-                self.0.as_ptr(),
-                ak::Span::new(data),
-                shared_array_buffers.as_ptr(),
-                shared_array_buffers.len(),
-            );
-        }
+        let side_table = SharedArrayBufferSideTable::into_raw(shared_array_buffers);
+        // SAFETY: The record is lent, the call borrows the bytes, and the record takes the side table over.
+        unsafe { web_structured_serialize_set_ipc_record(self.0.as_ptr(), ak::Span::new(data), side_table) };
     }
 }
 
@@ -152,18 +173,11 @@ impl<'a> ReceivedIPCSerializationRecord<'a> {
 
     /// The SharedArrayBuffer at the index of the record's same-agent side table, if there is one.
     pub(crate) fn shared_array_buffer(self, side_table_index: u32) -> Option<Gc<ArrayBuffer>> {
-        // SAFETY: The record is lent. LibWeb returns a live object or null.
-        let object = unsafe {
-            object_from_abi(web_structured_serialize_ipc_record_shared_array_buffer(
-                self.raw.as_ptr(),
-                side_table_index,
-            ))
+        // SAFETY: The record is lent for 'a, and its side table with it.
+        let side_table = unsafe {
+            SharedArrayBufferSideTable::from_raw(web_structured_serialize_ipc_record_side_table(self.raw.as_ptr()))
         }?;
-        Some(
-            object
-                .downcast::<ArrayBuffer>()
-                .expect("the side table holds ArrayBuffers"),
-        )
+        side_table.get(side_table_index)
     }
 }
 
@@ -174,13 +188,18 @@ pub(crate) fn gather_image_bitmap_pixels(
     transfer_list: &[Gc<Object>],
     buffer_index: u32,
 ) -> (ImageBitmapSharedPixels, Option<SharedMemory>) {
-    let transfer_list = objects_into_abi(transfer_list);
+    let frames: Vec<*const c_void> = transfer_list
+        .iter()
+        .filter_map(|object| implementation_if_wrapper::<ImageBitmap>(*object))
+        .map(|image_bitmap| image_bitmap.raw_frame())
+        .filter(|frame| !frame.is_null())
+        .collect();
     let (mut descriptor, mut size) = (NO_DESCRIPTOR, 0);
-    // SAFETY: The objects are live, and the call writes to the locals.
+    // SAFETY: The ImageBitmaps keep their frames alive, and the call writes to the locals.
     let pixels = ImageBitmapSharedPixels(NonNull::new(unsafe {
         web_structured_serialize_gather_image_bitmap_pixels(
-            transfer_list.as_ptr(),
-            transfer_list.len(),
+            frames.as_ptr(),
+            frames.len(),
             buffer_index,
             &mut descriptor,
             &mut size,
@@ -231,16 +250,18 @@ pub(crate) fn realm_agent_cluster(realm: Gc<Realm>) -> Option<u64> {
 
 /// The primary interface of a C++ implementation object, if the object wraps one.
 pub(crate) fn cpp_serializable_interface_name(object: Gc<Object>) -> Option<u16> {
+    let wrappable = wrappable_of(&object)?;
     let mut interface_name = 0;
-    // SAFETY: The object is live, and the call writes the identifier.
-    unsafe { web_structured_serialize_cpp_interface_name(object_into_abi(object), &mut interface_name) }
+    // SAFETY: The implementation object is live, and the call writes the identifier.
+    unsafe { web_structured_serialize_cpp_interface_name(wrappable.as_ptr(), &mut interface_name) }
         .then_some(interface_name)
 }
 
 /// https://webidl.spec.whatwg.org/#dfn-exposed
 pub(crate) fn is_exposed(interface_name: u16, realm: Gc<Realm>) -> bool {
-    // SAFETY: The realm is live.
-    unsafe { web_structured_serialize_is_exposed(interface_name, realm.as_ptr().cast()) }
+    let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm);
+    // SAFETY: The settings object is live.
+    unsafe { web_structured_serialize_is_exposed(interface_name, settings_object.as_ptr()) }
 }
 
 /// HTML::ImageBitmapSharedPixels that this owns: the shared memory that a transfer gathers the pixels of its

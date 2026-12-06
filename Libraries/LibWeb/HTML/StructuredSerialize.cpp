@@ -9,43 +9,11 @@
 
 #include <AK/Debug.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/ArrayBuffer.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/WebIDL/DOMException.h>
 
 namespace Web::HTML {
-
-// The same-agent SharedArrayBuffer aliases of an IPCSerializationRecord. Only this file creates side tables, so a
-// record's side table is one of these.
-class SharedArrayBufferSideTable final : public SameAgentSerializationSideTable {
-public:
-    explicit SharedArrayBufferSideTable(Vector<GC::Root<JS::ArrayBuffer>> array_buffers)
-        : m_array_buffers(move(array_buffers))
-    {
-    }
-
-    Vector<GC::Root<JS::ArrayBuffer>> const& array_buffers() const { return m_array_buffers; }
-
-private:
-    Vector<GC::Root<JS::ArrayBuffer>> m_array_buffers;
-};
-
-IPCSerializationRecord create_ipc_serialization_record(ReadonlyBytes data, Vector<GC::Root<JS::ArrayBuffer>> shared_array_buffers)
-{
-    IPCSerializationRecord record;
-    record.data.append(data.data(), data.size());
-    if (!shared_array_buffers.is_empty())
-        record.same_agent_side_table = adopt_ref(*new SharedArrayBufferSideTable(move(shared_array_buffers)));
-    return record;
-}
-
-ReadonlySpan<GC::Root<JS::ArrayBuffer>> same_agent_shared_array_buffers(IPCSerializationRecord const& record)
-{
-    if (!record.same_agent_side_table)
-        return {};
-    return static_cast<SharedArrayBufferSideTable const&>(*record.same_agent_side_table).array_buffers();
-}
 
 WebIDL::Exception data_clone_error_from_serialization_error(AK::Error const& error)
 {
