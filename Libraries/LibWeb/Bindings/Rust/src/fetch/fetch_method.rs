@@ -1,0 +1,302 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The steps of fetch(input, init) after it has created the promise and the Request object,
+//! https://fetch.spec.whatwg.org/#dom-global-fetch
+
+use core::cell::{Cell, OnceCell};
+use core::ffi::c_void;
+use core::ptr::NonNull;
+
+use ak::Utf16String;
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Root, Trace, Value, Vm};
+
+use crate::bindings::CallContext;
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use crate::bindings::interface::{Ref, cell_into_abi, with_temporary_execution_context_and_callbacks, wrap};
+use crate::bindings::promise::{
+    OnceSteps, WebIdlPromise, exception_value, reject_promise, reject_promise_with_exception, resolve_promise,
+};
+use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::abort_signal::AbortAlgorithm;
+use crate::fetch::headers::Guard;
+use crate::fetch::infrastructure::fetch_controller::CppFetchController;
+use crate::fetch::infrastructure::http::response_view::CppResponseView;
+use crate::fetch::request::Request;
+use crate::fetch::response::Response;
+use crate::html::structured_serialize::exports::structured_deserialize_ipc_record;
+use crate::streams::readable_stream::{ReadableStream, readable_stream_cancel};
+
+unsafe extern "C" {
+    /// Calls fetch given the request of the Request object and processResponse, which runs
+    /// web_rust_fetch_method_process_response() given the fetch() call, in the realm, and returns the controller.
+    fn web_fetch_fetch_for_fetch_method(
+        realm: *mut c_void,
+        request_object: *mut c_void,
+        fetch_call: *mut c_void,
+    ) -> *mut c_void;
+
+    /// The serialized abort reason of the fetch controller, an HTML::IPCSerializationRecord, or null.
+    fn web_fetch_controller_serialized_abort_reason(controller: *mut c_void) -> *const c_void;
+
+    /// Aborts the fetch controller with the error, in the realm.
+    fn web_fetch_controller_abort_with_error(controller: *mut c_void, realm: *mut c_void, error: Value);
+}
+
+/// The state of a call of fetch() that its processResponse and its abort steps share.
+#[derive(Trace)]
+struct FetchCall {
+    promise: WebIdlPromise,
+    request_object: Ref<Request>,
+    relevant_realm: Gc<Realm>,
+    response_object: Cell<Option<Ref<Response>>>,
+    controller: OnceCell<CppFetchController>,
+    #[gc(untraced)]
+    locally_aborted: Cell<bool>,
+}
+
+static FETCH_CALL_CLASS: EmbedderClass<FetchCall> = EmbedderClass::new("FetchCall");
+
+impl EmbedderValue for FetchCall {
+    const CLASS: &'static EmbedderClass<Self> = &FETCH_CALL_CLASS;
+}
+
+impl FetchCall {
+    fn controller(&self) -> &CppFetchController {
+        self.controller
+            .get()
+            .expect("the controller of the fetch() call is set")
+    }
+}
+
+/// Steps 3 and onward of fetch(input, init), given this's relevant realm, p and requestObject,
+/// https://fetch.spec.whatwg.org/#dom-global-fetch
+pub(crate) fn fetch(vm: &Vm, realm: Gc<Realm>, promise: WebIdlPromise, request_object: Ref<Request>) {
+    // 3. Let request be requestObject’s request.
+    // NB: LibWeb's C++ code reads the request of requestObject when it fetches it.
+
+    // 4. If requestObject’s signal is aborted, then:
+    let signal = request_object.abort_signal();
+    if signal.aborted() {
+        // 1. Abort the fetch() call with p, request, null, and requestObject’s signal’s abort reason.
+        abort_the_fetch_call(vm, promise, request_object, None, signal.reason());
+
+        // 2. Return p.
+        return;
+    }
+
+    // 5. Let globalObject be request’s client’s global object.
+    // FIXME: 6. If globalObject is a ServiceWorkerGlobalScope object, then set request’s service-workers mode to "none".
+    // NB: Only step 6 reads globalObject.
+
+    // 7. Let responseObject be null.
+    // 8. Let relevantRealm be this’s relevant Realm.
+    // 9. Let locallyAborted be false.
+    // NOTE: This lets us reject promises with predictable timing, when the request to abort comes from the same thread
+    //       as the call to fetch.
+    // 10. Let controller be null.
+    let fetch_call = FETCH_CALL_CLASS.allocate(vm, |_| FetchCall {
+        promise,
+        request_object,
+        relevant_realm: realm,
+        response_object: Cell::new(None),
+        controller: OnceCell::new(),
+        locally_aborted: Cell::new(false),
+    });
+
+    // NB: Step 11 is done out of order so that the controller is non-null when the abort steps run. This is not
+    //     observable.
+
+    // 12. Set controller to the result of calling fetch given request and processResponse given response being these
+    //     steps:
+    // NB: The steps are web_rust_fetch_method_process_response().
+    // SAFETY: The realm, the Request object and the fetch() call are live, and LibWeb returns the live controller.
+    let controller = unsafe {
+        CppFetchController::from_raw(web_fetch_fetch_for_fetch_method(
+            realm.as_ptr().cast(),
+            cell_into_abi(request_object),
+            fetch_call.as_ptr().cast(),
+        ))
+    };
+    let _ = fetch_call.controller.set(controller);
+
+    // 11. Add the following abort steps to requestObject’s signal:
+    let abort_steps = OnceSteps::new(vm, fetch_call, |vm, fetch_call| {
+        // 1. Set locallyAborted to true.
+        fetch_call.locally_aborted.set(true);
+
+        // 2. Assert: controller is non-null.
+        // 3. Abort controller with requestObject’s signal’s abort reason.
+        let reason = fetch_call.request_object.abort_signal().reason();
+        // SAFETY: The controller and the realm are live, and so is the reason, which the signal holds.
+        unsafe {
+            web_fetch_controller_abort_with_error(
+                fetch_call.controller().as_ptr(),
+                fetch_call.relevant_realm.as_ptr().cast(),
+                reason,
+            );
+        }
+
+        // AD-HOC: An execution context is required for Promise functions.
+        with_temporary_execution_context_and_callbacks(fetch_call.relevant_realm, || {
+            // 4. Abort the fetch() call with p, request, responseObject, and requestObject’s signal’s abort reason.
+            abort_the_fetch_call(
+                vm,
+                fetch_call.promise,
+                fetch_call.request_object,
+                fetch_call.response_object.get(),
+                reason,
+            );
+        });
+    });
+    signal.add_abort_algorithm(vm, AbortAlgorithm::Steps(abort_steps));
+
+    // 13. Return p.
+}
+
+/// The processResponse of step 12 of fetch(input, init), given the fetch() call and the response,
+/// https://fetch.spec.whatwg.org/#dom-global-fetch
+///
+/// # Safety
+///
+/// `fetch_call` must be the live state of a fetch() call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_fetch_method_process_response(
+    fetch_call: NonNull<c_void>,
+    response: &LentCppCell<cpp_class::ResponseView>,
+) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: Guaranteed by the caller.
+    let fetch_call = unsafe { Gc::<EmbedderCell<FetchCall>>::from_non_null(fetch_call.cast()) };
+    let response = CppResponseView::from_lent(response);
+
+    // 1. If locallyAborted is true, then abort these steps.
+    if fetch_call.locally_aborted.get() {
+        return;
+    }
+
+    let relevant_realm = fetch_call.relevant_realm;
+    let promise = fetch_call.promise;
+
+    // AD-HOC: Promise reactions need an execution context and incumbent callback settings.
+    with_temporary_execution_context_and_callbacks(relevant_realm, || {
+        // 2. If response’s aborted flag is set, then:
+        if response.aborted() {
+            // 1. Let deserializedError be the result of deserialize a serialized abort reason given controller’s
+            //    serialized abort reason and relevantRealm.
+            let deserialized_error = Root::new(
+                vm,
+                deserialize_a_serialized_abort_reason(vm, relevant_realm, fetch_call.controller()),
+            );
+
+            // 2. Abort the fetch() call with p, request, responseObject, and deserializedError.
+            abort_the_fetch_call(
+                vm,
+                promise,
+                fetch_call.request_object,
+                fetch_call.response_object.get(),
+                deserialized_error.value(),
+            );
+
+            // 3. Abort these steps.
+            return;
+        }
+
+        // 3. If response is a network error, then reject p with a TypeError and abort these steps.
+        if response.is_network_error() {
+            let message = response
+                .network_error_message()
+                .unwrap_or_else(|| Utf16String::from_ascii(b"Response is a network error"));
+            reject_promise_with_exception(vm, promise, Exception::TypeError(message));
+            return;
+        }
+
+        // 4. Set responseObject to the result of creating a Response object, given response, "immutable", and
+        //    relevantRealm.
+        let response_object = Response::create(vm, response, Guard::Immutable);
+        fetch_call.response_object.set(Some(response_object));
+
+        // 5. Resolve p with responseObject.
+        let response_value = wrap(&CallContext::new(vm, relevant_realm), response_object);
+        resolve_promise(vm, promise, Value::from_object(response_value));
+    });
+}
+
+/// https://fetch.spec.whatwg.org/#deserialize-a-serialized-abort-reason
+fn deserialize_a_serialized_abort_reason(vm: &Vm, realm: Gc<Realm>, controller: &CppFetchController) -> Value {
+    // 1. Let fallbackError be an "AbortError" DOMException.
+    let fallback_error = exception_value(
+        vm,
+        realm,
+        Exception::Dom("AbortError", Utf16String::from_ascii(b"Fetch was aborted")),
+    );
+
+    // NB: The fallback error stays rooted while the abort reason is deserialized, which can allocate.
+    let fallback_error = Root::new(vm, fallback_error);
+
+    // 2. Let deserializedError be fallbackError.
+    let mut deserialized_error = fallback_error.value();
+
+    // 3. If abortReason is non-null, then set deserializedError to StructuredDeserialize(abortReason, realm).
+    //    If that threw an exception or returned undefined, then set deserializedError to fallbackError.
+    // SAFETY: The controller is live.
+    let abort_reason = unsafe { web_fetch_controller_serialized_abort_reason(controller.as_ptr()) };
+    if !abort_reason.is_null() {
+        let result: WebIdlResult<Value> = {
+            let cx = CallContext::new(vm, realm);
+            // SAFETY: The controller holds the record, and nothing can replace it while it is deserialized.
+            unsafe { structured_deserialize_ipc_record(&cx, abort_reason) }
+        };
+        if let Ok(value) = result
+            && !value.is_undefined()
+        {
+            deserialized_error = value;
+        }
+    }
+
+    // 4. Return deserializedError.
+    deserialized_error
+}
+
+/// https://fetch.spec.whatwg.org/#abort-fetch
+/// NB: request is given as the Request object holding its body's stream.
+fn abort_the_fetch_call(
+    vm: &Vm,
+    promise: WebIdlPromise,
+    request_object: Ref<Request>,
+    response_object: Option<Ref<Response>>,
+    error: Value,
+) {
+    // 1. Reject promise with error.
+    // NOTE: This is a no-op if promise has already fulfilled.
+    reject_promise(vm, promise, error);
+
+    // 2. If request’s body is non-null and is readable, then cancel request’s body with error.
+    if let Some(body) = request_object.associated_body() {
+        let stream = body.stream();
+        if stream.is_readable() {
+            // NOTE: Cancel here is different than the cancel method of stream and refers to
+            //       https://streams.spec.whatwg.org/#readablestream-cancel
+            readable_stream_cancel(&stream.context(vm), stream, error);
+        }
+    }
+
+    // 3. If responseObject is null, then return.
+    let Some(response_object) = response_object else {
+        return;
+    };
+
+    // 4. Let response be responseObject’s response.
+    let response = response_object.response();
+
+    // 5. If response’s body is non-null and is readable, then error response’s body with error.
+    if let Some(body) = response.body() {
+        let stream = body.stream();
+        if stream.is_readable() {
+            ReadableStream::error(stream, vm, error);
+        }
+    }
+}

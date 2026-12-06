@@ -691,14 +691,28 @@ impl EmbedderValue for PendingSteps {
     const CLASS: &'static EmbedderClass<Self> = &PENDING_STEPS_CLASS;
 }
 
-pub(crate) fn pending_steps<C: Trace + Clone + 'static>(vm: &Vm, captures: C, steps: fn(&Vm, C)) -> *mut c_void {
-    PENDING_STEPS_CLASS
-        .allocate(vm, |_| {
+/// Steps and what they capture, which run once, on the stack of whoever runs them, and without an execution context of
+/// their own.
+#[derive(Clone, Copy, Trace)]
+pub(crate) struct OnceSteps(Gc<EmbedderCell<PendingSteps>>);
+
+impl OnceSteps {
+    pub(crate) fn new<C: Trace + Clone + 'static>(vm: &Vm, captures: C, steps: fn(&Vm, C)) -> Self {
+        Self(PENDING_STEPS_CLASS.allocate(vm, |_| {
             let steps: Box<dyn DeferredSteps> = Box::new(CapturedSteps { captures, steps });
             PendingSteps(RefCell::new(Some(steps)))
-        })
-        .as_ptr()
-        .cast()
+        }))
+    }
+
+    pub(crate) fn run(self, vm: &Vm) {
+        // NB: The cell keeps what the steps capture alive while they run, and lets go of it once they have.
+        self.0.0.borrow().as_ref().expect("deferred steps run once").run(vm);
+        self.0.0.take();
+    }
+}
+
+pub(crate) fn pending_steps<C: Trace + Clone + 'static>(vm: &Vm, captures: C, steps: fn(&Vm, C)) -> *mut c_void {
+    OnceSteps::new(vm, captures, steps).0.as_ptr().cast()
 }
 
 pub(crate) unsafe extern "C" fn run_pending_steps(cell: *mut c_void) {
@@ -709,9 +723,7 @@ pub(crate) unsafe extern "C" fn run_pending_steps(cell: *mut c_void) {
             Gc::from_non_null(NonNull::new_unchecked(cell.cast::<EmbedderCell<PendingSteps>>())),
         )
     };
-    // NB: The cell keeps what the steps capture alive while they run, and lets go of it once they have.
-    cell.0.borrow().as_ref().expect("deferred steps run once").run(vm);
-    cell.0.take();
+    OnceSteps(cell).run(vm);
 }
 
 /// Defers steps to the event loop without pushing an execution context.
