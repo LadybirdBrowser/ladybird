@@ -330,10 +330,10 @@ Element::Element(VtableProbe probe)
 }
 
 // NB: Leaves the core of the element as libweb_rust made it. The default member initializers give the other members the
-//     values libweb_rust gave them, which for an element of a class with a payload include the custom element state
-//     "undefined".
+//     values libweb_rust gave them, and the custom element state is the one the prefix says libweb_rust gave it.
 Element::Element(RustMadePrefix prefix)
     : ParentNode(prefix)
+    , m_custom_element_state(static_cast<CustomElementState>(prefix.custom_element_state))
 {
     // NB: libweb_rust reads an element as the ElementPrefix it starts with.
     static_assert(sizeof(Element) == sizeof(RustFFI::ElementPrefix));

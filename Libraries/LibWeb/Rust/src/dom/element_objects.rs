@@ -57,7 +57,6 @@ use super::node_core::NodeType;
 use super::node_objects::allocate;
 use super::node_ref::NodeRef;
 use super::prefix::CUSTOM_ELEMENT_STATE_UNCUSTOMIZED;
-use super::prefix::CUSTOM_ELEMENT_STATE_UNDEFINED;
 use super::prefix::CxxWords;
 use super::prefix::ElementPrefix;
 use super::prefix::HTMLElementPrefix;
@@ -603,7 +602,7 @@ unsafe fn probe_holds_new_slots(vtables: &ElementClassVtables, layout: NodeClass
 /// `name`, whose reference passes to it, with the ELEMENT_* flags `flags` and the custom element state
 /// `custom_element_state`, and otherwise as the constructors of the class make it, once the creation steps of the class
 /// ran, if it has any. For a class with a C++ payload, that is only the prefix, over which C++ then constructs the
-/// payload, as it does in DOM::allocate_element().
+/// payload, as it does in DOM::allocate_element(), with the custom element state the prefix has.
 pub(super) fn create_element(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
@@ -616,10 +615,6 @@ pub(super) fn create_element(
     let class = &objects.classes[index];
     let vtables = &class.vtables;
     let (class_id, layout, _) = RUST_OWNED_ELEMENT_CLASSES[index];
-    // NB: The constructor of DOM::Element gives an element with a payload the state "undefined" again.
-    debug_assert!(
-        class_id.facts().flags & NODE_OBJECT_HAS_PAYLOAD == 0 || custom_element_state == CUSTOM_ELEMENT_STATE_UNDEFINED
-    );
     let words = CxxWords {
         vtable: vtables.vtable.addr() as u64,
         null_weak_impl: objects.null_weak_impl,
@@ -740,8 +735,8 @@ pub(super) fn clone_element(
 /// # Safety
 ///
 /// `document` must be a live document, `name` live parts of a qualified name, `custom_element_state` a value of
-/// DOM::CustomElementState, which is "undefined" for a class with a C++ payload, and the call must be made on the main
-/// thread.
+/// DOM::CustomElementState, which C++ passes to the constructor of the payload of an element of a class with one, and the
+/// call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_create_element(
     document: &NodeCell,
