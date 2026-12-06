@@ -610,6 +610,8 @@ pub(crate) fn node_creates_block_formatting_context(
         // "If the list item is a block container: the marker box is a block container"
         || data.kind.get() == NodeKind::ListItemMarkerBox
         || has_flag(data, NodeFlag::UsesButtonLayout)
+        // NB: A select lays out its internal shadow tree on its own, so that it can center its label in its block size.
+        || has_element_fact(data, ElementFact::IsHtmlSelectElement)
         // https://www.w3.org/TR/CSS22/visuren.html#floats
         // "The border box of a table, a block-level replaced element, or an element in the normal flow that establishes
         // a new block formatting context [...] must not overlap the margin box of any floats in the same block
@@ -681,6 +683,20 @@ pub(crate) fn construction_fact_word(facts: &super::node_data::NodeConstructionF
 pub(crate) fn construction_facts_name_replaced_element(construction_facts: u32) -> bool {
     use crate::css::style::bridge::element_construction_fact as fact;
     construction_facts & (fact::IS_HTML_INPUT_ELEMENT | fact::IS_HTML_PROGRESS_OR_METER_ELEMENT) != 0
+}
+
+/// The [`ElementFact`]s of the principal box of an element whose published construction facts are `construction_facts`.
+pub(crate) fn construction_element_facts(construction_facts: u32) -> u8 {
+    use crate::css::style::bridge::element_construction_fact as fact;
+    if construction_facts & fact::IS_HTML_SELECT_ELEMENT != 0 {
+        ElementFact::IsHtmlSelectElement as u8
+    } else {
+        0
+    }
+}
+
+pub(crate) fn has_element_fact(data: &NodeData, fact: ElementFact) -> bool {
+    data.element_facts.get() & fact as u8 != 0
 }
 
 /// The flags a row of `kind` is built with, from its node's published construction facts.
@@ -1198,16 +1214,9 @@ impl<'pass> NodeFacts<'pass> {
         self.is_html_input_element() && self.replaced_content().applies_middle_ellipsis
     }
 
-    /// Whether the box is a select element's own box. Its kind is that of any box with its display type, so only the
-    /// element's construction facts tell it apart, and reading them takes a lookup in the style store.
+    /// Whether the box is a select element's own box.
     pub(crate) fn is_select_box(&self) -> bool {
-        use crate::css::style::bridge::element_construction_fact;
-        let arena = self.pass.arena();
-        arena.dom_node_style_node(self.node).is_some_and(|element| {
-            arena.with_style_store(|engine| engine.element_construction_facts(element))
-                & element_construction_fact::IS_HTML_SELECT_ELEMENT
-                != 0
-        })
+        has_element_fact(self.data(), ElementFact::IsHtmlSelectElement)
     }
 
     pub(crate) fn is_range_input_box(&self) -> bool {

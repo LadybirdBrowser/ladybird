@@ -2163,6 +2163,7 @@ fn lays_out_content_against_min_block_size(facts: NodeFacts<'_>, fc_type: Format
     fc_type != FormattingContextType::Block
         || facts.uses_button_layout()
         || facts.lays_out_text_input_content_as_ordinary_box()
+        || facts.is_select_box()
 }
 
 /// The content block size of a laid out box, for growing a block size transferred through its aspect ratio. Chrome
