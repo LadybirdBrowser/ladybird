@@ -633,11 +633,20 @@ define_ops! {
         /// native functions. Other callees go through the `Generic` slow path.
         /// `inlined_frame_bytes`, `stores_operands` and the inputs are like
         /// `CallDirect`'s, but always with the `this` value.
+        ///
+        /// With `through_call`, the callee is the call feedback's
+        /// `Function.prototype.call`, which forwards the call to its `this`
+        /// value: the node calls the forwarded call's `NativeCallTarget`
+        /// instead, with argument 0 (or undefined) as the `this` value and
+        /// the other arguments. Checks before the node exit unless the callee
+        /// is `Function.prototype.call` and its `this` value the target. It
+        /// always has inputs, and never stores operands.
         CallNative {
             executable: u32,
             pc: u32,
             inlined_frame_bytes: u32,
             stores_operands: bool,
+            through_call: bool,
         },
         /// The `GetById` or `GetLength` (for the getter) or `PutById` (for the
         /// setter) at `pc` of `executable`, whose checks established that the

@@ -698,6 +698,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                     pc: self.function.pc,
                     inlined_frame_bytes,
                     stores_operands: false,
+                    through_call: false,
                 };
                 return self
                     .build_call_without_inlined_frames(instruction, op, &inputs)
@@ -712,12 +713,16 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 pc: self.function.pc,
                 inlined_frame_bytes: 0,
                 stores_operands: stores_operands && !inputs.is_empty(),
+                through_call: false,
             };
             return self
                 .build_generic_node_with_inputs(instruction, info, op, &inputs, None)
                 .map(Some);
         }
         if let Some(function) = feedback.function_prototype_call_target() {
+            if let Some(flow) = self.try_native_call_through_call(instruction, function, &feedback)? {
+                return Ok(Some(flow));
+            }
             // NB: The generic call compares its callee with it.
             self.embed(function);
             return Ok(None);
@@ -726,6 +731,78 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             return self.try_direct_call_of_constant(instruction);
         };
         self.build_direct_call(instruction, target, None)
+    }
+
+    /// Builds a `Call` of `Function.prototype.call`, the function
+    /// `call_function`, whose feedback saw it forward every call to a single
+    /// native function that JIT code can call directly, as a `CallNative`
+    /// node that calls that function itself, with the arguments shifted
+    /// like `call` shifts them, or returns `None`, having built nothing, if
+    /// it cannot. The code exits unless the callee is `call_function` and
+    /// its `this` value is the native function.
+    fn try_native_call_through_call(
+        &mut self,
+        instruction: &Instruction,
+        call_function: CellId,
+        feedback: &CallFeedbackSnapshot,
+    ) -> Result<Option<Flow>, CompileFailure> {
+        let Instruction::Call {
+            argument_count,
+            callee,
+            this_value,
+            arguments,
+            ..
+        } = instruction
+        else {
+            return Ok(None);
+        };
+        let Some(native) = feedback
+            .forwarded
+            .filter(|forwarded| forwarded.forwarding == Forwarding::Call)
+            .and_then(|forwarded| forwarded.native_call)
+            .filter(|native| native.entry.is_some())
+        else {
+            return Ok(None);
+        };
+        if !self.may_speculate(ExitKind::BadCallTarget) {
+            return Ok(None);
+        }
+        let Handling::Generic(info) = handling(OpCode::Call) else {
+            unreachable!("calls are generic instructions");
+        };
+        // NB: The node always takes the callee, the `this` value and the
+        //     arguments as inputs, which its slow path stores to their frame
+        //     slots for the generic call.
+        let mut inputs = ZoneVec::with_capacity_in(arguments.len() + 2, self.work);
+        inputs.extend([*callee, *this_value]);
+        inputs.extend(arguments.iter().copied());
+        let without_frames = self.inlined_frame_bytes_of_call(&inputs);
+        if without_frames.is_none() && !self.call_takes_inputs(&inputs) {
+            return Ok(None);
+        }
+        self.check_callee(*callee, call_function)?;
+        self.check_callee(*this_value, native.function)?;
+        let slots_offset = u64::from(self.runtime.offsets.execution_context_slots);
+        self.reserve_call_frame(slots_offset + 8 * u64::from(argument_count.saturating_sub(1)));
+        self.embed(call_function);
+        self.embed(native.function);
+        self.embed(native.realm);
+        // NB: A call of a function of another realm makes this code's realm current again when it returns.
+        self.embed(self.runtime.realm);
+        let op = Op::CallNative {
+            executable: self.function.index,
+            pc: self.function.pc,
+            inlined_frame_bytes: without_frames.unwrap_or(0),
+            stores_operands: false,
+            through_call: true,
+        };
+        if without_frames.is_some() {
+            return self
+                .build_call_without_inlined_frames(instruction, op, &inputs)
+                .map(Some);
+        }
+        self.build_generic_node_with_inputs(instruction, info, op, &inputs, None)
+            .map(Some)
     }
 
     /// Builds a `Call` of a function the code holds as a constant, like a

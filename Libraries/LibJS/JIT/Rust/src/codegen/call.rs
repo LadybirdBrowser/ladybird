@@ -236,14 +236,17 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// has inputs) is the constant `function`, as after the check of a
     /// global function's value, which makes checking it again unnecessary.
     fn callee_is_target_constant(&self, node: Option<NodeId>, function: CellId) -> bool {
-        let Some(node) = node else {
-            return false;
-        };
+        node.is_some_and(|node| self.input_is_constant_function(node, 0, function))
+    }
+
+    /// Whether input `index` of the direct or native call `node` (if it has
+    /// inputs) is the constant `function`.
+    fn input_is_constant_function(&self, node: NodeId, index: usize, function: CellId) -> bool {
         let inputs = &self.graph.node(node).inputs;
         !self.stores_operands(node)
             && inputs
-                .first()
-                .is_some_and(|callee| self.graph.node(*callee).op == Op::Constant(self.boxed_object(function)))
+                .get(index)
+                .is_some_and(|input| self.graph.node(*input).op == Op::Constant(self.boxed_object(function)))
     }
 
     /// After a call that left its result in its destination slot (not one
@@ -1176,10 +1179,24 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         else {
             return Err(invalid("native call of a non-Call instruction"));
         };
-        let target: NativeCallTarget = self.snapshot[snapshot.feedback.call]
-            .get(usize::from(call_feedback))
-            .and_then(|feedback| feedback.native_call)
-            .ok_or(invalid("native call without a target"))?;
+        let through_call = matches!(self.graph.node(node).op, Op::CallNative { through_call: true, .. });
+        let feedback = self.snapshot[snapshot.feedback.call].get(usize::from(call_feedback));
+        // NB: The feedback of a call through `Function.prototype.call` saw
+        //     that function as its callee.
+        let target: NativeCallTarget = if through_call {
+            let feedback = feedback.ok_or(invalid("native call without feedback"))?;
+            feedback
+                .function_prototype_call_target()
+                .ok_or(invalid("native call through call of another callee"))?;
+            feedback
+                .forwarded
+                .and_then(|forwarded| forwarded.native_call)
+                .ok_or(invalid("native call through call without a target"))?
+        } else {
+            feedback
+                .and_then(|feedback| feedback.native_call)
+                .ok_or(invalid("native call without a target"))?
+        };
         let runtime = self.runtime;
         let offsets = runtime.offsets;
         let registers = M::ARGUMENT_GPRS;
@@ -1201,7 +1218,21 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         };
         let mut argument_operands = self.spare_call_operands.take();
         argument_operands.clear();
-        let (callee_operand, this_operand, temps) = if inputs.is_empty() {
+        let (callee_operand, this_operand, temps) = if through_call {
+            if inputs.len() != 2 + arguments.len() {
+                return Err(invalid("native call through call with the wrong number of inputs"));
+            }
+            // NB: `call` calls its `this` value with its first argument as
+            //     the `this` value and the other arguments.
+            argument_operands.extend(inputs.iter().skip(3).map(|register| CallOperand::Register(*register)));
+            (
+                CallOperand::Register(inputs[1]),
+                inputs
+                    .get(2)
+                    .map_or(CallOperand::Undefined, |register| CallOperand::Register(*register)),
+                [self.temp(node, 0), self.temp(node, 1), self.temp(node, 2)],
+            )
+        } else if inputs.is_empty() {
             argument_operands.extend(arguments.iter().map(|operand| CallOperand::Slot(*operand)));
             (
                 CallOperand::Slot(callee),
@@ -1232,7 +1263,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .store_imm32(&program_counter, site.as_ref().map_or(pc, |site| site.outer_pc));
 
         // The callee must be the target; otherwise this is a generic call.
-        if !self.callee_is_target_constant(Some(node), target.function) {
+        // A call through `Function.prototype.call` needs no check here: the
+        // builder exits unless the callee is that function and its `this`
+        // value is the target.
+        if !through_call && !self.input_is_constant_function(node, 0, target.function) {
             let callee_register = match callee_operand {
                 CallOperand::Register(register) => register,
                 _ => {
