@@ -1,0 +1,6 @@
+Ladybird now drops every error that a call on a lost WebGL context
+generates, and Gecko does the same: Its ClientWebGLContext::Enqueue-
+ErrorImpl() returns when mNotLost is null. Blink and WebKit get there
+another way, since their functions return before validating anything
+when isContextLost() is true, as in Blink’s WebGLRenderingContextBase::
+TexParameter() and WebKit’s WebGLRenderingContextBase::texParameter().
