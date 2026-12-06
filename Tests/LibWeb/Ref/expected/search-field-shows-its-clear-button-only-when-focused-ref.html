@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<style>
+    input { font: 16px serif; width: 220px; margin: 6px; display: block; border: 1px solid gray; padding: 4px; outline: none; }
+    input::-webkit-search-cancel-button { opacity: 1; }
+    input:not(:focus)::-webkit-search-cancel-button { visibility: hidden; }
+</style>
+<input type="search" value="not focused">
+<input type="search" value="appearance: none" style="appearance: none">
+<input type="search" value="focused" id="focused">
+<script>document.getElementById("focused").focus();</script>
