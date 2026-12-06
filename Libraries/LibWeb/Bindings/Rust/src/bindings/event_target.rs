@@ -44,7 +44,7 @@ unsafe extern "C" {
     ) -> *mut c_void;
     fn web_bindings_set_event_handler_attribute(event_target: *mut c_void, name: ak::Span<'_, u8>, value: *mut c_void);
     fn web_bindings_add_event_listener(
-        realm: *mut c_void,
+        settings_object: *mut c_void,
         event_target: *mut c_void,
         r#type: ak::Span<'_, u8>,
         callback: *mut c_void,
@@ -218,10 +218,11 @@ impl CppEventTarget {
     /// Adds an event listener for the event type whose callback is the function, with no options,
     /// https://dom.spec.whatwg.org/#add-an-event-listener
     pub(crate) fn add_event_listener(&self, cx: &CallContext, event_type: &str, callback: Gc<FunctionObject>) {
-        // SAFETY: The realm, the EventTarget and the callback are live, and the type is lent for the call.
+        let settings_object = settings_object_of_realm(cx.vm(), cx.realm());
+        // SAFETY: The settings object, the EventTarget and the callback are live, and the type is lent for the call.
         unsafe {
             web_bindings_add_event_listener(
-                cx.realm().as_ptr().cast(),
+                settings_object.as_ptr(),
                 self.as_ptr(),
                 ak::Span::new(event_type.as_bytes()),
                 callback.as_ptr().cast(),
