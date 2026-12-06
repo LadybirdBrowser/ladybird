@@ -891,7 +891,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.bind(check);
         self.emit_continuation_check(next_pc, &[]);
         if let Some(site) = &site {
-            self.emit_pop_inlined_call_frames(site, dst)?;
+            self.emit_pop_inlined_call_frames(site, Some(dst))?;
         }
         self.masm.bind(done);
         if let Some(target_node) = target_node {
@@ -900,15 +900,18 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         Ok(())
     }
 
-    /// The inlined call site of a direct or native call `node` that runs
-    /// without the frames of the inlined calls it is in (see
-    /// `Op::CallDirect`), whose `SiteKind::Call` site describes them.
+    /// The inlined call site of a direct, native or native accessor call
+    /// `node` that runs without the frames of the inlined calls it is in
+    /// (see `Op::CallDirect`), whose `SiteKind::Call` site describes them.
     fn inlined_call_site(&mut self, node: NodeId) -> Option<InlinedCallSite> {
         let frame_bytes = match self.graph.node(node).op {
             Op::CallDirect {
                 inlined_frame_bytes, ..
             }
             | Op::CallNative {
+                inlined_frame_bytes, ..
+            }
+            | Op::CallNativeAccessor {
                 inlined_frame_bytes, ..
             } if inlined_frame_bytes != 0 => inlined_frame_bytes,
             _ => return None,
@@ -959,18 +962,24 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
     /// After the slow paths of a call without the frames of the inlined
     /// calls it is in, which ran in those frames: puts the result the call
-    /// left in their innermost one in the call's output and pops them.
+    /// left in their innermost one at `dst` (undefined without one) in the
+    /// call's output and pops them.
     fn emit_pop_inlined_call_frames(
         &mut self,
         site: &InlinedCallSite,
-        dst: crate::bytecode::Operand,
+        dst: Option<crate::bytecode::Operand>,
     ) -> Result<(), CompileFailure> {
         self.masm.load64(
             self.pinned.frame,
             &Address::new(self.pinned.vm, self.runtime.offsets.vm_running_execution_context as i32),
         );
-        let destination = self.slot_address(dst.raw())?;
-        self.masm.load64(M::RETURN_GPRS[0], &destination);
+        match dst {
+            Some(dst) => {
+                let destination = self.slot_address(dst.raw())?;
+                self.masm.load64(M::RETURN_GPRS[0], &destination);
+            }
+            None => self.masm.move_imm64(M::RETURN_GPRS[0], value::UNDEFINED),
+        }
         for _ in 0..site.depth {
             self.emit_pop_inline_frame();
         }
@@ -1266,7 +1275,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.bind(check);
         self.emit_continuation_check(next_pc, &[]);
         if let Some(site) = &site {
-            self.emit_pop_inlined_call_frames(site, dst)?;
+            self.emit_pop_inlined_call_frames(site, Some(dst))?;
         }
         self.masm.bind(done);
         self.emit_load_call_result(node, dst, site.as_ref())
@@ -1280,12 +1289,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     pub(super) fn emit_call_native_accessor(
         &mut self,
         node: NodeId,
+        executable: u32,
         pc: u32,
         part: AccessorPart,
         target: NativeCallTarget,
     ) -> Result<(), CompileFailure> {
         let invalid = |reason| CompileFailure::InvalidBytecode { pc, reason };
-        let decoded = self.decoded(0, pc)?;
+        let decoded = self.decoded(executable, pc)?;
         let next_pc = decoded.next_pc();
         let (dst, argument) = match (part, decoded.instruction) {
             (AccessorPart::Getter, Instruction::GetById { dst, .. } | Instruction::GetLength { dst, .. }) => {
@@ -1305,9 +1315,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.emit_direct_getter_load(self.input(node, 0), fields, temps, done);
         }
 
-        // Stack traces show the caller at its access.
+        let site = self.inlined_call_site(node);
+
+        // Stack traces show the caller at its access, which is the call of
+        // the compiled function that the access is inlined in, if it is.
         let program_counter = self.frame_field(self.runtime.offsets.execution_context_program_counter);
-        self.masm.store_imm32(&program_counter, pc);
+        self.masm
+            .store_imm32(&program_counter, site.as_ref().map_or(pc, |site| site.outer_pc));
 
         // NB: The result stays in the return register. Needs no native stack
         //     check: the prologue made the same check, with the stack pointer
@@ -1318,7 +1332,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             argument.as_slice(),
             next_pc,
             None,
-            None,
+            site.as_ref(),
             temps,
             None,
             [check, done],
@@ -1326,9 +1340,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
         // NB: A function that threw continues at the next instruction only
         //     if the frame does, where the getter's destination has its value.
+        //     At an inlined call site, that frame is the innermost of the
+        //     frames the runtime materialized for the exception.
         self.masm.bind(check);
         self.emit_continuation_check(next_pc, &[]);
-        if let Some(dst) = dst {
+        if let Some(site) = &site {
+            self.emit_pop_inlined_call_frames(site, dst)?;
+        } else if let Some(dst) = dst {
             let address = self.slot_address(dst.raw())?;
             self.masm.load64(M::RETURN_GPRS[0], &address);
         } else {

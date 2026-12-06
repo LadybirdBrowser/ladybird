@@ -192,7 +192,9 @@ fn analyze<'w>(graph: &Graph, work: &'w Zone, placed: &[NodeId], escaping: &[Nod
         let is_published = graph.frame_state(frame_state).parent.is_some() && lowering_info(data).publishes_frames;
         let is_call_without_frames = matches!(
             data.op,
-            Op::CallDirect { inlined_frame_bytes, .. } | Op::CallNative { inlined_frame_bytes, .. }
+            Op::CallDirect { inlined_frame_bytes, .. }
+                | Op::CallNative { inlined_frame_bytes, .. }
+                | Op::CallNativeAccessor { inlined_frame_bytes, .. }
                 if inlined_frame_bytes != 0
         );
         if !is_published && !is_call_without_frames {
