@@ -130,6 +130,14 @@ FormAssociatedElement::RareData& HTMLElement::ensure_form_associated_rare_data()
     return ensure_html_element_rare_data();
 }
 
+// https://w3c.github.io/webdriver/#dfn-clear-algorithm
+// NB: libweb_rust runs the clear algorithm of a class that has one in Rust, or else the reset algorithm, which the
+//     class defines in either language, see Rust/src/html/form_controls.rs.
+void HTMLElement::clear_algorithm()
+{
+    DOM::RustFFI::rust_html_run_clear_algorithm(this);
+}
+
 HTMLElement::HTMLElement(DOM::VtableProbe probe)
     : Element(probe)
 {

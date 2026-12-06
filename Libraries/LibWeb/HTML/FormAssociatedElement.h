@@ -35,6 +35,9 @@ enum class SelectionDirection : u8 {
 
 using SelectionMode = Bindings::SelectionMode;
 
+// OPTIMIZATION: HTMLElement is the only subclass, which declares the virtual functions of form-associated elements that
+//               its subclasses override, and which this reaches with a static cast. So this has no virtual functions,
+//               and adds no vtable pointer to every HTML element.
 class WEB_API FormAssociatedElement {
 public:
     // NB: FACE stands for form-associated custom element.
@@ -62,29 +65,18 @@ public:
     // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fv-valid
     bool satisfies_its_constraints() const;
 
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-value
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-optional-value
-    // NB: libweb_rust works out the value of the elements of a class whose C++ class does not override these, see
-    //     form_value in Rust/src/dom/element_steps.rs.
-    virtual Utf16String form_value() const { return optional_value_from_rust().value_or({}); }
-    virtual Optional<Utf16String> optional_value() const { return optional_value_from_rust(); }
+    // NB: These call the virtual functions of the same names that HTMLElement declares.
+    Utf16String form_value() const;
+    Optional<Utf16String> optional_value() const;
+    void clear_algorithm();
+    bool is_mutable() const;
 
     Optional<Utf16String> optional_value_from_rust() const;
 
-    virtual HTMLElement& form_associated_element_to_html_element() = 0;
+    HTMLElement& form_associated_element_to_html_element();
     HTMLElement const& form_associated_element_to_html_element() const { return const_cast<FormAssociatedElement&>(*this).form_associated_element_to_html_element(); }
 
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-reset-control
-    // NB: libweb_rust invokes the reset algorithm of an element, and calls this only for an element whose class
-    //     overrides it, see Rust/src/html/form_controls.rs.
-    virtual void reset_algorithm() { VERIFY_NOT_REACHED(); }
-
-    virtual void clear_algorithm();
-
     bool show_validation_message();
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#mutability
-    virtual bool is_mutable() const { return true; }
 
     void set_face_validation_anchor(Badge<ElementInternals>, GC::Ptr<HTMLElement> value);
 
@@ -95,7 +87,7 @@ public:
 
 protected:
     FormAssociatedElement() = default;
-    virtual ~FormAssociatedElement() = default;
+    ~FormAssociatedElement() = default;
 
     void submit_button_state_changed();
 
@@ -128,10 +120,6 @@ protected:
         // State used only by form-associated custom elements.
         OwnPtr<FACERareData> face_rare_data;
     };
-
-    virtual RareData* form_associated_rare_data() = 0;
-    virtual RareData const* form_associated_rare_data() const = 0;
-    virtual RareData& ensure_form_associated_rare_data() = 0;
 
 private:
     FACERareData const& face_rare_data() const;

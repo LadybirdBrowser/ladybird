@@ -113,6 +113,23 @@ public:
     // Has the painted output of this form-associated element follow its disabled state, which may have changed.
     void disabled_state_may_have_changed();
 
+    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-value
+    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-optional-value
+    // NB: libweb_rust works out the value of the elements of a class whose C++ class does not override these, see
+    //     form_value in Rust/src/dom/element_steps.rs.
+    virtual Utf16String form_value() const { return optional_value_from_rust().value_or({}); }
+    virtual Optional<Utf16String> optional_value() const { return optional_value_from_rust(); }
+
+    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-reset-control
+    // NB: libweb_rust invokes the reset algorithm of an element, and calls this only for an element whose class
+    //     overrides it, see Rust/src/html/form_controls.rs.
+    virtual void reset_algorithm() { VERIFY_NOT_REACHED(); }
+
+    virtual void clear_algorithm();
+
+    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#mutability
+    virtual bool is_mutable() const { return true; }
+
     virtual Optional<ARIA::Role> default_role() const override;
     virtual Optional<Utf16String> default_aria_state_or_property_value(Utf16FlyString const&) const override;
     Optional<GC::RootVector<GC::Ref<DOM::Element>>> default_aria_state_or_property_elements(Utf16FlyString const&) const;
@@ -201,12 +218,10 @@ private:
     RareData* html_element_rare_data();
     RareData const* html_element_rare_data() const;
 
-    virtual FormAssociatedElement::RareData* form_associated_rare_data() override;
-    virtual FormAssociatedElement::RareData const* form_associated_rare_data() const override;
-    virtual FormAssociatedElement::RareData& ensure_form_associated_rare_data() override;
-
-    // ^FormAssociatedElement
-    virtual HTMLElement& form_associated_element_to_html_element() override { return *this; }
+    friend class FormAssociatedElement;
+    FormAssociatedElement::RareData* form_associated_rare_data();
+    FormAssociatedElement::RareData const* form_associated_rare_data() const;
+    FormAssociatedElement::RareData& ensure_form_associated_rare_data();
 
     virtual void did_receive_focus() override;
     virtual void did_lose_focus() override;

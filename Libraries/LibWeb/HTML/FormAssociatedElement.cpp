@@ -46,7 +46,7 @@ namespace Web::HTML {
 
 FormAssociatedElement::FACERareData& FormAssociatedElement::ensure_face_rare_data()
 {
-    auto& face_rare_data = ensure_form_associated_rare_data().face_rare_data;
+    auto& face_rare_data = form_associated_element_to_html_element().ensure_form_associated_rare_data().face_rare_data;
     if (!face_rare_data)
         face_rare_data = make<FACERareData>();
     return *face_rare_data;
@@ -55,7 +55,7 @@ FormAssociatedElement::FACERareData& FormAssociatedElement::ensure_face_rare_dat
 FormAssociatedElement::FACERareData const& FormAssociatedElement::face_rare_data() const
 {
     static NeverDestroyed<FACERareData> empty_data;
-    auto const* rare_data = form_associated_rare_data();
+    auto const* rare_data = form_associated_element_to_html_element().form_associated_rare_data();
     return rare_data && rare_data->face_rare_data ? *rare_data->face_rare_data : *empty_data;
 }
 
@@ -109,12 +109,29 @@ bool FormAssociatedElement::is_submit_button() const
     return DOM::RustFFI::rust_html_is_submit_button(&form_associated_element_to_html_element());
 }
 
-// https://w3c.github.io/webdriver/#dfn-clear-algorithm
-// NB: libweb_rust runs the clear algorithm of a class that has one in Rust, or else the reset algorithm, which the
-//     class defines in either language, see Rust/src/html/form_controls.rs.
+HTMLElement& FormAssociatedElement::form_associated_element_to_html_element()
+{
+    return static_cast<HTMLElement&>(*this);
+}
+
+Utf16String FormAssociatedElement::form_value() const
+{
+    return form_associated_element_to_html_element().form_value();
+}
+
+Optional<Utf16String> FormAssociatedElement::optional_value() const
+{
+    return form_associated_element_to_html_element().optional_value();
+}
+
 void FormAssociatedElement::clear_algorithm()
 {
-    DOM::RustFFI::rust_html_run_clear_algorithm(&form_associated_element_to_html_element());
+    form_associated_element_to_html_element().clear_algorithm();
+}
+
+bool FormAssociatedElement::is_mutable() const
+{
+    return form_associated_element_to_html_element().is_mutable();
 }
 
 bool FormAssociatedElement::is_candidate_for_constraint_validation() const
