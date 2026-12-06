@@ -13,9 +13,10 @@
 
 namespace Web::DOM {
 
-// The classes of an element, in order: one in place, which is all most elements with a class have, and all of them in
-// an allocation of their own when there are more. libweb_rust changes and frees them (see Rust/src/dom/element_core.rs),
-// for C++ too, and mirrors this layout, which ClassNames.cpp asserts.
+// The classes of an element, in order, in one word: 0 where there is none, the raw word of the class where there is
+// one, which is all most elements with a class have, and the tagged address of an outline list of all of them where
+// there are more. libweb_rust changes and frees them (see Rust/src/dom/element_core.rs), for C++ too, and mirrors this
+// layout, which ClassNames.cpp asserts.
 class WEB_API ClassNames {
     AK_MAKE_NONCOPYABLE(ClassNames);
 
@@ -25,21 +26,33 @@ public:
     ClassNames& operator=(ClassNames&&);
     ~ClassNames();
 
-    ReadonlySpan<Utf16FlyString> span() const { return { m_outline_buffer ? m_outline_buffer : &m_inline_class, m_size }; }
-    bool is_empty() const { return m_size == 0; }
+    ReadonlySpan<Utf16FlyString> span() const
+    {
+        if ((m_value & tag_mask) == outline_tag) {
+            auto const* list = reinterpret_cast<OutlineList const*>(m_value - outline_tag);
+            return { reinterpret_cast<Utf16FlyString const*>(list + 1), list->size };
+        }
+        return { reinterpret_cast<Utf16FlyString const*>(&m_value), m_value != 0 ? 1u : 0u };
+    }
+    bool is_empty() const { return m_value == 0; }
     Utf16FlyString const& last() const { return span().last(); }
 
     void append(Utf16FlyString);
     void clear();
 
 private:
-    void take_classes_of(ClassNames&);
+    // NB: The low bits of the word that tell an outline list from one class, which ClassNames.cpp asserts are those of
+    //     libweb_rust.
+    static constexpr FlatPtr tag_mask = 3;
+    static constexpr FlatPtr outline_tag = 2;
 
-    u32 m_size { 0 };
-    // NB: The capacity of an element with no outline buffer is the one class in place.
-    u32 m_capacity { 1 };
-    Utf16FlyString* m_outline_buffer { nullptr };
-    Utf16FlyString m_inline_class;
+    // The start of an outline list, whose classes follow it.
+    struct OutlineList {
+        u32 size;
+        u32 capacity;
+    };
+
+    FlatPtr m_value { 0 };
 };
 
 }

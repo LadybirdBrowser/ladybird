@@ -19,19 +19,7 @@ super::trace::fields_without_cells!(FlyStringField, OptionalFlyStringField, Stri
 #[repr(transparent)]
 pub struct FlyStringField(UnsafeCell<usize>);
 
-/// The raw word of the empty AK::Utf16FlyString, which is a short string and so holds no reference to anything.
-const EMPTY_FLY_STRING_RAW: usize = match ak::utf16_short_string_raw("") {
-    Some(raw) => raw,
-    None => panic!("the empty string is a short string"),
-};
-
 impl FlyStringField {
-    /// A field that holds the empty string, as AK::Utf16FlyString's default constructor makes it.
-    #[inline(always)]
-    pub(super) const fn empty() -> Self {
-        Self(UnsafeCell::new(EMPTY_FLY_STRING_RAW))
-    }
-
     /// A field that holds `value`, whose reference passes to it.
     #[inline(always)]
     pub(super) fn from_owned(value: ak::Utf16FlyString) -> Self {

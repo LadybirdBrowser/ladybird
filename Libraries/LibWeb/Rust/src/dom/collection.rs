@@ -280,7 +280,7 @@ pub struct CollectionNames {
     class_names: ClassNamesField,
 }
 
-const _: () = assert!(size_of::<CollectionNames>() == 40 && align_of::<CollectionNames>() == 8);
+const _: () = assert!(size_of::<CollectionNames>() == 24 && align_of::<CollectionNames>() == 8);
 // NB: HTMLCollection.cpp asserts the same layout of the struct it includes.
 const _: () = assert!(offset_of!(CollectionNames, class_names) == 16);
 

@@ -699,23 +699,23 @@ const _: () = assert!(size_of::<DocumentFragmentPrefix>() == 120 && offset_of!(D
 const _: () = assert!(size_of::<ShadowRootPrefix>() == 168 && offset_of!(ShadowRootPrefix, core) == 120);
 const _: () = assert!(size_of::<DocumentPrefix>() == 224 && offset_of!(DocumentPrefix, core) == 112);
 const _: () = assert!(
-    size_of::<ElementPrefix>() == 248
+    size_of::<ElementPrefix>() == 232
         && offset_of!(ElementPrefix, animations) == 112
         && offset_of!(ElementPrefix, core) == 120
-        && offset_of!(ElementPrefix, inline_declarations) == 200
-        && offset_of!(ElementPrefix, installed_style) == 208
-        && offset_of!(ElementPrefix, animation_style_generation) == 216
-        && offset_of!(ElementPrefix, animation_subtree_style_generation) == 224
-        && offset_of!(ElementPrefix, style_flags) == 232
-        && offset_of!(ElementPrefix, custom_element_state) == 234
-        && offset_of!(ElementPrefix, inline_style) == 236
-        && offset_of!(ElementPrefix, lang_value) == 240
+        && offset_of!(ElementPrefix, inline_declarations) == 184
+        && offset_of!(ElementPrefix, installed_style) == 192
+        && offset_of!(ElementPrefix, animation_style_generation) == 200
+        && offset_of!(ElementPrefix, animation_subtree_style_generation) == 208
+        && offset_of!(ElementPrefix, style_flags) == 216
+        && offset_of!(ElementPrefix, custom_element_state) == 218
+        && offset_of!(ElementPrefix, inline_style) == 220
+        && offset_of!(ElementPrefix, lang_value) == 224
 );
 const _: () = assert!(
-    size_of::<HTMLElementPrefix>() == 256
-        && offset_of!(HTMLElementPrefix, content_editable_state) == 248
-        && offset_of!(HTMLElementPrefix, click_in_progress) == 249
-        && offset_of!(HTMLElementPrefix, popover_visibility_state) == 250
-        && offset_of!(HTMLElementPrefix, popover_showing_or_hiding) == 251
+    size_of::<HTMLElementPrefix>() == 240
+        && offset_of!(HTMLElementPrefix, content_editable_state) == 232
+        && offset_of!(HTMLElementPrefix, click_in_progress) == 233
+        && offset_of!(HTMLElementPrefix, popover_visibility_state) == 234
+        && offset_of!(HTMLElementPrefix, popover_showing_or_hiding) == 235
 );
-const _: () = assert!(size_of::<MathMLElementPrefix>() == 248);
+const _: () = assert!(size_of::<MathMLElementPrefix>() == 232);
