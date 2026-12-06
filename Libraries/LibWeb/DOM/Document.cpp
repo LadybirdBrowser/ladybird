@@ -9912,21 +9912,20 @@ bool Document::picture_in_picture_enabled() const
 // https://w3c.github.io/picture-in-picture/#dom-document-exitpictureinpicture
 // AD-HOC: This follows the overhaul proposed in https://github.com/w3c/picture-in-picture/pull/260, since the current
 //         text mutates the DOM from its parallel steps.
-GC::Ref<WebIDL::Promise> Document::exit_picture_in_picture()
+// NB: The bindings create the promise in the realm of the call, which is that of the world of the caller.
+void Document::exit_picture_in_picture(GC::Ref<WebIDL::Promise> promise)
 {
-    auto& settings_object = relevant_settings_object();
-
     // 1. If this's Picture-in-Picture element is null or this is not fully active, return a promise rejected with
     //    InvalidStateError DOMException.
-    if (!m_picture_in_picture_element || !is_fully_active())
-        return WebIDL::create_rejected_promise_for(settings_object, WebIDL::InvalidStateError::create("There is no Picture-in-Picture element to exit"_utf16));
+    if (!m_picture_in_picture_element || !is_fully_active()) {
+        WebIDL::reject_promise(promise, WebIDL::InvalidStateError::create("There is no Picture-in-Picture element to exit"_utf16));
+        return;
+    }
 
     // 2. Let p be a new promise created in this's relevant realm.
-    auto promise = WebIDL::create_promise_for(settings_object);
 
     // 3. Return p, and enqueue the following steps to this's picture-in-picture parallel queue:
     page().picture_in_picture_controller().enqueue_exit(*this, promise);
-    return promise;
 }
 
 // https://fullscreen.spec.whatwg.org/#unfullscreen-an-element

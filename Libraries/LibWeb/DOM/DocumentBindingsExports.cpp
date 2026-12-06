@@ -118,7 +118,7 @@ bool web_dom_document_exec_command(RustFFI::HookException*, Document*, FlatPtr c
 bool web_dom_document_query_command(RustFFI::HookException*, Document*, QueryCommand, FlatPtr command, bool* boolean_result, FlatPtr* string_result);
 void web_dom_document_run(Document*, DocumentSteps);
 void web_dom_document_exit_fullscreen(Document*, WebIDL::Promise*);
-WebIDL::Promise* web_dom_document_exit_picture_in_picture(Document*);
+void web_dom_document_exit_picture_in_picture(Document*, WebIDL::Promise*);
 
 FlatPtr web_dom_document_string(Document* document, DocumentString which)
 {
@@ -375,9 +375,9 @@ void web_dom_document_exit_fullscreen(Document* document, WebIDL::Promise* promi
     document->exit_fullscreen(promise);
 }
 
-WebIDL::Promise* web_dom_document_exit_picture_in_picture(Document* document)
+void web_dom_document_exit_picture_in_picture(Document* document, WebIDL::Promise* promise)
 {
-    return document->exit_picture_in_picture().ptr();
+    document->exit_picture_in_picture(*promise);
 }
 }
 

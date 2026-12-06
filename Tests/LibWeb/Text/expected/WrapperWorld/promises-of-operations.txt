@@ -6,12 +6,12 @@ CookieStore.get(): true
 CredentialsContainer.get(): true
 CustomElementRegistry.whenDefined(): true
 Document.exitFullscreen(): true
-Document.exitPictureInPicture(): false
+Document.exitPictureInPicture(): true
 Element.requestFullscreen(): true
 FontFaceSet.load(): true
 HTMLImageElement.decode(): true
 HTMLMediaElement.play(): true
-HTMLVideoElement.requestPictureInPicture(): false
+HTMLVideoElement.requestPictureInPicture(): true
 IDBFactory.databases(): false
 LockManager.query(): true
 LockManager.request(): true

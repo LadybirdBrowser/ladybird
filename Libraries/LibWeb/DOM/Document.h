@@ -1831,7 +1831,7 @@ public:
     void set_picture_in_picture_element(GC::Ptr<Element>);
     GC::Ptr<Element> retargeted_picture_in_picture_element() const;
     bool picture_in_picture_enabled() const;
-    GC::Ref<WebIDL::Promise> exit_picture_in_picture();
+    void exit_picture_in_picture(GC::Ref<WebIDL::Promise>);
 
     auto& script_blocking_style_sheet_set() { return m_script_blocking_style_sheet_set; }
     auto const& script_blocking_style_sheet_set() const { return m_script_blocking_style_sheet_set; }

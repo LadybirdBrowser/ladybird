@@ -53,7 +53,7 @@ public:
     };
     Representation current_representation() const;
 
-    GC::Ref<WebIDL::Promise> request_picture_in_picture();
+    void request_picture_in_picture(GC::Ref<WebIDL::Promise>);
     // Whether requestPictureInPicture() would enter Picture-in-Picture if it were given a user activation.
     bool can_enter_picture_in_picture() const;
 

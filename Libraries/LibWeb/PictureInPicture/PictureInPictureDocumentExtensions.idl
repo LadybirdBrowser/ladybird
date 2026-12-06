@@ -2,5 +2,5 @@
 partial interface Document {
     [ImplementedIn=Rust] readonly attribute boolean pictureInPictureEnabled;
 
-    [ImplementedIn=Rust, NewObject] Promise<undefined> exitPictureInPicture();
+    [CreatesPromise, ImplementedIn=Rust, NewObject] Promise<undefined> exitPictureInPicture();
 };
