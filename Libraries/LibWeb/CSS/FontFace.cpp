@@ -227,9 +227,9 @@ GC::Ref<GC::HeapVector<NonnullRefPtr<FontFaceState>>> FontFaceState::keep_alive_
     return root;
 }
 
-static void resolve_font_face_promise(JS::Realm& realm, WebIDL::Promise const& promise, FontFaceState& font_face)
+static void resolve_font_face_promise(WebIDL::Promise const& promise, FontFaceState& font_face)
 {
-    WebIDL::resolve_promise(realm, promise, GC::Ref<Bindings::Wrappable> { font_face.cssom_font_face() });
+    WebIDL::resolve_promise(promise, GC::Ref<Bindings::Wrappable> { font_face.cssom_font_face() });
 }
 
 // https://drafts.csswg.org/css-font-loading/#font-face-constructor
@@ -338,9 +338,8 @@ GC::Ref<FontFace> FontFaceState::create_for_constructor(JS::Object& relevant_glo
                 // FIXME: Are we supposed to set the properties of the FontFace based on the loaded vector font?
                 font->set_parsed_font(vector_font);
                 font->m_status = FontFaceLoadStatus::Loaded;
-                auto& realm = font->m_environment->realm();
                 if (font->m_font_status_promise)
-                    resolve_font_face_promise(realm, *font->m_font_status_promise, *font);
+                    resolve_font_face_promise(*font->m_font_status_promise, *font);
 
                 if (auto font_computer = font->font_computer(); font_computer.has_value())
                     font_computer->register_font_face(*font);
@@ -484,10 +483,10 @@ GC::Ref<WebIDL::Promise> FontFaceState::loaded() const
         HTML::TemporaryExecutionContext context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
         m_font_status_promise = WebIDL::create_promise(realm);
         if (m_status == FontFaceLoadStatus::Loaded)
-            resolve_font_face_promise(realm, *m_font_status_promise, const_cast<FontFaceState&>(*this));
+            resolve_font_face_promise(*m_font_status_promise, const_cast<FontFaceState&>(*this));
         else if (m_status == FontFaceLoadStatus::Error) {
             VERIFY(m_load_error);
-            WebIDL::reject_promise_with_exception(realm, *m_font_status_promise, GC::Ref { *m_load_error });
+            WebIDL::reject_promise_with_exception(*m_font_status_promise, GC::Ref { *m_load_error });
             WebIDL::mark_promise_as_handled(*m_font_status_promise);
         }
     }
@@ -498,7 +497,7 @@ void FontFaceState::reject_status_promise(WebIDL::Exception reason)
 {
     if (m_status != FontFaceLoadStatus::Error) {
         if (m_font_status_promise) {
-            WebIDL::reject_promise_with_exception(m_environment->realm(), *m_font_status_promise, move(reason));
+            WebIDL::reject_promise_with_exception(*m_font_status_promise, move(reason));
             WebIDL::mark_promise_as_handled(*m_font_status_promise);
         } else {
             m_load_error = reason.get<GC::Ref<WebIDL::DOMException>>();
@@ -929,11 +928,10 @@ void FontFaceState::did_load(RefPtr<Gfx::Typeface const> maybe_typeface)
     // 2. Otherwise, font face now represents the loaded font; fulfill font face’s [[FontStatusPromise]] with font face
     //    and set font face’s status attribute to "loaded".
     else {
-        auto& realm = m_environment->realm();
         set_parsed_font(maybe_typeface);
         m_status = FontFaceLoadStatus::Loaded;
         if (m_font_status_promise)
-            resolve_font_face_promise(realm, *m_font_status_promise, *this);
+            resolve_font_face_promise(*m_font_status_promise, *this);
 
         if (auto font_computer = this->font_computer(); font_computer.has_value())
             font_computer->register_font_face(*this);

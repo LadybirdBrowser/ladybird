@@ -43,7 +43,6 @@ WEB_API GC::Ref<Promise> create_rejected_promise(JS::Realm&, GC::Ref<DOMExceptio
 WEB_API GC::Ref<Promise> create_rejected_promise(JS::Realm&, SimpleException);
 WEB_API GC::Ref<Promise> create_rejected_promise_for(JS::Object const&, GC::Ref<DOMException>);
 WEB_API JS::Realm& promise_realm(Promise const&);
-WEB_API void resolve_promise(JS::Realm&, Promise const&, JS::Value = JS::js_undefined());
 WEB_API void resolve_promise(Promise const&);
 WEB_API void resolve_promise(Promise const&, JS::Value);
 // NB: Resolves or rejects the promise with a string.
@@ -55,7 +54,6 @@ WEB_API void resolve_promise(Promise const&, Promise const&);
 WEB_API void resolve_promise(Promise const&, GC::Ref<Bindings::Wrappable>);
 WEB_API void resolve_promise(JS::Realm& wrapper_realm, Promise const&, GC::Ref<Bindings::Wrappable>);
 WEB_API void resolve_promise(JS::Realm& wrapper_realm, Promise const&, Bindings::InterfaceName, Bindings::RustInterfaceCell&);
-WEB_API void reject_promise(JS::Realm&, Promise const&, JS::Value);
 WEB_API void reject_promise(JS::Realm&, Promise const&, GC::Ref<DOMException>);
 WEB_API void reject_promise(Promise const&, JS::Value);
 WEB_API void reject_promise(Promise const&, GC::Ref<DOMException>);

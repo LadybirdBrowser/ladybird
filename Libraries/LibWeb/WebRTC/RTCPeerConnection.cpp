@@ -556,7 +556,7 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::add_ice_candidate_impl(RTCIceCandida
     // 3. If candidate.candidate is not an empty string and both candidate.sdpMid and candidate.sdpMLineIndex are null, return a promise rejected with a newly created TypeError.
     if (!candidate.candidate.is_empty() && !candidate.sdp_mid.has_value() && !candidate.sdp_m_line_index.has_value()) {
         auto rejected = WebIDL::create_promise(realm);
-        WebIDL::reject_promise(realm, rejected, JS::TypeError::create(realm, "addIceCandidate: sdpMid and sdpMLineIndex are both null"_utf16));
+        WebIDL::reject_promise(rejected, JS::TypeError::create(realm, "addIceCandidate: sdpMid and sdpMLineIndex are both null"_utf16));
         return rejected;
     }
     // FIXME: 4. Return the result of chaining the following steps to connection's operations chain:
@@ -879,7 +879,7 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::get_stats(GC::Ptr<MediaCapture::Medi
     auto* client = WebRTCAgent::the().existing_client();
     if (!client || m_is_closed) {
         auto* report = web_rust_rtc_stats_report_create(JS::HostABI::vm_to_abi(vm()), &relevant_realm(), "{}"sv.bytes());
-        WebIDL::resolve_promise(relevant_realm(), promise, report);
+        WebIDL::resolve_promise(promise, report);
         return promise;
     }
     auto request_id = WebRTCAgent::the().next_request_id();
@@ -904,7 +904,7 @@ void RTCPeerConnection::on_stats_received(u64 request_id, String reports, String
         WebIDL::reject_promise(realm, **pending, WebIDL::OperationError::create("Invalid RTC statistics report"_utf16));
         return;
     }
-    WebIDL::resolve_promise(realm, **pending, report);
+    WebIDL::resolve_promise(**pending, report);
 }
 
 static Optional<Bindings::RTCSignalingState> parse_signaling_state(StringView s)
@@ -2218,7 +2218,7 @@ void RTCPeerConnection::on_create_offer_result_received(u64 request_id, bool ok,
     auto init = JS::Object::create(realm, realm.intrinsics().object_prototype());
     MUST(init->create_data_property("type"_utf16_fly_string, JS::PrimitiveString::create(realm.vm(), idl_enum_to_string(parse_sdp_type(sdp_type)))));
     MUST(init->create_data_property("sdp"_utf16_fly_string, JS::PrimitiveString::create(realm.vm(), Utf16String::from_utf8(sdp))));
-    WebIDL::resolve_promise(realm, promise_ref, init);
+    WebIDL::resolve_promise(promise_ref, init);
 }
 
 void RTCPeerConnection::on_create_answer_result_received(u64 request_id, bool ok, String sdp_type, String sdp, String, String error_message)
@@ -2237,7 +2237,7 @@ void RTCPeerConnection::on_create_answer_result_received(u64 request_id, bool ok
     auto init = JS::Object::create(realm, realm.intrinsics().object_prototype());
     MUST(init->create_data_property("type"_utf16_fly_string, JS::PrimitiveString::create(realm.vm(), idl_enum_to_string(parse_sdp_type(sdp_type)))));
     MUST(init->create_data_property("sdp"_utf16_fly_string, JS::PrimitiveString::create(realm.vm(), Utf16String::from_utf8(sdp))));
-    WebIDL::resolve_promise(realm, promise_ref, init);
+    WebIDL::resolve_promise(promise_ref, init);
 }
 
 bool RTCPeerConnection::is_setting_local_description() const
@@ -2323,7 +2323,7 @@ void RTCPeerConnection::settle_local_description(u64 request_id, bool ok, String
             break;
         }
     }
-    WebIDL::resolve_promise(realm, promise_ref, JS::js_undefined());
+    WebIDL::resolve_promise(promise_ref);
 }
 
 void RTCPeerConnection::on_set_remote_description_result_received(u64 request_id, bool ok, String, String error_message, Vector<WebRTCClient::TransceiverState> transceivers)
@@ -2361,7 +2361,7 @@ void RTCPeerConnection::on_set_remote_description_result_received(u64 request_id
             break;
         }
     }
-    WebIDL::resolve_promise(realm, promise_ref, JS::js_undefined());
+    WebIDL::resolve_promise(promise_ref);
 }
 
 void RTCPeerConnection::on_add_ice_candidate_result_received(u64 request_id, bool ok, String, String error_message)
@@ -2375,7 +2375,7 @@ void RTCPeerConnection::on_add_ice_candidate_result_received(u64 request_id, boo
     if (!ok)
         WebIDL::reject_promise(realm, promise_ref, WebIDL::OperationError::create(Utf16String::from_utf8(error_message)));
     else
-        WebIDL::resolve_promise(realm, promise_ref, JS::js_undefined());
+        WebIDL::resolve_promise(promise_ref);
 }
 
 void RTCPeerConnection::on_remote_data_channel_received(u64 channel_id, String label, bool ordered, Optional<u16> max_packet_life_time, Optional<u16> max_retransmits, String protocol, bool negotiated, Optional<u16> id)
