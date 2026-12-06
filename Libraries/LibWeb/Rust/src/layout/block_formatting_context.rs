@@ -188,6 +188,9 @@ struct LaidOutBlockLevelBox {
     /// The box as its layout left it: as a run of its own handed it back, or as this flow laid it out in cells its
     /// layout owns.
     laid_out_box: LaidOutBox,
+    /// The baselines the box gives its container, from the block-start edge of its content box, where this flow placed
+    /// the box and worked them out.
+    baselines_given_from_content_top: Option<DerivedBaselines>,
     /// What this flow decided the box's fragment shows of it.
     fragment_facts: run_state::FragmentFactsDecidedByParent,
     /// The offset of the content box in the containing block, where this flow placed the box.
@@ -208,6 +211,7 @@ impl LaidOutBlockLevelBox {
             has_unbreakable_lines: false,
             collapses_through: false,
             laid_out_box,
+            baselines_given_from_content_top: None,
             fragment_facts,
             content_offset: None,
             margin_box_block_end: None,
@@ -992,8 +996,6 @@ pub(super) struct TableCellBasis {
 struct ChildrenStamp {
     container: Node,
     stamp: u32,
-    /// Whether one of the latest two walks over the children had the same key, so that their kept layouts may stand.
-    kept: bool,
 }
 
 /// A layout of a child that no box committed yet: the memo, the cells and the baselines of the contents it left.
@@ -3692,20 +3694,23 @@ impl<'pass> BlockFormattingContext<'pass> {
     fn block_offset_adjustment_from_pending_ancestor_block_start_margins_where_innermost_group_holds(
         &self,
         node: Node,
-        margins_of_innermost_group: Option<CollapsedMargins>,
+        mut margins_of_innermost_group: Option<CollapsedMargins>,
     ) -> CssPixels {
         let states = self.margin_states.borrow();
         let mut adjustment = CssPixels::default();
         // NB: Contents that join the top margin group of their enclosing margin state hold their margins until they are
         //     laid out, so the group they join collapses theirs too.
         let mut margins_joining_enclosing_group = CollapsedMargins::default();
-        for (index, state) in states.iter().enumerate().rev() {
+        // NB: This runs for many boxes, over the margin states of all their ancestors, so it walks them from the
+        //     innermost out with the enclosing one at hand instead of looking that up by index.
+        let mut states_from_innermost = states.iter().rev().peekable();
+        while let Some(state) = states_from_innermost.next() {
+            let margins_of_group_given = margins_of_innermost_group.take();
             let Some(mut group) = state.top_margin_group else {
                 continue;
             };
-            if index + 1 == states.len()
-                && group.open
-                && let Some(margins) = margins_of_innermost_group
+            if group.open
+                && let Some(margins) = margins_of_group_given
             {
                 group.margins = margins;
             }
@@ -3713,11 +3718,9 @@ impl<'pass> BlockFormattingContext<'pass> {
                 margins_joining_enclosing_group = margins_joining_enclosing_group.collapsed_with(group.margins);
                 continue;
             }
-            let margins_before_block_container = index
-                .checked_sub(1)
-                .map_or_else(CollapsedMargins::default, |enclosing| {
-                    states[enclosing].margins_since_reset
-                });
+            let margins_before_block_container = states_from_innermost
+                .peek()
+                .map_or_else(CollapsedMargins::default, |enclosing| enclosing.margins_since_reset);
             if !group.pinned_by_clearance {
                 let adjustment_of_group = margins_before_block_container
                     .collapsed_with(group.margins)
@@ -4718,8 +4721,9 @@ impl<'pass> BlockFormattingContext<'pass> {
         let laid_out_box = laid_out.laid_out_box;
         let cells = laid_out_box.cells;
         let content_baselines = laid_out_box.baselines;
-        let baselines_in_containing_block = self
-            .baselines_child_gives_container_from_content_top(node, &cells, content_baselines)
+        let baselines_in_containing_block = laid_out
+            .baselines_given_from_content_top
+            .unwrap_or_else(|| self.baselines_child_gives_container_from_content_top(node, &cells, content_baselines))
             .moved_down_by(content_offset.y);
         if baselines_in_containing_block.first.is_some() {
             self.outside_marker_line.set(None);
@@ -5733,10 +5737,20 @@ impl<'pass> BlockFormattingContext<'pass> {
             + metrics.margin_box_bottom(metrics.uses_collapsing_borders_model());
         let margins_left_by_contents =
             margins_left_by_contents.map(|margins| margins.with_own_top_margin_group(own_top_margin_group_of_contents));
+        let laid_out_box = laid_out_box_handed_back_by_its_run.unwrap_or_else(|| {
+            Self::laid_out_box_of_box_laid_out_here(
+                sized_child,
+                baselines_of_contents_laid_out_in_this_flow.unwrap_or_default(),
+            )
+        });
+        // NB: The flow and the memo of the box both take these, so they are worked out once.
+        let baselines_given_from_content_top =
+            self.baselines_child_gives_container_from_content_top(node, &laid_out_box.cells, laid_out_box.baselines);
         self.conclude_in_flow_reuse(
             in_flow_reuse,
             sized_child,
             baselines_of_contents_laid_out_in_this_flow.unwrap_or_default(),
+            baselines_given_from_content_top,
             placed.map(|placed| (content_offset, placed)),
             depends_on_percentage_block_size,
             margins_left_by_contents,
@@ -5755,12 +5769,8 @@ impl<'pass> BlockFormattingContext<'pass> {
             broken_inside,
             has_unbreakable_lines,
             collapses_through,
-            laid_out_box: laid_out_box_handed_back_by_its_run.unwrap_or_else(|| {
-                Self::laid_out_box_of_box_laid_out_here(
-                    sized_child,
-                    baselines_of_contents_laid_out_in_this_flow.unwrap_or_default(),
-                )
-            }),
+            laid_out_box,
+            baselines_given_from_content_top: Some(baselines_given_from_content_top),
             fragment_facts,
             content_offset: pending_position,
             margin_box_block_end: Some(margin_box_block_end),
@@ -5913,11 +5923,9 @@ impl<'pass> BlockFormattingContext<'pass> {
             self.table_cell_basis_of_children_of(&block_container),
             root_lays_out_content_against_its_own_block_size(&self.sizing(), block_container.node),
         );
-        let (stamp, kept) = store.stamp_for(block_container.node, key)?;
         Some(ChildrenStamp {
             container: block_container.node,
-            stamp,
-            kept,
+            stamp: store.stamp_for(block_container.node, key)?,
         })
     }
 
@@ -6729,6 +6737,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         attempt: Option<MemoToKeep>,
         sized_child: ChildSizedHere<'_>,
         baselines: DerivedBaselines,
+        baselines_given_from_content_top: DerivedBaselines,
         placed: Option<(FfiCssPixelPoint, fragment_tree::PlacedFragment)>,
         depends_on_percentage_block_size: bool,
         margins_left_by_contents: Option<BlockMarginState>,
@@ -6795,7 +6804,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 margins_collapse_through_without_clearance,
             ),
             content_inline_offset: content_offset.x,
-            baselines_from_content_top: self.baselines_child_gives_container_from_content_top(node, &cells, baselines),
+            baselines_from_content_top: baselines_given_from_content_top,
             margins_left_by_contents: margins_left_by_contents
                 .expect("the contents of an in-flow child collapse their margins in a margin state of their own"),
             floats_read_by_contents,
@@ -6976,6 +6985,16 @@ impl<'pass> BlockFormattingContext<'pass> {
         }
     }
 
+    /// Whether the layout `child` keeps, as one laid out ahead, is a memo under the stamp of the walk over its
+    /// container's children rather than a stored run of its own.
+    fn keeps_memo_ahead(&self, child: Node) -> bool {
+        let facts = self.facts(child);
+        facts.is_box()
+            && !facts.is_floating_or_absolutely_positioned()
+            && !facts.is_list_item_marker_box()
+            && self.in_flow_child_may_keep_layout(child, None, false)
+    }
+
     fn plan_of_child_ahead(
         &self,
         child: Node,
@@ -6987,12 +7006,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         self.adjust_table_cell_child_input(child, &block_container, &mut adjusted_input);
         let child_input = &adjusted_input;
         let pass = &self.run.pass;
-        let facts = self.facts(child);
-        if facts.is_box()
-            && !facts.is_floating_or_absolutely_positioned()
-            && !facts.is_list_item_marker_box()
-            && self.in_flow_child_may_keep_layout(child, None, false)
-        {
+        if self.keeps_memo_ahead(child) {
             // A child laid out ahead of the walk is laid out in a flow of its own, from the block start of the run's
             // root, where it may leave out quirky margins that its place in the walk keeps.
             let Some(key) = self.in_flow_block_key_of(
@@ -7001,6 +7015,13 @@ impl<'pass> BlockFormattingContext<'pass> {
             ) else {
                 return ChildAheadPlan::NotEligible;
             };
+            if self
+                .memo_stands_here(child, block_container.node)
+                .and_then(|stands| self.committed_kept_layout_of(child, stands))
+                .is_some()
+            {
+                return ChildAheadPlan::ReusesStoredLayout;
+            }
             let validity = fc_run_cache::run_root_validity(pass, child);
             return ChildAheadPlan::Job(ChildJobAhead::InFlow(Box::new(InFlowChildJob {
                 child,
@@ -7043,14 +7064,40 @@ impl<'pass> BlockFormattingContext<'pass> {
         }
         // NB: Sizing a child ahead reads floats only to be repeated when the child is laid out in this flow.
         let float_reads = self.float_reads.get();
-        // OPTIMIZATION: Where the container hands its children what it handed them before, the siblings that are not
-        //               marked for layout keep their layouts, so only the marked ones are looked at as jobs.
-        let only_marked = self
-            .children_stamp_of_walk(block_container.node)
-            .is_some_and(|stamp| stamp.kept);
+        // OPTIMIZATION: Where one sibling that is not marked for layout keeps its layout, the container hands its
+        //               children what it handed them when they were laid out, so every sibling that is not marked, was
+        //               laid out, and finds its kept layout the same way keeps its own. Then only the others are looked
+        //               at as jobs, so a layout that follows a small change does not probe every clean sibling twice.
+        //               The siblings that answer are the first of each kind that can be laid out ahead at all: a memo
+        //               stands under the stamp of this walk, which a stored run of the child's own shape may outlive.
+        // NB: A box built since the last layout was never laid out, but is not marked for layout.
+        let arena = pass.arena();
+        let is_clean = |child| !arena.node_needs_layout_update(child) && pass.has_committed_fragment_link(child);
+        let mut kept_by_kind: [Option<bool>; 2] = [None, None];
+        for child in pass
+            .siblings_from(first_child, Node::INVALID)
+            .filter(|&child| is_clean(child))
+        {
+            let kind = &mut kept_by_kind[usize::from(self.keeps_memo_ahead(child))];
+            if kind.is_none() {
+                *kind = match self.plan_of_child_ahead(
+                    child,
+                    block_container,
+                    child_input,
+                    containing_block_position_in_root,
+                ) {
+                    ChildAheadPlan::ReusesStoredLayout => Some(true),
+                    ChildAheadPlan::Job(_) => Some(false),
+                    ChildAheadPlan::NotEligible => None,
+                };
+            }
+            if kept_by_kind.iter().all(Option::is_some) {
+                break;
+            }
+        }
         let siblings: smallvec::SmallVec<[Node; 8]> = pass
             .siblings_from(first_child, Node::INVALID)
-            .filter(|&child| !only_marked || pass.arena().node_needs_layout_update(child))
+            .filter(|&child| !is_clean(child) || kept_by_kind[usize::from(self.keeps_memo_ahead(child))] != Some(true))
             .collect();
         let jobs = parallel_layout::fork_candidates(&pass, siblings, |child| child)
             .into_iter()

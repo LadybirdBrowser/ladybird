@@ -497,10 +497,10 @@ impl InFlowBlockCacheStore {
         self.entries.cover_slots(slot_count);
     }
 
-    /// The stamp the layouts of the children of `container` are kept under, while its walks over them have `key`, and
-    /// whether it is kept: the stamp of one of its latest two walks that had the same key, and a new one otherwise. None
-    /// once the stamps ran out, until the store is cleared before the next layout.
-    pub(super) fn stamp_for(&self, container: Node, key: ContainerKey) -> Option<(u32, bool)> {
+    /// The stamp the layouts of the children of `container` are kept under, while its walks over them have `key`: the
+    /// stamp of one of its latest two walks that had the same key, and a new one otherwise. None once the stamps ran
+    /// out, until the store is cleared before the next layout.
+    pub(super) fn stamp_for(&self, container: Node, key: ContainerKey) -> Option<u32> {
         let slot = container.slot_index() as usize;
         let kept = self.entries.with_row(slot, |row| {
             row?.children_keys
@@ -514,7 +514,7 @@ impl InFlowBlockCacheStore {
                 })
         });
         let stamp = match kept {
-            Some((0, stamp)) => return Some((stamp, true)),
+            Some((0, stamp)) => return Some(stamp),
             Some((_, stamp)) => stamp,
             None => {
                 self.last_stamp
@@ -534,7 +534,7 @@ impl InFlowBlockCacheStore {
                 keys[0] = Some((key, stamp));
             }
         });
-        Some((stamp, kept.is_some()))
+        Some(stamp)
     }
 
     /// The memo kept of the box in `slot` for which `stands` holds and that placed the fragment `fragment_identity`,
