@@ -89,6 +89,8 @@ pub(super) const LOCAL_NAME_HAS_HTML_ELEMENT_STEPS: u16 = 1 << 12;
 /// registers, the dir attribute, which can give the element auto directionality, and the nonce and autofocus
 /// attributes.
 pub(super) const LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT: u16 = 1 << 13;
+/// The local name is "bdi", in any namespace, which gives an HTML element with it auto directionality.
+pub(super) const LOCAL_NAME_IS_BDI: u16 = 1 << 14;
 
 /// The LOCAL_NAME_* facts of a name whose local name is `local_name`, in a namespace where `has_namespace` says so.
 fn local_name_facts_of(local_name: Utf16StringUnits<'_>, has_namespace: bool) -> u16 {
@@ -96,12 +98,13 @@ fn local_name_facts_of(local_name: Utf16StringUnits<'_>, has_namespace: bool) ->
     let Utf16StringUnits::Ascii(ascii) = local_name else {
         return 0;
     };
-    let read_by_connecting_element = match ascii {
+    let facts_in_any_namespace = match ascii {
         b"style" | b"name" | b"dir" | b"nonce" | b"autofocus" => LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT,
+        b"bdi" => LOCAL_NAME_IS_BDI,
         _ => 0,
     };
     if has_namespace {
-        return read_by_connecting_element;
+        return facts_in_any_namespace;
     }
     let collection_and_slot_facts = match ascii {
         b"class" => (1 << 0) | LOCAL_NAME_IS_CLASS,
@@ -138,7 +141,7 @@ fn local_name_facts_of(local_name: Utf16StringUnits<'_>, has_namespace: bool) ->
         _ if ascii.starts_with(b"on") => LOCAL_NAME_HAS_HTML_ELEMENT_STEPS,
         _ => 0,
     };
-    read_by_connecting_element | collection_and_slot_facts | step_facts
+    facts_in_any_namespace | collection_and_slot_facts | step_facts
 }
 
 impl QualifiedNameImpl {

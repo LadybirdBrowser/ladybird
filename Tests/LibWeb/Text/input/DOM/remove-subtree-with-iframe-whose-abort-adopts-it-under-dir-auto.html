@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<style>
+    #container:dir(rtl) {
+        color: red;
+    }
+</style>
+<div id="container" dir="auto"><span id="subtree">&#x5E9;&#x5DC;&#x5D5;&#x5DD;</span></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(done => {
+        const container = document.getElementById("container");
+        const subtree = document.getElementById("subtree");
+        const iframe = document.createElement("iframe");
+        iframe.addEventListener("load", () => {
+            const navigation = iframe.contentWindow.navigation;
+            let signal = null;
+            navigation.addEventListener("navigate", event => {
+                signal = event.signal;
+                event.intercept({ handler: () => new Promise(() => {}) });
+            });
+            navigation.navigate("#pending");
+
+            AbortSignal.any([signal]).addEventListener("abort", () => {
+                document.implementation.createHTMLDocument().adoptNode(subtree);
+            });
+
+            println(`before: ${getComputedStyle(container).color} ${container.matches(":dir(rtl)")}`);
+            subtree.remove();
+            println(`after: ${getComputedStyle(container).color} ${container.matches(":dir(rtl)")}`);
+            done();
+        });
+        iframe.src = "../../data/blank.html";
+        subtree.prepend(iframe);
+    });
+</script>
