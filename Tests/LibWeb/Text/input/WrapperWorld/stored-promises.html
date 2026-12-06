@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body><div id="target"></div>
+<script>
+    // Script of a world other than the main one gets the promises that an object keeps, as the ready promise of a font
+    // face set, in its own realm, the same promise on each read, settled as the promise of the main world is, with the
+    // values and errors of its own realm.
+    asyncTest(async done => {
+        const animation = target.animate([{ opacity: 0 }, { opacity: 1 }], 100000);
+        const brokenFace = new FontFace("broken", "garbage(");
+        brokenFace.loaded.catch(() => {});
+        document.fonts.add(brokenFace);
+        println(await internals.evaluateInWorld("extension", `(async () => {
+            const lines = [];
+            const check = (name, read) => {
+                const promise = read();
+                promise.catch(() => {});
+                lines.push(name + ": " + (promise instanceof Promise) + ", same promise: " + (read() === promise));
+                return promise;
+            };
+            const settled = async (name, promise, check) => {
+                try {
+                    lines.push(name + " fulfilled: " + check(await promise));
+                } catch (error) {
+                    lines.push(name + " rejected: " + error.name + ", of the world: " + (error instanceof DOMException));
+                }
+            };
+            const fontsReady = check("FontFaceSet.ready", () => document.fonts.ready);
+            await settled("FontFaceSet.ready", fontsReady, value => value === document.fonts);
+            const face = new FontFace("world", "url(missing.woff)");
+            check("FontFace.loaded of the world", () => face.loaded);
+            const brokenFace = [...document.fonts].find(face => face.family === "broken");
+            const loaded = check("FontFace.loaded", () => brokenFace.loaded);
+            await settled("FontFace.loaded", loaded, () => "no");
+            const animation = document.getAnimations()[0];
+            const ready = check("Animation.ready", () => animation.ready);
+            const finished = check("Animation.finished", () => animation.finished);
+            await settled("Animation.ready", ready, value => value === animation);
+            animation.cancel();
+            await settled("Animation.finished", finished, () => "no");
+            check("Animation.finished after cancel()", () => animation.finished);
+            check("ServiceWorkerContainer.ready", () => navigator.serviceWorker.ready);
+            check("Navigator.getBattery()", () => navigator.getBattery());
+            const transition = document.startViewTransition(() => {});
+            check("ViewTransition.updateCallbackDone", () => transition.updateCallbackDone);
+            check("ViewTransition.ready", () => transition.ready);
+            check("ViewTransition.finished", () => transition.finished);
+            await settled("ViewTransition.updateCallbackDone", transition.updateCallbackDone, value => value === undefined);
+            return lines.join("\\n");
+        })()`));
+        println("FontFaceSet.ready of the main world: " + (document.fonts.ready instanceof Promise) + ", same promise: " + (document.fonts.ready === document.fonts.ready));
+        println("Animation.finished of the main world: " + (animation.finished instanceof Promise) + ", same promise: " + (animation.finished === animation.finished));
+        done();
+    });
+</script>
