@@ -89,13 +89,13 @@ fn samples_of_a_transform_animation_leave_the_placement_alike() {
         at_start.stack.tiles_hold_content_moving_within_space_by_space_index,
         halfway.stack.tiles_hold_content_moving_within_space_by_space_index
     );
-    // Wherever the animation takes the box, it can go over the canvas, so it sits above it.
+    // The animation can take the box over the canvas, so the layer of the box is above the layer of the canvas.
     assert_eq!(
         kinds_of_layers_from_base_up_that_may_hold_content(&halfway.stack),
         [
             "base document band 0",
             "canvas #0 document",
-            "painted document band 0 above L2"
+            "painted animated@s2 in document band 0"
         ]
     );
 }
@@ -914,7 +914,7 @@ fn a_canvas_that_no_record_painted_after_it_overlaps_cuts_no_tile() {
 }
 
 #[test]
-fn a_fade_over_an_earlier_canvas_stays_in_the_tiles_around_it() {
+fn a_fade_over_an_earlier_canvas_gets_layers_above_the_canvas() {
     let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
     let controls = tree.append_effect_node_under(viewport, effects(1.0, CompositingAndBlendingOperator::Normal));
     tree.set_visual_animations(vec![opacity_animation_of(controls.effect, 0.2, 1.0)]);
@@ -922,13 +922,34 @@ fn a_fade_over_an_earlier_canvas_stays_in_the_tiles_around_it() {
         .with(canvas(IntRect::new(0, 0, 200, 120), 1), viewport)
         .with(fill(IntRect::new(0, 80, 200, 40), GREEN), controls)
         .planned(&tree, &[]);
-    assert!(planned.stack.composited_effects.is_empty());
+    assert!(planned.placement.animations_without_layers.is_empty());
     assert_eq!(
-        planned.placement.animations_without_layers,
-        [(
-            AnimatedNode::Effect(controls.effect),
-            WhyAnimationHasNoLayer::ItCanShowOverAnEarlierCanvasOrVideo
-        )]
+        layer_lines_without_window_server(&planned),
+        [
+            "[L0] base space=viewport",
+            "[L1] canvas #0 space=viewport region=[0,0 203x123]",
+            "[L3] painted space=viewport inside e1",
+            "composited e1 space=viewport: the compositor animates it"
+        ]
+    );
+}
+
+#[test]
+fn a_spinner_over_an_earlier_canvas_is_rastered_in_its_own_space_above_the_canvas() {
+    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let spinner = spinner_in(&mut tree, viewport, FloatRect::new(50.0, 50.0, 40.0, 40.0));
+    let planned = ListOfOneChunk::default()
+        .with(canvas(IntRect::new(0, 0, 200, 120), 1), viewport)
+        .with(fill(IntRect::new(50, 50, 40, 40), GREEN), spinner)
+        .planned(&tree, &[]);
+    assert!(planned.placement.animations_without_layers.is_empty());
+    assert_eq!(
+        layer_lines_without_window_server(&planned),
+        [
+            "[L0] base space=viewport",
+            "[L1] canvas #0 space=viewport region=[0,0 203x123]",
+            "[L3] painted space=animated@s1 in viewport"
+        ]
     );
 }
 
@@ -1926,16 +1947,22 @@ fn a_translation_with_a_space_reaches_wherever_it_takes_its_content() {
 #[test]
 fn a_rotation_refused_a_space_reaches_wherever_its_clips_let_it_show() {
     let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
-    let spinner = spinner_in(&mut tree, viewport, FloatRect::new(50.0, 50.0, 40.0, 40.0));
+    let blending_with_what_is_below =
+        tree.append_effect_node_under(viewport, effects(1.0, CompositingAndBlendingOperator::Overlay));
+    let spinner = spinner_in(
+        &mut tree,
+        blending_with_what_is_below,
+        FloatRect::new(50.0, 50.0, 40.0, 40.0),
+    );
     let planned = ListOfOneChunk::default()
-        .with(canvas(IntRect::new(0, 0, 200, 120), 1), viewport)
+        .with(fill(IntRect::new(0, 0, 200, 120), GREEN), viewport)
         .with(fill(IntRect::new(50, 50, 40, 40), GREEN), spinner)
         .planned(&tree, &[]);
     assert_eq!(
         planned.placement.animations_without_layers,
         [(
             AnimatedNode::Transform(spinner.spatial),
-            WhyAnimationHasNoLayer::ItCanShowOverAnEarlierCanvasOrVideo
+            WhyAnimationHasNoLayer::ItHoldsAnEffectThatReadsWhatIsBelowIt
         )]
     );
     assert_eq!(

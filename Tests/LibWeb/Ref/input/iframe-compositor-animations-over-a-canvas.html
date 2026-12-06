@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/iframe-compositor-animations-over-a-canvas-ref.html">
+<meta name="fuzzy" content="maxDifference=0-1;totalPixels=0-30000">
+<style>
+    iframe { display: block; width: 200px; height: 150px; border: 0; }
+</style>
+<iframe></iframe>
+<script>
+    const iframe = document.querySelector("iframe");
+    iframe.srcdoc = `<!DOCTYPE html>
+        <style>
+            @keyframes still-shift { from { transform: translateX(30px); } to { transform: translateX(30px); } }
+            @keyframes still-fade { from { opacity: 0.5; } to { opacity: 0.5; } }
+            body { margin: 0; background: white; }
+            canvas { position: absolute; left: 20px; top: 20px; }
+            #slider { position: absolute; left: 0; top: 40px; width: 60px; height: 30px; background: rgb(255 0 0 / 0.5); animation: still-shift 100s linear infinite; }
+            #fader { position: absolute; left: 100px; top: 60px; width: 80px; height: 60px; background: blue; animation: still-fade 100s linear infinite; }
+            #over { position: absolute; left: 60px; top: 50px; width: 70px; height: 20px; background: purple; }
+        </style>
+        <canvas width="160" height="100"></canvas>
+        <div id="slider"></div>
+        <div id="fader"></div>
+        <div id="over"></div>
+        <script>
+            const context = document.querySelector("canvas").getContext("2d");
+            context.fillStyle = "green";
+            context.fillRect(0, 0, 160, 100);
+            context.fillStyle = "yellow";
+            context.fillRect(20, 20, 120, 60);
+        <\/script>`;
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    window.onload = async () => {
+        // The compositor moves the translucent box and fades the blue one, both over the canvas painted before them
+        // and under the purple box painted after them.
+        for (let i = 0; i < 8; ++i)
+            await frame();
+        if (window.internals)
+            internals.signalTestIsDone("PASS");
+        else
+            document.documentElement.classList.remove("reftest-wait");
+    };
+</script>
