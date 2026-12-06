@@ -201,6 +201,8 @@ protected:
     static void set_own_inline_style(DOM::Element&, CSS::CSSStyleProperties const& defaults);
 
     virtual void computed_properties_changed() override;
+    virtual bool needs_preparation_for_style_computation() const override;
+    virtual void prepare_for_style_computation() override;
 
 private:
     // Gives the slider track of a progress or meter element the style of the element's appearance.

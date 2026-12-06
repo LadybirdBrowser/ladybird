@@ -22,6 +22,7 @@ use crate::dom::element_objects::payload_class;
 use crate::dom::hooks;
 use crate::dom::hooks::DetailsStep;
 use crate::dom::hooks::ToggleTaskTracker;
+use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_core::NodeType;
@@ -33,6 +34,8 @@ use crate::dom::strings::units_equal;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
 use crate::stage::MainThread;
+
+crate::stage::main_thread_ffi_entries!(without_host);
 
 /// The open attribute of details elements, a short string, which is its own interned string.
 const OPEN: usize = ak::utf16_short_string_raw("open").expect("open is a short string");
@@ -330,6 +333,13 @@ fn update_shadow_tree_slots(main_thread: &mut MainThread<'_>, details: NodeRef) 
     let summary = children().find(|child| child.class_id() == NodeClassId::HTMLSummaryElement);
     let summary_assignment: Vec<NodeRef> = summary.into_iter().collect();
 
+    // OPTIMIZATION: The default summary only shows where the element has no summary element child, so it is made only
+    //               then, as the element is prepared for style computation. That waits for the parser, which inserts
+    //               the element before its children. Once made, the default summary is kept.
+    if summary.is_none() && summary_slot.first_child().is_none() {
+        hooks::details_step(main_thread, details, DetailsStep::DefaultSummaryMayBeNeeded, false);
+    }
+
     // NB: Only the details element's children can be assigned to its slots.
     let descendants_assignment: Vec<NodeRef> = children()
         .filter(|child| Some(*child) != summary)
@@ -345,6 +355,38 @@ fn update_shadow_tree_slots(main_thread: &mut MainThread<'_>, details: NodeRef) 
     slots::assign(main_thread, descendants_slot, &descendants_assignment);
 
     update_shadow_tree_style(main_thread, details);
+}
+
+/// Whether `details` has its internal shadow tree but no default summary in it, and no summary element child that takes
+/// the place of the default summary.
+fn needs_default_summary(details: NodeRef) -> bool {
+    // SAFETY: The element keeps its slots alive.
+    let Some(summary_slot) = (unsafe { NodeRef::from_member(&details_core(&details).summary_slot) }) else {
+        return false;
+    };
+    if summary_slot.first_child().is_some() {
+        return false;
+    }
+    !core::iter::successors(details.first_child(), |child| child.next_sibling())
+        .any(|child| child.class_id() == NodeClassId::HTMLSummaryElement)
+}
+
+/// Gives the internal shadow tree of `details`, a details element, its default summary, where it needs one and has
+/// none yet. C++ calls this as it prepares the element for style computation.
+///
+/// # Safety
+///
+/// The element must be a live details element, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_details_create_default_summary_if_needed(details: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let details = unsafe { NodeRef::from_cell(details, &main_thread) };
+    if !needs_default_summary(details) {
+        return;
+    }
+    hooks::details_step(&mut main_thread, details, DetailsStep::CreateDefaultSummary, false);
 }
 
 /// Has the descendants slot of the internal shadow tree of `details` show or hide the content of the element as it is
