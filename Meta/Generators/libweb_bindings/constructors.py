@@ -277,7 +277,7 @@ def write_html_constructor_steps(
     auto* wrapper = web_bindings_wrap(&realm, actual_element.ptr());
     remember_custom_element_definition_prototype(*definition, prototype.as_object());
     TRY(wrapper->internal_set_prototype_of(&prototype.as_object()));
-    TRY(set_prototype_of_cached_main_world_wrapper(actual_element, prototype.as_object()));
+    TRY(JS::HostABI::completion_from_abi<void>(web_bindings_set_prototype_of_main_world_wrapper(actual_element.ptr(), JS::HostABI::object_to_abi(&prototype.as_object()))));
 
     // 15. Replace the last entry in definition's construction stack with an already constructed marker.
     definition->replace_last_entry_in_construction_stack_with_already_constructed_marker();

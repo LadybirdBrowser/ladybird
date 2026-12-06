@@ -330,9 +330,7 @@ ServiceWorker::ServiceWorkerGlobalScope* service_worker_global_scope_from_global
 
 JS::Realm& main_world_realm(HTML::WorkerGlobalScope const& worker_global_scope)
 {
-    auto wrapper = worker_global_scope.cached_main_world_wrapper();
-    VERIFY(wrapper);
-    return wrapper->shape().realm();
+    return *web_bindings_main_world_wrapper_realm(&worker_global_scope);
 }
 
 void initialize_worker_web_interfaces(HTML::WorkerGlobalScope& worker_global_scope)

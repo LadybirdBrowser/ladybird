@@ -243,9 +243,7 @@ JS::Realm& Window::principal_realm() const
     if (m_environment_settings_object)
         return m_environment_settings_object->realm();
 
-    auto wrapper = cached_main_world_wrapper();
-    VERIFY(wrapper);
-    return wrapper->shape().realm();
+    return *Bindings::web_bindings_main_world_wrapper_realm(this);
 }
 
 EnvironmentSettingsObject& Window::relevant_settings_object() const
@@ -855,8 +853,8 @@ void Window::set_associated_document(DOM::Document& document)
         // The main-world Window wrapper caches the document attribute's JS
         // value. Clear it before changing the native association so the next
         // access wraps the new Document.
-        if (auto wrapper = cached_main_world_wrapper())
-            wrapper->clear_cached_accessor_value("document"_utf16_fly_string);
+        auto name = "document"sv;
+        Bindings::web_bindings_clear_cached_accessor_value_of_main_world_wrapper(this, reinterpret_cast<u8 const*>(name.characters_without_null_termination()), name.length());
     }
     m_associated_document = &document;
 }

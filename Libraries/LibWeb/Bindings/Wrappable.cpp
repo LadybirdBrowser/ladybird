@@ -69,11 +69,6 @@ void GCAllocatedWrappable::visit_preserved_wrapper_edges(GC::Cell::Visitor& visi
     }
 }
 
-GC::Ptr<JS::HostObject> Wrappable::cached_main_world_wrapper() const
-{
-    return reinterpret_cast<JS::HostObject*>(m_main_world_wrapper.ptr().ptr());
-}
-
 // Until cache_global_object_wrapper() runs for its realm, a new realm is reachable only through the realm execution
 // context that creating it returned, which the GC does not see once it is off the execution context stack. Its global
 // object wrapper keeps it alive through the wrapper's shape, so the wrapper stays rooted until then. The realm's agent
@@ -98,24 +93,6 @@ GC::Ref<JS::HostObject> create_global_object_wrapper(JS::Realm& wrapper_realm, G
 JS::Object& wrap(JS::Realm& realm, Wrappable& wrappable)
 {
     return *web_bindings_wrap(&realm, &wrappable);
-}
-
-JS::ThrowCompletionOr<void> set_prototype_of_cached_main_world_wrapper(Wrappable& wrappable, JS::Object& prototype)
-{
-    if (auto wrapper = wrappable.cached_main_world_wrapper()) {
-        // Custom-element construction in an isolated world must not install
-        // an isolated-world prototype on any main-world wrapper. The agent
-        // ownership invariant guarantees that two main-world cells cannot
-        // legitimately meet here.
-        if (!wrapper->shape().realm().host_defined() || !prototype.shape().realm().host_defined())
-            return {};
-        auto& wrapper_world = host_defined_wrapper_world(wrapper->shape().realm());
-        auto& prototype_world = host_defined_wrapper_world(prototype.shape().realm());
-        if (!wrapper_world.is_main_world() || !prototype_world.is_main_world())
-            return {};
-        TRY(wrapper->internal_set_prototype_of(&prototype));
-    }
-    return {};
 }
 
 // NB: Declared on the Rust side in Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
