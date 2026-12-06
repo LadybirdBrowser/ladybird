@@ -98,6 +98,7 @@ public:
         HTTP::Cookie::SameSiteContext same_site_context;
     };
     Optional<ResponseBodyForDownload> response_body_for_a_download() const;
+    WeakPtr<Requests::Request> response_body_request() const { return m_response_body_request; }
     // The end of the response's WebDriver BiDi events, which the caller takes over reporting.
     struct WebDriverBiDiResponseEnd {
         String context;
