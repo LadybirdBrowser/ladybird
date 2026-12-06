@@ -56,6 +56,9 @@ enum class NavigatorBoolean : u8 {
     Webdriver,
 };
 
+// Defined in Bindings/Rust/src/webidl/promise.rs.
+void web_webidl_react_to_promise_with_callbacks(WebIDL::Promise&, WebIDL::CallbackType& on_fulfilled, WebIDL::CallbackType& on_rejected);
+
 // Called by Bindings/Rust/src/html/navigator.rs.
 Window* web_html_navigator_window(Navigator&);
 Window* web_html_navigator_window_and_current_window(Navigator&, Window** current_window);
@@ -217,20 +220,11 @@ void Navigator::webkit_get_user_media(MediaCapture::MediaStreamConstraints const
     media_devices()->get_user_media(constraints, promise);
 
     // 5. Upon fulfillment of p with value stream, run the following step:
-    auto on_fulfilled = GC::create_function<WebIDL::ExceptionOr<JS::Value>(JS::Value)>(GC::Heap::the(), GC::captures(success_callback), [](WebIDL::CallbackType& success_callback, JS::Value stream) -> WebIDL::ExceptionOr<JS::Value> {
-        // 1. Invoke successCallback with stream as the argument.
-        WebIDL::web_webidl_invoke_callback_and_report(success_callback, JS::js_special_empty_value(), &stream, 1);
-        return JS::js_undefined();
-    });
-
+    //     1. Invoke successCallback with stream as the argument.
     // 6. Upon rejection of p with reason r, run the following step:
-    auto on_rejected = GC::create_function<WebIDL::ExceptionOr<JS::Value>(JS::Value)>(GC::Heap::the(), GC::captures(error_callback), [](WebIDL::CallbackType& error_callback, JS::Value reason) -> WebIDL::ExceptionOr<JS::Value> {
-        // 1. Invoke errorCallback with r as the argument.
-        WebIDL::web_webidl_invoke_callback_and_report(error_callback, JS::js_special_empty_value(), &reason, 1);
-        return JS::js_undefined();
-    });
-
-    WebIDL::react_to_promise(promise, on_fulfilled, on_rejected);
+    //     1. Invoke errorCallback with r as the argument.
+    // NB: The Rust bindings react to the promise, and invoke the callbacks with "report".
+    web_webidl_react_to_promise_with_callbacks(*promise, *success_callback, *error_callback);
 }
 
 GC::Ref<PermissionsAPI::Permissions> Navigator::permissions()

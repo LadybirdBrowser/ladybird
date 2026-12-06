@@ -16,7 +16,8 @@ use libjs_rust::api::{
     Realm, Throw, Trace, Value, Vm,
 };
 
-use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::callback::CallbackFunction;
+use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::promise::{
     ReactionSteps, WebIdlPromise, create_promise, create_rejected_promise, create_resolved_promise,
@@ -516,4 +517,63 @@ pub extern "C" fn web_webidl_react_to_promise(
         (!on_fulfilled.is_null()).then_some(run_on_fulfilled as ReactionSteps<_>),
         (!on_rejected.is_null()).then_some(run_on_rejected as ReactionSteps<_>),
     ))
+}
+
+/// The callbacks that reacting to a promise invokes.
+#[derive(Trace)]
+struct PromiseReactionCallbacks {
+    on_fulfilled: CallbackFunction,
+    on_rejected: CallbackFunction,
+}
+
+static PROMISE_REACTION_CALLBACKS_CLASS: EmbedderClass<PromiseReactionCallbacks> =
+    EmbedderClass::new("PromiseReactionCallbacks");
+
+impl EmbedderValue for PromiseReactionCallbacks {
+    const CLASS: &'static EmbedderClass<Self> = &PROMISE_REACTION_CALLBACKS_CLASS;
+}
+
+/// react_to_promise(), for C++, with steps that invoke the first callback with the value the promise is fulfilled
+/// with, or the second callback with the reason it is rejected with, and "report":
+/// https://webidl.spec.whatwg.org/#dfn-perform-steps-once-promise-is-settled
+#[unsafe(no_mangle)]
+pub extern "C" fn web_webidl_react_to_promise_with_callbacks(
+    promise: *mut c_void,
+    on_fulfilled: &LentCppCell<cpp_class::CallbackType>,
+    on_rejected: &LentCppCell<cpp_class::CallbackType>,
+) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: C++ lends a live promise.
+    let promise = unsafe { promise_from_abi(promise) };
+    let callbacks = PROMISE_REACTION_CALLBACKS_CLASS.allocate(vm, |_| PromiseReactionCallbacks {
+        on_fulfilled: CallbackFunction::from_lent(on_fulfilled),
+        on_rejected: CallbackFunction::from_lent(on_rejected),
+    });
+    react_to_promise(
+        vm,
+        promise,
+        callbacks,
+        Some(invoke_on_fulfilled_callback),
+        Some(invoke_on_rejected_callback),
+    );
+}
+
+#[expect(clippy::unnecessary_wraps, reason = "reaction steps can throw")]
+fn invoke_on_fulfilled_callback(
+    cx: &CallContext,
+    callbacks: Gc<EmbedderCell<PromiseReactionCallbacks>>,
+    value: Value,
+) -> WebIdlResult<Value> {
+    callbacks.on_fulfilled.invoke_and_report(cx.vm(), &[value]);
+    Ok(Value::UNDEFINED)
+}
+
+#[expect(clippy::unnecessary_wraps, reason = "reaction steps can throw")]
+fn invoke_on_rejected_callback(
+    cx: &CallContext,
+    callbacks: Gc<EmbedderCell<PromiseReactionCallbacks>>,
+    reason: Value,
+) -> WebIdlResult<Value> {
+    callbacks.on_rejected.invoke_and_report(cx.vm(), &[reason]);
+    Ok(Value::UNDEFINED)
 }
