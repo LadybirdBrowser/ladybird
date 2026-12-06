@@ -1,0 +1,10 @@
+Ladybird gives a regular expression search 100 million steps at each
+start position before it throws an InternalError — the matchLimit that
+WebKit’s Yarr sets in Yarr.h, copied here. V8 has no step limit unless
+one is configured (its backtrack_limit), and SpiderMonkey’s irregexp
+shim sets none: Its backtrack_limit() returns 0.
+
+Run in Chrome 158 and WebKit 26.5, all five patterns of #9907 return a
+match or null, the same results Ladybird now gives. Firefox 151 gets
+four of them, but on the pattern /((\P{N}{2,5})+)\p{Letter_Number}|q/gv
+it throws “too much recursion” after about six seconds.
