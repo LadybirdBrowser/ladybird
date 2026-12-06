@@ -245,6 +245,17 @@ ErrorOr<struct stat> File::stat() const
     return fstat(m_handle);
 }
 
+ErrorOr<bool> File::try_lock_until_closed()
+{
+    OVERLAPPED byte_past_any_contents {};
+    byte_past_any_contents.OffsetHigh = 0x80000000;
+    if (LockFileEx(m_handle.native(), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &byte_past_any_contents))
+        return true;
+    if (GetLastError() == ERROR_LOCK_VIOLATION)
+        return false;
+    return Error::from_windows_error();
+}
+
 static struct stat stat_from_file_information(DWORD attributes, u64 file_size, FILETIME creation_time, FILETIME last_access_time, FILETIME last_write_time)
 {
     struct stat st = {};

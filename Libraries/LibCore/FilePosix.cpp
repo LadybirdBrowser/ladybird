@@ -10,6 +10,7 @@
 #include <LibCore/File.h>
 #include <LibCore/System.h>
 
+#include <sys/file.h>
 #include <unistd.h>
 
 namespace Core {
@@ -118,6 +119,15 @@ ErrorOr<void> File::truncate(size_t length)
 ErrorOr<struct stat> File::stat() const
 {
     return System::fstat(fd());
+}
+
+ErrorOr<bool> File::try_lock_until_closed()
+{
+    if (flock(fd(), LOCK_EX | LOCK_NB) == 0)
+        return true;
+    if (errno == EWOULDBLOCK)
+        return false;
+    return Error::from_syscall("flock"sv, errno);
 }
 
 ErrorOr<struct stat> File::stat(StringView path)

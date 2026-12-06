@@ -87,6 +87,8 @@ public:
 
     ErrorOr<struct stat> stat() const;
 
+    ErrorOr<bool> try_lock_until_closed();
+
     static ErrorOr<struct stat> stat(StringView path);
     static ErrorOr<struct stat> fstat(Handle const&);
 
