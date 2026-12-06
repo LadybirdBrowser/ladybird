@@ -329,6 +329,18 @@ Optional<SystemFontMatch> match_code_point(u32 code_point, StringView base_famil
     if (!fallback_font.get() || !has_code_point(fallback_font.get(), code_point))
         return {};
 
+    // https://www.unicode.org/reports/tr51/#Presentation_Style
+    // Where CoreText answers with a color font for a code point asked for in text presentation, the text presentation
+    // selector after the code point makes it look for a monochrome glyph instead.
+    if (!prefer_color_emoji && (CTFontGetSymbolicTraits(fallback_font.get()) & kCTFontTraitColorGlyphs) != 0) {
+        CFOwned<CFMutableStringRef> text_presentation { CFStringCreateMutableCopy(kCFAllocatorDefault, 0, string.get()) };
+        UniChar const text_presentation_selector = 0xFE0E;
+        CFStringAppendCharacters(text_presentation.get(), &text_presentation_selector, 1);
+        CFOwned<CTFontRef> text_font { CTFontCreateForStringWithLanguage(base_font.get(), text_presentation.get(), CFRangeMake(0, CFStringGetLength(text_presentation.get())), nullptr) };
+        if (text_font.get() && has_code_point(text_font.get(), code_point))
+            fallback_font = move(text_font);
+    }
+
     // The fallback font has the style of the base font, so look for a face of its family with the requested style
     // that also has the code point. A family whose name starts with '.' is hidden, and no name matches it.
     CFOwned<CFStringRef> fallback_family { CTFontCopyFamilyName(fallback_font.get()) };

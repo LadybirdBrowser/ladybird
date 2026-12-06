@@ -302,6 +302,23 @@ TEST_CASE(code_point_fallback_searches_the_fallback_fonts_of_the_base_family)
     EXPECT_APPROXIMATE_WITH_ERROR(fallback_font->width(u"\u2024"sv), base_font->width(u"A"sv), 0.1f);
 }
 
+TEST_CASE(code_point_fallback_in_text_presentation_avoids_the_color_emoji_font)
+{
+    // U+267F WHEELCHAIR SYMBOL defaults to emoji presentation, and a monochrome font has it too.
+    auto family_of = [](u32 code_point, bool prefer_color_emoji) -> Optional<Utf16FlyString> {
+        auto match = Gfx::SystemFontMatcher::match_code_point(code_point, {}, 400, Gfx::FontWidth::Normal, 0, prefer_color_emoji);
+        if (!match.has_value())
+            return {};
+        return MUST(Gfx::SystemFontMatcher::load(*match))->family();
+    };
+    auto color_family = family_of(0x267F, true);
+    auto text_family = family_of(0x267F, false);
+    EXPECT(color_family.has_value());
+    EXPECT(text_family.has_value());
+    EXPECT_EQ(color_family.value_or({}), "Apple Color Emoji"sv);
+    EXPECT_NE(text_family.value_or({}), "Apple Color Emoji"sv);
+}
+
 TEST_CASE(system_ui_italic_keeps_its_slope_with_variations)
 {
     // A system UI font is one variable face for every style, so its typeface and its fonts answer with the style
