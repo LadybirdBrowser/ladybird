@@ -1,0 +1,5 @@
+runs: 1   2   3   4   5   6   7   8   9   10   11   12
+toggled: 1   2 1
+reversed: -1 1
+toggled, contained=false: 1   2 3, tree matches a full rebuild
+toggled, contained=true: 1   2 1, tree matches a full rebuild

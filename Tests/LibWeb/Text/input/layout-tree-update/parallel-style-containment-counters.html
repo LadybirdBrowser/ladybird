@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<style>
+    .contained { contain: style; }
+    .reset { counter-reset: c; }
+    .increment { counter-increment: c; }
+    .increment::before { content: counter(c) " "; }
+    .reversed-reset { counter-reset: reversed(n); }
+    .decrement { counter-increment: n -1; }
+    .decrement::before { content: counter(n) " "; }
+</style>
+<div id="root">
+    <div id="runs" class="reset"><div class="contained"></div></div>
+    <div id="toggled" class="reset"><div id="toggled-container" class="contained"><span class="increment"></span><span class="increment"></span></div><span class="increment"></span></div>
+    <div id="reversed"><div class="contained reversed-reset"><span class="decrement"></span></div><span class="decrement"></span></div>
+</div>
+<script src="../include.js"></script>
+<script src="resources/layout-summaries.js"></script>
+<script>
+    internals.forceParallelLayout();
+    test(() => {
+        // The children of an element with style containment, planned in runs, count on from the counter the first of them
+        // instantiates.
+        document.querySelector("#runs .contained").innerHTML = repeatMarkup(12, () => '<span class="increment"></span>');
+        // The increments inside an element with style containment do not count toward the start of the reversed counter it
+        // resets.
+        for (const id of ["runs", "toggled", "reversed"])
+            println(`${id}: ${summarizeLayoutSubtree(document.getElementById(id)).text}`);
+
+        // Turning style containment off and on again moves the counters its descendants increment.
+        const container = document.getElementById("toggled-container");
+        for (const contained of [false, true]) {
+            container.classList.toggle("contained", contained);
+            const rebuild = internals.compareLayoutTreeWithFullRebuild().matches ? "matches" : "differs from";
+            println(`toggled, contained=${contained}: ${summarizeLayoutSubtree(document.getElementById("toggled")).text}, tree ${rebuild} a full rebuild`);
+        }
+    });
+</script>

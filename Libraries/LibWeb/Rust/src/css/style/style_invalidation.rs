@@ -588,10 +588,16 @@ fn property_invalidation(property: u16, old: ComputedValuesView<'_>, new: Comput
     ) {
         return StyleInvalidation::full();
     }
+    // NB: Style containment scopes the counters that the descendants increment and set, which the build resolves.
+    let style_containment_changed = || {
+        crate::painting::style_queries::has_style_containment(old)
+            != crate::painting::style_queries::has_style_containment(new)
+    };
     if matches!(
         property,
         property_id::COUNTER_RESET | property_id::COUNTER_SET | property_id::COUNTER_INCREMENT
-    ) {
+    ) || (matches!(property, property_id::CONTAIN | property_id::CONTAINER_TYPE) && style_containment_changed())
+    {
         let mut result = StyleInvalidation::default();
         result.ensure_level(INVALIDATION_REBUILD_LAYOUT_TREE);
         return result;
