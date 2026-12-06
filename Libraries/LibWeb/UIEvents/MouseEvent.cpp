@@ -128,12 +128,12 @@ GC::Ref<DOM::Event> create_mouse_event(Utf16FlyString const& type, MouseEventOpt
     return event;
 }
 
-GC::Ref<DOM::Event> create_mouse_event_from_platform_event(JS::Object const& relevant_global_object, GC::Ptr<HTML::WindowProxy> window_proxy, Utf16FlyString const& type, CSSPixelPoint screen, CSSPixelPoint page, CSSPixelPoint client, CSSPixelPoint offset, Optional<CSSPixelPoint> movement, unsigned button, unsigned buttons, unsigned modifiers, int detail)
+GC::Ref<DOM::Event> create_mouse_event_from_platform_event(HighResolutionTime::DOMHighResTimeStamp time_stamp, GC::Ptr<HTML::WindowProxy> window_proxy, Utf16FlyString const& type, CSSPixelPoint screen, CSSPixelPoint page, CSSPixelPoint client, CSSPixelPoint offset, Optional<CSSPixelPoint> movement, unsigned button, unsigned buttons, unsigned modifiers, int detail)
 {
     MouseEventOptions options;
     set_options_from_platform_event(options, window_proxy, screen, client, movement, buttons, modifiers, detail);
     options.button = mouse_button_to_button_code(static_cast<MouseButton>(button));
-    return create_mouse_event(type, options, page.x().to_double(), page.y().to_double(), offset.x().to_double(), offset.y().to_double(), HighResolutionTime::current_high_resolution_time(relevant_global_object));
+    return create_mouse_event(type, options, page.x().to_double(), page.y().to_double(), offset.x().to_double(), offset.y().to_double(), time_stamp);
 }
 
 GC::Ref<DOM::Event> create_mouse_event_from_mouse_event(DOM::Event const& mouse_event, HighResolutionTime::DOMHighResTimeStamp time_stamp)
@@ -206,7 +206,7 @@ GC::Ref<DOM::Event> create_pointer_event_with_coalesced_events(Utf16FlyString co
     return create_pointer_event(type, options, page_x, page_y, offset_x, offset_y, time_stamp, true);
 }
 
-GC::Ref<DOM::Event> create_pointer_event_from_platform_event(JS::Object const& relevant_global_object, GC::Ptr<HTML::WindowProxy> window_proxy, Utf16FlyString const& type, CSSPixelPoint screen, CSSPixelPoint page, CSSPixelPoint client, CSSPixelPoint offset, Optional<CSSPixelPoint> movement, unsigned button, unsigned buttons, unsigned modifiers, int detail)
+GC::Ref<DOM::Event> create_pointer_event_from_platform_event(HighResolutionTime::DOMHighResTimeStamp time_stamp, GC::Ptr<HTML::WindowProxy> window_proxy, Utf16FlyString const& type, CSSPixelPoint screen, CSSPixelPoint page, CSSPixelPoint client, CSSPixelPoint offset, Optional<CSSPixelPoint> movement, unsigned button, unsigned buttons, unsigned modifiers, int detail)
 {
     PointerEventOptions options;
     set_options_from_platform_event(options, window_proxy, screen, client, movement, buttons, modifiers, detail);
@@ -220,7 +220,7 @@ GC::Ref<DOM::Event> create_pointer_event_from_platform_event(JS::Object const& r
         options.pressure = type != EventNames::pointerup && buttons ? active_pressure_default_in_active_button_state : 0;
     }
     options.button = mouse_button_to_button_code(static_cast<MouseButton>(button));
-    return create_pointer_event(type, options, page.x().to_double(), page.y().to_double(), offset.x().to_double(), offset.y().to_double(), HighResolutionTime::current_high_resolution_time(relevant_global_object), true);
+    return create_pointer_event(type, options, page.x().to_double(), page.y().to_double(), offset.x().to_double(), offset.y().to_double(), time_stamp, true);
 }
 
 Optional<Utf16FlyString> pointer_event_pointer_type(DOM::Event const& event)
@@ -238,13 +238,13 @@ void set_target_of_coalesced_events(DOM::Event& event)
     web_ui_events_pointer_event_set_target_of_coalesced_events(owner, event.target().ptr());
 }
 
-GC::Ref<DOM::Event> create_wheel_event_from_platform_event(JS::Object const& relevant_global_object, GC::Ptr<HTML::WindowProxy> window_proxy, Utf16FlyString const& type, CSSPixelPoint screen, CSSPixelPoint page, CSSPixelPoint client, CSSPixelPoint offset, double delta_x, double delta_y, double wheel_tick_120ths_x, double wheel_tick_120ths_y, unsigned button, unsigned buttons, unsigned modifiers, WheelEventIsCancelable is_cancelable)
+GC::Ref<DOM::Event> create_wheel_event_from_platform_event(HighResolutionTime::DOMHighResTimeStamp time_stamp, GC::Ptr<HTML::WindowProxy> window_proxy, Utf16FlyString const& type, CSSPixelPoint screen, CSSPixelPoint page, CSSPixelPoint client, CSSPixelPoint offset, double delta_x, double delta_y, double wheel_tick_120ths_x, double wheel_tick_120ths_y, unsigned button, unsigned buttons, unsigned modifiers, WheelEventIsCancelable is_cancelable)
 {
     MouseEventOptions options;
     set_options_from_platform_event(options, window_proxy, screen, client, {}, buttons, modifiers, 0);
     options.cancelable = is_cancelable == WheelEventIsCancelable::Yes;
     options.button = button;
-    auto event = create_event_for_mouse_event(type, options, HighResolutionTime::current_high_resolution_time(relevant_global_object));
+    auto event = create_event_for_mouse_event(type, options, time_stamp);
     auto data = mouse_event_data(options, page.x().to_double(), page.y().to_double(), offset.x().to_double(), offset.y().to_double());
     web_ui_events_initialize_wheel_event(event.ptr(), &data, delta_x, delta_y, wheel_tick_120ths_x, wheel_tick_120ths_y);
     return event;

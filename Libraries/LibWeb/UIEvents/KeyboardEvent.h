@@ -10,7 +10,6 @@
 #include <AK/Optional.h>
 #include <AK/Utf16FlyString.h>
 #include <LibGC/Ptr.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
 #include <LibWebCommon/UIEvents/KeyCode.h>
@@ -22,7 +21,7 @@ namespace Web::UIEvents {
 // of the platform as the UIEvent that a KeyboardEvent owns, and reads and writes them through these functions.
 
 // The UIEvent of a new KeyboardEvent for a key event from the platform, which bubbles, is cancelable and is composed.
-GC::Ref<DOM::Event> create_keyboard_event_from_platform_event(JS::Object const& relevant_global_object, Utf16FlyString const& event_name, KeyCode, unsigned modifiers, u32 code_point, bool repeat, KeyCode physical_key = KeyCode::Key_Invalid);
+GC::Ref<DOM::Event> create_keyboard_event_from_platform_event(HighResolutionTime::DOMHighResTimeStamp time_stamp, Utf16FlyString const& event_name, KeyCode, unsigned modifiers, u32 code_point, bool repeat, KeyCode physical_key = KeyCode::Key_Invalid);
 
 // The UIEvent of a new KeyboardEvent whose type is the empty string, for createEvent().
 GC::Ref<DOM::Event> create_keyboard_event_for_create_event(HighResolutionTime::DOMHighResTimeStamp);

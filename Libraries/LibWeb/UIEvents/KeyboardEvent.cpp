@@ -25,13 +25,13 @@ bool web_ui_events_produces_keypress(u32 code_point);
 Bindings::RustInterfaceCell* web_ui_events_keyboard_event_of_event(DOM::Event const*);
 }
 
-GC::Ref<DOM::Event> create_keyboard_event_from_platform_event(JS::Object const& relevant_global_object, Utf16FlyString const& event_name, KeyCode platform_key, unsigned modifiers, u32 code_point, bool repeat, KeyCode physical_key)
+GC::Ref<DOM::Event> create_keyboard_event_from_platform_event(HighResolutionTime::DOMHighResTimeStamp time_stamp, Utf16FlyString const& event_name, KeyCode platform_key, unsigned modifiers, u32 code_point, bool repeat, KeyCode physical_key)
 {
     UIEventInit event_init;
     event_init.bubbles = true;
     event_init.cancelable = true;
     event_init.composed = true;
-    auto event = Bindings::RustUIEvent::create(event_name, event_init, HighResolutionTime::current_high_resolution_time(relevant_global_object));
+    auto event = Bindings::RustUIEvent::create(event_name, event_init, time_stamp);
     web_ui_events_initialize_keyboard_event_from_platform_event(event.ptr(), event_name.raw_identity(), platform_key, modifiers, code_point, repeat, physical_key);
     return event;
 }
