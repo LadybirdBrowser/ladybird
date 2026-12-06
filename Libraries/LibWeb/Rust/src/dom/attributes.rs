@@ -47,7 +47,9 @@ use super::node::NodeCell;
 use super::node_class::NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS;
 use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_HAS_EDITING_HISTORY;
+use super::node_core::DOCUMENT_HAS_MUTATION_LISTENER;
 use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
+use super::node_core::DOCUMENT_OBSERVES_ATTRIBUTES;
 use super::node_ref::NodeRef;
 use super::qualified_name;
 use super::qualified_name::LOCAL_NAME_COLLECTION_ATTRIBUTE_TYPES;
@@ -1376,13 +1378,23 @@ pub unsafe extern "C" fn rust_dom_append_attributes_to_new_element(
     let adopted = (key != 0)
         .then(|| {
             // SAFETY: Guaranteed by the caller.
-            let (shared, filter_bits) = unsafe { (*shared_lists).find(key, names, values) }?;
+            let (shared, filter_bits, names_need_no_changes) = unsafe { (*shared_lists).find(key, names, values) }?;
             core.data().adopt(shared);
-            Some(filter_bits)
+            Some((filter_bits, names_need_no_changes))
         })
         .flatten();
-    if let Some(filter_bits) = adopted {
+    if let Some((filter_bits, names_need_no_changes)) = adopted {
         add_to_subtree_name_filter(element, filter_bits);
+        // OPTIMIZATION: Where neither the names of the attributes nor the element give handle_attribute_changes_of()
+        //               anything to do, see adoption_needs_no_attribute_changes(), only the references to the values
+        //               that the caller passes are dropped.
+        if names_need_no_changes && adoption_needs_no_attribute_changes(element) {
+            for &value in values {
+                // SAFETY: The caller passes its reference to the value, which the list holds one of its own to.
+                drop(unsafe { ak::Utf16String::from_raw_owned(value) });
+            }
+            return;
+        }
         for (&name, &value) in names.iter().zip(values) {
             let name = NonNull::new(name).expect("a qualified name is never null");
             // SAFETY: The caller passes its reference to the value, which the list holds one of its own to.
@@ -1432,8 +1444,12 @@ pub unsafe extern "C" fn rust_dom_append_attributes_to_new_element(
         shared.release(&mut main_thread);
         return;
     }
+    let names_need_no_changes = names.iter().all(|&name| {
+        // SAFETY: The caller holds a reference to the name's parts.
+        name_needs_no_attribute_changes_on_adoption(unsafe { &*name })
+    });
     // SAFETY: Guaranteed by the caller.
-    if let Some(replaced) = unsafe { &mut *shared_lists }.keep(key, shared, filter_bits) {
+    if let Some(replaced) = unsafe { &mut *shared_lists }.keep(key, shared, filter_bits, names_need_no_changes) {
         replaced.release(&mut main_thread);
     }
 }
@@ -1451,6 +1467,58 @@ pub unsafe extern "C" fn rust_dom_append_attributes_to_new_element(
 #[inline(always)]
 fn attribute_steps_can_see_adopted_list(element: NodeRef, count: usize) -> bool {
     count == 1 || element.class_id().steps() & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS == 0
+}
+
+/// Whether handle_attribute_changes_of() does nothing for an attribute named `name` that an element gets as it adopts a
+/// shared list, where adoption_needs_no_attribute_changes() holds for the element. See there for why.
+#[inline(always)]
+fn name_needs_no_attribute_changes_on_adoption(name: &QualifiedNameImpl) -> bool {
+    let facts = name.local_name_facts();
+    name.namespace().is_none()
+        && facts & (LOCAL_NAME_IS_SLOT | LOCAL_NAME_IS_NAME) == 0
+        && (facts & (LOCAL_NAME_IS_ID | LOCAL_NAME_IS_CLASS) != 0
+            || facts
+                & (LOCAL_NAME_HAS_BASE_STEPS
+                    | LOCAL_NAME_HAS_BASE_STEPS_FOR_NEW_VALUE
+                    | LOCAL_NAME_HAS_HTML_ELEMENT_STEPS)
+                == 0)
+}
+
+/// Whether handle_attribute_changes_of() with ChangedElement::NewFromParserWithSharedList does nothing for any
+/// attribute of `element`, a new element from the fragment parser that just adopted a shared list, whose names
+/// name_needs_no_attribute_changes_on_adoption() holds for.
+///
+/// NB: These are all the things that handle_attribute_changes_of() does, and why each does nothing here:
+///     - The editing history hears of the change through the attribute_changed hook, only in a document that has one,
+///       which this checks for.
+///     - The mutation record is queued only in a document with a mutation listener or an observer of attributes, which
+///       this checks for.
+///     - The custom element reaction is enqueued only for a custom element, which this checks for.
+///     - The style engine hears of the change only for ChangedElement::Any.
+///     - The element's ID and classes are kept only for elements other than those with a shared list, which come with
+///       them.
+///     - The C++ attribute change steps of the element's class run only for a class with attribute change steps,
+///       which this checks for. For other classes, the id and class attributes run the core steps alone, which do
+///       nothing more where no DOMTokenList reflects the classes, which this checks for. Every other name has no
+///       namespace, so the steps of every element and every HTML element act on it only where its facts say so,
+///       which name_needs_no_attribute_changes_on_adoption() rules out.
+///     - The hook that runs those C++ steps is called only where one of the above has it run something.
+///     - The Rust attribute change steps run only for a class with attribute change steps, or a form-associated custom
+///       element, which this checks for.
+///     - The DOMTokenLists of reflected IDL attributes follow the change only for an element that has some, which this
+///       checks for.
+///     - The steps of slots and slottables act only on the slot and name attributes, which
+///       name_needs_no_attribute_changes_on_adoption() rules out.
+///     - Collections and the DOM tree version hear of the change only for ChangedElement::Any.
+#[inline(always)]
+fn adoption_needs_no_attribute_changes(element: NodeRef) -> bool {
+    let core = element.element_core().expect("only an element has attributes");
+    element.document_core().flags()
+        & (DOCUMENT_HAS_EDITING_HISTORY | DOCUMENT_HAS_MUTATION_LISTENER | DOCUMENT_OBSERVES_ATTRIBUTES)
+        == 0
+        && core.flags() & (ELEMENT_IS_CUSTOM | ELEMENT_IS_FORM_ASSOCIATED_CUSTOM) == 0
+        && element.class_id().steps() & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS == 0
+        && core.extra_flags() & (ELEMENT_EXTRA_HAS_CLASS_LIST | ELEMENT_EXTRA_HAS_REFLECTED_TOKEN_LISTS) == 0
 }
 
 /// Makes the lists that the elements the fragment parser makes for a document share, for the document to keep while
@@ -1510,6 +1578,8 @@ struct SharedElementDataEntry {
     list: Option<SharedElementData>,
     /// The subtree name filter bits of the list's attribute names and classes.
     filter_bits: u64,
+    /// Whether name_needs_no_attribute_changes_on_adoption() holds for every name of the list's attributes.
+    names_need_no_changes: bool,
 }
 
 impl SharedElementDataCache {
@@ -1521,6 +1591,7 @@ impl SharedElementDataCache {
                     challenger: Cell::new(0),
                     list: None,
                     filter_bits: 0,
+                    names_need_no_changes: false,
                 }
             }; SHARED_ELEMENT_DATA_COUNT],
         }
@@ -1535,8 +1606,8 @@ impl SharedElementDataCache {
         (key >> (u64::BITS - SHARED_ELEMENT_DATA_COUNT.trailing_zeros())) as usize
     }
 
-    /// The kept list with exactly the attributes whose names are `names` and whose values are `values`, and its filter
-    /// bits.
+    /// The kept list with exactly the attributes whose names are `names` and whose values are `values`, its filter
+    /// bits, and whether name_needs_no_attribute_changes_on_adoption() holds for every name.
     ///
     /// # Safety
     ///
@@ -1547,7 +1618,7 @@ impl SharedElementDataCache {
         key: u64,
         names: &[*mut QualifiedNameImpl],
         values: &[usize],
-    ) -> Option<(&SharedElementData, u64)> {
+    ) -> Option<(&SharedElementData, u64, bool)> {
         let entry = &self.entries[Self::entry_index(key)];
         if entry.key != key {
             return None;
@@ -1558,7 +1629,7 @@ impl SharedElementDataCache {
             return None;
         }
         entry.challenger.set(0);
-        Some((list, entry.filter_bits))
+        Some((list, entry.filter_bits, entry.names_need_no_changes))
     }
 
     /// Notes that an element came with the attributes whose key is `key`, and answers whether one came with them just
@@ -1582,11 +1653,18 @@ impl SharedElementDataCache {
     }
 
     /// Keeps `list` for the attributes whose key is `key`, and gives back the list it takes the place of.
-    fn keep(&mut self, key: u64, list: SharedElementData, filter_bits: u64) -> Option<SharedElementData> {
+    fn keep(
+        &mut self,
+        key: u64,
+        list: SharedElementData,
+        filter_bits: u64,
+        names_need_no_changes: bool,
+    ) -> Option<SharedElementData> {
         let entry = &mut self.entries[Self::entry_index(key)];
         entry.key = key;
         entry.challenger.set(0);
         entry.filter_bits = filter_bits;
+        entry.names_need_no_changes = names_need_no_changes;
         entry.list.replace(list)
     }
 }
