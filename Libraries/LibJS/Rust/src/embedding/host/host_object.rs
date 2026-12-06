@@ -33,7 +33,7 @@ use crate::embedding::host::host_array::{HostArray, as_host_array};
 use crate::embedding::host::host_function::{HostFunction, as_host_function};
 use crate::embedding::host::registry::runtime_class_and_allocator_of_host_class;
 use crate::embedding::object::{property_descriptor_from_abi, property_descriptor_to_abi};
-use crate::gc::class::{Class, Finalize, cast_ref, define_cell, downcast_ref};
+use crate::gc::class::{Class, cast_ref, define_cell, downcast_ref};
 use crate::gc::class_id::ClassId;
 use crate::gc::foreign::ForeignCellSlot;
 use crate::gc::root::MarkedVec;
@@ -62,7 +62,7 @@ use crate::runtime::shape::Shape;
 
 // The class that the class of every host class table of this kind extends. Its own internal methods are ordinary,
 // and no object has it as its class.
-define_cell!(HostObject, Object, extends: [Object], methods: ORDINARY_OBJECT_METHODS, finalize: finalize);
+define_cell!(HostObject, Object, extends: [Object], methods: ORDINARY_OBJECT_METHODS);
 
 // SAFETY: Visits the object and the embedder's two cells, which are all the cells a host object reaches.
 unsafe impl Trace for HostObject {
@@ -70,15 +70,6 @@ unsafe impl Trace for HostObject {
         self.base.trace(visitor);
         self.wrappable.trace(visitor);
         self.host_data.trace(visitor);
-    }
-}
-
-impl Finalize for HostObject {
-    fn finalize(&self) {
-        if let Some(finalize) = self.host_class.host_object_hooks().finalize {
-            // SAFETY: The hook takes a dying object of its class, which stays intact while it runs.
-            unsafe { finalize(lend_object_to_hook(&self.base)) };
-        }
     }
 }
 

@@ -35,7 +35,6 @@ static EXPORTED_GC_OBJECT_HOOKS: JSHostObjectHooks = JSHostObjectHooks {
     own_property_keys: Some(own_property_keys),
     is_cacheable_for_inherited_property: None,
     error_data: None,
-    finalize: None,
     get_indexed_value: None,
     preserve_identity: None,
 };

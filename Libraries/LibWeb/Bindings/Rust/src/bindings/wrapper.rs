@@ -48,7 +48,7 @@ use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::interface::realm_argument;
-use crate::bindings::realm_data::{RealmData, WrapperWorld, realm_data, wrapper_world_if_set_up, wrapper_world_of};
+use crate::bindings::realm_data::{WrapperWorld, realm_data, wrapper_world_if_set_up, wrapper_world_of};
 use crate::bindings::services::web_bindings_relevant_global_object_of_node_document;
 
 unsafe extern "C" {
@@ -205,32 +205,6 @@ pub unsafe extern "C" fn web_bindings_remember_global_object_wrapper(realm: *mut
     let global = wrappable_of(&global_object).expect("the global object of a realm of LibWeb wraps a global");
     // SAFETY: The global object is a live wrapper of the global in the realm.
     unsafe { remember_wrapper(vm, wrapper_world_of(vm, realm), global, global_object) };
-}
-
-/// The finalize hook of every wrapper host class: the world of the wrapper's realm forgets the wrapper.
-///
-/// # Safety
-///
-/// The runtime calls the hook with a wrapper of the class that is being finalized.
-pub(crate) unsafe extern "C" fn finalize_platform_object(wrapper: *mut JSObject) {
-    // SAFETY: Guaranteed by the caller.
-    let wrapper = unsafe { object_from_abi(wrapper) };
-    let Some(wrappable) = wrappable_of(&wrapper) else {
-        return;
-    };
-    // NB: A wrapper outside the main world is never in the slot of the main world.
-    // SAFETY: A wrapper keeps its wrappable alive until both are swept.
-    if unsafe { dom_bindings::wrappable_main_world_wrapper(wrappable) } == Some(wrapper.as_non_null().cast()) {
-        // SAFETY: As above.
-        unsafe { dom_bindings::set_wrappable_main_world_wrapper(wrappable, None) };
-        return;
-    }
-    // NB: A finalizer must not allocate, so only a realm whose data exists can have remembered the wrapper.
-    if let Some(data) = wrapper.shape().realm().embedder_data::<RealmData>() {
-        // SAFETY: As above.
-        let cell = unsafe { cell_header(wrappable) };
-        data.world_wrappers.forget_wrapper(cell, wrapper);
-    }
 }
 
 /// Preserves the wrapper: script gave it state of its own, so it lives as long as its wrappable does from now on, and
@@ -433,7 +407,8 @@ pub(crate) fn preserve_wrapper_after_adding_an_own_property(vm: &Vm, wrapper: Gc
 /// The wrappers that a wrapper world other than the main one remembers, which the data of the world's only realm holds:
 /// the wrapper of each object of the world that has one there, by the identity hash of the object's cell, which stays
 /// the same wherever the collector moves the cell. Both sides of an entry are weak, so that the map keeps neither the
-/// object nor the wrapper alive; the entries of dead cells stay until the map prunes them.
+/// object nor the wrapper alive. An entry whose object or wrapper died stays until the map prunes it, and an entry of a
+/// live object whose wrapper died takes the object's next wrapper, so a wrapper needs no finalizer to be forgotten.
 ///
 /// The world also keeps the wrappers it preserves, as ephemerons: a preserved wrapper is alive while its object is.
 #[derive(Default)]
@@ -524,29 +499,6 @@ impl WorldWrappers {
             wrapper: new_wrapper,
         });
         self.entry_count.set(self.entry_count.get() + 1);
-    }
-
-    /// Makes the world forget `wrapper`, if it remembers it as the wrapper of the cell. This allocates nothing, so a
-    /// finalizer may call it.
-    pub(crate) fn forget_wrapper(&self, cell: Gc<CellHeader>, wrapper: Gc<Object>) {
-        let hash = identity_hash(cell);
-        let mut entries = self.entries.borrow_mut();
-        let Some(bucket) = entries.get_mut(&hash) else {
-            return;
-        };
-        // NB: The weak reference to a dying wrapper may already be cleared when its finalizer runs. An entry of the
-        //     cell without a live wrapper is the one to forget then, and a wrapper that replaced it is kept.
-        let Some(index) = bucket
-            .iter()
-            .position(|entry| entry.cell.get() == Some(cell) && entry.wrapper.get().is_none_or(|live| live == wrapper))
-        else {
-            return;
-        };
-        bucket.swap_remove(index);
-        if bucket.is_empty() {
-            entries.remove(&hash);
-        }
-        self.entry_count.set(self.entry_count.get() - 1);
     }
 
     /// Keeps the wrapper of the cell alive while the cell is.

@@ -19,8 +19,7 @@ use libjs_rust::api::{
 
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::wrapper::{
-    finalize_platform_object, preserve_wrapper_after_adding_an_own_property,
-    web_bindings_preserve_identity_of_platform_object,
+    preserve_wrapper_after_adding_an_own_property, web_bindings_preserve_identity_of_platform_object,
 };
 use crate::html::cross_origin::{
     CrossOriginObject, cross_origin_get, cross_origin_get_own_property_helper, cross_origin_own_property_keys,
@@ -49,7 +48,6 @@ pub static web_html_location_wrapper_hooks: JSHostObjectHooks = JSHostObjectHook
     own_property_keys: Some(own_property_keys),
     is_cacheable_for_inherited_property: None,
     error_data: None,
-    finalize: Some(finalize_platform_object),
     get_indexed_value: None,
     preserve_identity: Some(web_bindings_preserve_identity_of_platform_object),
 };

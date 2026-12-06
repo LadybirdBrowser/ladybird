@@ -179,8 +179,6 @@ typedef struct JSHostObjectHooks {
     JSCompletion (*own_property_keys)(JSObject*, JSValueSink* keys);
     bool (*is_cacheable_for_inherited_property)(JSObject*);
     void* (*error_data)(JSObject*);
-    // Runs during garbage collection and must not allocate.
-    void (*finalize)(JSObject*);
     // Optional, and only for classes without a get hook. Answers [[Get]] of the array index `index` with the value of
     // the own property there, if the hook can tell without running code; otherwise it returns the empty value, and
     // [[Get]] goes on as it would without it.
