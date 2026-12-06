@@ -34,8 +34,12 @@ unsafe extern "C" {
     fn web_webidl_run_wait_for_all_steps(steps: *mut c_void);
 
     /// Calls the steps with the cell in parallel: later, outside of any task, while an execution context of
-    /// the realm is on the stack. The cell lives until then.
-    fn web_bindings_run_in_parallel(realm: *mut c_void, cell: *mut c_void, steps: unsafe extern "C" fn(*mut c_void));
+    /// the realm of the settings object is on the stack. The cell lives until then.
+    fn web_bindings_run_in_parallel(
+        settings_object: *mut c_void,
+        cell: *mut c_void,
+        steps: unsafe extern "C" fn(*mut c_void),
+    );
 
     /// Queues a task on the task source, an HTML::Task::Source, that calls the steps with the cell, as
     /// HTML::queue_a_task() queues one without a document. The cell lives until then.
@@ -738,9 +742,10 @@ pub(crate) fn deferred_invoke<C: Trace + Clone + 'static>(vm: &Vm, captures: C, 
 /// Performs the steps with the captures in parallel, https://html.spec.whatwg.org/multipage/infrastructure.html#in-parallel,
 /// with an execution context of the realm on the stack.
 pub(crate) fn in_parallel<C: Trace + Clone + 'static>(vm: &Vm, realm: Gc<Realm>, captures: C, steps: fn(&Vm, C)) {
+    let settings_object = settings_object_of_realm(vm, realm);
     let cell = pending_steps(vm, captures, steps);
-    // SAFETY: The realm and the cell are live.
-    unsafe { web_bindings_run_in_parallel(realm.as_ptr().cast(), cell, run_pending_steps) };
+    // SAFETY: The settings object and the cell are live.
+    unsafe { web_bindings_run_in_parallel(settings_object.as_ptr(), cell, run_pending_steps) };
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#queue-a-task

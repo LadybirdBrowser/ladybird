@@ -71,7 +71,7 @@ void* web_bindings_wrapper_world(void* realm, bool* is_main_world);
 JSObject* web_bindings_rust_wrapper_for(void* realm, void* cell);
 void web_bindings_set_rust_wrapper(void* realm, void* cell, JSObject* wrapper);
 void web_bindings_deferred_invoke(void* cell, void (*steps)(void*));
-void web_bindings_run_in_parallel(void* realm, void* cell, void (*steps)(void*));
+void web_bindings_run_in_parallel(HTML::EnvironmentSettingsObject*, void* cell, void (*steps)(void*));
 void web_bindings_queue_a_task(u8 task_source, void* cell, void (*steps)(void*));
 u64 web_bindings_queue_a_global_task(JSObject* global_object, u8 task_source, void* cell, void (*steps)(void*));
 void web_bindings_remove_tasks(HTML::EnvironmentSettingsObject*, ReadonlySpan<u64> task_ids);
@@ -84,7 +84,7 @@ WebIDL::CallbackType* web_bindings_create_callback_with_context(JSObject* callab
     return GC::Heap::the().allocate<WebIDL::CallbackType>(*JS::HostABI::object_from_abi(callable), *callback_context).ptr();
 }
 
-JS::Realm* web_bindings_callback_context_realm(void* callback);
+HTML::EnvironmentSettingsObject* web_bindings_callback_context(void* callback);
 JS::Realm* web_bindings_callback_associated_realm(void* callback);
 bool web_bindings_is_settings_object_of_inactive_window(HTML::EnvironmentSettingsObject*);
 HTML::CustomElementReactionsStack* web_bindings_push_element_queue();
@@ -689,12 +689,11 @@ void web_bindings_deferred_invoke(void* cell, void (*steps)(void*))
     }));
 }
 
-void web_bindings_run_in_parallel(void* realm, void* cell, void (*steps)(void*))
+void web_bindings_run_in_parallel(HTML::EnvironmentSettingsObject* settings_object, void* cell, void (*steps)(void*))
 {
-    GC::Ref<JS::Realm> js_realm = *static_cast<JS::Realm*>(realm);
     // NB: The function's captures, which the collector traces, keep the cell alive until the steps run.
-    Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(js_realm, GC::Ref { *static_cast<GC::Cell*>(cell) }, steps), [](auto& js_realm, auto& cell, auto& steps) {
-        HTML::TemporaryExecutionContext execution_context { js_realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *settings_object }, GC::Ref { *static_cast<GC::Cell*>(cell) }, steps), [](auto& settings_object, auto& cell, auto& steps) {
+        HTML::TemporaryExecutionContext execution_context { settings_object, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
         steps(cell.ptr());
     }));
 }
@@ -762,9 +761,9 @@ void* web_bindings_create_callback_function(JSObject* callable, bool returns_pro
     return GC::Heap::the().allocate<WebIDL::CallbackType>(object, HTML::incumbent_settings_object(), returns_promise ? WebIDL::OperationReturnsPromise::Yes : WebIDL::OperationReturnsPromise::No).ptr();
 }
 
-JS::Realm* web_bindings_callback_context_realm(void* callback)
+HTML::EnvironmentSettingsObject* web_bindings_callback_context(void* callback)
 {
-    return &static_cast<WebIDL::CallbackType*>(callback)->callback_context->realm();
+    return static_cast<WebIDL::CallbackType*>(callback)->callback_context.ptr();
 }
 
 JS::Realm* web_bindings_callback_associated_realm(void* callback)

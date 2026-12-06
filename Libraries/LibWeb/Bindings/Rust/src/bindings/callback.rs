@@ -32,8 +32,8 @@ unsafe extern "C" {
     /// A new WebIDL::CallbackType of the object, whose callback context is the incumbent settings object.
     fn web_bindings_create_callback_function(callable: *mut c_void, returns_promise: bool) -> *mut c_void;
 
-    /// The realm of the callback context of the WebIDL::CallbackType, https://webidl.spec.whatwg.org/#dfn-callback-context
-    fn web_bindings_callback_context_realm(callback: *mut c_void) -> *mut c_void;
+    /// The callback context of the WebIDL::CallbackType, https://webidl.spec.whatwg.org/#dfn-callback-context
+    fn web_bindings_callback_context(callback: *mut c_void) -> *mut c_void;
 
     /// The associated realm of the WebIDL::CallbackType, https://webidl.spec.whatwg.org/#dfn-associated-realm
     fn web_bindings_callback_associated_realm(callback: *mut c_void) -> *mut c_void;
@@ -473,13 +473,8 @@ impl CallbackFunction {
 
     /// The realm of the callback context, https://webidl.spec.whatwg.org/#dfn-callback-context
     pub(crate) fn callback_context_realm(&self) -> Gc<Realm> {
-        // SAFETY: The slot keeps the callback alive, and LibWeb returns the live realm of its callback context.
-        unsafe {
-            Gc::from_non_null(
-                NonNull::new(web_bindings_callback_context_realm(self.as_ptr()).cast())
-                    .expect("a callback context has a realm"),
-            )
-        }
+        // SAFETY: The slot keeps the callback alive, and LibWeb returns its live callback context.
+        unsafe { CppEnvironmentSettingsObject::from_raw(web_bindings_callback_context(self.as_ptr())) }.realm()
     }
 
     pub(crate) fn callback_realm(&self) -> Gc<Realm> {
