@@ -91,6 +91,11 @@ JS::Object& OffscreenCanvas::relevant_global_object() const
     return HTML::relevant_global_object(HTML::relevant_window_or_worker_global_scope(*m_global_object));
 }
 
+EnvironmentSettingsObject& OffscreenCanvas::relevant_settings_object() const
+{
+    return HTML::relevant_settings_object(HTML::relevant_window_or_worker_global_scope(*m_global_object));
+}
+
 // https://html.spec.whatwg.org/multipage/canvas.html#the-offscreencanvas-interface:transfer-steps
 WebIDL::ExceptionOr<OffscreenCanvas::TransferredFields> OffscreenCanvas::transfer_steps()
 {
@@ -387,17 +392,17 @@ GC::Ref<WebIDL::Promise> convert_to_blob(JS::Realm& realm, HTML::OffscreenCanvas
 {
     // 1. If the value of this's [[Detached]] internal slot is true, then return a promise rejected with an "InvalidStateError" DOMException.
     if (offscreen_canvas.is_detached())
-        return WebIDL::create_rejected_promise_for(offscreen_canvas.relevant_global_object(), WebIDL::InvalidStateError::create("OffscreenCanvas is detached"_utf16));
+        return WebIDL::create_rejected_promise_for(offscreen_canvas.relevant_settings_object(), WebIDL::InvalidStateError::create("OffscreenCanvas is detached"_utf16));
 
     // 2. If this's context mode is 2d and the rendering context's output bitmap's origin-clean flag is set to false, then return a promise rejected with a "SecurityError" DOMException.
     if (!offscreen_canvas.is_origin_clean())
-        return WebIDL::create_rejected_promise_for(offscreen_canvas.relevant_global_object(), WebIDL::SecurityError::create("OffscreenCanvas is not origin-clean"_utf16));
+        return WebIDL::create_rejected_promise_for(offscreen_canvas.relevant_settings_object(), WebIDL::SecurityError::create("OffscreenCanvas is not origin-clean"_utf16));
 
     // 3. If this's bitmap has no pixels (i.e., either its horizontal dimension or its vertical dimension is zero), then return a promise rejected with an "IndexSizeError" DOMException.
     if (offscreen_canvas.width() == 0 || offscreen_canvas.height() == 0) {
         auto error = WebIDL::IndexSizeError::create("OffscreenCanvas has invalid dimensions. The bitmap has no pixels"_utf16);
 
-        return WebIDL::create_rejected_promise_for(offscreen_canvas.relevant_global_object(), error);
+        return WebIDL::create_rejected_promise_for(offscreen_canvas.relevant_settings_object(), error);
     }
 
     auto image_encode_options = options.value_or({});
@@ -406,7 +411,7 @@ GC::Ref<WebIDL::Promise> convert_to_blob(JS::Realm& realm, HTML::OffscreenCanvas
     auto bitmap = offscreen_canvas.get_frame_for_serialization(image_encode_options.type);
 
     // 5. Let result be a new promise object.
-    auto result_promise = WebIDL::create_promise_for(offscreen_canvas.relevant_global_object());
+    auto result_promise = WebIDL::create_promise_for(offscreen_canvas.relevant_settings_object());
 
     // 6. Let global be this's relevant global object.
     auto& global = offscreen_canvas.relevant_global_object();

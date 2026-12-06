@@ -59,11 +59,6 @@ GC::Ref<Promise> create_promise_for(HTML::EnvironmentSettingsObject& settings_ob
     return create_promise(settings_object.realm());
 }
 
-GC::Ref<Promise> create_promise_for(JS::Object const& object)
-{
-    return create_promise(HTML::relevant_realm(object));
-}
-
 GC::Ref<Promise> create_promise_for(DOM::Node const& node)
 {
     return create_promise(HTML::relevant_realm(node));
@@ -116,9 +111,9 @@ GC::Ref<Promise> create_rejected_promise(JS::Realm& realm, SimpleException excep
     return *web_webidl_create_promise_rejected_with_simple_exception(realm, exception.type, move(exception.message).into_raw());
 }
 
-GC::Ref<Promise> create_rejected_promise_for(JS::Object const& object, GC::Ref<DOMException> exception)
+GC::Ref<Promise> create_rejected_promise_for(HTML::EnvironmentSettingsObject& settings_object, GC::Ref<DOMException> exception)
 {
-    return create_rejected_promise(HTML::relevant_realm(object), exception);
+    return create_rejected_promise(settings_object.realm(), exception);
 }
 
 JS::Realm& promise_realm(Promise const& promise)

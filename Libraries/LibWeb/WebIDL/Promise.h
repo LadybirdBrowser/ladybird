@@ -30,7 +30,6 @@ using Promise = JS::PromiseCapability;
 
 WEB_API GC::Ref<Promise> create_promise(JS::Realm&);
 WEB_API GC::Ref<Promise> create_promise_for(HTML::EnvironmentSettingsObject&);
-WEB_API GC::Ref<Promise> create_promise_for(JS::Object const&);
 WEB_API GC::Ref<Promise> create_promise_for(DOM::Node const&);
 WEB_API GC::Ref<Promise> create_promise_for(HTML::Window const&);
 WEB_API GC::Ref<Promise> create_resolved_promise(JS::Realm&);
@@ -41,7 +40,7 @@ WEB_API GC::Ref<Promise> create_resolved_promise_for(DOM::Node const&);
 WEB_API GC::Ref<Promise> create_rejected_promise(JS::Realm&, JS::Value);
 WEB_API GC::Ref<Promise> create_rejected_promise(JS::Realm&, GC::Ref<DOMException>);
 WEB_API GC::Ref<Promise> create_rejected_promise(JS::Realm&, SimpleException);
-WEB_API GC::Ref<Promise> create_rejected_promise_for(JS::Object const&, GC::Ref<DOMException>);
+WEB_API GC::Ref<Promise> create_rejected_promise_for(HTML::EnvironmentSettingsObject&, GC::Ref<DOMException>);
 WEB_API JS::Realm& promise_realm(Promise const&);
 WEB_API void resolve_promise(Promise const&);
 WEB_API void resolve_promise(Promise const&, JS::Value);
