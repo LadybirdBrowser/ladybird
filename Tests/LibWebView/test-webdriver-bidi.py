@@ -3277,7 +3277,6 @@ def run_test(
             webdriver, port = webdriver_helpers.launch_webdriver(
                 webdriver_binary,
                 "--headless",
-                "--expose-experimental-interfaces",
                 "--expose-internals-object",
                 f"--profile-path={profile}",
                 env={**os.environ, "XDG_DOWNLOAD_DIR": downloads},

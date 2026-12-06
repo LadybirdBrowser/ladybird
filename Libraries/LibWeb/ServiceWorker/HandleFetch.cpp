@@ -17,7 +17,6 @@
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
-#include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/ServiceWorker/HandleFetch.h>
 
@@ -421,12 +420,6 @@ static Optional<u64> handle_fetch_with_registration(Page& page, Fetch::Infrastru
 HandleFetchCancelSteps handle_fetch(Page& page, NonnullRefPtr<Fetch::Infrastructure::FetchParams const> fetch_params, NonnullRefPtr<Fetch::Infrastructure::Request> request, HandleFetchCallback on_complete)
 {
     using Destination = Fetch::Infrastructure::Request::Destination;
-
-    // AD-HOC: Service workers exist only where their interfaces are exposed, so no registration can match elsewhere.
-    if (!HTML::WindowOrWorkerGlobalScopeMixin::expose_experimental_interfaces()) {
-        on_complete->function()(nullptr);
-        return {};
-    }
 
     // 1. Let registration be null.
     // 2. Let client be request's client.

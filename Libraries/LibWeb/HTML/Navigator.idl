@@ -16,7 +16,7 @@ interface Navigator {
     [SameObject, ImplementedIn=Rust] readonly attribute UserActivation userActivation;
 
     // https://w3c.github.io/ServiceWorker/#navigator-serviceworker
-    [SecureContext, SameObject, Experimental, ImplementedIn=Rust] readonly attribute ServiceWorkerContainer serviceWorker;
+    [SecureContext, SameObject, ImplementedIn=Rust] readonly attribute ServiceWorkerContainer serviceWorker;
 
     // https://w3c.github.io/media-capabilities/#dom-navigator-mediacapabilities
     [SameObject, ImplementedIn=Rust] readonly attribute MediaCapabilities mediaCapabilities;
