@@ -149,7 +149,7 @@ pub(crate) fn create_and_set_up<T: TransformSteps>(cx: &CallContext, steps: T) -
         cx,
         TransformAlgorithm::RustWrapper(algorithms.clone()),
         FlushAlgorithm::RustWrapper(algorithms),
-        CancelAlgorithm::Wrapper(None),
+        CancelAlgorithm::ReturnsResolvedUndefined,
     );
     stream
 }

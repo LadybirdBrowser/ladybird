@@ -42,7 +42,7 @@ public:
     [[nodiscard]] static GC::Ref<ReadableStream> create(JS::Realm&);
 
     // https://streams.spec.whatwg.org/#readablestream-set-up-with-byte-reading-support
-    void set_up_with_byte_reading_support(JS::Realm&, GC::Ptr<PullAlgorithm> = {}, GC::Ptr<CancelAlgorithm> = {}, double high_water_mark = 0);
+    void set_up_with_byte_reading_support(JS::Realm&, GC::Ptr<PullAlgorithm> = {}, double high_water_mark = 0);
 
     // Whether the stream's controller is a ReadableByteStreamController.
     bool is_readable_byte_stream() const;
@@ -84,11 +84,18 @@ public:
     //     having sized them by the current BYOB request view.
     WebIDL::ExceptionOr<void> pull_from_bytes(ReadonlyBytes);
 
+    // Pulls from the bytes into the stream as pull_from_bytes() does, and if that throws, errors the stream with the
+    // exception if it is readable and returns false.
+    [[nodiscard]] bool pull_from_bytes_or_error_if_readable(ReadonlyBytes);
+
     // https://streams.spec.whatwg.org/#readablestream-close
     void close();
 
     // https://streams.spec.whatwg.org/#readablestream-error
     void error(JS::Value);
+
+    // https://streams.spec.whatwg.org/#readablestream-error, with a new TypeError in the stream's realm.
+    void error_with_type_error(Utf16String message);
 
     // https://streams.spec.whatwg.org/#readable-stream-cancel
     GC::Ref<WebIDL::Promise> cancel(JS::Value reason);

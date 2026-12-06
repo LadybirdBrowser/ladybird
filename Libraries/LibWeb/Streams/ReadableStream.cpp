@@ -19,7 +19,7 @@ extern "C" {
 
 // Defined in Bindings/Rust/src/streams/exports.rs.
 void* web_rust_readable_stream_create(void* realm);
-void web_rust_readable_stream_set_up_with_byte_reading_support(void* realm, void* stream, PullAlgorithm* pull_algorithm, CancelAlgorithm* cancel_algorithm, double high_water_mark);
+void web_rust_readable_stream_set_up_with_byte_reading_support(void* realm, void* stream, PullAlgorithm* pull_algorithm, double high_water_mark);
 u8 web_rust_readable_stream_state(void* stream);
 bool web_rust_readable_stream_is_locked(void* stream);
 bool web_rust_readable_stream_is_disturbed(void* stream);
@@ -30,8 +30,10 @@ JSCompletion web_rust_readable_stream_enqueue(void* stream, JSValue chunk);
 JSCompletion web_rust_readable_stream_enqueue_native_bytes(void* stream, ReadonlyBytes);
 bool web_rust_readable_stream_current_byob_request_view_byte_length(void* stream, u64* byte_length);
 JSCompletion web_rust_readable_stream_pull_from_bytes(void* stream, ReadonlyBytes);
+bool web_rust_readable_stream_pull_from_bytes_or_error_if_readable(void* stream, ReadonlyBytes);
 void web_rust_readable_stream_close(void* stream);
 void web_rust_readable_stream_error(void* stream, JSValue error);
+void web_rust_readable_stream_error_with_type_error(void* stream, FlatPtr message);
 void* web_rust_readable_stream_cancel(void* stream, JSValue reason);
 JSCompletion web_rust_readable_stream_tee(void* stream, void** branch1, void** branch2);
 JSCompletion web_rust_readable_stream_get_a_reader(void* stream, void** reader);
@@ -43,7 +45,6 @@ void* web_rust_readable_stream_default_reader_closed_promise_realm(void* reader)
 
 // Called by Bindings/Rust/src/streams.
 void* web_streams_call_promise_algorithm(GC::Function<GC::Ref<WebIDL::Promise>()>*);
-void* web_streams_call_promise_algorithm_with_argument(GC::Function<GC::Ref<WebIDL::Promise>(JS::Value)>*, JSValue argument);
 ByteBuffer* web_streams_copy_bytes(ReadonlyBytes);
 void web_streams_read_request_chunk_steps(ReadRequest*, ByteBuffer* bytes);
 void web_streams_read_request_close_steps(ReadRequest*);
@@ -72,9 +73,9 @@ GC::Ref<ReadableStream> ReadableStream::create(JS::Realm& realm)
     return GC::Ref { *static_cast<ReadableStream*>(web_rust_readable_stream_create(&realm)) };
 }
 
-void ReadableStream::set_up_with_byte_reading_support(JS::Realm& realm, GC::Ptr<PullAlgorithm> pull_algorithm, GC::Ptr<CancelAlgorithm> cancel_algorithm, double high_water_mark)
+void ReadableStream::set_up_with_byte_reading_support(JS::Realm& realm, GC::Ptr<PullAlgorithm> pull_algorithm, double high_water_mark)
 {
-    web_rust_readable_stream_set_up_with_byte_reading_support(&realm, this, pull_algorithm.ptr(), cancel_algorithm.ptr(), high_water_mark);
+    web_rust_readable_stream_set_up_with_byte_reading_support(&realm, this, pull_algorithm.ptr(), high_water_mark);
 }
 
 bool ReadableStream::is_readable_byte_stream() const
@@ -143,6 +144,11 @@ WebIDL::ExceptionOr<void> ReadableStream::pull_from_bytes(ReadonlyBytes bytes)
     return exception_or_void(web_rust_readable_stream_pull_from_bytes(this, bytes));
 }
 
+bool ReadableStream::pull_from_bytes_or_error_if_readable(ReadonlyBytes bytes)
+{
+    return web_rust_readable_stream_pull_from_bytes_or_error_if_readable(this, bytes);
+}
+
 void ReadableStream::close()
 {
     web_rust_readable_stream_close(this);
@@ -151,6 +157,11 @@ void ReadableStream::close()
 void ReadableStream::error(JS::Value error)
 {
     web_rust_readable_stream_error(this, JS::HostABI::value_to_abi(error));
+}
+
+void ReadableStream::error_with_type_error(Utf16String message)
+{
+    web_rust_readable_stream_error_with_type_error(this, move(message).into_raw());
 }
 
 GC::Ref<WebIDL::Promise> ReadableStream::cancel(JS::Value reason)
@@ -201,11 +212,6 @@ JS::Realm& ReadableStreamDefaultReader::closed_promise_realm() const
 void* web_streams_call_promise_algorithm(GC::Function<GC::Ref<WebIDL::Promise>()>* algorithm)
 {
     return algorithm->function()().ptr();
-}
-
-void* web_streams_call_promise_algorithm_with_argument(GC::Function<GC::Ref<WebIDL::Promise>(JS::Value)>* algorithm, JSValue argument)
-{
-    return algorithm->function()(JS::HostABI::value_from_abi(argument)).ptr();
 }
 
 ByteBuffer* web_streams_copy_bytes(ReadonlyBytes bytes)

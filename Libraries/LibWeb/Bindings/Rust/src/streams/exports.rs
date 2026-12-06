@@ -9,17 +9,16 @@
 
 use core::ffi::c_void;
 
+use ak::Utf16String;
 use libjs_rust::api::{Gc, RawNativeFunctionResult, Realm, ThrowCompletionOr, Value};
 
 use crate::bindings::conversions::BufferSource;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::interface::{InterfaceCell, Ref, allocate, cell_into_abi};
-use crate::bindings::promise::WebIdlPromise;
-use crate::bindings::{CallContext, MustNotThrow, WebIdlResult};
+use crate::bindings::promise::{WebIdlPromise, exception_value};
+use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm};
-use crate::streams::cpp::{
-    CppBytesSteps, CppFailureSteps, CppPromiseAlgorithm, CppPromiseAlgorithmWithArgument, CppReadRequest,
-};
+use crate::streams::cpp::{CppBytesSteps, CppFailureSteps, CppPromiseAlgorithm, CppReadRequest};
 use crate::streams::readable_byte_stream_controller::readable_byte_stream_controller_enqueue_native_bytes;
 use crate::streams::readable_stream::ReadableStreamReader;
 use crate::streams::readable_stream::{
@@ -51,28 +50,26 @@ pub extern "C" fn web_rust_readable_stream_create(realm: Gc<Realm>) -> *mut c_vo
 }
 
 /// Sets the stream up with byte reading support, https://streams.spec.whatwg.org/#readablestream-set-up-with-byte-reading-support,
-/// given the pullAlgorithm and the cancelAlgorithm that C++ gives, if any.
+/// given the pullAlgorithm that C++ gives, if any, and no cancelAlgorithm.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_readable_stream_set_up_with_byte_reading_support(
     realm: Gc<Realm>,
     stream: &InterfaceCell,
     pull_algorithm: Option<&LentCppCell<cpp_class::PromiseAlgorithm>>,
-    cancel_algorithm: Option<&LentCppCell<cpp_class::PromiseAlgorithmWithArgument>>,
     high_water_mark: f64,
 ) {
     // SAFETY: The caller passes a live realm.
     let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
-    let (stream, pull_algorithm, cancel_algorithm) = (
+    let (stream, pull_algorithm) = (
         stream.object::<ReadableStream>(),
         pull_algorithm.map(CppPromiseAlgorithm::from_lent),
-        cancel_algorithm.map(CppPromiseAlgorithmWithArgument::from_lent),
     );
     let cx = CallContext::new(vm, realm);
     ReadableStream::set_up_with_byte_reading_support(
         stream,
         &cx,
         PullAlgorithm::WithByteReadingSupport(pull_algorithm),
-        CancelAlgorithm::Wrapper(cancel_algorithm),
+        CancelAlgorithm::ReturnsResolvedUndefined,
         high_water_mark,
     );
 }
@@ -194,6 +191,25 @@ pub extern "C" fn web_rust_readable_stream_pull_from_bytes(
     completion(&stream.context(vm), result)
 }
 
+/// Pulls from the bytes into the stream, https://streams.spec.whatwg.org/#readablestream-pull-from-bytes, and if that
+/// throws, errors the stream with the exception if it is readable and returns false.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_readable_stream_pull_from_bytes_or_error_if_readable(
+    stream: &InterfaceCell,
+    bytes: ak::Span<'_, u8>,
+) -> bool {
+    let vm = stream.vm();
+    let stream = stream.object::<ReadableStream>();
+    let Err(exception) = ReadableStream::pull_from_bytes(stream, vm, bytes.as_slice()) else {
+        return true;
+    };
+    let error = exception_value(vm, stream.realm(), exception);
+    if stream.is_readable() {
+        ReadableStream::error(stream, vm, error);
+    }
+    false
+}
+
 /// https://streams.spec.whatwg.org/#readablestream-close
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_readable_stream_close(stream: &InterfaceCell) {
@@ -207,6 +223,18 @@ pub extern "C" fn web_rust_readable_stream_close(stream: &InterfaceCell) {
 pub extern "C" fn web_rust_readable_stream_error(stream: &InterfaceCell, error: Value) {
     let vm = stream.vm();
     let stream = stream.object::<ReadableStream>();
+    ReadableStream::error(stream, vm, error);
+}
+
+/// https://streams.spec.whatwg.org/#readablestream-error, with a new TypeError in the realm of the stream, given a
+/// message that the export takes over.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_readable_stream_error_with_type_error(stream: &InterfaceCell, message: usize) {
+    let vm = stream.vm();
+    let stream = stream.object::<ReadableStream>();
+    // SAFETY: LibWeb hands over the string.
+    let message = unsafe { Utf16String::from_raw_owned(message) };
+    let error = exception_value(vm, stream.realm(), Exception::TypeError(message));
     ReadableStream::error(stream, vm, error);
 }
 

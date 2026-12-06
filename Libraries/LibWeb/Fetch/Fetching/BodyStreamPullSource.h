@@ -52,7 +52,8 @@ public:
     virtual ~BodyStreamPullSource() override;
 
     GC::Ref<WebIDL::Promise> pull();
-    GC::Ref<WebIDL::Promise> cancel(JS::Value reason);
+    // Cancels reading, and returns the fetch controller that the cancelAlgorithm aborts, if any.
+    GC::Ptr<Infrastructure::FetchController> cancel();
 
     enum class WakeResult : u8 {
         Consumed,

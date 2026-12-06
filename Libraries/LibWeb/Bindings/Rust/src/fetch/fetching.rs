@@ -4,20 +4,24 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The streams that fetching sets up for the body of a response, https://fetch.spec.whatwg.org/#fetch-finale
+//! The streams that fetching sets up for the body of a response, https://fetch.spec.whatwg.org/#concept-http-network-fetch
+//! and https://fetch.spec.whatwg.org/#fetch-finale
 
 use core::ffi::c_void;
 
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Trace, Value, Vm};
 
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class, vm_of_cell};
+use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class, vm_of_cell};
 use crate::bindings::interface::{
     InterfaceCell, Ref, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks,
 };
-use crate::bindings::promise::{WebIdlPromise, create_promise, exception_value, promise_realm, resolve_promise};
+use crate::bindings::promise::{
+    WebIdlPromise, create_promise, create_resolved_promise, exception_value, promise_realm, resolve_promise,
+};
 use crate::bindings::{CallContext, Exception, MustNotThrow};
+use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::streams::algorithms::{CancelAlgorithm, FlushAlgorithm, PullAlgorithm};
-use crate::streams::cpp::CppSteps;
+use crate::streams::cpp::{CppPromiseAlgorithm, CppSteps};
 use crate::streams::read_request::ReadRequest;
 use crate::streams::readable_stream::{ReadableStream, ReadableStreamReader, is_readable_stream_locked};
 use crate::streams::readable_stream_default_reader::{
@@ -26,6 +30,56 @@ use crate::streams::readable_stream_default_reader::{
 use crate::streams::readable_stream_generic_reader::ReadableStreamGenericReader;
 use crate::streams::transform_stream::TransformStream;
 use crate::streams::underlying_source::ReadableStreamController;
+
+unsafe extern "C" {
+    /// Cancels the reading of a Fetch::Fetching::BodyStreamPullSource, and returns the fetch controller that its
+    /// cancelAlgorithm aborts, or null.
+    fn web_fetch_body_stream_pull_source_cancel(pull_source: *mut c_void) -> *mut c_void;
+}
+
+/// The source of the chunks of the body stream of an HTTP-network fetch, a Fetch::Fetching::BodyStreamPullSource.
+#[derive(Clone, Trace)]
+pub(crate) struct CppBodyStreamPullSource(CppCell);
+
+impl CppBodyStreamPullSource {
+    /// The cancelAlgorithm of the stream, given reason.
+    pub(crate) fn cancel_algorithm(&self, cx: &CallContext, reason: Value) -> WebIdlPromise {
+        // SAFETY: The cell is a live BodyStreamPullSource, which returns a live fetch controller or null.
+        let controller = unsafe { web_fetch_body_stream_pull_source_cancel(self.0.as_ptr()) };
+
+        // An algorithm that aborts fetchParams’s controller with reason, given reason.
+        if !controller.is_null() {
+            // SAFETY: The fetch controller is live.
+            unsafe { CppFetchController::from_raw(controller) }.abort_with_error(cx.vm(), cx.realm(), Some(reason));
+        }
+        create_resolved_promise(cx.vm(), cx.realm(), Value::UNDEFINED)
+    }
+}
+
+/// Sets the body stream of an HTTP-network fetch up with byte reading support, with the pullAlgorithm that C++ gives
+/// and the cancelAlgorithm of the pull source: https://fetch.spec.whatwg.org/#concept-http-network-fetch, step 13.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_fetch_set_up_body_stream(
+    realm: Gc<Realm>,
+    stream: &InterfaceCell,
+    pull_algorithm: &LentCppCell<cpp_class::PromiseAlgorithm>,
+    pull_source: &LentCppCell<cpp_class::BodyStreamPullSource>,
+) {
+    // SAFETY: The caller passes a live realm.
+    let vm = unsafe { vm_of_cell(realm.as_ptr().cast()) };
+    let (stream, pull_algorithm, pull_source) = (
+        stream.object::<ReadableStream>(),
+        CppPromiseAlgorithm::from_lent(pull_algorithm),
+        CppBodyStreamPullSource(CppCell::from_lent(pull_source)),
+    );
+    ReadableStream::set_up_with_byte_reading_support(
+        stream,
+        &CallContext::new(vm, realm),
+        PullAlgorithm::WithByteReadingSupport(Some(pull_algorithm)),
+        CancelAlgorithm::BodyStreamPullSource(pull_source),
+        0.0,
+    );
+}
 
 /// AD-HOC: The forwarding of the chunks of a response body's readable byte stream into another readable byte stream,
 ///         which runs processResponseEndOfBody once the stream has no more chunks.

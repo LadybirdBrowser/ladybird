@@ -28,6 +28,8 @@ pub(crate) mod cpp_class {
 
     /// A GC::Function<void()> that runs an abort algorithm.
     pub(crate) enum AbortAlgorithm {}
+    /// A Fetch::Fetching::BodyStreamPullSource.
+    pub(crate) enum BodyStreamPullSource {}
     /// A GC::Function<void(ByteBuffer)>, a Streams::ReadableStreamDefaultReader::SuccessSteps.
     pub(crate) enum BytesSteps {}
     /// A WebIDL::CallbackType.
@@ -62,8 +64,6 @@ pub(crate) mod cpp_class {
     pub(crate) enum Node {}
     /// A GC::Function<GC::Ref<WebIDL::Promise>()>, a Streams::PullAlgorithm.
     pub(crate) enum PromiseAlgorithm {}
-    /// A GC::Function<GC::Ref<WebIDL::Promise>(JS::Value)>, a Streams::CancelAlgorithm.
-    pub(crate) enum PromiseAlgorithmWithArgument {}
     /// A Streams::ReadRequest.
     pub(crate) enum ReadRequest {}
     /// A Fetch::Infrastructure::ResponseView.
