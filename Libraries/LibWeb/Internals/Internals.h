@@ -21,6 +21,7 @@
 #include <LibWeb/Internals/InternalAnimationTimeline.h>
 #include <LibWeb/Internals/InternalsBase.h>
 #include <LibWeb/Painting/Forward.h>
+#include <LibWeb/WebDriver/JSON.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/UIEvents/MouseButton.h>
@@ -88,8 +89,8 @@ public:
     bool message_port_transport_is_closed(HTML::MessagePort&);
     GC::Ref<XHR::XMLHttpRequest> create_xml_http_request_for_document(DOM::Document&);
     Optional<Painting::HitTestResult> hit_test(double x, double y);
-    GC::Ptr<JS::Object> hit_test_result(double x, double y);
-    JsonValue take_context_menu_request();
+    void hit_test(double x, double y, void* context, WebDriver::JSONNodeSteps);
+    void take_context_menu_request(void* context, WebDriver::JSONNodeSteps);
     bool select_word_for_dictionary_lookup(double x, double y);
     void toggle_media_context_menu_picture_in_picture();
     void set_media_context_menu_playback_rate(double);
@@ -386,7 +387,7 @@ public:
     WebIDL::UnsignedLongLong task_queue_length();
     Utf16String canvas_color_scheme();
     Vector<String> image_request_urls(DOM::Document const&) const;
-    WebIDL::ExceptionOr<GC::Ref<JS::Object>> image_animation_state_for_url(Utf16String const& url);
+    WebIDL::ExceptionOr<JsonObject> image_animation_state_for_url(Utf16String const& url);
     bool media_element_is_fetching(HTML::HTMLMediaElement&);
     bool media_element_is_playing_audio(HTML::HTMLMediaElement&);
     JsonValue active_media_session_state();

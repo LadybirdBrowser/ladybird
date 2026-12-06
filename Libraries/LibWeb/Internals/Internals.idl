@@ -57,7 +57,7 @@ interface Internals {
     // True once the transport of the port closed, as it does when the port sees that its peer went.
     boolean messagePortTransportIsClosed(MessagePort port);
     XMLHttpRequest createXMLHttpRequestForDocument(Document document);
-    [ImplementedAs=hit_test_result] object hitTest(double x, double y);
+    [ImplementedIn=Rust] object? hitTest(double x, double y);
     [ImplementedIn=Rust] object? takeContextMenuRequest();
     // Selects the word at the point for a dictionary lookup, as a long press or a Look Up tap does on macOS.
     boolean selectWordForDictionaryLookup(double x, double y);
@@ -546,7 +546,7 @@ interface Internals {
     // The URLs of the shared image requests the given document owns, sorted.
     [ImplementedAs=image_request_urls] sequence<USVString> imageRequestURLs(Document document);
     // Returns the selector-insight cache state for stylesheet invalidation tests.
-    object imageAnimationStateForURL(USVString url);
+    [ImplementedIn=Rust] object imageAnimationStateForURL(USVString url);
     boolean mediaElementIsFetching(HTMLMediaElement element);
     boolean mediaElementIsPlayingAudio(HTMLMediaElement element);
     [ImplementedIn=Rust] any activeMediaSessionState();

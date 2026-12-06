@@ -8,11 +8,13 @@
 
 use core::ffi::c_void;
 
+use ak::Utf16String;
 use libjs_rust::api::{Gc, Object, PropertyKey, Value};
+use libweb_rust::dom::bindings::HookException;
 use libweb_rust::dom::node::NodeCell;
 
-use crate::bindings::conversions::CppInterface;
-use crate::bindings::dom_node::wrap_node_in_realm;
+use crate::bindings::conversions::{CppInterface, UsvString};
+use crate::bindings::dom_node::{hook_exception, wrap_node_in_realm};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::webdriver::json::{JsonNode, JsonNodeSteps, js_value_of_json_nodes, json_node_steps};
 
@@ -65,6 +67,15 @@ unsafe extern "C" {
     fn web_internals_active_media_session_state(internals: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
     fn web_internals_now_playing_state_for_testing(internals: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
 
+    fn web_internals_hit_test(internals: *mut c_void, x: f64, y: f64, context: *mut c_void, steps: JsonNodeSteps);
+    fn web_internals_image_animation_state_for_url(
+        exception: *mut HookException,
+        internals: *mut c_void,
+        url: usize,
+        context: *mut c_void,
+        steps: JsonNodeSteps,
+    ) -> bool;
+
     /// The node with the unique ID, or null if there is none.
     fn web_internals_node_with_unique_id(node_id: i64) -> *const NodeCell;
 }
@@ -78,6 +89,17 @@ fn report_value<R>(
     node_keys: &[&str],
     lend: impl FnOnce(*mut c_void, JsonNodeSteps) -> R,
 ) -> (Value, R) {
+    let (report, result) = lent_report(cx, prototype, node_keys, lend);
+    (report.expect("C++ lends the report"), result)
+}
+
+/// As report_value(), but for a C++ function that may lend no report.
+fn lent_report<R>(
+    cx: &CallContext,
+    prototype: Option<Gc<Object>>,
+    node_keys: &[&str],
+    lend: impl FnOnce(*mut c_void, JsonNodeSteps) -> R,
+) -> (Option<Value>, R) {
     let vm = cx.vm();
     let realm = cx.realm();
     let mut report = None;
@@ -99,7 +121,7 @@ fn report_value<R>(
     };
     let (context, steps) = json_node_steps(&mut steps);
     let result = lend(context, steps);
-    (report.expect("C++ lends the report"), result)
+    (report, result)
 }
 
 /// The report that the given C++ function lends, as a script reads it: made of objects without a prototype, with the
@@ -288,4 +310,32 @@ pub(crate) fn now_playing_state_for_testing(this: &CppInterface, cx: &mut CallCo
     Ok(media_session_state(cx, |context, steps| unsafe {
         web_internals_now_playing_state_for_testing(internals, context, steps);
     }))
+}
+
+pub(crate) fn hit_test(this: &CppInterface, cx: &mut CallContext, x: f64, y: f64) -> WebIdlResult<Option<Gc<Object>>> {
+    let internals = this.cell().as_ptr();
+    // SAFETY: The Internals object is live, and the steps outlive the call.
+    let (report, ()) = report_value(cx, None, &["node"], |context, steps| unsafe {
+        web_internals_hit_test(internals, x, y, context, steps);
+    });
+    Ok(report.is_object().then(|| report.as_object()))
+}
+
+pub(crate) fn image_animation_state_for_url(
+    this: &CppInterface,
+    cx: &mut CallContext,
+    url: UsvString,
+) -> WebIdlResult<Gc<Object>> {
+    let url = Utf16String::from(url);
+    let internals = this.cell().as_ptr();
+    let mut exception = HookException::new();
+    // SAFETY: The Internals object is live, the slot holds no exception, the URL is lent for the call, and the steps
+    // outlive the call.
+    let (report, succeeded) = lent_report(cx, None, &[], |context, steps| unsafe {
+        web_internals_image_animation_state_for_url(&raw mut exception, internals, url.raw_identity(), context, steps)
+    });
+    if !succeeded {
+        return Err(hook_exception(cx.vm(), &mut exception));
+    }
+    Ok(report.expect("C++ lends the report").as_object())
 }

@@ -4064,7 +4064,7 @@ Vector<String> Internals::image_request_urls(DOM::Document const& document) cons
     return urls;
 }
 
-WebIDL::ExceptionOr<GC::Ref<JS::Object>> Internals::image_animation_state_for_url(Utf16String const& url)
+WebIDL::ExceptionOr<JsonObject> Internals::image_animation_state_for_url(Utf16String const& url)
 {
     auto& document = window().associated_document();
     auto parsed_url = document.encoding_parse_url(url);
@@ -4087,17 +4087,17 @@ WebIDL::ExceptionOr<GC::Ref<JS::Object>> Internals::image_animation_state_for_ur
     if (!animated_bitmap_data)
         return WebIDL::SimpleException { .type = WebIDL::SimpleExceptionType::TypeError, .message = Utf16String::formatted("URL's associated image is not an animated bitmap: '{}'", url_utf8) };
 
-    auto object = JS::Object::create(window().principal_realm(), nullptr);
+    JsonObject object;
 
     auto state = animated_bitmap_data->state_for_testing();
-    object->define_direct_property("isAnimating"_utf16_fly_string, JS::Value(state.is_animating), JS::default_attributes);
-    object->define_direct_property("sessionID"_utf16_fly_string, JS::Value(static_cast<double>(animated_bitmap_data->m_session_id)), JS::default_attributes);
-    object->define_direct_property("frameIndex"_utf16_fly_string, JS::Value(state.frame_index), JS::default_attributes);
-    object->define_direct_property("shownFrameIndex"_utf16_fly_string, JS::Value(state.shown_frame_index), JS::default_attributes);
-    object->define_direct_property("frameCount"_utf16_fly_string, JS::Value(animated_bitmap_data->m_frame_count), JS::default_attributes);
-    object->define_direct_property("loopsCompleted"_utf16_fly_string, JS::Value(state.loops_completed), JS::default_attributes);
-    object->define_direct_property("loopCount"_utf16_fly_string, JS::Value(animated_bitmap_data->m_loop_count), JS::default_attributes);
-    object->define_direct_property("clientCount"_utf16_fly_string, JS::Value(image_data->m_clients.size()), JS::default_attributes);
+    object.set("isAnimating"sv, state.is_animating);
+    object.set("sessionID"sv, static_cast<double>(animated_bitmap_data->m_session_id));
+    object.set("frameIndex"sv, state.frame_index);
+    object.set("shownFrameIndex"sv, state.shown_frame_index);
+    object.set("frameCount"sv, animated_bitmap_data->m_frame_count);
+    object.set("loopsCompleted"sv, state.loops_completed);
+    object.set("loopCount"sv, animated_bitmap_data->m_loop_count);
+    object.set("clientCount"sv, image_data->m_clients.size());
 
     return object;
 }
@@ -4164,14 +4164,6 @@ GC::Ref<Streams::ReadableStream> Internals::create_stream_pulling_from_bytes(Str
     return stream;
 }
 
-static GC::Ref<JS::Object> create_hit_testing_result(JS::Realm& realm, Painting::HitTestResult& result)
-{
-    auto hit_testing_result = JS::Object::create(realm, nullptr);
-    hit_testing_result->define_direct_property("node"_utf16_fly_string, Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, GC::Ref { *result.dom_node() }), JS::default_attributes);
-    hit_testing_result->define_direct_property("indexInNode"_utf16_fly_string, JS::Value(result.index_in_node), JS::default_attributes);
-    return hit_testing_result;
-}
-
 static StringView context_menu_kind_to_string(Page::ContextMenuRequest::Kind kind)
 {
     switch (kind) {
@@ -4193,11 +4185,14 @@ bool Internals::select_word_for_dictionary_lookup(double x, double y)
     return page.select_word_for_dictionary_lookup(page.css_to_device_point({ x, y }));
 }
 
-JsonValue Internals::take_context_menu_request()
+// NB: Lends the report while the request keeps its target alive.
+void Internals::take_context_menu_request(void* context, WebDriver::JSONNodeSteps steps)
 {
     auto request = page().take_context_menu_request();
-    if (!request.has_value())
-        return {};
+    if (!request.has_value()) {
+        WebDriver::lend_json_nodes({}, context, steps);
+        return;
+    }
 
     JsonObject object;
     object.set("kind"sv, context_menu_kind_to_string(request->kind));
@@ -4216,7 +4211,7 @@ JsonValue Internals::take_context_menu_request()
         else
             object.set("playbackRate"sv, JsonValue {});
     }
-    return object;
+    WebDriver::lend_json_nodes(object, context, steps);
 }
 
 // The text node a spellchecking test names: the node itself, or the inner text node of a text control.
@@ -4401,13 +4396,18 @@ void Internals::set_media_context_menu_playback_rate(double playback_rate)
     page().set_media_playback_rate(playback_rate);
 }
 
-GC::Ptr<JS::Object> Internals::hit_test_result(double x, double y)
+// NB: Lends the report while the result keeps its node alive.
+void Internals::hit_test(double x, double y, void* context, WebDriver::JSONNodeSteps steps)
 {
-    auto& realm = HTML::relevant_realm(window());
     auto result = hit_test(x, y);
-    if (result.has_value())
-        return create_hit_testing_result(realm, *result);
-    return nullptr;
+    if (!result.has_value()) {
+        WebDriver::lend_json_nodes({}, context, steps);
+        return;
+    }
+    JsonObject report;
+    report.set("node"sv, result->dom_node()->unique_id().value());
+    report.set("indexInNode"sv, result->index_in_node);
+    WebDriver::lend_json_nodes(report, context, steps);
 }
 
 JsonObject Internals::recorded_async_scrolling_state()
@@ -4441,6 +4441,8 @@ void web_internals_take_input_trace(Internals&, void* context, WebDriver::JSONNo
 void web_internals_compositor_wheel_target_at(Internals&, double x, double y, double delta_x, double delta_y, void* context, WebDriver::JSONNodeSteps);
 void web_internals_recorded_display_list_wheel_target_at(Internals&, double x, double y, double delta_x, double delta_y, void* context, WebDriver::JSONNodeSteps);
 void web_internals_take_context_menu_request(Internals&, void* context, WebDriver::JSONNodeSteps);
+void web_internals_hit_test(Internals&, double x, double y, void* context, WebDriver::JSONNodeSteps);
+bool web_internals_image_animation_state_for_url(DOM::RustFFI::HookException*, Internals&, FlatPtr url, void* context, WebDriver::JSONNodeSteps);
 void web_internals_active_media_session_state(Internals&, void* context, WebDriver::JSONNodeSteps);
 void web_internals_now_playing_state_for_testing(Internals&, void* context, WebDriver::JSONNodeSteps);
 DOM::Node* web_internals_node_with_unique_id(i64);
@@ -4499,7 +4501,23 @@ void web_internals_recorded_display_list_wheel_target_at(Internals& internals, d
 
 void web_internals_take_context_menu_request(Internals& internals, void* context, WebDriver::JSONNodeSteps steps)
 {
-    WebDriver::lend_json_nodes(internals.take_context_menu_request(), context, steps);
+    internals.take_context_menu_request(context, steps);
+}
+
+void web_internals_hit_test(Internals& internals, double x, double y, void* context, WebDriver::JSONNodeSteps steps)
+{
+    internals.hit_test(x, y, context, steps);
+}
+
+bool web_internals_image_animation_state_for_url(DOM::RustFFI::HookException* exception, Internals& internals, FlatPtr url, void* context, WebDriver::JSONNodeSteps steps)
+{
+    auto report = internals.image_animation_state_for_url(Utf16String::from_raw(url));
+    if (report.is_error()) {
+        DOM::store_hook_exception(*exception, report.release_error());
+        return false;
+    }
+    WebDriver::lend_json_nodes(report.value(), context, steps);
+    return true;
 }
 
 void web_internals_active_media_session_state(Internals& internals, void* context, WebDriver::JSONNodeSteps steps)
