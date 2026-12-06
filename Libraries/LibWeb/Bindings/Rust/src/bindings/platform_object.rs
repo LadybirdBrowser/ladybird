@@ -689,6 +689,13 @@ unsafe fn define_own_property_arguments(
     }
 }
 
+/// Preserves the wrapper, as script made its identity outlive the references to it, so that the wrapper is not dropped
+/// and recreated anymore.
+pub(crate) fn preserve_identity_of_wrapper(wrapper: Gc<Object>) {
+    // SAFETY: The wrapper is live.
+    unsafe { web_bindings_preserve_identity_of_platform_object(wrapper_into_abi(wrapper)) };
+}
+
 unsafe extern "C" fn set_prototype_of(wrapper: *mut JSObject, prototype: *mut JSObject) -> JSCompletion {
     // SAFETY: The runtime lends the hook a live wrapper of its class, and null or a live prototype.
     let (wrapper, vm) = unsafe { wrapper_and_vm(wrapper) };
