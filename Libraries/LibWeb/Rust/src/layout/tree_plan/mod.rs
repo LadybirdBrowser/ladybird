@@ -341,8 +341,9 @@ struct ChunkClaimsState {
     /// The first chunk builds claim, the first after the arena's.
     first_chunk: u32,
     next_chunk: std::sync::atomic::AtomicU32,
-    /// Free list entries of the arena, see `layout_node_arena::free_slot_entry`.
-    free_slots: std::sync::Mutex<crate::fork_vec::ForkVec<u32>>,
+    /// Free list entries of the arena, see `layout_node_arena::free_slot_entry`, and how many of them at the bottom no
+    /// build claimed.
+    free_slots: std::sync::Mutex<(crate::fork_vec::ForkVec<u32>, usize)>,
     /// The chunks builds stopped filling before every slot held a row.
     open_chunks: std::sync::Mutex<Vec<FilledChunk>>,
     /// The same of the chunks builds fill with text rows alone, see [`PlanTree::text_chunk`].
@@ -358,7 +359,10 @@ impl ChunkClaims {
         Self(std::sync::Arc::new(ChunkClaimsState {
             first_chunk,
             next_chunk: std::sync::atomic::AtomicU32::new(first_chunk),
-            free_slots: std::sync::Mutex::new(free_slots),
+            free_slots: std::sync::Mutex::new({
+                let unclaimed = free_slots.len();
+                (free_slots, unclaimed)
+            }),
             open_chunks: std::sync::Mutex::new(Vec::new()),
             open_text_chunks: std::sync::Mutex::new(Vec::new()),
             pre_order_roots: std::sync::atomic::AtomicU32::new(0),
@@ -421,7 +425,9 @@ impl ChunkClaims {
             .free_slots
             .lock()
             .expect("no build panicked holding the free slots");
+        let (free_slots, unclaimed) = &mut *free_slots;
         let count = free_slots.len().min(at_most);
+        *unclaimed = (*unclaimed).min(free_slots.len() - count);
         (0..count)
             .map(|_| {
                 crate::layout::layout_node_arena::free_slot_for_next_row(
@@ -438,15 +444,16 @@ impl ChunkClaims {
             .lock()
             .expect("no build panicked holding the free slots");
         for &slot in slots.iter().rev() {
-            free_slots.push(crate::layout::layout_node_arena::free_slot_entry(
+            free_slots.0.push(crate::layout::layout_node_arena::free_slot_entry(
                 slot.slot_index(),
                 slot.generation() - 1,
             ));
         }
     }
 
-    /// The free slots no build took, once every build is over.
-    pub(crate) fn take_free_slots(&self) -> crate::fork_vec::ForkVec<u32> {
+    /// The free slots no build took, once every build is over, and how many of them at the bottom no build claimed and
+    /// gave back.
+    pub(crate) fn take_free_slots(&self) -> (crate::fork_vec::ForkVec<u32>, usize) {
         std::mem::take(
             &mut *self
                 .0

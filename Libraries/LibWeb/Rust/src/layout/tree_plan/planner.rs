@@ -485,7 +485,7 @@ impl SubtreePlan {
 
     /// Gives up the plan before anything of it is committed: the rows it put in free slots of the arena leave them free
     /// again. Answers the free slots of the arena, for the caller to give back.
-    pub(crate) fn discard(mut self) -> crate::fork_vec::ForkVec<u32> {
+    pub(crate) fn discard(mut self) -> (crate::fork_vec::ForkVec<u32>, usize) {
         let (_, reused) = self.take_rows();
         let claims = self.tree.claims();
         for rows in &reused {
