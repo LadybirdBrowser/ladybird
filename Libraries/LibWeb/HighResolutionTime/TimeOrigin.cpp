@@ -5,15 +5,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 
 namespace Web::HighResolutionTime {
 
 extern "C" {
-double web_high_resolution_time_current_high_resolution_time(JSObject* global_object);
-double web_high_resolution_time_get_time_origin_timestamp(JSObject* global_object);
+double web_high_resolution_time_current_high_resolution_time(HTML::EnvironmentSettingsObject&);
+double web_high_resolution_time_get_time_origin_timestamp(HTML::EnvironmentSettingsObject&);
 double web_high_resolution_time_estimated_monotonic_time_of_the_unix_epoch();
 double web_high_resolution_time_coarsen_time(double timestamp);
 }
@@ -57,14 +56,14 @@ DOMHighResTimeStamp relative_high_resolution_time(DOMHighResTimeStamp time, HTML
 
 extern "C" {
 
-double web_high_resolution_time_current_high_resolution_time(JSObject* global_object)
+double web_high_resolution_time_current_high_resolution_time(HTML::EnvironmentSettingsObject& settings_object)
 {
-    return current_high_resolution_time(HTML::relevant_settings_object(*JS::HostABI::object_from_abi(global_object)));
+    return current_high_resolution_time(settings_object);
 }
 
-double web_high_resolution_time_get_time_origin_timestamp(JSObject* global_object)
+double web_high_resolution_time_get_time_origin_timestamp(HTML::EnvironmentSettingsObject& settings_object)
 {
-    return get_time_origin_timestamp(HTML::relevant_settings_object(*JS::HostABI::object_from_abi(global_object)));
+    return get_time_origin_timestamp(settings_object);
 }
 
 double web_high_resolution_time_estimated_monotonic_time_of_the_unix_epoch()
