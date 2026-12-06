@@ -2632,10 +2632,11 @@ struct ComputedFacts {
 // buffer holds no reference between elements.
 unsafe impl Send for Scratch<'_> {}
 
-/// The scratch of every thread of the pool, plus one for a traversal on the calling thread.
+/// The scratch of every thread of the pool, plus one for a traversal on the calling thread. Each
+/// is boxed, as a scratch is large and moving it costs more than the pass of one element.
 struct Scratches<'a> {
     pool: Option<&'a rayon::ThreadPool>,
-    slots: Vec<Mutex<Option<Scratch<'a>>>>,
+    slots: Vec<Mutex<Option<Box<Scratch<'a>>>>>,
 }
 
 impl<'a> Scratches<'a> {
@@ -2648,7 +2649,7 @@ impl<'a> Scratches<'a> {
             .lock()
             .expect("a thread's scratch is only ever held by that thread");
         run(slot.get_or_insert_with(|| {
-            let mut scratch = Scratch::new(context);
+            let mut scratch = Box::new(Scratch::new(context));
             if context.uses_caches
                 && let Some(cache) = context.group_caches.and_then(|caches| caches.get(index))
             {
@@ -3101,7 +3102,7 @@ fn style_queued<T: Sync>(
 /// against the whole rule index whatever the display of the elements above it, for a read of the
 /// style of the last one. The elements after one left without a record are not styled.
 pub(super) fn style_chain(context: &PassContext<'_>, chain: &[StyleNodeID]) -> Statistics {
-    let mut scratch = Scratch::new(context);
+    let mut scratch = Box::new(Scratch::new(context));
     for &node in chain {
         scratch.style_element(context, node, None, PARENT_CHANGED);
         if !context.records.computed(node) {
@@ -3221,36 +3222,45 @@ impl Statistics {
 
     /// Add what a round resuming what this one suspended measured and gathered.
     pub(super) fn add_round(&mut self, round: Statistics) {
+        // NB: Most passes style on one thread, whose lists are taken whole rather than copied.
+        fn append<T>(list: &mut Vec<T>, round: Vec<T>) {
+            match list.is_empty() {
+                true => *list = round,
+                false => list.extend(round),
+            }
+        }
         let statistics = self;
         statistics.match_counters.add(&round.match_counters);
         statistics.cascade_counters.add(&round.cascade_counters);
-        statistics.font_requests.extend(round.font_requests);
-        statistics.random_requests.extend(round.random_requests);
-        statistics.waiting.extend(round.waiting);
-        statistics.suspended.extend(round.suspended);
-        statistics
-            .waiting_with_kept_matches
-            .extend(round.waiting_with_kept_matches);
-        statistics.waiting_pseudo_elements.extend(round.waiting_pseudo_elements);
-        statistics.styled.extend(round.styled);
-        statistics.traced_outcomes.extend(round.traced_outcomes);
-        statistics.moved_custom_properties.extend(round.moved_custom_properties);
+        append(&mut statistics.font_requests, round.font_requests);
+        append(&mut statistics.random_requests, round.random_requests);
+        append(&mut statistics.waiting, round.waiting);
+        append(&mut statistics.suspended, round.suspended);
+        append(
+            &mut statistics.waiting_with_kept_matches,
+            round.waiting_with_kept_matches,
+        );
+        append(&mut statistics.waiting_pseudo_elements, round.waiting_pseudo_elements);
+        append(&mut statistics.styled, round.styled);
+        append(&mut statistics.traced_outcomes, round.traced_outcomes);
+        append(&mut statistics.moved_custom_properties, round.moved_custom_properties);
         statistics.changed_elements += round.changed_elements;
-        statistics.children_moved.extend(round.children_moved);
-        statistics.deferred.extend(round.deferred);
-        statistics
-            .restyled_for_pseudo_elements
-            .extend(round.restyled_for_pseudo_elements);
+        append(&mut statistics.children_moved, round.children_moved);
+        append(&mut statistics.deferred, round.deferred);
+        append(
+            &mut statistics.restyled_for_pseudo_elements,
+            round.restyled_for_pseudo_elements,
+        );
         statistics.outcomes.add(&round.outcomes);
         statistics.cache_audit.add(round.cache_audit);
     }
 
     /// Add what a thread's scratch measured and gathered.
-    fn add(&mut self, scratch: Scratch<'_>) {
+    fn add(&mut self, mut scratch: Box<Scratch<'_>>) {
         self.match_counters.add(&scratch.matcher.counters());
         self.cascade_counters.add(&scratch.cascade.statistics);
-        self.add_round(scratch.statistics);
-        if let Some(audit) = scratch.cache_audit {
+        self.add_round(std::mem::take(&mut scratch.statistics));
+        if let Some(audit) = scratch.cache_audit.take() {
             self.cache_audit.add(*audit);
         }
     }
