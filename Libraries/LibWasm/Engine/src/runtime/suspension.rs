@@ -1413,7 +1413,11 @@ mod tests {
         assert!(top - stack_pointer > 2 * MEMORY_OF_A_TRIMMED_STACK);
         // SAFETY: The words are memory of the stack, which the store keeps once the call is gone.
         let has_registers = || unsafe {
-            let registers = ak::slice_from_raw_parts(stack_pointer as *const usize, 8);
+            #[cfg(windows)]
+            if !is_memory(stack_pointer) {
+                return false;
+            }
+            let registers = ak::slice_from_raw_parts(stack_pointer as *const usize, 32);
             registers.iter().any(|register| *register != 0)
         };
 
@@ -1424,6 +1428,31 @@ mod tests {
         drop(other_call);
         assert_eq!(fixture.idle_stacks(), 2);
         assert!(!has_registers());
+    }
+
+    #[cfg(windows)]
+    fn is_memory(address: usize) -> bool {
+        #[repr(C)]
+        struct MemoryBasicInformation {
+            _base_address: usize,
+            _allocation_base: usize,
+            _allocation_protect: u32,
+            _partition_id: u16,
+            _region_size: usize,
+            state: u32,
+            _protect: u32,
+            _kind: u32,
+        }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn VirtualQuery(address: usize, information: *mut MemoryBasicInformation, length: usize) -> usize;
+        }
+        const MEM_COMMIT: u32 = 0x1000;
+        let mut information = core::mem::MaybeUninit::<MemoryBasicInformation>::uninit();
+        unsafe {
+            let written = VirtualQuery(address, information.as_mut_ptr(), size_of::<MemoryBasicInformation>());
+            written != 0 && information.assume_init().state == MEM_COMMIT
+        }
     }
 
     #[test]
@@ -1900,11 +1929,13 @@ mod tests {
         drop((outer_call, inner_call.take()));
     }
 
+    #[cfg(not(windows))]
     #[repr(C)]
     struct UnwindContext {
         _opaque: [u8; 0],
     }
 
+    #[cfg(not(windows))]
     unsafe extern "C" {
         fn _Unwind_Backtrace(
             note_frame: unsafe extern "C" fn(*mut UnwindContext, *mut c_void) -> i32,
@@ -1916,6 +1947,7 @@ mod tests {
 
     /// The function of every frame that the unwinder finds, from the frame of this function on, as the address the
     /// function starts at.
+    #[cfg(not(windows))]
     #[inline(never)]
     fn functions_of_frames() -> Vec<usize> {
         unsafe extern "C" fn note_function(context: *mut UnwindContext, functions: *mut c_void) -> i32 {
@@ -1932,6 +1964,73 @@ mod tests {
         let mut functions = Vec::new();
         // SAFETY: The callback gets the vector, which outlives the walk.
         unsafe { _Unwind_Backtrace(note_function, (&raw mut functions).cast()) };
+        functions
+    }
+
+    #[cfg(windows)]
+    #[inline(never)]
+    fn functions_of_frames() -> Vec<usize> {
+        #[repr(C, align(16))]
+        struct Context([u8; 1232]);
+        #[repr(C)]
+        struct RuntimeFunction {
+            begin: u32,
+            _end: u32,
+            _unwind_info: u32,
+        }
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn RtlCaptureContext(context: *mut Context);
+            fn RtlLookupFunctionEntry(pc: u64, image_base: *mut u64, history: *mut c_void) -> *const RuntimeFunction;
+            fn RtlVirtualUnwind(
+                handler_type: u32,
+                image_base: u64,
+                pc: u64,
+                function: *const RuntimeFunction,
+                context: *mut Context,
+                handler_data: *mut *mut c_void,
+                establisher_frame: *mut u64,
+                context_pointers: *mut c_void,
+            ) -> *mut c_void;
+        }
+        const RSP_OFFSET: usize = 0x98;
+        const RIP_OFFSET: usize = 0xf8;
+        const MAX_FRAMES: usize = 256;
+
+        let mut context = Context([0; 1232]);
+        let mut functions = Vec::new();
+        unsafe {
+            let register = |context: &mut Context, offset: usize| context.0.as_mut_ptr().add(offset).cast::<u64>();
+            RtlCaptureContext(&raw mut context);
+            while functions.len() < MAX_FRAMES {
+                let pc = *register(&mut context, RIP_OFFSET);
+                if pc == 0 {
+                    break;
+                }
+                let mut image_base = 0;
+                let function = RtlLookupFunctionEntry(pc, &raw mut image_base, std::ptr::null_mut());
+                if function.is_null() {
+                    functions.push(pc as usize);
+                    let stack_pointer = *register(&mut context, RSP_OFFSET);
+                    *register(&mut context, RIP_OFFSET) = *(stack_pointer as *const u64);
+                    *register(&mut context, RSP_OFFSET) = stack_pointer + 8;
+                    continue;
+                }
+                functions.push((image_base + u64::from((*function).begin)) as usize);
+                let mut handler_data = std::ptr::null_mut();
+                let mut establisher_frame = 0;
+                RtlVirtualUnwind(
+                    0,
+                    image_base,
+                    pc,
+                    function,
+                    &raw mut context,
+                    &raw mut handler_data,
+                    &raw mut establisher_frame,
+                    std::ptr::null_mut(),
+                );
+            }
+        }
         functions
     }
 
