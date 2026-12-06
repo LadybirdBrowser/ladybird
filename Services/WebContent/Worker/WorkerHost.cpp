@@ -8,7 +8,6 @@
 #include <LibFetch/HTML/Scripting/RemoteEnvironmentSettings.h>
 #include <LibGC/Heap.h>
 #include <LibIPC/File.h>
-#include <LibJS/Runtime/ConsoleObject.h>
 #include <LibWeb/Bindings/DedicatedWorkerGlobalScope.h>
 #include <LibWeb/Bindings/MessageEvent.h>
 #include <LibWeb/Bindings/SharedWorkerGlobalScope.h>
@@ -73,7 +72,6 @@ void WorkerHost::run_closing_steps()
     Web::FileAPI::remove_entries_of_environment(*m_inside_settings, *m_worker_global_scope->page());
 
     // NB: The roots have to go before the heap does, and on_complete keeps this object alive until then.
-    m_console = nullptr;
     m_worker_global_scope = nullptr;
     m_inside_settings = nullptr;
     m_pending_shared_worker_connections.clear();
@@ -147,10 +145,7 @@ void WorkerHost::run(GC::Ref<Web::Page> page, Web::HTML::TransferDataEncoder mes
     m_inside_settings = inside_settings;
 
     // AD-HOC: Create a console object for the worker.
-    auto& console_object = *inside_settings->realm().intrinsics().console_object();
-    m_console = GC::Heap::the().allocate<Web::HTML::WorkerDebugConsoleClient>(console_object.console());
-    VERIFY(m_console);
-    console_object.console().set_client(*m_console);
+    Web::HTML::install_worker_debug_console_client(*inside_settings);
 
     // 8. Set worker global scope's name to options["name"].
     worker_global_scope->set_name(m_name);

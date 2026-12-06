@@ -6,28 +6,14 @@
 
 #pragma once
 
-#include <AK/RefCounted.h>
-#include <AK/Weakable.h>
-#include <LibJS/Console.h>
 #include <LibWeb/Export.h>
+#include <LibWeb/Forward.h>
 
 namespace Web::HTML {
 
-// NOTE: Temporary class to handle console messages from inside Workers
-
-class WEB_API WorkerDebugConsoleClient final : public JS::ConsoleClient {
-    GC_CELL(WorkerDebugConsoleClient, JS::ConsoleClient);
-    GC_DECLARE_ALLOCATOR(WorkerDebugConsoleClient);
-
-public:
-    virtual void clear() override;
-    virtual void end_group() override;
-    virtual JS::ThrowCompletionOr<JS::Value> printer(JS::Console::LogLevel log_level, PrinterArguments arguments) override;
-
-private:
-    WorkerDebugConsoleClient(JS::Console& console);
-
-    int m_group_stack_depth { 0 };
-};
+// NOTE: Temporary client to handle console messages from inside Workers
+// NB: Gives the console of the realm of the settings object the client that prints to the debug output, which the
+//     Rust bindings implement.
+WEB_API void install_worker_debug_console_client(EnvironmentSettingsObject&);
 
 } // namespace Web::HTML

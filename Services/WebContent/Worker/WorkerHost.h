@@ -60,7 +60,6 @@ private:
     void connect_shared_worker_impl(Web::HTML::TransferDataEncoder message_port_data, Web::HTML::SerializedEnvironmentSettingsObject const&, ShouldAppendOwner);
     void flush_pending_shared_worker_connections();
 
-    GC::Root<Web::HTML::WorkerDebugConsoleClient> m_console;
     GC::Root<Web::HTML::WorkerGlobalScope> m_worker_global_scope;
     GC::Root<Web::HTML::WorkerEnvironmentSettingsObject> m_inside_settings;
 
