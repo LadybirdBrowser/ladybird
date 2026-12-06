@@ -997,7 +997,6 @@ ReplicatedNavigableState LocalNavigable::replicated_state() const
         .active_document_url = m_active_document->url(),
         .active_document_origin = m_active_document->origin(),
         .active_document_sandboxing_flag_set = m_active_document->active_sandboxing_flag_set(),
-        .active_document_iframe_referrer_policy = m_active_document->internal_ancestor_origin_objects_list_iframe_referrer_policy(),
         .active_document_is_fully_active = m_active_document->is_fully_active(),
         .active_window_has_sticky_activation = active_window_has_sticky_activation(),
         .top_level_creation_url = settings.top_level_creation_url.value(),
@@ -2581,7 +2580,6 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
         move(initialization),
         Fetch::Infrastructure::ResponseView::create(active_window()->relevant_settings_object(), response),
         policy_container,
-        target_snapshot_params.iframe_element_referrer_policy,
         Bindings::NavigationTimingType::Navigate,
         displayed_document->about_base_url());
     if (reuse_window)

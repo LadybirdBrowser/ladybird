@@ -86,7 +86,6 @@ struct NavigationDocument {
     NavigationResponseDescriptor response;
     Optional<NavigationFetchTimingInfoDescriptor> fetch_timing_info;
     SerializedPolicyContainer policy_container;
-    ReferrerPolicy::ReferrerPolicy iframe_element_referrer_policy;
     Optional<URL::URL> about_base_url;
     NavigationDocumentContent content;
 };

@@ -135,7 +135,6 @@ ErrorOr<GC::Ref<NavigationParams>> create_navigation_params_from_document(Enviro
         move(document.initialization),
         response,
         create_a_policy_container_from_serialized_policy_container(document.policy_container),
-        document.iframe_element_referrer_policy,
         navigation_timing_type,
         move(document.about_base_url));
     navigation_params->window_to_reuse = window_to_reuse;
