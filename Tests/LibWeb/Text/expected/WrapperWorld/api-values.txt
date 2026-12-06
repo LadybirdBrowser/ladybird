@@ -4,7 +4,7 @@ ShadowRoot.adoptedStyleSheets: false
 PerformanceMark.detail: true, true, same value: true
 PerformanceMeasure.detail: true, true
 ReadableStreamDefaultReader.read() of Blob.stream(): true, true
-HTMLCanvasElement.toBlob(): false
+HTMLCanvasElement.toBlob(): true
 structuredClone(): true, true, true
 Response.json(): true, true
 FileReader.result: true, same value: true
