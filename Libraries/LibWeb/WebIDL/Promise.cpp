@@ -24,6 +24,8 @@ Promise* web_webidl_create_resolved_promise(JS::Realm&, JSValue value);
 Promise* web_webidl_create_rejected_promise(JS::Realm&, JSValue reason);
 void web_webidl_resolve_promise(Promise const&, JSValue value);
 void web_webidl_reject_promise(Promise const&, JSValue reason);
+void web_webidl_resolve_promise_with_string(Promise const&, FlatPtr value);
+void web_webidl_reject_promise_with_string(Promise const&, FlatPtr reason);
 void web_webidl_mark_promise_as_handled(Promise const&);
 Promise* web_webidl_get_promise_for_wait_for_all(JS::Realm&, Promise* const* promises, size_t promise_count);
 void web_webidl_wait_for_all(JS::Realm&, Promise* const* promises, size_t promise_count, GC::Function<void()>* success_steps, GC::Function<void()>* failure_steps);
@@ -138,6 +140,16 @@ void resolve_promise(Promise const& promise)
 void resolve_promise(Promise const& promise, JS::Value value)
 {
     resolve_promise(promise_realm(promise), promise, value);
+}
+
+void resolve_promise(Promise const& promise, Utf16String value)
+{
+    web_webidl_resolve_promise_with_string(promise, move(value).into_raw());
+}
+
+void reject_promise(Promise const& promise, Utf16String reason)
+{
+    web_webidl_reject_promise_with_string(promise, move(reason).into_raw());
 }
 
 void resolve_promise(Promise const& promise, Promise const& value)
