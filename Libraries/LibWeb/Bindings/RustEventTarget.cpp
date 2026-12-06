@@ -185,10 +185,10 @@ void* web_bindings_create_callback_function(JSObject* callable, bool returns_pro
 void web_bindings_add_event_listener(void* realm, DOM::EventTarget*, ReadonlyBytes type, JSObject* callback);
 void web_bindings_add_event_listener_without_options(DOM::EventTarget*, ReadonlyBytes type, WebIDL::CallbackType*);
 void web_bindings_remove_event_listener_without_options(DOM::EventTarget*, ReadonlyBytes type, WebIDL::CallbackType*);
-DOM::Event* web_bindings_create_event(void* realm, ReadonlyBytes type, bool bubbles, bool cancelable, bool composed);
+DOM::Event* web_bindings_create_event(ReadonlyBytes type, bool bubbles, bool cancelable, bool composed, HighResolutionTime::DOMHighResTimeStamp time_stamp);
 RustEvent* web_bindings_create_rust_event(FlatPtr type, bool bubbles, bool cancelable, bool composed, HighResolutionTime::DOMHighResTimeStamp time_stamp);
 void web_bindings_set_event_owner(RustEvent*, u16 interface_name, RustInterfaceCell* owner);
-RustUIEvent* web_bindings_create_rust_ui_event(void* realm, FlatPtr type, bool bubbles, bool cancelable, bool composed, HTML::WindowProxy* view, i32 detail, RustUIEvent::Kind);
+RustUIEvent* web_bindings_create_rust_ui_event(FlatPtr type, bool bubbles, bool cancelable, bool composed, HTML::WindowProxy* view, i32 detail, RustUIEvent::Kind, HighResolutionTime::DOMHighResTimeStamp time_stamp);
 void web_bindings_set_ui_event_owner(RustUIEvent*, u16 interface_name, RustInterfaceCell* owner, RustUIEvent::Which);
 void web_bindings_ui_event_set_view(RustUIEvent*, HTML::WindowProxy* view);
 void web_bindings_ui_event_set_view_and_detail(RustUIEvent*, HTML::WindowProxy* view, i32 detail);
@@ -270,11 +270,10 @@ void web_bindings_remove_event_listener_without_options(DOM::EventTarget* target
     target->remove_event_listener(Utf16FlyString::from_utf8_without_validation(type), DOM::IDLEventListener::create(*callback), {});
 }
 
-DOM::Event* web_bindings_create_event(void* realm, ReadonlyBytes type, bool bubbles, bool cancelable, bool composed)
+DOM::Event* web_bindings_create_event(ReadonlyBytes type, bool bubbles, bool cancelable, bool composed, HighResolutionTime::DOMHighResTimeStamp time_stamp)
 {
-    auto& js_realm = *static_cast<JS::Realm*>(realm);
     DOM::EventInit event_init { .bubbles = bubbles, .cancelable = cancelable, .composed = composed };
-    return DOM::Event::create(Utf16FlyString::from_utf8_without_validation(type), event_init, HighResolutionTime::current_high_resolution_time(js_realm.global_object())).ptr();
+    return DOM::Event::create(Utf16FlyString::from_utf8_without_validation(type), event_init, time_stamp).ptr();
 }
 
 RustEvent* web_bindings_create_rust_event(FlatPtr type, bool bubbles, bool cancelable, bool composed, HighResolutionTime::DOMHighResTimeStamp time_stamp)
@@ -289,9 +288,8 @@ void web_bindings_set_event_owner(RustEvent* event, u16 interface_name, RustInte
     event->set_owner(static_cast<InterfaceName>(interface_name), *owner);
 }
 
-RustUIEvent* web_bindings_create_rust_ui_event(void* realm, FlatPtr type, bool bubbles, bool cancelable, bool composed, HTML::WindowProxy* view, i32 detail, RustUIEvent::Kind kind)
+RustUIEvent* web_bindings_create_rust_ui_event(FlatPtr type, bool bubbles, bool cancelable, bool composed, HTML::WindowProxy* view, i32 detail, RustUIEvent::Kind kind, HighResolutionTime::DOMHighResTimeStamp time_stamp)
 {
-    auto& js_realm = *static_cast<JS::Realm*>(realm);
     UIEvents::UIEventInit event_init;
     event_init.bubbles = bubbles;
     event_init.cancelable = cancelable;
@@ -299,7 +297,7 @@ RustUIEvent* web_bindings_create_rust_ui_event(void* realm, FlatPtr type, bool b
     event_init.view = view;
     event_init.detail = detail;
     auto type_string = Utf16String::from_raw(type);
-    return RustUIEvent::create(Utf16FlyString::from_utf16(type_string.utf16_view()), event_init, HighResolutionTime::current_high_resolution_time(js_realm.global_object()), kind).ptr();
+    return RustUIEvent::create(Utf16FlyString::from_utf16(type_string.utf16_view()), event_init, time_stamp, kind).ptr();
 }
 
 void web_bindings_set_ui_event_owner(RustUIEvent* event, u16 interface_name, RustInterfaceCell* owner, RustUIEvent::Which which)
