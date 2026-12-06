@@ -1,2 +1,2 @@
 metadata of the main world: true, width: 320
-metadata of the world: false, width: 320
+metadata of the world: true, width: 320
