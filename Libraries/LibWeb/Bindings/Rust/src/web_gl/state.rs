@@ -361,9 +361,13 @@ impl ContextState {
         self.context_lost.get()
     }
 
-    /// Makes `error` the error of the context, unless it has one already.
+    /// Makes `error` the error of the context, unless it has one already, or the context is lost: A call on a lost
+    /// context has no effect, so after the one CONTEXT_LOST_WEBGL, getError() returns NO_ERROR.
     // TODO: The specification of glGetError allows for a queue of errors, which this could keep.
     pub(crate) fn set_error(&self, error: u32) {
+        if self.context_lost.get() {
+            return;
+        }
         if self.error.get() == GL_NO_ERROR {
             self.error.set(error);
         }
