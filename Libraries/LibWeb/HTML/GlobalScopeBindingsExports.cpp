@@ -232,7 +232,7 @@ u32 web_html_window_request_idle_callback(DOM::EventTarget*, WebIDL::CallbackTyp
 void web_html_window_cancel_idle_callback(DOM::EventTarget*, u32);
 bool web_html_global_scope_request_animation_frame(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, WebIDL::CallbackType*, u32* handle);
 bool web_html_global_scope_cancel_animation_frame(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, u32);
-JSObject* web_html_global_scope_relevant_global_object(DOM::EventTarget*, bool is_window);
+EnvironmentSettingsObject* web_html_global_scope_relevant_settings_object(DOM::EventTarget*, bool is_window);
 bool web_html_global_scope_btoa(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, FlatPtr data, FlatPtr* result);
 bool web_html_global_scope_atob(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, FlatPtr data, FlatPtr* result);
 bool web_html_global_scope_set_timer(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, TimerHandlerKind, FlatPtr string, void* handler, i32 timeout, GC::Cell* arguments, bool repeat, i32* id);
@@ -643,9 +643,9 @@ bool web_html_global_scope_cancel_animation_frame(DOM::RustFFI::HookException* e
     return true;
 }
 
-JSObject* web_html_global_scope_relevant_global_object(DOM::EventTarget* target, bool is_window)
+EnvironmentSettingsObject* web_html_global_scope_relevant_settings_object(DOM::EventTarget* target, bool is_window)
 {
-    return JS::HostABI::object_to_abi(&relevant_global_object(as_window_or_worker_global_scope(target, is_window)));
+    return &relevant_settings_object(as_window_or_worker_global_scope(target, is_window));
 }
 
 static bool string_completed(DOM::RustFFI::HookException& exception, WebIDL::ExceptionOr<Utf16String> result, FlatPtr* out)

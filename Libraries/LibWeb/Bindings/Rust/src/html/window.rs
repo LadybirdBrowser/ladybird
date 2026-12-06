@@ -27,6 +27,7 @@ use crate::bindings::conversions::{window_proxy_from_object, window_proxy_in_rea
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::{DomEventTarget, WindowOrRemoteWindow};
 use crate::bindings::dom_node::{DomNode, hook_exception, wrap_wrappable};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Interface, Ref, implementation_of, with_temporary_execution_context_and_callbacks};
@@ -909,7 +910,7 @@ unsafe extern "C" {
     );
     fn web_html_remote_window_navigable(remote_window: *mut c_void) -> *mut c_void;
     fn web_html_window_set_opener_browsing_context_to_null(window: *mut c_void);
-    fn web_html_global_scope_relevant_global_object(global_scope: *mut c_void, is_window: bool) -> *mut JSObject;
+    fn web_html_global_scope_relevant_settings_object(global_scope: *mut c_void, is_window: bool) -> *mut c_void;
     fn web_html_window_get_computed_style(
         window: *mut c_void,
         element: *mut c_void,
@@ -1036,8 +1037,14 @@ pub(crate) fn set_opener(this: &DomEventTarget, cx: &mut CallContext, value: Val
     // 2. If the given value is non-null, then perform ? DefinePropertyOrThrow(this, "opener", { [[Value]]: the given
     //    value, [[Writable]]: true, [[Enumerable]]: true, [[Configurable]]: true }).
     if !value.is_null() {
-        // SAFETY: The Window is live, and LibWeb returns its live relevant global object.
-        let global = unsafe { object_from_abi(web_html_global_scope_relevant_global_object(window_cell(this), true)) };
+        // SAFETY: The Window is live, and LibWeb returns its live relevant settings object.
+        let global = unsafe {
+            CppEnvironmentSettingsObject::from_raw(web_html_global_scope_relevant_settings_object(
+                window_cell(this),
+                true,
+            ))
+        }
+        .global_object();
         let mut descriptor = PropertyDescriptor {
             value: Some(value),
             writable: Some(true),
