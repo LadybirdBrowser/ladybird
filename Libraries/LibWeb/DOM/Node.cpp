@@ -2538,13 +2538,20 @@ public:
         //          no registry, as in Chromium and Firefox. Their definition supplies the callback independently of
         //          the registry available to upgrade new elements.
         if (auto* element = as_if<Element>(*inclusive_descendant)) {
+            // OPTIMIZATION: An uncustomized element is not custom and tries no upgrade, and the registry of an element
+            //               that uses its document's effective global custom element registry is not scoped, so such
+            //               an element, which most are, has nothing to do here, and its registry is not looked up.
+            auto uses_document_global_registry = element->has_element_core_flag(RustFFI::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY);
+            if (uses_document_global_registry && element->custom_element_state() == CustomElementState::Uncustomized)
+                return;
+
             auto registry = element->custom_element_registry();
             // 1. If inclusiveDescendant’s custom element registry’s is scoped is true, then append
             //    inclusiveDescendant’s node document to inclusiveDescendant’s custom element registry’s scoped
             //    document set.
             // OPTIMIZATION: The registry of an element that uses its document's effective global custom element
             //               registry is a global custom element registry, which is not scoped, so it is not asked.
-            if (registry && !element->has_element_core_flag(RustFFI::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY) && registry->is_scoped())
+            if (registry && !uses_document_global_registry && registry->is_scoped())
                 registry->append_scoped_document(element->document());
 
             // 2. If inclusiveDescendant is custom, then enqueue a custom element callback reaction with
