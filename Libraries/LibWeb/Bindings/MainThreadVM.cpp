@@ -229,26 +229,9 @@ void initialize_agent(HTML::AgentType type)
             warnln("Could not set the QoS of an agent's thread: {}", result.error());
     }
 
-    vm.on_unimplemented_property_access = [](auto const& object, auto const& property_key) {
-        dbgln("FIXME: Unimplemented IDL interface: '{}.{}'", object.class_name(), property_key.to_utf16_string());
-    };
-
     // NOTE: We intentionally leak the JavaScript VM, unless the agent is shut down.
     //       This avoids doing an exhaustive garbage collection on process exit.
     vm.ref();
-
-    vm.host_unrecognized_date_string = [logged_date_hashes = HashTable<u32> {}](Utf16View date) mutable {
-        // Sites construct dates from empty strings on purpose, and retry one bad string on every mouse move, so each
-        // nonempty string is logged once. Pages control how many distinct strings come, so the hashes kept are bounded.
-        static constexpr size_t max_logged_date_hashes = 4096;
-        auto hash = date.hash();
-        if (date.is_empty() || logged_date_hashes.contains(hash))
-            return;
-        if (logged_date_hashes.size() >= max_logged_date_hashes)
-            logged_date_hashes.clear();
-        logged_date_hashes.set(hash);
-        dbgln("Unable to parse date string: \"{}\"", date);
-    };
 }
 
 extern "C" void web_rust_shut_down_agent();

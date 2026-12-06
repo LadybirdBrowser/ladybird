@@ -12,7 +12,7 @@
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, ExecutionContext, Gc, GcRefCell, Realm, ScriptOrModule, Trace, Vm,
@@ -43,6 +43,9 @@ pub(crate) struct AgentData {
     //     room for one.
     #[gc(untraced = "the execution contexts are on the execution context stack, which the VM traces")]
     skip_when_determining_incumbent_counters: RefCell<Vec<(NonNull<ExecutionContext>, u32)>>,
+    /// The hashes of the date strings that the agent logged it could not parse, see diagnostic_hooks.rs.
+    #[gc(untraced)]
+    pub(crate) logged_unrecognized_date_string_hashes: RefCell<HashSet<u64>>,
 }
 
 static AGENT_DATA_CLASS: EmbedderClass<AgentData> = EmbedderClass::new("HTMLScriptingAgentData");
