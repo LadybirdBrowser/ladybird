@@ -27,6 +27,7 @@ use super::animation_effect::{
     AnimationEffect, EffectTiming, UnrestrictedDoubleOrCSSNumericValueOrDOMString, to_optional_effect_timing,
     units_equal,
 };
+use super::animation_timeline::element_wrapper;
 use crate::bindings::conversions::{CppInterface, iterator_method};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
@@ -35,7 +36,6 @@ unsafe extern "C" {
     fn web_animation_effect_set_target(effect: *const c_void, element: *mut c_void, update: bool);
     fn web_animation_effect_set_keyframe_set(effect: *const c_void, keyframe_set: *const c_void);
     fn web_animation_element_of_wrapper(wrapper: *mut c_void) -> *mut c_void;
-    fn web_animation_wrap_element(realm: *mut c_void, element: *mut c_void) -> *mut c_void;
 }
 
 // https://www.w3.org/TR/web-animations-1/#dictdef-keyframeeffectoptions
@@ -1135,11 +1135,7 @@ impl KeyframeEffect {
         let Some(element) = self.effect.record().target_element() else {
             return Ok(None);
         };
-        // SAFETY: The realm is live, and the element is the live target of the effect.
-        let wrapper = unsafe { web_animation_wrap_element(cx.realm().as_ptr().cast(), element.as_ptr()) };
-        let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("LibWeb returns the wrapper of the element");
-        // SAFETY: LibWeb returns a live wrapper of an Element.
-        Ok(Some(unsafe { CppInterface::from_wrapper(Gc::from_non_null(wrapper)) }))
+        Ok(Some(element_wrapper(cx, element)))
     }
 
     pub(crate) fn set_target(&self, _cx: &mut CallContext, value: Option<CppInterface>) -> WebIdlResult<()> {

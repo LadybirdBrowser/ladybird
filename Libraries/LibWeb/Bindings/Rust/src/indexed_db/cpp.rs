@@ -10,10 +10,11 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{EmbedderCell, Gc, Object, Realm, Trace, Vm};
+use libjs_rust::api::{EmbedderCell, Gc, Realm, Trace, Vm};
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::{CallContext, Exception};
 use crate::indexed_db::internal::function::{Function, FunctionCell, call_function};
 use crate::indexed_db::internal::key::{Key, KeyValue};
@@ -22,7 +23,6 @@ use crate::indexed_db::internal::mutation_log::{TransactionChange, TransactionCh
 unsafe extern "C" {
     fn web_indexed_db_create_dom_exception(name: ak::Span<'_, u8>, message: usize) -> *mut c_void;
     fn web_indexed_db_dom_exception_from_value(value: u64) -> *mut c_void;
-    fn web_indexed_db_wrap_dom_exception(realm: *mut c_void, exception: *mut c_void) -> *mut c_void;
     fn web_indexed_db_queue_a_database_task(cell: *mut c_void, steps: unsafe extern "C" fn(*mut c_void));
     fn web_indexed_db_current_event_loop() -> *mut c_void;
     fn web_indexed_db_devtools_client_is_active(realm: *mut c_void) -> bool;
@@ -82,11 +82,10 @@ impl DomException {
     }
 
     pub(crate) fn wrapper(&self, cx: &CallContext) -> CppInterface {
-        // SAFETY: The realm and the DOMException are live, and LibWeb returns a live wrapper.
-        let wrapper = unsafe { web_indexed_db_wrap_dom_exception(cx.realm().as_ptr().cast(), self.0.as_ptr()) };
-        let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("LibWeb returns a wrapper");
+        // SAFETY: The DOMException is live.
+        let wrapper = unsafe { wrap_wrappable(cx, NonNull::new(self.0.as_ptr()).expect("the DOMException is a cell")) };
         // SAFETY: The wrapper is a live wrapper of a DOMException.
-        unsafe { CppInterface::from_wrapper(Gc::from_non_null(wrapper)) }
+        unsafe { CppInterface::from_wrapper(wrapper) }
     }
 }
 
