@@ -1689,15 +1689,56 @@ unsafe fn shared_element_data_key(names: &[*mut QualifiedNameImpl], values: &[us
     }
     let mut hash = names.len() as u64;
     for (&name, &value) in names.iter().zip(values) {
-        hash = (hash.rotate_left(5) ^ name as u64).wrapping_mul(0x517c_c1b7_2722_0a95);
+        hash = mix_into_key(hash, name as u64);
         let value_hash = match is_short_raw(value) {
             true => value as u64,
             // SAFETY: Guaranteed by the caller.
-            false => u64::from(unsafe { string_hash(value) }),
+            false => units_key_hash(unsafe { BorrowedString::from_raw(value) }.units()),
         };
-        hash = (hash.rotate_left(5) ^ value_hash).wrapping_mul(0x517c_c1b7_2722_0a95);
+        hash = mix_into_key(hash, value_hash);
     }
     hash | 1
+}
+
+#[inline(always)]
+fn mix_into_key(hash: u64, word: u64) -> u64 {
+    (hash.rotate_left(5) ^ word).wrapping_mul(0x517c_c1b7_2722_0a95)
+}
+
+/// A hash of the code units `units` for shared_element_data_key(). The same code units in another storage can hash
+/// differently, which only keeps an element from sharing a list.
+// OPTIMIZATION: The code units are hashed a word at a time. Most values that are not kept in place are hashed once, as
+//               a value such as an identifier never repeats, so no hash is kept with the string.
+#[inline(always)]
+fn units_key_hash(units: Utf16StringUnits<'_>) -> u64 {
+    match units {
+        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => {
+            let (words, rest) = units.as_chunks::<8>();
+            let hash = words.iter().fold(units.len() as u64, |hash, word| {
+                mix_into_key(hash, u64::from_le_bytes(*word))
+            });
+            let rest = rest
+                .iter()
+                .enumerate()
+                .fold(0u64, |word, (index, &unit)| word | u64::from(unit) << (8 * index));
+            mix_into_key(hash, rest)
+        }
+        Utf16StringUnits::Utf16(units) => {
+            let (words, rest) = units.as_chunks::<4>();
+            let hash = words.iter().fold(units.len() as u64, |hash, word| {
+                let word = word
+                    .iter()
+                    .enumerate()
+                    .fold(0u64, |word, (index, &unit)| word | u64::from(unit) << (16 * index));
+                mix_into_key(hash, word)
+            });
+            let rest = rest
+                .iter()
+                .enumerate()
+                .fold(0u64, |word, (index, &unit)| word | u64::from(unit) << (16 * index));
+            mix_into_key(hash, rest)
+        }
+    }
 }
 
 /// Makes room in `element`'s attribute list for `capacity` attributes, for the C++ that creates elements with as many.

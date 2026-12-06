@@ -1578,9 +1578,9 @@ static void insert_node_for_parser(DOM::Node& parent, DOM::Node& node, DOM::Node
 namespace {
 
 // OPTIMIZATION: Markup repeats some attribute values and texts that are too long for a short string, such as a type, a
-//               class or a title that is both the text of a label and the value of an input. The last few such strings
-//               made from Latin-1 input are kept, and one that holds the same code units is shared instead of
-//               allocating another.
+//               class or a title that is both the text of a label and the value of an input. Some such strings made
+//               from Latin-1 input are kept, and one that holds the same code units is shared instead of allocating
+//               another.
 class RecentLongStrings {
 public:
     template<typename CodeUnit, typename MakeString>
@@ -1591,15 +1591,23 @@ public:
                 // OPTIMIZATION: The code units of each string are kept beside it, so that a string of another length
                 //               is passed over with one compare, and one of the same length is compared without
                 //               looking at how the string is stored.
-                for (size_t index = 0; index < m_strings.size(); ++index) {
-                    if (m_code_units[index] == code_units)
-                        return m_strings[index];
-                }
+                // OPTIMIZATION: Strings that differ often have the same length and the same start, as the titles and
+                //               the identifiers of the items of a list do, so the last code units of each string are
+                //               kept beside it as one word, and a string that differs there is passed over without a
+                //               look at the rest.
+                // OPTIMIZATION: Each string has one slot, picked by a hash of its length and its last code units. So a
+                //               string that markup gives once, such as an identifier, takes the place of the string in
+                //               its own slot alone, and the strings that markup repeats mostly stay in theirs.
+                auto last_code_units = last_code_units_of(code_units);
+                auto index = slot_index(last_code_units, code_units.size());
+                if (m_last_code_units[index] == last_code_units && m_code_units[index] == code_units)
+                    return m_strings[index];
                 auto string = make_string();
-                m_strings[m_next_index] = string;
-                auto view = m_strings[m_next_index].utf16_view();
-                m_code_units[m_next_index] = view.has_latin1_storage() ? view.latin1_span() : ReadonlyBytes {};
-                m_next_index = (m_next_index + 1) % m_strings.size();
+                m_strings[index] = string;
+                auto view = m_strings[index].utf16_view();
+                m_code_units[index] = view.has_latin1_storage() ? view.latin1_span() : ReadonlyBytes {};
+                // NB: A string that is not stored at one byte per code unit has no code units here, and is never found.
+                m_last_code_units[index] = last_code_units;
                 return string;
             }
         }
@@ -1607,11 +1615,29 @@ public:
     }
 
 private:
-    Array<Utf16String, 8> m_strings;
+    static constexpr size_t slot_count_bits = 4;
+    static constexpr size_t slot_count = 1 << slot_count_bits;
+
+    // NB: The strings looked up here are longer than a short string, which is at least a word.
+    static u64 last_code_units_of(ReadonlyBytes code_units)
+    {
+        static_assert(AK::Detail::MAX_SHORT_STRING_BYTE_COUNT + 1 >= sizeof(u64));
+        u64 last_code_units;
+        __builtin_memcpy(&last_code_units, code_units.data() + code_units.size() - sizeof(u64), sizeof(u64));
+        return last_code_units;
+    }
+
+    static size_t slot_index(u64 last_code_units, size_t length)
+    {
+        // NB: The top bits of the product depend on every bit of the word.
+        return ((last_code_units ^ length) * 0x9E3779B97F4A7C15ull) >> (64 - slot_count_bits);
+    }
+
+    Array<Utf16String, slot_count> m_strings;
+    Array<u64, slot_count> m_last_code_units {};
     // NB: These point into the strings, which keep them alive. A slot that holds no string yet, or one that is not
     //     stored at one byte per code unit, has no code units, which no string looked up here has.
-    Array<ReadonlyBytes, 8> m_code_units {};
-    size_t m_next_index { 0 };
+    Array<ReadonlyBytes, slot_count> m_code_units {};
 };
 
 // What the scanner of the fragment fast path made of some markup: the operations that build its nodes. The markup
