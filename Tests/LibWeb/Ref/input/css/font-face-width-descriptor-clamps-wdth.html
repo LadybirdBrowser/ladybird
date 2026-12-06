@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/css/font-face-width-descriptor-clamps-wdth-ref.html" />
+<style>
+    @font-face {
+        font-family: Narrow;
+        src: url('../../data/fonts/RobotoExtremo-VF.subset.ttf');
+        font-width: 50%;
+    }
+    @font-face {
+        font-family: NarrowWithSettings;
+        src: url('../../data/fonts/RobotoExtremo-VF.subset.ttf');
+        font-width: 50%;
+    }
+    p {
+        font-size: 40px;
+        margin: 0;
+    }
+</style>
+<p style="font-family: Narrow">Filler Text</p>
+<p style="font-family: Narrow; font-width: 150%">Filler Text</p>
+<p style="font-family: NarrowWithSettings; font-variation-settings: 'wdth' 125">Filler Text</p>
