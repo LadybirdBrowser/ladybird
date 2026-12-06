@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const MEBIBYTE = 1024 * 1024;
+        const script = await server.createEcho("GET", "/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `// ${"x".repeat(200000)}`,
+        });
+        const usage = async () => (await navigator.storage.estimate()).usage;
+
+        const before = await usage();
+        const cache = await caches.open("estimate");
+        const entry = new URL("/one-mebibyte", script).href;
+        await cache.put(entry, new Response(new Uint8Array(MEBIBYTE)));
+        const withCachedResponse = await usage();
+        println(`A cached response of 1 MiB raises the usage by at least 1 MiB: ${withCachedResponse - before >= MEBIBYTE}`);
+
+        await cache.delete(entry);
+        const withoutCachedResponse = await usage();
+        println(`Deleting the response lowers the usage by at least 1 MiB: ${withCachedResponse - withoutCachedResponse >= MEBIBYTE}`);
+        await caches.delete("estimate");
+
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+        const withWorker = await usage();
+        println(`A service worker's script of 200 kB raises the usage by at least 200 kB: ${withWorker - withoutCachedResponse >= 200000}`);
+
+        println(`unregister(): ${await registration.unregister()}`);
+        await waitForCondition(() => worker.state === "redundant");
+        println(`Unregistering lowers the usage by at least 200 kB: ${withWorker - (await usage()) >= 200000}`);
+
+        const resource = new URL(await server.createEcho("GET", `/${uniqueID()}/resource.txt`, {
+            status: 200,
+            headers: { "Content-Type": "text/plain" },
+            body: "A resource of another origin",
+        }));
+        const key = name => new URL(`/${name}`, resource).href;
+        resource.hostname = "127.0.0.1";
+
+        const opaqueCache = await caches.open("opaque-padding");
+        const response = await fetch(resource, { mode: "no-cors" });
+        println(`Type of a response of another origin fetched without CORS: ${response.type}`);
+
+        const beforeOpaque = await usage();
+        await opaqueCache.put(key("first"), response.clone());
+        const charged = (await usage()) - beforeOpaque;
+        println(`The response is charged a multiple of 32 KiB more than its request: ${charged > 32768}`);
+
+        await opaqueCache.put(key("first"), response.clone());
+        println(`Storing it again leaves the usage as it was: ${(await usage()) - beforeOpaque === charged}`);
+
+        await opaqueCache.put(key("other"), response.clone());
+        println(`A clone is charged the same: ${(await usage()) - beforeOpaque === 2 * charged}`);
+
+        await opaqueCache.put(key("third"), await opaqueCache.match(key("first")));
+        println(`The cached response is charged the same: ${(await usage()) - beforeOpaque === 3 * charged}`);
+
+        await caches.delete("opaque-padding");
+    });
+</script>

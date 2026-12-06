@@ -75,6 +75,7 @@ struct FetchEventResponse {
     bool request_includes_credentials { true };
     bool timing_allow_passed { false };
     Fetch::Infrastructure::RedirectTaint redirect_taint { Fetch::Infrastructure::RedirectTaint::SameOrigin };
+    Optional<u32> padding;
 };
 
 // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch

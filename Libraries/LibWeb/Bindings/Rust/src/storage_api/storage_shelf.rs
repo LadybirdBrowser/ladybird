@@ -76,9 +76,9 @@ impl StorageShelf {
         // "The storage quota of a storage shelf is an implementation-defined conservative estimate of the total amount of
         //  bytes it can hold. This amount should be less than the total storage space on the device. It must not be a
         //  function of the available storage space on the device."
-        // The bottles with a quota of their own (localStorage, sessionStorage) hold a few MiB each, and the rest (Cache
-        // Storage, IndexedDB, service worker registrations) are unbounded, so the shelf reports the 10 GiB a site may
-        // reasonably put in those. Nothing about the device goes into the figure.
+        // The bottles with a quota of their own (localStorage, sessionStorage) hold a few MiB each, Cache Storage holds
+        // 1 GiB, and the rest (IndexedDB, service worker registrations) are unbounded, so the shelf reports the 10 GiB
+        // a site may reasonably put in those. Nothing about the device goes into the figure.
         10 * 1024 * 1024 * 1024
     }
 }

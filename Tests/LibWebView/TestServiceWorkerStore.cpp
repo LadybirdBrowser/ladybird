@@ -456,13 +456,14 @@ static FetchEventResponse response()
     return response;
 }
 
-static void put_item(ServiceWorkerCacheStore& store, CacheId cache_id, ServiceWorkerCacheStore::ItemId item_id, FetchEventRequest const& request, FetchEventResponse const& response, Optional<StringView> body, i64 last_write = 1000)
+static void put_item(ServiceWorkerCacheStore& store, CacheId cache_id, ServiceWorkerCacheStore::ItemId item_id, FetchEventRequest const& request, FetchEventResponse const& response, Optional<StringView> body, i64 last_write = 1000, u64 charged_size = 0)
 {
     Array new_items { ServiceWorkerCacheStore::NewItem {
         .id = item_id,
         .request = request,
         .response = response,
         .body = body.map([](auto body) { return body.bytes(); }),
+        .charged_size = charged_size,
     } };
     TRY_OR_FAIL(store.change_items(cache_id, {}, new_items, UnixDateTime::from_milliseconds_since_epoch(last_write)));
 }
@@ -694,6 +695,24 @@ TEST_CASE(a_body_whose_file_is_cut_short_cannot_be_read_and_files_that_no_item_n
     }
     auto store = TRY_OR_FAIL(ServiceWorkerCacheStore::create(*database, directory));
     EXPECT_EQ(names_of_body_files(directory), (Vector<ByteString> { "1"sv, "2"sv }));
+}
+
+TEST_CASE(an_item_keeps_what_it_is_charged)
+{
+    auto database = create_database();
+    auto store = TRY_OR_FAIL(ServiceWorkerCacheStore::create(*database));
+    TRY_OR_FAIL(store->put_cache(cache(1, "cache"_utf16)));
+    TRY_OR_FAIL(store->put_cache(cache(2, "other"_utf16)));
+    put_item(*store, 1, 1, request("https://example.com/a"sv), response(), "a"sv, 1000, 40000);
+    put_item(*store, 1, 2, request("https://example.com/b"sv), response(), {}, 1000, 500);
+    put_item(*store, 2, 3, request("https://example.com/c"sv), response(), "c"sv, 1000, 7);
+
+    auto items = TRY_OR_FAIL(store->load_items(1));
+    EXPECT_EQ(items[0].charged_size, 40000u);
+    EXPECT_EQ(items[1].charged_size, 500u);
+    EXPECT_EQ(TRY_OR_FAIL(store->charged_size_of_cache(1)), 40500u);
+    EXPECT_EQ(TRY_OR_FAIL(store->charged_size_of_cache(2)), 7u);
+    EXPECT_EQ(TRY_OR_FAIL(store->charged_size_of_cache(3)), 0u);
 }
 
 TEST_CASE(a_request_response_list_outlives_its_name_until_it_is_deleted)

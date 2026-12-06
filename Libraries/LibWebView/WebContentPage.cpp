@@ -4469,6 +4469,14 @@ Messages::WebContentClient::DidRequestStorageUsageResponse WebContentPage::did_r
     if (auto* store = client().session().file_system_store.ptr())
         usage += store->usage(*canonical_key);
     usage += IndexedDBRegistry::the().usage(client().session(), *canonical_key);
+    if (auto settings = hosted_environment(environment_id); settings.has_value()) {
+        ServiceWorkerClientEnvironment client_environment {
+            .connection = ServiceWorkerClientConnection { client() },
+            .settings = *settings,
+            .has_cross_site_ancestor = hosted_environment_has_cross_site_ancestor(environment_id).value_or(true),
+        };
+        usage += client().session().service_worker_registry->storage_usage(client_environment);
+    }
     return usage;
 }
 

@@ -73,9 +73,10 @@ static CachedRequest request(StringView request_url, Vector<HTTP::Header> header
     };
 }
 
-static CachedResponse response(StringView body, Vector<HTTP::Header> headers = {})
+static CachedResponse response(StringView body, Vector<HTTP::Header> headers = {}, Web::Fetch::Infrastructure::Response::Type type = Web::Fetch::Infrastructure::Response::Type::Default)
 {
     FetchEventResponse description;
+    description.type = type;
     description.header_list = headers;
     return {
         .description = description_bytes(description),
@@ -100,6 +101,11 @@ static Vector<CachedRequestResponse> match_all(ServiceWorkerCacheStorage& storag
 {
     auto result = storage.perform(partition, client(), { CacheQueryRequest { .cache = cache, .kind = CacheQueryKind::MatchAll, .request = move(request), .options = options } });
     return result.get<CacheStorageItems>().items;
+}
+
+static void expect_usage_to_be_what_the_caches_and_names_are_charged(ServiceWorkerCacheStorage const& storage, ServiceWorkerPartition const& partition)
+{
+    EXPECT_EQ(storage.usage(partition), storage.computed_usage_for_testing(partition));
 }
 
 TEST_CASE(a_partition_reaches_only_its_own_caches)
@@ -183,14 +189,18 @@ TEST_CASE(a_cache_without_a_name_goes_with_its_last_cache_object)
     EXPECT_EQ(open_for(first_client, "cache"_utf16), cache);
     EXPECT_EQ(open_for(second_client, "cache"_utf16), cache);
     (void)storage.perform(example, first_client, { CacheStorageNameRequest { .operation = CacheStorageNameOperation::Delete, .cache_name = "cache"_utf16 } });
+    EXPECT(storage.usage(example) > 0);
 
     storage.client_released_cache_objects(first_client, released);
     storage.client_released_cache_objects(second_client, released);
     storage.client_released_cache_objects(second_client, released);
     EXPECT(can_be_queried(cache));
+    EXPECT(storage.usage(example) > 0);
 
     storage.client_released_cache_objects(first_client, released);
     EXPECT(!can_be_queried(cache));
+    EXPECT_EQ(storage.usage(example), 0u);
+    expect_usage_to_be_what_the_caches_and_names_are_charged(storage, example);
 }
 
 TEST_CASE(a_cache_goes_with_its_partition)
@@ -207,6 +217,52 @@ TEST_CASE(a_cache_goes_with_its_partition)
     EXPECT(keys.get<CacheStorageNames>().names.is_empty());
 }
 
+static CacheStorageResult delete_(ServiceWorkerCacheStorage& storage, ServiceWorkerPartition const& partition, CacheId cache, CachedRequest request)
+{
+    CacheBatchRequest batch { .cache = cache, .operations = {} };
+    batch.operations.append({ .type = CacheBatchOperationType::Delete, .request = move(request), .response = {}, .options = {} });
+    return storage.perform(partition, client(), { move(batch) });
+}
+
+TEST_CASE(a_change_that_would_exceed_the_quota_of_its_partition_is_refused)
+{
+    ServiceWorkerCacheStorage storage;
+    auto example = partition("https://example.com"sv);
+    auto other = partition("https://other.example"sv);
+    auto cache = open(storage, example, "cache"_utf16);
+    auto other_cache = open(storage, other, "cache"_utf16);
+    auto usage_of_name = storage.usage(example);
+
+    auto body = ByteString::repeated('a', 4000);
+    EXPECT(!put(storage, example, cache, request("https://example.com/a"sv), response(body)).has<CacheStorageError>());
+    auto usage_of_one = storage.usage(example) - usage_of_name;
+    EXPECT(usage_of_one >= body.length());
+    EXPECT_EQ(storage.usage(other), usage_of_name);
+
+    storage.set_quota_for_testing(usage_of_name + usage_of_one * 2 + usage_of_one / 2);
+    EXPECT(!put(storage, example, cache, request("https://example.com/b"sv), response(body)).has<CacheStorageError>());
+    auto refused = put(storage, example, cache, request("https://example.com/c"sv), response(body));
+    EXPECT(refused.get<CacheStorageError>() == CacheStorageError::QuotaExceededError);
+    EXPECT_EQ(match_all(storage, example, cache).size(), 2u);
+    EXPECT_EQ(storage.usage(example), usage_of_name + usage_of_one * 2);
+
+    EXPECT(put(storage, example, cache, request("https://example.com/a"sv), response(body)).get<bool>());
+    EXPECT_EQ(storage.usage(example), usage_of_name + usage_of_one * 2);
+    EXPECT(!put(storage, other, other_cache, request("https://other.example/a"sv), response(body)).has<CacheStorageError>());
+    EXPECT(storage.usage(other) >= body.length());
+
+    EXPECT(delete_(storage, example, cache, request("https://example.com/b"sv)).get<bool>());
+    EXPECT_EQ(storage.usage(example), usage_of_name + usage_of_one);
+    EXPECT(!put(storage, example, cache, request("https://example.com/c"sv), response(body)).has<CacheStorageError>());
+    expect_usage_to_be_what_the_caches_and_names_are_charged(storage, example);
+    expect_usage_to_be_what_the_caches_and_names_are_charged(storage, other);
+
+    storage.remove_caches_written_since(UnixDateTime::epoch());
+    EXPECT_EQ(storage.usage(example), 0u);
+    EXPECT_EQ(storage.usage(other), 0u);
+    expect_usage_to_be_what_the_caches_and_names_are_charged(storage, example);
+}
+
 static NonnullRefPtr<Database::Database> create_database()
 {
     auto database = MUST(Database::Database::create_memory_backed());
@@ -218,6 +274,35 @@ static Vector<Utf16String> names(ServiceWorkerCacheStorage& storage, ServiceWork
 {
     auto keys = storage.perform(partition, client(), { CacheStorageNameRequest { .operation = CacheStorageNameOperation::Keys, .cache_name = {} } });
     return keys.get<CacheStorageNames>().names;
+}
+
+TEST_CASE(the_name_of_a_cache_is_charged)
+{
+    ServiceWorkerCacheStorage storage;
+    auto example = partition("https://example.com"sv);
+    auto open_cache = [&](Utf16String name) {
+        return storage.perform(example, client(), { CacheStorageNameRequest { .operation = CacheStorageNameOperation::Open, .cache_name = move(name) } });
+    };
+    EXPECT_EQ(storage.usage(example), 0u);
+
+    EXPECT(open_cache("name"_utf16).has<CacheStorageOpenedCache>());
+    EXPECT_EQ(storage.usage(example), 8u);
+
+    storage.set_quota_for_testing(16);
+    EXPECT(open_cache("a long name"_utf16).get<CacheStorageError>() == CacheStorageError::QuotaExceededError);
+    EXPECT(names(storage, example) == (Vector { "name"_utf16 }));
+    EXPECT(open_cache("name"_utf16).has<CacheStorageOpenedCache>());
+    EXPECT(open_cache("more"_utf16).has<CacheStorageOpenedCache>());
+    EXPECT_EQ(storage.usage(example), 16u);
+
+    (void)storage.perform(example, client(), { CacheStorageNameRequest { .operation = CacheStorageNameOperation::Delete, .cache_name = "name"_utf16 } });
+    EXPECT_EQ(storage.usage(example), 8u);
+    expect_usage_to_be_what_the_caches_and_names_are_charged(storage, example);
+
+    storage.client_was_discarded(client());
+    expect_usage_to_be_what_the_caches_and_names_are_charged(storage, example);
+    storage.remove_caches_of_partitions_matching([&](auto const& candidate) { return candidate == example; });
+    EXPECT_EQ(storage.usage(example), 0u);
 }
 
 TEST_CASE(a_put_with_a_description_that_cannot_be_read_throws)
@@ -303,6 +388,44 @@ TEST_CASE(caches_are_taken_up_from_the_store)
     (void)put(storage, example, third, request("https://example.com/new"sv), response("new"sv));
     EXPECT_EQ(match_all(storage, example, first).size(), 2u);
     EXPECT_EQ(StringView { match_all(storage, example, third)[0].response.body->bytes() }, "new"sv);
+}
+
+TEST_CASE(what_a_stored_cache_is_charged_is_taken_up_with_it)
+{
+    auto database = create_database();
+    auto store = TRY_OR_FAIL(ServiceWorkerCacheStore::create(*database));
+    auto example = partition("https://example.com"sv);
+
+    u64 usage = 0;
+    CacheId cache = 0;
+    {
+        ServiceWorkerCacheStorage storage;
+        storage.load_stored_caches(*store);
+        cache = open(storage, example, "cache"_utf16);
+        (void)put(storage, example, cache, request("https://example.com/a"sv), response("a body"sv));
+        (void)put(storage, example, cache, request("https://example.com/b"sv), response("another"sv, {}, Web::Fetch::Infrastructure::Response::Type::Opaque));
+        usage = storage.usage(example);
+        EXPECT(usage > 32 * KiB);
+    }
+
+    ServiceWorkerCacheStorage storage;
+    storage.load_stored_caches(*store);
+    EXPECT_EQ(storage.usage(example), usage);
+    expect_usage_to_be_what_the_caches_and_names_are_charged(storage, example);
+
+    // A response that is read from the cache has the padding that was stored with it.
+    storage.set_quota_for_testing(usage);
+    auto cached = match_all(storage, example, cache, request("https://example.com/b"sv));
+    EXPECT_EQ(cached.size(), 1u);
+    auto stored_again = put(storage, example, cache, request("https://example.com/b"sv), { .description = cached[0].response.description, .body = MUST(ByteBuffer::copy("another"sv.bytes())) });
+    EXPECT(!stored_again.has<CacheStorageError>());
+    EXPECT_EQ(storage.usage(example), usage);
+
+    auto refused = put(storage, example, cache, request("https://example.com/c"sv), response("c"sv));
+    EXPECT(refused.get<CacheStorageError>() == CacheStorageError::QuotaExceededError);
+    EXPECT(delete_(storage, example, cache, request("https://example.com/b"sv)).get<bool>());
+    EXPECT(storage.usage(example) < 32 * KiB);
+    EXPECT(!put(storage, example, cache, request("https://example.com/c"sv), response("c"sv)).has<CacheStorageError>());
 }
 
 TEST_CASE(a_stored_cache_that_lost_its_name_is_not_taken_up_again)
@@ -417,4 +540,35 @@ TEST_CASE(the_first_match_is_the_first_whose_body_can_be_read)
         EXPECT_EQ(StringView { items[0].response.body->bytes() }, "https://example.com/page?b"sv);
         EXPECT(!items[1].response.body.has_value());
     }
+}
+
+TEST_CASE(a_deletion_that_removes_nothing_is_not_a_write)
+{
+    auto database = create_database();
+    auto store = TRY_OR_FAIL(ServiceWorkerCacheStore::create(*database));
+    auto example = partition("https://example.com"sv);
+
+    UnixDateTime after_the_writes;
+    {
+        ServiceWorkerCacheStorage storage;
+        storage.load_stored_caches(*store);
+        for (auto name : { "unchanged"_utf16, "changed"_utf16 }) {
+            auto cache = open(storage, example, name);
+            (void)put(storage, example, cache, request("https://example.com/a"sv), response("body"sv));
+        }
+
+        // The store keeps the time of a write in milliseconds.
+        auto last_write = UnixDateTime::now().milliseconds_since_epoch();
+        while (UnixDateTime::now().milliseconds_since_epoch() <= last_write) { }
+        after_the_writes = UnixDateTime::from_milliseconds_since_epoch(UnixDateTime::now().milliseconds_since_epoch());
+
+        EXPECT(!delete_(storage, example, open(storage, example, "unchanged"_utf16), request("https://example.com/b"sv)).get<bool>());
+        EXPECT(delete_(storage, example, open(storage, example, "changed"_utf16), request("https://example.com/a"sv)).get<bool>());
+    }
+
+    ServiceWorkerCacheStorage storage;
+    storage.load_stored_caches(*store);
+    storage.remove_caches_written_since(after_the_writes);
+    EXPECT(names(storage, example) == (Vector { "unchanged"_utf16 }));
+    EXPECT(TRY_OR_FAIL(store->load_caches()).caches.size() == 1);
 }

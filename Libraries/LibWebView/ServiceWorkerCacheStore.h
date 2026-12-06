@@ -66,9 +66,12 @@ public:
         Web::ServiceWorker::FetchEventRequest request;
         Web::ServiceWorker::FetchEventResponse response;
         bool has_body { false };
+        u64 charged_size { 0 };
     };
 
     ErrorOr<Vector<Item>> load_items(Web::ServiceWorker::CacheId);
+
+    ErrorOr<u64> charged_size_of_cache(Web::ServiceWorker::CacheId);
 
     ErrorOr<ByteBuffer> load_body(ItemId);
 
@@ -86,6 +89,7 @@ public:
         Web::ServiceWorker::FetchEventRequest const& request;
         Web::ServiceWorker::FetchEventResponse const& response;
         Optional<ReadonlyBytes> body;
+        u64 charged_size { 0 };
     };
 
     // Removes the items from the cache's request response list and appends the new ones to it, all or none of them.
@@ -99,6 +103,7 @@ private:
         Database::StatementID select_greatest_cache_id { 0 };
         Database::StatementID select_greatest_item_id { 0 };
         Database::StatementID select_items { 0 };
+        Database::StatementID select_charged_size_of_cache { 0 };
         Database::StatementID select_body_size { 0 };
         Database::StatementID select_items_with_bodies { 0 };
         Database::StatementID select_item_with_body { 0 };

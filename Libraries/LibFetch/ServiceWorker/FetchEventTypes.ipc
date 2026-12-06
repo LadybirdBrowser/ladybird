@@ -148,4 +148,5 @@ struct Web::ServiceWorker::FetchEventResponse {
     bool request_includes_credentials;
     bool timing_allow_passed;
     Web::Fetch::Infrastructure::RedirectTaint redirect_taint;
+    Optional<u32> padding;
 }
