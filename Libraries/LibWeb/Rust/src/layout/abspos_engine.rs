@@ -18,7 +18,27 @@ pub(crate) fn aligned_static_offset(
     margin_box_block_size: CssPixels,
 ) -> geometry::LogicalOffset {
     let mut offset = static_position_rect.rect.offset;
-    match static_position_rect.inline_alignment {
+    // https://drafts.csswg.org/css-align-3/#overflow-values
+    // safe: If the size of the alignment subject overflows the alignment container, the alignment subject is instead
+    // aligned as if the alignment mode were start.
+    let alignment =
+        |alignment: AxisEdge, fallback: Option<AxisEdge>, size: CssPixels, container_size: CssPixels| match fallback {
+            Some(fallback) if size > container_size => fallback,
+            _ => alignment,
+        };
+    let inline_alignment = alignment(
+        static_position_rect.inline_alignment,
+        static_position_rect.inline_safe_fallback,
+        margin_box_inline_size,
+        static_position_rect.rect.size.inline_size,
+    );
+    let block_alignment = alignment(
+        static_position_rect.block_alignment,
+        static_position_rect.block_safe_fallback,
+        margin_box_block_size,
+        static_position_rect.rect.size.block_size,
+    );
+    match inline_alignment {
         AxisEdge::Start => {}
         AxisEdge::Center => {
             offset.inline_offset += (static_position_rect.rect.size.inline_size - margin_box_inline_size) / 2;
@@ -27,7 +47,7 @@ pub(crate) fn aligned_static_offset(
             offset.inline_offset += static_position_rect.rect.size.inline_size - margin_box_inline_size;
         }
     }
-    match static_position_rect.block_alignment {
+    match block_alignment {
         AxisEdge::Start => {}
         AxisEdge::Center => {
             offset.block_offset += (static_position_rect.rect.size.block_size - margin_box_block_size) / 2;

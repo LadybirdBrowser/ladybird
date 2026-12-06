@@ -12,6 +12,9 @@ pub(crate) struct StaticPositionRect {
     pub(crate) inline_alignment: AxisEdge,
     pub(crate) block_alignment: AxisEdge,
     pub(crate) alignment_derives_from_own_computed_values: bool,
+    /// The edges a safe alignment falls back to where the box overflows the rect, if its alignment is safe.
+    pub(crate) inline_safe_fallback: Option<AxisEdge>,
+    pub(crate) block_safe_fallback: Option<AxisEdge>,
 }
 
 impl StaticPositionRect {
@@ -53,22 +56,40 @@ impl StaticPositionRect {
             };
             if reversed { alignment.reversed() } else { alignment }
         };
-        let (physical_horizontal, physical_vertical) = {
-            let horizontal = along_physical_axis(from, self.inline_alignment, true);
-            let vertical = along_physical_axis(from, self.block_alignment, false);
-            if from.is_transposed() {
-                (vertical, horizontal)
+        let convert = |inline: AxisEdge, block: AxisEdge| {
+            let (physical_horizontal, physical_vertical) = {
+                let horizontal = along_physical_axis(from, inline, true);
+                let vertical = along_physical_axis(from, block, false);
+                if from.is_transposed() {
+                    (vertical, horizontal)
+                } else {
+                    (horizontal, vertical)
+                }
+            };
+            let (frame_horizontal, frame_vertical) = if to.is_transposed() {
+                (physical_vertical, physical_horizontal)
             } else {
-                (horizontal, vertical)
-            }
+                (physical_horizontal, physical_vertical)
+            };
+            (
+                along_physical_axis(to, frame_horizontal, true),
+                along_physical_axis(to, frame_vertical, false),
+            )
         };
-        let (frame_horizontal, frame_vertical) = if to.is_transposed() {
-            (physical_vertical, physical_horizontal)
+        let transposes = from.is_transposed() != to.is_transposed();
+        (self.inline_alignment, self.block_alignment) = convert(self.inline_alignment, self.block_alignment);
+        // NB: A missing fallback converts as any edge does, and is dropped again afterwards.
+        let (inline_fallback, block_fallback) = convert(
+            self.inline_safe_fallback.unwrap_or(AxisEdge::Start),
+            self.block_safe_fallback.unwrap_or(AxisEdge::Start),
+        );
+        let (inline_present, block_present) = if transposes {
+            (self.block_safe_fallback.is_some(), self.inline_safe_fallback.is_some())
         } else {
-            (physical_horizontal, physical_vertical)
+            (self.inline_safe_fallback.is_some(), self.block_safe_fallback.is_some())
         };
-        self.inline_alignment = along_physical_axis(to, frame_horizontal, true);
-        self.block_alignment = along_physical_axis(to, frame_vertical, false);
+        self.inline_safe_fallback = inline_present.then_some(inline_fallback);
+        self.block_safe_fallback = block_present.then_some(block_fallback);
         self
     }
 }

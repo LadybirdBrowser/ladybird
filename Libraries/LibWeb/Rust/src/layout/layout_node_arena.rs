@@ -8370,6 +8370,8 @@ mod tests {
                 inline_alignment: AxisEdge::Center,
                 block_alignment: AxisEdge::End,
                 alignment_derives_from_own_computed_values: true,
+                inline_safe_fallback: None,
+                block_safe_fallback: None,
             },
             containing_block_info: AbsposContainingBlockInfo {
                 rect: Default::default(),

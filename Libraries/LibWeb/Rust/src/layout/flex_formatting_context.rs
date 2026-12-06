@@ -3623,7 +3623,7 @@ impl<'pass> FlexFormattingContext<'pass> {
         // would be positioned if it were the sole flex item in the flex container,
         // assuming both the child and the flex container were fixed-size boxes of their used size.
         // (For this purpose, auto margins are treated as zero.
-        // FIXME: Honor safe overflow alignment, which depends on the size of the child.
+        // FIXME: Honor safe overflow alignment of justify-content.
         let main_alignment = self.container.justify_content.edge;
         let main_size = self.inner_main_size_used(&self.container_cells);
         let cross_size = self.inner_cross_size_used(&self.container_cells);
@@ -3637,6 +3637,14 @@ impl<'pass> FlexFormattingContext<'pass> {
         } else {
             (cross_alignment, main_alignment)
         };
+        // NB: A safe alignment falls back to the container's start edge where the child overflows the container.
+        let cross_safe_fallback =
+            (alignment.safety == OverflowSafety::Safe && !is_last_baseline).then_some(alignment.container_start);
+        let (inline_safe_fallback, block_safe_fallback) = if self.is_row_layout() {
+            (None, cross_safe_fallback)
+        } else {
+            (cross_safe_fallback, None)
+        };
         abspos_inputs::StaticPositionRect {
             rect: geometry::LogicalRect {
                 offset: Default::default(),
@@ -3649,6 +3657,8 @@ impl<'pass> FlexFormattingContext<'pass> {
             block_alignment,
             // cross_alignment_of() consulted the box's own align-self.
             alignment_derives_from_own_computed_values: true,
+            inline_safe_fallback,
+            block_safe_fallback,
         }
     }
 
