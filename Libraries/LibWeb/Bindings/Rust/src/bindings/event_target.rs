@@ -59,11 +59,11 @@ unsafe extern "C" {
         callback: *mut c_void,
     );
     fn web_bindings_create_event(
-        realm: *mut c_void,
         r#type: ak::Span<'_, u8>,
         bubbles: bool,
         cancelable: bool,
         composed: bool,
+        time_stamp: f64,
     ) -> *mut c_void;
     fn web_bindings_create_rust_event(
         r#type: usize,
@@ -76,7 +76,6 @@ unsafe extern "C" {
     fn web_bindings_set_has_pending_activity(realm: *mut c_void, event_target: *mut c_void, has_pending_activity: bool);
     fn web_bindings_set_event_owner(event: *mut c_void, interface_name: u16, owner: *mut c_void);
     fn web_bindings_create_rust_ui_event(
-        realm: *mut c_void,
         r#type: usize,
         bubbles: bool,
         cancelable: bool,
@@ -84,6 +83,7 @@ unsafe extern "C" {
         view: *mut c_void,
         detail: i32,
         kind: UIEventKind,
+        time_stamp: f64,
     ) -> *mut c_void;
     fn web_bindings_set_ui_event_owner(
         event: *mut c_void,
@@ -290,14 +290,15 @@ impl CppEvent {
     }
 
     pub(crate) fn create(realm: Gc<Realm>, r#type: &str, bubbles: bool, cancelable: bool, composed: bool) -> Self {
-        // SAFETY: The realm is live, the type is lent for the call, and LibWeb returns a live event.
+        let time_stamp = current_high_resolution_time(realm);
+        // SAFETY: The type is lent for the call, and LibWeb returns a live event.
         Self(unsafe {
             CppCell::from_raw(web_bindings_create_event(
-                realm.as_ptr().cast(),
                 ak::Span::new(r#type.as_bytes()),
                 bubbles,
                 cancelable,
                 composed,
+                time_stamp,
             ))
         })
     }
@@ -373,10 +374,10 @@ impl CppEvent {
         detail: i32,
         kind: UIEventKind,
     ) -> Self {
-        // SAFETY: The realm and the view are live, the type is lent for the call, and LibWeb returns a live event.
+        let time_stamp = current_high_resolution_time(realm);
+        // SAFETY: The view is live, the type is lent for the call, and LibWeb returns a live event.
         Self(unsafe {
             CppCell::from_raw(web_bindings_create_rust_ui_event(
-                realm.as_ptr().cast(),
                 r#type.raw_identity(),
                 bubbles,
                 cancelable,
@@ -384,6 +385,7 @@ impl CppEvent {
                 view.map_or(core::ptr::null_mut(), window_proxy_cell),
                 detail,
                 kind,
+                time_stamp,
             ))
         })
     }
