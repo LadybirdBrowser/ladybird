@@ -2275,7 +2275,12 @@ impl<'pass> FlexFormattingContext<'pass> {
         let aspect_ratio_provides_block_main_size = !self.main_axis_is_parallel_to_inline_axis_of_item(index)
             && !self.flex_item_details[index].inputs.is_replaced_box
             && self.flex_item_details[index].inputs.preferred_aspect_ratio.is_some();
+        // NB: A text input centers its content within its used block size, so it keeps it definite.
+        let text_input_centers_in_block_main_size = !self.main_axis_is_parallel_to_inline_axis_of_item(index)
+            && self.flex_items[index].alignment_facts.centers_its_content
+            && !self.flex_items[index].alignment_facts.uses_button_layout;
         self.has_definite_main_size_used(&self.container_cells)
+            || text_input_centers_in_block_main_size
             || self.flex_items[index].used_flex_basis_is_definite
             || self.flex_items[index].main_size_was_resolved_from_aspect_ratio
             || aspect_ratio_provides_block_main_size
