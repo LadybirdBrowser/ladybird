@@ -16,6 +16,7 @@
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/EventTarget.h>
+#include <LibWeb/UIEvents/FocusEvent.h>
 
 namespace {
 
@@ -156,6 +157,25 @@ TEST_CASE(wrappers_with_expandos_are_preserved)
     EXPECT(extension_wrapper);
     EXPECT(&Web::Bindings::wrap(worlds.main_realm(), *target) == main_wrapper.ptr().ptr());
     EXPECT(&Web::Bindings::wrap(worlds.extension_realm(), *target) == extension_wrapper.ptr().ptr());
+    EXPECT_EQ(expando_of(*main_wrapper), JS::Value(1));
+    EXPECT_EQ(expando_of(*extension_wrapper), JS::Value(2));
+}
+
+TEST_CASE(wrappers_of_objects_of_rust_interfaces_with_expandos_are_preserved)
+{
+    TwoWorlds worlds;
+    // FocusEvent is implemented in Rust, and its object owns the C++ event that it wraps.
+    auto event = GC::make_root(Web::UIEvents::create_focus_event("focus"_utf16_fly_string, {}, nullptr, 0));
+
+    auto main_wrapper = wrap_weakly(worlds.main_realm(), *event, 1);
+    auto extension_wrapper = wrap_weakly(worlds.extension_realm(), *event, 2);
+
+    collect_garbage();
+
+    EXPECT(main_wrapper);
+    EXPECT(extension_wrapper);
+    EXPECT(&Web::Bindings::wrap(worlds.main_realm(), *event) == main_wrapper.ptr().ptr());
+    EXPECT(&Web::Bindings::wrap(worlds.extension_realm(), *event) == extension_wrapper.ptr().ptr());
     EXPECT_EQ(expando_of(*main_wrapper), JS::Value(1));
     EXPECT_EQ(expando_of(*extension_wrapper), JS::Value(2));
 }
