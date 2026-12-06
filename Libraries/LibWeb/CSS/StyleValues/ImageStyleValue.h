@@ -38,6 +38,7 @@ public:
     void register_image_style_value(ImageStyleValue const&);
     void unregister_image_style_value(ImageStyleValue const&);
     bool can_be_removed() const { return m_registration_counts_by_image_style_value.is_empty(); }
+    bool fetch_was_stopped() const;
 
     ImageStyleValueResourceKey const& key() const { return m_key; }
 

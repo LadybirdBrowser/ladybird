@@ -85,6 +85,11 @@ void ImageStyleValueResource::unregister_image_style_value(ImageStyleValue const
         unregister_with_decoded_image_data_if_needed();
 }
 
+bool ImageStyleValueResource::fetch_was_stopped() const
+{
+    return m_resource_request->is_stopped();
+}
+
 GC::Ptr<HTML::DecodedImageData> ImageStyleValueResource::decoded_image_data() const
 {
     return m_resource_request->image_data();
@@ -195,7 +200,7 @@ void ImageStyleValue::load_any_resources(DOM::Document& document)
 
     if (resource_registered_by_clients(document))
         return;
-    if (auto key = resource_key(document); key.has_value() && document.css_image_resource(*key))
+    if (auto key = resource_key(document); key.has_value() && document.css_image_resource_for_new_user(*key))
         return;
     fetch_image(document);
 }
@@ -242,7 +247,7 @@ void ImageStyleValue::register_client(Client& client) const
         if (!key.has_value())
             return;
 
-        resource = document->css_image_resource(*key);
+        resource = document->css_image_resource_for_new_user(*key);
         if (!resource) {
             auto resource_request = fetch_image(*document);
 
@@ -275,7 +280,7 @@ void ImageStyleValue::unregister_client(Client& client) const
 
     resource->unregister_image_style_value(*this);
     if (resource->can_be_removed())
-        document->remove_css_image_resource_if_unused(resource->key());
+        document->note_css_image_resource_unused(resource->key());
 }
 
 void ImageStyleValue::notify_clients_did_update() const
