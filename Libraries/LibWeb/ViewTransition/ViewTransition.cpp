@@ -150,7 +150,7 @@ void ViewTransition::setup_view_transition()
 
     // 5. Queue a global task on the DOM manipulation task source, given transition’s relevant global object, to
     //    perform the following steps:
-    HTML::queue_global_task(HTML::Task::Source::DOMManipulation, realm.global_object(), GC::create_function<void()>(GC::Heap::the(), GC::captures(*this, realm, document), [](ViewTransition& self, auto& realm, auto& document) {
+    HTML::queue_global_task(HTML::Task::Source::DOMManipulation, document.relevant_settings_object(), GC::create_function<void()>(GC::Heap::the(), GC::captures(*this, realm, document), [](ViewTransition& self, auto& realm, auto& document) {
         HTML::TemporaryExecutionContext context(realm);
         // 1. If transition’s phase is "done", then abort these steps.
         if (self.m_phase == Phase::Done)
@@ -720,7 +720,7 @@ void ViewTransition::schedule_the_update_callback()
 
     // 2. Queue a global task on the DOM manipulation task source, given transition’s relevant global object, to flush
     //    the update callback queue.
-    HTML::queue_global_task(HTML::Task::Source::DOMManipulation, document().relevant_settings_object().realm().global_object(), GC::create_function(GC::Heap::the(), GC::captures(*this), [](ViewTransition& self) {
+    HTML::queue_global_task(HTML::Task::Source::DOMManipulation, document().relevant_settings_object(), GC::create_function(GC::Heap::the(), GC::captures(*this), [](ViewTransition& self) {
         // AD-HOC: Spec doesn't say what document to flush it for.
         //         Lets just use the one we use elsewhere.
         //         (see https://github.com/w3c/csswg-drafts/issues/11986 )

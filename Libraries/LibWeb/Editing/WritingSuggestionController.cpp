@@ -215,7 +215,7 @@ void WritingSuggestionController::schedule_selection_check()
     if (m_selection_check_scheduled)
         return;
     m_selection_check_scheduled = true;
-    HTML::queue_global_task(HTML::Task::Source::UserInteraction, HTML::relevant_global_object(m_document), GC::create_function(m_document->heap(), GC::captures(GC::Weak<DOM::Document> { m_document }), [](auto& document) {
+    HTML::queue_global_task(HTML::Task::Source::UserInteraction, HTML::relevant_settings_object(m_document), GC::create_function(m_document->heap(), GC::captures(GC::Weak<DOM::Document> { m_document }), [](auto& document) {
         if (auto strong_document = document.ptr()) {
             strong_document->writing_suggestion_controller().run_selection_check();
             strong_document->page().notify_writing_suggestion_progress();
@@ -248,7 +248,7 @@ void WritingSuggestionController::schedule_request()
     if (m_request_scheduled)
         return;
     m_request_scheduled = true;
-    HTML::queue_global_task(HTML::Task::Source::UserInteraction, HTML::relevant_global_object(m_document), GC::create_function(m_document->heap(), GC::captures(GC::Weak<DOM::Document> { m_document }), [](auto& document) {
+    HTML::queue_global_task(HTML::Task::Source::UserInteraction, HTML::relevant_settings_object(m_document), GC::create_function(m_document->heap(), GC::captures(GC::Weak<DOM::Document> { m_document }), [](auto& document) {
         if (auto strong_document = document.ptr()) {
             strong_document->writing_suggestion_controller().run_request();
             strong_document->page().notify_writing_suggestion_progress();

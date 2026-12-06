@@ -5050,7 +5050,7 @@ void Document::schedule_text_fragment_search_after_parser_progress(Badge<HTML::H
         return;
 
     m_text_fragment_parser_progress_search_pending = true;
-    HTML::queue_global_task(HTML::Task::Source::NavigationAndTraversal, relevant_global_object(*this), GC::create_function(heap(), GC::captures(GC::Ref { *this }), [](auto& document) {
+    HTML::queue_global_task(HTML::Task::Source::NavigationAndTraversal, HTML::relevant_settings_object(*this), GC::create_function(heap(), GC::captures(GC::Ref { *this }), [](auto& document) {
         document->m_text_fragment_parser_progress_search_pending = false;
         if (!document->m_pending_text_directives.has_value()
             || document->m_pending_text_directives->is_empty()
@@ -6520,7 +6520,7 @@ void Document::destroy_a_document_and_its_descendants(GC::Ptr<GC::Function<void(
 
     // AD-HOC: We avoid allocating a DocumentLifecycleState in case there's no child navigables.
     if (child_navigables.is_empty()) {
-        HTML::queue_global_task(HTML::Task::Source::NavigationAndTraversal, relevant_global_object(*this), finish_callback);
+        HTML::queue_global_task(HTML::Task::Source::NavigationAndTraversal, HTML::relevant_settings_object(*this), finish_callback);
         return;
     }
 
@@ -6540,7 +6540,7 @@ void Document::destroy_a_document_and_its_descendants(GC::Ptr<GC::Function<void(
             continue;
         }
 
-        queue_global_task(HTML::Task::Source::NavigationAndTraversal, HTML::relevant_global_object(*active_window),
+        queue_global_task(HTML::Task::Source::NavigationAndTraversal, HTML::relevant_settings_object(*active_window),
             GC::create_function(GC::Heap::the(), GC::captures(child_navigable, increment_destroyed), [](auto& child_navigable, auto& increment_destroyed) {
                 // 1. Destroy a document and its descendants given childNavigable's active document and incrementDestroyed.
                 if (auto active_document = child_navigable->active_document())
@@ -6667,7 +6667,7 @@ void Document::abort_a_document_and_its_descendants()
                 page().client().page_did_request_remote_document_abort(remote_navigable->id());
             continue;
         }
-        HTML::queue_global_task(HTML::Task::Source::NavigationAndTraversal, HTML::relevant_global_object(*descendant_navigable->active_window()), GC::create_function(GC::Heap::the(), GC::captures(*this, descendant_navigable), [](Document& self, HTML::LocalNavigable* descendant_navigable) {
+        HTML::queue_global_task(HTML::Task::Source::NavigationAndTraversal, HTML::relevant_settings_object(*descendant_navigable->active_window()), GC::create_function(GC::Heap::the(), GC::captures(*this, descendant_navigable), [](Document& self, HTML::LocalNavigable* descendant_navigable) {
             // NOTE: This is not in the spec but we need to abort ongoing navigations in all descendant navigables.
             //       See https://github.com/whatwg/html/issues/9711
             descendant_navigable->stop_ongoing_navigation();
@@ -7439,7 +7439,7 @@ void Document::make_active()
         // NB: A document whose title element was parsed before it became active, such as an error page made from
         //     inline content, hasn't reported its title yet. It's reported in a task, after the page has learned of
         //     the new active document, which resets the title it shows.
-        HTML::queue_global_task(HTML::Task::Source::NavigationAndTraversal, relevant_global_object(*this), GC::create_function(heap(), GC::captures(GC::Ref { *this }), [](auto& document) {
+        HTML::queue_global_task(HTML::Task::Source::NavigationAndTraversal, HTML::relevant_settings_object(*this), GC::create_function(heap(), GC::captures(GC::Ref { *this }), [](auto& document) {
             auto navigable = document->navigable();
             if (!navigable || !navigable->is_top_level_traversable() || !document->is_active())
                 return;
@@ -7717,7 +7717,7 @@ void Document::shared_declarative_refresh_steps(Utf16View input, GC::Ptr<HTML::H
         // AD-HOC: Navigate from a task, so that the refresh comes after the tasks that "completely finish loading"
         //         queued, such as the one that fires the load event at the container, as the refresh is due only
         //         after the document has completely loaded.
-        HTML::queue_global_task(HTML::Task::Source::DOMManipulation, relevant_global_object(*this), GC::create_function(heap(), GC::captures(GC::Ref { *this }, has_meta_element, url_record), [](auto& document, auto& has_meta_element, auto& url_record) {
+        HTML::queue_global_task(HTML::Task::Source::DOMManipulation, HTML::relevant_settings_object(*this), GC::create_function(heap(), GC::captures(GC::Ref { *this }, has_meta_element, url_record), [](auto& document, auto& has_meta_element, auto& url_record) {
             if (has_meta_element && has_flag(document->active_sandboxing_flag_set(), HTML::SandboxingFlagSet::SandboxedAutomaticFeatures))
                 return;
 
@@ -7868,7 +7868,6 @@ void Document::update_for_history_step_application(NonnullRefPtr<HTML::SessionHi
             //    with the state attribute initialized to document's history object's state and hasUAVisualTransition initialized to true
             //    if a visual transition, to display a cached rendered state of the latest entry, was done by the user agent.
             // FIXME: Initialise hasUAVisualTransition
-            auto& relevant_global_object = HTML::relevant_global_object(*this);
             auto& window = HTML::relevant_window(*this);
             auto pop_state_event = HTML::create_pop_state_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)), HTML::EventNames::popstate, *history());
             window.dispatch_event(pop_state_event);
@@ -7883,7 +7882,7 @@ void Document::update_for_history_step_application(NonnullRefPtr<HTML::SessionHi
             //    initialized to the serialization of entry's URL.
             if (old_url.fragment() != entry->url().fragment()) {
                 auto hashchange_event = HTML::create_hash_change_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)), HTML::EventNames::hashchange, old_url.serialize(), entry->url().serialize());
-                HTML::queue_global_task(HTML::Task::Source::DOMManipulation, relevant_global_object, GC::create_function(GC::Heap::the(), GC::captures(hashchange_event, window), [](auto& hashchange_event, auto& window) {
+                HTML::queue_global_task(HTML::Task::Source::DOMManipulation, HTML::relevant_settings_object(*this), GC::create_function(GC::Heap::the(), GC::captures(hashchange_event, window), [](auto& hashchange_event, auto& window) {
                     window.dispatch_event(hashchange_event);
                 }));
             }
@@ -10818,7 +10817,7 @@ void Document::view_transition_page_visibility_change_steps()
 
     // 1. Queue a global task on the DOM manipulation task source, given document’s relevant global object, to
     //    perform the following steps:
-    HTML::queue_global_task(HTML::Task::Source::DOMManipulation, HTML::relevant_global_object(*this), GC::create_function(GC::Heap::the(), GC::captures(*this), [](Document& self) {
+    HTML::queue_global_task(HTML::Task::Source::DOMManipulation, HTML::relevant_settings_object(*this), GC::create_function(GC::Heap::the(), GC::captures(*this), [](Document& self) {
         HTML::TemporaryExecutionContext context(self.relevant_settings_object());
         // 1. If document’s visibility state is "hidden", then:
         if (self.m_visibility_state == HTML::VisibilityState::Hidden) {

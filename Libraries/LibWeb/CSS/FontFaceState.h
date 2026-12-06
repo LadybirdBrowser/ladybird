@@ -125,7 +125,6 @@ public:
 private:
     explicit FontFaceState(GC::Ref<HTML::EnvironmentSettingsObject>);
 
-    JS::Object& task_global_object() const;
     void reject_status_promise(WebIDL::Exception);
     void did_load(RefPtr<Gfx::Typeface const>);
     void did_finish_loading_in_containing_sets(bool succeeded);

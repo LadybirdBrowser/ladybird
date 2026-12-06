@@ -694,7 +694,7 @@ void LocalNavigable::queue_navigation_api_state_clear_task()
     if (!active_window())
         return;
 
-    queue_global_task(Task::Source::NavigationAndTraversal, relevant_global_object(*active_window()), GC::create_function(heap(), GC::captures(GC::Ref { *this }), [](auto& navigable) {
+    queue_global_task(Task::Source::NavigationAndTraversal, relevant_settings_object(*active_window()), GC::create_function(heap(), GC::captures(GC::Ref { *this }), [](auto& navigable) {
         if (navigable->has_been_destroyed() || !navigable->active_window())
             return;
 
@@ -1891,7 +1891,7 @@ void LocalNavigable::navigate_to_a_javascript_url_from_ui_process(URL::URL const
     // NB: initialInsertion is false for a navigation the UI process runs: it never inserts a container.
     // NB: The task holds request's client until it runs.
     m_queued_javascript_url_navigations.append(navigation_id);
-    queue_global_task(Task::Source::NavigationAndTraversal, relevant_global_object(*window), GC::create_function(heap(), GC::captures(*this, request, source_snapshot_params->fetch_client, history_handling, initiator_origin, user_involvement, csp_navigation_type, move(navigation_id)), [](auto& self, auto& request, auto&, auto& history_handling, auto& initiator_origin, auto& user_involvement, auto& csp_navigation_type, auto& navigation_id) {
+    queue_global_task(Task::Source::NavigationAndTraversal, relevant_settings_object(*window), GC::create_function(heap(), GC::captures(*this, request, source_snapshot_params->fetch_client, history_handling, initiator_origin, user_involvement, csp_navigation_type, move(navigation_id)), [](auto& self, auto& request, auto&, auto& history_handling, auto& initiator_origin, auto& user_involvement, auto& csp_navigation_type, auto& navigation_id) {
         self.navigate_to_a_javascript_url(request, history_handling, initiator_origin, user_involvement, csp_navigation_type, InitialInsertion::No, navigation_id);
     }));
 }
@@ -2066,7 +2066,7 @@ void LocalNavigable::begin_navigation(PreparedNavigation navigation)
         // NB: The task holds request's client until it runs.
         VERIFY(active_window());
         m_queued_javascript_url_navigations.append(navigation_id);
-        queue_global_task(Task::Source::NavigationAndTraversal, HTML::relevant_global_object(*active_window()), GC::create_function(heap(), GC::captures(*this, request, source_snapshot_params->fetch_client, history_handling, initiator_origin_snapshot, user_involvement, csp_navigation_type, initial_insertion, navigation_id), [](auto& self, auto& request, auto&, auto& history_handling, auto& initiator_origin_snapshot, auto& user_involvement, auto& csp_navigation_type, auto& initial_insertion, auto& navigation_id) {
+        queue_global_task(Task::Source::NavigationAndTraversal, HTML::relevant_settings_object(*active_window()), GC::create_function(heap(), GC::captures(*this, request, source_snapshot_params->fetch_client, history_handling, initiator_origin_snapshot, user_involvement, csp_navigation_type, initial_insertion, navigation_id), [](auto& self, auto& request, auto&, auto& history_handling, auto& initiator_origin_snapshot, auto& user_involvement, auto& csp_navigation_type, auto& initial_insertion, auto& navigation_id) {
             self.navigate_to_a_javascript_url(request, to_history_handling_behavior(history_handling), initiator_origin_snapshot, user_involvement, csp_navigation_type, initial_insertion, navigation_id);
         }));
 
@@ -2225,7 +2225,7 @@ void LocalNavigable::run_navigation_unload_check(Utf16String const& navigation_i
             }
 
             // 3. Queue a global task on the navigation and traversal task source given navigable's active window to abort a document and its descendants given navigable's active document.
-            queue_global_task(Task::Source::NavigationAndTraversal, relevant_global_object(*self.active_window()), GC::create_function(self.heap(), GC::captures(self), [](auto& self) {
+            queue_global_task(Task::Source::NavigationAndTraversal, relevant_settings_object(*self.active_window()), GC::create_function(self.heap(), GC::captures(self), [](auto& self) {
                 if (auto document = self.active_document())
                     document->abort_a_document_and_its_descendants();
             }));

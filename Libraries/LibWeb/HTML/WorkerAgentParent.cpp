@@ -222,7 +222,7 @@ void WorkerAgentParent::dispatch_error_event()
     // 1. Queue a global task on the DOM manipulation task source given worker's relevant global object to fire an event named error at worker.
     auto outside_settings = GC::Ref { *m_outside_settings };
     auto event_target = GC::Ref { *m_worker_event_target };
-    queue_global_task(Task::Source::DOMManipulation, outside_settings->global_object(),
+    queue_global_task(Task::Source::DOMManipulation, *outside_settings,
         GC::create_function(GC::Heap::the(), GC::captures(event_target, outside_settings), [](auto& event_target, auto& outside_settings) {
             event_target->dispatch_event(DOM::Event::create(
                 EventNames::error,
@@ -234,7 +234,7 @@ void WorkerAgentParent::dispatch_worker_exception(Utf16String message, Utf16Stri
 {
     // https://html.spec.whatwg.org/multipage/webappapis.html#report-an-exception
     // 7.2: If global implements DedicatedWorkerGlobalScope, queue a global task on the DOM manipulation task source with the global's associated Worker's relevant global object to run these steps:
-    queue_global_task(Task::Source::DOMManipulation, m_outside_settings->global_object(), GC::create_function(GC::Heap::the(), GC::captures(*this, move(message), move(filename), lineno, colno), [](WorkerAgentParent& self, Utf16String& message, Utf16String& filename, u32 lineno, u32 colno) {
+    queue_global_task(Task::Source::DOMManipulation, *m_outside_settings, GC::create_function(GC::Heap::the(), GC::captures(*this, move(message), move(filename), lineno, colno), [](WorkerAgentParent& self, Utf16String& message, Utf16String& filename, u32 lineno, u32 colno) {
         // 2. Set notHandled to the result of firing an event named error at workerObject, using ErrorEvent, with the
         //    cancelable attribute initialized to true, and additional attributes initialized according to errorInfo.
         // 3. If notHandled is true, then report exception for workerObject's relevant global object with omitError set to true.

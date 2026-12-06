@@ -69,7 +69,7 @@ static void store_permission_decision(Web::Permissions::PermissionName name, HTM
     PermissionStore::the().set_permission_store_entry(name, key, current_state);
 
     // 7. Queue a task on the current settings object's responsible event loop to set a permission store entry with descriptor, key, and current state.
-    HTML::queue_global_task(HTML::Task::Source::Permissions, settings.global_object(), GC::create_function(GC::Heap::the(), GC::captures(name, key, current_state), [](auto& name, auto& key, auto& current_state) {
+    HTML::queue_global_task(HTML::Task::Source::Permissions, settings, GC::create_function(GC::Heap::the(), GC::captures(name, key, current_state), [](auto& name, auto& key, auto& current_state) {
         PermissionStore::the().set_permission_store_entry(name, key, current_state);
     }));
 }
