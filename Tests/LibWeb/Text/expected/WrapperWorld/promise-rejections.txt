@@ -1,6 +1,6 @@
 Document.exitFullscreen(): TypeError, of the world: true
 Element.requestFullscreen(): TypeError, of the world: false
 HTMLImageElement.decode(): EncodingError, of the world: true
-OffscreenCanvas.convertToBlob(): IndexSizeError, of the world: false
+OffscreenCanvas.convertToBlob(): IndexSizeError, of the world: true
 ServiceWorkerContainer.register(): TypeError, of the world: false
 LockManager.request() of a stolen lock: AbortError, of the world: true
