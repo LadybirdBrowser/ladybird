@@ -123,17 +123,25 @@ struct FontFaceSize {
 };
 
 // https://drafts.csswg.org/css-fonts-4/#feature-variation-precedence
-static Optional<Gfx::FontVariationSettings> variations_with_face_descriptor(FontFaceSnapshot::Face const& face, FontFaceSize const& size, Gfx::FontVariationSettings const& requested_variations)
+static Optional<Gfx::FontVariationSettings> variations_with_face_descriptors(FontFaceSnapshot::Face const& face, FontFaceSize const& size, Gfx::FontVariationSettings const& requested_variations)
 {
-    if (face.variation_settings.is_empty())
+    // 2. Font variations as enabled by the font-weight, font-width, and font-style properties are applied.
+    //    If the selected font is defined in an @font-face rule, then the values applied at this step should be clamped
+    //    to the value of the font-weight, font-width, and font-style descriptors in that @font-face rule.
+    // NB: The font-width descriptor holds a single width, which is the whole range the value is clamped to.
+    auto clamps_width = face.width_descriptor.has_value() && !size.axes_set_by_property.contains_slow(Gfx::FourCC("wdth"));
+    if (!clamps_width && face.variation_settings.is_empty())
         return {};
+
+    auto variations = requested_variations;
+    if (clamps_width)
+        variations.set_width(*face.width_descriptor);
 
     // 6. If the font is defined via an @font-face rule, the font variations implied by the font-variation-settings
     //    descriptor in the @font-face rule are applied.
     // AD-HOC: The spec applies the optical size of font-optical-sizing in a later step, but an "opsz" value of the
     //         descriptor takes precedence over it, as in other browsers. Only the axes of the font-variation-settings
     //         property, which come in a later step, keep their values.
-    auto variations = requested_variations;
     for (auto const& [tag, value] : face.variation_settings.axes) {
         if (size.axes_set_by_property.contains_slow(tag))
             continue;
@@ -152,7 +160,7 @@ static RefPtr<Gfx::FontCascadeListBuilder> font_for_face(FontFaceSnapshot::Face 
         return {};
     auto shape_features = shape_features_for_face(face, requested_shape_features);
     auto point_size = size.points;
-    auto adjusted_variations = variations_with_face_descriptor(face, size, requested_variations);
+    auto adjusted_variations = variations_with_face_descriptors(face, size, requested_variations);
     if (size.apply_size_adjust && face.size_adjust != 1) {
         point_size = clamp(size.points * face.size_adjust, 0.0, CSSPixels::max().to_double() * 0.75);
         if (size.automatic_optical_size && !face.variation_settings.axes.contains(Gfx::FourCC("opsz"))) {
@@ -188,7 +196,7 @@ enum class WeightAxisFollowsFontWeight : u8 {
 // If the selected font is defined in an @font-face rule, then the values applied at this step should be clamped to the
 // value of the font-weight, font-width, and font-style descriptors in that @font-face rule.
 // NB: This returns nothing when clamping leaves the variations as they are.
-// FIXME: Clamp the values that font-width and font-style apply as well.
+// FIXME: Clamp the value that font-style applies as well.
 static Optional<Gfx::FontVariationSettings> variations_clamped_to_weight_descriptor(Gfx::FontVariationSettings const& variations, WeightAxisFollowsFontWeight weight_axis_follows_font_weight, FontWeightRange weight_range)
 {
     if (weight_axis_follows_font_weight == WeightAxisFollowsFontWeight::No)

@@ -811,6 +811,7 @@ void FontFaceState::apply_descriptor(DescriptorID descriptor, StyleValue const& 
         break;
     case DescriptorID::FontWidth:
         m_cached_width = compute_width(*absolutized());
+        m_width_descriptor = value.to_keyword() == Keyword::Auto ? Optional<float> {} : StyleComputer::compute_font_width(*absolutized())->as_percentage().raw_value();
         break;
     case DescriptorID::UnicodeRange: {
         text = serialize_style_value_to_utf16(value);
