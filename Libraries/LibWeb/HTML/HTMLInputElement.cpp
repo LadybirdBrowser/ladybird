@@ -1848,6 +1848,7 @@ void HTMLInputElement::did_lose_focus()
         commit_pending_changes();
 }
 
+// NB: own_attribute_change_step_names lists every name this acts on.
 void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
 {
     Base::attribute_changed(name, old_value, value, namespace_);
