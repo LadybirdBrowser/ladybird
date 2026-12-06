@@ -324,11 +324,9 @@ impl Op<'_> {
                 };
                 OpInfo::pure(inputs).with_properties(P::RUNS_ANYTHING)
             }
-            Op::ArgumentCount => OpInfo::pure(I::NONE)
-                .with_properties(P::reading(Locations::FRAME))
-                .never_empty(),
+            Op::ArgumentCount => OpInfo::pure(I::NONE).with_properties(P::reading(Locations::FRAME)),
             Op::LoadFrameField { .. } => OpInfo::pure(I::NONE).with_properties(P::reading(Locations::FRAME)),
-            Op::LoadArgument { .. } => OpInfo::pure(I::TAGGED)
+            Op::LoadArgument { .. } => OpInfo::pure(I::INT32)
                 .with_properties(P::reading(Locations::FRAME))
                 .exiting(ExitKind::ArgumentsIndex)
                 .never_empty(),

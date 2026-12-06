@@ -656,7 +656,7 @@ define_ops! {
             part: AccessorPart,
             target: NativeCallTarget,
         },
-        /// The running frame's passed argument count, as an int32 value.
+        /// The running frame's passed argument count, as a `Repr::Int32`.
         ArgumentCount,
         /// The raw pointer in `field` of the running frame's execution context,
         /// as a `Repr::Pointer`. Nodes take the parts of the execution context
@@ -668,8 +668,8 @@ define_ops! {
             field: FrameField,
         },
         /// `arguments[i]` of the running frame's arguments object, which was
-        /// never created, for the index value in input 0: the argument slot
-        /// `arguments_base + i`. Exits unless the index is an int32 within the
+        /// never created, for the `Repr::Int32` index in input 0: the argument
+        /// slot `arguments_base + i`. Exits unless the index is within the
         /// passed arguments.
         LoadArgument {
             arguments_base: u32,

@@ -1692,7 +1692,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 // NB: An inlined callee was passed as many arguments as its call passed.
                 let count = match &self.function.inline {
                     Some(call) => self.constant(value::int32(call.passed_argument_count.cast_signed())),
-                    None => self.emit(Op::ArgumentCount, &[], Some(Repr::Tagged)),
+                    None => self.emit(Op::ArgumentCount, &[], Some(Repr::Int32)),
                 };
                 self.write(dst, count)?;
             }
