@@ -36,8 +36,8 @@ CHECKED_SUFFIXES = {
 # the same change. If it goes up, justify the architecture change here.
 ALLOWED_REALM_MENTIONS = {
     "CSS": (
-        2,
-        3,
+        1,
+        1,
         "CSS Typed OM, parser-facing reification, style-value JS materialization, and setlike/maplike glue",
     ),
     "DOM": (

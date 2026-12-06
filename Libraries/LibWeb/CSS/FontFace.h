@@ -18,7 +18,7 @@ class FontFace final : public Bindings::GCAllocatedWrappable {
 public:
     using FontFaceSource = FontFaceState::FontFaceSource;
 
-    [[nodiscard]] static GC::Ref<FontFace> create_for_constructor(JS::Object&, Utf16String family, FontFaceSource source, Bindings::FontFaceDescriptors const&);
+    [[nodiscard]] static GC::Ref<FontFace> create_for_constructor(HTML::EnvironmentSettingsObject&, Utf16String family, FontFaceSource source, Bindings::FontFaceDescriptors const&);
     [[nodiscard]] static GC::Ref<FontFace> create(FontFaceState&);
 
     FontFaceState& state() const { return m_state; }

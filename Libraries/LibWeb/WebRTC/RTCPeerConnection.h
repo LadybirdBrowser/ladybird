@@ -56,7 +56,7 @@ class RTCPeerConnection final : public DOM::EventTarget {
     GC_DECLARE_ALLOCATOR(RTCPeerConnection);
 
 public:
-    static WebIDL::ExceptionOr<GC::Ref<RTCPeerConnection>> create_for_constructor(JS::Object& relevant_global_object, RTCConfiguration const& = {});
+    static WebIDL::ExceptionOr<GC::Ref<RTCPeerConnection>> create_for_constructor(HTML::EnvironmentSettingsObject&, RTCConfiguration const& = {});
 
     virtual void finalize() override;
 

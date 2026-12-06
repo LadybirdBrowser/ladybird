@@ -119,7 +119,7 @@ void CSSFontFaceRule::handle_src_descriptor_change()
     if (!document)
         return;
 
-    auto new_font_face = FontFaceState::create_css_connected(HTML::relevant_realm(*document), native_rule().identity(), *style_sheet);
+    auto new_font_face = FontFaceState::create_css_connected(document->relevant_settings_object(), native_rule().identity(), *style_sheet);
     document->fonts()->add_css_connected_font(new_font_face);
 }
 

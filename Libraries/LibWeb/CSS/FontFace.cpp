@@ -196,9 +196,9 @@ GC::Ref<FontFace> FontFace::create(FontFaceState& state)
     return GC::Heap::the().allocate<FontFace>(state);
 }
 
-GC::Ref<FontFace> FontFace::create_for_constructor(JS::Object& global, Utf16String family, FontFaceSource source, Bindings::FontFaceDescriptors const& descriptors)
+GC::Ref<FontFace> FontFace::create_for_constructor(HTML::EnvironmentSettingsObject& environment, Utf16String family, FontFaceSource source, Bindings::FontFaceDescriptors const& descriptors)
 {
-    return FontFaceState::create_for_constructor(global, move(family), move(source), descriptors);
+    return FontFaceState::create_for_constructor(environment, move(family), move(source), descriptors);
 }
 
 FontFace::FontFace(FontFaceState& state)
@@ -232,11 +232,9 @@ static void resolve_font_face_promise(WebIDL::Promise const& promise, FontFaceSt
 }
 
 // https://drafts.csswg.org/css-font-loading/#font-face-constructor
-GC::Ref<FontFace> FontFaceState::create_for_constructor(JS::Object& relevant_global_object, Utf16String family, FontFaceSource source, Bindings::FontFaceDescriptors const& descriptors)
+GC::Ref<FontFace> FontFaceState::create_for_constructor(HTML::EnvironmentSettingsObject& environment, Utf16String family, FontFaceSource source, Bindings::FontFaceDescriptors const& descriptors)
 {
-    auto& global_scope = HTML::relevant_window_or_worker_global_scope(relevant_global_object);
-    auto& environment = HTML::relevant_settings_object(global_scope);
-    auto& vm = relevant_global_object.vm();
+    auto& vm = environment.realm().vm();
 
     // 1. Let font face be a fresh FontFace object. Set font face’s status attribute to "unloaded",
     //    Set its internal [[FontStatusPromise]] slot to a fresh pending Promise object.
@@ -369,10 +367,8 @@ GC::Ref<FontFace> FontFaceState::create_for_constructor(JS::Object& relevant_glo
 }
 
 // https://drafts.csswg.org/css-font-loading/#font-face-css-connection
-NonnullRefPtr<FontFaceState> FontFaceState::create_css_connected(JS::Realm& realm, u64 rule_identity, StyleSheetState& sheet)
+NonnullRefPtr<FontFaceState> FontFaceState::create_css_connected(HTML::EnvironmentSettingsObject& environment, u64 rule_identity, StyleSheetState& sheet)
 {
-    auto& global_scope = HTML::relevant_window_or_worker_global_scope(realm.global_object());
-    auto& environment = HTML::relevant_settings_object(global_scope);
     HTML::TemporaryExecutionContext execution_context { environment };
 
     auto font_face = adopt_ref(*new FontFaceState(environment));
