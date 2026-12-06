@@ -65,6 +65,7 @@
 #include <LibWebCommon/Bindings/Document.h>
 #include <LibWebCommon/Bindings/NavigationType.h>
 #include <LibWebCommon/CSS/PreferredColorScheme.h>
+#include <LibWebCommon/DOM/AncestorOrigins.h>
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicy.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/HTML/FaviconChangeCause.h>
@@ -1507,7 +1508,8 @@ public:
     GC::Ptr<HTML::CustomElementRegistry> custom_element_registry() const;
     void set_custom_element_registry(GC::Ptr<HTML::CustomElementRegistry>);
 
-    Vector<URL::Origin> internal_ancestor_origin_objects_list_creation_steps(ReferrerPolicy::ReferrerPolicy, GC::Ptr<Element> embedder = {}) const;
+    Optional<ContainerDocumentOrigins> const& container_document_origins() const { return m_container_document_origins; }
+    void set_container_document_origins(Optional<ContainerDocumentOrigins> origins) { m_container_document_origins = move(origins); }
     Optional<Vector<URL::Origin>>& internal_ancestor_origin_objects_list() { return m_internal_ancestor_origin_objects_list; }
     void set_internal_ancestor_origin_objects_list(Optional<Vector<URL::Origin>>&& list) { m_internal_ancestor_origin_objects_list = move(list); }
     ReferrerPolicy::ReferrerPolicy internal_ancestor_origin_objects_list_iframe_referrer_policy() const { return m_internal_ancestor_origin_objects_list_iframe_referrer_policy; }
@@ -2064,6 +2066,7 @@ private:
 
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-internal-ancestor-origin-objects-list
     Optional<Vector<URL::Origin>> m_internal_ancestor_origin_objects_list;
+    Optional<ContainerDocumentOrigins> m_container_document_origins;
 
     // NB: The iframe referrer policy that the internal ancestor origin objects list was created with. Processes that
     //     host a descendant of this document but not this document rebuild the list from it.
