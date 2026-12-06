@@ -168,6 +168,13 @@ impl<'a> Utf16View<'a> {
         }
     }
 
+    pub fn to_utf8_if_well_formed(self) -> Option<String> {
+        match self {
+            Self::Utf16(units) => String::from_utf16(units).ok(),
+            _ => Some(self.to_utf8()),
+        }
+    }
+
     /// Appends the string to `output` as UTF-8 with each unpaired surrogate encoded as a three-byte sequence of its
     /// own (WTF-8), the bytes AK::StringBuilder produces when it appends a Utf16View.
     pub fn append_as_wtf8_to(self, output: &mut Vec<u8>) {
