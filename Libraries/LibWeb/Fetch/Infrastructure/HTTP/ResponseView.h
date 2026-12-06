@@ -23,7 +23,7 @@ public:
     // body_view is the view of the body of record's unsafe response.
     [[nodiscard]] static GC::Ref<ResponseView> create(NonnullRefPtr<Response const> record, GC::Ptr<Body> body_view);
     // The body of record's unsafe response is null or bytes.
-    [[nodiscard]] static GC::Ref<ResponseView> create(JS::Realm&, NonnullRefPtr<Response const> record);
+    [[nodiscard]] static GC::Ref<ResponseView> create(HTML::EnvironmentSettingsObject&, NonnullRefPtr<Response const> record);
     [[nodiscard]] static GC::Ref<ResponseView> network_error(String message);
     [[nodiscard]] static GC::Ref<ResponseView> aborted_network_error();
 

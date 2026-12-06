@@ -38,12 +38,12 @@ GC::Ref<ResponseView> ResponseView::create(NonnullRefPtr<Response const> record,
     return GC::Heap::the().allocate<ResponseView>(move(record), body_view);
 }
 
-GC::Ref<ResponseView> ResponseView::create(JS::Realm& realm, NonnullRefPtr<Response const> record)
+GC::Ref<ResponseView> ResponseView::create(HTML::EnvironmentSettingsObject& settings_object, NonnullRefPtr<Response const> record)
 {
     auto body = record->unsafe_response()->body();
     if (!body.has_value())
         return create(record, nullptr);
-    return create(record, Body::create_over_bytes(realm, body->bytes().get<Core::ImmutableBytes>()));
+    return create(record, Body::create_over_bytes(settings_object.realm(), body->bytes().get<Core::ImmutableBytes>()));
 }
 
 GC::Ref<ResponseView> ResponseView::network_error(String message)
