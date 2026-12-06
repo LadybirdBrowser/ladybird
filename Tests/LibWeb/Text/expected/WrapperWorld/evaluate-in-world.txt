@@ -1,0 +1,8 @@
+completion value: 3
+a later script sees its world's globals: kept
+another world does not: undefined
+the main world does not: undefined
+the world sees the document: true
+the world has its own wrappers: true
+thrown: thrown in the world, an error of the main world: false
+syntax error: SyntaxError

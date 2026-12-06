@@ -29,6 +29,7 @@
 
 namespace JS {
 
+struct ExecutionContext;
 class Object;
 class Realm;
 
@@ -298,6 +299,9 @@ public:
 
     void perform_per_test_cleanup();
 
+    // The realm execution context of the realm that the window has in the world of the name, made on first use.
+    JS::ExecutionContext& world_realm_execution_context(Utf16String const& world_name);
+
     void set_highlighted_node(GC::Ptr<DOM::Node> node);
 
     void clear_element(HTML::HTMLElement&);
@@ -447,6 +451,8 @@ private:
     DOM::AccessibilityChangeTracker m_accessibility_change_tracker;
     HashMap<i64, WebView::AccessibilityNodeData> m_accessibility_tracked_tree;
     String m_last_accessibility_change_size;
+    // The realms that the window has in worlds other than the main one, which evaluateInWorld() made, by world name.
+    HashMap<Utf16String, NonnullOwnPtr<JS::ExecutionContext>> m_world_realm_execution_contexts;
 };
 
 }
