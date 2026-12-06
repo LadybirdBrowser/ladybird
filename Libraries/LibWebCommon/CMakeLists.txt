@@ -12,6 +12,7 @@ set(SOURCES
     CSS/PreferredColorScheme.cpp
     CSS/StyleSheetIdentifier.cpp
     CSS/SystemColor.cpp
+    DOM/AncestorOrigins.cpp
     Fetch/Infrastructure/DataURL.cpp
     Fetch/Infrastructure/HTTP/CORS.cpp
     Fetch/Infrastructure/HTTP/MIME.cpp
