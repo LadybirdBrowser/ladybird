@@ -224,6 +224,30 @@ impl WrappablePrefix {
         }
     }
 
+    /// Releases the reference Bindings::Wrappable::m_main_world_wrapper holds to its GC::WeakImpl, as the destructor of
+    /// the GC::Weak does, and makes it hold `null_weak_impl`, the shared null impl, whose references the destructor of
+    /// the GC::Weak then releases without counting them.
+    ///
+    /// # Safety
+    ///
+    /// The prefix must be one of a wrappable that LibGC is destroying, on the thread that owns its heap.
+    #[inline(always)]
+    pub(super) unsafe fn release_main_world_wrapper(&self, null_weak_impl: u64) {
+        // SAFETY: Guaranteed by the caller: the member is a GC::Weak, which owns a reference to the GC::WeakImpl at its
+        //         address, which this hands to a WeakImpl to drop once the member holds the null impl. The null impl
+        //         counts no references, so the member holds it without taking one, as a null GC::Weak does.
+        unsafe {
+            let [old_weak_impl] = self.main_world_wrapper.read();
+            if old_weak_impl == null_weak_impl {
+                return;
+            }
+            self.main_world_wrapper.write([null_weak_impl]);
+            drop(libgc_api::WeakImpl::from_raw(NonNull::new_unchecked(
+                core::ptr::with_exposed_provenance_mut(old_weak_impl as usize),
+            )));
+        }
+    }
+
     /// Whether the wrapper preservation flag `flag` of the wrappable is set, see WRAPPABLE_MAIN_WORLD_WRAPPER_IS_PRESERVED.
     ///
     /// # Safety
@@ -565,20 +589,20 @@ impl ElementPrefix {
         }
     }
 
-    /// Whether a C++ member in the slots of the finalized element holds anything its destructor has to release: a weak
-    /// reference to its wrapper, its event target data, its rare data, its animations, its installed style or its lang
-    /// value. `null_weak_impl` is what a null GC::Weak holds.
+    /// Whether a C++ member in the slots of the finalized element holds anything its destructor has to release: its
+    /// event target data, its rare data, its animations, its installed style or its lang value. The caller releases the
+    /// weak reference to its wrapper first, see WrappablePrefix::release_main_world_wrapper(), after which that member
+    /// holds the null impl, whose destructor does nothing.
     ///
     /// # Safety
     ///
     /// As for has_cxx_edges().
     #[inline(always)]
-    pub(super) unsafe fn needs_cxx_destroy(&self, null_weak_impl: u64) -> bool {
+    pub(super) unsafe fn needs_cxx_destroy(&self) -> bool {
         let node = &self.parent_node.node;
         // SAFETY: Guaranteed by the caller.
         unsafe {
-            !node.event_target.wrappable.main_world_wrapper.holds([null_weak_impl])
-                || !node.event_target.data.is_null()
+            !node.event_target.data.is_null()
                 || !node.rare_data.is_null()
                 || !self.animations.holds([0])
                 || !self.installed_style.holds([0])

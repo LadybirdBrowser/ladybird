@@ -372,7 +372,18 @@ unsafe fn destroy<T: ElementLayoutObject>(object: &T) {
         let has_payload = class_flags(core::ptr::from_ref(object).cast()) & NODE_OBJECT_HAS_PAYLOAD != 0;
         element.core.release(&mut main_thread);
         let objects = element_objects();
-        if has_payload || element.needs_cxx_destroy(objects.null_weak_impl) {
+        // OPTIMIZATION: The collector clears the weak reference to a dead wrapper, but the element still holds a
+        //               reference to the cleared GC::WeakImpl. Releasing it here, as the destructor of the GC::Weak
+        //               would, leaves the member holding the null impl, so an element that only ever had a wrapper
+        //               needs no C++ destructor. Where the destructor still runs, the null impl makes the release in it
+        //               do nothing.
+        element
+            .parent_node
+            .node
+            .event_target
+            .wrappable
+            .release_main_world_wrapper(objects.null_weak_impl);
+        if has_payload || element.needs_cxx_destroy() {
             (objects.hooks.destroy)(object.node());
         }
     }
