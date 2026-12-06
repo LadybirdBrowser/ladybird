@@ -12,7 +12,6 @@
 #include <LibJS/Script.h>
 #include <LibTest/TestCase.h>
 #include <LibWeb/Bindings/HostDefined.h>
-#include <LibWeb/Bindings/Intrinsics.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
@@ -125,8 +124,7 @@ TEST_CASE(per_world_windowproxy_and_window_wrapper)
             return browsing_context->window_proxy_for(*extension_world, realm)->object();
         });
     auto& extension_realm = *extension_execution_context->realm();
-    auto intrinsics = extension_realm.create<Web::Bindings::Intrinsics>(extension_realm);
-    extension_realm.set_host_defined(extension_realm.heap().allocate<Web::Bindings::HostDefined>(intrinsics, *extension_world, window->principal_realm()));
+    extension_realm.set_host_defined(extension_realm.heap().allocate<Web::Bindings::HostDefined>(*extension_world, window->principal_realm()));
     Web::Bindings::cache_global_object_wrapper(extension_realm);
     MUST(Web::Bindings::initialize_window_web_interfaces(*window, extension_realm));
 

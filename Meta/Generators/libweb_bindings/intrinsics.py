@@ -446,13 +446,12 @@ def write_global_exposed_switch(out: TextIO, global_name: str, interfaces: List[
 def write_namespace_creation(out: TextIO, interface: Interface, interfaces: List[Interface]) -> None:
     out.write(
         f"""template<>
-void Intrinsics::create_web_namespace<{interface.namespace_class}>()
+void create_web_namespace<{interface.namespace_class}>(JS::Realm& realm)
 {{
-    auto& realm = *m_realm;
     // https://webidl.spec.whatwg.org/#namespace-object
     auto namespace_object = JS::Object::create(realm, realm.intrinsics().object_prototype());
     {interface.namespace_class}::initialize(realm, namespace_object);
-    remember(IntrinsicKind::Namespace, "{interface.name}"_utf16_fly_string, *namespace_object);
+    remember_intrinsic(realm, IntrinsicKind::Namespace, "{interface.name}"_utf16_fly_string, *namespace_object);
 
     [[maybe_unused]] static constexpr u8 attr = JS::Attribute::Writable | JS::Attribute::Configurable;
 """
@@ -477,7 +476,7 @@ def write_interface_creation(out: TextIO, interface: Interface) -> None:
     if interface.is_callback_interface:
         out.write(
             f"""template<>
-WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototype_class}>()
+WEB_API void create_web_prototype_and_constructor<{interface.prototype_class}>(JS::Realm& realm)
 {{
     static constexpr InterfaceObjectMetadata metadata {{
         .namespaced_name = "{interface.namespaced_name}"sv,
@@ -488,7 +487,7 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototy
         .prototype_host_class = {interface_prototype_host_class(interface)},
         .constructor_host_class = {interface_constructor_host_class(interface.name, "metadata")},
     }};
-    create_web_prototype_and_constructor(metadata);
+    create_web_prototype_and_constructor(realm, metadata);
 }}
 """
         )
@@ -502,7 +501,7 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototy
 
     out.write(
         f"""template<>
-WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototype_class}>()
+WEB_API void create_web_prototype_and_constructor<{interface.prototype_class}>(JS::Realm& realm)
 {{
 """
     )
@@ -525,12 +524,12 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototy
     # The interface prototype object's [[Prototype]] is its named properties object, so that has to exist first.
     if interface_supports_named_properties(interface):
         out.write(
-            f"""    auto named_properties_object = {create_named_properties_object_function_name(interface)}(*m_realm);
-    remember(IntrinsicKind::Prototype, "{named_properties_object_name(interface)}"_utf16_fly_string, *named_properties_object);
+            f"""    auto named_properties_object = {create_named_properties_object_function_name(interface)}(realm);
+    remember_intrinsic(realm, IntrinsicKind::Prototype, "{named_properties_object_name(interface)}"_utf16_fly_string, *named_properties_object);
 """
         )
 
-    out.write("    create_web_prototype_and_constructor(metadata);\n")
+    out.write("    create_web_prototype_and_constructor(realm, metadata);\n")
 
     legacy_constructor = lookup_legacy_constructor(interface)
     if legacy_constructor is not None:
@@ -550,7 +549,7 @@ WEB_API void Intrinsics::create_web_prototype_and_constructor<{interface.prototy
         .function_length = {legacy_constructor.length},
         .constructor_host_class = {interface_constructor_host_class(legacy_constructor.name, "legacy_factory_function_metadata")},
     }};
-    create_legacy_factory_function(legacy_factory_function_metadata);
+    create_legacy_factory_function(realm, legacy_factory_function_metadata);
 """
         )
 
@@ -572,12 +571,11 @@ def write_iterator_prototype_creation(out: TextIO, interface: Interface) -> None
     for iterator_name, parent_prototype_intrinsic in iterator_prototypes:
         out.write(
             f"""template<>
-WEB_API void Intrinsics::create_web_prototype_and_constructor<{iterator_name}Prototype>()
+WEB_API void create_web_prototype_and_constructor<{iterator_name}Prototype>(JS::Realm& realm)
 {{
-    auto& realm = *m_realm;
     auto prototype = JS::Object::create(realm, realm.intrinsics().{parent_prototype_intrinsic}());
     {iterator_name}Prototype::initialize(realm, prototype);
-    remember(IntrinsicKind::Prototype, "{iterator_name}"_utf16_fly_string, *prototype);
+    remember_intrinsic(realm, IntrinsicKind::Prototype, "{iterator_name}"_utf16_fly_string, *prototype);
 }}
 """
         )

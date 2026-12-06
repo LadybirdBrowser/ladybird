@@ -32,14 +32,13 @@ public:
 
     virtual bool is_principal_host_defined() const { return false; }
 
-    GC::Ref<Intrinsics> intrinsics;
     GC::Ref<WrapperWorld> wrapper_world;
     // Principal realms point this at themselves via PrincipalHostDefined's construction path. Non-principal realms must
     // point at an already-created principal realm with a PrincipalHostDefined.
     GC::Ref<JS::Realm> principal_realm;
 
 protected:
-    HostDefined(GC::Ref<Intrinsics> intrinsics, GC::Ref<WrapperWorld> wrapper_world, GC::Ref<JS::Realm> principal_realm, PrincipalRealmUnderConstruction principal_realm_under_construction = PrincipalRealmUnderConstruction::No);
+    HostDefined(GC::Ref<WrapperWorld> wrapper_world, GC::Ref<JS::Realm> principal_realm, PrincipalRealmUnderConstruction principal_realm_under_construction = PrincipalRealmUnderConstruction::No);
 
     virtual void visit_edges(Cell::Visitor&) override;
 };

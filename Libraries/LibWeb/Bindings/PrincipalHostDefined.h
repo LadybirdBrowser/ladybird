@@ -14,7 +14,7 @@
 
 namespace Web::Bindings {
 
-[[nodiscard]] GC::Ref<HostDefined> create_principal_host_defined(GC::Ref<HTML::EnvironmentSettingsObject>, GC::Ref<Intrinsics>, GC::Ref<Page>);
+[[nodiscard]] GC::Ref<HostDefined> create_principal_host_defined(GC::Ref<HTML::EnvironmentSettingsObject>, GC::Ref<Page>);
 
 class WEB_API PrincipalHostDefined final : public HostDefined {
     GC_CELL(PrincipalHostDefined, HostDefined);
@@ -28,7 +28,7 @@ public:
     GC::Ref<Page> page;
 
 private:
-    PrincipalHostDefined(GC::Ref<HTML::EnvironmentSettingsObject> eso, GC::Ref<Intrinsics> intrinsics, GC::Ref<WrapperWorld> wrapper_world, GC::Ref<Page> page);
+    PrincipalHostDefined(GC::Ref<HTML::EnvironmentSettingsObject> eso, GC::Ref<WrapperWorld> wrapper_world, GC::Ref<Page> page);
 
     virtual void visit_edges(Cell::Visitor&) override;
 };

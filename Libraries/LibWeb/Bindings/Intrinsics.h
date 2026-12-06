@@ -7,12 +7,9 @@
 #pragma once
 
 #include <AK/Forward.h>
-#include <AK/HashMap.h>
-#include <AK/NeverDestroyed.h>
 #include <AK/Utf16FlyString.h>
-#include <LibGC/Heap.h>
+#include <LibGC/Ptr.h>
 #include <LibJS/Forward.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibJS/Runtime/AbstractOperations.h>
 #include <LibJS/Runtime/FunctionObject.h>
 #include <LibJS/Runtime/VM.h>
@@ -37,90 +34,46 @@ enum class UnforgeableFunctionType : u8 {
     Setter = 1,
 };
 
-// NB: The Rust bindings keep the objects of each realm, see Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs.
-extern "C" {
-JSObject* web_bindings_intrinsic(void* realm, IntrinsicKind, FlatPtr name);
-void web_bindings_set_intrinsic(void* realm, IntrinsicKind, FlatPtr name, JSObject*);
-JSObject* web_bindings_unforgeable_function(void* realm, FlatPtr interface_name, FlatPtr attribute_name, UnforgeableFunctionType);
-void web_bindings_set_unforgeable_function(void* realm, FlatPtr interface_name, FlatPtr attribute_name, UnforgeableFunctionType, JSObject*);
-}
+// NB: The generated bindings create the objects of each interface implemented in C++ in a realm on first use, and
+//     remember them in the Rust data of the realm.
+template<typename NamespaceType>
+void create_web_namespace(JS::Realm&);
+template<typename PrototypeType>
+void create_web_prototype_and_constructor(JS::Realm&);
+WEB_API void create_web_prototype_and_constructor(JS::Realm&, InterfaceObjectMetadata const&);
+WEB_API void create_legacy_factory_function(JS::Realm&, InterfaceObjectMetadata const&);
 
-class WEB_API Intrinsics final : public JS::Cell {
-    GC_CELL(Intrinsics, JS::Cell);
-    GC_DECLARE_ALLOCATOR(Intrinsics);
-
-public:
-    Intrinsics(JS::Realm& realm)
-        : m_realm(realm)
-    {
-    }
-
-    template<typename NamespaceType>
-    JS::Object& ensure_web_namespace(Utf16FlyString const& namespace_name)
-    {
-        if (auto* object = find(IntrinsicKind::Namespace, namespace_name))
-            return *object;
-
-        create_web_namespace<NamespaceType>();
-        return *find(IntrinsicKind::Namespace, namespace_name);
-    }
-
-    template<typename PrototypeType>
-    JS::Object& ensure_web_prototype(Utf16FlyString const& class_name)
-    {
-        if (auto* object = find(IntrinsicKind::Prototype, class_name))
-            return *object;
-
-        create_web_prototype_and_constructor<PrototypeType>();
-        return *find(IntrinsicKind::Prototype, class_name);
-    }
-
-    template<typename PrototypeType>
-    JS::FunctionObject& ensure_web_constructor(Utf16FlyString const& class_name)
-    {
-        if (auto* object = find(IntrinsicKind::Constructor, class_name))
-            return static_cast<JS::FunctionObject&>(*object);
-
-        create_web_prototype_and_constructor<PrototypeType>();
-        return static_cast<JS::FunctionObject&>(*find(IntrinsicKind::Constructor, class_name));
-    }
-
-    GC::Ref<JS::NativeFunction> ensure_web_unforgeable_function(
-        Utf16FlyString const& interface_name,
-        Utf16FlyString const& attribute_name,
-        JS::NativeFunctionPointer behaviour,
-        UnforgeableFunctionType);
-
-private:
-    virtual void visit_edges(JS::Cell::Visitor&) override;
-
-    template<typename NamespaceType>
-    void create_web_namespace();
-
-    template<typename PrototypeType>
-    void create_web_prototype_and_constructor();
-    void create_web_prototype_and_constructor(InterfaceObjectMetadata const&);
-    void create_web_constructor(InterfaceObjectMetadata const&, JS::Object& prototype);
-    void create_legacy_factory_function(InterfaceObjectMetadata const&);
-
-    JS::Object* find(IntrinsicKind, Utf16FlyString const& name) const;
-    void remember(IntrinsicKind, Utf16FlyString const& name, JS::Object&);
-
-    GC::Ref<JS::Realm> m_realm;
-};
-
-WEB_API Intrinsics& host_defined_intrinsics(JS::Realm& realm);
+WEB_API JS::Object* find_intrinsic(JS::Realm&, IntrinsicKind, Utf16FlyString const& name);
+WEB_API void remember_intrinsic(JS::Realm&, IntrinsicKind, Utf16FlyString const& name, JS::Object&);
 
 template<typename T>
 [[nodiscard]] JS::Object& ensure_web_namespace(JS::Realm& realm, Utf16FlyString const& namespace_name)
 {
-    return host_defined_intrinsics(realm).ensure_web_namespace<T>(namespace_name);
+    if (auto* object = find_intrinsic(realm, IntrinsicKind::Namespace, namespace_name))
+        return *object;
+
+    create_web_namespace<T>(realm);
+    return *find_intrinsic(realm, IntrinsicKind::Namespace, namespace_name);
 }
 
 template<typename T>
 [[nodiscard]] JS::Object& ensure_web_prototype(JS::Realm& realm, Utf16FlyString const& class_name)
 {
-    return host_defined_intrinsics(realm).ensure_web_prototype<T>(class_name);
+    if (auto* object = find_intrinsic(realm, IntrinsicKind::Prototype, class_name))
+        return *object;
+
+    create_web_prototype_and_constructor<T>(realm);
+    return *find_intrinsic(realm, IntrinsicKind::Prototype, class_name);
+}
+
+template<typename T>
+[[nodiscard]] JS::FunctionObject& ensure_web_constructor(JS::Realm& realm, Utf16FlyString const& class_name)
+{
+    if (auto* object = find_intrinsic(realm, IntrinsicKind::Constructor, class_name))
+        return static_cast<JS::FunctionObject&>(*object);
+
+    create_web_prototype_and_constructor<T>(realm);
+    return static_cast<JS::FunctionObject&>(*find_intrinsic(realm, IntrinsicKind::Constructor, class_name));
 }
 
 // https://webidl.spec.whatwg.org/#internally-create-a-new-object-implementing-the-interface
@@ -177,10 +130,11 @@ JS::ThrowCompletionOr<void> set_prototype_from_new_target(JS::VM& vm, JS::Functi
     return set_prototype_from_new_target<PrototypeType>(*realm_for_default_prototype, prototype, interface_name, object);
 }
 
-template<typename T>
-[[nodiscard]] JS::FunctionObject& ensure_web_constructor(JS::Realm& realm, Utf16FlyString const& class_name)
-{
-    return host_defined_intrinsics(realm).ensure_web_constructor<T>(class_name);
-}
+WEB_API GC::Ref<JS::NativeFunction> ensure_web_unforgeable_function(
+    JS::Realm&,
+    Utf16FlyString const& interface_name,
+    Utf16FlyString const& attribute_name,
+    JS::NativeFunctionPointer behaviour,
+    UnforgeableFunctionType);
 
 }
