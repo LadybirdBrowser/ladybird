@@ -601,7 +601,9 @@ impl FontFaceSet {
         text: Utf16String,
     ) -> WebIdlResult<WebIdlPromise> {
         let vm = cx.vm();
-        let realm = self.realm;
+        // NB: The promise and the list of font faces are of the realm of the call, which is that of the world of the
+        //     caller.
+        let realm = cx.realm();
 
         // 1. Let font face set be the FontFaceSet object this method was called on. Let promise be a newly-created
         //    promise object.
