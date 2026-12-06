@@ -18,6 +18,7 @@ use libjs_rust::api::{
     property_descriptor_for_hook, property_descriptor_lent_to_hook, property_key_lent_to_hook,
 };
 
+use crate::bindings::conversions::window_proxy_object;
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::html::cross_origin::{
     CrossOriginObject, cross_origin_get, cross_origin_get_own_property_helper, cross_origin_own_property_keys,
@@ -44,7 +45,7 @@ unsafe extern "C" {
     fn web_html_window_proxy_document_tree_child_navigable(
         window_proxy: *mut c_void,
         index: u32,
-        value: &mut u64,
+        active_window_proxy: &mut *mut c_void,
     ) -> bool;
 
     /// The active WindowProxy, or null, of the named object of W with the name, if the name, a borrowed
@@ -52,13 +53,20 @@ unsafe extern "C" {
     fn web_html_window_proxy_document_tree_child_navigable_target_named(
         window_proxy: *mut c_void,
         name: usize,
-        value: &mut u64,
+        active_window_proxy: &mut *mut c_void,
     ) -> bool;
 
     /// W's wrapper in the realm of the WindowProxy, whose [[CrossOriginPropertyDescriptorMap]]
     /// CrossOriginGetOwnPropertyHelper(W, P) uses, or null for a Window hosted by another process, which uses that of
     /// the WindowProxy object.
     fn web_html_window_proxy_cross_origin_window_wrapper(window_proxy: *mut c_void) -> *mut JSObject;
+}
+
+/// The object of an active WindowProxy that C++ wrote, or null.
+fn active_window_proxy_value(active_window_proxy: *mut c_void) -> Value {
+    // SAFETY: C++ writes null or a live WindowProxy.
+    unsafe { window_proxy_object(active_window_proxy) }
+        .map_or(Value::NULL, |window_proxy| Value::from_object(window_proxy.wrapper()))
 }
 
 /// The hooks of the host class of WindowProxy objects, which C++ defines.
@@ -140,30 +148,25 @@ impl WindowProxy {
     /// The active WindowProxy of children[index], where children is the sorted document-tree child navigables of W's
     /// associated Document, if index is less than children's size.
     fn document_tree_child_navigable(self, index: u32) -> Option<Value> {
-        let mut value = 0;
+        let mut active_window_proxy = core::ptr::null_mut();
         // SAFETY: The WindowProxy is live.
-        unsafe { web_html_window_proxy_document_tree_child_navigable(self.cell(), index, &mut value) }.then(|| {
-            // SAFETY: C++ writes null or a live WindowProxy object.
-            unsafe { Value::from_raw(value) }
-        })
+        unsafe { web_html_window_proxy_document_tree_child_navigable(self.cell(), index, &mut active_window_proxy) }
+            .then(|| active_window_proxy_value(active_window_proxy))
     }
 
     /// The active WindowProxy of the named object of W with the name P, if P is in W's document-tree child navigable
     /// target name property set.
     fn document_tree_child_navigable_target_named(self, name: &ak::Utf16FlyString) -> Option<Value> {
-        let mut value = 0;
+        let mut active_window_proxy = core::ptr::null_mut();
         // SAFETY: The WindowProxy is live, and C++ borrows the name for the call.
         unsafe {
             web_html_window_proxy_document_tree_child_navigable_target_named(
                 self.cell(),
                 name.raw_identity(),
-                &mut value,
+                &mut active_window_proxy,
             )
         }
-        .then(|| {
-            // SAFETY: C++ writes null or a live WindowProxy object.
-            unsafe { Value::from_raw(value) }
-        })
+        .then(|| active_window_proxy_value(active_window_proxy))
     }
 
     /// CrossOriginGetOwnPropertyHelper(W, P).

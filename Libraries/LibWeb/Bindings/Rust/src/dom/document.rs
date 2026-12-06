@@ -10,7 +10,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
-use libjs_rust::api::{Gc, MarkedVec, Object, Trace, Value, Vm};
+use libjs_rust::api::{MarkedVec, Trace, Value, Vm};
 use liburl_rust::origin::{Host, Origin};
 use liburl_rust::{FfiOrigin, FfiUrlHost, Url};
 use libweb_rust::dom::bindings::{
@@ -33,7 +33,7 @@ use crate::animations::animation_timeline::{AnyAnimationTimeline, timeline_objec
 use crate::animations::document_or_shadow_root;
 use crate::animations::document_timeline::DocumentTimeline;
 use crate::bindings::callback::{CallbackInterface, CallbackInterfaceObject};
-use crate::bindings::conversions::{CppInterface, UsvString, window_proxy_in_realm};
+use crate::bindings::conversions::{CppInterface, UsvString, window_proxy_in_realm, window_proxy_object};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class, vm_of_cell};
 use crate::bindings::dom_node::{
     DomNode, check_validity, dom_exception, hook_exception, kept_collection, validate_and_extract_exception,
@@ -1084,9 +1084,8 @@ pub(crate) fn default_view(this: &DomNode, _: &mut CallContext) -> WebIdlResult<
     // NB: The conversion to a JS value finds the object that scripts of the realm of the call see for the WindowProxy.
     // SAFETY: The node is a live document.
     let window_proxy = unsafe { web_dom_document_default_view(document_ptr(this)) };
-    // SAFETY: LibWeb returns null or the live object of a WindowProxy.
-    Ok(NonNull::new(window_proxy.cast::<Object>())
-        .map(|window_proxy| unsafe { CppInterface::from_wrapper(Gc::from_non_null(window_proxy)) }))
+    // SAFETY: LibWeb returns null or a live WindowProxy.
+    Ok(unsafe { window_proxy_object(window_proxy) })
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#designMode

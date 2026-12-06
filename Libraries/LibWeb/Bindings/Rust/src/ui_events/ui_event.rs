@@ -26,11 +26,10 @@ mod members {
     use core::ptr::NonNull;
 
     use ak::Utf16String;
-    use libjs_rust::api::{Gc, Object};
     use libweb_rust::dom::bindings::{self as dom_bindings, EventBoolean};
 
     use super::UIEventInit;
-    use crate::bindings::conversions::{CppInterface, window_proxy_cell};
+    use crate::bindings::conversions::{CppInterface, window_proxy_cell, window_proxy_object};
     use crate::bindings::dom_event::DomEvent;
     use crate::bindings::event_target::current_high_resolution_time;
     use crate::bindings::interface::ConstructedCppCell;
@@ -71,9 +70,8 @@ mod members {
         // NB: C++ keeps the view, and the bindings convert it to the WindowProxy of the realm of the call.
         // SAFETY: The event is a live UIEvent.
         let view = unsafe { web_ui_events_ui_event_view(event(this).as_ptr()) };
-        // SAFETY: C++ returns the live object of the WindowProxy of the event, or null.
-        Ok(NonNull::new(view.cast::<Object>())
-            .map(|object| unsafe { CppInterface::from_wrapper(Gc::from_non_null(object)) }))
+        // SAFETY: C++ returns the live WindowProxy of the event, or null.
+        Ok(unsafe { window_proxy_object(view) })
     }
 
     /// https://w3c.github.io/uievents/#dom-uievent-detail
