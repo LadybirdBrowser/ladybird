@@ -1554,8 +1554,8 @@ public:
             queue_next_tick->function()();
             return;
         }
-        auto& realm = HTML::relevant_realm(*document);
-        HTML::TemporaryExecutionContext execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+        auto& settings_object = document->relevant_settings_object();
+        HTML::TemporaryExecutionContext execution_context { settings_object, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
         GC::RootVector<GC::Ref<WebIDL::Promise>> scroll_promises;
         for (auto& navigable : HTML::all_local_navigables()) {
             if (&navigable.page() == &m_browsing_context->page() && !navigable.has_been_destroyed())
@@ -1565,7 +1565,7 @@ public:
             queue_next_tick->function()();
             return;
         }
-        WebIDL::wait_for_all(realm, scroll_promises, queue_next_tick, queue_next_tick);
+        WebIDL::wait_for_all(settings_object, scroll_promises, queue_next_tick, queue_next_tick);
     }
 
 private:

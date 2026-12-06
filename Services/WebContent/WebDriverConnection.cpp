@@ -864,8 +864,7 @@ Web::WebDriver::Response WebDriverConnection::fullscreen_window()
             //    document element.
             // FIXME: Spec issue: invoking "fullscreen an element" would not actually fullscreen the document.
             //        https://github.com/w3c/webdriver/issues/1888
-            auto& realm = document->relevant_settings_object().realm();
-            auto promise = Web::WebIDL::create_promise(realm);
+            auto promise = Web::WebIDL::create_promise_for(document->relevant_settings_object());
             document->document_element()->request_fullscreen(promise, Web::DOM::Element::FullscreenRequester::WebDriver);
 
             Web::WebIDL::upon_fulfillment(promise, GC::create_function(GC::Heap::the(), GC::captures(connection, document), [](auto& connection, auto& document, JS::Value) -> Web::WebIDL::ExceptionOr<JS::Value> {

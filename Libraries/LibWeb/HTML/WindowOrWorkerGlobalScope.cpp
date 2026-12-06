@@ -563,7 +563,7 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(GC::Ref<WebIDL::Pr
                     queue_global_task(Task::Source::BitmapTask, realm.global_object(), GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
                         auto& realm = WebIDL::promise_realm(*p);
                         TemporaryExecutionContext const context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
-                        WebIDL::resolve_promise(realm, *p, GC::Ref { *image_bitmap });
+                        WebIDL::resolve_promise(*p, GC::Ref { *image_bitmap });
                     }));
                     return {};
                 };
@@ -606,7 +606,7 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(GC::Ref<WebIDL::Pr
             queue_global_task(Task::Source::BitmapTask, realm.global_object(), GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
                 auto& realm = WebIDL::promise_realm(*p);
                 TemporaryExecutionContext const context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
-                WebIDL::resolve_promise(realm, *p, image_bitmap);
+                WebIDL::resolve_promise(*p, image_bitmap);
             }));
         },
         [&](CanvasImageSource const& image_source) {
@@ -638,7 +638,7 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(GC::Ref<WebIDL::Pr
                     queue_global_task(Task::Source::BitmapTask, realm.global_object(), GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
                         auto& realm = WebIDL::promise_realm(*p);
                         TemporaryExecutionContext const context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
-                        WebIDL::resolve_promise(realm, *p, image_bitmap);
+                        WebIDL::resolve_promise(*p, image_bitmap);
                     }));
                 },
                 // -> ImageBitmap
@@ -667,7 +667,7 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(GC::Ref<WebIDL::Pr
                     queue_global_task(Task::Source::BitmapTask, realm.global_object(), GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
                         auto& realm = WebIDL::promise_realm(*p);
                         TemporaryExecutionContext const context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
-                        WebIDL::resolve_promise(realm, *p, image_bitmap);
+                        WebIDL::resolve_promise(*p, image_bitmap);
                     }));
                 },
                 // -> video
@@ -705,7 +705,7 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(GC::Ref<WebIDL::Pr
                     queue_global_task(Task::Source::BitmapTask, realm.global_object(), GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
                         auto& realm = WebIDL::promise_realm(*p);
                         TemporaryExecutionContext const context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
-                        WebIDL::resolve_promise(realm, *p, image_bitmap);
+                        WebIDL::resolve_promise(*p, image_bitmap);
                     }));
                 },
                 // -> img
@@ -766,7 +766,7 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(GC::Ref<WebIDL::Pr
                     queue_global_task(Task::Source::BitmapTask, realm.global_object(), GC::create_function(GC::Heap::the(), GC::captures(p, image_bitmap), [](auto& p, auto& image_bitmap) {
                         auto& realm = WebIDL::promise_realm(*p);
                         TemporaryExecutionContext const context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
-                        WebIDL::resolve_promise(realm, *p, image_bitmap);
+                        WebIDL::resolve_promise(*p, image_bitmap);
                     }));
                 });
         });

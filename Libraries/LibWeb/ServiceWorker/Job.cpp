@@ -687,11 +687,11 @@ static void reject_job_promise(GC::Ref<Job> job, Utf16String message)
     // 1. If job’s client is not null, queue a task, on job’s client's responsible event loop using the DOM manipulation task source,
     //    to reject job’s job promise with a new exception with errorData and a user agent-defined message, in job’s client's Realm.
     if (job->client) {
-        auto& realm = job->client->realm();
-        HTML::queue_a_task(HTML::Task::Source::DOMManipulation, job->client->responsible_event_loop(), nullptr, GC::create_function(GC::Heap::the(), GC::captures(realm, job, message), [](auto& realm, auto& job, auto& message) {
-            HTML::TemporaryExecutionContext const context(realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
+        auto& client = *job->client;
+        HTML::queue_a_task(HTML::Task::Source::DOMManipulation, client.responsible_event_loop(), nullptr, GC::create_function(GC::Heap::the(), GC::captures(client, job, message), [](auto& client, auto& job, auto& message) {
+            HTML::TemporaryExecutionContext const context(client, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
             if constexpr (IsSame<Error, WebIDL::SimpleException>)
-                WebIDL::reject_promise(realm, *job->job_promise, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, message });
+                WebIDL::reject_promise(client, *job->job_promise, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, message });
             else
                 WebIDL::reject_promise(*job->job_promise, Error::create(message));
         }));
@@ -706,11 +706,11 @@ static void reject_job_promise(GC::Ref<Job> job, Utf16String message)
         // 2. Queue a task, on equivalentJob’s client's responsible event loop using the DOM manipulation task source,
         //    to reject equivalentJob’s job promise with a new exception with errorData and a user agent-defined message,
         //    in equivalentJob’s client's Realm.
-        auto& realm = equivalent_job->client->realm();
-        HTML::queue_a_task(HTML::Task::Source::DOMManipulation, equivalent_job->client->responsible_event_loop(), nullptr, GC::create_function(GC::Heap::the(), GC::captures(realm, equivalent_job, message), [](auto& realm, auto& equivalent_job, auto& message) {
-            HTML::TemporaryExecutionContext const context(realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
+        auto& client = *equivalent_job->client;
+        HTML::queue_a_task(HTML::Task::Source::DOMManipulation, client.responsible_event_loop(), nullptr, GC::create_function(GC::Heap::the(), GC::captures(client, equivalent_job, message), [](auto& client, auto& equivalent_job, auto& message) {
+            HTML::TemporaryExecutionContext const context(client, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
             if constexpr (IsSame<Error, WebIDL::SimpleException>)
-                WebIDL::reject_promise(realm, *equivalent_job->job_promise, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, message });
+                WebIDL::reject_promise(client, *equivalent_job->job_promise, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, message });
             else
                 WebIDL::reject_promise(*equivalent_job->job_promise, Error::create(message));
         }));

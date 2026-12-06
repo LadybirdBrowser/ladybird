@@ -1100,12 +1100,12 @@ void Internals::wheel(GC::Ref<WebIDL::Promise> promise, double x, double y, doub
         if (&navigable.page() == &page && !navigable.has_been_destroyed())
             navigable.wait_for_wheel_scrolls(scroll_promises);
     }
-    auto& realm = window().principal_realm();
-    auto resolve = GC::create_function(GC::Heap::the(), GC::captures(realm, promise), [](auto& realm, auto& promise) {
-        HTML::TemporaryExecutionContext execution_context { realm };
+    auto& settings_object = window().relevant_settings_object();
+    auto resolve = GC::create_function(GC::Heap::the(), GC::captures(settings_object, promise), [](auto& settings_object, auto& promise) {
+        HTML::TemporaryExecutionContext execution_context { settings_object };
         WebIDL::resolve_promise(promise);
     });
-    WebIDL::wait_for_all(realm, scroll_promises, resolve, resolve);
+    WebIDL::wait_for_all(settings_object, scroll_promises, resolve, resolve);
 }
 
 void Internals::wheel(double x, double y, double delta_x, double delta_y, bool precise, Bindings::ScrollGesturePhase phase, Bindings::WheelTicks const& ticks, GC::Ref<WebIDL::Promise> promise)
@@ -4167,7 +4167,7 @@ GC::Ref<Streams::ReadableStream> Internals::create_stream_pulling_from_bytes(Str
         }
         if (remaining.is_empty())
             stream->close();
-        return WebIDL::create_resolved_promise(*realm);
+        return WebIDL::create_resolved_promise_for(HTML::principal_realm_settings_object(*realm));
     });
 
     stream->set_up_with_byte_reading_support(pull_algorithm);

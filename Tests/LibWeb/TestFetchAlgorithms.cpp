@@ -754,7 +754,7 @@ TEST_CASE(a_request_body_stream_that_aborts_its_fetch_while_the_network_step_rea
     auto pull = GC::create_function(heap, GC::captures(harness.realm, commands), [](auto& realm, auto& commands) {
         find_controller(*token_of_fetch_for("/pulled"sv))->abort(*realm);
         run_tasks_until(realm->heap(), GC::create_function(realm->heap(), GC::captures(commands), [](auto& commands) { return commands->steps.contains_slow("end of fetch 1"sv); }));
-        return Web::WebIDL::create_resolved_promise(*realm);
+        return Web::WebIDL::create_resolved_promise_for(Web::HTML::principal_realm_settings_object(*realm));
     });
     auto record = make_ref_counted<AlgorithmCalls>();
     auto input = recording_responses(heap, record);
