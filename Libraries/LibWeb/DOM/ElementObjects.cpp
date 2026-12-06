@@ -119,16 +119,11 @@ struct RustElementObjectHooks {
         VERIFY(animatable == reinterpret_cast<u8 const*>(&element) + offsetof(RustFFI::ElementPrefix, animations));
         RustFFI::ElementClassVtables vtables {
             .vtable = vtable_pointer_of(element, element, 0),
-            .global_event_handlers = nullptr,
             .form_associated_element = nullptr,
             .probe = &element,
         };
-        if constexpr (IsBaseOf<HTML::HTMLElement, T>) {
-            vtables.global_event_handlers = vtable_pointer_of<HTML::GlobalEventHandlers>(element, element, offsetof(RustFFI::HTMLElementPrefix, global_event_handlers_vtable));
+        if constexpr (IsBaseOf<HTML::HTMLElement, T>)
             vtables.form_associated_element = vtable_pointer_of<HTML::FormAssociatedElement>(element, element, offsetof(RustFFI::HTMLElementPrefix, form_associated_element_vtable));
-        } else if constexpr (IsBaseOf<MathML::MathMLElement, T>) {
-            vtables.global_event_handlers = vtable_pointer_of<HTML::GlobalEventHandlers>(element, element, offsetof(RustFFI::MathMLElementPrefix, global_event_handlers_vtable));
-        }
         return vtables;
     }
 

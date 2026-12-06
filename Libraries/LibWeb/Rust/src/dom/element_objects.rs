@@ -92,8 +92,6 @@ unsafe fn class_flags(cell: *const c_void) -> u32 {
 #[repr(C)]
 pub struct ElementClassVtables {
     pub vtable: *const c_void,
-    /// That of the HTML::GlobalEventHandlers base of an HTML or MathML element, or null.
-    pub global_event_handlers: *const c_void,
     /// That of the HTML::FormAssociatedElement base of an HTML element, or null.
     pub form_associated_element: *const c_void,
     /// An element of the class that C++ constructs, but never as a node, against which Rust checks that it makes an
@@ -602,16 +600,10 @@ unsafe fn probe_holds_new_slots(vtables: &ElementClassVtables, layout: NodeClass
         let element_holds_new_slots = element.core.holds_new_fields_but_name() && element.holds_new_slots();
         element_holds_new_slots
             && match layout {
-                NodeClassId::HTMLElement => (*vtables.probe.cast::<HTMLElementPrefix>()).holds_new_slots(
-                    word(vtables.global_event_handlers),
-                    word(vtables.form_associated_element),
-                ),
-                NodeClassId::MathMLElement => {
-                    vtables.form_associated_element.is_null()
-                        && (*vtables.probe.cast::<MathMLElementPrefix>())
-                            .holds_new_slots(word(vtables.global_event_handlers))
+                NodeClassId::HTMLElement => {
+                    (*vtables.probe.cast::<HTMLElementPrefix>()).holds_new_slots(word(vtables.form_associated_element))
                 }
-                _ => vtables.global_event_handlers.is_null() && vtables.form_associated_element.is_null(),
+                _ => vtables.form_associated_element.is_null(),
             }
     }
 }
@@ -656,13 +648,7 @@ pub(super) fn create_element(
         element.custom_element_state.set(custom_element_state);
         element
     };
-    let html_element = |node| {
-        HTMLElementPrefix::new(
-            element(node),
-            vtables.global_event_handlers.addr() as u64,
-            vtables.form_associated_element.addr() as u64,
-        )
-    };
+    let html_element = |node| HTMLElementPrefix::new(element(node), vtables.form_associated_element.addr() as u64);
     let new_element = match (layout, class.payload) {
         (_, Some(payload)) => (payload.allocate)(main_thread, document, &class.allocator, &html_element),
         (NodeClassId::HTMLElement, None) => {
@@ -672,7 +658,7 @@ pub(super) fn create_element(
         }
         (NodeClassId::MathMLElement, None) => {
             allocate(main_thread, document, &class.allocator, |node| MathMLElementObject {
-                mathml_element: MathMLElementPrefix::new(element(node), vtables.global_event_handlers.addr() as u64),
+                mathml_element: MathMLElementPrefix::new(element(node)),
             })
         }
         _ => allocate(main_thread, document, &class.allocator, |node| ElementObject {
@@ -789,5 +775,5 @@ pub unsafe extern "C" fn rust_dom_create_element(
 
 // NB: The C++ layout classes assert that they have the sizes and alignments of these.
 const _: () = assert!(size_of::<ElementObject>() == 272 && align_of::<ElementObject>() == 8);
-const _: () = assert!(size_of::<HTMLElementObject>() == 296 && align_of::<HTMLElementObject>() == 8);
-const _: () = assert!(size_of::<MathMLElementObject>() == 280 && align_of::<MathMLElementObject>() == 8);
+const _: () = assert!(size_of::<HTMLElementObject>() == 288 && align_of::<HTMLElementObject>() == 8);
+const _: () = assert!(size_of::<MathMLElementObject>() == 272 && align_of::<MathMLElementObject>() == 8);

@@ -35,10 +35,7 @@
 //! | ElementPrefix | style_flags | DOM::Element's one-bit flags, from m_is_being_activated to m_style_attribute_awaits_content_security_policy_check | flags Rust reads, in the core |
 //! | ElementPrefix | inline_style | DOM::Element::m_inline_style, a GC::Member<CSS::CSSStyleProperties> | the GC API crate |
 //! | ElementPrefix | lang_value | DOM::Element::m_lang_value, an Optional<Utf16String> | the lang value in the core |
-//! | HTMLElementPrefix | global_event_handlers_vtable | the vtable pointer of HTML::HTMLElement's HTML::GlobalEventHandlers base | GlobalEventHandlers without virtual functions |
 //! | HTMLElementPrefix | form_associated_element_vtable | the vtable pointer of HTML::HTMLElement's HTML::FormAssociatedElement base | FormAssociatedElement without virtual functions |
-//! | MathMLElementPrefix | global_event_handlers_vtable | the vtable pointer of MathML::MathMLElement's HTML::GlobalEventHandlers base | GlobalEventHandlers without virtual functions |
-//! | DocumentPrefix | global_event_handlers_vtable | the vtable pointer of DOM::Document's HTML::GlobalEventHandlers base | GlobalEventHandlers without virtual functions |
 //!
 //! Each level starts after all of the level above it, padding included, which is where #[repr(C)] places a nested
 //! struct's successor, and where every C++ ABI places the members of a derived class. The Itanium ABI could also place
@@ -274,7 +271,6 @@ pub struct ShadowRootPrefix {
 #[repr(C)]
 pub struct DocumentPrefix {
     pub(super) parent_node: ParentNodePrefix,
-    global_event_handlers_vtable: OpaqueCxx<u64, 1>,
     pub(super) core: DocumentCore,
 }
 
@@ -304,7 +300,6 @@ pub struct ElementPrefix {
 #[repr(C)]
 pub struct HTMLElementPrefix {
     pub(super) element: ElementPrefix,
-    global_event_handlers_vtable: OpaqueCxx<u64, 1>,
     form_associated_element_vtable: OpaqueCxx<u64, 1>,
     /// HTML::HTMLElement::m_content_editable_state, a CONTENT_EDITABLE_STATE_* number, which C++ writes as the
     /// contenteditable attribute changes, and Rust reads.
@@ -331,7 +326,6 @@ pub(crate) const POPOVER_VISIBILITY_STATE_SHOWING: u8 = 1;
 #[repr(C)]
 pub struct MathMLElementPrefix {
     pub(super) element: ElementPrefix,
-    global_event_handlers_vtable: OpaqueCxx<u64, 1>,
 }
 
 /// What C++ writes into a node it constructs that Rust has to write into a node it makes: the vtable pointers of the
@@ -562,17 +556,11 @@ impl ElementPrefix {
 
 impl HTMLElementPrefix {
     /// The prefix of a new HTML element that starts with `element`, as the constructor of HTML::HTMLElement makes it,
-    /// whose HTML::GlobalEventHandlers and HTML::FormAssociatedElement bases C++ gives the vtable pointers
-    /// `global_event_handlers_vtable` and `form_associated_element_vtable`.
+    /// whose HTML::FormAssociatedElement base C++ gives the vtable pointer `form_associated_element_vtable`.
     #[inline(always)]
-    pub(super) fn new(
-        element: ElementPrefix,
-        global_event_handlers_vtable: u64,
-        form_associated_element_vtable: u64,
-    ) -> Self {
+    pub(super) fn new(element: ElementPrefix, form_associated_element_vtable: u64) -> Self {
         Self {
             element,
-            global_event_handlers_vtable: OpaqueCxx::new([global_event_handlers_vtable]),
             form_associated_element_vtable: OpaqueCxx::new([form_associated_element_vtable]),
             content_editable_state: Cell::new(CONTENT_EDITABLE_STATE_INHERIT),
             click_in_progress: Cell::new(false),
@@ -587,17 +575,11 @@ impl HTMLElementPrefix {
     /// # Safety
     ///
     /// The prefix must be that of an HTML element C++ constructed, which it does not change during the call.
-    pub(super) unsafe fn holds_new_slots(
-        &self,
-        global_event_handlers_vtable: u64,
-        form_associated_element_vtable: u64,
-    ) -> bool {
+    pub(super) unsafe fn holds_new_slots(&self, form_associated_element_vtable: u64) -> bool {
         // SAFETY: Guaranteed by the caller.
         unsafe {
-            self.global_event_handlers_vtable.holds([global_event_handlers_vtable])
-                && self
-                    .form_associated_element_vtable
-                    .holds([form_associated_element_vtable])
+            self.form_associated_element_vtable
+                .holds([form_associated_element_vtable])
                 && self.content_editable_state.get() == CONTENT_EDITABLE_STATE_INHERIT
                 && !self.click_in_progress.get()
                 && self.popover_visibility_state.get() == POPOVER_VISIBILITY_STATE_HIDDEN
@@ -608,35 +590,19 @@ impl HTMLElementPrefix {
 
 impl MathMLElementPrefix {
     /// The prefix of a new MathML element that starts with `element`, as the constructor of MathML::MathMLElement makes
-    /// it, whose HTML::GlobalEventHandlers base C++ gives the vtable pointer `global_event_handlers_vtable`.
+    /// it.
     #[inline(always)]
-    pub(super) fn new(element: ElementPrefix, global_event_handlers_vtable: u64) -> Self {
-        Self {
-            element,
-            global_event_handlers_vtable: OpaqueCxx::new([global_event_handlers_vtable]),
-        }
-    }
-
-    /// Whether the slot of MathML::MathMLElement in the prefix holds what new() writes into it, see
-    /// ElementPrefix::holds_new_slots().
-    ///
-    /// # Safety
-    ///
-    /// The prefix must be that of a MathML element C++ constructed, which it does not change during the call.
-    pub(super) unsafe fn holds_new_slots(&self, global_event_handlers_vtable: u64) -> bool {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { self.global_event_handlers_vtable.holds([global_event_handlers_vtable]) }
+    pub(super) fn new(element: ElementPrefix) -> Self {
+        Self { element }
     }
 }
 
 impl DocumentPrefix {
-    /// The prefix of a new document that starts with `parent_node`, as the constructor of DOM::Document makes it, which
-    /// writes the vtable pointer of its HTML::GlobalEventHandlers base.
+    /// The prefix of a new document that starts with `parent_node`, as the constructor of DOM::Document makes it.
     #[inline(always)]
     pub(super) fn new(parent_node: ParentNodePrefix) -> Self {
         Self {
             parent_node,
-            global_event_handlers_vtable: OpaqueCxx::new([0]),
             core: DocumentCore::new(),
         }
     }
@@ -700,11 +666,7 @@ impl TextPrefix {
 #[cfg(test)]
 impl DocumentPrefix {
     pub(crate) fn for_test(parent_node: ParentNodePrefix, core: DocumentCore) -> Self {
-        Self {
-            parent_node,
-            global_event_handlers_vtable: OpaqueCxx::zeroed_for_test(),
-            core,
-        }
+        Self { parent_node, core }
     }
 }
 
@@ -754,11 +716,7 @@ const _: () = assert!(size_of::<TextPrefix>() == 120 && offset_of!(TextPrefix, c
 const _: () = assert!(size_of::<AttrPrefix>() == 120 && offset_of!(AttrPrefix, core) == 96);
 const _: () = assert!(size_of::<DocumentFragmentPrefix>() == 120 && offset_of!(DocumentFragmentPrefix, core) == 112);
 const _: () = assert!(size_of::<ShadowRootPrefix>() == 168 && offset_of!(ShadowRootPrefix, core) == 120);
-const _: () = assert!(
-    size_of::<DocumentPrefix>() == 232
-        && offset_of!(DocumentPrefix, global_event_handlers_vtable) == 112
-        && offset_of!(DocumentPrefix, core) == 120
-);
+const _: () = assert!(size_of::<DocumentPrefix>() == 224 && offset_of!(DocumentPrefix, core) == 112);
 const _: () = assert!(
     size_of::<ElementPrefix>() == 272
         && offset_of!(ElementPrefix, animations) == 112
@@ -774,14 +732,11 @@ const _: () = assert!(
         && offset_of!(ElementPrefix, lang_value) == 264
 );
 const _: () = assert!(
-    size_of::<HTMLElementPrefix>() == 296
-        && offset_of!(HTMLElementPrefix, global_event_handlers_vtable) == 272
-        && offset_of!(HTMLElementPrefix, form_associated_element_vtable) == 280
-        && offset_of!(HTMLElementPrefix, content_editable_state) == 288
-        && offset_of!(HTMLElementPrefix, click_in_progress) == 289
-        && offset_of!(HTMLElementPrefix, popover_visibility_state) == 290
-        && offset_of!(HTMLElementPrefix, popover_showing_or_hiding) == 291
+    size_of::<HTMLElementPrefix>() == 288
+        && offset_of!(HTMLElementPrefix, form_associated_element_vtable) == 272
+        && offset_of!(HTMLElementPrefix, content_editable_state) == 280
+        && offset_of!(HTMLElementPrefix, click_in_progress) == 281
+        && offset_of!(HTMLElementPrefix, popover_visibility_state) == 282
+        && offset_of!(HTMLElementPrefix, popover_showing_or_hiding) == 283
 );
-const _: () = assert!(
-    size_of::<MathMLElementPrefix>() == 280 && offset_of!(MathMLElementPrefix, global_event_handlers_vtable) == 272
-);
+const _: () = assert!(size_of::<MathMLElementPrefix>() == 272);

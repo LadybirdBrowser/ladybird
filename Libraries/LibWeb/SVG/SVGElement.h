@@ -24,7 +24,7 @@
 
 namespace Web::SVG {
 
-class WEB_API SVGElement
+class WEB_API AK_COMPACT_EMPTY_BASES SVGElement
     : public DOM::Element
     , public HTML::GlobalEventHandlers
     , public HTML::HTMLOrSVGOrMathMLElement<SVGElement> {
@@ -93,9 +93,6 @@ protected:
 private:
     struct RareData;
     virtual OwnPtr<DOM::Node::RareData> create_rare_data() const override;
-
-    // ^HTML::GlobalEventHandlers
-    virtual GC::Ptr<DOM::EventTarget> global_event_handlers_to_event_target(Utf16FlyString const&) override { return *this; }
 
     void update_presentation_attribute_style(Utf16FlyString const& name, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_);
 
