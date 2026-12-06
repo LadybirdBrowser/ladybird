@@ -24,7 +24,12 @@ ClassNames& ClassNames::operator=(ClassNames&& other)
     return *this;
 }
 
-ClassNames::~ClassNames()
+void ClassNames::append(Utf16FlyString class_name)
+{
+    RustFFI::rust_dom_class_names_append(this, move(class_name).into_raw());
+}
+
+void ClassNames::clear()
 {
     // NB: libweb_rust keeps the classes, with a mirror of this layout (see Rust/src/dom/element_core.rs).
     static_assert(sizeof(ClassNames) == 8 && alignof(ClassNames) == 8);
@@ -36,18 +41,6 @@ ClassNames::~ClassNames()
     //     the address of its data.
     static_assert((outline_tag & AK::Detail::StringBase::SHORT_STRING_FLAG) == 0);
     static_assert(alignof(AK::Detail::Utf16StringData) > tag_mask);
-    // NB: Classes that never held one hold no storage.
-    if (m_value != 0)
-        clear();
-}
-
-void ClassNames::append(Utf16FlyString class_name)
-{
-    RustFFI::rust_dom_class_names_append(this, move(class_name).into_raw());
-}
-
-void ClassNames::clear()
-{
     RustFFI::rust_dom_class_names_clear(this);
 }
 
