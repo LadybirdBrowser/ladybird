@@ -5,7 +5,6 @@
  */
 
 #include <LibGC/RootVector.h>
-#include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Animations/AnimationEffect.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
@@ -65,7 +64,7 @@ void keep_animation_alive_in(void* root_vector, RustFFI::AnimationCell const* an
 
 void in_execution_context_of_animation(void*, RustFFI::AnimationCell const* animation, void (*run)(void*), void* run_context)
 {
-    HTML::TemporaryExecutionContext execution_context { HTML::relevant_realm(relevant_global_object_of(AnimationRef { *animation })) };
+    HTML::TemporaryExecutionContext execution_context { relevant_settings_object_of(AnimationRef { *animation }) };
     run(run_context);
 }
 
@@ -323,7 +322,7 @@ void EffectRef::update_computed_properties(AnimationUpdateContext& context) cons
 extern "C" {
 
 // Declared in Bindings/Rust/src/animations/animation.rs.
-void* web_animation_object_realm(RustFFI::AnimationCell const*);
+HTML::EnvironmentSettingsObject* web_animation_object_settings_object(RustFFI::AnimationCell const*);
 void web_animation_perform_object_effect(RustFFI::FfiHostEffect const*);
 
 // What Bindings/Rust/src/animations asks of the host.
@@ -393,15 +392,15 @@ i32 compare_elements_in_tree_order_for_composite_order(void* first, void* second
     return first_element.document().compare_elements_in_tree_order_for_composite_order(first_element, second_element);
 }
 
-JS::Object& relevant_global_object_of(AnimationRef const& animation)
+HTML::EnvironmentSettingsObject& relevant_settings_object_of(AnimationRef const& animation)
 {
-    if (auto* realm = static_cast<JS::Realm*>(web_animation_object_realm(&animation.record())))
-        return realm->global_object();
+    if (auto* settings_object = web_animation_object_settings_object(&animation.record()))
+        return *settings_object;
     auto* element = static_cast<DOM::Element*>(RustFFI::animations_animation_owning_element(&animation.record()).element);
     if (!element)
         element = static_cast<DOM::Element*>(RustFFI::animations_smil_animation_element(&animation.record()));
     VERIFY(element);
-    return element->document().relevant_settings_object().global_object();
+    return element->document().relevant_settings_object();
 }
 
 // Whether an invalidation changes the animation as the last rendering update planned it for the render clock, rather
@@ -445,10 +444,10 @@ void web_animation_perform_host_effect(RustFFI::FfiHostEffect const* host_effect
     case Kind::QueueFinishNotificationTask: {
         // NB: The task runs whether or not the animation has an object, as the finish notification steps note that the
         //     animation finished.
-        auto& global = relevant_global_object_of(animation);
-        auto& document = HTML::relevant_window(global).associated_document();
-        auto task = HTML::Task::create(HTML::Task::Source::DOMManipulation, &document, GC::create_function(GC::Heap::the(), GC::captures(animation, global), [](AnimationRef const& animation, JS::Object& global) {
-            HTML::TemporaryExecutionContext context { HTML::relevant_realm(global) };
+        auto& settings_object = relevant_settings_object_of(animation);
+        auto& document = HTML::relevant_window(settings_object.global_object()).associated_document();
+        auto task = HTML::Task::create(HTML::Task::Source::DOMManipulation, &document, GC::create_function(GC::Heap::the(), GC::captures(animation, settings_object), [](AnimationRef const& animation, HTML::EnvironmentSettingsObject& settings_object) {
+            HTML::TemporaryExecutionContext context { settings_object };
             RustFFI::animations_animation_run_finish_notification_steps(&animation.record(), web_animation_perform_host_effect);
         }));
         RustFFI::animations_animation_set_finish_notification_task(&animation.record(), task->id().value());
