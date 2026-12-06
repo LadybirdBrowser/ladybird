@@ -2378,6 +2378,13 @@ impl Generator<'_> {
         self.push_value(dst, first_temporary);
     }
 
+    fn callee_and_this_value(&mut self, callee: Val) -> (Operand, Operand) {
+        if callee.kind == ValKind::Callee {
+            return (callee.a, callee.b);
+        }
+        (callee.a, self.context.constants.add_undefined())
+    }
+
     #[inline(always)]
     pub(super) fn call(&mut self, argument_count: usize) {
         let values = &self.context.stream.values;
@@ -2398,11 +2405,7 @@ impl Generator<'_> {
             self.push_value(dst, callee.first_temporary);
             return;
         }
-        let (callee_operand, this_value) = if callee.kind == ValKind::Callee {
-            (callee.a, callee.b)
-        } else {
-            (callee.a, self.context.constants.add_undefined())
-        };
+        let (callee_operand, this_value) = self.callee_and_this_value(callee);
         self.release_temporaries_from(callee.first_temporary);
         let dst = self.temporary();
         let call_feedback = self.next_call_feedback();
@@ -2456,11 +2459,7 @@ impl Generator<'_> {
         }
         let arguments = self.take_operands(argument_count);
         let callee = self.pop_value();
-        let (callee_operand, this_value) = if callee.kind == ValKind::Callee {
-            (callee.a, callee.b)
-        } else {
-            (callee.a, self.context.constants.add_undefined())
-        };
+        let (callee_operand, this_value) = self.callee_and_this_value(callee);
         self.release_temporaries_from(callee.first_temporary);
         let dst = self.temporary();
         let call_feedback = self.next_call_feedback();
@@ -2482,11 +2481,7 @@ impl Generator<'_> {
     pub(super) fn direct_eval_with_array(&mut self) {
         let (arguments, _) = self.pop_operand();
         let callee = self.pop_value();
-        let (callee_operand, this_value) = if callee.kind == ValKind::Callee {
-            (callee.a, callee.b)
-        } else {
-            (callee.a, self.context.constants.add_undefined())
-        };
+        let (callee_operand, this_value) = self.callee_and_this_value(callee);
         self.release_temporaries_from(callee.first_temporary);
         let dst = self.temporary();
         let call_feedback = self.next_call_feedback();
@@ -2506,11 +2501,7 @@ impl Generator<'_> {
     pub(super) fn call_with_array(&mut self) {
         let (arguments, _) = self.pop_operand();
         let callee = self.pop_value();
-        let (callee_operand, this_value) = if callee.kind == ValKind::Callee {
-            (callee.a, callee.b)
-        } else {
-            (callee.a, self.context.constants.add_undefined())
-        };
+        let (callee_operand, this_value) = self.callee_and_this_value(callee);
         self.release_temporaries_from(callee.first_temporary);
         let dst = self.temporary();
         let call_feedback = self.next_call_feedback();
