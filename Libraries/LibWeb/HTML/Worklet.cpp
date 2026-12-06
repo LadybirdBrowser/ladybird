@@ -35,7 +35,8 @@ void Worklet::visit_edges(Cell::Visitor& visitor)
 }
 
 // https://html.spec.whatwg.org/multipage/worklets.html#dom-worklet-addmodule
-GC::Ref<WebIDL::Promise> Worklet::add_module(Utf16String const& module_url, Bindings::WorkletOptions const& options)
+// NB: The bindings create the promise in the realm of the call, which is that of the world of the caller.
+void Worklet::add_module(Utf16String const& module_url, Bindings::WorkletOptions const& options, GC::Ref<WebIDL::Promise> promise)
 {
     // 1. Let outsideSettings be the relevant settings object of this.
     auto& outside_settings = relevant_settings_object(relevant_window_or_worker_global_scope(*m_relevant_global));
@@ -46,12 +47,11 @@ GC::Ref<WebIDL::Promise> Worklet::add_module(Utf16String const& module_url, Bind
 
     // 3. If moduleURLRecord is failure, then return a promise rejected with a "SyntaxError" DOMException.
     if (!module_url_record.has_value()) {
-        return WebIDL::create_rejected_promise_from_exception(outside_settings,
-            WebIDL::SyntaxError::create(Utf16String::formatted("addModule: '{}' is not a valid URL", module_url)));
+        WebIDL::reject_promise(promise, WebIDL::SyntaxError::create(Utf16String::formatted("addModule: '{}' is not a valid URL", module_url)));
+        return;
     }
 
     // 4. Let promise be a new promise.
-    auto promise = WebIDL::create_promise_for(outside_settings);
 
     // 5. Run the following steps in parallel:
     //    1. If this's global scopes is empty, then:
@@ -117,7 +117,6 @@ GC::Ref<WebIDL::Promise> Worklet::add_module(Utf16String const& module_url, Bind
         WebIDL::reject_promise_with_exception(promise, fetch_result.release_error());
 
     // 6. Return promise.
-    return promise;
 }
 
 }
