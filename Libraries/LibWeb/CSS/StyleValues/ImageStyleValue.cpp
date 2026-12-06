@@ -64,7 +64,7 @@ ImageStyleValueResource::~ImageStyleValueResource()
     unregister_with_decoded_image_data_if_needed();
 }
 
-void ImageStyleValueResource::visit_edges(JS::Cell::Visitor& visitor)
+void ImageStyleValueResource::visit_edges(GC::Cell::Visitor& visitor)
 {
     visitor.visit(m_resource_request);
 }

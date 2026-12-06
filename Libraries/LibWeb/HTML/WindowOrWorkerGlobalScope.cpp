@@ -85,7 +85,7 @@ void WindowOrWorkerGlobalScopeMixin::register_permission_status(DOM::EventTarget
     m_permission_statuses.append(status);
 }
 
-void WindowOrWorkerGlobalScopeMixin::visit_edges(JS::Cell::Visitor& visitor)
+void WindowOrWorkerGlobalScopeMixin::visit_edges(GC::Cell::Visitor& visitor)
 {
     visitor.visit(m_timers);
     visitor.visit(m_indexed_db);

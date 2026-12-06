@@ -8,8 +8,8 @@
 
 #include <AK/Optional.h>
 #include <AK/OwnPtr.h>
+#include <LibGC/Cell.h>
 #include <LibGC/Ptr.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/PixelUnits.h>
 
@@ -28,7 +28,7 @@ public:
     MiddleButtonScrollHandler(DOM::Document&, Scrollers, CSSPixelPoint origin, CSSPixelPoint screen_origin);
     ~MiddleButtonScrollHandler();
 
-    void visit_edges(JS::Cell::Visitor&) const;
+    void visit_edges(GC::Cell::Visitor&) const;
 
     static Optional<Scrollers> find_scrollers(DOM::Document&, Layout::Node&);
 

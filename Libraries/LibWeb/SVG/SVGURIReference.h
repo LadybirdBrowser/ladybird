@@ -39,7 +39,7 @@ public:
     }
 
 protected:
-    void visit_edges(JS::Cell::Visitor& visitor)
+    void visit_edges(GC::Cell::Visitor& visitor)
     {
         visitor.visit(m_href_animated_string);
     }

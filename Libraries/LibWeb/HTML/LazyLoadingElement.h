@@ -71,7 +71,7 @@ public:
         m_lazy_load_resumption_steps = steps;
     }
 
-    void visit_lazy_loading_element(JS::Cell::Visitor& visitor)
+    void visit_lazy_loading_element(GC::Cell::Visitor& visitor)
     {
         visitor.visit(m_lazy_load_resumption_steps);
     }

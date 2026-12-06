@@ -429,7 +429,7 @@ private:
 
     UIEvents::MouseButton button_from_unsigned_short(WebIDL::UnsignedShort button);
 
-    GC::Root<JS::Cell> m_actions_executor;
+    GC::Root<GC::Cell> m_actions_executor;
     bool m_actions_running { false };
     Optional<Utf16String> m_pending_action_test_result;
 

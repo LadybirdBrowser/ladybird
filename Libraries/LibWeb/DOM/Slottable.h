@@ -8,9 +8,9 @@
 
 #include <AK/Utf16FlyString.h>
 #include <AK/Variant.h>
+#include <LibGC/Cell.h>
 #include <LibGC/Ptr.h>
 #include <LibGC/RootVector.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 
@@ -32,7 +32,7 @@ public:
     static void set_manual_slot_assignment(Node& slottable, GC::Ptr<HTML::HTMLSlotElement> manual_slot_assignment);
 
     struct RareData {
-        void visit_edges(JS::Cell::Visitor&);
+        void visit_edges(GC::Cell::Visitor&);
 
         // https://dom.spec.whatwg.org/#slottable-manual-slot-assignment
         GC::Ptr<HTML::HTMLSlotElement> manual_slot_assignment;

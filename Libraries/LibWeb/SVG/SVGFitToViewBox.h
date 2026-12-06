@@ -7,7 +7,7 @@
 #pragma once
 
 #include <AK/Utf16FlyString.h>
-#include <LibJS/Heap/Cell.h>
+#include <LibGC/Cell.h>
 #include <LibWeb/SVG/AttributeParsing.h>
 #include <LibWeb/SVG/SVGAnimatedPreserveAspectRatio.h>
 #include <LibWeb/SVG/SVGAnimatedString.h>
@@ -25,7 +25,7 @@ public:
 
 protected:
     void initialize_fit_to_view_box(SVGElement&);
-    void visit_edges(JS::Cell::Visitor&);
+    void visit_edges(GC::Cell::Visitor&);
     void attribute_changed(DOM::Element& element, Utf16FlyString const& name, Optional<Utf16String> const& value);
 
 private:
