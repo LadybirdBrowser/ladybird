@@ -3,4 +3,4 @@ Element.requestFullscreen(): TypeError, of the world: false
 HTMLImageElement.decode(): EncodingError, of the world: false
 OffscreenCanvas.convertToBlob(): IndexSizeError, of the world: false
 ServiceWorkerContainer.register(): TypeError, of the world: false
-LockManager.request() of a stolen lock: AbortError, of the world: false
+LockManager.request() of a stolen lock: AbortError, of the world: true

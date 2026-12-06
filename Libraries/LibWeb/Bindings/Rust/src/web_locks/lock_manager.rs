@@ -99,7 +99,9 @@ impl LockManager {
         callback: PromiseCallbackFunction,
     ) -> WebIdlResult<WebIdlPromise> {
         let vm = cx.vm();
-        let realm = self.realm;
+        // NB: The promises, the lock and the call of the callback are of the realm of the call, which is that of the
+        //     world of the caller, where this's relevant realm is that of the main world.
+        let realm = cx.realm();
 
         // 1. If options was not passed, then let options be a new LockOptions dictionary with default members.
         let options = options.unwrap_or_default();
@@ -227,6 +229,8 @@ impl LockManager {
     // https://w3c.github.io/web-locks/#dom-lockmanager-query
     pub(crate) fn query(&self, cx: &mut CallContext) -> WebIdlResult<WebIdlPromise> {
         let vm = cx.vm();
+        // NB: The promise and its result are of the realm of the call, as those of request() are.
+        let realm = cx.realm();
 
         // 1. Let environment be this’s relevant settings object.
         let environment = &self.environment;
@@ -238,7 +242,7 @@ impl LockManager {
         {
             return Ok(create_rejected_promise_from_exception(
                 vm,
-                self.realm,
+                realm,
                 Exception::Dom(
                     "InvalidStateError",
                     Utf16String::from_utf8("Document is not fully active"),
@@ -251,7 +255,7 @@ impl LockManager {
         let Some(manager) = obtain_lock_manager(environment) else {
             return Ok(create_rejected_promise_from_exception(
                 vm,
-                self.realm,
+                realm,
                 Exception::Dom(
                     "SecurityError",
                     Utf16String::from_utf8("This environment has no storage key for locks"),
@@ -260,10 +264,10 @@ impl LockManager {
         };
 
         // 4. Let promise be a new promise.
-        let promise = create_promise(vm, self.realm);
+        let promise = create_promise(vm, realm);
 
         // 5. Enqueue the steps to snapshot the lock state for manager with promise to the lock task queue.
-        queue_web_locks_task(vm, self.realm, (NoCells(manager), promise), |vm, (manager, promise)| {
+        queue_web_locks_task(vm, realm, (NoCells(manager), promise), |vm, (manager, promise)| {
             Self::snapshot_lock_state(vm, &manager.0, promise);
         });
 
