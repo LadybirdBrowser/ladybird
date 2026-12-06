@@ -29,7 +29,7 @@ void web_rust_message_port_set_message_event_target(void* port, DOM::EventTarget
 void web_rust_message_port_enable(void* port);
 size_t web_rust_message_port_pending_outgoing_message_count(void* port);
 void web_rust_message_port_fail_next_transfer_for_testing(void* port);
-void web_rust_message_port_disentangle_ports_of_realm(void* realm);
+void web_rust_message_port_disentangle_ports_of_environment(EnvironmentSettingsObject&);
 JSCompletion web_rust_message_port_transfer_steps(void* realm, void* port, bool may_leave_process, TransferDataEncoder** out_data_holder, u64* out_parked_end_token);
 void web_rust_message_port_give_up_on_parked_end(u64 token);
 void web_rust_message_port_entanglement_kind(void* port, ReadonlyBytes* out_kind);
@@ -64,9 +64,9 @@ GC::Ref<MessagePort> MessagePort::create_from_transfer(JS::Realm& realm, Transfe
     return *Bindings::impl_from<MessagePort>(&wrapper.as_object());
 }
 
-void MessagePort::disentangle_ports_of_realm(JS::Realm& realm)
+void MessagePort::disentangle_ports_of_environment(EnvironmentSettingsObject& environment)
 {
-    web_rust_message_port_disentangle_ports_of_realm(&realm);
+    web_rust_message_port_disentangle_ports_of_environment(environment);
 }
 
 void MessagePort::entangle_with(MessagePort& remote_port)

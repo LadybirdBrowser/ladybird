@@ -61,7 +61,7 @@ void WorkerHost::run_closing_steps()
     m_worker_global_scope->forcibly_close_all_event_sources();
 
     // 17. Disentangle all the ports in the list of the worker's ports.
-    Web::HTML::MessagePort::disentangle_ports_of_realm(Web::HTML::relevant_realm(*m_worker_global_scope));
+    Web::HTML::MessagePort::disentangle_ports_of_environment(Web::HTML::relevant_settings_object(*m_worker_global_scope));
 
     // 18. Empty worker global scope's owner set.
     m_worker_global_scope->owner_set().clear();

@@ -29,7 +29,7 @@ public:
     // https://html.spec.whatwg.org/multipage/web-messaging.html#message-ports:transfer-receiving-steps
     [[nodiscard]] static GC::Ref<MessagePort> create_from_transfer(JS::Realm&, TransferDataEncoder&&);
 
-    static void disentangle_ports_of_realm(JS::Realm&);
+    static void disentangle_ports_of_environment(EnvironmentSettingsObject&);
 
     // https://html.spec.whatwg.org/multipage/web-messaging.html#entangle
     void entangle_with(MessagePort&);
