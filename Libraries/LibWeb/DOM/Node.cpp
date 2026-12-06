@@ -1445,11 +1445,10 @@ void Node::inserted()
     //                 ancestor of it that was in the path, which the page heard of as it happened.
     //               - Its event target follows from the focused area and the body, and the page hears of any change
     //                 to either from the steps that make it.
-    if (is_connected()) {
-        auto const* subtree_insertion_scope = document().subtree_insertion_scope();
-        if (!subtree_insertion_scope || &subtree_insertion_scope->node() == this)
-            document().page().keyboard_scroll_dom_tree_changed(*this);
-    }
+    auto const* subtree_insertion_scope = is_connected() ? document().subtree_insertion_scope() : nullptr;
+    auto is_subtree_insertion_root = subtree_insertion_scope && &subtree_insertion_scope->node() == this;
+    if (is_connected() && (!subtree_insertion_scope || is_subtree_insertion_root))
+        document().page().keyboard_scroll_dom_tree_changed(*this);
     // OPTIMIZATION: A node that is not in an editable subtree stays out of one where its parent is not in one either,
     //               unless it is an HTML element whose contenteditable state can make it editable on its own. So the
     //               flag only needs computing where one of these says it can change.
@@ -1458,16 +1457,33 @@ void Node::inserted()
         recompute_editable_subtree_flag();
     derive_inside_blocking_wheel_event_handler_state_after_tree_change(*this);
 
+    // OPTIMIZATION: The root of a subtree whose insertion steps a SubtreeInsertionScope serves was recorded as waiting
+    //               to arrive as it connected, see RustDOMHooks::inserted_into_connected_children(). Recording it again
+    //               would note an arrival again, list the root again, and mark the path to it again, which changes
+    //               nothing while it still waits to arrive, the style engine still notes arrivals and has no deferred
+    //               geometry transaction to flush, and no children wait in a display:none subtree, which the root could
+    //               release. Only a take-in clears the marks, and one since then has either taken the root in, which
+    //               clears its own, or left children waiting.
+    auto arrival_is_recorded = [&] {
+        if (!is_subtree_insertion_root || !style_arrival_pending())
+            return false;
+        auto* style_computer = document().style_computer_if_created();
+        if (!style_computer)
+            return false;
+        auto const& style_engine = style_computer->style_engine();
+        return style_engine.has_pending_arrivals() && !style_engine.may_have_deferred_geometry_transaction() && !style_engine.may_have_waiting_children();
+    };
+
     // Text an element clones into its shadow tree from its own insertion steps is not covered by a
     // subtree arrival either, so it waits to arrive from here.
     auto* text = as_if<Text>(*this);
-    if (text && text->style_node_id() == 0)
+    if (text && text->style_node_id() == 0 && !arrival_is_recorded())
         CSS::record_text_connected(*text);
 
     if (auto* element = as_if<Element>(*this)) {
         // The content an element clones into its shadow tree from its own insertion steps lands under
         // a root that connects only when this walk reaches it, so no subtree arrival covered it.
-        if (element->style_node_id() == 0)
+        if (element->style_node_id() == 0 && !arrival_is_recorded())
             CSS::record_element_connected(*element);
         if (is<HTML::HTMLSlotElement>(*element)) {
             if (auto parent = element->parent_element())
