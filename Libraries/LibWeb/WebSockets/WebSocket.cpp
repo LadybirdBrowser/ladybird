@@ -212,7 +212,7 @@ ErrorOr<void> WebSocketConnection::establish_web_socket_connection(URL::URL cons
 
     request->set_policy_container(client.policy_container()->clone());
     request->set_client_snapshot(Fetch::Fetching::snapshot_client_context(client));
-    auto report_violation = ContentSecurityPolicy::violation_reporter_for_request(client.realm(), request);
+    auto report_violation = ContentSecurityPolicy::violation_reporter_for_request(client, request);
     ContentSecurityPolicy::report_content_security_policy_violations_for_request(request, report_violation);
     UpgradeInsecureRequests::upgrade_request_to_a_potentially_trustworthy_url_if_appropriate(request);
     if (Fetch::Infrastructure::block_bad_port(request) == Fetch::Infrastructure::RequestOrResponseBlocking::Blocked

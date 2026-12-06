@@ -850,7 +850,7 @@ WebIDL::ExceptionOr<i32> WindowOrWorkerGlobalScopeMixin::run_timer_initializatio
         // NB: For a timer, EnsureCSPDoesNotBlockStringCompilation skips the steps that check Trusted Types, and throws
         //     if it returns "Blocked".
         auto const& source = handler.get<Utf16String>();
-        if (ContentSecurityPolicy::web_content_security_policy_ensure_does_not_block_string_compilation(relevant_realm(*this), source.raw_identity(), false) == ContentSecurityPolicy::StringCompilationResult::Blocked)
+        if (ContentSecurityPolicy::web_content_security_policy_ensure_does_not_block_string_compilation(relevant_settings_object(*this), source.raw_identity(), false) == ContentSecurityPolicy::StringCompilationResult::Blocked)
             return 0;
     }
     auto function_or_string = move(handler).downcast<GC::Ref<WebIDL::CallbackType>, Utf16String>();

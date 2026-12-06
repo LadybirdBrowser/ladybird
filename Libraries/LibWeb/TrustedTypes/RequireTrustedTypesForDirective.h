@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibJS/Runtime/Object.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/TrustedTypes/InjectionSink.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Directive.h>
@@ -29,10 +28,11 @@ enum class IncludeReportOnlyPolicies {
 // https://www.w3.org/TR/trusted-types/#require-trusted-types-for-pre-navigation-check
 ContentSecurityPolicy::Directives::Directive::Result require_trusted_types_for_pre_navigation_check(Fetch::Infrastructure::Request&);
 
-bool does_sink_require_trusted_types(JS::Object&, Utf16View, IncludeReportOnlyPolicies);
+// NB: These take the relevant settings object of the global object.
+bool does_sink_require_trusted_types(HTML::EnvironmentSettingsObject&, Utf16View, IncludeReportOnlyPolicies);
 
-ContentSecurityPolicy::Directives::Directive::Result should_sink_type_mismatch_violation_be_blocked_by_content_security_policy(JS::Object& global, Utf16View sink, Utf16View sink_group, Utf16String source);
+ContentSecurityPolicy::Directives::Directive::Result should_sink_type_mismatch_violation_be_blocked_by_content_security_policy(HTML::EnvironmentSettingsObject& global_settings_object, Utf16View sink, Utf16View sink_group, Utf16String source);
 
-ContentSecurityPolicy::Directives::Directive::Result should_trusted_type_policy_creation_be_blocked_by_content_security_policy(JS::Realm&, JS::Object& global, Utf16String const& policy_name, ReadonlySpan<Utf16String> created_policy_names);
+ContentSecurityPolicy::Directives::Directive::Result should_trusted_type_policy_creation_be_blocked_by_content_security_policy(HTML::EnvironmentSettingsObject& reporting_settings_object, HTML::EnvironmentSettingsObject& global_settings_object, Utf16String const& policy_name, ReadonlySpan<Utf16String> created_policy_names);
 
 }

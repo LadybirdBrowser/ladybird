@@ -18,7 +18,9 @@ use crate::bindings::callback::CallbackFunction;
 #[cfg(web_idl_bindings)]
 use crate::bindings::conversions::FromJs;
 use crate::bindings::conversions::{to_dom_string, to_usv_string};
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, cell_into_abi, create_dictionary_object, wrap};
 use crate::bindings::services::web_bindings_a_require_trusted_types_for_directive_was_made;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
@@ -942,7 +944,7 @@ pub extern "C" fn web_rust_trusted_types_get_trusted_types_compliant_attribute_v
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_trusted_types_process_value_with_a_default_policy(
     trusted_type_name: u8,
-    global: Gc<Object>,
+    global_settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     input_kind: u8,
     input_cell: Option<&InterfaceCell>,
     input_string: Option<Utf16String>,
@@ -950,7 +952,8 @@ pub extern "C" fn web_rust_trusted_types_process_value_with_a_default_policy(
     result: &mut *mut c_void,
     exception: &mut u64,
 ) -> bool {
-    let vm = Vm::of_this_thread();
+    let vm = global_settings_object.vm();
+    let global = CppEnvironmentSettingsObject::from_lent(global_settings_object).global_object();
     let input = trusted_type_or_string_from_abi(input_kind, input_cell, input_string);
     let converted =
         process_value_with_a_default_policy(vm, TrustedTypeName::from_abi(trusted_type_name), global, &input, &sink);

@@ -40,7 +40,8 @@ public:
 
     virtual ~Violation() = default;
 
-    [[nodiscard]] static GC::Ref<Violation> create_a_violation_object_for_global_policy_and_directive(GC::Ptr<JS::Object> global_object, NonnullRefPtr<Policy const> policy, String directive);
+    // NB: This takes the relevant settings object of the global object, or null for a null global object.
+    [[nodiscard]] static GC::Ref<Violation> create_a_violation_object_for_global_policy_and_directive(GC::Ptr<HTML::EnvironmentSettingsObject> global_settings_object, NonnullRefPtr<Policy const> policy, String directive);
 
     // https://w3c.github.io/webappsec-csp/#violation-url
     [[nodiscard]] URL::URL url() const;
@@ -75,7 +76,8 @@ public:
     [[nodiscard]] Utf16String const& sample() const { return m_sample; }
     void set_sample(Utf16String sample) { m_sample = move(sample); }
 
-    void report_a_violation(JS::Realm&);
+    // NB: The violation is reported with the settings object.
+    void report_a_violation(HTML::EnvironmentSettingsObject&);
 
 protected:
     virtual void visit_edges(Cell::Visitor&) override;
@@ -84,7 +86,7 @@ private:
     Violation(GC::Ptr<DOM::EventTarget> global_scope, NonnullRefPtr<Policy const> policy, String directive);
 
     [[nodiscard]] String obtain_the_blocked_uri_of_resource() const;
-    [[nodiscard]] ByteBuffer obtain_the_deprecated_serialization(JS::Realm&) const;
+    [[nodiscard]] ByteBuffer obtain_the_deprecated_serialization(HTML::EnvironmentSettingsObject&) const;
 
     // https://w3c.github.io/webappsec-csp/#violation-global-object
     // Each violation has a global object, which is the global object whose policy has been violated.
