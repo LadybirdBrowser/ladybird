@@ -31,7 +31,6 @@
 //! | ElementPrefix | installed_style | DOM::Element::m_installed_style, a CSS::InstalledStyle | the style engine reaching the element's record |
 //! | ElementPrefix | animation_style_generation | DOM::Element::m_animation_style_generation, a u64 | the animation bookkeeping in Rust |
 //! | ElementPrefix | animation_subtree_style_generation | DOM::Element::m_animation_subtree_style_generation, a u64 | the animation bookkeeping in Rust |
-//! | ElementPrefix | published_presentational_hint_properties | DOM::Element::m_published_presentational_hint_properties, a Vector<CSS::StyleProperty> | presentational hints in Rust |
 //! | ElementPrefix | style_flags | DOM::Element's one-bit flags, from m_is_being_activated to m_style_attribute_awaits_content_security_policy_check | flags Rust reads, in the core |
 //! | ElementPrefix | inline_style | DOM::Element::m_inline_style, a GC::Member<CSS::CSSStyleProperties> | the GC API crate |
 //! | ElementPrefix | lang_value | DOM::Element::m_lang_value, an Optional<Utf16String> | the lang value in the core |
@@ -284,7 +283,6 @@ pub struct ElementPrefix {
     installed_style: OpaqueCxx<u64, 1>,
     animation_style_generation: OpaqueCxx<u64, 1>,
     animation_subtree_style_generation: OpaqueCxx<u64, 1>,
-    published_presentational_hint_properties: OpaqueCxx<u64, 3>,
     style_flags: OpaqueCxx<u8, 2>,
     /// DOM::Element::m_custom_element_state, a CustomElementState, which C++ keeps as the element's custom element state
     /// changes, and which Rust reads and writes as it clones an element.
@@ -400,8 +398,8 @@ impl ElementPrefix {
     pub(super) fn new(parent_node: ParentNodePrefix, core: ElementCore) -> Self {
         Self {
             parent_node,
-            // NB: Null pointers, an empty CSS::InstalledStyle, generations of 0, an empty Vector, clear flags, a null
-            //     GC::Member and an empty Optional, as DOM::Element's default member initializers make them, which
+            // NB: Null pointers, an empty CSS::InstalledStyle, generations of 0, clear flags, a null GC::Member and an
+            //     empty Optional, as DOM::Element's default member initializers make them, which
             //     holds_new_slots() checks against an element C++ constructs.
             animations: OpaqueCxx::new([0]),
             core,
@@ -409,7 +407,6 @@ impl ElementPrefix {
             installed_style: OpaqueCxx::new([0]),
             animation_style_generation: OpaqueCxx::new([0]),
             animation_subtree_style_generation: OpaqueCxx::new([0]),
-            published_presentational_hint_properties: OpaqueCxx::new([0; 3]),
             style_flags: OpaqueCxx::new([0; 2]),
             custom_element_state: Cell::new(CUSTOM_ELEMENT_STATE_UNDEFINED),
             inline_style: OpaqueCxx::new([0]),
@@ -431,7 +428,6 @@ impl ElementPrefix {
                 && self.installed_style.holds([0])
                 && self.animation_style_generation.holds([0])
                 && self.animation_subtree_style_generation.holds([0])
-                && self.published_presentational_hint_properties.holds([0; 3])
                 && self.style_flags.holds([0; 2])
                 && self.custom_element_state.get() == CUSTOM_ELEMENT_STATE_UNDEFINED
                 && self.inline_style.holds([0])
@@ -509,8 +505,8 @@ impl ElementPrefix {
     }
 
     /// Whether a C++ member in the slots of the finalized element holds anything its destructor has to release: a weak
-    /// reference to its wrapper, its event target data, its rare data, its animations, its installed style, its
-    /// presentational hints or its lang value. `null_weak_impl` is what a null GC::Weak holds.
+    /// reference to its wrapper, its event target data, its rare data, its animations, its installed style or its lang
+    /// value. `null_weak_impl` is what a null GC::Weak holds.
     ///
     /// # Safety
     ///
@@ -525,7 +521,6 @@ impl ElementPrefix {
                 || !node.rare_data.is_null()
                 || !self.animations.holds([0])
                 || !self.installed_style.holds([0])
-                || !self.published_presentational_hint_properties.holds([0; 3])
                 || !self.lang_value.holds([0])
         }
     }
@@ -668,7 +663,6 @@ impl ElementPrefix {
             installed_style: OpaqueCxx::zeroed_for_test(),
             animation_style_generation: OpaqueCxx::zeroed_for_test(),
             animation_subtree_style_generation: OpaqueCxx::zeroed_for_test(),
-            published_presentational_hint_properties: OpaqueCxx::zeroed_for_test(),
             style_flags: OpaqueCxx::zeroed_for_test(),
             custom_element_state: Cell::new(0),
             inline_style: OpaqueCxx::zeroed_for_test(),
@@ -705,24 +699,23 @@ const _: () = assert!(size_of::<DocumentFragmentPrefix>() == 120 && offset_of!(D
 const _: () = assert!(size_of::<ShadowRootPrefix>() == 168 && offset_of!(ShadowRootPrefix, core) == 120);
 const _: () = assert!(size_of::<DocumentPrefix>() == 224 && offset_of!(DocumentPrefix, core) == 112);
 const _: () = assert!(
-    size_of::<ElementPrefix>() == 272
+    size_of::<ElementPrefix>() == 248
         && offset_of!(ElementPrefix, animations) == 112
         && offset_of!(ElementPrefix, core) == 120
         && offset_of!(ElementPrefix, inline_declarations) == 200
         && offset_of!(ElementPrefix, installed_style) == 208
         && offset_of!(ElementPrefix, animation_style_generation) == 216
         && offset_of!(ElementPrefix, animation_subtree_style_generation) == 224
-        && offset_of!(ElementPrefix, published_presentational_hint_properties) == 232
-        && offset_of!(ElementPrefix, style_flags) == 256
-        && offset_of!(ElementPrefix, custom_element_state) == 258
-        && offset_of!(ElementPrefix, inline_style) == 260
-        && offset_of!(ElementPrefix, lang_value) == 264
+        && offset_of!(ElementPrefix, style_flags) == 232
+        && offset_of!(ElementPrefix, custom_element_state) == 234
+        && offset_of!(ElementPrefix, inline_style) == 236
+        && offset_of!(ElementPrefix, lang_value) == 240
 );
 const _: () = assert!(
-    size_of::<HTMLElementPrefix>() == 280
-        && offset_of!(HTMLElementPrefix, content_editable_state) == 272
-        && offset_of!(HTMLElementPrefix, click_in_progress) == 273
-        && offset_of!(HTMLElementPrefix, popover_visibility_state) == 274
-        && offset_of!(HTMLElementPrefix, popover_showing_or_hiding) == 275
+    size_of::<HTMLElementPrefix>() == 256
+        && offset_of!(HTMLElementPrefix, content_editable_state) == 248
+        && offset_of!(HTMLElementPrefix, click_in_progress) == 249
+        && offset_of!(HTMLElementPrefix, popover_visibility_state) == 250
+        && offset_of!(HTMLElementPrefix, popover_showing_or_hiding) == 251
 );
-const _: () = assert!(size_of::<MathMLElementPrefix>() == 272);
+const _: () = assert!(size_of::<MathMLElementPrefix>() == 248);
