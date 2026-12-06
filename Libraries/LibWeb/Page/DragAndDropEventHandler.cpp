@@ -52,7 +52,7 @@ GC::Ptr<HTML::HTMLElement> DragAndDropEventHandler::first_draggable_inclusive_an
 }
 
 EventResult DragAndDropEventHandler::handle_drag_start(
-    JS::Object const& relevant_global_object,
+    DOM::Document const& document,
     GC::Ptr<DOM::Node> drag_target,
     CSSPixelPoint screen_position,
     CSSPixelPoint page_offset,
@@ -65,7 +65,7 @@ EventResult DragAndDropEventHandler::handle_drag_start(
     Vector<HTML::SelectedFile> files)
 {
     auto fire_a_drag_and_drop_event = [&](GC::Ptr<DOM::EventTarget> target, Utf16FlyString const& name, GC::Ptr<DOM::EventTarget> related_target = nullptr) {
-        return this->fire_a_drag_and_drop_event(relevant_global_object, target, name, screen_position, page_offset, client_offset, offset, button, buttons, modifiers, related_target);
+        return this->fire_a_drag_and_drop_event(document, target, name, screen_position, page_offset, client_offset, offset, button, buttons, modifiers, related_target);
     };
 
     // 1. Determine what is being dragged, as follows:
@@ -238,7 +238,7 @@ EventResult DragAndDropEventHandler::handle_drag_start(
 
 // https://html.spec.whatwg.org/multipage/dnd.html#drag-and-drop-processing-model:queue-a-task
 EventResult DragAndDropEventHandler::handle_drag_move(
-    JS::Object const& relevant_global_object,
+    DOM::Document const& document,
     GC::Ref<DOM::Node> node,
     CSSPixelPoint screen_position,
     CSSPixelPoint page_offset,
@@ -252,7 +252,7 @@ EventResult DragAndDropEventHandler::handle_drag_move(
         return EventResult::Cancelled;
 
     auto fire_a_drag_and_drop_event = [&](GC::Ptr<DOM::EventTarget> target, Utf16FlyString const& name, GC::Ptr<DOM::EventTarget> related_target = nullptr) {
-        return this->fire_a_drag_and_drop_event(relevant_global_object, target, name, screen_position, page_offset, client_offset, offset, button, buttons, modifiers, related_target);
+        return this->fire_a_drag_and_drop_event(document, target, name, screen_position, page_offset, client_offset, offset, button, buttons, modifiers, related_target);
     };
 
     show_drag_feedback(client_offset);
@@ -353,13 +353,13 @@ EventResult DragAndDropEventHandler::handle_drag_move(
 
     // Set 4 continues in handle_drag_end.
     if (drag_event->cancelled())
-        return handle_drag_end(relevant_global_object, Cancelled::Yes, screen_position, page_offset, client_offset, offset, button, buttons, modifiers);
+        return handle_drag_end(document, Cancelled::Yes, screen_position, page_offset, client_offset, offset, button, buttons, modifiers);
 
     return EventResult::Handled;
 }
 
 EventResult DragAndDropEventHandler::handle_drag_leave(
-    JS::Object const& relevant_global_object,
+    DOM::Document const& document,
     CSSPixelPoint screen_position,
     CSSPixelPoint page_offset,
     CSSPixelPoint client_offset,
@@ -368,11 +368,11 @@ EventResult DragAndDropEventHandler::handle_drag_leave(
     unsigned buttons,
     unsigned modifiers)
 {
-    return handle_drag_end(relevant_global_object, Cancelled::Yes, screen_position, page_offset, client_offset, offset, button, buttons, modifiers);
+    return handle_drag_end(document, Cancelled::Yes, screen_position, page_offset, client_offset, offset, button, buttons, modifiers);
 }
 
 EventResult DragAndDropEventHandler::handle_drag_cancel(
-    JS::Object const& relevant_global_object,
+    DOM::Document const& document,
     CSSPixelPoint screen_position,
     CSSPixelPoint page_offset,
     CSSPixelPoint client_offset,
@@ -381,11 +381,11 @@ EventResult DragAndDropEventHandler::handle_drag_cancel(
     unsigned buttons,
     unsigned modifiers)
 {
-    return handle_drag_end(relevant_global_object, Cancelled::Yes, screen_position, page_offset, client_offset, offset, button, buttons, modifiers);
+    return handle_drag_end(document, Cancelled::Yes, screen_position, page_offset, client_offset, offset, button, buttons, modifiers);
 }
 
 EventResult DragAndDropEventHandler::handle_drop(
-    JS::Object const& relevant_global_object,
+    DOM::Document const& document,
     CSSPixelPoint screen_position,
     CSSPixelPoint page_offset,
     CSSPixelPoint client_offset,
@@ -394,12 +394,12 @@ EventResult DragAndDropEventHandler::handle_drop(
     unsigned buttons,
     unsigned modifiers)
 {
-    return handle_drag_end(relevant_global_object, Cancelled::No, screen_position, page_offset, client_offset, offset, button, buttons, modifiers);
+    return handle_drag_end(document, Cancelled::No, screen_position, page_offset, client_offset, offset, button, buttons, modifiers);
 }
 
 // https://html.spec.whatwg.org/multipage/dnd.html#drag-and-drop-processing-model:event-dnd-drag-3
 EventResult DragAndDropEventHandler::handle_drag_end(
-    JS::Object const& relevant_global_object,
+    DOM::Document const& document,
     Cancelled cancelled,
     CSSPixelPoint screen_position,
     CSSPixelPoint page_offset,
@@ -413,7 +413,7 @@ EventResult DragAndDropEventHandler::handle_drag_end(
         return EventResult::Cancelled;
 
     auto fire_a_drag_and_drop_event = [&](GC::Ptr<DOM::EventTarget> target, Utf16FlyString const& name, GC::Ptr<DOM::EventTarget> related_target = nullptr) {
-        return this->fire_a_drag_and_drop_event(relevant_global_object, target, name, screen_position, page_offset, client_offset, offset, button, buttons, modifiers, related_target);
+        return this->fire_a_drag_and_drop_event(document, target, name, screen_position, page_offset, client_offset, offset, button, buttons, modifiers, related_target);
     };
 
     ScopeGuard guard { [&]() { reset(); } };
@@ -518,7 +518,7 @@ EventResult DragAndDropEventHandler::handle_drag_end(
 // https://html.spec.whatwg.org/multipage/dnd.html#fire-a-dnd-event
 // drag_event.rs handles the steps that initialize and detach the drag data store.
 GC::Ref<DOM::Event> DragAndDropEventHandler::fire_a_drag_and_drop_event(
-    JS::Object const& relevant_global_object,
+    DOM::Document const& document,
     GC::Ptr<DOM::EventTarget> target,
     Utf16FlyString const& name,
     CSSPixelPoint screen_position,
@@ -573,7 +573,7 @@ GC::Ref<DOM::Event> DragAndDropEventHandler::fire_a_drag_and_drop_event(
     event_init.button = button;
     event_init.buttons = buttons;
 
-    auto event = HTML::create_drag_event(name, event_init, page_offset.x().to_double(), page_offset.y().to_double(), offset.x().to_double(), offset.y().to_double(), HighResolutionTime::current_high_resolution_time(relevant_global_object), *m_drag_data_store, m_current_drag_operation);
+    auto event = HTML::create_drag_event(name, event_init, page_offset.x().to_double(), page_offset.y().to_double(), offset.x().to_double(), offset.y().to_double(), HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(document)), *m_drag_data_store, m_current_drag_operation);
 
     // The "create an event" AO in step 9 should set these.
     event->set_initialized(true);
