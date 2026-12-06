@@ -1209,6 +1209,9 @@ def _setup_tls_test_servers(http_port, ca_cert_output):
     return wpt_ssl_context
 
 
+SHUTDOWN_POLL_INTERVAL = 0.05
+
+
 def start_mirror_server(server, server_class, address, ssl_context=None):
     mirror = server_class(address, TestHTTPRequestHandler)
     mirror.daemon_threads = True
@@ -1220,7 +1223,7 @@ def start_mirror_server(server, server_class, address, ssl_context=None):
     mirror.wpt = server.wpt
     mirror.wpt_file_handler = server.wpt_file_handler
     mirror.static_file_handler = server.static_file_handler
-    threading.Thread(target=mirror.serve_forever, daemon=True).start()
+    threading.Thread(target=mirror.serve_forever, kwargs={"poll_interval": SHUTDOWN_POLL_INTERVAL}, daemon=True).start()
     return mirror
 
 
@@ -1292,16 +1295,17 @@ def start_server(port, static_directory, ca_cert_output=None, exit_when_stdin_cl
         threading.Thread(target=shut_down_when_stdin_closes, daemon=True).start()
 
     try:
-        httpd.serve_forever()
+        httpd.serve_forever(poll_interval=SHUTDOWN_POLL_INTERVAL)
     except KeyboardInterrupt:
         pass
     finally:
         httpd.wpt.close()
-        for server in ipv6_servers:
-            server.server_close()
-        alternate_httpd.server_close()
+        mirrors = [*ipv6_servers, alternate_httpd]
         if https_httpd:
-            https_httpd.server_close()
+            mirrors.append(https_httpd)
+        for server in mirrors:
+            server.shutdown()
+            server.server_close()
         httpd.server_close()
 
 
