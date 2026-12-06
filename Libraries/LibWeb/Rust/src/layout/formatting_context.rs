@@ -2745,6 +2745,9 @@ fn lay_out_run_root_and_contents<'pass>(
         //    the same logic as when sizing as if empty.
         result.automatic_content_block_size = if style.contain_intrinsic_height_has_length() {
             CssPixels::nearest_value_for(style.contain_intrinsic_height_px())
+        } else if containment_facts.is_select_box() {
+            // NB: A select with no options still shows its empty label, which is one line high.
+            style.line_height()
         } else {
             CssPixels::default()
         };
