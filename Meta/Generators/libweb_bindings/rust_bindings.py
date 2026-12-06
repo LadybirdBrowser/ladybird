@@ -3246,6 +3246,7 @@ def write_rust_bindings(
             write_rust_interface(out, context, module, interface, values[interface.name])
     write_rust_serializable_dispatch(out, intrinsics, values)
     write_rust_wrap_for_cpp(out, context, usage)
+    write_rust_wrapper_in_realm(out, context)
     write_rust_reflected_attributes(out, context)
     write_rust_event_handler_attributes(out, context)
 
@@ -3746,6 +3747,44 @@ def write_rust_wrap_for_cpp(out: TextIO, context: GenerationContext, usage: Defi
     }};
     wrapper.as_ptr().cast()
 }}
+"""
+    )
+
+
+def write_rust_wrapper_in_realm(out: TextIO, context: GenerationContext) -> None:
+    """Writes the function that finds the wrapper in the wrapper world of a realm of the object that a wrapper of an
+    interface implemented in Rust wraps, for the values that an object keeps once for every world."""
+    interfaces = sorted(
+        (
+            interface
+            for interface in context.interfaces.values()
+            if is_implemented_in_rust(interface) and not interface.is_namespace and not interface.is_callback_interface
+        ),
+        key=lambda interface: interface.name,
+    )
+    out.write(
+        """
+/// The wrapper in the wrapper world of the realm of the call of the object that the object wraps, if it is a wrapper of
+/// an interface implemented in Rust.
+pub(crate) fn wrapper_of_rust_interface_object_in_realm(
+    cx: &crate::bindings::CallContext,
+    object: libjs_rust::api::Gc<libjs_rust::api::Object>,
+) -> Option<libjs_rust::api::Gc<libjs_rust::api::Object>> {
+    use crate::bindings::interface::{implementation_of, is_exact_wrapper, wrap};
+
+"""
+    )
+    for interface in interfaces:
+        path = rust_interface_path(interface)
+        out.write(
+            f"""    if is_exact_wrapper::<{path}>(object) {{
+        return Some(wrap(cx, implementation_of::<{path}>(object)));
+    }}
+"""
+        )
+    out.write(
+        """    None
+}
 """
     )
 

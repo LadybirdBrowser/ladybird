@@ -17,6 +17,7 @@ use libjs_rust::api::{GcRefCell, Trace, Value, Vm};
 use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
+use crate::bindings::world_value::value_for_world_of_call;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
 
@@ -80,8 +81,9 @@ impl CustomEvent {
     }
 
     // https://dom.spec.whatwg.org/#dom-customevent-detail
-    pub(crate) fn detail(&self, _: &mut CallContext) -> WebIdlResult<Value> {
-        Ok(*self.detail.borrow())
+    pub(crate) fn detail(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+        let detail = *self.detail.borrow();
+        Ok(value_for_world_of_call(cx, detail))
     }
 
     // https://dom.spec.whatwg.org/#dom-customevent-initcustomevent

@@ -20,6 +20,7 @@ use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
+use crate::bindings::world_value::value_for_world_of_call;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::dom::abort_controller::AbortController;
@@ -407,8 +408,8 @@ impl NavigateEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigateevent-info
-    pub(crate) fn info(&self, _: &mut CallContext) -> WebIdlResult<Value> {
-        Ok(self.info.get())
+    pub(crate) fn info(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+        Ok(value_for_world_of_call(cx, self.info.get()))
     }
 
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-navigateevent-hasuavisualtransition

@@ -18,6 +18,7 @@ use crate::bindings::conversions::UsvString;
 use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
+use crate::bindings::world_value::value_for_world_of_call;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
 
@@ -123,8 +124,8 @@ impl ErrorEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#dom-errorevent-error
-    pub(crate) fn error(&self, _: &mut CallContext) -> WebIdlResult<Value> {
-        Ok(self.error)
+    pub(crate) fn error(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+        Ok(value_for_world_of_call(cx, self.error))
     }
 }
 

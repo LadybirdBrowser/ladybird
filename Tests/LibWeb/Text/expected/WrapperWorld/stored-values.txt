@@ -1,6 +1,6 @@
-History.state: false, false, same value: true
-PopStateEvent.state: false, false, same value: true
-CustomEvent.detail: false, false, same value: true
-ErrorEvent.error: false, false, same value: true
-MessageEvent.data of postMessage(): false, false, same value: true
-CustomEvent.detail of the world in the main world: false, false
+History.state: true, true, same value: true
+PopStateEvent.state: true, true, same value: true
+CustomEvent.detail: true, true, same value: true
+ErrorEvent.error: true, true, same value: true
+MessageEvent.data of postMessage(): true, true, same value: true
+CustomEvent.detail of the world in the main world: true, true
