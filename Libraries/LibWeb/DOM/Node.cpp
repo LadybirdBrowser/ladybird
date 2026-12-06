@@ -1531,10 +1531,11 @@ void Node::inserted()
     //     Rust/src/dom/insert.rs. It leaves out the call for a Text node below the root of a subtree whose insertion
     //     steps a SubtreeInsertionScope serves where these steps have nothing to do for it, as
     //     connecting_text_insertion_steps_do_nothing() in Rust/src/dom/steps.rs works out, and likewise for a plain
-    //     HTML element, as connecting_element_insertion_steps_do_nothing() works out, which a change to these steps
-    //     must keep in step.
+    //     HTML element in such a subtree, its root among them, as connecting_element_insertion_steps_do_nothing() works
+    //     out, which a change to these steps must keep in step.
     // OPTIMIZATION: The DOM's insertions into a connected parent run the insertion steps of the subtree they connect in
-    //               a SubtreeInsertionScope that names its root, and the page hears of the change from the root alone.
+    //               a SubtreeInsertionScope that names its root, and the page hears of the change from the root alone,
+    //               which RustDOMHooks::inserted_into_connected_children() tells it of before these steps run.
     //               What the page checks for a node below the root, it has checked for the root already:
     //               - Its scroll target is below the node only if it is below the root.
     //               - The node is not in the event path it took, which holds only nodes that were connected then, and
@@ -1544,7 +1545,7 @@ void Node::inserted()
     //                 to either from the steps that make it.
     auto const* subtree_insertion_scope = is_connected() ? document().subtree_insertion_scope() : nullptr;
     auto is_subtree_insertion_root = subtree_insertion_scope && &subtree_insertion_scope->node() == this;
-    if (is_connected() && (!subtree_insertion_scope || is_subtree_insertion_root))
+    if (is_connected() && !subtree_insertion_scope)
         document().page().keyboard_scroll_dom_tree_changed(*this);
     // OPTIMIZATION: A node that is not in an editable subtree stays out of one where its parent is not in one either,
     //               unless it is an HTML element whose contenteditable state can make it editable on its own. So the
@@ -2635,10 +2636,10 @@ public:
     {
         SubtreeInsertionScope subtree_insertion_scope { *parent };
 
-        // NB: libweb_rust leaves out the insertion steps of plain HTML elements below the root of each subtree where
-        //     they have nothing to do, see connecting_element_insertion_steps_do_nothing() in Rust/src/dom/steps.rs.
-        //     Whether those of an element with classes do depends on the content blocker, which is read once for all
-        //     of the subtrees, as the walk over each subtree reads it once for all of its elements.
+        // NB: libweb_rust leaves out the insertion steps of plain HTML elements in each subtree where they have
+        //     nothing to do, see connecting_element_insertion_steps_do_nothing() in Rust/src/dom/steps.rs. Whether
+        //     those of an element with classes do depends on the content blocker, which is read once for all of the
+        //     subtrees, as the walk over each subtree reads it once for all of its elements.
         auto content_blocker_has_cosmetic_rules = ContentBlocker::the().has_cosmetic_rules();
 
         steps(context, &subtree_insertion_scope, content_blocker_has_cosmetic_rules);
@@ -2667,12 +2668,21 @@ public:
 
         CSS::record_subtree_connecting(*node);
 
+        // NB: The page hears of the change from the root of the subtree alone, here rather than from its insertion
+        //     steps, which libweb_rust can leave out, see Node::inserted(). Nothing the page reads changes before they
+        //     would run. A node that the document does not allow as its child joins no tree.
+        if (node->parent() == parent)
+            document.page().keyboard_scroll_dom_tree_changed(*node);
+
         auto& subtree_insertion_scope = *static_cast<SubtreeInsertionScope*>(scope);
         VERIFY(&subtree_insertion_scope.parent() == parent);
         subtree_insertion_scope.enter(*node);
 
         // 7. For each shadow-including inclusive descendant inclusiveDescendant of node, in shadow-including tree order:
-        RustFFI::rust_dom_run_insertion_steps(node, content_blocker_has_cosmetic_rules, any_node_has_post_connection_steps);
+        // NB: libweb_rust leaves out the insertion steps of a plain HTML element at the root of the subtree where they
+        //     have nothing to do, which they only have where its arrival was not recorded above, see Node::inserted()
+        //     and connecting_element_insertion_steps_do_nothing() in Rust/src/dom/steps.rs.
+        RustFFI::rust_dom_run_insertion_steps(node, content_blocker_has_cosmetic_rules, node->style_arrival_pending(), any_node_has_post_connection_steps);
 
         subtree_insertion_scope.leave();
     }
