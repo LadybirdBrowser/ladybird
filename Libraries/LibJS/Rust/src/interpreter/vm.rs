@@ -947,7 +947,7 @@ impl Vm {
             agent: Cell::new(AgentRecord::default()),
             agent_data: ForeignCellSlot::empty(),
             saved_execution_context_stacks: RefCell::new(Vec::new()),
-            host_classes: RefCell::new(HashMap::default()),
+            host_classes: RefCell::new(HostClassRegistry::default()),
             jit: JitState::new(JitOptions::from_environment()),
             code_flushing: CodeFlushing::new(CodeFlushingOptions::from_environment()),
         };

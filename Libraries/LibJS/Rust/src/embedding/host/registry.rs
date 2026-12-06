@@ -33,8 +33,54 @@ pub struct RegisteredHostClass {
     allocator: Option<RuntimeClassAllocator>,
 }
 
+/// The number of bits of the index of an entry of the allocator cache of a HostClassRegistry.
+const ALLOCATOR_CACHE_INDEX_BITS: u32 = 6;
+
+/// A host class table whose runtime class and allocator a HostClassRegistry has in its allocator cache, by its
+/// address.
+#[derive(Clone, Copy)]
+struct CachedAllocator {
+    identity: usize,
+    class: &'static Class,
+    allocator: RuntimeClassAllocator,
+}
+
 /// The classes of a VM, by the address of their JSHostClass.
-pub type HostClassRegistry = HashMap<usize, RegisteredHostClass, foldhash::fast::RandomState>;
+pub struct HostClassRegistry {
+    classes: HashMap<usize, RegisteredHostClass, foldhash::fast::RandomState>,
+    /// OPTIMIZATION: Each host object, such as each new wrapper of a DOM object, needs the runtime class and the
+    ///               allocator of its table, which this direct-mapped cache gives without hashing the address of the
+    ///               table and probing the map. It is boxed, so that the Vm stays within VM_SIZE.
+    allocator_cache: Box<[Option<CachedAllocator>; 1 << ALLOCATOR_CACHE_INDEX_BITS]>,
+}
+
+impl Default for HostClassRegistry {
+    fn default() -> Self {
+        Self {
+            classes: HashMap::default(),
+            allocator_cache: Box::new([None; 1 << ALLOCATOR_CACHE_INDEX_BITS]),
+        }
+    }
+}
+
+impl HostClassRegistry {
+    fn allocator_cache_index(identity: usize) -> usize {
+        ((identity as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (64 - ALLOCATOR_CACHE_INDEX_BITS)) as usize
+    }
+
+    fn cached_allocator(&self, identity: usize) -> Option<(&'static Class, RuntimeClassAllocator)> {
+        let entry = self.allocator_cache[Self::allocator_cache_index(identity)]?;
+        (entry.identity == identity).then_some((entry.class, entry.allocator))
+    }
+
+    fn cache_allocator(&mut self, identity: usize, class: &'static Class, allocator: RuntimeClassAllocator) {
+        self.allocator_cache[Self::allocator_cache_index(identity)] = Some(CachedAllocator {
+            identity,
+            class,
+            allocator,
+        });
+    }
+}
 
 /// The classes derived for host class tables so far, by the address of their JSHostClass. A class lives as long as the
 /// process, and a cell may outlive the VM that allocated it in a block that another VM reuses, so each table must have
@@ -64,7 +110,7 @@ fn derive_class_of_kind(table: &'static JSHostClass, parent: &'static Class) -> 
 
 /// The runtime class of `table`.
 pub fn runtime_class_of_host_class(vm: &Vm, table: &'static JSHostClass) -> &'static Class {
-    let registered = vm.host_classes().borrow().get(&table.identity()).copied();
+    let registered = vm.host_classes().borrow().classes.get(&table.identity()).copied();
     if let Some(registered) = registered {
         return registered.class;
     }
@@ -81,6 +127,7 @@ pub fn runtime_class_of_host_class(vm: &Vm, table: &'static JSHostClass) -> &'st
         .or_insert_with(|| derive_class_of_kind(table, parent));
     vm.host_classes()
         .borrow_mut()
+        .classes
         .insert(table.identity(), RegisteredHostClass { class, allocator: None });
     class
 }
@@ -99,23 +146,33 @@ pub fn runtime_class_and_allocator_of_host_class(
         table.class_name(),
         table.kind
     );
-    let registered = vm.host_classes().borrow().get(&table.identity()).copied();
-    if let Some(RegisteredHostClass {
+    let identity = table.identity();
+    if let Some(cached) = vm.host_classes().borrow().cached_allocator(identity) {
+        return cached;
+    }
+
+    let registered = vm.host_classes().borrow().classes.get(&identity).copied();
+    let (class, allocator) = if let Some(RegisteredHostClass {
         class,
         allocator: Some(allocator),
     }) = registered
     {
-        return (class, allocator);
-    }
-
-    let class = runtime_class_of_host_class(vm, table);
-    let allocator = vm
-        .heap()
-        .shared_runtime_class_allocator(root_class_of_kind(kind), class);
+        (class, allocator)
+    } else {
+        let class = runtime_class_of_host_class(vm, table);
+        let allocator = vm
+            .heap()
+            .shared_runtime_class_allocator(root_class_of_kind(kind), class);
+        vm.host_classes()
+            .borrow_mut()
+            .classes
+            .get_mut(&identity)
+            .expect("the class was registered above")
+            .allocator = Some(allocator);
+        (class, allocator)
+    };
     vm.host_classes()
         .borrow_mut()
-        .get_mut(&table.identity())
-        .expect("the class was registered above")
-        .allocator = Some(allocator);
+        .cache_allocator(identity, class, allocator);
     (class, allocator)
 }
