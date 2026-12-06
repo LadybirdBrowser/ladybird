@@ -113,8 +113,16 @@ CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalBrowsingContext::c
 
     // 16. Let iframeReferrerPolicy be the result of determining the iframe element referrer policy given embedder.
     // NB: The process holding embedder reports that policy with its container state.
+    auto iframe_referrer_policy = embedder.has_value() ? embedder->element.iframe_referrer_policy : Web::ReferrerPolicy::ReferrerPolicy::EmptyString;
+    document->set_iframe_referrer_policy(iframe_referrer_policy);
+
+    // 17. Set document's internal ancestor origin objects list to the result of running the internal ancestor origin
+    //     objects list creation steps given document and iframeReferrerPolicy.
+    // NB: embedder's node document, which is creator, is document's container document.
+    Optional<Web::DOM::ContainerDocumentOrigins> container_document_origins;
     if (embedder.has_value())
-        document->set_iframe_referrer_policy(embedder->element.iframe_referrer_policy);
+        container_document_origins = creator->origins_as_container_document();
+    document->set_internal_ancestor_origin_objects_list(Web::DOM::internal_ancestor_origin_objects_list_creation_steps(origin, container_document_origins, iframe_referrer_policy));
 
     // 19. If creator is non-null:
     //     2. Set document's policy container to a clone of creator's policy container.
