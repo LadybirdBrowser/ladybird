@@ -43,6 +43,8 @@ pub struct RustFfiHtmlFragmentOperation {
     pub kind: RustFfiHtmlFragmentOperationKind,
     /// Whether the text of `AppendText` is all ASCII.
     pub is_ascii: bool,
+    /// Whether the text of `AppendText` is a newline followed by nothing but spaces.
+    pub is_newline_then_spaces: bool,
     pub start: u32,
     pub length: u32,
     /// The identity of the `Utf16FlyString` with the local name of the element to make.
@@ -245,23 +247,48 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
     }
 
     fn scan_text(&mut self) -> bool {
+        let input = self.input;
+        let start = self.offset;
+
+        // OPTIMIZATION: Markup is often indented with a newline and spaces between tags, and the host shares one string
+        //               for each length of such a run. The run is found and marked here, so that the host does not
+        //               compare the text with one again.
+        let mut spaces_end = start;
+        if input[start].into() == u16::from(b'\n') {
+            spaces_end += 1;
+            while spaces_end < input.len() && input[spaces_end].into() == u16::from(b' ') {
+                spaces_end += 1;
+            }
+            if spaces_end == input.len() || input[spaces_end].into() == u16::from(b'<') {
+                self.push_text(start, spaces_end, true, true);
+                return true;
+            }
+        }
+
         // NB: Character references and input preprocessing use the general parser, which also replaces a surrogate
         //     that isn't half of a pair with U+FFFD. The run ends at all of those, so it has to end at a tag or at the
-        //     end of the input.
-        let run = scan::data_run(&self.input[self.offset..]);
-        let end = self.offset + run.length;
-        if end < self.input.len() && self.input[end].into() != u16::from(b'<') {
+        //     end of the input. The newline and spaces before spaces_end are none of those, so the run goes on from
+        //     there.
+        let run = scan::data_run(&input[spaces_end..]);
+        let end = spaces_end + run.length;
+        if end < input.len() && input[end].into() != u16::from(b'<') {
             return false;
         }
+        self.push_text(start, end, run.is_ascii, false);
+        true
+    }
+
+    /// Appends the text at `start..end` of the input, and moves the offset past it.
+    fn push_text(&mut self, start: usize, end: usize, is_ascii: bool, is_newline_then_spaces: bool) {
         self.tape.operations.push(RustFfiHtmlFragmentOperation {
             kind: RustFfiHtmlFragmentOperationKind::AppendText,
-            is_ascii: run.is_ascii,
-            start: self.offset as u32,
-            length: run.length as u32,
+            is_ascii,
+            is_newline_then_spaces,
+            start: start as u32,
+            length: (end - start) as u32,
             tag_name: 0,
         });
         self.offset = end;
-        true
     }
 
     fn scan_end_tag(&mut self) -> bool {
@@ -286,6 +313,7 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
         self.tape.operations.push(RustFfiHtmlFragmentOperation {
             kind: RustFfiHtmlFragmentOperationKind::CloseElement,
             is_ascii: false,
+            is_newline_then_spaces: false,
             start: 0,
             length: 0,
             tag_name: 0,
@@ -348,6 +376,7 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
                 RustFfiHtmlFragmentOperationKind::OpenElement
             },
             is_ascii: false,
+            is_newline_then_spaces: false,
             start: first_attribute as u32,
             length: (self.tape.attributes.len() - first_attribute) as u32,
             tag_name: self.tag_name(tag),
@@ -571,6 +600,22 @@ mod tests {
         );
         assert_eq!(scan_str("").unwrap(), "");
         assert_eq!(scan_str("x > y").unwrap(), "text \"x > y\"\n");
+    }
+
+    #[test]
+    fn text_of_a_newline_then_spaces_is_marked() {
+        let marks = |input: &str| {
+            let mut tape = RustHtmlFragmentTape::default();
+            assert!(scan(input.as_bytes(), &mut tape), "{input:?}");
+            tape.operations
+                .iter()
+                .filter(|operation| operation.kind == AppendText)
+                .map(|operation| (operation.length, operation.is_newline_then_spaces))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(marks("\n  <br>\n"), [(3, true), (1, true)]);
+        assert_eq!(marks("\n  x<br> \n<br>\n\n"), [(4, false), (2, false), (2, false)]);
+        assert_eq!(scan_str("\n  caf\u{E9}").unwrap(), "text \"\\n  caf\u{E9}\"~\n");
     }
 
     #[test]
