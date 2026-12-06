@@ -16,7 +16,6 @@
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/AbortController.h>
-#include <LibWeb/Fetch/BodyInit.h>
 #include <LibWeb/Fetch/Fetching/BodyStreamPullSource.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
@@ -745,7 +744,12 @@ void ServiceWorkerHost::run_fetch_event_task(FetchEventInFlight& fetch_event)
         GC::Ptr<Web::Fetch::Infrastructure::Body> body;
         if (auto const* fetch_body = request->body().template get_pointer<Web::Fetch::Infrastructure::FetchBody>(); fetch_body && fetch_body->source().has_value()) {
             auto bytes = fetch_body->source()->bytes();
-            auto stream = Web::Fetch::create_stream_of_body_to_extract(*protected_this->m_settings_object, bytes);
+            auto& settings_object = *protected_this->m_settings_object;
+            auto stream = Web::Streams::ReadableStream::create(settings_object);
+            {
+                Web::HTML::TemporaryExecutionContext const execution_context { settings_object, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+                stream->set_up_with_byte_reading_support();
+            }
             body = Web::Fetch::Infrastructure::byte_sequence_as_body(stream, bytes);
         }
         auto request_object = [&] {

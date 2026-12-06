@@ -291,21 +291,6 @@ fn get_an_encoding(label: &Utf16String, output: bool) -> Option<Utf16String> {
     Some(Utf16String::from_ascii(encoding.name().as_bytes()))
 }
 
-/// Serializes the entry list of `form_data` with the multipart/form-data encoding algorithm and UTF-8, and calls
-/// `on_result` with `context`, the bytes and the multipart/form-data boundary string, which it borrows for the call,
-/// for the bodies of Fetch.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_form_data_serialize_to_multipart_form_data(
-    form_data: &InterfaceCell,
-    context: *mut c_void,
-    on_result: unsafe extern "C" fn(context: *mut c_void, bytes: ak::Span<'_, u8>, boundary: ak::Span<'_, u8>),
-) {
-    let form_data: Ref<FormData> = form_data.object();
-    let (bytes, boundary) = multipart_form_data_encode(&form_data.entry_list(), UTF_8);
-    // SAFETY: The callback borrows the bytes and the boundary for the call.
-    unsafe { on_result(context, ak::Span::new(&bytes), ak::Span::new(boundary.as_bytes())) };
-}
-
 /// The encoding that the serializations of form submission encode with, given `encoding`, the name of the one that
 /// picking an encoding for the form resulted in: its output encoding.
 fn encoding_for_byte_serialization(encoding: &Utf16String) -> &'static Encoding {
@@ -455,7 +440,7 @@ fn append_escaping_line_feed_carriage_return_and_double_quote(value: &[u8], outp
 /// The result of running the multipart/form-data encoding algorithm with `entry_list` and `encoding`, with the
 /// multipart/form-data boundary string that it generates.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#multipart/form-data-encoding-algorithm
-fn multipart_form_data_encode(entry_list: &[Entry], encoding: &'static Encoding) -> (Vec<u8>, String) {
+pub(crate) fn multipart_form_data_encode(entry_list: &[Entry], encoding: &'static Encoding) -> (Vec<u8>, String) {
     // The boundary used by the user agent in generating the return value of this algorithm is the multipart/form-data
     // boundary string.
     let mut random = [0u8; 8];

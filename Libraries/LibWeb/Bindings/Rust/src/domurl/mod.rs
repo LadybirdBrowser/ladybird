@@ -11,8 +11,6 @@ use ak::Utf16StringUnits;
 use liburl_rust::url::UrlInput;
 
 #[cfg(not(test))]
-pub(crate) mod exports;
-#[cfg(not(test))]
 pub(crate) mod origin;
 #[cfg(not(test))]
 pub(crate) mod url;

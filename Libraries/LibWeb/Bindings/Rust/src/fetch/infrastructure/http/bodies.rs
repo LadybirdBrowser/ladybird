@@ -5,6 +5,7 @@
  */
 
 use core::ffi::c_void;
+use std::borrow::Cow;
 
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
@@ -12,6 +13,7 @@ use crate::bindings::CallContext;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
+use crate::file_api::blob::AnyBlob;
 use crate::streams::algorithms::FlushAlgorithm;
 use crate::streams::readable_stream::ReadableStream;
 use crate::streams::transform_stream::TransformStream;
@@ -22,6 +24,19 @@ unsafe extern "C" {
     fn web_fetch_body_has_source(body: *mut c_void) -> bool;
     fn web_fetch_body_create_with_stream(body: *mut c_void, stream: *mut c_void) -> *mut c_void;
     fn web_fetch_body_clone(settings_object: *mut c_void, body: *mut c_void) -> *mut c_void;
+    fn web_fetch_body_create(
+        stream: *mut c_void,
+        blob_source: *mut c_void,
+        byte_sequence_source: Option<&ak::Span<'_, u8>>,
+        has_length: bool,
+        length: u64,
+    ) -> *mut c_void;
+}
+
+/// https://fetch.spec.whatwg.org/#concept-body-source
+pub(crate) enum BodySource<'a> {
+    ByteSequence(Cow<'a, [u8]>),
+    Blob(&'a AnyBlob),
 }
 
 /// https://fetch.spec.whatwg.org/#concept-body
@@ -35,6 +50,25 @@ impl CppBody {
     pub(crate) unsafe fn from_raw(body: *mut c_void) -> Self {
         // SAFETY: The caller passes a live body.
         Self(unsafe { CppCell::from_raw(body) })
+    }
+
+    /// A body whose stream is `stream`, source is `source`, and length is `length`.
+    pub(crate) fn create(stream: Ref<ReadableStream>, source: Option<&BodySource<'_>>, length: Option<u64>) -> Self {
+        let (blob_source, byte_sequence_source) = match source {
+            None => (core::ptr::null_mut(), None),
+            Some(BodySource::Blob(blob)) => ((*blob).clone().cell_into_abi(), None),
+            Some(BodySource::ByteSequence(bytes)) => (core::ptr::null_mut(), Some(ak::Span::new(bytes))),
+        };
+        // SAFETY: The stream and the blob are live, LibWeb copies the bytes, and it returns a live body.
+        unsafe {
+            Self::from_raw(web_fetch_body_create(
+                cell_into_abi(stream),
+                blob_source,
+                byte_sequence_source.as_ref(),
+                length.is_some(),
+                length.unwrap_or(0),
+            ))
+        }
     }
 
     pub(crate) fn as_ptr(&self) -> *mut c_void {
