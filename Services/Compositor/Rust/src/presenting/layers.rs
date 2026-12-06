@@ -489,8 +489,8 @@ impl PaintedLayers {
             .any(|compositing| !compositing.is_held_by_frame())
     }
 
-    /// Whether the window server shows every layer of the frame, so that the frame holds none and needs no store. It
-    /// shows the base layer only where it shows every layer above it.
+    /// Whether the window server shows every layer of the frame that can show in the viewport, so that the frame draws
+    /// none and needs no store. It shows the base layer only where it shows every such layer above it.
     pub fn window_server_shows_every_layer(&self) -> bool {
         self.compositing_of_layers
             .first()
