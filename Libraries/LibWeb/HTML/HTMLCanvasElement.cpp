@@ -29,7 +29,6 @@
 #include <LibWeb/HTML/Numbers.h>
 #include <LibWeb/HTML/OffscreenCanvas.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/ExceptionReporter.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/Layout/Box.h>
@@ -43,7 +42,6 @@
 #include <LibWeb/WebGL/WebGLRenderingContext.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/DOMException.h>
-#include <LibWeb/WebIDL/ExceptionOrUtils.h>
 
 namespace Web::HTML {
 
@@ -539,20 +537,13 @@ WebIDL::ExceptionOr<void> HTMLCanvasElement::to_blob(GC::Ref<WebIDL::CallbackTyp
 
         // 2. Queue an element task on the canvas blob serialization task source given the canvas element to run these steps:
         self.queue_an_element_task(Task::Source::CanvasBlobSerializationTask, GC::create_function(self.heap(), GC::captures(self, callback, move(file_result)), [](auto& self, auto& callback, auto& file_result) {
-            auto& realm = HTML::relevant_realm(self);
-            auto maybe_error = WebIDL::throw_dom_exception_if_needed(realm, [&]() -> WebIDL::ExceptionOr<void> {
-                // 1. If result is non-null, then set result to a new Blob object, created in the relevant realm of this canvas element, representing result. [FILEAPI]
-                GC::Ptr<FileAPI::Blob> blob_result;
-                if (file_result.has_value())
-                    blob_result = FileAPI::Blob::create(file_result->buffer, Utf16String::from_utf16(serialized_bitmap_mime_type_to_utf16_view(file_result->mime_type)));
+            // 1. If result is non-null, then set result to a new Blob object, created in the relevant realm of this canvas element, representing result. [FILEAPI]
+            GC::Ptr<FileAPI::Blob> blob_result;
+            if (file_result.has_value())
+                blob_result = FileAPI::Blob::create(file_result->buffer, Utf16String::from_utf16(serialized_bitmap_mime_type_to_utf16_view(file_result->mime_type)));
 
-                // 2. Invoke callback with « result » and "report".
-                auto callback_argument = blob_result ? JS::Value { Bindings::web_rust_bindings_wrap(&realm, to_underlying(FileAPI::Blob::s_interface_name), blob_result.ptr()) } : JS::js_null();
-                WebIDL::web_webidl_invoke_callback_and_report(*callback, JS::js_special_empty_value(), &callback_argument, 1);
-                return {};
-            });
-            if (maybe_error.is_throw_completion())
-                web_html_report_the_exception(&HTML::relevant_realm(self), JS::HostABI::value_to_abi(maybe_error.throw_completion().value()));
+            // 2. Invoke callback with « result » and "report".
+            WebIDL::web_webidl_invoke_callback_with_rust_interface_object_and_report(*callback, HTML::relevant_realm(self), to_underlying(FileAPI::Blob::s_interface_name), blob_result.ptr());
         }));
     }));
     return {};

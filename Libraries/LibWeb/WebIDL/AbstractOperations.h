@@ -43,15 +43,14 @@ GC::Ref<JS::PrimitiveString> primitive_string_from_string(JS::VM& vm, T&& value)
         return JS::PrimitiveString::create(vm, forward<T>(value));
 }
 
-// NB: The Rust bindings invoke callback functions, in Libraries/LibWeb/Bindings/Rust/src/bindings/callback.rs. An
-//     empty this value invokes a callback function without a callback this value.
+// NB: The Rust bindings invoke callback functions, in Libraries/LibWeb/Bindings/Rust/src/bindings/callback.rs.
 extern "C" {
-// Invokes the callback function, whose return type is a promise type, with the arguments, and with callback this value
-// set to the this value unless it is empty. Returns the promise that it returns, or one rejected with what it throws.
-Promise* web_webidl_invoke_promise_callback(CallbackType&, JS::Value this_value, JS::Value const* arguments, size_t count);
-// Invokes the callback function with the arguments and "report", and with callback this value set to the this value
-// unless it is empty.
-void web_webidl_invoke_callback_and_report(CallbackType&, JS::Value this_value, JS::Value const* arguments, size_t count);
+// Invokes the callback function, whose return type is a promise type, without arguments and without a callback this
+// value. Returns the promise that it returns, or one rejected with what it throws.
+Promise* web_webidl_invoke_promise_callback_without_arguments(CallbackType&);
+// Invokes the callback function with the wrapper, in the wrapper world of the realm, of the object of an interface
+// implemented in Rust whose cell starts at the pointer, or with null if the pointer is null, and "report".
+void web_webidl_invoke_callback_with_rust_interface_object_and_report(CallbackType&, JS::Realm&, u16 interface_name, void* cell);
 }
 
 }

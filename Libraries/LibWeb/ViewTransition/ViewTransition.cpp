@@ -663,7 +663,7 @@ void ViewTransition::call_the_update_callback()
 
     // 5. Otherwise, set callbackPromise to the result of invoking transition’s update callback.
     else {
-        callback_promise = WebIDL::web_webidl_invoke_promise_callback(*m_update_callback, JS::js_special_empty_value(), nullptr, 0);
+        callback_promise = WebIDL::web_webidl_invoke_promise_callback_without_arguments(*m_update_callback);
     }
 
     // 6. Let fulfillSteps be to following steps:
