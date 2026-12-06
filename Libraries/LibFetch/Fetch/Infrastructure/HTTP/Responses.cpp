@@ -5,6 +5,7 @@
  */
 
 #include <AK/Debug.h>
+#include <AK/Random.h>
 #include <AK/TypeCasts.h>
 #include <LibFetch/Fetch/Infrastructure/FetchParams.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/CORS.h>
@@ -186,6 +187,7 @@ NonnullRefPtr<Response> Response::clone() const
     new_response->set_navigation_timing_allow_values_list(m_navigation_timing_allow_values_list);
     new_response->set_body_info(m_body_info);
     new_response->set_redirect_taint(m_redirect_taint);
+    new_response->set_padding(m_padding);
     if (m_network_transport.has_value())
         new_response->set_network_transport(*m_network_transport);
     // FIXME: service worker timing info
@@ -297,8 +299,17 @@ CORSFilteredResponse::CORSFilteredResponse(NonnullRefPtr<Response> internal_resp
 {
 }
 
+u32 Response::draw_padding()
+{
+    static constexpr u32 GREATEST_PADDING = 128 * KiB;
+    return get_random_uniform(GREATEST_PADDING);
+}
+
 NonnullRefPtr<OpaqueFilteredResponse> OpaqueFilteredResponse::create(NonnullRefPtr<Response> internal_response)
 {
+    if (!internal_response->padding().has_value())
+        internal_response->set_padding(draw_padding());
+
     // An opaque filtered response is a filtered response whose type is "opaque", URL list is the empty list,
     // status is 0, status message is the empty byte sequence, header list is empty, and body is null.
     return adopt_ref(*new OpaqueFilteredResponse(move(internal_response), HTTP::HeaderList::create()));
@@ -312,6 +323,9 @@ OpaqueFilteredResponse::OpaqueFilteredResponse(NonnullRefPtr<Response> internal_
 
 NonnullRefPtr<OpaqueRedirectFilteredResponse> OpaqueRedirectFilteredResponse::create(NonnullRefPtr<Response> internal_response)
 {
+    if (!internal_response->padding().has_value())
+        internal_response->set_padding(draw_padding());
+
     // An opaque-redirect filtered response is a filtered response whose type is "opaqueredirect",
     // status is 0, status message is the empty byte sequence, header list is empty, and body is null.
     return adopt_ref(*new OpaqueRedirectFilteredResponse(move(internal_response), HTTP::HeaderList::create()));

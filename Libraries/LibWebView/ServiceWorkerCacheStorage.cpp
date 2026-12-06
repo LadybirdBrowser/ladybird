@@ -137,6 +137,56 @@ ServiceWorkerCacheStorage::Item ServiceWorkerCacheStorage::item_from(FetchEventR
     };
 }
 
+static bool is_charged_a_padding(FetchEventResponse const& response)
+{
+    using Type = Web::Fetch::Infrastructure::Response::Type;
+    return first_is_one_of(response.type, Type::Opaque, Type::OpaqueRedirect);
+}
+
+static u64 charged_size_of_response(FetchEventResponse const& response, ReadonlyBytes description, Optional<ByteBuffer> const& body)
+{
+    static constexpr u64 PADDED_SIZE_STEP = 32 * KiB;
+
+    u64 size = description.size() + (body.has_value() ? body->size() : 0);
+    if (!is_charged_a_padding(response))
+        return size;
+
+    // The usage that a site is told must not tell it the size of a resource of another origin, nor that of the
+    // resource's headers and URLs, which the description holds.
+    auto padded_size = size + response.padding.value_or(0);
+    return (padded_size / PADDED_SIZE_STEP + 1) * PADDED_SIZE_STEP;
+}
+
+static u64 charged_size_of_name(Utf16String const& cache_name)
+{
+    return cache_name.length_in_code_units() * sizeof(char16_t);
+}
+
+u64 ServiceWorkerCacheStorage::usage(ServiceWorkerPartition const& partition) const
+{
+    for (auto const& caches : m_name_to_cache_maps) {
+        if (caches->partition == partition)
+            return caches->charged_size;
+    }
+    return 0;
+}
+
+u64 ServiceWorkerCacheStorage::computed_usage_for_testing(ServiceWorkerPartition const& partition) const
+{
+    u64 usage = 0;
+    for (auto const& [cache_id, cache] : m_caches) {
+        if (cache->partition == partition)
+            usage += cache->charged_size;
+    }
+    for (auto const& caches : m_name_to_cache_maps) {
+        if (caches->partition != partition)
+            continue;
+        for (auto const& [cache_name, cache_id] : caches->name_to_cache_map)
+            usage += charged_size_of_name(cache_name);
+    }
+    return usage;
+}
+
 static ServiceWorkerPartition partition_of(ServiceWorkerCacheStore::Cache const& stored_cache)
 {
     return {
@@ -189,7 +239,11 @@ void ServiceWorkerCacheStorage::take_up_stored_caches(Function<bool(ServiceWorke
         if (name_to_cache_map.contains(stored_cache.name))
             continue;
         name_to_cache_map.set(stored_cache.name, stored_cache.id);
-        m_caches.set(stored_cache.id, make<Cache>(partition, RequestResponseList {}, stored_cache.last_write, true, Vector<ClientWithCacheObjects> {}, false));
+        auto charged_size = m_store->charged_size_of_cache(stored_cache.id);
+        if (charged_size.is_error())
+            warnln("Unable to read what a stored cache of the Cache API is charged: {}", charged_size.error());
+        caches_of(partition).charged_size += charged_size_of_name(stored_cache.name) + (charged_size.is_error() ? 0 : charged_size.value());
+        m_caches.set(stored_cache.id, make<Cache>(partition, RequestResponseList {}, stored_cache.last_write, true, Vector<ClientWithCacheObjects> {}, false, charged_size.is_error() ? 0 : charged_size.value()));
     }
 }
 
@@ -202,14 +256,30 @@ CacheStorageResult ServiceWorkerCacheStorage::perform(ServiceWorkerPartition con
         [&](CacheBatchRequest const& request) { return batch(partition, request); });
 }
 
-ServiceWorkerCacheStorage::NameToCacheMap& ServiceWorkerCacheStorage::name_to_cache_map_of(ServiceWorkerPartition const& partition)
+ServiceWorkerCacheStorage::PartitionCaches& ServiceWorkerCacheStorage::caches_of(ServiceWorkerPartition const& partition)
 {
     for (auto& caches : m_name_to_cache_maps) {
         if (caches->partition == partition)
-            return caches->name_to_cache_map;
+            return *caches;
     }
     m_name_to_cache_maps.append(make<PartitionCaches>(partition, NameToCacheMap {}));
-    return m_name_to_cache_maps.last()->name_to_cache_map;
+    return *m_name_to_cache_maps.last();
+}
+
+ServiceWorkerCacheStorage::NameToCacheMap& ServiceWorkerCacheStorage::name_to_cache_map_of(ServiceWorkerPartition const& partition)
+{
+    return caches_of(partition).name_to_cache_map;
+}
+
+void ServiceWorkerCacheStorage::forget_cache(CacheId cache_id)
+{
+    auto cache = m_caches.take(cache_id);
+    if (!cache.has_value())
+        return;
+    for (auto& caches : m_name_to_cache_maps) {
+        if (caches->partition == (*cache)->partition)
+            caches->charged_size -= (*cache)->charged_size;
+    }
 }
 
 ServiceWorkerCacheStorage::Cache* ServiceWorkerCacheStorage::cache_of_partition(ServiceWorkerPartition const& partition, CacheId cache_id)
@@ -234,6 +304,7 @@ ServiceWorkerCacheStorage::RequestResponseList& ServiceWorkerCacheStorage::reque
             auto item = item_from(stored_item.request, stored_item.response);
             item.stored_item = stored_item.id;
             item.body_is_stored = stored_item.has_body;
+            item.charged_size = stored_item.charged_size;
             cache.request_response_list.append(move(item));
         }
     }
@@ -298,7 +369,7 @@ void ServiceWorkerCacheStorage::remove_cache(CacheId cache_id)
             warnln("Unable to delete a stored cache of the Cache API: {}", result.error());
         remove_stored_request_response_list(cache_id);
     }
-    m_caches.remove(cache_id);
+    forget_cache(cache_id);
 }
 
 CacheStorageResult ServiceWorkerCacheStorage::perform_name_operation(ServiceWorkerPartition const& partition, Web::HTML::EnvironmentId const& client, CacheStorageNameRequest const& request)
@@ -335,8 +406,10 @@ CacheStorageResult ServiceWorkerCacheStorage::perform_name_operation(ServiceWork
         // 2.3. Set the relevant name to cache map[cacheName] to cache. If this cache write operation failed due to
         //      exceeding the granted quota limit, reject promise with a QuotaExceededError and abort
         //      these steps.
-        // FIXME: Limit the size of the caches.
-        // NB: A cache that the store cannot take is not made, as one that exceeds a limit would not be.
+        // NB: A cache is charged its name. A cache that the store cannot take is not made, as one that exceeds a limit
+        //     would not be.
+        if (usage(partition) + charged_size_of_name(request.cache_name) > m_quota)
+            return CacheStorageError::QuotaExceededError;
         auto cache_id = m_next_cache_id + 1;
         auto now = UnixDateTime::now();
         if (m_store) {
@@ -356,6 +429,7 @@ CacheStorageResult ServiceWorkerCacheStorage::perform_name_operation(ServiceWork
         m_next_cache_id = cache_id;
         m_caches.set(cache_id, make<Cache>(partition, RequestResponseList {}, now, true, Vector<ClientWithCacheObjects> {}, true));
         name_to_cache_map.set(request.cache_name, cache_id);
+        caches_of(partition).charged_size += charged_size_of_name(request.cache_name);
         represented_by_client(cache_id);
 
         // 2.4. Resolve promise with a new Cache object that represents cache.
@@ -375,13 +449,14 @@ CacheStorageResult ServiceWorkerCacheStorage::perform_name_operation(ServiceWork
         if (auto cache_id = name_to_cache_map.take(request.cache_name); cache_id.has_value()) {
             auto& cache = *m_caches.get(*cache_id).value();
             cache.is_in_name_to_cache_map = false;
+            caches_of(partition).charged_size -= charged_size_of_name(request.cache_name);
             if (m_store) {
                 if (auto result = m_store->delete_cache(*cache_id); result.is_error())
                     warnln("Unable to delete a stored cache of the Cache API, which a browser that starts takes up again: {}", result.error());
             }
             if (cache.clients_with_cache_objects.is_empty()) {
                 remove_stored_request_response_list(*cache_id);
-                m_caches.remove(*cache_id);
+                forget_cache(*cache_id);
             }
             return true;
         }
@@ -548,8 +623,14 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
             if (r.url_list.is_empty() || !r.url_list.first().scheme().is_one_of("http"sv, "https"sv) || r.method != "GET"sv)
                 return CacheStorageError::TypeError;
 
+            // NB: A response has its padding from the process that made it. One that comes without is given one here,
+            //     which the response then has whenever it is read from the cache.
+            if (is_charged_a_padding(response_description.value()) && !response_description.value().padding.has_value())
+                response_description.value().padding = Web::Fetch::Infrastructure::Response::draw_padding();
+
             // 2.6.10. Append operation's request/operation's response to addedItems.
             auto item = item_from(r, response_description.value());
+            item.charged_size = item.request_response.request.description.size() + charged_size_of_response(response_description.value(), item.request_response.response.description, operation.response->body);
             added_items.append({
                 .request = move(r),
                 .response = response_description.release_value(),
@@ -594,8 +675,8 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
             remove_items(query_cache(added_items[added_item_index++].item.request_response.request, {}, cache));
 
             // 8. Append operation's request/operation's response to cache.
-            // FIXME: 9. If the cache write operation in the previous two steps failed due to exceeding the granted
-            //           quota limit, throw a QuotaExceededError.
+            // 9. If the cache write operation in the previous two steps failed due to exceeding the granted quota
+            //    limit, throw a QuotaExceededError.
             // NB: The items are removed and appended below.
         }
 
@@ -606,6 +687,18 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
     //     write.
     if (added_items.is_empty() && !removed_any_items)
         return false;
+
+    // NB: A change that does not leave the partition charged more than before is made even over the quota.
+    u64 removed_size = 0;
+    for (size_t index = 0; index < cache.size(); ++index) {
+        if (is_removed[index])
+            removed_size += cache[index].charged_size;
+    }
+    u64 added_size = 0;
+    for (auto const& added_item : added_items)
+        added_size += added_item.item.charged_size;
+    if (added_size > removed_size && usage(partition) - removed_size + added_size > m_quota)
+        return CacheStorageError::QuotaExceededError;
 
     // NB: The store takes the whole change before cache changes, or none of it.
     auto now = UnixDateTime::now();
@@ -625,6 +718,7 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
                 .request = added_item.request,
                 .response = added_item.response,
                 .body = added_item.body->map([](auto const& body) { return body.bytes(); }),
+                .charged_size = added_item.item.charged_size,
             });
         }
 
@@ -635,6 +729,9 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
     }
 
     relevant_cache->last_write = now;
+    relevant_cache->charged_size = relevant_cache->charged_size - removed_size + added_size;
+    auto& charged_size_of_partition = caches_of(partition).charged_size;
+    charged_size_of_partition = charged_size_of_partition - removed_size + added_size;
 
     if (removed_any_items) {
         size_t kept_items = 0;
@@ -679,7 +776,7 @@ void ServiceWorkerCacheStorage::client_released_cache_objects(Web::HTML::Environ
         clients.remove(*index);
         if (!(*cache)->is_in_name_to_cache_map && clients.is_empty()) {
             remove_stored_request_response_list(cache_id);
-            m_caches.remove(cache_id);
+            forget_cache(cache_id);
         }
     }
 }
@@ -694,7 +791,7 @@ void ServiceWorkerCacheStorage::client_was_discarded(Web::HTML::EnvironmentId co
     }
     for (auto cache_id : unrepresented_caches) {
         remove_stored_request_response_list(cache_id);
-        m_caches.remove(cache_id);
+        forget_cache(cache_id);
     }
 }
 
@@ -719,8 +816,14 @@ void ServiceWorkerCacheStorage::remove_caches_written_since(UnixDateTime since)
     }
     for (auto cache_id : removed_caches)
         remove_cache(cache_id);
-    for (auto& caches : m_name_to_cache_maps)
-        caches->name_to_cache_map.remove_all_matching([&](auto const&, auto const& cache_id) { return removed_caches.contains_slow(cache_id); });
+    for (auto& caches : m_name_to_cache_maps) {
+        caches->name_to_cache_map.remove_all_matching([&](auto const& cache_name, auto const& cache_id) {
+            if (!removed_caches.contains_slow(cache_id))
+                return false;
+            caches->charged_size -= charged_size_of_name(cache_name);
+            return true;
+        });
+    }
 }
 
 }

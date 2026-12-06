@@ -102,6 +102,7 @@ FetchEventResponse describe_response(Fetch::Infrastructure::Response const& resp
         .request_includes_credentials = internal_response.request_includes_credentials(),
         .timing_allow_passed = internal_response.timing_allow_passed(),
         .redirect_taint = internal_response.redirect_taint(),
+        .padding = internal_response.padding(),
     };
 }
 
@@ -117,6 +118,7 @@ NonnullRefPtr<Fetch::Infrastructure::Response> internal_response_from(FetchEvent
     internal_response->set_request_includes_credentials(descriptor.request_includes_credentials);
     internal_response->set_timing_allow_passed(descriptor.timing_allow_passed);
     internal_response->set_redirect_taint(descriptor.redirect_taint);
+    internal_response->set_padding(descriptor.padding);
     return internal_response;
 }
 

@@ -14,7 +14,7 @@ namespace WebView {
 using namespace Web::ServiceWorker;
 using namespace ServiceWorkerStoredValues;
 
-static constexpr auto ITEM_COLUMNS = "id, cache_id, request_method, request_url_list, request_redirect_chain, request_origin, request_header_list, request_destination, request_mode, request_credentials_mode, request_cache_mode, request_redirect_mode, request_referrer, request_referrer_policy, request_integrity_metadata, request_keepalive, request_reload_navigation, request_history_navigation, response_type, response_status, response_status_message, response_header_list, response_url_list, response_cors_exposed_header_name_list, response_range_requested, response_request_includes_credentials, response_timing_allow_passed, response_redirect_taint"sv;
+static constexpr auto ITEM_COLUMNS = "id, cache_id, request_method, request_url_list, request_redirect_chain, request_origin, request_header_list, request_destination, request_mode, request_credentials_mode, request_cache_mode, request_redirect_mode, request_referrer, request_referrer_policy, request_integrity_metadata, request_keepalive, request_reload_navigation, request_history_navigation, response_type, response_status, response_status_message, response_header_list, response_url_list, response_cors_exposed_header_name_list, response_range_requested, response_request_includes_credentials, response_timing_allow_passed, response_redirect_taint, response_padding"sv;
 
 ErrorOr<NonnullOwnPtr<ServiceWorkerCacheStore>> ServiceWorkerCacheStore::create(Database::Database& database, Optional<ByteString> directory)
 {
@@ -27,7 +27,8 @@ ErrorOr<NonnullOwnPtr<ServiceWorkerCacheStore>> ServiceWorkerCacheStore::create(
     statements.select_caches = TRY(database.prepare_statement("SELECT id, storage_key, top_level_site, has_cross_site_ancestor, name, last_write FROM ServiceWorkerCaches ORDER BY id;"sv));
     statements.select_greatest_cache_id = TRY(database.prepare_statement("SELECT MAX(COALESCE((SELECT MAX(id) FROM ServiceWorkerCaches), 0), COALESCE((SELECT MAX(cache_id) FROM ServiceWorkerCacheItems), 0));"sv));
     statements.select_greatest_item_id = TRY(database.prepare_statement("SELECT COALESCE(MAX(id), 0) FROM ServiceWorkerCacheItems;"sv));
-    statements.select_items = TRY(database.prepare_statement(TRY(String::formatted("SELECT {}, response_body_size IS NOT NULL FROM ServiceWorkerCacheItems WHERE cache_id = ? ORDER BY id;", ITEM_COLUMNS))));
+    statements.select_items = TRY(database.prepare_statement(TRY(String::formatted("SELECT {}, response_body_size IS NOT NULL, charged_size FROM ServiceWorkerCacheItems WHERE cache_id = ? ORDER BY id;", ITEM_COLUMNS))));
+    statements.select_charged_size_of_cache = TRY(database.prepare_statement("SELECT COALESCE(SUM(charged_size), 0) FROM ServiceWorkerCacheItems WHERE cache_id = ?;"sv));
     statements.select_body_size = TRY(database.prepare_statement("SELECT response_body_size FROM ServiceWorkerCacheItems WHERE id = ? AND response_body_size IS NOT NULL;"sv));
     statements.select_items_with_bodies = TRY(database.prepare_statement("SELECT id FROM ServiceWorkerCacheItems WHERE response_body_size IS NOT NULL;"sv));
     statements.select_item_with_body = TRY(database.prepare_statement("SELECT id FROM ServiceWorkerCacheItems WHERE id = ? AND cache_id = ? AND response_body_size IS NOT NULL;"sv));
@@ -35,7 +36,7 @@ ErrorOr<NonnullOwnPtr<ServiceWorkerCacheStore>> ServiceWorkerCacheStore::create(
     statements.select_items_with_bodies_of_no_cache = TRY(database.prepare_statement("SELECT id FROM ServiceWorkerCacheItems WHERE cache_id NOT IN (SELECT id FROM ServiceWorkerCaches) AND response_body_size IS NOT NULL;"sv));
     statements.put_cache = TRY(database.prepare_statement("INSERT OR REPLACE INTO ServiceWorkerCaches (id, storage_key, top_level_site, has_cross_site_ancestor, name, last_write) VALUES (?, ?, ?, ?, ?, ?);"sv));
     statements.set_last_write = TRY(database.prepare_statement("UPDATE ServiceWorkerCaches SET last_write = ? WHERE id = ?;"sv));
-    statements.put_item = TRY(database.prepare_statement(TRY(String::formatted("INSERT INTO ServiceWorkerCacheItems ({}, response_body_size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);", ITEM_COLUMNS))));
+    statements.put_item = TRY(database.prepare_statement(TRY(String::formatted("INSERT INTO ServiceWorkerCacheItems ({}, response_body_size, charged_size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);", ITEM_COLUMNS))));
     statements.delete_item = TRY(database.prepare_statement("DELETE FROM ServiceWorkerCacheItems WHERE id = ? AND cache_id = ?;"sv));
     statements.delete_cache = TRY(database.prepare_statement("DELETE FROM ServiceWorkerCaches WHERE id = ?;"sv));
     statements.delete_items_of_cache = TRY(database.prepare_statement("DELETE FROM ServiceWorkerCacheItems WHERE cache_id = ?;"sv));
@@ -187,6 +188,7 @@ DEFINE_STORED_ENUMERATION(Web::Fetch::Infrastructure::RedirectTaint, redirect_ta
 #undef __VALUE_FROM_STORED_CASE
 
 static constexpr i64 STORED_NO_REQUEST_DESTINATION = 0;
+static constexpr i64 STORED_NO_RESPONSE_PADDING = -1;
 
 // A cache's name can have unpaired surrogates, so it is stored as its code units.
 static ByteBuffer stored_cache_name(Utf16String const& name)
@@ -348,7 +350,9 @@ ErrorOr<Vector<ServiceWorkerCacheStore::Item>> ServiceWorkerCacheStore::load_ite
             auto response_request_includes_credentials = row.next<bool>();
             auto response_timing_allow_passed = row.next<bool>();
             auto response_redirect_taint = redirect_taint_from_stored(row.next<i64>());
+            auto response_padding = row.next<i64>();
             auto has_body = row.next<bool>();
+            auto charged_size = row.next<i64>();
 
             Optional<URL::Origin> request_origin;
             bool request_origin_can_be_read = true;
@@ -418,13 +422,28 @@ ErrorOr<Vector<ServiceWorkerCacheStore::Item>> ServiceWorkerCacheStore::load_ite
                     .request_includes_credentials = response_request_includes_credentials,
                     .timing_allow_passed = response_timing_allow_passed,
                     .redirect_taint = *response_redirect_taint,
+                    .padding = response_padding == STORED_NO_RESPONSE_PADDING ? Optional<u32> {} : Optional<u32> { static_cast<u32>(clamp<i64>(response_padding, 0, NumericLimits<u32>::max())) },
                 },
                 .has_body = has_body,
+                .charged_size = static_cast<u64>(max<i64>(charged_size, 0)),
             });
             return {};
         },
         row_id(cache_id)));
     return items;
+}
+
+ErrorOr<u64> ServiceWorkerCacheStore::charged_size_of_cache(CacheId cache_id)
+{
+    u64 charged_size = 0;
+    TRY(m_database->try_execute_statement(
+        m_statements.select_charged_size_of_cache,
+        [&](auto statement_id) -> ErrorOr<void> {
+            charged_size = static_cast<u64>(max<i64>(m_database->result_column<i64>(statement_id, 0), 0));
+            return {};
+        },
+        row_id(cache_id)));
+    return charged_size;
 }
 
 Database::Database::OnResult ServiceWorkerCacheStore::collect_items_into(Vector<ItemId>& items)
@@ -559,7 +578,9 @@ ErrorOr<void> ServiceWorkerCacheStore::change_items(CacheId cache_id, ReadonlySp
                     response.request_includes_credentials,
                     response.timing_allow_passed,
                     stored_redirect_taint(response.redirect_taint),
-                    item.body.map([](auto const& body) { return static_cast<i64>(body.size()); })));
+                    response.padding.has_value() ? static_cast<i64>(*response.padding) : STORED_NO_RESPONSE_PADDING,
+                    item.body.map([](auto const& body) { return static_cast<i64>(body.size()); }),
+                    static_cast<i64>(item.charged_size)));
             }
 
             TRY(m_database->try_execute_statement(m_statements.set_last_write, {}, last_write, row_id(cache_id)));

@@ -2574,6 +2574,30 @@ void ServiceWorkerRegistry::connect_fetch_channel(ServiceWorkerClientConnection 
     reply(false, move(channel.value().second));
 }
 
+u64 ServiceWorkerRegistry::storage_usage(ServiceWorkerClientEnvironment const& client)
+{
+    auto partition = partition_of(client.settings, client.has_cross_site_ancestor);
+    if (!partition.has_value())
+        return 0;
+
+    auto usage = m_cache_storage.usage(*partition);
+    for (auto const& [worker_id, worker] : m_service_workers) {
+        if (worker->partition != *partition)
+            continue;
+        if (!worker->script_resources_are_stored) {
+            for (auto const& script_resource : worker->script_resources)
+                usage += script_resource.url.serialize().bytes().size() + script_resource.body.size();
+            continue;
+        }
+        auto size = m_session.service_worker_store->size_of_script_resources(worker_id);
+        if (size.is_error())
+            warnln("Unable to read the size of the stored scripts of the service worker {}: {}", worker->script_url, size.error());
+        else
+            usage += size.value();
+    }
+    return usage;
+}
+
 void ServiceWorkerRegistry::cache_objects_were_released(Web::HTML::EnvironmentId const& client, ReadonlySpan<Web::ServiceWorker::CacheId> caches)
 {
     m_cache_storage.client_released_cache_objects(client, caches);

@@ -99,7 +99,9 @@ ErrorOr<Database::MigrationOutcome> ServiceWorkerStore::migrate_schema(Database:
                     response_request_includes_credentials BOOLEAN NOT NULL,
                     response_timing_allow_passed BOOLEAN NOT NULL,
                     response_redirect_taint INTEGER NOT NULL,
-                    response_body_size INTEGER
+                    response_padding INTEGER NOT NULL,
+                    response_body_size INTEGER,
+                    charged_size INTEGER NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS ServiceWorkerCacheItemsByCache ON ServiceWorkerCacheItems (cache_id);
             )#"sv,
@@ -122,6 +124,7 @@ ErrorOr<NonnullOwnPtr<ServiceWorkerStore>> ServiceWorkerStore::create(Database::
     statements.select_greatest_registration_id = TRY(database.prepare_statement("SELECT COALESCE(MAX(id), 0) FROM ServiceWorkerRegistrations;"sv));
     statements.select_greatest_worker_id = TRY(database.prepare_statement("SELECT MAX(COALESCE((SELECT MAX(id) FROM ServiceWorkers), 0), COALESCE((SELECT MAX(worker_id) FROM ServiceWorkerScriptResources), 0));"sv));
     statements.select_script_resources = TRY(database.prepare_statement("SELECT url, status, header_list, body_file, body_size, response_url, is_cors_cross_origin FROM ServiceWorkerScriptResources WHERE worker_id = ? ORDER BY position;"sv));
+    statements.select_size_of_script_resources = TRY(database.prepare_statement("SELECT COALESCE(SUM(OCTET_LENGTH(url) + body_size), 0) FROM ServiceWorkerScriptResources WHERE worker_id = ?;"sv));
     statements.select_script_files = TRY(database.prepare_statement("SELECT body_file FROM ServiceWorkerScriptResources;"sv));
     statements.select_script_files_of_worker = TRY(database.prepare_statement("SELECT body_file FROM ServiceWorkerScriptResources WHERE worker_id = ?;"sv));
     statements.select_script_files_of_other_workers = TRY(database.prepare_statement("SELECT body_file FROM ServiceWorkerScriptResources WHERE worker_id IN (SELECT id FROM ServiceWorkers WHERE registration_id = ? AND id NOT IN (?, ?));"sv));
@@ -457,6 +460,19 @@ ErrorOr<Vector<ServiceWorkerScriptResource>> ServiceWorkerStore::load_script_res
         },
         row_id(worker_id)));
     return script_resources;
+}
+
+ErrorOr<u64> ServiceWorkerStore::size_of_script_resources(ServiceWorkerId worker_id)
+{
+    u64 size = 0;
+    TRY(m_database->try_execute_statement(
+        m_statements.select_size_of_script_resources,
+        [&](auto statement_id) -> ErrorOr<void> {
+            size = static_cast<u64>(max<i64>(m_database->result_column<i64>(statement_id, 0), 0));
+            return {};
+        },
+        row_id(worker_id)));
+    return size;
 }
 
 ErrorOr<void> ServiceWorkerStore::put_registration(Registration const& registration, ReadonlySpan<NewScriptResources> new_script_resources)

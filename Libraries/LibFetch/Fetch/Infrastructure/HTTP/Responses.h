@@ -125,6 +125,10 @@ public:
     [[nodiscard]] virtual RedirectTaint redirect_taint() const { return m_redirect_taint; }
     virtual void set_redirect_taint(RedirectTaint redirect_taint) { m_redirect_taint = redirect_taint; }
 
+    [[nodiscard]] static u32 draw_padding();
+    [[nodiscard]] virtual Optional<u32> padding() const { return m_padding; }
+    virtual void set_padding(Optional<u32> padding) { m_padding = padding; }
+
     [[nodiscard]] bool is_aborted_network_error() const;
     [[nodiscard]] bool is_network_error() const;
 
@@ -219,6 +223,11 @@ private:
     ByteString m_method;
     MonotonicTime m_monotonic_response_time;
 
+    // AD-HOC: What a cache charges for the response beyond its size, so that the storage usage of a site does not tell
+    //         the site the size of a resource of another origin. An opaque or opaque-redirect filtered response has
+    //         one, which is drawn once and goes with the response and its clones, as in other engines.
+    Optional<u32> m_padding;
+
     Optional<String> m_network_error_message;
     Optional<NetworkTransport> m_network_transport;
 
@@ -277,6 +286,8 @@ public:
 
     [[nodiscard]] virtual RedirectTaint redirect_taint() const override { return m_internal_response->redirect_taint(); }
     virtual void set_redirect_taint(RedirectTaint redirect_taint) override { m_internal_response->set_redirect_taint(redirect_taint); }
+    [[nodiscard]] virtual Optional<u32> padding() const override { return m_internal_response->padding(); }
+    virtual void set_padding(Optional<u32> padding) override { m_internal_response->set_padding(padding); }
     [[nodiscard]] virtual Optional<NetworkTransport> const& network_transport() const override { return m_internal_response->network_transport(); }
     virtual void set_network_transport(NetworkTransport network_transport) override { m_internal_response->set_network_transport(move(network_transport)); }
     virtual void release_request_transfer_lease() const override { m_internal_response->release_request_transfer_lease(); }

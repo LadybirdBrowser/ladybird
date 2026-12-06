@@ -85,6 +85,8 @@ public:
 
     ErrorOr<Vector<Web::ServiceWorker::ServiceWorkerScriptResource>> load_script_resources(Web::ServiceWorker::ServiceWorkerId);
 
+    ErrorOr<u64> size_of_script_resources(Web::ServiceWorker::ServiceWorkerId);
+
     struct NewScriptResources {
         Web::ServiceWorker::ServiceWorkerId worker_id { 0 };
         ReadonlySpan<Web::ServiceWorker::ServiceWorkerScriptResource> script_resources;
@@ -104,6 +106,7 @@ private:
         Database::StatementID select_greatest_registration_id { 0 };
         Database::StatementID select_greatest_worker_id { 0 };
         Database::StatementID select_script_resources { 0 };
+        Database::StatementID select_size_of_script_resources { 0 };
         Database::StatementID select_script_files { 0 };
         Database::StatementID select_script_files_of_worker { 0 };
         Database::StatementID select_script_files_of_other_workers { 0 };

@@ -56,6 +56,9 @@ public:
     void client_was_discarded(Web::HTML::EnvironmentId const& client);
     void client_released_cache_objects(Web::HTML::EnvironmentId const& client, ReadonlySpan<Web::ServiceWorker::CacheId>);
     void remove_caches_of_partitions_matching(Function<bool(ServiceWorkerPartition const&)> const& matches);
+    u64 usage(ServiceWorkerPartition const&) const;
+    u64 computed_usage_for_testing(ServiceWorkerPartition const&) const;
+    void set_quota_for_testing(u64 quota) { m_quota = quota; }
     void remove_caches_written_since(UnixDateTime);
 
 private:
@@ -69,6 +72,9 @@ private:
 
         Optional<u64> stored_item;
         bool body_is_stored { false };
+
+        // The bytes that the item takes of the quota of its partition.
+        u64 charged_size { 0 };
     };
 
     using RequestResponseList = Vector<Item>;
@@ -92,6 +98,7 @@ private:
         Vector<ClientWithCacheObjects> clients_with_cache_objects;
 
         bool list_is_loaded { true };
+        u64 charged_size { 0 };
     };
 
     struct PartitionCaches {
@@ -99,6 +106,9 @@ private:
 
         ServiceWorkerPartition partition;
         NameToCacheMap name_to_cache_map;
+
+        // What the names of the map and the caches of the partition are charged together.
+        u64 charged_size { 0 };
     };
 
     enum class WithBodies : u8 {
@@ -111,7 +121,9 @@ private:
     Web::ServiceWorker::CacheStorageResult match(ServiceWorkerPartition const&, Web::ServiceWorker::CacheStorageMatchRequest const&);
     Web::ServiceWorker::CacheStorageResult query(ServiceWorkerPartition const&, Web::ServiceWorker::CacheQueryRequest const&);
     Web::ServiceWorker::CacheStorageResult batch(ServiceWorkerPartition const&, Web::ServiceWorker::CacheBatchRequest const&);
+    PartitionCaches& caches_of(ServiceWorkerPartition const&);
     NameToCacheMap& name_to_cache_map_of(ServiceWorkerPartition const&);
+    void forget_cache(Web::ServiceWorker::CacheId);
     Cache* cache_of_partition(ServiceWorkerPartition const&, Web::ServiceWorker::CacheId);
     RequestResponseList& request_response_list_of(Web::ServiceWorker::CacheId, Cache&);
     Vector<Web::ServiceWorker::CachedRequestResponse> copies_of(RequestResponseList const&, ReadonlySpan<size_t> indices, WithBodies);
@@ -124,6 +136,9 @@ private:
     HashMap<Web::ServiceWorker::CacheId, NonnullOwnPtr<Cache>> m_caches;
     Web::ServiceWorker::CacheId m_next_cache_id { 0 };
     u64 m_next_item_id { 0 };
+
+    static constexpr u64 QUOTA = 1 * GiB;
+    u64 m_quota { QUOTA };
 
     // Null for a session whose caches go when the browser exits. The session owns the store.
     ServiceWorkerCacheStore* m_store { nullptr };

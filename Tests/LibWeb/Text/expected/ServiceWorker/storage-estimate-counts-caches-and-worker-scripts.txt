@@ -1,0 +1,10 @@
+A cached response of 1 MiB raises the usage by at least 1 MiB: true
+Deleting the response lowers the usage by at least 1 MiB: true
+A service worker's script of 200 kB raises the usage by at least 200 kB: true
+unregister(): true
+Unregistering lowers the usage by at least 200 kB: true
+Type of a response of another origin fetched without CORS: opaque
+The response is charged a multiple of 32 KiB more than its request: true
+Storing it again leaves the usage as it was: true
+A clone is charged the same: true
+The cached response is charged the same: true
