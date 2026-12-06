@@ -6,7 +6,7 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
           frag 0 from TextNode start: 0, length: 11, rect: [20,10 86.359375x16] baseline: 13
               "left margin"
           TextNode <#text> (not painted)
-        BlockContainer <div.box> at [172,10] flex-item [0+1+0 150 0+1+0] [0+1+0 50 0+1+0] [BFC] children: inline
+        BlockContainer <div.box> at [172,10] flex-item [0+1+0 150 0+1+134] [0+1+0 50 0+1+0] [BFC] children: inline
           frag 0 from TextNode start: 0, length: 18, rect: [172,10 141.28125x16] baseline: 13
               "follow immediately"
           TextNode <#text> (not painted)
