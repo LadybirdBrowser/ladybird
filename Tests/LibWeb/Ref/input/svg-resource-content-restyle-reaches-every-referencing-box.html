@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/svg-resource-content-restyle-reaches-every-referencing-box-ref.html" />
+<style>
+    body { margin: 8px }
+    div { display: flex; height: 32px }
+</style>
+<svg width="0" height="0" style="position: absolute">
+    <mask id="mask" maskContentUnits="objectBoundingBox"><rect id="maskContent" width="1" height="1" fill="white" /></mask>
+    <clipPath id="clip" clipPathUnits="objectBoundingBox"><rect id="clipContent" width="1" height="1" /></clipPath>
+    <pattern id="pattern" width="1" height="1" patternContentUnits="objectBoundingBox"><rect id="patternContent" width="1" height="1" fill="red" /></pattern>
+</svg>
+<div id="masked"></div>
+<div id="clipped"></div>
+<div id="patterned"></div>
+<script>
+    function box(attribute, value, fill) {
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("width", "32");
+        svg.setAttribute("height", "32");
+        const rect = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+        rect.setAttribute("width", "32");
+        rect.setAttribute("height", "32");
+        rect.setAttribute("fill", fill);
+        if (attribute)
+            rect.setAttribute(attribute, value);
+        svg.append(rect);
+        return svg;
+    }
+
+    for (let i = 0; i < 3; ++i) {
+        masked.append(box("mask", "url(#mask)", "red"));
+        clipped.append(box("clip-path", "url(#clip)", "red"));
+        patterned.append(box(null, null, "url(#pattern)"));
+    }
+
+    // The boxes have to be painted before their shared resource content is restyled.
+    let frame = 0;
+    function step() {
+        if (frame == 1) {
+            maskContent.style.opacity = "0";
+            clipContent.style.visibility = "hidden";
+            patternContent.style.fill = "green";
+        }
+        if (++frame < 4)
+            requestAnimationFrame(step);
+        else
+            document.documentElement.classList.remove("reftest-wait");
+    }
+    requestAnimationFrame(step);
+</script>
+</html>

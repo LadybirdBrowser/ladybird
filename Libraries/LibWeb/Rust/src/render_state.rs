@@ -539,7 +539,8 @@ pub(crate) enum RowWrite {
     /// What a row holds, but neither its style record, what it is, nor the row a node is bound to (see
     /// [`crate::layout::LayoutNodeArena::rows_identity_version`]).
     Rows,
-    /// The style record of the rows the writes name, or of anonymous rows, too (see [`ChangeQueue::may_write_style_of`]).
+    /// The style record of the rows the writes name, the other rows built for their nodes, or anonymous rows, too (see
+    /// [`ChangeQueue::may_write_style_of`]).
     NamedStyles,
     /// Any row's style record too.
     Styles,
@@ -744,7 +745,14 @@ impl ChangeQueue {
         match self.moves.get().rows {
             RowWrite::None | RowWrite::Rows => false,
             RowWrite::NamedStyles => {
-                self.styled_rows.borrow().contains(&id)
+                let styled_rows = self.styled_rows.borrow();
+                // A style write to the row bound to a node writes the other rows built for the node too.
+                styled_rows.contains(&id)
+                    || (rows.generated_for(id) == 0
+                        && rows
+                            .style_node(id)
+                            .and_then(|node| rows.bound_row(node))
+                            .is_some_and(|bound| styled_rows.contains(&bound)))
                     || (self.restyles_anonymous_rows.get() && rows.flags(id) & NodeFlag::Anonymous as u32 != 0)
             }
             RowWrite::Styles | RowWrite::Identities => true,

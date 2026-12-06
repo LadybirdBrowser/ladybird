@@ -1337,6 +1337,36 @@ impl Drop for StyleReplacement {
     }
 }
 
+#[test]
+fn a_restyle_tells_the_layout_node_of_every_row_built_for_the_node() {
+    let mut test = StyleReplacement::new();
+    let shared_row = test.arena.allocate_unbound();
+    let style_node = test.arena.node_style_node(test.row);
+    test.arena
+        .stamp_dom_row(shared_row, NodeKind::BlockContainer, style_node);
+    test.arena.note_rows_share_dom_node(test.row, shared_row);
+    test.arena.stamp_published_style(shared_row, test.base);
+    let restyled = test
+        .engine
+        .install_test_record(test.target, None, Some(&groups_with_width(100.0)), 0)
+        .raw();
+    assert_ne!(restyled, test.base);
+    let payloads = LayoutStyleRef::of_groups(test.engine.style_record_payloads(restyled).unwrap());
+
+    let due = crate::layout::layout_changes::LayoutChange::SetNodeStyle {
+        node: test.row,
+        record: restyled,
+        payloads: Some(payloads),
+    }
+    .apply_owing(&mut test.arena);
+
+    assert_eq!(test.arena.node_style_record(shared_row), restyled);
+    assert_eq!(due.shell_styles(), [(shared_row, restyled)]);
+    test.arena
+        .free_subtree(shared_row)
+        .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+}
+
 fn groups_with_width(width: f64) -> StyleGroups {
     let mut groups = DefaultGroups::default().groups().clone();
     // SAFETY: SIZING names SizingValues, and write_group gives this style its own copy.

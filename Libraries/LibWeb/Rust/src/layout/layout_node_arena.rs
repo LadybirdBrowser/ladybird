@@ -4401,7 +4401,12 @@ impl LayoutNodeArena {
         changes_layout_affecting_style
     }
 
-    fn notify_shell_of_style_change(&self, host_calls: HostCalls<'_>, slot: NodeSlotId, attach_resources: bool) {
+    pub(crate) fn notify_shell_of_style_change(
+        &self,
+        host_calls: HostCalls<'_>,
+        slot: NodeSlotId,
+        attach_resources: bool,
+    ) {
         host_calls.shell_style_changed(slot, attach_resources);
     }
 
@@ -7840,7 +7845,9 @@ mod tests {
 
         engine.set_element_table_spans(element, TableSpans::default());
         arena.reset_layout_update_flags_in_subtree(cell);
-        crate::layout::layout_changes::LayoutChange::RestampTableSpans { node: cell }.apply(&mut arena);
+        crate::layout::layout_changes::LayoutChange::RestampTableSpans { node: cell }
+            .apply_owing(&mut arena)
+            .pay(&crate::stage::MainThread::for_test());
         assert_eq!(arena.data(cell).table_column_span, 1);
         assert_eq!(arena.data(cell).table_row_span, 1);
         assert!(arena.node_needs_layout_update(cell));

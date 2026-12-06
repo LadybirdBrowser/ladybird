@@ -256,13 +256,14 @@ impl LayoutChange {
     /// host's task, whose tables are not safe to read beside it.
     pub(crate) fn apply_owing(self, arena: &mut LayoutNodeArena) -> HostWorkDue {
         arena.queue_box_presence();
-        self.apply(arena);
-        OwedHostWork::default().resolve(arena)
+        let host_work = OwedHostWork::default();
+        self.apply(arena, HostCalls(&host_work));
+        host_work.resolve(arena)
     }
 
     /// Applies the change to `arena`, the arena of the document it was queued for. A node freed since then has nothing
     /// left to change.
-    pub(crate) fn apply(self, arena: &mut LayoutNodeArena) {
+    fn apply(self, arena: &mut LayoutNodeArena, host_calls: HostCalls<'_>) {
         match self {
             Self::SetNeedsLayoutUpdate { node } => {
                 if arena.slot_is_live(node) {
@@ -355,11 +356,21 @@ impl LayoutChange {
                 arena.set_node_needs_compositor_animation_frame(node, kind, value);
             }
             Self::SetNodeStyle { node, record, payloads } => {
+                let previous_record = arena.slot_is_live(node).then(|| arena.node_style_record(node));
                 if arena.slot_is_live(node) && arena.node_style_record_is_derived(node) {
                     arena.install_style_record_in_place_of_derived_style(node, record, payloads);
                 } else {
                     let previous_payloads = arena.slot_is_live(node).then(|| arena.data(node).style.get());
                     arena.install_style_record(node, record, payloads, previous_payloads);
+                }
+                if let Some(previous_record) = previous_record {
+                    arena.install_host_style_in_rows_sharing_dom_node_with(
+                        host_calls,
+                        node,
+                        previous_record,
+                        record,
+                        payloads,
+                    );
                 }
             }
             Self::PinBoundBoxStyleRecordForDetachment {
@@ -817,7 +828,9 @@ mod tests {
         arena
             .free_subtree(freed)
             .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
-        LayoutChange::SetNeedsLayoutUpdate { node: freed }.apply(&mut arena);
+        LayoutChange::SetNeedsLayoutUpdate { node: freed }
+            .apply_owing(&mut arena)
+            .pay(&crate::stage::MainThread::for_test());
         assert!(!arena.slot_is_live(freed));
     }
 
@@ -828,7 +841,9 @@ mod tests {
         arena.write_shape(node).set_kind(NodeKind::BlockContainer);
         arena.reset_layout_update_flags_in_subtree(node);
         assert!(!arena.node_needs_layout_update(node));
-        LayoutChange::SetNeedsLayoutUpdate { node }.apply(&mut arena);
+        LayoutChange::SetNeedsLayoutUpdate { node }
+            .apply_owing(&mut arena)
+            .pay(&crate::stage::MainThread::for_test());
         assert!(arena.node_needs_layout_update(node));
         arena
             .free_subtree(node)
