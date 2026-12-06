@@ -21,6 +21,7 @@ use crate::scan::CodeUnit;
 use crate::token::TagId;
 use crate::token::TagSet;
 use crate::token::tag_set;
+use ak::Utf16View;
 use std::cell::Cell;
 
 #[repr(u8)]
@@ -211,6 +212,23 @@ fn equals_ascii<T: CodeUnit>(code_units: &[T], ascii: &[u8]) -> bool {
             .all(|(&code_unit, &byte)| code_unit.into() == u16::from(byte))
 }
 
+/// Whether the `length` code units of `input` at `first` are the ones at `second`. Both runs must be in the input.
+#[inline(always)]
+fn runs_are_equal<T: CodeUnit>(input: &[T], first: usize, second: usize, length: usize) -> bool {
+    // OPTIMIZATION: Tag names are short, so for input of one byte per code unit two names that fit in a word are
+    //               compared as one word each, instead of with a call to compare memory.
+    if let Utf16View::Latin1(bytes) = T::view(input)
+        && length <= 8
+        && first.max(second) + 8 <= bytes.len()
+    {
+        let word_at = |offset: usize| u64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap());
+        // NB: The low `length` bytes of a little-endian word are the first `length` bytes of the input there.
+        let mask = u64::MAX.checked_shr(64 - 8 * length as u32).unwrap_or(0);
+        return (word_at(first) ^ word_at(second)) & mask == 0;
+    }
+    input[first..first + length] == input[second..second + length]
+}
+
 fn scan<T: CodeUnit>(input: &[T], tape: &mut RustHtmlFragmentTape) -> bool {
     tape.operations.clear();
     tape.attributes.clear();
@@ -317,9 +335,9 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
         };
         let input = self.input;
         let name_start = open_element.name_start as usize;
-        let name = &input[name_start..name_start + open_element.name_length as usize];
-        let name_end = self.offset + name.len();
-        if input.get(self.offset..name_end) != Some(name) {
+        let name_length = open_element.name_length as usize;
+        let name_end = self.offset + name_length;
+        if name_end > input.len() || !runs_are_equal(input, name_start, self.offset, name_length) {
             return false;
         }
         // NB: An end tag with a longer name is turned down below, as it has a name character where '>' has to be.
@@ -727,6 +745,24 @@ mod tests {
         let too_deep = "<div>".repeat(MAX_OPEN_ELEMENTS + 1) + &"</div>".repeat(MAX_OPEN_ELEMENTS + 1);
         assert!(!accepts(&too_deep));
         assert!(accepts(&too_deep["<div>".len()..too_deep.len() - "</div>".len()]));
+    }
+
+    #[test]
+    fn end_tags_match_their_start_tags_wherever_they_are() {
+        // NB: The names are compared a word at a time when there is a word of input after both, and otherwise one
+        //     code unit at a time, so each name is tried both with and without more input after it.
+        for name in ["b", "li", "nav", "span", "small", "strike", "section"] {
+            for padding in ["", "x", "xxxxxxxx"] {
+                assert!(accepts(&format!("<{name}></{name}>{padding}")), "{name:?} {padding:?}");
+                assert!(accepts(&format!("<{name}>x</{name}>{padding}")), "{name:?} {padding:?}");
+                for position in 0..name.len() {
+                    let mut other = name.as_bytes().to_vec();
+                    other[position] = if other[position] == b'x' { b'y' } else { b'x' };
+                    let other = String::from_utf8(other).unwrap();
+                    assert!(!accepts(&format!("<{name}></{other}>{padding}")), "{name:?} {other:?}");
+                }
+            }
+        }
     }
 
     #[test]
