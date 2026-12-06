@@ -8,9 +8,9 @@
 
 #pragma once
 
-#include <LibJS/Forward.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Bindings/XMLHttpRequest.h>
+#include <LibWeb/Forward.h>
 
 namespace Web::XHR {
 
@@ -19,7 +19,7 @@ class XMLHttpRequest final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(XMLHttpRequest, xml_http_request)
 
 public:
-    [[nodiscard]] static GC::Ref<XMLHttpRequest> create(JS::Realm&);
+    [[nodiscard]] static GC::Ref<XMLHttpRequest> create(HTML::EnvironmentSettingsObject&);
 };
 
 }

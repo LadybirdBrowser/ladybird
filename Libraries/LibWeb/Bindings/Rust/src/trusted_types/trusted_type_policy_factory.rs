@@ -13,6 +13,8 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Object, Realm, Trace, Utf16View, Value, Vm, utf16_formatted};
 
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::global_object::relevant_global_object;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, implementation_if_wrapper};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
@@ -372,11 +374,13 @@ pub(crate) fn get_trusted_type_data_for_attribute(
     })
 }
 
-/// A new TrustedTypePolicyFactory for the global object of the realm.
+/// A new TrustedTypePolicyFactory for the global object of the settings object.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_trusted_types_create_trusted_type_policy_factory(realm: Gc<Realm>) -> *mut c_void {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+pub extern "C" fn web_rust_trusted_types_create_trusted_type_policy_factory(
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) -> *mut c_void {
+    let vm = settings_object.vm();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
     cell_into_abi(TrustedTypePolicyFactory::create(vm, realm))
 }
 

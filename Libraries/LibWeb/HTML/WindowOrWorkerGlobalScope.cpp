@@ -1043,7 +1043,7 @@ void WindowOrWorkerGlobalScopeMixin::remove_strong_reference_to_broadcast_channe
 
 void WindowOrWorkerGlobalScopeMixin::close_all_idb_connections()
 {
-    IndexedDB::close_all_database_connections(relevant_realm(*this));
+    IndexedDB::close_all_database_connections(relevant_settings_object(*this));
 }
 
 void WindowOrWorkerGlobalScopeMixin::set_has_pending_activity(DOM::EventTarget& object, bool has_pending_activity)
@@ -1334,7 +1334,7 @@ GC::Ref<HighResolutionTime::Performance> WindowOrWorkerGlobalScopeMixin::perform
 GC::Ref<IndexedDB::IDBFactory> WindowOrWorkerGlobalScopeMixin::indexed_db()
 {
     if (!m_indexed_db)
-        m_indexed_db = IndexedDB::IDBFactory::create(relevant_realm(*this));
+        m_indexed_db = IndexedDB::IDBFactory::create(relevant_settings_object(*this));
     return *m_indexed_db;
 }
 
@@ -1358,7 +1358,7 @@ GC::Ref<ServiceWorker::CacheStorage> WindowOrWorkerGlobalScopeMixin::caches()
 GC::Ref<TrustedTypes::TrustedTypePolicyFactory> WindowOrWorkerGlobalScopeMixin::trusted_types()
 {
     if (!m_trusted_type_policy_factory)
-        m_trusted_type_policy_factory = TrustedTypes::TrustedTypePolicyFactory::create(relevant_realm(*this));
+        m_trusted_type_policy_factory = TrustedTypes::TrustedTypePolicyFactory::create(relevant_settings_object(*this));
     return *m_trusted_type_policy_factory;
 }
 

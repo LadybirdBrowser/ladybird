@@ -46,14 +46,12 @@ ALLOWED_REALM_MENTIONS = {
         8,
         "CSS Typed OM, parser-facing reification, style-value JS materialization, setlike/maplike glue, and wrappers of declaration blocks owned by Rust objects",
     ),
-    "Clipboard": (2, 3, "the C++ facades create the Rust objects in a given realm"),
     "ContentSecurityPolicy": (
         4,
         14,
         "CSP violation/report objects and callbacks still materialize JS-facing values, "
         "and a navigation response's violation that the Hub found is reported in its navigable's active document's realm",
     ),
-    "CookieStore": (2, 3, "the C++ facade creates the Rust CookieStore in a given realm"),
     "DOM": (
         2,
         5,
@@ -79,20 +77,11 @@ ALLOWED_REALM_MENTIONS = {
         "the C++ glue of the Rust Storage and of the Rust events creates them in a given realm; "
         "and the exports for the Rust bindings of the global scopes wrap objects in the realm of the call",
     ),
-    "IndexedDB": (
-        3,
-        7,
-        "the C++ glue of the Rust IndexedDB creates the factory in a global's realm and wraps values in a given realm",
-    ),
+    "IndexedDB": (1, 2, "the C++ glue of the Rust IndexedDB wraps values in a given realm"),
     "Infra": (2, 3, "serializing an Infra value to JSON bytes takes a realm to serialize in"),
     "ServiceWorker": (1, 1, "the C++ glue of the Rust caches fetches a request in the realm of the cache"),
-    "StorageAPI": (2, 3, "the C++ glue of the Rust StorageManager creates one in a realm"),
     "Streams": (3, 7, "the C++ facade of the Rust streams creates streams and promises in caller-selected realms"),
-    "TrustedTypes": (
-        4,
-        8,
-        "policy creation reports CSP violations in the caller's realm, and the Rust factory is created for its global's realm",
-    ),
+    "TrustedTypes": (2, 4, "policy creation reports CSP violations in the caller's realm"),
     "WebAssembly": (
         2,
         4,
@@ -115,8 +104,8 @@ ALLOWED_REALM_MENTIONS = {
         "data channels, events and stats reports",
     ),
     "XHR": (
-        2,
-        6,
+        1,
+        4,
         "XHR/FormData/FileReader-style paths still materialize JS values and events; the Rust XMLHttpRequest creates "
         "its request, its body and its fetch in its relevant realm",
     ),

@@ -1272,7 +1272,7 @@ GC::Ref<CookieStore::CookieStore> Window::cookie_store()
 {
     // The cookieStore getter steps are to return this’s associated CookieStore.
     if (!m_cookie_store)
-        m_cookie_store = CookieStore::CookieStore::create(relevant_realm(*this));
+        m_cookie_store = CookieStore::CookieStore::create(relevant_settings_object());
     return *m_cookie_store;
 }
 

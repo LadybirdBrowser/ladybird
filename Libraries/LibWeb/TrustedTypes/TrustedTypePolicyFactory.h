@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibJS/Forward.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Bindings/TrustedTypePolicyFactory.h>
 #include <LibWeb/Forward.h>
@@ -17,7 +16,7 @@ class TrustedTypePolicyFactory final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(TrustedTypePolicyFactory, trusted_type_policy_factory)
 
 public:
-    [[nodiscard]] static GC::Ref<TrustedTypePolicyFactory> create(JS::Realm&);
+    [[nodiscard]] static GC::Ref<TrustedTypePolicyFactory> create(HTML::EnvironmentSettingsObject&);
 
     // https://w3c.github.io/trusted-types/dist/spec/#trustedtypepolicyfactory-default-policy
     GC::Ptr<TrustedTypePolicy> default_policy() const;

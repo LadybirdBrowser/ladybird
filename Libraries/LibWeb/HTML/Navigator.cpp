@@ -143,7 +143,7 @@ GC::Ref<PluginArray> Navigator::plugins()
 GC::Ref<Clipboard::Clipboard> Navigator::clipboard()
 {
     if (!m_clipboard)
-        m_clipboard = Clipboard::Clipboard::create(relevant_realm(*m_window));
+        m_clipboard = Clipboard::Clipboard::create(m_window->relevant_settings_object());
     return *m_clipboard;
 }
 

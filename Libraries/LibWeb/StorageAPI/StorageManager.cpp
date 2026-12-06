@@ -6,7 +6,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/Runtime/Realm.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Page/Page.h>
@@ -17,15 +16,15 @@ namespace Web::StorageAPI {
 extern "C" {
 
 // Defined in Bindings/Rust/src/storage_api/exports.rs.
-void* web_rust_storage_api_create_storage_manager(void* realm);
+void* web_rust_storage_api_create_storage_manager(HTML::EnvironmentSettingsObject&);
 
 // Declared on the Rust side in Bindings/Rust/src/storage_api/storage_shelf.rs.
 u64 web_storage_api_storage_usage(HTML::EnvironmentSettingsObject*);
 }
 
-GC::Ref<StorageManager> StorageManager::create(JS::Realm& realm)
+GC::Ref<StorageManager> StorageManager::create(HTML::EnvironmentSettingsObject& settings_object)
 {
-    return *static_cast<StorageManager*>(web_rust_storage_api_create_storage_manager(&realm));
+    return *static_cast<StorageManager*>(web_rust_storage_api_create_storage_manager(settings_object));
 }
 
 u64 web_storage_api_storage_usage(HTML::EnvironmentSettingsObject* environment)

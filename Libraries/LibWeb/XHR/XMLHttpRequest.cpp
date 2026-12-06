@@ -55,7 +55,7 @@ struct RequestABI {
 extern "C" {
 
 // Defined in Bindings/Rust/src/xhr/exports.rs.
-void* web_rust_xhr_create(void* realm);
+void* web_rust_xhr_create(HTML::EnvironmentSettingsObject&);
 void web_rust_xhr_process_request_body_chunk_length(void* xhr, Fetch::Infrastructure::Request*, u64 request_body_length, u64 bytes_length);
 void web_rust_xhr_process_request_end_of_body(void* xhr, Fetch::Infrastructure::Request*, u64 request_body_length);
 void web_rust_xhr_process_response(void* xhr, Fetch::Infrastructure::Request*, Fetch::Infrastructure::ResponseView*);
@@ -84,9 +84,9 @@ static DOM::Document& document_from_wrapper(JSObject* document)
     return as<DOM::Document>(*Bindings::wrappable_impl_from(JS::HostABI::object_from_abi(document)));
 }
 
-GC::Ref<XMLHttpRequest> XMLHttpRequest::create(JS::Realm& realm)
+GC::Ref<XMLHttpRequest> XMLHttpRequest::create(HTML::EnvironmentSettingsObject& settings_object)
 {
-    return *static_cast<XMLHttpRequest*>(web_rust_xhr_create(&realm));
+    return *static_cast<XMLHttpRequest*>(web_rust_xhr_create(settings_object));
 }
 
 bool web_xhr_is_method(ReadonlyBytes method)

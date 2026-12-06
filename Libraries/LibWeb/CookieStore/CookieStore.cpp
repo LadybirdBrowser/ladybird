@@ -7,7 +7,6 @@
 
 #include <LibHTTP/Cookie/Cookie.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
-#include <LibJS/Runtime/Realm.h>
 #include <LibURL/URL.h>
 #include <LibWeb/CookieStore/CookieStore.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -40,7 +39,7 @@ struct ParsedCookieABI {
 
 extern "C" {
 // Defined in Bindings/Rust/src/cookie_store/exports.rs.
-void* web_rust_cookie_store_create_cookie_store(void* realm);
+void* web_rust_cookie_store_create_cookie_store(HTML::EnvironmentSettingsObject&);
 void web_rust_cookie_store_process_cookie_changes(CookieStore*, ReadonlySpan<CookieABI>);
 
 // Called by Bindings/Rust/src/cookie_store/cookie_store.rs.
@@ -48,9 +47,9 @@ void web_cookie_store_request_all_cookies(HTML::EnvironmentSettingsObject*, URL:
 void web_cookie_store_set_cookie(HTML::EnvironmentSettingsObject*, URL::FFI::RustUrl const*, ParsedCookieABI const*);
 }
 
-GC::Ref<CookieStore> CookieStore::create(JS::Realm& realm)
+GC::Ref<CookieStore> CookieStore::create(HTML::EnvironmentSettingsObject& settings_object)
 {
-    return *static_cast<CookieStore*>(web_rust_cookie_store_create_cookie_store(&realm));
+    return *static_cast<CookieStore*>(web_rust_cookie_store_create_cookie_store(settings_object));
 }
 
 void CookieStore::process_cookie_changes(Vector<HTTP::Cookie::Cookie> const& cookies)

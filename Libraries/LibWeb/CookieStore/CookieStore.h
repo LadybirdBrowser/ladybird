@@ -10,10 +10,10 @@
 #include <AK/Vector.h>
 #include <LibGC/Ptr.h>
 #include <LibHTTP/Forward.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/Bindings/CookieStore.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
+#include <LibWeb/Forward.h>
 
 namespace Web::CookieStore {
 
@@ -21,7 +21,7 @@ class WEB_API CookieStore : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(CookieStore, cookie_store)
 
 public:
-    static GC::Ref<CookieStore> create(JS::Realm&);
+    static GC::Ref<CookieStore> create(HTML::EnvironmentSettingsObject&);
 
     void process_cookie_changes(Vector<HTTP::Cookie::Cookie> const&);
 };
