@@ -10,7 +10,6 @@
 #include <LibWeb/Forward.h>
 #include <LibWeb/Gamepad/NavigatorGamepad.h>
 #include <LibWeb/HTML/MimeTypeArray.h>
-#include <LibWeb/HTML/NavigatorBeacon.h>
 #include <LibWeb/HTML/PluginArray.h>
 #include <LibWeb/HTML/UserActivation.h>
 #include <LibWeb/MediaCapabilitiesAPI/MediaCapabilities.h>
@@ -20,7 +19,6 @@ namespace Web::HTML {
 
 class Navigator
     : public Bindings::GCAllocatedWrappable
-    , public NavigatorBeaconPartial
     , public Gamepad::NavigatorGamepadPartial {
     WEB_WRAPPABLE(Navigator, Bindings::GCAllocatedWrappable);
     GC_DECLARE_ALLOCATOR(Navigator);
