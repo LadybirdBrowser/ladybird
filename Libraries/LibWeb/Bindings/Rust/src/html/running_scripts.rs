@@ -6,14 +6,15 @@
 
 //! Running classic scripts, https://html.spec.whatwg.org/multipage/webappapis.html#run-a-classic-script, and module
 //! scripts, https://html.spec.whatwg.org/multipage/webappapis.html#run-a-module-script. The scripts themselves stay
-//! LibWeb's C++ HTML::ClassicScript and HTML::ModuleScript objects, which C++ creates and hands over to be run here.
+//! LibWeb's C++ HTML::ClassicScript and HTML::ModuleScript objects, which C++ hands over to be run here, and whose
+//! records and errors scripts.rs keeps.
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, Environment, Gc, JSCompletion, Module, OwnedExecutionContext, Script,
-    ScriptOrModule, Throw, ThrowCompletionOr, Trace, Value, Vm, completion_into_abi, log_exception_if_enabled,
+    EmbedderCell, EmbedderClass, EmbedderValue, Environment, Gc, JSCompletion, OwnedExecutionContext, ScriptOrModule,
+    Throw, ThrowCompletionOr, Trace, Value, Vm, completion_into_abi, log_exception_if_enabled,
 };
 
 use crate::bindings::cpp_cell::CppCell;
@@ -23,30 +24,22 @@ use crate::bindings::promise::{WebIdlPromise, create_rejected_promise, create_re
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::environments::{clean_up_after_running_script, prepare_to_run_script};
 use crate::html::exception_reporting::{OmitError, report_an_exception, report_an_exception_for_script};
+use crate::html::scripts::javascript_state_of;
 use crate::webidl::dom_exception::DOMExceptionFields;
 use crate::webidl::quota_exceeded_error::{self, QuotaExceededErrorFields};
 
 unsafe extern "C" {
     /// Step 2 of running the HTML::ClassicScript, which answers whether it can run script with its settings object,
-    /// and what running the script reads of it: writes its settings object, its error to rethrow, its record (null if
-    /// it has none), and whether its muted errors is true.
+    /// and what running the script reads of it: writes its settings object and whether its muted errors is true.
     fn web_html_classic_script_for_running(
         script: *mut c_void,
         settings_object: *mut *mut c_void,
-        error_to_rethrow: *mut u64,
-        record: *mut *mut c_void,
         muted_errors: *mut bool,
     ) -> bool;
 
-    /// Step 2 of running the HTML::ModuleScript, which answers whether it can run script with its settings object,
-    /// and what running the script reads of it: writes its settings object, its error to rethrow, and its record (null
-    /// if it has none).
-    fn web_html_module_script_for_running(
-        script: *mut c_void,
-        settings_object: *mut *mut c_void,
-        error_to_rethrow: *mut u64,
-        record: *mut *mut c_void,
-    ) -> bool;
+    /// Step 2 of running the HTML::ModuleScript, which answers whether it can run script with its settings object, and
+    /// writes its settings object.
+    fn web_html_module_script_for_running(script: *mut c_void, settings_object: *mut *mut c_void) -> bool;
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#run-a-classic-script
@@ -59,26 +52,17 @@ pub(crate) fn run_a_classic_script(
     // 1. Let settings be the settings object of script.
     // 2. Check if we can run script with settings. If this returns "do not run", then return NormalCompletion(empty).
     let mut settings = core::ptr::null_mut();
-    let mut error_to_rethrow = 0;
-    let mut record = core::ptr::null_mut();
     let mut muted_errors = false;
     // SAFETY: The script is live, and the out parameters outlive the call.
-    let can_run = unsafe {
-        web_html_classic_script_for_running(
-            script.as_ptr(),
-            &raw mut settings,
-            &raw mut error_to_rethrow,
-            &raw mut record,
-            &raw mut muted_errors,
-        )
-    };
+    let can_run =
+        unsafe { web_html_classic_script_for_running(script.as_ptr(), &raw mut settings, &raw mut muted_errors) };
     if !can_run {
         return Ok(Value::UNDEFINED);
     }
     // SAFETY: LibWeb writes the live settings object of the script, which the script keeps alive.
     let settings = unsafe { CppEnvironmentSettingsObject::from_raw(settings) };
-    // SAFETY: LibWeb writes the error to rethrow of the script, which the script keeps alive.
-    let error_to_rethrow = unsafe { Value::from_raw(error_to_rethrow) };
+    let state = javascript_state_of(script);
+    let error_to_rethrow = state.error_to_rethrow();
 
     // FIXME: 3. Record classic script execution start time given script.
 
@@ -94,10 +78,10 @@ pub(crate) fn run_a_classic_script(
     }
     // 7. Otherwise, set evaluationStatus to ScriptEvaluation(script's record).
     else {
-        let record =
-            NonNull::new(record.cast::<Script>()).expect("a classic script without an error to rethrow has a record");
-        // SAFETY: LibWeb writes the live record of the script, which the script keeps alive.
-        vm.run_script(unsafe { Gc::from_non_null(record) }, lexical_environment_override)
+        let record = state
+            .script_record()
+            .expect("a classic script without an error to rethrow has a record");
+        vm.run_script(record, lexical_environment_override)
 
         // FIXME: If ScriptEvaluation does not complete because the user agent has aborted the running script, leave
         //        evaluationStatus as null.
@@ -211,25 +195,16 @@ fn run_a_module_script(vm: &Vm, script: NonNull<c_void>, prevent_error_reporting
     // 2. Check if we can run script with settings. If this returns "do not run", then return a promise resolved with
     //    undefined.
     let mut settings = core::ptr::null_mut();
-    let mut error_to_rethrow = 0;
-    let mut record = core::ptr::null_mut();
-    // SAFETY: The script is live, and the out parameters outlive the call.
-    let can_run = unsafe {
-        web_html_module_script_for_running(
-            script.as_ptr(),
-            &raw mut settings,
-            &raw mut error_to_rethrow,
-            &raw mut record,
-        )
-    };
+    // SAFETY: The script is live, and the out parameter outlives the call.
+    let can_run = unsafe { web_html_module_script_for_running(script.as_ptr(), &raw mut settings) };
     // SAFETY: LibWeb writes the live settings object of the script, which the script keeps alive.
     let settings = unsafe { CppEnvironmentSettingsObject::from_raw(settings) };
     let realm = settings.realm();
     if !can_run {
         return create_resolved_promise(vm, realm, Value::UNDEFINED);
     }
-    // SAFETY: LibWeb writes the error to rethrow of the script, which the script keeps alive.
-    let error_to_rethrow = unsafe { Value::from_raw(error_to_rethrow) };
+    let state = javascript_state_of(script);
+    let error_to_rethrow = state.error_to_rethrow();
 
     // FIXME: 3. Record module script execution start time given script.
 
@@ -245,10 +220,9 @@ fn run_a_module_script(vm: &Vm, script: NonNull<c_void>, prevent_error_reporting
     // 7. Otherwise:
     else {
         // 1. Let record be script's record.
-        let record =
-            NonNull::new(record.cast::<Module>()).expect("a module script without an error to rethrow has a record");
-        // SAFETY: LibWeb writes the live record of the script, which the script keeps alive.
-        let record = unsafe { Gc::from_non_null(record) };
+        let record = state
+            .module_record()
+            .expect("a module script without an error to rethrow has a record");
 
         // AD-HOC: To ensure that LibJS can find the module on the stack, we push a new execution context.
         let module_execution_context = OwnedExecutionContext::create(0, 0, 0);

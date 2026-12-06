@@ -8,7 +8,6 @@
 #include <LibJS/Runtime/VM.h>
 #include <LibJS/ScriptAndModuleABIConversions.h>
 #include <LibJS/ScriptCompilation.h>
-#include <LibJS/SourceTextModule.h>
 
 namespace JS {
 
@@ -170,72 +169,6 @@ void CompiledProgram::set_retains_compiled_functions(bool retains_compiled_funct
 size_t CompiledProgram::memory_size() const
 {
     return js_compile_compiled_program_memory_size(compiled_program_to_abi(m_program));
-}
-
-Result<GC::Ref<Script>, Vector<ParserError>> create_script(ParsedProgram parsed, NonnullRefPtr<SourceCode const> source_code, Realm& realm, StringView filename, GC::Ptr<GC::Cell> host_defined)
-{
-    ParserErrorCollector errors;
-    auto utf16_filename = filename_to_utf16(filename);
-    auto* script = js_compile_create_script_from_parsed_program(
-        vm_to_abi(realm.vm()),
-        parsed_program_to_abi(exchange(parsed.m_program, nullptr)),
-        source_code_to_abi(*source_code),
-        realm_to_abi(realm),
-        utf16_view_to_abi(utf16_filename.utf16_view()),
-        host_defined.ptr(),
-        errors.sink());
-    return record_or_parser_errors_from_abi<Script>(script, errors);
-}
-
-Result<GC::Ref<Script>, Vector<ParserError>> create_script(CompiledProgram compiled, NonnullRefPtr<SourceCode const> source_code, Realm& realm, StringView filename, GC::Ptr<GC::Cell> host_defined)
-{
-    auto utf16_filename = filename_to_utf16(filename);
-    auto* script = js_compile_create_script_from_compiled_program(
-        vm_to_abi(realm.vm()),
-        compiled_program_to_abi(exchange(compiled.m_program, nullptr)),
-        source_code_to_abi(*source_code),
-        realm_to_abi(realm),
-        utf16_view_to_abi(utf16_filename.utf16_view()),
-        host_defined.ptr());
-    return script_from_abi(script);
-}
-
-Result<GC::Ref<SourceTextModule>, Vector<ParserError>> create_module(ParsedProgram parsed, NonnullRefPtr<SourceCode const> source_code, Realm& realm, StringView filename, GC::Ptr<GC::Cell> host_defined)
-{
-    ParserErrorCollector errors;
-    auto utf16_filename = filename_to_utf16(filename);
-    auto* module = js_compile_create_module_from_parsed_program(
-        vm_to_abi(realm.vm()),
-        parsed_program_to_abi(exchange(parsed.m_program, nullptr)),
-        source_code_to_abi(*source_code),
-        realm_to_abi(realm),
-        utf16_view_to_abi(utf16_filename.utf16_view()),
-        host_defined.ptr(),
-        errors.sink());
-    return record_or_parser_errors_from_abi<SourceTextModule>(module, errors);
-}
-
-Result<GC::Ref<SourceTextModule>, Vector<ParserError>> create_module(CompiledProgram compiled, NonnullRefPtr<SourceCode const> source_code, Realm& realm, StringView filename, GC::Ptr<GC::Cell> host_defined)
-{
-    auto utf16_filename = filename_to_utf16(filename);
-    auto* module = js_compile_create_module_from_compiled_program(
-        vm_to_abi(realm.vm()),
-        compiled_program_to_abi(exchange(compiled.m_program, nullptr)),
-        source_code_to_abi(*source_code),
-        realm_to_abi(realm),
-        utf16_view_to_abi(utf16_filename.utf16_view()),
-        host_defined.ptr());
-    return module_from_abi<SourceTextModule>(module);
-}
-
-RefPtr<SourceCode const> top_level_source_code(Script const& script)
-{
-    return source_code_from_abi(js_compile_top_level_source_code_of_script(script_to_abi(script)));
-}
-
-RefPtr<SourceCode const> top_level_source_code(SourceTextModule const& module)
-{
-    return source_code_from_abi(js_compile_top_level_source_code_of_module(module_to_abi(module)));
 }
 
 }

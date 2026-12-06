@@ -98,16 +98,6 @@ static StyleSheetState& state_of(void* cell)
     return state_cell_of(cell).state();
 }
 
-static JS::Value css_style_sheet(JS::Realm& realm, StyleSheetState& style_sheet)
-{
-    return Bindings::web_rust_bindings_wrap(&realm, to_underlying(CSSStyleSheet::s_interface_name), &style_sheet.cssom_sheet());
-}
-
-GC::Ref<JS::SyntheticModule> create_css_style_sheet_default_export_module(JS::Realm& realm, StyleSheetState& style_sheet, StringView filename)
-{
-    return JS::SyntheticModule::create_default_export_synthetic_module(realm, css_style_sheet(realm, style_sheet), filename);
-}
-
 GC::Ref<CSSStyleSheet> CSSStyleSheet::create(StyleSheetState& state)
 {
     auto cell = GC::Heap::the().allocate<StyleSheetStateCell>(state);

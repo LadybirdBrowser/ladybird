@@ -4,38 +4,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/HostModule.h>
-#include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/WebAssembly/WebAssembly.h>
 
 extern "C" {
-
-// The entry points of the WebAssembly JavaScript Interface, in Libraries/LibWeb/Bindings/Rust/src/web_assembly.
-JSCompletion web_rust_web_assembly_parse_a_webassembly_module(void* realm, u8 const* bytes, size_t length, u8 const* filename, size_t filename_length, void* host_defined, JSModule** module_record);
 
 // What the WebAssembly JavaScript Interface asks of LibWeb, declared on the Rust side in
 // Libraries/LibWeb/Bindings/Rust/src/web_assembly.
 bool web_bindings_current_agent_cluster(u64* agent_cluster);
-}
-
-namespace Web::WebAssembly {
-
-using namespace JS::HostABI;
-
-JS::ThrowCompletionOr<GC::Ref<JS::HostModule>> parse_a_webassembly_module(ReadonlyBytes bytes, JS::Realm& realm, StringView filename, GC::Ptr<GC::Cell> host_defined)
-{
-    JSModule* module_record = nullptr;
-    auto completion = web_rust_web_assembly_parse_a_webassembly_module(&realm, bytes.data(), bytes.size(),
-        reinterpret_cast<u8 const*>(filename.characters_without_null_termination()), filename.length(), host_defined.ptr(), &module_record);
-    TRY(completion_from_abi<void>(completion));
-    return static_cast<JS::HostModule&>(*module_from_abi(module_record));
-}
-
-}
-
-extern "C" {
 
 static bool write_agent_cluster(Optional<u64> agent_cluster_id, u64* agent_cluster)
 {

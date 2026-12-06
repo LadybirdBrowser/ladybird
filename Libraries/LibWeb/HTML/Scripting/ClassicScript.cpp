@@ -4,37 +4,26 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Debug.h>
-#include <LibCore/ElapsedTimer.h>
 #include <LibGC/Heap.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/ScriptCompilation.h>
+#include <LibJS/SourceCode.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 
 namespace Web::HTML {
 
-// Defined in Libraries/LibWeb/Bindings/Rust/src/html/running_scripts.rs.
 extern "C" {
+// Defined in Libraries/LibWeb/Bindings/Rust/src/html/running_scripts.rs.
 bool web_html_run_a_classic_script(ClassicScript&);
 bool web_html_run_a_classic_script_for_string_result(ClassicScript&, FlatPtr* result);
 JSCompletion web_html_run_a_classic_script_with_lexical_environment_override(ClassicScript&, JS::Environment&);
+
+// Defined in Libraries/LibWeb/Bindings/Rust/src/html/scripts.rs.
+void web_html_create_classic_script_record(ClassicScript&, EnvironmentSettingsObject&, FlatPtr display_filename, FlatPtr source, size_t source_line_number, bool is_inline_source);
+void web_html_create_classic_script_record_from_program(ClassicScript&, EnvironmentSettingsObject&, FlatPtr display_filename, void* parsed, void* compiled, JS::SourceCode const&);
 }
 
 GC_DEFINE_ALLOCATOR(ClassicScript);
-
-static void register_source(ClassicScript& script, ScriptRegistry::IsInlineSource is_inline_source, size_t source_line_number)
-{
-    auto script_record = script.script_record();
-    if (!script_record)
-        return;
-
-    auto source_code = JS::top_level_source_code(*script_record);
-    if (!source_code)
-        return;
-
-    register_javascript_source(script, source_code.release_nonnull(), ScriptRegistry::JavaScriptSource::Type::Script, is_inline_source, source_line_number);
-}
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-classic-script
 GC::Ref<ClassicScript> ClassicScript::create(ByteString filename, Utf16String source, EnvironmentSettingsObject& settings, URL::URL base_url, size_t source_line_number, MutedErrors muted_errors, ScriptRegistry::IsInlineSource is_inline_source)
@@ -59,98 +48,39 @@ GC::Ref<ClassicScript> ClassicScript::create(ByteString filename, Utf16String so
     script->m_muted_errors = muted_errors;
 
     // 8. Set script's parse error and error to rethrow to null.
-    // NB: A new script starts with both set to null.
+    // NB: The Rust bindings give the script its parse error and error to rethrow, which start as null.
 
     // FIXME: 9. Record classic script creation time given script and sourceURLForWindowScripts.
 
-    // 10. Let result be ParseScript(source, settings's realm, script).
-    // Note: Passing script as the last parameter here ensures result.[[HostDefined]] will be script.
-    auto parse_timer = Core::ElapsedTimer::start_new();
-    auto source_code = JS::SourceCode::create(script->display_filename(), source);
-    auto parsed = JS::ParsedProgram::parse(move(source), JS::ProgramType::Script, source_line_number);
-    auto result = JS::create_script(move(parsed), move(source_code), settings.realm(), script->filename(), script.ptr());
-    dbgln_if(HTML_SCRIPT_DEBUG, "ClassicScript: Parsed {} in {}ms", script->filename(), parse_timer.elapsed_milliseconds());
-
-    // 11. If result is a list of errors:
-    if (result.is_error()) {
-        auto& parse_error = result.error().first();
-        dbgln_if(HTML_SCRIPT_DEBUG, "ClassicScript: Failed to parse: {}", parse_error.to_utf16_string());
-
-        // 1. Set script's parse error and its error to rethrow to result[0].
-        script->set_parse_error(JS::SyntaxError::create(settings.realm(), parse_error.to_utf16_string()), parse_error.position);
-        script->set_error_to_rethrow(script->parse_error());
-
-        // 2. Return script.
-        return script;
-    }
-
-    // 12. Set script's record to result.
-    script->m_script_record = *result.release_value();
-    register_source(*script, is_inline_source, source_line_number);
-
-    // 13. Return script.
+    // NB: The Rust bindings run the remaining steps, which parse the source and set the script's record, or its parse
+    //     error and error to rethrow, in Libraries/LibWeb/Bindings/Rust/src/html/scripts.rs.
+    web_html_create_classic_script_record(*script, settings, script->display_filename().raw_identity(), move(source).into_raw(), source_line_number, is_inline_source == ScriptRegistry::IsInlineSource::Yes);
     return script;
 }
 
-GC::Ref<ClassicScript> ClassicScript::create_from_pre_parsed(ByteString filename, NonnullRefPtr<JS::SourceCode const> source_code, EnvironmentSettingsObject& settings, URL::URL base_url, JS::ParsedProgram parsed, MutedErrors muted_errors)
+GC::Ref<ClassicScript> ClassicScript::allocate(ByteString filename, EnvironmentSettingsObject& settings, URL::URL base_url, MutedErrors muted_errors)
 {
-    auto& realm = settings.realm();
-
     if (muted_errors == MutedErrors::Yes)
         base_url = URL::about_blank();
 
     auto script = GC::Heap::the().allocate<ClassicScript>(move(base_url), move(filename), settings);
-
     script->m_muted_errors = muted_errors;
-
-    auto parse_timer = Core::ElapsedTimer::start_new();
-    auto result = JS::create_script(move(parsed), move(source_code), realm, script->filename(), script.ptr());
-    dbgln_if(HTML_SCRIPT_DEBUG, "ClassicScript: Compiled pre-parsed {} in {}ms", script->filename(), parse_timer.elapsed_milliseconds());
-
-    if (result.is_error()) {
-        auto& parse_error = result.error().first();
-        dbgln_if(HTML_SCRIPT_DEBUG, "ClassicScript: Failed to compile: {}", parse_error.to_utf16_string());
-
-        script->set_parse_error(JS::SyntaxError::create(realm, parse_error.to_utf16_string()), parse_error.position);
-        script->set_error_to_rethrow(script->parse_error());
-
-        return script;
-    }
-
-    script->m_script_record = *result.release_value();
-    register_source(*script, ScriptRegistry::IsInlineSource::No, 1);
-
     return script;
 }
 
-GC::Ref<ClassicScript> ClassicScript::create_from_pre_compiled(ByteString filename, NonnullRefPtr<JS::SourceCode const> source_code, EnvironmentSettingsObject& settings, URL::URL base_url, JS::CompiledProgram compiled, MutedErrors muted_errors)
+// NB: These create a classic script from a program that was parsed or compiled off the main thread, which the Rust
+//     bindings turn into the script's record.
+GC::Ref<ClassicScript> ClassicScript::create_from_pre_parsed(ByteString filename, JS::SourceCode const& source_code, EnvironmentSettingsObject& settings, URL::URL base_url, JS::ParsedProgram parsed, MutedErrors muted_errors)
 {
-    auto& realm = settings.realm();
+    auto script = allocate(move(filename), settings, move(base_url), muted_errors);
+    web_html_create_classic_script_record_from_program(*script, settings, script->display_filename().raw_identity(), move(parsed).release_to_rust(), nullptr, source_code);
+    return script;
+}
 
-    if (muted_errors == MutedErrors::Yes)
-        base_url = URL::about_blank();
-
-    auto script = GC::Heap::the().allocate<ClassicScript>(move(base_url), move(filename), settings);
-
-    script->m_muted_errors = muted_errors;
-
-    auto parse_timer = Core::ElapsedTimer::start_new();
-    auto result = JS::create_script(move(compiled), move(source_code), realm, script->filename(), script.ptr());
-    dbgln_if(HTML_SCRIPT_DEBUG, "ClassicScript: Materialized pre-compiled {} in {}ms", script->filename(), parse_timer.elapsed_milliseconds());
-
-    if (result.is_error()) {
-        auto& parse_error = result.error().first();
-        dbgln_if(HTML_SCRIPT_DEBUG, "ClassicScript: Failed to materialize: {}", parse_error.to_utf16_string());
-
-        script->set_parse_error(JS::SyntaxError::create(realm, parse_error.to_utf16_string()), parse_error.position);
-        script->set_error_to_rethrow(script->parse_error());
-
-        return script;
-    }
-
-    script->m_script_record = *result.release_value();
-    register_source(*script, ScriptRegistry::IsInlineSource::No, 1);
-
+GC::Ref<ClassicScript> ClassicScript::create_from_pre_compiled(ByteString filename, JS::SourceCode const& source_code, EnvironmentSettingsObject& settings, URL::URL base_url, JS::CompiledProgram compiled, MutedErrors muted_errors)
+{
+    auto script = allocate(move(filename), settings, move(base_url), muted_errors);
+    web_html_create_classic_script_record_from_program(*script, settings, script->display_filename().raw_identity(), nullptr, move(compiled).release_to_rust(), source_code);
     return script;
 }
 
@@ -186,36 +116,19 @@ ClassicScript::ClassicScript(URL::URL base_url, ByteString filename, Utf16String
 
 ClassicScript::~ClassicScript() = default;
 
-void ClassicScript::visit_edges(Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(m_script_record);
-}
-
-// Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/promise_rejection_tracking.rs and
-// Libraries/LibWeb/Bindings/Rust/src/html/running_scripts.rs.
-extern "C" {
-bool web_html_classic_script_has_muted_errors(ClassicScript& script);
-bool web_html_classic_script_for_running(ClassicScript&, EnvironmentSettingsObject** settings_object, JSValue* error_to_rethrow, void** record, bool* muted_errors);
-}
+// Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/running_scripts.rs.
+extern "C" bool web_html_classic_script_for_running(ClassicScript&, EnvironmentSettingsObject** settings_object, bool* muted_errors);
 
 // Step 2 of https://html.spec.whatwg.org/multipage/webappapis.html#run-a-classic-script, which checks if we can run
 // script with the script's settings object, and what running the script reads of it.
-bool web_html_classic_script_for_running(ClassicScript& script, EnvironmentSettingsObject** settings_object, JSValue* error_to_rethrow, void** record, bool* muted_errors)
+bool web_html_classic_script_for_running(ClassicScript& script, EnvironmentSettingsObject** settings_object, bool* muted_errors)
 {
     auto& settings = script.settings_object();
     if (can_run_script(settings) == RunScriptDecision::DoNotRun)
         return false;
     *settings_object = &settings;
-    *error_to_rethrow = JS::HostABI::value_to_abi(script.error_to_rethrow());
-    *record = script.script_record().ptr();
     *muted_errors = script.muted_errors() == ClassicScript::MutedErrors::Yes;
     return true;
-}
-
-bool web_html_classic_script_has_muted_errors(ClassicScript& script)
-{
-    return script.muted_errors() == ClassicScript::MutedErrors::Yes;
 }
 
 }

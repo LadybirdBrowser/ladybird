@@ -17,8 +17,11 @@ pub use crate::console::{
     Trace as ConsoleTrace, TraceFrame as ConsoleTraceFrame,
 };
 pub use crate::console_log_level::ConsoleLogLevel;
-pub use crate::embedding::abi_types::{completion_from_abi, completion_into_abi, object_from_abi, vm_from_abi};
+pub use crate::embedding::abi_types::{
+    JSSourceCode, completion_from_abi, completion_into_abi, object_from_abi, vm_from_abi,
+};
 pub use crate::embedding::async_wait::{AsyncWaitHostHooks, AsyncWaitQueue};
+pub use crate::embedding::compile::EmbedderProgram;
 pub use crate::embedding::completion::log_exception_if_enabled;
 pub use crate::embedding::host::hook_arguments::{
     append_to_sink_of_hook, get_cache_metadata_lent_to_hook, lookup_phase_lent_to_hook, property_descriptor_for_hook,
@@ -30,6 +33,7 @@ pub use crate::embedding::host::host_module::{HostModule, host_class_of as host_
 pub use crate::embedding::host::host_object::{
     HostObject, host_class_of, host_data_of, is_host_instance_of, wrappable_of,
 };
+pub use crate::embedding::source_code::{shared_source_code_from_abi, source_code_into_abi};
 pub use crate::gc::class::ExternalMemorySize;
 pub use crate::gc::defer_gc::DeferGc;
 pub use crate::gc::embedder_cell::{EmbedderCell, EmbedderClass, EmbedderValue};
@@ -135,6 +139,7 @@ pub use crate::runtime::shared_backing_store::{
 };
 pub use crate::runtime::source_text_module::SourceTextModule;
 pub use crate::runtime::string_object::StringObject;
+pub use crate::runtime::synthetic_module::{SyntheticModule, create_text_module, parse_json_module};
 pub use crate::runtime::typed_array::{
     Kind as TypedArrayKind, TypedArrayBase, TypedArrayWithBufferWitness, Uint8Array, create_typed_array,
     create_typed_array_on_buffer, is_typed_array_out_of_bounds, make_typed_array_with_buffer_witness_record,
@@ -145,6 +150,7 @@ pub use crate::runtime::value_conversions::string_to_bigint;
 pub use crate::runtime::weak_map::WeakMap;
 pub use crate::runtime::weak_set::WeakSet;
 pub use crate::script::Script;
+pub use crate::source_code::SourceCode;
 pub use crate::standard_output;
 pub use crate::terminal::escape_for_terminal;
 pub use crate::utf16::{

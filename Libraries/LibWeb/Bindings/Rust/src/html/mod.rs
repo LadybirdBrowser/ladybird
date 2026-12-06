@@ -316,6 +316,8 @@ pub(crate) mod sanitizer;
 #[cfg(not(test))]
 pub(crate) mod sanitizer_configuration;
 #[cfg(not(test))]
+pub(crate) mod scripts;
+#[cfg(not(test))]
 pub(crate) mod session_history_entry;
 #[cfg(not(test))]
 pub(crate) mod shared_worker;

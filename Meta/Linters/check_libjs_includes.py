@@ -47,7 +47,6 @@ ALLOWED_HEADERS = {
     "LibJS/Runtime/GlobalEnvironment.h",
     "LibJS/Runtime/GlobalObject.h",
     "LibJS/Runtime/HostFunction.h",
-    "LibJS/Runtime/HostModule.h",
     "LibJS/Runtime/HostObject.h",
     "LibJS/Runtime/Intrinsics.h",
     "LibJS/Runtime/Iterator.h",
@@ -73,9 +72,7 @@ ALLOWED_HEADERS = {
     "LibJS/Script.h",
     "LibJS/ScriptCompilation.h",
     "LibJS/SourceCode.h",
-    "LibJS/SourceTextModule.h",
     "LibJS/SyntaxHighlighter.h",
-    "LibJS/SyntheticModule.h",
     "LibJS/Token.h",
     "LibJS/ToolEntryPoints.h",
 }

@@ -36,8 +36,8 @@ CHECKED_SUFFIXES = {
 # the same change. If it goes up, justify the architecture change here.
 ALLOWED_REALM_MENTIONS = {
     "CSS": (
-        4,
-        6,
+        2,
+        3,
         "CSS Typed OM, parser-facing reification, style-value JS materialization, and setlike/maplike glue",
     ),
     "DOM": (
@@ -67,7 +67,6 @@ ALLOWED_REALM_MENTIONS = {
     ),
     "ServiceWorker": (1, 1, "the C++ glue of the Rust caches fetches a request in the realm of the cache"),
     "Streams": (2, 2, "the C++ facade of the Rust streams creates streams and promises in caller-selected realms"),
-    "WebAssembly": (2, 2, "the C++ glue of the Rust WebAssembly JS API creates module records in a given realm"),
     "WebGL": (4, 6, "WebGL contexts are created in the realm of their canvas, and their events in it"),
     "WebRTC": (
         16,

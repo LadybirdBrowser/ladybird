@@ -59,7 +59,6 @@ set(SOURCES
     Runtime/GlobalEnvironment.cpp
     Runtime/HostArray.cpp
     Runtime/HostFunction.cpp
-    Runtime/HostModule.cpp
     Runtime/HostObject.cpp
     Runtime/Intrinsics.cpp
     Runtime/Iterator.cpp
@@ -88,9 +87,7 @@ set(SOURCES
     Script.cpp
     ScriptCompilation.cpp
     SourceCode.cpp
-    SourceTextModule.cpp
     SyntaxHighlighter.cpp
-    SyntheticModule.cpp
     ToolEntryPoints.cpp
 )
 

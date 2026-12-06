@@ -295,12 +295,10 @@ bool web_html_resolve_module_specifier(Script& script, FlatPtr specifier, FlatPt
 extern "C" {
 bool web_html_global_object_is_worklet_or_service_worker_global_scope(EnvironmentSettingsObject&);
 EnvironmentSettingsObject* web_html_script_settings_object(Script&);
-void web_html_script_set_error_to_rethrow(Script&, JSValue error);
 void web_html_run_on_fetch_script_complete(GC::Function<void(GC::Ptr<Script>)>&, Script*);
 void web_html_fetch_descendants_of_and_link_a_module_script(ModuleScript&, FetchContext&, EnvironmentSettingsObject& callback_settings, GC::Function<void(GC::Ptr<Script>)>& on_complete);
 u8 web_html_validate_module_request(Script* referencing_script, EnvironmentSettingsObject&, FlatPtr specifier, FlatPtr module_type, FlatPtr* error_message);
 bool web_html_fetch_imported_module(Script* referencing_script, EnvironmentSettingsObject&, FetchContext* load_state, FlatPtr specifier, FlatPtr module_type, GC::Cell& load, FlatPtr* error_message);
-void web_html_module_script_parse_error_and_record(Script&, JSValue* parse_error, void** record);
 
 // Defined in Libraries/LibWeb/Bindings/Rust/src/html/module_loading.rs.
 void web_html_finish_loading_imported_module(GC::Cell& load, Script* module_script);
@@ -316,12 +314,6 @@ bool web_html_global_object_is_worklet_or_service_worker_global_scope(Environmen
 EnvironmentSettingsObject* web_html_script_settings_object(Script& script)
 {
     return &script.settings_object();
-}
-
-// Sets the fetch context's [[ErrorToRethrow]] to the error if it is null.
-void web_html_script_set_error_to_rethrow(Script& script, JSValue error)
-{
-    script.set_error_to_rethrow(JS::HostABI::value_from_abi(error));
 }
 
 void web_html_run_on_fetch_script_complete(GC::Function<void(GC::Ptr<Script>)>& on_complete, Script* script)
@@ -440,15 +432,6 @@ bool web_html_fetch_imported_module(Script* referencing_script, EnvironmentSetti
     //     If loadState is not undefined and loadState.[[PerformFetch]] is not null, pass loadState.[[PerformFetch]] along as well.
     fetch_single_imported_module_script(url.release_value(), fetch_client, destination, fetch_options, settings_object, fetch_referrer, Utf16String::from_raw(module_type), perform_fetch, on_single_fetch_complete);
     return true;
-}
-
-// The parse error of the script, a module script, and its record (null if it has none).
-void web_html_module_script_parse_error_and_record(Script& script, JSValue* parse_error, void** record)
-{
-    *parse_error = JS::HostABI::value_to_abi(script.parse_error());
-    *record = as<ModuleScript>(script).record().visit(
-        [](Empty) -> void* { return nullptr; },
-        [](auto& module) -> void* { return module.ptr(); });
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#resolving-an-imports-match
@@ -683,8 +666,8 @@ void fetch_classic_script(URL::URL const& url, EnvironmentSettingsObject& settin
         compile_off_thread(settings_object, move(source_filename), move(source_text), JS::ProgramType::Script, 1, move(cache_key),
             GC::create_function(GC::Heap::the(), GC::captures(move(response_url), move(filename), muted_errors, on_complete, settings_object), [](URL::URL& response_url, ByteString& filename, ClassicScript::MutedErrors muted_errors, OnFetchScriptComplete& on_complete, EnvironmentSettingsObject& settings_object, OffThreadCompiledProgram result, NonnullRefPtr<JS::SourceCode const> source_code) {
                 auto script = result.compiled
-                    ? ClassicScript::create_from_pre_compiled(move(filename), source_code, settings_object, move(response_url), move(result.compiled), muted_errors)
-                    : ClassicScript::create_from_pre_parsed(move(filename), source_code, settings_object, move(response_url), move(result.parsed), muted_errors);
+                    ? ClassicScript::create_from_pre_compiled(move(filename), *source_code, settings_object, move(response_url), move(result.compiled), muted_errors)
+                    : ClassicScript::create_from_pre_parsed(move(filename), *source_code, settings_object, move(response_url), move(result.parsed), muted_errors);
                 on_complete->function()(script);
             }));
     });
@@ -1035,9 +1018,8 @@ void fetch_single_module_script(URL::URL const& url,
         //     to the result of creating a WebAssembly module script given bodyBytes, settingsObject, response's URL, and
         //     options.
         if (mime_type.has_value() && mime_type->essence() == "application/wasm"sv && module_type == "javascript-or-wasm"sv) {
-            module_script = ModuleScript::create_a_webassembly_module_script(url.to_byte_string(), take_body_bytes_as_byte_buffer(body_bytes), settings_object, response->url().value_or({})).release_value_but_fixme_should_propagate_errors();
-            if (module_script)
-                module_script->set_fetch_options(options);
+            module_script = ModuleScript::create_a_webassembly_module_script(url.to_byte_string(), take_body_bytes_as_byte_buffer(body_bytes), settings_object, response->url().value_or({}));
+            module_script->set_fetch_options(options);
         }
 
         // 7. Otherwise
@@ -1048,7 +1030,7 @@ void fetch_single_module_script(URL::URL const& url,
             // 2. If moduleType is "text", then set moduleScript to the result of creating a text module script given
             //    sourceText and settingsObject.
             if (module_type == "text"sv) {
-                module_script = ModuleScript::create_a_text_module_script(url.to_byte_string(), source_text.utf16_view(), settings_object).release_value_but_fixme_should_propagate_errors();
+                module_script = ModuleScript::create_a_text_module_script(url.to_byte_string(), source_text, settings_object);
             }
 
             // 3. If mimeType is a JavaScript MIME type and moduleType is "javascript-or-wasm", then set moduleScript to
@@ -1065,10 +1047,9 @@ void fetch_single_module_script(URL::URL const& url,
                 compile_off_thread(settings_object, move(source_filename), move(source_text), JS::ProgramType::Module, 0, move(cache_key),
                     GC::create_function(GC::Heap::the(), GC::captures(url, move(url_string), move(response_url), move(module_type_string), options, settings_object), [](URL::URL& url, ByteString& url_string, URL::URL& response_url, Utf16String& module_type_string, ScriptFetchOptions& options, EnvironmentSettingsObject& settings_object, OffThreadCompiledProgram result, NonnullRefPtr<JS::SourceCode const> source_code) {
                         auto module_script = result.compiled
-                            ? ModuleScript::create_from_pre_compiled(url_string, source_code, settings_object, move(response_url), move(result.compiled)).release_value_but_fixme_should_propagate_errors()
-                            : ModuleScript::create_from_pre_parsed(url_string, source_code, settings_object, move(response_url), move(result.parsed)).release_value_but_fixme_should_propagate_errors();
-                        if (module_script)
-                            module_script->set_fetch_options(options);
+                            ? ModuleScript::create_from_pre_compiled(url_string, *source_code, settings_object, move(response_url), move(result.compiled))
+                            : ModuleScript::create_from_pre_parsed(url_string, *source_code, settings_object, move(response_url), move(result.parsed));
+                        module_script->set_fetch_options(options);
                         settings_object.module_map().complete_fetch(url, module_type_string, module_script);
                     }));
                 return;
@@ -1077,13 +1058,13 @@ void fetch_single_module_script(URL::URL const& url,
             // 4. If the MIME type essence of mimeType is "text/css" and moduleType is "css", then set moduleScript to
             //    the result of creating a CSS module script given sourceText and settingsObject.
             if (mime_type.has_value() && mime_type->essence() == "text/css"sv && module_type == "css"sv) {
-                module_script = ModuleScript::create_a_css_module_script(url.to_byte_string(), source_text.utf16_view(), settings_object).release_value_but_fixme_should_propagate_errors();
+                module_script = ModuleScript::create_a_css_module_script(url.to_byte_string(), source_text, settings_object);
             }
 
             // 5. If mimeType is a JSON MIME type and moduleType is "json", then set moduleScript to the result of
             //    creating a JSON module script given sourceText and settingsObject.
             if (mime_type.has_value() && mime_type->is_json() && module_type == "json"sv) {
-                module_script = ModuleScript::create_a_json_module_script(url.to_byte_string(), source_text.utf16_view(), settings_object).release_value_but_fixme_should_propagate_errors();
+                module_script = ModuleScript::create_a_json_module_script(url.to_byte_string(), source_text, settings_object);
             }
         }
 
@@ -1160,10 +1141,10 @@ void fetch_modulepreload_module_script_graph(URL::URL const& url, Fetch::Infrast
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-an-inline-module-script-graph
-void fetch_inline_module_script_graph(ByteString const& filename, Utf16View source_text, URL::URL const& base_url, EnvironmentSettingsObject& settings_object, ScriptFetchOptions const& options, size_t source_line_number, OnFetchScriptComplete on_complete)
+void fetch_inline_module_script_graph(ByteString const& filename, Utf16String source_text, URL::URL const& base_url, EnvironmentSettingsObject& settings_object, ScriptFetchOptions const& options, size_t source_line_number, OnFetchScriptComplete on_complete)
 {
     // 1. Let script be the result of creating a JavaScript module script using sourceText, settingsObject, baseURL, and options.
-    auto script = ModuleScript::create_a_javascript_module_script(filename, source_text, settings_object, base_url, source_line_number, ScriptRegistry::IsInlineSource::Yes).release_value_but_fixme_should_propagate_errors();
+    auto script = ModuleScript::create_a_javascript_module_script(filename, move(source_text), settings_object, base_url, source_line_number, ScriptRegistry::IsInlineSource::Yes);
     script->set_fetch_options(options);
 
     // 2. Fetch the descendants of and link script, given settingsObject, "script", and onComplete.

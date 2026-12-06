@@ -265,7 +265,7 @@ void WorkerHost::run(GC::Ref<Web::Page> page, Web::HTML::TransferDataEncoder mes
         auto& realm = inside_settings->realm();
 
         // 1. If script is null or if script's error to rethrow is non-null, then:
-        if (!script || !script->error_to_rethrow().is_null()) {
+        if (!script || script->has_error_to_rethrow()) {
             // 1. Queue a global task on the DOM manipulation task source given worker's relevant global object to fire an event named error at worker.
             as<WebWorker::PageHost>(page->client()).did_fail_loading_worker_script();
 
@@ -273,7 +273,7 @@ void WorkerHost::run(GC::Ref<Web::Page> page, Web::HTML::TransferDataEncoder mes
             inside_settings->discard_environment();
 
             // 3. Abort these steps.
-            auto reason = script ? script->error_to_rethrow().to_utf16_string_without_side_effects().to_utf8() : "script was null"_string;
+            auto reason = script ? script->error_to_rethrow_description().to_utf8() : "script was null"_string;
             dbgln("DedicatedWorkerHost: Unable to fetch script {} because {}", url, reason);
             return;
         }
