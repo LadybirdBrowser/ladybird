@@ -883,7 +883,7 @@ void Internals::release_actions(GC::Ref<WebIDL::Promise> promise)
 {
     auto& realm = window().principal_realm();
     if (m_actions_running) {
-        WebIDL::reject_promise(realm, promise, JS::PrimitiveString::create(vm(), "An action sequence is already running"_utf16));
+        WebIDL::reject_promise(promise, "An action sequence is already running"_utf16);
         return;
     }
     GC::Ref top_level_traversable = *window().navigable()->top_level_traversable();
@@ -907,9 +907,9 @@ void Internals::release_actions(GC::Ref<WebIDL::Promise> promise)
             WebDriver::reset_input_state(top_level_traversable);
 
             if (response.is_error())
-                WebIDL::reject_promise(realm, promise, JS::PrimitiveString::create(realm.vm(), Utf16String::from_utf8(response.error().message)));
+                WebIDL::reject_promise(promise, Utf16String::from_utf8(response.error().message));
             else
-                WebIDL::resolve_promise(realm, promise);
+                WebIDL::resolve_promise(promise);
             if (self.m_pending_action_test_result.has_value()) {
                 auto text = self.m_pending_action_test_result.release_value();
                 self.signal_test_is_done(text);
