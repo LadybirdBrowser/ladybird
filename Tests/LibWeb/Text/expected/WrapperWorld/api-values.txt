@@ -3,7 +3,7 @@ Document.adoptedStyleSheets: false, true
 ShadowRoot.adoptedStyleSheets: false
 PerformanceMark.detail: true, true, same value: true
 PerformanceMeasure.detail: true, true
-ReadableStreamDefaultReader.read() of Blob.stream(): false, true
+ReadableStreamDefaultReader.read() of Blob.stream(): true, true
 HTMLCanvasElement.toBlob(): false
 structuredClone(): true, true, true
 Response.json(): true, true

@@ -11,7 +11,8 @@
 use libjs_rust::api::{EmbedderCell, Gc, Realm, Trace, Value, Vm, create_iterator_result_object};
 
 use crate::bindings::interface::Ref;
-use crate::bindings::promise::{WebIdlPromise, reject_promise, resolve_promise};
+use crate::bindings::promise::{WebIdlPromise, promise_realm, reject_promise, resolve_promise};
+use crate::bindings::world_value::is_of_another_world;
 use crate::fetch::fetching::ResponseBodyForwarding;
 use crate::streams::cpp::CppReadRequest;
 use crate::streams::readable_stream::async_iterator_read_request_steps;
@@ -54,7 +55,7 @@ impl ReadRequest {
         match self {
             Self::DefaultReaderRead(promise) => {
                 // Resolve promise with «[ "value" → chunk, "done" → false ]».
-                let result = create_iterator_result_object(vm, current_realm(vm), chunk, false);
+                let result = create_iterator_result_object(vm, result_realm(vm, *promise), chunk, false);
                 resolve_promise(vm, *promise, Value::from_object(result));
             }
             Self::ReadLoop(read_loop) => ReadLoop::chunk_steps(*read_loop, vm, chunk),
@@ -76,7 +77,7 @@ impl ReadRequest {
         match self {
             Self::DefaultReaderRead(promise) => {
                 // Resolve promise with «[ "value" → undefined, "done" → true ]».
-                let result = create_iterator_result_object(vm, current_realm(vm), Value::UNDEFINED, true);
+                let result = create_iterator_result_object(vm, result_realm(vm, *promise), Value::UNDEFINED, true);
                 resolve_promise(vm, *promise, Value::from_object(result));
             }
             Self::ReadLoop(read_loop) => read_loop.close_steps(vm),
@@ -126,7 +127,7 @@ impl ReadIntoRequest {
         match self {
             Self::BYOBReaderRead(promise) => {
                 // 1. Resolve promise with «[ "value" → chunk, "done" → false ]».
-                let result = create_iterator_result_object(vm, current_realm(vm), chunk, false);
+                let result = create_iterator_result_object(vm, result_realm(vm, *promise), chunk, false);
                 resolve_promise(vm, *promise, Value::from_object(result));
             }
             Self::ByteTee(read_into_request) => read_into_request.chunk_steps(vm, chunk),
@@ -138,7 +139,7 @@ impl ReadIntoRequest {
         match self {
             Self::BYOBReaderRead(promise) => {
                 // 1. Resolve promise with «[ "value" → chunk, "done" → true ]».
-                let result = create_iterator_result_object(vm, current_realm(vm), chunk, true);
+                let result = create_iterator_result_object(vm, result_realm(vm, *promise), chunk, true);
                 resolve_promise(vm, *promise, Value::from_object(result));
             }
             Self::ByteTee(read_into_request) => read_into_request.close_steps(vm, chunk),
@@ -158,6 +159,14 @@ impl ReadIntoRequest {
 /// The current realm, which resolving a promise with the read result converts the result in: the realm of the function
 /// that ran the request's steps, as https://webidl.spec.whatwg.org/#js-dictionary creates the object with its own
 /// %Object.prototype%.
-fn current_realm(vm: &Vm) -> Gc<Realm> {
-    vm.current_realm().expect("a read request runs in a realm")
+// NB: Steps that run for a task, as those of Blob.stream(), run in the realm of the main world, which script of another
+//     world must not get its results in. The result is then created in the realm of the promise, the realm of the
+//     read() call, as other browsers do for their isolated worlds.
+fn result_realm(vm: &Vm, promise: WebIdlPromise) -> Gc<Realm> {
+    let current_realm = vm.current_realm().expect("a read request runs in a realm");
+    let promise_realm = promise_realm(promise);
+    if is_of_another_world(vm, promise_realm, current_realm) {
+        return promise_realm;
+    }
+    current_realm
 }
