@@ -15,6 +15,7 @@ use libjs_rust::api::{Gc, Realm, Trace, Value, utf16_formatted};
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::world_value::value_for_world_of_call;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::window_or_worker_global_scope::structured_clone;
 use crate::navigation_timing::performance_timing::is_performance_timing_attribute;
@@ -56,9 +57,10 @@ impl PerformanceMark {
     }
 
     // https://w3c.github.io/user-timing/#dom-performancemark-detail
-    pub(crate) fn detail(&self, _: &mut CallContext) -> WebIdlResult<Value> {
-        // NB: The detail was structured-cloned when this entry was created, so it is returned as is.
-        Ok(self.detail)
+    pub(crate) fn detail(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
+        // NB: The detail was structured-cloned when this entry was created, so it is returned as is to script of the
+        //     world of its realm.
+        Ok(value_for_world_of_call(cx, self.detail))
     }
 }
 

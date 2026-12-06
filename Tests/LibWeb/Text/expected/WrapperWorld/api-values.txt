@@ -1,8 +1,8 @@
 Window.opener setter: true, true
 Document.adoptedStyleSheets: false, true
 ShadowRoot.adoptedStyleSheets: false
-PerformanceMark.detail: false, false, same value: true
-PerformanceMeasure.detail: false, false
+PerformanceMark.detail: true, true, same value: true
+PerformanceMeasure.detail: true, true
 ReadableStreamDefaultReader.read() of Blob.stream(): false, true
 HTMLCanvasElement.toBlob(): false
 structuredClone(): true, true, true
