@@ -78,16 +78,6 @@ dictionary GetHTMLOptions {
     sequence<ShadowRoot> shadowRoots = [];
 };
 
-// https://w3c.github.io/pointerlock/#requestPointerLock
-// FIXME: Move this to a proper home when we have a pointerlock spec folder.
-partial interface Element {
-    [ImplementedIn=Rust] Promise<undefined> requestPointerLock(optional PointerLockOptions options = {});
-};
-
-dictionary PointerLockOptions {
-    boolean unadjustedMovement = false;
-};
-
 Element includes Animatable;
 Element includes ARIAMixin;
 Element includes ChildNode;

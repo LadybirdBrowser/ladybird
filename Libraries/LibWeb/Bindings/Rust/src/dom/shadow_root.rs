@@ -11,7 +11,7 @@ use libweb_rust::dom::bindings::{self as dom_bindings, ShadowRootFlag};
 
 pub(crate) use super::document_or_shadow_root::{
     active_element, adopted_style_sheets, custom_element_registry, element_from_point, elements_from_point,
-    fullscreen_element, picture_in_picture_element, set_adopted_style_sheets, style_sheets,
+    fullscreen_element, picture_in_picture_element, pointer_lock_element, set_adopted_style_sheets, style_sheets,
 };
 use super::node::node_of;
 use crate::animations::animation::AnyAnimation;

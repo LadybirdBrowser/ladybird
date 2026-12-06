@@ -48,6 +48,7 @@ use super::collection::CollectionCell;
 pub use super::collection::CollectionFilter;
 use super::collection::cached_collection;
 use super::dispatch::event_composed_path as dispatch_event_composed_path;
+use super::dispatch::retarget_node;
 pub use super::event::EventCell;
 use super::event::EventRef;
 use super::event_listeners::callback_object_identity;
@@ -722,6 +723,20 @@ pub unsafe fn get_root_node(this: &NodeCell, composed: bool) -> &NodeCell {
         false => node.root(),
     };
     cell_of(this, root)
+}
+
+/// https://w3c.github.io/pointerlock/#dom-documentorshadowroot-pointerlockelement
+///
+/// # Safety
+///
+/// The nodes must be live, and the call must be made on the main thread.
+pub unsafe fn pointer_lock_element<'a>(this: &'a NodeCell, pointer_lock_target: &NodeCell) -> Option<&'a NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let (this_node, target) = unsafe { (node(this), node(pointer_lock_target)) };
+    // While the pointer is locked, returns the result of retargeting the element, which is the target for mouse events,
+    // against this element if the result and this element are in the same tree, otherwise returns null.
+    let candidate = retarget_node(target, this_node);
+    (candidate.root() == this_node.root()).then(|| cell_of(this, candidate))
 }
 
 /// https://dom.spec.whatwg.org/#concept-node-document

@@ -540,6 +540,13 @@ fn retarget(a: Option<EventTargetRef>, b: Option<EventTargetRef>) -> Option<Even
     }
 }
 
+/// https://dom.spec.whatwg.org/#retarget, for a node against a node.
+pub(crate) fn retarget_node(a: NodeRef, b: NodeRef) -> NodeRef {
+    retarget(Some(EventTargetRef::from(a)), Some(EventTargetRef::from(b)))
+        .and_then(EventTargetRef::as_node)
+        .expect("retargeting a node returns a node")
+}
+
 /// Whether `target` is a node whose root is a shadow root.
 fn is_node_in_shadow_tree(target: Option<EventTargetRef>) -> bool {
     target

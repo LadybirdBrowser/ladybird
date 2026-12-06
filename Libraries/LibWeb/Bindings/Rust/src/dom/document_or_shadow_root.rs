@@ -180,6 +180,11 @@ pub(crate) fn picture_in_picture_element(this: &DomNode, _: &mut CallContext) ->
     node_element(this, NodeElement::PictureInPicture)
 }
 
+/// https://w3c.github.io/pointerlock/#dom-documentorshadowroot-pointerlockelement
+pub(crate) fn pointer_lock_element(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Option<DomNode>> {
+    Ok(crate::pointer_lock::pointer_lock_element(*this))
+}
+
 /// https://dom.spec.whatwg.org/#dom-parentnode-children
 pub(crate) fn children(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
     Ok(node_object(this, cx, NodeObject::Children).expect("a parent node keeps its children collection"))
