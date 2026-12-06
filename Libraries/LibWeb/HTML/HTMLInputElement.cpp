@@ -2132,6 +2132,10 @@ void HTMLInputElement::type_attribute_changed(TypeAttributeState old_state, Type
 
     // 6. Invoke the value sanitization algorithm, if one is defined for the type attribute's new state.
     m_text_control_core.value = sanitize_value(*this, move(m_text_control_core.value));
+    // NB: The text node of the editor, made again with the shadow tree above, holds the value from before it was
+    //     sanitized.
+    if (auto* text_input_parts = m_text_input_parts.ptr(); m_text_node && text_input_parts && m_text_node->parent() == text_input_parts->inner_text_element.ptr())
+        m_text_node->set_data(m_text_control_core.value);
 
     // 7. Let previouslySelectable be true if setRangeText() previously applied to the element, and false otherwise.
     auto previously_selectable = has_type_fact(old_state, DOM::RustFFI::INPUT_FACT_SELECTION_APPLIES);
