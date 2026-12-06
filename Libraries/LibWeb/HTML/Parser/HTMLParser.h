@@ -8,9 +8,9 @@
 
 #include <AK/Utf16String.h>
 #include <AK/Utf16View.h>
+#include <LibGC/Cell.h>
 #include <LibGC/Function.h>
 #include <LibGfx/Color.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibURL/Forward.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/DOM/DocumentFragment.h>
@@ -31,8 +31,8 @@ namespace Web::HTML {
 
 class IncrementalDocumentParser;
 
-class WEB_API HTMLParser final : public JS::Cell {
-    GC_CELL(HTMLParser, JS::Cell);
+class WEB_API HTMLParser final : public GC::Cell {
+    GC_CELL(HTMLParser, GC::Cell);
     GC_DECLARE_ALLOCATOR(HTMLParser);
 
 public:
@@ -206,8 +206,8 @@ private:
     GC::Ptr<SpeculativeHTMLParser> m_speculative_html_parser;
 };
 
-class HTMLParserEndState final : public JS::Cell {
-    GC_CELL(HTMLParserEndState, JS::Cell);
+class HTMLParserEndState final : public GC::Cell {
+    GC_CELL(HTMLParserEndState, GC::Cell);
     GC_DECLARE_ALLOCATOR(HTMLParserEndState);
 
 public:
