@@ -412,12 +412,9 @@ impl Program {
         let mut next_run: Option<(u32, Option<u32>, bool)> = None;
 
         for pc in (0..self.instructions.len()).rev() {
-            let index = match self.instructions[pc] {
-                Instruction::GreedyLoop { index, .. } | Instruction::LazyLoop(index) => index,
-                _ => {
-                    next_run = None;
-                    continue;
-                }
+            let (Instruction::GreedyLoop { index, .. } | Instruction::LazyLoop(index)) = self.instructions[pc] else {
+                next_run = None;
+                continue;
             };
             let simple_loop = &self.loops[index as usize];
 
