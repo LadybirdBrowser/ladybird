@@ -70,18 +70,13 @@ bool web_rust_xhr_sync_send_is_over(void* sync_send);
 bool web_xhr_is_method(ReadonlyBytes method);
 bool web_xhr_is_forbidden_method(ReadonlyBytes method);
 void web_xhr_normalize_method(ReadonlyBytes method, void* bytes, void (*on_bytes)(void*, ReadonlyBytes));
-bool web_xhr_document_is_html_document(JSObject* document);
-Fetch::Infrastructure::Body* web_xhr_document_as_body(void* realm, JSObject* document);
+bool web_xhr_document_is_html_document(DOM::Document const& document);
+Fetch::Infrastructure::Body* web_xhr_document_as_body(void* realm, DOM::Document& document);
 Fetch::Infrastructure::Request* web_xhr_create_request(HTML::EnvironmentSettingsObject*, RequestABI const*);
 Fetch::Infrastructure::FetchController* web_xhr_fetch(void* realm, Fetch::Infrastructure::Request*, void* xhr, void* sync_send, u64 request_body_length);
 void web_xhr_incrementally_read_body(void* realm, Fetch::Infrastructure::ResponseView*, void* xhr, Fetch::Infrastructure::Request*, u64 length);
 void web_xhr_pause_until_sync_send_is_over(void* sync_send);
 DOM::Document* web_xhr_create_document_response(JSObject* global_object, Fetch::Infrastructure::ResponseView*, ReadonlyBytes received_bytes, FlatPtr final_mime, bool final_mime_is_html, ReadonlyBytes final_encoding, bool has_final_encoding);
-}
-
-static DOM::Document& document_from_wrapper(JSObject* document)
-{
-    return as<DOM::Document>(*Bindings::wrappable_impl_from(JS::HostABI::object_from_abi(document)));
 }
 
 GC::Ref<XMLHttpRequest> XMLHttpRequest::create(HTML::EnvironmentSettingsObject& settings_object)
@@ -105,16 +100,16 @@ void web_xhr_normalize_method(ReadonlyBytes method, void* bytes, void (*on_bytes
     on_bytes(bytes, normalized_method.bytes());
 }
 
-bool web_xhr_document_is_html_document(JSObject* document)
+bool web_xhr_document_is_html_document(DOM::Document const& document)
 {
-    return document_from_wrapper(document).is_html_document();
+    return document.is_html_document();
 }
 
 // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
-Fetch::Infrastructure::Body* web_xhr_document_as_body(void* realm, JSObject* document)
+Fetch::Infrastructure::Body* web_xhr_document_as_body(void* realm, DOM::Document& document)
 {
     // If body is a Document, then set this’s request body to body, serialized, converted, and UTF-8 encoded.
-    auto string_serialized_document = MUST(document_from_wrapper(document).serialize_fragment(HTML::RequireWellFormed::No));
+    auto string_serialized_document = MUST(document.serialize_fragment(HTML::RequireWellFormed::No));
     auto string_serialized_document_utf8 = string_serialized_document.to_well_formed_utf8();
     return Fetch::Infrastructure::byte_sequence_as_body(*static_cast<JS::Realm*>(realm), string_serialized_document_utf8.bytes()).ptr();
 }

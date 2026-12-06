@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/FileAPI/File.h>
@@ -23,7 +22,7 @@ namespace Web::HTML {
 extern "C" {
 
 // Called by Bindings/Rust/src/html/html_form_element.rs.
-void web_html_form_element_submittable_elements(JSObject* form, void* elements, void (*on_element)(void*, DOM::Element*));
+void web_html_form_element_submittable_elements(HTMLFormElement&, void* elements, void (*on_element)(void*, DOM::Element*));
 
 // Defined in Bindings/Rust/src/html/form_submission.rs.
 void web_html_entry_list_append_entry(void* list, XHR::FormDataEntryABI entry);
@@ -190,10 +189,9 @@ GC::Ref<HTMLFormControlsCollection> create_form_controls_collection(HTMLFormElem
     }));
 }
 
-void web_html_form_element_submittable_elements(JSObject* form, void* elements, void (*on_element)(void*, DOM::Element*))
+void web_html_form_element_submittable_elements(HTMLFormElement& form, void* elements, void (*on_element)(void*, DOM::Element*))
 {
-    auto& form_element = as<HTMLFormElement>(*Bindings::wrappable_impl_from(JS::HostABI::object_from_abi(form)));
-    for (auto& element : form_submittable_elements(form_element))
+    for (auto& element : form_submittable_elements(form))
         on_element(elements, element.ptr());
 }
 

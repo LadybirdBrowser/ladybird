@@ -57,7 +57,7 @@ impl CppHTMLFormElement {
         // SAFETY: The form is live, and the list outlives the call.
         unsafe {
             web_html_form_element_submittable_elements(
-                self.0.wrapper().as_ptr().cast(),
+                self.0.cell_ptr().as_ptr(),
                 (&raw const elements).cast_mut().cast(),
                 on_element,
             );
