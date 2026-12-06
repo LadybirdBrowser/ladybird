@@ -4510,9 +4510,13 @@ void Element::replace_installed_style(Layout::BegunRead const& read, CSS::Instal
         CSS::record_waiting_children_may_be_revealed(*this);
     // The resources an SVG graphics element's `mask`, `clip-path`, `fill` and `stroke` name are published beside its
     // attributes for the layout tree build to resolve, so they follow every record the element takes.
-    auto const style_names_svg_resources = is<SVG::SVGGraphicsElement>(*this)
-        || (!is<SVG::SVGElement>(*this) && ((held_before && Layout::clip_path_is_url(held_before)) || Layout::clip_path_is_url(m_installed_style)));
-    if (style_names_svg_resources && !!style_record_identity) {
+    // OPTIMIZATION: An element that takes no record, as one that leaves the tree, publishes none, so the records it
+    //               held are not read for that.
+    auto const style_names_svg_resources = [&] {
+        return is<SVG::SVGGraphicsElement>(*this)
+            || (!is<SVG::SVGElement>(*this) && ((held_before && Layout::clip_path_is_url(held_before)) || Layout::clip_path_is_url(m_installed_style)));
+    };
+    if (!!style_record_identity && style_names_svg_resources()) {
         Layout::publish_svg_style_references(*this);
         if (held_before && Layout::svg_style_references_differ(*this, held_before, m_installed_style))
             set_needs_layout_tree_rebuild(read, SetNeedsLayoutTreeUpdateReason::SVGResourceReferenceChange, CSS::LayoutTreeRebuildRoot::Self);
