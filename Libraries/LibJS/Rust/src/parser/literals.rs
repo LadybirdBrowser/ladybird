@@ -11,6 +11,8 @@ use crate::utf16::Utf16View;
 use ak::Utf16String;
 pub use libjs_parser::escapes::EscapeMode;
 use libjs_parser::escapes::decode_escape_sequences;
+use num_bigint::BigUint;
+use num_traits::ToPrimitive;
 
 const fn ch(c: u8) -> u16 {
     c as u16
@@ -118,12 +120,8 @@ fn parse_integer_with_radix(digits: &str, radix: u32) -> f64 {
     if let Ok(v) = u64::from_str_radix(digits, radix) {
         return v as f64;
     }
-    let mut result: f64 = 0.0;
-    for ch in digits.chars() {
-        let digit = ch.to_digit(radix);
-        if let Some(d) = digit {
-            result = result * (radix as f64) + (d as f64);
-        }
-    }
-    result
+    // NB: The integer is rounded to a Number once, as a whole, which to_f64() does to nearest with ties to even.
+    BigUint::parse_bytes(digits.as_bytes(), radix)
+        .and_then(|value| value.to_f64())
+        .expect("the lexer only accepts digits of the radix")
 }
