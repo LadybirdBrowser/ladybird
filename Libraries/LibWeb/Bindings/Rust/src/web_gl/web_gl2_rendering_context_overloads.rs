@@ -8,7 +8,7 @@
 //!
 //! The operations of a WebGL 2 context that it has more overloads of than a WebGL 1 context.
 
-use super::buffer_source::{destination_bytes, source_bytes, write_checked};
+use super::buffer_source::{destination_bytes, write_checked};
 use super::constants::{GL_INVALID_OPERATION, GL_INVALID_VALUE, GL_OUT_OF_MEMORY};
 use super::pixel_unpacking::is_valid_2d_pixel_unpack_state;
 use super::proxy::recorder::Proxy;
@@ -34,17 +34,7 @@ impl RenderingContext<WebGL2> {
         src_offset: u64,
         length: u32,
     ) -> WebIdlResult<()> {
-        let Ok(bytes) = source_bytes(src_data.into(), src_offset, length) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        let size = i64::from(bytes.gl_size());
-        // SAFETY: Recording the command neither runs script nor allocates a cell.
-        unsafe {
-            self.upload_through_nullable_pointer(&bytes, |bytes| {
-                self.proxy.buffer_data(target, size, bytes, usage);
-            });
-        }
+        self.buffer_data_from_source(target, src_data.into(), src_offset, length, usage);
         Ok(())
     }
 
@@ -57,17 +47,7 @@ impl RenderingContext<WebGL2> {
         src_offset: u64,
         length: u32,
     ) -> WebIdlResult<()> {
-        let Ok(bytes) = source_bytes(src_data.into(), src_offset, length) else {
-            self.set_error(GL_INVALID_VALUE);
-            return Ok(());
-        };
-        let size = i64::from(bytes.gl_size());
-        // SAFETY: Recording the command neither runs script nor allocates a cell.
-        unsafe {
-            self.upload(&bytes, |bytes| {
-                self.proxy.buffer_sub_data(target, dst_byte_offset, size, bytes);
-            });
-        }
+        self.buffer_sub_data_from_source(target, dst_byte_offset, src_data.into(), src_offset, length);
         Ok(())
     }
 
