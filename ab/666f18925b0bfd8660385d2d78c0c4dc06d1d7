@@ -1,0 +1,10 @@
+Ladybird now starts a transition of a box-shadow or text-shadow drawn
+in currentColor when its offsets change, and still starts none when
+only color changes. Run in Chrome 158.0.8127.108, Firefox 151.0, and
+WebKit 26.5, all three give the same shadow halfway through an 8px to
+4px transition, 6px, and start no box-shadow transition for a change of
+color alone, as Ladybird now does.
+
+The check came from Ladybird’s C++ StyleComputer, which asked whether
+the value was the currentcolor keyword itself; the Rust port asked
+whether the value held currentColor anywhere.
