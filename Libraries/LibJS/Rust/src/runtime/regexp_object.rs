@@ -9,6 +9,7 @@ use core::ops::Deref;
 use std::rc::Rc;
 
 use ak::Utf16String;
+use ak::unicode_utils::{decode_utf16_surrogate_pair, is_utf16_high_surrogate, is_utf16_low_surrogate};
 use libgc_api::Trace;
 
 use crate::gc::class::{Finalize, GcCell, define_cell};
@@ -590,23 +591,6 @@ pub fn parse_regex_pattern(
 /// ErrorType::RegExpObjectIncompatibleFlags.
 fn regexp_object_incompatible_flags(first_flag: char, second_flag: char) -> String {
     format!("RegExp flag '{first_flag}' is incompatible with flag '{second_flag}'")
-}
-
-const HIGH_SURROGATE_MIN: u16 = 0xd800;
-const HIGH_SURROGATE_MAX: u16 = 0xdbff;
-const LOW_SURROGATE_MIN: u16 = 0xdc00;
-const LOW_SURROGATE_MAX: u16 = 0xdfff;
-
-fn is_utf16_high_surrogate(code_unit: u16) -> bool {
-    (HIGH_SURROGATE_MIN..=HIGH_SURROGATE_MAX).contains(&code_unit)
-}
-
-fn is_utf16_low_surrogate(code_unit: u16) -> bool {
-    (LOW_SURROGATE_MIN..=LOW_SURROGATE_MAX).contains(&code_unit)
-}
-
-fn decode_utf16_surrogate_pair(high_surrogate: u16, low_surrogate: u16) -> u32 {
-    ((u32::from(high_surrogate - HIGH_SURROGATE_MIN)) << 10) + u32::from(low_surrogate - LOW_SURROGATE_MIN) + 0x10000
 }
 
 fn equals_ascii(code_unit: u16, ascii: u8) -> bool {

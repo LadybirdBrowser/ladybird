@@ -9,6 +9,10 @@
 
 use core::sync::atomic::Ordering;
 
+use ak::character_types::is_unicode_surrogate;
+use ak::unicode_utils::{
+    FIRST_SUPPLEMENTARY_PLANE_CODE_POINT, encode_utf16_surrogate_pair, is_utf16_high_surrogate, is_utf16_low_surrogate,
+};
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 
 /// The longest string AK stores inline in its one-word representation, as ASCII.
@@ -366,12 +370,6 @@ pub enum TrimMode {
     Both,
 }
 
-pub const HIGH_SURROGATE_MIN: u16 = 0xd800;
-pub const HIGH_SURROGATE_MAX: u16 = 0xdbff;
-pub const LOW_SURROGATE_MIN: u16 = 0xdc00;
-pub const LOW_SURROGATE_MAX: u16 = 0xdfff;
-pub const FIRST_SUPPLEMENTARY_PLANE_CODE_POINT: u32 = 0x10000;
-
 /// Whether a code unit is one that a JSON string cannot hold as it is: a quotation mark, a reverse solidus or a
 /// control character.
 pub fn is_json_special_code_unit(code_unit: u32) -> bool {
@@ -404,24 +402,6 @@ fn ascii_json_special_code_unit_position(bytes: &[u8]) -> Option<usize> {
         .iter()
         .position(|byte| is_json_special_code_unit(u32::from(*byte)))
         .map(|position| chunks.len() * 8 + position)
-}
-
-pub fn is_unicode_surrogate(code_unit: u16) -> bool {
-    (HIGH_SURROGATE_MIN..=LOW_SURROGATE_MAX).contains(&code_unit)
-}
-
-pub fn is_utf16_high_surrogate(code_unit: u16) -> bool {
-    (HIGH_SURROGATE_MIN..=HIGH_SURROGATE_MAX).contains(&code_unit)
-}
-
-pub fn is_utf16_low_surrogate(code_unit: u16) -> bool {
-    (LOW_SURROGATE_MIN..=LOW_SURROGATE_MAX).contains(&code_unit)
-}
-
-pub fn decode_utf16_surrogate_pair(high_surrogate: u16, low_surrogate: u16) -> u32 {
-    (u32::from(high_surrogate - HIGH_SURROGATE_MIN) << 10)
-        + u32::from(low_surrogate - LOW_SURROGATE_MIN)
-        + FIRST_SUPPLEMENTARY_PLANE_CODE_POINT
 }
 
 /// Mirrors AK::Utf16StringBuilder: collects code units as Latin-1 bytes until one of them is above U+00FF, and builds a
@@ -564,7 +544,7 @@ impl Utf16StringBuilder {
                 index += 2;
                 continue;
             }
-            if is_json_special_code_unit(u32::from(code_unit)) || is_unicode_surrogate(code_unit) {
+            if is_json_special_code_unit(u32::from(code_unit)) || is_unicode_surrogate(u32::from(code_unit)) {
                 self.append_json_escape(code_unit);
             } else {
                 self.append_code_unit(code_unit);
@@ -627,10 +607,10 @@ impl Utf16StringBuilder {
             self.append_code_unit(code_point as u16);
             return;
         }
-        let code_point = code_point - FIRST_SUPPLEMENTARY_PLANE_CODE_POINT;
+        let (high_surrogate, low_surrogate) = encode_utf16_surrogate_pair(code_point);
         let code_units = self.utf16_code_units(2);
-        code_units.push(HIGH_SURROGATE_MIN | (code_point >> 10) as u16);
-        code_units.push(LOW_SURROGATE_MIN | (code_point & 0x3ff) as u16);
+        code_units.push(high_surrogate);
+        code_units.push(low_surrogate);
     }
 
     pub fn append_repeated(&mut self, view: Utf16View<'_>, count: usize) {

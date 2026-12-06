@@ -28,7 +28,8 @@ use crate::runtime::regexp_legacy_static_properties::{
 use crate::runtime::regexp_object::{RegExpObject, regexp_alloc};
 use crate::runtime::string_prototype::code_point_at;
 use crate::runtime::value::same_value;
-use crate::utf16::{Utf16StringBuilder, Utf16View, is_unicode_surrogate};
+use crate::utf16::{Utf16StringBuilder, Utf16View};
+use ak::character_types::is_unicode_surrogate;
 
 fn is_syntax_character(code_point: u32) -> bool {
     const SYNTAX_CHARACTERS: &[u8] = b"^$\\.*+?()[]{}|";
@@ -563,7 +564,7 @@ fn encode_for_regexp_escape(code_point: u32) -> Utf16String {
     if (code_point < 0x80 && TO_ESCAPE.contains(&(code_point as u8)))
         || is_whitespace(code_point)
         || is_line_terminator(code_point)
-        || (code_point <= 0xFFFF && is_unicode_surrogate(code_point as u16))
+        || is_unicode_surrogate(code_point)
     {
         // a. Let cNum be the numeric value of c.
         // b. If cNum ≤ 0xFF, then
