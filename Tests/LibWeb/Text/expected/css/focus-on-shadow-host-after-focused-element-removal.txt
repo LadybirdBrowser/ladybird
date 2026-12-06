@@ -1,0 +1,5 @@
+before focus: rgb(0, 0, 0)
+inner focused: rgb(0, 128, 0)
+inner removed: rgb(0, 0, 0) matches=false
+refocused: rgb(0, 128, 0)
+ancestor removed: rgb(0, 0, 0) matches=false

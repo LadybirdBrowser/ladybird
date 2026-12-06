@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	crbug/474687 :focus style should properly be applied to shadow hosts.
