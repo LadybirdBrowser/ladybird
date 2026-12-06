@@ -440,7 +440,7 @@ void ConnectionFromClient::run_transform_init(u64 transform_id, Web::HTML::Seria
     auto options = deserialized_or_err.release_value().deserialized;
 
     // Spec step 8.2: create an RTCRtpScriptTransformer with the deserialized options.
-    auto transformer = Web::WebRTC::RTCRtpScriptTransformer::create(realm, options);
+    auto transformer = Web::WebRTC::RTCRtpScriptTransformer::create(Web::HTML::relevant_settings_object(*global_scope), options);
     m_transformers.set(transform_id, GC::make_root(transformer));
 
     auto write_encoded_data = GC::create_function(realm.heap(), GC::captures(NonnullRefPtr { *m_dedicated_worker_thread_link }, transform_id), [](auto& link, auto& transform_id, JS::Value chunk) {
@@ -473,9 +473,10 @@ void ConnectionFromClient::run_transform_init(u64 transform_id, Web::HTML::Seria
     // event fires on the worker's own event loop, after any pending script setup
     // (e.g. `self.onrtctransform = ...`) has had a chance to run.
     Web::HTML::queue_global_task(Web::HTML::Task::Source::DOMManipulation, Web::HTML::relevant_global_object(*global_scope),
-        GC::create_function(realm.heap(), GC::captures(global_scope, transformer, realm), [](auto& global_scope, auto& transformer, auto& realm) {
-            Web::HTML::TemporaryExecutionContext context(realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
-            global_scope->dispatch_event(Web::WebRTC::create_rtc_transform_event(realm, transformer));
+        GC::create_function(realm.heap(), GC::captures(global_scope, transformer), [](auto& global_scope, auto& transformer) {
+            auto& settings_object = Web::HTML::relevant_settings_object(*global_scope);
+            Web::HTML::TemporaryExecutionContext context(settings_object, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
+            global_scope->dispatch_event(Web::WebRTC::create_rtc_transform_event(settings_object, transformer));
         }));
 }
 
