@@ -4343,7 +4343,9 @@ fn box_can_have_generated_children(kind: NodeKind, flags: u32, construction_fact
     if flags & NodeFlag::IsHtmlInputElement as u32 != 0 && flags & NodeFlag::UsesButtonLayout as u32 != 0 {
         return false;
     }
-    construction_facts & element_construction_fact::IS_HTML_SELECT_ELEMENT == 0
+    // NB: A text field generates no ::before or ::after, even when appearance: none lays it out as an ordinary box.
+    construction_facts & (element_construction_fact::IS_HTML_SELECT_ELEMENT | element_construction_fact::IS_TEXT_FIELD)
+        == 0
 }
 
 /// Whether the children of a box of `kind` are its flex or grid items, as `formatting_context_type_created_by_node_data`
