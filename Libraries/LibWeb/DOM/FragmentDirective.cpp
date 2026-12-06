@@ -4,16 +4,16 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
 #include <LibWeb/DOM/FragmentDirective.h>
 
 namespace Web::DOM {
 
-GC_DEFINE_ALLOCATOR(FragmentDirective);
+// Defined in Bindings/Rust/src/dom/fragment_directive.rs.
+extern "C" void* web_rust_fragment_directive_create();
 
 GC::Ref<FragmentDirective> FragmentDirective::create()
 {
-    return GC::Heap::the().allocate<FragmentDirective>();
+    return *static_cast<FragmentDirective*>(web_rust_fragment_directive_create());
 }
 
 }

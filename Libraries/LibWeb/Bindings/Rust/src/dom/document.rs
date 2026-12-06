@@ -21,6 +21,7 @@ use libweb_rust::dom::node::NodeCell;
 use libweb_rust::web_animations::TimelineRecordRef;
 
 use super::document_or_shadow_root::{NodeCollection, node_collection};
+use super::fragment_directive::FragmentDirective;
 use super::node::node_of;
 pub(crate) use super::node::{
     append, child_element_count, first_element_child, get_element_by_id, last_element_child, prepend, replace_children,
@@ -1029,8 +1030,11 @@ pub(crate) fn compat_mode(this: &DomNode, _: &mut CallContext) -> WebIdlResult<U
 }
 
 /// https://wicg.github.io/scroll-to-text-fragment/#dom-document-fragmentdirective
-pub(crate) fn fragment_directive(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
-    Ok(document_object(this, cx, DocumentObject::FragmentDirective).expect("a document has a FragmentDirective"))
+pub(crate) fn fragment_directive(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Ref<FragmentDirective>> {
+    // SAFETY: The node is a live document, which keeps its FragmentDirective.
+    let fragment_directive = unsafe { web_dom_document_object(document_ptr(this), DocumentObject::FragmentDirective) };
+    // SAFETY: LibWeb returns the cell of a live FragmentDirective.
+    Ok(unsafe { cell_from_abi(fragment_directive) })
 }
 
 /// https://html.spec.whatwg.org/multipage/browsers.html#dom-document-domain

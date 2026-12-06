@@ -1,5 +1,5 @@
 // https://wicg.github.io/scroll-to-text-fragment/#feature-detectability
 
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface FragmentDirective {
 };
