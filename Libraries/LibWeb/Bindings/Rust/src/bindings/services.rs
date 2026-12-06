@@ -55,9 +55,9 @@ unsafe extern "C" {
         steps: unsafe extern "C" fn(*mut c_void),
     );
 
-    /// Whether the object is a wrapper of an object that implements the interface, a Web::Bindings::InterfaceName of
-    /// an interface that LibWeb implements in C++.
-    pub(crate) fn web_bindings_object_implements_interface(object: *mut c_void, interface_name: u16) -> bool;
+    /// Whether the Bindings::Wrappable implements the interface, a Web::Bindings::InterfaceName of an interface that
+    /// LibWeb implements in C++.
+    pub(crate) fn web_bindings_wrappable_implements_interface(wrappable: *mut c_void, interface_name: u16) -> bool;
 
     /// Whether a "require-trusted-types-for" Content Security Policy directive was ever made in this process.
     pub(crate) fn web_bindings_a_require_trusted_types_for_directive_was_made() -> bool;

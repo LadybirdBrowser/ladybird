@@ -19,9 +19,7 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::realm_data::realm_data;
 
 unsafe extern "C" {
-    fn web_bindings_relevant_settings_object(global_object: *mut c_void) -> *mut c_void;
     fn web_bindings_principal_realm_settings_object(realm: *mut c_void) -> *mut c_void;
-    fn web_bindings_environment_settings_object_global_object(settings_object: *mut c_void) -> *mut c_void;
     fn web_bindings_environment_settings_object_realm(settings_object: *mut c_void) -> *mut c_void;
     fn web_bindings_environment_settings_object_time_origin(settings_object: *mut c_void) -> f64;
     fn web_bindings_environment_settings_object_is_secure_context(settings_object: *mut c_void) -> bool;
@@ -90,10 +88,11 @@ pub(crate) struct CppEnvironmentSettingsObject(CppCell);
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#relevant-settings-object
 pub(crate) fn relevant_settings_object(global_object: Gc<Object>) -> CppEnvironmentSettingsObject {
-    // SAFETY: The global object is live, and LibWeb returns its live environment settings object.
-    CppEnvironmentSettingsObject(unsafe {
-        CppCell::from_raw(web_bindings_relevant_settings_object(global_object.as_ptr().cast()))
-    })
+    // The relevant settings object for a platform object o is the environment settings object of the relevant realm
+    // for o.
+    // NB: The relevant realm of an object is its [[Realm]], and the environment settings object of a realm is the one
+    //     of its principal realm.
+    settings_object_of_realm(Vm::of_this_thread(), global_object.shape().realm())
 }
 
 /// The settings object of the realm, https://html.spec.whatwg.org/multipage/webappapis.html#concept-realm-settings-object,
@@ -145,10 +144,9 @@ impl CppEnvironmentSettingsObject {
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-global
     pub(crate) fn global_object(&self) -> Gc<Object> {
-        // SAFETY: The settings object is live, and LibWeb returns its live global object.
-        let global_object = unsafe { web_bindings_environment_settings_object_global_object(self.as_ptr()) };
-        // SAFETY: The global object is live.
-        unsafe { Gc::from_non_null(NonNull::new(global_object.cast()).expect("a settings object has a global object")) }
+        // An environment settings object's Realm then has a [[GlobalObject]] field, which contains the environment
+        // settings object's global object.
+        self.realm().global_object()
     }
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#environment-settings-object's-realm

@@ -26,7 +26,7 @@ use crate::ak_format::ak_formatted;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Interface, Ref, create_dictionary_object, wrap};
 use crate::bindings::promise::WebIdlPromise;
-use crate::bindings::services::{web_bindings_object_implements_interface, web_bindings_window_proxy_in_realm};
+use crate::bindings::services::{web_bindings_window_proxy_in_realm, web_bindings_wrappable_implements_interface};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::window_proxy::web_html_window_proxy_hooks;
 
@@ -1443,9 +1443,10 @@ impl CppInterface {
 /// Whether the object is a wrapper of an object that implements the interface, which LibWeb implements in C++ and
 /// knows by the value of its Web::Bindings::InterfaceName.
 pub(crate) fn implements_cpp_interface(object: Gc<Object>, interface_name: u16) -> bool {
-    // SAFETY: The object is live.
-    object.is_platform_object()
-        && unsafe { web_bindings_object_implements_interface(object.as_ptr().cast(), interface_name) }
+    wrappable_of(&object).is_some_and(|wrappable| {
+        // SAFETY: The wrappable of a live wrapper is live.
+        unsafe { web_bindings_wrappable_implements_interface(wrappable.as_ptr(), interface_name) }
+    })
 }
 
 /// An object of an interface that LibWeb implements in C++ converted from a JS value,
