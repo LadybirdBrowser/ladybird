@@ -65,7 +65,6 @@ use super::node_core::DocumentFragmentCore;
 use super::node_core::NodeCore;
 use super::node_core::NodePointer;
 use super::node_core::NodeType;
-use super::node_core::TextCore;
 use super::node_core::TreeVersions;
 use super::slots::ShadowRootCore;
 use crate::css::style::pipeline::Record;
@@ -294,12 +293,22 @@ pub struct CharacterDataPrefix {
     pub(super) core: CharacterDataCore,
 }
 
-/// The start of every DOM::Text node.
-#[derive(Trace)]
+/// The start of every DOM::Text node, which keeps the rest of its state in the TextCore of its rare data.
 #[repr(C)]
 pub struct TextPrefix {
     pub(super) character_data: CharacterDataPrefix,
-    pub(super) core: TextCore,
+}
+
+// SAFETY: Traces the fields of the prefix, and the TextCore in the node's rare data, which lives as long as the node.
+unsafe impl Trace for TextPrefix {
+    #[inline(always)]
+    fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
+        self.character_data.trace(visitor);
+        // SAFETY: The prefix is that of a Text node, whose rare data is a DOM::Text::RareData.
+        if let Some(core) = unsafe { self.character_data.node.rare_data.text_core() } {
+            core.trace(visitor);
+        }
+    }
 }
 
 /// The start of every DOM::Attr node.
@@ -692,13 +701,10 @@ impl DocumentPrefix {
 }
 
 impl TextPrefix {
-    /// The prefix of a new Text node.
+    /// The prefix of a new Text node, which has no rare data, so no assigned slot and no maximum length.
     #[inline(always)]
     pub(super) fn new(character_data: CharacterDataPrefix) -> Self {
-        Self {
-            character_data,
-            core: TextCore::new(),
-        }
+        Self { character_data }
     }
 }
 
@@ -736,13 +742,6 @@ impl NodePrefix {
             node_directory_slot: Cell::new(0),
             rare_data: RareDataField::null(),
         }
-    }
-}
-
-#[cfg(test)]
-impl TextPrefix {
-    pub(crate) fn for_test(character_data: CharacterDataPrefix, core: TextCore) -> Self {
-        Self { character_data, core }
     }
 }
 
@@ -798,7 +797,7 @@ const _: () = assert!(
 );
 const _: () = assert!(size_of::<ParentNodePrefix>() == 96);
 const _: () = assert!(size_of::<CharacterDataPrefix>() == 104 && offset_of!(CharacterDataPrefix, core) == 96);
-const _: () = assert!(size_of::<TextPrefix>() == 112 && offset_of!(TextPrefix, core) == 104);
+const _: () = assert!(size_of::<TextPrefix>() == 104);
 const _: () = assert!(size_of::<AttrPrefix>() == 120 && offset_of!(AttrPrefix, core) == 96);
 const _: () = assert!(
     size_of::<DocumentFragmentPrefix>() == 120

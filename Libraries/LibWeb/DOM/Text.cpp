@@ -16,7 +16,7 @@
 namespace Web::DOM {
 
 #if ARCH(X86_64) && !defined(AK_OS_WINDOWS)
-static_assert(sizeof(Text) == 112);
+static_assert(sizeof(Text) == 104);
 #endif
 
 struct Text::RareData final
@@ -29,11 +29,64 @@ struct Text::RareData final
         CharacterData::RareData::visit_edges(visitor);
         SlottableMixin::RareData::visit_edges(visitor);
     }
+
+    // The state of the Text node beyond that of every CharacterData node, whose layout libweb_rust defines (see
+    // Rust/src/dom/node_core.rs), which reads it in place, and traces its assigned slot.
+    // OPTIMIZATION: Only a Text node assigned to a slot, or the text node of a text control, has any of this state, so
+    //               it lives here, and every Text node is a smaller cell.
+    RustFFI::TextCore text_core { .assigned_slot = {}, .max_length = RustFFI::TEXT_NO_MAX_LENGTH };
 };
 
 OwnPtr<Node::RareData> Text::create_rare_data() const
 {
+    // NB: libweb_rust reads the core where the rare data keeps it.
+    static_assert(offsetof(RareData, text_core) == RustFFI::TEXT_RARE_DATA_CORE_OFFSET);
     return make<RareData>();
+}
+
+RustFFI::TextCore const* Text::text_core() const
+{
+    auto const* text_rare_data = static_cast<RareData const*>(rare_data());
+    return text_rare_data ? &text_rare_data->text_core : nullptr;
+}
+
+RustFFI::TextCore& Text::ensure_text_core()
+{
+    return static_cast<RareData&>(ensure_rare_data()).text_core;
+}
+
+Optional<size_t> Text::max_length() const
+{
+    auto const* core = text_core();
+    if (!core || core->max_length == RustFFI::TEXT_NO_MAX_LENGTH)
+        return {};
+    return core->max_length;
+}
+
+void Text::set_max_length(Optional<size_t> max_length)
+{
+    VERIFY(!max_length.has_value() || *max_length < RustFFI::TEXT_NO_MAX_LENGTH);
+    if (!max_length.has_value()) {
+        // NB: A Text node without rare data has no maximum length.
+        if (text_core())
+            ensure_text_core().max_length = RustFFI::TEXT_NO_MAX_LENGTH;
+        return;
+    }
+    ensure_text_core().max_length = static_cast<u32>(*max_length);
+}
+
+Element* Text::assigned_slot_in_core() const
+{
+    auto const* core = text_core();
+    return core ? core->assigned_slot.ptr() : nullptr;
+}
+
+void Text::set_assigned_slot_in_core(Badge<SlottableMixin>, Element* slot)
+{
+    // NB: A Text node without rare data has no assigned slot.
+    if (!slot && !text_core())
+        return;
+    ensure_text_core().assigned_slot = slot;
 }
 
 SlottableMixin::RareData* Text::slottable_rare_data()
@@ -51,13 +104,10 @@ static_assert(is_shell_of_rust_object<Text, RustFFI::TextObject>);
 Text::Text(VtableProbe probe)
     : CharacterData(probe)
 {
-    // NB: libweb_rust reads a Text node as the TextPrefix it starts with.
+    // NB: libweb_rust reads a Text node as the TextPrefix it starts with, which holds no fields beyond those of
+    //     CharacterData, and the rest of its state in its rare data.
     static_assert(sizeof(Text) == sizeof(RustFFI::TextPrefix));
-    static_assert(offsetof(Text, m_text_core) == offsetof(RustFFI::TextPrefix, core));
-
-    // NB: The fields libweb_rust reads start after all of the base class, where every C++ ABI places them, and not in
-    //     its tail padding, where only the Itanium ABI could.
-    static_assert(offsetof(Text, m_text_core) >= sizeof(CharacterData));
+    static_assert(sizeof(Text) == sizeof(CharacterData));
 }
 
 GC::Ref<Text> Text::create(Document& document, Utf16String data)

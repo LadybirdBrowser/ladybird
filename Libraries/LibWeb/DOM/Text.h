@@ -26,29 +26,20 @@ public:
     // ^Node
     virtual Utf16FlyString node_name() const override { return "#text"_utf16_fly_string; }
 
-    Optional<size_t> max_length() const
-    {
-        if (m_text_core.max_length == RustFFI::TEXT_NO_MAX_LENGTH)
-            return {};
-        return m_text_core.max_length;
-    }
+    Optional<size_t> max_length() const;
     // NB: A form control's maximum length is a non-negative WebIDL long.
-    void set_max_length(Optional<size_t> max_length)
-    {
-        VERIFY(!max_length.has_value() || *max_length < RustFFI::TEXT_NO_MAX_LENGTH);
-        m_text_core.max_length = max_length.has_value() ? static_cast<u32>(*max_length) : RustFFI::TEXT_NO_MAX_LENGTH;
-    }
+    void set_max_length(Optional<size_t> max_length);
 
     WebIDL::ExceptionOr<GC::Ref<Text>> split_text(size_t offset);
 
     bool is_password_input() const { return m_core.flags & RustFFI::NODE_IS_PASSWORD_INPUT_TEXT; }
     void set_is_password_input(Badge<HTML::HTMLInputElement>, bool b) { set_core_flag(RustFFI::NODE_IS_PASSWORD_INPUT_TEXT, b); }
 
-    // https://dom.spec.whatwg.org/#slotable-assigned-slot, which the Text node keeps in its core.
+    // https://dom.spec.whatwg.org/#slotable-assigned-slot, which the Text node keeps in the core in its rare data.
     // NB: It is defined in HTML/HTMLSlotElementInlines.h.
     inline GC::Ptr<HTML::HTMLSlotElement> assigned_slot_internal() const;
-    Element* assigned_slot_in_core() const { return m_text_core.assigned_slot.ptr(); }
-    void set_assigned_slot_in_core(Badge<SlottableMixin>, Element* slot) { m_text_core.assigned_slot = slot; }
+    Element* assigned_slot_in_core() const;
+    void set_assigned_slot_in_core(Badge<SlottableMixin>, Element* slot);
 
     Optional<Element::Directionality> directionality() const;
 
@@ -69,8 +60,8 @@ private:
     friend class SlottableMixin;
     SlottableMixin::RareData* slottable_rare_data();
     SlottableMixin::RareData& ensure_slottable_rare_data();
-
-    RustFFI::TextCore m_text_core { .assigned_slot = {}, .max_length = RustFFI::TEXT_NO_MAX_LENGTH };
+    RustFFI::TextCore const* text_core() const;
+    RustFFI::TextCore& ensure_text_core();
 };
 
 }

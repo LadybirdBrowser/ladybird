@@ -65,7 +65,6 @@ use super::prefix::ElementPrefix;
 use super::prefix::HTMLElementPrefix;
 use super::prefix::NodePrefix;
 use super::prefix::ShadowRootPrefix;
-use super::prefix::TextPrefix;
 use super::prefix::prefix_of;
 use super::slots::ShadowRootCore;
 use super::slots::SlotCore;
@@ -429,20 +428,16 @@ impl NodeRef {
         Self::follow(self.element_core()?.shadow_root())
     }
 
-    /// The assigned slot of a slottable, an element or a Text node, which DOM::Element and DOM::Text keep in their
-    /// cores, or none for any other node.
+    /// The assigned slot of a slottable, an element or a Text node, which DOM::Element keeps in its core and DOM::Text in
+    /// the core in its rare data, or none for any other node.
     /// https://dom.spec.whatwg.org/#slotable-assigned-slot
     #[inline(always)]
     pub fn assigned_slot(self) -> Option<NodeRef> {
         match self.node_type() {
             NodeType::ELEMENT_NODE => Self::follow(self.element_core()?.assigned_slot()),
             NodeType::TEXT_NODE | NodeType::CDATA_SECTION_NODE => {
-                // SAFETY: Every Text node starts with a TextPrefix, which Text.cpp asserts.
-                Self::follow(
-                    unsafe { prefix_of::<TextPrefix, _>(self.pinned_cell()) }
-                        .core
-                        .assigned_slot(),
-                )
+                // SAFETY: The node is a Text node.
+                Self::follow(unsafe { self.rare_data().text_core() }?.assigned_slot())
             }
             _ => None,
         }
