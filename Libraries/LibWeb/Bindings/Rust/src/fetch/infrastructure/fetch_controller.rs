@@ -5,15 +5,23 @@
  */
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
-use libjs_rust::api::{Gc, Object, Realm, Trace};
+use ak::Utf16String;
+use libjs_rust::api::{Gc, Object, Realm, Root, Trace, Value, Vm};
 
+use crate::bindings::Exception;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::promise::exception_value;
+use crate::html::structured_serialize::cpp::IPCSerializationRecord;
+use crate::html::structured_serialize::exports::structured_serialize_to_ipc_writer;
 
 unsafe extern "C" {
     fn web_fetch_controller_create(global_object: *mut c_void) -> *mut c_void;
     fn web_fetch_controller_terminate(controller: *mut c_void);
-    fn web_fetch_controller_abort(controller: *mut c_void, realm: *mut c_void);
+    fn web_fetch_controller_set_state_to_aborted(controller: *mut c_void);
+    fn web_fetch_controller_reset_serialized_abort_reason(controller: *mut c_void) -> *mut c_void;
+    fn web_fetch_controller_stop_request(controller: *mut c_void);
     fn web_fetch_controller_has_report_timing_steps(controller: *mut c_void) -> bool;
     fn web_fetch_controller_report_timing(controller: *mut c_void, global_object: *mut c_void);
 }
@@ -56,10 +64,52 @@ impl CppFetchController {
         unsafe { web_fetch_controller_terminate(self.as_ptr()) };
     }
 
-    /// https://fetch.spec.whatwg.org/#fetch-controller-abort
+    /// https://fetch.spec.whatwg.org/#fetch-controller-abort, without an error.
     pub(crate) fn abort(&self, realm: Gc<Realm>) {
-        // SAFETY: The fetch controller and the realm are live.
-        unsafe { web_fetch_controller_abort(self.as_ptr(), realm.as_ptr().cast()) };
+        self.abort_with_error(Vm::of_this_thread(), realm, None);
+    }
+
+    /// https://fetch.spec.whatwg.org/#fetch-controller-abort, which creates the fallback error in the realm.
+    pub(crate) fn abort_with_error(&self, vm: &Vm, realm: Gc<Realm>, error: Option<Value>) {
+        // 1. Set controller’s state to "aborted".
+        // SAFETY: The fetch controller is live.
+        unsafe { web_fetch_controller_set_state_to_aborted(self.as_ptr()) };
+
+        // 2. Let fallbackError be an "AbortError" DOMException.
+        // NB: The fallback error stays rooted while the error is serialized, which can allocate.
+        let fallback_error = Root::new(
+            vm,
+            exception_value(
+                vm,
+                realm,
+                Exception::Dom("AbortError", Utf16String::from_ascii(b"Fetch was aborted")),
+            ),
+        );
+
+        // 3. Set error to fallbackError if it is not given.
+        let error = error.unwrap_or_else(|| fallback_error.value());
+
+        // 4. Let serializedError be StructuredSerialize(error). If that threw an exception, catch it, and let
+        //    serializedError be StructuredSerialize(fallbackError).
+        let serialized_error = match structured_serialize_to_ipc_writer(vm, error) {
+            Ok(serialized_error) => serialized_error,
+            Err(_) => {
+                let Ok(serialized_error) = structured_serialize_to_ipc_writer(vm, fallback_error.value()) else {
+                    unreachable!("a DOMException can be serialized");
+                };
+                serialized_error
+            }
+        };
+
+        // 5. Set controller’s serialized abort reason to serializedError.
+        // SAFETY: The fetch controller is live, and lends the record it now holds as its serialized abort reason.
+        serialized_error.finish_ipc_record(unsafe {
+            IPCSerializationRecord::from_raw(web_fetch_controller_reset_serialized_abort_reason(self.as_ptr()))
+        });
+
+        // NB: The controller stops its request once it is aborted.
+        // SAFETY: The fetch controller is live.
+        unsafe { web_fetch_controller_stop_request(self.as_ptr()) };
     }
 
     pub(crate) fn has_report_timing_steps(&self) -> bool {
@@ -72,4 +122,22 @@ impl CppFetchController {
         // SAFETY: The fetch controller and the global object are live.
         unsafe { web_fetch_controller_report_timing(self.as_ptr(), global_object.as_ptr().cast()) };
     }
+}
+
+/// Aborts the fetch controller with the error, or without one if it is null, creating the fallback error in the realm,
+/// https://fetch.spec.whatwg.org/#fetch-controller-abort
+///
+/// # Safety
+///
+/// `realm` must be a live realm, and `error` null or a live value.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_fetch_controller_abort(
+    controller: &LentCppCell<cpp_class::FetchController>,
+    realm: NonNull<c_void>,
+    error: *const Value,
+) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: Guaranteed by the caller.
+    let (realm, error) = unsafe { (Gc::from_non_null(realm.cast()), error.as_ref().copied()) };
+    CppFetchController::from_lent(controller).abort_with_error(vm, realm, error);
 }

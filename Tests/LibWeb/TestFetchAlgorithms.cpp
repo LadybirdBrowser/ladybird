@@ -399,8 +399,8 @@ TEST_CASE(each_stop_of_a_started_fetch_reaches_the_engine_for_its_fetch_id)
     stopped->stop_fetch();
     {
         Web::HTML::TemporaryExecutionContext execution_context { *harness.realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
-        aborted->abort(*harness.realm, {});
-        never_started->abort(*harness.realm, {});
+        aborted->abort(*harness.realm);
+        never_started->abort(*harness.realm);
     }
     terminated->terminate();
     never_started->terminate();
@@ -422,7 +422,7 @@ TEST_CASE(a_stop_reaches_the_body_transport_of_the_fetch_before_deliveries_queue
     stopped.controller->stop_fetch();
     {
         Web::HTML::TemporaryExecutionContext execution_context { *harness.realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
-        aborted.controller->abort(*harness.realm, {});
+        aborted.controller->abort(*harness.realm);
     }
     terminated.controller->terminate();
 
@@ -752,7 +752,7 @@ TEST_CASE(a_request_body_stream_that_aborts_its_fetch_while_the_network_step_rea
 
     auto& heap = harness.realm->heap();
     auto pull = GC::create_function(heap, GC::captures(harness.realm, commands), [](auto& realm, auto& commands) {
-        find_controller(*token_of_fetch_for("/pulled"sv))->abort(*realm, {});
+        find_controller(*token_of_fetch_for("/pulled"sv))->abort(*realm);
         run_tasks_until(realm->heap(), GC::create_function(realm->heap(), GC::captures(commands), [](auto& commands) { return commands->steps.contains_slow("end of fetch 1"sv); }));
         return Web::WebIDL::create_resolved_promise(*realm, JS::js_undefined());
     });
@@ -1522,7 +1522,7 @@ TEST_CASE(a_fetch_stopped_or_aborted_before_its_response_ends_without_a_handover
     EXPECT(is_rooted(aborted->token()));
     harness.with_execution_context([&] {
         stopped->stop_fetch();
-        aborted->abort(*harness.realm, {});
+        aborted->abort(*harness.realm);
     });
     harness.run_until_step(commands, "end of fetch 2"sv);
     harness.settle();
@@ -1712,7 +1712,7 @@ TEST_CASE(a_fetch_aborted_while_it_waits_for_a_preload_ends_there)
     auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
     waiting_fetch->token = controller->token();
     run_until_waiting_for_preload(harness, commands);
-    harness.with_execution_context([&] { controller->abort(*harness.realm, {}); });
+    harness.with_execution_context([&] { controller->abort(*harness.realm); });
     harness.run_until_step(commands, "end of fetch 2"sv);
     EXPECT(!is_rooted(controller->token()));
 
@@ -2185,7 +2185,7 @@ TEST_CASE(a_fetch_whose_request_webdriver_bidi_blocks_ends_once_aborted)
     EXPECT(is_rooted(controller->token()));
 
     // The fetch hands its network error over without sending its request.
-    harness.with_execution_context([&] { controller->abort(*harness.realm, {}); });
+    harness.with_execution_context([&] { controller->abort(*harness.realm); });
     harness.run_until_responses(record, 1);
     harness.run_until_step(commands, "end of fetch 1"sv);
     harness.settle();
@@ -2225,7 +2225,7 @@ TEST_CASE(a_webdriver_bidi_command_cannot_give_a_blocked_request_a_forbidden_met
     EXPECT_EQ(result.error().error, "invalid argument"sv);
 
     // The request stays blocked, unsent, until the fetch is aborted.
-    harness.with_execution_context([&] { controller->abort(*harness.realm, {}); });
+    harness.with_execution_context([&] { controller->abort(*harness.realm); });
     harness.run_until_step(commands, "end of fetch 1"sv);
     harness.settle();
     EXPECT_EQ(commands->steps, (Vector<ByteString> { "start fetch 1", "abort 1", "end of fetch 1" }));
@@ -2636,7 +2636,7 @@ TEST_CASE(a_blocked_request_aborted_after_it_is_continued_looks_up_no_stored_res
         auto intercepted = run_until_intercepted(harness, reported, controller->token())[0];
         harness.with_execution_context([&] {
             Web::WebDriver::BiDi::resolve_network_interception(intercepted.controller, intercepted.interception().value(), Web::Fetch::Engine::ContinueFetch {});
-            controller->abort(*harness.realm, {});
+            controller->abort(*harness.realm);
         });
         harness.run_until_responses(record, 1);
         VERIFY(record->responses.size() == 1);
@@ -2780,7 +2780,7 @@ TEST_CASE(a_stop_of_a_fetch_whose_request_is_done_reports_nothing_to_webdriver_b
     auto reported = make_ref_counted<ReportedNetworkActivity>();
     WebDriverBiDiSession session { reported, { "network.beforeRequestSent"_string, "network.fetchError"_string } };
     harness.with_execution_context([&] {
-        controller->abort(*harness.realm, {});
+        controller->abort(*harness.realm);
         controller->stop_fetch();
     });
     harness.settle();
@@ -3676,7 +3676,7 @@ TEST_CASE(a_fetch_aborted_while_main_fetch_reads_its_body_hands_over_a_network_e
     request_server.send_body_file(request_id, path, body.length());
     harness.run_tasks_until(GC::create_function(harness.realm->heap(), GC::captures(controller), [](auto& controller) { return controller->response_arrived(); }));
 
-    harness.with_execution_context([&] { controller->abort(*harness.realm, {}); });
+    harness.with_execution_context([&] { controller->abort(*harness.realm); });
     harness.run_until_step(commands, "end of fetch 1"sv);
     harness.run_until_responses(record, 1);
     request_server.wait_for_message("stop 0"sv);

@@ -176,7 +176,7 @@ void HTMLTrackElement::fetch_the_track_url(Utf16String const& url, u64 src_gener
 
 void HTMLTrackElement::abort_the_fetch()
 {
-    m_fetch_controller->abort(HTML::relevant_realm(*this), {});
+    m_fetch_controller->abort(HTML::relevant_realm(*this));
 }
 
 bool web_html_track_element_parent_is_media_element(HTMLTrackElement& element)
