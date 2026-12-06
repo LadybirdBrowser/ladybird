@@ -199,6 +199,10 @@ struct WEBCOMMON_API MouseEvent {
     Optional<Web::ScrollbarDraggedByCompositor> scrollbar_dragged_by_compositor {};
     PointerInputData pointer_data {};
     Optional<WheelGestureMark> wheel_gesture_mark {};
+    // How far a locked pointer moved, in device pixels, which the UI measures. Every event of a locked pointer has one,
+    // and goes to the pointer-lock target of the page that holds the lock, or nowhere once that lock ended, but for the
+    // release of a button, which the page still hears of.
+    Optional<Gfx::FloatPoint> locked_pointer_movement {};
 };
 
 struct WEBCOMMON_API PinchEvent {
