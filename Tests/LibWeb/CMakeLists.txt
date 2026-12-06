@@ -63,6 +63,10 @@ target_link_libraries(TestLibWeb PRIVATE LibCompositing LibCrypto LibFileSystem 
 # NB: This one needs a process of its own: its agents must not share one with the persistent main-thread VM of the suite.
 ladybird_test(TestAgentThreads.cpp LibWeb LIBS LibCore LibGC LibGfx LibIPC LibJS LibThreading LibURL LibWeb LibWebCommon)
 
+# NB: This one installs a font provider with no installed fonts, which the font database of the suite can't swap for.
+ladybird_test(TestFontPluginWithoutInstalledFonts.cpp LibWeb LIBS LibCore LibGfx LibWeb)
+set_property(SOURCE TestFontPluginWithoutInstalledFonts.cpp APPEND PROPERTY COMPILE_DEFINITIONS LADYBIRD_SOURCE_DIR="${LADYBIRD_SOURCE_DIR}")
+
 # The check reads the symbols of the build's objects with nm, which can't see into an LTO build's bitcode objects and
 # isn't the toolchain's symbol reader on Windows.
 if (BUILD_TESTING AND NOT WIN32 AND NOT CMAKE_INTERPROCEDURAL_OPTIMIZATION)
