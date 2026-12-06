@@ -32,7 +32,7 @@ void web_webidl_reject_promise(Promise const&, JSValue reason);
 void web_webidl_resolve_promise_with_string(Promise const&, FlatPtr value);
 void web_webidl_reject_promise_with_string(Promise const&, FlatPtr reason);
 void web_webidl_mark_promise_as_handled(Promise const&);
-Promise* web_webidl_get_promise_for_wait_for_all(JS::Realm&, Promise* const* promises, size_t promise_count);
+Promise* web_webidl_get_promise_for_wait_for_all(Promise const& promise_of_realm, Promise* const* promises, size_t promise_count);
 void web_webidl_wait_for_all(HTML::EnvironmentSettingsObject&, Promise* const* promises, size_t promise_count, GC::Function<void()>* success_steps, GC::Function<void()>* failure_steps);
 Promise* web_webidl_react_to_promise(Promise const&, ReactionSteps* on_fulfilled, ReactionSteps* on_rejected);
 void web_webidl_resolve_promise_with_promise(Promise const&, Promise const& value);
@@ -102,9 +102,9 @@ GC::Ref<Promise> create_rejected_promise_for(HTML::EnvironmentSettingsObject& se
     return *web_webidl_create_promise_rejected_with_simple_exception(settings_object, exception.type, move(exception.message).into_raw());
 }
 
-JS::Realm& promise_realm(Promise const& promise)
+HTML::EnvironmentSettingsObject& promise_relevant_settings_object(Promise const& promise)
 {
-    return HTML::relevant_realm(*promise.promise());
+    return HTML::relevant_settings_object(*promise.promise());
 }
 
 // https://webidl.spec.whatwg.org/#resolve
@@ -263,10 +263,10 @@ void web_webidl_run_wait_for_all_steps(GC::Function<void()>& steps)
 }
 
 // https://webidl.spec.whatwg.org/#waiting-for-all-promise
-GC::Ref<Promise> get_promise_for_wait_for_all(JS::Realm& realm, ReadonlySpan<GC::Ref<Promise>> promises)
+GC::Ref<Promise> get_promise_for_wait_for_all(Promise const& promise_of_realm, ReadonlySpan<GC::Ref<Promise>> promises)
 {
     static_assert(sizeof(GC::Ref<Promise>) == sizeof(Promise*));
-    return *web_webidl_get_promise_for_wait_for_all(realm, reinterpret_cast<Promise* const*>(promises.data()), promises.size());
+    return *web_webidl_get_promise_for_wait_for_all(promise_of_realm, reinterpret_cast<Promise* const*>(promises.data()), promises.size());
 }
 
 GC::Ref<Promise> create_rejected_promise_from_exception(HTML::EnvironmentSettingsObject& settings_object, Exception exception)
@@ -297,7 +297,7 @@ void reject_promise_with_exception(Promise const& promise, Exception exception)
 {
     // NB: The errors are created in the realm of the promise, which is also the current realm while the promise is
     //     rejected.
-    HTML::TemporaryExecutionContext execution_context { promise_realm(promise) };
+    HTML::TemporaryExecutionContext execution_context { promise_relevant_settings_object(promise) };
     exception.visit(
         [&](SimpleException& exception) { reject_promise(promise, move(exception)); },
         [&](GC::Ref<DOMException> exception) { reject_promise(promise, exception); },
