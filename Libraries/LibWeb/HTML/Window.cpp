@@ -109,6 +109,11 @@ JS::HostObject& platform_object_for_window(HTML::Window& window, JS::Realm& real
     return *Bindings::wrap(wrapper_world, realm, GC::Ref { window });
 }
 
+static void define_internals_property(JS::Realm& realm, HTML::Window& window, JS::Object& global_object)
+{
+    global_object.define_direct_property("internals"_utf16_fly_string, wrap(host_defined_wrapper_world(realm), realm, GC::Heap::the().allocate<Internals::Internals>(window)), JS::default_attributes);
+}
+
 WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window& window)
 {
     auto& realm = window.principal_realm();
@@ -135,14 +140,9 @@ WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window& window,
     window_global_mixin.define_unforgeable_attributes(realm, global_object);
 
     if (window.is_internals_object_exposed())
-        Bindings::define_internals_property(realm, window, global_object);
+        define_internals_property(realm, window, global_object);
 
     return {};
-}
-
-void define_internals_property(JS::Realm& realm, HTML::Window& window, JS::Object& global_object)
-{
-    global_object.define_direct_property("internals"_utf16_fly_string, wrap(host_defined_wrapper_world(realm), realm, GC::Heap::the().allocate<Internals::Internals>(window)), JS::default_attributes);
 }
 
 JS::Value window_named_item_value(WrapperWorld& wrapper_world, JS::Realm& realm, HTML::Window const& window, Utf16FlyString const& name)
