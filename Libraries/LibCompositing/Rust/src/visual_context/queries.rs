@@ -381,10 +381,15 @@ impl VisualContextTree {
             //     offsets on the spatial chain move the box, though the scrollport still gives its size and insets.
             // NB: A non-scrolling scroll container moves with the sticky ancestors outside it, so only the sticky
             //     ancestors inside it move the box within its scrollport.
+            // NB: The containing block only moves with the sticky boxes that hold it, which are the containing block's
+            //     sticky box and the ones above it on the chain.
             let mut parent_sticky_offset = FloatPoint::default();
+            let mut containing_block_offset = FloatPoint::default();
+            let mut containing_block_moves = false;
             let mut ancestor = node.parent;
             while ancestor != sticky.scroller && ancestor != VISUAL_VIEWPORT_NODE_INDEX {
                 let ancestor_node = &self.spatial_nodes[ancestor.0 as usize];
+                containing_block_moves |= sticky.containing_block_sticky == Some(ancestor);
                 if let SpatialData::Sticky(ancestor_sticky) = &ancestor_node.data
                     && (!scrollport_is_static
                         || ancestor_sticky.non_scrolling_scroll_container == sticky.non_scrolling_scroll_container)
@@ -392,6 +397,10 @@ impl VisualContextTree {
                     let entry = device_offset_for_index(offsets, ancestor);
                     parent_sticky_offset.x += entry.x;
                     parent_sticky_offset.y += entry.y;
+                    if containing_block_moves {
+                        containing_block_offset.x += entry.x;
+                        containing_block_offset.y += entry.y;
+                    }
                 }
                 ancestor = ancestor_node.parent;
             }
@@ -405,11 +414,9 @@ impl VisualContextTree {
                 x: sticky.position_relative_to_scroller.x + parent_sticky_offset.x,
                 y: sticky.position_relative_to_scroller.y + parent_sticky_offset.y,
             };
-            let mut containing_block_region = sticky.containing_block_region;
-            if sticky.needs_parent_offset_adjustment {
-                containing_block_region =
-                    containing_block_region.translated(parent_sticky_offset.x, parent_sticky_offset.y);
-            }
+            let containing_block_region = sticky
+                .containing_block_region
+                .translated(containing_block_offset.x, containing_block_offset.y);
             let min_offset_within_containing_block = containing_block_region.top_left();
             let max_offset_within_containing_block = FloatPoint {
                 x: containing_block_region.right() - sticky.border_box_size.width,
@@ -1260,7 +1267,6 @@ mod tests {
                 border_box_size: size(800.0, 50.0),
                 scrollport_size: size(800.0, 600.0),
                 containing_block_region: FloatRect::new(0.0, 0.0, 800.0, 2000.0),
-                needs_parent_offset_adjustment: true,
                 inset_top: Some(0.0),
                 ..StickyData::unconstrained(viewport_scroll_node, None, NO_SCROLL_STATE_SLOT, NodeSlotId::INVALID)
             }),
@@ -1273,7 +1279,7 @@ mod tests {
                 border_box_size: size(800.0, 10.0),
                 scrollport_size: size(800.0, 600.0),
                 containing_block_region: FloatRect::new(0.0, 100.0, 800.0, 50.0),
-                needs_parent_offset_adjustment: true,
+                containing_block_sticky: Some(header_node),
                 inset_top: Some(20.0),
                 ..StickyData::unconstrained(
                     viewport_scroll_node,
@@ -1305,6 +1311,48 @@ mod tests {
         assert_eq!(
             resolve(50.0),
             vec![(header_node, point(0.0, 0.0)), (bar_node, point(0.0, 0.0))]
+        );
+    }
+
+    #[test]
+    fn sticky_containing_block_outside_the_parent_sticky_does_not_move_with_it() {
+        let mut tree = identity_tree();
+        let viewport_scroll_node = tree.append_spatial(scroll(), VISUAL_VIEWPORT_NODE_INDEX);
+        // A 50px table header 100px down the document, within a 200px table.
+        let header_node = tree.append_spatial(
+            SpatialData::Sticky(StickyData {
+                position_relative_to_scroller: point(0.0, 100.0),
+                border_box_size: size(50.0, 50.0),
+                scrollport_size: size(100.0, 200.0),
+                containing_block_region: FloatRect::new(0.0, 100.0, 50.0, 200.0),
+                inset_top: Some(25.0),
+                ..StickyData::unconstrained(viewport_scroll_node, None, NO_SCROLL_STATE_SLOT, NodeSlotId::INVALID)
+            }),
+            viewport_scroll_node,
+        );
+        // A cell in the header, whose containing block is the same table rather than the header.
+        let cell_node = tree.append_spatial(
+            SpatialData::Sticky(StickyData {
+                position_relative_to_scroller: point(0.0, 100.0),
+                border_box_size: size(50.0, 50.0),
+                scrollport_size: size(100.0, 200.0),
+                containing_block_region: FloatRect::new(0.0, 100.0, 50.0, 200.0),
+                inset_top: Some(25.0),
+                ..StickyData::unconstrained(
+                    viewport_scroll_node,
+                    Some(header_node),
+                    NO_SCROLL_STATE_SLOT,
+                    NodeSlotId::INVALID,
+                )
+            }),
+            header_node,
+        );
+
+        // The header pins to the table's bottom edge, and the cell must not move past it.
+        let scroll_offsets = [FloatPoint::default(), point(0.0, -250.0)];
+        assert_eq!(
+            tree.resolve_sticky_offsets(&scroll_offsets),
+            vec![(header_node, point(0.0, 150.0)), (cell_node, point(0.0, 0.0))]
         );
     }
 

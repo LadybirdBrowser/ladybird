@@ -243,7 +243,6 @@ pub fn box_sticking_to_top_of_document(document: SpatialNodeIndex, top: f32, hei
         height: 600.0,
     };
     sticky_data.containing_block_region = FloatRect::new(0.0, 0.0, 800.0, 2000.0);
-    sticky_data.needs_parent_offset_adjustment = true;
     sticky_data.inset_top = Some(0.0);
     sticky_data
 }

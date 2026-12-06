@@ -5,7 +5,7 @@
  */
 
 use super::scroll_state::{NO_SCROLL_STATE_SLOT, ScrollState, ScrollStateSlot};
-use super::{SpatialData, StickyData, UniqueNodeId, VisualContextTree};
+use super::{SpatialData, SpatialNodeIndex, StickyData, UniqueNodeId, VisualContextTree};
 use crate::css::computed_value_types::ComputedLengthPercentageOrAuto;
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize, CssPixels};
 use crate::layout::geometry::{Frame, Side};
@@ -154,6 +154,33 @@ fn is_containing_block_descendant_of(
     false
 }
 
+// A sticky ancestor only moves the containing block when it holds it in the box tree. A table cell's containing block is
+// the table, so a sticky row group around the cell moves the cell but not the region the cell may move within. A sticky
+// inline does hold an inline-block inside it, even though the inline is not on the containing block chain.
+fn nearest_sticky_holding_containing_block(
+    layout_arena: &impl PaintableRowsRead,
+    scroll_state: &ScrollState,
+    sticky_slot: ScrollStateSlot,
+    containing_block: NodeSlotId,
+) -> Option<SpatialNodeIndex> {
+    let mut slot = scroll_state.state_at_slot(sticky_slot).parent_slot;
+    while slot != NO_SCROLL_STATE_SLOT {
+        let state = scroll_state.state_at_slot(slot);
+        if !state.is_sticky {
+            return None;
+        }
+        let mut node = Some(containing_block);
+        while let Some(current) = node {
+            if current == state.paintable {
+                return Some(scroll_state.node_index_for_slot(slot));
+            }
+            node = layout_arena.node_parent_if_live(current);
+        }
+        slot = state.parent_slot;
+    }
+    None
+}
+
 // The geometry stays zero while either row has been replaced by a subtree relayout: the pending
 // tree rebuild recreates the node before anything reads it.
 pub(crate) fn compute_sticky_data(
@@ -212,13 +239,15 @@ pub(crate) fn compute_sticky_data(
     let scroller_rect = paintable_geometry::absolute_rect(layout_arena, scroller);
     // NB: The box moves within the content box of its containing block, less its own margins. For the scroll
     //     container itself, that is its scrollable overflow rectangle less its padding. This matches other engines.
-    let (containing_block_content_box, needs_parent_offset_adjustment) = if containing_block == scroller {
+    let containing_block_content_box = if containing_block == scroller {
         let overflow_rect = paintable_geometry::scrollable_overflow_rect(layout_arena, containing_block)
             .unwrap_or_else(|| paintable_geometry::absolute_padding_box_rect(layout_arena, containing_block));
         let padding = paintable_geometry::committed_padding(layout_arena, containing_block);
-        (deflated(overflow_rect, padding), false)
+        deflated(overflow_rect, padding)
     } else {
-        (paintable_geometry::absolute_rect(layout_arena, containing_block), true)
+        data.containing_block_sticky =
+            nearest_sticky_holding_containing_block(layout_arena, scroll_state, sticky_slot, containing_block);
+        paintable_geometry::absolute_rect(layout_arena, containing_block)
     };
     let containing_block_width = paintable_geometry::absolute_rect(layout_arena, containing_block).width;
     let containing_block_region = deflated(
@@ -258,7 +287,6 @@ pub(crate) fn compute_sticky_data(
         width: region_size.width,
         height: region_size.height,
     };
-    data.needs_parent_offset_adjustment = needs_parent_offset_adjustment;
     data.inset_top = device_inset(insets.top);
     data.inset_right = device_inset(insets.right);
     data.inset_bottom = device_inset(insets.bottom);

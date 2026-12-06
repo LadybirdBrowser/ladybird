@@ -189,7 +189,9 @@ pub struct StickyData {
     pub border_box_size: FloatSize,
     pub scrollport_size: FloatSize,
     pub containing_block_region: FloatRect,
-    pub needs_parent_offset_adjustment: bool,
+    /// The nearest sticky ancestor whose box holds the containing block. The containing block region moves with that
+    /// box and the sticky boxes above it, but not with sticky boxes inside the containing block.
+    pub containing_block_sticky: Option<SpatialNodeIndex>,
     /// The nearest scroll container of the box when it has no scroll node, because it has no scrollable overflow and
     /// passes its scrolls on. Its scrollport never moves, and the geometry above is relative to it rather than to the
     /// scroller.
@@ -222,7 +224,7 @@ impl StickyData {
             border_box_size: FloatSize::default(),
             scrollport_size: FloatSize::default(),
             containing_block_region: FloatRect::default(),
-            needs_parent_offset_adjustment: false,
+            containing_block_sticky: None,
             non_scrolling_scroll_container: NodeSlotId::INVALID,
             inset_top: None,
             inset_right: None,
