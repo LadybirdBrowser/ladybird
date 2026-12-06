@@ -268,12 +268,7 @@ impl ContextState {
         self.smooth_scroll_animations.push(ActiveSmoothScrollAnimation {
             stable_node_id: node.stable_node_id,
             operation_id,
-            animation: SmoothScrollAnimation::new(
-                old_scroll_offset,
-                destination,
-                self.async_scroll_tree.device_pixels_per_css_pixel(),
-                ScrollAnimationKind::SmoothScroll,
-            ),
+            animation: self.user_scroll_animation(old_scroll_offset, destination, ScrollAnimationKind::SmoothScroll),
             started_at: now,
             is_user_scroll: true,
             heads_to_end_of_scroll_range: false,

@@ -93,6 +93,14 @@ impl ContextState {
         self.elastic_overscroll_controller
             .set_enabled(capabilities.scrolls_elastically);
         self.scrollbar_track_press_jumps = capabilities.scrollbar_track_press_jumps;
+        if capabilities.user_scrolls_jump && !self.user_scrolls_jump {
+            for running_animation in &mut self.smooth_scroll_animations {
+                if running_animation.is_user_scroll {
+                    running_animation.animation.set_jumps(true);
+                }
+            }
+        }
+        self.user_scrolls_jump = capabilities.user_scrolls_jump;
         self.wheel_gesture_routing
             .set_touchpad_gesture_end(capabilities.touchpad_gesture_end);
 

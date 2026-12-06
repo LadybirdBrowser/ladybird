@@ -95,10 +95,9 @@ impl ContextState {
         self.smooth_scroll_animations.push(ActiveSmoothScrollAnimation {
             stable_node_id,
             operation_id,
-            animation: SmoothScrollAnimation::new(
+            animation: self.user_scroll_animation(
                 current_offset.unwrap(),
                 self.async_scroll_tree.device_offset_from_css_pixels(destination),
-                self.async_scroll_tree.device_pixels_per_css_pixel(),
                 snap_scroll.animation_kind,
             ),
             started_at: now,
@@ -649,22 +648,26 @@ impl ContextState {
                         .async_scroll_tree
                         .scroll_offset_for_node(scroll_node_index, &self.scroll_state_snapshot)
                         .unwrap();
-                    let animation = SmoothScrollAnimation::new(
+                    let mut animation = SmoothScrollAnimation::new(
                         start_offset,
                         destination_offset,
                         self.async_scroll_tree.device_pixels_per_css_pixel(),
                         smooth_scroll.animation_kind,
                     );
+                    let is_user_scroll = smooth_scroll.initiator == SmoothScrollInitiator::UserInput;
                     if animation.duration().is_zero() {
                         self.async_scroll_update_outbox
                             .complete_operation(smooth_scroll.operation_id);
                     } else {
+                        if is_user_scroll {
+                            animation.set_jumps(self.user_scrolls_jump);
+                        }
                         self.smooth_scroll_animations.push(ActiveSmoothScrollAnimation {
                             stable_node_id: scroll_request.stable_node_id,
                             operation_id: smooth_scroll.operation_id,
                             animation,
                             started_at: now,
-                            is_user_scroll: smooth_scroll.initiator == SmoothScrollInitiator::UserInput,
+                            is_user_scroll,
                             heads_to_end_of_scroll_range: false,
                         });
                     }
@@ -810,10 +813,9 @@ impl ContextState {
         self.smooth_scroll_animations.push(ActiveSmoothScrollAnimation {
             stable_node_id: scroll_target.stable_node_id,
             operation_id,
-            animation: SmoothScrollAnimation::new(
+            animation: self.user_scroll_animation(
                 scroll_target.current_offset,
                 scroll_target.destination_offset,
-                self.async_scroll_tree.device_pixels_per_css_pixel(),
                 ScrollAnimationKind::Wheel,
             ),
             started_at: now,
@@ -831,10 +833,27 @@ impl ContextState {
         operation_id
     }
 
+    pub(super) fn user_scroll_animation(
+        &self,
+        start_offset: FloatPoint,
+        destination_offset: FloatPoint,
+        kind: ScrollAnimationKind,
+    ) -> SmoothScrollAnimation {
+        let mut animation = SmoothScrollAnimation::new(
+            start_offset,
+            destination_offset,
+            self.async_scroll_tree.device_pixels_per_css_pixel(),
+            kind,
+        );
+        animation.set_jumps(self.user_scrolls_jump);
+        animation
+    }
+
     pub(super) fn retarget_user_scroll(&mut self, index: usize, destination_offset: FloatPoint, now: MonotonicTime) {
         let running_animation = &mut self.smooth_scroll_animations[index];
         self.scroll_snap_controller
             .did_retarget_scroll(running_animation.stable_node_id, running_animation.operation_id);
+        running_animation.animation.set_jumps(self.user_scrolls_jump);
         running_animation
             .animation
             .retarget(destination_offset, now - running_animation.started_at);
@@ -1343,6 +1362,71 @@ mod tests {
             test.context
                 .advance_smooth_scroll_animations(second_step_time + Duration::from_milliseconds(200));
             assert_eq!(test.offset(), FloatPoint { x: 0.0, y: 240.0 });
+            test.assert_only_operation_completed_is(operation);
+        }
+    }
+
+    #[test]
+    fn discrete_wheel_steps_jump_under_reduced_motion() {
+        for kind in [AsyncScrollNodeKind::Viewport, AsyncScrollNodeKind::Element] {
+            let mut test = WheelTest::new(kind);
+            test.context.set_scroll_capabilities(
+                &ScrollCapabilities {
+                    user_scrolls_jump: true,
+                    ..Default::default()
+                },
+                MonotonicTime::default(),
+            );
+            let start = MonotonicTime::from_nanoseconds(1_000_000_000);
+            let operation = test.step(start);
+            assert_eq!(test.step(start), operation);
+
+            test.context.advance_smooth_scroll_animations(start);
+            assert_eq!(test.offset(), FloatPoint { x: 0.0, y: 240.0 });
+            test.assert_only_operation_completed_is(operation);
+        }
+    }
+
+    #[test]
+    fn a_wheel_step_follows_the_motion_preference_in_effect_when_it_arrives() {
+        let set_user_scrolls_jump = |test: &mut WheelTest, jump: bool| {
+            test.context.set_scroll_capabilities(
+                &ScrollCapabilities {
+                    user_scrolls_jump: jump,
+                    ..Default::default()
+                },
+                MonotonicTime::default(),
+            );
+        };
+        for kind in [AsyncScrollNodeKind::Viewport, AsyncScrollNodeKind::Element] {
+            let mut test = WheelTest::new(kind);
+            let start = MonotonicTime::from_nanoseconds(1_000_000_000);
+            let operation = test.step(start);
+            let second_step_time = start + Duration::from_milliseconds(50);
+            test.context.advance_smooth_scroll_animations(second_step_time);
+            set_user_scrolls_jump(&mut test, true);
+            assert_eq!(test.step(second_step_time), operation);
+            test.context.advance_smooth_scroll_animations(second_step_time);
+            assert_eq!(test.offset(), FloatPoint { x: 0.0, y: 240.0 });
+            test.assert_only_operation_completed_is(operation);
+
+            let mut test = WheelTest::new(kind);
+            set_user_scrolls_jump(&mut test, true);
+            let operation = test.step(start);
+            set_user_scrolls_jump(&mut test, false);
+            assert_eq!(test.step(start), operation);
+            test.context.advance_smooth_scroll_animations(second_step_time);
+            assert!(test.offset().y > 0.0 && test.offset().y < 240.0);
+            assert!(test.recorded_updates.borrow().completed_operation_ids.is_empty());
+
+            let mut test = WheelTest::new(kind);
+            let operation = test.step(start);
+            test.context.advance_smooth_scroll_animations(second_step_time);
+            assert!(test.offset().y > 0.0 && test.offset().y < 120.0);
+            set_user_scrolls_jump(&mut test, true);
+            test.context
+                .advance_smooth_scroll_animations(second_step_time + Duration::from_milliseconds(16));
+            assert_eq!(test.offset(), FloatPoint { x: 0.0, y: 120.0 });
             test.assert_only_operation_completed_is(operation);
         }
     }
