@@ -41,20 +41,99 @@ unsafe extern "C" {
         context: *mut c_void,
         steps: JsonNodeSteps,
     ) -> *const NodeCell;
+
+    fn web_internals_take_input_trace(internals: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
+    fn web_internals_compositor_wheel_target_at(
+        internals: *mut c_void,
+        x: f64,
+        y: f64,
+        delta_x: f64,
+        delta_y: f64,
+        context: *mut c_void,
+        steps: JsonNodeSteps,
+    );
+    fn web_internals_recorded_display_list_wheel_target_at(
+        internals: *mut c_void,
+        x: f64,
+        y: f64,
+        delta_x: f64,
+        delta_y: f64,
+        context: *mut c_void,
+        steps: JsonNodeSteps,
+    );
+    fn web_internals_take_context_menu_request(internals: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
+    fn web_internals_active_media_session_state(internals: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
+    fn web_internals_now_playing_state_for_testing(internals: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
+
+    /// The node with the unique ID, or null if there is none.
+    fn web_internals_node_with_unique_id(node_id: i64) -> *const NodeCell;
+}
+
+/// The report that the given C++ function lends, as a script reads it, whose objects have the prototype, with the
+/// result of the function. The unique ID of a node at one of the node keys of the report, or of an item of it, stands
+/// for the node, which C++ keeps alive while it lends the report.
+fn report_value<R>(
+    cx: &CallContext,
+    prototype: Option<Gc<Object>>,
+    node_keys: &[&str],
+    lend: impl FnOnce(*mut c_void, JsonNodeSteps) -> R,
+) -> (Value, R) {
+    let vm = cx.vm();
+    let realm = cx.realm();
+    let mut report = None;
+    let mut steps = |nodes: &[JsonNode<'_>]| {
+        let value = js_value_of_json_nodes(vm, realm, nodes, prototype);
+        if !node_keys.is_empty() && value.is_object() {
+            let object = value.as_object();
+            if object.is_array_exotic_object() {
+                let length = get_own(cx, object, &PropertyKey::from_utf8("length")).as_f64();
+                for index in 0..length as u64 {
+                    let item = get_own(cx, object, &PropertyKey::from_number(index));
+                    replace_node_ids(cx, item.as_object(), node_keys);
+                }
+            } else {
+                replace_node_ids(cx, object, node_keys);
+            }
+        }
+        report = Some(value);
+    };
+    let (context, steps) = json_node_steps(&mut steps);
+    let result = lend(context, steps);
+    (report.expect("C++ lends the report"), result)
 }
 
 /// The report that the given C++ function lends, as a script reads it: made of objects without a prototype, with the
 /// result of the function.
 fn report<R>(cx: &CallContext, lend: impl FnOnce(*mut c_void, JsonNodeSteps) -> R) -> (Gc<Object>, R) {
-    let vm = cx.vm();
-    let realm = cx.realm();
-    let mut report = None;
-    let mut steps = |nodes: &[JsonNode<'_>]| {
-        report = Some(js_value_of_json_nodes(vm, realm, nodes, None).as_object());
-    };
-    let (context, steps) = json_node_steps(&mut steps);
-    let result = lend(context, steps);
-    (report.expect("C++ lends the report"), result)
+    let (report, result) = report_value(cx, None, &[], lend);
+    (report.as_object(), result)
+}
+
+/// The value of a property of an object of a report, which reading does not run script.
+fn get_own(cx: &CallContext, object: Gc<Object>, key: &PropertyKey) -> Value {
+    object
+        .get(cx.vm(), key)
+        .expect("Get does not throw on the objects of a report")
+}
+
+/// Replaces the unique ID of a node at each of the keys of the object of a report with the node, or with null if the
+/// node is gone.
+fn replace_node_ids(cx: &CallContext, object: Gc<Object>, node_keys: &[&str]) {
+    for key in node_keys {
+        let key = PropertyKey::from_utf8(key);
+        let node_id = get_own(cx, object, &key);
+        if !node_id.is_number() {
+            continue;
+        }
+        // SAFETY: C++ returns a live node or null.
+        let node = match unsafe { web_internals_node_with_unique_id(node_id.as_f64() as i64).as_ref() } {
+            Some(node) => Value::from_object(wrap_node_in_realm(cx.realm(), node)),
+            None => Value::NULL,
+        };
+        object
+            .create_data_property_or_throw(cx.vm(), &key, node)
+            .expect("CreateDataPropertyOrThrow does not throw on the objects of a report");
+    }
 }
 
 /// A scrolling state report as a script reads it, with the document it is the state of.
@@ -134,4 +213,79 @@ pub(crate) fn recorded_async_scrolling_state(this: &CppInterface, cx: &mut CallC
         web_internals_recorded_async_scrolling_state(internals, context, steps)
     });
     Ok(scrolling_state_report(cx, report, document))
+}
+
+/// The keys of the input hooks' reports whose values are nodes.
+const INPUT_NODE_KEYS: &[&str] = &["scroller", "target", "document"];
+
+pub(crate) fn take_input_trace(this: &CppInterface, cx: &mut CallContext) -> WebIdlResult<Gc<Object>> {
+    let internals = this.cell().as_ptr();
+    // SAFETY: The Internals object is live, and the steps outlive the call.
+    let (report, ()) = report_value(cx, None, INPUT_NODE_KEYS, |context, steps| unsafe {
+        web_internals_take_input_trace(internals, context, steps);
+    });
+    Ok(report.as_object())
+}
+
+pub(crate) fn compositor_wheel_target_at(
+    this: &CppInterface,
+    cx: &mut CallContext,
+    x: f64,
+    y: f64,
+    delta_x: f64,
+    delta_y: f64,
+) -> WebIdlResult<Gc<Object>> {
+    let internals = this.cell().as_ptr();
+    // SAFETY: The Internals object is live, and the steps outlive the call.
+    let (report, ()) = report_value(cx, None, INPUT_NODE_KEYS, |context, steps| unsafe {
+        web_internals_compositor_wheel_target_at(internals, x, y, delta_x, delta_y, context, steps);
+    });
+    Ok(report.as_object())
+}
+
+pub(crate) fn recorded_display_list_wheel_target_at(
+    this: &CppInterface,
+    cx: &mut CallContext,
+    x: f64,
+    y: f64,
+    delta_x: f64,
+    delta_y: f64,
+) -> WebIdlResult<Gc<Object>> {
+    let internals = this.cell().as_ptr();
+    // SAFETY: The Internals object is live, and the steps outlive the call.
+    let (report, ()) = report_value(cx, None, INPUT_NODE_KEYS, |context, steps| unsafe {
+        web_internals_recorded_display_list_wheel_target_at(internals, x, y, delta_x, delta_y, context, steps);
+    });
+    Ok(report.as_object())
+}
+
+pub(crate) fn take_context_menu_request(this: &CppInterface, cx: &mut CallContext) -> WebIdlResult<Option<Gc<Object>>> {
+    let internals = this.cell().as_ptr();
+    // SAFETY: The Internals object is live, and the steps outlive the call.
+    let (report, ()) = report_value(cx, None, &["target"], |context, steps| unsafe {
+        web_internals_take_context_menu_request(internals, context, steps);
+    });
+    Ok(report.is_object().then(|| report.as_object()))
+}
+
+/// The state of a media session as a script reads it, made of ordinary objects, or null.
+fn media_session_state(cx: &CallContext, lend: impl FnOnce(*mut c_void, JsonNodeSteps)) -> Value {
+    let prototype = cx.realm().intrinsics().object_prototype(cx.vm());
+    report_value(cx, Some(prototype), &[], lend).0
+}
+
+pub(crate) fn active_media_session_state(this: &CppInterface, cx: &mut CallContext) -> WebIdlResult<Value> {
+    let internals = this.cell().as_ptr();
+    // SAFETY: The Internals object is live, and the steps outlive the call.
+    Ok(media_session_state(cx, |context, steps| unsafe {
+        web_internals_active_media_session_state(internals, context, steps);
+    }))
+}
+
+pub(crate) fn now_playing_state_for_testing(this: &CppInterface, cx: &mut CallContext) -> WebIdlResult<Value> {
+    let internals = this.cell().as_ptr();
+    // SAFETY: The Internals object is live, and the steps outlive the call.
+    Ok(media_session_state(cx, |context, steps| unsafe {
+        web_internals_now_playing_state_for_testing(internals, context, steps);
+    }))
 }

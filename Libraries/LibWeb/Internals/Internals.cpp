@@ -1072,15 +1072,6 @@ void Internals::wheel(double x, double y, double delta_x, double delta_y, bool p
     wheel(promise, x, y, delta_x, delta_y, precise, phase, ticks);
 }
 
-static JS::Value wrapped_node_with_unique_id(HTML::Window& window, Optional<UniqueNodeID> node_id)
-{
-    auto* node = node_id.has_value() ? DOM::Node::from_unique_id(*node_id) : nullptr;
-    if (!node)
-        return JS::js_null();
-    auto& realm = HTML::relevant_realm(window);
-    return Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, GC::Ref<DOM::Node> { *node });
-}
-
 JsonObject Internals::compositor_scroll_state(GC::Ptr<DOM::Element> scroller)
 {
     let_compositor_take_in_every_rendered_frame(window());
@@ -1752,46 +1743,50 @@ static Gfx::FloatPoint device_position_as_float_point(DevicePixelPoint position)
 }
 
 // A scroller as the input hooks describe it: the document for its viewport, or the element whose box scrolls, with the
-// pseudo-element that generated the box, if any.
-static void define_scroller_properties(HTML::Window& window, JS::Object& object, Optional<AsyncScrollNodeStableID> scroller)
+// pseudo-element that generated the box, if any. The unique ID of a node stands for the node.
+static void set_scroller_properties(JsonObject& object, Optional<AsyncScrollNodeStableID> scroller)
 {
-    auto& vm = window.vm();
-    object.define_direct_property("scroller"_utf16_fly_string, wrapped_node_with_unique_id(window, scroller.map([](auto const& id) { return id.node_id; })), JS::default_attributes);
-    if (scroller.has_value() && scroller->kind == AsyncScrollNodeKind::PseudoElement) {
-        auto pseudo_element = CSS::pseudo_element_name(static_cast<CSS::PseudoElement>(scroller->pseudo_element_type));
-        object.define_direct_property("scrollerPseudoElement"_utf16_fly_string, JS::PrimitiveString::create(vm, Utf16View::from_ascii(pseudo_element)), JS::default_attributes);
-    }
+    if (scroller.has_value())
+        object.set("scroller"sv, scroller->node_id.value());
+    else
+        object.set("scroller"sv, JsonValue {});
+    if (scroller.has_value() && scroller->kind == AsyncScrollNodeKind::PseudoElement)
+        object.set("scrollerPseudoElement"sv, CSS::pseudo_element_name(static_cast<CSS::PseudoElement>(scroller->pseudo_element_type)));
 }
 
-GC::Ref<JS::Object> Internals::take_input_trace()
+static JsonValue node_id_or_null(Optional<UniqueNodeID> node_id)
+{
+    if (!node_id.has_value())
+        return {};
+    return node_id->value();
+}
+
+JsonArray Internals::take_input_trace()
 {
     auto records = take_input_trace_records(window());
-    auto& realm = HTML::relevant_realm(window());
-    auto array = MUST(JS::Array::create(realm, records.size()));
-    for (size_t i = 0; i < records.size(); ++i) {
-        auto const& record = records[i];
-        auto object = JS::Object::create(realm, nullptr);
-        object->define_direct_property("id"_utf16_fly_string, JS::Value(static_cast<double>(record.input_event_id)), JS::default_attributes);
-        object->define_direct_property("stage"_utf16_fly_string, JS::PrimitiveString::create(vm(), Utf16View::from_ascii(input_trace_stage_name(record.stage))), JS::default_attributes);
-        object->define_direct_property("decision"_utf16_fly_string, JS::PrimitiveString::create(vm(), Utf16View::from_ascii(input_routing_decision_name(record.decision))), JS::default_attributes);
-        define_scroller_properties(window(), *object, record.scroller);
-        object->define_direct_property("target"_utf16_fly_string, wrapped_node_with_unique_id(window(), record.dom_target), JS::default_attributes);
-        MUST(array->create_data_property_or_throw(i, object));
+    JsonArray array;
+    for (auto const& record : records) {
+        JsonObject object;
+        object.set("id"sv, record.input_event_id);
+        object.set("stage"sv, input_trace_stage_name(record.stage));
+        object.set("decision"sv, input_routing_decision_name(record.decision));
+        set_scroller_properties(object, record.scroller);
+        object.set("target"sv, node_id_or_null(record.dom_target));
+        array.must_append(move(object));
     }
     return array;
 }
 
-GC::Ref<JS::Object> Internals::first_wheel_step_route_to_object(Compositing::FirstWheelStepRouteForTesting const& result)
+JsonObject Internals::first_wheel_step_route_report(Compositing::FirstWheelStepRouteForTesting const& result)
 {
-    auto& realm = HTML::relevant_realm(window());
-    auto object = JS::Object::create(realm, nullptr);
-    object->define_direct_property("decision"_utf16_fly_string, JS::PrimitiveString::create(vm(), Utf16View::from_ascii(input_routing_decision_name(result.route.decision))), JS::default_attributes);
-    define_scroller_properties(window(), *object, result.route.scroller);
-    object->define_direct_property("document"_utf16_fly_string, wrapped_node_with_unique_id(window(), result.document_id), JS::default_attributes);
+    JsonObject object;
+    object.set("decision"sv, input_routing_decision_name(result.route.decision));
+    set_scroller_properties(object, result.route.scroller);
+    object.set("document"sv, node_id_or_null(result.document_id));
     return object;
 }
 
-GC::Ref<JS::Object> Internals::compositor_wheel_target_at(double x, double y, double delta_x, double delta_y)
+JsonObject Internals::compositor_wheel_target_at(double x, double y, double delta_x, double delta_y)
 {
     let_compositor_take_in_every_rendered_frame(window());
     Optional<Compositing::FirstWheelStepRouteForTesting> result;
@@ -1799,10 +1794,10 @@ GC::Ref<JS::Object> Internals::compositor_wheel_target_at(double x, double y, do
         auto position = page().css_to_device_point(window().navigable()->to_page_position({ x, y }));
         result = compositor_context->route_first_wheel_step_for_testing(device_position_as_float_point(position), { static_cast<float>(delta_x), static_cast<float>(delta_y) });
     }
-    return first_wheel_step_route_to_object(result.value_or({ .route = { InputRoutingDecision::NoAnswerFromCompositor }, .document_id = {} }));
+    return first_wheel_step_route_report(result.value_or({ .route = { InputRoutingDecision::NoAnswerFromCompositor }, .document_id = {} }));
 }
 
-GC::Ref<JS::Object> Internals::recorded_display_list_wheel_target_at(double x, double y, double delta_x, double delta_y)
+JsonObject Internals::recorded_display_list_wheel_target_at(double x, double y, double delta_x, double delta_y)
 {
     // A script reads the render state, which waits for a frame in flight.
     Layout::ForcedReadScope read { window().associated_document() };
@@ -1810,7 +1805,7 @@ GC::Ref<JS::Object> Internals::recorded_display_list_wheel_target_at(double x, d
     auto position = device_position_as_float_point(page().css_to_device_point({ x, y }));
     Layout::RustFFI::FfiRecordedFirstWheelStepRoute route {};
     if (!Layout::RustFFI::render_state_recorded_route_first_wheel_step(document.layout_node_arena().host(), document.wheel_event_listener_state_generation(), position, { static_cast<float>(delta_x), static_cast<float>(delta_y) }, &route))
-        return first_wheel_step_route_to_object({ .route = { InputRoutingDecision::NoAsyncScrollingState }, .document_id = {} });
+        return first_wheel_step_route_report({ .route = { InputRoutingDecision::NoAsyncScrollingState }, .document_id = {} });
     Compositing::FirstWheelStepRouteForTesting result { .route = { static_cast<InputRoutingDecision>(route.decision) }, .document_id = {} };
     if (route.has_scroller) {
         result.route.scroller = Web::AsyncScrollNodeStableID {
@@ -1821,7 +1816,7 @@ GC::Ref<JS::Object> Internals::recorded_display_list_wheel_target_at(double x, d
     }
     if (route.has_document_id)
         result.document_id = Web::UniqueNodeID { route.document_id };
-    return first_wheel_step_route_to_object(result);
+    return first_wheel_step_route_report(result);
 }
 
 bool Internals::recorded_display_list_blocks_wheel_event_at(double x, double y)
@@ -2982,54 +2977,52 @@ WebIDL::ExceptionOr<void> Internals::trigger_now_playing_action_for_testing(Bind
     return {};
 }
 
-static JS::Value media_session_state_to_js_value(HTML::Window& window, Optional<Web::MediaSession::MediaSessionState> const& state)
+static JsonValue media_session_state_report(Optional<Web::MediaSession::MediaSessionState> const& state)
 {
-    auto& vm = window.vm();
     if (!state.has_value())
-        return JS::js_null();
+        return {};
 
-    auto& realm = HTML::relevant_realm(window);
-    auto object = JS::Object::create(realm, realm.intrinsics().object_prototype());
-    object->define_direct_property("activationCounter"_utf16_fly_string, JS::Value(state->activation_counter), JS::default_attributes);
-    object->define_direct_property("title"_utf16_fly_string, JS::PrimitiveString::create(vm, Utf16String::from_utf8(state->title)), JS::default_attributes);
-    object->define_direct_property("artist"_utf16_fly_string, JS::PrimitiveString::create(vm, Utf16String::from_utf8(state->artist)), JS::default_attributes);
-    object->define_direct_property("album"_utf16_fly_string, JS::PrimitiveString::create(vm, Utf16String::from_utf8(state->album)), JS::default_attributes);
-    object->define_direct_property("playbackState"_utf16_fly_string, JS::PrimitiveString::create(vm, Bindings::idl_enum_to_string(state->playback_state)), JS::default_attributes);
+    JsonObject object;
+    object.set("activationCounter"sv, state->activation_counter);
+    object.set("title"sv, state->title);
+    object.set("artist"sv, state->artist);
+    object.set("album"sv, state->album);
+    object.set("playbackState"sv, Bindings::idl_enum_to_string(state->playback_state).to_utf8());
 
-    JS::Value artwork = JS::js_null();
+    JsonValue artwork;
     if (state->artwork) {
-        auto artwork_object = JS::Object::create(realm, realm.intrinsics().object_prototype());
-        artwork_object->define_direct_property("width"_utf16_fly_string, JS::Value(state->artwork->width()), JS::default_attributes);
-        artwork_object->define_direct_property("height"_utf16_fly_string, JS::Value(state->artwork->height()), JS::default_attributes);
-        artwork = artwork_object;
+        JsonObject artwork_object;
+        artwork_object.set("width"sv, state->artwork->width());
+        artwork_object.set("height"sv, state->artwork->height());
+        artwork = move(artwork_object);
     }
-    object->define_direct_property("artwork"_utf16_fly_string, artwork, JS::default_attributes);
+    object.set("artwork"sv, move(artwork));
 
-    JS::Value position = JS::js_null();
+    JsonValue position;
     if (state->position.has_value()) {
-        auto position_object = JS::Object::create(realm, realm.intrinsics().object_prototype());
-        position_object->define_direct_property("duration"_utf16_fly_string, JS::Value(state->position->duration), JS::default_attributes);
-        position_object->define_direct_property("playbackRate"_utf16_fly_string, JS::Value(state->position->playback_rate), JS::default_attributes);
-        position_object->define_direct_property("position"_utf16_fly_string, JS::Value(state->position->position), JS::default_attributes);
-        position = position_object;
+        JsonObject position_object;
+        position_object.set("duration"sv, state->position->duration);
+        position_object.set("playbackRate"sv, state->position->playback_rate);
+        position_object.set("position"sv, state->position->position);
+        position = move(position_object);
     }
-    object->define_direct_property("position"_utf16_fly_string, position, JS::default_attributes);
+    object.set("position"sv, move(position));
 
-    auto actions = MUST(JS::Array::create(realm, 0));
-    for (size_t i = 0; i < state->supported_actions.size(); ++i)
-        MUST(actions->create_data_property_or_throw(i, JS::PrimitiveString::create(vm, Bindings::idl_enum_to_string(state->supported_actions[i]))));
-    object->define_direct_property("supportedActions"_utf16_fly_string, actions, JS::default_attributes);
+    JsonArray actions;
+    for (auto action : state->supported_actions)
+        actions.must_append(Bindings::idl_enum_to_string(action).to_utf8());
+    object.set("supportedActions"sv, move(actions));
     return object;
 }
 
-JS::Value Internals::active_media_session_state()
+JsonValue Internals::active_media_session_state()
 {
-    return media_session_state_to_js_value(window(), window().page().active_media_session_tracker().compute_state());
+    return media_session_state_report(window().page().active_media_session_tracker().compute_state());
 }
 
-JS::Value Internals::now_playing_state_for_testing()
+JsonValue Internals::now_playing_state_for_testing()
 {
-    return media_session_state_to_js_value(window(), window().page().client().page_did_request_now_playing_state_for_testing());
+    return media_session_state_report(window().page().client().page_did_request_now_playing_state_for_testing());
 }
 
 bool Internals::document_is_playing_audio(DOM::Document& document)
@@ -4179,17 +4172,17 @@ static GC::Ref<JS::Object> create_hit_testing_result(JS::Realm& realm, Painting:
     return hit_testing_result;
 }
 
-static Utf16String context_menu_kind_to_string(Page::ContextMenuRequest::Kind kind)
+static StringView context_menu_kind_to_string(Page::ContextMenuRequest::Kind kind)
 {
     switch (kind) {
     case Page::ContextMenuRequest::Kind::Page:
-        return "page"_utf16;
+        return "page"sv;
     case Page::ContextMenuRequest::Kind::Image:
-        return "image"_utf16;
+        return "image"sv;
     case Page::ContextMenuRequest::Kind::Link:
-        return "link"_utf16;
+        return "link"sv;
     case Page::ContextMenuRequest::Kind::Media:
-        return "media"_utf16;
+        return "media"sv;
     }
     VERIFY_NOT_REACHED();
 }
@@ -4200,28 +4193,28 @@ bool Internals::select_word_for_dictionary_lookup(double x, double y)
     return page.select_word_for_dictionary_lookup(page.css_to_device_point({ x, y }));
 }
 
-GC::Ptr<JS::Object> Internals::take_context_menu_request()
+JsonValue Internals::take_context_menu_request()
 {
     auto request = page().take_context_menu_request();
     if (!request.has_value())
-        return nullptr;
+        return {};
 
-    auto& realm = HTML::relevant_realm(window());
-    auto object = JS::Object::create(realm, nullptr);
-    object->define_direct_property("kind"_utf16_fly_string, JS::PrimitiveString::create(vm(), context_menu_kind_to_string(request->kind)), JS::default_attributes);
-    auto target = Bindings::wrap(Bindings::host_defined_wrapper_world(realm), realm, request->target);
-    object->define_direct_property("target"_utf16_fly_string, target, JS::default_attributes);
-    object->define_direct_property("x"_utf16_fly_string, JS::Value(request->position.x().to_double()), JS::default_attributes);
-    object->define_direct_property("y"_utf16_fly_string, JS::Value(request->position.y().to_double()), JS::default_attributes);
+    JsonObject object;
+    object.set("kind"sv, context_menu_kind_to_string(request->kind));
+    object.set("target"sv, request->target->unique_id().value());
+    object.set("x"sv, request->position.x().to_double());
+    object.set("y"sv, request->position.y().to_double());
     if (request->link_url.has_value())
-        object->define_direct_property("linkURL"_utf16_fly_string, JS::PrimitiveString::create(vm(), utf16_string_from_url_ascii(request->link_url->serialize())), JS::default_attributes);
+        object.set("linkURL"sv, request->link_url->serialize());
     if (request->image_mime_type.has_value())
-        object->define_direct_property("imageMimeType"_utf16_fly_string, JS::PrimitiveString::create(vm(), Utf16String::from_utf8(*request->image_mime_type)), JS::default_attributes);
+        object.set("imageMimeType"sv, *request->image_mime_type);
     if (request->media.has_value()) {
-        object->define_direct_property("isPictureInPicture"_utf16_fly_string, JS::Value(request->media->is_picture_in_picture), JS::default_attributes);
-        object->define_direct_property("canEnterPictureInPicture"_utf16_fly_string, JS::Value(request->media->can_enter_picture_in_picture), JS::default_attributes);
-        auto playback_rate = request->media->playback_rate.has_value() ? JS::Value(request->media->playback_rate.value()) : JS::js_null();
-        object->define_direct_property("playbackRate"_utf16_fly_string, playback_rate, JS::default_attributes);
+        object.set("isPictureInPicture"sv, request->media->is_picture_in_picture);
+        object.set("canEnterPictureInPicture"sv, request->media->can_enter_picture_in_picture);
+        if (request->media->playback_rate.has_value())
+            object.set("playbackRate"sv, request->media->playback_rate.value());
+        else
+            object.set("playbackRate"sv, JsonValue {});
     }
     return object;
 }
@@ -4444,6 +4437,13 @@ void web_internals_style_memory_report(Internals&, void* context, WebDriver::JSO
 void web_internals_layout_memory_report(Internals&, void* context, WebDriver::JSONNodeSteps);
 DOM::Node* web_internals_compositor_scroll_state(Internals&, GC::Cell* scroller, void* context, WebDriver::JSONNodeSteps);
 DOM::Node* web_internals_recorded_async_scrolling_state(Internals&, void* context, WebDriver::JSONNodeSteps);
+void web_internals_take_input_trace(Internals&, void* context, WebDriver::JSONNodeSteps);
+void web_internals_compositor_wheel_target_at(Internals&, double x, double y, double delta_x, double delta_y, void* context, WebDriver::JSONNodeSteps);
+void web_internals_recorded_display_list_wheel_target_at(Internals&, double x, double y, double delta_x, double delta_y, void* context, WebDriver::JSONNodeSteps);
+void web_internals_take_context_menu_request(Internals&, void* context, WebDriver::JSONNodeSteps);
+void web_internals_active_media_session_state(Internals&, void* context, WebDriver::JSONNodeSteps);
+void web_internals_now_playing_state_for_testing(Internals&, void* context, WebDriver::JSONNodeSteps);
+DOM::Node* web_internals_node_with_unique_id(i64);
 }
 
 extern "C" {
@@ -4480,6 +4480,41 @@ DOM::Node* web_internals_recorded_async_scrolling_state(Internals& internals, vo
     auto report = internals.recorded_async_scrolling_state();
     WebDriver::lend_json_nodes(report, context, steps);
     return document_of_scrolling_state_report(report);
+}
+
+void web_internals_take_input_trace(Internals& internals, void* context, WebDriver::JSONNodeSteps steps)
+{
+    WebDriver::lend_json_nodes(internals.take_input_trace(), context, steps);
+}
+
+void web_internals_compositor_wheel_target_at(Internals& internals, double x, double y, double delta_x, double delta_y, void* context, WebDriver::JSONNodeSteps steps)
+{
+    WebDriver::lend_json_nodes(internals.compositor_wheel_target_at(x, y, delta_x, delta_y), context, steps);
+}
+
+void web_internals_recorded_display_list_wheel_target_at(Internals& internals, double x, double y, double delta_x, double delta_y, void* context, WebDriver::JSONNodeSteps steps)
+{
+    WebDriver::lend_json_nodes(internals.recorded_display_list_wheel_target_at(x, y, delta_x, delta_y), context, steps);
+}
+
+void web_internals_take_context_menu_request(Internals& internals, void* context, WebDriver::JSONNodeSteps steps)
+{
+    WebDriver::lend_json_nodes(internals.take_context_menu_request(), context, steps);
+}
+
+void web_internals_active_media_session_state(Internals& internals, void* context, WebDriver::JSONNodeSteps steps)
+{
+    WebDriver::lend_json_nodes(internals.active_media_session_state(), context, steps);
+}
+
+void web_internals_now_playing_state_for_testing(Internals& internals, void* context, WebDriver::JSONNodeSteps steps)
+{
+    WebDriver::lend_json_nodes(internals.now_playing_state_for_testing(), context, steps);
+}
+
+DOM::Node* web_internals_node_with_unique_id(i64 node_id)
+{
+    return DOM::Node::from_unique_id(UniqueNodeID { node_id });
 }
 }
 
