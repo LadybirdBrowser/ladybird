@@ -614,6 +614,13 @@ void View::forward_callbacks_to_ui(bool is_tab)
         }
     };
 
+    on_pointer_lock_change = [this](bool locked, String const& host) {
+        if (auto* ui = ConnectionFromUI::the())
+            ui->async_view_pointer_lock_change(view_id(), locked, host);
+        else if (locked)
+            did_capture_pointer();
+    };
+
     on_request_color_picker = [this](auto const&... arguments) {
         if (auto* ui = ConnectionFromUI::the()) {
             push_state_to_ui();

@@ -324,6 +324,8 @@ endpoint HubServer
     view_request_close(u64 view_id) =|
     view_exit_fullscreen(u64 view_id) =|
     view_deny_fullscreen_window(u64 view_id) =|
+    view_exit_pointer_lock(u64 view_id) =|
+    view_did_capture_pointer(u64 view_id) =|
     view_set_is_fullscreen(u64 view_id, Web::ViewportIsFullscreen is_fullscreen) =|
     view_reset_site_permissions(u64 view_id, URL::Origin origin) =|
 }

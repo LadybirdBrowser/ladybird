@@ -1573,6 +1573,18 @@ void ConnectionFromUI::view_deny_fullscreen_window(u64 view_id)
         view->deny_fullscreen_window();
 }
 
+void ConnectionFromUI::view_exit_pointer_lock(u64 view_id)
+{
+    if (auto* view = find_view(view_id))
+        view->exit_pointer_lock();
+}
+
+void ConnectionFromUI::view_did_capture_pointer(u64 view_id)
+{
+    if (auto* view = find_view(view_id))
+        view->did_capture_pointer();
+}
+
 void ConnectionFromUI::view_exit_fullscreen(u64 view_id)
 {
     if (auto* view = find_view(view_id)) {
