@@ -1317,30 +1317,50 @@ pub unsafe extern "C" fn rust_dom_append_an_attribute(
     release_qualified_name(&mut main_thread, name);
 }
 
-/// "Append an attribute" for an attribute named `name`, whose value is the string `value` gives a reference to, which
-/// passes to the call, and `element`, which the fragment parser just made and has not inserted yet, for the parser.
+/// "Append an attribute" for each of the `count` attributes whose names are at `names` and whose values are the strings
+/// that the raw words at `values` give references to, which pass to the call, in order, and `element`, which the
+/// fragment parser just made and has not inserted yet, for the parser.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-append
 ///
 /// # Safety
 ///
-/// The element must be live, new, without a parent, not connected, without a style node and not custom, `name` the
-/// parts of a live qualified name, which the caller holds a reference to for the call, `value` a reference to a string,
-/// and the call must be made on the main thread, where no script can run until the parser inserts the element.
+/// The element must be live, new, without a parent, not connected, without a style node, without attributes and not
+/// custom, `names` and `values` must each point to `count` entries, each name the parts of a live qualified name, which
+/// the caller holds a reference to for the call, and each value a reference to a string, and the call must be made on
+/// the main thread, where no script can run until the parser inserts the element.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_append_an_attribute_to_new_element(
+pub unsafe extern "C" fn rust_dom_append_attributes_to_new_element(
     element: &NodeCell,
-    name: NonNull<QualifiedNameImpl>,
-    value: usize,
+    names: *const *mut QualifiedNameImpl,
+    values: *const usize,
+    count: usize,
 ) {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
     // SAFETY: The element is live.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    // SAFETY: The caller passes its reference to the value.
-    let value = unsafe { ak::Utf16String::from_raw_owned(value) };
-    // NB: Unlike rust_dom_append_an_attribute(), this takes no reference to the name for the steps, as no script runs
-    //     that could drop the caller's.
-    append_an_attribute_to_new_element(&mut main_thread, element, name, value);
+    // SAFETY: The caller passes `count` names and values.
+    let (names, values) = unsafe {
+        (
+            ak::slice_from_raw_parts(names, count),
+            ak::slice_from_raw_parts(values, count),
+        )
+    };
+    // OPTIMIZATION: The parser hands over all of the attributes of the element in one call, so its list is made with
+    //               room for them at once.
+    element
+        .element_core()
+        .expect("only an element has attributes")
+        .attribute_list()
+        .reserve(count);
+    for (&name, &value) in names.iter().zip(values) {
+        let name = NonNull::new(name).expect("a qualified name is never null");
+        // SAFETY: The caller passes its reference to the value.
+        let value = unsafe { ak::Utf16String::from_raw_owned(value) };
+        // NB: Unlike rust_dom_append_an_attribute(), this takes no reference to the name for the steps, as no script
+        //     runs that could drop the caller's.
+        append_an_attribute_to_new_element(&mut main_thread, element, name, value);
+    }
 }
 
 /// Makes room in `element`'s attribute list for `capacity` attributes, for the C++ that creates elements with as many.
