@@ -516,6 +516,7 @@ pub(super) struct Statistics {
     /// styled, keeping their style otherwise.
     pub(super) moved_custom_properties: Vec<StyleNodeID>,
     /// How many of those it styled differently than before, in what their children compute from.
+    /// An element with no children counts as styled alike.
     pub(super) changed_elements: u64,
     /// Those elements.
     pub(super) children_moved: Vec<StyleNodeID>,
@@ -2809,7 +2810,11 @@ fn style_trees<'scope, 'a: 'scope>(
                     true => CONTAINERS_MOVED,
                     false => 0,
                 };
-                let impact = match record_moved && hint & RESTYLE_DESCENDANTS == 0 {
+                // NB: An element with no children has nothing for its impact on them to act on.
+                let impact = match record_moved
+                    && hint & RESTYLE_DESCENDANTS == 0
+                    && context.state.projection.style_children(node).next().is_some()
+                {
                     true => context.records.child_impact(node),
                     false => ChildImpact::None,
                 };
