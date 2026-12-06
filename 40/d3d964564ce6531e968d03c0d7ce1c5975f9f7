@@ -1,0 +1,6 @@
+Ladybird now interpolates a pseudo-element’s transform against the
+pseudo-element’s own box. Run in Chrome 158.0.8127.108, Firefox 151.0,
+and WebKit 26.5, a 55x5 ::before of a 75x35 element, transitioning from
+skewX(45deg) to translate(-50%, -50%) rotate(25deg) skewX(45deg), is
+translated by -13.75px and -1.25px halfway in all three: half of -50%
+of the ::before’s own size, as Ladybird now gives too.
