@@ -49,6 +49,7 @@ use core::mem::offset_of;
 use core::ptr::NonNull;
 
 use libgc_api::Trace;
+use libgc_api::capi::GCHeap;
 use libgc_api::cell::{CELL_KIND_OTHER, CELL_STATE_LIVE};
 use libgc_api::layout::CELL_IDENTITY_HASH_STATE_OFFSET;
 
@@ -700,13 +701,14 @@ impl MathMLElementPrefix {
 }
 
 impl DocumentPrefix {
-    /// The prefix of a new document that starts with `parent_node`, as the constructor of DOM::Document makes it.
+    /// The prefix of a new document allocated in `heap` that starts with `parent_node`, as the constructor of
+    /// DOM::Document makes it.
     #[inline(always)]
-    pub(super) fn new(parent_node: ParentNodePrefix) -> Self {
+    pub(super) fn new(parent_node: ParentNodePrefix, heap: *mut GCHeap) -> Self {
         Self {
             parent_node,
             tree_versions: TreeVersions::new(),
-            core: DocumentCore::new(),
+            core: DocumentCore::new(heap),
         }
     }
 }
@@ -817,7 +819,7 @@ const _: () = assert!(
 );
 const _: () = assert!(size_of::<ShadowRootPrefix>() == 168 && offset_of!(ShadowRootPrefix, core) == 120);
 const _: () = assert!(
-    size_of::<DocumentPrefix>() == 240
+    size_of::<DocumentPrefix>() == 248
         && offset_of!(DocumentPrefix, tree_versions) == 96
         && offset_of!(DocumentPrefix, core) == 112
 );
