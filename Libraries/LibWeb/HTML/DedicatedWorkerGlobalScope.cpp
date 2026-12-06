@@ -108,7 +108,7 @@ WebIDL::ExceptionOr<void> DedicatedWorkerGlobalScope::cancel_animation_frame(Web
 AnimationFrameCallbackDriver& DedicatedWorkerGlobalScope::animation_frame_callback_driver()
 {
     if (!m_animation_frame_callback_driver)
-        m_animation_frame_callback_driver = realm().create<AnimationFrameCallbackDriver>();
+        m_animation_frame_callback_driver = GC::Heap::the().allocate<AnimationFrameCallbackDriver>();
     return *m_animation_frame_callback_driver;
 }
 

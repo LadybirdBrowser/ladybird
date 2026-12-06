@@ -419,7 +419,7 @@ JS::Realm& relevant_realm(Window const& window)
 
 JS::Realm& relevant_realm(WorkerGlobalScope const& worker_global_scope)
 {
-    return const_cast<WorkerGlobalScope&>(worker_global_scope).realm();
+    return Bindings::main_world_realm(worker_global_scope);
 }
 
 JS::Realm& relevant_realm(WindowOrWorkerGlobalScopeMixin const& global_scope)
@@ -430,7 +430,7 @@ JS::Realm& relevant_realm(WindowOrWorkerGlobalScopeMixin const& global_scope)
 
     auto* worker_global_scope = as_if<WorkerGlobalScope>(&event_target);
     VERIFY(worker_global_scope);
-    return worker_global_scope->realm();
+    return Bindings::main_world_realm(*worker_global_scope);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#relevant-settings-object
