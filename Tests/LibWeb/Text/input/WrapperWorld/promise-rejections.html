@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // Script of a world other than the main one gets the errors that the promises of its calls are rejected with in its
+    // own realm.
+    asyncTest(async done => {
+        println(await internals.evaluateInWorld("extension", `(async () => {
+            const lines = [];
+            const check = async (name, operation, errorType) => {
+                try {
+                    await operation();
+                    lines.push(name + ": fulfilled");
+                } catch (error) {
+                    lines.push(name + ": " + error.name + ", of the world: " + (error instanceof errorType));
+                }
+            };
+            await check("Document.exitFullscreen()", () => document.exitFullscreen(), TypeError);
+            await check("Element.requestFullscreen()", () => document.body.requestFullscreen(), TypeError);
+            await check("HTMLImageElement.decode()", () => new Image().decode(), DOMException);
+            await check("OffscreenCanvas.convertToBlob()", () => new OffscreenCanvas(0, 1).convertToBlob(), DOMException);
+            await check("ServiceWorkerContainer.register()", () => navigator.serviceWorker.register("missing-service-worker.js"), TypeError);
+            const heldLock = navigator.locks.request("world-lock", () => new Promise(() => {}));
+            await navigator.locks.request("world-lock", { steal: true }, () => {});
+            await check("LockManager.request() of a stolen lock", () => heldLock, DOMException);
+            return lines.join("\\n");
+        })()`));
+        done();
+    });
+</script>
