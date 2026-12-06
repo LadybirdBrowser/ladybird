@@ -118,26 +118,15 @@ BrowsingContext::BrowsingContextAndDocument BrowsingContext::create_a_new_browsi
         agent_cluster_id = creator->relevant_settings_object().agent_cluster_id();
     auto agent_cluster_cross_origin_isolation_mode = creator ? creator->relevant_settings_object().agent_cluster_cross_origin_isolation_mode() : CrossOriginIsolationMode::None;
 
-    GC::Ptr<Window> window;
-
     // 10. Let realm execution context be the result of creating a new realm given agent and the following customizations:
-    auto realm_execution_context = Bindings::create_a_new_javascript_realm(
-        Bindings::main_thread_vm(),
-        agent_cluster_cross_origin_isolation_mode,
-        [&](JS::Realm& realm) -> GC::Ref<JS::Object> {
-            // NB: A container whose content navigable's document comes back from another process keeps the WindowProxy
-            //     scripts hold for it.
-            auto window_proxy = existing_window_proxy ? GC::Ref { *existing_window_proxy } : WindowProxy::create(realm);
-            browsing_context->set_window_proxy(window_proxy);
-
-            // - For the global object, create a new Window object.
-            window = Window::create();
-            return Bindings::create_global_object_wrapper(realm, GC::Ref { *window });
-        },
-        [&](JS::Realm&) -> GC::Ref<JS::Object> {
-            // - For the global this binding, use browsingContext's WindowProxy object.
-            return browsing_context->window_proxy()->object();
-        });
+    // NB: A container whose content navigable's document comes back from another process keeps the WindowProxy scripts
+    //     hold for it. Otherwise, creating the realm creates the browsing context's WindowProxy in it.
+    if (existing_window_proxy)
+        browsing_context->set_window_proxy(*existing_window_proxy);
+    // - For the global object, create a new Window object.
+    auto window = Window::create();
+    // - For the global this binding, use browsingContext's WindowProxy object.
+    auto realm_execution_context = Bindings::create_a_new_javascript_realm(agent_cluster_cross_origin_isolation_mode, window, browsing_context);
 
     auto& realm = *realm_execution_context->realm();
 

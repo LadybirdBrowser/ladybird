@@ -467,13 +467,7 @@ public:
         auto page = GC::Ref { page_client->page() };
         m_page = page;
 
-        auto execution_context = Web::Bindings::create_a_new_javascript_realm(
-            JS::VM::the(),
-            Web::HTML::CrossOriginIsolationMode::None,
-            [page](JS::Realm& realm) -> GC::Ref<JS::Object> {
-                return Web::Bindings::create_global_object_wrapper(realm, GC::Ref { *GC::Heap::the().allocate<Web::HTML::DedicatedWorkerGlobalScope>(page) });
-            },
-            nullptr);
+        auto execution_context = Web::Bindings::create_a_new_javascript_realm(Web::HTML::CrossOriginIsolationMode::None, GC::Heap::the().allocate<Web::HTML::DedicatedWorkerGlobalScope>(page));
 
         m_global_scope = Web::Bindings::impl_from<Web::HTML::WorkerGlobalScope>(execution_context->realm()->global_object());
         m_global_scope->set_url(url);

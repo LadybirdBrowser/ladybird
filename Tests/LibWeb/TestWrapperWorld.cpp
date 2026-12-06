@@ -26,7 +26,8 @@ public:
         : m_main_realm(Web::Bindings::create_a_principal_javascript_realm())
     {
         auto& vm = Web::Bindings::main_thread_vm();
-        m_extension_execution_context = Web::Bindings::create_a_new_javascript_realm(vm, Web::HTML::CrossOriginIsolationMode::None, nullptr, nullptr);
+        m_extension_execution_context = MUST(JS::Realm::initialize_host_defined_realm(vm, nullptr, nullptr));
+        vm.pop_execution_context();
         auto& extension_realm = *m_extension_execution_context->realm();
         auto wrapper_world = extension_realm.heap().allocate<Web::Bindings::WrapperWorld>(Web::Bindings::WrapperWorld::Type::Extension);
         extension_realm.set_host_defined(extension_realm.heap().allocate<Web::Bindings::HostDefined>(*wrapper_world, *m_main_realm));

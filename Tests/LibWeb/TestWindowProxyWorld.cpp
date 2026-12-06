@@ -114,15 +114,7 @@ TEST_CASE(per_world_windowproxy_and_window_wrapper)
     EXPECT_EQ(entries_before_extension_init.as_double(), 1);
 
     auto extension_world = vm.heap().allocate<Web::Bindings::WrapperWorld>(Web::Bindings::WrapperWorld::Type::Extension);
-    auto extension_execution_context = Web::Bindings::create_a_new_javascript_realm(
-        vm,
-        Web::HTML::CrossOriginIsolationMode::None,
-        [&](JS::Realm& realm) -> GC::Ref<JS::Object> {
-            return Web::Bindings::create_global_object_wrapper(realm, GC::Ref { *window });
-        },
-        [&](JS::Realm& realm) -> GC::Ref<JS::Object> {
-            return browsing_context->window_proxy_for(*extension_world, realm)->object();
-        });
+    auto extension_execution_context = Web::Bindings::create_a_new_javascript_realm(Web::HTML::CrossOriginIsolationMode::None, *window, browsing_context, extension_world);
     auto& extension_realm = *extension_execution_context->realm();
     extension_realm.set_host_defined(extension_realm.heap().allocate<Web::Bindings::HostDefined>(*extension_world, window->principal_realm()));
     Web::Bindings::cache_global_object_wrapper(extension_realm);
