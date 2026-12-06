@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/fractional-scroll-offset-rounds-under-whole-pixel-translation-ref.html" />
+<style>
+    body {
+        margin: 0;
+    }
+    #scroller {
+        width: 100px;
+        height: 100px;
+        overflow: hidden;
+        transform: translate(40px, 30px);
+    }
+    .row {
+        height: 1px;
+    }
+    .row:nth-child(odd) {
+        background: black;
+    }
+</style>
+<div id="scroller"></div>
+<script>
+    for (let i = 0; i < 200; i++)
+        scroller.appendChild(document.createElement("div")).className = "row";
+    // A translation by whole device pixels leaves the rows on whole device pixels, so a scroll offset of 10.6px rounds
+    // to 11 device pixels as it does under no transform.
+    scroller.scrollTop = 10.6;
+</script>

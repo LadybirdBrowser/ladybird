@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/iframe-scrollers-in-sticky-box-and-under-translation-ref.html">
+<style>
+    iframe { display: block; width: 300px; height: 300px; border: 0; }
+</style>
+<iframe></iframe>
+<script>
+    const iframe = document.querySelector("iframe");
+    iframe.srcdoc = `<!DOCTYPE html>
+        <style>
+            body { margin: 0; height: 2000px; background: white; }
+            #header { position: sticky; top: 0; height: 50px; background: silver; }
+            #tabs { width: 200px; height: 40px; }
+            #tabs div { width: 800px; height: 40px; background: repeating-linear-gradient(to right, orange 0 20px, purple 20px 40px); }
+            #moved { width: 200px; margin-top: 130px; }
+            #list { width: 180px; height: 100px; }
+            #list div { height: 600px; background: repeating-linear-gradient(to bottom, teal 0 20px, gold 20px 40px); }
+            #tabs, #list { overflow: hidden; }
+            #moved { transform: translate(30px, 20px); }
+        </style>
+        <div id="header"><div id="tabs"><div></div></div></div>
+        <div id="moved"><div id="list"><div></div></div></div>`;
+    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    window.onload = async () => {
+        for (let i = 0; i < 4; ++i)
+            await frame();
+        // The tabs scroll inside the box that sticks to the top of the scrolled document, and the list scrolls under a
+        // translation by whole pixels, where its offset rounds to a whole pixel.
+        const frameDocument = iframe.contentDocument;
+        iframe.contentWindow.scrollTo(0, 100);
+        frameDocument.getElementById("tabs").scrollLeft = 70;
+        frameDocument.getElementById("list").scrollTop = 30.6;
+        for (let i = 0; i < 4; ++i)
+            await frame();
+        if (window.internals)
+            internals.signalTestIsDone("PASS");
+        else
+            document.documentElement.classList.remove("reftest-wait");
+    };
+</script>

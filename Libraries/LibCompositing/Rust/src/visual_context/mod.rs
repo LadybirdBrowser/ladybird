@@ -59,6 +59,10 @@ pub struct TransformData {
 
 impl TransformData {
     pub fn matrix_including_origin(&self) -> FloatMatrix4x4 {
+        // A translation moves content alike around every origin, and working it out around one would round it.
+        if self.matrix.is_2d_affine() && self.matrix.extract_2d_affine().is_identity_or_translation() {
+            return self.matrix;
+        }
         translation_matrix(self.origin.x, self.origin.y, 0.0)
             .multiplied(self.matrix)
             .multiplied(translation_matrix(-self.origin.x, -self.origin.y, 0.0))
@@ -312,6 +316,17 @@ impl LocalTransform {
     pub fn is_transform_or_perspective(&self) -> bool {
         matches!(self.kind, LocalTransformKind::Affine2D | LocalTransformKind::Projective)
     }
+
+    /// Whether what is on whole device pixels above the node is on whole device pixels below it: the node is no
+    /// transform, or one that only translates, by whole device pixels.
+    pub fn keeps_content_on_whole_device_pixels(&self) -> bool {
+        !self.is_transform_or_perspective() || matrix_translates_by_whole_device_pixels(&self.matrix)
+    }
+}
+
+/// Whether the matrix is the identity or a translation in the plane by whole device pixels.
+pub(crate) fn matrix_translates_by_whole_device_pixels(matrix: &FloatMatrix4x4) -> bool {
+    matrix.is_2d_affine() && matrix.extract_2d_affine().is_whole_pixel_translation()
 }
 
 #[derive(Clone, PartialEq, Encode, Decode)]

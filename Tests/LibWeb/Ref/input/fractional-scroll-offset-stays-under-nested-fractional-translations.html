@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/fractional-scroll-offset-stays-under-nested-fractional-translations-ref.html" />
+<style>
+    body {
+        margin: 0;
+    }
+    .nudged {
+        transform: translateY(0.015625px);
+    }
+    #scroller {
+        width: 100px;
+        height: 100px;
+        overflow: hidden;
+    }
+    .row {
+        height: 1px;
+    }
+    .row:nth-child(odd) {
+        background: black;
+    }
+</style>
+<div id="outermost"></div>
+<script>
+    // 32 translations by 1/64px take the rows half a device pixel down, as one translation by 0.5px does, so the scroll
+    // offset of 10.6px stays as it is instead of rounding to 11 device pixels.
+    let innermost = outermost;
+    for (let i = 0; i < 32; i++) {
+        innermost = innermost.appendChild(document.createElement("div"));
+        innermost.className = "nudged";
+    }
+    const scroller = innermost.appendChild(document.createElement("div"));
+    scroller.id = "scroller";
+    for (let i = 0; i < 200; i++)
+        scroller.appendChild(document.createElement("div")).className = "row";
+    scroller.scrollTop = 10.6;
+</script>

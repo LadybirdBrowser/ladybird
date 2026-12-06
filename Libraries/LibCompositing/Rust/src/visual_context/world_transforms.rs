@@ -35,13 +35,14 @@ pub const MINIMUM_PROJECTION_W: f32 = 0.0001;
 /// `draw_space` redirects the marker to the parent's entry. A table filled without a root parent matrix is in the
 /// layout viewport's space, and the queries below add the visual viewport transform where asked.
 ///
-/// Scroll, sticky and anchor scroll shift translations under no transform but identities round to whole device pixels
-/// of the layout viewport, so scrolled content never lands on subpixel positions. Under a transform they stay exact.
+/// Scroll, sticky and anchor scroll shift translations under no transform but translations by whole device pixels
+/// round to whole device pixels of the layout viewport, so scrolled content never lands on subpixel positions. Under
+/// any other transform they stay exact.
 pub struct WorldTransforms {
     entry_by_spatial_index: Vec<EntryOfSpatialNode>,
 }
 
-/// The translation by `offset` of a scroll, sticky or anchor scroll shift node under no transform, on whole device
+/// The translation by `offset` of a scroll, sticky or anchor scroll shift node whose translations snap, on whole device
 /// pixels. A sticky offset carries the fraction of the box's own position, which replay rounds the box by already, so
 /// for a sticky box recorded at `sticky_box_origin` where the box lands is rounded, not the offset, or a box at a half
 /// pixel would round twice.
@@ -125,10 +126,10 @@ fn entry_of_spatial_node(
         local.matrix = scale;
         local.flattens_inherited_transform = false;
     }
-    let has_non_identity_transform = raster_root_here.is_some()
-        || (local.is_transform_or_perspective() && local.matrix != FloatMatrix4x4::identity());
+    let keeps_content_on_whole_device_pixels =
+        raster_root_here.is_none() && local.keeps_content_on_whole_device_pixels();
     let translations_snap_to_device_pixels =
-        is_visual_viewport_node || (parent.translations_snap_to_device_pixels && !has_non_identity_transform);
+        is_visual_viewport_node || (parent.translations_snap_to_device_pixels && keeps_content_on_whole_device_pixels);
     if let LocalTransformKind::Translation(offset) = local.kind
         && translations_snap_to_device_pixels
     {
