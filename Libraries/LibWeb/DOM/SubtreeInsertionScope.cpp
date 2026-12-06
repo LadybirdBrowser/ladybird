@@ -12,22 +12,45 @@
 
 namespace Web::DOM {
 
-SubtreeInsertionScope::SubtreeInsertionScope(Node& parent, Node& node)
+SubtreeInsertionScope::SubtreeInsertionScope(Node& parent)
     : m_parent(parent)
-    , m_node(node)
     , m_document(parent.document())
-    , m_enclosing_scope(m_document->subtree_insertion_scope())
+    , m_dom_tree_version_of_ancestors_of_parent(parent.dom_tree_version())
 {
+}
+
+void SubtreeInsertionScope::enter(Node& node)
+{
+    m_node = node;
+    m_enclosing_scope = m_document->subtree_insertion_scope();
     m_document->set_subtree_insertion_scope({}, this);
 }
 
-SubtreeInsertionScope::~SubtreeInsertionScope()
+void SubtreeInsertionScope::leave()
 {
+    VERIFY(m_document->subtree_insertion_scope() == this);
     m_document->set_subtree_insertion_scope({}, m_enclosing_scope);
+    m_enclosing_scope = nullptr;
+}
+
+// NB: The insertion steps can run script, such as that of the post-connection steps of an insertion they make, which
+//     can move the parent. What the scope found of the parent's ancestors holds only as long as the parent's tree has
+//     not changed since, which every move of the parent changes the DOM tree version of.
+void SubtreeInsertionScope::forget_ancestors_of_parent_if_tree_changed()
+{
+    auto dom_tree_version = m_parent->dom_tree_version();
+    if (dom_tree_version == m_dom_tree_version_of_ancestors_of_parent)
+        return;
+    m_dom_tree_version_of_ancestors_of_parent = dom_tree_version;
+    m_inclusive_fieldset_ancestors_of_parent.clear();
+    m_has_collected_inclusive_fieldset_ancestors_of_parent = false;
+    m_nearest_inclusive_form_ancestor_of_parent = nullptr;
+    m_has_found_nearest_inclusive_form_ancestor_of_parent = false;
 }
 
 ReadonlySpan<GC::Ref<Element>> SubtreeInsertionScope::inclusive_fieldset_ancestors_of_parent()
 {
+    forget_ancestors_of_parent_if_tree_changed();
     if (!m_has_collected_inclusive_fieldset_ancestors_of_parent) {
         m_has_collected_inclusive_fieldset_ancestors_of_parent = true;
         // NB: Most parents have no fieldset ancestor, so the list is rooted only once it has one.
@@ -46,6 +69,7 @@ ReadonlySpan<GC::Ref<Element>> SubtreeInsertionScope::inclusive_fieldset_ancesto
 
 Element* SubtreeInsertionScope::nearest_inclusive_form_ancestor_of_parent()
 {
+    forget_ancestors_of_parent_if_tree_changed();
     if (!m_has_found_nearest_inclusive_form_ancestor_of_parent) {
         m_has_found_nearest_inclusive_form_ancestor_of_parent = true;
         // NB: Like the parent the walk starts at, the form is held by a scope that lives on the stack.

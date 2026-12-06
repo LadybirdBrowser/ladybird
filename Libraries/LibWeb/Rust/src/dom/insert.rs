@@ -13,6 +13,7 @@ use super::hooks::DomInserter;
 use super::hooks::Inserter;
 use super::hooks::InsertionKind;
 use super::hooks::ParserInserter;
+use super::hooks::SubtreeInsertionScope;
 use super::id_map;
 use super::links;
 use super::links::SubtreeRoots;
@@ -180,55 +181,28 @@ fn insert_nodes<I: Inserter>(
     let mut any_node_has_post_connection_steps = false;
 
     // 7. For each node in nodes, in tree order:
-    for &node in nodes {
-        // 1. Adopt node into parent’s node document.
-        adopt(main_thread, node, parent.document());
-
-        // AD-HOC: A document leaves out a child it does not allow where the parser appends one.
-        if child.is_some() || document_allows_child(parent, node) {
-            // 2. If child is null, then append node to parent’s children.
-            // 3. Otherwise, insert node into parent’s children before child’s index.
-            links::insert_child_with_subtree_roots(
+    // OPTIMIZATION: Every subtree that joins a connected parent is served by one scope, which remembers what the
+    //               insertion steps ask about the parent and its ancestors for all of them, see insert_each_node().
+    if I::KIND == InsertionKind::Dom && parent.is_connected() {
+        hooks::with_subtree_insertion_scope(main_thread, parent, |main_thread, scope| {
+            insert_each_node::<I>(
                 main_thread,
                 parent,
-                node,
+                nodes,
                 child,
-                subtree_roots_for_insertion(parent),
-            );
-
-            // 4. If parent is a shadow host whose shadow root’s slot assignment is "named" and node is a slottable,
-            //    then assign a slot for node.
-            // 5. If parent’s root is a shadow root, and parent is a slot whose assigned nodes is the empty list, then
-            //    run signal a slot change for parent.
-            // 6. Run assign slottables for a tree with node’s root.
-            assign_slots_after_linking(main_thread, parent, node);
-        }
-
-        // NB: For the DOM's insertions into a connected parent, the callback does what they do for the subtree
-        //     beside the walk of step 7.7, and then calls rust_dom_run_insertion_steps() for the walk, see
-        //     hooks::inserted_into_connected_children().
-        // OPTIMIZATION: What the callback does, and when it does it:
-        //               - It brings the state of the focused area of the document, which is connected, to the
-        //                 ancestors of a subtree that holds it, which a subtree that joins a parent that is not
-        //                 connected does not.
-        //               - It records the arrival of the subtree for the style engine, where the style engine tracks
-        //                 the parent, which is then connected.
-        //               - It serves the insertion steps of the subtree with a scope that remembers the form and
-        //                 fieldset ancestors of the parent as they first ask, which the insertion steps of a subtree
-        //                 that is not connected leave as they are, so that the scope gives the answers they would find
-        //                 without it.
-        //               The parser's insertions do none of it.
-        if I::KIND == InsertionKind::Dom && parent.is_connected() {
-            hooks::inserted_into_connected_children(main_thread, parent, node, &mut any_node_has_post_connection_steps);
-        } else {
-            run_insertion_steps_for_subtree::<I>(
-                main_thread,
-                node,
-                false,
-                false,
+                Some(scope),
                 &mut any_node_has_post_connection_steps,
             );
-        }
+        });
+    } else {
+        insert_each_node::<I>(
+            main_thread,
+            parent,
+            nodes,
+            child,
+            None,
+            &mut any_node_has_post_connection_steps,
+        );
     }
 
     // 8. If suppressObservers is false, then queue a tree mutation record for parent with nodes, « », previousSibling,
@@ -290,6 +264,86 @@ fn insert_nodes<I: Inserter>(
     }
 
     bump_dom_tree_version(main_thread, parent);
+}
+
+/// Step 7 of inserting `nodes` into `parent` before `child`, inside `scope`, which serves the insertion steps of the
+/// subtrees that join `parent` while it is connected, or none where `parent` was not connected as the step began.
+/// Sets `any_node_has_post_connection_steps` where a node it connected awaits its post-connection steps.
+/// https://dom.spec.whatwg.org/#concept-node-insert
+fn insert_each_node<I: Inserter>(
+    main_thread: &mut MainThread<'_>,
+    parent: NodeRef,
+    nodes: &[NodeRef],
+    child: Option<NodeRef>,
+    scope: Option<SubtreeInsertionScope>,
+    any_node_has_post_connection_steps: &mut bool,
+) {
+    // 7. For each node in nodes, in tree order:
+    for &node in nodes {
+        // 1. Adopt node into parent’s node document.
+        adopt(main_thread, node, parent.document());
+
+        // AD-HOC: A document leaves out a child it does not allow where the parser appends one.
+        if child.is_some() || document_allows_child(parent, node) {
+            // 2. If child is null, then append node to parent’s children.
+            // 3. Otherwise, insert node into parent’s children before child’s index.
+            links::insert_child_with_subtree_roots(
+                main_thread,
+                parent,
+                node,
+                child,
+                subtree_roots_for_insertion(parent),
+            );
+
+            // 4. If parent is a shadow host whose shadow root’s slot assignment is "named" and node is a slottable,
+            //    then assign a slot for node.
+            // 5. If parent’s root is a shadow root, and parent is a slot whose assigned nodes is the empty list, then
+            //    run signal a slot change for parent.
+            // 6. Run assign slottables for a tree with node’s root.
+            assign_slots_after_linking(main_thread, parent, node);
+        }
+
+        // NB: For the DOM's insertions into a connected parent, the callback does what they do for the subtree
+        //     beside the walk of step 7.7, and then calls rust_dom_run_insertion_steps() for the walk, see
+        //     hooks::inserted_into_connected_children().
+        // OPTIMIZATION: What the callback does, and when it does it:
+        //               - It brings the state of the focused area of the document, which is connected, to the
+        //                 ancestors of a subtree that holds it, which a subtree that joins a parent that is not
+        //                 connected does not.
+        //               - It records the arrival of the subtree for the style engine, where the style engine tracks
+        //                 the parent, which is then connected.
+        //               - It serves the insertion steps of the subtree with a scope that remembers the form and
+        //                 fieldset ancestors of the parent as they first ask, which the insertion steps of a subtree
+        //                 that is not connected leave as they are, so that the scope gives the answers they would find
+        //                 without it. The scope serves only the insertion steps of the subtrees, one at a time, and
+        //                 nothing that runs between them. What it remembers of the parent's ancestors it finds again
+        //                 once the parent's tree has changed, as script that the insertion steps run can move the
+        //                 parent.
+        //               The parser's insertions do none of it.
+        if I::KIND == InsertionKind::Dom && parent.is_connected() {
+            match scope {
+                Some(scope) => hooks::inserted_into_connected_children(
+                    main_thread,
+                    scope,
+                    parent,
+                    node,
+                    any_node_has_post_connection_steps,
+                ),
+                // NB: The parent was not connected as step 7 began, and the steps of an earlier node connected it.
+                None => hooks::with_subtree_insertion_scope(main_thread, parent, |main_thread, scope| {
+                    hooks::inserted_into_connected_children(
+                        main_thread,
+                        scope,
+                        parent,
+                        node,
+                        any_node_has_post_connection_steps,
+                    );
+                }),
+            }
+        } else {
+            run_insertion_steps_for_subtree::<I>(main_thread, node, false, false, any_node_has_post_connection_steps);
+        }
+    }
 }
 
 /// Which nodes of the subtree of a node that is about to join `parent`'s children take `parent`'s root as their root as
