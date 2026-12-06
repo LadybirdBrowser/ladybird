@@ -232,20 +232,19 @@ static ErrorOr<void> write_harness_status(StringView reason)
 {
     auto& app = Application::the();
     auto& display = Display::the();
-    auto status_path = LexicalPath::join(app.results_directory, "harness-status.txt"sv).string();
-    auto status_file = TRY(Core::File::open(status_path, Core::File::OpenMode::Write | Core::File::OpenMode::Truncate));
 
-    TRY(status_file->write_formatted("reason: {}\n", reason));
-    TRY(status_file->write_formatted("completed: {}/{}\n", display.completed_tests, total_tests()));
-    TRY(status_file->write_formatted("pass: {}\n", display.pass_count));
-    TRY(status_file->write_formatted("fail: {}\n", display.fail_count));
-    TRY(status_file->write_formatted("timeout: {}\n", display.timeout_count));
-    TRY(status_file->write_formatted("crashed: {}\n", display.crashed_count));
-    TRY(status_file->write_formatted("skipped: {}\n", display.skipped_count));
+    StringBuilder status;
+    status.appendff("reason: {}\n", reason);
+    status.appendff("completed: {}/{}\n", display.completed_tests, total_tests());
+    status.appendff("pass: {}\n", display.pass_count);
+    status.appendff("fail: {}\n", display.fail_count);
+    status.appendff("timeout: {}\n", display.timeout_count);
+    status.appendff("crashed: {}\n", display.crashed_count);
+    status.appendff("skipped: {}\n", display.skipped_count);
     if (s_run_context)
-        TRY(status_file->write_formatted("remaining: {}\n", s_run_context->tests_remaining));
+        status.appendff("remaining: {}\n", s_run_context->tests_remaining);
 
-    TRY(status_file->write_until_depleted("active views:\n"sv.bytes()));
+    status.append("active views:\n"sv);
 
     auto now = UnixDateTime::now();
     WebView::ViewImplementation::for_each_view([&](WebView::ViewImplementation const& view) {
@@ -253,18 +252,28 @@ static ErrorOr<void> write_harness_status(StringView reason)
         if (auto view_index = s_view_index_by_view.get(&view); view_index.has_value() && *view_index < s_view_display_states.size())
             pid = s_view_display_states[*view_index].pid;
 
-        (void)status_file->write_formatted("  - View {} (pid {}): ", view.view_id(), pid);
+        status.appendff("  - View {} (pid {}): ", view.view_id(), pid);
 
         auto maybe_index = s_current_test_index_by_view.get(&view);
         if (maybe_index.has_value() && s_run_context) {
             auto const& test = s_run_context->tests[*maybe_index];
-            (void)status_file->write_formatted("{} (duration: {})\n", test.relative_path, human_readable_time(now - test.start_time));
+            status.appendff("{} (duration: {})\n", test.relative_path, human_readable_time(now - test.start_time));
         } else {
-            (void)status_file->write_formatted("{} (no active test)\n", view.url());
+            status.appendff("{} (no active test)\n", view.url());
         }
 
         return IterationDecision::Continue;
     });
+
+    static OwnPtr<Core::File> s_status_file;
+    if (!s_status_file) {
+        auto status_path = LexicalPath::join(app.results_directory, "harness-status.txt"sv).string();
+        s_status_file = TRY(Core::File::open(status_path, Core::File::OpenMode::Write | Core::File::OpenMode::Truncate));
+    }
+
+    TRY(s_status_file->seek(0, SeekMode::SetPosition));
+    TRY(s_status_file->write_until_depleted(status.string_view().bytes()));
+    TRY(s_status_file->truncate(status.length()));
 
     return {};
 }
