@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <LibCompositing/Scrolling/AsyncScrollingState.h>
 #include <LibCompositing/Types.h>
@@ -88,7 +89,7 @@ public:
     GC::Ref<XHR::XMLHttpRequest> create_xml_http_request_for_document(DOM::Document&);
     Optional<Painting::HitTestResult> hit_test(double x, double y);
     GC::Ptr<JS::Object> hit_test_result(double x, double y);
-    GC::Ptr<JS::Object> take_context_menu_request();
+    JsonValue take_context_menu_request();
     bool select_word_for_dictionary_lookup(double x, double y);
     void toggle_media_context_menu_picture_in_picture();
     void set_media_context_menu_playback_rate(double);
@@ -209,9 +210,9 @@ public:
     u64 describe_owners_of_visual_context_nodes();
     Utf16String take_display_list_trace();
     void begin_input_trace();
-    GC::Ref<JS::Object> take_input_trace();
-    GC::Ref<JS::Object> compositor_wheel_target_at(double x, double y, double delta_x, double delta_y);
-    GC::Ref<JS::Object> recorded_display_list_wheel_target_at(double x, double y, double delta_x, double delta_y);
+    JsonArray take_input_trace();
+    JsonObject compositor_wheel_target_at(double x, double y, double delta_x, double delta_y);
+    JsonObject recorded_display_list_wheel_target_at(double x, double y, double delta_x, double delta_y);
     bool recorded_display_list_blocks_wheel_event_at(double x, double y);
     JsonObject recorded_async_scrolling_state();
     void record_display_list_for_testing(bool paint_overlay, bool cold, bool finest_runs);
@@ -388,8 +389,8 @@ public:
     WebIDL::ExceptionOr<GC::Ref<JS::Object>> image_animation_state_for_url(Utf16String const& url);
     bool media_element_is_fetching(HTML::HTMLMediaElement&);
     bool media_element_is_playing_audio(HTML::HTMLMediaElement&);
-    JS::Value active_media_session_state();
-    JS::Value now_playing_state_for_testing();
+    JsonValue active_media_session_state();
+    JsonValue now_playing_state_for_testing();
     WebIDL::ExceptionOr<void> trigger_now_playing_action_for_testing(Bindings::MediaSessionAction, GC::Ptr<JS::Object> details);
     GC::Ref<WebIDL::Promise> wait_for_media_session_artwork();
     WebIDL::ExceptionOr<void> trigger_media_session_action(Bindings::MediaSessionAction, GC::Ptr<JS::Object> details);
@@ -417,7 +418,7 @@ public:
     GC::Ref<Streams::ReadableStream> create_stream_pulling_from_bytes(String const& bytes, WebIDL::UnsignedLong pull_size);
 
 private:
-    GC::Ref<JS::Object> first_wheel_step_route_to_object(Compositing::FirstWheelStepRouteForTesting const&);
+    JsonObject first_wheel_step_route_report(Compositing::FirstWheelStepRouteForTesting const&);
     Web::MouseEvent mouse_event_through_ui_process_at(Web::MouseEvent::Type, double x, double y);
     void send_mouse_events_through_ui_process(Vector<Web::MouseEvent>, GC::Ref<WebIDL::Promise>);
     explicit Internals(HTML::Window&);

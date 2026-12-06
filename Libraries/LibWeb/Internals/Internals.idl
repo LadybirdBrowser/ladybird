@@ -58,7 +58,7 @@ interface Internals {
     boolean messagePortTransportIsClosed(MessagePort port);
     XMLHttpRequest createXMLHttpRequestForDocument(Document document);
     [ImplementedAs=hit_test_result] object hitTest(double x, double y);
-    object? takeContextMenuRequest();
+    [ImplementedIn=Rust] object? takeContextMenuRequest();
     // Selects the word at the point for a dictionary lookup, as a long press or a Look Up tap does on macOS.
     boolean selectWordForDictionaryLookup(double x, double y);
     // Enters or exits Picture-in-Picture for the media context menu's video, as the menu's item does.
@@ -239,12 +239,12 @@ interface Internals {
     unsigned long long describeOwnersOfVisualContextNodes();
     // Records where the compositor and this process route each input event, and why, until takeInputTrace().
     undefined beginInputTrace();
-    object takeInputTrace();
+    [ImplementedIn=Rust] object takeInputTrace();
     // Where the first step of a wheel gesture at the position would go, and why: as the compositor routes it with the
     // frames rendered so far, and as the display list this document last recorded routes it. Neither knows of a gesture
     // in progress.
-    object compositorWheelTargetAt(double x, double y, double deltaX, double deltaY);
-    object recordedDisplayListWheelTargetAt(double x, double y, double deltaX, double deltaY);
+    [ImplementedIn=Rust] object compositorWheelTargetAt(double x, double y, double deltaX, double deltaY);
+    [ImplementedIn=Rust] object recordedDisplayListWheelTargetAt(double x, double y, double deltaX, double deltaY);
     // Whether the display list this document last recorded has blocking wheel event listeners take a wheel at the
     // position.
     boolean recordedDisplayListBlocksWheelEventAt(double x, double y);
@@ -549,8 +549,8 @@ interface Internals {
     object imageAnimationStateForURL(USVString url);
     boolean mediaElementIsFetching(HTMLMediaElement element);
     boolean mediaElementIsPlayingAudio(HTMLMediaElement element);
-    any activeMediaSessionState();
-    any nowPlayingStateForTesting();
+    [ImplementedIn=Rust] any activeMediaSessionState();
+    [ImplementedIn=Rust] any nowPlayingStateForTesting();
     undefined triggerNowPlayingActionForTesting(MediaSessionAction action, optional object? details = null);
     Promise<undefined> waitForMediaSessionArtwork();
     undefined triggerMediaSessionAction(MediaSessionAction action, optional object? details = null);
