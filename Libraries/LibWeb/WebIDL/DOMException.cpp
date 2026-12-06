@@ -38,7 +38,7 @@ void DOMException::visit_edges(GC::Cell::Visitor& visitor)
 
 namespace Web::Bindings {
 
-WebIDL::DOMException* dom_exception_from_object(JS::Object& object)
+static WebIDL::DOMException* dom_exception_from_object(JS::Object& object)
 {
     return Bindings::impl_from<WebIDL::DOMException>(&object);
 }

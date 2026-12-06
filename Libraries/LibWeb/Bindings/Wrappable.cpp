@@ -152,7 +152,7 @@ GC::Ref<JS::HostObject> create_global_object_wrapper(JS::Realm& wrapper_realm, G
     return wrapper;
 }
 
-JS::Realm& wrapper_realm_for_node(WrapperWorld const& wrapper_world, JS::Realm& preferred_realm, DOM::Node& node)
+static JS::Realm& wrapper_realm_for_node(WrapperWorld const& wrapper_world, JS::Realm& preferred_realm, DOM::Node& node)
 {
     auto& relevant_realm = HTML::relevant_realm(node);
     if (relevant_realm.host_defined()) {

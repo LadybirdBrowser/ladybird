@@ -37,6 +37,14 @@ DOMHighResTimeStamp current_high_resolution_time(JS::Object const& global)
     return HighResolutionTime::relative_high_resolution_time(HighResolutionTime::unsafe_shared_current_time(), global);
 }
 
+// https://w3c.github.io/hr-time/#dfn-relative-high-resolution-coarse-time
+static DOMHighResTimeStamp relative_high_resolution_coarsen_time(DOMHighResTimeStamp coarsen_time, JS::Object const& global)
+{
+    // The relative high resolution coarse time given a moment from the monotonic clock coarseTime and a global object global, is the duration from global's relevant settings object's time origin to coarseTime.
+    auto time_origin = HTML::relevant_settings_object(global).time_origin();
+    return coarsen_time - time_origin;
+}
+
 // https://w3c.github.io/hr-time/#dfn-relative-high-resolution-time
 DOMHighResTimeStamp relative_high_resolution_time(DOMHighResTimeStamp time, JS::Object const& global)
 {
@@ -45,14 +53,6 @@ DOMHighResTimeStamp relative_high_resolution_time(DOMHighResTimeStamp time, JS::
 
     // 2. Return the relative high resolution coarse time for coarse time and global.
     return relative_high_resolution_coarsen_time(coarse_time, global);
-}
-
-// https://w3c.github.io/hr-time/#dfn-relative-high-resolution-coarse-time
-DOMHighResTimeStamp relative_high_resolution_coarsen_time(DOMHighResTimeStamp coarsen_time, JS::Object const& global)
-{
-    // The relative high resolution coarse time given a moment from the monotonic clock coarseTime and a global object global, is the duration from global's relevant settings object's time origin to coarseTime.
-    auto time_origin = HTML::relevant_settings_object(global).time_origin();
-    return coarsen_time - time_origin;
 }
 
 extern "C" {

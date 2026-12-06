@@ -106,12 +106,6 @@ WEB_API JS::Completion throw_completion(JS::Realm&, GC::Ref<WebIDL::DOMException
 
 }
 
-namespace Web::Bindings {
-
-WEB_API WebIDL::DOMException* dom_exception_from_object(JS::Object&);
-
-}
-
 namespace AK {
 
 template<>
