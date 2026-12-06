@@ -290,6 +290,7 @@ private:
     Vector<LoadedFaceFill> m_loaded_face_fills_beside_flown_transaction;
 };
 
-WEB_API Optional<FontComputer&> font_computer_for_font_source(JS::Object& global);
+// NB: This takes the relevant settings object of the global object.
+WEB_API Optional<FontComputer&> font_computer_for_font_source(HTML::EnvironmentSettingsObject&);
 
 }
