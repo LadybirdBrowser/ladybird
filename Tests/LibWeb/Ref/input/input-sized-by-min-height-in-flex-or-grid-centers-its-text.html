@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/input-sized-by-min-height-in-flex-or-grid-centers-its-text-ref.html">
+<style>
+    .c { display: flex; flex-direction: column; width: 300px; margin-bottom: 8px; }
+    .g { display: grid; grid-template-columns: 300px; align-items: center; margin-bottom: 8px; }
+    input { box-sizing: border-box; border: 1px solid gray; padding: 0 16px; font: 18px/25px serif; min-height: 56px; }
+</style>
+<div class="c"><input placeholder="placeholder"></div>
+<div class="c"><input value="value"></div>
+<div class="c"><input type="number" value="42"></div>
+<div class="c"><input style="appearance: none" value="appearance none"></div>
+<div class="g"><input placeholder="placeholder"></div>
+<div class="g"><input value="value"></div>
+<div class="g"><input style="appearance: none" value="appearance none"></div>
