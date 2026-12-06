@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<title>CSS Containment: contain:style and &lt;ol&gt; ordinals (pseudo)</title>
+<link rel="help" href="https://drafts.csswg.org/css-contain-2/#containment-style">
+<link rel="match" href="../../../../expected/wpt-import/css/css-contain/reference/contain-style-ol-ordinal-pseudo-ref.html">
+<style>
+  li::before, li::after { content: counter(list-item); }
+</style>
+<ol start=10>
+  <li>A</li>
+  <li>B</li>
+  <div style="contain:style">
+    <li>X</li>
+    <li>Y</li>
+  </div>
+  <li>C</li>
+  <li>D</li>
+</ol>

@@ -302,7 +302,7 @@ fn instantiated_set(owner: CounterOwner, names: Vec<Vec<u16>>) -> Option<(Counte
     }
     let counters = names
         .into_iter()
-        .map(|name| Counter::new(CssString::from_utf16(&name), owner, false, 0))
+        .map(|name| Counter::new(CssString::from_utf16(&name), owner, false, 0, false))
         .collect();
     Some((owner, Some(Arc::new(counters))))
 }

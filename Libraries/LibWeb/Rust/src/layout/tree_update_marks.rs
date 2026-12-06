@@ -469,7 +469,18 @@ impl LayoutNodeArena {
             let new_element = engine
                 .published_style_view(node, None)
                 .filter(|style| !style.display().is_none());
-            let mut change = change_of(style_of_row(row), new_element);
+            let old_element = style_of_row(row);
+            let mut change = change_of(old_element, new_element);
+            // NB: Style containment scopes the counters that the descendants increment and set, so turning it on or off
+            //     moves them where a descendant increments or sets one.
+            if change != GeneratedContentChange::CountersOrQuotes
+                && let (Some(old), Some(new)) = (old_element, new_element)
+                && crate::painting::style_queries::has_style_containment(old)
+                    != crate::painting::style_queries::has_style_containment(new)
+                && self.descendant_box_moves_counters(row)
+            {
+                change = GeneratedContentChange::CountersOrQuotes;
+            }
             for generated_for in [GENERATED_FOR_BEFORE, GENERATED_FOR_AFTER, GENERATED_FOR_MARKER] {
                 if change == GeneratedContentChange::CountersOrQuotes {
                     break;
@@ -487,6 +498,25 @@ impl LayoutNodeArena {
             }
             change
         })
+    }
+
+    /// Whether a box below the box `row` increments or sets a counter, or is a list item, which increments one.
+    fn descendant_box_moves_counters(&self, row: NodeSlotId) -> bool {
+        let mut stack = vec![self.data(row).first_child.get()];
+        while let Some(child) = stack.pop() {
+            if child.is_invalid() {
+                continue;
+            }
+            let data = self.data(child);
+            stack.push(data.next_sibling.get());
+            if crate::layout::node_facts::node_style_view(data)
+                .is_some_and(|style| !style.counter_properties_are_none() || style.display().is_list_item())
+            {
+                return true;
+            }
+            stack.push(data.first_child.get());
+        }
+        false
     }
 
     /// The element whose box lays out the box of the node `node` names among its children: the node's flat-tree parent,

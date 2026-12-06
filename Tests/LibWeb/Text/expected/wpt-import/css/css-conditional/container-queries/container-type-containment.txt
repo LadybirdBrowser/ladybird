@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	container-type:inline-size turns on layout containment
+Pass	container-type:inline-size turns on inline-size containment
+Pass	container-type:size turns on full size containment
+Pass	container-type:inline/size turns on style containment
