@@ -1,0 +1,6 @@
+Ladybird now rejects a unicode-range value with a sign after “U+”
+or after the “-” of a range (“U++41”, “U+41-+5A”), and keeps
+the previous value. Chrome 158 and WebKit 26.5 do the same when the
+value is set through CSSOM, and so does Firefox 151 when it parses the
+value from a rule’s text (it doesn’t allow setting descriptors of a
+CSSFontFaceRule through setProperty() at all).
