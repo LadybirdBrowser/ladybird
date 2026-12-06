@@ -282,7 +282,9 @@ fn schedule_frame_if_needed(main_thread: &mut MainThread<'_>, marquee: NodeRef) 
 
 /// The insertion steps of marquee elements.
 pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: NodeRef) {
-    if inserted_node.shadow_root().is_none() {
+    // OPTIMIZATION: Only a connected element is rendered and runs its animation, so the internal shadow tree is made as
+    //               the element connects, which runs these steps again.
+    if inserted_node.shadow_root().is_none() && inserted_node.is_connected() {
         hooks::marquee_step(main_thread, inserted_node, MarqueeStep::CreateShadowTree, 0.0, 0);
     }
     schedule_frame_if_needed(main_thread, inserted_node);
