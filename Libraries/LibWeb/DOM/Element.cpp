@@ -173,7 +173,7 @@
 namespace Web::DOM {
 
 #if ARCH(X86_64) && !defined(AK_OS_WINDOWS)
-static_assert(sizeof(Element) == 248);
+static_assert(sizeof(Element) == 232);
 #endif
 
 Element::RareData::~RareData() = default;
