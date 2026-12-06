@@ -1,0 +1,18 @@
+"<input type=\"checkbox\" value=\"a\nb\">"
+  type=checkbox value="a\nb" value attribute="a\nb" checked=false
+  type=checkbox value="a\nb" value attribute="a\nb" checked=false
+  type=checkbox value="a\nb" value attribute="a\nb" checked=false
+  type=checkbox value="a\nb" value attribute="a\nb" checked=false
+  type=checkbox value="a\nb" value attribute="a\nb" checked=false
+"<input value=\"a\nb\" type=\"checkbox\">"
+  type=checkbox value="ab" value attribute="ab" checked=false
+  type=checkbox value="ab" value attribute="ab" checked=false
+  type=checkbox value="ab" value attribute="ab" checked=false
+  type=checkbox value="ab" value attribute="ab" checked=false
+  type=checkbox value="ab" value attribute="ab" checked=false
+"<input class=\"x\" type=\"checkbox\" checked value=\"a\nb\">"
+  type=checkbox value="a\nb" value attribute="a\nb" checked=true
+  type=checkbox value="a\nb" value attribute="a\nb" checked=true
+  type=checkbox value="a\nb" value attribute="a\nb" checked=true
+  type=checkbox value="a\nb" value attribute="a\nb" checked=true
+  type=checkbox value="a\nb" value attribute="a\nb" checked=true

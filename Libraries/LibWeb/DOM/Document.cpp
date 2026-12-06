@@ -860,6 +860,36 @@ Document::~Document()
     Animations::RustFFI::animations_document_animations_destroy(m_animations);
 }
 
+// OPTIMIZATION: Markup gives many elements the same attributes, so the elements a parser makes share their attribute
+//               lists. The lists that new elements can join are kept while a parser uses them, and for a while after
+//               that, as a page that renders from markup does so again and again. A document no parser works for
+//               keeps none.
+void* Document::shared_element_data_cache_for_parser()
+{
+    static constexpr auto time_to_keep_unused_shared_element_data = AK::Duration::from_seconds(10);
+
+    m_shared_element_data_cache_was_used = true;
+    if (m_shared_element_data_cache)
+        return m_shared_element_data_cache;
+    m_shared_element_data_cache = RustFFI::rust_dom_shared_element_data_cache_create();
+    if (!m_shared_element_data_cache_timer) {
+        m_shared_element_data_cache_timer = Core::Timer::create_repeating(time_to_keep_unused_shared_element_data, GC::weak_callback(*this, [](auto& document) {
+            if (!exchange(document.m_shared_element_data_cache_was_used, false))
+                document.drop_shared_element_data_cache();
+        }));
+    }
+    m_shared_element_data_cache_timer->start();
+    return m_shared_element_data_cache;
+}
+
+void Document::drop_shared_element_data_cache()
+{
+    if (m_shared_element_data_cache_timer)
+        m_shared_element_data_cache_timer->stop();
+    if (auto* shared_element_data_cache = exchange(m_shared_element_data_cache, nullptr))
+        RustFFI::rust_dom_shared_element_data_cache_destroy(shared_element_data_cache);
+}
+
 void Document::create_style_computer()
 {
     m_style_computer = GC::Heap::the().allocate<CSS::StyleComputer>(*this);
@@ -1010,6 +1040,7 @@ bool Document::is_running_update_layout() const
 
 void Document::finalize()
 {
+    drop_shared_element_data_cache();
     stop_compositor_animation_timers();
     cancel_active_refresh();
     if (m_layout_node_arena)

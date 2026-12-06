@@ -766,6 +766,10 @@ public:
     bool in_quirks_mode() const { return m_quirks_mode == QuirksMode::Yes; }
 
     CSS::RustInlineStyleBlocks& inline_style_blocks() { return m_inline_style_blocks; }
+
+    // The attribute lists that the elements a parser makes for the document share, which the document keeps while a
+    // parser uses them, see Rust/src/dom/attributes.rs.
+    void* shared_element_data_cache_for_parser();
     bool in_limited_quirks_mode() const { return m_quirks_mode == QuirksMode::Limited; }
     void set_quirks_mode(QuirksMode);
 
@@ -2101,6 +2105,11 @@ private:
 
     // The declaration blocks of the document's style attributes, by their text.
     CSS::RustInlineStyleBlocks m_inline_style_blocks;
+
+    void drop_shared_element_data_cache();
+    void* m_shared_element_data_cache { nullptr };
+    bool m_shared_element_data_cache_was_used { false };
+    RefPtr<Core::Timer> m_shared_element_data_cache_timer;
 
     // The MathML and SVG user-agent sheets decide nothing until the document holds an element in one
     // of those namespaces, so they are attached the first time one arrives. Once attached they stay:

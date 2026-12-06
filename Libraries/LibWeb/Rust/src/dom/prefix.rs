@@ -824,17 +824,17 @@ const _: () = assert!(
         && offset_of!(DocumentPrefix, core) == 112
 );
 const _: () = assert!(
-    size_of::<ElementPrefix>() == 208
+    size_of::<ElementPrefix>() == 192
         && offset_of!(ElementPrefix, animations) == 96
         && offset_of!(ElementPrefix, core) == 104
-        && offset_of!(ElementPrefix, inline_declarations) == 168
-        && offset_of!(ElementPrefix, installed_style) == 176
-        && offset_of!(ElementPrefix, animation_subtree_style_generation) == 184
-        && offset_of!(ElementPrefix, style_flags) == 192
-        && offset_of!(ElementPrefix, custom_element_state) == 194
-        && offset_of!(ElementPrefix, html_element_state) == 195
-        && offset_of!(ElementPrefix, inline_style) == 196
-        && offset_of!(ElementPrefix, lang_value) == 200
+        && offset_of!(ElementPrefix, inline_declarations) == 152
+        && offset_of!(ElementPrefix, installed_style) == 160
+        && offset_of!(ElementPrefix, animation_subtree_style_generation) == 168
+        && offset_of!(ElementPrefix, style_flags) == 176
+        && offset_of!(ElementPrefix, custom_element_state) == 178
+        && offset_of!(ElementPrefix, html_element_state) == 179
+        && offset_of!(ElementPrefix, inline_style) == 180
+        && offset_of!(ElementPrefix, lang_value) == 184
 );
-const _: () = assert!(size_of::<HTMLElementPrefix>() == 208);
-const _: () = assert!(size_of::<MathMLElementPrefix>() == 208);
+const _: () = assert!(size_of::<HTMLElementPrefix>() == 192);
+const _: () = assert!(size_of::<MathMLElementPrefix>() == 192);

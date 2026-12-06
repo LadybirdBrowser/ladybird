@@ -238,7 +238,7 @@ fn replace_attribute_node(
     let core = element.element_core().expect("only an element has attributes");
     // SAFETY: Nothing borrows an attribute of the list. The list takes references to the name and value of its own.
     let (old_name, old_value) = unsafe {
-        core.attribute_list().replace(
+        core.data().replace(
             index,
             attributes::hold_qualified_name(new_name.as_ref()),
             new_value.clone(),
@@ -677,7 +677,7 @@ pub unsafe extern "C" fn rust_dom_element_ensure_attribute_map_slot(element: &No
     let slot = element
         .element_core()
         .expect("only an element has a NamedNodeMap")
-        .attribute_list()
+        .data()
         .ensure_attribute_map();
     NonNull::new(slot.as_ptr()).expect("a field is never null")
 }
