@@ -1413,11 +1413,11 @@ void Internals::load_url(Utf16String const& url_string)
 }
 
 // Defined in Bindings/Rust/src/internals/internal_animation_timeline.rs.
-extern "C" void* web_internal_animation_timeline_create(JSVM*, DOM::Document*);
+extern "C" void* web_internal_animation_timeline_create(DOM::Document*);
 
 GC::Ref<InternalAnimationTimeline> Internals::create_internal_animation_timeline()
 {
-    auto* cell = web_internal_animation_timeline_create(JS::HostABI::vm_to_abi(JS::VM::the()), &window().associated_document());
+    auto* cell = web_internal_animation_timeline_create(&window().associated_document());
     return static_cast<InternalAnimationTimeline&>(*static_cast<Bindings::RustInterfaceCell*>(cell));
 }
 

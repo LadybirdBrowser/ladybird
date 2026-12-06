@@ -82,9 +82,10 @@ impl InternalAnimationTimeline {
 ///
 /// # Safety
 ///
-/// `vm` must be the live VM, and `document` a live document.
+/// `document` must be a live document.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_internal_animation_timeline_create(vm: &Vm, document: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn web_internal_animation_timeline_create(document: *mut c_void) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     let document = NonNull::new(document).expect("a timeline is associated with a document");
     let record = TimelineRecordRef::new(document, TimelineDescription::Internal);
     let crate::animations::animation_timeline::AnyAnimationTimeline::InternalAnimationTimeline(object) =
