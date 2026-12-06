@@ -77,7 +77,16 @@ pub struct RustFfiHtmlFragmentScan {
 pub struct RustHtmlFragmentTape {
     operations: Vec<RustFfiHtmlFragmentOperation>,
     attributes: Vec<RustFfiHtmlFragmentAttribute>,
-    open_elements: Vec<TagId>,
+    open_elements: Vec<UnclosedElement>,
+}
+
+/// An element whose start tag the scanner has read, and whose end tag it has not read yet.
+#[derive(Clone, Copy)]
+struct UnclosedElement {
+    tag: TagId,
+    /// The range of code units of the input with the tag name of the start tag.
+    name_start: u32,
+    name_length: u32,
 }
 
 thread_local! {
@@ -256,11 +265,22 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
     }
 
     fn scan_end_tag(&mut self) -> bool {
-        let Some(tag) = self.scan_supported_tag() else {
+        // OPTIMIZATION: The end tag has to close the innermost open element, so its name is compared with the name in
+        //               the start tag of that element, instead of being read and looked up.
+        let Some(open_element) = self.tape.open_elements.pop() else {
             return false;
         };
+        let input = self.input;
+        let name_start = open_element.name_start as usize;
+        let name = &input[name_start..name_start + open_element.name_length as usize];
+        let name_end = self.offset + name.len();
+        if input.get(self.offset..name_end) != Some(name) {
+            return false;
+        }
+        // NB: An end tag with a longer name is turned down below, as it has a name character where '>' has to be.
+        self.offset = name_end;
         self.skip_whitespace();
-        if !self.consume(b'>') || self.tape.open_elements.pop() != Some(tag) {
+        if !self.consume(b'>') {
             return false;
         }
         self.tape.operations.push(RustFfiHtmlFragmentOperation {
@@ -274,17 +294,21 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
     }
 
     fn scan_start_tag(&mut self) -> bool {
+        let name_start = self.offset;
         let Some(tag) = self.scan_supported_tag() else {
             return false;
         };
+        let name_length = self.offset - name_start;
         let open_elements = &self.tape.open_elements;
 
         // Leave implicit closing of anchors, buttons, and list items to the general parser.
-        if (tag == tag_id!("a") || tag == tag_id!("button")) && open_elements.contains(&tag) {
+        if (tag == tag_id!("a") || tag == tag_id!("button"))
+            && open_elements.iter().any(|open_element| open_element.tag == tag)
+        {
             return false;
         }
         if tag == tag_id!("li") {
-            for &ancestor in open_elements.iter().rev() {
+            for ancestor in open_elements.iter().rev().map(|open_element| open_element.tag) {
                 if ancestor == tag_id!("li") {
                     return false;
                 }
@@ -329,7 +353,11 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
             tag_name: self.tag_name(tag),
         });
         if !is_void {
-            self.tape.open_elements.push(tag);
+            self.tape.open_elements.push(UnclosedElement {
+                tag,
+                name_start: name_start as u32,
+                name_length: name_length as u32,
+            });
         }
         true
     }
@@ -572,6 +600,9 @@ mod tests {
             "<div>",
             "</div>",
             "<div></span>",
+            "<div></di>",
+            "<div></divx>",
+            "<div></div",
             "<div/>",
             "</br>",
             "<div",
