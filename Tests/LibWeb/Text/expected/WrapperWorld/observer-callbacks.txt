@@ -1,0 +1,3 @@
+MutationObserver: false, false
+ResizeObserver: false, false
+IntersectionObserver: false, false
