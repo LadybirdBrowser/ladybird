@@ -48,10 +48,10 @@ ReadonlySpan<GC::Root<JS::ArrayBuffer>> same_agent_shared_array_buffers(IPCSeria
     return static_cast<SharedArrayBufferSideTable const&>(*record.same_agent_side_table).array_buffers();
 }
 
-WebIDL::Exception data_clone_error_from_serialization_error(JS::Realm& realm, AK::Error const& error)
+WebIDL::Exception data_clone_error_from_serialization_error(AK::Error const& error)
 {
     dbgln_if(STRUCTURED_SERIALIZE_DEBUG, "Rejecting structured serialized data: {}", error);
-    return WebIDL::Exception { WebIDL::DataCloneError::create(realm, "Unable to process structured serialized data"_utf16) };
+    return WebIDL::Exception { WebIDL::DataCloneError::create("Unable to process structured serialized data"_utf16) };
 }
 
 // The algorithms of structured serialization, which Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize runs.
