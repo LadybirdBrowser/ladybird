@@ -21,6 +21,7 @@ use super::range::live_range_pre_remove_steps;
 use super::range::live_range_pre_remove_steps_for_all_children;
 use super::slots::assign_slots_after_unlinking;
 use super::steps::after_removal_unlink_does_nothing;
+use super::steps::character_data_removing_steps_do_nothing;
 use super::steps::removing_steps_do_nothing;
 use super::traversal::run_node_iterator_pre_remove_steps;
 use super::tree::for_each_shadow_including_descendant;
@@ -270,9 +271,12 @@ fn run_removing_steps_for_subtree(
     // AD-HOC: The removing steps run first, and isParentConnected is read after them, by the callback for node. The
     //         same goes for each descendant below, whose removing steps run before its reaction is enqueued.
     // OPTIMIZATION: The cores tell which nodes of a subtree the style engine did not track the removing steps have
-    //               nothing to do for, see steps.rs. Neither is such a node custom with a connected parent.
-    let steps_may_do_something =
-        |node| was_tracked_by_style_engine || !removing_steps_do_nothing(node, parent, parent_root);
+    //               nothing to do for, and which character data and doctypes they have nothing to do for in any
+    //               subtree, see steps.rs. Neither is such a node custom with a connected parent.
+    let steps_may_do_something = |node| {
+        (was_tracked_by_style_engine || !removing_steps_do_nothing(node, parent, parent_root))
+            && !character_data_removing_steps_do_nothing(node)
+    };
     // NB: A subtree that leaves a connected tree becomes disconnected as a whole, and the elements with IDs in it
     //     leave the tree's map of elements by ID, see id_map.rs. Both happen for all of its nodes before any removing
     //     steps run, since those can ask about nodes that come later in the subtree.
