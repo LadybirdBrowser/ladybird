@@ -10,7 +10,7 @@
 //! - [`Visitor`] and [`Trace`], with `#[derive(Trace)]`, for visiting the edges of cells.
 //! - [`MemberSlot`], [`CellPointer`] and [`NanBoxedValue`], which a crate implements for its own pointer types to have
 //!   the visitor take them, and the compressed pointer encoding of [`member`].
-//! - [`WeakImpl`], weak references to cells.
+//! - [`WeakImpl`], weak references to cells, and [`ForeignCellRoot`], roots of cells by their address.
 //! - [`cell`], the header, type info, allocation and destruction of cells whose types Rust defines.
 //! - [`capi`], the raw declarations, for what the rest does not cover.
 
@@ -20,9 +20,11 @@ pub mod capi;
 pub mod cell;
 pub mod layout;
 pub mod member;
+pub mod root;
 pub mod visitor;
 pub mod weak;
 
 pub use libgc_api_macros::Trace;
+pub use root::ForeignCellRoot;
 pub use visitor::{CellPointer, MemberSlot, NanBoxedValue, Trace, Visitor};
 pub use weak::WeakImpl;
