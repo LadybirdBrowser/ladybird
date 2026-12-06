@@ -23,8 +23,8 @@ min-height space-between grid height: 300.0
 min-height space-between gap: 200.0
 min-height space-between second top: 250.0
 min-height space-around grid height: 300.0
-min-height space-around gap: 100.0
-min-height space-around second top: 200.0
+min-height space-around gap: 115.0
+min-height space-around second top: 207.5
 framed end item top: 115.0
 framed end item bottom: 165.0
 framed end item height: 50.0

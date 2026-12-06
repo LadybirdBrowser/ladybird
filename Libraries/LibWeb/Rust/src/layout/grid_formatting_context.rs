@@ -5128,10 +5128,12 @@ impl<'pass> GridFormattingContext<'pass> {
         ) = Some(minimum);
         let collapsed = collapsed_gutters(self.axis_tracks(axis));
         let gap_count = collapsed.iter().filter(|&&collapse| !collapse).count();
-        // NB: The distributed space includes the gaps, which take their share or the gap, whichever is larger.
+        // https://drafts.csswg.org/css-align-3/#distribution-values
+        // The free space is what the tracks and the gaps leave, and each gap grows by its share of it.
+        let gap_sum = minimum * gap_count;
         let distributed_space = self
             .content_alignment(axis)
-            .distributed_space(container - track_sum, gap_count + 1);
+            .distributed_space(container - track_sum - gap_sum, gap_count + 1);
         let gaps = axis.select(&mut self.column_gaps, &mut self.row_gaps);
         let mut gaps_kept = 0;
         let mut widened = false;
@@ -5139,10 +5141,10 @@ impl<'pass> GridFormattingContext<'pass> {
             gap.base_size = if collapse {
                 CssPixels::default()
             } else {
-                let size = distributed_space.space_after(gaps_kept).max(minimum);
+                let share = distributed_space.space_after(gaps_kept);
                 gaps_kept += 1;
-                widened |= size > minimum;
-                size
+                widened |= share > CssPixels::default();
+                minimum + share
             };
         }
         widened
