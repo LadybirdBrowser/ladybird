@@ -21,7 +21,7 @@ use super::proxy::recorder::Proxy;
 use super::state::{RenderingContext, TextureTargets, UploadSource, Version, WebGL1};
 use super::types::Float32List;
 use super::web_gl_uniform_location::WebGLUniformLocation;
-use crate::bindings::conversions::{ArrayBufferView, CppInterface};
+use crate::bindings::conversions::{ArrayBufferView, BufferSource, CppInterface};
 use crate::bindings::interface::Ref;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::image_bitmap::ImageBitmap;
@@ -437,9 +437,21 @@ impl<V: Version> RenderingContext<V> {
             self.set_error(GL_INVALID_VALUE);
             return Ok(());
         };
-        let Ok(bytes) = source_bytes(data.into(), 0, 0) else {
+        self.buffer_data_from_source(target, data.into(), 0, 0, usage);
+        Ok(())
+    }
+
+    pub(crate) fn buffer_data_from_source(
+        &self,
+        target: u32,
+        source: BufferSource,
+        src_offset: u64,
+        length: u32,
+        usage: u32,
+    ) {
+        let Ok(bytes) = source_bytes(source, src_offset, length) else {
             self.set_error(GL_INVALID_VALUE);
-            return Ok(());
+            return;
         };
         let size = i64::from(bytes.gl_size());
         // SAFETY: Recording the command neither runs script nor allocates a cell.
@@ -448,7 +460,6 @@ impl<V: Version> RenderingContext<V> {
                 self.proxy.buffer_data(target, size, bytes, usage);
             });
         }
-        Ok(())
     }
 
     pub(crate) fn buffer_sub_data(
@@ -458,18 +469,29 @@ impl<V: Version> RenderingContext<V> {
         offset: i64,
         data: AllowSharedBufferSource,
     ) -> WebIdlResult<()> {
-        let Ok(bytes) = source_bytes(data.into(), 0, 0) else {
+        self.buffer_sub_data_from_source(target, offset, data.into(), 0, 0);
+        Ok(())
+    }
+
+    pub(crate) fn buffer_sub_data_from_source(
+        &self,
+        target: u32,
+        dst_byte_offset: i64,
+        source: BufferSource,
+        src_offset: u64,
+        length: u32,
+    ) {
+        let Ok(bytes) = source_bytes(source, src_offset, length) else {
             self.set_error(GL_INVALID_VALUE);
-            return Ok(());
+            return;
         };
         let size = i64::from(bytes.gl_size());
         // SAFETY: Recording the command neither runs script nor allocates a cell.
         unsafe {
             self.upload(&bytes, |bytes| {
-                self.proxy.buffer_sub_data(target, offset, size, bytes);
+                self.proxy.buffer_sub_data(target, dst_byte_offset, size, bytes);
             });
         }
-        Ok(())
     }
 
     pub(crate) fn tex_image2d_with_source(
