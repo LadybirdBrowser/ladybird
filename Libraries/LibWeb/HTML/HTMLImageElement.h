@@ -87,7 +87,6 @@ public:
     Utf16String current_src() const;
 
     // https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-decode
-    GC::Ref<WebIDL::Promise> decode() const;
     void decode(GC::Ref<WebIDL::Promise>) const;
 
     GC::Ptr<HTMLMapElement> associated_map_element();
