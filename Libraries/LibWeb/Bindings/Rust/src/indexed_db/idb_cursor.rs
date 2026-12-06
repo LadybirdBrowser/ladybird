@@ -499,7 +499,7 @@ impl IDBCursor {
             primary_key: None,
             count: 1,
         };
-        let conversion = cursor_conversion(vm, realm, self.this());
+        let conversion = cursor_conversion(vm, cx.realm(), self.this());
 
         // 11. Run asynchronously execute a request with this’s source handle, operation, and request.
         asynchronously_execute_a_remote_request(
@@ -526,7 +526,6 @@ impl IDBCursor {
     // https://w3c.github.io/IndexedDB/#dom-idbcursor-advance
     pub(crate) fn advance(&self, cx: &mut CallContext, count: u32) -> WebIdlResult<()> {
         let vm = cx.vm();
-        let realm = self.realm();
 
         // 1. If count is 0 (zero), throw a TypeError.
         if count == 0 {
@@ -572,7 +571,7 @@ impl IDBCursor {
             primary_key: None,
             count,
         };
-        let conversion = cursor_conversion(vm, realm, self.this());
+        let conversion = cursor_conversion(vm, cx.realm(), self.this());
 
         // 11. Run asynchronously execute a request with this’s source handle, operation, and request.
         asynchronously_execute_a_remote_request(
@@ -707,7 +706,7 @@ impl IDBCursor {
             primary_key: Some(backend_key(&primary_key)),
             count: 1,
         };
-        let conversion = cursor_conversion(vm, realm, self.this());
+        let conversion = cursor_conversion(vm, cx.realm(), self.this());
 
         // 22. Run asynchronously execute a request with this’s source handle, operation, and request.
         asynchronously_execute_a_remote_request(
@@ -833,7 +832,7 @@ impl IDBCursor {
                 no_overwrite: false,
             })
         })?;
-        let conversion = key_conversion(vm, realm);
+        let conversion = key_conversion(vm, cx.realm());
 
         // 11. Return the result (an IDBRequest) of running asynchronously execute a request with this and operation.
         Ok(request_of(asynchronously_execute_a_remote_request(

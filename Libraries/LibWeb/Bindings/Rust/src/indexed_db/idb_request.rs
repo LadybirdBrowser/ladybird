@@ -21,6 +21,7 @@ use libjs_rust::api::{EmbedderCell, Gc, GcRefCell, GcWeak, Realm, Trace, Value, 
 use crate::bindings::conversions::{CppInterface, ToJs};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, Wrapped, allocate};
+use crate::bindings::world_value::value_for_world_of_call;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::indexed_db::cpp::DomException;
 use crate::indexed_db::idb_cursor::AnyIDBCursor;
@@ -189,7 +190,7 @@ impl IDBRequest {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbrequest-result
-    pub(crate) fn result(&self, _: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn result(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
         // 1. If this's done flag is false, then throw an "InvalidStateError" DOMException.
         if !self.done() {
             return Err(Exception::Dom(
@@ -203,7 +204,10 @@ impl IDBRequest {
             return Ok(Value::UNDEFINED);
         }
 
-        Ok(self.result.get())
+        // NB: The result of an open request is the wrapper of the connection in the realm of the database, which script
+        //     of another world sees through its own wrapper. Any other result is of the realm of the call that made the
+        //     request.
+        Ok(value_for_world_of_call(cx, self.result.get()))
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbrequest-error

@@ -261,7 +261,7 @@ impl IDBIndex {
             direction: backend_direction(direction),
             key_only: cursor.key_only(),
         };
-        let conversion = cursor_conversion(vm, realm, cursor);
+        let conversion = cursor_conversion(vm, cx.realm(), cursor);
 
         // 8. Let request be the result of running asynchronously execute a request with this and operation.
         let request = request_of(asynchronously_execute_a_remote_request(
@@ -315,7 +315,7 @@ impl IDBIndex {
             vm,
             IDBRequestSource::Index(*this),
             operation,
-            value_conversion(vm, realm, index.object_store()),
+            value_conversion(vm, cx.realm(), index.object_store()),
             None,
         )))
     }
@@ -358,7 +358,7 @@ impl IDBIndex {
             vm,
             IDBRequestSource::Index(*this),
             operation,
-            key_conversion(vm, realm),
+            key_conversion(vm, cx.realm()),
             None,
         )))
     }
@@ -373,7 +373,7 @@ impl IDBIndex {
         // 1. Return the result of creating a request to retrieve multiple items with the current Realm record, this,
         //    "value", queryOrOptions, and count if given. Rethrow any exceptions.
         create_a_request_to_retrieve_multiple_items(
-            &CallContext::new(cx.vm(), this.realm()),
+            cx,
             IDBRequestSource::Index(*this),
             RecordKind::Value,
             query_or_options.unwrap_or(Value::UNDEFINED),
@@ -392,7 +392,7 @@ impl IDBIndex {
         // 1. Return the result of creating a request to retrieve multiple items with the current Realm record, this, "key",
         //    queryOrOptions, and count if given. Rethrow any exceptions.
         create_a_request_to_retrieve_multiple_items(
-            &CallContext::new(cx.vm(), this.realm()),
+            cx,
             IDBRequestSource::Index(*this),
             RecordKind::Key,
             query_or_options.unwrap_or(Value::UNDEFINED),
@@ -495,7 +495,7 @@ impl IDBIndex {
             direction: backend_direction(direction),
             key_only: cursor.key_only(),
         };
-        let conversion = cursor_conversion(vm, realm, cursor);
+        let conversion = cursor_conversion(vm, cx.realm(), cursor);
 
         // 8. Let request be the result of running asynchronously execute a request with this and operation.
         let request = request_of(asynchronously_execute_a_remote_request(
@@ -522,7 +522,7 @@ impl IDBIndex {
         // 1. Return the result of creating a request to retrieve multiple items with the current Realm record, this,
         //    "record", and options. Rethrow any exceptions.
         create_a_request_to_retrieve_multiple_items_with_options(
-            &CallContext::new(cx.vm(), this.realm()),
+            cx,
             IDBRequestSource::Index(*this),
             RecordKind::Record,
             &options,
