@@ -14,8 +14,8 @@ use libjs_rust::api::{
     Gc, JSCompletion, JSGetCacheMetadata, JSHostObjectHooks, JSObject, JSPropertyDescriptor, JSPropertyKey,
     JSSetCacheMetadata, JSValue, JSValueSink, Must, Object, PrimitiveString, PropertyDescriptor, PropertyKey,
     PropertyLookupPhase, ThrowCompletionOr, Value, Vm, append_to_sink_of_hook, completion_into_abi,
-    get_cache_metadata_lent_to_hook, lookup_phase_lent_to_hook, object_from_abi, property_descriptor_for_hook,
-    property_descriptor_lent_to_hook, property_key_lent_to_hook,
+    get_cache_metadata_lent_to_hook, host_data_of, lookup_phase_lent_to_hook, object_from_abi,
+    property_descriptor_for_hook, property_descriptor_lent_to_hook, property_key_lent_to_hook,
 };
 
 use crate::bindings::cpp_cell::vm_of_cell;
@@ -29,30 +29,36 @@ unsafe extern "C" {
     /// IsPlatformObjectSameOrigin(W) is true, and null otherwise, where W is the value of the [[Window]] internal slot of
     /// the WindowProxy.
     fn web_html_window_proxy_same_origin_window_wrapper(
-        object: *mut JSObject,
+        window_proxy: *mut c_void,
         is_of_main_world: &mut bool,
     ) -> *mut JSObject;
 
     /// IsPlatformObjectSameOrigin(W).
-    fn web_html_window_proxy_is_same_origin(object: *mut JSObject) -> bool;
+    fn web_html_window_proxy_is_same_origin(window_proxy: *mut c_void) -> bool;
 
     /// The size of the document-tree child navigables of W's associated Document.
-    fn web_html_window_proxy_document_tree_child_navigable_count(object: *mut JSObject) -> u32;
+    fn web_html_window_proxy_document_tree_child_navigable_count(window_proxy: *mut c_void) -> u32;
 
     /// The active WindowProxy, or null, of the document-tree child navigable of W's associated Document at the index
     /// in their order, if there is one at the index.
-    fn web_html_window_proxy_document_tree_child_navigable(object: *mut JSObject, index: u32, value: &mut u64) -> bool;
+    fn web_html_window_proxy_document_tree_child_navigable(
+        window_proxy: *mut c_void,
+        index: u32,
+        value: &mut u64,
+    ) -> bool;
 
     /// The active WindowProxy, or null, of the named object of W with the name, if the name, a borrowed
     /// AK::Utf16FlyString, is in W's document-tree child navigable target name property set.
     fn web_html_window_proxy_document_tree_child_navigable_target_named(
-        object: *mut JSObject,
+        window_proxy: *mut c_void,
         name: usize,
         value: &mut u64,
     ) -> bool;
 
-    /// The object whose [[CrossOriginPropertyDescriptorMap]] CrossOriginGetOwnPropertyHelper(W, P) uses.
-    fn web_html_window_proxy_cross_origin_object(object: *mut JSObject) -> *mut JSObject;
+    /// W's wrapper in the realm of the WindowProxy, whose [[CrossOriginPropertyDescriptorMap]]
+    /// CrossOriginGetOwnPropertyHelper(W, P) uses, or null for a Window hosted by another process, which uses that of
+    /// the WindowProxy object.
+    fn web_html_window_proxy_cross_origin_window_wrapper(window_proxy: *mut c_void) -> *mut JSObject;
 }
 
 /// The hooks of the host class of WindowProxy objects, which C++ defines.
@@ -80,7 +86,6 @@ pub static web_html_window_proxy_hooks: JSHostObjectHooks = JSHostObjectHooks {
 /// A WindowProxy object that a hook runs on.
 #[derive(Clone, Copy)]
 struct WindowProxy {
-    pointer: *mut JSObject,
     object: Gc<Object>,
 }
 
@@ -94,7 +99,6 @@ impl WindowProxy {
         unsafe {
             (
                 Self {
-                    pointer,
                     object: object_from_abi(pointer),
                 },
                 vm_of_cell(pointer.cast_const().cast::<c_void>()),
@@ -102,13 +106,21 @@ impl WindowProxy {
         }
     }
 
+    /// The HTML::WindowProxy that the object is of, which its host data holds.
+    #[inline(always)]
+    fn cell(self) -> *mut c_void {
+        host_data_of(&self.object)
+            .expect("the object of a WindowProxy holds the WindowProxy")
+            .as_ptr()
+    }
+
     /// W's wrapper in the realm of this WindowProxy, with whether the realm is of the main world, if
     /// IsPlatformObjectSameOrigin(W) is true.
     #[inline(always)]
     fn same_origin_window(self) -> Option<(Gc<Object>, bool)> {
         let mut is_of_main_world = false;
-        // SAFETY: The object is a live WindowProxy object.
-        let window = unsafe { web_html_window_proxy_same_origin_window_wrapper(self.pointer, &mut is_of_main_world) };
+        // SAFETY: The WindowProxy is live.
+        let window = unsafe { web_html_window_proxy_same_origin_window_wrapper(self.cell(), &mut is_of_main_world) };
         // SAFETY: C++ returns null or a live wrapper.
         (!window.is_null()).then(|| (unsafe { object_from_abi(window) }, is_of_main_world))
     }
@@ -116,21 +128,21 @@ impl WindowProxy {
     /// IsPlatformObjectSameOrigin(W).
     #[inline(always)]
     fn is_platform_object_same_origin(self) -> bool {
-        // SAFETY: The object is a live WindowProxy object.
-        unsafe { web_html_window_proxy_is_same_origin(self.pointer) }
+        // SAFETY: The WindowProxy is live.
+        unsafe { web_html_window_proxy_is_same_origin(self.cell()) }
     }
 
     fn document_tree_child_navigable_count(self) -> u32 {
-        // SAFETY: The object is a live WindowProxy object.
-        unsafe { web_html_window_proxy_document_tree_child_navigable_count(self.pointer) }
+        // SAFETY: The WindowProxy is live.
+        unsafe { web_html_window_proxy_document_tree_child_navigable_count(self.cell()) }
     }
 
     /// The active WindowProxy of children[index], where children is the sorted document-tree child navigables of W's
     /// associated Document, if index is less than children's size.
     fn document_tree_child_navigable(self, index: u32) -> Option<Value> {
         let mut value = 0;
-        // SAFETY: The object is a live WindowProxy object.
-        unsafe { web_html_window_proxy_document_tree_child_navigable(self.pointer, index, &mut value) }.then(|| {
+        // SAFETY: The WindowProxy is live.
+        unsafe { web_html_window_proxy_document_tree_child_navigable(self.cell(), index, &mut value) }.then(|| {
             // SAFETY: C++ writes null or a live WindowProxy object.
             unsafe { Value::from_raw(value) }
         })
@@ -140,10 +152,10 @@ impl WindowProxy {
     /// target name property set.
     fn document_tree_child_navigable_target_named(self, name: &ak::Utf16FlyString) -> Option<Value> {
         let mut value = 0;
-        // SAFETY: The object is a live WindowProxy object, and C++ borrows the name for the call.
+        // SAFETY: The WindowProxy is live, and C++ borrows the name for the call.
         unsafe {
             web_html_window_proxy_document_tree_child_navigable_target_named(
-                self.pointer,
+                self.cell(),
                 name.raw_identity(),
                 &mut value,
             )
@@ -156,8 +168,14 @@ impl WindowProxy {
 
     /// CrossOriginGetOwnPropertyHelper(W, P).
     fn cross_origin_get_own_property_helper(self, vm: &Vm, property_key: &PropertyKey) -> Option<PropertyDescriptor> {
-        // SAFETY: The object is a live WindowProxy object, and C++ returns a live object.
-        let object = unsafe { object_from_abi(web_html_window_proxy_cross_origin_object(self.pointer)) };
+        // SAFETY: The WindowProxy is live.
+        let wrapper = unsafe { web_html_window_proxy_cross_origin_window_wrapper(self.cell()) };
+        let object = if wrapper.is_null() {
+            self.object
+        } else {
+            // SAFETY: C++ returns a live wrapper.
+            unsafe { object_from_abi(wrapper) }
+        };
         cross_origin_get_own_property_helper(vm, object, CrossOriginObject::Window, property_key)
     }
 }
