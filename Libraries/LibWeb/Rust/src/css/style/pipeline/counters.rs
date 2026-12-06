@@ -32,7 +32,8 @@ pub(in super::super) enum StyleCounter {
     FullPasses,
     /// The elements passes styled: each once per pass that styled it.
     StyledElements,
-    /// The elements passes styled differently than before in what their children compute from.
+    /// The elements passes styled differently than before in what their children compute from,
+    /// which an element with no children never is.
     ChangedElements,
     /// The elements whose hints asked a pass restyling what changed to restyle them, or their
     /// pseudo-elements, counted as the pass starts.
