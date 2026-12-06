@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<div id="h" popover="hint">
+    H
+    <div id="x" popover="hint">X</div>
+    <div id="t" popover="auto">T</div>
+</div>
+<div id="other" popover="auto">other</div>
+<script>
+    asyncTest(async done => {
+        h.showPopover();
+        x.showPopover();
+        x.addEventListener("beforetoggle", event => {
+            if (event.newState === "closed" && !t.matches(":popover-open"))
+            {
+                t.showPopover();
+                println(`t open as a popover while hiding x: ${t.matches(":popover-open")}`);
+            }
+        });
+
+        internals.grantTransientActivation();
+        await t.requestFullscreen();
+        println(`fullscreen element: ${document.fullscreenElement?.id}`);
+        println(`t open as a popover: ${t.matches(":popover-open")}`);
+
+        other.showPopover();
+        println(`other open as a popover: ${other.matches(":popover-open")}`);
+        done();
+    });
+</script>

@@ -114,7 +114,7 @@ fn set_flag(element: NodeRef, flag: u8, value: bool) {
 /// Whether the fullscreen flag of `element` is set.
 /// https://fullscreen.spec.whatwg.org/#fullscreen-flag
 #[inline(always)]
-fn fullscreen_flag(element: NodeRef) -> bool {
+pub(crate) fn fullscreen_flag(element: NodeRef) -> bool {
     has_flag(element, ELEMENT_EXTRA_FULLSCREEN)
 }
 
@@ -212,6 +212,20 @@ fn fullscreen_an_element(main_thread: &mut MainThread<'_>, element: NodeRef, req
     // 2. If hideUntil is null, then set hideUntil to element’s node document.
     // 3. Run hide all popovers until given hideUntil, false, and true.
     popover::hide_all_popovers_until_topmost_popover_ancestor(main_thread, element);
+
+    // NB: Hiding those popovers fires events, whose listeners can show element as a popover. A fullscreen element
+    //     can't be hidden as a popover, so it is hidden now, before it becomes one.
+    if popover::is_showing(element) {
+        let _ = popover::hide_popover(
+            main_thread,
+            element,
+            popover::FocusPreviousElement::No,
+            popover::FireEvents::No,
+            popover::ThrowExceptions::No,
+            popover::IgnoreDomState::No,
+            None,
+        );
+    }
 
     // 4. Set element’s fullscreen flag.
     set_fullscreen_flag(main_thread, element, true);

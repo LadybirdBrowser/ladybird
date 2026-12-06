@@ -391,7 +391,7 @@ fn check_popover_validity(
     //    - ignoreDomState is false and expectedDocument is not null and element's node document is not
     //      expectedDocument;
     //    - element is a dialog element and its is modal flag is set to true; or
-    //    - FIXME: element's fullscreen flag is set,
+    //    - element's fullscreen flag is set,
     //    then:
     //    1. If throwExceptions is true, then throw an "InvalidStateError" DOMException.
     //    2. Return false.
@@ -400,6 +400,7 @@ fn check_popover_validity(
         || !hooks::is_fully_active(main_thread, document)
         || (ignore_dom_state == IgnoreDomState::No && expected_document.is_some_and(|expected| expected != document))
         || (element.class_id() == NodeClassId::HTMLDialogElement && dialog::is_modal(element))
+        || crate::dom::fullscreen::fullscreen_flag(element)
     {
         if throw_exceptions == ThrowExceptions::Yes {
             return Err(PopoverException::InvalidState);
@@ -482,6 +483,7 @@ pub(crate) fn show_popover(
 
     // 10. If the result of running check popover validity given element, false, throwExceptions, document, and false is
     //     false, then run cleanupShowingFlag and return.
+    // NB: The showing flag is cleaned up when the check throws, too.
     if !check_popover_validity(
         main_thread,
         element,
@@ -489,7 +491,9 @@ pub(crate) fn show_popover(
         throw_exceptions,
         Some(document),
         IgnoreDomState::No,
-    )? {
+    )
+    .inspect_err(|_| cleanup_showing_flag())?
+    {
         cleanup_showing_flag();
         return Ok(());
     }
@@ -617,7 +621,9 @@ pub(crate) fn show_popover(
             throw_exceptions,
             Some(document),
             IgnoreDomState::No,
-        )? {
+        )
+        .inspect_err(|_| cleanup_showing_flag())?
+        {
             cleanup_showing_flag();
             return Ok(());
         }

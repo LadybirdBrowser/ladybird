@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	Popover combination: Popover Dialog
+Pass	Popover combination: Open Non-modal Popover Dialog
+Pass	Popover combination: Fullscreen Popover
+Pass	Popover combination: Fullscreen Popover Dialog
+Pass	Popover combination: Fullscreen Open Non-modal Popover Dialog
