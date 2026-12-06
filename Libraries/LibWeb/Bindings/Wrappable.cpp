@@ -4,20 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Root.h>
 #include <LibGC/WeakInlines.h>
-#include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Bindings/PlatformObject.h>
-#include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/Bindings/WrapperWorld.h>
-#include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/Node.h>
-#include <LibWeb/HTML/Scripting/Agent.h>
-#include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Window.h>
-#include <LibWeb/HTML/WindowProxy.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::Bindings {
 

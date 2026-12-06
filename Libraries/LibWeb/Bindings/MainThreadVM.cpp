@@ -21,10 +21,6 @@
 #include <LibGC/DeferGC.h>
 #include <LibGC/Heap.h>
 #include <LibGfx/SystemTheme.h>
-#include <LibJS/Module.h>
-#include <LibJS/Runtime/Array.h>
-#include <LibJS/Runtime/Environment.h>
-#include <LibJS/Runtime/GlobalEnvironment.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
