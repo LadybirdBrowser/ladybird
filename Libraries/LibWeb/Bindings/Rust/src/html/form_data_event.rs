@@ -11,9 +11,9 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Trace, Vm};
 
-use crate::bindings::event_target::CppEvent;
+use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::{CallContext, WebIdlResult};
@@ -42,12 +42,12 @@ impl Wrappable for FormDataEvent {
 impl FormDataEvent {
     pub(crate) fn create(
         vm: &Vm,
-        realm: Gc<Realm>,
+        time_stamp: f64,
         event_name: &Utf16String,
         event_init: FormDataEventInit,
     ) -> Ref<FormDataEvent> {
-        let event = CppEvent::create_for_owner(
-            realm,
+        let event = CppEvent::create_for_owner_at(
+            time_stamp,
             event_name,
             event_init.parent.bubbles,
             event_init.parent.cancelable,
@@ -66,7 +66,12 @@ impl FormDataEvent {
         r#type: Utf16String,
         event_init_dict: FormDataEventInit,
     ) -> WebIdlResult<Ref<FormDataEvent>> {
-        Ok(Self::create(cx.vm(), cx.realm(), &r#type, event_init_dict))
+        Ok(Self::create(
+            cx.vm(),
+            current_high_resolution_time(cx.realm()),
+            &r#type,
+            event_init_dict,
+        ))
     }
 
     pub(crate) fn event(&self) -> &CppEvent {
@@ -79,18 +84,17 @@ impl FormDataEvent {
     }
 }
 
-/// The Event of a new trusted FormDataEvent in the realm, for the implementation to fire.
+/// The Event of a new trusted FormDataEvent, for the implementation to fire.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_form_data_event_create(
-    realm: Gc<Realm>,
+    time_stamp: f64,
     r#type: LentUtf16FlyString<'_>,
     bubbles: bool,
     cancelable: bool,
     composed: bool,
     form_data: &InterfaceCell,
 ) -> *mut c_void {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+    let vm = Vm::of_this_thread();
     let event_init = FormDataEventInit {
         parent: EventInit {
             bubbles,
@@ -100,6 +104,6 @@ pub extern "C" fn web_rust_form_data_event_create(
         form_data: form_data.object::<FormData>(),
     };
     let r#type: Utf16String = r#type.to_utf16_fly_string().into();
-    let event = FormDataEvent::create(vm, realm, &r#type, event_init);
+    let event = FormDataEvent::create(vm, time_stamp, &r#type, event_init);
     event.event().as_ptr()
 }

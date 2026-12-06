@@ -4037,7 +4037,7 @@ WebIDL::ExceptionOr<GC::Ref<Event>> Document::create_event(Utf16FlyString const&
     // 2. If interface is an ASCII case-insensitive match for any of the strings in the first column in the following table,
     //      then set constructor to the interface in the second column on the same row as the matching string:
     if (interface.equals_ignoring_ascii_case("beforeunloadevent"sv)) {
-        event = HTML::create_before_unload_event(realm);
+        event = HTML::create_before_unload_event(time_stamp);
     } else if (interface.equals_ignoring_ascii_case("compositionevent"sv)) {
         event = UIEvents::create_composition_event({}, {}, {}, time_stamp);
     } else if (interface.equals_ignoring_ascii_case("customevent"sv)) {
@@ -4054,7 +4054,7 @@ WebIDL::ExceptionOr<GC::Ref<Event>> Document::create_event(Utf16FlyString const&
     } else if (interface.equals_ignoring_ascii_case("focusevent"sv)) {
         event = UIEvents::create_focus_event({}, {}, nullptr, time_stamp);
     } else if (interface.equals_ignoring_ascii_case("hashchangeevent"sv)) {
-        event = HTML::create_hash_change_event(realm);
+        event = HTML::create_hash_change_event(time_stamp);
     } else if (interface.equals_ignoring_ascii_case("htmlevents"sv)) {
         event = Event::create(Utf16FlyString {}, time_stamp);
     } else if (interface.equals_ignoring_ascii_case("keyboardevent"sv)) {
@@ -4065,7 +4065,7 @@ WebIDL::ExceptionOr<GC::Ref<Event>> Document::create_event(Utf16FlyString const&
         || interface.equals_ignoring_ascii_case("mouseevents"sv)) {
         event = UIEvents::create_mouse_event(Utf16FlyString {}, {}, 0, 0, 0, 0, time_stamp);
     } else if (interface.equals_ignoring_ascii_case("storageevent"sv)) {
-        event = HTML::create_storage_event(realm);
+        event = HTML::create_storage_event(time_stamp);
     } else if (interface.equals_ignoring_ascii_case("svgevents"sv)) {
         event = Event::create(Utf16FlyString {}, time_stamp);
     } else if (interface.equals_ignoring_ascii_case("textevent"sv)) {
@@ -7847,7 +7847,7 @@ void Document::update_for_history_step_application(NonnullRefPtr<HTML::SessionHi
             // FIXME: Initialise hasUAVisualTransition
             auto& relevant_global_object = HTML::relevant_global_object(*this);
             auto& window = HTML::relevant_window(*this);
-            auto pop_state_event = HTML::create_pop_state_event(HTML::relevant_realm(*this), HTML::EventNames::popstate, *history());
+            auto pop_state_event = HTML::create_pop_state_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*this)), HTML::EventNames::popstate, *history());
             window.dispatch_event(pop_state_event);
 
             // 4. Restore persisted state given entry.
@@ -7859,7 +7859,7 @@ void Document::update_for_history_step_application(NonnullRefPtr<HTML::SessionHi
             //    using HashChangeEvent, with the oldURL attribute initialized to the serialization of oldURL and the newURL attribute
             //    initialized to the serialization of entry's URL.
             if (old_url.fragment() != entry->url().fragment()) {
-                auto hashchange_event = HTML::create_hash_change_event(HTML::relevant_realm(*this), HTML::EventNames::hashchange, old_url.serialize(), entry->url().serialize());
+                auto hashchange_event = HTML::create_hash_change_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*this)), HTML::EventNames::hashchange, old_url.serialize(), entry->url().serialize());
                 HTML::queue_global_task(HTML::Task::Source::DOMManipulation, relevant_global_object, GC::create_function(GC::Heap::the(), GC::captures(hashchange_event, window), [](auto& hashchange_event, auto& window) {
                     window.dispatch_event(hashchange_event);
                 }));
@@ -10613,7 +10613,7 @@ Document::StepsToFireBeforeunloadResult Document::steps_to_fire_beforeunload(boo
     // 4. Let eventFiringResult be the result of firing an event named beforeunload at document's relevant global object,
     //    using BeforeUnloadEvent, with the cancelable attribute initialized to true.
     auto& window = HTML::relevant_window(*this);
-    auto beforeunload_event = HTML::create_before_unload_event(HTML::relevant_realm(*this), HTML::EventNames::beforeunload, { .cancelable = true });
+    auto beforeunload_event = HTML::create_before_unload_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*this)), HTML::EventNames::beforeunload, { .cancelable = true });
     auto event_firing_result = window.dispatch_event(*beforeunload_event);
 
     // 5. Decrease document's relevant agent's event loop's termination nesting level by 1.

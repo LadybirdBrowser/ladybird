@@ -186,7 +186,7 @@ void web_bindings_add_event_listener(void* realm, DOM::EventTarget*, ReadonlyByt
 void web_bindings_add_event_listener_without_options(DOM::EventTarget*, ReadonlyBytes type, WebIDL::CallbackType*);
 void web_bindings_remove_event_listener_without_options(DOM::EventTarget*, ReadonlyBytes type, WebIDL::CallbackType*);
 DOM::Event* web_bindings_create_event(void* realm, ReadonlyBytes type, bool bubbles, bool cancelable, bool composed);
-RustEvent* web_bindings_create_rust_event(void* realm, FlatPtr type, bool bubbles, bool cancelable, bool composed);
+RustEvent* web_bindings_create_rust_event(FlatPtr type, bool bubbles, bool cancelable, bool composed, HighResolutionTime::DOMHighResTimeStamp time_stamp);
 void web_bindings_set_event_owner(RustEvent*, u16 interface_name, RustInterfaceCell* owner);
 RustUIEvent* web_bindings_create_rust_ui_event(void* realm, FlatPtr type, bool bubbles, bool cancelable, bool composed, HTML::WindowProxy* view, i32 detail, RustUIEvent::Kind);
 void web_bindings_set_ui_event_owner(RustUIEvent*, u16 interface_name, RustInterfaceCell* owner, RustUIEvent::Which);
@@ -277,12 +277,11 @@ DOM::Event* web_bindings_create_event(void* realm, ReadonlyBytes type, bool bubb
     return DOM::Event::create(Utf16FlyString::from_utf8_without_validation(type), event_init, HighResolutionTime::current_high_resolution_time(js_realm.global_object())).ptr();
 }
 
-RustEvent* web_bindings_create_rust_event(void* realm, FlatPtr type, bool bubbles, bool cancelable, bool composed)
+RustEvent* web_bindings_create_rust_event(FlatPtr type, bool bubbles, bool cancelable, bool composed, HighResolutionTime::DOMHighResTimeStamp time_stamp)
 {
-    auto& js_realm = *static_cast<JS::Realm*>(realm);
     DOM::EventInit event_init { .bubbles = bubbles, .cancelable = cancelable, .composed = composed };
     auto type_string = Utf16String::from_raw(type);
-    return RustEvent::create(Utf16FlyString::from_utf16(type_string.utf16_view()), event_init, HighResolutionTime::current_high_resolution_time(js_realm.global_object())).ptr();
+    return RustEvent::create(Utf16FlyString::from_utf16(type_string.utf16_view()), event_init, time_stamp).ptr();
 }
 
 void web_bindings_set_event_owner(RustEvent* event, u16 interface_name, RustInterfaceCell* owner)

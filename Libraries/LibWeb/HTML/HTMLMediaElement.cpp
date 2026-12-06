@@ -61,6 +61,7 @@
 #include <LibWeb/HTML/VideoTrack.h>
 #include <LibWeb/HTML/VideoTrackList.h>
 #include <LibWeb/HTML/Window.h>
+#include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/InvalidateDisplayList.h>
 #include <LibWeb/Layout/Node.h>
@@ -2264,7 +2265,7 @@ void HTMLMediaElement::on_audio_track_added(Media::Track const& track)
         audio_track->set_enabled(true);
 
     // 7. Fire an event named addtrack at this AudioTrackList object, using TrackEvent, with the track attribute initialized to the new AudioTrack object.
-    auto event = create_track_event(relevant_realm(*this), EventNames::addtrack, audio_track);
+    auto event = create_track_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*this)), EventNames::addtrack, audio_track);
     m_audio_tracks->event_target()->dispatch_event(event);
 }
 
@@ -2302,7 +2303,7 @@ void HTMLMediaElement::on_video_track_added(Media::Track const& track)
         video_track->set_selected(true);
 
     // 7. Fire an event named addtrack at this VideoTrackList object, using TrackEvent, with the track attribute initialized to the new VideoTrack object.
-    auto event = create_track_event(relevant_realm(*this), HTML::EventNames::addtrack, video_track);
+    auto event = create_track_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*this)), HTML::EventNames::addtrack, video_track);
     m_video_tracks->event_target()->dispatch_event(event);
 }
 
@@ -2324,7 +2325,7 @@ void HTMLMediaElement::on_media_stream_track_added(Media::Track const& track, Ut
         //     manager's preferred track is not asked about, as a stream's tracks can leave before they are added.
         if (m_video_tracks->selected_index() == -1)
             video_track->set_selected(true);
-        m_video_tracks->event_target()->dispatch_event(create_track_event(relevant_realm(*this), EventNames::addtrack, video_track));
+        m_video_tracks->event_target()->dispatch_event(create_track_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*this)), EventNames::addtrack, video_track));
         update_media_stream_ready_state();
         return;
     }
@@ -2335,7 +2336,7 @@ void HTMLMediaElement::on_media_stream_track_added(Media::Track const& track, Ut
     m_audio_tracks->add_track(audio_track);
     audio_track->set_enabled(true);
 
-    m_audio_tracks->event_target()->dispatch_event(create_track_event(relevant_realm(*this), EventNames::addtrack, audio_track));
+    m_audio_tracks->event_target()->dispatch_event(create_track_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(*this)), EventNames::addtrack, audio_track));
     update_media_stream_ready_state();
 }
 
@@ -2410,7 +2411,7 @@ void HTMLMediaElement::on_media_stream_track_removed(u64 track_identifier)
             // 2. Fire an event named removetrack at the media element's aforementioned AudioTrackList or VideoTrackList
             //    object, using TrackEvent, with the track attribute initialized to the AudioTrack or VideoTrack object
             //    representing the track.
-            self.m_video_tracks->event_target()->dispatch_event(create_track_event(relevant_realm(self), EventNames::removetrack, GC::Ref { *video_track }));
+            self.m_video_tracks->event_target()->dispatch_event(create_track_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(self)), EventNames::removetrack, GC::Ref { *video_track }));
 
             // NB: Like other browsers, the element goes on to show another of the stream's video tracks, rather than
             //     none.
@@ -2430,7 +2431,7 @@ void HTMLMediaElement::on_media_stream_track_removed(u64 track_identifier)
             return;
         }
         self.remove_audio_track(*audio_track);
-        self.m_audio_tracks->event_target()->dispatch_event(create_track_event(relevant_realm(self), EventNames::removetrack, GC::Ref { *audio_track }));
+        self.m_audio_tracks->event_target()->dispatch_event(create_track_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(self)), EventNames::removetrack, GC::Ref { *audio_track }));
     }),
         Task::Retention::KeptUntilRunnable);
 }
@@ -2997,7 +2998,7 @@ void web_html_media_element_queue_text_track_event_task(HTMLMediaElement& elemen
         GC::Ref track = *static_cast<TextTrack*>(other);
         element.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(task, event_target, track), [](auto& task, auto& target, auto& track, HTMLMediaElement& self) {
             auto const& name = task == TextTrackEventTask::AddTrack ? HTML::EventNames::addtrack : HTML::EventNames::removetrack;
-            target->dispatch_event(create_track_event(HTML::relevant_realm(self), name, track));
+            target->dispatch_event(create_track_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(self)), name, track));
         }));
         return;
     }

@@ -11,9 +11,9 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace, Vm};
+use libjs_rust::api::{Trace, Vm};
 
-use crate::bindings::event_target::CppEvent;
+use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::{CallContext, WebIdlResult};
@@ -41,12 +41,12 @@ impl Wrappable for PageTransitionEvent {
 impl PageTransitionEvent {
     pub(crate) fn create(
         vm: &Vm,
-        realm: Gc<Realm>,
+        time_stamp: f64,
         event_name: &Utf16String,
         event_init: PageTransitionEventInit,
     ) -> Ref<PageTransitionEvent> {
-        let event = CppEvent::create_for_owner(
-            realm,
+        let event = CppEvent::create_for_owner_at(
+            time_stamp,
             event_name,
             event_init.parent.bubbles,
             event_init.parent.cancelable,
@@ -65,7 +65,12 @@ impl PageTransitionEvent {
         r#type: Utf16String,
         event_init_dict: PageTransitionEventInit,
     ) -> WebIdlResult<Ref<PageTransitionEvent>> {
-        Ok(Self::create(cx.vm(), cx.realm(), &r#type, event_init_dict))
+        Ok(Self::create(
+            cx.vm(),
+            current_high_resolution_time(cx.realm()),
+            &r#type,
+            event_init_dict,
+        ))
     }
 
     pub(crate) fn event(&self) -> &CppEvent {
@@ -78,18 +83,17 @@ impl PageTransitionEvent {
     }
 }
 
-/// The Event of a new trusted PageTransitionEvent in the realm, for the implementation to fire.
+/// The Event of a new trusted PageTransitionEvent, for the implementation to fire.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_page_transition_event_create(
-    realm: Gc<Realm>,
+    time_stamp: f64,
     r#type: LentUtf16FlyString<'_>,
     bubbles: bool,
     cancelable: bool,
     composed: bool,
     persisted: bool,
 ) -> *mut c_void {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+    let vm = Vm::of_this_thread();
     let event_init = PageTransitionEventInit {
         parent: EventInit {
             bubbles,
@@ -99,6 +103,6 @@ pub extern "C" fn web_rust_page_transition_event_create(
         persisted,
     };
     let r#type: Utf16String = r#type.to_utf16_fly_string().into();
-    let event = PageTransitionEvent::create(vm, realm, &r#type, event_init);
+    let event = PageTransitionEvent::create(vm, time_stamp, &r#type, event_init);
     event.event().as_ptr()
 }

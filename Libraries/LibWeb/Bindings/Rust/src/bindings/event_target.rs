@@ -66,12 +66,13 @@ unsafe extern "C" {
         composed: bool,
     ) -> *mut c_void;
     fn web_bindings_create_rust_event(
-        realm: *mut c_void,
         r#type: usize,
         bubbles: bool,
         cancelable: bool,
         composed: bool,
+        time_stamp: f64,
     ) -> *mut c_void;
+    fn web_high_resolution_time_current_high_resolution_time(global_object: *mut c_void) -> f64;
     fn web_bindings_set_has_pending_activity(realm: *mut c_void, event_target: *mut c_void, has_pending_activity: bool);
     fn web_bindings_set_event_owner(event: *mut c_void, interface_name: u16, owner: *mut c_void);
     fn web_bindings_create_rust_ui_event(
@@ -110,6 +111,13 @@ unsafe extern "C" {
     fn web_bindings_event_cancelable(event: *mut c_void) -> bool;
     fn web_bindings_initialize_event(event: *mut c_void, r#type: usize, bubbles: bool, cancelable: bool);
     fn web_bindings_event_retarget_against_current_target(event: *mut c_void, object: *mut c_void) -> *mut c_void;
+}
+
+/// The current high resolution time of the global object of the realm, which is the time stamp of an event that is
+/// created in the realm. https://w3c.github.io/hr-time/#dfn-current-high-resolution-time
+pub(crate) fn current_high_resolution_time(realm: Gc<Realm>) -> f64 {
+    // SAFETY: The realm and its global object are live.
+    unsafe { web_high_resolution_time_current_high_resolution_time(realm.global_object().as_ptr().cast()) }
 }
 
 /// The kind of a RustUIEvent, by which C++ tells mouse and pointer events apart, Bindings::RustUIEvent::Kind.
@@ -301,14 +309,32 @@ impl CppEvent {
         cancelable: bool,
         composed: bool,
     ) -> Self {
-        // SAFETY: The realm is live, the type is lent for the call, and LibWeb returns a live event.
+        Self::create_for_owner_at(
+            current_high_resolution_time(realm),
+            r#type,
+            bubbles,
+            cancelable,
+            composed,
+        )
+    }
+
+    /// A new RustEvent whose time stamp is `time_stamp`, for an object of an interface that inherits from Event to
+    /// own.
+    pub(crate) fn create_for_owner_at(
+        time_stamp: f64,
+        r#type: &Utf16String,
+        bubbles: bool,
+        cancelable: bool,
+        composed: bool,
+    ) -> Self {
+        // SAFETY: The type is lent for the call, and LibWeb returns a live event.
         Self(unsafe {
             CppCell::from_raw(web_bindings_create_rust_event(
-                realm.as_ptr().cast(),
                 r#type.raw_identity(),
                 bubbles,
                 cancelable,
                 composed,
+                time_stamp,
             ))
         })
     }

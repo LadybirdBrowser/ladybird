@@ -2820,7 +2820,7 @@ static bool fire_clipboard_event(DOM::Document& document, Utf16FlyString const& 
     event_init.cancelable = true;
     event_init.composed = true;
 
-    auto event = Clipboard::create_clipboard_event(HTML::relevant_realm(document), event_name, event_init, store);
+    auto event = Clipboard::create_clipboard_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(document)), event_name, event_init, store);
     return target->dispatch_event(event);
 }
 

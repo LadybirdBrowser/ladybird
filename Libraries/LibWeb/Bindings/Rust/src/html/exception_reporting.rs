@@ -20,7 +20,7 @@ use crate::bindings::CallContext;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
-use crate::bindings::event_target::CppEventTarget;
+use crate::bindings::event_target::{CppEventTarget, current_high_resolution_time};
 use crate::bindings::global_object::is_dedicated_worker_global_scope;
 use crate::bindings::interface::{Ref, wrap};
 use crate::bindings::lent_string::LentUtf16String;
@@ -90,7 +90,12 @@ impl ErrorInformation {
             colno: self.colno,
             error: Some(self.error),
         };
-        ErrorEvent::create(vm, realm, &Utf16String::from_utf8(r#type), event_init)
+        ErrorEvent::create(
+            vm,
+            current_high_resolution_time(realm),
+            &Utf16String::from_utf8(r#type),
+            event_init,
+        )
     }
 }
 
