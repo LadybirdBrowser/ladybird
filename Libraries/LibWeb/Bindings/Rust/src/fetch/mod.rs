@@ -8,6 +8,7 @@
 
 pub(crate) mod body;
 pub(crate) mod body_init;
+pub(crate) mod fetch_method;
 #[cfg_attr(
     not(web_idl_bindings),
     allow(dead_code, reason = "only the generated bindings use the interfaces")

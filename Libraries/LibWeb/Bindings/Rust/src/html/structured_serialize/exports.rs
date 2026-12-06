@@ -131,10 +131,21 @@ pub unsafe extern "C" fn web_rust_structured_deserialize(
     let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(target_realm.as_ptr().cast()) };
     let cx = CallContext::new(vm, target_realm);
     // SAFETY: The caller lends the record.
+    completion(&cx, unsafe { structured_deserialize_ipc_record(&cx, record) })
+}
+
+/// StructuredDeserialize of the IPC record in the realm of the call context. The caller runs it in an execution
+/// context of the realm.
+///
+/// # Safety
+///
+/// `record` must be an HTML::IPCSerializationRecord that stays live for the call.
+pub(crate) unsafe fn structured_deserialize_ipc_record(cx: &CallContext, record: *const c_void) -> WebIdlResult<Value> {
+    // SAFETY: Guaranteed by the caller.
     let record = unsafe { ReceivedIPCSerializationRecord::from_raw(record) };
-    let serialized = StructuredSerializeReader::new_ipc(target_realm, record);
-    let memory = DeserializationMemory::new(vm);
-    completion(&cx, structured_deserialize_internal(&cx, &serialized, &memory, false))
+    let serialized = StructuredSerializeReader::new_ipc(cx.realm(), record);
+    let memory = DeserializationMemory::new(cx.vm());
+    structured_deserialize_internal(cx, &serialized, &memory, false)
 }
 
 /// StructuredDeserialize of the bytes of a storage record in the realm of the call context, which throws a

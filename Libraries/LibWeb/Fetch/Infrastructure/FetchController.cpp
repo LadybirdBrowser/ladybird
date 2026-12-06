@@ -31,6 +31,8 @@ extern "C" {
 FetchController* web_fetch_controller_create(JSObject* global_object);
 void web_fetch_controller_terminate(FetchController*);
 void web_fetch_controller_abort(FetchController*, void* realm);
+void web_fetch_controller_abort_with_error(FetchController*, void* realm, JSValue error);
+HTML::IPCSerializationRecord const* web_fetch_controller_serialized_abort_reason(FetchController*);
 bool web_fetch_controller_has_report_timing_steps(FetchController*);
 void web_fetch_controller_report_timing(FetchController*, JSObject* global_object);
 }
@@ -322,6 +324,17 @@ void web_fetch_controller_terminate(FetchController* controller)
 void web_fetch_controller_abort(FetchController* controller, void* realm)
 {
     controller->abort(*static_cast<JS::Realm*>(realm), {});
+}
+
+void web_fetch_controller_abort_with_error(FetchController* controller, void* realm, JSValue error)
+{
+    controller->abort(*static_cast<JS::Realm*>(realm), JS::HostABI::value_from_abi(error));
+}
+
+HTML::IPCSerializationRecord const* web_fetch_controller_serialized_abort_reason(FetchController* controller)
+{
+    auto const& serialized_abort_reason = controller->serialized_abort_reason();
+    return serialized_abort_reason.has_value() ? &serialized_abort_reason.value() : nullptr;
 }
 
 bool web_fetch_controller_has_report_timing_steps(FetchController* controller)

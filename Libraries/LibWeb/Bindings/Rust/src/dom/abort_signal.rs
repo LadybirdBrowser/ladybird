@@ -17,7 +17,7 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
 use crate::bindings::global_object::window_or_worker_global_scope_from_global_object;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
-use crate::bindings::promise::{TaskSource, exception_value, queue_a_global_task};
+use crate::bindings::promise::{OnceSteps, TaskSource, exception_value, queue_a_global_task};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 
 unsafe extern "C" {
@@ -43,6 +43,8 @@ impl CppAbortAlgorithm {
 pub(crate) enum AbortAlgorithm {
     Cpp(CppAbortAlgorithm),
     Rust(Gc<NativeFunction>),
+    /// Steps that run without an execution context of their own, as the abort algorithms of C++ code do.
+    Steps(OnceSteps),
 }
 
 impl AbortAlgorithm {
@@ -54,6 +56,7 @@ impl AbortAlgorithm {
                 let result = call(vm, Value::from_object(*algorithm), Value::UNDEFINED, &[]);
                 assert!(result.is_ok() || vm.interrupt_requested());
             }
+            Self::Steps(steps) => steps.run(vm),
         }
     }
 }
