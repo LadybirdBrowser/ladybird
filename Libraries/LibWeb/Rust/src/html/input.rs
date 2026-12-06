@@ -43,7 +43,6 @@ use crate::html::dates::MS_PER_SECOND;
 use crate::html::input_state;
 use crate::html::microsyntaxes::CodeUnits;
 use crate::html::microsyntaxes::code_units;
-use crate::html::microsyntaxes::is_ascii_whitespace;
 use crate::html::microsyntaxes::is_valid_floating_point_number;
 use crate::html::microsyntaxes::parse_floating_point_number;
 use crate::html::microsyntaxes::parse_non_negative_integer;
@@ -53,6 +52,7 @@ use crate::html::text_control;
 use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
 use ak::float_format::format_f64;
+use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 

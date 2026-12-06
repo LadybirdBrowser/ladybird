@@ -46,11 +46,11 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_equal;
 use crate::html::data_list;
 use crate::html::form_owner::form_owner;
-use crate::html::microsyntaxes::is_ascii_whitespace;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::select;
 use crate::stage::MainThread;
+use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 

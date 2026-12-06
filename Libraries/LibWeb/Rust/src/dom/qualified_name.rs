@@ -26,6 +26,7 @@ use super::strings::units_contain_ascii_uppercase;
 use super::strings::units_equal_ascii;
 use crate::stage::MainThread;
 use ak::Utf16StringUnits;
+use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
 super::trace::fields_without_cells!(QualifiedNameField);
 
@@ -388,13 +389,6 @@ pub unsafe extern "C" fn rust_dom_qualified_name_free(parts: NonNull<QualifiedNa
     let mut main_thread = unsafe { main_thread() };
     // SAFETY: Guaranteed by the caller.
     unsafe { free(&mut main_thread, parts) }
-}
-
-/// Whether the code unit is ASCII whitespace.
-/// https://infra.spec.whatwg.org/#ascii-whitespace
-#[inline(always)]
-fn is_ascii_whitespace(unit: u16) -> bool {
-    matches!(unit, 0x09 | 0x0A | 0x0C | 0x0D | 0x20)
 }
 
 /// The code units of a string.

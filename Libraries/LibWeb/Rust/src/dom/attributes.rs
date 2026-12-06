@@ -70,6 +70,7 @@ use crate::html::text_control::INPUT_PARSER_IS_APPENDING_ATTRIBUTES;
 use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
 use ak::Utf16StringUnits;
+use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -731,9 +732,7 @@ fn set_classes(main_thread: &mut MainThread<'_>, element: NodeRef, value: Option
     if is_short_raw(value.raw())
         && let Utf16StringUnits::Ascii(units) = value.units()
         && !units.is_empty()
-        && !units
-            .iter()
-            .any(|&unit| matches!(unit, 0x09 | 0x0a | 0x0c | 0x0d | 0x20))
+        && !units.iter().any(|&unit| is_ascii_whitespace(unit))
     {
         // SAFETY: A short string is its own interned string, and owns no storage.
         let class = unsafe { ak::Utf16FlyString::from_raw_owned(value.raw()) };
@@ -903,12 +902,7 @@ mod parsed_class_values {
 /// Calls `each` with the start and the end of each token of `units` that ASCII whitespace separates, in order.
 /// https://infra.spec.whatwg.org/#split-on-ascii-whitespace
 #[inline(always)]
-fn for_each_ascii_whitespace_separated_token<T: Copy + Into<u16>>(units: &[T], mut each: impl FnMut(usize, usize)) {
-    // https://infra.spec.whatwg.org/#ascii-whitespace
-    let is_ascii_whitespace = |unit: T| {
-        let unit: u16 = unit.into();
-        matches!(unit, 0x09 | 0x0a | 0x0c | 0x0d | 0x20)
-    };
+fn for_each_ascii_whitespace_separated_token<T: Copy + Into<u32>>(units: &[T], mut each: impl FnMut(usize, usize)) {
     let mut index = 0;
     while index < units.len() {
         if is_ascii_whitespace(units[index]) {

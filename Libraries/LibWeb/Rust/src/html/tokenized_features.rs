@@ -14,8 +14,8 @@ use smallvec::SmallVec;
 
 use crate::dom::character_data::units_of_view;
 use crate::dom::strings::BorrowedString;
-use crate::html::microsyntaxes::is_ascii_whitespace;
 use crate::html::microsyntaxes::parse_integer_digits;
+use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#feature-separator
 fn is_feature_separator(unit: u16) -> bool {

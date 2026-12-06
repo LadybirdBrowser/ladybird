@@ -21,6 +21,7 @@ use crate::css::style::tree::StyleNodeID;
 use crate::painting::image_map_areas::ImageMaps;
 use crate::painting::published_frame::PublishedRows;
 use crate::painting::visual_context::VisualContextTree;
+use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -210,12 +211,7 @@ impl RowSnapshot {
         self.paintable
             .text(id)
             .and_then(|text| text.rendered.as_deref())
-            .is_none_or(|rendered| {
-                rendered
-                    .text
-                    .iter()
-                    .any(|unit| !matches!(unit, 0x09 | 0x0a | 0x0c | 0x0d | 0x20))
-            })
+            .is_none_or(|rendered| rendered.text.iter().any(|&unit| !is_ascii_whitespace(unit)))
     }
 
     /// What the shell factory needs to make the layout node of the row in slot `id`, or none for a row that is gone or
