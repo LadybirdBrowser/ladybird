@@ -20,19 +20,46 @@ use libregex_compiler::literal_hints::is_ascii_word_code_unit;
 use libregex_compiler::parser;
 use std::cell::RefCell;
 
+/// A pattern that a search for literal code units finds without the VM.
+enum LiteralFastPath {
+    Literal(Vec<u16>),
+    WordBoundaryLiteral(Vec<u16>),
+    /// An alternation of literals, in source order.
+    Alternatives(Vec<Vec<u16>>),
+}
+
+impl LiteralFastPath {
+    fn search<I: vm::Input>(&self, input: I, start: usize, flags: &Flags) -> Option<MatchPair> {
+        match self {
+            Self::Literal(needle) => Regex::literal_search(input, start, needle, flags),
+            Self::WordBoundaryLiteral(needle) => Regex::word_boundary_literal_search(input, start, needle, flags),
+            Self::Alternatives(alternatives) => Regex::literal_alt_search(input, start, alternatives, flags),
+        }
+    }
+
+    fn find_all<I: vm::Input>(&self, input: I, start: usize, flags: &Flags, sink: &mut impl MatchSink) {
+        let len = input.len();
+        match self {
+            Self::Literal(needle) => {
+                vm::find_all_from(start, len, sink, |pos| Regex::literal_search(input, pos, needle, flags));
+            }
+            Self::WordBoundaryLiteral(needle) => vm::find_all_from(start, len, sink, |pos| {
+                Regex::word_boundary_literal_search(input, pos, needle, flags)
+            }),
+            Self::Alternatives(alternatives) => vm::find_all_from(start, len, sink, |pos| {
+                Regex::literal_alt_search(input, pos, alternatives, flags)
+            }),
+        }
+    }
+}
+
 /// A compiled regular expression.
 pub struct Regex {
     /// Program for the backtracking VM (with fused loop optimizations).
     program: crate::bytecode::Program,
     flags: Flags,
     hints: vm::PatternHints,
-    /// Pre-computed u16 literal for whole-pattern literal search.
-    literal_u16: Option<Vec<u16>>,
-    /// Pre-computed u16 literal for whole-pattern `\bliteral\b` matching.
-    word_boundary_literal_u16: Option<Vec<u16>>,
-    /// Pre-computed u16 alternatives for fast literal alternation matching.
-    /// Alternatives stay in source order to preserve leftmost-first semantics.
-    literal_alt_u16: Option<Vec<Vec<u16>>>,
+    literal_fast_path: Option<LiteralFastPath>,
     /// Cached VM scratch space for reuse across exec calls.
     scratch: RefCell<vm::VmScratch>,
 }
@@ -78,26 +105,28 @@ impl Regex {
         let parsed = parser::parse(zone, source, flags)?;
         let zone_program = compiler::compile(zone, &parsed)?;
         let required_literal_hint = literal_hints::extract_required_literal_hint(zone, &parsed, flags);
-        let literal_u16 = literal_hints::extract_literal_u16(zone, &parsed, flags);
-        let word_boundary_literal_u16 = literal_hints::extract_word_boundary_literal_u16(zone, &parsed, flags);
-        let literal_alt_u16 = literal_hints::extract_literal_alternatives_u16(zone, &parsed, flags);
+        let literal_fast_path = literal_hints::extract_literal_u16(zone, &parsed, flags)
+            .map(|literal| LiteralFastPath::Literal(literal.to_vec()))
+            .or_else(|| {
+                literal_hints::extract_word_boundary_literal_u16(zone, &parsed, flags)
+                    .map(|literal| LiteralFastPath::WordBoundaryLiteral(literal.to_vec()))
+            })
+            .or_else(|| {
+                literal_hints::extract_literal_alternatives_u16(zone, &parsed, flags)
+                    .map(|alternatives| LiteralFastPath::Alternatives(copy_out::literal_alternatives(alternatives)))
+            });
 
         let program = copy_out::program(&zone_program);
         let hints = vm::analyze_pattern(
             &program,
             required_literal_hint.as_ref().map(copy_out::required_literal_hint),
         );
-        let literal_u16 = literal_u16.map(<[u16]>::to_vec);
-        let word_boundary_literal_u16 = word_boundary_literal_u16.map(<[u16]>::to_vec);
-        let literal_alt_u16 = literal_alt_u16.map(copy_out::literal_alternatives);
 
         Ok(Self {
             program,
             flags,
             hints,
-            literal_u16,
-            word_boundary_literal_u16,
-            literal_alt_u16,
+            literal_fast_path,
             scratch: RefCell::new(vm::VmScratch::new()),
         })
     }
@@ -120,20 +149,9 @@ impl Regex {
             return vm::execute_anchored_into_with_scratch(&self.program, input, start, &self.hints, out, scratch);
         }
 
-        // Fast path for literal patterns: use fast substring search.
         // NB: Literal searches never hit the step limit.
-        if let Some(ref needle) = self.literal_u16 {
-            return vm::write_whole_match(Self::literal_search(input, start, needle, &self.flags), out);
-        }
-        if let Some(ref needle) = self.word_boundary_literal_u16 {
-            return vm::write_whole_match(
-                Self::word_boundary_literal_search(input, start, needle, &self.flags),
-                out,
-            );
-        }
-        // Fast path for literal alternation patterns.
-        if let Some(ref alts) = self.literal_alt_u16 {
-            return vm::write_whole_match(Self::literal_alt_search(input, start, alts, &self.flags), out);
+        if let Some(literal_fast_path) = &self.literal_fast_path {
+            return vm::write_whole_match(literal_fast_path.search(input, start, &self.flags), out);
         }
         let scratch = &mut *self.scratch.borrow_mut();
         vm::execute_into_with_scratch(&self.program, input, start, &self.hints, out, scratch)
@@ -155,18 +173,8 @@ impl Regex {
             return vm::execute_anchored_into_with_scratch(&self.program, input, start, &self.hints, &mut out, scratch);
         }
 
-        if let Some(ref needle) = self.literal_u16 {
-            return Self::literal_search(input, start, needle, &self.flags).is_some().into();
-        }
-        if let Some(ref needle) = self.word_boundary_literal_u16 {
-            return Self::word_boundary_literal_search(input, start, needle, &self.flags)
-                .is_some()
-                .into();
-        }
-        if let Some(ref alts) = self.literal_alt_u16 {
-            return Self::literal_alt_search(input, start, alts, &self.flags)
-                .is_some()
-                .into();
+        if let Some(literal_fast_path) = &self.literal_fast_path {
+            return literal_fast_path.search(input, start, &self.flags).is_some().into();
         }
         // Reuse cached scratch space for the VM. Only need group 0 for test().
         let mut out = [-1i32; 2];
@@ -401,11 +409,13 @@ impl Regex {
     }
 
     pub fn is_single_non_bmp_literal(&self) -> bool {
+        let Some(LiteralFastPath::Literal(literal)) = &self.literal_fast_path else {
+            return false;
+        };
         (self.flags.unicode || self.flags.unicode_sets)
             && matches!(
-                self.literal_u16.as_deref(),
-                Some([high, low])
-                    if (0xD800..=0xDBFF).contains(high) && (0xDC00..=0xDFFF).contains(low)
+                literal.as_slice(),
+                [high, low] if (0xD800..=0xDBFF).contains(high) && (0xDC00..=0xDFFF).contains(low)
             )
     }
 
@@ -451,25 +461,9 @@ impl Regex {
         start: usize,
         sink: &mut impl MatchSink,
     ) -> Result<(), LimitExceeded> {
-        // Fast path for literal patterns.
         // NB: Literal searches never hit the step limit.
-        if let Some(ref needle) = self.literal_u16 {
-            vm::find_all_from(start, input.len(), sink, |pos| {
-                Self::literal_search(input, pos, needle, &self.flags)
-            });
-            return Ok(());
-        }
-        if let Some(ref needle) = self.word_boundary_literal_u16 {
-            vm::find_all_from(start, input.len(), sink, |pos| {
-                Self::word_boundary_literal_search(input, pos, needle, &self.flags)
-            });
-            return Ok(());
-        }
-        // Fast path for literal alternation patterns.
-        if let Some(ref alts) = self.literal_alt_u16 {
-            vm::find_all_from(start, input.len(), sink, |pos| {
-                Self::literal_alt_search(input, pos, alts, &self.flags)
-            });
+        if let Some(literal_fast_path) = &self.literal_fast_path {
+            literal_fast_path.find_all(input, start, &self.flags, sink);
             return Ok(());
         }
         // Use the VM-internal find_all loop which reuses a single VM across matches.
