@@ -300,21 +300,59 @@ GC::Ptr<DOM::Node> StyleComputer::node_for_style_node(StyleNodeID style_node_id)
     return m_text_style_nodes[index];
 }
 
+// Whether the root a scope numbered no longer holds it here. An adopted root gives its scope up, and the document it
+// moved to numbers it again, perhaps with this number.
+static bool tree_scope_is_retired(DOM::Document const& document, TreeScopeID tree_scope, DOM::ShadowRoot const* shadow_root)
+{
+    return !shadow_root || &shadow_root->document() != &document || shadow_root->style_engine_tree_scope() != tree_scope;
+}
+
 TreeScopeID StyleComputer::allocate_tree_scope(DOM::ShadowRoot& shadow_root)
 {
-    m_shadow_roots_by_tree_scope.append(shadow_root);
-    return TreeScopeID { static_cast<u32>(m_shadow_roots_by_tree_scope.size()) };
+    // OPTIMIZATION: A page that keeps making and dropping shadow roots, such as the user-agent shadow tree of each form
+    //               control in a list it renders again, numbers a scope for each. The entries of the retired ones are
+    //               dropped once they could make up half of the table, which keeps every walk over it proportional to
+    //               the roots alive in it, at a constant cost per scope numbered.
+    if (m_numbered_tree_scopes.size() >= max<size_t>(64, 2 * m_tree_scopes_after_last_prune)) {
+        m_numbered_tree_scopes.remove_all_matching([&](NumberedTreeScope const& entry) {
+            return tree_scope_is_retired(document(), entry.tree_scope, entry.shadow_root.ptr().ptr());
+        });
+        m_tree_scopes_after_last_prune = m_numbered_tree_scopes.size();
+    }
+
+    // NB: A number is never given out twice, not even once the root it numbered is gone.
+    VERIFY(m_last_tree_scope.value() < NumericLimits<u32>::max());
+    m_last_tree_scope = TreeScopeID { m_last_tree_scope.value() + 1 };
+    m_numbered_tree_scopes.append({ m_last_tree_scope, GC::Weak<DOM::ShadowRoot> { shadow_root } });
+    return m_last_tree_scope;
 }
 
 DOM::ShadowRoot* StyleComputer::shadow_root_for_tree_scope(TreeScopeID tree_scope) const
 {
-    if (tree_scope == TreeScopeID {} || tree_scope.value() > m_shadow_roots_by_tree_scope.size())
+    auto const* entry = binary_search(m_numbered_tree_scopes, tree_scope, nullptr, [](TreeScopeID needle, NumberedTreeScope const& entry) {
+        if (needle.value() < entry.tree_scope.value())
+            return -1;
+        if (needle.value() > entry.tree_scope.value())
+            return 1;
+        return 0;
+    });
+    if (!entry)
         return nullptr;
-    auto shadow_root = m_shadow_roots_by_tree_scope[tree_scope.value() - 1].ptr();
-    // An adopted root gives its scope up, and the document it moved to numbers it again, perhaps with this number.
-    if (!shadow_root || &shadow_root->document() != &document() || shadow_root->style_engine_tree_scope() != tree_scope)
+    auto shadow_root = entry->shadow_root.ptr();
+    if (tree_scope_is_retired(document(), tree_scope, shadow_root.ptr()))
         return nullptr;
     return shadow_root.ptr();
+}
+
+size_t StyleComputer::index_of_first_numbered_tree_scope_after(TreeScopeID tree_scope, size_t index_of_tree_scope) const
+{
+    // NB: Where the table was not pruned since the scope was found at the index, the next scope follows it.
+    if (index_of_tree_scope < m_numbered_tree_scopes.size() && m_numbered_tree_scopes[index_of_tree_scope].tree_scope == tree_scope)
+        return index_of_tree_scope + 1;
+    size_t index = 0;
+    while (index < m_numbered_tree_scopes.size() && m_numbered_tree_scopes[index].tree_scope.value() <= tree_scope.value())
+        ++index;
+    return index;
 }
 
 void StyleComputer::prepare_elements_for_style_computation()
