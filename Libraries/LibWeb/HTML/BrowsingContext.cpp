@@ -222,7 +222,6 @@ BrowsingContext::BrowsingContextAndDocument BrowsingContext::create_a_new_browsi
     // 17. Set document's internal ancestor origin objects list to the result of running the internal ancestor origin
     //     objects list creation steps given document and iframeReferrerPolicy.
     document->set_internal_ancestor_origin_objects_list(document->internal_ancestor_origin_objects_list_creation_steps(iframe_referrer_policy, embedder));
-    document->set_internal_ancestor_origin_objects_list_iframe_referrer_policy(iframe_referrer_policy);
     if (embedder) {
         auto& container_document = embedder->document();
         document->set_container_document_origins(DOM::ContainerDocumentOrigins {

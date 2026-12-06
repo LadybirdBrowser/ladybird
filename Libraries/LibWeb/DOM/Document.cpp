@@ -637,7 +637,6 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     // NB: The steps ran where navigationParams's document initialization was prepared.
     document->set_internal_ancestor_origin_objects_list(navigation_params.initialization.internal_ancestor_origin_objects_list);
     document->set_container_document_origins(navigation_params.initialization.container_document_origins);
-    document->set_internal_ancestor_origin_objects_list_iframe_referrer_policy(navigation_params.iframe_element_referrer_policy);
 
     // 18. Set document's ancestor origins list to the result of running the ancestor origins list creation steps given
     //     document.

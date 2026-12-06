@@ -108,7 +108,6 @@ CanonicalBrowsingContext::BrowsingContextAndDocument CanonicalBrowsingContext::c
     // 16. Let iframeReferrerPolicy be the result of determining the iframe element referrer policy given embedder.
     // NB: The process holding embedder reports that policy with its container state.
     auto iframe_referrer_policy = embedder.has_value() ? embedder->iframe_referrer_policy : Web::ReferrerPolicy::ReferrerPolicy::EmptyString;
-    document->set_iframe_referrer_policy(iframe_referrer_policy);
 
     // 17. Set document's internal ancestor origin objects list to the result of running the internal ancestor origin
     //     objects list creation steps given document and iframeReferrerPolicy.
