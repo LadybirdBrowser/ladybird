@@ -1,4 +1,4 @@
-Window.opener setter: false, false
+Window.opener setter: true, true
 Document.adoptedStyleSheets: false, true
 ShadowRoot.adoptedStyleSheets: false
 PerformanceMark.detail: false, false, same value: true
