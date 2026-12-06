@@ -46,6 +46,7 @@ set(TEST_SOURCES
     TestStyleEngineBridge.cpp
     TestWindowProxyWorld.cpp
     TestWorldCallback.cpp
+    TestWrapperWorld.cpp
 )
 
 if (NOT WIN32)
