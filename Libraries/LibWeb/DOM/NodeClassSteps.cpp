@@ -64,12 +64,15 @@ static constexpr u16 tree_steps = RustFFI::NODE_CLASS_HAS_INSERTION_STEPS | Rust
 
 // NB: Every class DOM/NodeClasses.json lists is checked here, including those no node is ever constructed as, and
 //     GC::CellConstructionHook in DOM/Node.h checks that it lists every class a node is constructed as. libweb_rust
-//     takes the tree steps of character data and doctypes to be those of every node.
+//     takes the tree steps of character data and doctypes to be those of every node, and creates the wrapper of a node
+//     without asking it for an object of an interface implemented in Rust that owns it (see create_wrapper() in
+//     Bindings/Rust/src/bindings/wrapper.rs).
 #define __ENUMERATE_NODE_CLASS(T)                                                                                                                 \
     static_assert(is_listed_under_its_base<T>(), "DOM/NodeClasses.json must list each class of nodes under the class it derives from");           \
     static_assert(!(IsBaseOf<CharacterData, T> || IsBaseOf<DocumentType, T>) || !(GC::CellConstructionHook<T>::node_class_steps() & tree_steps)); \
     static_assert(lists_only_html_attribute_names<T>(), "A class can only list HTML attribute names as those its attribute change steps act on"); \
-    static_assert(lists_neither_id_nor_class<T>(), "A class cannot list the id or class attribute as one its attribute change steps act on");
+    static_assert(lists_neither_id_nor_class<T>(), "A class cannot list the id or class attribute as one its attribute change steps act on");     \
+    static_assert(IsSame<decltype(&T::rust_interface_owner), decltype(&Bindings::Wrappable::rust_interface_owner)>, "A class of nodes cannot have a Rust interface owner");
 ENUMERATE_NODE_CLASSES(__ENUMERATE_NODE_CLASS)
 #undef __ENUMERATE_NODE_CLASS
 
