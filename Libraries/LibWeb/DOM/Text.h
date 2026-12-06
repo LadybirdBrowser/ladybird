@@ -41,8 +41,8 @@ public:
 
     WebIDL::ExceptionOr<GC::Ref<Text>> split_text(size_t offset);
 
-    bool is_password_input() const { return m_text_core.is_password_input; }
-    void set_is_password_input(Badge<HTML::HTMLInputElement>, bool b) { m_text_core.is_password_input = b; }
+    bool is_password_input() const { return m_core.flags & RustFFI::NODE_IS_PASSWORD_INPUT_TEXT; }
+    void set_is_password_input(Badge<HTML::HTMLInputElement>, bool b) { set_core_flag(RustFFI::NODE_IS_PASSWORD_INPUT_TEXT, b); }
 
     // https://dom.spec.whatwg.org/#slotable-assigned-slot, which the Text node keeps in its core.
     // NB: It is defined in HTML/HTMLSlotElementInlines.h.
@@ -70,7 +70,7 @@ private:
     SlottableMixin::RareData* slottable_rare_data();
     SlottableMixin::RareData& ensure_slottable_rare_data();
 
-    RustFFI::TextCore m_text_core { .assigned_slot = {}, .max_length = RustFFI::TEXT_NO_MAX_LENGTH, .is_password_input = false };
+    RustFFI::TextCore m_text_core { .assigned_slot = {}, .max_length = RustFFI::TEXT_NO_MAX_LENGTH };
 };
 
 }
