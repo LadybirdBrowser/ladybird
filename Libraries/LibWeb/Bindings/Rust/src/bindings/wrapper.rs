@@ -84,10 +84,11 @@ unsafe extern "C" {
 /// `wrappable` must be the start of the cell of a live Bindings::Wrappable, and `realm` a live realm of LibWeb.
 #[inline(always)]
 pub(crate) unsafe fn wrap_wrappable_in_realm(vm: &Vm, realm: Gc<Realm>, wrappable: NonNull<c_void>) -> Gc<Object> {
-    // SAFETY: Guaranteed by the caller.
-    if let Some(wrapper) = unsafe { dom_bindings::wrappable_main_world_wrapper(wrappable) } {
-        // SAFETY: The weak reference holds a live wrapper.
-        let wrapper = unsafe { Gc::<Object>::from_non_null(wrapper.cast()) };
+    // SAFETY: Guaranteed by the caller, and the weak reference holds a live wrapper.
+    let main_world_wrapper = unsafe {
+        dom_bindings::wrappable_main_world_wrapper(wrappable).map(|wrapper| Gc::<Object>::from_non_null(wrapper.cast()))
+    };
+    if let Some(wrapper) = main_world_wrapper {
         // NB: A wrapper in the main world is in a realm of the main world, so a call in the wrapper's own realm needs
         //     no look at the world of the call's realm.
         if wrapper.shape().realm() == realm || wrapper_world_of(vm, realm).is_main_world() {
@@ -95,7 +96,7 @@ pub(crate) unsafe fn wrap_wrappable_in_realm(vm: &Vm, realm: Gc<Realm>, wrappabl
         }
     }
     // SAFETY: Guaranteed by the caller.
-    unsafe { find_or_create_wrapper(vm, realm, wrappable) }
+    unsafe { find_or_create_wrapper(vm, realm, wrappable, main_world_wrapper) }
 }
 
 /// The wrapper of the wrappable in the wrapper world of the realm, for the C++ callers that need it: the generated C++
@@ -113,15 +114,25 @@ pub unsafe extern "C" fn web_bindings_wrap(realm: *mut c_void, wrappable: NonNul
     wrapper.as_ptr().cast()
 }
 
+/// The wrapper of the wrappable in the wrapper world of `preferred_realm`, which this creates if the world has none,
+/// given `main_world_wrapper`, the wrapper of the wrappable in the main world, if it has one.
+///
+/// # Safety
+///
+/// `wrappable` must be the start of the cell of a live Bindings::Wrappable, `preferred_realm` a live realm of LibWeb,
+/// and `main_world_wrapper` what the main world slot of the wrappable holds.
 #[inline(never)]
-unsafe fn find_or_create_wrapper(vm: &Vm, preferred_realm: Gc<Realm>, wrappable: NonNull<c_void>) -> Gc<Object> {
+unsafe fn find_or_create_wrapper(
+    vm: &Vm,
+    preferred_realm: Gc<Realm>,
+    wrappable: NonNull<c_void>,
+    main_world_wrapper: Option<Gc<Object>>,
+) -> Gc<Object> {
     let wrapper_world = wrapper_world_of(vm, preferred_realm);
-    if wrapper_world.is_main_world() {
-        // SAFETY: Guaranteed by the caller.
-        if let Some(wrapper) = unsafe { dom_bindings::wrappable_main_world_wrapper(wrappable) } {
-            // SAFETY: The weak reference holds a live wrapper.
-            return unsafe { Gc::from_non_null(wrapper.cast()) };
-        }
+    if wrapper_world.is_main_world()
+        && let Some(wrapper) = main_world_wrapper
+    {
+        return wrapper;
     }
 
     // SAFETY: Guaranteed by the caller.
