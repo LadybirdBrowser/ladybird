@@ -62,6 +62,7 @@ use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::prefix::CONTENT_EDITABLE_STATE_INHERIT;
 use super::prefix::CUSTOM_ELEMENT_STATE_UNCUSTOMIZED;
+use super::qualified_name::LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT;
 use super::strings::units_equal_ascii;
 
 /// Whether the node's class has no insertion or removing steps beyond those of every node, which is so for the nodes
@@ -188,15 +189,11 @@ pub(super) fn connecting_text_insertion_steps_do_nothing(node: NodeRef) -> bool 
     !node.root().is_shadow_root()
 }
 
-/// Whether the attribute is one whose local name the insertion steps of an HTML element read as it connects: the style
-/// attribute, whose declarations await their Content Security Policy check, the name attribute, which the document
-/// registers, the dir attribute, which can give the element auto directionality, and the nonce and autofocus attributes.
+/// Whether the attribute is one whose local name the insertion steps of an HTML element read as it connects, see
+/// LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT.
 #[inline(always)]
 fn is_attribute_read_by_connecting_element(attribute: &Attribute) -> bool {
-    let local_name = attribute.name().local_name().units();
-    ["style", "name", "dir", "nonce", "autofocus"]
-        .iter()
-        .any(|name| units_equal_ascii(local_name, name))
+    attribute.name().parts().local_name_facts() & LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT != 0
 }
 
 /// Whether the insertion steps with `node`, which is below the root of a subtree that has just connected and whose
