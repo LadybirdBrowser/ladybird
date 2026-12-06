@@ -479,9 +479,9 @@ impl HostObject {
             host_object.wrappable.set(wrappable);
             host_object.host_data.set(host_data);
         }
-        let host_object = allocate_object_in(vm, allocator, |_| host_object);
-        host_object.initialize(vm, realm);
-        host_object
+        // NB: The class of a host class table of this kind has the ordinary initialize method (see
+        //     host_object_methods()), which does nothing, so the object is not initialized through its class.
+        allocate_object_in(vm, allocator, |_| host_object)
     }
 }
 
