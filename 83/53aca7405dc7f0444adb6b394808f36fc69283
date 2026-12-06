@@ -1,0 +1,13 @@
+Ladybird now times a programmatic smooth scroll at the square root of
+its longer-axis distance in pixels, divided by 60 seconds, up to 1.5
+seconds, and eases it with cubic-bezier(0.4, 0, 0, 1). That’s what
+Chromium does on desktop: Its ScrollOffsetAnimationCurve::
+EaseInOutSegmentDuration() uses that rule for DurationBehavior::
+kDeltaBased, and cc/base/features.cc sets the curve and the 1500ms cap
+as the defaults of kProgrammaticScrollAnimationOverride (Android keeps
+ease-in-out and a 700ms cap). Run in Chrome 158.0.8127.108, scrollTo()
+with behavior smooth took about 500ms for 900px and 1000ms for 3600px.
+Firefox 151.0 took about 650ms and 750ms, with its own physics-based
+curve; WebKit 26.5 caps every smooth scroll at about 200ms, which is the
+rule Ladybird used before. The constants are copied, since the timing
+pages see depends on them.
