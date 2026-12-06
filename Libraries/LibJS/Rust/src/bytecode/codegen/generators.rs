@@ -271,6 +271,9 @@ fn generate_yield_from(generator: &mut Generator<'_>, value: Operand, received: 
         arguments: &[received.value],
     });
 
+    let inner_result_received_block = generator.new_label();
+    generator.bind_reachable_label(inner_result_received_block);
+
     // ii. If _generatorKind_ is ~async~, set _innerResult_ to ? Await(_innerResult_).
     if is_async {
         let awaited = generate_await_with_completions(generator, inner_result, received);
@@ -284,17 +287,17 @@ fn generate_yield_from(generator: &mut Generator<'_>, value: Operand, received: 
     emit_get_by_known_name(generator, done, inner_result, utf16!("done").into());
 
     // v. If _done_ is *true*, then return ? IteratorValue(_innerResult_).
-    let type_is_normal_done_block = generator.new_label();
-    let type_is_normal_not_done_block = generator.new_label();
-    generator.emit_jump_if(done, type_is_normal_done_block, type_is_normal_not_done_block);
+    let inner_result_done_block = generator.new_label();
+    let inner_result_not_done_block = generator.new_label();
+    generator.emit_jump_if(done, inner_result_done_block, inner_result_not_done_block);
 
-    generator.bind_reachable_label(type_is_normal_done_block);
+    generator.bind_reachable_label(inner_result_done_block);
     emit_get_by_known_name(generator, return_value, inner_result, utf16!("value").into());
     generator.put(op::Jump { target: loop_end_block });
 
     // vi. If _generatorKind_ is ~async~, set _received_ to Completion(AsyncGeneratorYield(? IteratorValue(_innerResult_))).
     // vii. Else, set _received_ to Completion(GeneratorYield(_innerResult_)).
-    generator.bind_reachable_label(type_is_normal_not_done_block);
+    generator.bind_reachable_label(inner_result_not_done_block);
     {
         let (yield_value, yield_behavior) = if is_async {
             let current_value = generator.held_register();
@@ -357,40 +360,9 @@ fn generate_yield_from(generator: &mut Generator<'_>, value: Operand, received: 
         arguments: &[received.value],
     });
 
-    // 2. If _generatorKind_ is ~async~, set _innerResult_ to ? Await(_innerResult_).
-    if is_async {
-        let awaited = generate_await_with_completions(generator, inner_result, received);
-        generator.emit_mov(inner_result, awaited);
-    }
-
-    // 4. If _innerResult_ is not an Object, throw a *TypeError* exception.
-    generator.put(op::ThrowIfNotObject { src: inner_result });
-
-    // 5. Let _done_ be ? IteratorComplete(_innerResult_).
-    emit_get_by_known_name(generator, done, inner_result, utf16!("done").into());
-
-    // 6. If _done_ is *true*, return ? IteratorValue(_innerResult_).
-    let type_is_throw_done_block = generator.new_label();
-    let type_is_throw_not_done_block = generator.new_label();
-    generator.emit_jump_if(done, type_is_throw_done_block, type_is_throw_not_done_block);
-
-    generator.bind_reachable_label(type_is_throw_done_block);
-    emit_get_by_known_name(generator, return_value, inner_result, utf16!("value").into());
-    generator.put(op::Jump { target: loop_end_block });
-
-    // 7. If _generatorKind_ is ~async~, set _received_ to Completion(AsyncGeneratorYield(? IteratorValue(_innerResult_))).
-    // 8. Else, set _received_ to Completion(GeneratorYield(_innerResult_)).
-    generator.bind_reachable_label(type_is_throw_not_done_block);
-    {
-        let (yield_value, yield_behavior) = if is_async {
-            let current_value = generator.held_register();
-            emit_get_by_known_name(generator, current_value, inner_result, utf16!("value").into());
-            (current_value, YieldBehavior::Normal)
-        } else {
-            (inner_result, YieldBehavior::IteratorResult)
-        };
-        generate_yield(generator, continuation, yield_value, received, yield_behavior);
-    }
+    // 3. NOTE: Exceptions from the inner iterator `throw` method are propagated. Normal completions from an inner `throw` method are processed similarly to an inner `next`.
+    // NB: Steps 2 and 4 to 8 are steps a.ii to a.vii.
+    generator.jump(inner_result_received_block);
 
     // throw is undefined: close iterator, throw TypeError.
     generator.bind_reachable_label(throw_method_undefined_block);
@@ -454,7 +426,7 @@ fn generate_yield_from(generator: &mut Generator<'_>, value: Operand, received: 
     generator.bind_reachable_label(return_is_defined_block);
 
     // iv. Let _innerReturnResult_ be ? Call(_return_, _iterator_, « _received_.[[Value]] »).
-    let inner_return_result = generator.held_register();
+    let inner_return_result = inner_result;
     let call_feedback = generator.next_call_feedback();
     generator.put(op::Call {
         call_feedback,
@@ -481,8 +453,10 @@ fn generate_yield_from(generator: &mut Generator<'_>, value: Operand, received: 
 
     // viii. If _done_ is *true*, then
     let type_is_return_done_block = generator.new_label();
-    let type_is_return_not_done_block = generator.new_label();
-    generator.emit_jump_if(done, type_is_return_done_block, type_is_return_not_done_block);
+    // ix. If _generatorKind_ is ~async~, set _received_ to Completion(AsyncGeneratorYield(? IteratorValue(_innerReturnResult_))).
+    // x. Else, set _received_ to Completion(GeneratorYield(_innerReturnResult_)).
+    // NB: Steps ix and x are steps a.vi and a.vii.
+    generator.emit_jump_if(done, type_is_return_done_block, inner_result_not_done_block);
 
     generator.bind_reachable_label(type_is_return_done_block);
     let inner_return_result_value = generator.held_register();
@@ -493,18 +467,6 @@ fn generate_yield_from(generator: &mut Generator<'_>, value: Operand, received: 
         utf16!("value").into(),
     );
     generator.emit_exit(Exit::Return, inner_return_result_value);
-
-    // ix. If _generatorKind_ is ~async~, set _received_ to Completion(AsyncGeneratorYield(? IteratorValue(_innerReturnResult_))).
-    // x. Else, set _received_ to Completion(GeneratorYield(_innerReturnResult_)).
-    generator.bind_reachable_label(type_is_return_not_done_block);
-    let (yielded, yield_behavior) = if is_async {
-        let current_value = generator.held_register();
-        emit_get_by_known_name(generator, current_value, inner_return_result, utf16!("value").into());
-        (current_value, YieldBehavior::Normal)
-    } else {
-        (inner_return_result, YieldBehavior::IteratorResult)
-    };
-    generate_yield(generator, continuation, yielded, received, yield_behavior);
     generator.release_held_registers(branch_registers);
 
     // =========================================================================
