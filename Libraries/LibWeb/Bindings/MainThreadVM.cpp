@@ -289,7 +289,7 @@ static GC::Ref<JS::HostObject> create_global_object_wrapper(JS::Realm& wrapper_r
     // NB: HostDefined is not installed yet, so the wrapper is created first and cache_global_object_wrapper() must be
     //     called after the caller installs HostDefined for the new realm.
     VERIFY(!wrapper_realm.host_defined());
-    auto wrapper = wrappable->create_wrapper(wrapper_realm);
+    auto wrapper = create_wrapper_for_wrappable(wrapper_realm, wrappable);
     global_object_wrappers_of_realms_being_set_up(wrapper_realm).append(GC::make_root(wrapper));
     return wrapper;
 }
