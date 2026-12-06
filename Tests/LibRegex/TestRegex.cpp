@@ -241,6 +241,18 @@ TEST_CASE(find_all_returns_non_overlapping_matches)
     EXPECT_EQ(regex.find_all_match(1).end, 7);
 }
 
+TEST_CASE(find_all_returns_more_matches_than_its_initial_buffer_holds)
+{
+    auto regex = compile_regex("a"sv);
+    auto subject = Utf16String::repeated('a', 1000);
+
+    EXPECT_EQ(regex.find_all(subject.utf16_view(), 0), 1000);
+    EXPECT_EQ(regex.find_all_match(0).start, 0);
+    EXPECT_EQ(regex.find_all_match(0).end, 1);
+    EXPECT_EQ(regex.find_all_match(999).start, 999);
+    EXPECT_EQ(regex.find_all_match(999).end, 1000);
+}
+
 TEST_CASE(unicode_find_all_skips_surrogate_interiors_after_empty_matches)
 {
     for (auto flags : { regex::ECMAScriptCompileFlags { .unicode = true }, regex::ECMAScriptCompileFlags { .unicode_sets = true } }) {

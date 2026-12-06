@@ -11,6 +11,7 @@
 use libregex_compiler::ast::Flags;
 
 use crate::regex::Regex;
+use crate::vm::{MatchPair, MatchSink};
 
 /// Opaque regex handle.
 pub struct RustRegex(Regex);
@@ -165,6 +166,25 @@ fn test_internal<I: crate::vm::Input>(regex: &RustRegex, input: I, start_pos: us
     }
 }
 
+/// The (start, end) i32 pairs of a C caller's find-all buffer, which ends the search when it is full.
+struct FixedMatchBuffer<'a> {
+    pairs: core::slice::IterMut<'a, [i32; 2]>,
+    count: i32,
+    is_full: bool,
+}
+
+impl MatchSink for FixedMatchBuffer<'_> {
+    fn push(&mut self, found: MatchPair) -> bool {
+        let Some(pair) = self.pairs.next() else {
+            self.is_full = true;
+            return false;
+        };
+        *pair = [found.start as i32, found.end as i32];
+        self.count += 1;
+        true
+    }
+}
+
 fn find_all_internal<I: crate::vm::Input>(
     regex: &RustRegex,
     input: I,
@@ -173,7 +193,19 @@ fn find_all_internal<I: crate::vm::Input>(
     out_capacity: u32,
 ) -> i32 {
     let out_slice = unsafe { ak::slice_from_raw_parts_mut(out, out_capacity as usize) };
-    regex.0.find_all_into_input(input, start_pos, out_slice)
+    let mut buffer = FixedMatchBuffer {
+        pairs: out_slice.as_chunks_mut::<2>().0.iter_mut(),
+        count: 0,
+        is_full: false,
+    };
+    let result = regex.0.find_all_input(input, start_pos, &mut buffer);
+    if buffer.is_full {
+        return -1;
+    }
+    if result.is_err() {
+        return -2;
+    }
+    buffer.count
 }
 
 /// Execute a regex, writing captures into a caller-provided buffer.
@@ -307,8 +339,8 @@ pub unsafe extern "C" fn rust_regex_is_single_non_bmp_literal(regex: *const Rust
 }
 
 /// Find all non-overlapping matches and return a flat array of (start, end) i32 pairs.
-/// Returns the number of matches (NOT the number of i32s). The output buffer must have
-/// space for at least `max_matches * 2` i32s. Returns -1 if the buffer is too small.
+/// Returns the number of matches (NOT the number of i32s), -1 if the `out_capacity` i32s at `out` cannot hold them, or -2
+/// if the step limit was exceeded.
 ///
 /// # Safety
 /// - `regex` must be a valid pointer from `rust_regex_compile`.
