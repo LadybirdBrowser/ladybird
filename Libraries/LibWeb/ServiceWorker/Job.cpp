@@ -273,7 +273,7 @@ static void update(GC::Ref<Job> job)
     // 2. If registration is null, then:
     if (!registration.has_value()) {
         // 1. Invoke Reject Job Promise with job and TypeError.
-        reject_job_promise<JS::TypeError>(job, "Service Worker registration not found on update"_utf16);
+        reject_job_promise<WebIDL::SimpleException>(job, "Service Worker registration not found on update"_utf16);
 
         // 2. Invoke Finish Job with job and abort these steps.
         finish_job(job);
@@ -286,7 +286,7 @@ static void update(GC::Ref<Job> job)
     // 4. If job’s job type is update, and newestWorker is not null and its script url does not equal job’s script url, then:
     if (job->job_type == Job::Type::Update && newest_worker != nullptr && newest_worker->script_url != job->script_url) {
         // 1. Invoke Reject Job Promise with job and TypeError.
-        reject_job_promise<JS::TypeError>(job, "Service Worker script URL mismatch on update"_utf16);
+        reject_job_promise<WebIDL::SimpleException>(job, "Service Worker script URL mismatch on update"_utf16);
 
         // 2. Invoke Finish Job with job and abort these steps.
         finish_job(job);
@@ -511,7 +511,7 @@ static void update(GC::Ref<Job> job)
         // FIXME: Reject async modules
         if (!script) {
             // 1. Invoke Reject Job Promise with job and TypeError.
-            reject_job_promise<JS::TypeError>(job, "Service Worker script is not a valid module"_utf16);
+            reject_job_promise<WebIDL::SimpleException>(job, "Service Worker script is not a valid module"_utf16);
 
             // 2. If newestWorker is null, then remove registration map[(registration’s storage key, serialized scopeURL)].
             if (newest_worker == nullptr)
@@ -681,6 +681,7 @@ static void resolve_job_promise(GC::Ref<Job> job, Optional<Registration const&>,
 }
 
 // https://w3c.github.io/ServiceWorker/#reject-job-promise-algorithm
+// NB: Error is the DOMException type to reject the job promise with, or SimpleException for a TypeError.
 template<typename Error>
 static void reject_job_promise(GC::Ref<Job> job, Utf16String message)
 {
@@ -690,7 +691,10 @@ static void reject_job_promise(GC::Ref<Job> job, Utf16String message)
         auto& realm = job->client->realm();
         HTML::queue_a_task(HTML::Task::Source::DOMManipulation, job->client->responsible_event_loop(), nullptr, GC::create_function(GC::Heap::the(), GC::captures(realm, job, message), [](auto& realm, auto& job, auto& message) {
             HTML::TemporaryExecutionContext const context(realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
-            WebIDL::reject_promise(*job->job_promise, Error::create(realm, message));
+            if constexpr (IsSame<Error, WebIDL::SimpleException>)
+                WebIDL::reject_promise(realm, *job->job_promise, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, message });
+            else
+                WebIDL::reject_promise(*job->job_promise, Error::create(realm, message));
         }));
     }
 
@@ -706,7 +710,10 @@ static void reject_job_promise(GC::Ref<Job> job, Utf16String message)
         auto& realm = equivalent_job->client->realm();
         HTML::queue_a_task(HTML::Task::Source::DOMManipulation, equivalent_job->client->responsible_event_loop(), nullptr, GC::create_function(GC::Heap::the(), GC::captures(realm, equivalent_job, message), [](auto& realm, auto& equivalent_job, auto& message) {
             HTML::TemporaryExecutionContext const context(realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
-            WebIDL::reject_promise(*equivalent_job->job_promise, Error::create(realm, message));
+            if constexpr (IsSame<Error, WebIDL::SimpleException>)
+                WebIDL::reject_promise(realm, *equivalent_job->job_promise, WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, message });
+            else
+                WebIDL::reject_promise(*equivalent_job->job_promise, Error::create(realm, message));
         }));
     }
 }
