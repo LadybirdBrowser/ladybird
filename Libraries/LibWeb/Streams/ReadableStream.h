@@ -38,8 +38,8 @@ class WEB_API ReadableStream : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(ReadableStream, readable_stream)
 
 public:
-    // A new ReadableStream in the realm, which set_up_with_byte_reading_support() then sets up.
-    [[nodiscard]] static GC::Ref<ReadableStream> create(JS::Realm&);
+    // A new ReadableStream in the realm of the settings object, which set_up_with_byte_reading_support() then sets up.
+    [[nodiscard]] static GC::Ref<ReadableStream> create(HTML::EnvironmentSettingsObject&);
 
     // https://streams.spec.whatwg.org/#readablestream-set-up-with-byte-reading-support
     void set_up_with_byte_reading_support(GC::Ptr<PullAlgorithm> = {}, double high_water_mark = 0);
