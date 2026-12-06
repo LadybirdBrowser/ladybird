@@ -15,9 +15,10 @@ use crate::bindings::conversions::to_unrestricted_double;
 use crate::bindings::interface::{Ref, wrap};
 use crate::bindings::promise::{WebIdlPromise, create_rejected_promise, create_resolved_promise};
 use crate::bindings::{CallContext, WebIdlResult};
+use crate::fetch::fetching::ResponseBodyForwarding;
 use crate::file_system::file_system_writable_file_stream::{FileSystemWritableFileStream, write_a_chunk};
 use crate::html::message_port::MessagePort;
-use crate::streams::cpp::{CppPromiseAlgorithm, CppPromiseAlgorithmWithArgument};
+use crate::streams::cpp::{CppPromiseAlgorithm, CppPromiseAlgorithmWithArgument, CppSteps};
 use crate::streams::cross_realm_transform::{
     CrossRealmWritableState, cross_realm_transform_abort_algorithm, cross_realm_transform_cancel_algorithm,
     cross_realm_transform_close_algorithm, cross_realm_transform_pull_algorithm,
@@ -104,6 +105,8 @@ pub(crate) enum PullAlgorithm {
     /// The pullAlgorithmWrapper of setting up a ReadableStream with byte reading support, given the pullAlgorithm that
     /// C++ set the stream up with, if any.
     WithByteReadingSupport(Option<CppPromiseAlgorithm>),
+    /// The pullAlgorithm of the stream that the chunks of a response body are forwarded into.
+    ForwardResponseBody(Gc<EmbedderCell<ResponseBodyForwarding>>),
 }
 
 impl PullAlgorithm {
@@ -141,6 +144,7 @@ impl PullAlgorithm {
                 // 3. Return a promise resolved with undefined.
                 resolved_with_undefined(cx)
             }
+            Self::ForwardResponseBody(forwarding) => ResponseBodyForwarding::pull_algorithm(*forwarding, cx),
         }
     }
 }
@@ -176,6 +180,8 @@ pub(crate) enum CancelAlgorithm {
     /// The cancelAlgorithmWrapper of setting up a ReadableStream with byte reading support or a TransformStream, given
     /// the cancelAlgorithm that C++ set the stream up with, if any.
     Wrapper(Option<CppPromiseAlgorithmWithArgument>),
+    /// The cancelAlgorithm of the stream that the chunks of a response body are forwarded into.
+    ForwardResponseBody(Gc<EmbedderCell<ResponseBodyForwarding>>),
 }
 
 impl CancelAlgorithm {
@@ -214,6 +220,7 @@ impl CancelAlgorithm {
                 // 3. Return a promise resolved with undefined.
                 resolved_with_undefined(cx)
             }
+            Self::ForwardResponseBody(forwarding) => forwarding.cancel_algorithm(cx.vm(), reason),
         }
     }
 }
@@ -359,11 +366,11 @@ pub(crate) enum TransformAlgorithm {
     /// The transformAlgorithm of SetUpTransformStreamDefaultControllerFromTransformer for a transformer without a
     /// transform member, which enqueues the chunk.
     Enqueue(Ref<TransformStreamDefaultController>),
-    /// The transformAlgorithmWrapper of setting up a TransformStream, given the transformAlgorithm that C++ set the
-    /// stream up with.
-    CppWrapper(CppPromiseAlgorithmWithArgument),
     /// The transformAlgorithmWrapper of setting up a TransformStream, given steps of an implementation in Rust.
     RustWrapper(RustTransformSteps),
+    /// The transformAlgorithm of an identity TransformStream, which enqueues the chunk in the stream,
+    /// https://streams.spec.whatwg.org/#create-an-identity-transformstream
+    Identity(Ref<TransformStream>),
 }
 
 impl TransformAlgorithm {
@@ -389,11 +396,16 @@ impl TransformAlgorithm {
                 // 3. Otherwise, return a promise resolved with undefined.
                 resolved_with_undefined(cx)
             }
-            // 1. Let result be the result of running transformAlgorithm given chunk. If this throws an exception e,
-            //    return a promise rejected with e.
-            // 2. If result is a Promise, then return result.
-            Self::CppWrapper(transform_algorithm) => transform_algorithm.call(chunk),
             Self::RustWrapper(steps) => steps.transform(cx, chunk),
+            Self::Identity(stream) => {
+                // NB: The result of an algorithm that is not a promise is a promise resolved with undefined, and an
+                //     exception that it throws rejects the promise.
+                if let Err(exception) = TransformStream::enqueue(*stream, cx.vm(), chunk) {
+                    let reason = crate::bindings::promise::exception_value(cx.vm(), cx.realm(), exception);
+                    return create_rejected_promise(cx.vm(), cx.realm(), reason);
+                }
+                resolved_with_undefined(cx)
+            }
         }
     }
 }
@@ -410,11 +422,10 @@ pub(crate) enum FlushAlgorithm {
         transformer: Value,
         controller: Ref<TransformStreamDefaultController>,
     },
-    /// The flushAlgorithmWrapper of setting up a TransformStream, given the flushAlgorithm that C++ set the stream up
-    /// with, if any.
-    CppWrapper(Option<CppPromiseAlgorithm>),
     /// The flushAlgorithmWrapper of setting up a TransformStream, given steps of an implementation in Rust.
     RustWrapper(RustTransformSteps),
+    /// An algorithm that runs steps of LibWeb's C++ code and returns a promise resolved with undefined.
+    RunSteps(CppSteps),
 }
 
 impl FlushAlgorithm {
@@ -430,18 +441,11 @@ impl FlushAlgorithm {
                 let controller = Value::from_object(wrap(cx, *controller));
                 flush.invoke(cx.vm(), Some(*transformer), &[controller])
             }
-            Self::CppWrapper(flush_algorithm) => {
-                // 1. Let result be the result of running flushAlgorithm, if flushAlgorithm was given, or null
-                //    otherwise. If this throws an exception e, return a promise rejected with e.
-                // 2. If result is a Promise, then return result.
-                if let Some(flush_algorithm) = flush_algorithm {
-                    return flush_algorithm.call();
-                }
-
-                // 3. Return a promise resolved with undefined.
+            Self::RustWrapper(steps) => steps.flush(cx),
+            Self::RunSteps(steps) => {
+                steps.call();
                 resolved_with_undefined(cx)
             }
-            Self::RustWrapper(steps) => steps.flush(cx),
         }
     }
 }

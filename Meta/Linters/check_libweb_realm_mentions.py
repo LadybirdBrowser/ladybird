@@ -66,7 +66,7 @@ ALLOWED_REALM_MENTIONS = {
     ),
     "Fetch": (
         15,
-        40,
+        39,
         "Fetch bodies, headers, requests, responses, response views, and controllers still materialize JS values/streams; "
         "a fetch controller keeps the realm that started its fetch, in which its agent runs the rest of a response's "
         "handover; BodyStreamPullSource creates body streams and materializes their pulls and errors on the consumer side, "
@@ -92,7 +92,7 @@ ALLOWED_REALM_MENTIONS = {
     "SVG": (2, 3, "the C++ glue of the Rust TimeEvent creates it in a given realm"),
     "ServiceWorker": (1, 1, "the C++ glue of the Rust caches fetches a request in the realm of the cache"),
     "StorageAPI": (2, 3, "the C++ glue of the Rust StorageManager creates one in a realm"),
-    "Streams": (5, 13, "the C++ facade of the Rust streams creates streams and promises in caller-selected realms"),
+    "Streams": (3, 9, "the C++ facade of the Rust streams creates streams and promises in caller-selected realms"),
     "TrustedTypes": (
         4,
         8,

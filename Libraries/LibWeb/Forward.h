@@ -985,7 +985,6 @@ namespace Web::Streams {
 class ReadableStream;
 class ReadableStreamDefaultReader;
 class ReadRequest;
-class TransformStream;
 class WritableStream;
 
 }

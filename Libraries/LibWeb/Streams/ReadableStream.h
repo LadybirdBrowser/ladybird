@@ -91,9 +91,6 @@ public:
 
     // https://streams.spec.whatwg.org/#readablestream-get-a-reader
     WebIDL::ExceptionOr<GC::Ref<ReadableStreamDefaultReader>> get_a_reader();
-
-    // https://streams.spec.whatwg.org/#readablestream-pipe-through
-    GC::Ref<ReadableStream> piped_through(GC::Ref<TransformStream>, bool prevent_close = false, bool prevent_abort = false, bool prevent_cancel = false);
 };
 
 }

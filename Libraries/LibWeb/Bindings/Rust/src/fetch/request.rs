@@ -532,7 +532,7 @@ impl Request {
             // 2. Set finalBody to the result of creating a proxy for inputBody.
             // NB: The proxy is a new body whose stream is the proxy of inputBody's stream. It keeps inputBody's source
             //     and length, so that it can still be transmitted and recreated like inputBody.
-            final_body = Some(input_body.create_proxy(realm));
+            final_body = Some(input_body.create_proxy(vm, realm));
         }
 
         // 42. Set this’s request’s body to finalBody.

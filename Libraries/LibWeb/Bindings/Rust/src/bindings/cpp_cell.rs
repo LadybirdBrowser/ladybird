@@ -58,14 +58,16 @@ pub(crate) mod cpp_class {
     pub(crate) enum NativeCallbackSteps {}
     /// A DOM::Node.
     pub(crate) enum Node {}
-    /// A GC::Function<GC::Ref<WebIDL::Promise>()>, a Streams::PullAlgorithm or a Streams::FlushAlgorithm.
+    /// A GC::Function<GC::Ref<WebIDL::Promise>()>, a Streams::PullAlgorithm.
     pub(crate) enum PromiseAlgorithm {}
-    /// A GC::Function<GC::Ref<WebIDL::Promise>(JS::Value)>, a Streams::CancelAlgorithm or a Streams::TransformAlgorithm.
+    /// A GC::Function<GC::Ref<WebIDL::Promise>(JS::Value)>, a Streams::CancelAlgorithm.
     pub(crate) enum PromiseAlgorithmWithArgument {}
     /// A Streams::ReadRequest.
     pub(crate) enum ReadRequest {}
     /// A Fetch::Infrastructure::ResponseView.
     pub(crate) enum ResponseView {}
+    /// A GC::Function<void()> that streams run.
+    pub(crate) enum Steps {}
     /// A CSS::StyleSheetImportCell.
     pub(crate) enum StyleSheetImportCell {}
     /// A CSS::StyleSheetStateCell.

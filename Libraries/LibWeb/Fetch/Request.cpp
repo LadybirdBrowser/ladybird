@@ -16,7 +16,6 @@
 #include <LibWeb/Fetch/Request.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/Streams/ReadableStream.h>
-#include <LibWeb/Streams/TransformStream.h>
 #include <LibWeb/WebIDL/Promise.h>
 
 // The requests that the Request objects in Bindings/Rust/src/fetch/request.rs hold, which are C++ objects. The
@@ -69,7 +68,7 @@ void web_fetch_request_set_priority(InfrastructureRequest*, u8);
 void web_fetch_request_set_use_cors_preflight(InfrastructureRequest*);
 InfrastructureRequest* web_fetch_request_clone(InfrastructureRequest const*);
 bool web_fetch_body_has_source(Infrastructure::Body*);
-Infrastructure::Body* web_fetch_body_create_proxy(void* realm, Infrastructure::Body*);
+Infrastructure::Body* web_fetch_body_create_with_stream(Infrastructure::Body*, Streams::ReadableStream*);
 Infrastructure::Body* web_fetch_body_clone(void* realm, Infrastructure::Body*);
 }
 
@@ -524,35 +523,9 @@ bool web_fetch_body_has_source(Infrastructure::Body* body)
     return body->source().has_value();
 }
 
-// https://streams.spec.whatwg.org/#create-an-identity-transformstream
-static GC::Ref<Streams::TransformStream> create_an_identity_transform_stream(JS::Realm& realm)
+Infrastructure::Body* web_fetch_body_create_with_stream(Infrastructure::Body* body, Streams::ReadableStream* stream)
 {
-    // 1. Let transformStream be a new TransformStream.
-    auto transform_stream = Streams::TransformStream::create(realm);
-
-    // 2. Set up transformStream with transformAlgorithm set to an algorithm which, given chunk, enqueues chunk in
-    //    transformStream.
-    auto transform_algorithm = GC::create_function(GC::Heap::the(), GC::captures(realm, transform_stream), [](auto& realm, auto& transform_stream, JS::Value chunk) -> GC::Ref<WebIDL::Promise> {
-        if (auto result = transform_stream->enqueue(chunk); result.is_error())
-            return WebIDL::create_rejected_promise_from_exception(realm, result.release_error());
-        return WebIDL::create_resolved_promise(realm);
-    });
-    transform_stream->set_up(realm, transform_algorithm);
-
-    // 3. Return transformStream.
-    return transform_stream;
-}
-
-// https://streams.spec.whatwg.org/#readablestream-create-a-proxy
-// NB: The proxy is a new body whose stream is the proxy of the body's stream. It keeps the body's source and length,
-//     so that it can still be transmitted and recreated like the body.
-Infrastructure::Body* web_fetch_body_create_proxy(void* realm, Infrastructure::Body* body)
-{
-    // 1. Let identityTransform be the result of creating an identity TransformStream.
-    auto identity_transform = create_an_identity_transform_stream(realm_from_abi(realm));
-
-    // 2. Return the result of stream piped through identityTransform.
-    return Infrastructure::Body::create(body->stream()->piped_through(identity_transform), body->fetch_body()).ptr();
+    return Infrastructure::Body::create(*stream, body->fetch_body()).ptr();
 }
 
 Infrastructure::Body* web_fetch_body_clone(void* realm, Infrastructure::Body* body)
