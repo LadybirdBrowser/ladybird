@@ -10,7 +10,7 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, RawNativeFunctionResult, Realm, ThrowCompletionOr, Value};
+use libjs_rust::api::{Gc, RawNativeFunctionResult, Realm, ThrowCompletionOr, Value, Vm};
 
 use crate::bindings::conversions::BufferSource;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
@@ -51,18 +51,17 @@ pub extern "C" fn web_rust_readable_stream_create(realm: Gc<Realm>) -> *mut c_vo
 /// given the pullAlgorithm that C++ gives, if any, and no cancelAlgorithm.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_readable_stream_set_up_with_byte_reading_support(
-    realm: Gc<Realm>,
     stream: &InterfaceCell,
     pull_algorithm: Option<&LentCppCell<cpp_class::PromiseAlgorithm>>,
     high_water_mark: f64,
 ) {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+    let vm = Vm::of_this_thread();
     let (stream, pull_algorithm) = (
         stream.object::<ReadableStream>(),
         pull_algorithm.map(CppPromiseAlgorithm::from_lent),
     );
-    let cx = CallContext::new(vm, realm);
+    // NB: C++ sets a stream up in the realm that it created the stream in.
+    let cx = CallContext::new(vm, stream.realm());
     ReadableStream::set_up_with_byte_reading_support(
         stream,
         &cx,

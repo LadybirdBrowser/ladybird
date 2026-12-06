@@ -42,7 +42,7 @@ public:
     [[nodiscard]] static GC::Ref<ReadableStream> create(JS::Realm&);
 
     // https://streams.spec.whatwg.org/#readablestream-set-up-with-byte-reading-support
-    void set_up_with_byte_reading_support(JS::Realm&, GC::Ptr<PullAlgorithm> = {}, double high_water_mark = 0);
+    void set_up_with_byte_reading_support(GC::Ptr<PullAlgorithm> = {}, double high_water_mark = 0);
 
     // Whether the stream's controller is a ReadableByteStreamController.
     bool is_readable_byte_stream() const;
