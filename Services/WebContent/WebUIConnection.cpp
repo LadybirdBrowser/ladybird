@@ -81,30 +81,23 @@ void WebUIConnection::send_message(String name, JsonValue data)
     detail.set("name"sv, move(name));
     detail.set("data"sv, move(data));
 
-    auto& realm = m_document->relevant_settings_object().realm();
-    Web::HTML::TemporaryExecutionContext context { realm };
+    Web::HTML::TemporaryExecutionContext context { m_document->relevant_settings_object() };
 
-    auto serialized_detail = Web::WebDriver::json_deserialize(*m_document->browsing_context(), detail);
-    if (serialized_detail.is_error()) {
-        warnln("Unable to serialize JSON data from browser: {}", serialized_detail.error());
+    auto event = Web::WebDriver::json_deserialize_into_custom_event(*m_document->browsing_context(), web_ui_message_event(), detail);
+    if (event.is_error()) {
+        warnln("Unable to serialize JSON data from browser: {}", event.error());
         return;
     }
 
-    m_document->dispatch_event(Web::DOM::create_custom_event(realm, web_ui_message_event(), serialized_detail.value()));
+    m_document->dispatch_event(event.release_value());
 }
 
-void WebUIConnection::received_message_from_web_ui(Utf16String const& name, JS::Value data)
+void WebUIConnection::received_message_from_web_ui(Utf16String const& name, JsonValue data)
 {
     if (!m_document->browsing_context())
         return;
 
-    auto deserialized_data = Web::WebDriver::json_clone(*m_document->browsing_context(), data);
-    if (deserialized_data.is_error()) {
-        warnln("Unable to deserialize JS data from WebUI: {}", deserialized_data.error());
-        return;
-    }
-
-    async_received_message(name.to_utf8(), deserialized_data.value());
+    async_received_message(name.to_utf8(), move(data));
 }
 
 }

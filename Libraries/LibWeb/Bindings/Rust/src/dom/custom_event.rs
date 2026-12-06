@@ -111,6 +111,16 @@ pub extern "C" fn web_rust_custom_event_create(
 ) -> *mut c_void {
     // SAFETY: The caller passes a live realm.
     let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+    create_trusted_custom_event(vm, realm, &r#type.to_utf16_fly_string().into(), detail)
+}
+
+/// The Event of a new trusted CustomEvent of the type with the detail in the realm, for the implementation to fire.
+pub(crate) fn create_trusted_custom_event(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    r#type: &Utf16String,
+    detail: Value,
+) -> *mut c_void {
     let event_init = CustomEventInit {
         parent: EventInit {
             bubbles: false,
@@ -119,8 +129,7 @@ pub extern "C" fn web_rust_custom_event_create(
         },
         detail,
     };
-    let r#type: Utf16String = r#type.to_utf16_fly_string().into();
-    let event = CustomEvent::create(vm, realm, &r#type, event_init);
+    let event = CustomEvent::create(vm, realm, r#type, event_init);
     event.event().as_ptr()
 }
 

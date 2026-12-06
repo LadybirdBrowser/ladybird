@@ -598,6 +598,8 @@ pub(crate) mod web_sockets;
 )]
 pub(crate) mod web_vtt;
 #[cfg(not(test))]
+pub(crate) mod webdriver;
+#[cfg(not(test))]
 #[cfg_attr(
     not(web_idl_bindings),
     allow(dead_code, reason = "only the generated bindings use the interfaces")

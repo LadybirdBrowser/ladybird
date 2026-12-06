@@ -1327,27 +1327,15 @@ Web::WebDriver::Response WebDriverConnection::get_element_property(String elemen
     handle_any_user_prompts(GC::create_function(GC::Heap::the(), GC::captures(make_weak_ptr(), move(element_id), name), [](auto& connection, auto& element_id, auto& name) {
         if (!connection)
             return;
-        Web::WebDriver::Response result { JsonValue {} };
 
         // 3. Let element be the result of trying to get a known element with session and URL variables' element id.
         auto element = WEBDRIVER_TRY(Web::WebDriver::get_known_element(connection->current_browsing_context(), element_id));
 
         // 4. Let name URL variables["name"].
         // 5. Let property be the result of calling the Object.[[GetProperty]](name) on element.
-        Web::HTML::TemporaryExecutionContext execution_context { connection->current_browsing_context().active_document()->relevant_settings_object() };
-
-        auto& realm = Web::HTML::relevant_realm(*connection->current_browsing_context().active_document());
-        auto wrapped_element = Web::Bindings::wrap(Web::Bindings::host_defined_wrapper_world(realm), realm, element);
-        if (auto property_or_error = wrapped_element->get(Utf16FlyString::from_utf8(name)); !property_or_error.is_throw_completion()) {
-            auto property = property_or_error.release_value();
-
-            // 6. Let result be the value of property if not undefined, or null.
-            if (!property.is_undefined())
-                result = Web::WebDriver::json_clone(connection->current_browsing_context(), property);
-        }
-
+        // 6. Let result be the value of property if not undefined, or null.
         // 7. Return success with data result.
-        connection->driver_execution_complete(move(result));
+        connection->driver_execution_complete(Web::WebDriver::get_element_property(connection->current_browsing_context(), element, name));
     }));
 
     return JsonValue {};
@@ -2102,11 +2090,10 @@ Web::WebDriver::Response WebDriverConnection::execute_script(JsonValue payload)
         auto timeout_ms = connection->m_timeouts_configuration.script_timeout;
 
         // This handles steps 5 to 9 and produces the appropriate result type for the following steps.
-        connection->m_script_timer = Web::WebDriver::execute_script(connection->current_browsing_context(), move(body), move(arguments), timeout_ms, GC::create_function(GC::Heap::the(), GC::captures(connection, script_execution_id), [](auto& connection, auto& script_execution_id, Web::WebDriver::ExecutionResult result) {
+        connection->m_script_timer = Web::WebDriver::execute_script(connection->current_browsing_context(), move(body), *arguments, timeout_ms, GC::create_function(GC::Heap::the(), GC::captures(connection, script_execution_id), [](auto& connection, auto& script_execution_id, Function<Web::WebDriver::Response()> make_response) {
             if (!connection)
                 return;
-            dbgln_if(WEBDRIVER_DEBUG, "Executing script returned: {}", result.value);
-            connection->handle_script_response(result, script_execution_id);
+            connection->handle_script_response(move(make_response), script_execution_id);
         }));
     }));
 
@@ -2133,48 +2120,25 @@ Web::WebDriver::Response WebDriverConnection::execute_async_script(JsonValue pay
         auto timeout_ms = connection->m_timeouts_configuration.script_timeout;
 
         // This handles steps 5 to 9 and produces the appropriate result type for the following steps.
-        connection->m_script_timer = Web::WebDriver::execute_async_script(connection->current_browsing_context(), move(body), move(arguments), timeout_ms, GC::create_function(GC::Heap::the(), GC::captures(connection, script_execution_id), [](auto& connection, auto& script_execution_id, Web::WebDriver::ExecutionResult result) {
+        connection->m_script_timer = Web::WebDriver::execute_async_script(connection->current_browsing_context(), move(body), *arguments, timeout_ms, GC::create_function(GC::Heap::the(), GC::captures(connection, script_execution_id), [](auto& connection, auto& script_execution_id, Function<Web::WebDriver::Response()> make_response) {
             if (!connection)
                 return;
-            dbgln_if(WEBDRIVER_DEBUG, "Executing async script returned: {}", result.value);
-            connection->handle_script_response(result, script_execution_id);
+            connection->handle_script_response(move(make_response), script_execution_id);
         }));
     }));
 
     return JsonValue {};
 }
 
-void WebDriverConnection::handle_script_response(Web::WebDriver::ExecutionResult result, size_t script_execution_id)
+void WebDriverConnection::handle_script_response(Function<Web::WebDriver::Response()> make_response, size_t script_execution_id)
 {
     if (script_execution_id != m_current_script_execution_id)
         return;
     m_current_script_execution_id.clear();
     m_script_timer = nullptr;
 
-    auto response = [&]() -> Web::WebDriver::Response {
-        switch (result.state) {
-        // 10. If promise is still pending and timer's timeout fired flag is set, return error with error code script
-        //     timeout.
-        case JS::Promise::State::Pending:
-            return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::ScriptTimeoutError, "Script timed out"sv);
-
-        // 11. If promise is fulfilled with value v, let result be JSON clone with session and v, and return success
-        //     with data result.
-        case JS::Promise::State::Fulfilled:
-            return Web::WebDriver::json_clone(current_browsing_context(), result.value);
-
-        // 12. If promise is rejected with reason r, let result be JSON clone with session and r, and return error
-        //     with error code javascript error and data result.
-        case JS::Promise::State::Rejected: {
-            auto reason = TRY(Web::WebDriver::json_clone(current_browsing_context(), result.value));
-            return Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::JavascriptError, "Script returned an error"sv, move(reason));
-        }
-        }
-
-        VERIFY_NOT_REACHED();
-    }();
-
-    driver_execution_complete(move(response));
+    // NB: Steps 10 to 12 make the response of the execution.
+    driver_execution_complete(make_response());
 }
 
 // 14.1 Get All Cookies, https://w3c.github.io/webdriver/#dfn-get-all-cookies
@@ -3080,9 +3044,6 @@ void WebDriverConnection::find(Web::WebDriver::LocationStrategy location_strateg
 // https://w3c.github.io/webdriver/#dfn-extract-the-script-arguments-from-a-request
 ErrorOr<WebDriverConnection::ScriptArguments, Web::WebDriver::Error> WebDriverConnection::extract_the_script_arguments_from_a_request(JsonValue const& payload)
 {
-    // Creating JSON objects below requires an execution context.
-    Web::HTML::TemporaryExecutionContext execution_context { current_browsing_context().active_document()->relevant_settings_object() };
-
     // 1. Let script be the result of getting a property named script from the parameters.
     // 2. If script is not a String, return error with error code invalid argument.
     auto script = TRY(Web::WebDriver::get_property(payload, "script"sv));
@@ -3092,18 +3053,10 @@ ErrorOr<WebDriverConnection::ScriptArguments, Web::WebDriver::Error> WebDriverCo
     auto const& args = *TRY(Web::WebDriver::get_property<JsonArray const*>(payload, "args"sv));
 
     // 5. Let arguments be the result of calling the JSON deserialize algorithm with arguments args.
-    GC::RootVector<JS::Value> arguments;
-    auto& browsing_context = current_browsing_context();
-
-    TRY(args.try_for_each([&](JsonValue const& arg) -> ErrorOr<void, Web::WebDriver::Error> {
-        auto deserialized = TRY(Web::WebDriver::json_deserialize(browsing_context, arg));
-        arguments.append(deserialized);
-
-        return {};
-    }));
+    auto arguments = TRY(Web::WebDriver::json_deserialize_script_arguments(current_browsing_context(), args));
 
     // 6. Return success with data script and arguments.
-    return ScriptArguments { move(script), move(arguments) };
+    return ScriptArguments { move(script), GC::make_root(*arguments) };
 }
 
 // https://w3c.github.io/webdriver/#dfn-delete-cookies

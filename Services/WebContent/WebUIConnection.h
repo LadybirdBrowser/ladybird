@@ -27,7 +27,7 @@ public:
 
     void visit_edges(JS::Cell::Visitor&);
 
-    void received_message_from_web_ui(Utf16String const& name, JS::Value data);
+    void received_message_from_web_ui(Utf16String const& name, JsonValue data);
 
     Web::DOM::Document const& document() const { return m_document; }
 
