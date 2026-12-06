@@ -27,6 +27,7 @@ use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::environments::{
     clean_up_after_running_a_callback, prepare_to_run_a_callback, realm_execution_context,
 };
+use crate::html::scripts::javascript_state_of;
 
 unsafe extern "C" {
     /// Whether the global object of the settings object implements WorkletGlobalScope or ServiceWorkerGlobalScope.
@@ -64,16 +65,6 @@ unsafe extern "C" {
         load: *mut c_void,
         error_message: *mut usize,
     ) -> bool;
-
-    /// The parse error of the HTML::Script, a module script, and its record (null if it has none).
-    fn web_html_module_script_parse_error_and_record(
-        script: *mut c_void,
-        parse_error: *mut u64,
-        record: *mut *mut c_void,
-    );
-
-    /// Sets the error to rethrow of the HTML::Script.
-    fn web_html_script_set_error_to_rethrow(script: *mut c_void, error: u64);
 
     /// Runs the steps, an HTML::OnFetchScriptComplete, given the HTML::Script, or null.
     fn web_html_run_on_fetch_script_complete(on_complete: *mut c_void, script: *mut c_void);
@@ -386,18 +377,8 @@ fn on_single_fetch_complete(vm: &Vm, load: &ImportedModuleLoad, module_script: O
             Err(Throw::new(Value::from_object(error.upcast::<Object>())))
         }
         Some(module_script) => {
-            let mut parse_error = 0;
-            let mut record = core::ptr::null_mut();
-            // SAFETY: The module script is live, and the out parameters outlive the call.
-            unsafe {
-                web_html_module_script_parse_error_and_record(
-                    module_script.as_ptr(),
-                    &raw mut parse_error,
-                    &raw mut record,
-                );
-            }
-            // SAFETY: LibWeb writes the parse error of the script, which the script keeps alive.
-            let parse_error = unsafe { Value::from_raw(parse_error) };
+            let module_script_state = javascript_state_of(module_script);
+            let parse_error = module_script_state.parse_error();
 
             // 3. Otherwise, if moduleScript's parse error is not null, then:
             if !parse_error.is_null() {
@@ -410,10 +391,9 @@ fn on_single_fetch_complete(vm: &Vm, load: &ImportedModuleLoad, module_script: O
             }
             // 4. Otherwise, set completion to NormalCompletion(moduleScript's record).
             else {
-                let record =
-                    NonNull::new(record.cast::<Module>()).expect("a module script without a parse error has a record");
-                // SAFETY: LibWeb writes the live record of the script, which the script keeps alive.
-                let record = unsafe { Gc::from_non_null(record) };
+                let record = module_script_state
+                    .module_record()
+                    .expect("a module script without a parse error has a record");
                 module = Some(record);
                 Ok(record)
             }
@@ -466,8 +446,8 @@ impl EmbedderValue for ModuleScriptGraphLoad {
 }
 
 fn set_error_to_rethrow(module_script: &CppCell, error: Value) {
-    // SAFETY: The module script is live, and keeps the error alive from now on.
-    unsafe { web_html_script_set_error_to_rethrow(module_script.as_ptr(), error.to_raw()) };
+    let module_script = NonNull::new(module_script.as_ptr()).expect("the module script is live");
+    javascript_state_of(module_script).set_error_to_rethrow(error);
 }
 
 fn run_on_complete(on_complete: &CppCell, module_script: Option<&CppCell>) {
@@ -543,18 +523,14 @@ pub extern "C" fn web_html_fetch_descendants_of_and_link_a_module_script(
     };
 
     // 1. Let record be moduleScript's record.
-    let mut parse_error = 0;
-    let mut record = core::ptr::null_mut();
-    // SAFETY: The module script is live, and the out parameters outlive the call.
-    unsafe {
-        web_html_module_script_parse_error_and_record(module_script.as_ptr(), &raw mut parse_error, &raw mut record);
-    };
+    let module_script_state =
+        javascript_state_of(NonNull::new(module_script.as_ptr()).expect("the module script is live"));
+    let record = module_script_state.module_record();
 
     // 2. If record is null, then:
-    let Some(record) = NonNull::new(record.cast::<Module>()) else {
+    let Some(record) = record else {
         // 1. Set moduleScript's error to rethrow to moduleScript's parse error.
-        // SAFETY: LibWeb writes the parse error of the script, which the script keeps alive.
-        set_error_to_rethrow(&module_script, unsafe { Value::from_raw(parse_error) });
+        module_script_state.set_error_to_rethrow(module_script_state.parse_error());
 
         // 2. Run onComplete given moduleScript.
         run_on_complete(&on_complete, Some(&module_script));
@@ -562,8 +538,6 @@ pub extern "C" fn web_html_fetch_descendants_of_and_link_a_module_script(
         // 3. Return.
         return;
     };
-    // SAFETY: LibWeb writes the live record of the script, which the script keeps alive.
-    let record = unsafe { Gc::from_non_null(record) };
 
     // 3. Let state be Record { [[ErrorToRethrow]]: null, [[Destination]]: destination, [[PerformFetch]]: null,
     //    [[FetchClient]]: fetchClient }.

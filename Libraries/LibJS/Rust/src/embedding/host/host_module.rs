@@ -6,15 +6,6 @@
 
 //! Host modules, of kind JS_HOST_CLASS_MODULE: Cyclic Module Records whose abstract methods an embedder implements,
 //! as LibWeb does for WebAssembly module records.
-//!
-//! The exported functions run on the thread that owns the VM and trust their arguments, as object.rs states: `vm` is
-//! the embedder's VM, modules, realms and environments are live cells of its heap, a host class is static data that
-//! outlives the VM, and host-defined and host data cells are null or live cells of the VM's heap.
-
-#![allow(
-    clippy::missing_safety_doc,
-    reason = "the module documentation states the contract every exported function shares"
-)]
 
 use core::ffi::c_void;
 use core::ops::Deref;
@@ -22,14 +13,9 @@ use core::ops::Deref;
 use ak::Utf16FlyString;
 use libgc_api::Trace;
 
-use crate::embedding::abi_types::{
-    JSRealm, JSUtf16View, cell_from_abi, cell_into_abi, completion_from_abi, optional_cell_from_abi, vm_from_abi,
-};
-use crate::embedding::hooks::{JSModuleRequest, module_request_from_abi};
-use crate::embedding::host::class_table::host_class_from_abi;
+use crate::embedding::abi_types::{completion_from_abi, optional_cell_from_abi};
 use crate::embedding::host::registry::runtime_class_and_allocator_of_host_class;
 use crate::embedding::module::promise_capability_into_abi;
-use crate::embedding::realm::host_defined_slot_of;
 use crate::gc::class::{Class, define_cell};
 use crate::gc::foreign::ForeignCellSlot;
 use crate::interpreter::vm::Vm;
@@ -37,7 +23,7 @@ use crate::layout::cell::Gc;
 use crate::layout::host_class::{
     JS_HOST_CLASS_MODULE, JS_RESOLVED_BINDING_AMBIGUOUS, JS_RESOLVED_BINDING_BINDING_NAME,
     JS_RESOLVED_BINDING_NAMESPACE, JS_RESOLVED_BINDING_NULL, JSHostClass, JSHostModuleHooks, JSModule,
-    JSResolvedBinding, JSStringSink, JSVM,
+    JSResolvedBinding, JSStringSink,
 };
 use crate::layout::realm::Realm;
 use crate::runtime::completion::ThrowCompletionOr;
@@ -263,72 +249,4 @@ impl HostModule {
 /// The host class of the module, if it is a host module.
 pub fn host_class_of(module: &Module) -> Option<&'static JSHostClass> {
     module.downcast_ref::<HostModule>().map(HostModule::host_class)
-}
-
-/// HostModule::create(): a host module of `host_class`, a JS_HOST_CLASS_MODULE class with all four hooks, in `realm`,
-/// named `filename`, which module loading resolves its imports against. It copies the `requested_module_count`
-/// module requests of `requested_modules`, its [[RequestedModules]]. `host_defined` is its [[HostDefined]] and
-/// `host_data` the embedder's cell for its own state, each a cell of the VM's heap or null, which the module keeps
-/// alive. Returns an unrooted module. Main thread only.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_host_module_create(
-    vm: *mut JSVM,
-    realm: *mut JSRealm,
-    host_class: *const JSHostClass,
-    filename: JSUtf16View,
-    requested_modules: *const *const JSModuleRequest,
-    requested_module_count: usize,
-    host_defined: *mut c_void,
-    host_data: *mut c_void,
-) -> *mut JSModule {
-    // SAFETY: See the module documentation.
-    let (vm, realm, host_class, filename) = unsafe {
-        (
-            vm_from_abi(vm),
-            cell_from_abi(realm),
-            host_class_from_abi(host_class),
-            filename.as_view().to_utf8(),
-        )
-    };
-    let requested_modules = if requested_module_count == 0 {
-        Vec::new()
-    } else {
-        // SAFETY: The embedder passes that many module requests.
-        unsafe { ak::slice_from_raw_parts(requested_modules, requested_module_count) }
-            .iter()
-            // SAFETY: Each is a module request that outlives the call.
-            .map(|&request| unsafe { module_request_from_abi(request) }.clone())
-            .collect()
-    };
-    // SAFETY: The cells are null or live cells of the VM's heap.
-    let (host_defined, host_data) = unsafe { (host_defined_slot_of(host_defined), host_defined_slot_of(host_data)) };
-    let module = HostModule::create(
-        vm,
-        realm,
-        host_class,
-        filename,
-        requested_modules,
-        host_defined,
-        host_data,
-    );
-    cell_into_abi(module.upcast::<Module>())
-}
-
-/// The module's host class, or null for a module record that the runtime implements. Main thread only.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_host_module_host_class(module: *mut JSModule) -> *const JSHostClass {
-    // SAFETY: See the module documentation.
-    let module = unsafe { cell_from_abi::<JSModule>(module) };
-    host_class_of(&module).map_or(core::ptr::null(), core::ptr::from_ref)
-}
-
-/// The cell the embedder keeps the host module's own state in, or null if it has none or is not a host module. Main
-/// thread only.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_host_module_host_data(module: *mut JSModule) -> *mut c_void {
-    // SAFETY: See the module documentation.
-    let module = unsafe { cell_from_abi::<JSModule>(module) };
-    module
-        .downcast_ref::<HostModule>()
-        .map_or(core::ptr::null_mut(), |module| module.host_data().as_ptr())
 }

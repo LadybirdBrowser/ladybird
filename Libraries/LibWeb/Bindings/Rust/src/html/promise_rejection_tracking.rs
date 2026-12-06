@@ -8,8 +8,6 @@
 //! which fires the unhandledrejection and rejectionhandled events,
 //! https://html.spec.whatwg.org/multipage/webappapis.html#unhandled-promise-rejections
 
-use core::ffi::c_void;
-
 use ak::Utf16String;
 use libjs_rust::api::{Gc, GcWeak, Object, Promise, Realm, RejectionOperation, ScriptOrModule, Vm, wrappable_of};
 
@@ -22,13 +20,9 @@ use crate::bindings::realm_data::{RealmData, realm_data};
 use crate::dom::event::EventInit;
 use crate::html::environments::realm_execution_context;
 use crate::html::exception_reporting::report_exception_to_console;
+use crate::html::exception_reporting::web_html_script_has_muted_errors;
 use crate::html::microtask_queue::did_reject_promise_without_handler;
 use crate::html::promise_rejection_event::{PromiseRejectionEvent, PromiseRejectionEventInit};
-
-unsafe extern "C" {
-    /// Whether the HTML::ClassicScript's muted errors is true.
-    fn web_html_classic_script_has_muted_errors(script: *mut c_void) -> bool;
-}
 
 /// The realm of a settings object, which has the rejected promises lists of the settings object in its data.
 fn realm_of_settings_object(settings_object: &CppEnvironmentSettingsObject) -> Gc<Realm> {
@@ -91,7 +85,7 @@ pub(crate) fn host_promise_rejection_tracker(vm: &Vm, promise: Gc<Promise>, oper
     if let ScriptOrModule::Script(script) = script_or_module
         && let Some(classic_script) = script.host_defined()
         // SAFETY: LibWeb puts the live HTML::ClassicScript in the [[HostDefined]] field of every script record.
-        && unsafe { web_html_classic_script_has_muted_errors(classic_script.as_ptr()) }
+        && unsafe { web_html_script_has_muted_errors(classic_script.as_ptr()) }
     {
         return;
     }

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Module records: creating them, loading, linking and evaluating module graphs, the module requests that
+//! Module records: loading, linking and evaluating module graphs, the module requests that
 //! HostLoadImportedModule receives and FinishLoadingImportedModule completes, and module namespaces.
 //!
 //! The exported functions run on the thread that owns the VM and trust their arguments, as object.rs states: `vm` is
@@ -29,17 +29,12 @@ use crate::embedding::abi_types::{
 use crate::embedding::environment::JSEnvironment;
 use crate::embedding::hooks::{JSModuleRequest, module_request_from_abi};
 use crate::embedding::realm::host_defined_slot_of;
-use crate::embedding::script::{JSParserErrorSink, append_to_parser_error_sink};
 use crate::layout::cell::Gc;
-use crate::layout::host_class::{JSCompletion, JSModule, JSPromiseCapability, JSVM, JSValue};
-use crate::layout::value::Value;
+use crate::layout::host_class::{JSCompletion, JSModule, JSPromiseCapability, JSVM};
 use crate::runtime::cyclic_module::CyclicModule;
 use crate::runtime::module::Module;
 use crate::runtime::module_request::{ImportAttribute, ModuleRequest};
 use crate::runtime::promise_capability::PromiseCapability;
-use crate::runtime::source_text_module::SourceTextModule;
-use crate::runtime::synthetic_module::{SyntheticModule, create_text_module, parse_json_module};
-use crate::source_code::SourceCode;
 
 impl CellAbi for JSModule {
     type Cell = Module;
@@ -107,124 +102,6 @@ pub unsafe extern "C" fn js_module_request_destroy(module_request: *mut JSModule
     assert!(!module_request.is_null(), "the embedder passes a module request");
     // SAFETY: The embedder passes a module request it owns, which came out of a Box.
     drop(unsafe { Box::from_raw(module_request.cast::<ModuleRequest>()) });
-}
-
-// Creating module records
-
-/// SourceTextModule::parse(source_text, realm, filename, display_filename, host_defined, line_number_offset):
-/// ParseModule ( sourceText, realm, hostDefined ) for `source`, which starts `line_number_offset` lines into the text
-/// it was taken from. Module loading resolves the module's imports against `filename`, and its code reports
-/// `display_filename`, or the filename if that is empty, in its stack frames and errors. `host_defined` is null or one
-/// of the embedder's cells, which the module keeps alive as its [[HostDefined]]. Returns an unrooted module, or null
-/// after appending the syntax errors to `errors` (which may be null). Main thread only.
-#[unsafe(no_mangle)]
-#[allow(
-    clippy::too_many_arguments,
-    reason = "C++ SourceTextModule::parse takes all of these"
-)]
-pub unsafe extern "C" fn js_module_parse_source_text_module(
-    vm: *mut JSVM,
-    realm: *mut JSRealm,
-    source: JSUtf16View,
-    filename: JSUtf16View,
-    display_filename: JSUtf16View,
-    host_defined: *mut c_void,
-    line_number_offset: usize,
-    errors: *const JSParserErrorSink,
-) -> *mut JSModule {
-    // SAFETY: See the module documentation.
-    let (vm, realm, source, filename, display_filename, host_defined) = unsafe {
-        (
-            vm_from_abi(vm),
-            cell_from_abi(realm),
-            source.as_view(),
-            filename.as_view(),
-            display_filename.as_view(),
-            host_defined_slot_of(host_defined),
-        )
-    };
-    let display_filename = if display_filename.is_empty() {
-        filename.to_utf16_string()
-    } else {
-        display_filename.to_utf16_string()
-    };
-    let source_code = SourceCode::create(display_filename, source.to_utf16_string());
-    match SourceTextModule::parse_with_host_defined(
-        vm,
-        source_code,
-        realm,
-        &filename.to_utf8(),
-        host_defined,
-        line_number_offset,
-    ) {
-        Ok(module) => cell_into_abi(module.upcast::<Module>()),
-        Err(parser_errors) => {
-            // SAFETY: See the module documentation.
-            unsafe { append_to_parser_error_sink(errors, &parser_errors) };
-            core::ptr::null_mut()
-        }
-    }
-}
-
-/// ParseJSONModule ( source ): a normal completion whose payload is the new Synthetic Module Record, which exports the
-/// parsed value as its default, or the throw completion of ParseJSON. Like ParseJSON, it creates the value and any
-/// SyntaxError in the current realm, so the embedder calls it with an execution context of `realm` running, as HTML
-/// does with a TemporaryExecutionContext. Main thread only.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_module_parse_json_module(
-    vm: *mut JSVM,
-    realm: *mut JSRealm,
-    source: JSUtf16View,
-    filename: JSUtf16View,
-) -> JSCompletion {
-    // SAFETY: See the module documentation.
-    let (vm, realm, source, filename) = unsafe {
-        (
-            vm_from_abi(vm),
-            cell_from_abi(realm),
-            source.as_view(),
-            filename.as_view().to_utf8(),
-        )
-    };
-    let module = parse_json_module(vm, realm, source, filename);
-    completion_into_abi(module.map(|module| cell_into_abi::<JSModule>(module.upcast())))
-}
-
-/// CreateTextModule ( source ): a new Synthetic Module Record whose default export is the text. Returns an unrooted
-/// module. Main thread only.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_module_create_text_module(
-    vm: *mut JSVM,
-    realm: *mut JSRealm,
-    text: JSUtf16View,
-    filename: JSUtf16View,
-) -> *mut JSModule {
-    // SAFETY: See the module documentation.
-    let (vm, realm, text, filename) = unsafe {
-        (
-            vm_from_abi(vm),
-            cell_from_abi(realm),
-            text.as_view(),
-            filename.as_view().to_utf8(),
-        )
-    };
-    cell_into_abi(create_text_module(vm, realm, text, filename).upcast::<Module>())
-}
-
-/// CreateDefaultExportSyntheticModule ( defaultExport ): a new Synthetic Module Record whose default export is the
-/// value, as CSS module scripts export their style sheet. Returns an unrooted module. Main thread only.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_module_create_default_export_synthetic_module(
-    vm: *mut JSVM,
-    realm: *mut JSRealm,
-    default_export: JSValue,
-    filename: JSUtf16View,
-) -> *mut JSModule {
-    // SAFETY: See the module documentation.
-    let (vm, realm, filename) = unsafe { (vm_from_abi(vm), cell_from_abi(realm), filename.as_view().to_utf8()) };
-    let module =
-        SyntheticModule::create_default_export_synthetic_module(vm, realm, Value::from_bits(default_export), filename);
-    cell_into_abi(module.upcast::<Module>())
 }
 
 // The fields of module records

@@ -6,10 +6,10 @@
 
 //! The frontend's work, which needs no VM: parsing and compiling programs, which an embedder may do on any thread, as
 //! C++ LibJS/ScriptCompilation.h allows, and then turning them into Script and Source Text Module Records on the VM's
-//! thread.
+//! thread, which an embedder's Rust side does with an EmbedderProgram.
 //!
 //! A JSParsedProgram and a JSCompiledProgram hold nothing of the VM or its heap, so any thread may create, inspect,
-//! compile or destroy them, and they may move between threads. Everything that takes a JSVM runs on the VM's thread.
+//! compile or destroy them, and they may move between threads.
 //!
 //! The functions of a script or module that do not run right away compile on their first call.
 //!
@@ -17,23 +17,21 @@
 //! need no VM either.
 
 use core::ffi::c_void;
+use std::rc::Rc;
 
 use crate::ast::ProgramType;
 use crate::compile::{
     CompiledProgram, ParsedProgram, compile_module, compile_parsed_program_off_thread, compile_script, parse,
 };
-use crate::embedding::abi_types::{
-    JSOwnedUtf16String, JSRealm, JSSourceCode, JSUtf16View, cell_from_abi, cell_into_abi, owned_utf16_string_from_abi,
-    vm_from_abi,
-};
-use crate::embedding::script::{JSParserErrorSink, JSScript, append_to_parser_error_sink, host_defined_slot_from_abi};
-use crate::embedding::source_code::{shared_source_code_from_abi, source_code_into_abi};
+use crate::embedding::abi_types::{JSOwnedUtf16String, JSUtf16View, owned_utf16_string_from_abi};
+use crate::gc::foreign::ForeignCellSlot;
+use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
-use crate::layout::host_class::{JSModule, JSVM};
 use crate::parser_error::ParserError;
-use crate::runtime::module::Module;
+use crate::runtime::realm::Realm;
 use crate::runtime::source_text_module::SourceTextModule;
 use crate::script::Script;
+use crate::source_code::SourceCode;
 
 /// A program that the frontend parsed, with or without syntax errors, which no VM owns: LibJS's JS::ParsedProgram.
 pub struct JSParsedProgram {
@@ -95,21 +93,6 @@ unsafe fn take_compiled_program_from_abi(compiled: *mut JSCompiledProgram) -> Co
     assert!(!compiled.is_null(), "the embedder passes a compiled program");
     // SAFETY: The caller gives up a boxed CompiledProgram.
     *unsafe { Box::from_raw(compiled.cast::<CompiledProgram>()) }
-}
-
-fn module_into_abi(module: Gc<SourceTextModule>) -> *mut JSModule {
-    module.upcast::<Module>().as_ptr().cast()
-}
-
-/// # Safety
-///
-/// `module` must be a live Source Text Module Record.
-pub unsafe fn source_text_module_from_abi(module: *mut JSModule) -> Gc<SourceTextModule> {
-    let module = core::ptr::NonNull::new(module.cast::<Module>()).expect("the embedder passes a module");
-    // SAFETY: The caller passes a live module.
-    unsafe { Gc::from_non_null(module) }
-        .downcast::<SourceTextModule>()
-        .expect("the embedder passes a Source Text Module Record")
 }
 
 /// ParsedProgram::parse(source_text, type, line_number_offset): parses `source` as a classic script or a module, with
@@ -231,219 +214,87 @@ pub unsafe extern "C" fn js_compile_compiled_program_destroy(compiled: *mut JSCo
     }
 }
 
-/// The parsed program, if it has no syntax errors. Otherwise appends them to `errors` and destroys the program.
-///
-/// # Safety
-///
-/// `errors` must be null or a valid sink.
-unsafe fn parsed_program_without_errors(
-    parsed: ParsedProgram,
-    errors: *const JSParserErrorSink,
-) -> Option<ParsedProgram> {
-    if !parsed.has_errors() {
-        return Some(parsed);
+/// A program that an embedder parsed or compiled outside the VM, on any thread, as C++ JS::ParsedProgram and
+/// JS::CompiledProgram hold it, and handed over to its Rust side to turn into a record on the VM's thread.
+pub struct EmbedderProgram(Program);
+
+enum Program {
+    Parsed(ParsedProgram),
+    Compiled(CompiledProgram),
+}
+
+impl EmbedderProgram {
+    /// Takes over a parsed program that JS::ParsedProgram::release_to_rust() gave up.
+    ///
+    /// # Safety
+    ///
+    /// `parsed` must be a live parsed program that the ABI handed out, which the caller gives up.
+    pub unsafe fn take_parsed_from_abi(parsed: *mut c_void) -> Self {
+        // SAFETY: The caller gives up a live parsed program.
+        Self(Program::Parsed(unsafe { take_parsed_program_from_abi(parsed.cast()) }))
     }
-    let parser_errors = ParserError::all_from_parsed_program(&parsed);
-    drop(parsed);
-    // SAFETY: The caller passes null or a valid sink.
-    unsafe { append_to_parser_error_sink(errors, &parser_errors) };
-    None
+
+    /// Takes over a compiled program that JS::CompiledProgram::release_to_rust() gave up.
+    ///
+    /// # Safety
+    ///
+    /// `compiled` must be a live compiled program that the ABI handed out, which the caller gives up.
+    pub unsafe fn take_compiled_from_abi(compiled: *mut c_void) -> Self {
+        // SAFETY: The caller gives up a live compiled program.
+        Self(Program::Compiled(unsafe {
+            take_compiled_program_from_abi(compiled.cast())
+        }))
+    }
+
+    /// The Script Record of a classic script from the code of `source_code`, which this compiles now if it is only
+    /// parsed, and whose code reports the filename of the source code. Its dynamic imports resolve against `filename`,
+    /// and `host_defined` is its [[HostDefined]]. Returns the syntax errors of a parsed program that has any instead.
+    /// Only the VM's thread may call this.
+    pub fn create_script(
+        self,
+        vm: &Vm,
+        realm: Gc<Realm>,
+        source_code: Rc<SourceCode>,
+        filename: &str,
+        host_defined: ForeignCellSlot,
+    ) -> Result<Gc<Script>, Vec<ParserError>> {
+        let compiled = match self.0 {
+            Program::Parsed(parsed) => compile_script(parsed_program_without_errors(parsed)?),
+            Program::Compiled(compiled) => compiled.into_script(),
+        };
+        Ok(Script::create(vm, realm, compiled, source_code, filename, host_defined))
+    }
+
+    /// Like create_script(), but for a module, whose imports resolve against `filename`.
+    pub fn create_module(
+        self,
+        vm: &Vm,
+        realm: Gc<Realm>,
+        source_code: Rc<SourceCode>,
+        filename: &str,
+        host_defined: ForeignCellSlot,
+    ) -> Result<Gc<SourceTextModule>, Vec<ParserError>> {
+        let compiled = match self.0 {
+            Program::Parsed(parsed) => compile_module(parsed_program_without_errors(parsed)?),
+            Program::Compiled(compiled) => compiled.into_module(),
+        };
+        Ok(SourceTextModule::create(
+            vm,
+            realm,
+            filename,
+            compiled,
+            source_code,
+            host_defined,
+        ))
+    }
 }
 
-/// create_script(ParsedProgram, source_code, realm, filename, host_defined): the Script Record of a classic script
-/// parsed from the code of `source_code`, which this compiles now and which reports the filename of the source code.
-/// Its dynamic imports resolve against `filename`, and `host_defined` (null for none) is its [[HostDefined]]. Consumes
-/// the program. Returns the script, which the caller keeps alive, or null after appending the program's syntax errors
-/// to `errors` (which may be null). Only the VM's thread may call this.
-///
-/// # Safety
-///
-/// `vm`, `source_code` and `realm` must be live, `parsed` a live parsed script, which the caller gives up, `filename`
-/// a valid view, `host_defined` null or a live cell, and `errors` null or a valid sink.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments, reason = "C++ create_script takes all of these")]
-pub unsafe extern "C" fn js_compile_create_script_from_parsed_program(
-    vm: *mut JSVM,
-    parsed: *mut JSParsedProgram,
-    source_code: *const JSSourceCode,
-    realm: *mut JSRealm,
-    filename: JSUtf16View,
-    host_defined: *mut c_void,
-    errors: *const JSParserErrorSink,
-) -> *mut JSScript {
-    // SAFETY: The caller passes a live VM, program, source code, realm and host-defined cell, and a valid view.
-    let (vm, parsed, source_code, realm, filename, host_defined) = unsafe {
-        (
-            vm_from_abi(vm),
-            take_parsed_program_from_abi(parsed),
-            shared_source_code_from_abi(source_code),
-            cell_from_abi(realm),
-            filename.as_view().to_utf8(),
-            host_defined_slot_from_abi(host_defined),
-        )
-    };
-    // SAFETY: The caller passes null or a valid sink.
-    let Some(parsed) = (unsafe { parsed_program_without_errors(parsed, errors) }) else {
-        return core::ptr::null_mut();
-    };
-    cell_into_abi(Script::create(
-        vm,
-        realm,
-        compile_script(parsed),
-        source_code,
-        &filename,
-        host_defined,
-    ))
-}
-
-/// create_script(CompiledProgram, source_code, realm, filename, host_defined): the Script Record of a classic script
-/// compiled, on any thread, from the code of `source_code`, which reports the filename of the source code. Its dynamic
-/// imports resolve against `filename`, and `host_defined` (null for none) is its [[HostDefined]]. Consumes the program.
-/// Returns the script, which the caller keeps alive. Only the VM's thread may call this.
-///
-/// # Safety
-///
-/// `vm`, `source_code` and `realm` must be live, `compiled` a live compiled script, which the caller gives up,
-/// `filename` a valid view, and `host_defined` null or a live cell.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_compile_create_script_from_compiled_program(
-    vm: *mut JSVM,
-    compiled: *mut JSCompiledProgram,
-    source_code: *const JSSourceCode,
-    realm: *mut JSRealm,
-    filename: JSUtf16View,
-    host_defined: *mut c_void,
-) -> *mut JSScript {
-    // SAFETY: The caller passes a live VM, program, source code, realm and host-defined cell, and a valid view.
-    let (vm, compiled, source_code, realm, filename, host_defined) = unsafe {
-        (
-            vm_from_abi(vm),
-            take_compiled_program_from_abi(compiled),
-            shared_source_code_from_abi(source_code),
-            cell_from_abi(realm),
-            filename.as_view().to_utf8(),
-            host_defined_slot_from_abi(host_defined),
-        )
-    };
-    cell_into_abi(Script::create(
-        vm,
-        realm,
-        compiled.into_script(),
-        source_code,
-        &filename,
-        host_defined,
-    ))
-}
-
-/// create_module(ParsedProgram, source_code, realm, filename, host_defined): like
-/// js_compile_create_script_from_parsed_program(), but for a module, whose imports resolve against `filename`. Returns
-/// the Source Text Module Record, or null after appending the program's syntax errors to `errors`. Only the VM's
-/// thread may call this.
-///
-/// # Safety
-///
-/// As for js_compile_create_script_from_parsed_program(), with a parsed module.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments, reason = "C++ create_module takes all of these")]
-pub unsafe extern "C" fn js_compile_create_module_from_parsed_program(
-    vm: *mut JSVM,
-    parsed: *mut JSParsedProgram,
-    source_code: *const JSSourceCode,
-    realm: *mut JSRealm,
-    filename: JSUtf16View,
-    host_defined: *mut c_void,
-    errors: *const JSParserErrorSink,
-) -> *mut JSModule {
-    // SAFETY: The caller passes a live VM, program, source code, realm and host-defined cell, and a valid view.
-    let (vm, parsed, source_code, realm, filename, host_defined) = unsafe {
-        (
-            vm_from_abi(vm),
-            take_parsed_program_from_abi(parsed),
-            shared_source_code_from_abi(source_code),
-            cell_from_abi(realm),
-            filename.as_view().to_utf8(),
-            host_defined_slot_from_abi(host_defined),
-        )
-    };
-    // SAFETY: The caller passes null or a valid sink.
-    let Some(parsed) = (unsafe { parsed_program_without_errors(parsed, errors) }) else {
-        return core::ptr::null_mut();
-    };
-    module_into_abi(SourceTextModule::create(
-        vm,
-        realm,
-        &filename,
-        compile_module(parsed),
-        source_code,
-        host_defined,
-    ))
-}
-
-/// create_module(CompiledProgram, source_code, realm, filename, host_defined): like
-/// js_compile_create_script_from_compiled_program(), but for a module, whose imports resolve against `filename`.
-/// Returns the Source Text Module Record. Only the VM's thread may call this.
-///
-/// # Safety
-///
-/// As for js_compile_create_script_from_compiled_program(), with a compiled module.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_compile_create_module_from_compiled_program(
-    vm: *mut JSVM,
-    compiled: *mut JSCompiledProgram,
-    source_code: *const JSSourceCode,
-    realm: *mut JSRealm,
-    filename: JSUtf16View,
-    host_defined: *mut c_void,
-) -> *mut JSModule {
-    // SAFETY: The caller passes a live VM, program, source code, realm and host-defined cell, and a valid view.
-    let (vm, compiled, source_code, realm, filename, host_defined) = unsafe {
-        (
-            vm_from_abi(vm),
-            take_compiled_program_from_abi(compiled),
-            shared_source_code_from_abi(source_code),
-            cell_from_abi(realm),
-            filename.as_view().to_utf8(),
-            host_defined_slot_from_abi(host_defined),
-        )
-    };
-    module_into_abi(SourceTextModule::create(
-        vm,
-        realm,
-        &filename,
-        compiled.into_module(),
-        source_code,
-        host_defined,
-    ))
-}
-
-/// top_level_source_code(Script const&): the source code that the script's top-level code was compiled from, which the
-/// script keeps alive, and a caller that keeps it longer retains. Only the VM's thread may call this.
-///
-/// # Safety
-///
-/// `script` must be live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_compile_top_level_source_code_of_script(script: *mut JSScript) -> *const JSSourceCode {
-    // SAFETY: The caller passes a live script.
-    let script = unsafe { cell_from_abi(script) };
-    source_code_into_abi(script.source_code())
-}
-
-/// top_level_source_code(SourceTextModule const&): like js_compile_top_level_source_code_of_script(), but null for a
-/// module with top-level await, whose body is compiled as an async function instead. Only the VM's thread may call
-/// this.
-///
-/// # Safety
-///
-/// `module` must be a live Source Text Module Record.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_compile_top_level_source_code_of_module(module: *mut JSModule) -> *const JSSourceCode {
-    // SAFETY: The caller passes a live Source Text Module Record.
-    let module = unsafe { source_text_module_from_abi(module) };
-    module
-        .cached_executable()
-        .and_then(|executable| executable.source_code.as_ref().map(source_code_into_abi))
-        .unwrap_or(core::ptr::null())
+/// The parsed program, if it has no syntax errors, and its syntax errors otherwise.
+fn parsed_program_without_errors(parsed: ParsedProgram) -> Result<ParsedProgram, Vec<ParserError>> {
+    if parsed.has_errors() {
+        return Err(ParserError::all_from_parsed_program(&parsed));
+    }
+    Ok(parsed)
 }
 
 /// A token of a source text, with the trivia (whitespace and comments) before it, which JS::SyntaxHighlighter reads.

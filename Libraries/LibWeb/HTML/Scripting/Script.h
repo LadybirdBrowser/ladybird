@@ -9,9 +9,6 @@
 #include <AK/OwnPtr.h>
 #include <AK/Utf16String.h>
 #include <LibGC/Cell.h>
-#include <LibJS/Position.h>
-#include <LibJS/Script.h>
-#include <LibJS/SourceCode.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -41,18 +38,15 @@ public:
     ScriptFetchOptions const& fetch_options() const;
     void set_fetch_options(ScriptFetchOptions);
 
-    [[nodiscard]] JS::Value error_to_rethrow() const { return m_error_to_rethrow; }
-    void set_error_to_rethrow(JS::Value value) { m_error_to_rethrow = value; }
+    // https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-error-to-rethrow
+    [[nodiscard]] bool has_error_to_rethrow() const;
+    void reject_promise_with_error_to_rethrow(WebIDL::Promise const&) const;
+    [[nodiscard]] Utf16String error_to_rethrow_description() const;
 
-    [[nodiscard]] JS::Value parse_error() const { return m_parse_error; }
-    void set_parse_error(JS::Value value, Optional<JS::Position> position = {})
-    {
-        m_parse_error = value;
-        m_parse_error_position = position;
-    }
-
-    // NB: A parse error is created before the script runs, so it has no source location of its own.
-    [[nodiscard]] Optional<JS::Position> const& parse_error_position() const { return m_parse_error_position; }
+    // NB: The script's record, parse error and error to rethrow, which the Rust bindings create, keep and trace, in
+    //     Libraries/LibWeb/Bindings/Rust/src/html/scripts.rs. Only they read or set it.
+    GC::Ptr<GC::Cell> javascript_state() const { return m_javascript_state; }
+    void set_javascript_state(GC::Cell& javascript_state) { m_javascript_state = javascript_state; }
 
 protected:
     Script(Optional<URL::URL> base_url, ByteString filename, EnvironmentSettingsObject&);
@@ -76,20 +70,10 @@ private:
     // NB: This is null while the script has the default script fetch options.
     OwnPtr<ScriptFetchOptions> m_fetch_options;
 
+    // https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-record
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-parse-error
-    JS::Value m_parse_error { JS::js_null() };
-    Optional<JS::Position> m_parse_error_position;
-
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-error-to-rethrow
-    JS::Value m_error_to_rethrow { JS::js_null() };
+    GC::Ptr<GC::Cell> m_javascript_state;
 };
-
-void register_javascript_source(Script&, NonnullRefPtr<JS::SourceCode const>, ScriptRegistry::JavaScriptSource::Type, ScriptRegistry::IsInlineSource, size_t source_line_number);
-
-// LibWeb puts the HTML::Script in the [[HostDefined]] field of every script and module record it creates.
-[[nodiscard]] inline Script* script_from_host_defined(GC::Ptr<GC::Cell> host_defined)
-{
-    return static_cast<Script*>(host_defined.ptr());
-}
 
 }

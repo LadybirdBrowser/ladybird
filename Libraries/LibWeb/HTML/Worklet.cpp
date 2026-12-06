@@ -89,8 +89,8 @@ GC::Ref<WebIDL::Promise> Worklet::add_module(Utf16String const& module_url, Bind
 
             // 4. If script's error to rethrow is not null, then reject promise with script's error to rethrow
             //    and abort these steps.
-            if (!module_script.error_to_rethrow().is_null()) {
-                WebIDL::reject_promise(promise, module_script.error_to_rethrow());
+            if (module_script.has_error_to_rethrow()) {
+                module_script.reject_promise_with_error_to_rethrow(promise);
                 return;
             }
 

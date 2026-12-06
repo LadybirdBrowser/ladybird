@@ -73,13 +73,6 @@ JS_API bool functions_share_code(VM&, FunctionObject const&, FunctionObject cons
 class ParsedProgram;
 class CompiledProgram;
 
-// Turning a parsed or compiled program into a record must happen on the main thread. A parsed program with syntax
-// errors yields those errors.
-JS_API Result<GC::Ref<Script>, Vector<ParserError>> create_script(ParsedProgram, NonnullRefPtr<SourceCode const>, Realm&, StringView filename, GC::Ptr<GC::Cell>);
-JS_API Result<GC::Ref<Script>, Vector<ParserError>> create_script(CompiledProgram, NonnullRefPtr<SourceCode const>, Realm&, StringView filename, GC::Ptr<GC::Cell>);
-JS_API Result<GC::Ref<SourceTextModule>, Vector<ParserError>> create_module(ParsedProgram, NonnullRefPtr<SourceCode const>, Realm&, StringView filename, GC::Ptr<GC::Cell>);
-JS_API Result<GC::Ref<SourceTextModule>, Vector<ParserError>> create_module(CompiledProgram, NonnullRefPtr<SourceCode const>, Realm&, StringView filename, GC::Ptr<GC::Cell>);
-
 // ParsedProgram and CompiledProgram hold a program outside of the VM and the GC heap. Parsing, compiling and destroying
 // them is thread-safe, so a host can do that work on a worker thread.
 class JS_API ParsedProgram {
@@ -96,10 +89,12 @@ public:
     explicit operator bool() const { return m_program; }
     bool has_errors() const;
 
+    // Gives up the program to an embedder's Rust side, which turns it into a record on the VM's thread with
+    // EmbedderProgram::take_parsed_from_abi(). Null for an empty program.
+    void* release_to_rust() && { return exchange(m_program, nullptr); }
+
 private:
     friend class CompiledProgram;
-    friend JS_API Result<GC::Ref<Script>, Vector<ParserError>> create_script(ParsedProgram, NonnullRefPtr<SourceCode const>, Realm&, StringView filename, GC::Ptr<GC::Cell>);
-    friend JS_API Result<GC::Ref<SourceTextModule>, Vector<ParserError>> create_module(ParsedProgram, NonnullRefPtr<SourceCode const>, Realm&, StringView filename, GC::Ptr<GC::Cell>);
 
     explicit ParsedProgram(FFI::ParsedProgram*);
 
@@ -132,18 +127,14 @@ public:
     // The bytes that the program holds on to right now, which grows as functions compile while it retains them.
     size_t memory_size() const;
 
-private:
-    friend JS_API Result<GC::Ref<Script>, Vector<ParserError>> create_script(CompiledProgram, NonnullRefPtr<SourceCode const>, Realm&, StringView filename, GC::Ptr<GC::Cell>);
-    friend JS_API Result<GC::Ref<SourceTextModule>, Vector<ParserError>> create_module(CompiledProgram, NonnullRefPtr<SourceCode const>, Realm&, StringView filename, GC::Ptr<GC::Cell>);
+    // Gives up the program to an embedder's Rust side, which turns it into a record on the VM's thread with
+    // EmbedderProgram::take_compiled_from_abi(). Null for an empty program.
+    void* release_to_rust() && { return exchange(m_program, nullptr); }
 
+private:
     explicit CompiledProgram(FFI::CompiledProgram*);
 
     FFI::CompiledProgram* m_program { nullptr };
 };
-
-// The source that the record's top-level code was compiled from. Null for a module with top-level await, whose body is
-// compiled as an async function instead.
-JS_API RefPtr<SourceCode const> top_level_source_code(Script const&);
-JS_API RefPtr<SourceCode const> top_level_source_code(SourceTextModule const&);
 
 }

@@ -17,7 +17,6 @@
 #include <LibJS/Runtime/VM.h>
 #include <LibJS/Script.h>
 #include <LibJS/ScriptAndModuleABIConversions.h>
-#include <LibJS/SourceTextModule.h>
 
 namespace JS {
 

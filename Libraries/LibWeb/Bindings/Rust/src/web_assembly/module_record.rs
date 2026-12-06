@@ -9,7 +9,6 @@
 //! host module whose abstract methods are those of WebAssembly modules.
 
 use core::cell::Cell;
-use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16FlyString;
@@ -17,8 +16,8 @@ use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, ErrorType, ForeignCellSlot, Gc, HostModule, InitializeBindingHint,
     JS_HOST_CLASS_MODULE, JS_RESOLVED_BINDING_BINDING_NAME, JS_RESOLVED_BINDING_NULL, JSCompletion, JSHostClass,
     JSHostModuleHooks, JSModule, JSPromiseCapability, JSResolvedBinding, JSStringSink, Module as ModuleRecord,
-    ModuleEnvironment, ModuleRequest, Must, RawNativeFunctionResult, Realm, ThrowCompletionOr, Trace, Value, Vm,
-    completion_into_abi, host_module_class_of,
+    ModuleEnvironment, ModuleRequest, Must, Realm, ThrowCompletionOr, Trace, Vm, completion_into_abi,
+    host_module_class_of,
 };
 use libwasm_engine::module::ImportDescription;
 use libwasm_engine::runtime::ExternValue;
@@ -101,7 +100,7 @@ fn link_error<T>(vm: &Vm, realm: Gc<Realm>, message: &str) -> ThrowCompletionOr<
 }
 
 // https://webassembly.github.io/esm-integration/js-api/index.html#parse-a-webassembly-module
-fn parse_a_webassembly_module(
+pub(crate) fn parse_a_webassembly_module(
     vm: &Vm,
     realm: Gc<Realm>,
     bytes: &[u8],
@@ -205,43 +204,6 @@ fn parse_a_webassembly_module(
 
     // 10. Return moduleRecord.
     Ok(module_record)
-}
-
-/// Parses a WebAssembly module, https://webassembly.github.io/esm-integration/js-api/index.html#parse-a-webassembly-module,
-/// for HTML's create a WebAssembly module script, and writes the WebAssembly Module Record.
-///
-/// # Safety
-///
-/// The pointers must be a live realm, `length` readable bytes, `filename_length` bytes of UTF-8, a live cell
-/// or null, and a writable module pointer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_web_assembly_parse_a_webassembly_module(
-    realm: Gc<Realm>,
-    bytes: *const u8,
-    length: usize,
-    filename: *const u8,
-    filename_length: usize,
-    host_defined: *mut c_void,
-    module_record: *mut *mut c_void,
-) -> RawNativeFunctionResult {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
-    // SAFETY: The caller passes a live realm and the bytes.
-    let (bytes, filename) = unsafe {
-        (
-            ak::slice_from_raw_parts(bytes, length),
-            String::from_utf8_lossy(ak::slice_from_raw_parts(filename, filename_length)).into_owned(),
-        )
-    };
-    let host_defined_slot = ForeignCellSlot::empty();
-    // SAFETY: The caller passes a live cell or null, which the slot then keeps alive.
-    unsafe { host_defined_slot.set(NonNull::new(host_defined)) };
-    let result = parse_a_webassembly_module(vm, realm, bytes, filename, host_defined_slot).map(|record| {
-        // SAFETY: The caller passes a writable module pointer.
-        unsafe { *module_record = record.as_ptr().cast() };
-        Value::UNDEFINED
-    });
-    RawNativeFunctionResult::from_completion(result)
 }
 
 fn append_to_string_sink(sink: &JSStringSink, name: &Utf16FlyString) {

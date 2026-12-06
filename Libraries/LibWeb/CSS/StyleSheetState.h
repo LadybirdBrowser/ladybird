@@ -52,8 +52,6 @@ struct CSSStyleSheetOptions {
     bool disabled { false };
 };
 
-WEB_API GC::Ref<JS::SyntheticModule> create_css_style_sheet_default_export_module(JS::Realm&, StyleSheetState&, StringView filename);
-
 // Document attachment, resource loading, and style-engine integration for a Rust stylesheet.
 // This is not a CSSOM object. Only cssom_sheet() creates its JavaScript-facing facade.
 // Documents and import loaders own this state. Back-references are weak; lazy CSSOM
