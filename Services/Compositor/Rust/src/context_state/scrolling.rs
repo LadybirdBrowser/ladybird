@@ -1397,6 +1397,7 @@ mod tests {
                 scrollbar_dragged_by_compositor: None,
                 pointer_data: PointerInputData { properties: None },
                 wheel_gesture_mark: None,
+                locked_pointer_movement: None,
             },
             FloatPoint { x: 95.0, y: 10.0 },
             now,
@@ -1459,6 +1460,7 @@ mod tests {
                 scrollbar_dragged_by_compositor: None,
                 pointer_data: PointerInputData { properties: None },
                 wheel_gesture_mark: None,
+                locked_pointer_movement: None,
             };
             let now = MonotonicTime::from_nanoseconds(1_000_000_000);
             let hovered = test.context.handle_mouse_event_from_containing_context(
@@ -1534,6 +1536,7 @@ mod tests {
                 scrollbar_dragged_by_compositor: None,
                 pointer_data: PointerInputData { properties: None },
                 wheel_gesture_mark: None,
+                locked_pointer_movement: None,
             };
             let now = MonotonicTime::from_nanoseconds(1_000_000_000);
             let hovered = test.context.handle_mouse_event_from_containing_context(
