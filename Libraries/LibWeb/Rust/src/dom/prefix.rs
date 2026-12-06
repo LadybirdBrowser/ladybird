@@ -29,7 +29,6 @@
 //! | ElementPrefix | animations | Animations::Animatable::m_animations, a pointer to the element's animations in Rust | the animations kept in a typed field |
 //! | ElementPrefix | inline_declarations | DOM::Element::m_inline_declarations, a pointer to the style attribute's declarations | the declarations kept in a typed field |
 //! | ElementPrefix | installed_style | DOM::Element::m_installed_style, a CSS::InstalledStyle | the style engine reaching the element's record |
-//! | ElementPrefix | animation_style_generation | DOM::Element::m_animation_style_generation, a u64 | the animation bookkeeping in Rust |
 //! | ElementPrefix | animation_subtree_style_generation | DOM::Element::m_animation_subtree_style_generation, a u64 | the animation bookkeeping in Rust |
 //! | ElementPrefix | style_flags | DOM::Element's one-bit flags, from m_is_being_activated to m_style_attribute_awaits_content_security_policy_check | flags Rust reads, in the core |
 //! | ElementPrefix | inline_style | DOM::Element::m_inline_style, a GC::Member<CSS::CSSStyleProperties> | the GC API crate |
@@ -348,7 +347,6 @@ pub struct ElementPrefix {
     pub(super) core: ElementCore,
     inline_declarations: OpaqueCxx<u64, 1>,
     installed_style: OpaqueCxx<u64, 1>,
-    animation_style_generation: OpaqueCxx<u64, 1>,
     animation_subtree_style_generation: OpaqueCxx<u64, 1>,
     style_flags: OpaqueCxx<u8, 2>,
     /// DOM::Element::m_custom_element_state, a CustomElementState, which C++ keeps as the element's custom element state
@@ -469,7 +467,6 @@ impl ElementPrefix {
             core,
             inline_declarations: OpaqueCxx::new([0]),
             installed_style: OpaqueCxx::new([0]),
-            animation_style_generation: OpaqueCxx::new([0]),
             animation_subtree_style_generation: OpaqueCxx::new([0]),
             style_flags: OpaqueCxx::new([0; 2]),
             custom_element_state: Cell::new(CUSTOM_ELEMENT_STATE_UNDEFINED),
@@ -490,7 +487,6 @@ impl ElementPrefix {
             self.animations.holds([0])
                 && self.inline_declarations.holds([0])
                 && self.installed_style.holds([0])
-                && self.animation_style_generation.holds([0])
                 && self.animation_subtree_style_generation.holds([0])
                 && self.style_flags.holds([0; 2])
                 && self.custom_element_state.get() == CUSTOM_ELEMENT_STATE_UNDEFINED
@@ -730,7 +726,6 @@ impl ElementPrefix {
             core,
             inline_declarations: OpaqueCxx::zeroed_for_test(),
             installed_style: OpaqueCxx::zeroed_for_test(),
-            animation_style_generation: OpaqueCxx::zeroed_for_test(),
             animation_subtree_style_generation: OpaqueCxx::zeroed_for_test(),
             style_flags: OpaqueCxx::zeroed_for_test(),
             custom_element_state: Cell::new(0),
@@ -776,23 +771,22 @@ const _: () = assert!(
         && offset_of!(DocumentPrefix, core) == 112
 );
 const _: () = assert!(
-    size_of::<ElementPrefix>() == 216
+    size_of::<ElementPrefix>() == 208
         && offset_of!(ElementPrefix, animations) == 96
         && offset_of!(ElementPrefix, core) == 104
         && offset_of!(ElementPrefix, inline_declarations) == 168
         && offset_of!(ElementPrefix, installed_style) == 176
-        && offset_of!(ElementPrefix, animation_style_generation) == 184
-        && offset_of!(ElementPrefix, animation_subtree_style_generation) == 192
-        && offset_of!(ElementPrefix, style_flags) == 200
-        && offset_of!(ElementPrefix, custom_element_state) == 202
-        && offset_of!(ElementPrefix, inline_style) == 204
-        && offset_of!(ElementPrefix, lang_value) == 208
+        && offset_of!(ElementPrefix, animation_subtree_style_generation) == 184
+        && offset_of!(ElementPrefix, style_flags) == 192
+        && offset_of!(ElementPrefix, custom_element_state) == 194
+        && offset_of!(ElementPrefix, inline_style) == 196
+        && offset_of!(ElementPrefix, lang_value) == 200
 );
 const _: () = assert!(
-    size_of::<HTMLElementPrefix>() == 224
-        && offset_of!(HTMLElementPrefix, content_editable_state) == 216
-        && offset_of!(HTMLElementPrefix, click_in_progress) == 217
-        && offset_of!(HTMLElementPrefix, popover_visibility_state) == 218
-        && offset_of!(HTMLElementPrefix, popover_showing_or_hiding) == 219
+    size_of::<HTMLElementPrefix>() == 216
+        && offset_of!(HTMLElementPrefix, content_editable_state) == 208
+        && offset_of!(HTMLElementPrefix, click_in_progress) == 209
+        && offset_of!(HTMLElementPrefix, popover_visibility_state) == 210
+        && offset_of!(HTMLElementPrefix, popover_showing_or_hiding) == 211
 );
-const _: () = assert!(size_of::<MathMLElementPrefix>() == 216);
+const _: () = assert!(size_of::<MathMLElementPrefix>() == 208);

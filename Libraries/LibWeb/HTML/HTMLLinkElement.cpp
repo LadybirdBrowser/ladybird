@@ -53,7 +53,7 @@
 namespace Web::HTML {
 
 #if defined(AK_OS_LINUX)
-static_assert(sizeof(HTMLLinkElement) == 352);
+static_assert(sizeof(HTMLLinkElement) == 344);
 #endif
 
 // https://html.spec.whatwg.org/multipage/images.html#select-an-image-source-from-a-source-set
