@@ -66,6 +66,8 @@ use super::tree_version::bump_dom_tree_version;
 use super::tree_version::dom_tree_version;
 use crate::css::style::dom_inputs;
 use crate::html::reflected_token_lists;
+use crate::html::text_control::INPUT_PARSER_IS_APPENDING_ATTRIBUTES;
+use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
 use ak::Utf16StringUnits;
 
@@ -580,7 +582,10 @@ fn handle_attribute_changes_of(
         }
     }
     let class_has_steps = element.class_id().steps() & NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS != 0;
-    let has_own_steps = class_has_steps && has_own_cxx_attribute_change_steps(element, parts);
+    let has_own_steps = class_has_steps
+        && has_own_cxx_attribute_change_steps(element, parts)
+        && !(changed_element == ChangedElement::NewFromParser
+            && ascii_local_name_without_namespace.is_some_and(|ascii| input_steps_are_left_to_reset(element, ascii)));
     if !style_engine_hears
         && !has_own_steps
         && ascii_local_name_without_namespace.is_some_and(|ascii| run_core_attribute_change_steps(element, ascii))
@@ -650,6 +655,21 @@ fn handle_attribute_changes_of(
             bump_dom_tree_version_for_attribute_change(main_thread, element);
         }
     }
+}
+
+/// Answers whether `element`, a new element from the fragment parser, is an input element whose C++ attribute change
+/// steps for a change to its attribute without a namespace whose local name is the ASCII `local_name` do nothing, as it
+/// leaves them to the reset algorithm that the parser runs once it appended all of its attributes.
+///
+/// NB: While the parser appends the attributes of an input element, HTMLInputElement::attribute_changed() returns early
+///     for the checked and value attributes, and the attribute change steps of HTMLElement and DOM::Element act on
+///     neither name. The rest of DOM::Element::run_attribute_change_steps() tells the style engine of the change, which
+///     can do nothing for an element without a parent or a style node.
+#[inline(always)]
+fn input_steps_are_left_to_reset(element: NodeRef, local_name: &[u8]) -> bool {
+    matches!(local_name, b"checked" | b"value")
+        && element.class_id() == NodeClassId::HTMLInputElement
+        && text_control_core(&element).has(INPUT_PARSER_IS_APPENDING_ATTRIBUTES)
 }
 
 /// Answers whether the attribute change steps of every element for a change to its attribute without a namespace whose
