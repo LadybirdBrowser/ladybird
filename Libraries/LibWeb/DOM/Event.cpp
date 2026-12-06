@@ -59,9 +59,9 @@ static_assert(Event::Phase::AtTarget == RustFFI::EVENT_PHASE_AT_TARGET);
 static_assert(Event::Phase::BubblingPhase == RustFFI::EVENT_PHASE_BUBBLING);
 
 // https://dom.spec.whatwg.org/#concept-event-create
-GC::Ref<Event> Event::create(JS::Object const& relevant_global_object, Utf16FlyString const& event_name, EventInit const& event_init)
+GC::Ref<Event> Event::create(HTML::EnvironmentSettingsObject const& relevant_settings_object, Utf16FlyString const& event_name, EventInit const& event_init)
 {
-    return create(event_name, event_init, HighResolutionTime::current_high_resolution_time(relevant_global_object));
+    return create(event_name, event_init, HighResolutionTime::current_high_resolution_time(relevant_settings_object));
 }
 
 // https://dom.spec.whatwg.org/#concept-event-create

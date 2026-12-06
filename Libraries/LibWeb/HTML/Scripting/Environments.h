@@ -256,7 +256,7 @@ WEB_API JS::Realm& relevant_realm(WorkerGlobalScope const&);
 WEB_API JS::Realm& relevant_realm(WindowOrWorkerGlobalScopeMixin const&);
 
 WEB_API EnvironmentSettingsObject& relevant_settings_object(JS::Object const&);
-EnvironmentSettingsObject& relevant_settings_object(DOM::Node const&);
+WEB_API EnvironmentSettingsObject& relevant_settings_object(DOM::Node const&);
 EnvironmentSettingsObject& relevant_settings_object(Window const&);
 WEB_API EnvironmentSettingsObject& relevant_settings_object(WorkerGlobalScope const&);
 WEB_API EnvironmentSettingsObject& relevant_settings_object(WindowOrWorkerGlobalScopeMixin const&);

@@ -35,7 +35,7 @@ namespace Web::HTML {
 
 static GC::Ref<DOM::Event> create_event_for_element(DOM::Element& element, Utf16FlyString const& event_name)
 {
-    return DOM::Event::create(event_name, HighResolutionTime::current_high_resolution_time(relevant_global_object(element)));
+    return DOM::Event::create(event_name, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(element)));
 }
 
 static bool is_in_a_use_element_shadow_tree(DOM::Node const& node)

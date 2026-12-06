@@ -314,7 +314,7 @@ void run_iframe_load_event_steps(HTMLIFrameElement& element)
     // 6. Fire an event named load at element.
     element.dispatch_event(DOM::Event::create(
         HTML::EventNames::load,
-        HighResolutionTime::current_high_resolution_time(relevant_global_object(element))));
+        HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(element))));
 
     // 7. Unset childDocument's iframe load in progress flag.
     if (child_document)

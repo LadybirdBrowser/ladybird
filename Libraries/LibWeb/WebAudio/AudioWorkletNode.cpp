@@ -61,7 +61,7 @@ void web_audio_worklet_queue_processor_error(AudioWorkletNode* node, DOM::EventT
     auto message = JS::HostABI::value_from_abi(error).to_utf16_string_without_side_effects();
     HTML::queue_global_task(HTML::Task::Source::DOMManipulation, global_object,
         GC::create_function(GC::Heap::the(), GC::captures(*node, *target, *global, move(message)), [](AudioWorkletNode&, DOM::EventTarget& target, DOM::EventTarget& global, Utf16String& message) {
-            auto time_stamp = HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(HTML::relevant_window_or_worker_global_scope(global)));
+            auto time_stamp = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(HTML::relevant_window_or_worker_global_scope(global)));
             auto event = HTML::create_error_event(time_stamp, HTML::EventNames::processorerror, message);
             target.dispatch_event(event);
         }));

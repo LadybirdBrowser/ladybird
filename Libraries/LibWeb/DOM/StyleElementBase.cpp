@@ -261,12 +261,12 @@ void StyleElementBase::finished_loading_critical_subresources(AnyFailed any_fail
         if (success)
             element.dispatch_event(DOM::Event::create(
                 HTML::EventNames::load,
-                HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(element))));
+                HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(element))));
         // 2. Otherwise, fire an event named error at element.
         else
             element.dispatch_event(DOM::Event::create(
                 HTML::EventNames::error,
-                HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(element))));
+                HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(element))));
         // NB: A load or error handler can replace the sheet and start blocking for its new resources.
         if (style_element_base->m_style_sheet_update_generation != style_sheet_update_generation)
             return;

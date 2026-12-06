@@ -75,14 +75,14 @@ class WEB_API EventLoop : public JS::Cell {
     GC_DECLARE_ALLOCATOR(EventLoop);
 
     struct WEB_API PauseHandle {
-        PauseHandle(EventLoop&, JS::Object const& global, HighResolutionTime::DOMHighResTimeStamp);
+        PauseHandle(EventLoop&, EnvironmentSettingsObject const& global_settings_object, HighResolutionTime::DOMHighResTimeStamp);
         ~PauseHandle();
 
         AK_MAKE_NONCOPYABLE(PauseHandle);
         AK_MAKE_NONMOVABLE(PauseHandle);
 
         GC::Ref<EventLoop> event_loop;
-        GC::Ref<JS::Object const> global;
+        GC::Ref<EnvironmentSettingsObject const> global_settings_object;
         HighResolutionTime::DOMHighResTimeStamp const time_before_pause;
     };
 
@@ -204,7 +204,7 @@ public:
     };
 
     [[nodiscard]] PauseHandle pause(UpdateTheRendering = UpdateTheRendering::Yes);
-    void unpause(Badge<PauseHandle>, JS::Object const& global, HighResolutionTime::DOMHighResTimeStamp);
+    void unpause(Badge<PauseHandle>, EnvironmentSettingsObject const& global_settings_object, HighResolutionTime::DOMHighResTimeStamp);
     bool execution_paused() const { return m_microtask_checkpoint_state.execution_pause_depth > 0; }
 
     bool running_rendering_task() const { return m_running_rendering_task; }

@@ -445,7 +445,7 @@ void process_an_image_that_finished_loading(DOM::Element& element, ImageRequestI
         return;
 
     // 3. Let now be the current high resolution time given element's relevant global object.
-    auto now = HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(element));
+    auto now = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(element));
 
     // 4. Let record be a pending image record with element element, request imageRequest and loadTime now.
     // 5. Add record to root's images pending rendering.
@@ -524,7 +524,7 @@ void mark_paint_timing(DOM::Document& document)
     // 2. Let paintTimingInfo be a new paint timing info, whose rendering update end time is the current high
     //    resolution time given document's relevant global object.
     PaintTimingInfo paint_timing_info {
-        .rendering_update_end_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(document)),
+        .rendering_update_end_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(document)),
         .implementation_defined_presentation_time = {},
     };
 

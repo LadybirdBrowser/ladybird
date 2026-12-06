@@ -214,7 +214,7 @@ void web_html_track_element_queue_task(HTMLTrackElement& element, u8 task_source
 void web_html_track_element_fire_event(HTMLTrackElement& element, TrackElementEvent event)
 {
     auto const& name = event == TrackElementEvent::Load ? HTML::EventNames::load : HTML::EventNames::error;
-    element.dispatch_event(DOM::Event::create(name, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(element))));
+    element.dispatch_event(DOM::Event::create(name, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(element))));
 }
 
 }

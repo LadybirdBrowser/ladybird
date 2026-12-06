@@ -194,7 +194,7 @@ void HTMLVideoElement::set_intrinsic_video_dimensions(Optional<Gfx::Size<u32>> d
     if (dimensions.has_value()) {
         // the user agent must queue a media element task given the media element to fire an event named resize at the media element.
         queue_a_media_element_task(GC::create_function(GC::Heap::the(), [](HTMLMediaElement& self) {
-            self.dispatch_event(DOM::Event::create(HTML::relevant_global_object(self), HTML::EventNames::resize));
+            self.dispatch_event(DOM::Event::create(HTML::relevant_settings_object(self), HTML::EventNames::resize));
         }));
 
         document().page().picture_in_picture_controller().video_size_did_change(*this, dimensions->to_type<int>());
@@ -638,7 +638,7 @@ void HTMLVideoElement::run_the_video_frame_request_callbacks(HighResolutionTime:
     m_last_presented_frame_identifier = presented_frames;
 
     auto& global = relevant_global_object(*this);
-    auto presentation_time = HighResolutionTime::relative_high_resolution_time(presented_frame->presentation_time.to_seconds_f64() * 1000.0, global);
+    auto presentation_time = HighResolutionTime::relative_high_resolution_time(presented_frame->presentation_time.to_seconds_f64() * 1000.0, relevant_settings_object(*this));
     VideoFrameCallbackMetadata metadata {
         .presentation_time = max(0.0, presentation_time),
         .expected_display_time = now + document().page().client().rendering_frame_interval_in_milliseconds(),
@@ -700,7 +700,7 @@ VideoPlaybackQualityValues web_html_video_element_playback_quality_values(HTMLVi
 {
     auto frame_counts = video->video_frame_counts_since_last_load();
     return {
-        .current_time = HighResolutionTime::current_high_resolution_time(relevant_global_object(*video)),
+        .current_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*video)),
         .presented_frames = frame_counts.presented,
         .dropped_frames = frame_counts.dropped,
     };

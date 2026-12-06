@@ -43,20 +43,18 @@ static void fire_a_focus_event(GC::Ptr<DOM::EventTarget> focus_event_target, GC:
     focus_event_init.composed = true;
 
     // 1. Let view be target if target is a Window object; otherwise target's node document's relevant global object.
-    auto& realm = [&]() -> JS::Realm& {
+    auto& view = [&]() -> Window& {
         if (auto* node = as_if<DOM::Node>(focus_event_target.ptr()))
-            return node->document().relevant_settings_object().realm();
+            return relevant_window(node->document());
         auto* window = as_if<Window>(focus_event_target.ptr());
         VERIFY(window);
-        return window->principal_realm();
+        return *window;
     }();
-
-    auto& global_object = realm.global_object();
-    focus_event_init.view = relevant_window(global_object).window();
+    focus_event_init.view = view.window();
 
     // 2. Fire an event named e at target, using FocusEvent, with the relatedTarget attribute initialized to
     //    relatedTarget, the view attribute initialized to view, and the composed flag set.
-    auto focus_event = UIEvents::create_focus_event(event_name, focus_event_init, related_focus_target, HighResolutionTime::current_high_resolution_time(global_object));
+    auto focus_event = UIEvents::create_focus_event(event_name, focus_event_init, related_focus_target, HighResolutionTime::current_high_resolution_time(relevant_settings_object(view)));
     focus_event_target->dispatch_event(focus_event);
 }
 

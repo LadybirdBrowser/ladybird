@@ -108,7 +108,7 @@ void HTMLTextAreaElement::did_lose_focus()
     // or else when the control loses focus
     auto change_event = DOM::Event::create(
         HTML::EventNames::change,
-        HighResolutionTime::current_high_resolution_time(relevant_global_object(*this)));
+        HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
     change_event->set_bubbles(true);
     dispatch_event(change_event);
 }
@@ -141,7 +141,7 @@ void HTMLTextAreaElement::clear_algorithm()
     // Unlike their associated reset algorithms, changes made to form controls as part of these algorithms do count as
     // changes caused by the user (and thus, e.g. do cause input events to fire).
     UIEvents::InputEventOptions input_event_init;
-    auto input_event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, input_event_init, {}, HighResolutionTime::current_high_resolution_time(relevant_global_object(*this)));
+    auto input_event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, input_event_init, {}, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
     dispatch_event(input_event);
 }
 
@@ -475,7 +475,7 @@ void HTMLTextAreaElement::did_edit_text_node(Utf16FlyString const& input_type, O
     input_event_init.data = data;
     // https://w3c.github.io/uievents/#dom-inputevent-iscomposing
     input_event_init.is_composing = document().is_input_method_composing();
-    auto input_event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, input_event_init, {}, HighResolutionTime::current_high_resolution_time(relevant_global_object(*this)));
+    auto input_event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, input_event_init, {}, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
     dispatch_event(input_event);
 
     update_placeholder_visibility();

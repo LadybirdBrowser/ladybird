@@ -1028,7 +1028,7 @@ void EventLoop::update_the_rendering()
     // INTEROP: A compositor timestamp may describe a display tick immediately before a newly created document's
     //          time origin. Keep document-relative rendering timestamps within the DOMHighResTimeStamp domain.
     auto relative_frame_timestamp_for = [&](DOM::Document const& document) {
-        return max(0.0, HighResolutionTime::relative_high_resolution_time(frame_timestamp, relevant_global_object(document)));
+        return max(0.0, HighResolutionTime::relative_high_resolution_time(frame_timestamp, relevant_settings_object(document)));
     };
 
     // 2. Let docs be all fully active Document objects whose relevant agent's event loop is
@@ -1356,7 +1356,7 @@ static void update_style_and_layout_for_rendering(DOM::Document& document, u64 u
 void EventLoop::update_the_rendering_after_style_and_layout(Vector<GC::Root<DOM::Document>> const& docs, double frame_timestamp, u64 update_serial, TakenLayout taken_layout, RenderingUpdateInFlight const* update_in_flight)
 {
     auto relative_frame_timestamp_for = [&](DOM::Document const& document) {
-        return max(0.0, HighResolutionTime::relative_high_resolution_time(frame_timestamp, relevant_global_object(document)));
+        return max(0.0, HighResolutionTime::relative_high_resolution_time(frame_timestamp, relevant_settings_object(document)));
     };
 
     // AD-HOC: The CSS animations and transitions the style updates of step 16 began render their first frame in this
@@ -2114,16 +2114,16 @@ double EventLoop::compute_deadline() const
     return deadline;
 }
 
-EventLoop::PauseHandle::PauseHandle(EventLoop& event_loop, JS::Object const& global, HighResolutionTime::DOMHighResTimeStamp time_before_pause)
+EventLoop::PauseHandle::PauseHandle(EventLoop& event_loop, EnvironmentSettingsObject const& global_settings_object, HighResolutionTime::DOMHighResTimeStamp time_before_pause)
     : event_loop(event_loop)
-    , global(global)
+    , global_settings_object(global_settings_object)
     , time_before_pause(time_before_pause)
 {
 }
 
 EventLoop::PauseHandle::~PauseHandle()
 {
-    event_loop->unpause({}, *global, time_before_pause);
+    event_loop->unpause({}, *global_settings_object, time_before_pause);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#pause
@@ -2132,10 +2132,12 @@ EventLoop::PauseHandle EventLoop::pause(UpdateTheRendering should_update_the_ren
     ++m_microtask_checkpoint_state.execution_pause_depth;
 
     // 1. Let global be the current global object.
-    auto& global = current_global_object();
+    // NB: The current high resolution time uses the relevant settings object of global, which is the current settings
+    //     object.
+    auto& global_settings_object = current_settings_object();
 
     // 2. Let timeBeforePause be the current high resolution time given global.
-    auto time_before_pause = HighResolutionTime::current_high_resolution_time(global);
+    auto time_before_pause = HighResolutionTime::current_high_resolution_time(global_settings_object);
 
     // 3. If necessary, update the rendering or user interface of any Document or navigable to reflect the current state.
     // NB: UpdateTheRendering::No skips this step, for a caller that must not run author callbacks (e.g., rAF callbacks)
@@ -2160,10 +2162,10 @@ EventLoop::PauseHandle EventLoop::pause(UpdateTheRendering should_update_the_ren
     //    responsive to user input while paused, however, albeit in a reduced capacity since the event loop will not be
     //    doing anything.
 
-    return PauseHandle { *this, global, time_before_pause };
+    return PauseHandle { *this, global_settings_object, time_before_pause };
 }
 
-void EventLoop::unpause(Badge<PauseHandle>, JS::Object const& global, HighResolutionTime::DOMHighResTimeStamp time_before_pause)
+void EventLoop::unpause(Badge<PauseHandle>, EnvironmentSettingsObject const& global_settings_object, HighResolutionTime::DOMHighResTimeStamp time_before_pause)
 {
     VERIFY(m_microtask_checkpoint_state.execution_pause_depth > 0);
     --m_microtask_checkpoint_state.execution_pause_depth;
@@ -2171,7 +2173,7 @@ void EventLoop::unpause(Badge<PauseHandle>, JS::Object const& global, HighResolu
         schedule();
 
     // FIXME: 5. Record pause duration given the duration from timeBeforePause to the current high resolution time given global.
-    [[maybe_unused]] auto pause_duration = HighResolutionTime::current_high_resolution_time(global) - time_before_pause;
+    [[maybe_unused]] auto pause_duration = HighResolutionTime::current_high_resolution_time(global_settings_object) - time_before_pause;
 }
 
 }

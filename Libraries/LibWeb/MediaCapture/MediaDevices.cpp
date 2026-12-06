@@ -797,7 +797,7 @@ void MediaDevices::run_device_change_notification_steps(Vector<StoredDevice> con
         relevant_global_object,
         GC::create_function(GC::Heap::the(), GC::captures(GC::Ref(*this), GC::Ref(relevant_global_object)), [](auto& media_devices, auto& relevant_global_object) {
             media_devices->dispatch_event(DOM::Event::create(HTML::EventNames::devicechange,
-                HighResolutionTime::current_high_resolution_time(*relevant_global_object)));
+                HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*relevant_global_object))));
         }));
 }
 

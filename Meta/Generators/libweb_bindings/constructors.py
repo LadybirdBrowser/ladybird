@@ -47,7 +47,7 @@ def cpp_construction_steps(
         includes.add("LibWeb/HTML/Scripting/Environments.h")
         includes.add("LibWeb/HighResolutionTime/TimeOrigin.h")
         time_stamp_argument = (
-            "HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(realm.global_object()))"
+            "HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(realm.global_object()))"
         )
         event_constructor_timestamp_argument = (
             f"{arguments}, {time_stamp_argument}" if arguments else time_stamp_argument

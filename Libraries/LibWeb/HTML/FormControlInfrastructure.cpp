@@ -34,7 +34,7 @@ void fire_formdata_event(HTMLFormElement& form, XHR::FormData& form_data)
 {
     // 7. Fire an event named formdata at form using FormDataEvent, with the formData attribute initialized to form data
     //    and the bubbles attribute initialized to true.
-    auto form_data_event = create_form_data_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(form)), HTML::EventNames::formdata, { .bubbles = true }, form_data);
+    auto form_data_event = create_form_data_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(form)), HTML::EventNames::formdata, { .bubbles = true }, form_data);
     form.dispatch_event(form_data_event);
 }
 

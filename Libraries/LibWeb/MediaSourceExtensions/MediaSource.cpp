@@ -165,7 +165,7 @@ static void queue_media_element_track_event(HTML::HTMLMediaElement& media_elemen
 {
     media_element.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { track }, added), [](auto& track, auto& added, HTML::HTMLMediaElement& media_element) {
         auto const& type = added ? HTML::EventNames::addtrack : HTML::EventNames::removetrack;
-        auto event = HTML::create_track_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(media_element)), type, track);
+        auto event = HTML::create_track_event(HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(media_element)), type, track);
         if constexpr (kind == TrackListKind::Audio)
             media_element.audio_tracks()->event_target()->dispatch_event(event);
         else if constexpr (kind == TrackListKind::Video)

@@ -83,7 +83,7 @@ static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16F
     return DOM::Event::create(
         event_name,
         event_init,
-        HighResolutionTime::current_high_resolution_time(relevant_global_object(element)));
+        HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(element)));
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#value-sanitization-algorithm
@@ -1699,7 +1699,7 @@ void HTMLInputElement::user_interaction_did_change_input_value(Utf16FlyString co
     input_event_init.data = data;
     // https://w3c.github.io/uievents/#dom-inputevent-iscomposing
     input_event_init.is_composing = document().is_input_method_composing();
-    auto input_event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, input_event_init, {}, HighResolutionTime::current_high_resolution_time(relevant_global_object(*this)));
+    auto input_event = UIEvents::create_input_event_from_platform_event(HTML::EventNames::input, input_event_init, {}, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
     dispatch_event(*input_event);
     // and any time the user commits the change, the user agent must queue an element task on the user interaction task source given the input
     // element to set its user validity to true and fire an event named change at the input element, with the bubbles attribute initialized to true.
@@ -2241,7 +2241,7 @@ WebIDL::ExceptionOr<void> HTMLInputElement::handle_src_attribute(Utf16View value
             //    task source given the input element to fire an event named load at the input element.
             self.queue_an_element_task(HTML::Task::Source::UserInteraction, GC::create_function(GC::Heap::the(), GC::captures(self), [](auto& self) {
                 self.dispatch_event(DOM::Event::create(HTML::EventNames::load,
-                    HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(self))));
+                    HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(self))));
             }));
 
             self.m_type_specific_state->load_event_delayer.clear();
@@ -2254,7 +2254,7 @@ WebIDL::ExceptionOr<void> HTMLInputElement::handle_src_attribute(Utf16View value
             //    given the input element to fire an event named error on the input element.
             self.queue_an_element_task(HTML::Task::Source::UserInteraction, GC::create_function(GC::Heap::the(), GC::captures(self), [](auto& self) {
                 self.dispatch_event(DOM::Event::create(HTML::EventNames::error,
-                    HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(self))));
+                    HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(self))));
             }));
 
             self.m_type_specific_state->load_event_delayer.clear();
@@ -2718,7 +2718,7 @@ bool HTMLInputElement::before_stepping_by_user_interaction(Utf16String const& va
     UIEvents::InputEventOptions before_input_event_init;
     before_input_event_init.input_type = UIEvents::InputTypes::insertText;
     before_input_event_init.data = value_as_string;
-    auto before_input_event = UIEvents::create_input_event_from_platform_event(UIEvents::EventNames::beforeinput, before_input_event_init, {}, HighResolutionTime::current_high_resolution_time(relevant_global_object(*this)));
+    auto before_input_event = UIEvents::create_input_event_from_platform_event(UIEvents::EventNames::beforeinput, before_input_event_init, {}, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
     if (!dispatch_event(before_input_event) || !document().is_fully_active())
         return false;
     return type_state() == type_state_before_event && is_mutable();

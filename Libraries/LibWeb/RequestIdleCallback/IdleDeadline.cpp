@@ -7,6 +7,7 @@
 
 #include <LibJS/HostClassBuilder.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
+#include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/RequestIdleCallback/IdleDeadline.h>
 
@@ -28,7 +29,7 @@ GC::Ref<IdleDeadline> IdleDeadline::create(bool did_timeout)
 double web_request_idle_callback_idle_deadline_deadline(JSObject* global_object)
 {
     // NB: The event loop deadline uses the shared monotonic clock, while now is relative to the global's time origin.
-    return HighResolutionTime::relative_high_resolution_time(HTML::main_thread_event_loop().compute_deadline(), *JS::HostABI::object_from_abi(global_object));
+    return HighResolutionTime::relative_high_resolution_time(HTML::main_thread_event_loop().compute_deadline(), HTML::relevant_settings_object(*JS::HostABI::object_from_abi(global_object)));
 }
 
 }

@@ -212,7 +212,7 @@ void SVGImageElement::fire_event_for_fetch(u64 fetch_id, Utf16FlyString const& e
         if (fetch_id != self.m_current_fetch_id)
             return;
         self.m_load_event_delayer.clear();
-        self.dispatch_event(DOM::Event::create(event_name, HighResolutionTime::current_high_resolution_time(HTML::relevant_global_object(self))));
+        self.dispatch_event(DOM::Event::create(event_name, HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(self))));
     }));
 }
 
