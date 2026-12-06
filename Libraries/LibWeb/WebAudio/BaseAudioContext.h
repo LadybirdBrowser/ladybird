@@ -20,7 +20,6 @@ class BaseAudioContext : public Bindings::RustInterfaceCell {
 public:
     float sample_rate() const;
     GC::Ref<DOM::EventTarget> relevant_global_event_target() const;
-    JS::Object& relevant_global_object() const;
 };
 
 }
