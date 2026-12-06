@@ -48,6 +48,9 @@ public:
         Vector<u32> durations;
         Gfx::ColorSpace color_profile;
         Optional<Gfx::GainMap> gain_map;
+        // The size of the image, which its frames have unless it can be decoded at reduced sizes.
+        Gfx::IntSize natural_size;
+        bool can_decode_at_reduced_sizes = false;
 
         // Non-null for streaming animated sessions:
         RefPtr<Gfx::ImageDecoder> decoder;
@@ -82,7 +85,7 @@ private:
     explicit ConnectionFromClient(NonnullOwnPtr<IPC::Transport>, RefPtr<ClientGroup> = nullptr);
 
     virtual void decode_image(Core::AnonymousBuffer, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type, i64 request_id) override;
-    virtual Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse decode_first_frame_synchronously(Core::AnonymousBuffer, Optional<ByteString> mime_type) override;
+    virtual Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse decode_first_frame_synchronously(Core::AnonymousBuffer, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type) override;
     virtual void request_animation_frames(i64 session_id, u32 start_frame_index, u32 count) override;
     virtual void stop_animation_decode(i64 session_id) override;
     virtual void connect_frame_client(IPC::TransportHandle) override;

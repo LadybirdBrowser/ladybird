@@ -113,6 +113,8 @@ static ErrorOr<ConnectionFromClient::DecodeResult> decode_image_to_details(Core:
     result.loop_count = decoder->loop_count();
     result.frame_count = decoder->frame_count();
 
+    // NB: An image that can be decoded at reduced sizes tells its color space and metadata from its header alone, so
+    //     asking for them here leaves the frames to be decoded at the ideal size below.
     if (auto maybe_icc_data = decoder->color_space(); !maybe_icc_data.is_error())
         result.color_profile = maybe_icc_data.value();
     else
@@ -155,8 +157,14 @@ static ErrorOr<ConnectionFromClient::DecodeResult> decode_image_to_details(Core:
     if (bitmaps.is_empty())
         return Error::from_string_literal("Could not decode image");
 
-    if (bitmaps.first())
+    if (bitmaps.first()) {
         result.gain_map = gain_map_for_single_frame(*decoder);
+        result.natural_size = bitmaps.first()->size();
+    }
+    if (!result.is_animated && result.frame_count == 1 && decoder->can_decode_at_reduced_sizes()) {
+        result.natural_size = decoder->size();
+        result.can_decode_at_reduced_sizes = true;
+    }
     result.bitmaps = Gfx::BitmapSequence { move(bitmaps) };
 
     return result;
@@ -200,7 +208,7 @@ NonnullRefPtr<ConnectionFromClient::PendingJob> ConnectionFromClient::start_deco
                     strong_this->m_group->animation_sessions.set(session_id, move(session));
                 }
 
-                strong_this->async_did_decode_image(request_id, result_value.is_animated, result_value.loop_count, move(result_value.bitmaps), move(result_value.durations), result_value.scale, move(result_value.color_profile), session_id, move(result_value.gain_map));
+                strong_this->async_did_decode_image(request_id, result_value.is_animated, result_value.loop_count, move(result_value.bitmaps), move(result_value.durations), result_value.scale, move(result_value.color_profile), session_id, move(result_value.gain_map), result_value.natural_size, result_value.can_decode_at_reduced_sizes);
                 strong_this->m_pending_jobs.remove(request_id);
             });
         });
@@ -225,10 +233,11 @@ void ConnectionFromClient::decode_image(Core::AnonymousBuffer encoded_buffer, Op
     m_pending_jobs.set(request_id, start_decode_image_job(request_id, move(encoded_buffer), ideal_size, move(mime_type)));
 }
 
-Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse ConnectionFromClient::decode_first_frame_synchronously(Core::AnonymousBuffer encoded_buffer, Optional<ByteString> mime_type)
+Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse ConnectionFromClient::decode_first_frame_synchronously(Core::AnonymousBuffer encoded_buffer, Optional<Gfx::IntSize> ideal_size, Optional<ByteString> mime_type)
 {
-    // NB: The client asks for this when it needs the pixels of an image it decoded before and has since discarded, so
-    //     it is waiting on the reply and the decode runs right here instead of on the thread pool.
+    // NB: The client asks for this when it needs the pixels of an image it decoded before, either again after it
+    //     discarded them or at a larger size than it has, so it is waiting on the reply and the decode runs right here
+    //     instead of on the thread pool.
     if (!encoded_buffer.is_valid())
         return { Gfx::BitmapSequence {}, Gfx::ColorSpace {}, {} };
 
@@ -237,7 +246,7 @@ Messages::ImageDecoderServer::DecodeFirstFrameSynchronouslyResponse ConnectionFr
         return { Gfx::BitmapSequence {}, Gfx::ColorSpace {}, {} };
     auto decoder = decoder_or_error.release_value();
 
-    auto frame_or_error = decoder->frame(0);
+    auto frame_or_error = decoder->frame(0, ideal_size);
     if (frame_or_error.is_error())
         return { Gfx::BitmapSequence {}, Gfx::ColorSpace {}, {} };
     auto bitmap = frame_or_error.release_value().image;
