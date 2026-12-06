@@ -110,12 +110,21 @@ private:
     void handle_list_box_mousedown(DOM::Event const&, UIEvents::MouseEventData const&);
     void choose_list_box_row(size_t index, bool extend);
 
-    GC::Ptr<DOM::Element> m_list_box_element;
-    GC::Ptr<HTMLSlotElement> m_list_box_slot;
-    Vector<GC::Ref<HTMLOptionElement>> m_list_box_options;
-    Optional<size_t> m_list_box_anchor_index;
-    Optional<size_t> m_list_box_focus_index;
-    bool m_list_box_update_queued { false };
+    // OPTIMIZATION: The state of a select that renders as a list box lives outside the element, which allocates it the
+    //               first time it makes the shadow tree of a list box and keeps it until it dies, so that every select
+    //               is a smaller cell.
+    struct ListBoxState {
+        AK_ALLOC_WITH_KMALLOC;
+
+        GC::Ptr<DOM::Element> element;
+        GC::Ptr<HTMLSlotElement> slot;
+        Vector<GC::Ref<HTMLOptionElement>> options;
+        Optional<size_t> anchor_index;
+        Optional<size_t> focus_index;
+        bool update_queued { false };
+    };
+    GC::Ptr<DOM::Element> list_box_element() const { return m_list_box_state ? m_list_box_state->element : nullptr; }
+    OwnPtr<ListBoxState> m_list_box_state;
 };
 
 // https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-item
