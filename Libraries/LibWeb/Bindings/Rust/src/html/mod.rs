@@ -370,6 +370,8 @@ pub(crate) mod window_proxy;
 #[cfg(not(test))]
 pub(crate) mod worker;
 #[cfg(not(test))]
+pub(crate) mod worker_debug_console_client;
+#[cfg(not(test))]
 pub(crate) mod worker_global_scope;
 #[cfg(not(test))]
 pub(crate) mod worker_location;

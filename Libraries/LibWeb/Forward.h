@@ -767,7 +767,6 @@ class WindowEnvironmentSettingsObject;
 class WindowProxy;
 class Worker;
 class WorkerAgentParent;
-class WorkerDebugConsoleClient;
 class WorkerEnvironmentSettingsObject;
 class WorkerGlobalScope;
 class Worklet;
