@@ -155,7 +155,14 @@ fn paint_box_phase<O: Observer>(recorder: &mut PaintRecorder<'_, O>, paintable: 
             } else {
                 paint_base(recorder, paintable, phase);
             }
-            if phase == PaintPhase::Foreground {
+            // https://drafts.csswg.org/css-contain-2/#valdef-content-visibility-hidden
+            // The element skips its contents, which for a replaced element is what it replaces its contents with: its
+            // image, canvas, video frame or the document of its navigable. Its own box still paints.
+            let skips_contents =
+                recorder.source.node_style_if_live(paintable).is_some_and(|style| {
+                    style.content_visibility() == crate::css::css_enums::content_visibility::HIDDEN
+                }) && !crate::layout::node_facts::kind_is_non_devolvable_widget(kind);
+            if phase == PaintPhase::Foreground && !skips_contents {
                 match kind {
                     NodeKind::ImageBox => replaced::paint_image_foreground(recorder, paintable),
                     NodeKind::CanvasBox => replaced::paint_canvas_foreground(recorder, paintable),

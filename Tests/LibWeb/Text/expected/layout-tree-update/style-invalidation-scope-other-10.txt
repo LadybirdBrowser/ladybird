@@ -17,7 +17,7 @@ PRESERVED: content-visibility hidden -> visible on table-header-group in inline 
 PRESERVED: content-visibility hidden -> visible on table-header-group in inline | preceding sibling
 PRESERVED: content-visibility hidden -> visible on table-header-group in inline | preceding sibling descendant
 RECREATED: content-visibility hidden -> visible on table-header-group in inline | target
-CREATED: content-visibility hidden -> visible on table-header-group in inline | target descendant
+RECREATED: content-visibility hidden -> visible on table-header-group in inline | target descendant
 PRESERVED: content-visibility hidden -> visible on table-header-group in inline | following sibling
 PRESERVED: content-visibility hidden -> visible on table-header-group in inline | following sibling descendant
 STATS: content-visibility hidden -> visible on table-header-group in inline | rebuilt [InlineNode<SECTION>#DOM-parent]

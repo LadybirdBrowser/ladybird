@@ -29,7 +29,7 @@ PRESERVED: content-visibility hidden -> auto on table-footer-group in inline flo
 PRESERVED: content-visibility hidden -> auto on table-footer-group in inline flow list-item | preceding sibling
 PRESERVED: content-visibility hidden -> auto on table-footer-group in inline flow list-item | preceding sibling descendant
 RECREATED: content-visibility hidden -> auto on table-footer-group in inline flow list-item | target
-CREATED: content-visibility hidden -> auto on table-footer-group in inline flow list-item | target descendant
+RECREATED: content-visibility hidden -> auto on table-footer-group in inline flow list-item | target descendant
 PRESERVED: content-visibility hidden -> auto on table-footer-group in inline flow list-item | following sibling
 PRESERVED: content-visibility hidden -> auto on table-footer-group in inline flow list-item | following sibling descendant
 STATS: content-visibility hidden -> auto on table-footer-group in inline flow list-item | rebuilt [ListItemBox<SECTION>#DOM-parent]
