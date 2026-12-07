@@ -292,8 +292,9 @@ impl FetchEvent {
             //    6. Set event's potential response to potentialResponse.
             // NB: The worker's process reads response's body with reader once Handle Fetch returns the response. The
             //     reader is got here to lock the stream.
-            // AD-HOC: potentialResponse is copied from response then too, and not here. A reaction that runs after this
-            //         one in the same microtask checkpoint can still change the headers that are copied.
+            // AD-HOC: potentialResponse is copied from response then too, and not here, as it is copied into the message
+            //         that settles the event. A reaction that runs after this one in the same microtask checkpoint can
+            //         still change the headers that are copied.
             else {
                 if let Some(stream) = stream {
                     let reader = ReadableStream::get_a_reader(stream, cx.vm()).must();

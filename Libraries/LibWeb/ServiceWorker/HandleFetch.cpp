@@ -156,7 +156,8 @@ static void finish_fetch_events_waiting_for_channel(HTML::EnvironmentId const& c
         //     handleFetchFailed to true.
         // 21. If respondWithEntered is false, then:
         //     4. Return null.
-        // NB: An event that was sent before gets the network error of an event whose service worker stops twice.
+        // AD-HOC: An event that was sent before gets a network error, as the service worker can have entered
+        //         respondWith() for it before it stopped, which this process cannot tell.
         if (fetch_event.was_sent_before)
             complete_fetch_event(fetch_event.id, Fetch::Infrastructure::Response::network_error("The service worker could not handle the fetch event"_string));
         else
@@ -167,7 +168,7 @@ static void finish_fetch_events_waiting_for_channel(HTML::EnvironmentId const& c
 static void send_fetch_event(FetchEventChannel& channel, u64 fetch_event_id);
 
 // https://fetch.spec.whatwg.org/#concept-http-fetch
-// 4.2. If requestForServiceWorker's body is non-null, then:
+// 3.2. If requestForServiceWorker's body is non-null, then:
 //      [...]
 //      4. Set requestForServiceWorker's body's stream to the result of requestForServiceWorker's body's stream piped
 //         through transformStream.
