@@ -1827,7 +1827,7 @@ TaskID queue_global_task(HTML::Task::Source source, EnvironmentSettingsObject& g
     auto& global_object = global_settings_object.global_object();
 
     // 1. Let event loop be global's relevant agent's event loop.
-    auto& event_loop = relevant_agent(global_object).event_loop;
+    auto& event_loop = relevant_agent(global_settings_object).event_loop;
 
     // 2. Let document be global's associated Document, if global is a Window object; otherwise null.
     DOM::Document* document { nullptr };

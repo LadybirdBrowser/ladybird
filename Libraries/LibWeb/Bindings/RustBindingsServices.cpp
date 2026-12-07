@@ -676,7 +676,7 @@ u64 web_bindings_queue_a_global_task(HTML::EnvironmentSettingsObject& global_set
 
 void web_bindings_remove_tasks(HTML::EnvironmentSettingsObject* settings_object, ReadonlySpan<u64> task_ids)
 {
-    auto& event_loop = *HTML::relevant_agent(settings_object->global_object()).event_loop;
+    auto& event_loop = *HTML::relevant_agent(*settings_object).event_loop;
     event_loop.task_queue().remove_tasks_matching([&](auto const& task) {
         return task_ids.contains_slow(task.id().value());
     });
@@ -684,7 +684,7 @@ void web_bindings_remove_tasks(HTML::EnvironmentSettingsObject* settings_object,
 
 u64 web_bindings_currently_running_task(HTML::EnvironmentSettingsObject* settings_object)
 {
-    auto& event_loop = *HTML::relevant_agent(settings_object->global_object()).event_loop;
+    auto& event_loop = *HTML::relevant_agent(*settings_object).event_loop;
     auto task_id = event_loop.currently_running_task_id();
     VERIFY(task_id.has_value());
     return task_id->value();
