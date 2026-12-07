@@ -135,7 +135,7 @@ fn parse_image_set(context: &ParseContext, property: u16, arguments: &[Component
             let mut resolution_tokens = tokens.clone();
             if resolution.is_none()
                 && let Some(parsed) =
-                    parse_resolution_from_stream(context, property, &mut resolution_tokens, NumericRange::INFINITE)
+                    parse_resolution_from_stream(context, property, &mut resolution_tokens, NumericRange::NON_NEGATIVE)
             {
                 tokens = resolution_tokens;
                 resolution = Some(parsed);
