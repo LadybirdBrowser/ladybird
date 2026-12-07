@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/SVG/TimeEvent.h>
 
