@@ -29,6 +29,9 @@ QString qstring_from_ak_string(StringView);
 Utf16String utf16_string_from_qstring(QString const&);
 QString qstring_from_utf16_string(Utf16View const&);
 
+QString escape_ampersands(QString);
+QString unescape_ampersands(QString);
+
 QString vqformatted(StringView, AK::TypeErasedFormatParams&);
 
 template<typename... Parameters>
