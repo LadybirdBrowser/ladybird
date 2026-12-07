@@ -45,7 +45,6 @@ private:
 };
 
 WEB_API WrapperWorld& host_defined_wrapper_world(JS::Realm&);
-WEB_API WrapperWorld const& host_defined_wrapper_world(JS::Realm const&);
 
 template<typename T>
 class WrapperWorldWeakValueCache {

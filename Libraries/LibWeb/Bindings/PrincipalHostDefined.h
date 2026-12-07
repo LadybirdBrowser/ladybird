@@ -43,16 +43,6 @@ private:
     return principal_host_defined_environment_settings_object(*host_defined.principal_realm);
 }
 
-[[nodiscard]] inline HTML::EnvironmentSettingsObject const& principal_host_defined_environment_settings_object(JS::Realm const& realm)
-{
-    VERIFY(realm.host_defined());
-    auto const& host_defined = host_defined_of(realm);
-    if (auto const* principal_host_defined = as_if<PrincipalHostDefined>(host_defined))
-        return *principal_host_defined->environment_settings_object;
-
-    return principal_host_defined_environment_settings_object(*host_defined.principal_realm);
-}
-
 [[nodiscard]] inline Page& principal_host_defined_page(JS::Realm& realm)
 {
     VERIFY(realm.host_defined());

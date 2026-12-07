@@ -131,7 +131,6 @@ public:
     Optional<URL::URL> encoding_parse_url(Utf16View);
 
     JS::Realm& realm();
-    JS::Realm const& realm() const;
     // The object that the global object wraps, which is the same in every world.
     Bindings::Wrappable& global_object_impl();
     Bindings::Wrappable const& global_object_impl() const;
@@ -217,7 +216,7 @@ void prepare_to_run_script(EnvironmentSettingsObject&);
 void clean_up_after_running_script(EnvironmentSettingsObject const&);
 WEB_API void prepare_to_run_callback(EnvironmentSettingsObject&);
 WEB_API void clean_up_after_running_callback(EnvironmentSettingsObject const&);
-WEB_API bool module_type_allowed(EnvironmentSettingsObject const&, Utf16View module_type);
+WEB_API bool module_type_allowed(EnvironmentSettingsObject&, Utf16View module_type);
 
 WEB_API void add_module_to_resolved_module_set(EnvironmentSettingsObject&, Utf16View serialized_base_url, Utf16View normalized_specifier, Optional<URL::URL> const& as_url);
 
