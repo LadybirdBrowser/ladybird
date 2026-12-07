@@ -41,16 +41,11 @@ ALLOWED_REALM_MENTIONS = {
         "CSS Typed OM, parser-facing reification, style-value JS materialization, and setlike/maplike glue",
     ),
     "Fetch": (
-        10,
-        23,
-        "Fetch bodies, headers, requests, responses and response views still materialize JS values/streams; "
-        "a fetch that script starts, from fetch() or a Cache, keeps the realm of the call, which may be that of "
-        "another world than the main one, and creates the response's body streams in it; "
-        "BodyStreamPullSource creates body streams and materializes their pulls and errors on the consumer side, "
-        "each in its stream's realm; Body.textStream() creates its empty stream or streaming decoder in the receiver's "
-        "realm; the Rust XMLHttpRequest extracts bodies in its relevant realm",
+        2,
+        2,
+        "a fetch that a Cache starts keeps the realm of the call, which may be that of another world than the main "
+        "one, and creates the response's body streams in it",
     ),
-    "FileAPI": (2, 2, "Blob glue still creates streams and buffers in selected realms"),
     "HTML": (
         7,
         13,
@@ -66,19 +61,12 @@ ALLOWED_REALM_MENTIONS = {
         "responses that the Hub gives for a cache operation in the realm that asked for it, and that of the Rust "
         "container reads the settings object of a realm's global",
     ),
-    "Streams": (2, 2, "the C++ facade of the Rust streams creates streams and promises in caller-selected realms"),
     "WebGL": (4, 6, "WebGL contexts are created in the realm of their canvas, and their events in it"),
     "WebRTC": (
         8,
         11,
         "peer connections resolve promises of operations in their relevant realm, and encoded frames are constructed "
         "and deserialized in the worker's realm",
-    ),
-    "XHR": (
-        1,
-        1,
-        "XHR/FormData/FileReader-style paths still materialize JS values and events; the Rust XMLHttpRequest creates "
-        "its body in its relevant realm",
     ),
 }
 

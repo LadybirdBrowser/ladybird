@@ -24,16 +24,18 @@ namespace Web::Fetch {
 
 extern "C" {
 // Called by Bindings/Rust/src/fetch/fetch_method.rs.
-Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(void* realm, Request* request_object, GC::Cell* fetch_call);
+Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(HTML::EnvironmentSettingsObject& settings_object, Request* request_object, GC::Cell* fetch_call);
 
 // Defined in Bindings/Rust/src/fetch/fetch_method.rs.
 void web_rust_fetch_method_process_response(GC::Cell& fetch_call, Infrastructure::ResponseView&);
+Streams::ReadableStream* web_rust_fetch_method_create_body_stream(GC::Cell& fetch_call);
 }
 
 // https://fetch.spec.whatwg.org/#dom-global-fetch
 // NB: Steps 5 and 6, and step 12, which calls fetch given request and processResponse. The Rust bindings run the other
-//     steps, and processResponse, given the state of the fetch() call.
-Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(void* realm, Request* request_object, GC::Cell* fetch_call)
+//     steps, and processResponse, given the state of the fetch() call, which also creates the response's body streams
+//     in its relevant realm. The settings object is that of the principal realm of that realm.
+Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(HTML::EnvironmentSettingsObject& settings_object, Request* request_object, GC::Cell* fetch_call)
 {
     auto request = request_object->request();
 
@@ -55,7 +57,10 @@ Infrastructure::FetchController* web_fetch_fetch_for_fetch_method(void* realm, R
     //         reader is acquired here, not when fetching reads the stream, so that script cannot lock the stream first.
     if (auto body = request_object->body())
         fetch_algorithms_input.request_body_reader = Infrastructure::FetchAlgorithms::RequestBodyReader { *body, MUST(body->stream()->get_a_reader()) };
-    return Fetching::fetch(*static_cast<JS::Realm*>(realm), request, Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input))).ptr();
+    auto create_body_stream = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *fetch_call }), [](auto& fetch_call) {
+        return GC::Ref { *web_rust_fetch_method_create_body_stream(*fetch_call) };
+    });
+    return Fetching::fetch(settings_object, request, Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)), create_body_stream).ptr();
 }
 
 }

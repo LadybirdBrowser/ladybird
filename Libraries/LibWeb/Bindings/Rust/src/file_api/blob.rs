@@ -519,6 +519,11 @@ impl Blob {
         )
     }
 
+    /// The result of get stream on the blob, in the realm, https://w3c.github.io/FileAPI/#blob-get-stream
+    pub(crate) fn get_stream(&self, realm: Gc<Realm>) -> Ref<ReadableStream> {
+        web_blob_get_stream_of(realm, &self.raw_bytes())
+    }
+
     // https://w3c.github.io/FileAPI/#dom-blob-stream
     pub(crate) fn stream(&self, cx: &mut CallContext) -> WebIdlResult<Ref<ReadableStream>> {
         // The stream() method, when invoked, must return the result of calling get stream on this.

@@ -153,13 +153,14 @@ static void set_up_stream(GC::Ref<Streams::ReadableStream> stream, HTML::Environ
 }
 
 // https://w3c.github.io/FileAPI/#blob-get-stream
-// NB: The realm may be that of another world than the main one, which a settings object does not tell apart.
-GC::Ref<Streams::ReadableStream> Blob::get_stream(JS::Realm& realm) const
+// NB: For a stream that script does not see, in the principal realm of the settings object. Rust creates the streams
+//     that script sees in the realm of the call, which may be that of another world than the main one.
+GC::Ref<Streams::ReadableStream> Blob::get_stream(HTML::EnvironmentSettingsObject& settings_object) const
 {
     // 1. Let stream be a new ReadableStream created in blob’s relevant Realm.
-    auto stream = Streams::ReadableStream::create(realm);
+    auto stream = Streams::ReadableStream::create(settings_object);
 
-    set_up_stream(stream, HTML::principal_realm_settings_object(realm), raw_bytes());
+    set_up_stream(stream, settings_object, raw_bytes());
 
     // 4. Return stream.
     return stream;

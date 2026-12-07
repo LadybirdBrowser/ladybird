@@ -98,7 +98,7 @@ struct BodyStreamHarness {
     void create_stream(FetchByteChannel::Watermarks watermarks = { .low = 16, .high = 64 })
     {
         channel = FetchByteChannel::create(watermarks, adopt_ref(*new IgnoringProducerSink));
-        body = Web::Fetch::Fetching::create_body_from_channel(*realm, fetch_controller, *channel);
+        body = Web::Fetch::Fetching::create_body_from_channel(Web::Streams::ReadableStream::create(Web::HTML::principal_realm_settings_object(*realm)), fetch_controller, *channel);
         stream = body->stream();
     }
 
@@ -448,7 +448,7 @@ TEST_CASE(a_body_over_bytes_sniffs_at_once)
     auto& heap = harness.realm->heap();
 
     auto bytes = make_bytes(2000, 0);
-    auto body = Body::create_over_bytes(*harness.realm, bytes);
+    auto body = Body::create_over_bytes(Web::Streams::ReadableStream::create(Web::HTML::principal_realm_settings_object(*harness.realm)), bytes);
     auto sniff_bytes = body->sniff_bytes_if_available();
     EXPECT(sniff_bytes.has_value());
     EXPECT_EQ(sniff_bytes->bytes, bytes.bytes().trim(MAX_SNIFF_BYTES));
@@ -603,7 +603,7 @@ TEST_CASE(cancelling_an_incremental_read_from_outside_any_script_closes_the_stre
     {
         Web::HTML::TemporaryExecutionContext execution_context { realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
         auto channel = FetchByteChannel::create({ .low = 16, .high = 64 }, adopt_ref(*new IgnoringProducerSink));
-        auto body = Web::Fetch::Fetching::create_body_from_channel(realm, nullptr, *channel);
+        auto body = Web::Fetch::Fetching::create_body_from_channel(Web::Streams::ReadableStream::create(Web::HTML::principal_realm_settings_object(realm)), nullptr, *channel);
         stream = body->stream();
         reader = MUST(stream->get_a_reader());
     }

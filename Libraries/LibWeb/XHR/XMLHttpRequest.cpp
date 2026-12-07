@@ -70,7 +70,7 @@ bool web_xhr_is_method(ReadonlyBytes method);
 bool web_xhr_is_forbidden_method(ReadonlyBytes method);
 void web_xhr_normalize_method(ReadonlyBytes method, void* bytes, void (*on_bytes)(void*, ReadonlyBytes));
 bool web_xhr_document_is_html_document(DOM::Document const& document);
-Fetch::Infrastructure::Body* web_xhr_document_as_body(void* realm, DOM::Document& document);
+Fetch::Infrastructure::Body* web_xhr_document_as_body(Streams::ReadableStream& stream, DOM::Document& document);
 Fetch::Infrastructure::Request* web_xhr_create_request(HTML::EnvironmentSettingsObject*, RequestABI const*);
 Fetch::Infrastructure::FetchController* web_xhr_fetch(HTML::EnvironmentSettingsObject&, Fetch::Infrastructure::Request*, void* xhr, void* sync_send, u64 request_body_length);
 void web_xhr_incrementally_read_body(HTML::EnvironmentSettingsObject&, Fetch::Infrastructure::ResponseView*, void* xhr, Fetch::Infrastructure::Request*, u64 length);
@@ -105,12 +105,12 @@ bool web_xhr_document_is_html_document(DOM::Document const& document)
 }
 
 // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
-Fetch::Infrastructure::Body* web_xhr_document_as_body(void* realm, DOM::Document& document)
+Fetch::Infrastructure::Body* web_xhr_document_as_body(Streams::ReadableStream& stream, DOM::Document& document)
 {
     // If body is a Document, then set this’s request body to body, serialized, converted, and UTF-8 encoded.
     auto string_serialized_document = MUST(document.serialize_fragment(HTML::RequireWellFormed::No));
     auto string_serialized_document_utf8 = string_serialized_document.to_well_formed_utf8();
-    return Fetch::Infrastructure::byte_sequence_as_body(*static_cast<JS::Realm*>(realm), string_serialized_document_utf8.bytes()).ptr();
+    return Fetch::Infrastructure::byte_sequence_as_body(stream, string_serialized_document_utf8.bytes()).ptr();
 }
 
 // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send

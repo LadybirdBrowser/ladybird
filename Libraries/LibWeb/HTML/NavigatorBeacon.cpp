@@ -20,7 +20,6 @@ WebIDL::ExceptionOr<bool> NavigatorBeaconPartial::send_beacon(Utf16View url, Fet
 {
     auto& navigator = as<Navigator>(*this);
     auto& relevant_settings_object = HTML::relevant_settings_object(navigator.window());
-    auto& realm = relevant_settings_object.realm();
 
     // 1. Set base to this's relevant settings object's API base URL.
     // NB: This is handled by the encoding_parse_url() call below.
@@ -45,7 +44,9 @@ WebIDL::ExceptionOr<bool> NavigatorBeaconPartial::send_beacon(Utf16View url, Fet
     GC::Ptr<Fetch::Infrastructure::Body> transmitted_data;
     if (data) {
         // 6.1 Set transmittedData and contentType to the result of extracting data's byte stream with the keepalive flag set.
-        auto body_with_type = TRY(Fetch::extract_body(realm, Fetch::body_init_from_abi(*data), true));
+        // NB: Script does not see the stream of transmittedData, whose bytes the request takes.
+        auto object = Fetch::body_init_from_abi(*data);
+        auto body_with_type = TRY(Fetch::extract_body(Fetch::create_stream_of_body_to_extract(relevant_settings_object, object), object, true));
         transmitted_data = body_with_type.body;
         auto& content_type = body_with_type.type;
 

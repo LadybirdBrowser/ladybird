@@ -21,50 +21,55 @@ namespace Web::Fetch {
 
 extern "C" {
 
-// Called by Bindings/Rust/src/fetch/body_init.rs, which checks a ReadableStream before it extracts it.
-Infrastructure::Body* web_fetch_safely_extract_body(void* realm, BodyInitABI const*, FlatPtr* out_type);
+// Called by Bindings/Rust/src/fetch/body_init.rs, which checks a ReadableStream before it extracts it, and creates
+// the stream of steps 1 to 5 in the realm of the caller.
+Infrastructure::Body* web_fetch_safely_extract_body(Streams::ReadableStream*, BodyInitABI const*, FlatPtr* out_type);
 
 // Defined in Bindings/Rust/src/html/form_submission.rs.
 void web_form_data_serialize_to_multipart_form_data(XHR::FormData*, void* context, void (*on_result)(void*, ReadonlyBytes bytes, ReadonlyBytes boundary));
 }
 
 // https://fetch.spec.whatwg.org/#bodyinit-safely-extract
-Infrastructure::BodyWithType safely_extract_body(JS::Realm& realm, BodyInitOrReadableBytes const& object)
+Infrastructure::BodyWithType safely_extract_body(GC::Ref<Streams::ReadableStream> stream, BodyInitOrReadableBytes const& object)
 {
     // 1. If object is a ReadableStream object, then:
-    if (auto const* stream = object.get_pointer<GC::Ref<Streams::ReadableStream>>()) {
+    if (auto const* object_stream = object.get_pointer<GC::Ref<Streams::ReadableStream>>()) {
         // 1. Assert: object is neither disturbed nor locked.
-        VERIFY(!((*stream)->is_disturbed() || (*stream)->is_locked()));
+        VERIFY(!((*object_stream)->is_disturbed() || (*object_stream)->is_locked()));
     }
 
     // 2. Return the result of extracting object.
-    return MUST(extract_body(realm, object));
+    return MUST(extract_body(stream, object));
 }
 
 // https://fetch.spec.whatwg.org/#concept-bodyinit-extract
-WebIDL::ExceptionOr<Infrastructure::BodyWithType> extract_body(JS::Realm& realm, BodyInitOrReadableBytes const& object, bool keepalive)
+// NB: Steps 1 to 4, for a body that script does not see, in the principal realm of the settings object.
+GC::Ref<Streams::ReadableStream> create_stream_of_body_to_extract(HTML::EnvironmentSettingsObject& settings_object, BodyInitOrReadableBytes const& object)
 {
-    HTML::TemporaryExecutionContext execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    HTML::TemporaryExecutionContext execution_context { settings_object, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
 
     // 1. Let stream be null.
-    GC::Ptr<Streams::ReadableStream> stream;
-
     // 2. If object is a ReadableStream object, then set stream to object.
-    if (auto const* maybe_stream = object.get_pointer<GC::Ref<Streams::ReadableStream>>()) {
-        stream = *maybe_stream;
-    }
+    if (auto const* stream = object.get_pointer<GC::Ref<Streams::ReadableStream>>())
+        return *stream;
+
     // 3. Otherwise, if object is a Blob object, set stream to the result of running object’s get stream.
-    else if (auto* blob = object.get_pointer<GC::Ref<FileAPI::Blob>>()) {
-        stream = (*blob)->get_stream(realm);
-    }
+    if (auto const* blob = object.get_pointer<GC::Ref<FileAPI::Blob>>())
+        return (*blob)->get_stream(settings_object);
+
     // 4. Otherwise, set stream to a new ReadableStream object, and set up stream with byte reading support.
-    else {
-        stream = Streams::ReadableStream::create(realm);
-        stream->set_up_with_byte_reading_support();
-    }
+    auto stream = Streams::ReadableStream::create(settings_object);
+    stream->set_up_with_byte_reading_support();
+    return stream;
+}
+
+// https://fetch.spec.whatwg.org/#concept-bodyinit-extract
+WebIDL::ExceptionOr<Infrastructure::BodyWithType> extract_body(GC::Ref<Streams::ReadableStream> stream, BodyInitOrReadableBytes const& object, bool keepalive)
+{
+    // NB: Steps 1 to 4 are run by the caller, which creates the stream in its realm.
+    HTML::TemporaryExecutionContext execution_context { stream->settings_object(), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
 
     // 5. Assert: stream is a ReadableStream object.
-    VERIFY(stream);
 
     // 6. Let action be null.
     Function<ByteBuffer()> action;
@@ -159,7 +164,7 @@ WebIDL::ExceptionOr<Infrastructure::BodyWithType> extract_body(JS::Realm& realm,
     if (action) {
         // AD-HOC: There is a race condition between document population(Ex: load_html_document->fully_read->read_all_bytes->readable_stream_default_reader_read)
         // and stream population. So currently we run stream population synchronously.
-        HTML::TemporaryExecutionContext execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+        HTML::TemporaryExecutionContext execution_context { stream->settings_object(), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
 
         // 1. Run action.
         auto bytes = action();
@@ -175,7 +180,7 @@ WebIDL::ExceptionOr<Infrastructure::BodyWithType> extract_body(JS::Realm& realm,
     }
 
     // 13. Let body be a body whose stream is stream, source is source, and length is length.
-    auto body = Infrastructure::Body::create(*stream, { move(source), length });
+    auto body = Infrastructure::Body::create(stream, { move(source), length });
 
     // 14. Return (body, type).
     return Infrastructure::BodyWithType { .body = body, .type = move(type) };
@@ -204,9 +209,9 @@ BodyInitOrReadableBytes body_init_from_abi(BodyInitABI const& object)
     VERIFY_NOT_REACHED();
 }
 
-Infrastructure::Body* web_fetch_safely_extract_body(void* realm, BodyInitABI const* object, FlatPtr* out_type)
+Infrastructure::Body* web_fetch_safely_extract_body(Streams::ReadableStream* stream, BodyInitABI const* object, FlatPtr* out_type)
 {
-    auto body_with_type = safely_extract_body(*static_cast<JS::Realm*>(realm), body_init_from_abi(*object));
+    auto body_with_type = safely_extract_body(*stream, body_init_from_abi(*object));
     *out_type = body_with_type.type.has_value() ? move(*body_with_type.type).into_raw() : 0;
     return body_with_type.body.ptr();
 }

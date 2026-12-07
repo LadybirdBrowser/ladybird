@@ -21,7 +21,7 @@ namespace Web::Fetch::Fetching {
 extern "C" {
 
 // Defined in Bindings/Rust/src/fetch/fetching.rs.
-void web_fetch_set_up_body_stream(void* realm, Streams::ReadableStream* stream, Streams::PullAlgorithm* pull_algorithm, BodyStreamPullSource* pull_source);
+void web_fetch_set_up_body_stream(Streams::ReadableStream* stream, Streams::PullAlgorithm* pull_algorithm, BodyStreamPullSource* pull_source);
 
 // Called by Bindings/Rust/src/fetch/fetching.rs.
 Infrastructure::FetchController* web_fetch_body_stream_pull_source_cancel(BodyStreamPullSource*);
@@ -85,9 +85,8 @@ void BodyStreamWakeSink::wake(Engine::WakeTicket ticket)
     });
 }
 
-BodyStreamPullSource::BodyStreamPullSource(JS::Realm& realm, GC::Ptr<Infrastructure::FetchController> fetch_controller, GC::Ref<Streams::ReadableStream> stream, NonnullRefPtr<Engine::FetchByteChannel> channel, BodyStreamWakeSink const& wake_sink)
-    : m_realm(realm)
-    , m_fetch_controller(fetch_controller)
+BodyStreamPullSource::BodyStreamPullSource(GC::Ptr<Infrastructure::FetchController> fetch_controller, GC::Ref<Streams::ReadableStream> stream, NonnullRefPtr<Engine::FetchByteChannel> channel, BodyStreamWakeSink const& wake_sink)
+    : m_fetch_controller(fetch_controller)
     , m_stream(stream)
     , m_channel(move(channel))
     , m_registry_token(wake_sink.registry_token())
@@ -99,7 +98,6 @@ BodyStreamPullSource::~BodyStreamPullSource() = default;
 void BodyStreamPullSource::visit_edges(Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    visitor.visit(m_realm);
     visitor.visit(m_fetch_controller);
     visitor.visit(m_stream);
     visitor.visit(m_pending_pull_promise);
@@ -111,7 +109,7 @@ void BodyStreamPullSource::visit_edges(Visitor& visitor)
 GC::Ref<WebIDL::Promise> BodyStreamPullSource::pull()
 {
     // 1. Let promise be a new promise.
-    auto promise = WebIDL::create_promise(*m_realm);
+    auto promise = m_stream->create_promise();
 
     // 2. Run the following steps in parallel:
     //    1. If the size of buffer is smaller than a lower limit chosen by the user agent and the
@@ -277,8 +275,7 @@ void BodyStreamPullSource::on_end_wake()
 // A failed transmission errors the stream regardless of read demand, and an empty completed body closes without one.
 void BodyStreamPullSource::settle_without_reading()
 {
-    auto& realm = *m_realm;
-    HTML::TemporaryExecutionContext execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    HTML::TemporaryExecutionContext execution_context { m_stream->settings_object(), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
 
     settle_stream(m_channel->take_up_to(0));
 }
@@ -319,15 +316,13 @@ void BodyStreamPullSource::run_pull_task()
     drain_into_stream();
 
     // 3. Resolve promise with undefined.
-    auto& realm = *m_realm;
-    HTML::TemporaryExecutionContext execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    HTML::TemporaryExecutionContext execution_context { m_stream->settings_object(), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
     WebIDL::resolve_promise(*promise);
 }
 
 void BodyStreamPullSource::drain_into_stream()
 {
-    auto& realm = *m_realm;
-    HTML::TemporaryExecutionContext execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    HTML::TemporaryExecutionContext execution_context { m_stream->settings_object(), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
 
     // The slices removed by one take reach the stream as one byte sequence, and a BYOB pull may consume only the
     // current view's length.
@@ -365,16 +360,16 @@ void BodyStreamPullSource::drain_into_stream()
 
 // https://fetch.spec.whatwg.org/#concept-http-network-fetch
 // NB: Steps 10 to 13 of HTTP-network fetch.
-GC::Ref<Infrastructure::Body> create_body_from_channel(JS::Realm& realm, GC::Ptr<Infrastructure::FetchController> fetch_controller, NonnullRefPtr<Engine::FetchByteChannel> channel)
+GC::Ref<Infrastructure::Body> create_body_from_channel(GC::Ref<Streams::ReadableStream> stream, GC::Ptr<Infrastructure::FetchController> fetch_controller, NonnullRefPtr<Engine::FetchByteChannel> channel)
 {
-    HTML::TemporaryExecutionContext execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    HTML::TemporaryExecutionContext execution_context { stream->settings_object(), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
 
     auto wake_sink = BodyStreamWakeSink::create();
     channel->attach_consumer(wake_sink);
 
     // 10. Let stream be a new ReadableStream.
-    auto stream = Streams::ReadableStream::create(realm);
-    auto pull_source = GC::Heap::the().allocate<BodyStreamPullSource>(realm, fetch_controller, stream, move(channel), *wake_sink);
+    // NB: The caller creates stream, in the realm that script sees the body in.
+    auto pull_source = GC::Heap::the().allocate<BodyStreamPullSource>(fetch_controller, stream, move(channel), *wake_sink);
 
     // 11. Let pullAlgorithm be the following steps:
     auto pull_algorithm = GC::create_function(GC::Heap::the(), GC::captures(pull_source), [](GC::Ref<BodyStreamPullSource> pull_source) {
@@ -384,7 +379,7 @@ GC::Ref<Infrastructure::Body> create_body_from_channel(JS::Realm& realm, GC::Ptr
     // 12. Let cancelAlgorithm be an algorithm that aborts fetchParams’s controller with reason, given reason.
     // 13. Set up stream with byte reading support with pullAlgorithm set to pullAlgorithm, cancelAlgorithm set to cancelAlgorithm.
     // NB: The cancelAlgorithm is in Bindings/Rust/src/fetch/fetching.rs, which cancels the pull source first.
-    web_fetch_set_up_body_stream(&realm, stream.ptr(), pull_algorithm.ptr(), pull_source.ptr());
+    web_fetch_set_up_body_stream(stream.ptr(), pull_algorithm.ptr(), pull_source.ptr());
     pull_source->watch_channel();
 
     auto read_resource_header = GC::create_function(GC::Heap::the(), GC::captures(pull_source), [](GC::Ref<BodyStreamPullSource> pull_source, Infrastructure::Body::ResourceHeaderCallback on_resource_header) {
