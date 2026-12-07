@@ -26,6 +26,7 @@
 #include <LibWebView/TabPerformanceMonitor.h>
 #include <LibWebView/UpdateCheck.h>
 #include <LibWebView/WebCompatReport.h>
+#include <LibWebView/WebContentPage.h>
 #include <LibWebView/WebUI/ApplicationWebUI.h>
 
 namespace Hub {
@@ -453,6 +454,8 @@ void ConnectionFromUI::view_load_navigation(u64 view_id, Web::HTML::PreparedNavi
 {
     if (auto* view = find_view(view_id))
         view->load(move(navigation));
+    else
+        WebView::WebContentPage::release_held_source_of_navigation(navigation.navigation_id);
 }
 
 void ConnectionFromUI::view_open_navigation_in_new_tab(u64 view_id, Web::HTML::PreparedNavigationDescriptor navigation, Web::HTML::ActivateTab activate_tab)
@@ -949,6 +952,11 @@ void ConnectionFromUI::view_unload_by_user(u64 view_id)
 void ConnectionFromUI::forget_state_of_discarded_tab(u64 discarded_tab_state_id)
 {
     WebView::ViewImplementation::forget_state_of_discarded_tab(discarded_tab_state_id);
+}
+
+void ConnectionFromUI::release_held_source_of_navigation(Utf16String navigation_id)
+{
+    WebView::WebContentPage::release_held_source_of_navigation(navigation_id);
 }
 
 Messages::HubServer::ViewHistoryStepAtDeltaResponse ConnectionFromUI::view_history_step_at_delta(u64 view_id, i32 delta)

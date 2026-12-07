@@ -265,6 +265,11 @@ public:
         if (auto* hub = HubConnection::the_if_connected())
             hub->async_forget_state_of_discarded_tab(discarded_tab_state_id);
     }
+    static void release_held_source_of_navigation(Utf16String const& navigation_id)
+    {
+        if (auto* hub = HubConnection::the_if_connected())
+            hub->async_release_held_source_of_navigation(navigation_id);
+    }
     void exit_fullscreen() { HubConnection::the().async_view_exit_fullscreen(view_id()); }
     void deny_fullscreen_window() { HubConnection::the().async_view_deny_fullscreen_window(view_id()); }
     void set_is_fullscreen(Web::ViewportIsFullscreen is_fullscreen) { HubConnection::the().async_view_set_is_fullscreen(view_id(), is_fullscreen); }
@@ -351,6 +356,7 @@ private:
         URL::URL url;
         Web::Bindings::NavigationHistoryBehavior navigation_history_behavior;
     };
+    void release_navigation_once_opened();
     Optional<Variant<DeferredLoad, Web::HTML::PreparedNavigationDescriptor>> m_navigation_once_opened;
     bool m_pinned { false };
     Optional<u64> m_discarded_tab_state_id_once_opened;
