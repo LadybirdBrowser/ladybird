@@ -13,6 +13,7 @@
 #include <LibJS/Runtime/Array.h>
 #include <LibJS/Runtime/ArrayBuffer.h>
 #include <LibJS/Runtime/TypedArray.h>
+#include <LibWeb/Bindings/ImageData.h>
 #include <LibWeb/Bindings/Intrinsics.h>
 #include <LibWeb/Bindings/Module.h>
 #include <LibWeb/Crypto/CryptoKeySerializationTags.h>
@@ -438,8 +439,9 @@ TEST_CASE(image_serializables_encode_to_frozen_bytes)
     auto& realm = test_realm();
 
     {
-        auto image = MUST(Web::HTML::ImageData::create(realm, 1, 1));
-        auto& image_wrapper = Web::Bindings::wrap(realm, *image);
+        auto& image_data_constructor = Web::Bindings::ensure_web_constructor<Web::Bindings::ImageDataPrototype>(realm, "ImageData"_utf16_fly_string);
+        auto& image_wrapper = *MUST(JS::construct(realm.vm(), image_data_constructor, JS::Value(1), JS::Value(1)));
+        auto image = GC::Ref { *Web::Bindings::impl_from<Web::HTML::ImageData>(&image_wrapper) };
         auto pixels = GC::Ref { MUST(image_wrapper.get("data"_utf16_fly_string)).as_object() };
 
         // Build the data sub-value from the live typed array.

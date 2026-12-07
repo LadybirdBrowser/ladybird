@@ -51,23 +51,6 @@ use crate::storage_api::storage_area_mirror::StorageEndpointType;
 use crate::storage_api::storage_bottle::{obtain_a_local_storage_bottle_map, obtain_a_session_storage_bottle_map};
 use crate::storage_api::storage_key::StorageKey;
 
-/// Creates an ImageData of the size, with transparent black pixels and the sRGB color space, in the realm, and stores
-/// its cell, or leaves what initializing an ImageData throws pending.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_image_data_create(
-    realm: Gc<Realm>,
-    width: u32,
-    height: u32,
-    out_image_data: &mut *mut c_void,
-) -> bool {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
-    let mut cx = CallContext::new(vm, realm);
-    let result = ImageData::create(&mut cx, width, height, None, None)
-        .map(|image_data| *out_image_data = cell_into_abi(image_data));
-    completed_normally(&cx, result)
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn web_image_data_width(image_data: &InterfaceCell) -> u32 {
     image_data.object::<ImageData>().size().0
