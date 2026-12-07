@@ -378,11 +378,6 @@ Window& current_window()
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#concept-relevant-realm
-JS::Realm& relevant_realm(DOM::Node const& node)
-{
-    return relevant_settings_object(node).realm();
-}
-
 JS::Realm& relevant_realm(WindowOrWorkerGlobalScopeMixin const& global_scope)
 {
     auto& event_target = global_scope.this_impl();
