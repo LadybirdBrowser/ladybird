@@ -27,6 +27,8 @@ pub enum RustFfiPreloadScannerAction {
     Fetch = 1,
     ModulePreload = 2,
     ModuleScript = 3,
+    Preconnect = 4,
+    DnsPrefetch = 5,
 }
 
 #[repr(C)]
@@ -427,6 +429,27 @@ fn process_link(attributes: &[Attribute], callback: &mut impl FnMut(&RustFfiPrel
     };
     let rel = keyword_bytes(rel);
 
+    // NB: A preconnect also resolves the origin's name, so a link with both keywords needs only the preconnect.
+    let connection_action = if rel_contains_keyword(&rel, b"preconnect") {
+        Some(RustFfiPreloadScannerAction::Preconnect)
+    } else if rel_contains_keyword(&rel, b"dns-prefetch") {
+        Some(RustFfiPreloadScannerAction::DnsPrefetch)
+    } else {
+        None
+    };
+    if let Some(action) = connection_action
+        && !emit_entry(
+            callback,
+            action,
+            href,
+            RustFfiPreloadScannerDestination::None,
+            cors_setting_from_attribute(attributes),
+            Some(attributes),
+        )
+    {
+        return false;
+    }
+
     let (action, destination) = if rel_contains_keyword(&rel, b"stylesheet") {
         (
             RustFfiPreloadScannerAction::Fetch,
@@ -782,6 +805,61 @@ mod tests {
                     destination: RustFfiPreloadScannerDestination::Font,
                     cors_setting: RustFfiPreloadScannerCorsSetting::NoCors,
                 },
+            ]
+        );
+    }
+
+    #[test]
+    fn finds_connections_to_warm_up() {
+        let entries = collect(
+            r#"
+                <link rel="preconnect" href="https://a.example">
+                <link rel="DNS-Prefetch" href="//b.example">
+                <link rel="dns-prefetch preconnect" crossorigin href="https://c.example">
+                <link rel="preconnect stylesheet" href="https://d.example/style.css">
+                <link rel="preconnect" href="">
+            "#,
+        );
+        let entry = |action, url: &str, destination, cors_setting| ScannedEntry {
+            action,
+            url: url.to_string(),
+            destination,
+            cors_setting,
+        };
+
+        assert_eq!(
+            entries,
+            vec![
+                entry(
+                    RustFfiPreloadScannerAction::Preconnect,
+                    "https://a.example",
+                    RustFfiPreloadScannerDestination::None,
+                    RustFfiPreloadScannerCorsSetting::NoCors,
+                ),
+                entry(
+                    RustFfiPreloadScannerAction::DnsPrefetch,
+                    "//b.example",
+                    RustFfiPreloadScannerDestination::None,
+                    RustFfiPreloadScannerCorsSetting::NoCors,
+                ),
+                entry(
+                    RustFfiPreloadScannerAction::Preconnect,
+                    "https://c.example",
+                    RustFfiPreloadScannerDestination::None,
+                    RustFfiPreloadScannerCorsSetting::Anonymous,
+                ),
+                entry(
+                    RustFfiPreloadScannerAction::Preconnect,
+                    "https://d.example/style.css",
+                    RustFfiPreloadScannerDestination::None,
+                    RustFfiPreloadScannerCorsSetting::NoCors,
+                ),
+                entry(
+                    RustFfiPreloadScannerAction::Fetch,
+                    "https://d.example/style.css",
+                    RustFfiPreloadScannerDestination::Style,
+                    RustFfiPreloadScannerCorsSetting::NoCors,
+                ),
             ]
         );
     }

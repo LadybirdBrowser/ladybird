@@ -1,0 +1,1 @@
+PASS: speculative parser preconnected while the script was held
