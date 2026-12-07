@@ -8,6 +8,7 @@
 //! specifications that LibWeb implements in C++.
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Value, Vm};
@@ -18,6 +19,7 @@ use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{InterfaceCell, Ref, allocate, cell_into_abi};
 use crate::bindings::pending_exception::completed_normally;
 use crate::bindings::promise::{WebIdlPromise, exception_value};
+use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::bindings::{CallContext, Exception, MustNotThrow};
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm};
 use crate::streams::cpp::{CppBytesSteps, CppFailureSteps, CppPromiseAlgorithm, CppReadRequest};
@@ -219,12 +221,22 @@ pub extern "C" fn web_rust_readable_stream_close(stream: &InterfaceCell) {
     ReadableStream::close(stream, vm);
 }
 
-/// https://streams.spec.whatwg.org/#readablestream-error
+/// https://streams.spec.whatwg.org/#readablestream-error, with the wrapper in the realm of the stream of a DOMException,
+/// a WebIDL::DOMException.
+///
+/// # Safety
+///
+/// `exception` must be the cell of a live DOMException.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_readable_stream_error(stream: &InterfaceCell, error: Value) {
+pub unsafe extern "C" fn web_rust_readable_stream_error_with_dom_exception(
+    stream: &InterfaceCell,
+    exception: NonNull<c_void>,
+) {
     let vm = stream.vm();
     let stream = stream.object::<ReadableStream>();
-    ReadableStream::error(stream, vm, error);
+    // SAFETY: Guaranteed by the caller.
+    let error = unsafe { wrap_wrappable_in_realm(vm, stream.realm(), exception) };
+    ReadableStream::error(stream, vm, Value::from_object(error));
 }
 
 /// https://streams.spec.whatwg.org/#readablestream-error, with a new TypeError in the realm of the stream, given a

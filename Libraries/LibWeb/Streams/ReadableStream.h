@@ -92,9 +92,8 @@ public:
     // https://streams.spec.whatwg.org/#readablestream-close
     void close();
 
-    // https://streams.spec.whatwg.org/#readablestream-error
-    // NB: Only TestFetchAlgorithms errors a stream with a JS value from C++.
-    void error(JS::Value);
+    // https://streams.spec.whatwg.org/#readablestream-error, with the wrapper of the DOMException in the stream's realm.
+    void error(GC::Ref<WebIDL::DOMException>);
 
     // https://streams.spec.whatwg.org/#readablestream-error, with a new TypeError in the stream's realm.
     void error_with_type_error(Utf16String message);
