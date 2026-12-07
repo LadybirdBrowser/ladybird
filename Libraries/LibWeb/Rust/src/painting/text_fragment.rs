@@ -326,6 +326,9 @@ pub(crate) fn rect_for_selection_offsets_in_geometry<'geometry>(
 ) -> CssPixelRect {
     let horizontal = is_horizontal(fragment);
     let length = fragment.length_in_code_units;
+    let mut geometry = Some(geometry);
+    let mut built = None;
+    let mut geometry = || *built.get_or_insert_with(|| geometry.take().and_then(|geometry| geometry()));
 
     let start_in_text = offsets.start.min(length);
     let end_in_text = offsets.end.min(length);
@@ -352,7 +355,12 @@ pub(crate) fn rect_for_selection_offsets_in_geometry<'geometry>(
                     as i32,
             )
         };
-        pixel_offset += trimmed_advance_of(offsets.start);
+        // NB: Trimmed RTL whitespace extends the fragment's logical end to the left.
+        if geometry().is_some_and(|geometry| geometry.is_rtl_before(length)) {
+            pixel_offset -= trimmed_advance_of(offsets.end);
+        } else {
+            pixel_offset += trimmed_advance_of(offsets.start);
+        }
         pixel_width += trimmed_advance_of(offsets.end) - trimmed_advance_of(offsets.start);
     }
 

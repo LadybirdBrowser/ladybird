@@ -442,6 +442,14 @@ impl ClusterGeometry {
             })
     }
 
+    /// Whether the cluster that ends at `offset` is set right to left.
+    pub fn is_rtl_before(&self, offset: usize) -> bool {
+        self.clusters
+            .iter()
+            .find(|cluster| cluster.end() == offset)
+            .is_some_and(|cluster| cluster.is_rtl)
+    }
+
     /// Where the first `length` code units end along the inline axis.
     pub fn end_x(&self, length: usize) -> f32 {
         self.x_for_offset(length, false).unwrap_or_default()
