@@ -1415,6 +1415,10 @@ QVariant AccessibilityInterface::attributeValue(QAccessible::Attribute key) cons
     else if (!role.is_empty())
         attrs[QStringLiteral("tag")] = QStringLiteral("div");
 
+    // "display": Browse modes in the NVDA family start a new line at an object only where this says it's a block.
+    if (!data->display.is_empty())
+        attrs[QStringLiteral("display")] = qstring_from_utf16_string(data->display);
+
     // "xml-roles": Orca uses this to distinguish landmark types.
     if (!role.is_empty() && role != "text leaf"sv) {
         attrs[QStringLiteral("xml-roles")] = qstring_from_utf16_string(data->role);

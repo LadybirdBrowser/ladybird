@@ -1,4 +1,4 @@
-"""Object-attribute invariants: "tag", "xml-roles", "level".
+"""Object-attribute invariants: "tag", "xml-roles", "level", "display".
 
 These are what Orca's landmark navigation and heading navigation depend on."""
 
@@ -168,6 +168,26 @@ class TreeRowLevelTests(AccessibilityBridgeTestCase):
         self.assertTrue(cells, "grid.html must expose its cells")
         for cell in cells:
             self.assertNotIn("level", get_attributes_dict(cell))
+
+
+class DisplayAttributeTests(AccessibilityBridgeTestCase):
+    """Every element's object carries its computed display, which browse modes in the NVDA family use to decide which
+    objects start a line of their own."""
+
+    FIXTURE = "display.html"
+
+    def _display_of(self, role: str | Atspi.Role, name: str | None = None) -> str | None:
+        obj = wait_for_descendant_by_role(self.doc, role, name=name)
+        self.assertIsNotNone(obj, f"no {role} named {name!r}")
+        return get_attributes_dict(obj).get("display")
+
+    def test_display_is_the_computed_display(self):
+        self.assertEqual(self._display_of("list item"), "list-item")
+        self.assertEqual(self._display_of("link", "Inline link"), "inline")
+        self.assertEqual(self._display_of(Atspi.Role.PUSH_BUTTON, "Inline-block button"), "inline-block")
+        self.assertEqual(self._display_of("link", "Block link"), "block")
+        self.assertEqual(self._display_of("link", "Flex item link"), "block")
+        self.assertEqual(self._display_of("heading", "Inline heading"), "inline")
 
 
 if __name__ == "__main__":

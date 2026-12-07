@@ -712,6 +712,8 @@ i64 AccessibilityTreeNode::serialize_node_as_node_data(Vector<WebView::Accessibi
                 node_data.role = ARIA::role_name(*role);
             else if (is_frame_element(element))
                 node_data.role = "iframe"_utf16_fly_string;
+            if (auto style = element.computed_style())
+                node_data.display = Utf16FlyString::from_utf8(style->display().to_string());
 
             // While an assistive technology consumes the tree, it's rebuilt after every change to the page, so keep each
             // element's name and description from one build to the next until a change could alter them.

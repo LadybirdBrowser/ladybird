@@ -185,6 +185,8 @@ struct WEBCOMMON_API AccessibilityNodeData {
     // OPTIMIZATION: Interned, since a handful of roles is all the nodes of a tree have between them.
     Utf16FlyString role;
     String name;
+    // An element's computed display, as getComputedStyle() serializes it. Empty for a text leaf.
+    Utf16FlyString display;
 
     // The node's box in CSS pixels (getBoundingClientRect). A text leaf's is the union of its rendered lines, or its
     // parent element's box when it renders none. Empty for a node without one. WebContent sends it relative to the
