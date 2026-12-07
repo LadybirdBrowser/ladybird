@@ -30,16 +30,33 @@ window.test_driver_internal.delete_all_cookies = function(context) {
 };
 
 // A WebDriver session performs one action sequence at a time, so a sequence sent while another runs waits for it. And
-// like the WPT runner, release what a pointer sequence left pressed before the next sequence.
+// like the WPT runner, release what a pointer sequence left pressed before the next sequence. But a key-only sequence
+// skips the release unless a key may still be pressed — the WPT runner's release takes a WebDriver round trip, but this
+// one takes about 1ms, so its pointerup would come sooner than in the browsers the tests target.
 let lastActionSequence = null;
 let pendingActionSequences = 0;
 let actionsMayBePressed = false;
+let keysMayBePressed = false;
 
 async function releaseActionsIfPressed() {
     if (!actionsMayBePressed)
         return;
     actionsMayBePressed = false;
+    keysMayBePressed = false;
     await window.internals.releaseActions();
+}
+
+function leavesKeyPressed(source) {
+    if (source.type !== "key" || !source.actions)
+        return false;
+    const pressedKeys = new Set();
+    for (const action of source.actions) {
+        if (action.type === "keyDown")
+            pressedKeys.add(action.value);
+        else if (action.type === "keyUp")
+            pressedKeys.delete(action.value);
+    }
+    return pressedKeys.size > 0;
 }
 
 function queueActionSequence(perform) {
@@ -113,7 +130,8 @@ window.test_driver_internal.action_sequence = async function(actions, context) {
         if (pendingActionSequences === 0 && !actionsMayBePressed)
             return sendKeyActions(actions);
         return queueActionSequence(async () => {
-            await releaseActionsIfPressed();
+            if (keysMayBePressed)
+                await releaseActionsIfPressed();
             return sendKeyActions(actions);
         });
     }
@@ -121,13 +139,17 @@ window.test_driver_internal.action_sequence = async function(actions, context) {
     return queueActionSequence(async () => {
         await releaseActionsIfPressed();
         actionsMayBePressed = true;
+        // A sequence that fails partway may leave any key it presses pressed.
+        keysMayBePressed = actions.some(source => source.type === "key" && source.actions?.some(action => action.type === "keyDown"));
         // An element origin goes as a web element reference, so that its position is taken when its action runs.
         const converted = actions.map(source => ({ ...source, actions: source.actions.map(action => {
             if (!(action.origin instanceof Element))
                 return action;
             return { ...action, origin: { "element-6066-11e4-a52e-4f735466cecf": window.internals.webElementReference(action.origin) } };
         }) }));
-        return window.internals.performActions(JSON.stringify({ actions: converted }));
+        const result = await window.internals.performActions(JSON.stringify({ actions: converted }));
+        keysMayBePressed = actions.some(leavesKeyPressed);
+        return result;
     });
 };
 
