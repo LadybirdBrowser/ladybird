@@ -1900,7 +1900,6 @@ void EventHandler::update_hover_after_scroll(HoverUpdateCause cause, CSSPixelPoi
                                                                        .page_offset = coordinates.page_offset,
                                                                        .viewport_position = coordinates.viewport_position,
                                                                        .offset = coordinates.offset,
-                                                                       .movement = {},
                                                                        .button = button,
                                                                        .buttons = buttons,
                                                                        .modifiers = modifiers,
@@ -5718,7 +5717,6 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
                 .page_offset = coordinates.page_offset,
                 .viewport_position = coordinates.viewport_position,
                 .offset = coordinates.offset,
-                .movement = {},
                 .buttons = pointer.buttons,
                 .modifiers = pointer.modifiers,
             };
@@ -5785,7 +5783,6 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
             .page_offset = coordinates.page_offset,
             .viewport_position = coordinates.viewport_position,
             .offset = coordinates.offset,
-            .movement = {},
             .buttons = pointer.buttons,
             .modifiers = pointer.modifiers,
         };
@@ -5880,7 +5877,6 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
                 .page_offset = mouse_coordinates.page_offset,
                 .viewport_position = mouse_coordinates.viewport_position,
                 .offset = mouse_coordinates.offset,
-                .movement = {},
                 .buttons = 0,
                 .modifiers = pointer.modifiers,
             };
@@ -6273,7 +6269,6 @@ EventHandler::DispatchedPointerEvent EventHandler::dispatch_a_pointer_event_for_
                                                                            .page_offset = coordinates.page_offset,
                                                                            .viewport_position = coordinates.viewport_position,
                                                                            .offset = coordinates.offset,
-                                                                           .movement = movement,
                                                                            .button = button,
                                                                            .buttons = buttons,
                                                                            .modifiers = modifiers,
@@ -6322,7 +6317,6 @@ EventHandler::DispatchedPointerEvent EventHandler::dispatch_a_pointer_event_for_
                                                                                           .page_offset = hit_test_coordinates.page_offset,
                                                                                           .viewport_position = hit_test_coordinates.viewport_position,
                                                                                           .offset = hit_test_coordinates.offset,
-                                                                                          .movement = movement,
                                                                                           .button = button,
                                                                                           .buttons = buttons,
                                                                                           .modifiers = modifiers,
