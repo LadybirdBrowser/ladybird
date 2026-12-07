@@ -357,6 +357,52 @@ fn a_slide_within_a_rounded_clip_is_composited_within_it() {
 }
 
 #[test]
+fn a_slide_within_a_rounded_clip_and_another_clip_is_composited_within_those_that_cut_what_the_other_leaves() {
+    const ROUNDED: (IntRect, i32) = (IntRect::new(0, 0, 200, 50), 10);
+    const OF_THE_SAME_RECT: (IntRect, i32) = (IntRect::new(0, 0, 200, 50), 0);
+    const BETWEEN_THE_CORNERS: (IntRect, i32) = (IntRect::new(10, 0, 180, 50), 0);
+    const OVER_TWO_CORNERS: (IntRect, i32) = (IntRect::new(5, 0, 100, 50), 0);
+    const ROUNDED_OVER_TWO_CORNERS: (IntRect, i32) = (IntRect::new(5, 0, 100, 50), 10);
+    const WITHIN_ROUNDED: &str = " composited within [0,0 200x50] radii=(10,10,10,10) of viewport";
+    const WITHIN_BETWEEN_THE_CORNERS: &str = " composited within [10,0 180x50] of viewport";
+    const WITHIN_OVER_TWO_CORNERS: &str = " composited within [5,0 100x50] of viewport";
+    const WITHIN_ROUNDED_OVER_TWO_CORNERS: &str = " composited within [5,0 100x50] radii=(10,10,10,10) of viewport";
+    for (clips_from_outermost_in, composite_clips_of_layer) in [
+        ([ROUNDED, OF_THE_SAME_RECT], [WITHIN_ROUNDED, ""]),
+        ([OF_THE_SAME_RECT, ROUNDED], [WITHIN_ROUNDED, ""]),
+        ([ROUNDED, BETWEEN_THE_CORNERS], [WITHIN_BETWEEN_THE_CORNERS, ""]),
+        ([ROUNDED, OVER_TWO_CORNERS], [WITHIN_OVER_TWO_CORNERS, WITHIN_ROUNDED]),
+        ([OVER_TWO_CORNERS, ROUNDED], [WITHIN_OVER_TWO_CORNERS, WITHIN_ROUNDED]),
+        (
+            [ROUNDED, ROUNDED_OVER_TWO_CORNERS],
+            [WITHIN_ROUNDED_OVER_TWO_CORNERS, WITHIN_ROUNDED],
+        ),
+    ] {
+        let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+        let mut track = viewport;
+        for (rect, radius) in clips_from_outermost_in {
+            track = clipped_context(&mut tree, track, rect, libgfx_rust::CornerRadii::uniform(radius));
+        }
+        let slider = transformed_context(&mut tree, track, FloatRect::new(0.0, 0.0, 50.0, 50.0));
+        tree.set_visual_animations(vec![sliding(slider.spatial)]);
+        let planned = ListOfOneChunk::default()
+            .with(fill(IntRect::new(0, 0, 200, 50), GREEN), track)
+            .with(fill(IntRect::new(0, 0, 50, 50), GREEN), slider)
+            .planned(&tree, &[]);
+        assert_eq!(
+            layer_lines_without_window_server(&planned),
+            [
+                "[L0] base space=viewport".to_string(),
+                format!(
+                    "[L1] painted space=animated@s1 in viewport{}",
+                    composite_clips_of_layer.concat()
+                )
+            ]
+        );
+    }
+}
+
+#[test]
 fn a_fixed_slide_under_a_clip_of_the_scrolled_document_stays_in_the_tiles_of_the_viewport() {
     let (mut tree, viewport, document) = tree_with_document_scroll();
     let clipped = clipped_context(

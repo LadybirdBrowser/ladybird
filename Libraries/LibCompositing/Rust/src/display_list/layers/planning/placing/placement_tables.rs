@@ -16,8 +16,9 @@ use crate::display_list::layers::planning::raster_spaces_for_placing::{
     RasterSpaceGeometryForPlacing, RasterSpacesForPlacing, rect_swept_over_translations,
 };
 use crate::display_list::placement::{
-    CompositeClip, EXTENT_LIMIT_IN_DEVICE_PIXELS, RasterSpace, RasterSpaceAnchorKind, RasterSpaceIndex,
-    space_and_ancestors_below_viewport, space_is_ancestor_or_self, translation_if_only_translates,
+    CompositeClip, EXTENT_LIMIT_IN_DEVICE_PIXELS, MAXIMUM_ROUNDED_COMPOSITE_CLIP_COUNT_OF_NODE, RasterSpace,
+    RasterSpaceAnchorKind, RasterSpaceIndex, space_and_ancestors_below_viewport, space_is_ancestor_or_self,
+    translation_if_only_translates,
 };
 use crate::display_list::reach::Reach;
 use crate::display_list::storage::{ChunkIndexInList, DisplayListStorage};
@@ -66,6 +67,42 @@ impl CompositeClip {
         .iter()
         .all(|corner_box| corner_box.is_empty() || corner_box.intersected(rect).is_empty())
     }
+}
+
+/// The clips a node keeps of `clips`, which hold no clip twice, in the order of their spaces. The clips of one space
+/// move together, so of each space the node keeps one clip without rounded corners, the bounds of what every clip of
+/// the space leaves, and after it each rounded clip whose corners cut into those bounds. A rounded clip of the same
+/// rect as the bounds stands for them too.
+pub(super) fn composite_clips_as_a_node_keeps_them(clips: &[CompositeClip]) -> Vec<CompositeClip> {
+    let mut bounds_of_clips_of_each_space: Vec<CompositeClip> = Vec::new();
+    for clip in clips {
+        match bounds_of_clips_of_each_space
+            .iter_mut()
+            .find(|bounds| bounds.raster_space_index == clip.raster_space_index)
+        {
+            Some(bounds) => bounds.rect = bounds.rect.intersected(clip.rect),
+            None => bounds_of_clips_of_each_space.push(CompositeClip {
+                corner_radii: Default::default(),
+                ..*clip
+            }),
+        }
+    }
+    bounds_of_clips_of_each_space.sort_by_key(|bounds| bounds.raster_space_index);
+    let mut clips_of_node = Vec::with_capacity(clips.len());
+    for bounds in bounds_of_clips_of_each_space {
+        let rounded_clips_cutting_into_bounds = || {
+            clips.iter().filter(|clip| {
+                clip.raster_space_index == bounds.raster_space_index
+                    && clip.is_rounded()
+                    && !clip.leaves_all_of(bounds.rect)
+            })
+        };
+        if rounded_clips_cutting_into_bounds().all(|clip| clip.rect != bounds.rect) {
+            clips_of_node.push(bounds);
+        }
+        clips_of_node.extend(rounded_clips_cutting_into_bounds());
+    }
+    clips_of_node
 }
 
 pub(super) fn lowest_common_ancestor_space(
@@ -277,7 +314,8 @@ impl PlacementTables {
     /// The clips left for the compositor to apply when `context` is rastered in `space`, in clip-chain order, or
     /// `None` if `context` cannot be rastered in `space` (because its spatial node or an ancestor effect does not move
     /// with `space`, or a clip that does not move with `space` cannot be applied as a whole-pixel composite clip, or is
-    /// in a space that `space` isn't inside, where no compositing of `space` happens).
+    /// in a space that `space` isn't inside, where no compositing of `space` happens, or more of those clips are
+    /// rounded than a node keeps).
     /// Effects marked in `effect_holds_content_of_several_spaces` do not keep a context out of `space` (an empty slice
     /// marks none).
     pub fn composite_clips_in(
@@ -321,14 +359,14 @@ impl PlacementTables {
             if composite_clips.contains(&composite_clip) {
                 continue;
             }
-            let rounded_clip_shares_space_with_another = composite_clips.iter().any(|other: &CompositeClip| {
-                other.raster_space_index == composite_clip.raster_space_index
-                    && (other.is_rounded() || composite_clip.is_rounded())
-            });
-            if rounded_clip_shares_space_with_another {
-                return None;
-            }
             composite_clips.push(composite_clip);
+        }
+        let rounded_clip_count = composite_clips
+            .iter()
+            .filter(|clip: &&CompositeClip| clip.is_rounded())
+            .count();
+        if rounded_clip_count > MAXIMUM_ROUNDED_COMPOSITE_CLIP_COUNT_OF_NODE {
+            return None;
         }
         let mut effects_keeping_context_out = Vec::new();
         for effect in tree.effect_chain_from(context.effect) {

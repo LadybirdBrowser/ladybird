@@ -87,8 +87,8 @@ use composited_effects::BackdropReads;
 
 use effects_holding_several_spaces::NodeOfEffectHoldingContentOfSeveralSpaces;
 use placement_tables::{
-    PlacementTables, RunsReachingOutsideTheirContext, SpacesOfRuns, lowest_common_ancestor_space,
-    spaces_of_runs_by_effect_index,
+    PlacementTables, RunsReachingOutsideTheirContext, SpacesOfRuns, composite_clips_as_a_node_keeps_them,
+    lowest_common_ancestor_space, spaces_of_runs_by_effect_index,
 };
 
 /// What placing a list works out per raster space and per animation that a plan carries beside where the parts of the

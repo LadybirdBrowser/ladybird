@@ -129,7 +129,7 @@ impl std::fmt::Display for WhyEffectIsComposited {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlacedRunGroup {
     pub raster_space_index: RasterSpaceIndex,
-    /// At most one per space, ordered by space.
+    /// Ordered by space. Of the clips of one space, at most one is without rounded corners, and it comes first.
     pub composite_clips: Vec<CompositeClip>,
     /// Where it can show in the space's raster coordinates, under the values the frame shows, except that content
     /// that moves on its own is taken to be anywhere its fixed clips let it show.

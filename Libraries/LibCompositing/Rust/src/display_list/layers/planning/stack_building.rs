@@ -190,8 +190,10 @@ impl StackBeingBuilt<'_> {
             let parent_space = spaces[raster_space_index.0].parent_index;
             let reach_in_parent_node = composite_clips
                 .iter()
-                .find(|clip| clip.raster_space_index == parent_space)
-                .map_or(Reach::Anywhere, |clip| Reach::Within(clip.rect));
+                .filter(|clip| clip.raster_space_index == parent_space)
+                .map(|clip| clip.rect)
+                .reduce(|bounds, rect| bounds.intersected(rect))
+                .map_or(Reach::Anywhere, Reach::Within);
             let composite_clips_of_parent_node: Vec<CompositeClip> = composite_clips
                 .iter()
                 .filter(|clip| clip.raster_space_index != parent_space)
