@@ -1605,6 +1605,13 @@ void HTMLMediaElement::run_remote_mode_resource_fetch_steps(ByteRange byte_range
             if (fetch_generation != self->m_current_fetch_generation)
                 return;
 
+            // AD-HOC: A server answers 416 when no bytes exist from the start of the range, so the resource ends there.
+            if (response->status() == 416) {
+                fetch_data->fetch_controller = nullptr;
+                fetch_data->stream->close();
+                return;
+            }
+
             // -> If the media data cannot be fetched at all, due to network errors, causing the user agent to give up trying to
             //    fetch the resource
             if (self->ready_state() == ReadyState::HaveNothing) {
