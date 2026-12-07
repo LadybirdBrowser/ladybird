@@ -237,7 +237,7 @@ void PageClient::finalize()
     }
 }
 
-void PageClient::visit_edges(JS::Cell::Visitor& visitor)
+void PageClient::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_page);

@@ -95,7 +95,7 @@ public:
 
 private:
     explicit PageHost(ConnectionFromClient&);
-    virtual void visit_edges(JS::Cell::Visitor&) override;
+    virtual void visit_edges(GC::Cell::Visitor&) override;
 
     void setup_palette();
 

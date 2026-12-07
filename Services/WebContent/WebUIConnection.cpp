@@ -56,7 +56,7 @@ WebUIConnection::~WebUIConnection()
     Web::Internals::uninstall_web_ui(*m_document);
 }
 
-void WebUIConnection::visit_edges(JS::Cell::Visitor& visitor)
+void WebUIConnection::visit_edges(GC::Cell::Visitor& visitor)
 {
     visitor.visit(m_document);
 }

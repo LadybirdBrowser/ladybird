@@ -25,7 +25,7 @@ public:
     static ErrorOr<NonnullRefPtr<WebUIConnection>> connect(IPC::TransportHandle, Web::DOM::Document&);
     virtual ~WebUIConnection() override;
 
-    void visit_edges(JS::Cell::Visitor&);
+    void visit_edges(GC::Cell::Visitor&);
 
     void received_message_from_web_ui(Utf16String const& name, JsonValue data);
 

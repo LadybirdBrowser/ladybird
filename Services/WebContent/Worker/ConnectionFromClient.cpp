@@ -56,7 +56,7 @@ void ConnectionFromClient::connect_to_request_server(IPC::TransportHandle handle
 {
     // NB: Without a client a fetch fails as a network error, and without a loader it would take the whole process down.
     if (!Web::ResourceLoader::is_initialized())
-        Web::ResourceLoader::initialize(JS::VM::the().heap());
+        Web::ResourceLoader::initialize(GC::Heap::the());
 
     auto connect = [&] -> ErrorOr<void> {
         auto transport = TRY(handle.create_transport());

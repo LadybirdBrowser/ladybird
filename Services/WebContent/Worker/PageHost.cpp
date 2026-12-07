@@ -330,7 +330,7 @@ PageHost::PageHost(ConnectionFromClient& client)
     setup_palette();
 }
 
-void PageHost::visit_edges(JS::Cell::Visitor& visitor)
+void PageHost::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_page);
