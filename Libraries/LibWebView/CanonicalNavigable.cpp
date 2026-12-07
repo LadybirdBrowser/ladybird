@@ -208,7 +208,7 @@ Web::HTML::PreparedNavigationDescriptor CanonicalNavigable::prepare_navigation(U
 }
 
 // Continue the navigate algorithm at step 9 with the values prepared by steps 1-7.
-void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescriptor navigation, RefPtr<WebContentPage> source_page)
+void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescriptor navigation, RefPtr<WebContentPage> source_page, Optional<WebContentPage::SourceOfNavigation> held_source)
 {
     auto& traversable = top_level_traversable();
     auto const& url = navigation.url;
@@ -218,7 +218,7 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
     // AD-HOC: Step 8 continues these steps given navigable's active window, which no page holds while the navigable is
     //         handed to another page. They continue against the document activated next.
     if (m_handoff.has_value()) {
-        m_handoff->waiting_navigations.append({ move(navigation), move(source_page) });
+        m_handoff->waiting_navigations.append({ move(navigation), move(source_page), move(held_source) });
         return;
     }
 
@@ -334,10 +334,11 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
     // NB: The page hosting navigable's active document, or standing in for it, runs the unload check and population's
     //     first steps.
     auto worker = traversable.page_hosting(*this);
-    // NB: The source of a navigation another page requested is in the process of that page. A navigation that fetches
-    //     without a source the UI process found makes no request.
-    Optional<WebContentPage::SourceOfNavigation> source;
-    if (auto const& fetch_client = navigation.source_snapshot_params.fetch_client; fetch_client.has_value() && worker)
+    // NB: The source of a navigation another page requested is in the process of that page. A navigation that the
+    //     browser's UI held on to before loading it keeps the source found as it was held, as if it had begun then. A
+    //     navigation that fetches without a source the UI process found makes no request.
+    Optional<WebContentPage::SourceOfNavigation> source = move(held_source);
+    if (auto const& fetch_client = navigation.source_snapshot_params.fetch_client; fetch_client.has_value() && worker && !source.has_value())
         source = WebContentPage::find_source_of_navigation(source_page ? source_page->client() : worker->client(), *fetch_client);
     if (!worker || !worker->is_open()) {
         clear_ongoing_navigation();
@@ -2054,7 +2055,7 @@ void CanonicalNavigable::end_handoff(Web::HTML::CrossProcessId operation_id)
         for (auto& waiting : handoff.waiting_navigations) {
             if (!weak_this)
                 return;
-            weak_this->begin_navigation(move(waiting.navigation), move(waiting.source_page));
+            weak_this->begin_navigation(move(waiting.navigation), move(waiting.source_page), move(waiting.held_source));
         }
         if (weak_this)
             weak_this->top_level_traversable().run_webdriver_commands_waiting_for_a_document();
