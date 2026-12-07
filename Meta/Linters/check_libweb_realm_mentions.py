@@ -40,12 +40,6 @@ ALLOWED_REALM_MENTIONS = {
         0,
         "CSS Typed OM, parser-facing reification, style-value JS materialization, and setlike/maplike glue",
     ),
-    "DOM": (
-        1,
-        1,
-        "Node helpers use callback/materialization realms; "
-        "the parseHTMLUnsafe() glue of Document creates its result in the realm of the call",
-    ),
     "Fetch": (
         10,
         23,
@@ -58,8 +52,8 @@ ALLOWED_REALM_MENTIONS = {
     ),
     "FileAPI": (2, 2, "Blob glue still creates streams and buffers in selected realms"),
     "HTML": (
-        9,
-        15,
+        7,
+        13,
         "HTML algorithms still contain structured serialization, including canvas, navigation transfer/reconstruction, worker/worklet, and event realm use; window postMessage glue supplies principal realms and routes remote messages; "
         "WebRTC's C++ entry points of the Rust structured serialization with transfer take a realm; "
         "the C++ glue of the Rust Storage and of the Rust events creates them in a given realm; "

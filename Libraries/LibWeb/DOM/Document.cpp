@@ -11576,11 +11576,11 @@ GC::Ref<CSS::StyleSheetList> style_sheets(DOM::Document& document)
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-parsehtml
-WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_html(JS::Object& global, Utf16String const& html, SetHTMLOptions const& options)
+// NB: settings is the relevant settings object of this, the interface object.
+WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_html(HTML::EnvironmentSettingsObject& settings, Utf16String const& html, SetHTMLOptions const& options)
 {
-    auto& realm = HTML::relevant_realm(global);
     // AD-HOC: Setting the origin to match that of the associated document matches the behavior of existing browsers.
-    auto* window = Bindings::window_from_global_object(realm.global_object());
+    auto* window = as_if<HTML::Window>(settings.global_object_impl());
     VERIFY(window);
 
     // 1. Let document be a new Document, whose content type is "text/html" and origin is this's relevant global
@@ -11601,7 +11601,6 @@ WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_html(JS::Object& global, Utf1
     VERIFY(sanitizer_config.has_value());
 
     // 5. Parse HTML from a string given document, html, and sanitizerConfig.
-    web_bindings_wrap(&realm, document.ptr());
     document->parse_html_from_a_string(html.utf16_view(), &*sanitizer_config);
 
     // 6. Return document.
@@ -11609,7 +11608,8 @@ WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_html(JS::Object& global, Utf1
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-parsehtmlunsafe
-WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_html_unsafe(JS::Realm& realm, TrustedTypes::TrustedHTMLOrString const& html, Variant<ParseHTMLUnsafeOptions, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>> const& options)
+// NB: settings is the relevant settings object of this, the interface object.
+WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_html_unsafe(HTML::EnvironmentSettingsObject& settings, TrustedTypes::TrustedHTMLOrString const& html, Variant<ParseHTMLUnsafeOptions, GC::Ref<TrustedTypes::TrustedHTMLParserOptions>> const& options)
 {
     // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
     //    with the current global object, html, options, and "Document parseHTMLUnsafe".
@@ -11620,7 +11620,7 @@ WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_html_unsafe(JS::Realm& realm,
         TrustedTypes::InjectionSink::Document_parseHTMLUnsafe));
 
     // AD-HOC: Setting the origin to match that of the associated document matches the behavior of existing browsers.
-    auto* window = Bindings::window_from_global_object(realm.global_object());
+    auto* window = as_if<HTML::Window>(settings.global_object_impl());
     VERIFY(window);
 
     // 2. Let document be a new Document, whose content type is "text/html" and origin is this's relevant global
@@ -11637,7 +11637,6 @@ WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_html_unsafe(JS::Realm& realm,
     auto sanitizer_config = TRY(HTML::get_a_sanitizer_config_from_options(HTML::to_sanitizer_options(compliant_options), HTML::SanitizerSafety::Unsafe));
 
     // 5. Parse HTML from a string given document, compliantHTML, and sanitizerConfig.
-    web_bindings_wrap(&realm, document.ptr());
     document->parse_html_from_a_string(compliant_html.utf16_view(), sanitizer_config.has_value() ? &*sanitizer_config : nullptr);
 
     auto& associated_document = window->associated_document();

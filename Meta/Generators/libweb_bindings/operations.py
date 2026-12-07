@@ -88,7 +88,21 @@ def bindings_operation_call(
         [&](auto& implementation) -> decltype({realm_call}) {{ return {realm_call}; }})"""
 
     bindings_arguments = bindings_operation_arguments(arguments, has_this_object, realm_argument)
-    return f"Web::Bindings::{method_name}({bindings_arguments})"
+    if has_this_object:
+        return f"Web::Bindings::{method_name}({bindings_arguments})"
+    # NB: The steps of a static operation take the settings object of the principal realm of the current realm, if
+    #     they need no more of it than what does not depend on the wrapper world of the call.
+    settings_arguments = (
+        f"HTML::principal_realm_settings_object(call_realm), {arguments}"
+        if arguments
+        else "HTML::principal_realm_settings_object(call_realm)"
+    )
+    realm_arguments = f"call_realm, {arguments}" if arguments else "call_realm"
+    settings_call = f"Web::Bindings::{method_name}({settings_arguments})"
+    realm_call = f"Web::Bindings::{method_name}({realm_arguments})"
+    return f"""Web::Bindings::invoke_first_available({realm_argument},
+        [&](auto& call_realm) -> decltype({settings_call}) {{ return {settings_call}; }},
+        [&](auto& call_realm) -> decltype({realm_call}) {{ return {realm_call}; }})"""
 
 
 def implementation_operation_call(
@@ -107,10 +121,13 @@ def implementation_operation_call(
         callee_arguments_with_vm = f"{callee_arguments_with_vm}, {extra_argument}"
     method_name = idl_implementation_cpp_name(operation)
     no_realm_call = f"implementation.{method_name}({arguments})"
-    relevant_global_object_call = (
-        f"implementation.{method_name}({realm_argument}.global_object(), {arguments})"
+    # NB: The settings object of the principal realm of the realm, which the steps take for what does not depend on
+    #     the wrapper world of the call, such as the global object's associated Document or the origin.
+    relevant_settings_object = f"HTML::principal_realm_settings_object({realm_argument})"
+    relevant_settings_object_call = (
+        f"implementation.{method_name}({relevant_settings_object}, {arguments})"
         if arguments
-        else f"implementation.{method_name}({realm_argument}.global_object())"
+        else f"implementation.{method_name}({relevant_settings_object})"
     )
     realm_call = f"implementation.{method_name}({callee_arguments_with_realm})"
     vm_call = f"implementation.{method_name}({callee_arguments_with_vm})"
@@ -118,7 +135,7 @@ def implementation_operation_call(
         no_realm_call, realm_call = realm_call, no_realm_call
     return f"""Web::Bindings::invoke_first_available({receiver},
         [&](auto& implementation) -> decltype({no_realm_call}) {{ return {no_realm_call}; }},
-        [&](auto& implementation) -> decltype({relevant_global_object_call}) {{ return {relevant_global_object_call}; }},
+        [&](auto& implementation) -> decltype({relevant_settings_object_call}) {{ return {relevant_settings_object_call}; }},
         [&](auto& implementation) -> decltype({realm_call}) {{ return {realm_call}; }},
         [&](auto& implementation) -> decltype({vm_call}) {{ return {vm_call}; }})"""
 

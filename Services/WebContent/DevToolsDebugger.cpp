@@ -322,7 +322,7 @@ PageClient* DevToolsDebugger::paused_page_client() const
     if (!vm.current_realm())
         return nullptr;
 
-    auto* window = Web::Bindings::window_from_global_object(vm.current_realm()->global_object());
+    auto* window = as_if<Web::HTML::Window>(Web::HTML::principal_realm_settings_object(*vm.current_realm()).global_object_impl());
     if (!window)
         return nullptr;
 

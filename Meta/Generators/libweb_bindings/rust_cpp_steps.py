@@ -1025,6 +1025,7 @@ def write_cpp_steps_export(
                 lines.extend(cpp_construction_steps(context, includes, interface, member, arguments))
             elif is_static:
                 assert isinstance(member, Operation)
+                includes.add("LibWeb/HTML/Scripting/Environments.h")
                 call = static_operation_call(interface, member, arguments, includes)
                 lines.append(
                     f"[[maybe_unused]] auto R = TRY(WebIDL::throw_dom_exception_if_needed(realm, [&] {{ return {call}; }}));"
@@ -1035,6 +1036,7 @@ def write_cpp_steps_export(
             elif "CreatesPromise" in member.extended_attributes:
                 assert isinstance(member, Operation)
                 includes.add("LibWeb/WebIDL/Promise.h")
+                includes.add("LibWeb/HTML/Scripting/Environments.h")
                 call = implementation_operation_call(
                     interface, member, arguments, realm_argument, extra_argument="promise"
                 )
@@ -1043,6 +1045,7 @@ def write_cpp_steps_export(
                 lines.append("return promise->promise();")
             else:
                 assert isinstance(member, Operation)
+                includes.add("LibWeb/HTML/Scripting/Environments.h")
                 call = implementation_operation_call(interface, member, arguments, realm_argument)
                 if "ImplementedInBindings" in member.extended_attributes:
                     includes.add(bindings_wrapper_header_for_operation(context, interface, member))
