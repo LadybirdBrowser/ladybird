@@ -635,3 +635,25 @@ pub extern "C" fn web_html_perform_a_microtask_checkpoint() {
     let vm = Vm::of_this_thread();
     perform_a_microtask_checkpoint(vm);
 }
+
+/// Steps 3 and 4 of spinning the event loop, https://html.spec.whatwg.org/multipage/webappapis.html#spin-the-event-loop:
+/// sets the JavaScript execution context stack aside as the old stack, and empties it.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_set_aside_the_javascript_execution_context_stack() {
+    let vm = Vm::of_this_thread();
+    vm.save_execution_context_stack();
+    vm.clear_execution_context_stack();
+}
+
+/// Replaces the JavaScript execution context stack with the old stack that the last unmatched call of
+/// web_html_set_aside_the_javascript_execution_context_stack() set aside.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_restore_the_javascript_execution_context_stack() {
+    Vm::of_this_thread().restore_execution_context_stack();
+}
+
+/// Whether the JavaScript execution context stack of the agent is empty.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_javascript_execution_context_stack_is_empty() -> bool {
+    Vm::of_this_thread().execution_context_stack_size() == 0
+}
