@@ -449,7 +449,9 @@ void HistoryExecutor::run_ui_changing_navigable_history_job(CrossProcessId opera
             switch (navigation_type.value()) {
             case Bindings::NavigationType::Reload:
                 // - "reload": Assert: targetEntry's document state's reload pending is true.
-                VERIFY(target_entry->document_state()->reload_pending());
+                // AD-HOC: A reload applies the current step to every navigable, so one whose document does not show
+                //         its entry for that step yet, as when a traversal before the reload has not finished, changes
+                //         too, without reload pending.
                 break;
             case Bindings::NavigationType::Traverse:
                 // - "traverse": Assert: targetEntry's document state's ever populated is true.
