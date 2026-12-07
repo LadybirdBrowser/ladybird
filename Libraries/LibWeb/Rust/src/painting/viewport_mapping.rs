@@ -56,6 +56,11 @@ pub(crate) struct ViewportMapping<'a> {
 }
 
 impl<'a> ViewportMapping<'a> {
+    /// Whether the mapping leaves every rect as it is, as it does where there are no visual contexts to map through.
+    pub(crate) fn is_identity(&self) -> bool {
+        self.transforms.is_none()
+    }
+
     pub(crate) fn new(
         tree: &'a VisualContextTree,
         world_transforms: &'a WorldTransforms,

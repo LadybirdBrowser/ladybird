@@ -1,0 +1,1 @@
+client rects without visual context update: 252 steps, 1044 reads, 126 steps answered without layout, 0 failures

@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; }
+    .line { width: 500px; text-align: center; font: 20px/30px monospace; }
+    .flex { display: flex; justify-content: center; align-items: center; width: 500px; height: 260px; }
+    .abspos { position: relative; height: 260px; }
+    .abspos > svg { position: absolute; left: 33px; top: 21px; }
+    .scroller { width: 300px; height: 150px; overflow: scroll; }
+    .scroller > svg { margin: 40px 0 300px 25px; }
+</style>
+<script src="../include.js"></script>
+<script src="svg-geometry-read-oracles.js"></script>
+<script>
+    let symbolCount = 0;
+    let resourceCount = 0;
+
+    // Each structure adds the shapes it reads to `svg` and returns their selectors.
+    const structures = {
+        "shape": svg => {
+            svg.append(svgElement("rect", { class: "q", x: 11, y: 7, width: 30, height: 20 }));
+            return [".q"];
+        },
+        "shape kinds": svg => {
+            svg.append(
+                svgElement("circle", { class: "q1", cx: 40, cy: 40, r: 15 }),
+                svgElement("ellipse", { class: "q2", cx: 90, cy: 40, rx: 25, ry: 10 }),
+                svgElement("line", { class: "q3", x1: 10, y1: 80, x2: 60, y2: 95, stroke: "black", "stroke-width": 4 }),
+                svgElement("polyline", { class: "q4", points: "70,70 90,95 110,72", stroke: "black", fill: "none" }),
+                svgElement("path", { class: "q5", d: "M 120 10 C 150 0 160 50 130 60 Z" }));
+            return [".q1", ".q2", ".q3", ".q4", ".q5"];
+        },
+        "group transform": svg => {
+            const g = svgElement("g", { transform: "translate(7 3) rotate(20)" });
+            g.append(svgElement("rect", { class: "q", x: 11, y: 7, width: 30, height: 20 }));
+            svg.append(g);
+            return [".q"];
+        },
+        "group chain": svg => {
+            let parent = svg;
+            for (const transform of ["translate(10 4)", "scale(1.5 0.75)", "rotate(-15 20 20)", "skewX(10)"]) {
+                const g = svgElement("g", { transform });
+                parent.append(g);
+                parent = g;
+            }
+            parent.append(svgElement("rect", { class: "q", x: 5, y: 5, width: 20, height: 12, transform: "translate(3 2)" }));
+            return [".q"];
+        },
+        "css fill-box": svg => {
+            const g = svgElement("g", { style: "transform: rotate(30deg) scale(1.2); transform-box: fill-box; transform-origin: center" });
+            g.append(svgElement("rect", { class: "q", x: 20, y: 10, width: 40, height: 20 }), svgElement("rect", { x: 70, y: 40, width: 10, height: 10 }));
+            svg.append(g);
+            return [".q"];
+        },
+        "css view-box": svg => {
+            const g = svgElement("g", { style: "transform: rotate(-25deg); transform-box: view-box; transform-origin: 30px 10px" });
+            g.append(svgElement("rect", { class: "q", x: 40, y: 30, width: 40, height: 20 }));
+            svg.append(g);
+            return [".q"];
+        },
+        "css stroke-box": svg => {
+            svg.append(svgElement("rect", {
+                class: "q", x: 40, y: 30, width: 40, height: 20, stroke: "black", "stroke-width": 10,
+                style: "transform: translate(10%, 20%) rotate(10deg); transform-box: stroke-box",
+            }));
+            return [".q"];
+        },
+        "attribute and css transform": svg => {
+            svg.append(svgElement("rect", { class: "q", x: 20, y: 20, width: 30, height: 10, transform: "translate(15 5)", style: "transform: scale(2)" }));
+            return [".q"];
+        },
+        "nested svg": svg => {
+            const g = svgElement("g", { transform: "translate(12 6)" });
+            const nested = svgElement("svg", { class: "n", x: 20, y: 10, width: 60, height: 40, viewBox: "0 0 30 20" });
+            nested.append(svgElement("rect", { class: "q", x: 2, y: 3, width: 10, height: 5 }));
+            g.append(nested);
+            svg.append(g);
+            return [".n", ".q"];
+        },
+        "use of symbol": svg => {
+            const id = `symbol${++symbolCount}`;
+            const symbol = svgElement("symbol", { id, viewBox: "0 0 10 10" });
+            symbol.append(svgElement("rect", { width: 5, height: 5 }));
+            const defs = svgElement("defs");
+            defs.append(symbol);
+            svg.append(defs, svgElement("use", { class: "q", href: `#${id}`, x: 30, y: 15, width: 40, height: 40, transform: "rotate(10)" }));
+            return [".q"];
+        },
+        "text": svg => {
+            const text = svgElement("text", { class: "t", x: 10, y: 40, "font-size": 20, transform: "translate(5 5)" });
+            const tspan = svgElement("tspan", { class: "s", dx: 10, fill: "red" });
+            tspan.textContent = "span";
+            text.append("text ", tspan);
+            svg.append(text);
+            return [".t", ".s"];
+        },
+        "foreignObject": svg => {
+            const g = svgElement("g", { transform: "translate(5 10)" });
+            const foreignObject = svgElement("foreignObject", { x: 20, y: 10, width: 80, height: 50 });
+            const div = document.createElement("div");
+            div.className = "h";
+            div.style.cssText = "width: 30px; height: 15px; margin: 5px";
+            foreignObject.append(div);
+            g.append(foreignObject);
+            svg.append(g);
+            return [".h"];
+        },
+        "3d": svg => {
+            const g = svgElement("g", { style: "transform: rotateX(50deg)" });
+            g.append(svgElement("rect", { class: "q", x: 20, y: 20, width: 40, height: 30, style: "transform: rotateY(30deg)" }));
+            svg.append(g);
+            return [".q"];
+        },
+        "nested 3d": svg => {
+            const g = svgElement("g", { style: "transform: rotateX(60deg)" });
+            g.append(svgElement("rect", { class: "q", x: 20, y: 20, width: 40, height: 40, style: "transform: rotateX(60deg)" }));
+            svg.append(g);
+            return [".q"];
+        },
+        "perspective": svg => {
+            const g = svgElement("g", { style: "perspective: 200px" });
+            g.append(svgElement("rect", { class: "q", x: 20, y: 20, width: 40, height: 40, style: "transform: rotateY(40deg)" }));
+            svg.append(g);
+            return [".q"];
+        },
+        "preserve-3d": svg => {
+            const g = svgElement("g", { style: "transform-style: preserve-3d; transform: rotateY(20deg)" });
+            g.append(svgElement("rect", { class: "q", x: 20, y: 20, width: 40, height: 40, style: "transform: rotateX(30deg)" }));
+            svg.append(g);
+            return [".q"];
+        },
+        "resource content": svg => {
+            // Each resource gets an id unique in the document, as both hosts hold the structure.
+            const id = `resource-${++resourceCount}`;
+            const defs = svgElement("defs");
+            const mask = svgElement("mask", { id: `${id}-mask` });
+            mask.append(svgElement("rect", { class: "mq", x: 5, y: 5, width: 50, height: 50, fill: "white", transform: "rotate(5)" }));
+            const clipPath = svgElement("clipPath", { id: `${id}-clip` });
+            clipPath.append(svgElement("circle", { class: "cq", cx: 40, cy: 40, r: 30 }));
+            const pattern = svgElement("pattern", { id: `${id}-pattern`, width: 20, height: 20, patternUnits: "userSpaceOnUse" });
+            pattern.append(svgElement("rect", { class: "pq", width: 10, height: 10, fill: "red" }));
+            const marker = svgElement("marker", { id: `${id}-marker`, markerWidth: 10, markerHeight: 10, refX: 5, refY: 5 });
+            marker.append(svgElement("circle", { class: "kq", cx: 5, cy: 5, r: 3 }));
+            defs.append(mask, clipPath, pattern, marker);
+            svg.append(defs, svgElement("rect", {
+                x: 10, y: 10, width: 80, height: 60, fill: `url(#${id}-pattern)`,
+                mask: `url(#${id}-mask)`, "clip-path": `url(#${id}-clip)`,
+            }), svgElement("path", { d: "M 10 80 L 90 90", stroke: "black", "marker-start": `url(#${id}-marker)` }));
+            return [".mq", ".cq", ".pq", ".kq"];
+        },
+        "rotated group chain": svg => {
+            const outer = svgElement("g", { transform: "rotate(23 16 6)" });
+            const inner = svgElement("g", { transform: "rotate(360 4 32)" });
+            inner.append(svgElement("path", { class: "q", d: "M 29 14 L 37 89 L 15 81 Z", stroke: "black" }));
+            outer.append(inner);
+            svg.append(outer);
+            return [".q"];
+        },
+        "skewed group": svg => {
+            const g = svgElement("g", { transform: "matrix(1 0.2 -0.1 1 0 2)" });
+            g.append(svgElement("path", { class: "q", d: "M 40 27 L 86 52 L 68 5 Z" }));
+            svg.append(g);
+            return [".q"];
+        },
+        "percentage size": svg => {
+            svg.setAttribute("width", "37%");
+            svg.append(svgElement("rect", { class: "q", x: 13, y: 7, width: 31, height: 17, transform: "rotate(7)" }));
+            return [".q"];
+        },
+        "image": svg => {
+            svg.append(svgElement("image", { class: "q", x: 10, y: 15, width: 40, height: 30, transform: "rotate(5)" }));
+            return [".q"];
+        },
+    };
+
+    const containers = {
+        "block": (host, svg) => host.append(svg),
+        "inline in a centered line": (host, svg) => {
+            const line = document.createElement("div");
+            line.className = "line";
+            line.append("before ", svg, " after");
+            host.append(line);
+        },
+        "flex item": (host, svg) => {
+            const flex = document.createElement("div");
+            flex.className = "flex";
+            flex.append(svg);
+            host.append(flex);
+        },
+        "absolutely positioned": (host, svg) => {
+            const box = document.createElement("div");
+            box.className = "abspos";
+            box.append(svg);
+            host.append(box);
+        },
+        "scrolled container": (host, svg) => {
+            const scroller = document.createElement("div");
+            scroller.className = "scroller";
+            scroller.append(svg);
+            host.append(scroller);
+        },
+        "viewBox with slice": (host, svg) => {
+            svg.setAttribute("viewBox", "0 0 120 80");
+            svg.setAttribute("preserveAspectRatio", "xMidYMid slice");
+            host.append(svg);
+        },
+    };
+
+    test(() => {
+        const oracles = new GeometryReadOracles("client rects without visual context update");
+        for (const [structureName, structure] of Object.entries(structures)) {
+            for (const [containerName, container] of Object.entries(containers)) {
+                let targets;
+                const build = host => {
+                    const svg = svgElement("svg", { width: 200, height: 120, style: "margin-left: 13px" });
+                    targets = structure(svg);
+                    svg.append(svgElement("g", { class: "other", transform: "translate(0 0)" }));
+                    container(host, svg);
+                    const scroller = host.querySelector(".scroller");
+                    if (scroller) scroller.scrollTop = 17;
+                };
+                for (const [changeName, change] of Object.entries({
+                    "nothing": () => {},
+                    "unrelated transform": host => host.querySelector(".other").setAttribute("transform", "translate(3 4)"),
+                })) {
+                    // The targets of a structure are the same for both hosts, so the first build tells them.
+                    build(document.createElement("div"));
+                    // FIXME: getScreenCTM() of a box under perspective depends on whether a box above the <svg> is
+                    //        transformed, so the two hosts disagree.
+                    let reads = ["rect", "clientRects", "screenCTM"];
+                    if (structureName === "perspective") reads = ["rect", "clientRects"];
+                    if (structureName === "resource content") reads = ["absoluteRect", "absoluteClientRects"];
+                    if (structureName === "text") reads.push("textRects");
+                    oracles.check(`${structureName} in ${containerName}, ${changeName}`, { build, change, targets, reads });
+                }
+            }
+        }
+        oracles.print();
+    });
+</script>
