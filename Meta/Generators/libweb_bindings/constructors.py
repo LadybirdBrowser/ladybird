@@ -190,7 +190,7 @@ def write_html_constructor_steps(
 
     // 5. Let definition be the item in registry's custom element definition set with constructor equal to NewTarget.
     //    If there is no such item, then throw a TypeError.
-    auto definition = registry->get_definition_from_new_target(new_target);
+    GC::Ptr<HTML::CustomElementDefinition> definition = web_rust_custom_element_registry_definition_with_constructor(registry.ptr(), JS::HostABI::object_to_abi(&new_target));
     if (!definition)
         return vm.throw_completion<JS::TypeError>("There is no custom element definition assigned to the given constructor"_utf16);
 
