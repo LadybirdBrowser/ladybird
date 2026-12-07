@@ -40,6 +40,7 @@ namespace Ladybird {
 
 class WebUIPages;
 
+class BackgroundTabLoader;
 class Bookmarks;
 class CompositorLayersWindow;
 class ProcessManagerWindow;
@@ -104,6 +105,7 @@ public:
     Function<void(Vector<URL::URL> const&, WebView::IsPrivate)> on_new_window;
     static WebView::Settings& settings() { return *s_the->m_settings; }
     static Bookmarks& bookmarks() { return *s_the->m_bookmarks; }
+    static BackgroundTabLoader& background_tab_loader();
     static BookmarkStore& bookmark_store() { return *s_the->m_bookmark_store; }
 
     // The windows and tabs of each kind of window, which this run keeps for the next one unless they are private.
@@ -412,6 +414,7 @@ private:
     bool m_should_remove_unreferenced_favicons { false };
     Vector<int> m_session_signal_handlers;
     OwnPtr<Bookmarks> m_bookmarks;
+    OwnPtr<BackgroundTabLoader> m_background_tab_loader;
     // NB: Declared after the stores and the bookmarks, so the pages that show them are gone first.
     OwnPtr<WebUIPages> m_web_ui_pages;
     RefPtr<HubConnection> m_hub_connection;

@@ -19,6 +19,7 @@
 #include <LibWebView/HistoryStore.h>
 #include <LibWebView/URL.h>
 #include <UI/Qt/Application.h>
+#include <UI/Qt/BackgroundTabLoader.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
@@ -869,6 +870,7 @@ Tab& BrowserWindow::create_restored_tab(RestoredSessionTab const& restored, int 
             .favicon = entry.has_value() && entry->favicon_png.has_value() ? favicon_from_png(entry->favicon_png->bytes(), TAB_ICON_SIZE) : QIcon {},
             .history = {},
             .discarded_tab_state_id = {},
+            .first_load = {},
         };
         auto* tab = new Tab(this, AK::move(deferred_tab));
         tab->set_pinned(restored.pinned);
@@ -967,8 +969,46 @@ bool BrowserWindow::has_chrome_in_titlebar()
 Tab& BrowserWindow::create_new_tab(Web::HTML::ActivateTab activate_tab, TabLocation location, Optional<SessionStore::ReopenedTab> reopened)
 {
     cancel_window_close_preflight();
+    return insert_new_tab(*new Tab(this), activate_tab, location, AK::move(reopened));
+}
 
-    auto* tab = new Tab(this);
+Tab& BrowserWindow::create_deferred_tab(Variant<URL::URL, Web::HTML::PreparedNavigationDescriptor> first_load, TabLocation location)
+{
+    // NB: The first tab of a window becomes its current tab, which loads at once.
+    if (!m_current_tab) {
+        auto& tab = create_new_tab(Web::HTML::ActivateTab::Yes, location);
+        first_load.visit(
+            [&](URL::URL const& url) { tab.navigate(url); },
+            [&](Web::HTML::PreparedNavigationDescriptor& navigation) { tab.view().load(AK::move(navigation)); });
+        return tab;
+    }
+
+    cancel_window_close_preflight();
+
+    auto url = first_load.visit(
+        [](URL::URL const& url) { return url; },
+        [](Web::HTML::PreparedNavigationDescriptor const& navigation) { return navigation.url; });
+
+    // Until the tab loads, it shows what browsing history knows about its page.
+    auto entry = history_entry_for_url(url);
+    DeferredTab deferred_tab {
+        .session_tab_id = {},
+        .url = url,
+        .title = entry.has_value() && entry->title.has_value() ? qstring_from_ak_string(*entry->title) : qstring_from_ak_string(url.serialize()),
+        .favicon = entry.has_value() && entry->favicon_png.has_value() ? favicon_from_png(entry->favicon_png->bytes(), TAB_ICON_SIZE) : QIcon {},
+        .history = {},
+        .discarded_tab_state_id = {},
+        .first_load = AK::move(first_load),
+    };
+    auto& tab = insert_new_tab(*new Tab(this, AK::move(deferred_tab)), Web::HTML::ActivateTab::No, location, {});
+    tab_title_changed(m_tabs_container->index_of(&tab), tab.title());
+    tab_favicon_changed(m_tabs_container->index_of(&tab), tab.favicon());
+    return tab;
+}
+
+Tab& BrowserWindow::insert_new_tab(Tab& new_tab, Web::HTML::ActivateTab activate_tab, TabLocation location, Optional<SessionStore::ReopenedTab> reopened)
+{
+    auto* tab = &new_tab;
 
     if (m_current_tab == nullptr) {
         set_current_tab(tab);
@@ -1015,7 +1055,8 @@ void BrowserWindow::initialize_tab(Tab* tab, Optional<SessionStore::ReopenedTab>
         auto insertion_index = tab_index(tab);
         SessionStore::TabOpened opened {
             .window_id = m_session_window_id,
-            .initial_url = reopened.has_value() ? reopened->active_url : URL::URL {},
+            // NB: A tab that hasn't loaded reports no history, so the session store knows its page only from here.
+            .initial_url = reopened.has_value() ? reopened->active_url : (tab->is_loaded() ? URL::URL {} : tab->url()),
             .insertion_index = insertion_index >= 0 ? Optional<i64> { insertion_index } : Optional<i64> {},
             .is_active = m_current_tab == tab ? SessionStore::IsActive::Yes : SessionStore::IsActive::No,
         };
@@ -1208,9 +1249,11 @@ void BrowserWindow::set_current_tab(Tab* tab)
     if (tab == m_current_tab)
         return;
 
-    // A restored tab loads only once it's selected.
-    if (tab)
+    // A tab that waits to load, such as a restored tab, loads once it's selected.
+    if (tab) {
         tab->ensure_loaded();
+        Application::background_tab_loader().did_select_tab(*tab);
+    }
 
     // What a tab's toolbar showed belongs to that tab, so it goes away with it however another tab is selected.
     if (m_current_tab) {
@@ -1373,6 +1416,7 @@ void BrowserWindow::discard_tab(Tab& tab)
         .favicon = tab.favicon(),
         .history = tab.view().session_history_snapshot(),
         .discarded_tab_state_id = discarded_tab_state_id,
+        .first_load = {},
     };
     auto* discarded_tab = new Tab(this, AK::move(deferred_tab));
     discarded_tab->set_needs_attention(tab.needs_attention());
