@@ -635,6 +635,9 @@ unsafe extern "C" fn on_header_received(
         if let (Some(http_version), Some(_status_code)) = (parts.next(), parts.next()) {
             // NB: Observers need the HTTP version before the response body finishes.
             request.http_version = http_version.to_ascii_lowercase();
+            if request.http_version == b"http/2" {
+                request.note_http2_connection();
+            }
 
             // We need to extract the HTTP reason phrase since it can be a custom value. Fetching infrastructure needs
             // this value for setting the status message.
@@ -1761,6 +1764,18 @@ impl Request {
         false
     }
 
+    /// Notes the connection of the request, which is an HTTP/2 connection, as one to the origin of the request, unless
+    /// it is to an alternative service or to a proxy.
+    fn note_http2_connection(&self) {
+        if self.alternative_service.is_some() || self.proxy.is_some() {
+            return;
+        }
+        let (Some(easy), Some(host)) = (&self.easy, self.url.serialized_host()) else {
+            return;
+        };
+        self.multi.note_http2_connection(easy, host, port_or_default(&self.url));
+    }
+
     fn update_alternative_services(&mut self) {
         if self.proxy.is_some() || self.url.scheme() != "https" {
             return;
@@ -2427,6 +2442,17 @@ impl Request {
                 HttpTime::now(),
             );
             if self.alternative_service.is_some() && !can_pin_host_in_curl_resolve_list(self.connect_host()) {
+                self.alternative_service = None;
+            }
+            // NB: A request that must reach an alternative service cannot reuse an open HTTP/2 connection to the
+            //     origin. It would wait for a new connection instead, or for the timeout of an alternative that is
+            //     unreachable, so it only goes to the alternative while there is no such connection.
+            if self.alternative_service.is_some()
+                && self.multi.has_http2_connection(
+                    self.url.serialized_host().unwrap_or_default(),
+                    port_or_default(&self.url),
+                )
+            {
                 self.alternative_service = None;
             }
         }

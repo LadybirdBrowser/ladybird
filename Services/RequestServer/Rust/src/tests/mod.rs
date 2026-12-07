@@ -13,6 +13,7 @@ mod harness;
 mod scripted_http_server;
 mod tls_server;
 
+mod alternative_services;
 mod certificate_exceptions;
 mod content_coding_retry;
 mod cookie_responses;

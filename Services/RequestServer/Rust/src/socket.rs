@@ -82,6 +82,25 @@ pub unsafe fn duplicate_raw(socket: curl_socket_t) -> io::Result<Socket> {
     }
 }
 
+/// Closes a socket that libcurl opened and has asked to have closed.
+///
+/// # Safety
+/// `socket` must be open, and nothing may use it after this.
+pub unsafe fn close_raw(socket: curl_socket_t) {
+    #[cfg(unix)]
+    {
+        use std::os::fd::{FromRawFd, OwnedFd};
+        // SAFETY: The caller gave a socket that is open and that nothing uses after this.
+        drop(unsafe { OwnedFd::from_raw_fd(socket) });
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::{FromRawSocket, RawSocket};
+        // SAFETY: As above.
+        drop(unsafe { Socket::from_raw_socket(socket as RawSocket) });
+    }
+}
+
 /// Makes another socket for what a socket is connected to.
 #[cfg(unix)]
 pub fn duplicate(socket: &Socket) -> io::Result<Socket> {
