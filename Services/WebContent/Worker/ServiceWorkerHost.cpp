@@ -764,7 +764,7 @@ void ServiceWorkerHost::run_fetch_event_task(FetchEventInFlight& fetch_event)
         if (auto* preload = protected_this->navigation_preload_with_dispatch_id(dispatch_id)) {
             {
                 Web::HTML::TemporaryExecutionContext const execution_context { realm };
-                preload_response = Web::WebIDL::create_promise(realm);
+                preload_response = Web::WebIDL::create_promise_for(*protected_this->m_settings_object);
             }
 
             // AD-HOC: A service worker that never reads preloadResponse cannot handle its rejection, which is then

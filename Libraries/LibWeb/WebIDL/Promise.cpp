@@ -19,7 +19,7 @@ namespace Web::WebIDL {
 
 // NB: The Rust bindings perform the promise operations, in Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs.
 extern "C" {
-Promise* web_webidl_create_promise(JS::Realm&);
+Promise* web_webidl_create_promise(HTML::EnvironmentSettingsObject&);
 HTML::EnvironmentSettingsObject* web_webidl_promise_relevant_settings_object(Promise const&);
 Promise* web_webidl_create_promise_resolved_with_undefined(HTML::EnvironmentSettingsObject&);
 Promise* web_webidl_create_promise_rejected_with_dom_exception(HTML::EnvironmentSettingsObject&, GC::Cell* exception);
@@ -58,14 +58,9 @@ void web_webidl_run_wait_for_all_steps(GC::Function<void()>& steps);
 }
 
 // https://webidl.spec.whatwg.org/#a-new-promise
-GC::Ref<Promise> create_promise(JS::Realm& realm)
-{
-    return *web_webidl_create_promise(realm);
-}
-
 GC::Ref<Promise> create_promise_for(HTML::EnvironmentSettingsObject& settings_object)
 {
-    return create_promise(settings_object.realm());
+    return *web_webidl_create_promise(settings_object);
 }
 
 GC::Ref<Promise> create_promise_for(DOM::Node const& node)
