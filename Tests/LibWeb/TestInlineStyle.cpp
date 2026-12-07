@@ -85,7 +85,7 @@ TEST_CASE(replacing_custom_property_only_inline_blocks_updates_dependent_style)
     install_font_plugin();
     auto principal_realm = Web::Bindings::create_a_principal_javascript_realm();
     VERIFY(principal_realm.ptr());
-    auto& vm = Web::Bindings::main_thread_vm();
+    auto& vm = JS::VM::the();
     auto client = vm.heap().allocate<TestPageClient>();
     auto page = Web::Page::create(client);
     client->m_page = page.ptr();
@@ -119,7 +119,7 @@ TEST_CASE(content_blocking_policy_isolated_between_pages)
     install_font_plugin();
     auto principal_realm = Web::Bindings::create_a_principal_javascript_realm();
     VERIFY(principal_realm.ptr());
-    auto& vm = Web::Bindings::main_thread_vm();
+    auto& vm = JS::VM::the();
     auto make_page = [&] {
         auto client = vm.heap().allocate<TestPageClient>();
         auto page = Web::Page::create(client);

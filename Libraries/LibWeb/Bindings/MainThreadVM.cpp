@@ -273,17 +273,9 @@ size_t worker_agent_count()
     return s_worker_agent_count;
 }
 
-JS::VM& main_thread_vm()
-{
-    auto* vm = main_thread_vm_ptr().ptr();
-    VERIFY(vm);
-    VERIFY(&JS::VM::the() == vm);
-    return *vm;
-}
-
 void set_keeps_long_stack_traces(bool keeps_long_stack_traces)
 {
-    main_thread_vm().set_keeps_long_stack_traces(keeps_long_stack_traces);
+    main_thread_vm_ptr()->set_keeps_long_stack_traces(keeps_long_stack_traces);
 }
 
 // NB: The Rust bindings create a new JavaScript realm, in Libraries/LibWeb/Bindings/Rust/src/html/environments.rs, and
@@ -364,10 +356,10 @@ GC::Ref<JS::Realm> create_a_simple_javascript_realm()
 
     static auto& principal_realm = *new GC::Root<JS::Realm>;
     if (!principal_realm) {
-        auto depth = main_thread_vm().execution_context_stack().size();
+        auto depth = main_thread_vm_ptr()->execution_context_stack().size();
         principal_realm = create_a_principal_javascript_realm();
-        while (main_thread_vm().execution_context_stack().size() > depth)
-            main_thread_vm().pop_execution_context();
+        while (main_thread_vm_ptr()->execution_context_stack().size() > depth)
+            main_thread_vm_ptr()->pop_execution_context();
     }
 
     auto execution_context = create_a_new_javascript_realm(HTML::CrossOriginIsolationMode::None, HTML::Window::create());
@@ -379,7 +371,7 @@ GC::Ref<JS::Realm> create_a_simple_javascript_realm()
     static auto& execution_contexts = *new Vector<GC::Root<GC::Cell>>;
     execution_contexts.append(GC::make_root(execution_context));
     push_realm_execution_context(execution_context);
-    return *main_thread_vm().current_realm();
+    return *main_thread_vm_ptr()->current_realm();
 }
 
 namespace {
@@ -460,7 +452,7 @@ GC::Ref<JS::Realm> create_a_principal_javascript_realm()
         HTML::CrossOriginIsolationMode::None);
 
     push_realm_execution_context(execution_context);
-    return *main_thread_vm().current_realm();
+    return *main_thread_vm_ptr()->current_realm();
 }
 
 }

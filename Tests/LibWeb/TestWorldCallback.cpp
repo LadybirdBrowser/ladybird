@@ -8,6 +8,7 @@
 #include <LibGC/CellAllocator.h>
 #include <LibGC/Function.h>
 #include <LibJS/Runtime/NativeFunction.h>
+#include <LibJS/Runtime/VM.h>
 #include <LibTest/TestCase.h>
 #include <LibWeb/Bindings/HostDefined.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
@@ -44,7 +45,7 @@ struct ListenerCall : RefCounted<ListenerCall> {
 TEST_CASE(extension_world_callback_uses_principal_settings_object)
 {
     auto principal_realm = Web::Bindings::create_a_principal_javascript_realm();
-    auto& vm = Web::Bindings::main_thread_vm();
+    auto& vm = JS::VM::the();
     auto extension_execution_context = create_extension_realm(vm);
     auto& extension_realm = *extension_execution_context->realm();
     install_test_host_defined(extension_realm, Web::Bindings::WrapperWorld::Type::Extension, *principal_realm);
@@ -64,7 +65,7 @@ TEST_CASE(extension_world_callback_uses_principal_settings_object)
 TEST_CASE(extension_world_event_listener_wraps_arguments_in_listener_realm)
 {
     auto principal_realm = Web::Bindings::create_a_principal_javascript_realm();
-    auto& vm = Web::Bindings::main_thread_vm();
+    auto& vm = JS::VM::the();
     auto extension_execution_context = create_extension_realm(vm);
     auto& extension_realm = *extension_execution_context->realm();
     install_test_host_defined(extension_realm, Web::Bindings::WrapperWorld::Type::Extension, *principal_realm);

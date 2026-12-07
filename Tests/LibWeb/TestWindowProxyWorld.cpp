@@ -9,6 +9,7 @@
 #include <LibGC/Function.h>
 #include <LibJS/Runtime/NativeFunction.h>
 #include <LibJS/Runtime/Realm.h>
+#include <LibJS/Runtime/VM.h>
 #include <LibJS/Script.h>
 #include <LibTest/TestCase.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
@@ -81,7 +82,7 @@ TEST_CASE(per_world_windowproxy_and_window_wrapper)
 
     auto principal_realm = Web::Bindings::create_a_principal_javascript_realm();
     VERIFY(principal_realm.ptr());
-    auto& vm = Web::Bindings::main_thread_vm();
+    auto& vm = JS::VM::the();
 
     auto client = vm.heap().allocate<TestPageClient>();
     auto page = Web::Page::create(client);
