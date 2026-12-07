@@ -60,10 +60,6 @@ public:
     GC::Ptr<BrowsingContext> associated_browsing_context() const;
     GC::Ptr<Navigable> navigable() const;
 
-    // W's wrapper in the realm of this WindowProxy, whose [[CrossOriginPropertyDescriptorMap]] holds the cross-origin
-    // property descriptors that this WindowProxy hands out.
-    JS::HostObject& cross_origin_window_wrapper() const;
-
 private:
     explicit WindowProxy(GC::Ref<JS::HostObject>);
 
@@ -77,10 +73,6 @@ private:
     // A Window of this process, or the RemoteWindow standing for one hosted by another.
     GC::Ptr<Window> m_window;
     GC::Ptr<RemoteWindow> m_remote_window;
-
-    // Keeps the per-realm Window wrapper alive while cross-origin property descriptors cached on it can be reused
-    // through this WindowProxy.
-    mutable GC::Ptr<JS::HostObject> m_cross_origin_window_wrapper;
 };
 
 }
