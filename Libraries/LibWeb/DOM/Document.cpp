@@ -1663,8 +1663,14 @@ WebIDL::ExceptionOr<Document*> Document::open(Optional<Utf16String> const&, Opti
         return this;
 
     // 8. If document's node navigable is non-null and document's node navigable's ongoing navigation is a navigation ID, then stop loading document's node navigable.
-    if (auto navigable = this->navigable(); navigable && navigable->ongoing_navigation().has<Utf16String>())
-        navigable->stop_loading();
+    // AD-HOC: Inform the navigation API about aborting navigation in document's node navigable first, even when its
+    //         ongoing navigation is not a navigation ID, so a same-document navigate event is aborted too.
+    //         See https://github.com/whatwg/html/pull/13321
+    if (auto navigable = this->navigable()) {
+        navigable->inform_the_navigation_api_about_aborting_navigation();
+        if (navigable->ongoing_navigation().has<Utf16String>())
+            navigable->stop_loading();
+    }
 
     // 9. For each shadow-including inclusive descendant node of document, erase all event listeners and handlers given node.
     for_each_shadow_including_inclusive_descendant([](Node& node) {

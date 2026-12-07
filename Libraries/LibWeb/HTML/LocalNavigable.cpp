@@ -5089,8 +5089,14 @@ void LocalNavigable::stop_loading()
     m_queued_javascript_url_navigations.clear();
 
     // 2. If document's unload counter is 0, and navigable's ongoing navigation is a navigation ID, then set the ongoing navigation for navigable to null.
-    if (document->unload_counter() == 0 && ongoing_navigation().has<Utf16String>())
-        stop_ongoing_navigation();
+    // AD-HOC: Inform the navigation API about aborting navigation in navigable first, even when its ongoing navigation
+    //         is not a navigation ID, so a same-document navigate event is aborted too.
+    //         See https://github.com/whatwg/html/pull/13321
+    if (document->unload_counter() == 0) {
+        inform_the_navigation_api_about_aborting_navigation();
+        if (ongoing_navigation().has<Utf16String>())
+            stop_ongoing_navigation();
+    }
 
     // 3. Abort a document and its descendants given document.
     document->abort_a_document_and_its_descendants();

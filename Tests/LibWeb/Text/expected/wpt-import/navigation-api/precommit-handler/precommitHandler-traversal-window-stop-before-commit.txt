@@ -2,5 +2,5 @@ Harness status: OK
 
 Found 1 tests
 
-1 Fail
-Fail	precommitHandler traversal is aborted by window.stop() before commit
+1 Pass
+Pass	precommitHandler traversal is aborted by window.stop() before commit
