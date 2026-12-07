@@ -2876,7 +2876,15 @@ NonnullRefPtr<Core::Promise<LexicalPath>> Application::path_for_downloaded_file(
         return Core::Promise<LexicalPath>::resolved(download_path.release_value());
     }
 
-    return ask_user_for_download_path(Web::sanitize_suggested_download_filename(file).to_byte_string())->map<LexicalPath>([](auto& download_path) {
+    // NB: Suggest an absolute path whose name is free in the downloads directory, so that accepting the suggestion does
+    //     not replace an existing file, and so that the dialog opens in the directory that was checked.
+    auto suggested_file = Web::sanitize_suggested_download_filename(file).to_byte_string();
+    if (auto download_path = default_path_for_downloaded_file(file); !download_path.is_error()) {
+        if (auto absolute_path = FileSystem::absolute_path(download_path.value().string()); !absolute_path.is_error())
+            suggested_file = absolute_path.release_value();
+    }
+
+    return ask_user_for_download_path(suggested_file)->map<LexicalPath>([](auto& download_path) {
         return LexicalPath { download_path };
     });
 }

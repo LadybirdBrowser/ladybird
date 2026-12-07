@@ -2365,10 +2365,16 @@ void Application::open_navigation_in_new_window(Web::HTML::PreparedNavigationDes
 
 void Application::ask_user_for_download_path(u64 request_id, ByteString const& file) const
 {
-    auto* dialog = new QFileDialog(nullptr, "Select save location", QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
+    // NB: The suggestion is either an absolute path in the downloads directory or a bare file name.
+    auto suggested_path = LexicalPath { file };
+    auto directory = suggested_path.is_absolute()
+        ? qstring_from_ak_string(suggested_path.dirname())
+        : QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
+
+    auto* dialog = new QFileDialog(nullptr, "Select save location", directory);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setAcceptMode(QFileDialog::AcceptSave);
-    dialog->selectFile(qstring_from_ak_string(file.view()));
+    dialog->selectFile(qstring_from_ak_string(suggested_path.basename()));
 
     QObject::connect(dialog, &QDialog::finished, [request_id, dialog = QPointer { dialog }](auto result) {
         Optional<ByteString> path;
