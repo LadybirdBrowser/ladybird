@@ -164,6 +164,11 @@ void ServiceWorkerNavigationBody::did_end(bool succeeded)
     run_waiting_steps();
 }
 
+void ServiceWorkerNavigationBody::cancel()
+{
+    did_end(false);
+}
+
 void ServiceWorkerNavigationBody::misbehaved(StringView reason)
 {
     dbgln("A service worker's process misbehaved delivering a navigation's response body: {}", reason);
@@ -187,6 +192,10 @@ void ServiceWorkerNavigationBody::run_waiting_steps()
     if (m_on_bytes && !m_bytes.is_empty()) {
         auto bytes = move(m_bytes);
         m_on_bytes(bytes);
+
+        // The steps for the bytes can cancel the body, which runs the end steps before they return.
+        if (!m_on_end)
+            return;
     }
     if (m_ended.has_value()) {
         m_on_bytes = nullptr;

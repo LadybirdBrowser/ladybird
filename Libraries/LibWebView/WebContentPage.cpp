@@ -241,6 +241,10 @@ static bool handle_as_a_download(IsPrivate is_private, URL::URL const& response_
             report_download_finished(0, nullptr, "Download failed"sv);
             return false;
         }
+        // NB: The download holds the body until the download ends, and a cancelled or failed download ends the body.
+        file_downloader.set_cancel_callback(download_id, [service_worker_body = *service_worker_body] {
+            service_worker_body->cancel();
+        });
         struct DownloadedSize : public RefCounted<DownloadedSize> {
             u64 value { 0 };
         };
@@ -249,18 +253,19 @@ static bool handle_as_a_download(IsPrivate is_private, URL::URL const& response_
             downloaded_size->value += bytes.size();
             Application::the().file_downloader().append_download_data(download_id, bytes);
         };
-        // NB: The body is read for as long as its steps hold it.
-        auto on_end = [service_worker_body = *service_worker_body, download_id, downloaded_size, report_download_finished = move(report_download_finished)](bool succeeded) mutable {
+        auto on_end = [download_id, downloaded_size, report_download_finished = move(report_download_finished)](bool succeeded) mutable {
             auto& file_downloader = Application::the().file_downloader();
             if (succeeded)
                 file_downloader.finish_download(download_id);
             else
                 file_downloader.fail_download(download_id, "The service worker's response body errored"_string);
             auto download = file_downloader.download(download_id);
-            if (!succeeded || !download.has_value() || download->status != FileDownloader::DownloadStatus::Completed)
-                report_download_finished(0, nullptr, "Download failed"sv);
-            else
+            if (succeeded && download.has_value() && download->status == FileDownloader::DownloadStatus::Completed)
                 report_download_finished(downloaded_size->value, nullptr, {});
+            else if (download.has_value() && download->status == FileDownloader::DownloadStatus::Canceled)
+                report_download_finished(0, nullptr, "Download was canceled"sv);
+            else
+                report_download_finished(0, nullptr, "Download failed"sv);
         };
         (*service_worker_body)->read_to_end(move(on_bytes), move(on_end));
         return false;

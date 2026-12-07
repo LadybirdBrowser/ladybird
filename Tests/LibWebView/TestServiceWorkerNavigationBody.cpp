@@ -119,3 +119,38 @@ TEST_CASE(a_source_that_delivers_before_it_is_allowed_to_fails_the_body)
     EXPECT(!read.prefix.has_value());
     EXPECT_EQ(source->allowed_byte_count(), 0u);
 }
+
+TEST_CASE(a_cancelled_body_ends_as_failed_and_closes_its_channel)
+{
+    Core::EventLoop loop;
+    auto [body, source] = create_body_and_source();
+    size_t byte_count_read = 0;
+    Optional<bool> ended;
+    body->read_to_end([&](ReadonlyBytes bytes) { byte_count_read += bytes.size(); }, [&](bool succeeded) { ended = succeeded; });
+    EXPECT(spin_until([&] { return source->allowed_byte_count() > 0; }));
+    source->async_did_read_bytes("abc"sv.bytes());
+    EXPECT(spin_until([&] { return byte_count_read == 3; }));
+
+    body->cancel();
+    EXPECT(ended.has_value() && !*ended);
+    EXPECT(spin_until([&] { return source->reader_went_away(); }));
+}
+
+TEST_CASE(a_body_cancelled_by_the_steps_for_its_bytes_ends_once)
+{
+    Core::EventLoop loop;
+    auto [body, source] = create_body_and_source();
+    ReadPrefix read;
+    read_prefix(*body, 3, read);
+    EXPECT(spin_until([&] { return source->allowed_byte_count() == 3; }));
+    source->async_did_read_bytes("abc"sv.bytes());
+    EXPECT(spin_until([&] { return read.has_run; }));
+
+    // The steps for the bytes read before cancel the body, as a download that fails to write them does.
+    Vector<bool> ends;
+    body->read_to_end([&](ReadonlyBytes) { body->cancel(); }, [&](bool succeeded) { ends.append(succeeded); });
+    EXPECT(spin_until([&] { return !ends.is_empty(); }));
+    EXPECT(spin_until([&] { return source->reader_went_away(); }));
+    EXPECT_EQ(ends.size(), 1u);
+    EXPECT(!ends.first());
+}

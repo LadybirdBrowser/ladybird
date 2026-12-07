@@ -20,11 +20,13 @@
 #include <LibURL/Parser.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
+#include <LibWebView/FileDownloader.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/ServiceWorkerStore.h>
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WebContentClient.h>
+#include <stdlib.h>
 
 using WebView::ServiceWorkerStore;
 using namespace Web::ServiceWorker;
@@ -137,6 +139,19 @@ constexpr auto worker_script = R"js(
 self.addEventListener("message", async event => {
     await clients.claim();
     event.source.postMessage("claimed");
+});
+self.addEventListener("fetch", event => {
+    if (!new URL(event.request.url).pathname.startsWith("/endless-download"))
+        return;
+    event.respondWith(new Response(new ReadableStream({
+        pull(controller) {
+            controller.enqueue(new Uint8Array(64 * 1024));
+        },
+        async cancel() {
+            for (const client of await clients.matchAll({ includeUncontrolled: true }))
+                client.postMessage("download cancelled");
+        },
+    }), { headers: { "Content-Disposition": "attachment; filename=\"endless.bin\"" } }));
 });
 )js"sv;
 
@@ -260,7 +275,6 @@ public:
         return state_of(tab).is_controlled;
     }
 
-private:
     Tab open(StringView path)
     {
         auto tab = WebView::HeadlessWebView::create(m_theme, { 800, 600 }, WebView::IsPrivate::Yes);
@@ -268,6 +282,7 @@ private:
         return tab;
     }
 
+private:
     Core::AnonymousBuffer m_theme;
     PageServer m_server;
 };
@@ -294,11 +309,41 @@ static void worker_of_a_restarted_private_session_claims_only_clients_of_its_ses
     browser.close(move(tab_of_the_next_session));
 }
 
+namespace {
+
+class StartedDownloadRecorder final : public WebView::FileDownloaderObserver {
+public:
+    virtual void download_added(WebView::FileDownloader::Download const& download) override { m_download_id = download.id; }
+
+    Optional<u64> const& download_id() const { return m_download_id; }
+
+private:
+    Optional<u64> m_download_id;
+};
+
+}
+
+static void cancelling_the_download_of_a_navigation_response_from_a_worker_cancels_its_stream(Browser& browser)
+{
+    auto registering_tab = browser.open_registering_page();
+    StartedDownloadRecorder recorder;
+    auto downloading_tab = browser.open("/endless-download"sv);
+    Core::EventLoop::current().spin_until([&] { return recorder.download_id().has_value(); });
+
+    WebView::Application::the().file_downloader().cancel_download(*recorder.download_id());
+    Core::EventLoop::current().spin_until([&] { return registering_tab->title() == "download cancelled"sv; });
+
+    browser.close(move(registering_tab));
+    browser.close(move(downloading_tab));
+}
+
 TEST_CASE(service_worker_sessions)
 {
     Test::HeadlessTestEnvironment environment { "TestServiceWorkerSessions"sv, 120 };
+    VERIFY(setenv("XDG_DOWNLOAD_DIR", environment.directory().characters(), 1) == 0);
     auto app = TRY_OR_FAIL(environment.create_application());
     Browser browser;
 
     worker_of_a_restarted_private_session_claims_only_clients_of_its_session(browser);
+    cancelling_the_download_of_a_navigation_response_from_a_worker_cancels_its_stream(browser);
 }

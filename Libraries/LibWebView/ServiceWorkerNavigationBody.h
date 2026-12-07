@@ -33,6 +33,9 @@ public:
 
     void read_to_end(Function<void(ReadonlyBytes)> on_bytes, Function<void(bool succeeded)> on_end);
 
+    // Ends a body that has not ended as one that failed.
+    void cancel();
+
     // Returns nothing for a body that failed, or that was taken before.
     Optional<Web::HTML::NavigationDocumentResponseBody> take_for_document();
 
