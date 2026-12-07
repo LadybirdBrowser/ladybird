@@ -13,8 +13,8 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    ErrorKind, ErrorType, Gc, JSCompletion, Object, Realm, Throw, ThrowCompletionOr, Trace, Value, Visitor, Vm,
-    completion_into_abi, log_exception_if_enabled, wrappable_of,
+    ErrorKind, ErrorType, Gc, Object, Realm, Throw, ThrowCompletionOr, Trace, Value, Visitor, Vm,
+    log_exception_if_enabled, wrappable_of,
 };
 use libweb_rust::dom::bindings::{
     self as dom_bindings, CollectionFilter, HookException, NodeOrString, NodeOrStringKind, NodesOrStringsMethod,
@@ -404,24 +404,14 @@ pub(crate) fn hook_exception_in_realm(realm: Gc<Realm>, exception: &mut HookExce
     Exception::Thrown(Throw::new(hook_exception_value(realm, exception)))
 }
 
-/// Throws the WebIDL::Exception that the slot holds, which C++ gives up, in the realm, for the generated C++ bindings:
-/// a simple exception as a new error of the current realm, a DOMException as its wrapper in the wrapper world of the
-/// realm, and the pending JavaScript exception as itself.
-///
-/// # Safety
-///
-/// `realm` must be a live realm of LibWeb, and the slot must hold an exception.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_throw_hook_exception(
-    realm: NonNull<c_void>,
-    exception: &mut HookException,
-) -> JSCompletion {
-    // SAFETY: Guaranteed by the caller.
-    let realm = unsafe { Gc::from_non_null(realm.cast::<Realm>()) };
+/// Throws the WebIDL::Exception that the slot holds, which C++ gives up, in the realm, for the special operations of the
+/// interfaces implemented in C++: a simple exception as a new error of the current realm, a DOMException as its wrapper
+/// in the wrapper world of the realm, and the pending JavaScript exception as itself.
+pub(crate) fn throw_hook_exception(realm: Gc<Realm>, exception: &mut HookException) -> Throw {
     let value = hook_exception_value(realm, exception);
     // NB: This is where the generated C++ bindings throw, so the exception is logged here if exceptions are logged.
     log_exception_if_enabled(Vm::of_this_thread(), value);
-    completion_into_abi::<Value>(Err(Throw::new(value)))
+    Throw::new(value)
 }
 
 #[cold]

@@ -18,6 +18,12 @@
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 
+namespace Web::DOM::RustFFI {
+
+struct HookException;
+
+}
+
 namespace Web::Bindings {
 
 // The engine flags of every platform object's host class.
@@ -74,6 +80,20 @@ struct LegacyPlatformObjectInfo {
     NamedPropertyDeleter delete_value { nullptr };
 
     SupportedPropertyNames supported_property_names { nullptr };
+
+    // The special operations of the interfaces implemented in C++, which take the wrapped implementation object in
+    // place of the wrapper and leave converting between IDL values and JS values to the Rust bindings, in the realm of
+    // the wrapper. The getters return the object that is the value of the property, or null if the index is not a
+    // supported property index or the property has no value. The indexed property setters take the nullable Element
+    // that the value converts to, and put what they throw into the slot of the exception and return false.
+    using WrappableIndexedPropertyGetter = Wrappable* (*)(Wrappable*, u32 index);
+    using WrappableNamedPropertyGetter = Wrappable* (*)(Wrappable*, FlatPtr name);
+    using WrappableIndexedPropertySetter = bool (*)(Wrappable*, u32 index, Wrappable* value, DOM::RustFFI::HookException*);
+
+    WrappableIndexedPropertyGetter wrappable_item { nullptr };
+    WrappableNamedPropertyGetter wrappable_named_item { nullptr };
+    WrappableIndexedPropertySetter wrappable_set_value_of_new_indexed_property { nullptr };
+    WrappableIndexedPropertySetter wrappable_set_value_of_existing_indexed_property { nullptr };
 };
 
 // A name that the internal methods of legacy platform objects lend to a special operation as the raw word of an
@@ -96,10 +116,14 @@ private:
     Utf16FlyString m_string;
 };
 
-template<typename Implementation>
-[[nodiscard]] Implementation& wrapped_implementation_of(JS::HostObject const& wrapper)
+// The object that a special operation of an interface implemented in C++ hands up: a Wrappable, or null.
+template<typename Value>
+[[nodiscard]] Wrappable* legacy_platform_object_property_value(Value const& value)
 {
-    return static_cast<Implementation&>(*static_cast<Wrappable*>(wrapper.wrappable().ptr()));
+    if constexpr (requires { value.ptr(); })
+        return const_cast<Wrappable*>(static_cast<Wrappable const*>(value.ptr()));
+    else
+        return const_cast<Wrappable*>(static_cast<Wrappable const*>(value));
 }
 
 // The internal methods of wrapper host classes, which the Rust bindings define in
