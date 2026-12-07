@@ -421,7 +421,7 @@ void WebDriverConnection::set_session_config(Web::WebDriver::PageLoadStrategy pa
         MUST(Web::WebDriver::json_deserialize_as_a_timeouts_configuration_into(timeouts, m_timeouts_configuration));
 }
 
-void WebDriverConnection::visit_edges(JS::Cell::Visitor& visitor)
+void WebDriverConnection::visit_edges(GC::Cell::Visitor& visitor)
 {
     visitor.visit(m_page_client);
     visitor.visit(m_current_browsing_context);
@@ -2907,8 +2907,8 @@ void WebDriverConnection::wait_for_visibility_state(GC::Ref<GC::Function<void()>
     }));
 }
 
-class ElementLocator final : public JS::Cell {
-    GC_CELL(ElementLocator, JS::Cell);
+class ElementLocator final : public GC::Cell {
+    GC_CELL(ElementLocator, GC::Cell);
     GC_DECLARE_ALLOCATOR(ElementLocator);
 
 public:

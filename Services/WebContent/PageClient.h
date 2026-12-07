@@ -191,7 +191,7 @@ private:
 
     PageClient(PageHost&, Web::PageId id, Optional<Web::HTML::CrossProcessId>);
 
-    virtual void visit_edges(JS::Cell::Visitor&) override;
+    virtual void visit_edges(GC::Cell::Visitor&) override;
     virtual void finalize() override;
 
     enum class FrameTimerPurpose {

@@ -65,7 +65,7 @@ static intptr_t run_worker_thread(IPC::TransportHandle const& worker_handle, Web
     //     the transport, the event loop, the agent and the connection. None of those is a cell, and whatever cells they
     //     hold are rooted, so no frame that is still on the stack in the outermost turn holds the only reference to a
     //     cell. Keep it that way. See initialize_process() in WebContent's main.cpp for the main thread.
-    JS::VM::the().heap().set_outermost_event_loop_turn_holds_no_cells(true);
+    GC::Heap::the().set_outermost_event_loop_turn_holds_no_cells(true);
 
     auto event_loop_reference = Core::EventLoop::current_weak();
     {

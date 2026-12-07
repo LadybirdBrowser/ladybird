@@ -36,7 +36,7 @@ public:
     static NonnullRefPtr<WebDriverConnection> create(PageClient&);
     ~WebDriverConnection() = default;
 
-    void visit_edges(JS::Cell::Visitor&);
+    void visit_edges(GC::Cell::Visitor&);
 
     void page_did_open_dialog(Badge<PageClient>);
 
