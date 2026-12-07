@@ -664,6 +664,11 @@ the interpreter records what it met, so that observation reaches the hint with t
 discard or refusal. A run that ends before one of those leaves the site with the feedback from
 before the exit, which keeps the failed speculation out all the same.
 
+Property lookup caches that went megamorphic, of the first 16 of a function, start megamorphic in
+the next run when the function got code in the last one. A megamorphic cache makes compiled code
+look its entries up instead of speculating on a shape, so it causes no exits, and the hint keeps
+these bits through discards.
+
 The table has 8192 entries of 16 bytes, 128 KiB that it allocates when the first hint is written.
 It keeps only hints that change something, and a full set of 8 entries forgets a hint of a function
 without code first, then the hint used the longest time ago. Functions look for their hint once
