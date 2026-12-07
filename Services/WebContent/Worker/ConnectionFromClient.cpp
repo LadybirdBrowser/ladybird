@@ -26,6 +26,7 @@
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Scripting/ScriptAbortHandle.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/HTML/WorkerAgentParent.h>
@@ -192,7 +193,7 @@ void ConnectionFromClient::begin_closing()
         m_service_worker_host->terminate();
         return;
     }
-    JS::VM::the().request_interrupt();
+    Web::HTML::request_script_interrupt();
     Web::HTML::current_event_loop().destroy_once_script_has_finished();
 }
 
