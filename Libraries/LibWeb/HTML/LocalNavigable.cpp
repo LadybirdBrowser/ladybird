@@ -20,6 +20,7 @@
 #include <LibFetch/Fetch/Fetching/Checks.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Loader/GeneratedPagesLoader.h>
+#include <LibFetch/ServiceWorker/ResponseBodyReader.h>
 #include <LibGC/RootVector.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/FontComputer.h>
@@ -130,12 +131,12 @@ namespace Web::HTML {
 
 GC_DEFINE_ALLOCATOR(LocalNavigable);
 
-// AD-HOC: Stopping the network transport of an adopted body is an implementation hook for tearing down a network body
-//         when no spec consumer remains.
+// AD-HOC: Stopping what delivers a response body is an implementation hook for tearing down the body when no spec
+//         consumer remains.
 static void stop_response_body_delivery(GC::Ptr<Fetch::Infrastructure::ResponseView> response)
 {
-    if (response && response->network_transport().has_value())
-        stop_body_delivery(response->network_transport()->handle);
+    if (response)
+        stop_body_delivery(body_delivery_of(*response));
 }
 
 void apply_history_entry_updates(SessionHistoryEntry& entry, HistoryEntryUpdates const& updates)
@@ -1594,11 +1595,10 @@ bool PendingDocument::takes_over_window_of(DOM::Document const& document) const
 void PendingDocument::initialize_document()
 {
     auto type = m_algorithm == DocumentLoadingAlgorithm::XML ? DOM::Document::Type::XML : DOM::Document::Type::HTML;
-    auto const& transport = m_response_to_load->network_transport();
-    m_document = DOM::Document::create_and_initialize(type, m_content_type, *m_navigation_params, transport.has_value() ? transport->handle : nullptr).release_value_but_fixme_should_propagate_errors();
+    m_document = DOM::Document::create_and_initialize(type, m_content_type, *m_navigation_params, body_delivery_of(*m_response_to_load)).release_value_but_fixme_should_propagate_errors();
 
     // Let the body arrive while the displayed document unloads, rather than after.
-    if (transport.has_value())
+    if (m_response_to_load->network_transport().has_value())
         m_response_to_load->resume_body_delivery();
 }
 

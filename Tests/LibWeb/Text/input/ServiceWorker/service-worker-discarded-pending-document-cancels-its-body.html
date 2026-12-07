@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const script = await server.createEcho("GET", "/discarded-pending-document/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `let reportCancellation;
+            const cancellation = new Promise(resolve => reportCancellation = resolve);
+            self.addEventListener("fetch", event => {
+                if (!event.request.url.endsWith("/endless-document.html"))
+                    return;
+                // Only a cancellation ends the document's body.
+                const encoder = new TextEncoder();
+                event.respondWith(new Response(new ReadableStream({
+                    pull(controller) {
+                        controller.enqueue(encoder.encode("<p>" + "x".repeat(64 * 1024) + "</p>"));
+                    },
+                    cancel() {
+                        reportCancellation("cancelled");
+                    },
+                }), { headers: { "Content-Type": "text/html" } }));
+            });
+            self.addEventListener("message", event => event.waitUntil(cancellation.then(result => event.source.postMessage(result))));`,
+        });
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+
+        // The frame's document removes the frame while it unloads, which discards the document that would replace it.
+        const unloading = await server.createEcho("GET", "/discarded-pending-document/unloading.html", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html><script>addEventListener("pagehide", () => frameElement.remove());</scr` + `ipt>`,
+        });
+        const frame = document.createElement("iframe");
+        await new Promise(resolve => {
+            frame.onload = resolve;
+            frame.src = unloading;
+            document.body.appendChild(frame);
+        });
+        frame.src = new URL("endless-document.html", script).href;
+
+        const cancellation = await new Promise(resolve => {
+            navigator.serviceWorker.addEventListener("message", event => resolve(event.data), { once: true });
+            worker.postMessage("report");
+        });
+        println(`The worker's stream of the body of the discarded document: ${cancellation}`);
+        println(`The frame is in the document: ${frame.isConnected}`);
+
+        println(`unregister(): ${await registration.unregister()}`);
+    });
+</script>

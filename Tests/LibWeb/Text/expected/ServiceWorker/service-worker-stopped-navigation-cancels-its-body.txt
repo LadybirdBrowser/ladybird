@@ -1,0 +1,2 @@
+The worker's stream of the body of the stopped document: cancelled
+unregister(): true

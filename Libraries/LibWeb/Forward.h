@@ -962,6 +962,7 @@ struct CacheStorageRequest;
 
 class CacheStorage;
 class Clients;
+class ResponseBodyReader;
 class ServiceWorker;
 class ServiceWorkerContainer;
 class ServiceWorkerRegistration;
@@ -969,6 +970,13 @@ class ServiceWorkerRegistration;
 using ServiceWorkerState = Bindings::ServiceWorkerState;
 using ServiceWorkerUpdateViaCache = Bindings::ServiceWorkerUpdateViaCache;
 using WorkerType = Bindings::WorkerType;
+
+}
+
+namespace Web::HTML {
+
+// How the body of a navigation's response arrives in this process after the response.
+using NavigationBodyDelivery = Variant<Empty, NonnullRefPtr<Fetch::Engine::NetworkTransportHandle>, NonnullRefPtr<ServiceWorker::ResponseBodyReader>>;
 
 }
 

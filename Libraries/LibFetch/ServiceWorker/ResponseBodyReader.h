@@ -37,6 +37,9 @@ public:
     // The response whose body sizes the reader records once the body completes.
     void set_response(NonnullRefPtr<Fetch::Infrastructure::Response>);
 
+    // Whether the body has completed, failed or been stopped.
+    [[nodiscard]] bool has_finished() const { return m_finished; }
+
     virtual void resume_body_delivery_up_to(u64 byte_count) override;
     virtual void pause_body_delivery() override;
     virtual void stop() override;

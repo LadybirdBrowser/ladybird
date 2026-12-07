@@ -14,7 +14,9 @@
 #include <AK/RefCounted.h>
 #include <AK/Time.h>
 #include <AK/Utf16String.h>
+#include <AK/Variant.h>
 #include <AK/Vector.h>
+#include <AK/WeakPtr.h>
 #include <AK/Weakable.h>
 #include <LibCore/ImmutableBytes.h>
 #include <LibFetch/Export.h>
@@ -27,6 +29,12 @@
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/ResponseCacheState.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/Statuses.h>
 #include <LibWebCommon/Fetch/Infrastructure/RedirectTaint.h>
+
+namespace Web::ServiceWorker {
+
+class ResponseBodyReader;
+
+}
 
 namespace Web::Fetch::Infrastructure {
 
@@ -70,6 +78,14 @@ public:
         NonnullRefPtr<Engine::FetchBodyDeliveryGate> body_delivery_gate;
         NonnullRefPtr<Engine::FetchByteChannel> body_channel;
     };
+
+    // A reader in this process delivers the body from the channel of the service worker that gave the response.
+    struct ServiceWorkerBodyReader {
+        WeakPtr<ServiceWorker::ResponseBodyReader> reader;
+    };
+
+    // What delivers the body after the response is handed over.
+    using BodyDelivery = Variant<Empty, NetworkTransport, ServiceWorkerBodyReader>;
 
     [[nodiscard]] static NonnullRefPtr<Response> create();
     [[nodiscard]] static NonnullRefPtr<Response> aborted_network_error();
@@ -146,8 +162,10 @@ public:
     // Non-standard
     [[nodiscard]] Optional<String> const& network_error_message() const { return m_network_error_message; }
     MonotonicTime monotonic_response_time() const { return m_monotonic_response_time; }
-    [[nodiscard]] virtual Optional<NetworkTransport> const& network_transport() const { return m_network_transport; }
-    virtual void set_network_transport(NetworkTransport network_transport) { m_network_transport = move(network_transport); }
+    [[nodiscard]] virtual BodyDelivery const& body_delivery() const { return m_body_delivery; }
+    virtual void set_body_delivery(BodyDelivery body_delivery) { m_body_delivery = move(body_delivery); }
+    [[nodiscard]] Optional<NetworkTransport const&> network_transport() const;
+    void set_network_transport(NetworkTransport network_transport) { set_body_delivery(move(network_transport)); }
     virtual void release_request_transfer_lease() const;
     // Releases the request's transfer lease, and posts the release of the body's navigation hold to the transport's executor.
     virtual void resume_body_delivery() const;
@@ -229,7 +247,7 @@ private:
     Optional<u32> m_padding;
 
     Optional<String> m_network_error_message;
-    Optional<NetworkTransport> m_network_transport;
+    BodyDelivery m_body_delivery;
 
 public:
     [[nodiscard]] ByteString const& method() const { return m_method; }
@@ -288,8 +306,8 @@ public:
     virtual void set_redirect_taint(RedirectTaint redirect_taint) override { m_internal_response->set_redirect_taint(redirect_taint); }
     [[nodiscard]] virtual Optional<u32> padding() const override { return m_internal_response->padding(); }
     virtual void set_padding(Optional<u32> padding) override { m_internal_response->set_padding(padding); }
-    [[nodiscard]] virtual Optional<NetworkTransport> const& network_transport() const override { return m_internal_response->network_transport(); }
-    virtual void set_network_transport(NetworkTransport network_transport) override { m_internal_response->set_network_transport(move(network_transport)); }
+    [[nodiscard]] virtual BodyDelivery const& body_delivery() const override { return m_internal_response->body_delivery(); }
+    virtual void set_body_delivery(BodyDelivery body_delivery) override { m_internal_response->set_body_delivery(move(body_delivery)); }
     virtual void release_request_transfer_lease() const override { m_internal_response->release_request_transfer_lease(); }
     virtual void resume_body_delivery() const override { m_internal_response->resume_body_delivery(); }
 

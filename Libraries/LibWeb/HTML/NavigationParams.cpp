@@ -5,6 +5,7 @@
  */
 
 #include <LibFetch/Fetch/Engine/NetworkTransportHandle.h>
+#include <LibFetch/ServiceWorker/ResponseBodyReader.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/BrowsingContext.h>
@@ -30,19 +31,43 @@ void NavigationParams::visit_edges(Visitor& visitor)
     visitor.visit(browsing_context);
 }
 
-RefPtr<Fetch::Engine::NetworkTransportHandle> NavigationParams::body_delivery() const
+NavigationBodyDelivery NavigationParams::body_delivery() const
 {
-    if (auto const& network_transport = response->network_transport(); network_transport.has_value())
-        return network_transport->handle;
-    return nullptr;
+    return body_delivery_of(*response);
 }
 
-bool stop_body_delivery(RefPtr<Fetch::Engine::NetworkTransportHandle> const& network_transport)
+NavigationBodyDelivery body_delivery_of(Fetch::Infrastructure::ResponseView const& response)
 {
-    if (!network_transport)
-        return false;
-    network_transport->post_stop();
-    return true;
+    return response.body_delivery().visit(
+        [](Empty) -> NavigationBodyDelivery {
+            return Empty {};
+        },
+        [](Fetch::Infrastructure::Response::NetworkTransport const& network_transport) -> NavigationBodyDelivery {
+            return network_transport.handle;
+        },
+        [](Fetch::Infrastructure::Response::ServiceWorkerBodyReader const& service_worker_body_reader) -> NavigationBodyDelivery {
+            if (auto reader = service_worker_body_reader.reader.strong_ref())
+                return reader.release_nonnull();
+            return Empty {};
+        });
+}
+
+bool stop_body_delivery(NavigationBodyDelivery const& body_delivery)
+{
+    return body_delivery.visit(
+        [](Empty) {
+            return false;
+        },
+        [](NonnullRefPtr<Fetch::Engine::NetworkTransportHandle> const& network_transport) {
+            network_transport->post_stop();
+            return true;
+        },
+        [](NonnullRefPtr<ServiceWorker::ResponseBodyReader> const& reader) {
+            if (reader->has_finished())
+                return false;
+            reader->stop();
+            return true;
+        });
 }
 
 }
