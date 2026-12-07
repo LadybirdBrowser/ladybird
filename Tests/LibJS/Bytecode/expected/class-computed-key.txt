@@ -12,17 +12,14 @@ block0:
   [  13] End value:reg5
 
 
-f$2f1e2f3e class-computed-key.js:4:5
-  Registers: 9
+f$2c5a3e2e class-computed-key.js:4:5
+  Registers: 8
   Blocks:    1
 
 block0:
   [   0] Enter
-  [   1] GetLexicalEnvironment dst:reg4
-  [   3] CreateLexicalEnvironment dst:reg6, parent:reg4, capacity:0, is_catch_environment:false
-  [   f] GetGlobal value_feedback:0, dst:reg7, `Symbol`
-  [  17] GetById dst:reg7, base:reg7, `iterator`
-  [  1e] ToPrimitiveWithStringHint dst:reg8, value:reg7
-  [  21] SetLexicalEnvironment environment:reg4
-  [  23] NewClass dst:reg5, class_environment:reg6, class_blueprint_index:0, element_keys_are_in_array:false, element_keys:[element_keys:reg8]
-  [  32] Return value:reg5
+  [   1] GetGlobal value_feedback:0, dst:reg6, `Symbol`
+  [   9] GetById dst:reg6, base:reg6, `iterator`
+  [  10] ToPrimitiveWithStringHint dst:reg7, value:reg6
+  [  13] NewClass dst:reg5, class_blueprint_index:0, element_keys_are_in_array:false, element_keys:[reg7]
+  [  22] Return value:reg5

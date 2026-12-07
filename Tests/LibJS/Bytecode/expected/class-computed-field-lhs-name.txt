@@ -1,5 +1,5 @@
-$2a857fa8 class-computed-field-lhs-name.js:1:5
-  Registers: 8
+$2d4970b8 class-computed-field-lhs-name.js:1:5
+  Registers: 7
   Blocks:    1
   Constants:
     [0] = Undefined
@@ -7,15 +7,12 @@ $2a857fa8 class-computed-field-lhs-name.js:1:5
 
 block0:
   [   0] Enter
-  [   1] GetLexicalEnvironment dst:reg4
-  [   3] Mov dst:reg5, src:Undefined
-  [   6] CreateLexicalEnvironment dst:reg7, parent:reg4, capacity:0, is_catch_environment:false
-  [  12] SetLexicalEnvironment environment:reg4
-  [  14] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0 (C), element_keys_are_in_array:false, element_keys:[element_keys:Int32(3)]
-  [  23] SetGlobal `C`, src:reg6
-  [  29] GetGlobal value_feedback:0, dst:reg6, `C`
-  [  31] CallConstruct call_feedback:0, dst:reg5, callee:reg6
-  [  37] End value:reg5
+  [   1] Mov dst:reg5, src:Undefined
+  [   4] NewClass dst:reg6, class_blueprint_index:0 (C), element_keys_are_in_array:false, element_keys:[Int32(3)]
+  [  13] SetGlobal `C`, src:reg6
+  [  19] GetGlobal value_feedback:0, dst:reg6, `C`
+  [  21] CallConstruct call_feedback:0, dst:reg5, callee:reg6
+  [  27] End value:reg5
 
 
 C$16234245

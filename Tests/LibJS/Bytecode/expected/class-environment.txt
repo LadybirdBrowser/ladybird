@@ -15,12 +15,10 @@ block0:
   [  2a] End value:reg5
 
 
-classWithName$3fad48db class-environment.js:2:9
+classWithName$4f288ba8 class-environment.js:2:9
   Registers: 7
   Blocks:    1
   Locals:    C~0
-  Constants:
-    [0] = String("method")
 
 block0:
   [   0] Enter
@@ -28,13 +26,13 @@ block0:
   [   3] CreateLexicalEnvironment dst:reg6, parent:reg4, capacity:1, is_catch_environment:false
   [   f] CreateVariable `Foo`, is_immutable:true, is_global:false, is_strict:true
   [  16] SetLexicalEnvironment environment:reg4
-  [  18] NewClass dst:reg5, class_environment:reg6, class_blueprint_index:0, element_keys_are_in_array:false, element_keys:[element_keys:String("method")]
-  [  27] Mov dst:C~0, src:reg5
-  [  2a] CallConstruct call_feedback:0, dst:reg5, callee:C~0
-  [  30] GetById dst:reg6, base:reg5, `method`
-  [  37] Call call_feedback:1, dst:reg5, callee:reg6, this_value:reg5
-  [  3e] StrictlyEquals arith_feedback:0, dst:reg5, lhs:reg5, rhs:C~0
-  [  44] Return value:reg5
+  [  18] NewClass dst:reg5, class_environment:reg6, class_blueprint_index:0, element_keys_are_in_array:false
+  [  26] Mov dst:C~0, src:reg5
+  [  29] CallConstruct call_feedback:0, dst:reg5, callee:C~0
+  [  2f] GetById dst:reg6, base:reg5, `method`
+  [  36] Call call_feedback:1, dst:reg5, callee:reg6, this_value:reg5
+  [  3d] StrictlyEquals arith_feedback:0, dst:reg5, lhs:reg5, rhs:C~0
+  [  43] Return value:reg5
 
 
 Foo$e166dc90

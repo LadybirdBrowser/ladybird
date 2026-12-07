@@ -27,7 +27,7 @@ pub struct ClassElementDescriptor {
     pub kind: ClassElementKind,
     pub is_static: bool,
     pub is_private: bool,
-    pub private_identifier: Option<Utf16FlyString>,
+    pub identifier: Option<Utf16FlyString>,
     pub shared_function_data_index: Option<u32>,
     pub has_initializer: bool,
     pub literal_value: Option<Value>,
@@ -87,10 +87,9 @@ impl ClassBlueprint {
     }
 
     fn create_element(vm: &Vm, element: &PendingClassElement) -> ClassElementDescriptor {
-        let private_identifier = element
-            .private_identifier
+        let identifier = element
+            .identifier
             .as_ref()
-            .filter(|identifier| !identifier.is_empty())
             .map(|identifier| Utf16View::of_string(identifier).to_utf16_fly_string());
         let literal_value = match element.literal_value_kind {
             PendingLiteralValueKind::None => None,
@@ -107,7 +106,7 @@ impl ClassBlueprint {
             kind: class_element_kind(element.kind),
             is_static: element.is_static,
             is_private: element.is_private,
-            private_identifier,
+            identifier,
             shared_function_data_index: element.shared_function_data_index,
             has_initializer: element.has_initializer,
             literal_value,

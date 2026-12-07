@@ -2012,7 +2012,7 @@ impl Generator<'_> {
     }
 
     /// The scope of a class starts, whose name is a binding of its own that everything in the class sees.
-    pub(super) fn begin_class_scope(&mut self, name: Option<Name>) -> ScopeEnvironment {
+    pub(super) fn begin_class_scope(&mut self, name: Name) -> ScopeEnvironment {
         self.note_creates_environment();
         let parent = self.current_lexical_environment();
         let held = self.hold_registers();
@@ -2021,7 +2021,7 @@ impl Generator<'_> {
         self.put(op::CreateLexicalEnvironment {
             dst: register,
             parent,
-            capacity: u32::from(name.is_some()),
+            capacity: 1,
             shape_cache,
             is_catch_environment: false,
         });
@@ -2029,31 +2029,29 @@ impl Generator<'_> {
         let scope = &mut self.context.scope;
         scope.scope_environment_depth += 1;
         scope.block_begin();
-        if let Some(name) = name {
-            let identifier = self.intern_identifier(name);
-            self.put(op::CreateVariable {
-                identifier,
-                mode: libjs_abi::EnvironmentMode::Lexical as u8,
-                is_immutable: true,
-                is_global: false,
-                is_strict: true,
-            });
-            let scope = &mut self.context.scope;
-            let shadowed = scope.binding_of(name);
-            let block = scope.current_block;
-            scope.add_binding(Binding {
-                name,
-                location: Location::Environment,
-                kind: Some(DeclarationKind::Const),
-                is_global: false,
-                block,
-                shadowed,
-                is_catch_parameter: false,
-                in_parameters: false,
-                is_parameter: false,
-                has_value_from_start: false,
-            });
-        }
+        let identifier = self.intern_identifier(name);
+        self.put(op::CreateVariable {
+            identifier,
+            mode: libjs_abi::EnvironmentMode::Lexical as u8,
+            is_immutable: true,
+            is_global: false,
+            is_strict: true,
+        });
+        let scope = &mut self.context.scope;
+        let shadowed = scope.binding_of(name);
+        let block = scope.current_block;
+        scope.add_binding(Binding {
+            name,
+            location: Location::Environment,
+            kind: Some(DeclarationKind::Const),
+            is_global: false,
+            block,
+            shadowed,
+            is_catch_parameter: false,
+            in_parameters: false,
+            is_parameter: false,
+            has_value_from_start: false,
+        });
         let environment = ScopeEnvironment { register, parent, held };
         self.push_control(Control::Block {
             environment: Some(environment),

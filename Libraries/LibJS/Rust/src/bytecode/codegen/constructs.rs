@@ -240,7 +240,7 @@ impl Generator<'_> {
         let first_temporary = self.next_temporary();
         let dst = self.temporary();
         let held = self.hold_registers();
-        let environment = self.begin_class_scope(data.name);
+        let environment = data.name.map(|name| self.begin_class_scope(name));
 
         let raw_super_class = tree.extra_at(tree.node_b(class));
         let mut row = first_row;
@@ -264,17 +264,13 @@ impl Generator<'_> {
             proto_parent
         });
 
-        let private_name_of = |key: ClassElementKey| match key {
-            ClassElementKey::Expression(key) if tree.node_tag(key) == tag::PRIVATE_NAME => Some(Name(tree.node_a(key))),
-            _ => None,
-        };
         let mut has_private_environment = false;
         for element in data.elements_without_constructor() {
             let key = match tree.class_element(element) {
                 ClassElementData::Method { key, .. } | ClassElementData::Field { key, .. } => key,
                 ClassElementData::StaticInitializer { .. } => continue,
             };
-            if let Some(name) = private_name_of(key) {
+            if let ClassElementKey::Private(name) = key {
                 if !has_private_environment {
                     self.enter_class_private_environment();
                     has_private_environment = true;
@@ -297,19 +293,14 @@ impl Generator<'_> {
                 ClassElementData::Method { key, .. } | ClassElementData::Field { key, .. } => Some(key),
                 ClassElementData::StaticInitializer { .. } => None,
             };
-            element_keys.push(match key {
-                Some(key) if private_name_of(key).is_none() => {
-                    let operand = self.sweep_class_element_key(key, first_element_row)?;
-                    if let ClassElementData::Method { is_static: true, .. } = element_data
-                        && let ClassElementKey::Expression(expression) = key
-                        && !matches!(tree.node_tag(expression), tag::STR_KEY | tag::NUM_KEY)
-                    {
-                        self.throw_if_key_of_static_method_is_prototype(operand);
-                    }
-                    Some(operand)
+            if let Some(ClassElementKey::Computed(expression)) = key {
+                let value = self.sweep_value(first_element_row, expression)?;
+                let operand = emit_to_primitive_property_key(self, value);
+                if let ClassElementData::Method { is_static: true, .. } = element_data {
+                    self.throw_if_key_of_static_method_is_prototype(operand);
                 }
-                _ => None,
-            });
+                element_keys.push(operand);
+            }
             class_elements.push(self.pending_class_element(element_data, key));
         }
 
@@ -336,21 +327,21 @@ impl Generator<'_> {
             };
             private_environment
         });
-        self.end_class_scope(environment);
+        if let Some(environment) = environment {
+            self.end_class_scope(environment);
+        }
         let element_keys_are_in_array = element_keys.len() > MAX_OPERAND_LIST_LENGTH;
         if element_keys_are_in_array {
-            let undefined = self.context.constants.add_undefined();
-            let keys: Vec<Operand> = element_keys.iter().map(|key| key.unwrap_or(undefined)).collect();
             let array = self.temporary();
-            self.put_new_array(array, &keys);
-            element_keys = vec![Some(array)];
+            self.put_new_array(array, &element_keys);
+            element_keys = vec![array];
         }
         self.put(op::NewClass {
             dst,
             super_class,
             proto_parent,
             computed_name,
-            class_environment: environment.register,
+            class_environment: environment.map(|environment| environment.register),
             class_blueprint_index: blueprint_index,
             lhs_name,
             element_keys_are_in_array,
@@ -431,30 +422,6 @@ impl Generator<'_> {
         self.release_temporaries_from(first_temporary);
     }
 
-    /// The key of an element of a class, which `NewClass` turns into a property key.
-    fn sweep_class_element_key(&mut self, key: ClassElementKey, first_row: usize) -> Result<Operand, OutOfStack> {
-        let tree = self.tree;
-        let key = match key {
-            ClassElementKey::Name(name) => return Ok(self.add_constant_string_view(tree.name_text(name))),
-            ClassElementKey::Expression(key) => key,
-        };
-        match tree.node_tag(key) {
-            tag::STR_KEY => {
-                let operand = match tree.string_literal_text(key) {
-                    StringLiteralText::Source(text) => self.add_constant_string_view(text),
-                    StringLiteralText::Processed(value) => self.context.constants.add_string(value),
-                };
-                Ok(operand)
-            }
-            tag::NUM_KEY => Ok(self.context.constants.add_number(tree.number_value(key))),
-            _ => {
-                let value = self.sweep_value(first_row, key)?;
-                // NB: A key is what it is by the time the next one gets evaluated.
-                Ok(emit_to_primitive_property_key(self, value))
-            }
-        }
-    }
-
     /// What `NewClass` has to know of an element of a class.
     fn pending_class_element(
         &mut self,
@@ -462,16 +429,18 @@ impl Generator<'_> {
         key: Option<ClassElementKey>,
     ) -> PendingClassElement {
         let tree = self.tree;
-        let private_identifier = key.and_then(|key| match key {
-            ClassElementKey::Expression(key) if tree.node_tag(key) == tag::PRIVATE_NAME => {
+        let identifier = key.and_then(|key| match key {
+            ClassElementKey::Private(name) => {
                 let mut text = Utf16StringBuilder::new();
                 text.append_ascii("#");
-                text.append(tree.name_text(Name(tree.node_a(key))));
+                text.append(tree.name_text(name));
                 Some(text.to_utf16_string())
             }
-            _ => None,
+            ClassElementKey::Name(name) => Some(tree.name_text(name).into()),
+            ClassElementKey::Literal(key) => Some(tree.pattern_key_text(key).view().into()),
+            ClassElementKey::Computed(_) => None,
         });
-        let is_private = private_identifier.is_some();
+        let is_private = matches!(key, Some(ClassElementKey::Private(_)));
         match element {
             ClassElementData::Method {
                 function,
@@ -489,7 +458,7 @@ impl Generator<'_> {
                     kind: kind as u8,
                     is_static,
                     is_private,
-                    private_identifier,
+                    identifier,
                     shared_function_data_index: Some(index),
                     has_initializer: false,
                     literal_value_kind: PendingLiteralValueKind::None,
@@ -515,7 +484,7 @@ impl Generator<'_> {
                     kind: ClassElementKind::Field as u8,
                     is_static,
                     is_private,
-                    private_identifier,
+                    identifier,
                     shared_function_data_index,
                     has_initializer: initializer.is_some(),
                     literal_value_kind: literal.kind.unwrap_or(PendingLiteralValueKind::None),
@@ -530,7 +499,7 @@ impl Generator<'_> {
                     kind: ClassElementKind::StaticInitializer as u8,
                     is_static: true,
                     is_private: false,
-                    private_identifier: None,
+                    identifier: None,
                     shared_function_data_index: Some(index),
                     has_initializer: false,
                     literal_value_kind: PendingLiteralValueKind::None,

@@ -134,3 +134,23 @@ describe("class definition evaluation order", () => {
         expect(D.prototype.prototype()).toBe("instance");
     });
 });
+
+test("computed keys stay in source order across the class operand limit", () => {
+    const calls = [];
+    function key(i) {
+        return {
+            [Symbol.toPrimitive]() {
+                calls.push(i);
+                return "k" + i;
+            },
+        };
+    }
+    const fields = Array.from({ length: 201 }, (_, i) => `[key(${i})] = ${i};`).join("");
+    const C = eval(`(class { first; #secret = 42; "" = 1; static {} ${fields} last() { return this.#secret; } })`);
+    const value = new C();
+    expect(calls).toEqual(Array.from({ length: 201 }, (_, i) => i));
+    expect(value.k0).toBe(0);
+    expect(value.k200).toBe(200);
+    expect(value[""]).toBe(1);
+    expect(value.last()).toBe(42);
+});

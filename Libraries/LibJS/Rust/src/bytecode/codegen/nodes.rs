@@ -119,10 +119,10 @@ impl ClassData<'_> {
 /// The key of a class element.
 #[derive(Clone, Copy)]
 pub(super) enum ClassElementKey {
-    /// A name that stands for itself as a string.
     Name(Name),
-    /// Anything else: a literal, a private name or a computed key.
-    Expression(NodeId),
+    Literal(NodeId),
+    Private(Name),
+    Computed(NodeId),
 }
 
 /// A class element, with `static` taken off.
@@ -381,10 +381,13 @@ impl SyntaxTree<'_> {
 
     #[inline(always)]
     fn class_element_key(&self, key: NodeId, computed: bool) -> ClassElementKey {
-        if !computed && matches!(self.node_tag(key), tag::IDENT | tag::IDENT_KEY) {
-            ClassElementKey::Name(Name(self.node_a(key)))
-        } else {
-            ClassElementKey::Expression(self.skip_parens(key))
+        if computed {
+            return ClassElementKey::Computed(self.skip_parens(key));
+        }
+        match self.node_tag(key) {
+            tag::IDENT | tag::IDENT_KEY => ClassElementKey::Name(Name(self.node_a(key))),
+            tag::PRIVATE_NAME => ClassElementKey::Private(Name(self.node_a(key))),
+            _ => ClassElementKey::Literal(key),
         }
     }
 

@@ -1,9 +1,8 @@
-$f0373b3d private-identifier-access-patterns.js:1:1
+$ce7cc493 private-identifier-access-patterns.js:1:1
   Registers: 8
   Blocks:    1
   Constants:
     [0] = Undefined
-    [1] = String("method")
 
 block0:
   [   0] EnterWithOwnEnvironments
@@ -14,7 +13,7 @@ block0:
   [  19] CreatePrivateEnvironment
   [  1a] AddPrivateName `#x`
   [  1d] SetLexicalEnvironment environment:reg4
-  [  1f] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false, element_keys:[element_keys:String("method")]
-  [  2f] LeavePrivateEnvironment
-  [  30] DynamicInitializeLexicalBinding `C`, src:reg6
-  [  36] End value:reg5
+  [  1f] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
+  [  2d] LeavePrivateEnvironment
+  [  2e] DynamicInitializeLexicalBinding `C`, src:reg6
+  [  34] End value:reg5

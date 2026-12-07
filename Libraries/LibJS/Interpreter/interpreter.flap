@@ -1649,13 +1649,13 @@ handler NewClass(
     dst: out Operand,
     super_class: Optional<Operand>,
     proto_parent: Optional<Operand>,
-    class_environment: Operand,
+    class_environment: Optional<Operand>,
     class_blueprint_index: u32,
     lhs_name: Optional<IdentifierTableIndex>,
     computed_name: Optional<Operand>,
     element_keys_are_in_array: bool,
     element_keys_count: u8,
-    element_keys: Optional<Operand>[]
+    element_keys: Operand[]
 ) @cold = call_slow_path(new_class);
 
 handler Jump(
