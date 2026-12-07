@@ -399,11 +399,6 @@ JS::Realm& relevant_realm(DOM::Node const& node)
     return relevant_settings_object(node).realm();
 }
 
-JS::Realm& relevant_realm(WorkerGlobalScope const& worker_global_scope)
-{
-    return Bindings::main_world_realm(worker_global_scope);
-}
-
 JS::Realm& relevant_realm(WindowOrWorkerGlobalScopeMixin const& global_scope)
 {
     auto& event_target = global_scope.this_impl();
@@ -412,7 +407,7 @@ JS::Realm& relevant_realm(WindowOrWorkerGlobalScopeMixin const& global_scope)
 
     auto* worker_global_scope = as_if<WorkerGlobalScope>(&event_target);
     VERIFY(worker_global_scope);
-    return Bindings::main_world_realm(*worker_global_scope);
+    return *Bindings::web_bindings_main_world_wrapper_realm(worker_global_scope);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#relevant-settings-object
@@ -429,7 +424,7 @@ EnvironmentSettingsObject& relevant_settings_object(Window const& window)
 
 EnvironmentSettingsObject& relevant_settings_object(WorkerGlobalScope const& worker_global_scope)
 {
-    return Bindings::principal_host_defined_environment_settings_object(relevant_realm(worker_global_scope));
+    return relevant_settings_object(static_cast<WindowOrWorkerGlobalScopeMixin const&>(worker_global_scope));
 }
 
 EnvironmentSettingsObject& relevant_settings_object(WindowOrWorkerGlobalScopeMixin const& global_scope)

@@ -8,15 +8,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/WorkletGlobalScope.h>
 
-namespace Web::Bindings {
-
-JS::Realm& main_world_realm(HTML::WorkletGlobalScope const& worklet_global_scope)
-{
-    return *web_bindings_main_world_wrapper_realm(&worklet_global_scope);
-}
-
-}
-
 namespace Web::HTML {
 
 GC_DEFINE_ALLOCATOR(WorkletGlobalScope);
