@@ -203,6 +203,83 @@ pub struct FrameAssembler {
     /// The RTP timestamps of the VP9 frames whose packets are with the builder, and whether each is a key frame.
     vp9_frames: VecDeque<(u32, bool)>,
     contributing_sources: VecDeque<(u32, Vec<u32>)>,
+    padding: PaddingRemover,
+}
+
+/// Renumbers media packets to exclude padding used for bandwidth probing.
+/// The sample builder mistakes padding for lost media unless it shares the preceding frame's timestamp.
+#[derive(Default)]
+struct PaddingRemover {
+    /// Last sequence number, extended beyond 16 bits.
+    last_sequence_number: Option<u64>,
+    highest_media_sequence_number: Option<u64>,
+    /// Recent padding sequence numbers in order; evicted entries are counted below.
+    recent_padding: VecDeque<u64>,
+    earlier_padding_count: u64,
+    /// The highest padding sequence number evicted. Nothing at or below it can be placed among the padding anymore.
+    last_evicted_padding: Option<u64>,
+}
+
+impl PaddingRemover {
+    /// Leave room for packets that arrive from before the first sequence number seen.
+    const FIRST_SEQUENCE_NUMBER_BASE: u64 = 1 << 32;
+
+    fn extend(&mut self, sequence_number: u16) -> u64 {
+        let extended = match self.last_sequence_number {
+            None => Self::FIRST_SEQUENCE_NUMBER_BASE + u64::from(sequence_number),
+            Some(last) => last.wrapping_add_signed(i64::from(sequence_number.wrapping_sub(last as u16) as i16)),
+        };
+        self.last_sequence_number = Some(extended);
+        extended
+    }
+
+    fn note_padding(&mut self, sequence_number: u16) {
+        let sequence_number = self.extend(sequence_number);
+        // Later media has already been numbered, so late padding must remain a gap, like a lost packet.
+        if self
+            .highest_media_sequence_number
+            .is_some_and(|highest| highest > sequence_number)
+        {
+            return;
+        }
+        // Padding this old has either been counted already or can no longer be.
+        if self.is_older_than_history(sequence_number) {
+            return;
+        }
+        match self.recent_padding.binary_search(&sequence_number) {
+            Ok(_) => return,
+            Err(index) => self.recent_padding.insert(index, sequence_number),
+        }
+        if self.recent_padding.len() > usize::from(MAX_LATE_PACKETS) * 4 {
+            self.last_evicted_padding = self.recent_padding.pop_front();
+            self.earlier_padding_count += 1;
+        }
+    }
+
+    fn is_older_than_history(&self, sequence_number: u64) -> bool {
+        self.last_evicted_padding
+            .is_some_and(|evicted| sequence_number <= evicted)
+    }
+
+    /// The number a media packet would have had if no padding had been sent, or nothing for a packet so late that
+    /// the padding around it has been forgotten. That is far later than the sample builder would take it anyway.
+    fn without_padding(&mut self, sequence_number: u16) -> Option<u16> {
+        let sequence_number = self.extend(sequence_number);
+        if self.is_older_than_history(sequence_number) {
+            return None;
+        }
+        if self
+            .highest_media_sequence_number
+            .is_none_or(|highest| sequence_number > highest)
+        {
+            self.highest_media_sequence_number = Some(sequence_number);
+        }
+        let padding_before = self.earlier_padding_count
+            + self
+                .recent_padding
+                .partition_point(|padding| *padding < sequence_number) as u64;
+        Some(sequence_number.wrapping_sub(padding_before) as u16)
+    }
 }
 
 impl FrameAssembler {
@@ -218,6 +295,7 @@ impl FrameAssembler {
             waiting_for_key_frame: true,
             vp9_frames: VecDeque::new(),
             contributing_sources: VecDeque::new(),
+            padding: PaddingRemover::default(),
         }
     }
 
@@ -255,7 +333,16 @@ impl FrameAssembler {
     }
 
     /// Takes a packet, and returns the frames it completed.
-    pub fn push(&mut self, packet: Packet) -> Vec<Frame> {
+    pub fn push(&mut self, mut packet: Packet) -> Vec<Frame> {
+        if packet.payload.is_empty() {
+            self.padding.note_padding(packet.header.sequence_number);
+            return Vec::new();
+        }
+        let Some(sequence_number) = self.padding.without_padding(packet.header.sequence_number) else {
+            return Vec::new();
+        };
+        packet.header.sequence_number = sequence_number;
+
         if self.codec == VideoCodec::Vp9
             && let Some(is_key_frame) = vp9_packet_begins_key_frame(&packet.payload)
             && !self
@@ -440,6 +527,69 @@ mod tests {
         }
         assert!(refused);
         assert!(depacketizer.fragmented_unit_size.unwrap_or(0) <= MAX_H264_FRAGMENTED_UNIT_SIZE);
+    }
+
+    fn padding_packet(sequence_number: u16, timestamp: u32) -> Packet {
+        let mut packet = Packet::default();
+        packet.header.sequence_number = sequence_number;
+        packet.header.timestamp = timestamp;
+        packet
+    }
+
+    #[test]
+    fn padding_between_frames_is_not_taken_for_lost_media() {
+        // A forwarding unit probing for bandwidth pads after every frame, with timestamps of the padding's own.
+        let mut assembler = FrameAssembler::new(VideoCodec::Vp9);
+        let mut packets = Vec::new();
+        let mut sequence_number = 65_500u16;
+        for frame in 0..40u32 {
+            packets.push(vp9_packet(sequence_number, frame * 3000, frame == 0, 0));
+            packets.push(padding_packet(sequence_number.wrapping_add(1), frame * 3000 + 1000));
+            packets.push(padding_packet(sequence_number.wrapping_add(2), frame * 3000 + 2000));
+            sequence_number = sequence_number.wrapping_add(3);
+        }
+        let frames = push_all(&mut assembler, packets);
+        // The last frame waits for the packet after it.
+        assert_eq!(frames.len(), 39);
+        assert!(frames[0].is_key_frame);
+        assert!(!assembler.is_waiting_for_key_frame());
+    }
+
+    #[test]
+    fn padding_that_arrives_out_of_order_is_still_left_out() {
+        let mut assembler = FrameAssembler::new(VideoCodec::Vp9);
+        let frames = push_all(
+            &mut assembler,
+            vec![
+                vp9_packet(1, 3000, true, 0),
+                padding_packet(3, 4000),
+                padding_packet(2, 4000),
+                padding_packet(3, 4000),
+                vp9_packet(4, 6000, false, 0),
+                vp9_packet(5, 9000, false, 0),
+            ],
+        );
+        assert_eq!(frames.len(), 2);
+        assert!(!assembler.is_waiting_for_key_frame());
+    }
+
+    #[test]
+    fn padding_and_media_older_than_the_remembered_padding_are_passed_over() {
+        let history = u16::try_from(usize::from(MAX_LATE_PACKETS) * 4).unwrap();
+        let mut padding = PaddingRemover::default();
+        assert_eq!(padding.without_padding(100), Some(100));
+        // One more than is remembered, so the padding at 102 is forgotten and only counted.
+        for sequence_number in 102..=102 + history {
+            padding.note_padding(sequence_number);
+        }
+
+        // A repeat of the forgotten padding is not counted again.
+        padding.note_padding(102);
+        // Media from before the forgotten padding can't be numbered, since the padding ahead of it can't be told
+        // from the padding behind it.
+        assert_eq!(padding.without_padding(101), None);
+        // The media at 101 never came as far as this can tell, so its number is left for it.
+        assert_eq!(padding.without_padding(103 + history), Some(102));
     }
 
     fn vp8_packet(sequence_number: u16, timestamp: u32, start: bool, marker: bool, first_byte: u8) -> Packet {
