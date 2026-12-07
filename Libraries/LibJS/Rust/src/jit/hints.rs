@@ -21,15 +21,24 @@
 //! refused. With the "dump-feedback" option, a hint leaves alone when a function is compiled and whether it is refused
 //! (see `Options::hints_may_change_tier_up()`). Only refusals for what the code is are written to the hint (see
 //! `RefusalReason::persists()`), never ones for what happened in a run.
+//!
+//! Where a failed speculation met a type, element kind or callee that the feedback keeps (see `seen_slot()`), the
+//! interpreter records it in the feedback of the instruction at the exit site once it runs that instruction again. The
+//! hint keeps 8 bits of that feedback for each site, and the next run ORs them into its own feedback before its first
+//! snapshot, so that its first code makes the speculation that a recompile made in the last run. The site is written
+//! when the code exits there, before the interpreter records what the exit met, so a run that ends before the next
+//! write of the hint, at an install, a discard or a refusal, leaves that observation out; the site still keeps the
+//! speculation out of the next run's first code.
 
 use core::cell::Cell;
 use core::sync::atomic::{AtomicBool, Ordering};
 
+use libjs_jit::bytecode::feedback_slots_at;
 use libjs_jit::code::ExitKind;
 
 use super::code::CompileState;
 use crate::bytecode::executable::Executable;
-use crate::bytecode::feedback::tier_up_costs;
+use crate::bytecode::feedback::{ExecutableFeedback, call_feedback_flags, keyed_feedback_bits, tier_up_costs};
 use crate::interpreter::vm::Vm;
 use crate::jit::InterpreterTier;
 use crate::jit_hints::{self, JitHint, RefusalReason, function_key, is_instruction_start};
@@ -234,6 +243,8 @@ fn start(vm: &Vm, executable: &Executable, shared_data: &SharedFunctionInstanceD
 ///     - The JIT only asks whether the exit sites hold the pc and kind of a speculation it is about to make, so a site
 ///       that is no speculation of the function is never looked up.
 ///     - A compile at another time compiles the same function.
+///     - Feedback bits seeded at a site only widen what the instruction there saw (see `seen_slot()`, which takes only
+///       the feedback slot that the instruction has for the kind).
 fn fits(executable: &Executable, stored: &JitHint) -> bool {
     let bytecode = executable.bytecode();
     stored.fits(|pc, kind| exit_kind_from_portable(kind).is_some() && is_instruction_start(bytecode, pc))
@@ -241,14 +252,17 @@ fn fits(executable: &Executable, stored: &JitHint) -> bool {
 
 /// Has `executable` start from what the hint `stored` says about its function.
 fn read(vm: &Vm, executable: &Executable, hint: &ExecutableHint, stored: &JitHint) {
-    // NB: The sites are added before the first snapshot of the executable, which takes them as known ones.
-    for (pc, kind) in stored.exit_sites() {
-        if let Some(kind) = exit_kind_from_portable(kind) {
-            executable.add_jit_exit_site((pc, kind));
-            if kind == ExitKind::BadShape {
-                executable.note_hinted_shape_exit(pc);
-            }
+    // NB: The sites and their feedback are added before the first snapshot of the executable, which takes the sites as
+    //     known ones.
+    for (pc, portable_kind) in stored.exit_sites() {
+        let Some(kind) = exit_kind_from_portable(portable_kind) else {
+            continue;
+        };
+        executable.add_jit_exit_site((pc, kind));
+        if kind == ExitKind::BadShape {
+            executable.note_hinted_shape_exit(pc);
         }
+        seed_seen_feedback(executable, pc, kind, stored.seen(pc, portable_kind));
     }
     if executable.jit_compile_state() != CompileState::None {
         return;
@@ -397,7 +411,9 @@ pub(crate) fn note_installed(vm: &Vm, executable: &Executable) {
         return;
     };
     // NB: Only the first code tells how long the feedback took to settle, and only it can be compiled early: its
-    //     compile started once the executable had spent `spent_before` (see note_compile_started()).
+    //     compile started once the executable had spent `spent_before` (see note_compile_started()). Later code was
+    //     compiled from the feedback the interpreter collected again after a discard, which tells what the exits of
+    //     the discarded code met.
     let first_code = !hint.installed.replace(true);
     let early_at = jit_hints::early_compile_point(
         first_code,
@@ -407,6 +423,7 @@ pub(crate) fn note_installed(vm: &Vm, executable: &Executable) {
     );
     hint.code_early_at.set(early_at);
     if !first_code {
+        write(vm, executable, hint, |stored| note_observations(executable, stored));
         return;
     }
     hint.stamping.set(false);
@@ -416,6 +433,7 @@ pub(crate) fn note_installed(vm: &Vm, executable: &Executable) {
     let stable_count = hint.stamp.get();
     write(vm, executable, hint, |stored| {
         stored.note_compiled(stable_count);
+        note_observations(executable, stored);
     });
 }
 
@@ -458,7 +476,8 @@ pub(crate) fn note_exit_site(executable: &Executable, (pc, kind): (u32, ExitKind
         return;
     };
     write(Vm::of_cell(executable), executable, hint, |stored| {
-        stored.add_exit_site(pc, kind)
+        stored.add_exit_site(pc, kind);
+        note_observations(executable, stored);
     });
 }
 
@@ -476,6 +495,7 @@ pub(crate) fn note_discard(vm: &Vm, executable: &Executable, failed_speculation:
         add_one(&vm.jit.hint_stats.early_compiles_discarded);
     }
     write(vm, executable, hint, |stored| {
+        note_observations(executable, stored);
         if let Some(early_at) = early_at {
             stored.note_discard_of_early_code(early_at, vm.jit.options.threshold);
         }
@@ -490,5 +510,160 @@ pub(crate) fn note_refused(vm: &Vm, executable: &Executable, reason: RefusalReas
     let Some(hint) = hint_of(executable) else {
         return;
     };
-    write(vm, executable, hint, JitHint::set_refused);
+    write(vm, executable, hint, |stored| {
+        stored.set_refused();
+        note_observations(executable, stored);
+    });
+}
+
+/// The element kind bits of the keyed feedback that are not typed array kinds, which follow each other.
+const ELEMENT_KIND_SHIFT: u32 = 5;
+const ELEMENT_KIND_BITS: u32 = keyed_feedback_bits::PACKED
+    | keyed_feedback_bits::HOLEY
+    | keyed_feedback_bits::OTHER_ELEMENTS
+    | keyed_feedback_bits::OUT_OF_BOUNDS;
+const _: () = assert!(ELEMENT_KIND_BITS == 0xf << ELEMENT_KIND_SHIFT);
+
+/// The typed array kind bits of the keyed feedback, of which there are at most 15, so that a kind plus one fits in 4
+/// bits.
+const TYPED_ARRAY_KIND_BITS: u32 =
+    (keyed_feedback_bits::MAGICAL_LENGTH - 1) & !((1 << keyed_feedback_bits::TYPED_ARRAY_SHIFT) - 1);
+const _: () = assert!(TYPED_ARRAY_KIND_BITS >> keyed_feedback_bits::TYPED_ARRAY_SHIFT < 1 << 15);
+
+/// The bits of the call feedback that tell which kinds of callees a call site saw.
+const CALLEE_KIND_FLAGS: u8 = call_feedback_flags::POLYMORPHIC
+    | call_feedback_flags::SAW_NATIVE
+    | call_feedback_flags::OTHER_FUNCTIONS
+    | call_feedback_flags::FORWARDED_POLYMORPHIC
+    | call_feedback_flags::FORWARDED_CLOSURES;
+
+/// The feedback of an instruction that tells what a failed speculation at it met, in 8 bits of a hint.
+enum SeenSlot<'f> {
+    /// All 8 bits of the arith feedback.
+    Arith(&'f Cell<u8>),
+    /// The element kinds of the keyed feedback: the packed, holey, other and out of bounds bits in the low 4 bits, and
+    /// the typed array kind plus one in the high 4 bits, if exactly one was seen.
+    Keyed(&'f Cell<u32>),
+    /// The callee kinds of the call feedback.
+    Call(&'f Cell<u8>),
+}
+
+impl SeenSlot<'_> {
+    /// The 8 bits of the slot that the hints keep.
+    fn encode(&self) -> u8 {
+        match *self {
+            Self::Arith(bits) => bits.get(),
+            Self::Keyed(bits) => {
+                let bits = bits.get();
+                let element_kinds = ((bits & ELEMENT_KIND_BITS) >> ELEMENT_KIND_SHIFT).to_le_bytes()[0];
+                let typed_array_kinds = (bits & TYPED_ARRAY_KIND_BITS) >> keyed_feedback_bits::TYPED_ARRAY_SHIFT;
+                let typed_array_kind = if typed_array_kinds.count_ones() == 1 {
+                    (typed_array_kinds.trailing_zeros() + 1).to_le_bytes()[0]
+                } else {
+                    0
+                };
+                element_kinds | (typed_array_kind << 4)
+            }
+            Self::Call(flags) => flags.get() & CALLEE_KIND_FLAGS,
+        }
+    }
+
+    /// `seen`, which the hint had, merged with what the slot encodes now.
+    fn merge(&self, seen: u8) -> u8 {
+        let now = self.encode();
+        match self {
+            Self::Arith(_) | Self::Call(_) => seen | now,
+            // NB: A typed array kind of now is one the feedback has, and one of before is one it had.
+            Self::Keyed(_) => {
+                let typed_array_kind = if now >> 4 != 0 { now >> 4 } else { seen >> 4 };
+                ((seen | now) & 0xf) | (typed_array_kind << 4)
+            }
+        }
+    }
+
+    /// ORs the feedback bits that `seen` encodes into the slot.
+    fn widen(&self, seen: u8) {
+        match *self {
+            Self::Arith(cell) => cell.set(cell.get() | seen),
+            Self::Keyed(cell) => {
+                let mut bits = u32::from(seen & 0xf) << ELEMENT_KIND_SHIFT;
+                let typed_array_kind = seen >> 4;
+                if typed_array_kind != 0 {
+                    bits |= keyed_feedback_bits::typed_array_bit(typed_array_kind - 1) & TYPED_ARRAY_KIND_BITS;
+                }
+                cell.set(cell.get() | bits);
+            }
+            Self::Call(cell) => cell.set(cell.get() | (seen & CALLEE_KIND_FLAGS)),
+        }
+    }
+}
+
+/// The feedback of the instruction at `pc` of `bytecode`, in `feedback`, that tells what a failed speculation of `kind`
+/// there met, if that is a fact about types that the feedback keeps and the instruction has such feedback. The other
+/// kinds keep only their site: what a shape, a value folded to a constant, a slow path, an index into the arguments,
+/// an uninitialized binding, a hoisted check or a read of the legacy arguments met is no such fact, a value that was no
+/// object tells nothing about which object to expect, and an instruction without feedback met nothing.
+fn seen_slot<'f>(feedback: &'f ExecutableFeedback, bytecode: &[u8], pc: u32, kind: ExitKind) -> Option<SeenSlot<'f>> {
+    // NB: Every kind is listed, so that a new one gets decided on here.
+    match kind {
+        ExitKind::NotInt32 | ExitKind::Overflow | ExitKind::BadType => {
+            let slot = feedback_slots_at(bytecode, pc)?.arith?;
+            feedback.arith().get(usize::from(slot)).map(SeenSlot::Arith)
+        }
+        ExitKind::BadElements | ExitKind::OutOfBounds => {
+            let slot = feedback_slots_at(bytecode, pc)?.keyed?;
+            feedback
+                .keyed()
+                .get(usize::from(slot))
+                .map(|keyed| SeenSlot::Keyed(&keyed.bits))
+        }
+        ExitKind::BadCallTarget => {
+            let slot = feedback_slots_at(bytecode, pc)?.call?;
+            feedback
+                .call()
+                .get(usize::from(slot))
+                .map(|call| SeenSlot::Call(&call.flags))
+        }
+        ExitKind::NoFeedback
+        | ExitKind::NotObject
+        | ExitKind::BadShape
+        | ExitKind::UnexpectedValue
+        | ExitKind::SlowPath
+        | ExitKind::ArgumentsIndex
+        | ExitKind::Uninitialized
+        | ExitKind::Hoisted
+        | ExitKind::Invalidated
+        | ExitKind::Interrupted
+        | ExitKind::LegacyArgumentsRead => None,
+    }
+}
+
+/// ORs the feedback bits that `seen`, which a hint saw at the exit site `(pc, kind)`, encodes into the feedback of
+/// `executable`.
+fn seed_seen_feedback(executable: &Executable, pc: u32, kind: ExitKind, seen: u8) {
+    if seen == 0 {
+        return;
+    }
+    if let Some(slot) = executable
+        .feedback()
+        .and_then(|feedback| seen_slot(feedback, executable.bytecode(), pc, kind))
+    {
+        slot.widen(seen);
+    }
+}
+
+/// Notes in `stored` what the interpreter learned so far about `executable`: the feedback at the exit sites of the
+/// hint.
+fn note_observations(executable: &Executable, stored: &mut JitHint) {
+    let Some(feedback) = executable.feedback() else {
+        return;
+    };
+    for (pc, portable_kind) in stored.exit_sites() {
+        let Some(kind) = exit_kind_from_portable(portable_kind) else {
+            continue;
+        };
+        if let Some(slot) = seen_slot(feedback, executable.bytecode(), pc, kind) {
+            stored.set_seen(pc, portable_kind, slot.merge(stored.seen(pc, portable_kind)));
+        }
+    }
 }
