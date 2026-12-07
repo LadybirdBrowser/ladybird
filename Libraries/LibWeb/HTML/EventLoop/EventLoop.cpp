@@ -36,6 +36,7 @@
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Scripting/SimilarOriginWindowAgent.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WorkletGlobalScope.h>
@@ -167,7 +168,7 @@ bool EventLoop::destroy_if_requested()
 
 EventLoop& main_thread_event_loop()
 {
-    return *static_cast<HTML::Agent*>(Bindings::main_thread_vm().agent())->event_loop;
+    return *Bindings::main_thread_similar_origin_window_agent().event_loop;
 }
 
 EventLoop& current_event_loop()

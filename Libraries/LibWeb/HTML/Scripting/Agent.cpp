@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
@@ -42,9 +41,18 @@ void Agent::detach_script_abort_handle()
         m_script_abort_handle->detach();
 }
 
+// NB: Every agent has a thread of its own, which runs no other agent while it has one.
+static thread_local Agent* s_surrounding_agent;
+
 Agent& surrounding_agent()
 {
-    return *static_cast<Agent*>(JS::VM::the().agent());
+    VERIFY(s_surrounding_agent);
+    return *s_surrounding_agent;
+}
+
+void set_surrounding_agent(Agent* agent)
+{
+    s_surrounding_agent = agent;
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#relevant-agent
