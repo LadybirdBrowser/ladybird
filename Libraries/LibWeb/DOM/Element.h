@@ -15,7 +15,6 @@
 #include <AK/Utf16String.h>
 #include <LibGC/RootVector.h>
 #include <LibGfx/DecodedImageFrame.h>
-#include <LibJS/Runtime/Value.h>
 #include <LibWeb/ARIA/ARIAMixin.h>
 #include <LibWeb/Animations/Animatable.h>
 #include <LibWeb/Bindings/Element.h>
