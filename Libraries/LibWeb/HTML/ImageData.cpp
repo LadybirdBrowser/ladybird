@@ -6,7 +6,6 @@
  */
 
 #include <LibGfx/Bitmap.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/HTML/ImageData.h>
 #include <LibWebCommon/Bindings/PredefinedColorSpace.h>
 

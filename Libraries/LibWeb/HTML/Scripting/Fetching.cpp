@@ -17,7 +17,6 @@
 #include <LibGC/Heap.h>
 #include <LibGC/Root.h>
 #include <LibHTTP/Cache/Utilities.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibTextCodec/Decoder.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>

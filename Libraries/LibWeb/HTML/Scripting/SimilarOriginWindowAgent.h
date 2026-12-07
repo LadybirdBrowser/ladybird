@@ -9,8 +9,6 @@
 
 #include <AK/OwnPtr.h>
 #include <AK/Vector.h>
-#include <LibJS/Forward.h>
-#include <LibJS/Runtime/Agent.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/CustomElements/CustomElementReactionsStack.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
