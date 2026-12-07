@@ -38,7 +38,6 @@
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/CallbackType.h>
-#include <LibWeb/WebIDL/ExceptionOrUtils.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Directive.h>
 
@@ -195,7 +194,7 @@ bool web_bindings_a_require_trusted_types_for_directive_was_made();
 void* web_bindings_element_attribute_map(void* element);
 void* web_bindings_relevant_global_object_of_node_document(void* node);
 size_t web_bindings_encoding_parse_and_serialize_url_relative_to_node_document(void* node, size_t url);
-JSCompletion web_bindings_throw_hook_exception(void* realm, DOM::RustFFI::HookException* exception);
+u8 web_bindings_take_hook_exception(DOM::RustFFI::HookException* exception, u8* simple_exception_type, FlatPtr* message, WebIDL::DOMException** dom_exception);
 bool web_bindings_extract_an_origin(Wrappable* wrappable, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 
 // The wrapper world of the realm, or null while the realm has no host defined data yet.
@@ -593,11 +592,16 @@ HTML::WindowProxy* web_bindings_window_proxy_in_realm(HTML::WindowProxy* window_
     return window_proxy;
 }
 
-JSCompletion web_bindings_throw_hook_exception(void* realm, DOM::RustFFI::HookException* exception)
+// Takes the exception that the slot holds: 0 for a simple exception, whose type and message it writes, 1 for a
+// DOMException, which it writes, and 2 for the pending JavaScript exception, which the Rust bindings then take.
+u8 web_bindings_take_hook_exception(DOM::RustFFI::HookException* exception, u8* simple_exception_type, FlatPtr* message, WebIDL::DOMException** dom_exception)
 {
-    auto& js_realm = *static_cast<JS::Realm*>(realm);
-    auto completion = WebIDL::exception_to_throw_completion(js_realm, DOM::take_hook_exception(*exception));
-    return JS::HostABI::throw_completion_to_abi(completion.value());
+    return DOM::take_hook_exception(*exception).visit([&](WebIDL::SimpleException& simple_exception) -> u8 {
+            *simple_exception_type = to_underlying(simple_exception.type);
+            *message = move(simple_exception.message).into_raw();
+            return 0; }, [&](GC::Ref<WebIDL::DOMException> const& exception) -> u8 {
+            *dom_exception = exception.ptr();
+            return 1; }, [](WebIDL::PendingJavaScriptException const&) -> u8 { return 2; });
 }
 
 // https://html.spec.whatwg.org/multipage/browsers.html#extract-an-origin

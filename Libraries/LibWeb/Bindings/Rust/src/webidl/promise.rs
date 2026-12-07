@@ -297,7 +297,6 @@ pub extern "C" fn web_webidl_reject_promise_with_dom_exception(
 /// The WebIDL::SimpleExceptionType of C++.
 #[derive(Clone, Copy)]
 #[repr(u8)]
-#[expect(dead_code, reason = "C++ passes the variants")]
 #[expect(clippy::enum_variant_names, reason = "the variants name the error classes")]
 pub enum SimpleExceptionType {
     EvalError = 0,
@@ -307,8 +306,27 @@ pub enum SimpleExceptionType {
     URIError = 4,
 }
 
+impl SimpleExceptionType {
+    /// The type of the raw value of a WebIDL::SimpleExceptionType that C++ wrote.
+    pub(crate) fn from_raw(raw: u8) -> Self {
+        match raw {
+            0 => Self::EvalError,
+            1 => Self::RangeError,
+            2 => Self::ReferenceError,
+            3 => Self::TypeError,
+            4 => Self::URIError,
+            _ => unreachable!("C++ writes a WebIDL::SimpleExceptionType"),
+        }
+    }
+}
+
 /// A new error of the type with the message in the realm, as T::create(realm, message) creates one for its error class.
-fn simple_exception_value(vm: &Vm, realm: Gc<Realm>, r#type: SimpleExceptionType, message: Utf16String) -> Value {
+pub(crate) fn simple_exception_value(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    r#type: SimpleExceptionType,
+    message: Utf16String,
+) -> Value {
     let kind = match r#type {
         SimpleExceptionType::EvalError => ErrorKind::EvalError,
         SimpleExceptionType::RangeError => ErrorKind::RangeError,
