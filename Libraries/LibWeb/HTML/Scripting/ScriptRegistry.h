@@ -14,7 +14,6 @@
 #include <AK/Utf16String.h>
 #include <AK/Utf16View.h>
 #include <AK/Vector.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/HTML/Scripting/ScriptRegistryTypes.h>
@@ -56,10 +55,9 @@ public:
     Optional<Content> script_content(u64 script_id, Utf16View document_source) const;
     ReadonlySpan<BreakpointPosition> breakpoint_positions(u64 script_id) const;
 
-    // NB: For the debugger, which sets breakpoints in the source code of a script, and finds the script of the source
-    //     code that a stack frame runs.
-    Optional<Description const&> script_for_source_code(JS::SourceCode const&) const;
-    Optional<NonnullRefPtr<JS::SourceCode const>> source_code(u64 script_id) const;
+    // NB: For the debugger, which finds the script that a frame of the stack where it paused runs, see
+    //     HTML/Scripting/ScriptDebugger.h.
+    Optional<Description const&> script_for_paused_frame(size_t frame) const;
 
     void set_document_source(Utf16String);
     void clear_document_source();
@@ -68,6 +66,7 @@ public:
 
     // NB: For the Rust bindings, which create the sources when they first register some.
     RustScriptSources** sources_slot() { return &m_sources; }
+    RustScriptSources const* sources() const { return m_sources; }
 
 private:
     OrderedHashMap<u64, Description> m_scripts;

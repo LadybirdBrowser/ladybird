@@ -10,8 +10,7 @@
 #include <AK/HashTable.h>
 #include <AK/Weakable.h>
 #include <LibGC/Root.h>
-#include <LibJS/Debugger.h>
-#include <LibWeb/HTML/Scripting/DevToolsObjectTable.h>
+#include <LibWeb/HTML/Scripting/ScriptDebugger.h>
 #include <LibWebCommon/Page/PageId.h>
 #include <LibWebCommon/WebView/Debugger.h>
 #include <WebContent/Forward.h>
@@ -41,20 +40,19 @@ public:
     ErrorOr<WebView::DebuggerObjectProperties> properties_for_object(PageClient&, u64 object_id);
 
 private:
-    void handle_pause(JS::Debugger::PauseInfo const&);
-    void emit_logpoint(PageClient&, JS::Debugger::PauseInfo const&, JS::ExecutionContext&, WebView::DebuggerBreakpointOptions const&);
+    void handle_pause(Web::HTML::ScriptDebuggerPause const&);
+    void emit_logpoint(PageClient&, Web::HTML::ScriptDebuggerPause const&, WebView::DebuggerBreakpointOptions const&);
     void update_exception_pause_mode();
-    bool pause_is_blackboxed(PageClient&, JS::Debugger::PauseInfo const&) const;
-    PageClient* paused_page_client() const;
+    bool pause_is_blackboxed(PageClient&, Web::HTML::ScriptDebuggerPause const&) const;
+    PageClient* paused_page_client(Web::HTML::ScriptDebuggerPause const&) const;
     void disable_if_unused();
     void schedule_disable_if_unused();
     void remove_breakpoints_for_page(Web::PageId page_id);
-    WebView::DebuggerValue serialize_value(JS::Value);
 
     struct BreakpointRegistration {
         WebView::DebuggerBreakpointLocation location;
         WebView::DebuggerBreakpointOptions options;
-        JS::BreakpointID id { 0 };
+        u32 id { 0 };
     };
 
     struct BlackboxedSource {
@@ -67,15 +65,14 @@ private:
     HashMap<Web::PageId, WebView::DebuggerConfiguration> m_configurations;
     HashMap<Web::PageId, Vector<BreakpointRegistration>> m_breakpoints;
     HashMap<Web::PageId, Vector<BlackboxedSource>> m_blackboxed_sources;
-    HashMap<u64, JS::ExecutionContext*> m_paused_frames;
-    Web::HTML::DevToolsObjectTable m_paused_object_table { Web::HTML::DevToolsObjectTable::RootObjects::Yes };
+    // NB: The frames of the paused stack, by the index that ScriptDebugger.h names them by.
+    HashMap<u64, size_t> m_paused_frames;
     u64 m_next_environment_id { 1 };
     u64 m_next_frame_id { 1 };
     Optional<Web::PageId> m_paused_page_id;
     WebView::DebuggerResumeMode m_resume_mode { WebView::DebuggerResumeMode::Continue };
     bool m_resume_requested { false };
     bool m_is_handling_pause { false };
-    bool m_pause_callback_is_installed { false };
 };
 
 }

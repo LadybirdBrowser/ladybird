@@ -415,6 +415,7 @@ set(SOURCES
     HTML/Scripting/Script.cpp
     HTML/Scripting/ScriptAbortHandle.cpp
     HTML/Scripting/ScriptCompilation.cpp
+    HTML/Scripting/ScriptDebugger.cpp
     HTML/Scripting/ScriptRegistry.cpp
     HTML/Scripting/SimilarOriginWindowAgent.cpp
     HTML/Scripting/TemporaryExecutionContext.cpp

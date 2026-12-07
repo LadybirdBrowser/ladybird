@@ -3065,13 +3065,13 @@ Vector<Web::HTML::ScriptRegistry::Description> PageClient::list_devtools_sources
     return results;
 }
 
-Optional<Web::HTML::ScriptRegistry::Description> PageClient::devtools_source_description(JS::SourceCode const& source_code) const
+Optional<Web::HTML::ScriptRegistry::Description> PageClient::devtools_source_description_of_paused_frame(size_t frame) const
 {
     for (auto const& navigable : page().hosted_navigables()) {
         auto document = navigable->active_document();
         if (!document)
             continue;
-        if (auto script = document->script_registry().script_for_source_code(source_code); script.has_value())
+        if (auto script = document->script_registry().script_for_paused_frame(frame); script.has_value())
             return exported_devtools_source_description(*document, *script);
     }
     return {};
@@ -3091,13 +3091,13 @@ static Web::DOM::Document const* document_for_devtools_source(PageClient const& 
     return document;
 }
 
-Optional<NonnullRefPtr<JS::SourceCode const>> PageClient::devtools_source_code(Web::HTML::ScriptRegistry::Identifier const& source_id) const
+Web::HTML::ScriptRegistry const* PageClient::devtools_script_registry(Web::HTML::ScriptRegistry::Identifier const& source_id) const
 {
     auto* document = document_for_devtools_source(*this, source_id);
     if (!document)
-        return {};
+        return nullptr;
 
-    return document->script_registry().source_code(source_id.script_id);
+    return &document->script_registry();
 }
 
 Optional<Web::HTML::ScriptRegistry::Content> PageClient::devtools_source_content(Web::HTML::ScriptRegistry::Identifier const& source_id) const
