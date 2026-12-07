@@ -2384,6 +2384,12 @@ void Node::set_needs_layout_update(SetNeedsLayoutReason reason)
 
 void Node::build_accessibility_tree(AccessibilityTreeNode& parent)
 {
+    // NB: What the walk computes for the nodes before this one, such as roles and accessible names, can leave layout
+    //     out of date, and this node's checks read it. Only layout known to be stale is updated, as asking per node
+    //     must stay cheap on a large tree.
+    if (document().layout_is_known_stale())
+        document().update_layout(UpdateLayoutReason::InspectAccessibilityTree);
+
     if (is_uninteresting_whitespace_node())
         return;
 
