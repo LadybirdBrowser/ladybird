@@ -510,3 +510,16 @@ pub unsafe extern "C" fn web_html_fire_worker_error_event(
         );
     }
 }
+
+/// The file name, line number and column number of the innermost stack frame of the running script that has a source
+/// location, for C++, which takes over the file name. Returns false if no script with a source location runs.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_innermost_source_location(filename: &mut usize, line: &mut u32, column: &mut u32) -> bool {
+    let Some(source_range) = Vm::of_this_thread().innermost_source_range() else {
+        return false;
+    };
+    *filename = source_range.filename().clone().into_raw();
+    *line = source_range.start.line;
+    *column = source_range.start.column;
+    true
+}

@@ -7,7 +7,6 @@
 #include <AK/ByteBuffer.h>
 #include <LibFetch/ContentSecurityPolicy/Directives/DirectiveOperations.h>
 #include <LibGC/Heap.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibURL/Parser.h>
 #include <LibURL/URL.h>
 #include <LibWeb/ContentSecurityPolicy/SecurityPolicyViolationEvent.h>
@@ -25,6 +24,11 @@
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
 
 namespace Web::ContentSecurityPolicy {
+
+extern "C" {
+// Defined in Bindings/Rust/src/html/exception_reporting.rs.
+bool web_html_innermost_source_location(FlatPtr* filename, u32* line, u32* column);
+}
 
 GC_DEFINE_ALLOCATOR(Violation);
 
@@ -60,11 +64,15 @@ GC::Ref<Violation> Violation::create_a_violation_object_for_global_policy_and_di
     // NOTE: User agents need to ensure that the source file is the URL requested by the page, pre-redirects. If that’s
     //       not possible, user agents need to strip the URL down to an origin to avoid unintentional leakage.
     // NB: We use the innermost stack frame that has a source location.
-    if (auto source_range = JS::VM::the().innermost_source_range(); source_range.has_value()) {
-        if (auto source_file = URL::Parser::basic_parse(source_range->filename().utf16_view()); source_file.has_value()) {
+    FlatPtr raw_filename = 0;
+    u32 line_number = 0;
+    u32 column_number = 0;
+    if (web_html_innermost_source_location(&raw_filename, &line_number, &column_number)) {
+        auto filename = Utf16String::adopt_raw(raw_filename);
+        if (auto source_file = URL::Parser::basic_parse(filename.utf16_view()); source_file.has_value()) {
             violation->m_source_file = source_file.release_value();
-            violation->m_line_number = source_range->start.line;
-            violation->m_column_number = source_range->start.column;
+            violation->m_line_number = line_number;
+            violation->m_column_number = column_number;
         }
     }
 
