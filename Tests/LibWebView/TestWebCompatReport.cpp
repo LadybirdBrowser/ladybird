@@ -17,6 +17,7 @@
 #include <LibCore/Timer.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
+#include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebView/WebCompatReport.h>
 
 using namespace ReportServerTest;
@@ -77,7 +78,8 @@ void verify_diagnostics()
     VERIFY(!report.has_page_dumps());
 
     auto diagnostics = report.diagnostics(WebCompatReport::IncludePageDumps::Yes);
-    VERIFY(diagnostics.starts_with("Ladybird web compatibility report, format 1\n"sv));
+    VERIFY(diagnostics.starts_with(BROWSER_NAME " web compatibility report, format 1\n"sv));
+    VERIFY(diagnostics.contains("\nBrowser: " BROWSER_NAME "\n"sv));
     VERIFY(diagnostics.contains("\nURL: https://example.com/broken?query\n"sv));
     VERIFY(diagnostics.contains("\nUser agent: Mozilla/5.0 Ladybird/1.0\n"sv));
     VERIFY(diagnostics.contains("\nViewport size: 1280x720\n"sv));
@@ -160,6 +162,7 @@ TEST_CASE(web_compat_report)
     auto manifest = JsonValue::from_string(manifest_text).release_value().as_object();
     VERIFY(manifest.get_string("kind"sv) == "web_compat"sv);
     VERIFY(manifest.get_string("client_version"sv) == BROWSER_VERSION ""sv);
+    VERIFY(manifest_field(manifest, "browser_name"sv)->as_string() == BROWSER_NAME ""sv);
     VERIFY(manifest_field(manifest, "description"sv)->as_string() == "The menu does not open"sv);
     VERIFY(manifest_field(manifest, "url"sv)->as_string() == "https://example.com/broken?query"sv);
     VERIFY(manifest_field(manifest, "user_agent"sv)->as_string() == "Mozilla/5.0 Ladybird/1.0"sv);
