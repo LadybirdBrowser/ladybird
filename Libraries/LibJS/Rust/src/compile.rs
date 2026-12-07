@@ -148,9 +148,15 @@ pub fn parse(source: &ak::Utf16String, program_type: ProgramType, initial_line_n
     options.initial_line_number = crate::u32_from_usize(initial_line_number);
     let parsed = with_parsed_tree(source, &options, |tree, top_level_rows| {
         let has_top_level_await = tree.has_top_level_await();
-        let declarations = match program_type {
-            ProgramType::Script => CompiledProgramDeclarations::Script(Arc::new(collect_script_declarations(tree))),
-            ProgramType::Module => CompiledProgramDeclarations::Module(Arc::new(collect_module_declarations(tree))),
+        let (declarations, module_scope) = match program_type {
+            ProgramType::Script => (
+                CompiledProgramDeclarations::Script(Arc::new(collect_script_declarations(tree))),
+                None,
+            ),
+            ProgramType::Module => {
+                let (declarations, scope) = collect_module_declarations(tree);
+                (CompiledProgramDeclarations::Module(Arc::new(declarations)), Some(scope))
+            }
         };
         let code = TopLevelCode {
             executable: compile_program(
@@ -159,6 +165,7 @@ pub fn parse(source: &ak::Utf16String, program_type: ProgramType, initial_line_n
                 ProgramOptions {
                     strict: has_top_level_await || tree.is_strict_mode(),
                     is_async_module: has_top_level_await,
+                    module_scope,
                 },
             ),
             declarations,
@@ -272,11 +279,11 @@ fn finish_top_level_code(executable: &mut ExecutableData, compile_direct_iifes: 
 }
 
 /// What the kinds of programs differ in, as far as generating their code goes.
-#[derive(Clone, Copy)]
 struct ProgramOptions {
     strict: bool,
     /// Whether the program is a module with top-level await, which runs like an async function.
     is_async_module: bool,
+    module_scope: Option<Arc<bytecode::codegen::EnclosingEnvironmentScope>>,
 }
 
 /// Generates the code of the program of `tree` from the rows of its top level. The functions that it calls right away
@@ -286,13 +293,12 @@ fn compile_program<'z>(
     top_level_rows: TopLevelRows<'z>,
     options: ProgramOptions,
 ) -> ExecutableData {
-    let is_module = options.is_async_module || tree.program_type() == ProgramType::Module;
     let input = bytecode::codegen::ProgramInput {
         tree,
         top_level_rows,
         strict: options.strict,
         is_async_module: options.is_async_module,
-        enclosing_environment_scope: is_module.then(|| module_environment_scope(&program_scope(tree))),
+        enclosing_environment_scope: options.module_scope,
         stack_limit: stack_limit_of_this_thread(),
     };
     bytecode::codegen::compile_program(&input)
@@ -681,6 +687,7 @@ pub fn parse_eval(source: &ak::Utf16String, context: EvalContext) -> Result<Pars
             ProgramOptions {
                 strict: tree.is_strict_mode(),
                 is_async_module: false,
+                module_scope: None,
             },
         );
         finish_top_level_code(&mut executable, false);
@@ -790,8 +797,10 @@ impl ModuleDeclarations {
     }
 }
 
-/// Collects what ParseModule records from a module's top-level scope.
-pub fn collect_module_declarations(tree: &SyntaxTree<'_>) -> ModuleDeclarations {
+/// Collects the module declarations and the environment layout shared by the module body and its function declarations.
+fn collect_module_declarations(
+    tree: &SyntaxTree<'_>,
+) -> (ModuleDeclarations, Arc<bytecode::codegen::EnclosingEnvironmentScope>) {
     use ast::ExportEntryKind;
 
     let scope = &program_scope(tree);
@@ -987,7 +996,7 @@ pub fn collect_module_declarations(tree: &SyntaxTree<'_>) -> ModuleDeclarations 
         .map(|(_, module_request)| module_request)
         .collect();
 
-    declarations
+    (declarations, module_environment_scope)
 }
 
 /// A module compiled to bytecode, with what its Source Text Module Record needs.
