@@ -14,14 +14,14 @@ use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixelSize};
 use crate::css::style_value::{RetainedColorStop, RetainedStyleValueData, StyleValueData};
 use crate::painting::display_list::device_pixels::DevicePixelConverter;
 use crate::painting::display_list::recorder::{
-    ColorStops, ConicGradientData, DisplayListRecorder, LinearGradientData, RadialGradientData,
+    ColorStops, ConicGradientData, DisplayListRecorder, ImageBlend, LinearGradientData, RadialGradientData,
 };
 use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::record::PaintRecorder;
 use crate::painting::visual_context::basic_shapes::{position_resolved, resolve_circle_size, resolve_ellipse_size};
 use libgfx_rust::{
-    Color, CompositingAndBlendingOperator, FloatRect, GradientInterpolationMethod, GradientInterpolationType,
-    HueInterpolationMethod, IntRect, PolarColorSpace, RectangularColorSpace,
+    Color, FloatRect, GradientInterpolationMethod, GradientInterpolationType, HueInterpolationMethod, IntRect,
+    PolarColorSpace, RectangularColorSpace,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1061,7 +1061,7 @@ pub(crate) fn record_gradient_fill<O: Observer>(
     recorder: &mut PaintRecorder<'_, O>,
     paint: &ResolvedGradientPaint,
     dest_rect: FloatRect,
-    compositing_and_blending_operator: CompositingAndBlendingOperator,
+    blend: ImageBlend,
 ) {
     let converter = recorder.converter;
     record_resolved_gradient_fill(
@@ -1069,7 +1069,7 @@ pub(crate) fn record_gradient_fill<O: Observer>(
         converter,
         paint,
         dest_rect,
-        compositing_and_blending_operator,
+        blend,
         ForceDarkRole::Background,
     );
 }
@@ -1079,7 +1079,7 @@ pub(crate) fn record_resolved_gradient_fill(
     converter: DevicePixelConverter,
     paint: &ResolvedGradientPaint,
     dest_rect: FloatRect,
-    compositing_and_blending_operator: CompositingAndBlendingOperator,
+    blend: ImageBlend,
     force_dark_role: ForceDarkRole,
 ) {
     let dest_int_rect = IntRect::new(
@@ -1090,34 +1090,16 @@ pub(crate) fn record_resolved_gradient_fill(
     );
     match paint {
         ResolvedGradientPaint::Linear(data) => {
-            recorder.fill_rect_with_linear_gradient(
-                dest_int_rect,
-                data,
-                compositing_and_blending_operator,
-                force_dark_role,
-            );
+            recorder.fill_rect_with_linear_gradient(dest_int_rect, data, blend, force_dark_role);
         }
         ResolvedGradientPaint::Radial { data, center, size } => {
             let center = converter.rounded_device_point(*center);
             let size = converter.rounded_device_size(*size);
-            recorder.fill_rect_with_radial_gradient(
-                dest_int_rect,
-                data,
-                center,
-                size,
-                compositing_and_blending_operator,
-                force_dark_role,
-            );
+            recorder.fill_rect_with_radial_gradient(dest_int_rect, data, center, size, blend, force_dark_role);
         }
         ResolvedGradientPaint::Conic { data, position } => {
             let position = converter.rounded_device_point(*position);
-            recorder.fill_rect_with_conic_gradient(
-                dest_int_rect,
-                data,
-                position,
-                compositing_and_blending_operator,
-                force_dark_role,
-            );
+            recorder.fill_rect_with_conic_gradient(dest_int_rect, data, position, blend, force_dark_role);
         }
     }
 }

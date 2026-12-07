@@ -22,11 +22,10 @@ use crate::painting::record::{PaintPhase, PaintRecorder};
 use crate::painting::selection::SearchTextHighlights;
 use crate::painting::text_fragment;
 use crate::painting::visual_context::SpatialNodeTransforms;
-use crate::painting::visual_context::build::FIND_IN_PAGE_DIM_EFFECT;
+use crate::painting::visual_context::build::{FIND_IN_PAGE_DIM_EFFECT, FIND_IN_PAGE_HOLES_EFFECT};
 use libgfx_rust::path::Path;
 use libgfx_rust::{
-    AffineTransform, Color, CompositingAndBlendingOperator, FloatPoint, FloatRect, IntRect, ShouldAntiAlias,
-    WindingRule, enclosing_int_rect,
+    AffineTransform, Color, FloatPoint, FloatRect, IntRect, ShouldAntiAlias, WindingRule, enclosing_int_rect,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -295,8 +294,8 @@ pub(crate) fn record_find_in_page_overlay<O: Observer>(recorder: &mut PaintRecor
     let mut nodes: Vec<NodeSlotId> = highlights.by_node.keys().copied().collect();
     nodes.sort_unstable_by_key(|node| node.index);
 
-    // The dim, the rings and the holes share one effect, and so one layer. A hole is erased from that layer in the
-    // space and under the clips of its match.
+    // The dim effect isolates the overlay from the page. Its DestinationOut child erases the holes from the dim and
+    // the rings, with each hole drawn in the space and under the clips of its match.
     let has_dim_effect = recorder.paint_state.visual_context_tree.is_some();
     let in_dim_effect = |context: ContextRef| ContextRef {
         effect: FIND_IN_PAGE_DIM_EFFECT,
@@ -437,18 +436,19 @@ pub(crate) fn record_find_in_page_overlay<O: Observer>(recorder: &mut PaintRecor
             add_rounded_rect(&mut path, hole.to_float(), hole_radius as f32);
         }
         record_chunk(recorder, &mut chunks, |recorder| {
-            with_context_and_inline_transform(recorder, group.context, group.inline_transform, |recorder| {
-                recorder.recorder.fill_path_with_compositing_and_blending_operator(
-                    FillPathParams {
-                        force_dark_role: ForceDarkRole::None,
-                        path: &path,
-                        opacity: 1.0,
-                        paint_style_or_color: PaintStyleOrColor::Color(Color::from_rgb(0, 0, 0)),
-                        winding_rule: WindingRule::Nonzero,
-                        should_anti_alias: ShouldAntiAlias::Yes,
-                    },
-                    CompositingAndBlendingOperator::DestinationOut,
-                );
+            let context = ContextRef {
+                effect: FIND_IN_PAGE_HOLES_EFFECT,
+                ..group.context
+            };
+            with_context_and_inline_transform(recorder, context, group.inline_transform, |recorder| {
+                recorder.recorder.fill_path(FillPathParams {
+                    force_dark_role: ForceDarkRole::None,
+                    path: &path,
+                    opacity: 1.0,
+                    paint_style_or_color: PaintStyleOrColor::Color(Color::from_rgb(0, 0, 0)),
+                    winding_rule: WindingRule::Nonzero,
+                    should_anti_alias: ShouldAntiAlias::Yes,
+                });
             });
         });
     }

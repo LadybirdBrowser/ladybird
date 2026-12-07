@@ -30,7 +30,6 @@ pub enum WhyAnimationHasNoLayer {
     ItsFilterSpreadsWhatItFilters,
     ItReadsWhatIsBelowIt,
     ItHoldsAnEffectThatReadsWhatIsBelowIt,
-    ItHoldsRecordsThatBlendWithWhatIsBelowThem,
     ALaterEffectReadsItAsBackdrop,
     SortedByDepthInA3DSortingContext,
     NothingBoundsWhereItMoves,
@@ -47,9 +46,6 @@ impl std::fmt::Display for WhyAnimationHasNoLayer {
             WhyAnimationHasNoLayer::ItReadsWhatIsBelowIt => "it reads what is below it",
             WhyAnimationHasNoLayer::ItHoldsAnEffectThatReadsWhatIsBelowIt => {
                 "it holds an effect that reads what is below it"
-            }
-            WhyAnimationHasNoLayer::ItHoldsRecordsThatBlendWithWhatIsBelowThem => {
-                "it holds records that blend with what is below them"
             }
             WhyAnimationHasNoLayer::ALaterEffectReadsItAsBackdrop => "a later effect reads it as backdrop",
             WhyAnimationHasNoLayer::SortedByDepthInA3DSortingContext => "sorted by depth in a 3D sorting context",
@@ -137,8 +133,6 @@ pub struct PlacedRunGroup {
     pub moves_within_space: bool,
     /// Whether the group paints within the root group, rather than below it as the canvas background is.
     pub paints_within_root_group: bool,
-    /// In the space's raster coordinates.
-    pub reach_read_by_records_blending_with_root_group: Reach<IntRect>,
     /// The innermost effect around the group that holds content of several spaces, inside whose node the node of the
     /// group goes.
     pub inside_effect_holding_content_of_several_spaces: Option<EffectNodeIndex>,

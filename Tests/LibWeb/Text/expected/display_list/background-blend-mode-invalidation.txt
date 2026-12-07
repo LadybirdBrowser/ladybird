@@ -8,11 +8,14 @@ AccumulatedVisualContext Tree:
 
 Layers (for a window server that shows tiles and filters what is below layers):
   [L0] base space=viewport
+  [L1] canvas #0 space=viewport region=[5,10 206x126] can be shown by the window server: clip=[0,0 800x600]
+  [L2] painted space=viewport above L1
 
 DisplayList:
-L0 FillRect@s1/e0 rect=[8,13 100x100] color=rgb(173, 216, 230) owner=BlockContainer<DIV>#box.box phase=background
-L0 PaintLinearGradient@s1/e0 gradient_rect=[8,13 100x100] gradient_angle=180 color_stops=[rgb(255, 0, 0) 0, rgb(0, 0, 255) 1] repeat_length=1 interpolation_method={rectangular_color_space=Srgb} inline_clips=[clip=[8,13 100x100]] owner=BlockContainer<DIV>#box.box phase=background
-L0 DrawGlyphRun@s1/e0 font_id=font1 glyphs=3 rect=[8,13 30x16] glyph_bounding_rect=[8,14 33x15] translation=[8,26] color=rgb(0, 0, 0) text="Box" owner=BlockContainer<DIV>#box.box phase=foreground
+L1 DrawCanvas@s1/e0 dst_rect=[8,13 200x120] canvas_id=canvas1 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#canvas phase=foreground
+L2 FillRect@s1/e0 rect=[8,13 100x100] color=rgb(173, 216, 230) owner=BlockContainer<DIV>#box.box phase=background
+L2 PaintLinearGradient@s1/e0 gradient_rect=[8,13 100x100] gradient_angle=180 color_stops=[rgb(255, 0, 0) 0, rgb(0, 0, 255) 1] repeat_length=1 interpolation_method={rectangular_color_space=Srgb} inline_clips=[clip=[8,13 100x100]] owner=BlockContainer<DIV>#box.box phase=background
+L2 DrawGlyphRun@s1/e0 font_id=font1 glyphs=3 rect=[8,13 30x16] glyph_bounding_rect=[8,14 33x15] translation=[8,26] color=rgb(0, 0, 0) text="Box" owner=BlockContainer<DIV>#box.box phase=foreground
 
 After background-blend-mode change:
 AccumulatedVisualContext Tree:
@@ -24,9 +27,12 @@ AccumulatedVisualContext Tree:
 
 Layers (for a window server that shows tiles and filters what is below layers):
   [L0] base space=viewport
+  [L1] canvas #0 space=viewport region=[5,10 206x126] can be shown by the window server: clip=[0,0 800x600]
+  [L2] painted space=viewport above L1
 
 DisplayList:
-L0 FillRect@s1/e0 rect=[8,13 100x100] color=rgb(173, 216, 230) owner=BlockContainer<DIV>#box.box phase=background
-L0 PaintLinearGradient@s1/e0 gradient_rect=[8,13 100x100] gradient_angle=180 color_stops=[rgb(255, 0, 0) 0, rgb(0, 0, 255) 1] repeat_length=1 interpolation_method={rectangular_color_space=Srgb} compositing_and_blending_operator=Multiply inline_clips=[clip=[8,13 100x100]] owner=BlockContainer<DIV>#box.box phase=background
-L0 DrawGlyphRun@s1/e0 font_id=font1 glyphs=3 rect=[8,13 30x16] glyph_bounding_rect=[8,14 33x15] translation=[8,26] color=rgb(0, 0, 0) text="Box" owner=BlockContainer<DIV>#box.box phase=foreground
+L1 DrawCanvas@s1/e0 dst_rect=[8,13 200x120] canvas_id=canvas1 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#canvas phase=foreground
+L2 FillRect@s1/e0 rect=[8,13 100x100] color=rgb(173, 216, 230) owner=BlockContainer<DIV>#box.box phase=background
+L2 PaintLinearGradient@s1/e0 gradient_rect=[8,13 100x100] gradient_angle=180 color_stops=[rgb(255, 0, 0) 0, rgb(0, 0, 255) 1] repeat_length=1 interpolation_method={rectangular_color_space=Srgb} compositing_and_blending_operator=Multiply isolated_backdrop_color=rgb(173, 216, 230) inline_clips=[clip=[8,13 100x100]] owner=BlockContainer<DIV>#box.box phase=background
+L2 DrawGlyphRun@s1/e0 font_id=font1 glyphs=3 rect=[8,13 30x16] glyph_bounding_rect=[8,14 33x15] translation=[8,26] color=rgb(0, 0, 0) text="Box" owner=BlockContainer<DIV>#box.box phase=foreground
 

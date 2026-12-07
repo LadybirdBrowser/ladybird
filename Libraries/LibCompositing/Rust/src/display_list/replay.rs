@@ -1229,7 +1229,6 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
         {
             return false;
         }
-        let display_list = self.display_list;
         self.content_reads_layer_by_effect_index.get_or_insert_with(|| {
             let mut content_reads_layer_by_effect_index = vec![false; tree.effect_nodes.len()];
             let nearest_layer_by_effect_index =
@@ -1254,12 +1253,6 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
                     continue;
                 };
                 let effect_read_from = tree.effect_nodes[reading_node.0 as usize].parent;
-                if !effect_read_from.is_none() {
-                    mark_layer_at_or_above_as_read(effect_read_from);
-                }
-            }
-            for record in &display_list.summary().destination_blending_records {
-                let effect_read_from = display_list.run(record.run_index as usize).context.effect;
                 if !effect_read_from.is_none() {
                     mark_layer_at_or_above_as_read(effect_read_from);
                 }

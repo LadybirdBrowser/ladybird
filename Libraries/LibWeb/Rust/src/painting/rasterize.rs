@@ -28,7 +28,7 @@ use libcompositing_rust::ipc_types::Compositing_DisplayListProperties;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::RasterizeDisplayList;
 use libgfx_rust::font::FontHandle;
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libgfx_rust::{CompositingAndBlendingOperator, FloatPoint, FloatRect, IntSize, ScalingMode};
+use libgfx_rust::{FloatPoint, FloatRect, IntSize, ScalingMode};
 use libipc_rust::cpp_connection::{CppConnection, FfiConnection, FfiThreadSafeMessagePoster};
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -71,7 +71,7 @@ pub struct FfiImageRasterization {
 unsafe fn record_image(image: &FfiImageRasterization) -> (RecordedDisplayList, DisplayListResources) {
     use crate::css::color_resolution::ColorResolutionInput;
     use crate::painting::display_list::device_pixels::DevicePixelConverter;
-    use crate::painting::display_list::recorder::DisplayListRecorder;
+    use crate::painting::display_list::recorder::{DisplayListRecorder, ImageBlend};
     use crate::painting::record::paint::gradient_resolution::{
         record_resolved_gradient_fill, resolve_gradient_paint_with_input,
     };
@@ -89,8 +89,7 @@ unsafe fn record_image(image: &FfiImageRasterization) -> (RecordedDisplayList, D
                 None,
                 ImageFrameResourceId(frame.id()),
                 image.scaling_mode,
-                CompositingAndBlendingOperator::Normal,
-                None,
+                ImageBlend::NORMAL,
                 ForceDarkRole::None,
             );
             resources.image_frames.insert(frame.id(), frame);
@@ -125,7 +124,7 @@ unsafe fn record_image(image: &FfiImageRasterization) -> (RecordedDisplayList, D
                 DevicePixelConverter::new(image.device_pixels_per_css_pixel),
                 &resolved,
                 dest_rect,
-                CompositingAndBlendingOperator::Normal,
+                ImageBlend::NORMAL,
                 ForceDarkRole::None,
             );
         }

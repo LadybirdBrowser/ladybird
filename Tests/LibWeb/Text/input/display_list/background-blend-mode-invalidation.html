@@ -1,6 +1,7 @@
 <!doctype html>
 <script src="../include.js"></script>
 <style>
+    canvas { position: absolute; }
     .box {
         position: absolute;
         width: 100px;
@@ -9,9 +10,11 @@
         background-image: linear-gradient(red, blue);
     }
 </style>
+<canvas id="canvas" width="200" height="120"></canvas>
 <div class="box" id="box">Box</div>
 <script>
     test(() => {
+        canvas.getContext("2d").fillRect(0, 0, canvas.width, canvas.height);
         const displayListBefore = internals.dumpDisplayList();
         document.getElementById("box").style.backgroundBlendMode = "multiply";
         const displayListAfter = internals.dumpDisplayList();

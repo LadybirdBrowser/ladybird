@@ -548,22 +548,6 @@ impl StackBeingBuilt<'_> {
         Ok(node_index)
     }
 
-    // Records that blend with the root group read what is below them where they draw.
-    fn records_blending_with_root_group_find_all_they_read_in_own_layer(
-        &self,
-        stretch: &PlacedRecordStretch,
-        node_of_stretch: PlacementNodeIndex,
-    ) -> bool {
-        match self.placement.run_groups[stretch.run_group_index.0].reach_read_by_records_blending_with_root_group {
-            Reach::Nothing => true,
-            Reach::Within(read_rect) => self.reader_painted_next_finds_all_it_reads_in_own_layer(
-                node_of_stretch,
-                CellRange::touched_by(stretch.reach.united(read_rect)).rect(),
-            ),
-            Reach::Anywhere => false,
-        }
-    }
-
     // A replay of the list composites an effect anew wherever content outside it is painted, so the bands of its node
     // end at each stretch outside the node.
     fn close_bands_of_composited_nodes_not_on(&mut self, path_from_root_to_node_of_stretch: &[PlacementNodeIndex]) {
@@ -643,9 +627,6 @@ impl StackBeingBuilt<'_> {
                 continue;
             }
             let node_of_stretch = self.node_of_stretch(stretch)?;
-            if !self.records_blending_with_root_group_find_all_they_read_in_own_layer(stretch, node_of_stretch) {
-                return Err(WhyListIsOneLayer::RecordsBlendWithWhatOtherLayersHoldBelowThem);
-            }
             let path_from_root_to_node_of_stretch = self.path_from_root_to(node_of_stretch);
             self.close_bands_of_composited_nodes_not_on(&path_from_root_to_node_of_stretch);
             self.put_stretch_into_bands_along(&path_from_root_to_node_of_stretch, RecordStretchIndex(index), stretch);

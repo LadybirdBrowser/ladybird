@@ -724,6 +724,7 @@ pub struct DrawRepeatedTile {
     pub tile: DisplayListDataSpan,
     pub scaling_mode: ScalingMode,
     pub compositing_and_blending_operator: CompositingAndBlendingOperator,
+    pub isolated_backdrop_color: OptionalColor,
     pub repeat: Repeat,
 }
 display_list_record_fields!(DrawRepeatedTile {
@@ -734,6 +735,7 @@ display_list_record_fields!(DrawRepeatedTile {
     tile,
     scaling_mode,
     compositing_and_blending_operator,
+    isolated_backdrop_color,
     repeat
 });
 
@@ -850,6 +852,7 @@ pub struct PaintLinearGradient {
     pub repeat_length: f32,
     pub interpolation_method: GradientInterpolationMethod,
     pub compositing_and_blending_operator: CompositingAndBlendingOperator,
+    pub isolated_backdrop_color: OptionalColor,
 }
 display_list_record_fields!(PaintLinearGradient {
     gradient_rect,
@@ -858,7 +861,8 @@ display_list_record_fields!(PaintLinearGradient {
     first_stop_position,
     repeat_length,
     interpolation_method,
-    compositing_and_blending_operator
+    compositing_and_blending_operator,
+    isolated_backdrop_color
 });
 
 impl DisplayListCommand for PaintLinearGradient {
@@ -1122,7 +1126,6 @@ pub struct FillPath {
     pub paint_style: DisplayListPaintStyle,
     pub winding_rule: WindingRule,
     pub should_anti_alias: ShouldAntiAlias,
-    pub compositing_and_blending_operator: CompositingAndBlendingOperator,
 }
 display_list_record_fields!(FillPath {
     path_bounding_rect,
@@ -1132,8 +1135,7 @@ display_list_record_fields!(FillPath {
     color,
     paint_style,
     winding_rule,
-    should_anti_alias,
-    compositing_and_blending_operator
+    should_anti_alias
 });
 
 impl DisplayListCommand for FillPath {
@@ -1288,6 +1290,7 @@ pub struct PaintRadialGradient {
     pub center: IntPoint,
     pub size: IntSize,
     pub compositing_and_blending_operator: CompositingAndBlendingOperator,
+    pub isolated_backdrop_color: OptionalColor,
 }
 display_list_record_fields!(PaintRadialGradient {
     rect,
@@ -1295,7 +1298,8 @@ display_list_record_fields!(PaintRadialGradient {
     interpolation_method,
     center,
     size,
-    compositing_and_blending_operator
+    compositing_and_blending_operator,
+    isolated_backdrop_color
 });
 
 impl DisplayListCommand for PaintRadialGradient {
@@ -1316,6 +1320,7 @@ pub struct PaintConicGradient {
     pub interpolation_method: GradientInterpolationMethod,
     pub position: IntPoint,
     pub compositing_and_blending_operator: CompositingAndBlendingOperator,
+    pub isolated_backdrop_color: OptionalColor,
 }
 display_list_record_fields!(PaintConicGradient {
     rect,
@@ -1325,7 +1330,8 @@ display_list_record_fields!(PaintConicGradient {
     repeat_length,
     interpolation_method,
     position,
-    compositing_and_blending_operator
+    compositing_and_blending_operator,
+    isolated_backdrop_color
 });
 
 impl DisplayListCommand for PaintConicGradient {

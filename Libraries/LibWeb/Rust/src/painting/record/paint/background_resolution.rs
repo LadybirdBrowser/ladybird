@@ -84,7 +84,6 @@ pub(crate) struct ResolvedBackground<'a> {
     pub padding: FfiPixelBox,
     pub border: FfiPixelBox,
     pub layers: Vec<ResolvedBackgroundLayer<'a>>,
-    pub paintable_layer_count: usize,
     pub color_clips_to_text: bool,
     pub background_rect: CssPixelRect,
     pub color: libgfx_rust::Color,
@@ -555,9 +554,6 @@ fn resolve_layers<'a, O: Observer>(
         )
     });
     let color_box = background_box_for(background_color_clip, border_box, padding, border);
-    let layer_may_be_painted =
-        |layer: &ComputedLayer<'_>| matches!(layer_type, LayerType::Mask) || layer.image.is_some();
-    let paintable_layer_count = layers.iter().filter(|layer| layer_may_be_painted(layer)).count();
 
     let mut resolved_layers: Vec<ResolvedBackgroundLayer<'a>> = Vec::new();
     // A value of none counts as a transparent black image layer.
@@ -795,7 +791,6 @@ fn resolve_layers<'a, O: Observer>(
         padding,
         border,
         layers: resolved_layers,
-        paintable_layer_count,
         color_clips_to_text: background_color_clip == css_enums::background_box::TEXT,
         background_rect: border_rect,
         color: background_color,
@@ -987,7 +982,6 @@ pub(crate) fn resolve_background_for_paint<'a, O: Observer>(
             padding: FfiPixelBox::default(),
             border: FfiPixelBox::default(),
             layers: Vec::new(),
-            paintable_layer_count: 0,
             color_clips_to_text: false,
             background_rect: CssPixelRect::default(),
             color: libgfx_rust::Color(0),

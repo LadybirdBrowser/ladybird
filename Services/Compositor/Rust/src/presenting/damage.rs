@@ -169,7 +169,7 @@ impl ContextPresenting {
         };
         let viewport_rect = rect_of_size(viewport_size);
         let raster_rect = self.raster_rect();
-        let allows_lcd_text = self.allows_lcd_text(frame.display_list, frame.frame_inputs);
+        let allows_lcd_text = self.allows_lcd_text(frame.frame_inputs);
         let repaints_store_in_full = self.repaints_store_in_full(viewport_size, frame.display_list, allows_lcd_text);
         let (layer_update, stale_rect) = self.layer_update_for(env, frame, raster_rect, live_content, allows_lcd_text);
 

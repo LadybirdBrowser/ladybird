@@ -109,7 +109,6 @@ pub enum WhyListIsOneLayer {
     EmptyDisplayList,
     SortingContext3D,
     RootIsolationEffectIsNotPlainGroup,
-    RecordsBlendWithWhatOtherLayersHoldBelowThem,
     EffectTheCompositorCannotCompositeIsComposited(WhyCompositorCannotCompositeEffect),
     CompositedEffectsNestTooDeep,
     PlanHoldsMoreThanCompositorDecodes,
@@ -132,9 +131,6 @@ impl std::fmt::Display for WhyListIsOneLayer {
                  the root group"
             }
             WhyListIsOneLayer::RootIsolationEffectIsNotPlainGroup => "root isolation effect is not a plain group",
-            WhyListIsOneLayer::RecordsBlendWithWhatOtherLayersHoldBelowThem => {
-                "records blend with what other layers hold below them"
-            }
             WhyListIsOneLayer::EffectTheCompositorCannotCompositeIsComposited(why) => {
                 return write!(formatter, "{why} is composited");
             }

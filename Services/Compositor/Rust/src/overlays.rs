@@ -442,7 +442,6 @@ impl OverlayRecorder<'_> {
                 paint_style: DisplayListPaintStyle::default(),
                 winding_rule: WindingRule::Nonzero,
                 should_anti_alias: ShouldAntiAlias::Yes,
-                compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
             },
             &inline_data,
         );

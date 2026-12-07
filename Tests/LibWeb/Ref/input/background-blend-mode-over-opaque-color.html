@@ -20,6 +20,33 @@ div {
     background: linear-gradient(magenta, magenta) cyan;
     background-clip: content-box;
 }
+#radial {
+    background: radial-gradient(yellow, yellow) magenta;
+}
+#conic {
+    background: conic-gradient(yellow, yellow) magenta;
+}
+#tiles {
+    background: radial-gradient(yellow, yellow) 0 0 / 20px 20px repeat-x local magenta;
+    overflow: auto;
+    scrollbar-width: none;
+}
+#tiles::after {
+    content: "";
+    display: block;
+    height: 200px;
+}
+#pixel {
+    position: absolute;
+    top: 0;
+    left: 150px;
+    background: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4/58BAAT/Af9dfQKHAAAAAElFTkSuQmCC") magenta;
+}
 </style>
 <div id="over-color"></div>
 <div id="clipped-to-content-box"></div>
+<div id="radial"></div>
+<div id="conic"></div>
+<div id="tiles"></div>
+<div id="pixel"></div>
+<script>document.getElementById("tiles").scrollTop = 8;</script>
