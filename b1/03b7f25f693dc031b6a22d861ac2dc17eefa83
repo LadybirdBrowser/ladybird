@@ -1,0 +1,15 @@
+When a page asks for an ICE restart in a connection’s first offer,
+with createOffer({ iceRestart: true }) or with restartIce() before it,
+Ladybird makes the offer with the new ICE credentials that the
+connection starts out with, rather than rejecting it.
+
+Chrome 158, Firefox 151, and WebKit 26.5 (run with engine-compare.mjs)
+all resolve that first offer, with ICE credentials in it. And all three
+give new credentials to a second offer that asks for a restart before
+any setLocalDescription(), as Ladybird does.
+
+libwebrtc, which Chrome and WebKit build on, picks new credentials in
+TransportDescriptionFactory::CreateOffer() whenever there’s no current
+description or the options ask for a restart. Gecko’s JsepSessionImpl::
+SetIceRestarting() makes a new ufrag and pwd whenever a restart is
+asked for, with no ICE agent needed for it.
