@@ -406,11 +406,6 @@ JS::Realm& relevant_realm(DOM::Node const& node)
     return relevant_settings_object(node).realm();
 }
 
-JS::Realm& relevant_realm(Window const& window)
-{
-    return const_cast<Window&>(window).relevant_settings_object().realm();
-}
-
 JS::Realm& relevant_realm(WorkerGlobalScope const& worker_global_scope)
 {
     return Bindings::main_world_realm(worker_global_scope);

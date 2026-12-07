@@ -9,6 +9,7 @@
 #include <LibWeb/HTML/HTMLSlotElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/SimilarOriginWindowAgent.h>
+#include <LibWeb/HTML/Window.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 
 namespace Web::HTML {
@@ -31,7 +32,7 @@ SimilarOriginWindowAgent& relevant_similar_origin_window_agent(DOM::Node const& 
 
 SimilarOriginWindowAgent& relevant_similar_origin_window_agent(Window const& window)
 {
-    return as<SimilarOriginWindowAgent>(*relevant_realm(window).vm().agent());
+    return as<SimilarOriginWindowAgent>(*window.principal_realm().vm().agent());
 }
 
 SimilarOriginWindowAgent::SimilarOriginWindowAgent(CanBlock can_block)

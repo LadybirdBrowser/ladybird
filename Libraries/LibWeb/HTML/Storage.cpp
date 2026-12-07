@@ -26,7 +26,7 @@ Storage* web_html_window_storage(Window*, u8 type);
 
 GC::Ptr<Storage> Storage::create(Window& window, Type type)
 {
-    auto& realm = relevant_realm(window);
+    auto& realm = window.principal_realm();
     return static_cast<Storage*>(web_rust_html_create_storage(&realm, to_underlying(type)));
 }
 

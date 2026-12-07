@@ -55,7 +55,7 @@ bool web_css_screen_is_extended(void* window_pointer)
 
 GC::Ref<Screen> Screen::create(HTML::Window& window)
 {
-    auto* screen = web_screen_create(&HTML::relevant_realm(window), static_cast<GC::Cell*>(&window));
+    auto* screen = web_screen_create(&window.principal_realm(), static_cast<GC::Cell*>(&window));
     return GC::Ref { *static_cast<Screen*>(screen) };
 }
 
