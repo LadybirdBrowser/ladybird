@@ -281,6 +281,11 @@ JS::VM& main_thread_vm()
     return *vm;
 }
 
+void set_keeps_long_stack_traces(bool keeps_long_stack_traces)
+{
+    main_thread_vm().set_keeps_long_stack_traces(keeps_long_stack_traces);
+}
+
 // NB: The Rust bindings create a new JavaScript realm, in Libraries/LibWeb/Bindings/Rust/src/html/environments.rs, and
 //     keep its global object wrapper alive until set_host_defined_of_new_realm() runs for the realm. They ask for the
 //     WindowProxy of a browsing context with these callbacks.

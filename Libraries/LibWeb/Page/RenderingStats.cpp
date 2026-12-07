@@ -12,7 +12,6 @@
 #include <LibGC/Weak.h>
 #include <LibGC/WeakHashMap.h>
 #include <LibGC/WeakHashSet.h>
-#include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -64,7 +63,7 @@ static void pending_changed(Page const& page)
     Core::deferred_invoke([] {
         s_pending_stats->flush_queued = false;
         // HTML tasks flush after their microtasks. Other engine callbacks flush at the Core event-loop boundary.
-        if (!Bindings::main_thread_vm().has_running_execution_context())
+        if (HTML::javascript_execution_context_stack_is_empty())
             flush_rendering_pending();
     });
 }
