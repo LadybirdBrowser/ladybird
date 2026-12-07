@@ -37,7 +37,7 @@ bool web_fetch_controller_has_report_timing_steps(FetchController*);
 void web_fetch_controller_report_timing(FetchController*, HTML::EnvironmentSettingsObject& global_settings_object);
 
 // Defined in Bindings/Rust/src/fetch/infrastructure/fetch_controller.rs.
-void web_rust_fetch_controller_abort(FetchController&, void* realm, JSValue const* error);
+void web_rust_fetch_controller_abort(FetchController&, HTML::EnvironmentSettingsObject&, JSValue const* error);
 }
 
 GC_DEFINE_ALLOCATOR(FetchController);
@@ -112,7 +112,7 @@ GC::Ref<FetchAlgorithms const> FetchController::algorithms() const
 
 GC::Ref<Page> FetchController::page() const
 {
-    return Bindings::principal_host_defined_page(settings_object().realm());
+    return settings_object().page();
 }
 
 GC::Ref<Streams::ReadableStream> FetchController::create_body_stream() const
@@ -183,7 +183,7 @@ void FetchController::did_end_fetch()
 // https://fetch.spec.whatwg.org/#fetch-controller-abort
 void FetchController::abort(HTML::EnvironmentSettingsObject& settings_object)
 {
-    web_rust_fetch_controller_abort(*this, &settings_object.realm(), nullptr);
+    web_rust_fetch_controller_abort(*this, settings_object, nullptr);
 }
 
 // https://fetch.spec.whatwg.org/#fetch-controller-abort

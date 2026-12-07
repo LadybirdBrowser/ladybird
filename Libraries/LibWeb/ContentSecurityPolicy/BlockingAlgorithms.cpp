@@ -59,7 +59,7 @@ static void report_a_violation_of_a_remote_client(Page& page, u64 policy_index, 
 
 void report_a_violation_of_a_request(HTML::EnvironmentSettingsObject& reporting_settings_object, RequestViolation const& violation)
 {
-    auto& page = Bindings::principal_host_defined_page(reporting_settings_object.realm());
+    auto& page = reporting_settings_object.page();
     violation.reported_to.visit(
         [&](RequestViolation::LocalClient const& client) {
             // https://w3c.github.io/webappsec-csp/#create-violation-for-request

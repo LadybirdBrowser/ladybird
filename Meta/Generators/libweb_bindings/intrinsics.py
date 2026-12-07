@@ -215,6 +215,12 @@ def write_intrinsic_definitions_header(out: TextIO, interface_sets: InterfaceSet
 #include <AK/Types.h>
 #include <LibJS/HostObjectABI.h>
 
+namespace Web::HTML {
+
+struct EnvironmentSettingsObject;
+
+}
+
 namespace Web::Bindings {
 
 enum class InterfaceName : u16 {
@@ -228,7 +234,7 @@ enum class InterfaceName : u16 {
     out.write(
         """};
 
-bool is_exposed(InterfaceName, JS::Realm&);
+bool is_exposed(InterfaceName, HTML::EnvironmentSettingsObject&);
 """
     )
     write_ensure_web_prototype_declaration(out)
@@ -283,24 +289,25 @@ namespace Web::Bindings {
     out.write(
         """
 // An interface, callback interface, namespace, or member construct is exposed in a given realm realm if the following steps return true:
-bool is_exposed(InterfaceName name, JS::Realm& realm)
+// NB: The realm is the principal realm of the settings object: what these steps read is the same in every world.
+bool is_exposed(InterfaceName name, HTML::EnvironmentSettingsObject& settings)
 {
-    auto const& global_object = realm.global_object();
+    auto const& global_object = settings.global_object_impl();
 
     // 1. If construct’s exposure set is not *, and realm.[[GlobalObject]] does not implement an interface that is in construct’s exposure set, then return false.
-    if (impl_from<HTML::Window>(&global_object)) {
+    if (is<HTML::Window>(global_object)) {
        if (!is_window_exposed(name))
            return false;
-    } else if (impl_from<HTML::DedicatedWorkerGlobalScope>(&global_object)) {
+    } else if (is<HTML::DedicatedWorkerGlobalScope>(global_object)) {
        if (!is_dedicated_worker_exposed(name))
            return false;
-    } else if (impl_from<HTML::SharedWorkerGlobalScope>(&global_object)) {
+    } else if (is<HTML::SharedWorkerGlobalScope>(global_object)) {
         if (!is_shared_worker_exposed(name))
             return false;
-    } else if (impl_from<ServiceWorker::ServiceWorkerGlobalScope>(&global_object)) {
+    } else if (is<ServiceWorker::ServiceWorkerGlobalScope>(global_object)) {
         if (!is_service_worker_exposed(name))
             return false;
-    } else if (impl_from<WebAudio::AudioWorkletGlobalScope>(&global_object)) {
+    } else if (is<WebAudio::AudioWorkletGlobalScope>(global_object)) {
         if (!is_audio_worklet_exposed(name))
             return false;
     } else {
@@ -309,11 +316,11 @@ bool is_exposed(InterfaceName name, JS::Realm& realm)
 
     // 2. If realm’s settings object is not a secure context, and construct is conditionally exposed on
     //    [SecureContext], then return false.
-    if (is_secure_context_interface(name) && HTML::is_non_secure_context(principal_host_defined_environment_settings_object(realm)))
+    if (is_secure_context_interface(name) && HTML::is_non_secure_context(settings))
         return false;
 
     // AD-HOC: Do not expose experimental interfaces unless the global switch or a site-compatibility rule says so.
-    if (is_experimental_interface(name) && !HTML::WindowOrWorkerGlobalScopeMixin::expose_experimental_interface(principal_host_defined_environment_settings_object(realm), experimental_interface_name(name)))
+    if (is_experimental_interface(name) && !HTML::WindowOrWorkerGlobalScopeMixin::expose_experimental_interface(settings, experimental_interface_name(name)))
         return false;
 
     // AD-HOC: An interface only one engine has exists only while the navigator claims to be that engine.

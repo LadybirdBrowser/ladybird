@@ -486,7 +486,7 @@ public:
         auto script = Web::HTML::ClassicScript::create("worker.js"sv, move(source), *m_settings, url);
         (void)script->run();
 
-        auto& global_object = m_settings->realm().global_object();
+        auto& global_object = Web::HTML::relevant_realm(*m_global_scope).global_object();
         JS::PropertyKey result_key { "testResult"_utf16_fly_string };
         Web::HTML::current_event_loop().spin_until(GC::create_function(GC::Heap::the(), GC::captures(global_object, result_key), [](JS::Object& global_object, JS::PropertyKey const& result_key) {
             return !global_object.get_without_side_effects(result_key).is_undefined();
@@ -514,7 +514,7 @@ public:
         auto algorithms = Web::Fetch::Infrastructure::FetchAlgorithms::create(move(input));
 
         auto steps = GC::create_function(GC::Heap::the(), GC::captures(*m_settings, *m_global_scope, request, algorithms), [](auto& settings, auto& global_scope, auto& request, auto& algorithms) {
-            Web::HTML::TemporaryExecutionContext execution_context { settings.realm(), Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+            Web::HTML::TemporaryExecutionContext execution_context { settings, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
             (void)Web::Fetch::Fetching::fetch(settings, request, algorithms);
             as<Web::HTML::DedicatedWorkerGlobalScope>(global_scope).close();
         });
@@ -541,7 +541,7 @@ public:
         auto algorithms = Web::Fetch::Infrastructure::FetchAlgorithms::create(Web::Fetch::Infrastructure::FetchAlgorithms::Input { Web::Fetch::Engine::BodyIntent::DrainAndDiscard });
 
         {
-            Web::HTML::TemporaryExecutionContext execution_context { m_settings->realm(), Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+            Web::HTML::TemporaryExecutionContext execution_context { *m_settings, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
             (void)Web::Fetch::Fetching::fetch(*m_settings, request, algorithms);
         }
         Web::HTML::current_event_loop().spin_until(GC::create_function(GC::Heap::the(), GC::captures(request), [](auto& request) {

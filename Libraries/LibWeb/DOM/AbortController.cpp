@@ -14,7 +14,7 @@ namespace Web::DOM {
 extern "C" {
 void* web_rust_abort_controller_create();
 AbortSignal* web_rust_abort_controller_signal(AbortController const*);
-void web_rust_abort_controller_abort_with_serialized_reason(void* realm, AbortController*, HTML::IPCSerializationRecord const* abort_reason);
+void web_rust_abort_controller_abort_with_serialized_reason(HTML::EnvironmentSettingsObject&, AbortController*, HTML::IPCSerializationRecord const* abort_reason);
 }
 
 GC::Ref<AbortController> AbortController::create()
@@ -34,7 +34,7 @@ void AbortController::abort_with_serialized_reason(HTML::EnvironmentSettingsObje
         record = HTML::IPCSerializationRecord {};
         record->data.append(serialized_abort_reason->data(), serialized_abort_reason->size());
     }
-    web_rust_abort_controller_abort_with_serialized_reason(&settings.realm(), this, record.has_value() ? &*record : nullptr);
+    web_rust_abort_controller_abort_with_serialized_reason(settings, this, record.has_value() ? &*record : nullptr);
 }
 
 }

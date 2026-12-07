@@ -277,7 +277,7 @@ ErrorOr<void> WebSocketConnection::connect(NonnullRefPtr<Fetch::Infrastructure::
         return Error::from_string_literal("RequestServer is currently unavailable");
 
     // NB: As for its requests, a worker's page has no top-level traversable or browser page ID.
-    auto& page = Bindings::principal_host_defined_page(client.realm());
+    auto& page = client.page();
     auto originating_page_id = page.has_top_level_traversable() ? page.client().id().value() : 0;
 
     m_websocket = request_client->websocket_connect(connection_url, move(network_isolation_key), origin_string, protocol_byte_strings, {}, *request->header_list(), originating_page_id, { .status = request->same_site_status(), .is_safe_method = true });

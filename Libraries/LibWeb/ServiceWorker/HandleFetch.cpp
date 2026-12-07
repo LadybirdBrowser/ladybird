@@ -589,7 +589,7 @@ void service_worker_fetch_channel_ready(ServiceWorkerRequestId request_id, bool 
             finish_fetch_events_waiting_for_channel(client, service_worker);
             return;
         }
-        request_channel(Bindings::principal_host_defined_page(settings->realm()), client, service_worker);
+        request_channel(settings->page(), client, service_worker);
     };
     entry->channel = channel;
     entry->channel_request = {};

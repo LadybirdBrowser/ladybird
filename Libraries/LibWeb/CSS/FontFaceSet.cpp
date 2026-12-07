@@ -27,7 +27,7 @@ namespace Web::CSS {
 extern "C" {
 
 // Defined in Bindings/Rust/src/css/exports.rs.
-void* web_font_face_set_create(void* realm, void* environment);
+void* web_font_face_set_create(void* environment);
 size_t web_font_face_set_size(void* set);
 void* web_font_face_set_relevant_settings_object(void* set);
 void web_font_face_set_add_css_connected_font(void* set, void* font_face);
@@ -70,7 +70,7 @@ static FontFaceSet& set_from_abi(void* set)
 
 GC::Ref<FontFaceSet> FontFaceSet::create(HTML::EnvironmentSettingsObject& environment)
 {
-    return *static_cast<FontFaceSet*>(web_font_face_set_create(&environment.realm(), static_cast<GC::Cell*>(&environment)));
+    return *static_cast<FontFaceSet*>(web_font_face_set_create(static_cast<GC::Cell*>(&environment)));
 }
 
 size_t FontFaceSet::set_size()

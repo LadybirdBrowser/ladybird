@@ -426,7 +426,7 @@ inline JS::Realm& principal_test_realm()
         VERIFY(window);
 
         auto& settings = Web::Bindings::principal_host_defined_environment_settings_object(*realm);
-        auto document = Web::DOM::Document::create(Web::Bindings::principal_host_defined_page(*realm), *window, settings.creation_url);
+        auto document = Web::DOM::Document::create(Web::Bindings::principal_host_defined_environment_settings_object(*realm).page(), *window, settings.creation_url);
         window->set_associated_document(document);
         document->set_window(*window);
 

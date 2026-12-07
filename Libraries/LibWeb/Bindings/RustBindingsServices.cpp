@@ -342,7 +342,7 @@ void web_bindings_file_system_request(HTML::EnvironmentSettingsObject* environme
     request.capacity = ffi_request->capacity;
 
     // NB: The process that keeps the files derives the storage key from the environment, and answers for its bucket.
-    auto response = Bindings::principal_host_defined_page(environment->realm()).client().page_did_request_file_system_operation(*environment, request);
+    auto response = environment->page().client().page_did_request_file_system_operation(*environment, request);
 
     auto took_lock = request.operation == FileSystem::Operation::OpenForSyncAccess || request.operation == FileSystem::Operation::OpenForWriting;
     if (took_lock && response.error == FileSystem::Error::None)

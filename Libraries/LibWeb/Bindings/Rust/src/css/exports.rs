@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use ak::Utf16String;
 use libcompositing_rust::css_pixels::{CssPixelRect, FfiCssPixelPoint, FfiCssPixelRect};
-use libjs_rust::api::{Gc, Realm, Vm};
+use libjs_rust::api::Vm;
 use libweb_rust::{NativeMediaList, NativeRule, NativeRuleList};
 
 use super::css_container_rule::CSSContainerRule;
@@ -113,11 +113,11 @@ pub extern "C" fn web_media_query_list_evaluate_and_report_change(list: &Interfa
 /// A new FontFaceSet of the environment settings object.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_font_face_set_create(
-    realm: Gc<Realm>,
     environment: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
 ) -> *mut c_void {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+    let vm = Vm::of_this_thread();
+    // NB: The set is created in the principal realm of the settings object, as script of every world shares it.
+    let realm = CppEnvironmentSettingsObject::from_lent(environment).realm();
     let environment = CppCell::from_lent(environment);
     cell_into_abi(FontFaceSet::create(vm, realm, environment))
 }

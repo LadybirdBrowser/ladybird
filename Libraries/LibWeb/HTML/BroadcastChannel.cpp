@@ -54,7 +54,7 @@ void web_html_broadcast_channel_post_message_to_other_processes(EnvironmentSetti
         .serialized_message = move(serialized),
         .shared_store_lifeline = SharedStoreLifeline { Core::Handle::adopt(shared_store_lifeline) },
     };
-    Bindings::principal_host_defined_page(settings_object->realm()).client().page_did_post_broadcast_channel_message(posted_message);
+    settings_object->page().client().page_did_post_broadcast_channel_message(posted_message);
 }
 
 void deliver_broadcast_channel_message_locally(BroadcastChannelMessage message)

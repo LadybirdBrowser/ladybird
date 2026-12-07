@@ -53,7 +53,7 @@ void web_html_clean_up_after_running_a_callback(EnvironmentSettingsObject&);
 void* web_html_incumbent_settings_object();
 void* web_html_entry_settings_object();
 void* web_html_current_settings_object();
-void* web_html_realm_of_realm_execution_context(GC::Cell*);
+Bindings::HostDefined* web_html_host_defined_of_realm_execution_context(GC::Cell*);
 
 // NB: What the Rust bindings read of an environment settings object.
 extern size_t const web_html_environment_settings_object_realm_execution_context_offset;
@@ -158,11 +158,12 @@ ModuleMap& EnvironmentSettingsObject::module_map()
     return *m_module_map;
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#environment-settings-object%27s-realm
-JS::Realm& EnvironmentSettingsObject::realm()
+// NB: The page of the principal realm, which every realm of a wrapper world for the global shares.
+Page& EnvironmentSettingsObject::page()
 {
-    // An environment settings object's realm execution context's Realm component is the environment settings object's Realm.
-    return *static_cast<JS::Realm*>(web_html_realm_of_realm_execution_context(m_realm_execution_context.ptr()));
+    auto* host_defined = web_html_host_defined_of_realm_execution_context(m_realm_execution_context.ptr());
+    VERIFY(host_defined);
+    return *host_defined->principal_host_defined().page;
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-global
@@ -299,7 +300,7 @@ bool module_type_allowed(EnvironmentSettingsObject& settings, Utf16View module_t
         return false;
 
     // 2. If moduleType is "css" and the CSSStyleSheet interface is not exposed in settings's realm, then return false.
-    if (module_type == "css"sv && !Bindings::is_exposed(Bindings::InterfaceName::CSSStyleSheet, settings.realm()))
+    if (module_type == "css"sv && !Bindings::is_exposed(Bindings::InterfaceName::CSSStyleSheet, settings))
         return false;
 
     // 3. Return true.

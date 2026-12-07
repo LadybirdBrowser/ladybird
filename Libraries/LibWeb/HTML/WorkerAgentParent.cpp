@@ -116,7 +116,7 @@ void WorkerAgentParent::start()
     };
 
     worker_agent_parents().set(m_owner_token, *this);
-    auto& page_client = Bindings::principal_host_defined_page(m_outside_settings->realm()).client();
+    auto& page_client = m_outside_settings->page().client();
 
     if (m_agent_type == AgentType::DedicatedWorker) {
         m_dedicated_worker_thread_link = page_client.start_dedicated_worker(move(request));
@@ -204,7 +204,7 @@ void WorkerAgentParent::terminate()
 
     auto agent_id = m_agent_id;
     forget_agent();
-    Bindings::principal_host_defined_page(m_outside_settings->realm()).client().close_worker_agent(agent_id, m_owner_token);
+    m_outside_settings->page().client().close_worker_agent(agent_id, m_owner_token);
 }
 
 void WorkerAgentParent::forget_agent()

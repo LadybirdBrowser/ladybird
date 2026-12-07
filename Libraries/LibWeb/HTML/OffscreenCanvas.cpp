@@ -287,7 +287,7 @@ WebGL::WebGLRenderingContextBase* OffscreenCanvas::canvas_webgl_context() const
 
 Page& OffscreenCanvas::canvas_page()
 {
-    return Bindings::principal_host_defined_page(relevant_settings_object().realm());
+    return relevant_settings_object().page();
 }
 
 // https://drafts.csswg.org/css-font-loading/#font-source
