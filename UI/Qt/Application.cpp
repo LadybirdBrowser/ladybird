@@ -35,6 +35,7 @@
 #include <LibWebView/PageTranslation.h>
 #include <LibWebView/PictureInPictureManager.h>
 #include <LibWebView/ReportSubmission.h>
+#include <UI/Qt/BackgroundTabLoader.h>
 #include <UI/Qt/BookmarksPage.h>
 #include <UI/Qt/SystemAppearance.h>
 #if defined(AK_OS_MACOS)
@@ -938,6 +939,13 @@ Application::Application()
     s_the = this;
 }
 
+BackgroundTabLoader& Application::background_tab_loader()
+{
+    if (!s_the->m_background_tab_loader)
+        s_the->m_background_tab_loader = make<BackgroundTabLoader>();
+    return *s_the->m_background_tab_loader;
+}
+
 Application::~Application()
 {
     // NB: The application tears down its processes as it goes, which must happen after the QApplication is gone, and
@@ -969,6 +977,8 @@ Application::~Application()
         m_media_session_platform_backend = nullptr;
         m_action_settings_observer = nullptr;
         m_application_menu_owner = nullptr;
+        // NB: The loader's timers need the QApplication too.
+        m_background_tab_loader = nullptr;
         m_application = nullptr;
 
         // Messages that arrived while quitting hold on to the connection until an event loop handles them, which none
@@ -2301,24 +2311,22 @@ void Application::open_urls_in_new_tabs(ReadonlySpan<URL::URL> urls) const
     if (urls.is_empty())
         return;
 
-    if (!m_active_window) {
-        Vector<URL::URL> initial_urls;
-        initial_urls.ensure_capacity(urls.size());
-        for (auto const& url : urls)
-            initial_urls.append(url);
-
-        const_cast<Application&>(*this).new_window(initial_urls);
-        return;
+    // NB: A new window loads its first tab at once, and the others wait their turn like those of an open window.
+    auto* active = active_window_if_any();
+    if (!active) {
+        active = &const_cast<Application&>(*this).new_window({ urls.first() });
+        urls = urls.slice(1);
     }
 
-    auto& window = active_window();
+    auto& window = *active;
     auto deferred_tab_updates = window.tab_widget().defer_tab_updates();
     auto* previous_tab = window.current_tab();
     for (auto const& url : urls) {
         auto location = previous_tab
             ? BrowserWindow::TabLocation::after_tab(*previous_tab)
             : BrowserWindow::TabLocation::end();
-        auto& tab = window.new_tab_from_url(url, Web::HTML::ActivateTab::No, location);
+        auto& tab = window.create_deferred_tab(url, location);
+        background_tab_loader().enqueue(tab);
         previous_tab = &tab;
     }
 }
@@ -2334,6 +2342,14 @@ void Application::open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescri
     if (!window) {
         auto url = navigation.url;
         const_cast<Application&>(*this).new_window({ move(url) }, {}, BrowserWindow::IsPopupWindow::No, is_private, {}, ShowWindow::Yes, move(navigation));
+        return;
+    }
+
+    // NB: Only a plain HTTP(S) GET waits to load in the background, as other navigations may need their source
+    //     document, and a session restore or a duplicated tab could not repeat a POST.
+    auto can_wait_to_load = navigation.url.scheme().is_one_of("http"sv, "https"sv) && navigation.document_resource.has<Empty>();
+    if (activate_tab == Web::HTML::ActivateTab::No && can_wait_to_load) {
+        background_tab_loader().enqueue(window->create_deferred_tab(move(navigation), BrowserWindow::TabLocation::after_current_tab()));
         return;
     }
 

@@ -11,6 +11,7 @@
 #include <AK/HashMap.h>
 #include <AK/Optional.h>
 #include <AK/String.h>
+#include <AK/Variant.h>
 #include <AK/Vector.h>
 #include <AK/kmalloc.h>
 #include <LibCompositing/Types.h>
@@ -64,15 +65,20 @@ public:
     }
 };
 
-// What a restored tab shows until it's selected: It has no view, and so no WebContent process, until then.
+// What a tab that waits to load shows until it loads, such as a restored tab, or one of many tabs that the user opened
+// in the background: It has no view, and so no WebContent process, until then.
 struct DeferredTab {
-    SessionTabId session_tab_id { 0 };
+    // NB: A tab that the user just opened has no ID yet, as the window registers the tab with the session store.
+    Optional<SessionTabId> session_tab_id;
     URL::URL url;
     QString title;
     QIcon favicon;
     // The history of a discarded tab, which it restores once it is selected, and the state the Hub keeps for it.
     Optional<WebView::SessionHistorySnapshot> history;
     Optional<u64> discarded_tab_state_id;
+    // A tab that the user just opened has no history yet, so it goes to its URL, or starts the navigation that opened
+    // it, instead.
+    Variant<Empty, URL::URL, Web::HTML::PreparedNavigationDescriptor> first_load;
 };
 
 class Popover;
