@@ -6,6 +6,7 @@
 
 #include <AK/HashMap.h>
 #include <AK/NeverDestroyed.h>
+#include <LibFetch/Fetch/Fetching/EngineFetching.h>
 #include <LibFetch/Fetch/Infrastructure/FetchParams.h>
 #include <LibFetch/ServiceWorker/FetchEventChannel.h>
 #include <LibFetch/ServiceWorker/ResponseBodyReader.h>
@@ -111,7 +112,9 @@ static RefPtr<Fetch::Infrastructure::Response> response_from(u64 fetch_event_id,
             // https://w3c.github.io/ServiceWorker/#fetch-event-respondwith
             // 10.2.5.7. Set potentialResponse's body to a new body whose stream is newStream.
             // NB: The service worker's process reads the response's body and delivers its bytes here.
-            if (response_with_body.body.has_value()) {
+            // AD-HOC: A body that main fetch sets to null, as for a `HEAD` request, is not read. The service worker's
+            //         process then cancels it, so that the worker does not go on producing a body that nothing reads.
+            if (response_with_body.body.has_value() && !Fetch::Fetching::main_fetch_sets_the_body_to_null(*fetch_params->request(), descriptor.status)) {
                 auto reader = ResponseBodyReader::create(*response_with_body.body, fetch_params);
                 if (reader.is_error()) {
                     dbgln("Unable to take up the channel of a service worker's response body: {}", reader.error());

@@ -281,6 +281,13 @@ static bool is_request_from_an_svg_image(Infrastructure::Request const& request)
 }
 
 // https://fetch.spec.whatwg.org/#concept-main-fetch
+// The condition of main fetch's step 22.
+bool main_fetch_sets_the_body_to_null(Infrastructure::Request const& request, u16 status)
+{
+    return request.method().is_one_of("HEAD"sv, "CONNECT"sv) || Infrastructure::is_null_body_status(status);
+}
+
+// https://fetch.spec.whatwg.org/#concept-main-fetch
 Optional<String> host_to_match_against_known_hsts_hosts(Infrastructure::Request const& request)
 {
     // 10. Set request’s current URL’s scheme to "https" if all of the following conditions are true:
@@ -717,7 +724,7 @@ void run_main_fetch_parallel_steps(Engine::MainFetchInput input, NonnullRefPtr<E
         //     internalResponse’s status is a null body status, set internalResponse’s body to null and disregard
         //     any enqueuing toward it (if any).
         // NOTE: This standardizes the error handling for servers that violate HTTP.
-        if (!response->is_network_error() && (request->method().is_one_of("HEAD"sv, "CONNECT"sv) || Infrastructure::is_null_body_status(internal_response->status())))
+        if (!response->is_network_error() && main_fetch_sets_the_body_to_null(*request, internal_response->status()))
             internal_response->set_body({});
 
         // 23. If request’s integrity metadata is not the empty string, then:
