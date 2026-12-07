@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<video>
+    <track id="subtitles" kind="subtitles" src="data:text/vtt,WEBVTT%0A%0A00:00.000 --> 00:01.000%0Ahello">
+    <track id="metadata" kind="metadata" src="data:text/vtt,WEBVTT%0A%0A00:00.000 --> 00:01.000%0Ahello">
+</video>
+<script src="../include.js"></script>
+<script>
+    asyncTest(done => {
+        // The parser honored user preferences for automatic text track selection when it popped the video element off
+        // the stack of open elements. Neither track is a default track, so both stay disabled and neither loads.
+        const subtitles = document.getElementById("subtitles");
+        const metadata = document.getElementById("metadata");
+        for (const track of [subtitles, metadata])
+            println(`${track.id}: mode=${track.track.mode}, started loading=${track.readyState !== HTMLTrackElement.NONE}`);
+
+        // Changing the mode of a track starts its track processing model, which loads it.
+        const loaded = () => {
+            println(`metadata: mode=${metadata.track.mode}, loaded=${metadata.readyState === HTMLTrackElement.LOADED}, cues=${metadata.track.cues.length}`);
+            println(`subtitles: started loading=${subtitles.readyState !== HTMLTrackElement.NONE}`);
+            done();
+        };
+        metadata.track.mode = "hidden";
+        if (metadata.readyState === HTMLTrackElement.LOADED)
+            loaded();
+        else
+            metadata.addEventListener("load", loaded);
+    });
+</script>
