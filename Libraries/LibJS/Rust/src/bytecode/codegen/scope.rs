@@ -805,8 +805,6 @@ impl Generator<'_> {
         });
         self.pop_tracked_lexical_environment();
         self.context.scope.scope_environment_depth -= 1;
-        let parent = environment.parent;
-        self.restore_lexical_environment(parent);
         self.enter_scope_environment(bindings, false, Some(environment.register));
         for (identifier, value) in names {
             emit_initialize_lexical_binding(self, identifier, value);
