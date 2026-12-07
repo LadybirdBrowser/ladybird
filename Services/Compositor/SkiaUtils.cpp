@@ -212,10 +212,12 @@ sk_sp<SkImageFilter> SkiaFilterReader::filter()
         return SkImageFilters::Blend(to_skia_blender(mode), background, foreground);
     }
     case FilterOperationType::Flood: {
-        auto color = this->color();
-        auto opacity = value<float>();
-        color = SkColorSetA(color, static_cast<u8>(opacity * 255));
-        return SkImageFilters::Shader(SkShaders::Color(color));
+        // https://drafts.csswg.org/filter-effects-1/#FloodOpacityProperty
+        // If the flood-color value includes an alpha channel, the alpha channel gets multiplied with the computed
+        // value of the flood-opacity property.
+        auto color = SkColor4f::FromColor(this->color());
+        color.fA *= value<float>();
+        return SkImageFilters::Shader(SkShaders::Color(color, nullptr));
     }
     case FilterOperationType::DisplacementMap: {
         auto color = optional_filter();
