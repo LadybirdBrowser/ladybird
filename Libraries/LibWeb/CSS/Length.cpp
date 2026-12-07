@@ -48,7 +48,11 @@ static bool query_container_is_eligible_for_axis(DOM::Element const& container, 
     auto style = container.computed_style();
     if (!style)
         return false;
-    if (box_kind_for_layout(container) == ElementBoxKind::NoBox)
+    auto box_kind = box_kind_for_layout(container);
+    if (box_kind == ElementBoxKind::NoBox)
+        return false;
+    // NB: Containment does not apply to the boxes SVG lays out inside an svg element, foreignObject included.
+    if (first_is_one_of(box_kind, ElementBoxKind::SvgGraphics, ElementBoxKind::SvgText, ElementBoxKind::SvgTextPath, ElementBoxKind::SvgForeignObject, ElementBoxKind::SvgImage, ElementBoxKind::SvgGeometry))
         return false;
 
     auto display = style->display();
