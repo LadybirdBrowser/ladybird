@@ -10,7 +10,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{EmbedderCell, Gc, Realm, Trace, Vm};
+use libjs_rust::api::{EmbedderCell, Gc, Realm, Trace, Vm, wrappable_of};
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
@@ -23,7 +23,8 @@ use crate::indexed_db::internal::mutation_log::{TransactionChange, TransactionCh
 
 unsafe extern "C" {
     fn web_indexed_db_create_dom_exception(name: ak::Span<'_, u8>, message: usize) -> *mut c_void;
-    fn web_indexed_db_dom_exception_from_value(value: u64) -> *mut c_void;
+    /// The wrappable as a DOMException, or null if it is no DOMException.
+    fn web_indexed_db_dom_exception_of_wrappable(wrappable: NonNull<c_void>) -> *mut c_void;
     fn web_indexed_db_queue_a_database_task(cell: *mut c_void, steps: unsafe extern "C" fn(*mut c_void));
     fn web_indexed_db_current_event_loop() -> *mut c_void;
     fn web_indexed_db_devtools_client_is_active(settings_object: *mut c_void) -> bool;
@@ -70,8 +71,16 @@ impl DomException {
         match exception {
             Exception::Dom(name, message) => Self::create_with_utf16_message(name, &message),
             Exception::Thrown(throw) => {
-                // SAFETY: The value is live while the call reads it.
-                let exception = unsafe { web_indexed_db_dom_exception_from_value(throw.value().to_raw()) };
+                let value = throw.value();
+                let wrappable = if value.is_object() {
+                    wrappable_of(&value.as_object())
+                } else {
+                    None
+                };
+                // SAFETY: The thrown object keeps its wrappable alive.
+                let exception = wrappable.map_or(core::ptr::null_mut(), |wrappable| unsafe {
+                    web_indexed_db_dom_exception_of_wrappable(wrappable)
+                });
                 assert!(!exception.is_null(), "the operation of a request threw a DOMException");
                 // SAFETY: LibWeb returns a live DOMException.
                 Self(unsafe { CppCell::from_raw(exception) })
