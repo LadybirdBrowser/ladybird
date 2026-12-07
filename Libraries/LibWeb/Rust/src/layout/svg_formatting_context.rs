@@ -4154,13 +4154,6 @@ impl<'pass> SvgFormattingContext<'pass> {
                     CssPixels::nearest_value_for_f32(attributes.pattern_height.value * target_bounding_box.height),
                 )
             }
-        } else if attributes.content_units == SVG_UNITS_OBJECT_BOUNDING_BOX {
-            let parent = self.parent(resource);
-            assert!(!parent.is_invalid());
-            (
-                CssPixels::nearest_value_for_f32(target_bounding_box.width),
-                CssPixels::nearest_value_for_f32(target_bounding_box.height),
-            )
         } else {
             (self.viewport_width, self.viewport_height)
         };

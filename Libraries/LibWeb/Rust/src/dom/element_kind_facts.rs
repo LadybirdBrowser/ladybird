@@ -234,7 +234,10 @@ const LISTED_CLASSES: &[(NodeClassId, ClassFacts)] = &[
     ),
     (
         NodeClassId::SVGGeometryElement,
-        ClassFacts::of(SVG_GRAPHICS_ELEMENT, construction::IS_SVG_GEOMETRY_ELEMENT),
+        ClassFacts::of(
+            SVG_GRAPHICS_ELEMENT,
+            construction::IS_SVG_GEOMETRY_ELEMENT | construction::IS_SVG_CLIP_PATH_CONTENT_ELEMENT,
+        ),
     ),
     (
         NodeClassId::SVGMaskElement,
@@ -259,8 +262,15 @@ const LISTED_CLASSES: &[(NodeClassId, ClassFacts)] = &[
         ClassFacts::adjustment(UNBOXABLE_SVG_GRAPHICS_ELEMENT),
     ),
     (
+        NodeClassId::SVGTextElement,
+        ClassFacts::of(SVG_GRAPHICS_ELEMENT, construction::IS_SVG_CLIP_PATH_CONTENT_ELEMENT),
+    ),
+    (
         NodeClassId::SVGUseElement,
-        ClassFacts::adjustment(UNBOXABLE_SVG_GRAPHICS_ELEMENT),
+        ClassFacts::of(
+            UNBOXABLE_SVG_GRAPHICS_ELEMENT,
+            construction::IS_SVG_CLIP_PATH_CONTENT_ELEMENT,
+        ),
     ),
     (
         NodeClassId::SVGPatternElement,

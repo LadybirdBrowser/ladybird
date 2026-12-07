@@ -19,15 +19,6 @@ class SVGMaskElement final : public SVGGraphicsElement {
 public:
     virtual ~SVGMaskElement() override;
 
-    virtual Optional<ViewBox> active_view_box() const override
-    {
-        // maskContentUnits = objectBoundingBox acts like the mask is sized to the bounding box
-        // of the target element, with a viewBox of "0 0 1 1".
-        if (mask_content_units() == MaskContentUnits::ObjectBoundingBox)
-            return ViewBox { 0, 0, 1, 1 };
-        return {};
-    }
-
     virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
 
     MaskContentUnits mask_content_units() const;
