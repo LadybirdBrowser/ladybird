@@ -1,0 +1,26 @@
+In a Flatpak or a Snap, Ladybird gets positions from the XDG desktop
+portal’s Location interface, and everywhere else on Linux from Qt
+Positioning, which asks GeoClue. WebKit chooses the same way in its
+GeoclueGeolocationProvider: It asks the portal when shouldUsePortal()
+holds (in a Flatpak or a Snap, or with WEBKIT_USE_PORTAL set), and
+GeoClue otherwise. So does Gecko, with its PortalLocationProvider when
+ShouldUsePortal(PortalKind::Location) holds, which by default means a
+Flatpak or a Snap, and its GeoclueLocationProvider otherwise. Chromium’s
+Linux system provider is always the portal, LocationProviderLinuxPortal.
+
+Like Gecko, Ladybird names the session with a session_handle_token, and
+leaves the accuracy to the portal’s default, the exact position, where
+Chromium asks for the exact position only for high accuracy, and for the
+city otherwise. Ladybird reads an altitude of the lowest double, and a
+speed or a heading below zero, as unknown: That’s how the location
+service marks the values it doesn’t have.
+
+While a session runs, Ladybird answers a one-shot request with the
+session’s last position, since the portal sends LocationUpdated only
+when the position changes. Gecko’s PortalLocationProvider goes further:
+Its SetRefreshTimer() and Notify() hand its callback the last portal
+position again every 5 seconds, with a fresh timestamp, because nothing
+comes from the portal while the device stays put.
+
+All of this comes from the engines’ sources, not from running them,
+since none of the three engines here runs in a Flatpak or a Snap.
