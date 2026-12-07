@@ -1,6 +1,7 @@
 ladybird_test_suite(AK)
 
 set(AK_TEST_SOURCES
+    TestAddOnlyAtomicSet.cpp
     TestAllOf.cpp
     TestAnyOf.cpp
     TestArray.cpp

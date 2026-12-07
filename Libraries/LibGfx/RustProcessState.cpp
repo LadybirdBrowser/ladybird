@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Array.h>
+#include <AK/AddOnlyAtomicSet.h>
 #include <AK/Atomic.h>
 #include <AK/Mutex.h>
 #include <AK/Singleton.h>
@@ -51,7 +51,7 @@ Atomic<u64> s_next_display_list_id { 1 };
 
 // The marker of every copy of the crate that has reported itself. There are three at most:
 // LibGfx's, LibWeb's and LibCompositing's.
-Array<Atomic<FlatPtr>, 3> s_crate_copies;
+AddOnlyAtomicSet<FlatPtr, 3> s_crate_copies;
 
 // The pending web font faces render passes wanted while looking code points up in frozen cascades, each with whether
 // it was offered to the document once already, until the document requests their loads.
@@ -88,13 +88,7 @@ extern "C" u64 ladybird_gfx_process_next_display_list_id()
 
 extern "C" void ladybird_gfx_process_note_crate_copy(void const* marker)
 {
-    auto address = bit_cast<FlatPtr>(marker);
-    for (auto& copy : s_crate_copies) {
-        FlatPtr expected = 0;
-        if (copy.compare_exchange_strong(expected, address, AK::memory_order_relaxed) || expected == address)
-            return;
-    }
-    VERIFY_NOT_REACHED();
+    s_crate_copies.add(bit_cast<FlatPtr>(marker));
 }
 
 // Reachable by name, so that a test can ask how many copies have reported themselves through each
@@ -102,10 +96,10 @@ extern "C" void ladybird_gfx_process_note_crate_copy(void const* marker)
 extern "C" size_t ladybird_gfx_process_crate_copies_seen()
 {
     size_t seen = 0;
-    for (auto& copy : s_crate_copies) {
-        if (copy.load(AK::memory_order_relaxed) != 0)
-            ++seen;
-    }
+    s_crate_copies.for_each([&](FlatPtr) {
+        ++seen;
+        return IterationDecision::Continue;
+    });
     return seen;
 }
 
