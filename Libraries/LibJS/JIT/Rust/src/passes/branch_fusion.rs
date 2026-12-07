@@ -56,11 +56,24 @@ fn mirrored(comparison: Comparison) -> Comparison {
 /// How many nodes and frame states use each node.
 fn count_uses<'w>(graph: &Graph, work: &'w Zone) -> ZoneVec<'w, u32> {
     let mut uses = ZoneVec::from_elem_in(0u32, graph.nodes.len(), work);
+    let mut frame_state_uses = ZoneVec::from_elem_in(0u32, graph.frame_states.len(), work);
     for block in &graph.blocks {
         for node in block.nodes() {
-            for value in graph.used_values(node, work) {
-                uses[value.index()] += 1;
+            let data = graph.node(node);
+            for &input in &data.inputs {
+                uses[input.index()] += 1;
             }
+            if let Some(frame_state) = data.frame_state {
+                frame_state_uses[frame_state.index()] += 1;
+            }
+        }
+    }
+    for (id, &count) in frame_state_uses.iter().enumerate() {
+        if count == 0 {
+            continue;
+        }
+        for (_, value) in graph.frame_state_values(crate::ir::FrameStateId(id as u32), work) {
+            uses[value.index()] += count;
         }
     }
     uses
@@ -116,7 +129,7 @@ fn decided_truth(graph: &Graph, block: BlockId, condition: NodeId) -> Option<boo
 /// booleans, which nothing else uses, branch on their input of the phi
 /// themselves (through a new block on each edge, which jumps on), or jump
 /// to the target of a constant one or one that a branch decides.
-fn thread_boolean_phis(graph: &mut Graph, uses: &[u32], work: &Zone) {
+fn thread_boolean_phis(graph: &mut Graph, uses: &[u32], work: &Zone) -> bool {
     let block_count = graph.blocks.len();
     // NB: A block whose jump becomes a branch gets the two blocks of its edges. It then jumps nowhere, so it gets
     //     no more.
@@ -199,7 +212,7 @@ fn thread_boolean_phis(graph: &mut Graph, uses: &[u32], work: &Zone) {
         threaded.insert(block);
     }
     if threaded.is_empty() {
-        return;
+        return false;
     }
     // NB: The new blocks follow their predecessor, before their targets.
     let order = ZoneVec::from_iter_in(
@@ -214,6 +227,7 @@ fn thread_boolean_phis(graph: &mut Graph, uses: &[u32], work: &Zone) {
     // NB: Where every predecessor jumps to the same target, nothing reaches
     //     the other target anymore.
     edit::remove_unreachable_blocks(graph, work);
+    true
 }
 
 /// Removes `predecessor` from the predecessors of `target`, and its inputs
@@ -248,12 +262,27 @@ fn add_predecessor(graph: &mut Graph, target: BlockId, predecessor: BlockId, lik
 }
 
 pub fn run(graph: &mut Graph, work: &Zone) {
+    let has_bool_branch = graph.blocks.iter().any(|block| {
+        block.control.is_some_and(|control| {
+            matches!(
+                graph.node(control).op,
+                Op::Branch {
+                    condition: BranchCondition::Bool,
+                    ..
+                }
+            )
+        })
+    });
+    if !has_bool_branch {
+        return;
+    }
     // NB: Threading moves the uses of each phi's inputs to the branches.
-    let uses = count_uses(graph, work);
-    thread_boolean_phis(graph, &uses, work);
-    // NB: Fusion removes comparisons whose uses are all branches, so it
-    //     counts them again, without the blocks threading dropped.
-    let uses = count_uses(graph, work);
+    let mut uses = count_uses(graph, work);
+    if thread_boolean_phis(graph, &uses, work) {
+        // NB: Fusion removes comparisons whose uses are all branches, so it
+        //     counts them again, without the blocks threading dropped.
+        uses = count_uses(graph, work);
+    }
     let branch_uses = count_boolean_branch_uses(graph, work);
     let count = graph.nodes.len();
     let mut removed = ZoneBitSet::new_in(count, work);

@@ -426,36 +426,46 @@ fn frame_state_values<'g>(graph: &'g Graph, frame_state: FrameStateId) -> impl I
 type Properties<'w> = ZoneMap<'w, (NodeId, u32), NodeId>;
 
 pub fn run(graph: &mut Graph, work: &Zone, steps: &mut [Zone; 2]) {
-    let [step, _] = steps;
-    let placed = placed_nodes(graph, work);
-    let mut escaping = ZoneVec::new_in(work);
-    loop {
-        // NB: Each trial makes an analysis and a copy of the graph, which go when it ends.
-        let done = step.scope(|step| {
-            let analysis = analyze(graph, step, &placed, &escaping);
-            // NB: Only objects stored into others can be values of phis of
-            //     properties.
-            if !analysis.has_nested_objects {
-                replace_objects(graph, &analysis, step)
-                    .expect("objects not stored into others merge in no phi of properties");
-                return true;
-            }
-            // NB: A trial leaves the graph half edited where it fails, so it edits a copy, and the graph gets the
-            //     same edits where it works.
-            let mut copy = graph.clone_in(step);
-            match replace_objects(&mut copy, &analysis, step) {
-                Ok(()) => {
-                    replace_objects(graph, &analysis, step).expect("the edits of a copy of the graph worked");
-                    true
+    let has_allocations = graph.blocks.iter().any(|block| {
+        block.body.iter().any(|node| {
+            matches!(
+                graph.node(*node).op,
+                Op::AllocateObject { .. } | Op::AllocateFunction { .. }
+            )
+        })
+    });
+    if has_allocations {
+        let [step, _] = steps;
+        let placed = placed_nodes(graph, work);
+        let mut escaping = ZoneVec::new_in(work);
+        loop {
+            // NB: Each trial makes an analysis and a copy of the graph, which go when it ends.
+            let done = step.scope(|step| {
+                let analysis = analyze(graph, step, &placed, &escaping);
+                // NB: Only objects stored into others can be values of phis of
+                //     properties.
+                if !analysis.has_nested_objects {
+                    replace_objects(graph, &analysis, step)
+                        .expect("objects not stored into others merge in no phi of properties");
+                    return true;
                 }
-                Err(objects) => {
-                    escaping.extend_from_slice(objects);
-                    false
+                // NB: A trial leaves the graph half edited where it fails, so it edits a copy, and the graph gets the
+                //     same edits where it works.
+                let mut copy = graph.clone_in(step);
+                match replace_objects(&mut copy, &analysis, step) {
+                    Ok(()) => {
+                        replace_objects(graph, &analysis, step).expect("the edits of a copy of the graph worked");
+                        true
+                    }
+                    Err(objects) => {
+                        escaping.extend_from_slice(objects);
+                        false
+                    }
                 }
+            });
+            if done {
+                break;
             }
-        });
-        if done {
-            break;
         }
     }
     resolve_legacy_arguments_guards(graph, work);
@@ -466,6 +476,9 @@ pub fn run(graph: &mut Graph, work: &Zone, steps: &mut [Zone; 2]) {
 /// `Graph::defers_legacy_argument_objects()`) `AssumeValid` nodes, and
 /// removes the others.
 fn resolve_legacy_arguments_guards(graph: &mut Graph, work: &Zone) {
+    if graph.legacy_arguments_guards.is_empty() {
+        return;
+    }
     let mut placed = ZoneBitSet::new_in(graph.nodes.len(), work);
     for node in placed_nodes(graph, work) {
         placed.insert(node.index());
