@@ -1,0 +1,16 @@
+no arguments: ok
+new ICE servers: ok
+stored ICE servers: ["stun:127.0.0.1:3478"]
+invalid ICE server URL: SyntaxError
+still stored: ["stun:127.0.0.1:3478"]
+ICE server without URLs: SyntaxError
+TURN server without credentials: InvalidAccessError
+TURN server with credentials: ok
+another bundle policy: InvalidModificationError
+another pool size before a local description: ok
+relayed candidates only: NotSupportedError
+another pool size after setLocalDescription(): InvalidModificationError
+the same pool size after setLocalDescription(): ok
+relay to relay: ok
+relay to all: ok
+closed connection: InvalidStateError
