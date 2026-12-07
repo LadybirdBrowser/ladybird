@@ -31,12 +31,12 @@ enum class InspectionStatus : u8 {
     Failed = 5,
 };
 
-void web_rust_indexed_db_inspect_databases(void* realm, void* ctx, void (*on_database)(void*, FlatPtr name, u64 version, FlatPtr const* object_store_names, size_t count));
-bool web_rust_indexed_db_inspect_object_stores(void* realm, FlatPtr database_name, void* ctx, void (*on_object_store)(void*, FlatPtr name, KeyPathAbi const*, bool auto_increment), void (*on_index)(void*, FlatPtr name, KeyPathAbi const*, bool unique, bool multi_entry));
-void web_rust_indexed_db_inspect_records(void* realm, FlatPtr database_name, FlatPtr object_store_name, void* ctx, bool (*on_record)(void*, JsonValue* key), void (*on_record_value)(void*, ReadonlyBytes value));
-InspectionStatus web_rust_indexed_db_delete_database_for_inspection(void* realm, FlatPtr database_name);
-InspectionStatus web_rust_indexed_db_clear_object_store_for_inspection(void* realm, FlatPtr database_name, FlatPtr object_store_name);
-InspectionStatus web_rust_indexed_db_delete_record_for_inspection(void* realm, FlatPtr database_name, FlatPtr object_store_name, void* ctx, bool (*matches)(void*, JsonValue* key));
+void web_rust_indexed_db_inspect_databases(Web::HTML::EnvironmentSettingsObject&, void* ctx, void (*on_database)(void*, FlatPtr name, u64 version, FlatPtr const* object_store_names, size_t count));
+bool web_rust_indexed_db_inspect_object_stores(Web::HTML::EnvironmentSettingsObject&, FlatPtr database_name, void* ctx, void (*on_object_store)(void*, FlatPtr name, KeyPathAbi const*, bool auto_increment), void (*on_index)(void*, FlatPtr name, KeyPathAbi const*, bool unique, bool multi_entry));
+void web_rust_indexed_db_inspect_records(Web::HTML::EnvironmentSettingsObject&, FlatPtr database_name, FlatPtr object_store_name, void* ctx, bool (*on_record)(void*, JsonValue* key), void (*on_record_value)(void*, ReadonlyBytes value));
+InspectionStatus web_rust_indexed_db_delete_database_for_inspection(Web::HTML::EnvironmentSettingsObject&, FlatPtr database_name);
+InspectionStatus web_rust_indexed_db_clear_object_store_for_inspection(Web::HTML::EnvironmentSettingsObject&, FlatPtr database_name, FlatPtr object_store_name);
+InspectionStatus web_rust_indexed_db_delete_record_for_inspection(Web::HTML::EnvironmentSettingsObject&, FlatPtr database_name, FlatPtr object_store_name, void* ctx, bool (*matches)(void*, JsonValue* key));
 }
 
 namespace Web::IndexedDB {
@@ -110,7 +110,7 @@ struct DatabaseVisitor {
 static void for_each_database(DOM::Document& document, Function<void(String, u64, Vector<String>)> on_database)
 {
     DatabaseVisitor visitor { move(on_database) };
-    web_rust_indexed_db_inspect_databases(&HTML::relevant_realm(document), &visitor, [](void* ctx, FlatPtr name, u64 version, FlatPtr const* object_store_names, size_t count) {
+    web_rust_indexed_db_inspect_databases(HTML::relevant_settings_object(document), &visitor, [](void* ctx, FlatPtr name, u64 version, FlatPtr const* object_store_names, size_t count) {
         Vector<String> names;
         for (size_t i = 0; i < count; ++i)
             names.append(Utf16String::from_raw(object_store_names[i]).to_utf8());
@@ -149,7 +149,7 @@ static void append_object_store_rows(Vector<InspectionObject>& rows, DOM::Docume
 {
     auto name = Utf16String::from_utf8(database_name);
     web_rust_indexed_db_inspect_object_stores(
-        &HTML::relevant_realm(document), name.raw_identity(), &rows,
+        HTML::relevant_settings_object(document), name.raw_identity(), &rows,
         [](void* ctx, FlatPtr name, KeyPathAbi const* key_path, bool auto_increment) {
             Optional<String> serialized_key_path;
             if (key_path->kind != 0)
@@ -177,7 +177,7 @@ static void append_record_rows(Vector<InspectionObject>& rows, DOM::Document& do
     auto object_store_name = Utf16String::from_utf8(*path.object_store_name);
     RecordVisitor visitor { rows, path, {} };
     web_rust_indexed_db_inspect_records(
-        &HTML::relevant_realm(document), database_name.raw_identity(), object_store_name.raw_identity(), &visitor,
+        HTML::relevant_settings_object(document), database_name.raw_identity(), object_store_name.raw_identity(), &visitor,
         [](void* ctx, JsonValue* key) {
             auto& visitor = *static_cast<RecordVisitor*>(ctx);
             auto serialized_record_key = move(*key);
@@ -223,7 +223,7 @@ ErrorOr<bool> delete_indexed_database_for_inspection(DOM::Document& document, Fu
         return Error::from_string_literal("Unable to find IndexedDB host");
 
     auto name = Utf16String::from_utf8(database_name);
-    auto status = web_rust_indexed_db_delete_database_for_inspection(&HTML::relevant_realm(entry->document), name.raw_identity());
+    auto status = web_rust_indexed_db_delete_database_for_inspection(HTML::relevant_settings_object(entry->document), name.raw_identity());
     if (status == InspectionStatus::Failed)
         return Error::from_string_literal("Unable to delete the IndexedDB database from the profile");
     return status == InspectionStatus::Blocked;
@@ -256,7 +256,7 @@ ErrorOr<void> clear_indexed_database_object_store_for_inspection(DOM::Document& 
 
     auto database = Utf16String::from_utf8(database_name);
     auto object_store = Utf16String::from_utf8(object_store_name);
-    auto status = web_rust_indexed_db_clear_object_store_for_inspection(&HTML::relevant_realm(entry->document), database.raw_identity(), object_store.raw_identity());
+    auto status = web_rust_indexed_db_clear_object_store_for_inspection(HTML::relevant_settings_object(entry->document), database.raw_identity(), object_store.raw_identity());
     return error_for_status(status);
 }
 
@@ -269,7 +269,7 @@ ErrorOr<void> delete_indexed_database_record_for_inspection(DOM::Document& docum
     auto database = Utf16String::from_utf8(database_name);
     auto object_store = Utf16String::from_utf8(object_store_name);
     auto serialized_key = key.serialized();
-    auto status = web_rust_indexed_db_delete_record_for_inspection(&HTML::relevant_realm(entry->document), database.raw_identity(), object_store.raw_identity(), &serialized_key, [](void* ctx, JsonValue* record_key) {
+    auto status = web_rust_indexed_db_delete_record_for_inspection(HTML::relevant_settings_object(entry->document), database.raw_identity(), object_store.raw_identity(), &serialized_key, [](void* ctx, JsonValue* record_key) {
         auto serialized_record_key = move(*record_key);
         delete record_key;
         return serialized_record_key.serialized() == *static_cast<String*>(ctx);
