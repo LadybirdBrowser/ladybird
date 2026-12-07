@@ -55,6 +55,11 @@ GC_UNTRACED_CAPTURE_WITH_ROOTED_CALLBACKS(Web::LocalLoadCallbacks);
 
 namespace Web {
 
+extern "C" {
+// Defined in Bindings/Rust/src/html/navigator.rs.
+void web_html_set_source_text_syntaxes(bool indented_stack_frames_and_single_line_native_functions);
+}
+
 static RefPtr<ResourceLoader>& resource_loader()
 {
     static thread_local NeverDestroyed<RefPtr<ResourceLoader>> resource_loader;
@@ -123,10 +128,7 @@ void ResourceLoader::set_navigator_compatibility_mode(NavigatorCompatibilityMode
 
     // A script reads two strings to tell engines apart that no navigator attribute covers: the frames of an error's
     // stack, and the source text of a built-in function. Both follow the engine the navigator claims.
-    if (mode == NavigatorCompatibilityMode::Chrome)
-        JS::VM::set_source_text_syntaxes(JS::VM::StackFrameSyntax::Indented, JS::VM::NativeFunctionSourceSyntax::SingleLine);
-    else
-        JS::VM::set_source_text_syntaxes(JS::VM::StackFrameSyntax::AtSign, JS::VM::NativeFunctionSourceSyntax::MultiLine);
+    web_html_set_source_text_syntaxes(mode == NavigatorCompatibilityMode::Chrome);
 }
 
 void ResourceLoader::set_client(Optional<Utf16String> const& top_level_site, NonnullRefPtr<Requests::RequestClient> request_client)

@@ -16,7 +16,7 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, MarkedVec, Realm, Trace, Value};
+use libjs_rust::api::{Gc, MarkedVec, NativeFunctionSourceSyntax, Realm, StackFrameSyntax, Trace, Value, Vm};
 use liburl_rust::origin::Origin;
 use libweb_rust::dom::bindings::HookException;
 
@@ -508,4 +508,17 @@ pub(crate) fn send_beacon(
         return Err(hook_exception(cx.vm(), &mut exception));
     }
     Ok(result)
+}
+
+/// Makes the two strings that a script reads to tell engines apart, and that no navigator attribute covers, follow the
+/// engine that the navigator claims to be: the frames of an error's stack are indented and the source text of a
+/// built-in function is on a single line if the argument is true, and otherwise the frames are written with an at
+/// sign and the source text spans several lines.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_set_source_text_syntaxes(indented_stack_frames_and_single_line_native_functions: bool) {
+    if indented_stack_frames_and_single_line_native_functions {
+        Vm::set_source_text_syntaxes(StackFrameSyntax::Indented, NativeFunctionSourceSyntax::SingleLine);
+    } else {
+        Vm::set_source_text_syntaxes(StackFrameSyntax::AtSign, NativeFunctionSourceSyntax::MultiLine);
+    }
 }
