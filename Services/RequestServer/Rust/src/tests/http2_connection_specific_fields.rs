@@ -13,15 +13,15 @@ use crate::ipc_types::{
     HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, RequestServer_SiteBinding, request_client, request_server,
 };
 
-const CLIENT_PREFACE: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
-const FRAME_HEADER_SIZE: usize = 9;
-const FRAME_TYPE_HEADERS: u8 = 0x1;
-const FRAME_TYPE_SETTINGS: u8 = 0x4;
-const FLAG_END_STREAM: u8 = 0x1;
-const FLAG_ACK: u8 = 0x1;
-const FLAG_END_HEADERS: u8 = 0x4;
+pub(super) const CLIENT_PREFACE: &[u8] = b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+pub(super) const FRAME_HEADER_SIZE: usize = 9;
+pub(super) const FRAME_TYPE_HEADERS: u8 = 0x1;
+pub(super) const FRAME_TYPE_SETTINGS: u8 = 0x4;
+pub(super) const FLAG_END_STREAM: u8 = 0x1;
+pub(super) const FLAG_ACK: u8 = 0x1;
+pub(super) const FLAG_END_HEADERS: u8 = 0x4;
 
-fn append_frame(buffer: &mut Vec<u8>, frame_type: u8, flags: u8, stream_id: u32, payload: &[u8]) {
+pub(super) fn append_frame(buffer: &mut Vec<u8>, frame_type: u8, flags: u8, stream_id: u32, payload: &[u8]) {
     buffer.extend_from_slice(&(payload.len() as u32).to_be_bytes()[1..]);
     buffer.extend_from_slice(&[frame_type, flags]);
     buffer.extend_from_slice(&stream_id.to_be_bytes());
@@ -29,7 +29,7 @@ fn append_frame(buffer: &mut Vec<u8>, frame_type: u8, flags: u8, stream_id: u32,
 }
 
 // HPACK: a literal field without indexing, with a literal name (RFC 7541, section 6.2.2).
-fn append_literal_field(block: &mut Vec<u8>, name: &str, value: &str) {
+pub(super) fn append_literal_field(block: &mut Vec<u8>, name: &str, value: &str) {
     block.push(0x00);
     block.push(name.len() as u8);
     block.extend_from_slice(name.as_bytes());

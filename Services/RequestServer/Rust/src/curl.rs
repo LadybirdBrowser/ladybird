@@ -36,6 +36,9 @@ struct CallbackState {
     deadline_changed: Rc<Notify>,
     /// Where the events that the multi handle handles are reported, for the stall logging.
     event_loop_watch: Option<Rc<EventLoopWatch>>,
+    /// The sockets of the HTTP/2 connections that are open in the pool of the multi handle, and the origin, as host
+    /// and port, that each of them is to.
+    http2_connections: RefCell<HashMap<curl_socket_t, (String, u16)>>,
 }
 
 type OnDone = Rc<dyn Fn(&[(*mut CURL, c_int)])>;
@@ -60,6 +63,16 @@ unsafe extern "C" fn on_socket(
     // SAFETY: The multi handle passes the callback state that it keeps alive.
     let state = unsafe { &*user_data.cast::<CallbackState>() };
     state.socket_updates.borrow_mut().push((socket, what));
+    0
+}
+
+unsafe extern "C" fn on_close_socket(user_data: *mut c_void, socket: curl_socket_t) -> c_int {
+    // SAFETY: Every easy handle in the multi handle passes the callback state that the multi handle keeps alive. Its
+    //         connections keep the pointer, and they are all closed by the time the multi handle is cleaned up.
+    let state = unsafe { &*user_data.cast::<CallbackState>() };
+    state.http2_connections.borrow_mut().remove(&socket);
+    // SAFETY: libcurl asks for a socket of its own to be closed, and does not use it after this.
+    unsafe { socket::close_raw(socket) };
     0
 }
 
@@ -268,14 +281,17 @@ impl Easy {
     /// Makes another socket for what the handle is connected to, which stays open however long libcurl keeps its own
     /// open.
     pub fn duplicate_active_socket(&self) -> Option<Socket> {
+        let socket = self.active_socket()?;
+        // SAFETY: libcurl has the socket open for as long as the handle is connected.
+        unsafe { socket::duplicate_raw(socket) }.ok()
+    }
+
+    /// The socket of the connection that the handle used last, while that connection is open.
+    pub fn active_socket(&self) -> Option<curl_socket_t> {
         let mut socket: curl_socket_t = CURL_SOCKET_BAD;
         // SAFETY: The handle is alive, and the info is written as a socket.
         let result = unsafe { curl_easy_getinfo(self.as_ptr(), CURLINFO_ACTIVESOCKET, &raw mut socket) };
-        if result != CURLE_OK || socket == CURL_SOCKET_BAD {
-            return None;
-        }
-        // SAFETY: libcurl has the socket open for as long as the handle is connected.
-        unsafe { socket::duplicate_raw(socket) }.ok()
+        (result == CURLE_OK && socket != CURL_SOCKET_BAD).then_some(socket)
     }
 
     /// Lets a paused transfer carry on.
@@ -412,8 +428,18 @@ impl Multi {
 
     /// Starts the transfer of an easy handle.
     pub fn add(&self, easy: &Easy) {
-        // SAFETY: Both handles are alive.
-        let result = unsafe { curl_multi_add_handle(self.handle, easy.as_ptr()) };
+        let callback_state = (&raw const *self.callback_state).cast_mut().cast::<c_void>();
+        // SAFETY: Both handles are alive. A connection that the transfer opens keeps the callback and its pointer, and
+        //         the callback state outlives every connection of the multi handle.
+        let result = unsafe {
+            curl_easy_setopt(
+                easy.as_ptr(),
+                CURLOPT_CLOSESOCKETFUNCTION,
+                on_close_socket as curl_closesocket_callback,
+            );
+            curl_easy_setopt(easy.as_ptr(), CURLOPT_CLOSESOCKETDATA, callback_state);
+            curl_multi_add_handle(self.handle, easy.as_ptr())
+        };
         assert_eq!(result, CURLM_OK, "libcurl adds an easy handle");
         self.update_watches();
     }
@@ -426,6 +452,30 @@ impl Multi {
         let result = unsafe { curl_multi_remove_handle(self.handle, easy.as_ptr()) };
         assert_eq!(result, CURLM_OK, "libcurl removes an easy handle");
         self.update_watches();
+    }
+
+    /// Notes that the transfer of an easy handle in this multi handle is over an HTTP/2 connection to an origin.
+    pub fn note_http2_connection(&self, easy: &Easy, host: &str, port: u16) {
+        let Some(socket) = easy.active_socket() else {
+            return;
+        };
+        self.callback_state
+            .http2_connections
+            .borrow_mut()
+            .insert(socket, (host.to_owned(), port));
+    }
+
+    /// Whether the pool of this multi handle has an HTTP/2 connection open to an origin.
+    ///
+    /// NB: libcurl does not tell when a connection can no longer take requests, such as after a GOAWAY. Such a
+    ///     connection counts until its socket closes, so a request in the meantime connects to the origin anew rather
+    ///     than going to the alternative.
+    pub fn has_http2_connection(&self, host: &str, port: u16) -> bool {
+        self.callback_state
+            .http2_connections
+            .borrow()
+            .values()
+            .any(|(connection_host, connection_port)| connection_host == host && *connection_port == port)
     }
 
     /// Acts on what libcurl told its callbacks during a call that did not go through the multi handle, such as
