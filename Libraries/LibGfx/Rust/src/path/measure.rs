@@ -136,18 +136,32 @@ impl ContourMeasure {
 
     /// The point at the distance along the contour, clamped to its ends, and the unit tangent there.
     pub fn position_and_tangent(&self, distance: f32) -> (FloatPoint, FloatPoint) {
+        let requested_distance = distance;
         let distance = f64::from(distance).clamp(0.0, self.distance());
-        let piece_index = self
-            .pieces
-            .partition_point(|piece| piece.distance_at_end < distance)
-            .min(self.pieces.len() - 1);
+        // NB: The distance only has the precision of an f32, as the lengths this hands out do. A piece that ends at the
+        //     distance to that precision is the one the distance is on, so that a distance worked out from those
+        //     lengths to land on a vertex gets the direction in which the path arrives there.
+        //     The end of the contour is the end of its last piece, even when pieces before it end there to that precision.
+        let at_end = requested_distance >= self.length();
+        let piece_index = if at_end {
+            self.pieces.len() - 1
+        } else {
+            self.pieces
+                .partition_point(|piece| (piece.distance_at_end as f32) < requested_distance)
+                .min(self.pieces.len() - 1)
+        };
         let piece = &self.pieces[piece_index];
         let distance_at_start = if piece_index == 0 {
             0.0
         } else {
             self.pieces[piece_index - 1].distance_at_end
         };
-        let fraction = (distance - distance_at_start) / (piece.distance_at_end - distance_at_start);
+        let piece_length = piece.distance_at_end - distance_at_start;
+        let fraction = if at_end || piece_length <= 0.0 {
+            1.0
+        } else {
+            ((distance - distance_at_start) / piece_length).clamp(0.0, 1.0)
+        };
         let curve = &self.curves[piece.segment_index];
         let parameter = piece.from_parameter + (piece.to_parameter - piece.from_parameter) * fraction;
         let position = match *curve {
