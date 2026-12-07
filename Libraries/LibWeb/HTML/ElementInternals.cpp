@@ -7,7 +7,6 @@
 #include <LibGC/Heap.h>
 #include <LibGC/WeakHashMap.h>
 #include <LibGC/WeakInlines.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/ElementInternals.h>
 #include <LibWeb/Bindings/Intrinsics.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
@@ -231,8 +230,8 @@ void set_cached_reflected_element_array(HTML::ElementInternals& element_internal
 extern "C" {
 
 // Called by Bindings/Rust/src/bindings/reflection.rs.
-bool web_html_element_internals_reflected_attribute(JSObject* wrapper, FlatPtr content_attribute, FlatPtr* value);
-HTML::ElementInternals* web_html_element_internals_of_wrapper(JSObject* wrapper);
+bool web_html_element_internals_reflected_attribute(Wrappable* wrappable, FlatPtr content_attribute, FlatPtr* value);
+HTML::ElementInternals* web_html_element_internals_of_wrappable(Wrappable* wrappable);
 void web_html_element_internals_set_reflected_attribute(HTML::ElementInternals*, FlatPtr content_attribute, FlatPtr value);
 
 // Called by Bindings/Rust/src/html/element_internals.rs.
@@ -243,10 +242,10 @@ void web_html_element_internals_set_validation_anchor(HTML::HTMLElement* element
     HTML::ElementInternals::set_validation_anchor(*element, *anchor);
 }
 
-bool web_html_element_internals_reflected_attribute(JSObject* wrapper, FlatPtr content_attribute, FlatPtr* value)
+bool web_html_element_internals_reflected_attribute(Wrappable* wrappable, FlatPtr content_attribute, FlatPtr* value)
 {
     *value = 0;
-    auto* element_internals = impl_from<HTML::ElementInternals>(JS::HostABI::object_from_abi(wrapper));
+    auto* element_internals = as_if<HTML::ElementInternals>(wrappable);
     if (!element_internals)
         return false;
     if (auto attribute_value = element_internals->get_attribute(Utf16FlyString::from_raw(content_attribute)); attribute_value.has_value())
@@ -254,9 +253,9 @@ bool web_html_element_internals_reflected_attribute(JSObject* wrapper, FlatPtr c
     return true;
 }
 
-HTML::ElementInternals* web_html_element_internals_of_wrapper(JSObject* wrapper)
+HTML::ElementInternals* web_html_element_internals_of_wrappable(Wrappable* wrappable)
 {
-    return impl_from<HTML::ElementInternals>(JS::HostABI::object_from_abi(wrapper));
+    return as_if<HTML::ElementInternals>(wrappable);
 }
 
 void web_html_element_internals_set_reflected_attribute(HTML::ElementInternals* element_internals, FlatPtr content_attribute, FlatPtr value)
