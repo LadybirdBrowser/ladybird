@@ -245,10 +245,47 @@ impl LineBoxFragmentData {
     pub(super) fn remove_trailing_whitespace(&mut self, whitespace: TrailingWhitespace) {
         self.length_in_code_units -= whitespace.length_in_code_units;
         self.inline_length -= whitespace.inline_size;
+        if whitespace.length_in_code_units > 0 {
+            self.remove_glyphs_from(self.length_in_code_units);
+        }
         self.trailing_whitespace.length_in_code_units -= whitespace.length_in_code_units;
         self.trailing_whitespace.inline_size -= whitespace.inline_size;
         self.trailing_whitespace.ascii_inline_size -= whitespace.ascii_inline_size;
         self.record.trimmed_trailing_whitespace += whitespace;
+    }
+
+    /// Removes the glyphs of the clusters from `end`, a code unit offset into this fragment, on, and makes the glyph
+    /// run as wide as the fragment's new inline length. A removed RTL glyph comes before the rest of its run on the line,
+    /// so the glyphs to its right close up behind it. A removed LTR glyph ends its run, so nothing moves.
+    fn remove_glyphs_from(&mut self, end: usize) {
+        let inline_length = self.inline_length.to_double() as f32;
+        let Some(glyph_data) = &mut self.glyphs else { return };
+        let end = u32::try_from(end).expect("text offset fits a shaping cluster index");
+        let old: Vec<_> = glyph_data.glyphs.placed().collect();
+        if old.iter().all(|placed| placed.cluster_start < end) {
+            return;
+        }
+        let removed_rtl: Vec<_> = old
+            .iter()
+            .filter(|placed| placed.cluster_start >= end && placed.is_rtl)
+            .map(|placed| (placed.x, placed.glyph.advance))
+            .collect();
+        let mut retained = libgfx_rust::text_layout::GlyphBuffer::default();
+        retained.reserve(old.len());
+        for placed in old.into_iter().filter(|placed| placed.cluster_start < end) {
+            let closed_up: f32 = removed_rtl
+                .iter()
+                .filter(|&&(x, _)| x < placed.x)
+                .map(|&(_, advance)| advance)
+                .sum();
+            retained.push_placed(libgfx_rust::text_layout::PlacedGlyph {
+                x: placed.x - closed_up,
+                ..placed
+            });
+        }
+        glyph_data.width = inline_length;
+        glyph_data.glyphs = retained;
+        glyph_data.derived_placements_end = None;
     }
 
     pub(crate) fn reshape_prefix_for_block_ellipsis(
