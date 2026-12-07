@@ -26,8 +26,8 @@ use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
 
 use crate::bindings::conversions::{DOMStringOrDOMStringSequence, UsvString};
-use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::environment_settings_object::relevant_settings_object;
+use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::event_target::{CppEvent, CppEventTarget, EventListenerListChanged, GetTheParent};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, Wrapped, allocate, cell_into_abi, wrap};
 use crate::bindings::promise::{TaskSource, queue_a_task};
@@ -767,8 +767,10 @@ pub extern "C" fn web_web_socket_on_close(web_socket: &InterfaceCell, code: u16,
 /// Makes disappear the WebSockets whose relevant global object is the global object of the realm, and answers whether
 /// there were any.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_web_socket_make_disappear_all(realm: Gc<Realm>) -> bool {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+pub extern "C" fn web_web_socket_make_disappear_all(
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) -> bool {
+    let vm = settings.vm();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
     WebSocket::make_disappear_all(vm, realm)
 }

@@ -26,7 +26,7 @@ void web_rust_history_set_index(void* history, u64);
 u64 web_rust_history_length(void* history);
 void web_rust_history_set_length(void* history, u64);
 void web_rust_history_set_state_to_null(void* history);
-void web_rust_history_restore_state(void* history, void* target_realm, ReadonlyBytes classic_history_api_state);
+void web_rust_history_restore_state(void* history, EnvironmentSettingsObject& target_settings_object, ReadonlyBytes classic_history_api_state);
 
 // Called by Bindings/Rust/src/html/history.rs.
 Window* web_html_history_document_window(DOM::Document*);
@@ -74,7 +74,7 @@ void History::set_state_to_null()
 
 void History::restore_state(StorageSerializationRecord const& classic_history_api_state, DOM::Document const& document)
 {
-    web_rust_history_restore_state(to_abi(this), &relevant_realm(document), classic_history_api_state.data.bytes());
+    web_rust_history_restore_state(to_abi(this), relevant_settings_object(document), classic_history_api_state.data.bytes());
 }
 
 Window* web_html_history_document_window(DOM::Document* document)
