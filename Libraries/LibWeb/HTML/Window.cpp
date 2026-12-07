@@ -96,8 +96,11 @@ extern "C" void web_rust_define_internals_property(void* realm, Wrappable* inter
 // Defined on the Rust side, see Bindings/Rust/src/html/environments.rs.
 extern "C" void* web_html_realm_of_realm_execution_context(GC::Cell*);
 
-static WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window& window, JS::Realm& realm)
+// Sets up the web interfaces of the window in the realm of a realm execution context from
+// create_a_new_javascript_realm(), whose global object is a wrapper of the window.
+WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window& window, GC::Cell& realm_execution_context)
 {
+    auto& realm = *static_cast<JS::Realm*>(web_html_realm_of_realm_execution_context(&realm_execution_context));
     auto& global_object = realm.global_object();
 
     if (!global_object.shape().prototype())
@@ -119,18 +122,12 @@ static WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window& 
     return {};
 }
 
-WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window& window)
-{
-    auto& realm = window.principal_realm();
-    return initialize_window_web_interfaces(window, realm);
-}
-
 GC::Ref<GC::Cell> create_a_realm_of_wrapper_world_for_window(HTML::Window& window, WrapperWorld& wrapper_world)
 {
-    auto& principal_host_defined = host_defined_of(window.principal_realm()).principal_host_defined();
+    auto& principal_host_defined = window.relevant_settings_object().principal_host_defined();
     auto execution_context = create_a_new_javascript_realm(principal_host_defined.environment_settings_object->agent_cluster_cross_origin_isolation_mode(), window, window.browsing_context(), wrapper_world);
     set_host_defined_of_new_realm(execution_context, GC::Heap::the().allocate<HostDefined>(wrapper_world, principal_host_defined));
-    MUST(initialize_window_web_interfaces(window, *static_cast<JS::Realm*>(web_html_realm_of_realm_execution_context(execution_context.ptr()))));
+    MUST(initialize_window_web_interfaces(window, execution_context));
     return execution_context;
 }
 
@@ -246,18 +243,12 @@ Window::Window()
     all_windows().set(*this);
 }
 
-// NB: The global object of the principal realm of a window is the wrapper of the window in the main world.
-JS::Realm& Window::principal_realm() const
-{
-    return *Bindings::web_bindings_main_world_wrapper_realm(this);
-}
-
+// NB: The window environment settings object of a window is set up right after the principal realm of the window, and
+//     before anything can ask for it.
 EnvironmentSettingsObject& Window::relevant_settings_object() const
 {
-    if (m_environment_settings_object)
-        return *m_environment_settings_object;
-
-    return Bindings::principal_host_defined_environment_settings_object(principal_realm());
+    VERIFY(m_environment_settings_object);
+    return *m_environment_settings_object;
 }
 
 void Window::visit_edges(GC::Cell::Visitor& visitor)

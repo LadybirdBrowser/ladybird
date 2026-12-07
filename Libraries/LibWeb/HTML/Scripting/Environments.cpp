@@ -158,12 +158,17 @@ ModuleMap& EnvironmentSettingsObject::module_map()
     return *m_module_map;
 }
 
-// NB: The page of the principal realm, which every realm of a wrapper world for the global shares.
-Page& EnvironmentSettingsObject::page()
+Bindings::PrincipalHostDefined& EnvironmentSettingsObject::principal_host_defined()
 {
     auto* host_defined = web_html_host_defined_of_realm_execution_context(m_realm_execution_context.ptr());
     VERIFY(host_defined);
-    return *host_defined->principal_host_defined().page;
+    return host_defined->principal_host_defined();
+}
+
+// NB: The page of the principal realm, which every realm of a wrapper world for the global shares.
+Page& EnvironmentSettingsObject::page()
+{
+    return *principal_host_defined().page;
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-global
@@ -361,7 +366,7 @@ EnvironmentSettingsObject& principal_realm_settings_object(JS::Realm& realm)
 {
     // A principal realm has a [[HostDefined]] field, which contains the principal realm's settings object.
     // NB: The [[HostDefined]] field of any other realm names that of its principal realm.
-    return Bindings::principal_host_defined_environment_settings_object(realm);
+    return *Bindings::host_defined_of(realm).principal_host_defined().environment_settings_object;
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#current-settings-object
@@ -381,13 +386,8 @@ Window& current_window()
 // https://html.spec.whatwg.org/multipage/webappapis.html#concept-relevant-realm
 JS::Realm& relevant_realm(WindowOrWorkerGlobalScopeMixin const& global_scope)
 {
-    auto& event_target = global_scope.this_impl();
-    if (auto* window = as_if<Window>(&event_target))
-        return window->principal_realm();
-
-    auto* worker_global_scope = as_if<WorkerGlobalScope>(&event_target);
-    VERIFY(worker_global_scope);
-    return *Bindings::web_bindings_main_world_wrapper_realm(worker_global_scope);
+    // NB: The global object of the principal realm of a global is its wrapper in the main world.
+    return *Bindings::web_bindings_main_world_wrapper_realm(&global_scope.this_impl());
 }
 
 EnvironmentSettingsObject& relevant_settings_object(Window const& window)
@@ -402,7 +402,7 @@ EnvironmentSettingsObject& relevant_settings_object(WorkerGlobalScope const& wor
 
 EnvironmentSettingsObject& relevant_settings_object(WindowOrWorkerGlobalScopeMixin const& global_scope)
 {
-    return Bindings::principal_host_defined_environment_settings_object(relevant_realm(global_scope));
+    return principal_realm_settings_object(relevant_realm(global_scope));
 }
 
 EnvironmentSettingsObject& relevant_settings_object(DOM::Node const& node)

@@ -33,11 +33,6 @@ private:
     virtual void visit_edges(Cell::Visitor&) override;
 };
 
-[[nodiscard]] inline HTML::EnvironmentSettingsObject& principal_host_defined_environment_settings_object(JS::Realm& realm)
-{
-    return *host_defined_of(realm).principal_host_defined().environment_settings_object;
-}
-
 }
 
 template<>

@@ -14,9 +14,9 @@ def wrap_with_extended_attribute_exposure_checks(
     experimental_name: str | None = None,
 ) -> str:
     if "SecureContext" in extended_attributes:
-        includes.add("LibWeb/Bindings/PrincipalHostDefined.h")
+        includes.add("LibWeb/HTML/Scripting/Environments.h")
         text = text.replace("\n", "\n    ")
-        text = f"""    if (HTML::is_secure_context(Bindings::principal_host_defined_environment_settings_object(realm))) {{
+        text = f"""    if (HTML::is_secure_context(HTML::principal_realm_settings_object(realm))) {{
     {text}    }}
 """
 
@@ -42,10 +42,10 @@ def wrap_with_extended_attribute_exposure_checks(
         # The name is what a site-compatibility rule lists to expose this member for the sites it matches.
         if experimental_name is None:
             raise ValueError("[Experimental] members need a name for site-compatibility rules")
-        includes.add("LibWeb/Bindings/PrincipalHostDefined.h")
+        includes.add("LibWeb/HTML/Scripting/Environments.h")
         includes.add("LibWeb/HTML/WindowOrWorkerGlobalScope.h")
         text = text.replace("\n", "\n    ")
-        text = f"""    if (HTML::WindowOrWorkerGlobalScopeMixin::expose_experimental_interface(Bindings::principal_host_defined_environment_settings_object(realm), "{experimental_name}"sv)) {{
+        text = f"""    if (HTML::WindowOrWorkerGlobalScopeMixin::expose_experimental_interface(HTML::principal_realm_settings_object(realm), "{experimental_name}"sv)) {{
     {text}    }}
 """
 
