@@ -1230,6 +1230,9 @@ pub(crate) struct ChildLayoutResult {
     /// For a table wrapper, the inline size its table box gives it.
     pub table_wrapper_content_inline_size: Option<CssPixels>,
     pub table_box_in_wrapper_border_box_block_size: Option<CssPixels>,
+    /// For the wrapper of a table that establishes an orthogonal flow, the extent of its table box along the inline
+    /// axis of the parent, which is the table's own block axis.
+    pub orthogonal_table_box_in_wrapper_border_box_inline_size: Option<CssPixels>,
     /// For a box with a preferred aspect ratio, the block size of its laid out content.
     pub content_block_size_for_aspect_ratio_minimum: Option<CssPixels>,
     /// For a flex or grid container with a preferred aspect ratio, the block size of the margin boxes of its in-flow
@@ -3066,6 +3069,7 @@ fn body_input_in_own_frame(
             .treat_block_axis_percentage_insets_as_auto_beyond_root,
         forced_min_border_box_block_size: input.sizing.forced_min_border_box_block_size,
         forced_table_box_border_box_inline_size: input.sizing.forced_table_box_border_box_inline_size,
+        table_ignores_specified_block_size: input.sizing.table_ignores_specified_block_size,
         ..RootSizingDirectives::default()
     };
     std::mem::swap(
@@ -3142,6 +3146,8 @@ fn result_in_parent_frame(
         result.content_block_size_for_aspect_ratio_minimum = None;
         // NB: The block size of a table box in its parent's frame is its inline size in the frame of its wrapper.
         if result.table_box_in_wrapper_border_box_block_size.is_some() {
+            result.orthogonal_table_box_in_wrapper_border_box_inline_size =
+                result.table_box_in_wrapper_border_box_block_size;
             result.table_box_in_wrapper_border_box_block_size = table_box_border_box_inline_size;
         }
     }

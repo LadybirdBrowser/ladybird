@@ -436,6 +436,9 @@ pub(crate) struct RootSizingDirectives {
     pub(crate) outer_float_intrusion_before_list_item_children: inline_formatting_context::SpaceUsedByFloats,
     pub(crate) treat_block_axis_percentage_insets_as_auto_beyond_root: bool,
     pub(crate) root_is_measured_for_its_content_block_size: bool,
+    // Input-only: a flex container that sizes a table along its block axis gives it a block size, or asks for its
+    // content-based size, that replaces the table's specified block size.
+    pub(crate) table_ignores_specified_block_size: bool,
     // Input-only: MathML layout lays out an embellished operator with the size its core operator should stretch to
     // cover.
     pub(crate) math_stretch_size_constraint: Option<MathStretchSizeConstraint>,
