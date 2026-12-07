@@ -126,7 +126,7 @@ void ADTSDemuxer::start_buffered_scan_thread()
     scan_cursor->set_is_blocking(false);
 
     DemuxerScanState initial_state;
-    initial_state.duration = m_reader.duration();
+    initial_state.duration = reported_duration();
 
     m_buffered_scan_thread = DemuxerScanThread<BufferedScanPayload>::start(m_stream, move(initial_state),
         BufferedScanPayload {
@@ -219,9 +219,17 @@ DecoderErrorOr<DemuxerSeekResult> ADTSDemuxer::seek_to_most_recent_keyframe(Trac
     return DemuxerSeekResult::MovedPosition;
 }
 
+AK::Duration ADTSDemuxer::reported_duration() const
+{
+    // Like the timeline's, the estimated duration is unbounded until the size of the stream is known.
+    if (!m_stream->expected_size().has_value())
+        return AK::Duration::max();
+    return m_reader.duration();
+}
+
 DecoderErrorOr<AK::Duration> ADTSDemuxer::total_duration()
 {
-    return m_reader.duration();
+    return reported_duration();
 }
 
 DecoderErrorOr<AK::Duration> ADTSDemuxer::duration_of_track(Track const&)

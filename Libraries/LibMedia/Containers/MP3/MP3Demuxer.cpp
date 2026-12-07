@@ -93,7 +93,7 @@ void MP3Demuxer::start_buffered_scan_thread()
     scan_cursor->set_is_blocking(false);
 
     DemuxerScanState initial_state;
-    initial_state.duration = m_reader.duration();
+    initial_state.duration = reported_duration();
 
     auto duration_source = m_reader.duration_is_estimated() ? DurationSource::Estimated : DurationSource::Declared;
     m_buffered_scan_thread = DemuxerScanThread<BufferedScanPayload>::start(m_stream, move(initial_state),
@@ -189,9 +189,17 @@ DecoderErrorOr<DemuxerSeekResult> MP3Demuxer::seek_to_most_recent_keyframe(Track
     return DemuxerSeekResult::MovedPosition;
 }
 
+AK::Duration MP3Demuxer::reported_duration() const
+{
+    // Like the timeline's, an estimated duration is unbounded until the size of the stream is known.
+    if (m_reader.duration_is_estimated() && !m_stream->expected_size().has_value())
+        return AK::Duration::max();
+    return m_reader.duration();
+}
+
 DecoderErrorOr<AK::Duration> MP3Demuxer::total_duration()
 {
-    return m_reader.duration();
+    return reported_duration();
 }
 
 DecoderErrorOr<AK::Duration> MP3Demuxer::duration_of_track(Track const&)
