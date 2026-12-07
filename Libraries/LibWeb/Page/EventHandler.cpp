@@ -3117,7 +3117,7 @@ EventResult EventHandler::perform_paste_action(Clipboard::PasteMode paste_mode)
             Clipboard::apply_paste_mode(item, paste_mode);
 
         if (auto navigable = document->navigable())
-            navigable->event_handler().perform_paste_action(system_clipboard_data);
+            navigable->event_handler().perform_paste_action(move(system_clipboard_data));
     }));
 
     return EventResult::Handled;
@@ -3126,12 +3126,12 @@ EventResult EventHandler::perform_paste_action(Clipboard::PasteMode paste_mode)
 // https://w3c.github.io/clipboard-apis/#paste-action
 // This is the paste action from the point where the system clipboard's contents are in hand, either because async
 // retrieval of them above finished, or because the UI process handed them over with its own Paste command.
-EventResult EventHandler::perform_paste_action(Vector<Clipboard::SystemClipboardItem> const& system_clipboard_data)
+EventResult EventHandler::perform_paste_action(Vector<Clipboard::SystemClipboardItem> system_clipboard_data)
 {
     auto data_store = HTML::DragDataStore::create();
 
     if (!system_clipboard_data.is_empty()) {
-        for (auto const& representation : system_clipboard_data.first().system_clipboard_representations) {
+        for (auto& representation : system_clipboard_data.first().system_clipboard_representations) {
             auto mime_type = MimeSniff::MimeType::parse(representation.name);
             if (!mime_type.has_value())
                 continue;
@@ -3151,8 +3151,13 @@ EventResult EventHandler::perform_paste_action(Vector<Clipboard::SystemClipboard
                         data_store->add_file(essence, text.to_byte_buffer(), "image.png"_utf16);
                     }
                 },
-                [&](HTML::SelectedFile const& file) {
-                    data_store->add_file(essence, file.file_or_contents().get<ByteBuffer>(), file.name());
+                [&](HTML::SelectedFile& file) {
+                    auto contents = file.take_contents();
+                    if (contents.is_error()) {
+                        warnln("Unable to read clipboard file {}: {}", file.name(), contents.error());
+                        return;
+                    }
+                    data_store->add_file(essence, contents.release_value(), file.name());
                 });
         }
     }

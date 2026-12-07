@@ -702,6 +702,10 @@ void HTMLInputElement::did_select_files(Span<SelectedFile> selected_files, Multi
 
     for (auto& selected_file : selected_files) {
         auto contents = selected_file.take_contents();
+        if (contents.is_error()) {
+            warnln("Unable to read selected file {}: {}", selected_file.name(), contents.error());
+            return;
+        }
 
         // FIXME: The FileAPI should use ByteString for file names.
         auto file_name = selected_file.name();
@@ -712,7 +716,7 @@ void HTMLInputElement::did_select_files(Span<SelectedFile> selected_files, Multi
         if (mime_type == "application/octet-stream"sv || mime_type.starts_with("extra/"sv))
             mime_type = {};
 
-        auto file = FileAPI::File::create(contents, file_name, Utf16String::from_ascii_without_validation(mime_type.bytes()), selected_file.last_modified());
+        auto file = FileAPI::File::create(contents.value(), file_name, Utf16String::from_ascii_without_validation(mime_type.bytes()), selected_file.last_modified());
         files->add_file(file);
     }
 
