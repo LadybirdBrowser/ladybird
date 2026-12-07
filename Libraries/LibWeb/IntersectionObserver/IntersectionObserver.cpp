@@ -250,7 +250,7 @@ GC::Ptr<DOM::Node> intersection_root_node(ObserverView const& observer)
 }
 
 // https://www.w3.org/TR/intersection-observer/#intersectionobserver-root-intersection-rectangle
-CSSPixelRect root_intersection_rectangle(ObserverView const& observer, DOM::Node& intersection_root, Layout::BegunRead const& read, Optional<MonotonicTime> visual_animation_sample_time)
+Optional<CSSPixelRect> root_intersection_rectangle(ObserverView const& observer, DOM::Node& intersection_root, Layout::BegunRead const& read, Optional<MonotonicTime> visual_animation_sample_time)
 {
     // If the IntersectionObserver is an implicit root observer,
     //    it’s treated as if the root were the top-level browsing context’s document, according to the following rule for document.
@@ -374,7 +374,8 @@ bool web_intersection_observer_compute_geometry(ObserverView const* observer, Mo
     // 1. Let rootBounds be observer’s root intersection rectangle.
     if (!root_node->document().has_paint_state())
         return false;
-    auto root_bounds = root_intersection_rectangle(*observer, *root_node, root_read, visual_animation_sample_time);
+    auto maybe_root_bounds = root_intersection_rectangle(*observer, *root_node, root_read, visual_animation_sample_time);
+    auto root_bounds = maybe_root_bounds.value_or({});
     *root_bounds_out = to_observer_rect(root_bounds);
 
     // Pre-compute per-observer values to avoid repeated work in the per-target loop.
@@ -386,9 +387,9 @@ bool web_intersection_observer_compute_geometry(ObserverView const* observer, Mo
     bool is_implicit_root = !observer->root;
     bool root_is_element = root_node->is_element();
 
-    // The top-level viewport shows none of an implicit root whose rect is empty, whereas an empty rect would
-    // still count the targets edge-adjacent to it.
-    bool root_is_hidden = is_implicit_root && root_bounds.is_empty();
+    // The top-level viewport shows none of an implicit root whose embedder shows none of it. A root that its root
+    // margin collapses is not hidden, and still counts the targets edge-adjacent to it.
+    bool root_is_hidden = is_implicit_root && !maybe_root_bounds.has_value();
 
     for (size_t i = 0; i < target_count; ++i) {
         auto& geometry = targets[i];
