@@ -383,6 +383,24 @@ TEST_CASE(service_worker_sessions)
     worker_of_a_restarted_private_session_claims_only_clients_of_its_session(browser);
 }
 
+// A running worker that has no pending events stops once no client of its partition remains, and not before.
+TEST_CASE(service_worker_idle_stop)
+{
+    Test::HeadlessTestEnvironment environment { "TestServiceWorkerIdleStop"sv, 120 };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    Browser browser;
+
+    auto registering_tab = browser.open_registering_page();
+    auto other_tab = browser.open_plain_page();
+    auto& session = registering_tab->page().client().session();
+    browser.close(move(registering_tab));
+    Browser::wait(AK::Duration::from_seconds(1));
+    EXPECT(Browser::running_service_worker(session).has_value());
+
+    browser.close(move(other_tab));
+    Core::EventLoop::current().spin_until([&] { return !Browser::running_service_worker(session).has_value(); });
+}
+
 // The documents of a lost process are not service worker clients.
 TEST_CASE(service_worker_clients_of_a_lost_process)
 {
