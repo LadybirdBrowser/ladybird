@@ -11,7 +11,6 @@
 #include <AK/Utf16String.h>
 #include <AK/Vector.h>
 #include <LibGfx/Point.h>
-#include <LibGfx/ShareableBitmap.h>
 #include <LibWebCommon/HTML/PreparedNavigationDescriptor.h>
 #include <LibWebCommon/Page/MediaContextMenu.h>
 #include <LibWebCommon/WebView/DictionaryLookup.h>
@@ -43,7 +42,8 @@ struct ContextMenuRequest {
 
     Optional<Web::HTML::PreparedNavigationDescriptor> link_navigation;
     Optional<Web::HTML::PreparedNavigationDescriptor> navigation;
-    Optional<Gfx::ShareableBitmap> image_bitmap;
+    // The image has pixels, which the page copies when asked to.
+    bool image_can_be_copied { false };
     Optional<String> image_mime_type;
     Optional<Web::MediaContextMenu> media;
 };

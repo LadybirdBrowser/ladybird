@@ -845,7 +845,7 @@ public:
     void reset_spell_checking();
     void did_request_link_context_menu(Badge<WebContentPage>, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor, Optional<u64> text_fragment_generation_id);
     void did_generate_text_fragment_url(u64 request_id, Optional<URL::URL>);
-    void did_request_image_context_menu(Badge<WebContentPage>, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor, Optional<Gfx::ShareableBitmap> bitmap, Optional<Web::HTML::PreparedNavigationDescriptor> link_navigation, Optional<String> image_mime_type);
+    void did_request_image_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor, bool image_can_be_copied, Optional<Web::HTML::PreparedNavigationDescriptor> link_navigation, Optional<String> image_mime_type);
     void did_request_media_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, Web::MediaContextMenu, Optional<Web::HTML::PreparedNavigationDescriptor>);
 
     void did_request_color_picker(Badge<WebContentPage>, WebContentPage& requesting_page, Color current_color);
@@ -875,6 +875,7 @@ public:
     void ignore_misspelling(Utf16String const&);
     void learn_misspelling(Utf16String const&);
     void do_context_menu_media_action(ContextMenuMediaAction);
+    void copy_context_menu_image();
     void set_context_menu_media_playback_rate(double);
     enum class PromptForPath : u8 {
         No,
@@ -1097,6 +1098,7 @@ protected:
 
     u64 m_context_menu_request_id { 0 };
     RefPtr<WebContentPage> m_media_context_menu_page;
+    RefPtr<WebContentPage> m_image_context_menu_page;
 
     SpellChecker::DocumentTag spell_document_tag();
     Optional<SpellChecker::DocumentTag> m_spell_document_tag;

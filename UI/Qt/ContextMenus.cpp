@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGfx/ImageFormats/PNGWriter.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/SearchEngine.h>
 #include <LibWebView/Settings.h>
@@ -279,17 +278,10 @@ static QMenu& create_image_context_menu(WebContentView& view, ContextMenuRequest
     auto url = navigation.url;
 
     auto* menu = new QMenu("Image Context Menu", &view);
-    auto* copy_image_action = create_action(*menu, "Copy Image"sv, [bitmap = request.image_bitmap]() {
-        if (!bitmap.has_value() || !bitmap->is_valid())
-            return;
-
-        auto encoded = Gfx::PNGWriter::encode(*bitmap->bitmap());
-        if (encoded.is_error())
-            return;
-
-        Application::the().insert_clipboard_item({ { { "image/png"_string, ByteString { encoded.value().bytes() } } } });
+    auto* copy_image_action = create_action(*menu, "Copy Image"sv, [view_id]() {
+        HubConnection::the().async_view_copy_context_menu_image(view_id);
     });
-    copy_image_action->setEnabled(request.image_bitmap.has_value());
+    copy_image_action->setEnabled(request.image_can_be_copied);
 
     if (request.link_navigation.has_value()) {
         add_link_actions(*menu, view, *request.link_navigation);

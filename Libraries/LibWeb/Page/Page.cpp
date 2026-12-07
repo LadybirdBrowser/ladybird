@@ -16,6 +16,7 @@
 #include <LibGC/Heap.h>
 #include <LibGC/HeapVector.h>
 #include <LibGfx/Bitmap.h>
+#include <LibGfx/ImageFormats/PNGWriter.h>
 #include <LibIPC/Decoder.h>
 #include <LibIPC/Encoder.h>
 #include <LibWeb/Bindings/CSS.h>
@@ -36,6 +37,7 @@
 #include <LibWeb/HTML/Focus.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLIFrameElement.h>
+#include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/HTMLSelectElement.h>
@@ -2245,6 +2247,27 @@ Optional<Page::ContextMenuRequest> Page::take_context_menu_request()
     auto request = m_context_menu_request;
     m_context_menu_request.clear();
     return request;
+}
+
+void Page::copy_context_menu_image()
+{
+    if (!m_image_context_menu_element_id.has_value())
+        return;
+    auto* image_element = as_if<HTML::HTMLImageElement>(DOM::Node::from_unique_id(*m_image_context_menu_element_id));
+    if (!image_element)
+        return;
+    // NB: The copy holds the image's own pixels, which an image shown smaller than its natural size may only have once it
+    //     is decoded at its full size, so that waits until the copy is asked for.
+    auto frame = image_element->default_image_frame();
+    if (!frame.has_value())
+        return;
+    auto encoded = Gfx::PNGWriter::encode(*frame->bitmap_sharing_pixels());
+    if (encoded.is_error())
+        return;
+    Vector<Clipboard::SystemClipboardRepresentation> representations;
+    representations.empend("image/png"_string, ByteString { encoded.value().bytes() });
+    // NB: The user copies the image, not the page, so the copy is not attributed to it.
+    client().page_did_insert_clipboard_item({ move(representations) }, "unspecified"sv, {});
 }
 
 void Page::did_request_media_context_menu(UniqueNodeID media_id, HTML::CrossProcessId local_root_id, CSSPixelPoint position, ByteString const& target, unsigned modifiers, MediaContextMenu const& menu, Optional<HTML::PreparedNavigationDescriptor> navigation)

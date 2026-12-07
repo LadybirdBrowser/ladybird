@@ -328,6 +328,7 @@ private:
     virtual void forget_accepted_spelling_words(Web::PageId page_id) override;
     virtual void did_complete_spelling_menu_action_for_testing(Web::PageId page_id, String menu) override;
 
+    virtual void copy_context_menu_image(Web::PageId page_id) override;
     virtual void toggle_media_play_state(Web::PageId page_id) override;
     virtual void toggle_media_mute_state(Web::PageId page_id) override;
     virtual void toggle_media_loop_state(Web::PageId page_id) override;
