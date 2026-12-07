@@ -35,7 +35,7 @@ Promise* web_webidl_get_promise_for_wait_for_all(Promise const& promise_of_realm
 void web_webidl_wait_for_all(HTML::EnvironmentSettingsObject&, Promise* const* promises, size_t promise_count, GC::Function<void()>* success_steps, GC::Function<void()>* failure_steps);
 Promise* web_webidl_react_to_promise(Promise const&, ReactionSteps* on_fulfilled, ReactionSteps* on_rejected);
 void web_webidl_resolve_promise_with_promise(Promise const&, Promise const& value);
-void web_webidl_resolve_promise_with_wrappable(JS::Realm*, Promise const&, GC::Cell* wrappable);
+void web_webidl_resolve_promise_with_wrappable(Promise const&, GC::Cell* wrappable);
 void web_webidl_resolve_promise_with_rust_interface_object(Promise const&, Bindings::InterfaceName, Bindings::RustInterfaceCell*);
 Promise* web_webidl_create_promise_resolved_with_wrappable(HTML::EnvironmentSettingsObject&, GC::Cell* wrappable);
 void web_webidl_reject_promise_with_dom_exception(HTML::EnvironmentSettingsObject*, Promise const&, GC::Cell* exception);
@@ -147,12 +147,7 @@ void resolve_promise(Promise const& promise, Promise const& value)
 
 void resolve_promise(Promise const& promise, GC::Ref<Bindings::Wrappable> wrappable)
 {
-    web_webidl_resolve_promise_with_wrappable(nullptr, promise, static_cast<GC::Cell*>(wrappable.ptr()));
-}
-
-void resolve_promise(JS::Realm& wrapper_realm, Promise const& promise, GC::Ref<Bindings::Wrappable> wrappable)
-{
-    web_webidl_resolve_promise_with_wrappable(&wrapper_realm, promise, static_cast<GC::Cell*>(wrappable.ptr()));
+    web_webidl_resolve_promise_with_wrappable(promise, static_cast<GC::Cell*>(wrappable.ptr()));
 }
 
 void resolve_promise(Promise const& promise, Bindings::InterfaceName interface_name, Bindings::RustInterfaceCell& object)

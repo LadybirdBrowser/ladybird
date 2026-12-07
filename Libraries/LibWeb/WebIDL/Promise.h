@@ -49,9 +49,8 @@ WEB_API void resolve_promise(Promise const&, Utf16String);
 WEB_API void reject_promise(Promise const&, Utf16String);
 // NB: Resolves the promise with the [[Promise]] of another promise.
 WEB_API void resolve_promise(Promise const&, Promise const&);
-// NB: Resolves the promise with the wrapper of the wrappable in the realm of the promise, or in the given realm.
+// NB: Resolves the promise with the wrapper of the wrappable in the realm of the promise.
 WEB_API void resolve_promise(Promise const&, GC::Ref<Bindings::Wrappable>);
-WEB_API void resolve_promise(JS::Realm& wrapper_realm, Promise const&, GC::Ref<Bindings::Wrappable>);
 // NB: Resolves the promise with the wrapper, in the realm of the promise, of an object of an interface implemented in
 //     Rust.
 WEB_API void resolve_promise(Promise const&, Bindings::InterfaceName, Bindings::RustInterfaceCell&);

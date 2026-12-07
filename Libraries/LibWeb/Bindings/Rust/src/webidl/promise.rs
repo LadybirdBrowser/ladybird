@@ -158,19 +158,6 @@ pub extern "C" fn web_webidl_reject_promise_with_string(promise: *mut c_void, re
     reject_promise(vm, promise, Value::from_string(PrimitiveString::create(vm, reason)));
 }
 
-/// The realm that C++ lends, or the realm of the promise if C++ lends none.
-///
-/// # Safety
-///
-/// `realm` must be null or a live realm.
-unsafe fn realm_or_promise_realm(realm: *mut c_void, promise: WebIdlPromise) -> Gc<Realm> {
-    match NonNull::new(realm) {
-        // SAFETY: Guaranteed by the caller.
-        Some(realm) => unsafe { Gc::from_non_null(realm.cast()) },
-        None => promise_realm(promise),
-    }
-}
-
 /// resolve_promise(), for C++, with the [[Promise]] of another promise: https://webidl.spec.whatwg.org/#resolve
 #[unsafe(no_mangle)]
 pub extern "C" fn web_webidl_resolve_promise_with_promise(promise: *mut c_void, value: *mut c_void) {
@@ -181,20 +168,14 @@ pub extern "C" fn web_webidl_resolve_promise_with_promise(promise: *mut c_void, 
 }
 
 /// resolve_promise(), for C++, with the wrapper of a Bindings::Wrappable, whose cell starts at `wrappable`, in the
-/// wrapper world of the realm, or of the realm of the promise if the realm is null, as wrap_wrappable_in_realm() finds or
-/// creates it there: https://webidl.spec.whatwg.org/#resolve
+/// wrapper world of the realm of the promise, as wrap_wrappable_in_realm() finds or creates it there:
+/// https://webidl.spec.whatwg.org/#resolve
 #[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_resolve_promise_with_wrappable(
-    realm: *mut c_void,
-    promise: *mut c_void,
-    wrappable: NonNull<c_void>,
-) {
+pub extern "C" fn web_webidl_resolve_promise_with_wrappable(promise: *mut c_void, wrappable: NonNull<c_void>) {
     let vm = Vm::of_this_thread();
-    // SAFETY: C++ lends a live promise, and null or a live realm.
-    let (promise, realm) = unsafe {
-        let promise = promise_from_abi(promise);
-        (promise, realm_or_promise_realm(realm, promise))
-    };
+    // SAFETY: C++ lends a live promise.
+    let promise = unsafe { promise_from_abi(promise) };
+    let realm = promise_realm(promise);
     // SAFETY: C++ lends the start of the cell of a live Bindings::GCAllocatedWrappable.
     let wrapper = unsafe { wrap_wrappable(&CallContext::new(vm, realm), wrappable) };
     resolve_promise(vm, promise, Value::from_object(wrapper));
