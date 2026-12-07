@@ -20,6 +20,7 @@
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
+#include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::WebGL {
 
@@ -43,7 +44,7 @@ struct ContextAttributes {
     bool desynchronized { false };
 };
 
-JS::ThrowCompletionOr<ContextAttributes> convert_to_context_attributes(JS::Value);
+WebIDL::ExceptionOr<ContextAttributes> convert_to_context_attributes(JS::Value);
 
 // The C++ side of a WebGLRenderingContext or a WebGL2RenderingContext, which are implemented in Rust
 // (Libraries/LibWeb/Bindings/Rust/src/web_gl): what the rest of LibWeb calls, and what the Rust code calls back.

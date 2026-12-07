@@ -508,27 +508,6 @@ fn set_prototype_of_new_cpp_wrapper(
     Ok(())
 }
 
-/// Step 9 of internally creating a new object implementing the interface, for the C++ steps of a constructor of an
-/// interface implemented in C++, which have the prototype of the new object from the Rust bindings,
-/// https://webidl.spec.whatwg.org/#internally-create-a-new-object-implementing-the-interface
-///
-/// # Safety
-///
-/// `wrapper` must be the live new wrapper of an object of the interface that `interface_name` names, and `prototype` a
-/// live object.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_set_prototype_of_constructed_wrapper(
-    wrapper: *mut JSObject,
-    prototype: *mut JSObject,
-    interface_name: u16,
-) -> JSCompletion {
-    // SAFETY: Guaranteed by the caller.
-    let (wrapper, prototype) = unsafe { (object_from_abi(wrapper), object_from_abi(prototype)) };
-    // SAFETY: The wrapper is live.
-    let vm = unsafe { vm_of_cell(wrapper.as_ptr().cast()) };
-    completion_into_abi(set_prototype_of_new_cpp_wrapper(vm, wrapper, prototype, interface_name))
-}
-
 /// Steps 3.2, 3.3 and 9 of internally creating a new object implementing the interface, for the [HTMLConstructor]
 /// steps of an interface implemented in C++,
 /// https://webidl.spec.whatwg.org/#internally-create-a-new-object-implementing-the-interface

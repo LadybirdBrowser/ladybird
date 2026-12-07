@@ -55,7 +55,7 @@ void web_webgl_context_set_size(void* context, i32 width, i32 height);
 void web_webgl_context_present_for_compositing(void* context);
 void web_webgl_context_clear_drawing_buffer(void* context);
 void* web_webgl_context_read_back_drawing_buffer(void* context, i32 x, i32 y, i32 width, i32 height);
-bool web_webgl_context_attributes_from_value(JSValue, ContextAttributes* out_context_attributes, JSValue* out_exception);
+bool web_webgl_context_attributes_from_value(JSValue, ContextAttributes* out_context_attributes);
 
 // What the Rust implementation asks of LibWeb, declared in Bindings/Rust/src/web_gl/canvas.rs.
 void web_webgl_canvas_did_change_content(void* canvas_host);
@@ -72,12 +72,11 @@ static void* cell_of(WebGLRenderingContextBase const& context)
     return const_cast<WebGLRenderingContextBase*>(&context);
 }
 
-JS::ThrowCompletionOr<ContextAttributes> convert_to_context_attributes(JS::Value value)
+WebIDL::ExceptionOr<ContextAttributes> convert_to_context_attributes(JS::Value value)
 {
     ContextAttributes context_attributes;
-    JSValue exception {};
-    if (web_webgl_context_attributes_from_value(JS::HostABI::value_to_abi(value), &context_attributes, &exception))
-        return JS::throw_completion(JS::HostABI::value_from_abi(exception));
+    if (!web_webgl_context_attributes_from_value(JS::HostABI::value_to_abi(value), &context_attributes))
+        return WebIDL::PendingJavaScriptException {};
     return context_attributes;
 }
 

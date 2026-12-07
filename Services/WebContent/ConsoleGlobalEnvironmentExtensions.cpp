@@ -17,7 +17,6 @@
 #include <LibWeb/DOM/NodeList.h>
 #include <LibWeb/DOM/ParentNode.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/WebIDL/ExceptionOrUtils.h>
 
 namespace WebContent {
 
@@ -50,6 +49,25 @@ void ConsoleGlobalEnvironmentExtensions::visit_edges(Visitor& visitor)
     visitor.visit(m_window_object);
     visitor.visit(m_binding_object);
     visitor.visit(m_most_recent_result);
+}
+
+// What the selector steps of these functions return, or else what they threw, thrown in the realm. They throw only
+// DOMExceptions and simple exceptions, as they run no script.
+template<typename T>
+static JS::ThrowCompletionOr<T> throw_if_exception(JS::Realm& realm, Web::WebIDL::ExceptionOr<T> result)
+{
+    if (!result.is_exception())
+        return result.release_value();
+    return result.release_error().visit(
+        [&](GC::Ref<Web::WebIDL::DOMException> const& exception) -> JS::Completion {
+            return JS::throw_completion(&Web::Bindings::wrap(realm, *exception));
+        },
+        [&](Web::WebIDL::SimpleException const& exception) -> JS::Completion {
+            return realm.vm().throw_completion<JS::TypeError>(exception.message);
+        },
+        [](Web::WebIDL::PendingJavaScriptException const&) -> JS::Completion {
+            VERIFY_NOT_REACHED();
+        });
 }
 
 static JS::ThrowCompletionOr<ConsoleGlobalEnvironmentExtensions*> get_console(JS::VM& vm)
@@ -92,17 +110,13 @@ JS_DEFINE_NATIVE_FUNCTION(ConsoleGlobalEnvironmentExtensions::$_function)
         if (!node)
             return vm.throw_completion<JS::TypeError>(JS::ErrorType::NotAnObjectOfType, "Node");
 
-        auto element = TRY(Web::WebIDL::throw_dom_exception_if_needed(realm, [&]() {
-            return node->query_selector(selector);
-        }));
+        auto element = TRY(throw_if_exception(realm, node->query_selector(selector)));
         if (!element)
             return JS::js_null();
         return &Web::Bindings::wrap(realm, *element);
     }
 
-    auto element = TRY(Web::WebIDL::throw_dom_exception_if_needed(realm, [&]() {
-        return window.associated_document().query_selector(selector);
-    }));
+    auto element = TRY(throw_if_exception(realm, window.associated_document().query_selector(selector)));
     if (!element)
         return JS::js_null();
     return &Web::Bindings::wrap(realm, *element);
@@ -125,9 +139,7 @@ JS_DEFINE_NATIVE_FUNCTION(ConsoleGlobalEnvironmentExtensions::$$_function)
         element = node;
     }
 
-    auto node_list = TRY(Web::WebIDL::throw_dom_exception_if_needed(realm, [&]() {
-        return element->query_selector_all(selector);
-    }));
+    auto node_list = TRY(throw_if_exception(realm, element->query_selector_all(selector)));
 
     auto array = TRY(JS::Array::create(realm, node_list->length()));
     for (auto i = 0u; i < node_list->length(); ++i) {

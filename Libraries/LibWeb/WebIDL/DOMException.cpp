@@ -4,14 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/DOMException.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/Bindings/WrapperWorld.h>
-#include <LibWeb/DOM/Node.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
-#include <LibWeb/WebIDL/ExceptionOrUtils.h>
 
 namespace Web::WebIDL {
 
@@ -59,20 +55,6 @@ void discard_exception(Exception const& exception)
 Utf16String pending_javascript_exception_message()
 {
     return Utf16String::adopt_raw(web_bindings_pending_exception_message());
-}
-
-}
-
-// Called on the Rust bindings, in Bindings/Rust/src/bindings/dom_node.rs.
-extern "C" JSCompletion web_bindings_throw_hook_exception(void* realm, Web::DOM::RustFFI::HookException*);
-
-namespace Web::WebIDL {
-
-JS::Completion exception_to_throw_completion(JS::Realm& realm, Exception const& exception)
-{
-    DOM::RustFFI::HookException slot {};
-    DOM::store_hook_exception(slot, exception);
-    return JS::HostABI::completion_from_abi<JS::Value>(web_bindings_throw_hook_exception(&realm, &slot));
 }
 
 }

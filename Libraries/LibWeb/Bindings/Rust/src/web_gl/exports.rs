@@ -241,14 +241,13 @@ pub extern "C" fn web_webgl_restore_contexts_of_this_thread() {
     restore_contexts_of_this_thread(vm);
 }
 
-/// Converts the options of getContext() to the dictionary, and answers true with the exception that the conversion
-/// threw.
+/// Converts the options of getContext() to the dictionary, and answers whether it did. Otherwise, what the conversion
+/// threw becomes the pending exception.
 #[cfg(web_idl_bindings)]
 #[unsafe(no_mangle)]
 pub extern "C" fn web_webgl_context_attributes_from_value(
     value: libjs_rust::api::Value,
     out_context_attributes: &mut ContextAttributes,
-    out_exception: &mut u64,
 ) -> bool {
     let vm = Vm::of_this_thread();
     use crate::bindings::conversions::FromJs;
@@ -256,11 +255,11 @@ pub extern "C" fn web_webgl_context_attributes_from_value(
     match WebGLContextAttributes::from_js(vm, value) {
         Ok(context_attributes) => {
             *out_context_attributes = context_attributes.into();
-            false
+            true
         }
         Err(throw) => {
-            *out_exception = throw.value().to_raw();
-            true
+            crate::bindings::pending_exception::set_pending_exception(throw.value());
+            false
         }
     }
 }

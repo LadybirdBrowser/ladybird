@@ -159,6 +159,27 @@ public:
     using ExceptionOr<Empty>::ExceptionOr;
 };
 
+template<typename>
+constexpr bool IsExceptionOr = false;
+
+template<typename T>
+constexpr bool IsExceptionOr<ExceptionOr<T>> = true;
+
+// What steps that return nothing, a value, or a value or an exception return, as a value or an exception, for the
+// generated bindings, which do not know which of these the steps of a member return.
+template<typename F, typename T = decltype(declval<F>()())>
+auto exception_or_of(F&& steps)
+{
+    if constexpr (IsExceptionOr<T>) {
+        return steps();
+    } else if constexpr (IsVoid<T>) {
+        steps();
+        return ExceptionOr<Empty> {};
+    } else {
+        return ExceptionOr<T> { steps() };
+    }
+}
+
 }
 
 namespace AK {

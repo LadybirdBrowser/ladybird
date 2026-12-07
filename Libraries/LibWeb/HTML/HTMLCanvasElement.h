@@ -45,7 +45,7 @@ public:
     virtual Optional<Gfx::DecodedImageFrame> get_srgb_frame_from_surface() override;
     virtual bool is_origin_clean() const override;
 
-    JS::ThrowCompletionOr<RenderingContext> get_context(Utf16View type, JS::Value options);
+    WebIDL::ExceptionOr<RenderingContext> get_context(Utf16View type, JS::Value options);
     enum class HasOrCreatedContext {
         No,
         Yes,
@@ -97,7 +97,7 @@ private:
     template<typename ContextType>
     HasOrCreatedContext create_webgl_context(WebGL::ContextAttributes const&);
     HasOrCreatedContext create_bitmap_renderer_context(bool alpha);
-    JS::ThrowCompletionOr<void> throw_if_control_transferred_to_offscreen() const;
+    WebIDL::ExceptionOr<void> throw_if_control_transferred_to_offscreen() const;
     void reset_context_to_default_state();
     void notify_context_about_canvas_size_change();
     void did_commit_placeholder_frame(Gfx::IntSize, bool origin_clean);
@@ -116,6 +116,6 @@ private:
 
 using RenderingContextSettings = Variant<CanvasRenderingContext2DSettings, Bindings::ImageBitmapRenderingContextSettings, WebGL::ContextAttributes, Empty>;
 
-JS::ThrowCompletionOr<RenderingContextSettings> convert_rendering_context_options(JS::VM&, Utf16View context_id, JS::Value options);
+WebIDL::ExceptionOr<RenderingContextSettings> convert_rendering_context_options(JS::VM&, Utf16View context_id, JS::Value options);
 
 }

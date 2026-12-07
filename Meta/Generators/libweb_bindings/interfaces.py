@@ -239,7 +239,7 @@ def write_implementation(
     if interface.constructors:
         includes.add("LibJS/Runtime/AbstractOperations.h")
         includes.add("LibJS/Runtime/Realm.h")
-        includes.add("LibWeb/WebIDL/ExceptionOrUtils.h")
+        includes.add("LibJS/Runtime/VM.h")
     if interface.name in GENERATED_GLOBAL_SCOPE_EXPOSURE_PREFIXES:
         exposure_prefix = GENERATED_GLOBAL_SCOPE_EXPOSURE_PREFIXES[interface.name]
         includes.add(f"LibWeb/Bindings/{exposure_prefix}ExposedInterfaces.h")

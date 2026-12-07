@@ -14,7 +14,6 @@ from Generators.libweb_bindings.intrinsic_objects import ensure_prototype
 from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
 from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
 from Generators.libweb_bindings.rust_types import without_rust_bindings
-from Generators.libweb_bindings.to_idl_value import to_idl_value
 from Generators.libweb_bindings.to_js_value import to_javascript_value
 from Generators.libweb_bindings.to_js_value import wrap_object_expression
 from Generators.libweb_bindings.wrappers import interface_and_inherited_interfaces
@@ -110,6 +109,16 @@ def legacy_platform_object_steps_signature(interface: Interface, function: str) 
     raise RuntimeError(f"Unknown legacy platform object function '{function}'")
 
 
+# The steps that have the Rust bindings throw the exception of the result of the steps of a special operation, if it is
+# one, in the realm of the wrapper.
+THROW_EXCEPTION_OF_RESULT = """    if (result.is_exception()) {
+        DOM::RustFFI::HookException exception {};
+        DOM::store_hook_exception(exception, result.release_error());
+        return web_bindings_throw_hook_exception(&realm, &exception);
+    }
+"""
+
+
 def write_legacy_platform_object_function(
     out: TextIO, includes: GeneratedIncludes, interface: Interface, function: str
 ) -> None:
@@ -136,22 +145,29 @@ def write_legacy_platform_object_function(
     return true;
 """
     elif function in INDEXED_PROPERTY_SETTER_FUNCTIONS:
-        includes.add("LibWeb/WebIDL/ExceptionOrUtils.h")
-        body = f"""    return JS::HostABI::completion_to_abi(WebIDL::throw_dom_exception_if_needed(realm, [&] {{ return {steps}(wrapper, realm, index, JS::HostABI::value_from_abi(value)); }}));
+        includes.add("LibWeb/DOM/Node.h")
+        body = f"""    auto result = {steps}(wrapper, realm, index, JS::HostABI::value_from_abi(value));
+{THROW_EXCEPTION_OF_RESULT}    return JS::HostABI::normal_completion_to_abi(JS::HostABI::value_to_abi(JS::js_undefined()));
 """
     elif function in NAMED_PROPERTY_SETTER_FUNCTIONS:
-        includes.add("LibWeb/WebIDL/ExceptionOrUtils.h")
+        includes.add("LibWeb/DOM/Node.h")
         body = f"""    LentUtf16FlyString lent_name {{ name }};
-    return JS::HostABI::completion_to_abi(WebIDL::throw_dom_exception_if_needed(realm, [&] {{ return {steps}(wrapper, realm, *lent_name, JS::HostABI::value_from_abi(value)); }}));
+    auto result = {steps}(wrapper, realm, *lent_name, JS::HostABI::value_from_abi(value));
+{THROW_EXCEPTION_OF_RESULT}    return JS::HostABI::normal_completion_to_abi(JS::HostABI::value_to_abi(JS::js_undefined()));
 """
     else:
-        includes.add("LibWeb/WebIDL/ExceptionOrUtils.h")
+        includes.add("LibWeb/DOM/Node.h")
         body = f"""    LentUtf16FlyString lent_name {{ name }};
-    auto deleted = WebIDL::throw_dom_exception_if_needed(realm, [&] {{ return {steps}(wrapper, *lent_name); }});
-    if (deleted.is_error())
-        return JS::HostABI::throw_completion_to_abi(deleted.error_value());
-    return JS::HostABI::normal_completion_to_abi(JS::HostABI::value_to_abi(JS::Value(deleted.value())));
+    auto result = {steps}(wrapper, *lent_name);
+{THROW_EXCEPTION_OF_RESULT}    return JS::HostABI::normal_completion_to_abi(JS::HostABI::value_to_abi(JS::Value(result.value())));
 """
+    if function not in ("item_value", "named_item_value"):
+        out.write(
+            """// Throws the exception that the slot holds in the realm, see Libraries/LibWeb/Bindings/Rust/src/bindings/dom_node.rs.
+extern "C" JSCompletion web_bindings_throw_hook_exception(void* realm, DOM::RustFFI::HookException*);
+
+"""
+        )
     out.write(f"{signature}\n{{\n{wrapper}{body}}}\n\n")
 
 
@@ -367,8 +383,6 @@ def write_indexed_property_setter_implementation(
         raise RuntimeError(f"Unsupported indexed property setter arity on '{interface.name}'")
 
     includes.add("LibJS/Runtime/Value.h")
-    includes.add("LibWeb/WebIDL/ExceptionOrUtils.h")
-    value_parameter = operation.parameters[1]
     value_name = "idl_value"
     call = indexed_property_setter_call(interface, operation, hook_name)
     # SVG lists implement the setter with replaceItem(), whose returned item the setter does not need.
@@ -388,8 +402,7 @@ def write_indexed_property_setter_implementation(
             f"    }}\n"
         )
     else:
-        conversion = to_idl_value(value_parameter, "js_value", includes, context)
-        conversion_steps = f"    auto& vm = realm.vm();\n    auto js_value = value;\n    auto {value_name} = TRY(WebIDL::throw_dom_exception_if_needed(realm, [&] {{ return {conversion}; }}));\n"
+        raise RuntimeError(f"Unsupported indexed property setter on '{interface.name}', whose value C++ converts")
     out.write(
         f"""{legacy_platform_object_steps_signature(interface, hook_name)}
 {{
@@ -403,14 +416,6 @@ def write_indexed_property_setter_implementation(
     write_legacy_platform_object_function(out, includes, interface, hook_name)
 
 
-def named_property_setter_call(interface: Interface, operation: SpecialOperation, hook_name: str) -> str:
-    value_name = "idl_value"
-
-    if operation.name:
-        return f"impl.{idl_implementation_cpp_name(operation)}(name, {value_name})"
-    return f"impl.set_value_of_named_property(name, {value_name})"
-
-
 def write_named_property_setter_implementation(
     out: TextIO,
     context: GenerationContext,
@@ -421,30 +426,7 @@ def write_named_property_setter_implementation(
     operation = interface.named_property_setter
     if operation is None:
         return
-    if len(operation.parameters) != 2:
-        raise RuntimeError(f"Unsupported named property setter arity on '{interface.name}'")
-
-    includes.add("LibJS/Runtime/Value.h")
-    includes.add("LibWeb/WebIDL/ExceptionOrUtils.h")
-    value_parameter = operation.parameters[1]
-    value_name = "idl_value"
-    conversion = to_idl_value(value_parameter, "js_value", includes, context)
-    call = named_property_setter_call(interface, operation, hook_name)
-
-    out.write(
-        f"""{legacy_platform_object_steps_signature(interface, hook_name)}
-{{
-    auto& vm = realm.vm();
-    auto& impl = wrapped_implementation_of<{fully_qualified_name_for_interface(interface)}>(wrapper);
-    auto js_value = value;
-    auto {value_name} = TRY(WebIDL::throw_dom_exception_if_needed(realm, [&] {{ return {conversion}; }}));
-    TRY({call});
-    return {{}};
-}}
-
-"""
-    )
-    write_legacy_platform_object_function(out, includes, interface, hook_name)
+    raise RuntimeError(f"Unsupported named property setter on '{interface.name}', whose value C++ converts")
 
 
 def write_legacy_platform_object_setter_implementations(

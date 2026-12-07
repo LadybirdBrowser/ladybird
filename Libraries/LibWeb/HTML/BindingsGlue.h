@@ -22,6 +22,6 @@
 namespace Web::Bindings {
 
 WEB_API WebIDL::ExceptionOr<GC::Ref<HTML::OffscreenCanvas>> construct_offscreen_canvas(JS::Realm&, WebIDL::UnsignedLongLong width, WebIDL::UnsignedLongLong height);
-WEB_API JS::ThrowCompletionOr<HTML::OffscreenRenderingContext> get_context(HTML::OffscreenCanvas&, OffscreenRenderingContextId, JS::Value options);
+WEB_API WebIDL::ExceptionOr<HTML::OffscreenRenderingContext> get_context(HTML::OffscreenCanvas&, OffscreenRenderingContextId, JS::Value options);
 
 }
