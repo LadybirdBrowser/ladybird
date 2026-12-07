@@ -1869,7 +1869,7 @@ impl LayoutNodeArena {
             overflow.recalculation_requests.clear();
             overflow.scroll_offset_clamp_candidates.clear();
             overflow.geometry_changed = false;
-            overflow.scrollability_changed = false;
+            overflow.needs_visual_context_update = false;
             self.links_held_apart_from_their_containing_blocks.clear();
         }
         let mut rows = Vec::new();

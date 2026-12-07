@@ -179,20 +179,14 @@ impl ListBeingPlaced<'_> {
         run_blends_with_root_group_by_run_index: &[bool],
         placed: &mut RunGroupsBeingPlaced,
     ) -> PlacedRunGroup {
-        let (tree, list, tables) = (self.tree, self.list, &self.tables);
+        let (tree, list) = (self.tree, self.list);
         let (raster_space_index, composite_clips) =
             self.space_and_composite_clips_of_runs(run_indices.clone(), &placed.animated_space_is_refused);
         let geometry = &self.geometries[raster_space_index.0];
         let mut moves_within_space = false;
         for run_index in run_indices.clone() {
-            let run_moves_within_space = self
-                .context_moves_within_space(list.run(run_index).context, raster_space_index)
-                || self.runs_reaching_outside.inline_clips_of_run_move_within_space(
-                    tree,
-                    tables,
-                    run_index,
-                    raster_space_index,
-                );
+            let run_moves_within_space =
+                self.context_moves_within_space(list.run(run_index).context, raster_space_index);
             placed.run_moves_within_space_by_run_index[run_index] = run_moves_within_space;
             moves_within_space |= run_moves_within_space;
         }

@@ -5,11 +5,9 @@
  */
 
 //! What placing a list reads of the raster spaces at a set of anchors: the clips that rasters of each visual context
-//! leave to apply when they are composited, the effects that keep content out of a space, and the runs whose records
-//! reach outside their visual context.
+//! leave to apply when they are composited, and the effects that keep content out of a space.
 
 use crate::display_list::animated_transform_spaces::spatial_nodes_under_transform_animations;
-use crate::display_list::chunks::ReachOutsideRunContext;
 use crate::display_list::commands::{ClipMode, ContextRef, EffectNodeIndex, SpatialNodeIndex};
 use crate::display_list::effect_geometry::backdrop_filter_read_reach;
 use crate::display_list::layers::planning::raster_spaces_for_placing::{
@@ -17,11 +15,10 @@ use crate::display_list::layers::planning::raster_spaces_for_placing::{
 };
 use crate::display_list::placement::{
     CompositeClip, EXTENT_LIMIT_IN_DEVICE_PIXELS, MAXIMUM_ROUNDED_COMPOSITE_CLIP_COUNT_OF_NODE, RasterSpace,
-    RasterSpaceAnchorKind, RasterSpaceIndex, space_and_ancestors_below_viewport, space_is_ancestor_or_self,
-    translation_if_only_translates,
+    RasterSpaceAnchorKind, RasterSpaceIndex, space_is_ancestor_or_self, translation_if_only_translates,
 };
 use crate::display_list::reach::Reach;
-use crate::display_list::storage::{ChunkIndexInList, DisplayListStorage};
+use crate::display_list::storage::DisplayListStorage;
 use crate::visual_context::{ClipNodeData, EffectNodeData, SpatialNodeTransforms, VisualContextTree};
 use libgfx_rust::IntRect;
 use std::cell::RefCell;
@@ -492,96 +489,5 @@ impl PlacementTables {
                 && effect_holds_content_of_several_spaces.get(effect.0 as usize) != Some(&true)
                 && moves_within_space(tree.effect_nodes[effect.0 as usize].spatial)
         })
-    }
-}
-
-/// The records of runs that a space whose anchor what they draw does not move with cannot raster: records with inline
-/// clips in spaces of their own, and scroll bars, alone in their runs, whose thumbs follow a scroll offset, as the
-/// chunks they are in know.
-pub(super) struct RunsReachingOutsideTheirContext {
-    inline_clip_spaces_of_runs: HashMap<usize, Vec<SpatialNodeIndex>>,
-    scroll_nodes_moving_scroll_bar_thumbs_of_runs: HashMap<usize, Vec<SpatialNodeIndex>>,
-}
-
-impl RunsReachingOutsideTheirContext {
-    pub fn new(list: &DisplayListStorage) -> Self {
-        let mut inline_clip_spaces_of_runs: HashMap<usize, Vec<SpatialNodeIndex>> = HashMap::new();
-        let mut scroll_nodes_moving_scroll_bar_thumbs_of_runs: HashMap<usize, Vec<SpatialNodeIndex>> = HashMap::new();
-        for (chunk_index, chunk) in list.chunks().iter().enumerate() {
-            let first_run_index_of_chunk = list.first_run_of_chunk(ChunkIndexInList(chunk_index as u32));
-            for record in chunk.records_reaching_outside_run_context() {
-                let run_index = first_run_index_of_chunk + record.run_index as usize;
-                match record.reach_outside_run_context {
-                    ReachOutsideRunContext::InlineClipInSpaceOf(space) => {
-                        inline_clip_spaces_of_runs.entry(run_index).or_default().push(space);
-                    }
-                    ReachOutsideRunContext::ScrollbarThumbFollowsScrollOffsetOf(scroll_node_index) => {
-                        scroll_nodes_moving_scroll_bar_thumbs_of_runs
-                            .entry(run_index)
-                            .or_default()
-                            .push(scroll_node_index);
-                    }
-                }
-            }
-        }
-        Self {
-            inline_clip_spaces_of_runs,
-            scroll_nodes_moving_scroll_bar_thumbs_of_runs,
-        }
-    }
-
-    /// The spaces of the inline clips of the run's records that apply in spaces of their own, one per clip, which may
-    /// name nodes the tree does not hold.
-    pub fn inline_clip_spaces_of_run(&self, run_index: usize) -> &[SpatialNodeIndex] {
-        self.inline_clip_spaces_of_runs
-            .get(&run_index)
-            .map_or(&[], |clip_spaces| clip_spaces.as_slice())
-    }
-
-    /// Whether a record in the run prevents rastering it in `space`: either an inline clip in its own spatial node
-    /// does not move with `space`, or a scrollbar thumb follows the scroll offset of `space`'s anchor (or an ancestor
-    /// space's anchor).
-    pub fn records_keep_run_out_of(
-        &self,
-        tree: &VisualContextTree,
-        tables: &PlacementTables,
-        run_index: usize,
-        space: RasterSpaceIndex,
-    ) -> bool {
-        let has_inline_clip_not_moving_with_space =
-            self.inline_clip_spaces_of_runs
-                .get(&run_index)
-                .is_some_and(|clip_spaces| {
-                    clip_spaces.iter().any(|&clip_space| {
-                        (clip_space.0 as usize) < tree.spatial_nodes.len() && !tables.moves_with(clip_space, space)
-                    })
-                });
-        let has_scroll_bar_thumb_following_anchor_of_space = self
-            .scroll_nodes_moving_scroll_bar_thumbs_of_runs
-            .get(&run_index)
-            .is_some_and(|scroll_nodes| {
-                space_and_ancestors_below_viewport(tables.spaces(), space)
-                    .any(|space_or_ancestor| scroll_nodes.contains(&tables.spaces()[space_or_ancestor.0].anchor))
-            });
-        has_inline_clip_not_moving_with_space || has_scroll_bar_thumb_following_anchor_of_space
-    }
-
-    /// Whether an inline clip of the run in a space of its own moves within rasters of `space`, which then read where
-    /// the clip is.
-    pub fn inline_clips_of_run_move_within_space(
-        &self,
-        tree: &VisualContextTree,
-        tables: &PlacementTables,
-        run_index: usize,
-        space: RasterSpaceIndex,
-    ) -> bool {
-        self.inline_clip_spaces_of_runs
-            .get(&run_index)
-            .is_some_and(|clip_spaces| {
-                clip_spaces.iter().any(|&clip_space| {
-                    (clip_space.0 as usize) < tree.spatial_nodes.len()
-                        && tables.spatial_moves_within_space(clip_space, space)
-                })
-            })
     }
 }

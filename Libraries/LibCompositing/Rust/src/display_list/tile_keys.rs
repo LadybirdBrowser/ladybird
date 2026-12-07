@@ -12,7 +12,7 @@
 //! band bound to another list or geometry bins its tiles again, and a tile that holds what it held before gets the
 //! content hash it had before.
 
-use super::builder::{HEADER_SIZE, inline_clips_of, read_command};
+use super::builder::{HEADER_SIZE, read_command};
 use super::commands::{
     ClipNodeIndex, ContextRef, DisplayListCommandRun, DisplayListCommandType, DrawCompositedContext, EffectNodeIndex,
     PaintCaret, PaintScrollBar, SpatialNodeIndex,
@@ -51,10 +51,7 @@ mod coverage;
 
 pub(crate) use chunk_placement::ChunkRecord;
 pub use chunk_placement::{ChunkPlacedInRasterSpace, PlacedRecordRangeIndex, RecordIndexInChunk, RecordTable};
-use chunk_placement::{
-    FRAME_STATE_LIVE_CONTENT, FRAME_STATE_SAMPLED_BACKGROUND_COLOR, FRAME_STATE_SPACES_OF_INLINE_CLIPS,
-    PlacedRecordRange, background_color_animation_effect_of,
-};
+use chunk_placement::{PlacedRecordRange, background_color_animation_effect_of};
 pub use coverage::TileCoverage;
 
 pub type ContentHash = u128;
@@ -1580,18 +1577,7 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         let list = self.list;
         let frame_state = &list.frame_state;
         let record_bytes = &chunk.records()[record.offset as usize..record.end_offset as usize];
-        let (header, payload) = chunk.record_at(record.offset);
-        if record.frame_state_read_flags & FRAME_STATE_SPACES_OF_INLINE_CLIPS != 0 {
-            for clip in inline_clips_of(&header, payload).filter(|clip| clip.has_own_space) {
-                match self.geometry.world.draw_matrix_if_known(clip.space) {
-                    Some(matrix) => hasher.write_matrix(&matrix),
-                    None => hasher.write_u64(u64::MAX),
-                }
-            }
-        }
-        if record.frame_state_read_flags & (FRAME_STATE_LIVE_CONTENT | FRAME_STATE_SAMPLED_BACKGROUND_COLOR) == 0 {
-            return;
-        }
+        debug_assert_ne!(record.frame_state_read_flags, 0);
         let tree = list.tree;
         for_each_command_including_nested(record_bytes, &mut |command_type, _, payload| {
             if let Some(content) = live_content_of(command_type, payload) {

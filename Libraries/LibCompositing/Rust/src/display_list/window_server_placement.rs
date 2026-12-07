@@ -100,7 +100,6 @@ pub enum WhyWindowServerCannotShowMedia {
     ClippedByMoreThanOnePath,
     ClippedByExcludingClip,
     ClippedInRotatedOrSkewedSpace,
-    ClippedInSpaceTreeDoesNotHave,
     RoundedCornersOfDifferingRadii,
     MoreThanOneRoundedClip,
 }
@@ -112,9 +111,6 @@ impl std::fmt::Display for WhyWindowServerCannotShowMedia {
             WhyWindowServerCannotShowMedia::ClippedByMoreThanOnePath => "clipped by more than one path",
             WhyWindowServerCannotShowMedia::ClippedByExcludingClip => "clipped by an excluding clip",
             WhyWindowServerCannotShowMedia::ClippedInRotatedOrSkewedSpace => "clipped in a rotated or skewed space",
-            WhyWindowServerCannotShowMedia::ClippedInSpaceTreeDoesNotHave => {
-                "clipped in a space the tree does not have"
-            }
             WhyWindowServerCannotShowMedia::RoundedCornersOfDifferingRadii => "rounded corners of differing radii",
             WhyWindowServerCannotShowMedia::MoreThanOneRoundedClip => "more than one rounded clip",
         })
@@ -270,9 +266,7 @@ fn clip_space_to_viewport(
     world: &WorldTransformsWorkedOutAsRead<'_>,
     space: SpatialNodeIndex,
 ) -> Result<FloatMatrix4x4, WhyWindowServerCannotShowMedia> {
-    let matrix = world
-        .draw_matrix_if_known(space)
-        .ok_or(WhyWindowServerCannotShowMedia::ClippedInSpaceTreeDoesNotHave)?;
+    let matrix = world.draw_matrix(space);
     let elements = &matrix.elements;
     if !matrix.is_2d_affine() || elements[0][1] != 0.0 || elements[1][0] != 0.0 {
         return Err(WhyWindowServerCannotShowMedia::ClippedInRotatedOrSkewedSpace);
@@ -375,6 +369,7 @@ pub struct WindowServerBackdropFilters {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WhyWindowServerCannotCompositeEffect {
+    NoParticipatingRun,
     Masks,
     BlendsWithWhatIsBelowIt,
     Filters,
@@ -389,6 +384,7 @@ pub enum WhyWindowServerCannotCompositeEffect {
 impl std::fmt::Display for WhyWindowServerCannotCompositeEffect {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
+            WhyWindowServerCannotCompositeEffect::NoParticipatingRun => "its output clip is unknown",
             WhyWindowServerCannotCompositeEffect::Masks => "it masks",
             WhyWindowServerCannotCompositeEffect::BlendsWithWhatIsBelowIt => "it blends with what is below it",
             WhyWindowServerCannotCompositeEffect::Filters => "it filters",
@@ -600,11 +596,7 @@ fn window_server_backdrop_of_effect(
     if !backdrop_holds_what_is_drawn_outside_every_layer(tree, effect) {
         return Err(WhyWindowServerCannotCompositeEffect::BackdropReadInsideAnotherEffect);
     }
-    let Some(matrix) = world.draw_matrix_if_known(node.spatial) else {
-        return Err(WhyWindowServerCannotCompositeEffect::Clipped(
-            WhyWindowServerCannotShowMedia::ClippedInSpaceTreeDoesNotHave,
-        ));
-    };
+    let matrix = world.draw_matrix(node.spatial);
     let elements = &matrix.elements;
     let (scale_x, scale_y) = (elements[0][0], elements[1][1]);
     if !matrix.is_2d_affine()
@@ -739,24 +731,17 @@ pub fn window_server_placement(
         if clip.kind == InlineClipKind::Path {
             return Err(WhyWindowServerCannotShowMedia::ClippedByPath);
         }
-        let clip_space = if clip.has_own_space {
-            clip.space
-        } else {
-            run.context.spatial
-        };
-        if clip_space == run.context.spatial
-            && clip_leaves_content_whole(
-                clip.clip_rect_or_path_device_bounds,
-                clip.corner_radii,
-                clip.mode,
-                content_bounds_in_record_space,
-            )
-        {
+        if clip_leaves_content_whole(
+            clip.clip_rect_or_path_device_bounds,
+            clip.corner_radii,
+            clip.mode,
+            content_bounds_in_record_space,
+        ) {
             continue;
         }
         clips.add(
             world,
-            clip_space,
+            run.context.spatial,
             clip.clip_rect_or_path_device_bounds,
             clip.corner_radii,
             clip.mode,
@@ -811,44 +796,4 @@ pub fn window_server_placement(
         path_clip: clips.path_clip,
         scaling_mode,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::display_list::builder::{DisplayListBuilder, PendingInlineClip};
-    use crate::display_list::storage::DisplayListStorage;
-    use crate::display_list::test_fixtures::{VIEWPORT, canvas, tree_with_root_isolation_effect};
-    use libgfx_rust::FloatMatrix4x4;
-
-    // A list from another process can give an inline clip any space.
-    #[test]
-    fn a_canvas_clipped_in_a_space_the_tree_does_not_have_is_not_shown_by_the_window_server() {
-        let (tree, root) = tree_with_root_isolation_effect(1.0);
-        let mut builder = DisplayListBuilder::new();
-        builder.append_with_inline_clips(
-            &canvas(IntRect::new(10, 10, 100, 100), 1),
-            &[],
-            root,
-            &[
-                PendingInlineClip::intersecting_float_rect(FloatRect::new(0.0, 0.0, 50.0, 50.0))
-                    .in_space(SpatialNodeIndex(0xFFFF_FFF0)),
-            ],
-        );
-        let list = DisplayListStorage::of_builder(&builder);
-        let canvas_position = list.whole_span().begin;
-        let run = &list.chunk(canvas_position.chunk_index).runs()[0];
-        let (header, payload) = list.record_at(canvas_position);
-        let world = WorldTransformsWorkedOutAsRead::new(
-            &tree,
-            &[][..],
-            Some(FloatMatrix4x4::identity()),
-            None,
-            Default::default(),
-        );
-        assert_eq!(
-            window_server_placement(&tree, &world, VIEWPORT, run, &header, payload),
-            Err(WhyWindowServerCannotShowMedia::ClippedInSpaceTreeDoesNotHave)
-        );
-    }
 }

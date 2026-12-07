@@ -16,6 +16,7 @@ use libgfx_rust::FloatPoint;
 pub(crate) struct BoxBuildEnvironment<'a, Arena> {
     pub layout_arena: &'a Arena,
     pub pixel_ratio: f64,
+    pub root_background_source: crate::painting::host::RootBackgroundSource,
 }
 
 pub(crate) trait AnchorScrollShiftResolver {
@@ -579,6 +580,16 @@ pub(crate) fn build_box_visual_context_nodes<Arena: PaintableRowsRead>(
         state_for_descendants =
             sink.append_spatial_node_under(state_for_descendants, SpatialData::Transform(viewport_transform_data));
     }
+
+    let backgrounds = crate::painting::record::paint::background_context::build_background_contexts(
+        env,
+        slot,
+        own_state,
+        state_for_descendants,
+        assignment.own_scroll_node_index,
+        sink,
+    );
+    sink.set_background_contexts(backgrounds);
 
     assignment.accumulated_visual_context_for_descendants = state_for_descendants;
     if establishes_absolute_cb {

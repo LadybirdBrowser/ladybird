@@ -10,10 +10,7 @@
 use super::builder::{
     COMMAND_ALIGNMENT, HEADER_SIZE, RecordedDisplayList, for_each_command, read_command, read_header,
 };
-use super::chunks::{
-    Chunk, ChunkId, DisplayListChunk, TopLevelRecordReachingOutsideRunContext, chunk_id, chunks_of,
-    top_level_records_reaching_outside_run_context,
-};
+use super::chunks::{Chunk, ChunkId, DisplayListChunk, chunk_id, chunks_of};
 use super::commands::{
     ContextRef, DeclareMaskContent, DisplayListCommandHeader, DisplayListCommandRun, DisplayListCommandType,
     EffectNodeIndex,
@@ -119,7 +116,6 @@ enum RecordsAndRuns {
 pub struct ListChunk {
     pub id: ChunkId,
     records_and_runs: RecordsAndRuns,
-    records_reaching_outside_run_context: OnceLock<Vec<TopLevelRecordReachingOutsideRunContext>>,
     summary: OnceLock<DisplayListSummary>,
     record_table: OnceLock<RecordTable>,
     cached_placements_least_recently_used_first: Mutex<Vec<Arc<ChunkPlacedInRasterSpace>>>,
@@ -130,7 +126,6 @@ impl ListChunk {
         Self {
             id,
             records_and_runs,
-            records_reaching_outside_run_context: OnceLock::new(),
             summary: OnceLock::new(),
             record_table: OnceLock::new(),
             cached_placements_least_recently_used_first: Mutex::new(Vec::new()),
@@ -197,11 +192,6 @@ impl ListChunk {
     pub fn index_of_first_run_ending_after(&self, offset: u32) -> usize {
         self.runs()
             .partition_point(|run| run.offset.saturating_add(run.size) <= offset)
-    }
-
-    pub fn records_reaching_outside_run_context(&self) -> &[TopLevelRecordReachingOutsideRunContext] {
-        self.records_reaching_outside_run_context
-            .get_or_init(|| top_level_records_reaching_outside_run_context(self.records(), self.runs()))
     }
 
     pub fn summary(&self) -> &DisplayListSummary {
@@ -708,7 +698,6 @@ mod tests {
 
     #[test]
     fn chunks_packed_for_transport_come_back_as_the_chunks_of_the_list_they_make() {
-        use crate::display_list::chunks::ReachOutsideRunContext;
         use crate::display_list::commands::{CanvasId, ClipNodeIndex, DrawCanvas, SpatialNodeIndex};
         use libgfx_rust::ScalingMode;
         let context = |spatial| ContextRef {
@@ -740,7 +729,6 @@ mod tests {
             &[],
             context(2),
         );
-        let scrollbar_offset_in_second_chunk = builder.byte_size() as u32;
         builder.append(
             &scroll_bar(SpatialNodeIndex(3), IntRect::new(90, 0, 10, 100)),
             &[],
@@ -781,22 +769,6 @@ mod tests {
             ListPosition::new(ChunkIndexInList(1), canvas_offset_in_second_chunk)
         );
         assert_eq!(list.summary().live_content_records[1].record.run_index, 4);
-        assert!(
-            list.chunk(ChunkIndexInList(0))
-                .records_reaching_outside_run_context()
-                .is_empty()
-        );
-        assert_eq!(
-            list.chunk(ChunkIndexInList(1)).records_reaching_outside_run_context(),
-            [TopLevelRecordReachingOutsideRunContext {
-                record_offset: scrollbar_offset_in_second_chunk,
-                run_index: 3,
-                reach_outside_run_context: ReachOutsideRunContext::ScrollbarThumbFollowsScrollOffsetOf(
-                    SpatialNodeIndex(3)
-                ),
-            }]
-        );
-
         // Sizes that leave bytes over or claim more than the buffer holds are refused.
         assert!(receive_packed_chunks(&packed, &sizes[..1]).is_err());
         assert!(receive_packed_chunks(&packed[..packed.len() - 8], &sizes).is_err());

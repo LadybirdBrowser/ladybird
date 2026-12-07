@@ -103,30 +103,46 @@ impl PaintState {
 
 impl crate::layout::LayoutNodeArena {
     /// Makes `source` the root background source, and stamps the boxes the move changes which paints
-    /// the root's background. Answers whether the source moved.
+    /// the root's background. Returns whether propagation changed and whether its clip nodes need updating.
     pub(crate) fn update_root_background_source(
         &mut self,
         source: crate::painting::host::RootBackgroundSource,
-    ) -> bool {
+    ) -> (bool, bool) {
+        use crate::painting::record::paint::background_resolution::{
+            background_depends_on_live_scroll_offset, background_has_fixed_attachment,
+        };
+        use crate::painting::visual_context::{VISUAL_VIEWPORT_NODE_INDEX, dirty::VisualContextBoxDirtyKind};
         let Some(previous) = self.paint_state_mut().root_background_source.replace(source) else {
-            return false;
+            return (false, false);
         };
         if previous == source {
-            return false;
+            return (false, false);
         }
         use crate::painting::record::change_ticks::RowPaintChange;
         // Propagation changes which box paints the body's background. Stamp both the old
         // and new owners, including inline pieces painted by their containing block.
-        for source in [previous, source] {
-            for slot in [source.root_layout_node, source.body_layout_node] {
+        let mut clips_changed = false;
+        for owner in [previous, source] {
+            for slot in [owner.root_layout_node, owner.body_layout_node] {
                 self.note_paint_change_for_repaint(slot, RowPaintChange::DRAWING);
+                if self.paintable_row_is_populated(slot)
+                    && (self
+                        .paintable_visual_context_node_handles(slot)
+                        .is_some_and(|handles| !handles.backgrounds.is_empty())
+                        || background_has_fixed_attachment(&self.paintable_rows(), source, slot)
+                        || (self.paintable_data(slot).own_scroll_node_index != VISUAL_VIEWPORT_NODE_INDEX
+                            && background_depends_on_live_scroll_offset(&self.paintable_rows(), source, slot)))
+                {
+                    self.note_visual_context_box_dirty(slot, VisualContextBoxDirtyKind::StyleStructuralChange);
+                    clips_changed = true;
+                }
             }
             // The viewport's scrollbars take their colors from the propagated background.
-            if let Some(viewport) = self.node_parent_if_live(source.root_layout_node) {
+            if let Some(viewport) = self.node_parent_if_live(owner.root_layout_node) {
                 self.note_paint_change(viewport, RowPaintChange::DRAWING | RowPaintChange::SCROLL_METADATA);
             }
         }
-        true
+        (true, clips_changed)
     }
 
     /// Lends the visual context state to `update`, which can read the rows and stamp paint changes beside it.

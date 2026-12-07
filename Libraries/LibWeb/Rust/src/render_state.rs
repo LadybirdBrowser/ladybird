@@ -1300,7 +1300,7 @@ mod tests {
         host.note_paint_preparation_is_current();
         measure();
         assert!(!host.paint_preparation_is_current());
-        assert!(host.with_arena_for_test(|arena| arena.scrollable_overflow.scrollability_changed));
+        assert!(host.with_arena_for_test(|arena| arena.scrollable_overflow.needs_visual_context_update));
 
         // A read that settles nothing leaves the preparation as it is.
         host.note_paint_preparation_is_current();

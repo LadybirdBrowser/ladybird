@@ -593,6 +593,7 @@ impl PaintableRowStore {
                             + crate::heap_size::vec_bytes(&handles.spatial)
                             + crate::heap_size::vec_bytes(&handles.chain_clips)
                             + crate::heap_size::vec_bytes(&handles.descendant_clips)
+                            + crate::heap_size::vec_bytes(&handles.backgrounds)
                             + crate::heap_size::vec_bytes(&handles.effects)
                     })
                 });

@@ -89,7 +89,7 @@ impl ListBeingPlaced<'_> {
     //
     // A run is affected by opacity and filter animations on its enclosing effects, and by transform animations at or
     // above any spatial node used to draw, clip or composite it (its own spatial node, its clip chain, its enclosing
-    // effects and their local clips, and its own-space inline clips). Background-color animations cover the viewport.
+    // effects and their local clips). Background-color animations cover the viewport.
     fn reach_and_first_run_of_what_each_animation_changes(
         &self,
         placed: &PlacedBeforeEffects,
@@ -139,13 +139,6 @@ impl ListBeingPlaced<'_> {
                 spatial_nodes_of_run.push(effect_node.spatial);
                 spatial_nodes_of_run.extend(spatial_nodes_of_clip_chain(tree, effect_node.local_clip));
             }
-            // An inline clip in a space the tree does not hold applies in the space of its record.
-            spatial_nodes_of_run.extend(
-                self.runs_reaching_outside
-                    .inline_clip_spaces_of_run(run_index)
-                    .iter()
-                    .filter(|clip_space| (clip_space.0 as usize) < tree.spatial_nodes.len()),
-            );
             if some_transform_is_animated {
                 spatial_nodes_of_run.sort_unstable();
                 spatial_nodes_of_run.dedup();
@@ -227,7 +220,7 @@ impl ListBeingPlaced<'_> {
     }
 
     /// Where content of a run can show, in the raster coordinates of a space, or none where it draws nothing: where the
-    /// run reaches within its inline clips in spaces of their own, and where the backdrop filters around it read, or
+    /// run reaches within its clips, and where the backdrop filters around it read, or
     /// for a run of a space whose anchor the compositor animates, wherever the animation takes the space's content,
     /// which holds what the effects around the run that only blend draw. Where that is not known, it is the whole
     /// viewport.
@@ -244,7 +237,7 @@ impl ListBeingPlaced<'_> {
         ));
         let space = self.space_of_run(runs, run_index);
         let space_is_animated = is_animated_space(&spaces[space.0]);
-        let mut reach = self.reach_of_run_within_its_inline_clips_in_spaces_of_their_own(runs, run_index);
+        let mut reach = runs.reach_of_run_by_run_index[run_index];
         for effect in self.tree.effect_chain_from(self.list.run(run_index).context.effect) {
             match placed.backdrop_reads.reach_of(effect) {
                 Reach::Nothing => {}
@@ -274,64 +267,6 @@ impl ListBeingPlaced<'_> {
             Some(swept_reach) => Some((spaces[space.0].parent_index, swept_reach)),
             None => anywhere_in_viewport,
         }
-    }
-
-    // Where the run reaches, as `RunGroupsPlaced::reach_of_run_by_run_index` tells, within what the inline clips of its
-    // records that apply in spaces of their own leave each record to draw, where those clips stand still in the space
-    // of the run, as a replay culls what they clip away.
-    fn reach_of_run_within_its_inline_clips_in_spaces_of_their_own(
-        &self,
-        runs: &RunGroupsPlaced,
-        run_index: usize,
-    ) -> IntRect {
-        let reach_of_run = runs.reach_of_run_by_run_index[run_index];
-        let run_group = &runs.groups[self.run_groups.group_of_run(run_index).0];
-        if reach_of_run.is_empty()
-            || run_group.moves_within_space
-            || self
-                .runs_reaching_outside
-                .inline_clip_spaces_of_run(run_index)
-                .is_empty()
-        {
-            return reach_of_run;
-        }
-        let list = self.list;
-        let context = list.run(run_index).context;
-        let geometry = &self.geometries[run_group.raster_space_index.0];
-        let world = &geometry.raster.world;
-        let Some(command_to_root) = world.draw_matrix_if_known(context.spatial) else {
-            return reach_of_run;
-        };
-        let (chunk_index, run_index_in_chunk) = list.chunk_of_run(run_index);
-        let chunk = list.chunk(chunk_index);
-        let run_in_chunk = &chunk.runs()[run_index_in_chunk];
-        let records_of_run =
-            &chunk.records()[run_in_chunk.offset as usize..(run_in_chunk.offset + run_in_chunk.size) as usize];
-        let mut reach = Reach::Nothing;
-        for_each_command(records_of_run, |header, _, payload| {
-            if header.command_type.is_compositor_metadata() {
-                return;
-            }
-            let Some(bounding_rect) = bounding_rect_computed_from_payload(header, payload) else {
-                return;
-            };
-            let mut drawn_within = bounding_rect.to_float();
-            if header.inline_clip_count != 0
-                && has_inline_clip_in_its_own_space(header, payload)
-                && let Some(OwnSpaceClipExtent::Within(part_left_by_clips)) =
-                    own_space_clip_extent(header, payload, drawn_within, command_to_root, |clip_space| {
-                        world.draw_matrix_if_known(clip_space)
-                    })
-            {
-                drawn_within = part_left_by_clips;
-            }
-            reach = reach.united(
-                geometry
-                    .raster
-                    .reach_of_content(&self.filters_and_clips, drawn_within, context),
-            );
-        });
-        geometry.part_of_extent_reached_by(reach).intersected(reach_of_run)
     }
 
     // How far a backdrop reader reads past each pixel it draws, in device pixels, or none where that is not known. One

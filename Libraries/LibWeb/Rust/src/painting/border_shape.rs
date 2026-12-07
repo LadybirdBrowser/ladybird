@@ -79,12 +79,12 @@ impl BorderShape {
     }
 
     /// The inner border-shape clips the background. A single shape clips it along its path, under the stroke.
-    pub(crate) fn background_clip_path(&self) -> (&Path, WindingRule) {
+    pub(crate) fn into_background_clip_path(self) -> (Path, WindingRule) {
         match self {
-            Self::Stroke { path, fill_rule, .. } => (path, *fill_rule),
+            Self::Stroke { path, fill_rule, .. } => (path, fill_rule),
             Self::Fill {
                 inner, inner_fill_rule, ..
-            } => (inner, *inner_fill_rule),
+            } => (inner, inner_fill_rule),
         }
     }
 

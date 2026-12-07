@@ -10,8 +10,7 @@
 //! that replaces another is then mostly the same chunks, a recording reuses whole chunks of the one before it, and a
 //! chunk is named by what it holds, so two tapes can be told apart chunk by chunk.
 
-use super::builder::{for_each_command, has_inline_clip_in_its_own_space, inline_clips_of, read_command};
-use super::commands::{DisplayListCommandRun, DisplayListCommandType, PaintScrollBar, SpatialNodeIndex};
+use super::commands::DisplayListCommandRun;
 use super::storage::write_run_with_zeroed_padding;
 use std::hash::{BuildHasher, Hasher};
 
@@ -147,61 +146,13 @@ pub fn chunks_of<'a>(
     })
 }
 
-/// What a record depends on outside the visual context of its run, which a raster space that does not move with it
-/// cannot raster it under.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReachOutsideRunContext {
-    ScrollbarThumbFollowsScrollOffsetOf(SpatialNodeIndex),
-    InlineClipInSpaceOf(SpatialNodeIndex),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TopLevelRecordReachingOutsideRunContext {
-    pub record_offset: u32,
-    pub run_index: u32,
-    pub reach_outside_run_context: ReachOutsideRunContext,
-}
-
-pub fn top_level_records_reaching_outside_run_context(
-    bytes: &[u8],
-    runs: &[DisplayListCommandRun],
-) -> Vec<TopLevelRecordReachingOutsideRunContext> {
-    let mut records = Vec::new();
-    for (run_index, run) in runs.iter().enumerate() {
-        let run_start = run.offset as usize;
-        for_each_command(
-            &bytes[run_start..run_start + run.size as usize],
-            |header, offset_in_run, payload| {
-                let mut note = |reach_outside_run_context| {
-                    records.push(TopLevelRecordReachingOutsideRunContext {
-                        record_offset: (run_start + offset_in_run) as u32,
-                        run_index: run_index as u32,
-                        reach_outside_run_context,
-                    });
-                };
-                if header.command_type == DisplayListCommandType::PaintScrollBar {
-                    note(ReachOutsideRunContext::ScrollbarThumbFollowsScrollOffsetOf(
-                        read_command::<PaintScrollBar>(payload).scroll_node_index,
-                    ));
-                }
-                if header.inline_clip_count != 0 && has_inline_clip_in_its_own_space(header, payload) {
-                    for clip in inline_clips_of(header, payload).filter(|clip| clip.has_own_space) {
-                        note(ReachOutsideRunContext::InlineClipInSpaceOf(clip.space));
-                    }
-                }
-            },
-        );
-    }
-    records
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::display_list::builder::{DisplayListBuilder, PendingInlineClip, RecordedDisplayList};
+    use crate::display_list::builder::{DisplayListBuilder, RecordedDisplayList};
     use crate::display_list::commands::{ClipNodeIndex, ContextRef, EffectNodeIndex, FillRect, SpatialNodeIndex};
-    use crate::display_list::test_fixtures::{fill, scroll_bar};
-    use libgfx_rust::{Color, FloatRect, IntRect};
+    use crate::display_list::test_fixtures::fill;
+    use libgfx_rust::{Color, IntRect};
 
     fn context(spatial: u32) -> ContextRef {
         ContextRef {
@@ -257,53 +208,5 @@ mod tests {
         builder.append(&fill_rect(10), &[], context(1));
         builder.append(&fill_rect(11), &[], context(3));
         assert_ne!(builder.finish().chunks[0].id, tape.chunks[0].id);
-    }
-
-    #[test]
-    fn records_that_reach_outside_their_chunk_are_found_with_what_they_reach() {
-        let mut builder = DisplayListBuilder::new();
-        builder.append(&fill_rect(0), &[], context(1));
-        let paint_scrollbar_offset = builder.byte_size() as u32;
-        builder.append(
-            &scroll_bar(SpatialNodeIndex(5), IntRect::new(90, 0, 10, 100)),
-            &[],
-            context(1),
-        );
-        let own_space_clip_offset = builder.byte_size() as u32;
-        let clip = PendingInlineClip::intersecting_float_rect(FloatRect::new(0.0, 0.0, 5.0, 5.0));
-        builder.append_with_inline_clips(
-            &fill_rect(20),
-            &[],
-            context(2),
-            &[clip.in_space(SpatialNodeIndex(4)), clip.in_space(SpatialNodeIndex(6))],
-        );
-        builder.append_with_inline_clips(&fill_rect(30), &[], context(2), &[clip]);
-        let chunk = builder.take_chunk();
-
-        let record = |record_offset, run_index, reach_outside_run_context| TopLevelRecordReachingOutsideRunContext {
-            record_offset,
-            run_index,
-            reach_outside_run_context,
-        };
-        assert_eq!(
-            top_level_records_reaching_outside_run_context(&chunk.records, &chunk.runs),
-            [
-                record(
-                    paint_scrollbar_offset,
-                    1,
-                    ReachOutsideRunContext::ScrollbarThumbFollowsScrollOffsetOf(SpatialNodeIndex(5))
-                ),
-                record(
-                    own_space_clip_offset,
-                    2,
-                    ReachOutsideRunContext::InlineClipInSpaceOf(SpatialNodeIndex(4))
-                ),
-                record(
-                    own_space_clip_offset,
-                    2,
-                    ReachOutsideRunContext::InlineClipInSpaceOf(SpatialNodeIndex(6))
-                ),
-            ]
-        );
     }
 }

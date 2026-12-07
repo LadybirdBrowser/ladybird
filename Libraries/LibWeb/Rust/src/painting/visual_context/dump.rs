@@ -328,9 +328,22 @@ impl VisualContextTreeDump for VisualContextTree {
         let mut effect_children: HashMap<u32, Vec<u32>> = HashMap::new();
         let mut effect_roots: Vec<u32> = Vec::new();
 
+        let mut visit_spatial_chain = |mut spatial: SpatialNodeIndex| {
+            while visited_spatial_nodes.insert(spatial.0) {
+                if spatial == VISUAL_VIEWPORT_NODE_INDEX {
+                    break;
+                }
+                let parent = self.spatial_nodes[spatial.0 as usize].parent;
+                spatial_children.entry(parent.0).or_default().push(spatial.0);
+                spatial = parent;
+            }
+        };
+        let mut clip_spaces = Vec::new();
         let mut visit_clip_chain = |mut clip: ClipNodeIndex| {
             while !clip.is_none() && visited_clip_nodes.insert(clip.0) {
-                let parent = self.clip_nodes[clip.0 as usize].parent;
+                let node = &self.clip_nodes[clip.0 as usize];
+                clip_spaces.push(node.spatial);
+                let parent = node.parent;
                 if parent.is_none() {
                     clip_roots.push(clip.0);
                 } else {
@@ -340,15 +353,7 @@ impl VisualContextTreeDump for VisualContextTree {
             }
         };
         for run in command_runs {
-            let mut spatial = run.context.spatial;
-            while visited_spatial_nodes.insert(spatial.0) {
-                if spatial == VISUAL_VIEWPORT_NODE_INDEX {
-                    break;
-                }
-                let parent = self.spatial_nodes[spatial.0 as usize].parent;
-                spatial_children.entry(parent.0).or_default().push(spatial.0);
-                spatial = parent;
-            }
+            visit_spatial_chain(run.context.spatial);
             visit_clip_chain(run.context.clip);
             let mut effect = run.context.effect;
             while !effect.is_none() && visited_effect_nodes.insert(effect.0) {
@@ -361,6 +366,10 @@ impl VisualContextTreeDump for VisualContextTree {
                 }
                 effect = node.parent;
             }
+        }
+
+        for space in clip_spaces {
+            visit_spatial_chain(space);
         }
 
         let mut nodes = Vec::new();

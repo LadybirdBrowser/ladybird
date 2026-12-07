@@ -2408,7 +2408,7 @@ fn a_rotation_refused_a_space_reaches_wherever_it_takes_its_content() {
 }
 
 #[test]
-fn animated_content_follows_inline_clips_in_spaces_of_their_own() {
+fn animated_content_follows_clip_nodes_in_other_spaces() {
     let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
     let scroll = scroll_node(&mut tree, VISUAL_VIEWPORT_NODE_INDEX);
     let rotating = transformed_context(&mut tree, viewport, VIEWPORT.to_float());
@@ -2418,18 +2418,19 @@ fn animated_content_follows_inline_clips_in_spaces_of_their_own() {
         spinning(rotating.spatial),
     ]);
     let (opacity_animation, rotation) = (0, 1);
-    let can_show_in_viewport =
+    let mut can_show_in_viewport =
         |animation_index: u32, context: ContextRef, clip_space: SpatialNodeIndex, clip_rect: IntRect| {
-            let mut list = ListOfOneChunk::default();
-            list.builder.append_with_inline_clips(
-                &fill(VIEWPORT, GREEN),
-                &[],
-                context,
-                &[
-                    crate::display_list::builder::PendingInlineClip::intersecting_float_rect(clip_rect.to_float())
-                        .in_space(clip_space),
-                ],
-            );
+            let clip = clipped_context(
+                &mut tree,
+                ContextRef {
+                    spatial: clip_space,
+                    ..context
+                },
+                clip_rect,
+                Default::default(),
+            )
+            .clip;
+            let list = ListOfOneChunk::default().with(fill(VIEWPORT, GREEN), ContextRef { clip, ..context });
             let stack = list.stack(&tree, &[]);
             assert!(stack.why_list_is_one_layer.is_none());
             stack.running_animations_can_show_within(

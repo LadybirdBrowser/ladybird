@@ -8,9 +8,7 @@
 //! are placed in a raster space: the record ranges they are binned into tiles as, with the reach of each.
 
 use super::{ContentHash, ContentHasher, EffectHashScope, TileKeyingOfRasterSpace};
-use crate::display_list::builder::{
-    HEADER_SIZE, bounding_rect_computed_from_payload, for_each_command, has_inline_clip_in_its_own_space, read_command,
-};
+use crate::display_list::builder::{HEADER_SIZE, bounding_rect_computed_from_payload, for_each_command, read_command};
 use crate::display_list::commands::{
     ContextRef, DisplayListCommandRun, DisplayListCommandType, EffectNodeIndex, FillRect, FillRectWithRoundedCorners,
     FillRoundedRectRing,
@@ -28,9 +26,8 @@ use std::sync::Arc;
 
 /// The record draws live content, such as a caret or a scroll bar, itself or in a record nested in it, whose look the
 /// frame decides. The frame state of the list hashes that of every such record that is in a band.
-pub(super) const FRAME_STATE_LIVE_CONTENT: u8 = 1 << 0;
-pub(super) const FRAME_STATE_SPACES_OF_INLINE_CLIPS: u8 = 1 << 1;
-pub(super) const FRAME_STATE_SAMPLED_BACKGROUND_COLOR: u8 = 1 << 2;
+const FRAME_STATE_LIVE_CONTENT: u8 = 1 << 0;
+const FRAME_STATE_SAMPLED_BACKGROUND_COLOR: u8 = 1 << 1;
 
 /// A top-level record of a chunk, with what placing it and hashing tile content read of it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,15 +61,8 @@ pub struct RecordTable {
     run_reads_frame_state_hashed_for_the_list_by_run_index: Vec<bool>,
 }
 
-fn frame_state_read_flags_of_record(
-    header: &crate::display_list::commands::DisplayListCommandHeader,
-    payload: &[u8],
-    record_bytes: &[u8],
-) -> u8 {
+fn frame_state_read_flags_of_record(record_bytes: &[u8]) -> u8 {
     let mut flags = 0;
-    if header.inline_clip_count != 0 && has_inline_clip_in_its_own_space(header, payload) {
-        flags |= FRAME_STATE_SPACES_OF_INLINE_CLIPS;
-    }
     for_each_command_including_nested(record_bytes, &mut |command_type, _, payload| {
         if live_content_of(command_type, payload).is_some() {
             flags |= FRAME_STATE_LIVE_CONTENT;
@@ -137,7 +127,7 @@ impl RecordTable {
                     bounding_rect: bounding_rect.unwrap_or_default(),
                     draws_something: !header.command_type.is_compositor_metadata()
                         && bounding_rect.is_some_and(|rect| !rect.is_empty()),
-                    frame_state_read_flags: frame_state_read_flags_of_record(header, payload, record_bytes),
+                    frame_state_read_flags: frame_state_read_flags_of_record(record_bytes),
                     can_lower_destination_alpha: record_can_lower_destination_alpha(header.command_type, payload),
                     content_hash_of_bytes: hasher.finish(),
                 });

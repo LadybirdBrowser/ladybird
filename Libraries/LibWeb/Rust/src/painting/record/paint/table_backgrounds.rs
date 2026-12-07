@@ -58,6 +58,7 @@ pub(crate) fn paint_table_part_background<O: Observer>(recorder: &mut PaintRecor
         None,
     );
     let mut inputs = BackgroundPaintInputs {
+        part: crate::painting::visual_context::BackgroundPart::Box,
         resolved,
         border_radii: BorderRadii::default(),
         image_rendering: style.image_rendering(),
@@ -67,6 +68,7 @@ pub(crate) fn paint_table_part_background<O: Observer>(recorder: &mut PaintRecor
     for cell in originating_cells(layout_arena, paintable) {
         let cell_rect = paintable_geometry::absolute_border_box_rect(layout_arena, cell);
         let cell_device_rect = recorder.converter.rounded_device_rect(cell_rect);
+        inputs.part = crate::painting::visual_context::BackgroundPart::Cell(cell.index);
         inputs.visible_device_rect = Some(cell_device_rect);
         let clip_rect = cell_device_rect.to_float();
         recorder.record_with_inline_clips(&[PendingInlineClip::intersecting_float_rect(clip_rect)], |recorder| {
