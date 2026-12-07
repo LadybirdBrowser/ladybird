@@ -51,8 +51,8 @@ block3:
   [  5d] End value:Undefined
 
 
-nested$e57963af tdz-reset-in-loop.js:14:5
-  Registers: 11
+nested$b443aa38 tdz-reset-in-loop.js:14:5
+  Registers: 10
   Blocks:    8
   Locals:    value~0, item~1
   Constants:
@@ -73,28 +73,28 @@ block2:
   [  17] GetIterator dst_iterator_object:reg6, dst_iterator_next:reg7, dst_iterator_done:reg8, iterable:reg5, fast_array_mode_allowed:true
 
 block3:
-  [  20] IteratorNextUnpack dst_value:reg5, dst_done:reg9, iterator_object:reg6, iterator_next:reg7, iterator_done:reg8
-  [  26] JumpTrue condition:reg9, target:block6
+  [  20] IteratorNextUnpack dst_value:reg5, iterator_object:reg6, iterator_next:reg7, iterator_done:reg8
+  [  25] JumpTrue condition:reg8, target:block6
 
 block4:
-  [  2c] Mov dst:item~1, src:reg5
-  [  2f] ThrowIfTDZ src:value~0
-  [  31] Typeof dst:reg10, src:value~0
-  [  34] Call call_feedback:0, dst:reg10, callee:item~1, this_value:Undefined, arguments:[reg10]
-  [  3c] JumpLoop target:block3
+  [  2b] Mov dst:item~1, src:reg5
+  [  2e] ThrowIfTDZ src:value~0
+  [  30] Typeof dst:reg9, src:value~0
+  [  33] Call call_feedback:0, dst:reg9, callee:item~1, this_value:Undefined, arguments:[reg9]
+  [  3b] JumpLoop target:block3
 
 block5:
-  [  41] Catch value_feedback:0, dst:reg10
-  [  45] IteratorClose iterator_object:reg6, iterator_next:reg7, iterator_done:reg8, completion_value:reg10
-  [  4d] Throw src:reg10
+  [  40] Catch value_feedback:0, dst:reg9
+  [  44] IteratorClose iterator_object:reg6, iterator_next:reg7, iterator_done:reg8, completion_value:reg9
+  [  4c] Throw src:reg9
 
 block6:
-  [  4f] GetById dst:reg5, base:arg0, `pop`
-  [  56] Call call_feedback:1, dst:value~0, callee:reg5, this_value:arg0
-  [  5d] JumpLoop target:block1
+  [  4e] GetById dst:reg5, base:arg0, `pop`
+  [  55] Call call_feedback:1, dst:value~0, callee:reg5, this_value:arg0
+  [  5c] JumpLoop target:block1
 
 block7:
-  [  62] End value:Undefined
+  [  61] End value:Undefined
 
 Exception handlers:
-  [  2c ..   41] => handler block5
+  [  2b ..   40] => handler block5

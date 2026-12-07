@@ -6905,75 +6905,69 @@ asm_handler_IteratorClose_hot_end:
 
 .p2align 6
 asm_handler_IteratorNextUnpack:
-    movzx edx, BYTE PTR [r14 + r13 + 3]
+    movzx edx, BYTE PTR [r14 + r13 + 2]
     mov rax, QWORD PTR [rbx + rdx * 8]
     mov r11, rax
     shr r11, 48
     cmp r11w, 32762
     jne .Lasm_IteratorNextUnpack.ssa_block_1
-    movsxd rcx, eax
-    test ecx, ecx
+    movsxd rax, eax
+    test eax, eax
     js .Lasm_IteratorNextUnpack.ssa_block_1
-    movzx esi, BYTE PTR [r14 + r13 + 5]
-    mov rax, QWORD PTR [rbx + rsi * 8]
-    test eax, 1
+    movzx esi, BYTE PTR [r14 + r13 + 4]
+    mov rcx, QWORD PTR [rbx + rsi * 8]
+    test ecx, 1
     jnz .Lasm_IteratorNextUnpack.ssa_block_1
-    movzx eax, BYTE PTR [r14 + r13 + 4]
-    mov rax, QWORD PTR [rbx + rax * 8]
-    mov r11, rax
+    movzx ecx, BYTE PTR [r14 + r13 + 3]
+    mov rcx, QWORD PTR [rbx + rcx * 8]
+    mov r11, rcx
     shr r11, 48
     cmp r11w, 65529
     jne .Lasm_IteratorNextUnpack.ssa_block_1
     movabs r11, 34359738367
-    and rax, r11
-    add rax, r15
-    movzx edi, WORD PTR [rax + 12]
+    and rcx, r11
+    add rcx, r15
+    movzx edi, WORD PTR [rcx + 12]
     test edi, 4
     jz .Lasm_IteratorNextUnpack.ssa_block_1
     test edi, 16
     jnz .Lasm_IteratorNextUnpack.ssa_block_1
-    mov edi, DWORD PTR [rax + 16]
-    cmp rcx, rdi
+    mov edi, DWORD PTR [rcx + 16]
+    cmp rax, rdi
     jb .Lasm_IteratorNextUnpack.ssa_block_7
     movabs r11, 9222809086901354496
     movzx eax, BYTE PTR [r14 + r13 + 1]
     mov QWORD PTR [rbx + rax * 8], r11
     movabs r11, 9221401712017801217
-    movzx eax, BYTE PTR [r14 + r13 + 2]
-    mov QWORD PTR [rbx + rax * 8], r11
-    movabs r11, 9221401712017801217
     mov QWORD PTR [rbx + rsi * 8], r11
-    add r13d, 6
+    add r13d, 5
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 .Lasm_IteratorNextUnpack.ssa_block_7:
-    movzx esi, BYTE PTR [rax + 14]
+    movzx esi, BYTE PTR [rcx + 14]
     cmp rsi, 1
     jb .Lasm_IteratorNextUnpack.ssa_block_1
     cmp rsi, 3
     jae .Lasm_IteratorNextUnpack.ssa_block_1
-    mov rax, QWORD PTR [rax + 32]
-    test rax, rax
+    mov rcx, QWORD PTR [rcx + 32]
+    test rcx, rcx
     jz .Lasm_IteratorNextUnpack.ssa_block_1
-    mov esi, DWORD PTR [rax - 8]
-    cmp rcx, rsi
+    mov esi, DWORD PTR [rcx - 8]
+    cmp rax, rsi
     jae .Lasm_IteratorNextUnpack.ssa_block_1
-    mov rax, QWORD PTR [rax + rcx * 8]
-    mov r11, rax
+    mov rcx, QWORD PTR [rcx + rax * 8]
+    mov r11, rcx
     shr r11, 48
     cmp r11w, 32763
     je .Lasm_IteratorNextUnpack.ssa_block_1
-    inc ecx
+    inc eax
     jo .Lasm_IteratorNextUnpack.ssa_block_1
     movzx r11d, BYTE PTR [r14 + r13 + 1]
-    mov QWORD PTR [rbx + r11 * 8], rax
-    movabs r11, 9221401712017801216
-    movzx eax, BYTE PTR [r14 + r13 + 2]
-    mov QWORD PTR [rbx + rax * 8], r11
+    mov QWORD PTR [rbx + r11 * 8], rcx
     movabs r11, 9221683186994511872
-    or rcx, r11
-    mov QWORD PTR [rbx + rdx * 8], rcx
-    add r13d, 6
+    or rax, r11
+    mov QWORD PTR [rbx + rdx * 8], rax
+    add r13d, 5
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 asm_handler_IteratorNextUnpack_hot_end:
@@ -15751,15 +15745,15 @@ asm_handler_IteratorStep:
     mov DWORD PTR [rbx + -72], r13d
     lea rcx, [r14 + r13]
     sub rsp, 48
-    movzx r10d, BYTE PTR [rcx + 2]
+    movzx r10d, BYTE PTR [rcx + 1]
     mov rax, QWORD PTR [rbx + r10 * 8]
 .Lasm_IteratorStep.value_ready_1:
     mov r8, rax
-    movzx r10d, BYTE PTR [rcx + 3]
+    movzx r10d, BYTE PTR [rcx + 2]
     mov rax, QWORD PTR [rbx + r10 * 8]
 .Lasm_IteratorStep.value_ready_2:
     mov r9, rax
-    movzx r10d, BYTE PTR [rcx + 4]
+    movzx r10d, BYTE PTR [rcx + 3]
     mov rax, QWORD PTR [rbx + r10 * 8]
 .Lasm_IteratorStep.value_ready_3:
     mov QWORD PTR [rsp], rax
@@ -15777,14 +15771,10 @@ asm_handler_IteratorStep:
     mov r11, QWORD PTR [rsp + 16]
     mov QWORD PTR [rbx + r10 * 8], r11
 .Lasm_IteratorStep.skip_output_value_6:
-    movzx r10d, BYTE PTR [rcx + 2]
-    mov r11, QWORD PTR [rsp + 24]
+    movzx r10d, BYTE PTR [rcx + 3]
+    mov r11, QWORD PTR [rsp + 32]
     mov QWORD PTR [rbx + r10 * 8], r11
 .Lasm_IteratorStep.skip_output_value_7:
-    movzx r10d, BYTE PTR [rcx + 4]
-    mov r11, QWORD PTR [rsp + 40]
-    mov QWORD PTR [rbx + r10 * 8], r11
-.Lasm_IteratorStep.skip_output_value_8:
     add rsp, 48
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
@@ -15796,26 +15786,26 @@ asm_handler_IteratorStep:
     cmp r10, rbx
     jne .Lasm_IteratorStep.values_restore_stack_4
     lea rcx, [r14 + r13]
-    movzx r10d, BYTE PTR [rcx + 2]
-    mov r11, QWORD PTR [rsp + 24]
+    movzx r10d, BYTE PTR [rcx + 1]
+    mov r11, QWORD PTR [rsp + 16]
+    mov QWORD PTR [rbx + r10 * 8], r11
+.Lasm_IteratorStep.skip_exceptional_output_8:
+    lea rcx, [r14 + r13]
+    movzx r10d, BYTE PTR [rcx + 3]
+    mov r11, QWORD PTR [rsp + 32]
     mov QWORD PTR [rbx + r10 * 8], r11
 .Lasm_IteratorStep.skip_exceptional_output_9:
-    lea rcx, [r14 + r13]
-    movzx r10d, BYTE PTR [rcx + 4]
-    mov r11, QWORD PTR [rsp + 40]
-    mov QWORD PTR [rbx + r10 * 8], r11
-.Lasm_IteratorStep.skip_exceptional_output_10:
 .Lasm_IteratorStep.values_restore_stack_4:
     add rsp, 48
 .Lasm_IteratorStep.values_call_done_0:
     test rax, rax
     js .Lexit
     bt rax, 32
-    jnc .Lasm_IteratorStep.slow_path_transfer_11
+    jnc .Lasm_IteratorStep.slow_path_transfer_10
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_IteratorStep.slow_path_transfer_11:
+.Lasm_IteratorStep.slow_path_transfer_10:
     mov rcx, QWORD PTR [rbp - 48]
     mov rbx, QWORD PTR [rcx]
     add rbx, 136
@@ -15833,16 +15823,16 @@ asm_handler_IteratorNextUnpack_cold:
 .Lasm_IteratorNextUnpack.ssa_block_1:
     mov DWORD PTR [rbx + -72], r13d
     lea rcx, [r14 + r13]
-    sub rsp, 64
-    movzx r10d, BYTE PTR [rcx + 3]
+    sub rsp, 48
+    movzx r10d, BYTE PTR [rcx + 2]
     mov rax, QWORD PTR [rbx + r10 * 8]
 .Lasm_IteratorNextUnpack.value_ready_1:
     mov r8, rax
-    movzx r10d, BYTE PTR [rcx + 4]
+    movzx r10d, BYTE PTR [rcx + 3]
     mov rax, QWORD PTR [rbx + r10 * 8]
 .Lasm_IteratorNextUnpack.value_ready_2:
     mov r9, rax
-    movzx r10d, BYTE PTR [rcx + 5]
+    movzx r10d, BYTE PTR [rcx + 4]
     mov rax, QWORD PTR [rbx + r10 * 8]
 .Lasm_IteratorNextUnpack.value_ready_3:
     mov QWORD PTR [rsp], rax
@@ -15864,15 +15854,11 @@ asm_handler_IteratorNextUnpack_cold:
     mov r11, QWORD PTR [rsp + 24]
     mov QWORD PTR [rbx + r10 * 8], r11
 .Lasm_IteratorNextUnpack.skip_output_value_7:
-    movzx r10d, BYTE PTR [rcx + 3]
-    mov r11, QWORD PTR [rsp + 32]
+    movzx r10d, BYTE PTR [rcx + 4]
+    mov r11, QWORD PTR [rsp + 40]
     mov QWORD PTR [rbx + r10 * 8], r11
 .Lasm_IteratorNextUnpack.skip_output_value_8:
-    movzx r10d, BYTE PTR [rcx + 5]
-    mov r11, QWORD PTR [rsp + 48]
-    mov QWORD PTR [rbx + r10 * 8], r11
-.Lasm_IteratorNextUnpack.skip_output_value_9:
-    add rsp, 64
+    add rsp, 48
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
@@ -15883,26 +15869,26 @@ asm_handler_IteratorNextUnpack_cold:
     cmp r10, rbx
     jne .Lasm_IteratorNextUnpack.values_restore_stack_4
     lea rcx, [r14 + r13]
-    movzx r10d, BYTE PTR [rcx + 3]
-    mov r11, QWORD PTR [rsp + 32]
+    movzx r10d, BYTE PTR [rcx + 2]
+    mov r11, QWORD PTR [rsp + 24]
+    mov QWORD PTR [rbx + r10 * 8], r11
+.Lasm_IteratorNextUnpack.skip_exceptional_output_9:
+    lea rcx, [r14 + r13]
+    movzx r10d, BYTE PTR [rcx + 4]
+    mov r11, QWORD PTR [rsp + 40]
     mov QWORD PTR [rbx + r10 * 8], r11
 .Lasm_IteratorNextUnpack.skip_exceptional_output_10:
-    lea rcx, [r14 + r13]
-    movzx r10d, BYTE PTR [rcx + 5]
-    mov r11, QWORD PTR [rsp + 48]
-    mov QWORD PTR [rbx + r10 * 8], r11
-.Lasm_IteratorNextUnpack.skip_exceptional_output_11:
 .Lasm_IteratorNextUnpack.values_restore_stack_4:
-    add rsp, 64
+    add rsp, 48
 .Lasm_IteratorNextUnpack.values_call_done_0:
     test rax, rax
     js .Lexit
     bt rax, 32
-    jnc .Lasm_IteratorNextUnpack.slow_path_transfer_12
+    jnc .Lasm_IteratorNextUnpack.slow_path_transfer_11
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_IteratorNextUnpack.slow_path_transfer_12:
+.Lasm_IteratorNextUnpack.slow_path_transfer_11:
     mov rcx, QWORD PTR [rbp - 48]
     mov rbx, QWORD PTR [rcx]
     add rbx, 136

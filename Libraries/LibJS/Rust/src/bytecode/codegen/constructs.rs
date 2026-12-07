@@ -1268,7 +1268,6 @@ impl Generator<'_> {
         let iterator_done = self.held_register();
         // NB: Nothing reads the source once the iterator has it.
         let value = source;
-        let done = self.held_register();
         let cache = self.next_property_lookup_cache();
         self.put(op::GetIterator {
             dst_iterator_object: object,
@@ -1326,6 +1325,7 @@ impl Generator<'_> {
             let awaited = generate_await_of_value(self, result);
             self.put(op::ThrowIfNotObject { src: awaited });
             let done_key = self.intern_property_key_text(crate::utf16::Utf16View::Ascii(b"done"));
+            let done = self.held_register();
             self.put_get_by_key(done, awaited, done_key);
             self.jump_if(done, end_label);
             let value_key = self.intern_property_key_text(crate::utf16::Utf16View::Ascii(b"value"));
@@ -1334,12 +1334,11 @@ impl Generator<'_> {
         } else {
             self.put(op::IteratorNextUnpack {
                 dst_value: value,
-                dst_done: done,
                 iterator_object: object,
                 iterator_next: next,
                 iterator_done,
             });
-            self.jump_if(done, end_label);
+            self.jump_if(iterator_done, end_label);
         }
 
         // NB: What goes wrong in the iterator itself is no reason to close it.
@@ -1862,7 +1861,6 @@ impl Generator<'_> {
         let object = self.held_register();
         let next = self.held_register();
         let done = self.held_register();
-        let step_done = self.held_register();
         let cache = self.next_property_lookup_cache();
         self.put(op::GetIterator {
             dst_iterator_object: object,
@@ -1909,7 +1907,6 @@ impl Generator<'_> {
                 }
                 self.set_handler(outer_handler);
                 self.put(op::IteratorStep {
-                    dst_done: step_done,
                     iterator_object: object,
                     iterator_next: next,
                     iterator_done: done,
@@ -1958,7 +1955,6 @@ impl Generator<'_> {
             self.set_handler(outer_handler);
             self.put(op::IteratorNextUnpack {
                 dst_value: element_value,
-                dst_done: step_done,
                 iterator_object: object,
                 iterator_next: next,
                 iterator_done: done,
