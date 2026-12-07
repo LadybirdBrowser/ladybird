@@ -59,7 +59,6 @@ void web_webgl_canvas_did_change_content(void* canvas_host);
 void web_webgl_canvas_did_create_backing_storage(void* canvas_host);
 DOM::EventTarget* web_webgl_canvas_event_target(void* canvas_host);
 void web_webgl_canvas_bitmap_size(void* canvas_host, i32* out_width, i32* out_height);
-void* web_webgl_canvas_relevant_realm(void* canvas_host);
 bool web_webgl_expose_experimental_interfaces();
 Gfx::DecodedImageFrame* web_webgl_texture_image_frame(void* source, TexImageSourceKind);
 }
@@ -153,11 +152,6 @@ void web_webgl_canvas_bitmap_size(void* canvas_host, i32* out_width, i32* out_he
     auto size = static_cast<HTML::CanvasHost*>(canvas_host)->bitmap_size_for_canvas();
     *out_width = size.width();
     *out_height = size.height();
-}
-
-void* web_webgl_canvas_relevant_realm(void* canvas_host)
-{
-    return &static_cast<HTML::CanvasHost*>(canvas_host)->canvas_relevant_settings_object().realm();
 }
 
 bool web_webgl_expose_experimental_interfaces()
