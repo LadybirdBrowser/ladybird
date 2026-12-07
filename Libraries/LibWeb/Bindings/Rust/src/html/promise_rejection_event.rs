@@ -12,11 +12,11 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Object, Realm, Trace, Value, Vm};
+use libjs_rust::api::{Gc, Object, Promise, Realm, Trace, Value, Vm};
 
 use crate::bindings::event_target::CppEvent;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
-use crate::bindings::world_value::value_for_world_of_call;
+use crate::bindings::world_value::{promise_object_for_world_of_call, value_for_world_of_call};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
 
@@ -77,8 +77,13 @@ impl PromiseRejectionEvent {
     }
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#dom-promiserejectionevent-promise
-    pub(crate) fn promise(&self, _: &mut CallContext) -> WebIdlResult<Gc<Object>> {
-        Ok(self.promise)
+    pub(crate) fn promise(&self, cx: &mut CallContext) -> WebIdlResult<Gc<Object>> {
+        // NB: Script of another world gets the promise of its realm that mirrors the promise, which is rejected with
+        //     the reason that the reason getter returns to it.
+        Ok(match self.promise.downcast::<Promise>() {
+            Some(promise) => promise_object_for_world_of_call(cx, promise).upcast::<Object>(),
+            None => self.promise,
+        })
     }
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#dom-promiserejectionevent-reason

@@ -60,6 +60,18 @@
             return "Animation.ready fulfilled before the read, with a then() of the world: " + (value === animation);
         })()`));
 
+        // The promise of a PromiseRejectionEvent is the promise of the world that mirrors the promise, rejected with the
+        // reason that the event gives script of the world.
+        const rejectionCheck = internals.evaluateInWorld("extension", `new Promise(resolve => {
+            window.addEventListener("unhandledrejection", event => {
+                event.preventDefault();
+                event.promise.catch(reason => resolve("PromiseRejectionEvent.promise: " + (event.promise instanceof Promise) + ", rejected with the reason of the event: " + (reason === event.reason)));
+            }, { once: true });
+        })`);
+        window.addEventListener("unhandledrejection", event => event.preventDefault(), { once: true });
+        Promise.reject({ list: [1] });
+        println(await rejectionCheck);
+
         println("FontFaceSet.ready of the main world: " + (document.fonts.ready instanceof Promise) + ", same promise: " + (document.fonts.ready === document.fonts.ready));
         println("Animation.finished of the main world: " + (animation.finished instanceof Promise) + ", same promise: " + (animation.finished === animation.finished));
         done();

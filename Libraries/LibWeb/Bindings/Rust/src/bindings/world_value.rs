@@ -133,7 +133,7 @@ pub(crate) fn promise_value_for_world_of_call(cx: &CallContext, promise: Value) 
     Value::from_object(promise_object_for_world_of_call(cx, stored).upcast::<Object>())
 }
 
-fn promise_object_for_world_of_call(cx: &CallContext, stored: Gc<Promise>) -> Gc<Promise> {
+pub(crate) fn promise_object_for_world_of_call(cx: &CallContext, stored: Gc<Promise>) -> Gc<Promise> {
     let vm = cx.vm();
     let realm = cx.realm();
     if !is_of_another_world(vm, realm, stored.shape().realm()) {

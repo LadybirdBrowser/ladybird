@@ -15,5 +15,6 @@ ViewTransition.ready: true, same promise: true
 ViewTransition.finished: true, same promise: true
 ViewTransition.updateCallbackDone fulfilled: true
 Animation.ready fulfilled before the read, with a then() of the world: true
+PromiseRejectionEvent.promise: true, rejected with the reason of the event: true
 FontFaceSet.ready of the main world: true, same promise: true
 Animation.finished of the main world: true, same promise: true
