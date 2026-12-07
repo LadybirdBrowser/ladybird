@@ -4371,12 +4371,7 @@ void EventHandler::show_context_menu(GC::Ref<DOM::Node> target, CSSPixelPoint vi
         image_url = image_element->document().encoding_parse_url(image_element->current_src());
 
     if (image_url.has_value()) {
-        RefPtr<Gfx::Bitmap const> bitmap_of_current_frame;
-        if (auto frame = image_element->current_image_frame(); frame.has_value())
-            bitmap_of_current_frame = frame->bitmap_sharing_pixels();
-        Optional<Gfx::Bitmap const*> bitmap;
-        if (bitmap_of_current_frame)
-            bitmap = bitmap_of_current_frame.ptr();
+        bool image_can_be_copied = image_element->decoded_image_data() != nullptr;
 
         // NB: An image inside a link, or under an image map's link, offers both the image and the link.
         Optional<HTML::PreparedNavigationDescriptor> link_navigation;
@@ -4389,7 +4384,8 @@ void EventHandler::show_context_menu(GC::Ref<DOM::Node> target, CSSPixelPoint vi
 
         auto navigation = HTML::prepare_navigation_from_document(image_element->document(), image_url.release_value(), ReferrerPolicy::ReferrerPolicy::EmptyString);
         m_navigable->page().record_context_menu_request({}, { .kind = Page::ContextMenuRequest::Kind::Image, .target = *image_element, .position = page_viewport_position, .link_url = move(link_url), .image_mime_type = image_mime_type });
-        m_navigable->page().client().page_did_request_image_context_menu(local_root_id, page_viewport_position, move(navigation), "", modifiers, bitmap, move(link_navigation), move(image_mime_type));
+        m_navigable->page().did_request_image_context_menu(image_element->unique_id());
+        m_navigable->page().client().page_did_request_image_context_menu(local_root_id, page_viewport_position, move(navigation), "", modifiers, image_can_be_copied, move(link_navigation), move(image_mime_type));
     } else if (link) {
         // A selected range is only offered when the click lands within it.
         if (mouse_coordinates.has_value())

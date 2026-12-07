@@ -5998,6 +5998,12 @@ void ViewImplementation::replace_context_menu_misspelling(Utf16String const& rep
         m_spelling_context_menu_page->async_replace_context_menu_misspelling(replacement);
 }
 
+void ViewImplementation::copy_context_menu_image()
+{
+    if (m_image_context_menu_page && m_image_context_menu_page->is_open())
+        m_image_context_menu_page->async_copy_context_menu_image();
+}
+
 void ViewImplementation::do_context_menu_media_action(ContextMenuMediaAction action)
 {
     if (!m_media_context_menu_page || !m_media_context_menu_page->is_open())
@@ -6348,15 +6354,17 @@ void ViewImplementation::download_url(URL::URL const& url, PromptForPath prompt_
     });
 }
 
-void ViewImplementation::did_request_image_context_menu(Badge<WebContentPage>, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, Optional<Gfx::ShareableBitmap> bitmap, Optional<Web::HTML::PreparedNavigationDescriptor> link_navigation, Optional<String> image_mime_type)
+void ViewImplementation::did_request_image_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, bool image_can_be_copied, Optional<Web::HTML::PreparedNavigationDescriptor> link_navigation, Optional<String> image_mime_type)
 {
     prepare_inspect_element(content_position);
     ++m_context_menu_request_id;
 
+    m_image_context_menu_page = requesting_page;
+
     ContextMenuRequest request;
     request.kind = ContextMenuKind::Image;
     request.navigation = move(navigation);
-    request.image_bitmap = move(bitmap);
+    request.image_can_be_copied = image_can_be_copied;
     request.link_navigation = move(link_navigation);
     request.image_mime_type = move(image_mime_type);
     send_context_menu_request(move(request), content_position);

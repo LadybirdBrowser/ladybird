@@ -191,7 +191,7 @@ struct WebView::ContextMenuRequest {
     bool can_inspect_element;
     Optional<Web::HTML::PreparedNavigationDescriptor> link_navigation;
     Optional<Web::HTML::PreparedNavigationDescriptor> navigation;
-    Optional<Gfx::ShareableBitmap> image_bitmap;
+    bool image_can_be_copied;
     Optional<String> image_mime_type;
     Optional<Web::MediaContextMenu> media;
 }

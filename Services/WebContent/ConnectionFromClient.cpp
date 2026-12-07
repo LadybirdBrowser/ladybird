@@ -3846,6 +3846,12 @@ void ConnectionFromClient::did_delete_all_cookies(Web::PageId page_id, u64 reque
         page->did_delete_all_cookies(request_id);
 }
 
+void ConnectionFromClient::copy_context_menu_image(Web::PageId page_id)
+{
+    if (auto page = this->page(page_id); page.has_value())
+        page->page().copy_context_menu_image();
+}
+
 void ConnectionFromClient::toggle_media_play_state(Web::PageId page_id)
 {
     if (auto page = this->page(page_id); page.has_value())
