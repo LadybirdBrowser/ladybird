@@ -101,11 +101,6 @@ HTML::Window const* window_from_global_object(JS::Object const& object)
     return Bindings::impl_from<HTML::Window>(&object);
 }
 
-JS::HostObject& platform_object_for_window(HTML::Window& window, JS::Realm& realm)
-{
-    return as<JS::HostObject>(*Bindings::web_bindings_wrap(&realm, &window));
-}
-
 // Defined on the Rust side, see Bindings/Rust/src/internals/internals.rs.
 extern "C" void web_rust_define_internals_property(void* realm, Wrappable* internals);
 
