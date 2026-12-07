@@ -12,7 +12,6 @@ impl ListBeingPlaced<'_> {
     pub(super) fn place_media(
         &self,
         runs: &RunGroupsPlaced,
-        most_canvas_video_and_nested_context_layers: Option<usize>,
     ) -> (Vec<PlacedMedia>, Vec<(LiveContent, WhyMediaHasNoLayer)>) {
         let (tree, list, run_groups) = (self.tree, self.list, &*self.run_groups);
         let mut placed_media: Vec<PlacedMedia> = Vec::new();
@@ -53,7 +52,6 @@ impl ListBeingPlaced<'_> {
                         record_span,
                         run_index: RunIndexInList(run_index),
                         reach,
-                        cuts_band: self.record_painted_after_can_show_over(runs, run_index as usize, reach),
                     });
                 }
                 Some(why_no_layer) => media_without_layers.push((content, why_no_layer)),
@@ -73,21 +71,13 @@ impl ListBeingPlaced<'_> {
         };
         placed_media.sort_by_key(order_among_others_of_its_kind);
         let mut layer_count_of_live_content_drawn_by_its_record = 0;
-        let mut layer_count_of_canvases_videos_and_nested_contexts = 0;
         placed_media.retain(|media| {
-            let (layer_count, maximum_layer_count) = if media.content.is_drawn_by_its_record() {
-                (
-                    &mut layer_count_of_live_content_drawn_by_its_record,
-                    Some(MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD),
-                )
-            } else {
-                (
-                    &mut layer_count_of_canvases_videos_and_nested_contexts,
-                    most_canvas_video_and_nested_context_layers,
-                )
-            };
-            *layer_count += 1;
-            let gets_layer = maximum_layer_count.is_none_or(|maximum| *layer_count <= maximum);
+            if !media.content.is_drawn_by_its_record() {
+                return true;
+            }
+            layer_count_of_live_content_drawn_by_its_record += 1;
+            let gets_layer = layer_count_of_live_content_drawn_by_its_record
+                <= MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD;
             if !gets_layer {
                 media_without_layers.push((media.content, WhyMediaHasNoLayer::MoreMediaThanLayersFor));
             }
@@ -143,44 +133,5 @@ impl ListBeingPlaced<'_> {
             return Some(WhyMediaHasNoLayer::DrawsNothingVisible);
         }
         None
-    }
-
-    // Whether a record painted after the media alone in run `run_index`, which can show within `reach`, can show where
-    // the media can, so that the media cuts the tiles of its band that it touches. Records of other spaces go into
-    // other bands. A record of a run on the same spatial node can show where its bounds meet those of the media, and
-    // one of a run on another node wherever its run can.
-    fn record_painted_after_can_show_over(&self, runs: &RunGroupsPlaced, run_index: usize, reach: IntRect) -> bool {
-        let list = self.list;
-        let space = self.space_of_run(runs, run_index);
-        let spatial = list.run(run_index).context.spatial;
-        let (header, payload) = list.record_at(list.span_of_run(run_index).begin);
-        let Some(bounds) = bounding_rect_computed_from_payload(&header, payload) else {
-            return true;
-        };
-        let margin = ANTIALIASING_MARGIN_IN_DEVICE_PIXELS;
-        let bounds = bounds.inflated_edges(margin, margin, margin, margin);
-        (run_index + 1..list.run_count()).any(|later_run_index| {
-            if self.space_of_run(runs, later_run_index) != space
-                || runs.reach_of_run_by_run_index[later_run_index]
-                    .intersected(reach)
-                    .is_empty()
-            {
-                return false;
-            }
-            if list.run(later_run_index).context.spatial != spatial {
-                return true;
-            }
-            let (chunk_index, run_index_in_chunk) = list.chunk_of_run(later_run_index);
-            let chunk = list.chunk(chunk_index);
-            let table = chunk.record_table();
-            table
-                .records_in(table.record_indices_of_run(RunIndexInChunk(run_index_in_chunk as u32)))
-                .iter()
-                .any(|record| {
-                    let (header, payload) = chunk.record_at(record.offset);
-                    !record.bounding_rect.intersected(bounds).is_empty()
-                        && record_can_paint_within(&header, payload, bounds)
-                })
-        })
     }
 }

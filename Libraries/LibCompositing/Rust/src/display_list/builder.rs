@@ -149,27 +149,6 @@ pub fn bounding_rect_computed_from_payload(header: &DisplayListCommandHeader, pa
     )
 }
 
-/// Whether a record whose bounds meet `rect` can paint within it. A ring paints nothing where `rect` lies inside its
-/// inner edge, as the focus ring of a field does nowhere over the field's caret.
-pub fn record_can_paint_within(header: &DisplayListCommandHeader, payload: &[u8], rect: IntRect) -> bool {
-    if header.command_type != DisplayListCommandType::FillRoundedRectRing || header.has_inline_transform {
-        return true;
-    }
-    let Some(inner) = read_command::<FillRoundedRectRing>(payload).unfilled_inner_rect() else {
-        return true;
-    };
-    // The rounded corners of the inner edge reach into it no farther than the largest radius, so a rect clear of
-    // those corners lies inside the inner rect made that much narrower or that much shorter.
-    let radii = read_command::<FillRoundedRectRing>(payload).corner_radii;
-    let corner = [radii.top_left, radii.top_right, radii.bottom_right, radii.bottom_left]
-        .iter()
-        .map(|radius| radius.horizontal_radius.max(radius.vertical_radius).max(0))
-        .max()
-        .unwrap_or(0);
-    !inner.shrunken(0, corner, 0, corner).contains_rect(rect)
-        && !inner.shrunken(corner, 0, corner, 0).contains_rect(rect)
-}
-
 // A finished tape together with the run table summarizing it and the chunks it is cut into.
 #[derive(Clone, Default)]
 pub struct RecordedDisplayList {
@@ -661,7 +640,18 @@ pub(crate) fn note_command(
 ) {
     let offset = u32::try_from(offset).expect("display list exceeds u32");
     let record_size = u32::try_from(record_size).expect("display list record exceeds u32");
-    if runs.last().is_none_or(|run| run.context != context) {
+    // Keep compact draws together, but don't bind distant ink to one run just because its context matches.
+    const MAX_DISJOINT_RUN_EXTENT: i32 = 256;
+    if runs.last().is_none_or(|run| {
+        run.context != context
+            || bounding_rect.is_some_and(|rect| {
+                if run.ink_bounds.is_empty() || rect.is_empty() || !run.ink_bounds.intersected(rect).is_empty() {
+                    return false;
+                }
+                let bounds = run.ink_bounds.united(rect);
+                bounds.width.max(bounds.height) > MAX_DISJOINT_RUN_EXTENT
+            })
+    }) {
         runs.push(DisplayListCommandRun {
             offset,
             context,

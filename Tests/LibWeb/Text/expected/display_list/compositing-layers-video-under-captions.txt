@@ -8,7 +8,7 @@ AccumulatedVisualContext Tree:
 Layers (for a window server that shows tiles and filters what is below layers):
   [L0] base space=viewport
   [L1] video #0 space=viewport region=[7,37 326x186] can be shown by the window server: clip=[0,0 800x600]
-  [L2] painted space=viewport above L1
+  [L2] painted space=viewport
 
 DisplayList:
 L1 DrawVideoFrame@s1/e0 dst_rect=[10,40 320x180] video_sink_handle=video1 scaling_mode=BilinearMipmap inline_clips=[clip=[10,10 320x240], clip=[10,10 320x240] radii=(16,16,16,16)] owner=VideoBox<VIDEO>#video phase=foreground

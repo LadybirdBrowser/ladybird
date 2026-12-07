@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url("../../../Ref/data/fonts/Ahem.ttf"); }
+    body { margin: 0; }
+    canvas, #overlay, p { position: absolute; }
+    canvas { left: 10px; top: 10px; }
+    #overlay { left: 20px; top: 20px; width: 40px; height: 40px; background: green; }
+    p { left: 10px; top: 150px; margin: 0; white-space: pre; font: 10px/30px Ahem; }
+</style>
+<canvas width="100" height="100"></canvas>
+<div id="overlay"></div>
+<p>This glyph run crosses the boundary between two raster tiles.</p>
+<script>
+    promiseTest(async () => {
+        await document.fonts.ready;
+        document.querySelector("canvas").getContext("2d").fillRect(0, 0, 100, 100);
+        const dumps = [];
+        for (const scale of [1, 2]) {
+            internals.setDevicePixelRatio(scale);
+            dumps.push(internals.dumpDisplayList());
+        }
+        internals.setDevicePixelRatio(1);
+        println(dumps.join("\n").trimEnd());
+    });
+</script>

@@ -19,7 +19,7 @@ ScrollNode scroll_node_index=s5 parent_scroll_node_index=s0 scrollport_rect=[0,1
 Layers (for a window server that shows tiles and filters what is below layers):
   [L0] base space=viewport
   [L1] painted space=scroller@s3 in viewport composited within [40,10 200x100] of viewport
-  [L3] vertical scroll bar #0 space=viewport region=[222,7 21x106]
-  [L4] painted space=viewport above L3
-  [L5] vertical scroll bar #0 space=viewport region=[222,107 22x106]
+  [L2] vertical scroll bar #0 space=viewport region=[222,7 21x106]
+  [L3] painted space=viewport
+  [L4] vertical scroll bar #0 space=viewport region=[222,107 22x106]
 

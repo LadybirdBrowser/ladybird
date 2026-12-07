@@ -1,0 +1,36 @@
+AccumulatedVisualContext Tree:
+  spatial:
+    [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
+      [s1] scroll (Viewport<#document>)
+  effects:
+    [e0 in s0] effects=[]
+
+Layers (for a window server that shows tiles and filters what is below layers):
+  [L0] base space=viewport
+  [L1] canvas #0 space=viewport region=[7,7 106x106] can be shown by the window server: clip=[0,0 800x600]
+  [L2] painted space=viewport
+
+DisplayList:
+L1 DrawCanvas@s1/e0 dst_rect=[10,10 100x100] canvas_id=canvas1 scaling_mode=Bilinear owner=CanvasBox<CANVAS> phase=foreground
+L2 FillRect@s1/e0 rect=[20,20 40x40] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#overlay phase=background
+L0 DrawGlyphRun@s1/e0 font_id=font1 glyphs=61 rect=[10,160 610x10] glyph_bounding_rect=[10,160 610x10] translation=[10,168] color=rgb(0, 0, 0) text="This glyph run crosses the boundary betw…" text_length=61 owner=BlockContainer<P> phase=foreground
+
+AccumulatedVisualContext Tree:
+  spatial:
+    [s0] transform=[1,0,0,1,0,0] origin=(0,0) (Viewport<#document>)
+      [s1] scroll (Viewport<#document>)
+  effects:
+    [e0 in s0] effects=[]
+
+ScrollNodes:
+ScrollNode scroll_node_index=s1 parent_scroll_node_index=s0 scrollport_rect=[0,0 800x600] min_scroll_offset=[0,0] max_scroll_offset=[440,0] is_viewport=true
+
+Layers (for a window server that shows tiles and filters what is below layers):
+  [L0] base space=document
+  [L1] canvas #0 space=document region=[17,17 206x206] can be shown by the window server: clip=[0,0 800x600]
+  [L2] painted space=document
+
+DisplayList:
+L1 DrawCanvas@s1/e0 dst_rect=[20,20 200x200] canvas_id=canvas1 scaling_mode=Bilinear owner=CanvasBox<CANVAS> phase=foreground
+L2 FillRect@s1/e0 rect=[40,40 80x80] color=rgb(0, 128, 0) owner=BlockContainer<DIV>#overlay phase=background
+L0 DrawGlyphRun@s1/e0 font_id=font1 glyphs=61 rect=[20,320 1220x20] glyph_bounding_rect=[20,320 1220x20] translation=[20,336] scale=2 color=rgb(0, 0, 0) text="This glyph run crosses the boundary betw…" text_length=61 owner=BlockContainer<P> phase=foreground

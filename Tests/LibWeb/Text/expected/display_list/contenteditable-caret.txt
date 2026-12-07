@@ -8,7 +8,7 @@ AccumulatedVisualContext Tree:
 Layers (for a window server that shows tiles and filters what is below layers):
   [L0] base space=viewport
   [L1] caret #0 space=viewport region=[5,5 7x22]
-  [L2] painted space=viewport above L1
+  [L2] painted space=viewport
 
 DisplayList:
 L1 PaintCaret@s1/e0 rect=[8,8 1x16] color=rgb(0, 0, 0) blink_cycle_start_time_ns=t1 owner=BlockContainer<DIV> phase=foreground

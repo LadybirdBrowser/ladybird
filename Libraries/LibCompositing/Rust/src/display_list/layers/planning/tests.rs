@@ -10,9 +10,8 @@ use crate::display_list::commands::{
     VISUAL_VIEWPORT_NODE_INDEX,
 };
 use crate::display_list::layers::{
-    AnimatedContentReach, BarrierCut, BarrierIdentity, CutsOfCell, LayerIdentity, LayerIndex,
-    MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD, NodeNamesFromIndices, WhyCompositorCannotCompositeEffect,
-    WindowServerPresentationOfMedia, media_name,
+    AnimatedContentReach, LayerIdentity, LayerIndex, MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD,
+    NodeNamesFromIndices, WhyCompositorCannotCompositeEffect, WindowServerPresentationOfMedia, media_name,
 };
 use crate::display_list::placement::{RasterSpaceAnchorKind, RasterSpaceIndex};
 use crate::display_list::reach::Reach;
@@ -30,33 +29,16 @@ use crate::visual_context::{
 };
 use libgfx_rust::{Color, CompositingAndBlendingOperator, FloatMatrix4x4, FloatRect};
 
-fn kinds_of_layers_from_base_up_that_may_hold_content(stack: &LayerStack) -> Vec<String> {
+fn layer_kinds(stack: &LayerStack) -> Vec<String> {
     stack
-        .layers
-        .iter()
+        .layers()
         .enumerate()
-        .filter(|(index, layer)| {
-            *index == stack.base_layer.0 || (*index > stack.base_layer.0 && layer.may_hold_content)
-        })
         .map(|(index, layer)| {
-            let space = stack.name_of_space(
-                stack.nodes[layer.placement_node_index.0].raster_space_index,
-                &NodeNamesFromIndices,
-            );
+            let space = stack.name_of_space(layer.placement.raster_space_index, &NodeNamesFromIndices);
             match layer.identity {
-                LayerIdentity::Painted {
-                    band_ordinal_in_node: band,
-                    above_barrier,
-                    ..
-                } => {
+                LayerIdentity::Painted { .. } => {
                     let kind = if index == stack.base_layer.0 { "base" } else { "painted" };
-                    let above = above_barrier.map_or(String::new(), |_| {
-                        format!(
-                            " above {}",
-                            stack.name_of_barrier_below(LayerIndex(index), &NodeNamesFromIndices)
-                        )
-                    });
-                    format!("{kind} {space} band {band}{above}")
+                    format!("{kind} {space}")
                 }
                 LayerIdentity::Media { content, ordinal } => format!("{} #{ordinal} {space}", media_name(content)),
             }
@@ -91,12 +73,8 @@ fn samples_of_a_transform_animation_leave_the_placement_alike() {
     );
     // The animation can take the box over the canvas, so the layer of the box is above the layer of the canvas.
     assert_eq!(
-        kinds_of_layers_from_base_up_that_may_hold_content(&halfway.stack),
-        [
-            "base document band 0",
-            "canvas #0 document",
-            "painted animated@s2 in document band 0"
-        ]
+        layer_kinds(&halfway.stack),
+        ["base document", "canvas #0 document", "painted animated@s2 in document"]
     );
 }
 
@@ -107,19 +85,13 @@ fn a_fixed_header_painted_after_a_scrolling_document_leaves_the_base_layer_in_th
         .with(fill(IntRect::new(0, 0, 800, 2600), GREEN), document)
         .with(fill(IntRect::new(0, 0, 800, 50), GREEN), viewport);
     let planned = list.planned(&tree, &[]);
-    assert_eq!(
-        kinds_of_layers_from_base_up_that_may_hold_content(&planned.stack),
-        [
-            "base document band 0",
-            "painted viewport band 0 above band 0 of document"
-        ]
-    );
+    assert_eq!(layer_kinds(&planned.stack), ["base document", "painted viewport"]);
     let storage = DisplayListStorage::of_builder(&list.builder);
-    assert_eq!(planned.layers_of_record(storage.span_of_run(1).begin).len(), 1);
+    assert!(planned.layer_of_record(storage.span_of_run(1).begin).is_some());
 }
 
 #[test]
-fn content_reaching_too_many_cells_to_follow_marks_no_layer_below_a_cut_that_covers_it() {
+fn a_large_run_stays_above_an_overlapping_animated_layer() {
     let (mut tree, _, document) = tree_with_document_scroll();
     let taller_than_the_cells_followed_one_by_one = IntRect::new(0, 0, 800, 4100 * TILE_HEIGHT_IN_DEVICE_PIXELS);
     let mut scroll_table = tree.compositor_scroll_table().clone();
@@ -140,12 +112,8 @@ fn content_reaching_too_many_cells_to_follow_marks_no_layer_below_a_cut_that_cov
         .with(fill(taller_than_the_cells_followed_one_by_one, GREEN), document);
     let planned = list.planned(&tree, &[]);
     assert_eq!(
-        kinds_of_layers_from_base_up_that_may_hold_content(&planned.stack),
-        [
-            "base viewport band 0",
-            "painted animated@s2 in document band 0",
-            "painted document band 0 above band 0 of animated@s2 in document"
-        ]
+        layer_kinds(&planned.stack),
+        ["base viewport", "painted animated@s2 in document", "painted document"]
     );
 }
 
@@ -226,12 +194,8 @@ fn a_spinner_is_rastered_in_its_own_space_and_reaches_the_circle_it_turns_in() {
         .stack(&tree, &[]);
     assert_eq!(space_names(&stack), ["viewport", "animated@s1 in viewport"]);
     assert_eq!(
-        kinds_of_layers_from_base_up_that_may_hold_content(&stack),
-        [
-            "base viewport band 0",
-            "painted animated@s1 in viewport band 0",
-            "painted viewport band 0 above band 0 of animated@s1 in viewport"
-        ]
+        layer_kinds(&stack),
+        ["base viewport", "painted animated@s1 in viewport", "painted viewport"]
     );
     assert_eq!(
         stack.swept_reach_in_parent_space_by_space_index[1],
@@ -263,9 +227,9 @@ fn a_group_holding_content_of_several_spaces_keeps_them_around_a_spinner_inside_
         layer_lines_without_window_server(&planned),
         [
             "[L0] base space=viewport",
-            "[L2] painted space=document inside e1",
-            "[L3] painted space=animated@s2 in document inside e1",
-            "[L5] painted space=viewport inside e1 above band 0 of document inside e1",
+            "[L1] painted space=document inside e1",
+            "[L2] painted space=animated@s2 in document inside e1",
+            "[L3] painted space=viewport inside e1",
             "composited e1 space=viewport: it holds content of several spaces"
         ]
     );
@@ -422,10 +386,7 @@ fn a_fixed_slide_under_a_clip_of_the_scrolled_document_stays_in_the_tiles_of_the
         .planned(&tree, &[]);
     assert_eq!(
         layer_lines_without_window_server(&planned),
-        [
-            "[L1] base space=document",
-            "[L2] painted space=viewport above band 0 of document"
-        ]
+        ["[L0] base space=document", "[L1] painted space=viewport"]
     );
 }
 
@@ -476,11 +437,11 @@ fn a_skew_or_an_overshooting_slide_gets_a_layer_reaching_wherever_it_takes_its_c
         .with(fill(sliding_box, GREEN), slid_past_its_end);
     let planned = layers_planned_alike_for_every_sample(&list, &tree);
     assert_eq!(
-        kinds_of_layers_from_base_up_that_may_hold_content(&planned.stack),
+        layer_kinds(&planned.stack),
         [
-            "base viewport band 0",
-            "painted animated@s1 in viewport band 0",
-            "painted animated@s2 in viewport band 0"
+            "base viewport",
+            "painted animated@s1 in viewport",
+            "painted animated@s2 in viewport"
         ]
     );
     assert!(planned.placement.animations_without_layers.is_empty());
@@ -515,10 +476,7 @@ fn a_skew_through_a_right_angle_stays_in_the_tiles_around_it() {
     let planned = ListOfOneChunk::default()
         .with(fill(IntRect::new(0, 0, 50, 50), GREEN), skewed)
         .planned(&tree, &[]);
-    assert_eq!(
-        kinds_of_layers_from_base_up_that_may_hold_content(&planned.stack),
-        ["base viewport band 0"]
-    );
+    assert_eq!(layer_kinds(&planned.stack), ["base viewport"]);
     assert_eq!(
         planned.placement.animations_without_layers,
         [(
@@ -558,8 +516,8 @@ fn a_spinner_inside_a_slide_leaves_the_slide_its_layer() {
         .with(fill(ELEMENT, GREEN), spinner);
     let planned = layers_planned_alike_for_every_sample(&list, &tree);
     assert_eq!(
-        kinds_of_layers_from_base_up_that_may_hold_content(&planned.stack),
-        ["base viewport band 0", "painted animated@s1 in viewport band 0"]
+        layer_kinds(&planned.stack),
+        ["base viewport", "painted animated@s1 in viewport"]
     );
     assert!(planned.placement.animations_without_layers.is_empty());
     assert_eq!(
@@ -598,8 +556,8 @@ fn a_spinner_with_its_own_opacity_is_composited_inside_it() {
         .with(fill(IntRect::new(50, 50, 40, 40), GREEN), translucent_spinner)
         .planned(&tree, &[]);
     assert_eq!(
-        kinds_of_layers_from_base_up_that_may_hold_content(&planned.stack),
-        ["base viewport band 0", "painted animated@s1 in viewport band 0"]
+        layer_kinds(&planned.stack),
+        ["base viewport", "painted animated@s1 in viewport"]
     );
     assert_eq!(
         whys_of_composited_effects(&planned),
@@ -624,8 +582,8 @@ fn an_element_that_fades_and_spins_is_composited_through_both() {
         .with(fill(IntRect::new(50, 50, 40, 40), GREEN), fading_spinner)
         .planned(&tree, &[]);
     assert_eq!(
-        kinds_of_layers_from_base_up_that_may_hold_content(&planned.stack),
-        ["base viewport band 0", "painted animated@s1 in viewport band 0"]
+        layer_kinds(&planned.stack),
+        ["base viewport", "painted animated@s1 in viewport"]
     );
     assert_eq!(
         whys_of_composited_effects(&planned),
@@ -675,8 +633,8 @@ fn a_translucent_group_around_several_spinners_is_composited_around_their_layers
         layer_lines_without_window_server(&planned),
         [
             "[L0] base space=viewport",
-            "[L2] painted space=animated@s1 in viewport inside e1",
-            "[L4] painted space=animated@s2 in viewport inside e1",
+            "[L1] painted space=animated@s1 in viewport inside e1",
+            "[L2] painted space=animated@s2 in viewport inside e1",
             "composited e1 space=viewport: it holds content of several spaces"
         ]
     );
@@ -691,22 +649,9 @@ fn a_spinner_holding_a_canvas_gives_the_canvas_a_layer_in_its_space() {
         .with(canvas(IntRect::new(50, 50, 40, 40), 1), spinner)
         .stack(&tree, &[]);
     assert_eq!(
-        kinds_of_layers_from_base_up_that_may_hold_content(&stack),
-        ["base viewport band 0", "canvas #0 animated@s1 in viewport"]
+        layer_kinds(&stack),
+        ["base viewport", "canvas #0 animated@s1 in viewport"]
     );
-}
-
-// The cut of the band at the layer of the first drawing of `content`.
-fn cut_of_media<'a>(stack: &'a LayerStack, content: LiveContent) -> &'a BarrierCut {
-    stack
-        .bands
-        .iter()
-        .flat_map(|band| &band.cuts)
-        .find(|cut| {
-            matches!(stack.layers[cut.layer_above_cut.0 - 1].identity,
-                LayerIdentity::Media { content: layer_content, .. } if layer_content == content)
-        })
-        .expect("the media is a barrier of a band")
 }
 
 #[test]
@@ -717,14 +662,11 @@ fn a_caret_gets_a_layer_of_its_own() {
         .with(caret(IntRect::new(20, 20, 2, 16)), document)
         .planned(&tree, &[]);
     assert!(planned.placement.media_without_layers.is_empty());
-    assert_eq!(
-        kinds_of_layers_from_base_up_that_may_hold_content(&planned.stack),
-        ["base document band 0", "caret #0 document"]
-    );
+    assert_eq!(layer_kinds(&planned.stack), ["base document", "caret #0 document"]);
 }
 
 #[test]
-fn records_painted_after_a_caret_go_above_it_in_the_tiles_it_touches() {
+fn only_overlapping_runs_painted_after_a_caret_go_above_it() {
     let (tree, _, document) = tree_with_document_scroll();
     let stack = ListOfOneChunk::default()
         .with(fill(IntRect::new(0, 0, 800, 2600), GREEN), document)
@@ -733,29 +675,10 @@ fn records_painted_after_a_caret_go_above_it_in_the_tiles_it_touches() {
         .with(fill(IntRect::new(10, 1500, 100, 40), GREEN), document)
         .stack(&tree, &[]);
     assert_eq!(
-        kinds_of_layers_from_base_up_that_may_hold_content(&stack),
-        [
-            "base document band 0",
-            "caret #0 document",
-            "painted document band 0 above L2"
-        ]
+        layer_kinds(&stack),
+        ["base document", "caret #0 document", "painted document"]
     );
-    let layer_above_caret = stack
-        .layers
-        .iter()
-        .find(|layer| {
-            matches!(
-                layer.identity,
-                LayerIdentity::Painted {
-                    above_barrier: Some(BarrierIdentity::Media {
-                        content: LiveContent::Caret,
-                        ..
-                    }),
-                    ..
-                }
-            )
-        })
-        .expect("a layer is above the caret");
+    let layer_above_caret = &stack.layer(LayerIndex(2));
     assert!(
         crate::display_list::tiles::TileCoord::new(0, 0)
             .cell_rect()
@@ -773,16 +696,12 @@ fn records_painted_after_a_caret_that_cannot_show_where_it_can_stay_below_it() {
         .with(caret(IntRect::new(20, 20, 2, 16)), document)
         .with(fill(IntRect::new(10, 100, 100, 40), GREEN), document)
         .stack(&tree, &[]);
-    assert_eq!(
-        kinds_of_layers_from_base_up_that_may_hold_content(&stack),
-        ["base document band 0", "caret #0 document"]
-    );
-    assert_eq!(cut_of_media(&stack, LiveContent::Caret).cut_reach, Reach::Nothing);
+    assert_eq!(layer_kinds(&stack), ["base document", "caret #0 document"]);
 }
 
 // A focused text field draws its focus ring after its caret, around it.
 #[test]
-fn a_focus_ring_around_a_caret_keeps_text_painted_after_both_below_the_caret() {
+fn a_focus_ring_is_placed_by_its_outer_bounds() {
     let (tree, _, document) = tree_with_document_scroll();
     let focus_ring = FillRoundedRectRing {
         rect: IntRect::new(-2, -2, 74, 24),
@@ -800,8 +719,8 @@ fn a_focus_ring_around_a_caret_keeps_text_painted_after_both_below_the_caret() {
         .with(fill(IntRect::new(0, 23, 24, 16), GREEN), document)
         .stack(&tree, &[]);
     assert_eq!(
-        kinds_of_layers_from_base_up_that_may_hold_content(&stack),
-        ["base document band 0", "caret #0 document"]
+        layer_kinds(&stack),
+        ["base document", "caret #0 document", "painted document"]
     );
 }
 
@@ -822,7 +741,10 @@ fn a_focus_ring_whose_rounded_corner_can_show_over_a_caret_goes_above_it() {
         .with(caret(IntRect::new(4, 3, 1, 14)), document)
         .with(focus_ring, document)
         .stack(&tree, &[]);
-    assert_ne!(cut_of_media(&stack, LiveContent::Caret).cut_reach, Reach::Nothing);
+    assert_eq!(
+        layer_kinds(&stack),
+        ["base document", "caret #0 document", "painted document"]
+    );
 }
 
 #[test]
@@ -834,8 +756,8 @@ fn carets_are_numbered_by_the_carets_painted_before_them() {
         .with(caret(IntRect::new(20, 1000, 2, 16)), document)
         .stack(&tree, &[]);
     assert_eq!(
-        kinds_of_layers_from_base_up_that_may_hold_content(&stack),
-        ["base document band 0", "caret #0 document", "caret #1 document"]
+        layer_kinds(&stack),
+        ["base document", "caret #0 document", "caret #1 document"]
     );
 }
 
@@ -856,7 +778,7 @@ fn a_caret_inside_an_opacity_group_stays_in_the_tiles_around_it() {
             WhyMediaHasNoLayer::InsideAnEffectThatPushesALayerAtReplay
         )]
     );
-    assert!(planned.stack.composited_effects.is_empty());
+    assert!(planned.stack.groups().len() == 0);
 }
 
 #[test]
@@ -870,10 +792,10 @@ fn a_scroll_bar_gets_a_layer_of_its_own() {
         .planned(&tree, &[]);
     assert!(planned.placement.media_without_layers.is_empty());
     assert_eq!(
-        kinds_of_layers_from_base_up_that_may_hold_content(&planned.stack),
+        layer_kinds(&planned.stack),
         [
-            "base document band 0",
-            "painted scroller@s2 in document band 0",
+            "base document",
+            "painted scroller@s2 in document",
             "vertical scroll bar #0 document"
         ]
     );
@@ -974,34 +896,11 @@ fn media_with_layers(planned: &PlannedLayers) -> Vec<LiveContent> {
 
 #[test]
 fn every_canvas_and_nested_context_gets_a_layer_however_many_a_page_paints() {
-    let (tree, list) = page_of_canvases_and_nested_contexts_in_rows(100);
+    let (tree, list) = page_of_canvases_and_nested_contexts_in_rows(400);
     let planned = list.planned(&tree, &[]);
     assert_eq!(planned.stack.why_list_is_one_layer, None);
     assert!(planned.placement.media_without_layers.is_empty());
-    assert_eq!(media_with_layers(&planned), canvases_and_nested_contexts_in_turn(100));
-}
-
-// Each canvas, video or nested context with a layer cuts its band once. Where every one of them having a layer would
-// cut a band more times than the compositor decodes, those painted first keep layers, up to as many as a band leaves
-// cuts for, and the rest of the list stays layered.
-#[test]
-fn canvases_and_nested_contexts_past_the_cuts_a_band_leaves_for_them_get_no_layers() {
-    let media_count = CANVAS_VIDEO_AND_NESTED_CONTEXT_LAYERS_A_BAND_LEAVES_CUTS_FOR + 100;
-    let (tree, list) = page_of_canvases_and_nested_contexts_in_rows(media_count);
-    let planned = list.planned(&tree, &[]);
-    assert_eq!(planned.stack.why_list_is_one_layer, None);
-    assert_eq!(
-        media_with_layers(&planned),
-        canvases_and_nested_contexts_in_turn(CANVAS_VIDEO_AND_NESTED_CONTEXT_LAYERS_A_BAND_LEAVES_CUTS_FOR)
-    );
-    assert_eq!(planned.placement.media_without_layers.len(), 100);
-    assert!(
-        planned
-            .placement
-            .media_without_layers
-            .iter()
-            .all(|(_, why)| *why == WhyMediaHasNoLayer::MoreMediaThanLayersFor)
-    );
+    assert_eq!(media_with_layers(&planned), canvases_and_nested_contexts_in_turn(400));
 }
 
 // A scroll bar of the viewport is drawn over the document in the space of the viewport, and does not scroll with
@@ -1015,8 +914,8 @@ fn a_scroll_bar_of_the_viewport_gets_a_layer_of_its_own() {
         .planned(&tree, &[]);
     assert!(planned.placement.media_without_layers.is_empty());
     assert_eq!(
-        kinds_of_layers_from_base_up_that_may_hold_content(&planned.stack),
-        ["base document band 0", "vertical scroll bar #0 viewport"]
+        layer_kinds(&planned.stack),
+        ["base document", "vertical scroll bar #0 viewport"]
     );
 }
 
@@ -1060,21 +959,14 @@ fn the_scroll_bars_of_the_viewport_keep_their_layers_before_those_of_other_scrol
 }
 
 #[test]
-fn a_canvas_that_no_record_painted_after_it_overlaps_cuts_no_tile() {
+fn a_disjoint_run_after_a_canvas_returns_to_the_base_layer() {
     let (tree, _, document) = tree_with_document_scroll();
     let stack = ListOfOneChunk::default()
         .with(fill(IntRect::new(0, 0, 800, 2600), GREEN), document)
         .with(canvas(IntRect::new(20, 20, 100, 100), 1), document)
         .with(fill(IntRect::new(20, 200, 100, 40), GREEN), document)
         .stack(&tree, &[]);
-    assert_eq!(
-        kinds_of_layers_from_base_up_that_may_hold_content(&stack),
-        ["base document band 0", "canvas #0 document"]
-    );
-    assert_eq!(
-        cut_of_media(&stack, LiveContent::Canvas(CanvasId(1))).cut_reach,
-        Reach::Nothing
-    );
+    assert_eq!(layer_kinds(&stack), ["base document", "canvas #0 document"]);
 }
 
 #[test]
@@ -1092,7 +984,7 @@ fn a_fade_over_an_earlier_canvas_gets_layers_above_the_canvas() {
         [
             "[L0] base space=viewport",
             "[L1] canvas #0 space=viewport region=[0,0 203x123]",
-            "[L3] painted space=viewport inside e1",
+            "[L2] painted space=viewport inside e1",
             "composited e1 space=viewport: the compositor animates it"
         ]
     );
@@ -1112,7 +1004,7 @@ fn a_spinner_over_an_earlier_canvas_is_rastered_in_its_own_space_above_the_canva
         [
             "[L0] base space=viewport",
             "[L1] canvas #0 space=viewport region=[0,0 203x123]",
-            "[L3] painted space=animated@s1 in viewport"
+            "[L2] painted space=animated@s1 in viewport"
         ]
     );
 }
@@ -1413,18 +1305,79 @@ fn group_with_animated_element_under_blending_element(
 }
 
 #[test]
-fn an_animation_a_later_effect_reads_as_backdrop_has_no_layer() {
-    let (tree, list, element, _) =
+fn root_and_isolated_readers_are_promoted_only_where_their_backdrop_crosses_layers() {
+    for isolated in [false, true] {
+        let (mut tree, root) = tree_with_root_isolation_effect(1.0);
+        let group = if isolated {
+            tree.append_effect_node_under(root, effects(0.9, CompositingAndBlendingOperator::Normal))
+        } else {
+            root
+        };
+        let reader = tree.append_effect_node_under(group, effects(1.0, CompositingAndBlendingOperator::Multiply));
+        for (top, overlaps) in [(50, true), (150, false)] {
+            let plan = ListOfOneChunk::default()
+                .with(fill(VIEWPORT, GREEN), group)
+                .with(canvas(IntRect::new(10, 10, 100, 100), 1), group)
+                .with(fill(IntRect::new(10, top, 600, 30), GREEN), reader)
+                .planned(&tree, &[]);
+            assert_eq!(plan.stack.why_list_is_one_layer, None);
+            let promoted = plan.stack.groups().find(|node| node.effect == reader.effect);
+            assert_eq!(promoted.is_some(), overlaps);
+            if let Some(promoted) = promoted {
+                assert_eq!(
+                    promoted.parent.map(|parent| plan.stack.group(parent).effect),
+                    isolated.then_some(group.effect)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn an_animated_backdrop_read_sweeps_its_blur_margin_in_the_parent_space() {
+    let (mut tree, root) = tree_with_root_isolation_effect(1.0);
+    let group = tree.append_effect_node_under(root, effects(0.9, CompositingAndBlendingOperator::Normal));
+    let rect = IntRect::new(110, 20, 20, 20);
+    let slide = transformed_context(&mut tree, group, rect.to_float());
+    let glass = frosted_glass(&mut tree, slide, rect);
+    tree.set_visual_animations(vec![transform_animation_of(
+        slide.spatial,
+        crate::host::FfiVisualAnimationTransformOperationKind::TranslateX,
+        0.0,
+        100.0,
+    )]);
+    let list = ListOfOneChunk::default()
+        .with(canvas(IntRect::new(0, 0, 100, 100), 1), group)
+        .with(fill(rect, GREEN), glass);
+    let planned = list.planned(&tree, &[]);
+    assert!(planned.stack.groups().any(|g| g.effect == glass.effect));
+    assert_transform_animation_has_no_layer_as_it_holds_a_reader(&planned, slide.spatial);
+}
+
+#[test]
+fn reentering_a_reader_with_a_new_backdrop_composites_each_occurrence() {
+    let (mut tree, root) = tree_with_root_isolation_effect(1.0);
+    let reader = tree.append_effect_node_under(root, effects(1.0, CompositingAndBlendingOperator::Multiply));
+    let rect = IntRect::new(10, 10, 100, 100);
+    let stack = ListOfOneChunk::default()
+        .with(fill(rect, GREEN), root)
+        .with(fill(rect, GREEN), reader)
+        .with(canvas(rect, 1), root)
+        .with(fill(rect, GREEN), reader)
+        .stack(&tree, &[]);
+    let readers: Vec<_> = stack.groups().filter(|group| group.effect == reader.effect).collect();
+    assert_eq!(readers.len(), 2);
+    assert_ne!(readers[0].ordinal, readers[1].ordinal);
+}
+
+#[test]
+fn a_reader_of_an_earlier_animated_layer_is_composited() {
+    let (tree, list, element, reader) =
         group_with_animated_element_under_blending_element(None, fill(IntRect::new(0, 0, 200, 200), GREEN));
     let planned = layers_planned_alike_for_every_sample(&list, &tree);
-    assert!(planned.stack.composited_effects.is_empty());
-    assert_eq!(
-        planned.placement.animations_without_layers,
-        [(
-            AnimatedNode::Effect(element.effect),
-            WhyAnimationHasNoLayer::ALaterEffectReadsItAsBackdrop
-        )]
-    );
+    let reasons = whys_of_composited_effects(&planned);
+    assert!(reasons.contains(&(element.effect, WhyEffectIsComposited::TheCompositorAnimatesIt)));
+    assert!(reasons.contains(&(reader.effect, WhyEffectIsComposited::ItReadsWhatItsOwnLayerDoesNotHold)));
 
     // Where the blending element reads nothing where the animated element reaches, the animation keeps its layer.
     let (tree, list, element, _) =
@@ -1438,20 +1391,15 @@ fn an_animation_a_later_effect_reads_as_backdrop_has_no_layer() {
 }
 
 #[test]
-fn an_animation_in_a_wrapper_a_later_effect_reads_as_backdrop_has_no_layer() {
+fn a_reader_of_the_wrapper_of_an_animated_layer_is_composited() {
     // The blending element reads nothing where the animated element reaches, but it reads where the wrapper around
     // it reaches, which a layer of the animation would composite.
-    let (tree, list, element, _) =
+    let (tree, list, element, reader) =
         group_with_animated_element_under_blending_element(Some(0.99), fill(BLENDING_ELEMENT_IN_ANOTHER_CELL, GREEN));
     let planned = layers_planned_alike_for_every_sample(&list, &tree);
-    assert!(planned.stack.composited_effects.is_empty());
-    assert_eq!(
-        planned.placement.animations_without_layers,
-        [(
-            AnimatedNode::Effect(element.effect),
-            WhyAnimationHasNoLayer::ALaterEffectReadsItAsBackdrop
-        )]
-    );
+    let reasons = whys_of_composited_effects(&planned);
+    assert!(reasons.contains(&(element.effect, WhyEffectIsComposited::TheCompositorAnimatesIt)));
+    assert!(reasons.contains(&(reader.effect, WhyEffectIsComposited::ItReadsWhatItsOwnLayerDoesNotHold)));
 }
 
 #[test]
@@ -1490,7 +1438,7 @@ fn a_color_filter_animation_is_composited_and_a_blur_animation_is_not() {
 
     let (tree, list, element) = page_with_animated_element(Animated::BlurFilter, UnderAnimatedNode::Fill);
     let planned = layers_planned_alike_for_every_sample(&list, &tree);
-    assert!(planned.stack.composited_effects.is_empty());
+    assert!(planned.stack.groups().len() == 0);
     assert_eq!(
         planned.placement.animations_without_layers,
         [(
@@ -1528,7 +1476,7 @@ fn an_element_with_its_own_blur_animated_between_color_filters_is_planned_for_it
         .with(fill(IntRect::new(0, 0, 200, 200), GREEN), viewport)
         .with(fill(ELEMENT, GREEN), element)
         .planned(&tree, &[]);
-    assert!(planned.stack.composited_effects.is_empty());
+    assert!(planned.stack.groups().len() == 0);
     assert_eq!(
         planned.placement.animations_without_layers,
         [(
@@ -2035,77 +1983,27 @@ fn content_painted_after_a_sticky_toolbar_covers_a_spinner_in_it() {
     );
     let storage = DisplayListStorage::of_builder(&list.builder);
     let card_position = storage.span_of_run(3).begin;
-    let layers_of_card = planned.layers_of_record(card_position);
-    assert_eq!(
-        layers_of_card.len(),
-        1,
-        "the card goes into one layer in every cell: {layers_of_card:?}"
-    );
-    let band_of_card = planned
-        .stack
-        .bands
-        .iter()
-        .find(|band| band.record_spans.iter().any(|span| span.contains(card_position)))
-        .expect("a band holds the card");
-    let layers_tile_keying_puts_card_into_by_cell: Vec<LayerIndex> = CellRange::touched_by(card)
-        .coords()
-        .map(|coord| {
-            CutsOfCell::of(band_of_card, coord.cell_rect())
-                .layer_of_record(card_position)
-                .0
-        })
-        .collect();
-    assert!(
-        layers_tile_keying_puts_card_into_by_cell
-            .iter()
-            .all(|&layer| layer == layers_of_card[0]),
-        "tile keying puts the card into the layer the planner marks in every cell: \
-         {layers_tile_keying_puts_card_into_by_cell:?}"
-    );
-    let layer_of_card = &planned.stack.layers[layers_of_card[0].0];
-    assert!(matches!(
-        layer_of_card.identity,
-        LayerIdentity::Painted {
-            above_barrier: Some(_),
-            ..
-        }
-    ));
+    let layer_of_card = planned.layer_of_record(card_position).unwrap();
+    assert_ne!(layer_of_card, planned.stack.base_layer);
 }
 
 #[test]
-fn a_stack_at_a_power_of_two_of_its_raster_scale_cuts_each_tile_as_the_plan_cuts_the_cell_around_it() {
-    use crate::display_list::tiles::TileCoord;
+fn raster_scale_preserves_run_ownership_and_scales_offsets() {
     let (tree, _, document) = tree_with_document_scroll();
     let stack = ListOfOneChunk::default()
         .with(fill(IntRect::new(0, 0, 800, 2600), GREEN), document)
         .with(canvas(IntRect::new(500, 490, 100, 40), 1), document)
         .with(fill(IntRect::new(400, 400, 400, 400), GREEN), document)
         .stack(&tree, &[]);
-    let band_with_cut = stack
-        .bands
-        .iter()
-        .position(|band| !band.cuts.is_empty())
-        .expect("the canvas cuts a band");
     let mut scroll_offsets = vec![FloatPoint::default(); tree.spatial_nodes.len()];
     scroll_offsets[document.spatial.0 as usize] = FloatPoint { x: 0.0, y: 100.0 };
     let composite_offsets_of_plan = stack.composite_offsets(&scroll_offsets);
     for factor in [2, 4] {
         let stack_at_scale = stack.at_raster_scale(factor);
-        let tiles = CellRange::touched_by(IntRect::new(0, 0, 1024 * 2 * factor, 512 * 3 * factor));
-        for coord in tiles.coords() {
-            let cell_of_plan =
-                TileCoord::new(coord.column.div_euclid(factor), coord.row.div_euclid(factor)).cell_rect();
-            let layers_above_cuts = |stack: &LayerStack, cell: IntRect| -> Vec<LayerIndex> {
-                CutsOfCell::of(&stack.bands[band_with_cut], cell)
-                    .cuts()
-                    .map(|cut| cut.layer_above_cut)
-                    .collect()
-            };
-            assert_eq!(
-                layers_above_cuts(&stack_at_scale, coord.cell_rect()),
-                layers_above_cuts(&stack, cell_of_plan),
-                "tile {coord} at {factor} raster pixels per device pixel"
-            );
+        assert_eq!(stack.layers().len(), stack_at_scale.layers().len());
+        for (original, scaled) in stack.layers().zip(stack_at_scale.layers()) {
+            assert_eq!(original.identity, scaled.identity);
+            assert_eq!(original.record_spans, scaled.record_spans);
         }
         let composite_offsets_at_scale: Vec<libgfx_rust::IntPoint> = composite_offsets_of_plan
             .iter()
@@ -2300,7 +2198,7 @@ const REACH_OF_ELEMENT: IntRect = IntRect::new(47, 47, 46, 46);
 fn an_opacity_animation_with_a_layer_reaches_where_its_content_shows() {
     let (tree, list, _) = page_with_animated_element(Animated::OpacityFromOne, UnderAnimatedNode::Fill);
     let planned = layers_planned_alike_for_every_sample(&list, &tree);
-    assert!(!planned.stack.composited_effects.is_empty());
+    assert!(planned.stack.groups().next().is_some());
     assert_eq!(
         planned.stack.reach_of_animated_content,
         Some(vec![reach_in_viewport(0, REACH_OF_ELEMENT)])
@@ -2309,11 +2207,12 @@ fn an_opacity_animation_with_a_layer_reaches_where_its_content_shows() {
 
 #[test]
 fn an_opacity_animation_without_a_layer_reaches_where_its_content_shows() {
-    let (tree, list, _, _) =
-        group_with_animated_element_under_blending_element(None, fill(IntRect::new(0, 0, 200, 200), GREEN));
+    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let blend = tree.append_effect_node_under(viewport, effects(1.0, CompositingAndBlendingOperator::Multiply));
+    tree.set_visual_animations(vec![opacity_animation_of(blend.effect, 1.0, 0.0)]);
+    let list = ListOfOneChunk::default().with(fill(ELEMENT, GREEN), blend);
     let planned = layers_planned_alike_for_every_sample(&list, &tree);
-    assert!(planned.stack.composited_effects.is_empty());
-    // The blending element painted after the animated one reads only the pixels it draws.
+    assert!(planned.stack.groups().next().is_none());
     assert_eq!(
         planned.stack.reach_of_animated_content,
         Some(vec![reach_in_viewport(0, REACH_OF_ELEMENT)])

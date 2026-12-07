@@ -12,8 +12,8 @@ Layers (for a window server that shows tiles and filters what is below layers):
   [L0] base space=viewport
   [L1] painted space=viewport inside e1
   [L2] canvas #0 space=viewport inside e1 region=[0,45 203x126] replayed: inside an effect the compositor composites
-  [L6] painted space=viewport inside e3 inside e2
-  [L7] canvas #0 space=viewport inside e3 inside e2 region=[0,165 203x126] replayed: inside an effect the compositor composites
+  [L3] painted space=viewport inside e3 inside e2
+  [L4] canvas #0 space=viewport inside e3 inside e2 region=[0,165 203x126] replayed: inside an effect the compositor composites
   composited e1 space=viewport: it holds a canvas with a layer of its own, precomposited into a surface the window server can show: it masks
   composited e2 space=viewport: it holds a canvas with a layer of its own, can be composited by the window server
   composited e3 space=viewport inside e2: it holds a canvas with a layer of its own, precomposited into a surface the window server can show: it masks
@@ -24,7 +24,7 @@ L0 DrawGlyphRun@s1/e0 font_id=font1 glyphs=30 rect=[0,304 264x16] glyph_bounding
 L1 DeclareMaskContent@s1/e1 rect=[0,48 200x120] effect=e1 owner=BlockContainer<DIV>.masked phase=preamble
      PaintLinearGradient@s1/e1 gradient_rect=[0,48 200x120] gradient_angle=180 color_stops=[rgb(0, 0, 0) 0, rgba(0, 0, 0, 0) 1] repeat_length=1 interpolation_method={rectangular_color_space=Srgb} inline_clips=[clip=[0,48 200x120]] owner=BlockContainer<DIV>.masked phase=preamble
 L2 DrawCanvas@s1/e1 dst_rect=[0,48 200x120] canvas_id=canvas1 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#alone phase=foreground
-L6 DeclareMaskContent@s1/e3 rect=[0,168 200x120] effect=e3 owner=BlockContainer<DIV>.masked phase=preamble
+L3 DeclareMaskContent@s1/e3 rect=[0,168 200x120] effect=e3 owner=BlockContainer<DIV>.masked phase=preamble
      PaintLinearGradient@s1/e3 gradient_rect=[0,168 200x120] gradient_angle=180 color_stops=[rgb(0, 0, 0) 0, rgba(0, 0, 0, 0) 1] repeat_length=1 interpolation_method={rectangular_color_space=Srgb} inline_clips=[clip=[0,168 200x120]] owner=BlockContainer<DIV>.masked phase=preamble
-L7 DrawCanvas@s1/e3 dst_rect=[0,168 200x120] canvas_id=canvas2 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#inFadedGroup phase=foreground
+L4 DrawCanvas@s1/e3 dst_rect=[0,168 200x120] canvas_id=canvas2 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#inFadedGroup phase=foreground
 

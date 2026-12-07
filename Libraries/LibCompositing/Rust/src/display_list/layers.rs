@@ -4,19 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The layers a display list is painted in, bottom to top: the stack, what the compositor and tile keying read of it,
-//! and its wire form.
-//!
-//! Content is rastered in the space of the scroll node, sticky box or node whose transform the compositor animates
-//! that it moves with, and its raster is composited within the clips it leaves to apply then (its composite clips), and
-//! inside the effects the compositor applies to it: content of one space, one set of composite clips and at most one
-//! composited effect makes a placement node. The records of a node are cut into bands. Within a band, live content that
-//! is a layer of its own (a canvas, video, nested context, caret or scroll bar), and each band of a node nested in it,
-//! sits between the band's records as a barrier. A barrier cuts the band's tiles that it can show in, or for an effect
-//! that reads what is composited below it, that it reads, at its paint position: there, the band's records painted
-//! before the barrier go into the layer below the cut and those painted after it into the layer above the cut.
-//! Elsewhere it cuts nothing. Live content cuts no tile where no record of its band painted after it can show where it
-//! can.
+//! A display list packed into painted and foreign layers, nested inside composited effect groups.
 
 use crate::display_list::commands::{EffectNodeIndex, SpatialNodeIndex};
 use crate::display_list::effect_geometry::{
@@ -30,9 +18,9 @@ use crate::display_list::placement::{
     enclosing_int_rect_within_extent_limit, space_and_ancestors_below_viewport,
 };
 use crate::display_list::reach::Reach;
-use crate::display_list::storage::{DisplayListStorage, ListPosition, ListSpan};
+use crate::display_list::storage::{DisplayListStorage, ListSpan};
 use crate::display_list::summary::LiveContent;
-use crate::display_list::tiles::CellRange;
+
 use crate::display_list::window_server_placement::{
     WhyWindowServerCannotCompositeEffect, WhyWindowServerCannotShowMedia, WindowServerPlacement,
     WindowServerPlacementOfEffect, window_server_placement_of_effect,
@@ -43,8 +31,8 @@ use crate::visual_context::{
 };
 use libgfx_rust::{AffineTransform, CornerRadii, FloatMatrix4x4, FloatPoint, IntPoint, IntRect};
 use libipc_rust::wire::{Decode, Encode};
+use std::collections::HashMap;
 use std::hash::{BuildHasher, Hash, Hasher};
-use std::rc::Rc;
 
 pub mod planning;
 mod wire;
@@ -57,8 +45,7 @@ pub use wire::{LayerPlan, StackOnWire, UnvalidatedLayerPlan, ValidatedLayerPlan,
 const COORDINATE_LIMIT_IN_DEVICE_PIXELS: i32 = 2 * EXTENT_LIMIT_IN_DEVICE_PIXELS as i32;
 
 /// The most carets and scroll bars that get layers, each of which the compositor paints into a small surface of its
-/// own. Each cuts its band once, and a plan cuts a band at most `MAXIMUM_CUT_COUNT_OF_RECEIVED_BAND` times. Canvases,
-/// videos and nested contexts are bounded only by those cuts.
+/// own.
 pub const MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD: usize = 64;
 
 /// The most composited effects that nest around a layer of a plan: the effects a frame composites the layer inside,
@@ -140,7 +127,7 @@ impl std::fmt::Display for WhyListIsOneLayer {
                 );
             }
             WhyListIsOneLayer::PlanHoldsMoreThanCompositorDecodes => {
-                "plan holds more nodes, bands, cuts or spans than the compositor decodes"
+                "plan holds more nodes or run spans than the compositor decodes"
             }
             WhyListIsOneLayer::FrameIsNotDrawnAsPlanned => "frame is not drawn as the plan was made for",
             WhyListIsOneLayer::PlanShowsTooManyTiles => "plan shows more tiles than a frame holds",
@@ -168,29 +155,15 @@ impl VisualContextNodeNamer for NodeNamesFromIndices {
     }
 }
 
-/// Names a placement node by the identity of its space, the clips its rasters are composited within, and the effects
-/// they are composited inside, which outlive the tree and the list.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct PlacementNodeIdentity(pub u64);
+/// Stable across lists with the same raster space, composite clips and enclosing effects.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct CompositingIdentity(pub u64);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum BarrierIdentity {
-    /// The `ordinal`th drawing of live content in paint order.
-    Media { content: LiveContent, ordinal: u32 },
-    /// The `band_ordinal_in_node`th band of content of a node, counted over the whole list.
-    NestedNodeBand {
-        node: PlacementNodeIdentity,
-        band_ordinal_in_node: u32,
-    },
-}
-
-/// Names a layer from one list to the next, so that its tiles outlive both.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LayerIdentity {
     Painted {
-        node: PlacementNodeIdentity,
-        band_ordinal_in_node: u32,
-        above_barrier: Option<BarrierIdentity>,
+        placement: CompositingIdentity,
+        ordinal: u32,
     },
     Media {
         content: LiveContent,
@@ -273,147 +246,121 @@ fn transform_and_inverse_that_show_space(transform: AffineTransform) -> Option<(
     (is_finite(transform) && is_finite(inverse)).then_some((transform, inverse))
 }
 
-/// The index of a node in `LayerStack::nodes`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Encode, Decode)]
-pub struct PlacementNodeIndex(pub usize);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Encode, Decode)]
+pub struct GroupIndex(pub usize);
 
-/// The index of a band in `LayerStack::bands`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct BandIndex(pub usize);
-
-/// The index of a layer in `LayerStack::layers`, bottom to top.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LayerIndex(pub usize);
 
-/// Content rastered in one space, composited within one set of clips, and inside at most one effect that the
-/// compositor applies, which a replay of the list would apply around it.
 #[derive(Clone, Debug, PartialEq)]
-pub struct PlacementNode {
-    pub identity: PlacementNodeIdentity,
+pub struct LayerPlacement {
     pub raster_space_index: RasterSpaceIndex,
-    /// Ordered by space. Of the clips of one space, at most one is without rounded corners, and it comes first.
-    pub composite_clips: Vec<CompositeClip>,
-    /// The effect the compositor composites the rasters of the node inside, within those it composites the parent
-    /// node inside. The rasters leave it out, with the effects around it and the clips it is entered within.
-    pub composited_effect: Option<EffectNodeIndex>,
-    pub parent_index: Option<PlacementNodeIndex>,
-    /// Where content of the node and of the nodes in it can show, or a composited effect read.
-    pub reach_in_parent_node: Reach<IntRect>,
+    pub composite_clips: smallvec::SmallVec<[CompositeClip; 2]>,
 }
 
-/// Where a barrier cuts the tiles of a band.
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+pub struct PaintedLayer {
+    pub placement: LayerPlacement,
+    pub reach: IntRect,
+    #[ipc(max_size = wire::MAXIMUM_SPAN_COUNT_OF_RECEIVED_LAYER)]
+    pub runs: Vec<ListSpan>,
+}
+
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+pub struct ForeignLayer {
+    pub placement: LayerPlacement,
+    pub reach: IntRect,
+    pub content: LiveContent,
+    pub ordinal: u32,
+    pub record_span: ListSpan,
+}
+
+/// Child lists are indexed so the wire decoder never recurses on a depth supplied by the sender.
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+pub enum CompositingNode {
+    Painted(PaintedLayer),
+    Foreign(ForeignLayer),
+    EffectGroup {
+        effect: EffectNodeIndex,
+        placement: LayerPlacement,
+        reach: Reach<IntRect>,
+        children: GroupIndex,
+    },
+}
+
+impl CompositingNode {
+    fn placement(&self) -> &LayerPlacement {
+        match self {
+            Self::Painted(layer) => &layer.placement,
+            Self::Foreign(layer) => &layer.placement,
+            Self::EffectGroup { placement, .. } => placement,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Encode)]
+pub(super) struct GroupChildren(pub(super) Vec<CompositingNode>);
+
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BarrierCut {
-    pub barrier_first_record_position: ListPosition,
-    /// The barrier cuts the tiles of the band's space this reaches.
-    pub cut_reach: Reach<IntRect>,
-    pub layer_above_cut: LayerIndex,
+pub enum CompositeChild {
+    Layer(LayerIndex),
+    Group(GroupIndex),
 }
 
-impl BarrierCut {
-    pub fn cuts_cell(&self, cell: IntRect) -> bool {
-        self.cut_reach.touches(cell)
-    }
+// A leaf or effect group's position in the received tree. Group zero holds the roots.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct NodeAddress {
+    group: GroupIndex,
+    position: usize,
 }
 
-/// One band of a placement node: the records placed in the node while the band lasts, and the barriers that cut them.
-#[derive(Clone, Debug, PartialEq)]
-pub struct PlacementNodeBand {
-    pub placement_node_index: PlacementNodeIndex,
-    pub band_ordinal_in_node: u32,
-    pub parent_band_holding_this_band_as_barrier: Option<BandIndex>,
-    /// In paint order.
-    pub record_spans: Vec<ListSpan>,
-    /// In paint order.
-    pub cuts: Vec<BarrierCut>,
-    pub layer_below_all_cuts: LayerIndex,
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct LeafLookup {
+    address: NodeAddress,
+    identity: LayerIdentity,
 }
 
-/// The barriers of a band that cut the tile at one cell, in paint order, worked out once for the cell. A band of a
-/// received stack can have too many barriers to look through for each record of the cell.
-pub struct CutsOfCell<'a> {
-    band: &'a PlacementNodeBand,
-    cut_indices: Vec<u32>,
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct GroupLookup {
+    address: NodeAddress,
+    identity: CompositingIdentity,
+    ordinal: u32,
+    first_layer: usize,
+    end_layer: usize,
+    reads_below: bool,
+    spreads: bool,
 }
 
-impl<'a> CutsOfCell<'a> {
-    pub fn of(band: &'a PlacementNodeBand, cell: IntRect) -> Self {
-        Self {
-            band,
-            cut_indices: (0..band.cuts.len() as u32)
-                .filter(|&cut_index| band.cuts[cut_index as usize].cuts_cell(cell))
-                .collect(),
-        }
-    }
-
-    /// The barriers that cut the tile, in paint order.
-    pub fn cuts(&self) -> impl Iterator<Item = &'a BarrierCut> + '_ {
-        let band = self.band;
-        self.cut_indices
-            .iter()
-            .map(move |&cut_index| &band.cuts[cut_index as usize])
-    }
-
-    /// The layer the band's record at `record_position` goes into within the tile: the one above the last barrier
-    /// painted before it that cuts the tile. Answers too how many of the barriers that cut the tile are below it.
-    pub fn layer_of_record(&self, record_position: ListPosition) -> (LayerIndex, usize) {
-        // The cuts of a band are in paint order.
-        let count_of_cuts_below = self.cut_indices.partition_point(|&cut_index| {
-            self.band.cuts[cut_index as usize].barrier_first_record_position <= record_position
-        });
-        let layer = match count_of_cuts_below {
-            0 => self.band.layer_below_all_cuts,
-            count => self.band.cuts[self.cut_indices[count - 1] as usize].layer_above_cut,
-        };
-        (layer, count_of_cuts_below)
-    }
-
-    /// Which barriers cut the tile: tiles that answer alike place every record alike.
-    pub fn barrier_cuts(&self) -> BarrierCutsOfCell {
-        if self.band.cuts.len() <= u64::BITS as usize {
-            BarrierCutsOfCell::BitPerCut(
-                self.cut_indices
-                    .iter()
-                    .fold(0, |bits, &cut_index| bits | (1u64 << cut_index)),
-            )
-        } else {
-            BarrierCutsOfCell::CutIndices(self.cut_indices.as_slice().into())
-        }
-    }
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EffectGroup<'a> {
+    pub effect: EffectNodeIndex,
+    pub placement: &'a LayerPlacement,
+    pub reach: Reach<IntRect>,
+    pub parent: Option<GroupIndex>,
+    pub group_index: GroupIndex,
+    pub identity: CompositingIdentity,
+    pub ordinal: u32,
+    pub first_layer: LayerIndex,
+    pub reads_what_is_composited_below_it: bool,
+    pub filter_spreads_what_it_composites: bool,
 }
 
-/// Which barriers of a band cut a tile.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum BarrierCutsOfCell {
-    /// A bit per barrier, in paint order, of a band with no more barriers than bits.
-    BitPerCut(u64),
-    /// The indices of the barriers, in paint order, of a band with more.
-    CutIndices(Rc<[u32]>),
-}
-
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum LayerContent {
-    /// The records of a band that the layer holds in some of its tiles.
     Painted,
-    /// A canvas, video or nested context, replayed or shown by the window server, whose content the identity of the
-    /// layer names.
     Media { record_span: ListSpan },
-    /// A caret or a scroll bar, alone in the run of `record_span`, which a frame replays and a window server that shows
-    /// tiles shows from a surface of its own.
     OwnSurface { record_span: ListSpan },
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct StackLayer {
+/// A leaf in paint order, borrowing its clips and runs from the compositing tree.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Layer<'a> {
+    pub placement: &'a LayerPlacement,
     pub identity: LayerIdentity,
-    pub placement_node_index: PlacementNodeIndex,
-    /// The band the layer holds the records of, or the one it is a barrier in.
-    pub band_index: BandIndex,
-    pub content: LayerContent,
-    /// Whether any record can go into the layer anywhere; a layer that holds nothing has no tiles.
-    pub may_hold_content: bool,
-    /// Where what the layer holds can show, in the raster coordinates of its space.
+    pub group: Option<GroupIndex>,
     pub reach: IntRect,
+    pub content: LayerContent,
+    pub record_spans: &'a [ListSpan],
 }
 
 /// Where content whose pixels an animation of the tree changes can show, in the raster coordinates of a space. Content
@@ -427,55 +374,16 @@ pub struct AnimatedContentReach {
     pub reach: IntRect,
 }
 
-/// An effect that the compositor composites the layers of its content inside.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CompositedEffect {
-    pub effect: EffectNodeIndex,
-    pub placement_node_index: PlacementNodeIndex,
-    /// Whether the effect reads what is composited below it: it reads the backdrop of a backdrop filter, or it blends.
-    pub reads_what_is_composited_below_it: bool,
-    /// Whether its filter moves what it composites past where it is drawn, so that it reads what is drawn inside it
-    /// past each of its pixels.
-    pub filter_spreads_what_it_composites: bool,
-}
-
-impl CompositedEffect {
-    /// The effects the compositor composites the nodes of a stack inside, one per composited node in the order of the
-    /// nodes, with what the tree tells of how each reads. Each of those effects is a node of `tree`.
-    fn of_nodes(nodes: &[PlacementNode], tree: &VisualContextTree) -> Vec<CompositedEffect> {
-        if nodes.iter().all(|node| node.composited_effect.is_none()) {
-            return Vec::new();
-        }
-        let backdrop_reader_by_effect_index = backdrop_reader_by_reading_effect_index(tree);
-        nodes
-            .iter()
-            .enumerate()
-            .filter_map(|(index, node)| {
-                let effect = node.composited_effect?;
-                Some(CompositedEffect {
-                    effect,
-                    placement_node_index: PlacementNodeIndex(index),
-                    reads_what_is_composited_below_it: backdrop_reader_by_effect_index[effect.0 as usize].is_some(),
-                    filter_spreads_what_it_composites: filter_may_spread_at_some_sample(tree, effect),
-                })
-            })
-            .collect()
-    }
-}
-
-/// The layers of a list bottom to top, with the base layer, which is rastered over the surface's clear color and
-/// replaces what is below it. Layers below the base layer hold nothing. A stack does not change once it is planned:
-/// what a frame works out of it is kept apart from it.
+/// The packed compositing tree with paint-order leaf indices for raster, damage and presentation. The first
+/// leaf holds the surface clear color. Every other leaf is composited over what has already been drawn.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayerStack {
     /// The viewport's space, and for a stack of more than one layer, the spaces `RasterSpaces::spaces_at_anchors` makes
     /// at the anchors `raster_space_anchors` gives for the tree, without the extent of each space but the viewport's.
     pub spaces: Vec<RasterSpace>,
-    pub nodes: Vec<PlacementNode>,
-    pub bands: Vec<PlacementNodeBand>,
-    pub layers: Vec<StackLayer>,
-    /// In the order of their nodes, which is paint order.
-    pub composited_effects: Vec<CompositedEffect>,
+    pub(super) tree: Vec<GroupChildren>,
+    leaves: Vec<LeafLookup>,
+    group_lookup: Vec<GroupLookup>,
     pub base_layer: LayerIndex,
     /// Why the stack is one layer that replays the whole list, if it is.
     pub why_list_is_one_layer: Option<WhyListIsOneLayer>,
@@ -490,8 +398,6 @@ pub struct LayerStack {
     /// Per animation of the tree and raster space, where content whose pixels the animation changes can show, sorted by
     /// animation and space, or none where the plan cannot tell.
     pub reach_of_animated_content: Option<Vec<AnimatedContentReach>>,
-    /// Per band, the innermost band at or around it whose node the compositor composites inside its effect.
-    innermost_composited_band_at_or_around_band: Vec<Option<BandIndex>>,
     /// How many raster pixels each device pixel of the plan is: 1 for a stack as planned, and the power of two a stack
     /// from `at_raster_scale` is at.
     pub raster_scale: i32,
@@ -517,9 +423,9 @@ pub struct WhatWindowServerShowsOfFrame<'a> {
     /// Whether it can show the canvas, video or nested context of a media layer by itself.
     pub can_show_media_of_layer: &'a dyn Fn(LayerIndex) -> bool,
     /// Whether it can composite the effect of a composited node by itself, around the layers the node holds.
-    pub can_composite_effect_of_node: &'a dyn Fn(PlacementNodeIndex) -> bool,
+    pub can_composite_effect_of_node: &'a dyn Fn(GroupIndex) -> bool,
     /// Whether the compositor can precomposite the effect of a composited node that the window server cannot composite.
-    pub can_precomposite_effect_of_node: &'a dyn Fn(PlacementNodeIndex) -> bool,
+    pub can_precomposite_effect_of_node: &'a dyn Fn(GroupIndex) -> bool,
 }
 
 /// How a layer of a frame reaches the screen.
@@ -529,9 +435,9 @@ pub enum LayerPresentation {
     HeldByFrame,
     /// The window server shows the layer by itself: tile by tile, or as a canvas or video.
     ShownByWindowServer,
-    /// The compositor precomposites the effect of this band, which the layer is inside: it composites all that is
+    /// The compositor precomposites this enclosing effect group: it composites all that is
     /// inside the effect into a surface of the effect, and the window server shows that surface as one layer.
-    InPrecompositedEffect(BandIndex),
+    InPrecompositedEffect(GroupIndex),
 }
 
 impl LayerPresentation {
@@ -553,14 +459,14 @@ impl WindowServerPlacementsOfEffects {
     /// composited inside no effect of its own.
     pub fn of_node(
         &self,
-        node_index: PlacementNodeIndex,
+        node_index: GroupIndex,
     ) -> Option<&Result<WindowServerPlacementOfEffect, WhyWindowServerCannotCompositeEffect>> {
         self.placement_by_node_index.get(node_index.0)?.as_ref()
     }
 
     /// Whether the compositor can precomposite the effect of the node: the effect isolates what is inside it from what
     /// is below it, and reads nothing below it, so that a surface of the effect holds all the effect draws.
-    pub fn can_precomposite_effect_of_node(&self, node_index: PlacementNodeIndex) -> bool {
+    pub fn can_precomposite_effect_of_node(&self, node_index: GroupIndex) -> bool {
         self.can_precomposite_effect_by_node_index
             .get(node_index.0)
             .copied()
@@ -653,10 +559,10 @@ impl WindowServerPresentationOfMedia {
     }
 
     /// Whether the compositor precomposites the effect of the composited node of `stack`, which the presentation is of.
-    fn effect_of_node_is_precomposited(&self, stack: &LayerStack, node_index: PlacementNodeIndex) -> bool {
+    fn effect_of_node_is_precomposited(&self, node_index: GroupIndex) -> bool {
         self.presentation_by_layer_index.iter().any(|presentation| {
-            matches!(presentation, LayerPresentation::InPrecompositedEffect(band_index)
-                if stack.bands[band_index.0].placement_node_index == node_index)
+            matches!(presentation, LayerPresentation::InPrecompositedEffect(group_index)
+                if *group_index == node_index)
         })
     }
 
@@ -692,30 +598,11 @@ impl WindowServerPresentationOfMedia {
     }
 }
 
-// A band comes after the band it is in.
-fn innermost_composited_band_at_or_around_each_band(
-    nodes: &[PlacementNode],
-    bands: &[PlacementNodeBand],
-) -> Vec<Option<BandIndex>> {
-    let mut innermost_composited_band_by_band_index: Vec<Option<BandIndex>> = Vec::with_capacity(bands.len());
-    for (band_index, band) in bands.iter().enumerate() {
-        let innermost_composited_band = if nodes[band.placement_node_index.0].composited_effect.is_some() {
-            Some(BandIndex(band_index))
-        } else {
-            band.parent_band_holding_this_band_as_barrier
-                .and_then(|band_around| innermost_composited_band_by_band_index.get(band_around.0).copied())
-                .flatten()
-        };
-        innermost_composited_band_by_band_index.push(innermost_composited_band);
-    }
-    innermost_composited_band_by_band_index
-}
-
 fn identity_of_node(
     spaces: &[RasterSpace],
     raster_space_index: RasterSpaceIndex,
     composite_clips: &[CompositeClip],
-) -> PlacementNodeIdentity {
+) -> CompositingIdentity {
     let mut hasher = foldhash::fast::FixedState::with_seed(0x706c_6163_656d_656e).build_hasher();
     hasher.write_u64(spaces[raster_space_index.0].identity);
     for clip in composite_clips {
@@ -725,57 +612,33 @@ fn identity_of_node(
         }
         clip.corner_radii.hash(&mut hasher);
     }
-    PlacementNodeIdentity(hasher.finish())
+    CompositingIdentity(hasher.finish())
 }
 
 // An effect index names the effect for as long as the tree keeps the node, which outlives lists and scrolls.
-fn identity_of_composited_node(
-    parent_identity: PlacementNodeIdentity,
-    effect: EffectNodeIndex,
-) -> PlacementNodeIdentity {
+fn identity_of_composited_node(parent_identity: CompositingIdentity, effect: EffectNodeIndex) -> CompositingIdentity {
     let mut hasher = foldhash::fast::FixedState::with_seed(0x636f_6d70_6f73_6974).build_hasher();
     hasher.write_u64(parent_identity.0);
     hasher.write_u32(effect.0);
-    PlacementNodeIdentity(hasher.finish())
+    CompositingIdentity(hasher.finish())
 }
 
 // A node of a space inside a composited node is named apart from the node of the same space and clips outside it.
 fn identity_of_node_inside_composited_node(
-    composited_node_identity: PlacementNodeIdentity,
-    identity_outside_composited_nodes: PlacementNodeIdentity,
-) -> PlacementNodeIdentity {
+    composited_node_identity: CompositingIdentity,
+    identity_outside_composited_nodes: CompositingIdentity,
+) -> CompositingIdentity {
     let mut hasher = foldhash::fast::FixedState::with_seed(0x696e_7369_6465_636e).build_hasher();
     hasher.write_u64(composited_node_identity.0);
     hasher.write_u64(identity_outside_composited_nodes.0);
-    PlacementNodeIdentity(hasher.finish())
+    CompositingIdentity(hasher.finish())
 }
 
-fn node_covers_viewport(nodes: &[PlacementNode], spaces: &[RasterSpace], node_index: PlacementNodeIndex) -> bool {
-    let mut node_on_way_out = Some(node_index);
-    while let Some(index) = node_on_way_out {
-        let node = &nodes[index.0];
-        if !node.composite_clips.is_empty()
-            || node.composited_effect.is_some()
-            || node.reach_in_parent_node != Reach::Anywhere
-            || (node.parent_index.is_some()
-                && spaces[node.raster_space_index.0].anchor_kind != RasterSpaceAnchorKind::ViewportScroller)
-        {
-            return false;
-        }
-        node_on_way_out = node.parent_index;
-    }
-    true
-}
-
-/// What a plan says of a stack of more than one layer, each thing once: the nodes without their identities, and the
-/// bands in the order of a walk that enters the first band, and at each cut whose barrier is a nested band, the next
-/// band, each band with what only it knows of its layers. `LayerStack::of_layered_plan` works out the rest.
+/// Child list zero is the root group. Every other child list belongs to one effect group.
 #[derive(Clone, Debug, PartialEq, Encode, Decode)]
 pub struct LayeredPlan {
     #[ipc(max_size = wire::MAXIMUM_NODE_COUNT_OF_RECEIVED_STACK)]
-    nodes: Vec<NodeOfPlan>,
-    #[ipc(max_size = wire::MAXIMUM_BAND_COUNT_OF_RECEIVED_STACK)]
-    bands: Vec<BandOfPlan>,
+    groups: Vec<GroupChildren>,
     #[ipc(max_size = MAXIMUM_RASTER_SPACE_COUNT)]
     tiles_hold_content_moving_within_space_by_space_index: Vec<bool>,
     #[ipc(max_size = MAXIMUM_RASTER_SPACE_COUNT)]
@@ -784,84 +647,7 @@ pub struct LayeredPlan {
     reach_of_animated_content: Option<Vec<AnimatedContentReach>>,
 }
 
-/// A placement node without its identity, which the stack works out of the node, the node it is in and the spaces.
-#[derive(Clone, Debug, PartialEq, Encode, Decode)]
-struct NodeOfPlan {
-    raster_space_index: RasterSpaceIndex,
-    #[ipc(max_size = MAXIMUM_COMPOSITE_CLIP_COUNT_OF_NODE)]
-    composite_clips: Vec<CompositeClip>,
-    composited_effect: Option<EffectNodeIndex>,
-    parent_index: Option<PlacementNodeIndex>,
-    reach_in_parent_node: Reach<IntRect>,
-}
-
-#[derive(Clone, Debug, PartialEq, Encode, Decode)]
-struct BandOfPlan {
-    placement_node_index: PlacementNodeIndex,
-    /// In paint order.
-    #[ipc(max_size = wire::MAXIMUM_SPAN_COUNT_OF_RECEIVED_BAND)]
-    record_spans: Vec<ListSpan>,
-    reach_of_layer_below_all_cuts: IntRect,
-    /// In paint order.
-    #[ipc(max_size = wire::MAXIMUM_CUT_COUNT_OF_RECEIVED_BAND)]
-    cuts: Vec<CutOfPlan>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Encode, Decode)]
-struct CutOfPlan {
-    barrier: BarrierOfPlan,
-    reach_of_layer_above_cut: IntRect,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Encode, Decode)]
-enum BarrierOfPlan {
-    /// Live content that is a layer of its own, the `ordinal`th drawing of its content in paint order. Where `cuts_band`
-    /// is set, it cuts the tiles its reach touches, and otherwise no tile, as no record of the band painted after it can
-    /// show where it can.
-    Media {
-        content: LiveContent,
-        ordinal: u32,
-        record_span: ListSpan,
-        reach: IntRect,
-        cuts_band: bool,
-    },
-    /// The next band of the walk, which is of a node in the band's node and cuts the tiles that node reaches.
-    NestedBand,
-}
-
-// A band the walk of the bands of a plan is in, with the cuts of it that the walk has yet to pass, and the reach of the
-// layer above the cut whose nested band the walk is in.
-struct BandOfWalk {
-    band_index: BandIndex,
-    cuts_to_pass: std::vec::IntoIter<CutOfPlan>,
-    reach_of_layer_above_nested_band: IntRect,
-}
-
-fn painted_layer_of_band(
-    nodes: &[PlacementNode],
-    bands: &[PlacementNodeBand],
-    band_index: BandIndex,
-    above_barrier: Option<BarrierIdentity>,
-    reach: IntRect,
-) -> StackLayer {
-    let band = &bands[band_index.0];
-    StackLayer {
-        identity: LayerIdentity::Painted {
-            node: nodes[band.placement_node_index.0].identity,
-            band_ordinal_in_node: band.band_ordinal_in_node,
-            above_barrier,
-        },
-        placement_node_index: band.placement_node_index,
-        band_index,
-        content: LayerContent::Painted,
-        may_hold_content: !reach.is_empty(),
-        reach,
-    }
-}
-
 impl LayerStack {
-    /// One layer that replays the whole list, which is always correct. It cannot tell where animated content shows,
-    /// but in an empty viewport or of an empty list, where none does.
     pub fn one_layer_replaying_whole_list(
         viewport_rect: IntRect,
         whole_list_span: ListSpan,
@@ -869,261 +655,206 @@ impl LayerStack {
         layering_obstacles: LayeringObstacles,
     ) -> Self {
         let spaces = vec![RasterSpace::of_viewport(viewport_rect)];
-        let root_node = PlacementNode {
-            identity: identity_of_node(&spaces, RasterSpaceIndex::VIEWPORT, &[]),
+        let placement = LayerPlacement {
             raster_space_index: RasterSpaceIndex::VIEWPORT,
-            composite_clips: Vec::new(),
-            composited_effect: None,
-            parent_index: None,
-            reach_in_parent_node: Reach::Anywhere,
+            composite_clips: Default::default(),
         };
-        let layers = vec![StackLayer {
-            identity: LayerIdentity::Painted {
-                node: root_node.identity,
-                band_ordinal_in_node: 0,
-                above_barrier: None,
-            },
-            placement_node_index: PlacementNodeIndex(0),
-            band_index: BandIndex(0),
-            content: LayerContent::Painted,
-            may_hold_content: true,
-            reach: viewport_rect,
-        }];
-        let reach_of_animated_content = matches!(
-            why_list_is_one_layer,
-            Some(WhyListIsOneLayer::EmptyViewport | WhyListIsOneLayer::EmptyDisplayList)
-        )
-        .then(Vec::new);
+        let identity = identity_of_node(&spaces, placement.raster_space_index, &[]);
         Self {
-            layers,
-            bands: vec![PlacementNodeBand {
-                placement_node_index: PlacementNodeIndex(0),
-                band_ordinal_in_node: 0,
-                parent_band_holding_this_band_as_barrier: None,
-                record_spans: vec![whole_list_span],
-                cuts: Vec::new(),
-                layer_below_all_cuts: LayerIndex(0),
+            tree: vec![GroupChildren(vec![CompositingNode::Painted(PaintedLayer {
+                placement,
+                reach: viewport_rect,
+                runs: vec![whole_list_span],
+            })])],
+            leaves: vec![LeafLookup {
+                address: NodeAddress::default(),
+                identity: LayerIdentity::Painted {
+                    placement: identity,
+                    ordinal: 0,
+                },
             }],
-            nodes: vec![root_node],
+            group_lookup: vec![GroupLookup {
+                end_layer: 1,
+                ..Default::default()
+            }],
             spaces,
-            composited_effects: Vec::new(),
             base_layer: LayerIndex(0),
             why_list_is_one_layer,
             layering_obstacles,
             tiles_hold_content_moving_within_space_by_space_index: vec![true],
             swept_reach_in_parent_space_by_space_index: vec![None],
-            reach_of_animated_content,
-            innermost_composited_band_at_or_around_band: Vec::new(),
+            reach_of_animated_content: matches!(
+                why_list_is_one_layer,
+                Some(WhyListIsOneLayer::EmptyViewport | WhyListIsOneLayer::EmptyDisplayList)
+            )
+            .then(Vec::new),
             raster_scale: 1,
         }
-        .with_lookups()
     }
 
-    // The lookups that the methods read, built from what the stack holds. Every index the stack holds must be in range.
-    fn with_lookups(mut self) -> Self {
-        self.innermost_composited_band_at_or_around_band =
-            innermost_composited_band_at_or_around_each_band(&self.nodes, &self.bands);
-        self
-    }
-
-    /// The stack of a plan of more than one layer, as the planner and the compositor both work it out. The layers come
-    /// in the order of the walk of the bands: a band's layer below all cuts, then per cut the layers of its barrier,
-    /// which are of live content or those of the nested band, and the layer above the cut.
-    /// The ordinal of a band in its node counts the bands of the node before it in the walk. The base layer is the first
-    /// layer that can hold content where that is the layer below all cuts of a band of a node that covers the viewport,
-    /// and the first layer otherwise.
-    ///
-    /// Every index the plan holds must be in range, each node must come after the node it is in, and the walk must
-    /// enter each band of the plan once.
     fn of_layered_plan(
         plan: LayeredPlan,
         spaces: Vec<RasterSpace>,
         tree: &VisualContextTree,
         layering_obstacles: LayeringObstacles,
     ) -> Self {
-        let mut nodes: Vec<PlacementNode> = Vec::with_capacity(plan.nodes.len());
-        let mut innermost_composited_node_around_by_node_index: Vec<Option<PlacementNodeIndex>> =
-            Vec::with_capacity(plan.nodes.len());
-        for node in plan.nodes {
-            let innermost_composited_node_around = node.parent_index.and_then(|parent_index| {
-                if nodes[parent_index.0].composited_effect.is_some() {
-                    Some(parent_index)
-                } else {
-                    innermost_composited_node_around_by_node_index[parent_index.0]
-                }
-            });
-            innermost_composited_node_around_by_node_index.push(innermost_composited_node_around);
-            let identity = match (node.composited_effect, node.parent_index) {
-                (Some(effect), Some(parent_index)) => {
-                    identity_of_composited_node(nodes[parent_index.0].identity, effect)
-                }
-                _ => {
-                    let identity_outside_composited_nodes =
-                        identity_of_node(&spaces, node.raster_space_index, &node.composite_clips);
-                    match innermost_composited_node_around {
-                        Some(composited_node_index) => identity_of_node_inside_composited_node(
-                            nodes[composited_node_index.0].identity,
-                            identity_outside_composited_nodes,
-                        ),
-                        None => identity_outside_composited_nodes,
-                    }
-                }
-            };
-            nodes.push(PlacementNode {
-                identity,
-                raster_space_index: node.raster_space_index,
-                composite_clips: node.composite_clips,
-                composited_effect: node.composited_effect,
-                parent_index: node.parent_index,
-                reach_in_parent_node: node.reach_in_parent_node,
-            });
-        }
-        let mut bands: Vec<PlacementNodeBand> = Vec::with_capacity(plan.bands.len());
-        let mut layers: Vec<StackLayer> = Vec::new();
-        let mut next_band_ordinal_by_node_index = vec![0; nodes.len()];
-        let mut bands_of_plan = plan.bands.into_iter();
-        let mut walk: Vec<BandOfWalk> = Vec::new();
-        let mut enters_next_band = true;
-        loop {
-            if enters_next_band && let Some(band) = bands_of_plan.next() {
-                let band_index = BandIndex(bands.len());
-                let band_ordinal_in_node = &mut next_band_ordinal_by_node_index[band.placement_node_index.0];
-                bands.push(PlacementNodeBand {
-                    placement_node_index: band.placement_node_index,
-                    band_ordinal_in_node: *band_ordinal_in_node,
-                    parent_band_holding_this_band_as_barrier: walk.last().map(|walked| walked.band_index),
-                    record_spans: band.record_spans,
-                    cuts: Vec::with_capacity(band.cuts.len()),
-                    layer_below_all_cuts: LayerIndex(layers.len()),
-                });
-                *band_ordinal_in_node += 1;
-                let layer = painted_layer_of_band(&nodes, &bands, band_index, None, band.reach_of_layer_below_all_cuts);
-                layers.push(layer);
-                walk.push(BandOfWalk {
-                    band_index,
-                    cuts_to_pass: band.cuts.into_iter(),
-                    reach_of_layer_above_nested_band: IntRect::default(),
-                });
-            }
-            enters_next_band = false;
-            let Some(walked) = walk.last_mut() else {
-                break;
-            };
-            let band_index = walked.band_index;
-            match walked.cuts_to_pass.next() {
-                Some(CutOfPlan {
-                    barrier:
-                        BarrierOfPlan::Media {
-                            content,
-                            ordinal,
-                            record_span,
-                            reach,
-                            cuts_band,
-                        },
-                    reach_of_layer_above_cut,
-                }) => {
-                    layers.push(StackLayer {
-                        identity: LayerIdentity::Media { content, ordinal },
-                        placement_node_index: bands[band_index.0].placement_node_index,
-                        band_index,
-                        content: if content.is_drawn_by_its_record() {
-                            LayerContent::OwnSurface { record_span }
-                        } else {
-                            LayerContent::Media { record_span }
-                        },
-                        may_hold_content: true,
-                        reach,
-                    });
-                    let barrier = Some(BarrierIdentity::Media { content, ordinal });
-                    let layer = painted_layer_of_band(&nodes, &bands, band_index, barrier, reach_of_layer_above_cut);
-                    layers.push(layer);
-                    bands[band_index.0].cuts.push(BarrierCut {
-                        barrier_first_record_position: record_span.begin,
-                        cut_reach: if cuts_band {
-                            Reach::Within(reach)
-                        } else {
-                            Reach::Nothing
-                        },
-                        layer_above_cut: LayerIndex(layers.len() - 1),
-                    });
-                }
-                Some(CutOfPlan {
-                    barrier: BarrierOfPlan::NestedBand,
-                    reach_of_layer_above_cut,
-                }) => {
-                    walked.reach_of_layer_above_nested_band = reach_of_layer_above_cut;
-                    enters_next_band = true;
-                }
-                None => {
-                    walk.pop();
-                    let Some(walked_around) = walk.last() else {
-                        continue;
-                    };
-                    let nested_band = &bands[band_index.0];
-                    let nested_node = &nodes[nested_band.placement_node_index.0];
-                    // A plan opens a band for the stretch of records it starts with, so the cut of a nested band is
-                    // painted where its content begins.
-                    let where_content_of_nested_band_begins = [
-                        nested_band.record_spans.first().map(|span| span.begin),
-                        nested_band.cuts.first().map(|cut| cut.barrier_first_record_position),
-                    ]
-                    .into_iter()
-                    .flatten()
-                    .min()
-                    .unwrap_or_default();
-                    let cut = BarrierCut {
-                        barrier_first_record_position: where_content_of_nested_band_begins,
-                        cut_reach: nested_node.reach_in_parent_node,
-                        layer_above_cut: LayerIndex(layers.len()),
-                    };
-                    let barrier = Some(BarrierIdentity::NestedNodeBand {
-                        node: nested_node.identity,
-                        band_ordinal_in_node: nested_band.band_ordinal_in_node,
-                    });
-                    let (band_index, reach_of_layer_above_cut) =
-                        (walked_around.band_index, walked_around.reach_of_layer_above_nested_band);
-                    let layer = painted_layer_of_band(&nodes, &bands, band_index, barrier, reach_of_layer_above_cut);
-                    layers.push(layer);
-                    bands[band_index.0].cuts.push(cut);
-                }
-            }
-        }
-        let base_layer = layers
-            .iter()
-            .position(|layer| layer.may_hold_content)
-            .filter(|&index| {
-                matches!(
-                    layers[index].identity,
-                    LayerIdentity::Painted {
-                        above_barrier: None,
-                        ..
-                    }
-                ) && node_covers_viewport(&nodes, &spaces, layers[index].placement_node_index)
-            })
-            .map_or(LayerIndex(0), LayerIndex);
-        LayerStack {
-            composited_effects: CompositedEffect::of_nodes(&nodes, tree),
+        let mut stack = Self {
             spaces,
-            nodes,
-            bands,
-            layers,
-            base_layer,
+            group_lookup: vec![GroupLookup::default(); plan.groups.len()],
+            tree: plan.groups,
+            leaves: Vec::new(),
+            base_layer: LayerIndex(0),
             why_list_is_one_layer: None,
             layering_obstacles,
             tiles_hold_content_moving_within_space_by_space_index: plan
                 .tiles_hold_content_moving_within_space_by_space_index,
             swept_reach_in_parent_space_by_space_index: plan.swept_reach_in_parent_space_by_space_index,
             reach_of_animated_content: plan.reach_of_animated_content,
-            innermost_composited_band_at_or_around_band: Vec::new(),
             raster_scale: 1,
+        };
+        let readers = (stack.tree.len() > 1).then(|| backdrop_reader_by_reading_effect_index(tree));
+        stack.index_children(GroupIndex(0), &mut HashMap::new(), &|effect: EffectNodeIndex| {
+            (
+                readers
+                    .as_ref()
+                    .is_some_and(|readers| readers[effect.0 as usize].is_some()),
+                filter_may_spread_at_some_sample(tree, effect),
+            )
+        });
+        stack
+    }
+
+    fn index_children(
+        &mut self,
+        group: GroupIndex,
+        ordinals: &mut HashMap<CompositingIdentity, u32>,
+        effect_reads: &impl Fn(EffectNodeIndex) -> (bool, bool),
+    ) {
+        self.group_lookup[group.0].first_layer = self.leaves.len();
+        for position in 0..self.tree[group.0].0.len() {
+            let address = NodeAddress { group, position };
+            let node = &self.tree[group.0].0[position];
+            let placement = node.placement();
+            let mut identity = identity_of_node(&self.spaces, placement.raster_space_index, &placement.composite_clips);
+            if group.0 != 0 {
+                identity = identity_of_node_inside_composited_node(self.group_lookup[group.0].identity, identity);
+            }
+            let identity = match node {
+                CompositingNode::EffectGroup { effect, children, .. } => {
+                    let child = *children;
+                    let identity = identity_of_composited_node(identity, *effect);
+                    let ordinal = ordinals.entry(identity).or_default();
+                    let (reads_below, spreads) = effect_reads(*effect);
+                    self.group_lookup[child.0] = GroupLookup {
+                        address,
+                        identity,
+                        ordinal: *ordinal,
+                        reads_below,
+                        spreads,
+                        ..Default::default()
+                    };
+                    *ordinal += 1;
+                    self.index_children(child, ordinals, effect_reads);
+                    continue;
+                }
+                CompositingNode::Painted(_) => {
+                    let ordinal = ordinals.entry(identity).or_default();
+                    let identity = LayerIdentity::Painted {
+                        placement: identity,
+                        ordinal: *ordinal,
+                    };
+                    *ordinal += 1;
+                    identity
+                }
+                CompositingNode::Foreign(layer) => LayerIdentity::Media {
+                    content: layer.content,
+                    ordinal: layer.ordinal,
+                },
+            };
+            self.leaves.push(LeafLookup { address, identity });
         }
-        .with_lookups()
+        self.group_lookup[group.0].end_layer = self.leaves.len();
+    }
+
+    pub fn children(&self, parent: Option<GroupIndex>) -> impl Iterator<Item = CompositeChild> + '_ {
+        let parent = parent.unwrap_or_default();
+        let mut next_leaf = self.group_lookup[parent.0].first_layer;
+        self.tree[parent.0].0.iter().map(move |node| match node {
+            CompositingNode::EffectGroup { children, .. } => {
+                next_leaf = self.group_lookup[children.0].end_layer;
+                CompositeChild::Group(*children)
+            }
+            CompositingNode::Painted(_) | CompositingNode::Foreign(_) => {
+                let index = LayerIndex(next_leaf);
+                next_leaf += 1;
+                CompositeChild::Layer(index)
+            }
+        })
+    }
+
+    pub fn group(&self, index: GroupIndex) -> EffectGroup<'_> {
+        let info = &self.group_lookup[index.0];
+        let address = info.address;
+        let CompositingNode::EffectGroup {
+            effect,
+            placement,
+            reach,
+            ..
+        } = &self.tree[address.group.0].0[address.position]
+        else {
+            unreachable!("the group index refers to an effect group")
+        };
+        EffectGroup {
+            effect: *effect,
+            placement,
+            reach: *reach,
+            parent: (address.group.0 != 0).then_some(address.group),
+            group_index: index,
+            identity: info.identity,
+            ordinal: info.ordinal,
+            first_layer: LayerIndex(info.first_layer),
+            reads_what_is_composited_below_it: info.reads_below,
+            filter_spreads_what_it_composites: info.spreads,
+        }
+    }
+
+    pub fn groups(&self) -> impl ExactSizeIterator<Item = EffectGroup<'_>> + DoubleEndedIterator + '_ {
+        (1..self.tree.len()).map(|index| self.group(GroupIndex(index)))
+    }
+
+    pub fn layer(&self, index: LayerIndex) -> Layer<'_> {
+        let LeafLookup { address, identity } = self.leaves[index.0];
+        let node = &self.tree[address.group.0].0[address.position];
+        let (reach, content, record_spans) = match node {
+            CompositingNode::Painted(layer) => (layer.reach, LayerContent::Painted, layer.runs.as_slice()),
+            CompositingNode::Foreign(layer) => {
+                let record_span = layer.record_span;
+                let content = if layer.content.is_drawn_by_its_record() {
+                    LayerContent::OwnSurface { record_span }
+                } else {
+                    LayerContent::Media { record_span }
+                };
+                (layer.reach, content, std::slice::from_ref(&layer.record_span))
+            }
+            CompositingNode::EffectGroup { .. } => unreachable!("a leaf index refers to a layer"),
+        };
+        Layer {
+            placement: node.placement(),
+            identity,
+            group: (address.group.0 != 0).then_some(address.group),
+            reach,
+            content,
+            record_spans,
+        }
+    }
+
+    pub fn layers(&self) -> impl ExactSizeIterator<Item = Layer<'_>> + DoubleEndedIterator + '_ {
+        (0..self.leaves.len()).map(|index| self.layer(LayerIndex(index)))
     }
 
     /// The stack as frames that raster its spaces at `factor` raster pixels per device pixel of the plan draw it, where
     /// `factor` is a power of two, which keeps whole pixels whole. Its rects in raster coordinates are `factor` times
-    /// larger, and a barrier cuts the tiles of every cell of the plan it cuts, so that each tile, a part of one cell of
-    /// the plan, takes the records the planner put in that cell.
+    /// larger. Run ownership and layer identities are independent of raster scale.
     pub fn at_raster_scale(&self, factor: i32) -> LayerStack {
         debug_assert!(factor >= 1 && (factor as u32).is_power_of_two());
         if factor == 1 {
@@ -1142,22 +873,28 @@ impl LayerStack {
                 *raster_scale *= factor as f32;
             }
         }
-        for node in &mut stack.nodes {
-            node.reach_in_parent_node = scaled_reach(node.reach_in_parent_node);
-            for clip in &mut node.composite_clips {
+        let scale_clips = |placement: &mut LayerPlacement| {
+            for clip in &mut placement.composite_clips {
                 clip.rect = scaled(clip.rect);
                 clip.corner_radii = corner_radii_at_raster_scale(clip.corner_radii, factor);
             }
-        }
-        for band in &mut stack.bands {
-            for cut in &mut band.cuts {
-                if let Reach::Within(cut_rect) = cut.cut_reach {
-                    cut.cut_reach = Reach::Within(rect_at_raster_scale(CellRange::touched_by(cut_rect).rect(), factor));
+        };
+        for node in stack.tree.iter_mut().flat_map(|group| &mut group.0) {
+            let placement = match node {
+                CompositingNode::Painted(layer) => {
+                    layer.reach = scaled(layer.reach);
+                    &mut layer.placement
                 }
-            }
-        }
-        for layer in &mut stack.layers {
-            layer.reach = scaled(layer.reach);
+                CompositingNode::Foreign(layer) => {
+                    layer.reach = scaled(layer.reach);
+                    &mut layer.placement
+                }
+                CompositingNode::EffectGroup { reach, placement, .. } => {
+                    *reach = scaled_reach(*reach);
+                    placement
+                }
+            };
+            scale_clips(placement);
         }
         for swept_reach in stack.swept_reach_in_parent_space_by_space_index.iter_mut().flatten() {
             *swept_reach = scaled(*swept_reach);
@@ -1190,18 +927,8 @@ impl LayerStack {
                 .unwrap_or(true)
     }
 
-    // The layers of a band come in the order of its cuts, so its topmost layer is the one above its last cut.
-    pub fn band_has_layer_at_or_above_base_layer(&self, band_index: BandIndex) -> bool {
-        let band = &self.bands[band_index.0];
-        let topmost_layer_of_band = band
-            .cuts
-            .last()
-            .map_or(band.layer_below_all_cuts, |cut| cut.layer_above_cut);
-        topmost_layer_of_band >= self.base_layer
-    }
-
     pub fn space_of_layer(&self, layer_index: LayerIndex) -> RasterSpaceIndex {
-        self.nodes[self.layers[layer_index.0].placement_node_index.0].raster_space_index
+        self.layer(layer_index).placement.raster_space_index
     }
 
     /// What a raster of several tiles of the space at once stays within: the extent of the viewport's space, which no
@@ -1304,16 +1031,16 @@ impl LayerStack {
         layer_index: LayerIndex,
         composite_offsets: &[IntPoint],
     ) -> Option<IntRect> {
-        self.composite_clip_of_node_in_viewport(self.layers[layer_index.0].placement_node_index, composite_offsets)
+        self.composite_clip_of_node_in_viewport(self.layer(layer_index).placement, composite_offsets)
     }
 
     /// The clip the rasters of a node are composited within, in the viewport, or none for no clip.
     pub fn composite_clip_of_node_in_viewport(
         &self,
-        node_index: PlacementNodeIndex,
+        placement: &LayerPlacement,
         composite_offsets: &[IntPoint],
     ) -> Option<IntRect> {
-        self.nodes[node_index.0]
+        placement
             .composite_clips
             .iter()
             .fold(None, |intersection_so_far, clip| {
@@ -1333,10 +1060,10 @@ impl LayerStack {
     /// bounds.
     pub fn rounded_composite_clips_of_node_in_viewport(
         &self,
-        node_index: PlacementNodeIndex,
+        placement: &LayerPlacement,
         composite_offsets: &[IntPoint],
     ) -> Vec<(IntRect, CornerRadii)> {
-        self.nodes[node_index.0]
+        placement
             .composite_clips
             .iter()
             .filter(|clip| clip.is_rounded())
@@ -1347,127 +1074,51 @@ impl LayerStack {
             .collect()
     }
 
-    /// The innermost band the layer is in whose node the compositor composites inside its effect, if any.
-    fn innermost_composited_band_around_layer(&self, layer_index: LayerIndex) -> Option<BandIndex> {
-        self.innermost_composited_band_at_or_around_band[self.layers[layer_index.0].band_index.0]
+    pub fn groups_around_layer(&self, layer: LayerIndex) -> impl Iterator<Item = GroupIndex> + '_ {
+        std::iter::successors(self.layer(layer).group, |&index| self.group(index).parent)
     }
 
-    /// The next band out from `composited_band` whose node the compositor composites inside its effect, if any.
-    fn composited_band_around(&self, composited_band: BandIndex) -> Option<BandIndex> {
-        self.bands[composited_band.0]
-            .parent_band_holding_this_band_as_barrier
-            .and_then(|band_around| self.innermost_composited_band_at_or_around_band[band_around.0])
+    pub fn layer_is_inside_composited_effects(&self, layer: LayerIndex) -> bool {
+        self.layer(layer).group.is_some()
     }
 
-    /// The bands around `composited_band`, innermost first, whose nodes the compositor composites inside their effects.
-    pub fn composited_bands_around_band_innermost_first(
-        &self,
-        composited_band: BandIndex,
-    ) -> impl Iterator<Item = BandIndex> + '_ {
-        std::iter::successors(self.composited_band_around(composited_band), |&band_index| {
-            self.composited_band_around(band_index)
-        })
+    pub fn effect_of_layer(&self, layer: LayerIndex) -> Option<EffectNodeIndex> {
+        self.layer(layer).group.map(|index| self.group(index).effect)
     }
 
-    /// The effect of the innermost of the bands around `composited_band`, if there is one.
-    pub fn composited_effect_around_band(&self, composited_band: BandIndex) -> Option<EffectNodeIndex> {
-        let band_around = self.composited_band_around(composited_band)?;
-        self.nodes[self.bands[band_around.0].placement_node_index.0].composited_effect
-    }
-
-    pub fn layer_is_inside_composited_effects(&self, layer_index: LayerIndex) -> bool {
-        self.innermost_composited_band_around_layer(layer_index).is_some()
-    }
-
-    /// The effect the compositor composites the records of the band inside: that of the innermost node at or around the
-    /// band's node that it composites inside an effect, which may be a node of another space. A replay of the band's
-    /// records leaves it out, with the effects around it and the clips it is entered within.
-    pub fn innermost_composited_effect_at_or_around_band(&self, band_index: BandIndex) -> Option<EffectNodeIndex> {
-        let composited_band = self.innermost_composited_band_at_or_around_band[band_index.0]?;
-        self.nodes[self.bands[composited_band.0].placement_node_index.0].composited_effect
-    }
-
-    /// The bands the layer is in, innermost first, whose nodes the compositor composites inside their effects. A plan
-    /// nests no more of them than `MAXIMUM_NESTING_OF_COMPOSITED_EFFECTS`.
-    pub fn composited_bands_around_layer_innermost_first(
-        &self,
-        layer_index: LayerIndex,
-    ) -> impl Iterator<Item = BandIndex> + '_ {
-        self.composited_bands_around_layer_innermost_first_out_to(layer_index, None)
-    }
-
-    /// As `composited_bands_around_layer_innermost_first`, and no farther out than `outermost_band` where one is given.
-    pub fn composited_bands_around_layer_innermost_first_out_to(
-        &self,
-        layer_index: LayerIndex,
-        outermost_band: Option<BandIndex>,
-    ) -> impl Iterator<Item = BandIndex> + '_ {
-        std::iter::successors(
-            self.innermost_composited_band_around_layer(layer_index),
-            move |&band_index| {
-                if Some(band_index) == outermost_band {
-                    return None;
-                }
-                self.composited_band_around(band_index)
-            },
-        )
-    }
-
-    /// Per layer, how far the filters of the effects the compositor composites around it read past each of its pixels,
-    /// summed and cut to `LARGEST_SUMMED_READ_REACH_OF_COMPOSITED_FILTERS_IN_DEVICE_PIXELS`, where
-    /// `read_reach_of_composited_node` tells it of one composited node and its effect.
     pub fn summed_read_reach_of_composited_filters_by_layer(
         &self,
-        mut read_reach_of_composited_node: impl FnMut(PlacementNodeIndex, EffectNodeIndex) -> i32,
+        mut read: impl FnMut(GroupIndex, EffectNodeIndex) -> i32,
     ) -> Vec<i32> {
-        if self.composited_effects.is_empty() {
-            return vec![0; self.layers.len()];
+        let mut sums = vec![0i32; self.tree.len()];
+        let limit = LARGEST_SUMMED_READ_REACH_OF_COMPOSITED_FILTERS_IN_DEVICE_PIXELS.saturating_mul(self.raster_scale);
+        for group in self.groups() {
+            sums[group.group_index.0] = sums[group.parent.unwrap_or_default().0]
+                .saturating_add(read(group.group_index, group.effect))
+                .min(limit);
         }
-        let mut read_reach_by_composited_node_index: Vec<Option<i32>> = vec![None; self.nodes.len()];
-        let mut summed_read_reach_by_band_index: Vec<i32> = Vec::with_capacity(self.bands.len());
-        for band in &self.bands {
-            let summed_around = band
-                .parent_band_holding_this_band_as_barrier
-                .and_then(|band_around| summed_read_reach_by_band_index.get(band_around.0).copied())
-                .unwrap_or(0);
-            let node_index = band.placement_node_index;
-            let read_reach_of_node = self.nodes[node_index.0].composited_effect.map_or(0, |effect| {
-                *read_reach_by_composited_node_index[node_index.0]
-                    .get_or_insert_with(|| read_reach_of_composited_node(node_index, effect))
-            });
-            summed_read_reach_by_band_index.push(summed_around.saturating_add(read_reach_of_node).min(
-                LARGEST_SUMMED_READ_REACH_OF_COMPOSITED_FILTERS_IN_DEVICE_PIXELS.saturating_mul(self.raster_scale),
-            ));
-        }
-        self.layers
-            .iter()
-            .map(|layer| summed_read_reach_by_band_index[layer.band_index.0])
-            .collect()
+        self.leaves.iter().map(|leaf| sums[leaf.address.group.0]).collect()
     }
 
     // A layer of a space whose anchor the compositor animates is taken to be anywhere the animation can take it, so
     // that which media the window server shows stays put from one sample to the next.
     fn reach_of_layer_in_viewport(&self, layer_index: LayerIndex, composite_offsets: &[IntPoint]) -> IntRect {
-        let node = &self.nodes[self.layers[layer_index.0].placement_node_index.0];
+        let node = &self.layer(layer_index).placement;
         let swept_reach_of_animated_space = self
             .swept_reach_in_parent_space_by_space_index
             .get(node.raster_space_index.0)
             .copied()
             .flatten();
         let mut raster_space_index_of_reach = node.raster_space_index;
-        let reach_in_raster_space = match self.composited_bands_around_layer_innermost_first(layer_index).last() {
+        let reach_in_raster_space = match self.groups_around_layer(layer_index).last() {
             _ if let Some(swept_reach) = swept_reach_of_animated_space => {
                 raster_space_index_of_reach = self.spaces[node.raster_space_index.0].parent_index;
                 swept_reach
             }
-            Some(outermost_composited_band) => {
-                let outermost_composited_node =
-                    &self.nodes[self.bands[outermost_composited_band.0].placement_node_index.0];
-                if let Some(node_around_outermost_composited_node) = outermost_composited_node.parent_index {
-                    raster_space_index_of_reach =
-                        self.nodes[node_around_outermost_composited_node.0].raster_space_index;
-                }
-                match outermost_composited_node.reach_in_parent_node {
+            Some(outermost_group) => {
+                let group = &self.group(outermost_group);
+                raster_space_index_of_reach = group.placement.raster_space_index;
+                match group.reach {
                     Reach::Nothing => return IntRect::default(),
                     Reach::Within(draw_and_read_reach_of_outermost_composited_effect) => {
                         draw_and_read_reach_of_outermost_composited_effect
@@ -1475,7 +1126,7 @@ impl LayerStack {
                     Reach::Anywhere => return self.spaces[RasterSpaceIndex::VIEWPORT.0].extent,
                 }
             }
-            None => self.layers[layer_index.0].reach,
+            None => self.layer(layer_index).reach,
         };
         let composite_offset = composite_offsets[raster_space_index_of_reach.0];
         let reach_in_viewport = reach_in_raster_space.translated(composite_offset.x, composite_offset.y);
@@ -1485,20 +1136,18 @@ impl LayerStack {
         }
     }
 
-    /// The band of the effect the compositor precomposites around the layer: the outermost band around the layer whose
+    /// The outermost enclosing group whose
     /// effect the window server cannot composite by itself, where the compositor can precomposite that effect.
-    fn band_of_precomposited_effect_around_layer(
+    fn precomposited_group_around_layer(
         &self,
         layer_index: LayerIndex,
         window_server: &WhatWindowServerShowsOfFrame<'_>,
-    ) -> Option<BandIndex> {
-        let node_of_band = |band_index: BandIndex| self.bands[band_index.0].placement_node_index;
-        let outermost_band_window_server_cannot_composite = self
-            .composited_bands_around_layer_innermost_first(layer_index)
-            .filter(|&band_index| !(window_server.can_composite_effect_of_node)(node_of_band(band_index)))
+    ) -> Option<GroupIndex> {
+        let outermost_group = self
+            .groups_around_layer(layer_index)
+            .filter(|&group_index| !(window_server.can_composite_effect_of_node)(group_index))
             .last()?;
-        (window_server.can_precomposite_effect_of_node)(node_of_band(outermost_band_window_server_cannot_composite))
-            .then_some(outermost_band_window_server_cannot_composite)
+        (window_server.can_precomposite_effect_of_node)(outermost_group).then_some(outermost_group)
     }
 
     /// Why the frame holds the layer whatever it does with the layers around it, as the window server cannot show the
@@ -1510,17 +1159,15 @@ impl LayerStack {
         window_server: &WhatWindowServerShowsOfFrame<'_>,
     ) -> Option<WhyFrameHoldsLayer> {
         if self
-            .band_of_precomposited_effect_around_layer(layer_index, window_server)
+            .precomposited_group_around_layer(layer_index, window_server)
             .is_some()
         {
             return None;
         }
         let window_server_composites_effects_around_layer = self
-            .composited_bands_around_layer_innermost_first(layer_index)
-            .all(|band_index| {
-                (window_server.can_composite_effect_of_node)(self.bands[band_index.0].placement_node_index)
-            });
-        let window_server_cannot_show_content = match self.layers[layer_index.0].content {
+            .groups_around_layer(layer_index)
+            .all(|group_index| (window_server.can_composite_effect_of_node)(group_index));
+        let window_server_cannot_show_content = match self.layer(layer_index).content {
             // The window server shows a caret or a scroll bar from a surface of its own as it shows a tile.
             LayerContent::Painted | LayerContent::OwnSurface { .. } => false,
             LayerContent::Media { .. } => !(window_server.can_show_media_of_layer)(layer_index),
@@ -1555,14 +1202,14 @@ impl LayerStack {
         window_server: &WhatWindowServerShowsOfFrame<'_>,
     ) -> Vec<LayerPresentation> {
         let shown_by_window_server = self.layers_the_window_server_shows(composite_offsets, window_server);
-        (0..self.layers.len())
+        (0..self.leaves.len())
             .map(LayerIndex)
             .map(|layer_index| {
                 if !shown_by_window_server[layer_index.0] {
                     return LayerPresentation::HeldByFrame;
                 }
-                match self.band_of_precomposited_effect_around_layer(layer_index, window_server) {
-                    Some(band_index) => LayerPresentation::InPrecompositedEffect(band_index),
+                match self.precomposited_group_around_layer(layer_index, window_server) {
+                    Some(group_index) => LayerPresentation::InPrecompositedEffect(group_index),
                     None => LayerPresentation::ShownByWindowServer,
                 }
             })
@@ -1587,15 +1234,12 @@ impl LayerStack {
         composite_offsets: &[IntPoint],
         window_server: &WhatWindowServerShowsOfFrame<'_>,
     ) -> Vec<bool> {
-        let mut shown_by_window_server = vec![false; self.layers.len()];
+        let mut shown_by_window_server = vec![false; self.leaves.len()];
         if self.replays_whole_list() || !window_server.compositing.shows_tiles_of_painted_layers {
             return shown_by_window_server;
         }
-        let is_media = |layer: LayerIndex| matches!(self.layers[layer.0].content, LayerContent::Media { .. });
-        let layers_above_base_that_may_hold_content: Vec<LayerIndex> = (self.base_layer.0 + 1..self.layers.len())
-            .map(LayerIndex)
-            .filter(|&layer| self.layers[layer.0].may_hold_content)
-            .collect();
+        let is_media = |layer: LayerIndex| matches!(self.layer(layer).content, LayerContent::Media { .. });
+        let layers_above_base: Vec<LayerIndex> = (self.base_layer.0 + 1..self.leaves.len()).map(LayerIndex).collect();
         let frame_must_hold = |layer: LayerIndex| self.why_frame_must_hold_layer(layer, window_server).is_some();
         // A layer that shows nowhere in the viewport keeps no other layer in the frame, whoever is to show it.
         let viewport_rect = self.spaces[RasterSpaceIndex::VIEWPORT.0].extent;
@@ -1605,16 +1249,16 @@ impl LayerStack {
                 .intersected(viewport_rect)
                 .is_empty()
         };
-        let mut position_of_topmost_layer_frame_must_hold = layers_above_base_that_may_hold_content
+        let mut position_of_topmost_layer_frame_must_hold = layers_above_base
             .iter()
             .rposition(|&layer| frame_must_hold(layer) && can_show_in_viewport(layer));
-        // The layers of a band come one after another, from its layer below all cuts on.
+        // All leaves of an effect group are contiguous in paint order.
         if let Some(position_of_topmost_layer) = &mut position_of_topmost_layer_frame_must_hold {
-            for position in *position_of_topmost_layer + 1..layers_above_base_that_may_hold_content.len() {
-                let topmost_layer_frame_holds = layers_above_base_that_may_hold_content[*position_of_topmost_layer];
+            for position in *position_of_topmost_layer + 1..layers_above_base.len() {
+                let topmost_layer_frame_holds = layers_above_base[*position_of_topmost_layer];
                 let is_inside_effect_frame_holds_layer_inside = self
-                    .composited_bands_around_layer_innermost_first(layers_above_base_that_may_hold_content[position])
-                    .any(|band_index| self.bands[band_index.0].layer_below_all_cuts <= topmost_layer_frame_holds);
+                    .groups_around_layer(layers_above_base[position])
+                    .any(|group_index| self.group(group_index).first_layer <= topmost_layer_frame_holds);
                 if is_inside_effect_frame_holds_layer_inside {
                     *position_of_topmost_layer = position;
                 }
@@ -1622,11 +1266,11 @@ impl LayerStack {
         }
         let count_up_to_topmost_layer_frame_must_hold =
             position_of_topmost_layer_frame_must_hold.map_or(0, |position| position + 1);
-        for &layer in &layers_above_base_that_may_hold_content[count_up_to_topmost_layer_frame_must_hold..] {
+        for &layer in &layers_above_base[count_up_to_topmost_layer_frame_must_hold..] {
             shown_by_window_server[layer.0] = !frame_must_hold(layer);
         }
         let mut reach_in_viewport_of_held_layers_above = IntRect::default();
-        for &layer in layers_above_base_that_may_hold_content[..count_up_to_topmost_layer_frame_must_hold]
+        for &layer in layers_above_base[..count_up_to_topmost_layer_frame_must_hold]
             .iter()
             .rev()
         {
@@ -1695,26 +1339,21 @@ impl LayerStack {
         world_of_frame: &WorldTransformsWorkedOutAsRead<'_>,
         window_server_compositing: WindowServerCompositing,
     ) -> WindowServerPlacementsOfEffects {
-        if self.composited_effects.is_empty() {
+        if self.tree.len() == 1 {
             return WindowServerPlacementsOfEffects::default();
         }
-        let mut effect_is_composited = vec![false; tree.effect_nodes.len()];
-        for composited in &self.composited_effects {
-            effect_is_composited[composited.effect.0 as usize] = true;
-        }
-        let mut placement_by_node_index = vec![None; self.nodes.len()];
-        let mut can_precomposite_effect_by_node_index = vec![false; self.nodes.len()];
-        for composited in &self.composited_effects {
+        let mut placement_by_node_index = vec![None; self.tree.len()];
+        let mut can_precomposite_effect_by_node_index = vec![false; self.tree.len()];
+        for composited in self.groups() {
             let effect = composited.effect;
             let effect_isolates_what_is_inside_it = tree.effect_pushes_layer_at_replay(effect);
-            can_precomposite_effect_by_node_index[composited.placement_node_index.0] =
+            can_precomposite_effect_by_node_index[composited.group_index.0] =
                 effect_isolates_what_is_inside_it && !composited.reads_what_is_composited_below_it;
             // Each composited effect is entered within the clips between its output clip and that of the nearest
             // composited effect around it.
-            let mut effect_around = tree.effect_nodes[effect.0 as usize].parent;
-            while !effect_around.is_none() && !effect_is_composited[effect_around.0 as usize] {
-                effect_around = tree.effect_nodes[effect_around.0 as usize].parent;
-            }
+            let effect_around = composited
+                .parent
+                .map_or(EffectNodeIndex::NONE, |parent| self.group(parent).effect);
             let clip_entered_outside_effect = tree.effect_output_clip(effect_around);
             let placement = window_server_placement_of_effect(
                 tree,
@@ -1723,7 +1362,7 @@ impl LayerStack {
                 clip_entered_outside_effect,
                 window_server_compositing.filters_what_is_below_layers,
             );
-            placement_by_node_index[composited.placement_node_index.0] = Some(placement);
+            placement_by_node_index[composited.group_index.0] = Some(placement);
         }
         WindowServerPlacementsOfEffects {
             placement_by_node_index,
@@ -1743,15 +1382,14 @@ impl LayerStack {
         let window_server_may_show_content = |content: &LiveContent| {
             !matches!(content, LiveContent::CompositedContext(_)) && !content.is_drawn_by_its_record()
         };
-        let has_media_the_window_server_may_show = self.layers.iter().any(|layer| {
+        let has_media_the_window_server_may_show = self.layers().any(|layer| {
             matches!(&layer.identity, LayerIdentity::Media { content, .. } if window_server_may_show_content(content))
         });
         if !has_media_the_window_server_may_show {
             return WindowServerPlacementsOfMedia::default();
         }
         let placement_by_layer_index = self
-            .layers
-            .iter()
+            .layers()
             .map(|layer| {
                 let (LayerContent::Media { record_span }, LayerIdentity::Media { content, .. }) =
                     (&layer.content, &layer.identity)
@@ -1797,43 +1435,10 @@ impl LayerStack {
         )
     }
 
-    fn name_of_node(&self, node_index: PlacementNodeIndex, node_namer: &dyn VisualContextNodeNamer) -> String {
-        let mut name = self.name_of_space(self.nodes[node_index.0].raster_space_index, node_namer);
-        name.push_str(&self.names_of_effects_around_node(node_index, node_namer));
-        name
-    }
-
-    fn names_of_effects_around_node(
-        &self,
-        node_index: PlacementNodeIndex,
-        node_namer: &dyn VisualContextNodeNamer,
-    ) -> String {
-        let mut names = String::new();
-        let mut node_on_way_out = Some(node_index);
-        while let Some(index) = node_on_way_out {
-            if let Some(effect) = self.nodes[index.0].composited_effect {
-                names.push_str(&format!(" inside {}", node_namer.name_of_effect_node(effect)));
-            }
-            node_on_way_out = self.nodes[index.0].parent_index;
-        }
-        names
-    }
-
-    // The layer right below a layer above a cut is the layer of the cut's live content, or the topmost layer of the cut's
-    // nested band.
-    fn name_of_barrier_below(&self, layer_index: LayerIndex, node_namer: &dyn VisualContextNodeNamer) -> String {
-        let layer_below = &self.layers[layer_index.0 - 1];
-        match layer_below.identity {
-            LayerIdentity::Media { .. } => format!("L{}", layer_index.0 - 1),
-            LayerIdentity::Painted { .. } => {
-                let nested_band = &self.bands[layer_below.band_index.0];
-                format!(
-                    "band {} of {}",
-                    nested_band.band_ordinal_in_node,
-                    self.name_of_node(nested_band.placement_node_index, node_namer)
-                )
-            }
-        }
+    fn names_of_effects(&self, group: Option<GroupIndex>, namer: &dyn VisualContextNodeNamer) -> String {
+        std::iter::successors(group, |&index| self.group(index).parent)
+            .map(|index| format!(" inside {}", namer.name_of_effect_node(self.group(index).effect)))
+            .collect()
     }
 
     /// What the dump calls a layer: its index, what it holds, the space it is rastered in and the effects the
@@ -1876,28 +1481,15 @@ impl LayerStack {
         layer_index: LayerIndex,
         node_namer: &dyn VisualContextNodeNamer,
     ) -> (String, String) {
-        let layer = &self.layers[layer_index.0];
-        let mut placement_in_space = self.names_of_effects_around_node(layer.placement_node_index, node_namer);
+        let layer = &self.layer(layer_index);
+        let mut placement_in_space = self.names_of_effects(layer.group, node_namer);
         match &layer.identity {
-            LayerIdentity::Painted {
-                band_ordinal_in_node,
-                above_barrier,
-                ..
-            } => {
+            LayerIdentity::Painted { .. } => {
                 let content = if layer_index == self.base_layer {
                     "base"
                 } else {
                     "painted"
                 };
-                if *band_ordinal_in_node != 0 {
-                    placement_in_space.push_str(&format!(" band={band_ordinal_in_node}"));
-                }
-                if above_barrier.is_some() {
-                    placement_in_space.push_str(&format!(
-                        " above {}",
-                        self.name_of_barrier_below(layer_index, node_namer)
-                    ));
-                }
                 (content.into(), placement_in_space)
             }
             LayerIdentity::Media { content, ordinal } => {

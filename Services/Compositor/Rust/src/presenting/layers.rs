@@ -36,8 +36,8 @@ use libcompositing_rust::display_list::effect_geometry::{
     backdrop_filter_read_reach, composited_filter_read_reach_in_device_pixels, spreading_filter_of,
 };
 use libcompositing_rust::display_list::layers::{
-    BandIndex, LayerContent, LayerIdentity, LayerIndex, LayerPresentation, LayerStack, LayeringObstacles,
-    NodeNamesFromIndices, PlacementNodeIdentity, RasterSpaceIndex, SpaceToFrame, StackLayer, VisualContextNodeNamer,
+    CompositeChild, CompositingIdentity, GroupIndex, Layer, LayerContent, LayerIdentity, LayerIndex, LayerPresentation,
+    LayerStack, LayeringObstacles, NodeNamesFromIndices, RasterSpaceIndex, SpaceToFrame, VisualContextNodeNamer,
     WhatWindowServerShowsOfFrame, WhyFrameHoldsLayer, WhyListIsOneLayer, WindowServerCompositing,
     WindowServerPlacementsOfEffects, WindowServerPlacementsOfMedia,
 };
@@ -50,7 +50,7 @@ use libcompositing_rust::display_list::replay::{
 };
 use libcompositing_rust::display_list::storage::ListSpan;
 use libcompositing_rust::display_list::tile_keys::{
-    BandTileKeys, ContentHash, FrameStateReadByReplay, LayerRasterSettings, LiveContentVersions, TileCoverage,
+    ContentHash, FrameStateReadByReplay, LayerRasterSettings, LayerTileKeys, LiveContentVersions, TileCoverage,
     TileKeyingOfList, TileKeyingOfRasterSpace,
 };
 use libcompositing_rust::display_list::tiles::{TILE_HEIGHT_IN_DEVICE_PIXELS, TILE_WIDTH_IN_DEVICE_PIXELS};
@@ -140,7 +140,7 @@ pub struct LayerCompositingInFrame {
     pub(super) space_to_frame: SpaceToFrame,
     pub(super) composite_clip: Option<IntRect>,
     pub(super) rounded_composite_clips: Vec<(IntRect, CornerRadii)>,
-    /// A band it names is one of the stack the frame draws with.
+    /// An effect group it names is one of the stack the frame draws with.
     pub(super) presentation: LayerPresentation,
 }
 
@@ -189,17 +189,17 @@ impl LayerCompositingInFrame {
     }
 
     /// The layer composited, in the stack the frame worked out its compositing with.
-    pub(super) fn layer_in<'a>(&self, stack: &'a LayerStack) -> &'a StackLayer {
-        let layer = &stack.layers[self.layer_index.0];
+    pub(super) fn layer_in<'a>(&self, stack: &'a LayerStack) -> Layer<'a> {
+        let layer = stack.layer(self.layer_index);
         debug_assert!(layer.identity == self.identity);
         layer
     }
 }
 
-/// The tile keys of a band of the stack of frames, and the geometry they were bound with besides the list of the stack.
-struct BandTileKeysOfFrame {
+/// The tile keys of a layer of the stack of frames, and the geometry they were bound with besides the list of the stack.
+struct LayerTileKeysOfFrame {
     geometry: Rc<RasterSpaceGeometry<'static>>,
-    tile_keys: BandTileKeys,
+    tile_keys: LayerTileKeys,
 }
 
 /// What a frame paints of its layers: where it composites them, the tiles it shows of each, and the media and composited
@@ -321,9 +321,9 @@ struct StackOfFrames {
     /// With the copy of the tree without the samples of the compositor's animations it was worked out of, as it reads
     /// no sample.
     what_every_space_of_tree_shares: Option<(u64, Rc<WhatEverySpaceOfTreeShares>)>,
-    /// By band index, the tile keys of the bands as the latest frame drawn with the stack keyed its tiles, painted or not,
-    /// or none for a band no frame has bound yet.
-    band_tile_keys: Vec<Option<BandTileKeysOfFrame>>,
+    /// By layer index, the tile keys of the layers as the latest frame drawn with the stack keyed its tiles, painted or not,
+    /// or none for a layer no frame has bound yet.
+    tile_keys: Vec<Option<LayerTileKeysOfFrame>>,
     /// What the layers overlay calls the layers whose names it shows, and the nodes of the tree each name mentions,
     /// worked out by the first frame that shows each.
     names_of_layers_for_overlay: RefCell<HashMap<LayerIndex, NameOfLayerForOverlay>>,
@@ -331,7 +331,7 @@ struct StackOfFrames {
 
 impl StackOfFrames {
     /// Keeps the geometries of the spaces of the stack the latest frame drew with where the spaces are at the same
-    /// anchors under the same raster transform, as the geometry of a space does not depend on the viewport. Every band
+    /// anchors under the same raster transform, as the geometry of a space does not depend on the viewport. Every layer
     /// starts with no tile keys.
     fn new(
         layer_plan: Option<ReceivedLayerPlan>,
@@ -354,9 +354,10 @@ impl StackOfFrames {
             }
             _ => (0..stack.spaces.len()).map(|_| None).collect(),
         };
+        let layer_count = stack.layers().len();
         Self {
             layer_plan,
-            band_tile_keys: (0..stack.bands.len()).map(|_| None).collect(),
+            tile_keys: (0..layer_count).map(|_| None).collect(),
             stack,
             display_list: Rc::downgrade(display_list),
             viewport_to_raster_transform,
@@ -477,7 +478,7 @@ pub struct PaintedLayers {
     /// From the pixels of the raster, which the layers are composited in, to those of the frame, where the frame shows
     /// the raster through a transform.
     pub(super) raster_to_frame: Option<AffineTransform>,
-    content_hash_by_composited_node: HashMap<PlacementNodeIdentity, ContentHash>,
+    content_hash_by_composited_node: HashMap<CompositingIdentity, ContentHash>,
     media_replayed_by_identity: HashMap<LayerIdentity, MediaRecordsReplayedInFrame>,
 }
 
@@ -723,7 +724,7 @@ fn composited_filter_read_reach_by_layer(
         spreading_filter_of(effect_node).map_or(0, |filter| {
             composited_filter_read_reach_in_device_pixels(
                 filter,
-                &geometries[stack.nodes[node_index.0].raster_space_index.0]
+                &geometries[stack.group(node_index).placement.raster_space_index.0]
                     .world
                     .draw_matrix(effect_node.spatial),
             )
@@ -843,7 +844,7 @@ fn hide_tiles_covered_by_opaque_tiles_above(
             break;
         }
         let layer_index = compositing.layer_index;
-        let layer = &stack.layers[layer_index.0];
+        let layer = &stack.layer(layer_index);
         if !matches!(layer.content, LayerContent::Painted) {
             continue;
         }
@@ -935,7 +936,7 @@ fn damage_of_layers_moved_by_animated_transforms(
             return None;
         }
         let composited_filter_read_reach = layer_update.composited_filter_read_reach_by_layer[current.layer_index.0];
-        let reach_in_layer_space = layer_update.layers.stack.layers[current.layer_index.0].reach;
+        let reach_in_layer_space = layer_update.layers.stack.layer(current.layer_index).reach;
         // A new list can shrink the reach of the layer, and the frame before showed every tile it held of the layer.
         let held_in_latest_frame = bounds_of_tiles_held_by(&latest.identity);
         damage = damage
@@ -957,7 +958,7 @@ fn damage_of_layers_moved_by_animated_transforms(
 struct CompositedEffectsOfFrame {
     stale_rect: IntRect,
     read_reaches_in_frame: Vec<IntRect>,
-    content_hash_by_composited_node: HashMap<PlacementNodeIdentity, ContentHash>,
+    content_hash_by_composited_node: HashMap<CompositingIdentity, ContentHash>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -969,18 +970,17 @@ fn composited_effects_of_frame(
     composite_offsets: &[IntPoint],
     spaces_to_frame: &[SpaceToFrame],
     viewport_rect: IntRect,
-    content_hash_by_composited_node_of_painted_frame: Option<&HashMap<PlacementNodeIdentity, ContentHash>>,
+    content_hash_by_composited_node_of_painted_frame: Option<&HashMap<CompositingIdentity, ContentHash>>,
 ) -> CompositedEffectsOfFrame {
     let mut effects = CompositedEffectsOfFrame {
         stale_rect: IntRect::default(),
         read_reaches_in_frame: Vec::new(),
         content_hash_by_composited_node: HashMap::new(),
     };
-    for composited in &stack.composited_effects {
-        let node = &stack.nodes[composited.placement_node_index.0];
-        let space_to_frame = spaces_to_frame[node.raster_space_index.0];
-        let composite_clip =
-            stack.composite_clip_of_node_in_viewport(composited.placement_node_index, composite_offsets);
+    for composited in stack.groups() {
+        let node = composited;
+        let space_to_frame = spaces_to_frame[node.placement.raster_space_index.0];
+        let composite_clip = stack.composite_clip_of_node_in_viewport(node.placement, composite_offsets);
         let rect_in_frame_of_reach = |reach: Reach<IntRect>, rect_if_anywhere: IntRect| match reach {
             Reach::Within(rect) => rect_in_frame_of_space(rect, space_to_frame, composite_clip, viewport_rect),
             Reach::Nothing => IntRect::default(),
@@ -989,10 +989,9 @@ fn composited_effects_of_frame(
         let viewport_rect_within_composite_clip = composite_clip.map_or(viewport_rect, |composite_clip| {
             viewport_rect.intersected(composite_clip)
         });
-        let node_reach_in_frame =
-            rect_in_frame_of_reach(node.reach_in_parent_node, viewport_rect_within_composite_clip);
-        let content_hash =
-            tile_keying_by_raster_space[node.raster_space_index.0].content_hash_of_composited_effect(composited.effect);
+        let node_reach_in_frame = rect_in_frame_of_reach(node.reach, viewport_rect_within_composite_clip);
+        let content_hash = tile_keying_by_raster_space[node.placement.raster_space_index.0]
+            .content_hash_of_composited_effect(composited.effect);
         if content_hash_by_composited_node_of_painted_frame
             .and_then(|content_hashes| content_hashes.get(&node.identity))
             != Some(&content_hash)
@@ -1005,8 +1004,11 @@ fn composited_effects_of_frame(
         if composited.filter_spreads_what_it_composites {
             effects.read_reaches_in_frame.push(node_reach_in_frame);
         } else if composited.reads_what_is_composited_below_it {
-            let backdrop_read_reach =
-                backdrop_filter_read_reach(tree, &geometries[node.raster_space_index.0], composited.effect);
+            let backdrop_read_reach = backdrop_filter_read_reach(
+                tree,
+                &geometries[node.placement.raster_space_index.0],
+                composited.effect,
+            );
             effects
                 .read_reaches_in_frame
                 .push(rect_in_frame_of_reach(backdrop_read_reach, node_reach_in_frame));
@@ -1021,8 +1023,8 @@ enum LayersToComposite {
     HeldByFrame,
     /// By itself or inside a precomposited effect, as a snapshot of the frame on screen composites them.
     ShownByWindowServer,
-    /// Inside the effect of the band, as precompositing the effect composites them.
-    InsidePrecompositedEffect(BandIndex),
+    /// Inside the group, as precompositing the effect composites them.
+    InsidePrecompositedEffect(GroupIndex),
 }
 
 impl LayersToComposite {
@@ -1030,49 +1032,58 @@ impl LayersToComposite {
         match self {
             LayersToComposite::HeldByFrame => compositing.is_held_by_frame(),
             LayersToComposite::ShownByWindowServer => !compositing.is_held_by_frame(),
-            LayersToComposite::InsidePrecompositedEffect(band_index) => {
-                compositing.presentation == LayerPresentation::InPrecompositedEffect(band_index)
+            LayersToComposite::InsidePrecompositedEffect(group_index) => {
+                compositing.presentation == LayerPresentation::InPrecompositedEffect(group_index)
             }
         }
     }
 }
 
 pub(super) enum CompositionStep<Composited> {
-    EnterBandOfCompositedEffect(BandIndex),
-    LeaveInnermostBandEntered,
+    EnterGroup(GroupIndex),
+    LeaveGroup,
     Composite(Composited),
 }
 
-/// Walks what is composited from the bottom up, each with the bands of composited effects it is composited inside,
-/// innermost first: enters the bands around each that the one before was not in, once it left those that this one is
-/// not in, and leaves every band entered at the end.
-pub(super) fn walk_composition<Composited>(
-    composited_with_bands_around: impl IntoIterator<Item = (Composited, impl IntoIterator<Item = BandIndex>)>,
-    mut step: impl FnMut(CompositionStep<Composited>),
+/// Visit the selected leaves and precomposited surfaces in tree order. An empty subtree must not enter an
+/// effect, since entering a backdrop filter can draw even when none of its children are shown.
+pub(super) fn visit_compositing_tree<T>(
+    stack: &LayerStack,
+    root: Option<GroupIndex>,
+    select: impl Fn(CompositeChild) -> Option<T>,
+    mut visit: impl FnMut(CompositionStep<T>),
 ) {
-    let mut entered_composited_bands: Vec<BandIndex> = Vec::new();
-    let mut composited_bands_around: Vec<BandIndex> = Vec::new();
-    for (composited, bands_around_innermost_first) in composited_with_bands_around {
-        composited_bands_around.clear();
-        composited_bands_around.extend(bands_around_innermost_first);
-        composited_bands_around.reverse();
-        let count_of_bands_still_entered = entered_composited_bands
-            .iter()
-            .zip(&composited_bands_around)
-            .take_while(|(entered, around)| entered == around)
-            .count();
-        while entered_composited_bands.len() > count_of_bands_still_entered {
-            entered_composited_bands.pop();
-            step(CompositionStep::LeaveInnermostBandEntered);
+    fn visit_child<T>(
+        stack: &LayerStack,
+        child: CompositeChild,
+        visible: &[bool],
+        select: &impl Fn(CompositeChild) -> Option<T>,
+        visit: &mut impl FnMut(CompositionStep<T>),
+    ) {
+        if let Some(item) = select(child) {
+            visit(CompositionStep::Composite(item));
+        } else if let CompositeChild::Group(group) = child
+            && visible[group.0]
+        {
+            visit(CompositionStep::EnterGroup(group));
+            for inner in stack.children(Some(group)) {
+                visit_child(stack, inner, visible, select, visit);
+            }
+            visit(CompositionStep::LeaveGroup);
         }
-        for &band_index in &composited_bands_around[count_of_bands_still_entered..] {
-            entered_composited_bands.push(band_index);
-            step(CompositionStep::EnterBandOfCompositedEffect(band_index));
-        }
-        step(CompositionStep::Composite(composited));
     }
-    for _ in entered_composited_bands {
-        step(CompositionStep::LeaveInnermostBandEntered);
+    let mut visible = vec![false; stack.groups().len() + 1];
+    for group in stack.groups().rev() {
+        visible[group.group_index.0] = stack
+            .children(Some(group.group_index))
+            .any(|child| select(child).is_some() || matches!(child, CompositeChild::Group(inner) if visible[inner.0]));
+    }
+    if let Some(group) = root {
+        visit_child(stack, CompositeChild::Group(group), &visible, &select, &mut visit);
+    } else {
+        for child in stack.children(None) {
+            visit_child(stack, child, &visible, &select, &mut visit);
+        }
     }
 }
 
@@ -1084,13 +1095,11 @@ fn compositing_of_layer(
 ) -> LayerCompositingInFrame {
     LayerCompositingInFrame {
         layer_index,
-        identity: stack.layers[layer_index.0].identity,
+        identity: stack.layer(layer_index).identity,
         space_to_frame: spaces_to_frame[stack.space_of_layer(layer_index).0],
         composite_clip: stack.composite_clip_of_layer_in_viewport(layer_index, composite_offsets),
-        rounded_composite_clips: stack.rounded_composite_clips_of_node_in_viewport(
-            stack.layers[layer_index.0].placement_node_index,
-            composite_offsets,
-        ),
+        rounded_composite_clips: stack
+            .rounded_composite_clips_of_node_in_viewport(stack.layer(layer_index).placement, composite_offsets),
         presentation: LayerPresentation::HeldByFrame,
     }
 }
@@ -1231,7 +1240,7 @@ impl ContextPresenting {
                         env,
                         &window_server_placements_of_media,
                         layer_index,
-                        &stack.layers[layer_index.0],
+                        &stack.layer(layer_index),
                         live_content,
                     )
                     .is_none()
@@ -1244,9 +1253,8 @@ impl ContextPresenting {
                 },
             },
         );
-        let compositing_of_layers: Vec<LayerCompositingInFrame> = (stack.base_layer.0..stack.layers.len())
+        let compositing_of_layers: Vec<LayerCompositingInFrame> = (stack.base_layer.0..stack.layers().len())
             .map(LayerIndex)
-            .filter(|&layer_index| layer_index == stack.base_layer || stack.layers[layer_index.0].may_hold_content)
             .map(|layer_index| LayerCompositingInFrame {
                 presentation: presentation_by_layer[layer_index.0],
                 ..compositing_of_layer(stack, layer_index, &composite_offsets, &spaces_to_frame)
@@ -1281,7 +1289,7 @@ impl ContextPresenting {
             .collect();
         let surface_clear_color = frame.surface_clear_color();
         let root_group_color = frame.display_list.root_group_color();
-        let raster_settings_hash_by_layer: Vec<ContentHash> = (0..stack.layers.len())
+        let raster_settings_hash_by_layer: Vec<ContentHash> = (0..stack.layers().len())
             .map(LayerIndex)
             .map(|layer_index| {
                 LayerRasterSettings {
@@ -1298,42 +1306,39 @@ impl ContextPresenting {
         let composited_filter_read_reach_by_layer = composited_filter_read_reach_by_layer(stack, tree, &geometries);
         let mut work_counts = FrameWorkCounts::default();
         let mut shown_tiles_by_layer: Vec<Vec<TileShownInFrame>> =
-            (0..stack.layers.len()).map(|_| Vec::new()).collect();
+            (0..stack.layers().len()).map(|_| Vec::new()).collect();
         let mut frame_shows_too_many_tiles = false;
-        let band_tile_keys_by_band = &mut self
+        let tile_keys_by_layer = &mut self
             .layers
             .stack_of_frames
             .as_mut()
             .expect("a frame with layers has a stack")
-            .band_tile_keys;
-        for (band_position, band) in stack.bands.iter().enumerate() {
-            let band_index = BandIndex(band_position);
-            if !stack.band_has_layer_at_or_above_base_layer(band_index) {
+            .tile_keys;
+        for (position, layer) in stack.layers().enumerate() {
+            if !matches!(layer.content, LayerContent::Painted) {
                 continue;
             }
-            let raster_space_index = stack.nodes[band.placement_node_index.0].raster_space_index;
+            let layer_index = LayerIndex(position);
+            let raster_space_index = layer.placement.raster_space_index;
             let tile_keying = &tile_keying_by_raster_space[raster_space_index.0];
-            let compositing_of_layer_below_all_cuts =
-                compositing_of_layer(stack, band.layer_below_all_cuts, &composite_offsets, &spaces_to_frame);
-            let composited_filter_read_reach = composited_filter_read_reach_by_layer[band.layer_below_all_cuts.0];
-            let shown_rect = compositing_of_layer_below_all_cuts
-                .rect_shown_in_layer_space(rect_of_raster_shown, composited_filter_read_reach);
-            // Frames drawn with one stack draw one list, so the tile keys of the band are bound to the list and the band
+            let compositing = &compositing_of_layers[layer_index.0];
+            let composited_filter_read_reach = composited_filter_read_reach_by_layer[layer_index.0];
+            let shown_rect = compositing.rect_shown_in_layer_space(rect_of_raster_shown, composited_filter_read_reach);
+            // Frames drawn with one stack draw one list, so the tile keys of the layer are bound to the list and the layer
             // of the frame.
             let geometry = &geometries[raster_space_index.0];
-            let band_tile_keys_slot = &mut band_tile_keys_by_band[band_position];
-            let band_tile_keys = match band_tile_keys_slot {
-                Some(band_tile_keys) if Rc::ptr_eq(&band_tile_keys.geometry, geometry) => band_tile_keys,
-                _ => band_tile_keys_slot.insert(BandTileKeysOfFrame {
+            let tile_keys_slot = &mut tile_keys_by_layer[position];
+            let tile_keys = match tile_keys_slot {
+                Some(tile_keys) if Rc::ptr_eq(&tile_keys.geometry, geometry) => tile_keys,
+                _ => tile_keys_slot.insert(LayerTileKeysOfFrame {
                     geometry: geometry.clone(),
-                    tile_keys: tile_keying.bind_band(stack, band_index),
+                    tile_keys: tile_keying.bind_layer(stack, layer_index),
                 }),
             };
             let keying_counts = tile_keying.key_shown_tiles(
-                &mut band_tile_keys.tile_keys,
+                &mut tile_keys.tile_keys,
                 stack,
-                band_index,
-                &raster_settings_hash_by_layer,
+                raster_settings_hash_by_layer[layer_index.0],
                 shown_rect,
                 rect_of_kept_tiles(
                     raster_space_index,
@@ -1344,16 +1349,12 @@ impl ContextPresenting {
                 ),
                 frame_rect_in_space_unless_viewport_or_transformed(
                     raster_space_index,
-                    compositing_of_layer_below_all_cuts.space_to_frame,
+                    compositing.space_to_frame,
                     raster_shown_through_frame,
                 ),
             );
             work_counts.cells_binned += keying_counts.cells_binned as u64;
-            for tile in band_tile_keys
-                .tile_keys
-                .tiles_within(shown_rect)
-                .filter(|tile| tile.layer_index >= stack.base_layer)
-            {
+            for tile in tile_keys.tile_keys.tiles_within(shown_rect) {
                 let mut part_of_cell_needed = if tile.layer_index == stack.base_layer {
                     tile.coord.cell_rect()
                 } else {
@@ -1392,7 +1393,7 @@ impl ContextPresenting {
                     .current_coverage(content_hash, part_of_cell_needed)
                     .unwrap_or_else(|| {
                         tile_keying.coverage_of_tile(
-                            &band_tile_keys.tile_keys,
+                            &tile_keys.tile_keys,
                             tile,
                             part_of_cell_needed,
                             clear_color_of_layer(stack, tile.layer_index, surface_clear_color),
@@ -1404,7 +1405,6 @@ impl ContextPresenting {
                     extended_range_headroom,
                     headroom_gain_maps_of_context_reach,
                     part_of_cell_needed,
-                    cuts: tile.cuts.clone(),
                     raster_margin_in_device_pixels: tile.raster_margin_in_device_pixels,
                     coverage,
                 });
@@ -1445,7 +1445,7 @@ impl ContextPresenting {
         let mut media_shown_by_window_server_changed = false;
         for compositing in &compositing_of_layers {
             let layer_index = compositing.layer_index;
-            let layer = &stack.layers[layer_index.0];
+            let layer = &stack.layer(layer_index);
             if let LayerContent::Media { record_span } | LayerContent::OwnSurface { record_span } = &layer.content {
                 let raster_space_index = stack.space_of_layer(layer_index);
                 let media_replayed = MediaRecordsReplayedInFrame {
@@ -1559,7 +1559,7 @@ impl ContextPresenting {
             .enumerate()
             .map(|(position, compositing)| {
                 let layer_index = compositing.layer_index;
-                let layer = &stack.layers[layer_index.0];
+                let layer = &stack.layer(layer_index);
                 let content = match &layer.content {
                     LayerContent::Painted => ModelLayerContent::Painted {
                         tiles: self.layers.tiles.model_tiles_of(&compositing.identity),
@@ -1705,7 +1705,7 @@ impl ContextPresenting {
                         env,
                         &painted_layers.window_server_placements_of_media,
                         media_layer_index,
-                        &stack.layers[media_layer_index.0],
+                        &stack.layer(media_layer_index),
                         live_content,
                     )
                     .is_none()
@@ -1860,7 +1860,7 @@ impl ContextPresenting {
         let mut rects_painted_straight = Vec::new();
         for compositing in &layer_update.layers.compositing_of_layers {
             let layer_index = compositing.layer_index;
-            let layer = &stack.layers[layer_index.0];
+            let layer = &stack.layer(layer_index);
             if matches!(layer.content, LayerContent::Media { .. }) {
                 continue;
             }
@@ -1874,20 +1874,23 @@ impl ContextPresenting {
                 compositing.space_to_frame,
                 raster_shown_through_frame,
             );
-            let band_tile_keys = || {
-                stack_of_frames.band_tile_keys[layer.band_index.0]
+            let tile_keys = || {
+                stack_of_frames.tile_keys[layer_index.0]
                     .as_ref()
-                    .expect("a band with a layer the frame shows has tile keys")
+                    .expect("a painted layer the frame shows has tile keys")
             };
             // Replays the records within `record_spans`, or the whole list, into a target whose origin is that of the
             // layer's space.
             let replay = |target: &Rc<PaintingSurface>, record_spans: Option<&[ListSpan]>, gain_map_headroom| {
-                let geometry = &band_tile_keys().geometry;
+                let geometry = &stack_of_frames.geometry_by_space[raster_space_index.0]
+                    .as_ref()
+                    .expect("frame geometry is available")
+                    .geometry;
                 let selection = ReplaySelection {
                     record_spans,
                     clips_left_to_composite: (!geometry.clips_left_to_composite.is_empty())
                         .then_some(&geometry.clips_left_to_composite[..]),
-                    composited_effect: stack.innermost_composited_effect_at_or_around_band(layer.band_index),
+                    composited_effect: stack.effect_of_layer(layer_index),
                     allows_lcd_text,
                     gain_map_headroom,
                     frame_edge_backdrop_blurs_mirror_at: frame_rect_in_layer_space.map(IntRect::to_float),
@@ -1919,12 +1922,12 @@ impl ContextPresenting {
             }
             let replay_tiles =
                 |target: &Rc<PaintingSurface>, tiles_replayed: &[&TileShownInFrame], gain_map_headroom| {
-                    let tile_keys = &band_tile_keys().tile_keys;
+                    let tile_keys = &tile_keys().tile_keys;
                     let record_spans = (!tiles_replay_the_whole_list).then(|| {
                         tile_keys.record_spans_of_tiles(
                             tiles_replayed
                                 .iter()
-                                .map(|tile| tile_keys.tile(tile.coord, layer_index).expect("a shown tile is keyed")),
+                                .map(|tile| tile_keys.tile(tile.coord).expect("a shown tile is keyed")),
                         )
                     });
                     replay(target, record_spans.as_deref(), gain_map_headroom);
@@ -2118,103 +2121,110 @@ impl ContextPresenting {
             return;
         }
         debug_assert!(self.raster_transform() == FloatMatrix4x4::identity());
-        let layers = compositing_of_layers
-            .iter()
-            .skip(1)
-            .filter(|compositing| layers_to_composite.includes(compositing))
-            .filter(|compositing| !self.layer_overlay.hides_layer(&compositing.identity));
         // The window server composites the effects around a precomposited effect, around the surface of that effect.
-        let (composited_into, outermost_band_entered) = match layers_to_composite {
-            LayersToComposite::InsidePrecompositedEffect(band_index) => (
+        let (composited_into, outermost_group) = match layers_to_composite {
+            LayersToComposite::InsidePrecompositedEffect(group_index) => (
                 CompositedInto::SurfaceOfPrecompositedEffect {
-                    effect_composited_around_surface: stack.composited_effect_around_band(band_index),
+                    effect_composited_around_surface: stack
+                        .group(group_index)
+                        .parent
+                        .map(|parent| stack.group(parent).effect),
                     frame_rect: self.raster_rect().to_float(),
                 },
-                Some(band_index),
+                Some(group_index),
             ),
             LayersToComposite::HeldByFrame | LayersToComposite::ShownByWindowServer => {
                 (CompositedInto::SurfaceOfFrame, None)
             }
         };
-        let layers_with_bands_entered = layers.map(|compositing| {
-            let bands_entered = stack
-                .composited_bands_around_layer_innermost_first_out_to(compositing.layer_index, outermost_band_entered);
-            (compositing, bands_entered)
-        });
         composite_inside_effects_of_frame(env, surface, frame, composited_into, |compositing_session| {
-            walk_composition(layers_with_bands_entered, |step| {
-                let compositing = match step {
-                    CompositionStep::EnterBandOfCompositedEffect(band_index) => {
-                        let effect = stack.nodes[stack.bands[band_index.0].placement_node_index.0]
-                            .composited_effect
-                            .expect("a composited band is of a composited node");
-                        compositing_session.enter_effect(effect);
-                        return;
-                    }
-                    CompositionStep::LeaveInnermostBandEntered => {
-                        compositing_session.leave_effect();
-                        return;
-                    }
-                    CompositionStep::Composite(compositing) => compositing,
-                };
-                let layer = compositing.layer_in(stack);
-                let damage_grown_by_filter_reads = inflated(
-                    damage_rect,
-                    composited_filter_read_reach_by_layer
-                        .get(compositing.layer_index.0)
-                        .copied()
-                        .unwrap_or(0),
-                );
-                if let LayerContent::Media { record_span } | LayerContent::OwnSurface { record_span } = &layer.content {
-                    if !compositing
-                        .rect_in_frame(layer.reach, damage_grown_by_filter_reads)
-                        .is_empty()
+            visit_compositing_tree(
+                stack,
+                outermost_group,
+                |child| {
+                    let CompositeChild::Layer(index) = child else {
+                        return None;
+                    };
+                    let layer = &compositing_of_layers[index.0];
+                    (index != stack.base_layer
+                        && layers_to_composite.includes(layer)
+                        && !self.layer_overlay.hides_layer(&layer.identity))
+                    .then_some(layer)
+                },
+                |step| {
+                    let compositing = match step {
+                        CompositionStep::EnterGroup(index) => {
+                            let effect = stack.group(index).effect;
+                            compositing_session.enter_effect(effect);
+                            return;
+                        }
+                        CompositionStep::LeaveGroup => {
+                            compositing_session.leave_effect();
+                            return;
+                        }
+                        CompositionStep::Composite(compositing) => compositing,
+                    };
+                    let layer = compositing.layer_in(stack);
+                    let damage_grown_by_filter_reads = inflated(
+                        damage_rect,
+                        composited_filter_read_reach_by_layer
+                            .get(compositing.layer_index.0)
+                            .copied()
+                            .unwrap_or(0),
+                    );
+                    if let LayerContent::Media { record_span } | LayerContent::OwnSurface { record_span } =
+                        &layer.content
                     {
-                        compositing_session.replay_records(*record_span);
+                        if !compositing
+                            .rect_in_frame(layer.reach, damage_grown_by_filter_reads)
+                            .is_empty()
+                        {
+                            compositing_session.replay_records(*record_span);
+                        }
+                        return;
                     }
-                    return;
-                }
-                let clips_of_layer = CompositeClipsOfRaster {
-                    rect: compositing.composite_clip,
-                    rounded_rects: &compositing.rounded_composite_clips,
-                };
-                let (layer_to_frame_offset, layer_to_frame_transform) = match compositing.space_to_frame {
-                    SpaceToFrame::Offset(offset) => (offset, None),
-                    SpaceToFrame::Transform(transform) => (IntPoint::default(), Some(transform)),
-                };
-                for draw in self
-                    .layers
-                    .tiles
-                    .draws_reaching_into(compositing, damage_grown_by_filter_reads)
-                {
-                    match draw {
-                        TileDraw::TileSurface {
-                            surface,
-                            rect_in_layer_space,
-                            rect_in_surface,
-                            ..
-                        } => compositing_session.draw_raster(
-                            surface.painting_surface().as_ffi().cast_mut().cast(),
-                            rect_in_surface,
-                            rect_in_layer_space.translated(layer_to_frame_offset.x, layer_to_frame_offset.y),
-                            clips_of_layer,
-                            layer_to_frame_transform,
-                        ),
-                        TileDraw::FillOfJoinedOneColorTiles {
-                            rect_in_layer_space,
-                            color,
-                        } if color.alpha() != 0 => {
-                            compositing_session.fill_rect(
+                    let clips_of_layer = CompositeClipsOfRaster {
+                        rect: compositing.composite_clip,
+                        rounded_rects: &compositing.rounded_composite_clips,
+                    };
+                    let (layer_to_frame_offset, layer_to_frame_transform) = match compositing.space_to_frame {
+                        SpaceToFrame::Offset(offset) => (offset, None),
+                        SpaceToFrame::Transform(transform) => (IntPoint::default(), Some(transform)),
+                    };
+                    for draw in self
+                        .layers
+                        .tiles
+                        .draws_reaching_into(compositing, damage_grown_by_filter_reads)
+                    {
+                        match draw {
+                            TileDraw::TileSurface {
+                                surface,
+                                rect_in_layer_space,
+                                rect_in_surface,
+                                ..
+                            } => compositing_session.draw_raster(
+                                surface.painting_surface().as_ffi().cast_mut().cast(),
+                                rect_in_surface,
                                 rect_in_layer_space.translated(layer_to_frame_offset.x, layer_to_frame_offset.y),
-                                color,
                                 clips_of_layer,
                                 layer_to_frame_transform,
-                            );
+                            ),
+                            TileDraw::FillOfJoinedOneColorTiles {
+                                rect_in_layer_space,
+                                color,
+                            } if color.alpha() != 0 => {
+                                compositing_session.fill_rect(
+                                    rect_in_layer_space.translated(layer_to_frame_offset.x, layer_to_frame_offset.y),
+                                    color,
+                                    clips_of_layer,
+                                    layer_to_frame_transform,
+                                );
+                            }
+                            TileDraw::FillOfJoinedOneColorTiles { .. } => {}
                         }
-                        TileDraw::FillOfJoinedOneColorTiles { .. } => {}
                     }
-                }
-            });
+                },
+            );
         });
     }
 }
@@ -2480,7 +2490,7 @@ mod tests {
         let stack = one_layer_of(&display_list, short_label);
         let composited_at = |y: f32| LayerCompositingInFrame {
             layer_index: LayerIndex(0),
-            identity: stack.layers[0].identity,
+            identity: stack.layer(LayerIndex(0)).identity,
             space_to_frame: SpaceToFrame::Transform(AffineTransform::new(1.0, 0.0, 0.0, 1.0, 100.0, y)),
             composite_clip: None,
             rounded_composite_clips: Vec::new(),
