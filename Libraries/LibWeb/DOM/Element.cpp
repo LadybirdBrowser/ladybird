@@ -6036,9 +6036,14 @@ bool Element::should_indicate_focus() const
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#tabindex-value
+// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+// Elements that have their tabindex focus flag set, that are not actually disabled, that are not expressly inert, and
+// that are either being rendered, delegating its rendering to its children, or being used as relevant canvas fallback
+// content.
 bool Element::is_focusable() const
 {
     return HTML::parse_integer(attribute(HTML::AttributeNames::tabindex).value_or({})).has_value()
+        && !is_actually_disabled()
         && meets_focusable_area_rendering_requirements();
 }
 

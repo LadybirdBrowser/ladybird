@@ -125,7 +125,7 @@ void web_html_custom_element_upgrade_finish(DOM::Element* element)
         // 1. Reset the form owner of element.
         // FIXME: If element is associated with a form element, then enqueue a custom element callback reaction with element, callback name "formAssociatedCallback", and « the associated form ».
         // AD-HOC: We don't do the second part of this step here, because it's inside reset_form_owner.
-        DOM::RustFFI::rust_html_reset_form_owner(html_element);
+        DOM::RustFFI::rust_html_reset_form_owner_after_upgrade(html_element);
 
         // 2. If element is disabled, then enqueue a custom element callback reaction with element, callback name "formDisabledCallback", and « true ».
         DOM::RustFFI::rust_html_update_face_disabled_state(html_element);
