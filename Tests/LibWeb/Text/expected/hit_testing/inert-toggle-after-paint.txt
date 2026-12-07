@@ -6,8 +6,8 @@ first letter: letter-row / #text
 container inert:
 text: body / #text
 contents: body / #text
-pseudo: pseudo / pseudo
-first letter: letter-row / #text
+pseudo: body / pseudo
+first letter: body / #text
 container inert removed:
 text: text-row / #text
 contents: contents / #text

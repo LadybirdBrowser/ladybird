@@ -86,6 +86,19 @@ void HTMLOrSVGOrMathMLElement<ElementBase>::focus(FocusOptions const& options)
     if (!element.document().allow_focus())
         return;
 
+    // AD-HOC: Focusing a label that is not itself focusable focuses its labeled control instead, whether or not the
+    //         label is inert, matching other engines.
+    if constexpr (IsSame<ElementBase, HTMLElement>) {
+        if (element.local_name() == TagNames::label && !DOM::RustFFI::rust_html_is_focusable_area(&element)) {
+            if (auto* control = const_cast<DOM::Node*>(DOM::RustFFI::rust_html_label_control(&element)); control && control != &element) {
+                // NB: The focusing steps run for the control directly rather than through its focus(), so labels that
+                //     label each other can't forward focus in a cycle.
+                run_focusing_steps(control, nullptr, FocusTrigger::Script, options.prevent_scroll ? ScrollIntoView::No : ScrollIntoView::Yes, options.focus_visible);
+            }
+            return;
+        }
+    }
+
     // OPTIMIZATION: Checking whether an element is focusable may update its style. WebKit and Blink
     // also return before that check when focus() is called on the already-focused element.
     if (auto navigable = element.document().navigable()) {
