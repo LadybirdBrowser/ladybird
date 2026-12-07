@@ -1848,8 +1848,16 @@ impl Generator<'_> {
             catches: false,
         };
         let items = tree.node_list(tree.node_a(pattern));
-        let binds_anything = items.iter().any(|item| tree.node_tag(item) != tag::HOLE);
-        let element_handler = if binds_anything {
+        let ends_in_rest = items
+            .iter()
+            .next_back()
+            .is_some_and(|item| tree.node_tag(item) == tag::REST);
+        let needs_close_handler = items.iter().any(|item| match tree.node_tag(item) {
+            tag::HOLE => false,
+            tag::REST => mode == PatternMode::Assigns,
+            _ => true,
+        });
+        let element_handler = if needs_close_handler {
             Some(close_handler)
         } else {
             outer_handler
@@ -1901,7 +1909,7 @@ impl Generator<'_> {
                     iterator_next_method: next,
                     iterator_done_property: done,
                 });
-                self.set_handler(element_handler);
+                self.pop_control();
                 if index != 0 {
                     self.jump(end);
                     self.bind_label(exhausted);
@@ -1935,11 +1943,17 @@ impl Generator<'_> {
             row = item.index() + 1;
         }
 
-        self.pop_control();
-        self.set_handler(outer_handler);
         let end_label = self.new_label();
-        self.put_iterator_close(iterator, end_label);
-        if binds_anything {
+        if ends_in_rest {
+            if needs_close_handler {
+                self.jump(end_label);
+            }
+        } else {
+            self.pop_control();
+            self.set_handler(outer_handler);
+            self.put_iterator_close(iterator, end_label);
+        }
+        if needs_close_handler {
             self.bind_reachable_label(close_handler.label);
             self.close_iterator_after_exception(iterator, entry_environment);
         }
