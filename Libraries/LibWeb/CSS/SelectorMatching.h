@@ -20,6 +20,14 @@ enum class ValidityState : u8 {
 };
 
 WEB_API ValidityState element_validity_state(DOM::Element const&);
+
+enum class RangeState : u8 {
+    NotApplicable,
+    InRange,
+    OutOfRange,
+};
+
+WEB_API RangeState element_range_state(DOM::Element const&);
 WEB_API ValidityState element_user_validity_state(DOM::Element const&);
 
 // Whether `:required` or `:optional` applies to an element, or neither.

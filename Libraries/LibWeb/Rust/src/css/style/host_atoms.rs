@@ -429,8 +429,8 @@ pub extern "C" fn document_host_local_link_is_known_untested(host: &DocumentHost
     host.known_selectors_test_local_link() == Some(false)
 }
 
-/// Whether the host knows that no selector of the engine tests `:valid`, `:invalid`, `:user-valid` or `:user-invalid`,
-/// which spares it checking the constraints of a control as its value moves.
+/// Whether the host knows that no selector of the engine tests `:valid`, `:invalid`, `:user-valid`, `:user-invalid`,
+/// `:in-range` or `:out-of-range`, which spares it checking the constraints of a control as its value moves.
 #[unsafe(no_mangle)]
 pub extern "C" fn document_host_validity_is_known_untested(host: &DocumentHost) -> bool {
     host.known_selectors_test_validity() == Some(false)

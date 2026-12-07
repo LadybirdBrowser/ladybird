@@ -14,6 +14,7 @@
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLFieldSetElement.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
+#include <LibWeb/HTML/HTMLInputElement.h>
 
 namespace Web::CSS::Invalidation {
 
@@ -54,6 +55,12 @@ void record_validity_states(DOM::Element& element)
     auto user_validity = SelectorMatching::element_user_validity_state(element);
     record_element_state_changed(element, PseudoClass::UserValid, user_validity == SelectorMatching::ValidityState::Valid);
     record_element_state_changed(element, PseudoClass::UserInvalid, user_validity == SelectorMatching::ValidityState::Invalid);
+
+    if (is<HTML::HTMLInputElement>(element)) {
+        auto range = SelectorMatching::element_range_state(element);
+        record_element_state_changed(element, PseudoClass::InRange, range == SelectorMatching::RangeState::InRange);
+        record_element_state_changed(element, PseudoClass::OutOfRange, range == SelectorMatching::RangeState::OutOfRange);
+    }
 }
 
 void invalidate_style_after_form_control_left(DOM::Node& old_ancestor)
