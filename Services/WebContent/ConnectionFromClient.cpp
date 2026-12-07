@@ -3293,7 +3293,7 @@ void ConnectionFromClient::paste_from_clipboard(Web::PageId page_id, Vector<Web:
 {
     if (auto page = this->page(page_id); page.has_value()) {
         if (auto navigable = page->page().hosted_focused_navigable())
-            navigable->paste_from_clipboard(system_clipboard_data);
+            navigable->paste_from_clipboard(move(system_clipboard_data));
     }
 }
 
