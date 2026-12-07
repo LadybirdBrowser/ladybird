@@ -351,8 +351,10 @@ void WebWorkerClient::did_request_service_worker_registration(Web::HTML::Environ
 {
     auto session = m_session.strong_ref();
     auto settings = hosted_environment(environment_id);
-    if (!session || !settings.has_value())
+    if (!session || !settings.has_value()) {
+        async_service_worker_registration_lookup_finished(request_id, {});
         return;
+    }
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { *this },
         .settings = *settings,
@@ -365,8 +367,10 @@ void WebWorkerClient::did_request_service_worker_registrations(Web::HTML::Enviro
 {
     auto session = m_session.strong_ref();
     auto settings = hosted_environment(environment_id);
-    if (!session || !settings.has_value())
+    if (!session || !settings.has_value()) {
+        async_service_worker_registration_lookup_finished(request_id, {});
         return;
+    }
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { *this },
         .settings = *settings,
@@ -441,8 +445,10 @@ void WebWorkerClient::did_request_cache_storage_operation(Web::HTML::Environment
 {
     auto session = m_session.strong_ref();
     auto settings = hosted_environment(environment_id);
-    if (!session || !settings.has_value())
+    if (!session || !settings.has_value()) {
+        async_cache_storage_operation_finished(request_id, Web::ServiceWorker::CacheStorageError::InvalidStateError);
         return;
+    }
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { *this },
         .settings = *settings,
@@ -455,8 +461,10 @@ void WebWorkerClient::did_request_navigation_preload(Web::HTML::EnvironmentId en
 {
     auto session = m_session.strong_ref();
     auto settings = hosted_environment(environment_id);
-    if (!session || !settings.has_value())
+    if (!session || !settings.has_value()) {
+        async_navigation_preload_settled(request_id, {});
         return;
+    }
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { *this },
         .settings = *settings,
