@@ -539,8 +539,18 @@ void HTMLObjectElement::load_image()
 
     m_document_load_event_delayer_for_resource_load.empend(document());
 
+    auto request = HTML::create_potential_CORS_request(*url, Fetch::Infrastructure::Request::Destination::Image, HTML::CORSSettingAttribute::NoCORS);
+    request->set_client(document().relevant_settings_object().address());
+
+    // https://w3c.github.io/ServiceWorker/#handle-fetch
+    // 8. If request's destination is either "embed" or "object", then:
+    //    1. Return null.
+    // NB: This request stands in for the element's own request, whose destination is "object", so no service
+    //     worker handles it either. It shares its resource only with requests that no service worker handles.
+    request->set_service_workers_mode(Fetch::Infrastructure::Request::ServiceWorkersMode::None);
+
     unregister_with_decoded_image_data_if_needed();
-    m_resource_request = HTML::SharedResourceRequest::get_or_create(document(), *url, HTML::CORSSettingAttribute::NoCORS);
+    m_resource_request = HTML::SharedResourceRequest::get_or_create(document(), *request);
     // An image representation has a box only once the new request has image data.
     CSS::record_element_box_kind(*this);
     CSS::record_element_replaced_content_input(*this);
@@ -559,18 +569,8 @@ void HTMLObjectElement::load_image()
             self.m_document_load_event_delayer_for_resource_load.take_last();
         }));
 
-    if (m_resource_request->needs_fetching()) {
-        auto request = HTML::create_potential_CORS_request(*url, Fetch::Infrastructure::Request::Destination::Image, HTML::CORSSettingAttribute::NoCORS);
-        request->set_client(document().relevant_settings_object().address());
-
-        // https://w3c.github.io/ServiceWorker/#handle-fetch
-        // 8. If request's destination is either "embed" or "object", then:
-        //    1. Return null.
-        // NB: This request stands in for the element's own request, whose destination is "object", so no service
-        //     worker handles it either.
-        request->set_service_workers_mode(Fetch::Infrastructure::Request::ServiceWorkersMode::None);
+    if (m_resource_request->needs_fetching())
         m_resource_request->fetch_resource(request);
-    }
 }
 
 void HTMLObjectElement::update_layout_and_child_objects(Representation representation)
