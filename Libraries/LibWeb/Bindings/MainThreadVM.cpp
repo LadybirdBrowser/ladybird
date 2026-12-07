@@ -368,7 +368,7 @@ GC::Ref<JS::Realm> create_a_simple_javascript_realm()
     auto execution_context = create_a_new_javascript_realm(HTML::CrossOriginIsolationMode::None, HTML::Window::create());
 
     auto wrapper_world = GC::Heap::the().allocate<WrapperWorld>(WrapperWorld::Type::Internal);
-    set_host_defined_of_new_realm(execution_context, GC::Heap::the().allocate<HostDefined>(*wrapper_world, *principal_realm));
+    set_host_defined_of_new_realm(execution_context, GC::Heap::the().allocate<HostDefined>(*wrapper_world, host_defined_of(*principal_realm).principal_host_defined()));
 
     // Keep the test realm alive and current for the lifetime of this VM.
     static auto& execution_contexts = *new Vector<GC::Root<GC::Cell>>;

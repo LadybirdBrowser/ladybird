@@ -16,16 +16,13 @@
 
 namespace Web::Bindings {
 
+class PrincipalHostDefined;
+
 class WEB_API HostDefined : public GC::Cell {
     GC_CELL(HostDefined, GC::Cell);
     GC_DECLARE_ALLOCATOR(HostDefined);
 
 public:
-    enum class PrincipalRealmUnderConstruction {
-        No,
-        Yes,
-    };
-
     virtual ~HostDefined() override;
 
     template<typename T>
@@ -34,14 +31,22 @@ public:
     virtual bool is_principal_host_defined() const { return false; }
 
     GC::Ref<WrapperWorld> wrapper_world;
-    // Principal realms point this at themselves via PrincipalHostDefined's construction path. Non-principal realms must
-    // point at an already-created principal realm with a PrincipalHostDefined.
-    GC::Ref<JS::Realm> principal_realm;
+
+    // NB: The host defined data of the principal realm of the realm,
+    //     https://whatpr.org/html/9893/webappapis.html#concept-realm-principal-realm, which is the realm itself for a
+    //     principal realm.
+    [[nodiscard]] PrincipalHostDefined& principal_host_defined();
 
 protected:
-    HostDefined(GC::Ref<WrapperWorld> wrapper_world, GC::Ref<JS::Realm> principal_realm, PrincipalRealmUnderConstruction principal_realm_under_construction = PrincipalRealmUnderConstruction::No);
+    HostDefined(GC::Ref<WrapperWorld>, GC::Ref<PrincipalHostDefined> principal_host_defined);
+    // NB: For a PrincipalHostDefined, which is the host defined data of its own principal realm.
+    explicit HostDefined(GC::Ref<WrapperWorld>);
 
     virtual void visit_edges(Cell::Visitor&) override;
+
+private:
+    // NB: Null for the host defined data of a principal realm.
+    GC::Ptr<PrincipalHostDefined> m_principal_host_defined;
 };
 
 // LibWeb is the only producer of a realm's [[HostDefined]] field, and it always stores a HostDefined there.

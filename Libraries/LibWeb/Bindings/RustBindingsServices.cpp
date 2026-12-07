@@ -465,7 +465,7 @@ bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_
 // The settings object of the realm whose host defined data this is, which is that of its principal realm.
 HTML::EnvironmentSettingsObject* web_bindings_principal_realm_settings_object(HostDefined* host_defined)
 {
-    return &HTML::principal_realm_settings_object(*host_defined->principal_realm);
+    return host_defined->principal_host_defined().environment_settings_object.ptr();
 }
 
 double web_bindings_environment_settings_object_time_origin(HTML::EnvironmentSettingsObject* settings_object)

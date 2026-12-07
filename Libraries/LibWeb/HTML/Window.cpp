@@ -127,9 +127,9 @@ WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window& window)
 
 GC::Ref<GC::Cell> create_a_realm_of_wrapper_world_for_window(HTML::Window& window, WrapperWorld& wrapper_world)
 {
-    auto& principal_settings_object = window.relevant_settings_object();
-    auto execution_context = create_a_new_javascript_realm(principal_settings_object.agent_cluster_cross_origin_isolation_mode(), window, window.browsing_context(), wrapper_world);
-    set_host_defined_of_new_realm(execution_context, GC::Heap::the().allocate<HostDefined>(wrapper_world, principal_settings_object.realm()));
+    auto& principal_host_defined = host_defined_of(window.principal_realm()).principal_host_defined();
+    auto execution_context = create_a_new_javascript_realm(principal_host_defined.environment_settings_object->agent_cluster_cross_origin_isolation_mode(), window, window.browsing_context(), wrapper_world);
+    set_host_defined_of_new_realm(execution_context, GC::Heap::the().allocate<HostDefined>(wrapper_world, principal_host_defined));
     MUST(initialize_window_web_interfaces(window, *static_cast<JS::Realm*>(web_html_realm_of_realm_execution_context(execution_context.ptr()))));
     return execution_context;
 }
