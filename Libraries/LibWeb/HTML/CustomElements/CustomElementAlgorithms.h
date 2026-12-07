@@ -39,3 +39,8 @@ extern "C" void web_rust_remember_custom_element_definition_prototype(Web::HTML:
 //     custom element constructor map of the surrounding agent, declared on the Rust side in
 //     Libraries/LibWeb/Bindings/Rust/src/html/custom_element_algorithms.rs.
 extern "C" Web::HTML::CustomElementRegistry* web_rust_take_active_custom_element_constructor_registry(void* new_target);
+
+// NB: The export of the Rust bindings that finds the definition in the custom element definition set of the registry
+//     whose constructor is NewTarget, a function object, declared on the Rust side in
+//     Libraries/LibWeb/Bindings/Rust/src/html/custom_element_registry.rs.
+extern "C" Web::HTML::CustomElementDefinition* web_rust_custom_element_registry_definition_with_constructor(Web::HTML::CustomElementRegistry const*, void* new_target);

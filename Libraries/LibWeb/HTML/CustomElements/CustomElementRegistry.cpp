@@ -5,7 +5,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/Runtime/FunctionObject.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/ShadowRoot.h>
@@ -23,7 +22,6 @@ CustomElementRegistry* web_rust_custom_element_registry_create_global(DOM::Docum
 bool web_rust_custom_element_registry_is_scoped(CustomElementRegistry const*);
 void web_rust_custom_element_registry_append_scoped_document(CustomElementRegistry*, DOM::Document*);
 CustomElementDefinition* web_rust_custom_element_registry_definition_with_name_and_local_name(CustomElementRegistry const*, FlatPtr name, FlatPtr local_name);
-CustomElementDefinition* web_rust_custom_element_registry_definition_with_constructor(CustomElementRegistry const*, JS::FunctionObject const*);
 }
 
 GC::Ref<CustomElementRegistry> CustomElementRegistry::create_global(DOM::Document& document)
@@ -44,11 +42,6 @@ void CustomElementRegistry::append_scoped_document(GC::Ref<DOM::Document> docume
 GC::Ptr<CustomElementDefinition> CustomElementRegistry::get_definition_with_name_and_local_name(Utf16FlyString const& name, Utf16FlyString const& local_name) const
 {
     return web_rust_custom_element_registry_definition_with_name_and_local_name(this, name.raw_identity(), local_name.raw_identity());
-}
-
-GC::Ptr<CustomElementDefinition> CustomElementRegistry::get_definition_from_new_target(JS::FunctionObject const& new_target) const
-{
-    return web_rust_custom_element_registry_definition_with_constructor(this, &new_target);
 }
 
 // https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-registry
