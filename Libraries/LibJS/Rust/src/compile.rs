@@ -432,83 +432,6 @@ pub(crate) fn module_default_export_binding_name(scope: &ast::Scope) -> Option<U
     None
 }
 
-/// Returns the names of a module's own bindings, in the order that `SourceTextModule::initialize_environment()`
-/// creates them in the module environment.
-fn module_environment_binding_names(scope: &ast::Scope) -> Vec<ak::Utf16FlyString> {
-    let mut names = Vec::new();
-    let mut var_names = HashSet::new();
-    for child in &scope.children {
-        collect_module_var_names(&child, &mut |name| {
-            if var_names.insert(Utf16String::from(name)) {
-                names.push(name.to_utf16_fly_string());
-            }
-        });
-    }
-
-    for child in &scope.children {
-        let declaration = match child.kind() {
-            StatementKind::Export(export_data) => match export_data.statement {
-                Some(statement) => statement.kind(),
-                None => continue,
-            },
-            other => other,
-        };
-
-        match declaration {
-            StatementKind::FunctionDeclaration(function) => {
-                if let Some(name) = function.name {
-                    names.push(name.text().to_utf16_fly_string());
-                }
-            }
-            StatementKind::ClassDeclaration(class_data) => {
-                if let Some(name) = class_data.name {
-                    names.push(name.text().to_utf16_fly_string());
-                }
-            }
-            StatementKind::VariableDeclaration(declaration) if declaration.kind != ast::DeclarationKind::Var => {
-                for declarator in &declaration.declarations {
-                    for_each_bound_name(&declarator.target, &mut |name| {
-                        names.push(name.to_utf16_fly_string());
-                    });
-                }
-            }
-            StatementKind::UsingDeclaration(declaration) => {
-                for declarator in &declaration.declarations {
-                    for_each_bound_name(&declarator.target, &mut |name| {
-                        names.push(name.to_utf16_fly_string());
-                    });
-                }
-            }
-            _ => {}
-        }
-    }
-
-    if let Some(name) = module_default_export_binding_name(scope) {
-        names.push(Utf16View::of_string(&name).to_utf16_fly_string());
-    }
-    names
-}
-
-/// Returns the local names of a module's import entries, in the order of `SourceTextModule`'s import entries.
-fn module_import_names(scope: &ast::Scope) -> Vec<ak::Utf16FlyString> {
-    let mut names = Vec::new();
-    for child in &scope.children {
-        if let StatementKind::Import(import_data) = child.kind() {
-            for entry in import_data.entries() {
-                names.push(Utf16View::of_string(&entry.local_name).to_utf16_fly_string());
-            }
-        }
-    }
-    names
-}
-
-pub(crate) fn module_environment_scope(scope: &ast::Scope) -> Arc<bytecode::codegen::EnclosingEnvironmentScope> {
-    bytecode::codegen::EnclosingEnvironmentScope::for_module_environment(
-        module_environment_binding_names(scope),
-        module_import_names(scope),
-    )
-}
-
 // 8.2.8 Static Semantics: VarDeclaredNames, https://tc39.es/ecma262/#sec-static-semantics-vardeclarednames
 /// Collects the VarDeclaredNames of a ModuleItem.
 pub(crate) fn collect_module_var_names(statement: &ast::Statement, f: &mut dyn FnMut(Utf16View<'_>)) {
@@ -893,8 +816,7 @@ fn collect_module_declarations(
         });
     }
 
-    let module_environment_scope = module_environment_scope(scope);
-    let enclosing_code = EnclosingCode::of_program(tree);
+    let mut functions = Vec::new();
     for child in &scope.children {
         let (declaration, is_exported) = match child.kind() {
             StatementKind::Export(export_data) => match export_data.statement {
@@ -907,14 +829,6 @@ fn collect_module_declarations(
             StatementKind::FunctionDeclaration(function_declaration) => {
                 let is_anonymous_default_export =
                     is_exported && function_declaration.name.is_some_and(|name| name.text() == "*default*");
-                let mut description = describe_shared_function(
-                    tree,
-                    function_declaration.function_id,
-                    true,
-                    None,
-                    Some(module_environment_scope.clone()),
-                    &enclosing_code,
-                );
                 // The binding name from the AST, e.g. "*default*" for an anonymous default export.
                 let Some(binding_name) = function_declaration.name.map(|name| Utf16String::from(name.text())) else {
                     continue;
@@ -924,19 +838,12 @@ fn collect_module_declarations(
                 } else {
                     binding_name.clone()
                 };
-                // NB: The shared data of an anonymous default export takes the name the module binds it under, from
-                //     which the function's name is all that follows.
-                if is_anonymous_default_export {
-                    description.name = Utf16View::of_string(&name).to_utf16_fly_string();
-                }
                 declarations.lexical_bindings.push(ModuleLexicalBinding {
                     name: binding_name,
                     is_constant: false,
-                    function_index: Some(declarations.functions_to_initialize.len()),
+                    function_index: Some(functions.len()),
                 });
-                declarations
-                    .functions_to_initialize
-                    .push(ModuleFunctionToInitialize { description, name });
+                functions.push((function_declaration.function_id, name, is_anonymous_default_export));
             }
             StatementKind::ClassDeclaration(class_data) => {
                 if let Some(name) = class_data.name {
@@ -976,25 +883,62 @@ fn collect_module_declarations(
         }
     }
 
-    let mut requested_modules: Vec<(u32, ast::ModuleRequest)> = Vec::new();
-    for child in &scope.children {
-        match child.kind() {
-            StatementKind::Import(import_data) => {
-                requested_modules.push((child.range().start.offset, import_data.module_request()));
-            }
-            StatementKind::Export(export_data) => {
-                if let Some(module_request) = export_data.module_request() {
-                    requested_modules.push((child.range().start.offset, module_request));
-                }
-            }
-            _ => {}
-        }
-    }
-    requested_modules.sort_by_key(|(source_offset, _)| *source_offset);
-    declarations.requested_modules = requested_modules
-        .into_iter()
-        .map(|(_, module_request)| module_request)
+    // InitializeEnvironment creates the var bindings first, followed by lexical declarations and the default export.
+    let fly_string = |name: &Utf16String| Utf16View::of_string(name).to_utf16_fly_string();
+    let mut seen_vars = HashSet::new();
+    let binding_names = declarations
+        .var_names
+        .iter()
+        .filter(|name| seen_vars.insert(*name))
+        .chain(declarations.lexical_bindings.iter().map(|binding| &binding.name))
+        .chain(declarations.default_export_binding_name.iter())
+        .map(fly_string)
         .collect();
+    let import_names = declarations
+        .import_entries
+        .iter()
+        .map(|entry| fly_string(&entry.local_name))
+        .collect();
+    let module_environment_scope =
+        bytecode::codegen::EnclosingEnvironmentScope::for_module_environment(binding_names, import_names);
+    let enclosing_code = EnclosingCode::of_program(tree);
+    for (function_id, name, is_anonymous_default_export) in functions {
+        let mut description = describe_shared_function(
+            tree,
+            function_id,
+            true,
+            None,
+            Some(module_environment_scope.clone()),
+            &enclosing_code,
+        );
+        if is_anonymous_default_export {
+            description.name = fly_string(&name);
+        }
+        declarations
+            .functions_to_initialize
+            .push(ModuleFunctionToInitialize { description, name });
+    }
+
+    // Static Semantics: ModuleRequests. Keep the first occurrence of each request in source order.
+    let mut requested_modules = indexmap::IndexSet::new();
+    for child in &scope.children {
+        let mut request = match child.kind() {
+            StatementKind::Import(import) => import.module_request(),
+            StatementKind::Export(export) => match export.module_request() {
+                Some(request) => request,
+                None => continue,
+            },
+            _ => continue,
+        };
+        // WithClauseToAttributes sorts by key, so ModuleRequestsEqual reduces to structural equality.
+        request.attributes.sort_unstable_by(|left, right| {
+            Utf16View::of_string(&left.key)
+                .code_units()
+                .cmp(Utf16View::of_string(&right.key).code_units())
+        });
+        requested_modules.insert(request);
+    }
+    declarations.requested_modules = requested_modules.into_iter().collect();
 
     (declarations, module_environment_scope)
 }
@@ -1666,6 +1610,26 @@ mod tests {
 
     fn compile(source: &str) -> CompiledProgram {
         compile_parsed_program_off_thread(parse(&Utf16String::from_utf8(source), ProgramType::Script, 1))
+    }
+
+    #[test]
+    fn requested_modules_keep_the_first_occurrence_of_each_request() {
+        let source = Utf16String::from_utf8(
+            r#"
+            import "a" with { x: "1", y: "2" };
+            export * from "b";
+            export { default as first } from "a" with { y: "2", x: "1" };
+            import "a" with { x: "2", y: "2" };
+            import "b";
+        "#,
+        );
+        let module = compile_module(parse(&source, ProgramType::Module, 1));
+        let requests = &module.declarations.requested_modules;
+        assert_eq!(requests.len(), 3);
+        assert_eq!(requests[0].module_specifier, Utf16String::from_utf8("a"));
+        assert_eq!(requests[1].module_specifier, Utf16String::from_utf8("b"));
+        assert_eq!(requests[2].attributes[0].value, Utf16String::from_utf8("2"));
+        assert_eq!(module.declarations.indirect_export_entries.len(), 1);
     }
 
     fn first_payload(program: &CompiledProgram) -> Arc<FunctionPayload> {
