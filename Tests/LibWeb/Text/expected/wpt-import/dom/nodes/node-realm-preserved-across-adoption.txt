@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	Built-in element keeps its creation realm after adoption
+Pass	Text node keeps its creation realm after adoption
+Pass	Comment node keeps its creation realm after adoption
+Pass	createElement()d element keeps its creation realm after adoption
+Pass	Never-wrapped descendant keeps its creation realm after adoption

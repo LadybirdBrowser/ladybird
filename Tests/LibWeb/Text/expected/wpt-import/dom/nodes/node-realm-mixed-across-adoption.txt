@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	Element parsed into an adopted container takes the node-document realm, not the container's creation realm
+Pass	Text parsed into an adopted container takes the node-document realm, not the container's creation realm
+Pass	Never-wrapped node keeps its creation realm across multiple adoptions
+Pass	Custom element parsed into an adopted container uses the node-document realm and registry
