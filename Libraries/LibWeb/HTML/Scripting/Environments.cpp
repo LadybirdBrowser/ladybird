@@ -53,6 +53,7 @@ void web_html_clean_up_after_running_a_callback(EnvironmentSettingsObject&);
 void* web_html_incumbent_settings_object();
 void* web_html_entry_settings_object();
 void* web_html_current_settings_object();
+void* web_html_realm_of_realm_execution_context(GC::Cell*);
 
 // NB: What the Rust bindings read of an environment settings object.
 extern size_t const web_html_environment_settings_object_realm_execution_context_offset;
@@ -161,7 +162,7 @@ ModuleMap& EnvironmentSettingsObject::module_map()
 JS::Realm& EnvironmentSettingsObject::realm()
 {
     // An environment settings object's realm execution context's Realm component is the environment settings object's Realm.
-    return Bindings::realm_of_realm_execution_context(m_realm_execution_context);
+    return *static_cast<JS::Realm*>(web_html_realm_of_realm_execution_context(m_realm_execution_context.ptr()));
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-global

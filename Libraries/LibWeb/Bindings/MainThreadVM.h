@@ -60,8 +60,10 @@ WEB_API void set_host_defined_of_new_realm(GC::Cell& realm_execution_context, Ho
 // keeps it alive until it pops it off again.
 WEB_API void push_realm_execution_context(GC::Cell& realm_execution_context);
 
-// The realm of a realm execution context from create_a_new_javascript_realm().
-WEB_API JS::Realm& realm_of_realm_execution_context(GC::Cell& realm_execution_context);
+// Creates a new realm of the wrapper world for the window, whose principal realm is the principal realm of the window,
+// and sets up the web interfaces of the window in it. Returns the realm execution context of the new realm, which the
+// caller keeps alive.
+WEB_API GC::Ref<GC::Cell> create_a_realm_of_wrapper_world_for_window(HTML::Window&, WrapperWorld&);
 
 // Creates a bare Window-backed realm for tests and tools that do not need a full Document.
 WEB_API GC::Ref<JS::Realm> create_a_simple_javascript_realm();

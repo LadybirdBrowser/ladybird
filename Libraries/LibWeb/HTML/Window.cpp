@@ -19,6 +19,7 @@
 #include <LibURL/Origin.h>
 #include <LibURL/RustIntegration.h>
 #include <LibWeb/Bindings/Intrinsics.h>
+#include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Bindings/Window.h>
@@ -92,14 +93,10 @@ namespace Web::Bindings {
 
 // Defined on the Rust side, see Bindings/Rust/src/internals/internals.rs.
 extern "C" void web_rust_define_internals_property(void* realm, Wrappable* internals);
+// Defined on the Rust side, see Bindings/Rust/src/html/environments.rs.
+extern "C" void* web_html_realm_of_realm_execution_context(GC::Cell*);
 
-WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window& window)
-{
-    auto& realm = window.principal_realm();
-    return initialize_window_web_interfaces(window, realm);
-}
-
-WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window& window, JS::Realm& realm)
+static WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window& window, JS::Realm& realm)
 {
     auto& global_object = realm.global_object();
 
@@ -120,6 +117,21 @@ WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window& window,
         web_rust_define_internals_property(&realm, GC::Heap::the().allocate<Internals::Internals>(window).ptr());
 
     return {};
+}
+
+WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window& window)
+{
+    auto& realm = window.principal_realm();
+    return initialize_window_web_interfaces(window, realm);
+}
+
+GC::Ref<GC::Cell> create_a_realm_of_wrapper_world_for_window(HTML::Window& window, WrapperWorld& wrapper_world)
+{
+    auto& principal_settings_object = window.relevant_settings_object();
+    auto execution_context = create_a_new_javascript_realm(principal_settings_object.agent_cluster_cross_origin_isolation_mode(), window, window.browsing_context(), wrapper_world);
+    set_host_defined_of_new_realm(execution_context, GC::Heap::the().allocate<HostDefined>(wrapper_world, principal_settings_object.realm()));
+    MUST(initialize_window_web_interfaces(window, *static_cast<JS::Realm*>(web_html_realm_of_realm_execution_context(execution_context.ptr()))));
+    return execution_context;
 }
 
 }

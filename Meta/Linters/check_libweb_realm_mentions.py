@@ -42,7 +42,7 @@ ALLOWED_REALM_MENTIONS = {
     ),
     "HTML": (
         4,
-        9,
+        8,
         "HTML algorithms still contain structured serialization, including canvas, navigation transfer/reconstruction, worker/worklet, and event realm use; window postMessage glue supplies principal realms and routes remote messages; "
         "WebRTC's C++ entry points of the Rust structured serialization with transfer take a realm; "
         "the C++ glue of the Rust Storage and of the Rust events creates them in a given realm; "

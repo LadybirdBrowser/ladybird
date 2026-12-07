@@ -38,7 +38,6 @@
 #include <LibMediaCodecs/CodedFrame.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Animations/RecordHandles.h>
-#include <LibWeb/Bindings/HostDefined.h>
 #include <LibWeb/Bindings/Internals.h>
 #include <LibWeb/Bindings/Intrinsics.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
@@ -212,12 +211,8 @@ GC::Ref<GC::Cell> Internals::world_realm_execution_context(Utf16String const& wo
     if (auto it = m_world_realm_execution_contexts.find(world_name); it != m_world_realm_execution_contexts.end())
         return it->value;
 
-    auto& window = this->window();
-    auto& principal_realm = window.principal_realm();
     auto wrapper_world = heap().allocate<Bindings::WrapperWorld>(Bindings::WrapperWorld::Type::Extension);
-    auto execution_context = Bindings::create_a_new_javascript_realm(HTML::principal_realm_settings_object(principal_realm).agent_cluster_cross_origin_isolation_mode(), window, window.browsing_context(), wrapper_world);
-    Bindings::set_host_defined_of_new_realm(execution_context, heap().allocate<Bindings::HostDefined>(*wrapper_world, principal_realm));
-    MUST(Bindings::initialize_window_web_interfaces(window, Bindings::realm_of_realm_execution_context(execution_context)));
+    auto execution_context = Bindings::create_a_realm_of_wrapper_world_for_window(window(), wrapper_world);
     m_world_realm_execution_contexts.set(world_name, execution_context);
     return execution_context;
 }

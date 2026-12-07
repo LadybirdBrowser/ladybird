@@ -296,7 +296,6 @@ extern "C" {
 GC::Cell* web_html_create_a_new_javascript_realm(bool cross_origin_isolation_mode_is_none, Wrappable* global, void* customizations, NewRealmCreateWindowProxyCallback, NewRealmGlobalThisWindowProxyCallback);
 Wrappable* web_html_global_of_realm_execution_context(GC::Cell*);
 void web_html_set_host_defined_of_new_realm(GC::Cell*, GC::Cell* host_defined);
-void* web_html_realm_of_realm_execution_context(GC::Cell*);
 void web_html_push_realm_execution_context(GC::Cell*);
 }
 
@@ -343,11 +342,6 @@ void push_realm_execution_context(GC::Cell& realm_execution_context)
     web_html_push_realm_execution_context(&realm_execution_context);
 }
 
-JS::Realm& realm_of_realm_execution_context(GC::Cell& realm_execution_context)
-{
-    return *static_cast<JS::Realm*>(web_html_realm_of_realm_execution_context(&realm_execution_context));
-}
-
 // Test and tooling callers may use these helpers before the browser process has
 // installed its normal event-loop plugin and main-thread VM.
 static void ensure_main_thread_vm_initialized()
@@ -380,7 +374,7 @@ GC::Ref<JS::Realm> create_a_simple_javascript_realm()
     static auto& execution_contexts = *new Vector<GC::Root<GC::Cell>>;
     execution_contexts.append(GC::make_root(execution_context));
     push_realm_execution_context(execution_context);
-    return realm_of_realm_execution_context(execution_context);
+    return *main_thread_vm().current_realm();
 }
 
 namespace {
@@ -450,7 +444,6 @@ GC::Ref<JS::Realm> create_a_principal_javascript_realm()
 
     auto execution_context = create_a_new_javascript_realm(HTML::CrossOriginIsolationMode::None, HTML::Window::create());
 
-    auto& realm = realm_of_realm_execution_context(execution_context);
     HTML::WindowEnvironmentSettingsObject::setup(
         *page,
         URL::about_blank(),
@@ -462,7 +455,7 @@ GC::Ref<JS::Realm> create_a_principal_javascript_realm()
         HTML::CrossOriginIsolationMode::None);
 
     push_realm_execution_context(execution_context);
-    return realm;
+    return *main_thread_vm().current_realm();
 }
 
 }

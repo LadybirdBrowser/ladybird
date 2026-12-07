@@ -42,7 +42,6 @@
 #include <LibTest/TestCase.h>
 #include <LibThreading/Thread.h>
 #include <LibURL/Parser.h>
-#include <LibWeb/Bindings/HostDefined.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
@@ -3787,12 +3786,10 @@ TEST_CASE(body_streams_are_created_in_the_realm_of_the_world_of_the_script)
 
     auto& vm = harness.realm->vm();
     auto window = harness.document->window();
-    auto browsing_context = GC::Ref { *harness.document->browsing_context() };
     auto extension_world = vm.heap().allocate<Web::Bindings::WrapperWorld>(Web::Bindings::WrapperWorld::Type::Extension);
-    auto extension_execution_context = Web::Bindings::create_a_new_javascript_realm(Web::HTML::CrossOriginIsolationMode::None, *window, browsing_context, extension_world);
-    auto& extension_realm = Web::Bindings::realm_of_realm_execution_context(extension_execution_context);
-    Web::Bindings::set_host_defined_of_new_realm(extension_execution_context, vm.heap().allocate<Web::Bindings::HostDefined>(*extension_world, *harness.realm));
-    MUST(Web::Bindings::initialize_window_web_interfaces(*window, extension_realm));
+    auto extension_execution_context = Web::Bindings::create_a_realm_of_wrapper_world_for_window(*window, extension_world);
+    Web::Bindings::push_realm_execution_context(extension_execution_context);
+    auto& extension_realm = *vm.current_realm();
 
     auto run_extension_script = [&](StringView source) {
         auto source_text = Utf16String::from_utf8_without_validation(source.bytes());
@@ -3803,7 +3800,6 @@ TEST_CASE(body_streams_are_created_in_the_realm_of_the_world_of_the_script)
         return result.release_value();
     };
 
-    Web::Bindings::push_realm_execution_context(extension_execution_context);
     auto results = GC::make_root(run_extension_script(R"~~~(
         const results = [];
         const check = (name, value) => results.push(`${name}: ${value}`);
