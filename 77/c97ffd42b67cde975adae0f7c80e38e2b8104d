@@ -1,0 +1,12 @@
+On Linux, when RequestServer gets no certificate file and libcurl’s
+built-in CA bundle isn’t there, Ladybird uses the first bundle it finds
+in the places where the major distributions keep theirs: Debian and its
+derivatives, Fedora and RHEL, openSUSE, CentOS, and Alpine Linux.
+
+Neither Chromium nor Firefox reads a distribution’s CA bundle, so
+neither needs a lookup like this: On Linux, Chromium’s system trust
+store combines the Chrome Root Store (TrustStoreChrome) with the NSS
+database (TrustStoreNSS), and Firefox trusts the roots built into NSS.
+WebKit’s curl port leaves the bundle to its embedder, which passes a
+path to CurlSSLHandle::setCACertPath(), and sets it on each handle as
+CURLOPT_CAINFO; otherwise it falls back to libcurl’s built-in path.
