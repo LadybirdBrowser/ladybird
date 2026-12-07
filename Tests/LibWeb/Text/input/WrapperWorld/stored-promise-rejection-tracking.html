@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    // Script of a world other than the main one reading a pending promise that an object keeps, as the ready promise
+    // of a view transition, does not change what the main world observes: the main world still gets an
+    // unhandledrejection event when the promise is rejected without a handler of its own.
+    asyncTest(async done => {
+        let rejectedPromise = null;
+        window.addEventListener("unhandledrejection", event => {
+            event.preventDefault();
+            rejectedPromise = event.promise;
+        });
+        internals.evaluateInWorld("extension", `
+            var readyOfTheWorld = null;
+            document.body.addEventListener("transition", event => { readyOfTheWorld = event.detail.ready; });
+        `);
+        const transition = document.startViewTransition(() => {});
+        document.body.dispatchEvent(new CustomEvent("transition", { detail: transition }));
+        const read = internals.evaluateInWorld("extension", `(async () => {
+            return "ready of the world: " + await readyOfTheWorld.then(() => "fulfilled", error => "rejected with " + error.name);
+        })()`);
+        transition.skipTransition();
+        println(await read);
+        // NB: The event is fired from a task that the rejection queued, which runs before a few tasks queued after it.
+        for (let i = 0; i < 5 && !rejectedPromise; ++i)
+            await new Promise(resolve => setTimeout(resolve, 0));
+        println("unhandledrejection of the main world: " + (rejectedPromise === transition.ready));
+        done();
+    });
+</script>

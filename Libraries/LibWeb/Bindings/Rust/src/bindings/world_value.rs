@@ -181,11 +181,12 @@ fn promise_object_for_world_of_call(cx: &CallContext, stored: Gc<Promise>) -> Gc
                 None,
                 None,
             );
-            stored.perform_then(
+            // NB: Reading the promise in another world must not change what script of its own world observes, so the
+            //     reactions leave the stored promise unhandled if it was, and its world still reports its rejection.
+            stored.perform_then_on_pending_without_handling(
                 vm,
                 Value::from_object(on_fulfilled.upcast::<Object>()),
                 Value::from_object(on_rejected.upcast::<Object>()),
-                None,
             );
         }
     }

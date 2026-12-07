@@ -1,0 +1,2 @@
+ready of the world: rejected with AbortError
+unhandledrejection of the main world: true
