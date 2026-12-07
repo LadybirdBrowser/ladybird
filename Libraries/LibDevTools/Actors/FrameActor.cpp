@@ -437,45 +437,45 @@ void FrameActor::on_console_message(WebView::ConsoleOutput console_output)
             case WebView::ConsoleLogType::ConsoleAPI:
                 switch (log.level) {
                 // The client prefixes an assertion's message with "Assertion failed", which the console has done already.
-                case JS::ConsoleLogLevel::Assert:
-                case JS::ConsoleLogLevel::Error:
+                case WebView::ConsoleLogLevel::Assert:
+                case WebView::ConsoleLogLevel::Error:
                     message.set("level"sv, "error"sv);
                     break;
                 // The client formats a count or a time itself, from fields the console doesn't send, so these go as the text
                 // that the console formatted.
-                case JS::ConsoleLogLevel::Count:
-                case JS::ConsoleLogLevel::TimeEnd:
-                case JS::ConsoleLogLevel::TimeLog:
-                case JS::ConsoleLogLevel::Log:
+                case WebView::ConsoleLogLevel::Count:
+                case WebView::ConsoleLogLevel::TimeEnd:
+                case WebView::ConsoleLogLevel::TimeLog:
+                case WebView::ConsoleLogLevel::Log:
                     message.set("level"sv, "log"sv);
                     break;
                 // The console reports a reset only for a label that has no count, which the client shows as a warning.
-                case JS::ConsoleLogLevel::CountReset:
-                case JS::ConsoleLogLevel::Warn:
+                case WebView::ConsoleLogLevel::CountReset:
+                case WebView::ConsoleLogLevel::Warn:
                     message.set("level"sv, "warn"sv);
                     break;
-                case JS::ConsoleLogLevel::Debug:
+                case WebView::ConsoleLogLevel::Debug:
                     message.set("level"sv, "debug"sv);
                     break;
-                case JS::ConsoleLogLevel::Dir:
+                case WebView::ConsoleLogLevel::Dir:
                     message.set("level"sv, "dir"sv);
                     break;
-                case JS::ConsoleLogLevel::DirXML:
+                case WebView::ConsoleLogLevel::DirXML:
                     message.set("level"sv, "dirxml"sv);
                     break;
-                case JS::ConsoleLogLevel::Group:
+                case WebView::ConsoleLogLevel::Group:
                     message.set("level"sv, "group"sv);
                     break;
-                case JS::ConsoleLogLevel::GroupCollapsed:
+                case WebView::ConsoleLogLevel::GroupCollapsed:
                     message.set("level"sv, "groupCollapsed"sv);
                     break;
-                case JS::ConsoleLogLevel::Info:
+                case WebView::ConsoleLogLevel::Info:
                     message.set("level"sv, "info"sv);
                     break;
-                case JS::ConsoleLogLevel::Table:
+                case WebView::ConsoleLogLevel::Table:
                     message.set("level"sv, "table"sv);
                     break;
-                case JS::ConsoleLogLevel::Trace:
+                case WebView::ConsoleLogLevel::Trace:
                     // A trace arrives as a ConsoleTrace instead.
                     return;
                 }
