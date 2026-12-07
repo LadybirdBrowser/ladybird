@@ -1239,8 +1239,8 @@ static GC::Ref<CSS::CSSStyleProperties> slider_track_style_without_native_appear
     if (!style) {
         style = CSS::CSSStyleProperties::create({}, {});
         style->set_declarations_from_text(R"~~~(
-                height: 100%;
-                margin-top: 0;
+                block-size: 100%;
+                margin-block-start: 0;
                 border-radius: 0;
                 background-color: gray;
             )~~~"sv);

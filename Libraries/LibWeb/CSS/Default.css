@@ -38,7 +38,8 @@ input, textarea, select, button {
  *     author style devolves the widget, its border is the inset or outset one below. */
 input:not([type=submit], input[type=button], input[type=image], input[type=reset], input[type=color], input[type=checkbox], input[type=file], input[type=radio], input[type=range]), textarea {
     border: 2px inset ButtonBorder;
-    padding: 1px 3px;
+    padding-block: 1px;
+    padding-inline: 3px;
     cursor: text;
 
     background-color: Field;
@@ -151,21 +152,23 @@ input[type=color], select {
 }
 
 input[type=color] {
-    width: 50px;
-    height: 27px;
-    padding: 1px 2px;
+    inline-size: 50px;
+    block-size: 27px;
+    padding-block: 1px;
+    padding-inline: 2px;
 
     &::-webkit-color-swatch-wrapper {
         display: flex;
-        width: 100%;
-        height: 100%;
-        padding: 4px 2px;
+        inline-size: 100%;
+        block-size: 100%;
+        padding-block: 4px;
+        padding-inline: 2px;
         box-sizing: border-box;
     }
 
     &::color-swatch {
         flex: 1;
-        min-width: 0;
+        min-inline-size: 0;
         border: 1px solid #777777;
     }
 }
@@ -249,14 +252,14 @@ input[type=range] {
 /* Custom <meter> styles */
 meter {
     display: inline-block;
-    width: 5em;
-    height: 1em;
+    inline-size: 5em;
+    block-size: 1em;
     vertical-align: -0.2em;
 
     &::slider-track {
         display: block;
-        height: 0.5em;
-        margin-top: 0.25em;
+        block-size: 0.5em;
+        margin-block-start: 0.25em;
         border-radius: 0.25em;
         overflow: hidden;
         background-color: color-mix(in srgb, CanvasText 15%, transparent);
@@ -264,7 +267,7 @@ meter {
 
     &::slider-fill {
         display: block;
-        height: 100%;
+        block-size: 100%;
     }
 
     &:optimal-value::slider-fill {
@@ -283,14 +286,14 @@ meter {
 /* Custom <progress> styles */
 progress {
     display: inline-block;
-    width: 10em;
-    height: 1em;
+    inline-size: 10em;
+    block-size: 1em;
     vertical-align: -0.2em;
 
     &::slider-track {
         display: block;
-        height: 0.5em;
-        margin-top: 0.25em;
+        block-size: 0.5em;
+        margin-block-start: 0.25em;
         border-radius: 0.25em;
         overflow: hidden;
         background-color: color-mix(in srgb, CanvasText 15%, transparent);
@@ -298,13 +301,13 @@ progress {
 
     &::slider-fill {
         display: block;
-        height: 100%;
+        block-size: 100%;
         background-color: AccentColor;
     }
 
     /* NB: An indeterminate progress bar slides a fifth of the track to the far end and back. */
     &:indeterminate::slider-fill {
-        width: 20%;
+        inline-size: 20%;
         border-radius: inherit;
         animation: -ua-progress-indeterminate 1.25s linear infinite alternate;
     }
