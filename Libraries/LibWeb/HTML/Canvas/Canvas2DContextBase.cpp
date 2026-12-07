@@ -164,7 +164,7 @@ bool web_canvas_2d_context_draw_image_bitmap(void* context, void* image_bitmap, 
 void web_canvas_2d_canvas_did_change_content(void* canvas_host);
 void web_canvas_2d_canvas_did_create_backing_storage(void* canvas_host);
 bool web_canvas_2d_canvas_create_transport(void* canvas_host, Compositor::CompositorHost::Canvas2DTransport* out_transport);
-void* web_canvas_2d_canvas_relevant_realm(void* canvas_host);
+EnvironmentSettingsObject* web_canvas_2d_canvas_relevant_settings_object(void* canvas_host);
 u64 web_canvas_2d_canvas_font_environment_generation(void* canvas_host);
 bool web_canvas_2d_canvas_directionality_is_rtl(void* canvas, bool canvas_is_offscreen);
 bool web_canvas_2d_canvas_resolve_font(void* canvas, bool canvas_is_offscreen, FlatPtr font, CanvasFontSelection, ResolvedFont* out_font);
@@ -356,9 +356,9 @@ bool web_canvas_2d_canvas_create_transport(void* canvas_host, Compositor::Compos
     return transport_for(host_from(canvas_host).canvas_page(), out_transport);
 }
 
-void* web_canvas_2d_canvas_relevant_realm(void* canvas_host)
+EnvironmentSettingsObject* web_canvas_2d_canvas_relevant_settings_object(void* canvas_host)
 {
-    return &host_from(canvas_host).canvas_relevant_settings_object().realm();
+    return &host_from(canvas_host).canvas_relevant_settings_object();
 }
 
 u64 web_canvas_2d_canvas_font_environment_generation(void* canvas_host)

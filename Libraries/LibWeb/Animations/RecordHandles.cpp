@@ -331,8 +331,8 @@ enum class StyleUpdateScope : u8 {
     Document,
 };
 void web_animation_update_style_of_element(DOM::Element*, bool has_pseudo_element, u8 pseudo_element, StyleUpdateScope);
-void* web_animation_realm_of_element(DOM::Element*);
-void* web_animation_realm_of_document(DOM::Document*);
+HTML::EnvironmentSettingsObject* web_animation_settings_object_of_element(DOM::Element*);
+HTML::EnvironmentSettingsObject* web_animation_settings_object_of_document(DOM::Document*);
 void web_animation_append_pending_playback_event(DOM::Document*, RustFFI::AnimationCell const*, RustFFI::PlaybackEventType, RustFFI::OptionalTimeValue current_time, RustFFI::OptionalTimeValue timeline_time, RustFFI::OptionalNumber scheduled_event_time, double time_stamp);
 void web_animation_event_set_time_stamp(DOM::Event*, double time_stamp);
 }
@@ -349,14 +349,14 @@ void web_animation_update_style_of_element(DOM::Element* element, bool has_pseud
     element->document().update_style_for_element(owning_element, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
 }
 
-void* web_animation_realm_of_element(DOM::Element* element)
+HTML::EnvironmentSettingsObject* web_animation_settings_object_of_element(DOM::Element* element)
 {
-    return &HTML::relevant_realm(element->document());
+    return &element->document().relevant_settings_object();
 }
 
-void* web_animation_realm_of_document(DOM::Document* document)
+HTML::EnvironmentSettingsObject* web_animation_settings_object_of_document(DOM::Document* document)
 {
-    return &HTML::relevant_realm(*document);
+    return &document->relevant_settings_object();
 }
 
 void web_animation_append_pending_playback_event(DOM::Document* document, RustFFI::AnimationCell const* animation, RustFFI::PlaybackEventType type, RustFFI::OptionalTimeValue current_time, RustFFI::OptionalTimeValue timeline_time, RustFFI::OptionalNumber scheduled_event_time, double time_stamp)
