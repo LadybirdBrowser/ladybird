@@ -340,6 +340,14 @@ impl CompiledProgram {
         self.script.set_retains_compiled_functions(retains_compiled_functions);
     }
 
+    /// Keys the JIT hints of the functions of this program by the partition of the embedder's HTTP cache that its
+    /// source was fetched in and a fingerprint of the source's content (see `jit_hints::script_key()`), so that a
+    /// program compiled later from the same content in the same partition finds them.
+    pub fn set_jit_hint_source(&self, partition: &[u8], content_fingerprint: &[u8]) {
+        self.script
+            .set_jit_hint_key(crate::jit_hints::script_key(partition, content_fingerprint));
+    }
+
     /// The bytes that the program holds on to right now: its source and the tables of its functions, its top-level
     /// code, and the code of its functions that compiled while it retained them.
     pub fn memory_size(&self) -> usize {
@@ -1817,5 +1825,32 @@ mod tests {
         let payload = first_payload(&program);
         let compiled = compile_with_enough_stack(&payload, false);
         assert_eq!(program.memory_size(), size + compiled.memory_size());
+    }
+
+    #[test]
+    fn the_same_content_compiled_again_in_the_same_partition_finds_its_jit_hints() {
+        use crate::jit_hints::{JitHintTable, function_key};
+        assert_eq!(
+            first_payload(&compile(SOURCE)).script.jit_hint_key(),
+            0,
+            "a program has no hints of its own accord"
+        );
+        let key_in = |partition: &[u8]| {
+            let program = compile(SOURCE);
+            program.set_jit_hint_source(partition, &[7; 32]);
+            let payload = first_payload(&program);
+            let compiled = compile_with_enough_stack(&payload, false);
+            let bytecode_length = u32::try_from(compiled.executable.bytecode.len()).expect("the bytecode is small");
+            function_key(payload.script.jit_hint_key(), payload.row, bytecode_length)
+        };
+        let mut table = JitHintTable::new();
+        table.update(key_in(b"partition"), 400, |hint| hint.note_compiled(5));
+
+        // NB: The cache of compiled scripts let go of the program, and the same content is parsed and compiled again.
+        assert_eq!(
+            table.find(key_in(b"partition")).map(|hint| hint.stable_count()),
+            Some(5)
+        );
+        assert_eq!(table.find(key_in(b"other partition")), None);
     }
 }
