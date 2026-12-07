@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Calling focus() on an inert label should still send focus to its target.
+Pass	Clicking on an inert label should send focus to document.body.
+Pass	Calling focus() on a label for a control which is in an inert subtree should have no effect.
