@@ -14,10 +14,12 @@
         update DIRTY-PATH
           div#layer effects UPDATED
     `;
-    // NB: A child that escapes the clip, or stops escaping it, leaves the box of #layer and its effects in place.
+    // The effect keeps its index, but changing its output clip changes the tree structure.
     const escapeChange = `
         update DIRTY-PATH
           div#clipped scroll UPDATED
+          div#layer effects REPURPOSED
+          epoch NEW
           recording NEEDED
     `;
     const step = (name, mutate, expect, check) => ({

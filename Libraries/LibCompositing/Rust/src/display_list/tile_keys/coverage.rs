@@ -173,7 +173,7 @@ impl TileKeyingOfRasterSpace<'_> {
                 break;
             }
             if !self.clip_chain_leaves_area_unclipped(
-                self.list.effect_clips.output_clip(effect),
+                self.list.tree.effect_output_clip(effect),
                 area_in_device_pixels,
                 known,
             ) {

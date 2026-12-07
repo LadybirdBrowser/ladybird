@@ -273,7 +273,7 @@ impl MessagesFromWebContent<'_> {
             ));
         }
         if properties.compatible_visual_context_tree_structural_epoch != tree.structural_epoch
-            || !tree.display_list_references_only_live_nodes(storage.runs())
+            || !tree.display_list_contexts_are_valid(storage.runs())
         {
             return not_rasterized("Display list does not match its visual context tree");
         }
@@ -284,12 +284,10 @@ impl MessagesFromWebContent<'_> {
                     "WebContent asked to rasterize what a display list draws inside a context its tree does not hold",
                 ));
             }
-            if inside_context.composited_effect().is_some_and(|effect| {
-                storage
-                    .effect_clip_plan(&tree)
-                    .output_clip_if_participating(effect)
-                    .is_none()
-            }) {
+            if inside_context
+                .composited_effect()
+                .is_some_and(|effect| !storage.effects_entered(&tree)[effect.0 as usize])
+            {
                 return not_rasterized("Display list draws nothing inside the context to rasterize");
             }
         }
@@ -648,10 +646,10 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
             );
             return Ok(());
         }
-        if !tree.display_list_references_only_live_nodes(storage.runs()) {
+        if !tree.display_list_contexts_are_valid(storage.runs()) {
             let _ = writeln!(
                 std::io::stderr(),
-                "Compositor: Dropping display list update that names nodes its visual context tree does not hold"
+                "Compositor: Dropping display list update with a recorded context incompatible with its visual context tree"
             );
             return Ok(());
         }

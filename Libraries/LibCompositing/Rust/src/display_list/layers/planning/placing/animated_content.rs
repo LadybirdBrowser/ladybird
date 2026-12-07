@@ -88,8 +88,8 @@ impl ListBeingPlaced<'_> {
     // index each animation affects, or `None` if a spatial chain is invalid.
     //
     // A run is affected by opacity and filter animations on its enclosing effects, and by transform animations at or
-    // above any spatial node used to draw, clip or composite it (its own spatial node, its clip chain, its enclosing
-    // effects and their local clips). Background-color animations cover the viewport.
+    // above any spatial node used to draw, clip or composite it (its own spatial node, its clip chain and its enclosing
+    // effects). Background-color animations cover the viewport.
     fn reach_and_first_run_of_what_each_animation_changes(
         &self,
         placed: &PlacedBeforeEffects,
@@ -137,7 +137,6 @@ impl ListBeingPlaced<'_> {
                 let effect_node = &tree.effect_nodes[effect.0 as usize];
                 animations_of_run.extend_from_slice(&opacity_and_filter_animations_by_effect_index[effect.0 as usize]);
                 spatial_nodes_of_run.push(effect_node.spatial);
-                spatial_nodes_of_run.extend(spatial_nodes_of_clip_chain(tree, effect_node.local_clip));
             }
             if some_transform_is_animated {
                 spatial_nodes_of_run.sort_unstable();

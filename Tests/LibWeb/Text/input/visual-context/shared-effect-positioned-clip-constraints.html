@@ -45,6 +45,39 @@
         check("both restored");
         internals.forceIncompatibleVisualContextTreeRebuild();
         check("fresh tree");
+        // The intermediate context contains absolute children. A fixed child still escapes both opacity groups.
+        const nested = document.createElement("div");
+        nested.style.cssText = "position: relative; opacity: 0.75; background: blue; width: 20px; height: 20px";
+        layer.append(nested);
+        nested.append(absolute, fixed);
+        const checkNested = label => {
+            const dump = internals.dumpDisplayList().split("\n");
+            for (const opacity of ["0.5", "0.75"]) {
+                const effect = dump.find(line => line.includes(`effects=[opacity=${opacity}]`));
+                lines.push(`${label}: opacity ${opacity} inside overflow clip: ${effect.includes(" out=c")}`);
+            }
+        };
+        checkNested("nested fixed child");
+        fixed.remove();
+        checkNested("nested absolute child alone");
+        // A clip path below the overflow clip creates separate branches for fixed and in-flow boxes.
+        // Adding a clip to their containing block reparents the branches while their tips keep their indices.
+        const branches = document.createElement("div");
+        branches.style.clipPath = "inset(0)";
+        document.getElementById("clipped").append(branches);
+        branches.append(layer);
+        layer.append(fixed);
+        internals.updateVisualContextsForTesting();
+        internals.beginVisualContextTrace();
+        document.getElementById("containing-block").style.overflow = "clip";
+        internals.updateVisualContextsForTesting();
+        const trace = internals.takeVisualContextTrace();
+        lines.push(`shared clip added above branches: ${trace.includes("div#layer effects REPURPOSED")}`);
+        internals.beginVisualContextTrace();
+        branches.append(fixed);
+        internals.updateVisualContextsForTesting();
+        const moveTrace = internals.takeVisualContextTrace();
+        lines.push(`last escape moved outside layer: ${moveTrace.includes("div#layer effects REPURPOSED")}`);
         for (const line of lines)
             println(line);
     });

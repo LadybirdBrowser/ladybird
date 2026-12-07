@@ -369,7 +369,6 @@ pub struct WindowServerBackdropFilters {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WhyWindowServerCannotCompositeEffect {
-    NoParticipatingRun,
     Masks,
     BlendsWithWhatIsBelowIt,
     Filters,
@@ -384,7 +383,6 @@ pub enum WhyWindowServerCannotCompositeEffect {
 impl std::fmt::Display for WhyWindowServerCannotCompositeEffect {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
-            WhyWindowServerCannotCompositeEffect::NoParticipatingRun => "its output clip is unknown",
             WhyWindowServerCannotCompositeEffect::Masks => "it masks",
             WhyWindowServerCannotCompositeEffect::BlendsWithWhatIsBelowIt => "it blends with what is below it",
             WhyWindowServerCannotCompositeEffect::Filters => "it filters",
@@ -628,11 +626,11 @@ pub fn window_server_placement_of_effect(
     tree: &VisualContextTree,
     world: &WorldTransformsWorkedOutAsRead<'_>,
     effect: EffectNodeIndex,
-    output_clip: ClipNodeIndex,
     clip_entered_outside_effect: ClipNodeIndex,
     window_server_filters_what_is_below_layers: bool,
 ) -> Result<WindowServerPlacementOfEffect, WhyWindowServerCannotCompositeEffect> {
-    let EffectNodeData::Effects(effects) = &tree.effect_nodes[effect.0 as usize].data else {
+    let node = &tree.effect_nodes[effect.0 as usize];
+    let EffectNodeData::Effects(effects) = &node.data else {
         return Err(WhyWindowServerCannotCompositeEffect::Masks);
     };
     if effects.blend_mode != CompositingAndBlendingOperator::Normal {
@@ -649,7 +647,7 @@ pub fn window_server_placement_of_effect(
         None => None,
     };
     let mut clips_in_viewport = ClipsInViewport::default();
-    let mut clip = output_clip;
+    let mut clip = node.output_clip;
     while !clip.is_none() && clip != clip_entered_outside_effect {
         let node = &tree.clip_nodes[clip.0 as usize];
         match &node.data {

@@ -112,7 +112,6 @@ pub(super) fn place_list(
     let filters_and_clips = FiltersAndClipsOfList {
         tree,
         filters: &filters_at_some_sample,
-        effect_clips: inputs.list.effect_clip_plan(tree),
     };
     let placing = ListBeingPlaced::new(inputs, spaces, geometries, nesting_of_live_effects, filters_and_clips)
         .with_effects_holding_content_of_several_spaces();

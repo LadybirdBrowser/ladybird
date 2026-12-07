@@ -751,7 +751,7 @@ impl SentDisplayListChunks {
     ) -> Option<LayerPlanSent> {
         let held = self.held_list.as_ref()?;
         if visual_context_tree.structural_epoch != held.recorded_structural_epoch
-            || !visual_context_tree.display_list_references_only_live_nodes(held.list.runs())
+            || !visual_context_tree.display_list_contexts_are_valid(held.list.runs())
         {
             return None;
         }

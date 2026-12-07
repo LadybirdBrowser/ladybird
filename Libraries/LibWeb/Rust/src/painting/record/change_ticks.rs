@@ -312,6 +312,18 @@ impl LayoutNodeArena {
     /// links are intact, for rows about to appear, disappear or move. The ancestor's content changed below it as well.
     pub(crate) fn note_enclosing_paint_order_change(&mut self, node: NodeSlotId) {
         if let Some(owner) = self.enclosing_paint_order_owner(node) {
+            // Capture the old paint ancestry while a positioned subtree being moved is still linked.
+            if self
+                .paint_state()
+                .visual_context
+                .positioned_descendants
+                .contains_key(&owner)
+            {
+                self.note_visual_context_box_dirty(
+                    owner,
+                    crate::painting::visual_context::dirty::VisualContextBoxDirtyKind::StyleStructuralChange,
+                );
+            }
             // A line's plan also places content nested inside ordinary inline boxes. Changes there must reach the
             // block or self-painting inline that owns it.
             let rows = self.paintable_rows();
