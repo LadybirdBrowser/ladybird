@@ -2001,9 +2001,9 @@ pub unsafe extern "C" fn animations_document_animations_run_transition_step(
 }
 
 /// Commits the transition actions the outermost style stabilization epoch of `document` decided, as the epoch commits:
-/// each removes the transition its property had, cancels it in an execution context the host opens through
-/// `in_execution_context` with `context` where it is not idle, or commits the transition the epoch started, which
-/// associates it with its target. The host performs what that asks of it through `perform`.
+/// each removes the transition its property had, after cancelling it in an execution context the host opens through
+/// `in_execution_context` with `context` where the action cancels it and it is not idle, or commits the transition the
+/// epoch started, which associates it with its target. The host performs what that asks of it through `perform`.
 ///
 /// # Safety
 /// `document` must be live for the call, which the host may change as it performs.
@@ -2065,7 +2065,10 @@ pub unsafe extern "C" fn animations_document_animations_commit_provisional_trans
         match action {
             FfiTransitionActionKind::None => continue,
             FfiTransitionActionKind::Remove => remove_committed_transition(),
-            FfiTransitionActionKind::Cancel => cancel_committed_transition(),
+            FfiTransitionActionKind::Cancel => {
+                cancel_committed_transition();
+                remove_committed_transition();
+            }
             FfiTransitionActionKind::Start => commit_proposed_transition(),
             FfiTransitionActionKind::RemoveAndStart => {
                 remove_committed_transition();

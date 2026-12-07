@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+#target { opacity: 1; transition: opacity 100s steps(2, start); }
+</style>
+<div id="target"></div>
+<script>
+asyncTest(async done => {
+    target.offsetWidth;
+    await animationFrame();
+    target.style.opacity = "0";
+    const cancelled = target.getAnimations()[0];
+    target.offsetWidth;
+    target.style.transitionProperty = "none";
+    target.style.opacity = "0.5";
+    target.offsetWidth;
+    println(`cancelled: ${cancelled.playState}`);
+    target.style.transitionProperty = "";
+    target.style.opacity = "0";
+    const transitions = target.getAnimations().filter(animation => animation instanceof CSSTransition);
+    println(`opacity ${getComputedStyle(target).opacity}, transitions ${transitions.length}`);
+    done();
+});
+</script>
