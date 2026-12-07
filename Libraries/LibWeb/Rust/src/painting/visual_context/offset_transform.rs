@@ -333,10 +333,14 @@ pub(crate) fn compute_offset_transform(
     // https://drafts.csswg.org/motion-1/#path-distance
     // 1. Let the total length be the total length of offset path with all sub-paths.
     // 2. Convert offset distance to pixels, with 100% being converted to total length.
+    // NB: A percentage resolves against the unrounded length, so that a percentage of the path such as 150% of a closed
+    //     loop lands exactly on its vertex.
     let offset_distance = style_queries::handle_value(&transform_values.offset_distance).map_or(0.0, |distance| {
-        LengthPercentageRef::over(distance)
-            .to_px(CssPixels::nearest_value_for(path_length))
-            .to_double()
+        let distance = LengthPercentageRef::over(distance);
+        distance.percentage_fraction().map_or_else(
+            || distance.to_px(CssPixels::nearest_value_for(path_length)).to_double(),
+            |fraction| fraction * path_length,
+        )
     });
     // 3. If offset path is an unbounded ray: Let used offset distance be equal to offset distance.
     let used_distance = if is_unbounded_ray {

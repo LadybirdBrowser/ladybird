@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/offset-path-polygon-vertex-direction-ref.html">
+<style>
+    #outer { position: relative; width: 300px; height: 300px; }
+    #box {
+        position: absolute;
+        width: 40px;
+        height: 20px;
+        background: linear-gradient(to right, green 50%, blue 50%);
+        offset-path: polygon(0px 0px, 101px 101px);
+        offset-distance: 150%;
+    }
+</style>
+<div id="outer"><div id="box"></div></div>

@@ -132,15 +132,26 @@ fn radial_size_components(radius: &StyleValueData) -> Vec<RadialSizeComponent<'_
     components
 }
 
+/// The radius of a circle gradient, where a zero radius becomes an arbitrarily small one.
+/// https://drafts.csswg.org/css-images-3/#degenerate-radials
 pub(crate) fn resolve_circle_size(
     radius: &StyleValueData,
     center: CssPixelPoint,
     reference_box: CssPixelRect,
 ) -> CssPixels {
+    let resolved_size = resolve_circle_radius(radius, center, reference_box);
+    if resolved_size == CssPixels::from_raw(0) {
+        return CssPixels::from_raw(1);
+    }
+    resolved_size
+}
+
+/// The radius of a circle() shape or circle gradient, which can be zero.
+fn resolve_circle_radius(radius: &StyleValueData, center: CssPixelPoint, reference_box: CssPixelRect) -> CssPixels {
     let components = radial_size_components(radius);
     assert!(components.len() == 1);
     let component = &components[0];
-    let resolved_size = if component.is_extent {
+    if component.is_extent {
         match component.extent {
             radial_extent::CLOSEST_SIDE => {
                 let side_distances = side_shape(center, reference_box, true);
@@ -164,11 +175,7 @@ pub(crate) fn resolve_circle_size(
                 .to_float()
                 .max(0.0),
         )
-    };
-    if resolved_size == CssPixels::from_raw(0) {
-        return CssPixels::from_raw(1);
     }
-    resolved_size
 }
 
 fn ellipse_corner_shape(center: CssPixelPoint, reference_box: CssPixelRect, take_farthest: bool) -> CssPixelSize {
@@ -189,11 +196,29 @@ fn ellipse_corner_shape(center: CssPixelPoint, reference_box: CssPixelRect, take
     CssPixelSize::new(radius_a, radius_b)
 }
 
+/// The radii of an ellipse gradient, where a zero radius becomes an arbitrarily small one and the other an arbitrarily
+/// large one.
+/// https://drafts.csswg.org/css-images-3/#degenerate-radials
 pub(crate) fn resolve_ellipse_size(
     radius: &StyleValueData,
     center: CssPixelPoint,
     reference_box: CssPixelRect,
 ) -> CssPixelSize {
+    let resolved_size = resolve_ellipse_radii(radius, center, reference_box);
+    let zero = CssPixels::from_raw(0);
+    let arbitrary_small_number = CssPixels::from_raw(1);
+    let arbitrary_large_number = CssPixels::from_raw(i32::MAX);
+    if resolved_size.width <= zero {
+        return CssPixelSize::new(arbitrary_small_number, arbitrary_large_number);
+    }
+    if resolved_size.height <= zero {
+        return CssPixelSize::new(arbitrary_large_number, arbitrary_small_number);
+    }
+    resolved_size
+}
+
+/// The radii of an ellipse() shape or ellipse gradient, either of which can be zero.
+fn resolve_ellipse_radii(radius: &StyleValueData, center: CssPixelPoint, reference_box: CssPixelRect) -> CssPixelSize {
     let components = radial_size_components(radius);
     assert!(components.len() == 1 || components.len() == 2);
     let resolve_component = |component: &RadialSizeComponent<'_>, reference_size: CssPixels| -> CssPixelSize {
@@ -210,20 +235,13 @@ pub(crate) fn resolve_ellipse_size(
             CssPixelSize::new(value, value)
         }
     };
-    let resolved_size = CssPixelSize::new(
-        resolve_component(&components[0], reference_box.width).width,
-        resolve_component(components.last().unwrap(), reference_box.height).height,
-    );
     let zero = CssPixels::from_raw(0);
-    let arbitrary_small_number = CssPixels::from_raw(1);
-    let arbitrary_large_number = CssPixels::from_raw(i32::MAX);
-    if resolved_size.width <= zero {
-        return CssPixelSize::new(arbitrary_small_number, arbitrary_large_number);
-    }
-    if resolved_size.height <= zero {
-        return CssPixelSize::new(arbitrary_large_number, arbitrary_small_number);
-    }
-    resolved_size
+    CssPixelSize::new(
+        resolve_component(&components[0], reference_box.width).width.max(zero),
+        resolve_component(components.last().unwrap(), reference_box.height)
+            .height
+            .max(zero),
+    )
 }
 
 pub(crate) fn position_resolved(position: Option<&StyleValueData>, rect: CssPixelRect) -> CssPixelPoint {
@@ -423,7 +441,7 @@ fn circle_to_path(
         .optional_data()
         .filter(|value| matches!(value, StyleValueData::Position { .. }));
     let center = position_resolved(position_value, translated_reference_box);
-    let radius_px = resolve_circle_size(radius.data(), center, translated_reference_box).to_float();
+    let radius_px = resolve_circle_radius(radius.data(), center, translated_reference_box).to_float();
     let center_x = center.x.to_float();
     let center_y = center.y.to_float();
     // NB: The circle is traced in quarter arcs from its rightmost point, as SVG traces a <circle>, so that both
@@ -487,7 +505,7 @@ fn ellipse_to_path(
         .optional_data()
         .filter(|value| matches!(value, StyleValueData::Position { .. }));
     let center = position_resolved(position_value, translated_reference_box);
-    let size = resolve_ellipse_size(radius.data(), center, translated_reference_box);
+    let size = resolve_ellipse_radii(radius.data(), center, translated_reference_box);
     let center_x = center.x.to_float();
     let center_y = center.y.to_float();
     let radius_x = size.width.to_float();
