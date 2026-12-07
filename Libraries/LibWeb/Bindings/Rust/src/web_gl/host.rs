@@ -56,6 +56,7 @@ pub(crate) enum Frame {
 pub(crate) struct ContextCreation {
     pub(crate) webgl2: bool,
     pub(crate) size: IntSize,
+    pub(crate) alpha: bool,
     pub(crate) depth: bool,
     pub(crate) stencil: bool,
     pub(crate) antialias: bool,
@@ -85,6 +86,7 @@ impl RemoteContext {
                 Compositing_WebGL_WebGLVersion::WebGL1
             },
             size: creation.size,
+            alpha: creation.alpha,
             depth: creation.depth,
             stencil: creation.stencil,
             antialias: creation.antialias,
