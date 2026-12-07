@@ -1590,15 +1590,6 @@ impl RuntimeFunctions for Runtime {
         control::iterator_close_slow_path(vm, pc, instruction, values)
     }
 
-    fn iterator_next(
-        vm: &Vm,
-        pc: u32,
-        _instruction: &op::IteratorNext,
-        values: &mut op::IteratorNextValues,
-    ) -> SlowPathControl {
-        control::iterator_next_slow_path(vm, pc, values)
-    }
-
     fn iterator_step(
         vm: &Vm,
         pc: u32,

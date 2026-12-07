@@ -330,7 +330,6 @@ pub fn handling(opcode: OpCode) -> Handling {
         | O::GetLengthWithThis
         | O::GetMethod
         | O::GetObjectPropertyIterator
-        | O::IteratorNext
         | O::IteratorStep
         | O::SetVariableBindingOfBlockFunction
         | O::IteratorToArray
