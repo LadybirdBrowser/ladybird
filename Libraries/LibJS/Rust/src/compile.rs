@@ -1360,7 +1360,6 @@ pub struct LexicalBinding {
 /// The names and functions that GlobalDeclarationInstantiation needs from a script.
 /// https://tc39.es/ecma262/#sec-globaldeclarationinstantiation
 pub struct ScriptDeclarations {
-    pub lexical_names: Vec<Utf16String>,
     pub var_names: Vec<Utf16String>,
     /// The last declaration of each function name, in source order.
     pub functions_to_initialize: Vec<FunctionToInitialize>,
@@ -1394,7 +1393,6 @@ impl ScriptDeclarations {
             .iter()
             .map(|binding| size_of::<LexicalBinding>() + utf16_string_memory_size(&binding.name));
         size_of::<Self>()
-            + utf16_strings_memory_size(&self.lexical_names)
             + utf16_strings_memory_size(&self.var_names)
             + utf16_strings_memory_size(&self.var_scoped_names)
             + utf16_strings_memory_size(&self.annex_b_candidate_names)
@@ -1405,36 +1403,8 @@ impl ScriptDeclarations {
 
 /// Collect what GlobalDeclarationInstantiation needs from a script's top-level scope.
 pub fn collect_script_declarations(tree: &SyntaxTree<'_>) -> ScriptDeclarations {
-    use ast::DeclarationKind;
-
-    let scope = program_scope(tree);
-
-    // Lexical names (let/const/using/class at top level) — script-only step.
-    let mut lexical_names = Vec::new();
-    for child in &scope.children {
-        match child.kind() {
-            StatementKind::VariableDeclaration(declaration) if declaration.kind != DeclarationKind::Var => {
-                for declarator in &declaration.declarations {
-                    for_each_bound_name(&declarator.target, &mut |name| lexical_names.push(name.into()));
-                }
-            }
-            StatementKind::UsingDeclaration(declaration) => {
-                for declarator in &declaration.declarations {
-                    for_each_bound_name(&declarator.target, &mut |name| lexical_names.push(name.into()));
-                }
-            }
-            StatementKind::ClassDeclaration(class_data) => {
-                if let Some(name) = class_data.name {
-                    lexical_names.push(name.text().into());
-                }
-            }
-            _ => {}
-        }
-    }
-
     let declarations = collect_var_scoped_declarations(tree);
     ScriptDeclarations {
-        lexical_names,
         var_names: declarations.var_names,
         functions_to_initialize: declarations.functions_to_initialize,
         var_scoped_names: declarations.var_scoped_names,
@@ -1474,10 +1444,14 @@ fn collect_var_scoped_declarations(tree: &SyntaxTree<'_>) -> VarScopedDeclaratio
 
     let scope = program_scope(tree);
 
-    // Var names (var declarations at any nesting level + top-level function declarations)
+    // Var names include the top-level function declarations, which var-scoped names leave out.
     let mut var_names = Vec::new();
+    let mut var_scoped_names = Vec::new();
     for child in &scope.children {
-        collect_var_declared_names(child, &mut |name| var_names.push(name.into()));
+        collect_var_declared_names(child, &mut |name| {
+            var_names.push(name.into());
+            var_scoped_names.push(name.into());
+        });
         if let Some(function) = child.function_declaration_for_labelled_item()
             && let Some(name) = function.name
         {
@@ -1514,12 +1488,6 @@ fn collect_var_scoped_declarations(tree: &SyntaxTree<'_>) -> VarScopedDeclaratio
                 ),
             });
         }
-    }
-
-    // Var-scoped names (var VariableDeclaration names, excluding function declarations)
-    let mut var_scoped_names = Vec::new();
-    for child in &scope.children {
-        collect_var_declared_names(child, &mut |name| var_scoped_names.push(name.into()));
     }
 
     let mut lexical_bindings = Vec::new();

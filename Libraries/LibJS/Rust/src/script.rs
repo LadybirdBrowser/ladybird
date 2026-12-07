@@ -68,7 +68,6 @@ pub struct Script {
     // Pre-computed global declaration instantiation data.
     // These are extracted from the AST at parse time so that GDI can run
     // without needing to walk the AST.
-    lexical_names: Vec<Utf16FlyString>,
     var_names: Vec<Utf16FlyString>,
     functions_to_initialize: Vec<FunctionToInitialize>,
     #[gc(untraced)]
@@ -228,7 +227,6 @@ impl Script {
             host_defined,
             executable: Cell::new(Some(executable)),
             source_code,
-            lexical_names: fly_strings_of(&declarations.lexical_names),
             var_names: fly_strings_of(&declarations.var_names),
             functions_to_initialize: rooted_shared_data
                 .values()
@@ -292,7 +290,7 @@ impl Script {
         // 1. Let lexNames be the LexicallyDeclaredNames of script.
         // 2. Let varNames be the VarDeclaredNames of script.
         // 3. For each element name of lexNames, do
-        for name in self.lexical_names.clone() {
+        for LexicalBinding { name, .. } in self.lexical_bindings.clone() {
             // a. If env.HasLexicalDeclaration(name) is true, throw a SyntaxError exception.
             if global_environment.has_lexical_declaration(&name) {
                 return vm.throw_completion(
