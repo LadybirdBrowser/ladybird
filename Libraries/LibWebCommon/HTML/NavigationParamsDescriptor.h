@@ -64,6 +64,8 @@ struct NavigationResponseBodyStream {
     ByteBuffer bytes_read;
     // The channel the rest of the body arrives through.
     IPC::TransportHandle channel;
+    // The total that the service worker's process was allowed to deliver through the channel.
+    u64 allowed_byte_count { 0 };
 };
 
 // The body of the response that the process creating a navigation's document gets, which can be a stream.

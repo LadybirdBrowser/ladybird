@@ -134,7 +134,7 @@ Optional<Web::HTML::NavigationDocumentResponseBody> ServiceWorkerNavigationBody:
         return *m_ended ? Optional<Web::HTML::NavigationDocumentResponseBody> { move(m_bytes) } : Optional<Web::HTML::NavigationDocumentResponseBody> {};
     if (!channel.has_value())
         return {};
-    return Web::HTML::NavigationResponseBodyStream { .bytes_read = move(m_bytes), .channel = channel.release_value() };
+    return Web::HTML::NavigationResponseBodyStream { .bytes_read = move(m_bytes), .channel = channel.release_value(), .allowed_byte_count = m_allowed_byte_count };
 }
 
 void ServiceWorkerNavigationBody::did_read_bytes(ByteBuffer bytes)

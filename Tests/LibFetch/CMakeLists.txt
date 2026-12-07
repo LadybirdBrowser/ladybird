@@ -9,6 +9,7 @@ set(TEST_SOURCES
     TestFetchEventTypes.cpp
     TestFetchExecutor.cpp
     TestFetchWholeBodyRead.cpp
+    TestResponseBodyReader.cpp
 )
 
 target_sources(TestLibFetch PRIVATE ${TEST_SOURCES})

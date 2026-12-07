@@ -24,8 +24,9 @@ namespace Web::ServiceWorker {
 class FETCH_API ResponseBodyReader final : public Fetch::Engine::FetchBodyDeliveryGate::Transport {
 public:
     // The reader keeps itself alive until the body ends, fails or is cancelled. The fetch params are those of the fetch
-    // that the response is for, if a fetch engine of this process runs it.
-    static ErrorOr<NonnullRefPtr<ResponseBodyReader>> create(IPC::TransportHandle const&, RefPtr<Fetch::Infrastructure::FetchParams const>, ByteBuffer bytes_read_before = {});
+    // that the response is for, if a fetch engine of this process runs it. A channel that was read before comes with
+    // the bytes read from it and the total that its source was allowed to deliver through it.
+    static ErrorOr<NonnullRefPtr<ResponseBodyReader>> create(IPC::TransportHandle const&, RefPtr<Fetch::Infrastructure::FetchParams const>, ByteBuffer bytes_read_before = {}, u64 byte_count_allowed_before = 0);
 
     virtual ~ResponseBodyReader() override;
 
@@ -39,14 +40,14 @@ public:
     virtual void resume_body_delivery_up_to(u64 byte_count) override;
     virtual void pause_body_delivery() override;
     virtual void stop() override;
-    virtual void misbehaved(StringView reason) override;
 
 private:
     class Connection;
 
-    ResponseBodyReader(NonnullRefPtr<Fetch::Fetching::NetworkBodyPump>, ByteBuffer bytes_read_before);
+    ResponseBodyReader(NonnullRefPtr<Fetch::Fetching::NetworkBodyPump>, ByteBuffer bytes_read_before, u64 byte_count_allowed_before);
 
     void tear_down();
+    void source_misbehaved(StringView reason);
     void did_read_bytes(ByteBuffer);
     void did_end(bool succeeded);
     void deliver();
@@ -58,6 +59,7 @@ private:
     UndeliveredBytes m_undelivered_bytes;
     u64 m_allowance { 0 };
     u64 m_byte_count_from_source { 0 };
+    u64 m_byte_count_allowed_from_source { 0 };
     Optional<bool> m_ended;
     bool m_finished { false };
 };

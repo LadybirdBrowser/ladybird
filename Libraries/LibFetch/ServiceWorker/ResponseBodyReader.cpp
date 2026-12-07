@@ -52,11 +52,11 @@ private:
     WeakPtr<ResponseBodyReader> m_reader;
 };
 
-ErrorOr<NonnullRefPtr<ResponseBodyReader>> ResponseBodyReader::create(IPC::TransportHandle const& handle, RefPtr<Fetch::Infrastructure::FetchParams const> fetch_params, ByteBuffer bytes_read_before)
+ErrorOr<NonnullRefPtr<ResponseBodyReader>> ResponseBodyReader::create(IPC::TransportHandle const& handle, RefPtr<Fetch::Infrastructure::FetchParams const> fetch_params, ByteBuffer bytes_read_before, u64 byte_count_allowed_before)
 {
     auto transport = TRY(handle.create_transport());
     auto pump = Fetch::Fetching::NetworkBodyPump::create(move(fetch_params), Fetch::Engine::FetchBodyDeliveryGate::NavigationHold::None);
-    auto reader = adopt_ref(*new ResponseBodyReader(pump, move(bytes_read_before)));
+    auto reader = adopt_ref(*new ResponseBodyReader(pump, move(bytes_read_before), byte_count_allowed_before));
     reader->m_connection = adopt_ref(*new Connection(move(transport), reader));
     pump->delivery_gate()->attach_transport(reader);
     return reader;
@@ -68,10 +68,11 @@ static HashTable<ResponseBodyReader*>& readers_of_this_thread()
     return *readers;
 }
 
-ResponseBodyReader::ResponseBodyReader(NonnullRefPtr<Fetch::Fetching::NetworkBodyPump> pump, ByteBuffer bytes_read_before)
+ResponseBodyReader::ResponseBodyReader(NonnullRefPtr<Fetch::Fetching::NetworkBodyPump> pump, ByteBuffer bytes_read_before, u64 byte_count_allowed_before)
     : m_pump(move(pump))
     , m_undelivered_bytes(move(bytes_read_before))
     , m_byte_count_from_source(m_undelivered_bytes.size())
+    , m_byte_count_allowed_from_source(byte_count_allowed_before)
 {
     readers_of_this_thread().set(this);
 }
@@ -129,8 +130,11 @@ void ResponseBodyReader::resume_body_delivery_up_to(u64 byte_count)
         return;
 
     // The source may deliver what the consumer allows beyond the bytes that are already here.
-    if (m_allowance > m_undelivered_bytes.size())
-        m_connection->async_allow_delivery_up_to(m_byte_count_from_source + (m_allowance - m_undelivered_bytes.size()));
+    if (m_allowance > m_undelivered_bytes.size()) {
+        auto total_byte_count = m_byte_count_from_source + (m_allowance - m_undelivered_bytes.size());
+        m_byte_count_allowed_from_source = max(m_byte_count_allowed_from_source, total_byte_count);
+        m_connection->async_allow_delivery_up_to(total_byte_count);
+    }
 }
 
 void ResponseBodyReader::pause_body_delivery()
@@ -146,9 +150,15 @@ void ResponseBodyReader::stop()
     close();
 }
 
-void ResponseBodyReader::misbehaved(StringView reason)
+void ResponseBodyReader::source_misbehaved(StringView reason)
 {
-    dbgln("A service worker's process misbehaved delivering a response body: {}", reason);
+    dbgln("The source of a response body misbehaved: {}", reason);
+    if (m_finished)
+        return;
+    m_finished = true;
+    m_undelivered_bytes.clear();
+    auto pump = m_pump;
+    pump->handle_network_error("The source of the response body misbehaved"sv);
     close();
 }
 
@@ -156,6 +166,10 @@ void ResponseBodyReader::did_read_bytes(ByteBuffer bytes)
 {
     if (m_finished || m_ended.has_value())
         return;
+    if (m_byte_count_from_source + bytes.size() > m_byte_count_allowed_from_source) {
+        source_misbehaved("It delivered more of the body than it was allowed"sv);
+        return;
+    }
     m_byte_count_from_source += bytes.size();
     m_undelivered_bytes.append(bytes.bytes());
     deliver();

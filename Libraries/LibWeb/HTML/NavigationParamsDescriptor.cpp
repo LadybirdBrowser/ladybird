@@ -95,7 +95,7 @@ static ErrorOr<GC::Ref<Fetch::Infrastructure::ResponseView>> create_navigation_r
     }
 
     if (auto* stream = descriptor.body.get_pointer<NavigationResponseBodyStream>()) {
-        auto reader = TRY(ServiceWorker::ResponseBodyReader::create(stream->channel, nullptr, move(stream->bytes_read)));
+        auto reader = TRY(ServiceWorker::ResponseBodyReader::create(stream->channel, nullptr, move(stream->bytes_read), stream->allowed_byte_count));
         reader->set_response(response);
         auto channel = reader->channel();
         response->set_body(Fetch::Infrastructure::ResponseBody { Fetch::Infrastructure::ResponseBody::ReadThroughStream {}, {} });
