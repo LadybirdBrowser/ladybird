@@ -158,6 +158,17 @@ describe("normal functionality", () => {
         Object.defineProperty(o, "x", { configurable: true });
         Object.defineProperty(o, "x", { configurable: false });
     });
+
+    test("array index data descriptor without a value", () => {
+        const a = [1, 2];
+        Object.defineProperty(a, 0, { writable: true, enumerable: true, configurable: true });
+        expect(a[0]).toBe(1);
+
+        Object.defineProperty(a, 3, { writable: true, enumerable: true, configurable: true });
+        expect(a.length).toBe(4);
+        expect(3 in a).toBeTrue();
+        expect(a[3]).toBeUndefined();
+    });
 });
 
 describe("errors", () => {
