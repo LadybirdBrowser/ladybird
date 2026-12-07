@@ -784,12 +784,6 @@ TEST_CASE(interned_style_values_are_shared_between_threads)
 }
 #endif
 
-TEST_CASE(main_thread_vm_refuses_a_worker)
-{
-    set_up_process();
-    EXPECT_DEATH("main_thread_vm() without a window agent", (void)Web::Bindings::main_thread_vm());
-}
-
 // NB: This comes last, as the window agent stays for the life of the process.
 TEST_CASE(agents_run_beside_a_window_agent)
 {
@@ -798,7 +792,7 @@ TEST_CASE(agents_run_beside_a_window_agent)
     Core::EventLoop event_loop;
     Web::Bindings::initialize_agent(Web::HTML::AgentType::SimilarOriginWindow);
     auto realm = Web::Bindings::create_a_principal_javascript_realm();
-    auto& window_vm = Web::Bindings::main_thread_vm();
+    auto& window_vm = JS::VM::the();
 
     Atomic<size_t> running_agents { 4 };
     auto agent_work = [&](size_t) {
@@ -834,14 +828,4 @@ TEST_CASE(agents_run_beside_a_window_agent)
         MUST(thread->join());
     EXPECT_EQ(&JS::VM::the(), &window_vm);
     EXPECT_EQ(s_failures.load(), 0u);
-}
-
-TEST_CASE(main_thread_vm_refuses_the_thread_of_an_agent)
-{
-    run_on_agent_threads(1, [](size_t) {
-        Core::EventLoop event_loop;
-        TestAgent agent;
-        EXPECT_DEATH("main_thread_vm() on the thread of a worker", (void)Web::Bindings::main_thread_vm());
-        agent.close_and_shut_down();
-    });
 }

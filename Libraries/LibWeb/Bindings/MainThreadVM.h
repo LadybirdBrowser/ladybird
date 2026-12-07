@@ -28,9 +28,6 @@ WEB_API void initialize_agent(HTML::AgentType);
 // Agents that start after this inherit it.
 WEB_API void set_collect_garbage_on_every_allocation_in_new_agents(bool);
 
-// The VM of the window agent, from that agent's thread only. Code that a worker can reach has to use JS::VM::the().
-WEB_API JS::VM& main_thread_vm();
-
 // Whether errors of the window agent keep long stack traces, for DevTools and WebDriver BiDi to list their frames.
 WEB_API void set_keeps_long_stack_traces(bool);
 

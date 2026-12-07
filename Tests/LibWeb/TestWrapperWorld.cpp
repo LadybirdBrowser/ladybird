@@ -26,7 +26,7 @@ public:
     TwoWorlds()
         : m_main_realm(Web::Bindings::create_a_principal_javascript_realm())
     {
-        auto& vm = Web::Bindings::main_thread_vm();
+        auto& vm = JS::VM::the();
         m_extension_execution_context = MUST(JS::Realm::initialize_host_defined_realm(vm, nullptr, nullptr));
         vm.pop_execution_context();
         auto& extension_realm = *m_extension_execution_context->realm();
@@ -37,7 +37,7 @@ public:
 
     ~TwoWorlds()
     {
-        auto& vm = Web::Bindings::main_thread_vm();
+        auto& vm = JS::VM::the();
         VERIFY(vm.pop_execution_context() == m_extension_execution_context.ptr());
         VERIFY(vm.pop_execution_context()->realm().ptr() == m_main_realm.ptr());
     }

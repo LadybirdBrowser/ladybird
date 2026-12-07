@@ -11,6 +11,7 @@
 #include <LibCore/ElapsedTimer.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
+#include <LibGC/Heap.h>
 #include <LibGfx/Color.h>
 #include <LibGfx/Palette.h>
 #include <LibMain/Main.h>
@@ -42,9 +43,9 @@ class DumpHTMLTreePageClient final : public Web::PageClient {
     GC_DECLARE_ALLOCATOR(DumpHTMLTreePageClient);
 
 public:
-    static GC::Ref<DumpHTMLTreePageClient> create(JS::VM& vm)
+    static GC::Ref<DumpHTMLTreePageClient> create()
     {
-        return vm.heap().allocate<DumpHTMLTreePageClient>();
+        return GC::Heap::the().allocate<DumpHTMLTreePageClient>();
     }
 
     virtual ~DumpHTMLTreePageClient() override = default;
@@ -347,8 +348,7 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     Web::Platform::FontPlugin::install(*new Web::Platform::FontPlugin(false));
     Web::Bindings::initialize_agent(Web::HTML::AgentType::SimilarOriginWindow);
 
-    auto& vm = Web::Bindings::main_thread_vm();
-    auto page_client = DumpHTMLTreePageClient::create(vm);
+    auto page_client = DumpHTMLTreePageClient::create();
     auto page = Web::Page::create(page_client);
     page->set_is_scripting_enabled(false);
     page_client->set_page(page);
