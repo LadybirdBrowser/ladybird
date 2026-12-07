@@ -1320,7 +1320,7 @@ Utf16String Internals::devtools_log_table(JSValue table_data)
 
 void Internals::set_long_stack_traces_enabled(bool enabled)
 {
-    vm().set_keeps_long_stack_traces(enabled);
+    JS::VM::the().set_keeps_long_stack_traces(enabled);
 }
 
 // The names of the own properties of a logged object, if it's still kept.

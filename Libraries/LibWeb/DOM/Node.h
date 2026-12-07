@@ -707,7 +707,7 @@ static_assert(sizeof(Bindings::Wrappable) == sizeof(RustFFI::WrappablePrefix));
 static_assert(GC::Cell::embedder_flags_offset() == offsetof(RustFFI::WrappablePrefix, preservation_flags));
 static_assert(GC::Cell::embedder_type_id_offset() == offsetof(RustFFI::WrappablePrefix, class_id));
 static_assert(Bindings::Wrappable::main_world_wrapper_offset() == offsetof(RustFFI::WrappablePrefix, main_world_wrapper));
-static_assert(Bindings::Wrappable::main_world_wrapper_offset() >= sizeof(JS::Cell));
+static_assert(Bindings::Wrappable::main_world_wrapper_offset() >= sizeof(GC::Cell));
 
 }
 
@@ -854,7 +854,6 @@ struct CellConstructionHook<T> {
             && IsSame<decltype(&T::visit_edges), decltype(&L::visit_edges)>
             && IsSame<decltype(&T::finalize), decltype(&L::finalize)>
             && IsSame<decltype(&T::external_memory_size), decltype(&L::external_memory_size)>
-            && IsSame<decltype(&T::initialize), decltype(&L::initialize)>
             && keeps_initialize_element
             && IsSame<decltype(&T::cloned), decltype(&L::cloned)>;
     }

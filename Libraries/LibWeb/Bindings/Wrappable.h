@@ -12,10 +12,10 @@
 #include <AK/Utf16FlyString.h>
 #include <AK/Vector.h>
 #include <LibGC/Cell.h>
+#include <LibGC/CellAllocator.h>
 #include <LibGC/Ptr.h>
 #include <LibGC/Weak.h>
 #include <LibJS/Forward.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibJS/Runtime/HostObject.h>
 #include <LibJS/Runtime/Object.h>
 #include <LibJS/Runtime/Value.h>
@@ -76,7 +76,6 @@ JSCompletion web_bindings_set_prototype_of_main_world_wrapper(Wrappable*, JSObje
 #    define WEB_WRAPPABLE(class_, base_class)                                               \
         GC_CELL(class_, base_class)                                                         \
     public:                                                                                 \
-        using Base::initialize;                                                             \
         static constexpr auto s_interface_name = Bindings::InterfaceName::class_;           \
         virtual Bindings::InterfaceName interface_name() const override                     \
         {                                                                                   \
@@ -102,14 +101,13 @@ JSCompletion web_bindings_set_prototype_of_main_world_wrapper(Wrappable*, JSObje
 #ifndef WEB_NON_IDL_WRAPPABLE
 #    define WEB_NON_IDL_WRAPPABLE(class_, base_class) \
         GC_CELL(class_, base_class)                   \
-    public:                                           \
-        using Base::initialize;
+    public:
 #endif
 
 // Base class for internal implementation objects that can be reflected into JS
 // by a wrapper, a host object that holds the implementation object in its wrappable slot.
-class WEB_API Wrappable : public JS::Cell {
-    GC_CELL(Wrappable, JS::Cell);
+class WEB_API Wrappable : public GC::Cell {
+    GC_CELL(Wrappable, GC::Cell);
 
 public:
     using JSValueConversionIsForbidden = void;

@@ -32,8 +32,7 @@ struct RustElementObjectHooks {
         using Layout = typename ElementLayout<T>::Class;
         constexpr bool is_constructible = __is_abstract(T) || GC::CellConstructionHook<T>::constructs_over_rust_made_prefix;
         constexpr bool has_allocator = requires { requires IsSame<typename T::gc_allocator_marker, T>; };
-        constexpr bool keeps_initialize = IsSame<decltype(&T::initialize), decltype(&Layout::initialize)>;
-        return element_class_has_payload<T> && is_constructible && !has_allocator && alignof(T) == alignof(Layout) && keeps_initialize;
+        return element_class_has_payload<T> && is_constructible && !has_allocator && alignof(T) == alignof(Layout);
     }
 
     static Element& element_of(Node const* node)

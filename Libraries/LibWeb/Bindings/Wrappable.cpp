@@ -13,7 +13,7 @@ namespace Web::Bindings {
 Wrappable::Wrappable() = default;
 
 Wrappable::Wrappable(EmbedderTypeIdIsWritten tag)
-    : JS::Cell(tag)
+    : GC::Cell(tag)
 {
 }
 

@@ -7,16 +7,17 @@
 #pragma once
 
 #include <AK/RefPtr.h>
+#include <LibGC/Cell.h>
+#include <LibGC/CellAllocator.h>
 #include <LibGC/Ptr.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 
 namespace Web::Bindings {
 
-class WEB_API HostDefined : public JS::Cell {
-    GC_CELL(HostDefined, JS::Cell);
+class WEB_API HostDefined : public GC::Cell {
+    GC_CELL(HostDefined, GC::Cell);
     GC_DECLARE_ALLOCATOR(HostDefined);
 
 public:

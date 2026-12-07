@@ -452,7 +452,7 @@ WebIDL::ExceptionOr<GC::Ref<HTML::OffscreenCanvas>> construct_offscreen_canvas(J
 JS::ThrowCompletionOr<HTML::OffscreenRenderingContext> get_context(HTML::OffscreenCanvas& offscreen_canvas, OffscreenRenderingContextId context_id, JS::Value options)
 {
     // 1. Let settings be the result of converting rendering context options given contextId and options.
-    auto settings = TRY(HTML::convert_rendering_context_options(offscreen_canvas.vm(), idl_enum_to_string(context_id), options));
+    auto settings = TRY(HTML::convert_rendering_context_options(JS::VM::the(), idl_enum_to_string(context_id), options));
 
     // 2. Run the steps in the cell of the following table whose column header matches this's context mode and whose
     //    row header matches contextId:
