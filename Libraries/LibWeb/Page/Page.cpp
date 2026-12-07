@@ -549,7 +549,7 @@ Page::MousePointer Page::mouse_pointer(HTML::LocalNavigable& root, DevicePixelPo
 EventResult Page::handle_mouseup(HTML::LocalNavigable& root, DevicePixelPoint position, DevicePixelPoint screen_position, unsigned button, unsigned buttons, unsigned modifiers, Optional<RemoteInputEventTarget>* remote_target)
 {
     // INTEROP: Releasing outside an iframe still ends selection and drag tracking in the child document where the
-    //          interaction began, while the mouseup event itself remains targeted at the document under the pointer.
+    //          interaction began, even when its mouseup went to another document.
     ScopeGuard reset_mouse_input_tracking = [&] {
         // NB: A release while another button stays pressed leaves the press going, whose last release ends it. A primary
         //     release still ends what only the primary button does, also where the mouseup could not reach.
