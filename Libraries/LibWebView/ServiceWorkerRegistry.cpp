@@ -393,7 +393,7 @@ Optional<ServiceWorkerRegistry::NavigationFetchEventId> ServiceWorkerRegistry::h
 
     // 17.4.8. If client is not null, initialize e's clientId attribute to client's id.
     // AD-HOC: A navigation request's fetch event has an empty clientId, even when the navigation has an initiating
-    //         client.
+    //         client, as web-platform-tests expect.
     // 17.4.9. If request is a non-subresource request, request's destination is not "report", and reservedClient is not
     //         null, initialize e's resultingClientId attribute to reservedClient's id.
     // FIXME: A navigation that reuses the window of an initial about:blank document discards reservedClient, whose id
@@ -1877,7 +1877,8 @@ void ServiceWorkerRegistry::install(ServiceWorkerRecord& worker)
     // 8. Let settingsObjects be all environment settings objects whose origin is registration's scope url's origin.
     // 9. For each settingsObject of settingsObjects, queue a task on settingsObject's responsible event loop in the DOM
     //    manipulation task source to run the following steps:
-    // AD-HOC: The processes that host environments in the registration's partition run the task's steps.
+    // NB: Only an environment in the registration's partition can have an object of the registration. The processes
+    //     that host those environments run the task's steps.
     for_each_process_in_partition(registration.key.partition, [&](ServiceWorkerClientConnection const& connection) {
         connection.visit_open_connection([&](auto& client) { client.async_service_worker_update_found(registration.id); });
     });
@@ -3336,8 +3337,8 @@ void ServiceWorkerRegistry::update_registration_state(Registration& registration
 {
     // 1. Let registrationObjects be an array containing all the ServiceWorkerRegistration objects associated with
     //    registration.
-    // AD-HOC: The processes that host environments in the registration's partition find their own objects of the
-    //         registration, and queue the tasks of the steps below.
+    // NB: Only an environment in the registration's partition can have an object of the registration. The processes
+    //     that host those environments find their objects, and queue the tasks of the steps below.
 
     switch (target) {
     // 2. If target is "installing", then:
@@ -3397,8 +3398,8 @@ void ServiceWorkerRegistry::update_worker_state(ServiceWorkerRecord& worker, Ser
     // 3. Let settingsObjects be all environment settings objects whose origin is worker's script url's origin.
     // 4. For each settingsObject of settingsObjects, queue a task on settingsObject's responsible event loop in the DOM
     //    manipulation task source to run the following steps:
-    // AD-HOC: Only the environments in the partition of the worker's registration can have objects of the worker, so
-    //         only the processes that host those are told. They queue the task's steps.
+    // NB: Only an environment in the partition of the worker's registration can have an object of the worker. The
+    //     processes that host those environments queue the task's steps.
     auto descriptor = ServiceWorkerDescriptor { .id = worker.id, .script_url = worker.script_url, .state = state };
     for_each_process_in_partition(worker.partition, [&](ServiceWorkerClientConnection const& connection) {
         connection.visit_open_connection([&](auto& client) { client.async_service_worker_state_changed(descriptor); });
