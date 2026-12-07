@@ -261,13 +261,12 @@ WEB_API EnvironmentSettingsObject& relevant_settings_object(WorkerGlobalScope co
 WEB_API EnvironmentSettingsObject& relevant_settings_object(WindowOrWorkerGlobalScopeMixin const&);
 
 WEB_API JS::Object& relevant_global_object(DOM::Node const&);
-WEB_API JS::Object& relevant_global_object(Window const&);
-WEB_API JS::Object& relevant_global_object(WorkerGlobalScope const&);
 WEB_API JS::Object& relevant_global_object(WindowOrWorkerGlobalScopeMixin const&);
 WEB_API Window* window_from_global_object(JS::Object&);
 WEB_API WindowOrWorkerGlobalScopeMixin* window_or_worker_global_scope_from_global_object(JS::Object&);
 WEB_API Window& relevant_window(DOM::Node const&);
-WEB_API WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(JS::Object const&);
+// NB: The global object of the settings object, which must be a Window or a WorkerGlobalScope.
+WEB_API WindowOrWorkerGlobalScopeMixin& global_window_or_worker_global_scope(EnvironmentSettingsObject&);
 WEB_API WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(DOM::Node const&);
 WEB_API WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(DOM::EventTarget const&);
 

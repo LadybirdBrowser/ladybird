@@ -111,7 +111,7 @@ HTML::Window* relevant_window_of_event_target(DOM::EventTarget& target)
     if (auto* window = as_if<HTML::Window>(target))
         return window;
     if (auto* node = as_if<DOM::Node>(target))
-        return HTML::window_from_global_object(HTML::relevant_global_object(*node));
+        return as_if<HTML::Window>(*node->document().relevant_global_event_target());
     return nullptr;
 }
 
