@@ -29,6 +29,9 @@
 //! when the code exits there, before the interpreter records what the exit met, so a run that ends before the next
 //! write of the hint, at an install, a discard or a refusal, leaves that observation out; the site still keeps the
 //! speculation out of the next run's first code.
+//!
+//! A function that starts from its hint also starts with the property lookup caches megamorphic that went megamorphic
+//! in the last run, so that its first code does not speculate on the few shapes they saw first.
 
 use core::cell::Cell;
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -37,11 +40,11 @@ use libjs_jit::bytecode::feedback_slots_at;
 use libjs_jit::code::ExitKind;
 
 use super::code::CompileState;
-use crate::bytecode::executable::Executable;
+use crate::bytecode::executable::{Executable, PropertyLookupCache, PropertyLookupCacheTier};
 use crate::bytecode::feedback::{ExecutableFeedback, call_feedback_flags, keyed_feedback_bits, tier_up_costs};
 use crate::interpreter::vm::Vm;
 use crate::jit::InterpreterTier;
-use crate::jit_hints::{self, JitHint, RefusalReason, function_key, is_instruction_start};
+use crate::jit_hints::{self, JitHint, MAX_MEGAMORPHIC_CACHES, RefusalReason, function_key, is_instruction_start};
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 use crate::runtime::shared_function_instance_data::SharedFunctionInstanceData;
 
@@ -122,6 +125,8 @@ pub struct ExecutableHint {
     /// `jit_hints::early_compile_point()`). Every install sets it for the code it installs, so code that went without a
     /// discard that took it, like code flushed as idle, leaves nothing to the next code.
     code_early_at: Cell<Option<u32>>,
+    /// One bit for each property lookup cache that the hint moved to the megamorphic tier.
+    started_megamorphic_caches: Cell<u16>,
 }
 
 fn hint_of(executable: &Executable) -> Option<&ExecutableHint> {
@@ -211,6 +216,7 @@ fn start(vm: &Vm, executable: &Executable, shared_data: &SharedFunctionInstanceD
         installed: Cell::new(false),
         unhinted_budget: Cell::new(None),
         code_early_at: Cell::new(None),
+        started_megamorphic_caches: Cell::new(0),
     });
     // NB: The executable gets its hint only after reading it, so what it takes from the hint is not written back.
     let stored = jit_hints::table().find(hint.key);
@@ -234,9 +240,10 @@ fn start(vm: &Vm, executable: &Executable, shared_data: &SharedFunctionInstanceD
 }
 
 /// Whether `stored`, which the hint key of `executable` found, can be the hint of its function: each exit site is at an
-/// instruction of its bytecode and of a kind the hints keep. A key can find the hint of another function (see
-/// `JitHint::fits()`). If it does not fit, the executable does not read it, and forgets it before it writes its own
-/// hint in its place (see `write()`), so neither function takes what the other learned.
+/// instruction of its bytecode and of a kind the hints keep, and each property lookup cache that went megamorphic is
+/// one it has. A key can find the hint of another function (see `JitHint::fits()`). If it does not fit, the executable
+/// does not read it, and forgets it before it writes its own hint in its place (see `write()`), so neither function
+/// takes feedback from the bytecode of the other.
 ///
 /// NB: A hint of another function that fits is read and written like the function's own, which can only cost time,
 ///     never change what the program computes:
@@ -245,9 +252,13 @@ fn start(vm: &Vm, executable: &Executable, shared_data: &SharedFunctionInstanceD
 ///     - A compile at another time compiles the same function.
 ///     - Feedback bits seeded at a site only widen what the instruction there saw (see `seen_slot()`, which takes only
 ///       the feedback slot that the instruction has for the kind).
+///     - Caches moved to the megamorphic tier keep their entries.
 fn fits(executable: &Executable, stored: &JitHint) -> bool {
     let bytecode = executable.bytecode();
-    stored.fits(|pc, kind| exit_kind_from_portable(kind).is_some() && is_instruction_start(bytecode, pc))
+    stored.fits(
+        |pc, kind| exit_kind_from_portable(kind).is_some() && is_instruction_start(bytecode, pc),
+        executable.property_lookup_caches().len(),
+    )
 }
 
 /// Has `executable` start from what the hint `stored` says about its function.
@@ -279,6 +290,7 @@ fn read(vm: &Vm, executable: &Executable, hint: &ExecutableHint, stored: &JitHin
     if !stored.compiled() || executable.interpreter_tier() != InterpreterTier::Profiling {
         return;
     }
+    start_megamorphic_caches(executable, hint, stored);
     if !may_change_tier_up {
         return;
     }
@@ -652,18 +664,42 @@ fn seed_seen_feedback(executable: &Executable, pc: u32, kind: ExitKind, seen: u8
     }
 }
 
+/// Moves the property lookup caches of `executable` that went megamorphic in the last run, as `stored` says, to the
+/// megamorphic tier.
+fn start_megamorphic_caches(executable: &Executable, hint: &ExecutableHint, stored: &JitHint) {
+    let caches = executable.property_lookup_caches();
+    let mut started = 0_u16;
+    for index in stored.megamorphic_caches() {
+        if caches.get(index).is_some_and(PropertyLookupCache::start_megamorphic) {
+            started |= 1 << index;
+        }
+    }
+    hint.started_megamorphic_caches.set(started);
+}
+
 /// Notes in `stored` what the interpreter learned so far about `executable`: the feedback at the exit sites of the
-/// hint.
+/// hint, and which property lookup caches went megamorphic. The caches that the hint moved to the megamorphic tier say
+/// nothing, and the stored hint keeps them.
 fn note_observations(executable: &Executable, stored: &mut JitHint) {
-    let Some(feedback) = executable.feedback() else {
-        return;
-    };
-    for (pc, portable_kind) in stored.exit_sites() {
-        let Some(kind) = exit_kind_from_portable(portable_kind) else {
-            continue;
-        };
-        if let Some(slot) = seen_slot(feedback, executable.bytecode(), pc, kind) {
-            stored.set_seen(pc, portable_kind, slot.merge(stored.seen(pc, portable_kind)));
+    if let Some(feedback) = executable.feedback() {
+        for (pc, portable_kind) in stored.exit_sites() {
+            let Some(kind) = exit_kind_from_portable(portable_kind) else {
+                continue;
+            };
+            if let Some(slot) = seen_slot(feedback, executable.bytecode(), pc, kind) {
+                stored.set_seen(pc, portable_kind, slot.merge(stored.seen(pc, portable_kind)));
+            }
+        }
+    }
+    let started_megamorphic = hint_of(executable).map_or(0, |hint| hint.started_megamorphic_caches.get());
+    for (index, cache) in executable
+        .property_lookup_caches()
+        .iter()
+        .enumerate()
+        .take(MAX_MEGAMORPHIC_CACHES)
+    {
+        if started_megamorphic & (1 << index) == 0 && cache.tier() == PropertyLookupCacheTier::Megamorphic {
+            stored.note_megamorphic_cache(index);
         }
     }
 }
