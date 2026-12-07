@@ -273,6 +273,28 @@ size_t worker_agent_count()
     return s_worker_agent_count;
 }
 
+// Defined in Libraries/LibWeb/Bindings/Rust/src/html/environments.rs.
+extern "C" {
+void web_html_request_interrupt_of_surrounding_agent();
+void web_html_clear_javascript_jit_hints();
+void web_html_clear_javascript_system_time_zone_cache();
+}
+
+void request_interrupt_of_surrounding_agent()
+{
+    web_html_request_interrupt_of_surrounding_agent();
+}
+
+void clear_javascript_jit_hints()
+{
+    web_html_clear_javascript_jit_hints();
+}
+
+void clear_javascript_system_time_zone_cache()
+{
+    web_html_clear_javascript_system_time_zone_cache();
+}
+
 void set_keeps_long_stack_traces(bool keeps_long_stack_traces)
 {
     main_thread_vm_ptr()->set_keeps_long_stack_traces(keeps_long_stack_traces);

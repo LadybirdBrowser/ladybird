@@ -52,7 +52,6 @@ JS_API u8 hour_from_time(double);
 JS_API u8 min_from_time(double);
 JS_API u8 sec_from_time(double);
 JS_API u16 ms_from_time(double);
-JS_API void clear_system_time_zone_cache();
 JS_API double make_time(double hour, double min, double sec, double ms);
 JS_API double make_day(double year, double month, double date);
 JS_API double make_date(double day, double time);

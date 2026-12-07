@@ -525,3 +525,21 @@ pub unsafe extern "C" fn web_html_push_realm_execution_context(realm_execution_c
     // SAFETY: Guaranteed by the caller.
     Vm::of_this_thread().push_execution_context(unsafe { realm_execution_context_of_cell(realm_execution_context) });
 }
+
+/// Stops the script that runs in the agent of the current thread for good, as when its worker is terminated.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_request_interrupt_of_surrounding_agent() {
+    Vm::of_this_thread().request_interrupt();
+}
+
+/// Drops the hints that the JavaScript engine keeps for every thread of the process to compile scripts.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_clear_javascript_jit_hints() {
+    libjs_rust::api::clear_jit_hints();
+}
+
+/// Has the JavaScript engine of every thread of the process look up the system time zone again.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_clear_javascript_system_time_zone_cache() {
+    libjs_rust::api::clear_system_time_zone_cache();
+}

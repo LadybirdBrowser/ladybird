@@ -39,6 +39,16 @@ WEB_API void shut_down_agent();
 // How many agents other than the window agent are alive in this process, on any thread.
 WEB_API size_t worker_agent_count();
 
+// Stops the script that runs in the agent of the current thread for good, as when its worker is terminated.
+WEB_API void request_interrupt_of_surrounding_agent();
+
+// Drops the hints that the JavaScript engine keeps for every thread of the process to compile scripts, as when the
+// HTTP memory cache is cleared.
+WEB_API void clear_javascript_jit_hints();
+
+// Has the JavaScript engine of every thread of the process look up the system time zone again, once it changed.
+WEB_API void clear_javascript_system_time_zone_cache();
+
 // Creates a new realm in the agent of the current thread, whose global object is the wrapper of `global` in the realm.
 // Given a browsing context, the global this binding is the browsing context's WindowProxy object for the wrapper world,
 // or for the main world without one, which is created in the new realm if the browsing context has none yet. Without

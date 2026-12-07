@@ -11,7 +11,6 @@
 #include <LibGC/Heap.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/ServiceWorkerGlobalScope.h>
 #include <LibWeb/Bindings/Wrappable.h>
@@ -92,7 +91,7 @@ void ServiceWorkerHost::terminate()
         m_global_scope->terminate_a_worker();
         return;
     }
-    JS::VM::the().request_interrupt();
+    Web::Bindings::request_interrupt_of_surrounding_agent();
     Web::HTML::current_event_loop().destroy_once_script_has_finished();
 }
 

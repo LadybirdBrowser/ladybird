@@ -27,7 +27,7 @@ pub use crate::embedding::abi_types::{
     JSSourceCode, completion_from_abi, completion_into_abi, object_from_abi, vm_from_abi,
 };
 pub use crate::embedding::async_wait::{AsyncWaitHostHooks, AsyncWaitQueue};
-pub use crate::embedding::compile::{EmbedderCompiledProgram, EmbedderProgram};
+pub use crate::embedding::compile::{EmbedderCompiledProgram, EmbedderProgram, clear_jit_hints};
 pub use crate::embedding::completion::log_exception_if_enabled;
 pub use crate::embedding::function::functions_share_code;
 pub use crate::embedding::hooks::{EmbedderAgent, JSAgent, JSGoalCondition};
@@ -100,7 +100,7 @@ pub use crate::runtime::data_view::{
     DataView, DataViewWithBufferWitness, get_view_byte_length, is_view_out_of_bounds,
     make_data_view_with_buffer_witness_record,
 };
-pub use crate::runtime::date::{Date, make_date, make_day, make_time, time_clip};
+pub use crate::runtime::date::{Date, clear_system_time_zone_cache, make_date, make_day, make_time, time_clip};
 pub use crate::runtime::environment::InitializeBindingHint;
 pub use crate::runtime::error::{Error, ErrorKind};
 pub use crate::runtime::error_data::{CompactTraceback, ErrorData, ErrorDataCell, StackFrameSyntax};

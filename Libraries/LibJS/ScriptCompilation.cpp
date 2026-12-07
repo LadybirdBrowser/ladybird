@@ -50,9 +50,4 @@ bool functions_share_code(VM& vm, FunctionObject const& a, FunctionObject const&
     return js_function_shares_code(vm_to_abi(vm), object_to_abi(a), object_to_abi(b));
 }
 
-void clear_jit_hints()
-{
-    js_jit_hints_clear();
-}
-
 }

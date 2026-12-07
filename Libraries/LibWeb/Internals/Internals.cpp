@@ -29,8 +29,6 @@
 #include <LibGfx/Cursor.h>
 #include <LibHTTP/Cache/Utilities.h>
 #include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
-#include <LibJS/Runtime/Date.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibMedia/Demuxer.h>
 #include <LibMedia/DemuxerRegistry.h>
 #include <LibMedia/IncrementallyPopulatedStream.h>
@@ -524,7 +522,7 @@ WebIDL::ExceptionOr<Utf16String> Internals::set_time_zone(Utf16String const& tim
     if (auto result = Core::TimeZone::set_current_time_zone(time_zone); result.is_error())
         return WebIDL::OperationError::create(Utf16String::formatted("Could not set time zone: {}", result.error()));
 
-    JS::clear_system_time_zone_cache();
+    Bindings::clear_javascript_system_time_zone_cache();
     return current_time_zone;
 }
 
