@@ -642,6 +642,37 @@ impl PropertyLookupCache {
         self.set_data(new_data, MEGAMORPHIC_DATA_TAG);
     }
 
+    /// Moves the cache to the megamorphic tier with the entries it has, as if it had seen more shapes than a
+    /// polymorphic cache holds, for a cache that went megamorphic in the last run of its script (see `jit::hints`).
+    /// Returns whether it did.
+    #[cfg(feature = "jit")]
+    #[cold]
+    #[inline(never)]
+    pub fn start_megamorphic(&self) -> bool {
+        if self.is_uncacheable() || self.is_keyed_generic() || self.is_megamorphic() {
+            return false;
+        }
+        let new_data = Box::new(MegamorphicData {
+            entry: PropertyLookupCacheEntry::new(),
+            primary_entries: core::array::from_fn(|_| PropertyLookupCacheEntry::new()),
+            secondary_entries: core::array::from_fn(|_| PropertyLookupCacheEntry::new()),
+            keyed_misses: Cell::new(0),
+            vm_cache_lessons: Cell::new(0),
+        });
+        for entry in self.entries().iter().rev() {
+            let entry = entry.get();
+            if entry.shape.is_some() {
+                insert_megamorphic_entry(&new_data, &entry);
+            }
+        }
+        if let Some(first) = self.first_entry() {
+            new_data.entry.set(first);
+        }
+        self.clear();
+        self.set_data(new_data, MEGAMORPHIC_DATA_TAG);
+        true
+    }
+
     /// Forgets the entries, but keeps the storage of a monomorphic cache, whose next entry then takes the place of the
     /// empty one.
     pub fn forget_entries(&self) {
