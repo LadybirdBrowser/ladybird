@@ -154,6 +154,15 @@ static void send_console_output(DOM::Document& document, WebView::ConsoleOutput 
 }
 
 // NB: Called by the Rust bindings, in Bindings/Rust/src/html/devtools_console.rs.
+// NB: The consoles that the Rust bindings implement write their debug output through this, see
+//     Libraries/LibWeb/Bindings/Rust/src/html/debug_output.rs, so that it carries the prefix of dbgln().
+extern "C" void web_html_write_debug_line(u8 const* line, size_t length);
+
+void web_html_write_debug_line(u8 const* line, size_t length)
+{
+    dbgln("{}", StringView { line, length });
+}
+
 extern "C" {
 GC::ForeignCell* web_dom_document_devtools_console(DOM::Document&);
 bool web_html_devtools_console_takes_messages(DOM::Document&);

@@ -88,12 +88,9 @@ impl From<Throw> for ParseError {
 }
 
 /// Reports a warning to the console of the realm.
-fn report_a_warning(vm: &Vm, realm: Gc<Realm>, message: Utf16View<'_>) {
-    realm
-        .intrinsics()
-        .console_object(vm)
-        .console()
-        .output_debug_message(ConsoleLogLevel::Warn, message);
+/// NB: Each console writes its warnings to the same debug output.
+fn report_a_warning(_vm: &Vm, _realm: Gc<Realm>, message: Utf16View<'_>) {
+    crate::html::debug_output::output_debug_message(ConsoleLogLevel::Warn, message);
 }
 
 /// Whether the JS value is an ordered map, https://infra.spec.whatwg.org/#ordered-map, which a JSON object ({}) was

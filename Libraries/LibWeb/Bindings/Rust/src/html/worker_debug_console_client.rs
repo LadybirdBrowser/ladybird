@@ -57,17 +57,17 @@ fn printer<'vm>(
                     escaped(Utf16View::of_string(&frame.function_name))
                 );
             }
-            ak::dbgln!("{output}");
+            crate::html::debug_output::write_debug_line(&output);
         }
         ConsolePrinterArguments::Group(group) => {
-            ak::dbgln!(
+            crate::html::debug_output::write_debug_line(&format!(
                 "{indent}\x1b[36;1m{}\x1b[0m",
                 escaped(Utf16View::of_string(&group.label))
-            );
+            ));
         }
         ConsolePrinterArguments::Values(values) => {
             let output = client.generically_format_values(vm, &values)?;
-            console.output_debug_message(log_level, Utf16View::of_string(&output));
+            crate::html::debug_output::output_debug_message(log_level, Utf16View::of_string(&output));
         }
     }
     Ok(Value::UNDEFINED)
