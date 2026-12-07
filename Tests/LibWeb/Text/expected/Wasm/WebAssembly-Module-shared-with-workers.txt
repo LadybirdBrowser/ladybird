@@ -1,0 +1,3 @@
+result: 1000, same object: false, instance: 1000, custom section: data, cloned again: 1000
+result: 1000, same object: false, instance: 1000, custom section: data, cloned again: 1000
+result: 1000, same object: false, instance: 1000, custom section: data, cloned again: 1000
