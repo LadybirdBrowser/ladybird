@@ -1628,7 +1628,9 @@ void EventHandler::update_hover_at_last_known_mouse_position(Optional<i64> visua
 {
     if (!m_last_known_mouse_visual_viewport_position.has_value())
         return;
-    if (m_mousedown_target)
+    // NB: While the mouse pointer is captured, its boundary events and hover follow the capture target rather than
+    //     what is under the pointer.
+    if (m_mousedown_target || m_mouse_pointer.capture_target.ptr() || m_mouse_pointer.pending_capture_target.ptr())
         return;
 
     update_hover_after_scroll(HoverUpdateCause::PointerRests, *m_last_known_mouse_visual_viewport_position, m_last_known_mouse_screen_position, UIEvents::MouseButton::None, m_last_known_mouse_buttons, m_last_known_mouse_modifiers, {}, visual_animation_sample_time_nanoseconds);
@@ -1640,6 +1642,11 @@ void EventHandler::update_hover_at_last_known_mouse_position(Optional<i64> visua
 void EventHandler::update_hover_at(CSSPixelPoint visual_viewport_position, GC::Ptr<DOM::Node> hover_target)
 {
     if (m_effective_legacy_mouse_pointer_type != PointerType::Mouse)
+        return;
+    // https://w3c.github.io/pointerevents/#pointer-capture
+    // NB: While the mouse pointer is captured, its boundary events and hover follow the capture target rather than
+    //     what is under the pointer.
+    if (m_mouse_pointer.capture_target.ptr() || m_mouse_pointer.pending_capture_target.ptr())
         return;
     // The pointer is where the compositor saw it last, which is as far from where the host last heard of it on screen.
     auto screen_position = visual_viewport_position;
@@ -6153,6 +6160,34 @@ EventHandler::DispatchedPointerEvent EventHandler::dispatch_a_pointer_event_for_
 {
     auto& document = *m_navigable->active_document();
     auto& relevant_settings_object = HTML::relevant_settings_object(document);
+
+    // INTEROP: Other engines move the pointer onto an element that is about to capture it before the element gets the
+    //          capture, so the boundary events toward it come before gotpointercapture.
+    // NB: A boundary event listener can redirect the capture, so this follows the pending capture target until it
+    //     settles, a few times at most, so listeners that keep redirecting can't keep it going forever.
+    static constexpr size_t MAX_CAPTURE_TARGET_HOVER_MOVES = 4;
+    GC::Ptr<DOM::Element> hovered_capture_target;
+    for (size_t move = 0; move < MAX_CAPTURE_TARGET_HOVER_MOVES; ++move) {
+        GC::Ptr<DOM::Element> pending_capture_target = m_mouse_pointer.pending_capture_target.ptr();
+        if (!pending_capture_target || !pending_capture_target->is_connected() || pending_capture_target == m_mouse_pointer.capture_target.ptr() || pending_capture_target == hovered_capture_target)
+            break;
+        hovered_capture_target = pending_capture_target;
+        auto capture_coordinates = coordinates;
+        if (auto* pending_capture_target_layout_node = pending_capture_target->layout_node(read))
+            capture_coordinates = compute_mouse_event_coordinates(coordinates.visual_viewport_position, coordinates.viewport_position, *pending_capture_target_layout_node);
+        track_the_effective_position_of_the_legacy_mouse_pointer(pending_capture_target, DOM::HoverEventData {
+                                                                                             .screen_position = screen_position,
+                                                                                             .page_offset = capture_coordinates.page_offset,
+                                                                                             .viewport_position = capture_coordinates.viewport_position,
+                                                                                             .offset = capture_coordinates.offset,
+                                                                                             .button = UIEvents::MouseButton::None,
+                                                                                             .buttons = buttons,
+                                                                                             .modifiers = modifiers,
+                                                                                         });
+        // NB: Dispatching an event may have disturbed the world.
+        if (m_navigable->active_document().ptr() != &document)
+            return { PointerEventDispatchResult::CancelledByPage, {} };
+    }
 
     // https://w3c.github.io/pointerevents/#firing-events-using-the-pointerevent-interface
     // 1. If the event is not a gotpointercapture, lostpointercapture, click, auxclick or contextmenu event, run the
