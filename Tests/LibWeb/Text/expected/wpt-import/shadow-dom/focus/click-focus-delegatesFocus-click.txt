@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	call click() on host with delegatesFocus, all tabindex=0
+Pass	call click() on slotted element in delegatesFocus shadow tree, all tabindex=0
+Pass	click on the host with delegatesFocus with another host with delegatesFocus and a focusable child
+Pass	click on the host with delegatesFocus with another host with no delegatesFocus and a focusable child
+Pass	click on the host with no delegatesFocus with another host with delegatesFocus and a focusable child
+Pass	click on the host with no delegatesFocus with another host with no delegatesFocus and a focusable child
