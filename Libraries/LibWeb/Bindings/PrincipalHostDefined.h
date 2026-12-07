@@ -8,7 +8,6 @@
 
 #include <AK/TypeCasts.h>
 #include <LibGC/Ptr.h>
-#include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Bindings/HostDefined.h>
 #include <LibWeb/Forward.h>
 

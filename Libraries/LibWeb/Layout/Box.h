@@ -8,7 +8,6 @@
 
 #include <AK/NumericLimits.h>
 #include <AK/OwnPtr.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Layout/Node.h>
 
