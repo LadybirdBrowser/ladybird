@@ -10,7 +10,9 @@ use core::ffi::c_void;
 
 use libjs_rust::api::Vm;
 
-use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi, realm_argument};
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::settings_object_argument;
+use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::dom::document::DocumentVisibilityState;
 use crate::html::structured_serialize::cpp::OwnedSerializedTransferRecord;
 use crate::service_worker::client::{FrameType, ServiceWorkerClientSnapshot};
@@ -115,11 +117,12 @@ fn snapshot_from_abi(snapshot: &FfiServiceWorkerRegistrationSnapshot<'_>) -> Ser
 
 /// # Safety
 ///
-/// `realm` must be a live realm.
+/// The settings object must be live.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_service_worker_container_of_service_worker_client(realm: *mut c_void) -> *mut c_void {
-    // SAFETY: The caller passes a live realm.
-    let (vm, realm) = unsafe { realm_argument(realm) };
+pub unsafe extern "C" fn web_rust_service_worker_container_of_service_worker_client(
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) -> *mut c_void {
+    let (vm, realm) = settings_object_argument(settings_object);
     cell_into_abi(ServiceWorkerContainer::of_service_worker_client(vm, realm))
 }
 
@@ -233,18 +236,18 @@ pub unsafe extern "C" fn web_rust_service_worker_ready(
 ///
 /// # Safety
 ///
-/// `realm` must be a live realm, the source and the origin must be lent for the call, and LibWeb
+/// The settings object must be live, the source and the origin must be lent for the call, and LibWeb
 /// hands `record` over.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_service_worker_message_to_client(
-    realm: *mut c_void,
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     source: *const FfiServiceWorkerDescriptor<'_>,
     origin: ak::Span<'_, u8>,
     record: *mut c_void,
 ) {
-    // SAFETY: The caller passes a live realm, lends the source, and hands the record over.
+    // SAFETY: The caller passes a live settings object, lends the source, and hands the record over.
     let (vm, realm, source, record) = unsafe {
-        let (vm, realm) = realm_argument(realm);
+        let (vm, realm) = settings_object_argument(settings_object);
         (
             vm,
             realm,
@@ -265,11 +268,12 @@ pub unsafe extern "C" fn web_rust_service_worker_message_to_client(
 ///
 /// # Safety
 ///
-/// `realm` must be a live realm.
+/// The settings object must be live.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_service_worker_notify_controller_change(realm: *mut c_void) {
-    // SAFETY: The caller passes a live realm.
-    let (vm, realm) = unsafe { realm_argument(realm) };
+pub unsafe extern "C" fn web_rust_service_worker_notify_controller_change(
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) {
+    let (vm, realm) = settings_object_argument(settings_object);
     notify_controller_change(vm, realm);
 }
 
@@ -277,11 +281,12 @@ pub unsafe extern "C" fn web_rust_service_worker_notify_controller_change(realm:
 ///
 /// # Safety
 ///
-/// `realm` must be a live realm.
+/// The settings object must be live.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_service_worker_enable_client_message_queue(realm: *mut c_void) {
-    // SAFETY: The caller passes a live realm.
-    let (vm, realm) = unsafe { realm_argument(realm) };
+pub unsafe extern "C" fn web_rust_service_worker_enable_client_message_queue(
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) {
+    let (vm, realm) = settings_object_argument(settings_object);
     enable_client_message_queue(vm, realm);
 }
 
@@ -289,15 +294,15 @@ pub unsafe extern "C" fn web_rust_service_worker_enable_client_message_queue(rea
 ///
 /// # Safety
 ///
-/// `realm` must be a live realm, and the registration must be lent for the call.
+/// The settings object must be live, and the registration must be lent for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_service_worker_registration_object(
-    realm: *mut c_void,
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     registration: *const FfiServiceWorkerRegistrationSnapshot<'_>,
 ) -> *mut c_void {
-    // SAFETY: The caller passes a live realm, and lends the registration.
+    // SAFETY: The caller passes a live settings object, and lends the registration.
     let (vm, realm, registration) = unsafe {
-        let (vm, realm) = realm_argument(realm);
+        let (vm, realm) = settings_object_argument(settings_object);
         (vm, realm, snapshot_from_abi(&*registration))
     };
     cell_into_abi(get_the_service_worker_registration_object(vm, realm, &registration))
@@ -307,15 +312,15 @@ pub unsafe extern "C" fn web_rust_service_worker_registration_object(
 ///
 /// # Safety
 ///
-/// `realm` must be a live realm, and the worker must be lent for the call.
+/// The settings object must be live, and the worker must be lent for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_service_worker_service_worker_object(
-    realm: *mut c_void,
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     worker: *const FfiServiceWorkerDescriptor<'_>,
 ) -> *mut c_void {
-    // SAFETY: The caller passes a live realm, and lends the worker.
+    // SAFETY: The caller passes a live settings object, and lends the worker.
     let (vm, realm, worker) = unsafe {
-        let (vm, realm) = realm_argument(realm);
+        let (vm, realm) = settings_object_argument(settings_object);
         (
             vm,
             realm,
@@ -408,10 +413,11 @@ pub unsafe extern "C" fn web_rust_service_worker_client_navigated(
 ///
 /// # Safety
 ///
-/// `realm` must be a live realm.
+/// The settings object must be live.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_service_worker_create_clients(realm: *mut c_void) -> *mut c_void {
-    // SAFETY: The caller passes a live realm.
-    let (vm, realm) = unsafe { realm_argument(realm) };
+pub unsafe extern "C" fn web_rust_service_worker_create_clients(
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) -> *mut c_void {
+    let (vm, realm) = settings_object_argument(settings_object);
     cell_into_abi(Clients::create(vm, realm))
 }

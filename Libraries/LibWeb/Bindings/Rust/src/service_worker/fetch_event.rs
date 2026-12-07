@@ -13,10 +13,12 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{CellRoot, EmbedderCell, Gc, GcRefCell, Realm, Trace, Value, Vm};
 
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::settings_object_argument;
 use crate::bindings::event_target::{CppEvent, CppEventTarget};
 use crate::bindings::interface::{
     Inherits, Ref, Wrappable, Wrapped, allocate, cell_from_abi, cell_into_abi, implementation_if_wrapper,
-    realm_argument, with_temporary_execution_context, with_temporary_execution_context_and_callbacks,
+    with_temporary_execution_context, with_temporary_execution_context_and_callbacks,
 };
 use crate::bindings::promise::{
     WebIdlPromise, create_promise, create_resolved_promise, promise_from_abi, promise_realm, react_to_promise,
@@ -527,14 +529,14 @@ pub(crate) fn time_out_fetch_event(vm: &Vm, extended_event_id: u64) {
 ///
 /// # Safety
 ///
-/// The pointers must be a live realm, the realm's live global EventTarget and a live Request object of
-/// the realm, and `preload_response` a live promise of the realm or null. The client ids must be lent for the call.
+/// The settings object must be live, the pointers the live global EventTarget of its realm and a live Request object
+/// of the realm, and `preload_response` a live promise of the realm or null. The client ids must be lent for the call.
 /// `on_settled` must be callable with `ctx` until it is called, `on_ended` with `ctx` until it is called or the agent
 /// goes away, and `on_pending_events_changed` with `pending_events_ctx` for as long as the process runs the worker.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn web_rust_service_worker_dispatch_fetch_event(
-    realm: *mut c_void,
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     global: *mut c_void,
     request: *mut c_void,
     client_id: ak::Span<'_, u8>,
@@ -547,9 +549,9 @@ pub unsafe extern "C" fn web_rust_service_worker_dispatch_fetch_event(
     pending_events_ctx: *mut c_void,
     on_pending_events_changed: OnPendingEventsChanged,
 ) -> u64 {
-    // SAFETY: The caller passes a live realm, its global EventTarget and a live Request object.
+    // SAFETY: The caller passes a live settings object, its global EventTarget and a live Request object.
     let (vm, realm, global, request) = unsafe {
-        let (vm, realm) = realm_argument(realm);
+        let (vm, realm) = settings_object_argument(settings_object);
         (
             vm,
             realm,
