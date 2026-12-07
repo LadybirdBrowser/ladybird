@@ -287,8 +287,8 @@ struct NewRealmCustomizations {
     GC::Ptr<WrapperWorld> wrapper_world;
 };
 
-using NewRealmCreateWindowProxyCallback = void (*)(void* customizations, void* realm);
-using NewRealmGlobalThisWindowProxyCallback = HTML::WindowProxy* (*)(void* customizations, void* realm);
+using NewRealmCreateWindowProxyCallback = HTML::WindowProxy* (*)(void* customizations);
+using NewRealmGlobalThisWindowProxyCallback = HTML::WindowProxy* (*)(void* customizations);
 
 extern "C" {
 GC::Cell* web_html_create_a_new_javascript_realm(bool cross_origin_isolation_mode_is_none, Wrappable* global, void* customizations, NewRealmCreateWindowProxyCallback, NewRealmGlobalThisWindowProxyCallback);
@@ -308,16 +308,17 @@ GC::Ref<GC::Cell> create_a_new_javascript_realm(HTML::CrossOriginIsolationMode a
     if (browsing_context) {
         // NB: A browsing context without a WindowProxy gets one in the new realm, before the global object exists.
         if (!wrapper_world && !browsing_context->window_proxy()) {
-            create_window_proxy = [](void* customizations, void* realm) {
+            create_window_proxy = [](void* customizations) -> HTML::WindowProxy* {
                 auto& browsing_context = *static_cast<NewRealmCustomizations*>(customizations)->browsing_context;
                 if (!browsing_context.window_proxy())
-                    browsing_context.set_window_proxy(HTML::WindowProxy::create(*static_cast<JS::Realm*>(realm)));
+                    browsing_context.set_window_proxy(HTML::WindowProxy::create());
+                return browsing_context.window_proxy();
             };
         }
-        global_this_window_proxy = [](void* customizations, void* realm) -> HTML::WindowProxy* {
+        global_this_window_proxy = [](void* customizations) -> HTML::WindowProxy* {
             auto& [browsing_context, wrapper_world] = *static_cast<NewRealmCustomizations*>(customizations);
             if (wrapper_world)
-                return browsing_context->window_proxy_for(*wrapper_world, *static_cast<JS::Realm*>(realm));
+                return browsing_context->window_proxy_for(*wrapper_world);
             return browsing_context->window_proxy();
         };
     }

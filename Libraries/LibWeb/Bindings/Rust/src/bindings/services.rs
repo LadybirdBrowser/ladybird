@@ -86,13 +86,12 @@ unsafe extern "C" {
         dom_exception: &mut *mut c_void,
     ) -> u8;
 
-    /// The WindowProxy whose object scripts of the realm see for the WindowProxy, a pointer to a HTML::WindowProxy, or
-    /// null if the WindowProxy is null: the WindowProxy of its browsing context for the wrapper world of the realm, or
-    /// the WindowProxy itself if it has none.
-    pub(crate) fn web_bindings_window_proxy_in_realm(window_proxy: *mut c_void, realm: *mut c_void) -> *mut c_void;
-
-    /// The exotic object of the WindowProxy, a pointer to a live HTML::WindowProxy.
-    pub(crate) fn web_html_window_proxy_object(window_proxy: *mut c_void) -> *mut c_void;
+    /// The WindowProxy, a pointer to an HTML::WindowProxy, whose object scripts of the wrapper world, a
+    /// Web::Bindings::WrapperWorld, see for the WindowProxy, or null if it is null.
+    pub(crate) fn web_bindings_window_proxy_in_world(
+        window_proxy: *mut c_void,
+        wrapper_world: *mut c_void,
+    ) -> *mut c_void;
 
     /// Runs the extract an origin operation, https://html.spec.whatwg.org/multipage/browsers.html#extract-an-origin, of
     /// an implementation object of LibWeb's C++, given as its Bindings::Wrappable, and calls `on_origin` with the

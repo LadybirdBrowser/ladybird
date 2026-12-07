@@ -617,21 +617,24 @@ Web::WebDriver::Response WebDriverConnection::switch_to_frame(JsonValue payload)
             Web::HTML::TemporaryExecutionContext execution_context { connection->current_browsing_context().active_document()->relevant_settings_object() };
 
             // 4. Let window be the associated window of session's current browsing context's active document.
-            auto window = connection->current_browsing_context().active_document()->window()->window();
+            auto window = connection->current_browsing_context().active_document()->window();
 
             // 5. If id is not a supported property index of window, return error with error code no such frame.
-            auto property = window->object().get(id);
-
-            if (property.is_error() || !property.value().is_object() || !Web::HTML::WindowProxy::from_object(property.value().as_object())) {
+            // NB: The supported property indices of a WindowProxy are those of the document-tree child navigables of
+            //     its Window's associated Document, whose [[GetOwnProperty]] gives their active WindowProxy.
+            auto children = window->associated_document().document_tree_child_navigables();
+            GC::Ptr<Web::HTML::WindowProxy> child_window;
+            if (id < children.size())
+                child_window = children[id]->active_window_proxy();
+            if (!child_window) {
                 connection->driver_execution_complete(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchFrame, MUST(String::formatted("Frame ID {} not found", id))));
                 return;
             }
 
             // 6. Let child window be the WindowProxy object obtained by calling window.[[GetOwnProperty]] (id).
-            auto const& child_window = *Web::HTML::WindowProxy::from_object(property.value().as_object());
 
             // 7. Set the current browsing context with session and child window's browsing context.
-            auto child_navigable = child_window.navigable();
+            auto child_navigable = child_window->navigable();
             if (!child_navigable) {
                 connection->driver_execution_complete(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::NoSuchFrame, MUST(String::formatted("Frame ID {} not found", id))));
                 return;

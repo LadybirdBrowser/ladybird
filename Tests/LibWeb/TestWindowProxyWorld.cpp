@@ -96,10 +96,6 @@ TEST_CASE(per_world_windowproxy_and_window_wrapper)
 
     auto& main_wrapper = Web::Bindings::wrap(window->principal_realm(), *window);
     auto main_proxy = browsing_context->window_proxy();
-    EXPECT(main_proxy->object().shape().prototype() == &main_wrapper);
-    EXPECT(&main_proxy->object().shape().realm() == &window->principal_realm());
-    EXPECT(Web::HTML::WindowProxy::from_object(main_proxy->object()) == main_proxy);
-    EXPECT(!Web::HTML::WindowProxy::from_object(main_wrapper));
 
     auto run_script = [&](JS::Realm& realm, Utf16View source) {
         auto script_or_error = JS::Script::parse(source, realm);
@@ -108,6 +104,10 @@ TEST_CASE(per_world_windowproxy_and_window_wrapper)
         VERIFY(!result.is_throw_completion());
         return result.release_value();
     };
+
+    auto& main_proxy_object = run_script(window->principal_realm(), "globalThis"_utf16).as_object();
+    EXPECT(main_proxy_object.shape().prototype() == &main_wrapper);
+    EXPECT(&main_proxy_object.shape().realm() == &window->principal_realm());
 
     auto entries_before_extension_init = run_script(window->principal_realm(), "performance.clearMarks(); performance.mark('before-extension-init'); performance.getEntriesByType('mark').length;"_utf16);
     EXPECT(entries_before_extension_init.is_number());
@@ -123,13 +123,11 @@ TEST_CASE(per_world_windowproxy_and_window_wrapper)
     EXPECT(entries_after_extension_init.is_number());
     EXPECT_EQ(entries_after_extension_init.as_double(), 1);
 
-    auto extension_proxy = browsing_context->window_proxy_for(*extension_world, extension_realm);
+    auto extension_proxy = browsing_context->window_proxy_for(*extension_world);
     EXPECT(extension_proxy);
     EXPECT(extension_proxy != main_proxy);
-    EXPECT(extension_proxy == browsing_context->window_proxy_for(*extension_world, extension_realm));
+    EXPECT(extension_proxy == browsing_context->window_proxy_for(*extension_world));
     EXPECT(extension_proxy->window().ptr() == window.ptr());
-    EXPECT(extension_proxy->object().shape().prototype() == nullptr);
-    EXPECT(&extension_proxy->realm() == &extension_realm);
 
     auto& extension_wrapper = Web::Bindings::wrap(extension_realm, *window);
     EXPECT(&extension_wrapper != &main_wrapper);
@@ -138,9 +136,12 @@ TEST_CASE(per_world_windowproxy_and_window_wrapper)
 
     Web::Bindings::push_realm_execution_context(extension_execution_context);
 
+    auto& extension_proxy_object = run_script(extension_realm, "globalThis"_utf16).as_object();
+    EXPECT(&extension_proxy_object != &main_proxy_object);
+    EXPECT(extension_proxy_object.shape().prototype() == nullptr);
+    EXPECT(&extension_proxy_object.shape().realm() == &extension_realm);
+
     auto proxy_marker = JS::PropertyKey { "proxy-marker"_utf16_fly_string };
-    auto& extension_proxy_object = extension_proxy->object();
-    auto& main_proxy_object = main_proxy->object();
     EXPECT(MUST(extension_proxy_object.internal_set(proxy_marker, JS::Value(123), &extension_proxy_object, nullptr, JS::Object::PropertyLookupPhase::OwnProperty)));
     EXPECT(MUST(extension_proxy_object.internal_get(proxy_marker, &extension_proxy_object, nullptr, JS::Object::PropertyLookupPhase::OwnProperty)).as_i32() == 123);
     EXPECT(MUST(main_proxy_object.internal_get(proxy_marker, &main_proxy_object, nullptr, JS::Object::PropertyLookupPhase::OwnProperty)).is_undefined());
@@ -155,12 +156,12 @@ TEST_CASE(per_world_windowproxy_and_window_wrapper)
     auto listener_was_called = make_ref_counted<ListenerCall>();
     auto callback_function = JS::NativeFunction::create(
         extension_realm,
-        GC::create_function(GC::Heap::the(), GC::captures(extension_proxy, extension_realm, listener_was_called), [](auto& extension_proxy, auto& extension_realm, auto& listener_was_called, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
+        GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { extension_proxy_object }, extension_realm, listener_was_called), [](auto& extension_proxy_object, auto& extension_realm, auto& listener_was_called, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
             listener_was_called->value = true;
 
             auto this_value = vm.this_value();
             EXPECT(this_value.is_object());
-            EXPECT(&this_value.as_object() == &extension_proxy->object());
+            EXPECT(&this_value.as_object() == extension_proxy_object.ptr());
             EXPECT(&this_value.as_object().shape().realm() == &extension_realm);
 
             auto event_value = vm.argument(0);
@@ -173,7 +174,7 @@ TEST_CASE(per_world_windowproxy_and_window_wrapper)
 
             auto current_target = TRY(event_value.as_object().internal_get(JS::PropertyKey { "currentTarget"_utf16_fly_string }, event_value));
             EXPECT(current_target.is_object());
-            EXPECT(&current_target.as_object() == &extension_proxy->object());
+            EXPECT(&current_target.as_object() == extension_proxy_object.ptr());
             EXPECT(&current_target.as_object().shape().realm() == &extension_realm);
 
             return JS::js_undefined();
@@ -190,14 +191,14 @@ TEST_CASE(per_world_windowproxy_and_window_wrapper)
     auto source_listener_was_called = make_ref_counted<ListenerCall>();
     auto source_callback_function = JS::NativeFunction::create(
         extension_realm,
-        GC::create_function(GC::Heap::the(), GC::captures(extension_proxy, source_listener_was_called), [](auto& extension_proxy, auto& source_listener_was_called, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
+        GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { extension_proxy_object }, source_listener_was_called), [](auto& extension_proxy_object, auto& source_listener_was_called, JS::VM& vm) -> JS::ThrowCompletionOr<JS::Value> {
             source_listener_was_called->value = true;
 
             auto event_value = vm.argument(0);
             EXPECT(event_value.is_object());
             auto source = TRY(event_value.as_object().internal_get(JS::PropertyKey { "source"_utf16_fly_string }, event_value));
             EXPECT(source.is_object());
-            EXPECT(&source.as_object() == &extension_proxy->object());
+            EXPECT(&source.as_object() == extension_proxy_object.ptr());
 
             return JS::js_undefined();
         }),
@@ -208,7 +209,7 @@ TEST_CASE(per_world_windowproxy_and_window_wrapper)
     auto message_event_value = run_script(window->principal_realm(), "new MessageEvent('windowproxy-source-test', { source: window });"_utf16);
     auto main_world_source = MUST(message_event_value.as_object().internal_get(JS::PropertyKey { "source"_utf16_fly_string }, message_event_value));
     EXPECT(main_world_source.is_object());
-    EXPECT(&main_world_source.as_object() == &main_proxy->object());
+    EXPECT(&main_world_source.as_object() == &main_proxy_object);
 
     auto* message_event = Web::Bindings::impl_from<Web::DOM::Event>(&message_event_value.as_object());
     EXPECT(message_event);
@@ -221,7 +222,7 @@ TEST_CASE(per_world_windowproxy_and_window_wrapper)
     auto replacement_window = Web::HTML::Window::create();
     extension_proxy->set_window(replacement_window);
     EXPECT(extension_proxy->window().ptr() == replacement_window.ptr());
-    EXPECT(extension_proxy->object().shape().prototype() == nullptr);
+    EXPECT(extension_proxy_object.shape().prototype() == nullptr);
 
     vm.pop_execution_context();
 }

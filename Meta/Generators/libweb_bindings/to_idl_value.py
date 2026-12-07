@@ -585,7 +585,7 @@ def interface_to_idl_value(
         if (!{value_name}.is_object())
             return vm.throw_completion<JS::TypeError>(JS::ErrorType::NotAnObjectOfType, "{interface_like_type.name}");
 
-        if (auto* window_proxy = {interface_like_type.fully_qualified_name}::from_object({value_name}.as_object()))
+        if (auto* window_proxy = HTML::web_html_window_proxy_of_object(JS::HostABI::object_to_abi(&{value_name}.as_object())))
             return GC::Ref {{ *window_proxy }};
         return vm.throw_completion<JS::TypeError>(JS::ErrorType::NotAnObjectOfType, "{interface_like_type.name}");
     }}()"""
@@ -1000,7 +1000,7 @@ def union_to_idl_value(
             includes.add(interface_like_type.implementation_header)
             if interface_like_type.name == "WindowProxy":
                 append(f"""
-                if (auto* window_proxy = {platform_object_cpp_type}::from_object(object))
+                if (auto* window_proxy = HTML::web_html_window_proxy_of_object(JS::HostABI::object_to_abi(&object)))
                     return {variant_type} {{ GC::Ref {{ *window_proxy }} }};
 """)
                 continue

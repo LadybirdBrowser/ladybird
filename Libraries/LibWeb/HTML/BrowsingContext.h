@@ -47,7 +47,9 @@ public:
 
     HTML::WindowProxy* window_proxy();
     HTML::WindowProxy const* window_proxy() const;
-    HTML::WindowProxy* window_proxy_for(Bindings::WrapperWorld&, JS::Realm&);
+    // NB: The Rust bindings create the exotic object of a new WindowProxy of a wrapper world in the realm of the world
+    //     that asked for it.
+    HTML::WindowProxy* window_proxy_for(Bindings::WrapperWorld&);
     void set_active_window(GC::Ref<HTML::Window>);
 
     void set_window_proxy(GC::Ptr<WindowProxy>);
