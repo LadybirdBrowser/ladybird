@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/SourceCode.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/HTML/Scripting/ScriptRegistry.h>
 
@@ -21,8 +20,7 @@ FlatPtr web_html_script_sources_document_source(RustScriptSources const*);
 size_t web_html_script_sources_document_source_length(RustScriptSources const*);
 bool web_html_script_sources_text(RustScriptSources const*, u64 script_id, FlatPtr* text);
 ScriptRegistry::BreakpointPosition const* web_html_script_sources_breakpoint_positions(RustScriptSources const*, u64 script_id, size_t* count);
-JS::SourceCode const* web_html_script_sources_source_code(RustScriptSources const*, u64 script_id);
-u64 web_html_script_sources_script_id_of_source_code(RustScriptSources const*, JS::SourceCode const*);
+u64 web_html_script_sources_script_id_of_paused_frame(RustScriptSources const*, size_t frame);
 }
 
 ScriptRegistry::~ScriptRegistry()
@@ -50,23 +48,15 @@ ScriptRegistry::Description const& ScriptRegistry::register_javascript_source(u6
     return m_scripts.find(script_id)->value;
 }
 
-Optional<ScriptRegistry::Description const&> ScriptRegistry::script_for_source_code(JS::SourceCode const& source_code) const
+Optional<ScriptRegistry::Description const&> ScriptRegistry::script_for_paused_frame(size_t frame) const
 {
-    auto script_id = web_html_script_sources_script_id_of_source_code(m_sources, &source_code);
+    auto script_id = web_html_script_sources_script_id_of_paused_frame(m_sources, frame);
     if (script_id == 0)
         return {};
     auto script = m_scripts.find(script_id);
     if (script == m_scripts.end())
         return {};
     return script->value;
-}
-
-Optional<NonnullRefPtr<JS::SourceCode const>> ScriptRegistry::source_code(u64 script_id) const
-{
-    auto const* source_code = web_html_script_sources_source_code(m_sources, script_id);
-    if (!source_code)
-        return {};
-    return adopt_ref(*source_code);
 }
 
 Optional<ScriptRegistry::Content> ScriptRegistry::script_content(u64 script_id, Utf16View document_source) const

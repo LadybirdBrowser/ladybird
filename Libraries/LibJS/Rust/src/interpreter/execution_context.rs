@@ -233,6 +233,21 @@ impl ExecutionContext {
         self.arguments().get(index).map_or(Value::UNDEFINED, Cell::get)
     }
 
+    /// The name of the function or script that the context runs, as call stacks show it, or the empty string for a
+    /// context that runs no executable.
+    pub fn function_name(&self) -> ak::Utf16FlyString {
+        self.executable
+            .get()
+            .map(|executable| Executable::from_head(executable).name())
+            .unwrap_or_default()
+    }
+
+    /// The source code of the executable that the context runs, if it runs one that has source code.
+    pub fn source_code(&self) -> Option<std::rc::Rc<crate::source_code::SourceCode>> {
+        let executable = Executable::from_head(self.executable.get()?);
+        executable.source_code.clone()
+    }
+
     /// ExecutionContext::copy(), for the generator that keeps the context of the call that created it.
     pub fn copy(&self) -> OwnedExecutionContext {
         let slot_count = self.registers_and_constants_and_locals_and_arguments_count.get();

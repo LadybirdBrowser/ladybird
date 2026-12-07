@@ -19,6 +19,10 @@ pub use crate::console::{
     Trace as ConsoleTrace, TraceFrame as ConsoleTraceFrame,
 };
 pub use crate::console_log_level::ConsoleLogLevel;
+pub use crate::debugger::{
+    Debugger, FrameBinding, PauseInfo as DebuggerPauseInfo, PauseOnExceptions, PauseReason, ResumeMode,
+    UpdateOriginalBindings,
+};
 pub use crate::embedding::abi_types::{
     JSSourceCode, completion_from_abi, completion_into_abi, object_from_abi, vm_from_abi,
 };
@@ -56,7 +60,7 @@ pub use crate::interpreter::vm::{
     default_host_resize_array_buffer,
 };
 pub use crate::layout::cell::{CellHeader, CellKind, Gc};
-pub use crate::layout::environment::{Environment, GlobalEnvironment};
+pub use crate::layout::environment::{DeclarativeEnvironment, Environment, GlobalEnvironment};
 pub use crate::layout::execution_context::{ExecutionContext, ScriptOrModule};
 pub use crate::layout::function_object::{EcmascriptFunctionObject, FunctionObject, SharedFunctionInstanceData};
 pub use crate::layout::host_class::{
@@ -103,6 +107,7 @@ pub use crate::runtime::error_data::{CompactTraceback, ErrorData, ErrorDataCell,
 pub use crate::runtime::error_types::ErrorType;
 pub use crate::runtime::finalization_registry::FinalizationRegistry;
 pub use crate::runtime::function_constructor::compile_dynamic_function;
+pub use crate::runtime::function_environment::FunctionEnvironment;
 pub use crate::runtime::function_prototype::NativeFunctionSourceSyntax;
 pub use crate::runtime::generator_object::GeneratorObject;
 pub use crate::runtime::intrinsics::Intrinsics;

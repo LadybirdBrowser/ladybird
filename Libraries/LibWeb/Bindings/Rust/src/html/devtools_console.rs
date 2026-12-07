@@ -234,7 +234,7 @@ fn type_json(value_type: &str) -> Json {
 
 // https://firefox-source-docs.mozilla.org/devtools/backend/protocol.html#grips
 /// A value as the page's buffer of console messages keeps it, without objects or their properties.
-fn serialize_value(vm: &Vm, value: Value) -> Json {
+pub(crate) fn serialize_console_value(vm: &Vm, value: Value) -> Json {
     if value.is_undefined() {
         return type_json("undefined");
     }
@@ -343,7 +343,7 @@ fn printer<'vm>(
             buffered_arguments.push(Json::string("..."));
             break;
         }
-        let serialized = serialize_value(vm, value);
+        let serialized = serialize_console_value(vm, value);
         let text = match (&serialized, value.is_object()) {
             (Json::String(text), true) => text.clone(),
             _ => console_text(vm, value),

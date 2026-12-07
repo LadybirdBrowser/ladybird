@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use ak::Utf16String;
-use libjs_rust::api::{JSSourceCode, ProgramType, SourceCode, breakpoint_positions_for_source, source_code_into_abi};
+use libjs_rust::api::{ProgramType, SourceCode, breakpoint_positions_for_source};
 
 use crate::bindings::lent_string::LentUtf16String;
 
@@ -251,48 +251,41 @@ pub unsafe extern "C" fn web_html_script_sources_breakpoint_positions(
     positions.as_ptr()
 }
 
-/// The source code of the script, with a reference that the caller owns, or null if there is no such script.
-///
-/// # Safety
-///
-/// The sources must be live, or null.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_script_sources_source_code(
-    sources: *const ScriptSources,
-    script_id: u64,
-) -> *const JSSourceCode {
-    // SAFETY: The caller passes live sources, or null.
-    let Some(sources) = (unsafe { sources.as_ref() }) else {
-        return core::ptr::null();
-    };
-    let map = sources.sources.borrow();
-    let Some(source) = map.get(&script_id) else {
-        return core::ptr::null();
-    };
-    let source_code = Rc::clone(&source.source_code);
-    let pointer = source_code_into_abi(&source_code);
-    core::mem::forget(source_code);
-    pointer
+impl ScriptSources {
+    /// The source code of the script, if there is such a script.
+    pub(crate) fn source_code(&self, script_id: u64) -> Option<Rc<SourceCode>> {
+        self.sources
+            .borrow()
+            .get(&script_id)
+            .map(|source| Rc::clone(&source.source_code))
+    }
+
+    /// The identifier of the script whose source code this is, if there is such a script.
+    fn script_id_of_source_code(&self, source_code: &Rc<SourceCode>) -> Option<u64> {
+        self.sources
+            .borrow()
+            .iter()
+            .find(|(_, source)| Rc::ptr_eq(&source.source_code, source_code))
+            .map(|(script_id, _)| *script_id)
+    }
 }
 
-/// The identifier of the script whose source code this is, or 0 if there is no such script.
+/// The identifier of the script that the frame of the stack where the debugger paused runs, or 0 if it runs none of the
+/// sources.
 ///
 /// # Safety
 ///
 /// The sources must be live, or null.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_script_sources_script_id_of_source_code(
+pub unsafe extern "C" fn web_html_script_sources_script_id_of_paused_frame(
     sources: *const ScriptSources,
-    source_code: *const JSSourceCode,
+    frame: usize,
 ) -> u64 {
     // SAFETY: The caller passes live sources, or null.
     let Some(sources) = (unsafe { sources.as_ref() }) else {
         return 0;
     };
-    sources
-        .sources
-        .borrow()
-        .iter()
-        .find(|(_, source)| source_code_into_abi(&source.source_code) == source_code)
-        .map_or(0, |(script_id, _)| *script_id)
+    crate::html::script_debugger::paused_frame_source_code(frame)
+        .and_then(|source_code| sources.script_id_of_source_code(&source_code))
+        .unwrap_or(0)
 }
