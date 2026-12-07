@@ -94,7 +94,9 @@ impl<'w> Dominators<'w> {
             self.reachable[block.index()] = true;
             self.pending.push((block, true));
             graph.control(block).op.for_each_successor(|successor| {
-                self.pending.push((successor, false));
+                if !self.reachable[successor.index()] {
+                    self.pending.push((successor, false));
+                }
             });
         }
         self.order.reverse();
