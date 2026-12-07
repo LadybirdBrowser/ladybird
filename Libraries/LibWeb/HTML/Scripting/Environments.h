@@ -231,7 +231,6 @@ EnvironmentSettingsObject& current_settings_object();
 
 WEB_API Window& current_window();
 
-WEB_API JS::Realm& relevant_realm(DOM::Node const&);
 WEB_API JS::Realm& relevant_realm(WindowOrWorkerGlobalScopeMixin const&);
 
 WEB_API EnvironmentSettingsObject& relevant_settings_object(DOM::Node const&);
