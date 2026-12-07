@@ -271,6 +271,7 @@ private:
     void update_pointer_hover(Layout::BegunRead const&, PointerState&, GC::Ptr<DOM::Node>, MouseEventCoordinates const&, CSSPixelPoint screen_position);
     bool dispatch_touch_event(PointerState&, DOM::Node&, Utf16FlyString const&, MouseEventCoordinates const&, CSSPixelPoint screen_position);
     bool has_pointer_capture_in_subtree(i32 pointer_id) const;
+    bool mouse_press_began_in_subtree() const;
     PointerState const* pointer_state(i32 pointer_id) const;
     PointerState* pointer_state(i32 pointer_id);
 
