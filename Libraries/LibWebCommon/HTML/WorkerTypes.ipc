@@ -1,0 +1,9 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/HTML/WorkerTypes.h>
+
+[ExistingCpp]
+enum Web::Bindings::WorkerType : u8 {
+    Classic,
+    Module,
+}
