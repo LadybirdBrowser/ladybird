@@ -1318,11 +1318,6 @@ Utf16String Internals::devtools_log_table(JSValue table_data)
     return Utf16String::from_utf8(arguments.serialized());
 }
 
-void Internals::set_long_stack_traces_enabled(bool enabled)
-{
-    JS::VM::the().set_keeps_long_stack_traces(enabled);
-}
-
 // The names of the own properties of a logged object, if it's still kept.
 Utf16String Internals::devtools_logged_properties(u64 object_id)
 {
