@@ -48,7 +48,7 @@ impl ListBeingPlaced<'_> {
     }
 
     // Tile selection needs the read region in the final raster coordinates, including for readers
-    // inside an atomic depth sort. Keep separate occurrences when an effect is re-entered.
+    // inside an atomic depth sort, where a reader has a read for each stretch of its runs.
     pub(super) fn collect_backdrop_reads(
         &self,
         placed: &mut PlacedScene,
@@ -97,7 +97,7 @@ impl ListBeingPlaced<'_> {
             }
         }
         for read in &mut placed.reads {
-            let reach = if let Some(&(space, reach)) = composited_reader_bounds.get(&(read.runs.start, read.effect)) {
+            let reach = if let Some(&(space, reach)) = composited_reader_bounds.get(&read.effect) {
                 read.space = space;
                 reach
             } else {
@@ -130,7 +130,7 @@ impl ListBeingPlaced<'_> {
         if let Some(why) = facts.why_compositor_cannot_composite_it_or_effect_around {
             return Some(WhyAnimationHasNoLayer::InsideAnEffectTheCompositorCannotComposite(why));
         }
-        if scene.occurrences[effect.0 as usize] == 0 {
+        if !scene.has_scope_by_effect_index[effect.0 as usize] {
             return Some(WhyAnimationHasNoLayer::SortedByDepthInA3DSortingContext);
         }
         // Only the animated effect itself is asked: an effect inside it that reads what is below it reads the content

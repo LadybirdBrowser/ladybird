@@ -96,7 +96,6 @@ pub enum WhyEffectIsComposited {
     TheCompositorAnimatesIt,
     ItHoldsContentInAnotherSpace,
     ItsContentHasDifferentCompositeClips,
-    ItReadsOnReentry,
 }
 
 impl std::fmt::Display for WhyEffectIsComposited {
@@ -114,7 +113,6 @@ impl std::fmt::Display for WhyEffectIsComposited {
             }
             WhyEffectIsComposited::TheCompositorAnimatesIt => "the compositor animates it",
             WhyEffectIsComposited::ItsContentHasDifferentCompositeClips => "its content has different composite clips",
-            WhyEffectIsComposited::ItReadsOnReentry => "its backdrop changes between occurrences",
             WhyEffectIsComposited::ItHoldsContentInAnotherSpace => "it holds content in another raster space",
         })
     }

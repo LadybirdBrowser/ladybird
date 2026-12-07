@@ -484,8 +484,7 @@ impl ContextPresenting {
         let Some(Ok(placement)) = painted.window_server_placements_of_effects.of_node(node_index) else {
             return group_index;
         };
-        let group_identity = (node.identity, node.ordinal);
-        let identity_of = |part: EffectSublayer| identity_of_sublayer_that_is(part, group_identity);
+        let identity_of = |part: EffectSublayer| identity_of_sublayer_that_is(part, node.identity);
         let mut innermost_group_index = group_index;
         for (ordinal, (clip_rect, corner_radii)) in placement.clips.iter().enumerate() {
             sublayers.push(group_clipping_to(
