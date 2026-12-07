@@ -181,9 +181,10 @@ fn frame_state_sides(
     work: &Zone,
 ) -> Option<()> {
     sides.clear();
+    let mut clean_frame_states = ZoneBitSet::new_in(graph.frame_states.len(), work);
     for (index, block) in graph.blocks.iter().enumerate() {
         let block_id = BlockId::from_index(index);
-        if !dominators.is_reachable(block_id) || block_id == split.block || block_id == split.branch_block {
+        if block_id == split.block || block_id == split.branch_block || !dominators.dominates(split.block, block_id) {
             continue;
         }
         // NB: Start frame states are renamed too: passes after this one still exit with them (see
@@ -193,12 +194,16 @@ fn frame_state_sides(
             .filter_map(|node| graph.node(node).frame_state)
             .chain(block.start_frame_state);
         for frame_state in frame_states {
+            if clean_frame_states.contains(frame_state.index()) {
+                continue;
+            }
             let holds_phi = |id| {
                 graph
                     .frame_state_values(id, work)
                     .any(|(_, value)| phis.contains(value.index()))
             };
             if !holds_phi(frame_state) {
+                clean_frame_states.insert(frame_state.index());
                 continue;
             }
             let own_holds = graph
@@ -291,14 +296,15 @@ fn split_one(graph: &mut Graph, dominators: &mut Dominators, lists: &mut Lists, 
                     }
                 }
             }
-            let side = side_of(dominators, &split, block_id);
+            if !dominators.dominates(split.block, block_id) || side_of(dominators, &split, block_id).is_some() {
+                continue;
+            }
             for node in block.body.iter().chain(block.control.iter()) {
                 if graph
                     .node(*node)
                     .inputs
                     .iter()
                     .any(|input| phis.contains(input.index()))
-                    && side.is_none()
                 {
                     uses_ok = false;
                     break 'blocks;
