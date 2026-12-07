@@ -10,10 +10,14 @@ AccumulatedVisualContext Tree:
       [e1 in s4] effects=[backdrop-filter=[region=[8,131 50x50] filter=[Invert(1)]]] (BlockContainer<DIV>#glass)
 
 Layers (for a window server that shows tiles and filters what is below layers):
-  [L0] single layer replaying the whole list: 3D sorting context holding an effect that is composited, filters what is below it or blends with the root group
+  [L0] base space=viewport
+  [L1] canvas #0 space=viewport region=[5,328 66x46] can be shown by the window server: clip=[0,0 800x600]
+  no layer for canvas: replayed with content that reads its backdrop
+  e1 is not composited: it reads only its own layer
 
 DisplayList:
 L0 DrawCanvas@s1/e0 dst_rect=[8,8 200x120] canvas_id=canvas1 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#canvas phase=foreground
 L0 FillRect@s4/e0 rect=[8,131 100x100] color=rgb(255, 165, 0) owner=BlockContainer<DIV>#card phase=background
 L0 BackdropFilterRegion@s4/e1 rect=[8,131 50x50] owner=BlockContainer<DIV>#glass phase=background
+L1 DrawCanvas@s1/e0 dst_rect=[8,331 60x40] canvas_id=canvas2 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#followingCanvas phase=foreground
 

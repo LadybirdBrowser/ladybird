@@ -10,9 +10,7 @@ use crate::display_list::commands::{EffectNodeIndex, SpatialNodeIndex};
 use crate::display_list::effect_geometry::{
     LARGEST_FILTER_READ_REACH_IN_DEVICE_PIXELS, filter_may_spread_at_some_sample,
 };
-pub use crate::display_list::placement::{
-    CompositeClip, RasterSpace, RasterSpaceAnchorKind, RasterSpaceIndex, RunGroupIndex,
-};
+pub use crate::display_list::placement::{CompositeClip, RasterSpace, RasterSpaceAnchorKind, RasterSpaceIndex};
 use crate::display_list::placement::{
     EXTENT_LIMIT_IN_DEVICE_PIXELS, MAXIMUM_COMPOSITE_CLIP_COUNT_OF_NODE, MAXIMUM_RASTER_SPACE_COUNT,
     enclosing_int_rect_within_extent_limit, space_and_ancestors_below_viewport,

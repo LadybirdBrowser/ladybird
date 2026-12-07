@@ -24,7 +24,7 @@ use super::effect_geometry::{
 use super::layers::{LayerContent, LayerIndex, LayerStack};
 use super::nested_records::for_each_command_including_nested;
 use super::placement::{
-    ANTIALIASING_MARGIN_IN_DEVICE_PIXELS, FiltersAndClipsOfList, RasterSpaceGeometry, RunGroups,
+    ANTIALIASING_MARGIN_IN_DEVICE_PIXELS, DepthSorting, FiltersAndClipsOfList, RasterSpaceGeometry,
     enclosing_int_rect_within_extent_limit, is_finite_rect,
 };
 use super::reach::Reach;
@@ -210,11 +210,12 @@ impl LayerRasterSettings {
 }
 
 pub struct TileKeyingOfList<'a> {
+    per_boundary: OnceCell<Vec<OnceCell<Box<TileKeyingOfList<'a>>>>>,
     display_list: &'a DisplayListStorage,
     tree: &'a VisualContextTree,
     frame_state: FrameStateReadByReplay<'a>,
     // Worked out on first use, as most frames bind no layer and key no tile.
-    run_groups: OnceCell<Arc<RunGroups>>,
+    depth_sorting: OnceCell<Arc<DepthSorting>>,
     filters_of_effects: OnceCell<FiltersOfEffects>,
     filters_inside_composited_effects: OnceCell<FiltersOfEffects>,
     replays_every_record_into_every_tile: bool,
@@ -245,18 +246,39 @@ impl<'a> TileKeyingOfList<'a> {
         for composited in stack.groups() {
             is_composited_by_effect_index[composited.effect.0 as usize] = true;
         }
+        Self::with_composited_effects(
+            display_list,
+            tree,
+            frame_state,
+            stack.one_layer_list_cannot_tell_which_records_show_in_tile(),
+            layering_obstacles.sorts_planes_by_depth,
+            frame_state_hash_of(display_list, stack, &frame_state),
+            &is_composited_by_effect_index,
+        )
+    }
+
+    fn with_composited_effects(
+        display_list: &'a DisplayListStorage,
+        tree: &'a VisualContextTree,
+        frame_state: FrameStateReadByReplay<'a>,
+        replays_every_record_into_every_tile: bool,
+        tree_sorts_planes_by_depth: bool,
+        frame_state_hash: FrameStateHash,
+        composited: &[bool],
+    ) -> Self {
         let innermost_composited_effect_by_effect_index =
-            nearest_effects_at_or_above_where(tree, |effect, _| is_composited_by_effect_index[effect.0 as usize]);
+            nearest_effects_at_or_above_where(tree, |effect, _| composited[effect.0 as usize]);
         Self {
             display_list,
             tree,
             frame_state,
-            run_groups: OnceCell::new(),
+            depth_sorting: OnceCell::new(),
             filters_of_effects: OnceCell::new(),
             filters_inside_composited_effects: OnceCell::new(),
-            replays_every_record_into_every_tile: stack.one_layer_list_cannot_tell_which_records_show_in_tile(),
-            tree_sorts_planes_by_depth: layering_obstacles.sorts_planes_by_depth,
-            frame_state_hash: frame_state_hash_of(display_list, stack, &frame_state),
+            replays_every_record_into_every_tile,
+            tree_sorts_planes_by_depth,
+            frame_state_hash,
+            per_boundary: OnceCell::new(),
             innermost_composited_effect_by_effect_index,
             nearest_composited_or_not_plain_effect_by_effect_index: OnceCell::new(),
             nearest_composited_or_alpha_lowering_effect_by_effect_index: OnceCell::new(),
@@ -306,8 +328,9 @@ impl<'a> TileKeyingOfList<'a> {
             .is_some_and(|mask| !mask.is_none())
     }
 
-    fn run_groups(&self) -> &RunGroups {
-        self.run_groups.get_or_init(|| self.display_list.run_groups(self.tree))
+    fn depth_sorting(&self) -> &DepthSorting {
+        self.depth_sorting
+            .get_or_init(|| self.display_list.depth_sorting(self.tree))
     }
 
     fn filters_of_effects(&self) -> &FiltersOfEffects {
@@ -848,6 +871,7 @@ impl LayerBoundToListAndGeometry {
 /// geometry: the tiles keyed so far, binned against the list, the geometry and the layer of the stack they are bound to.
 /// Every tile is keyed again where a value of the frame that some tile of the layer can read changed.
 pub struct LayerTileKeys {
+    effect_boundary: Option<EffectNodeIndex>,
     layer: LayerIndex,
     cells: BTreeMap<TileCoord, Option<KeyedTile>>,
     /// The cells where the layer holds tiles at every cell it can hold something in, as the latest frame keyed them.
@@ -1137,6 +1161,7 @@ enum EffectHashScope {
 }
 
 pub struct TileKeyingOfRasterSpace<'a> {
+    per_boundary: OnceCell<Vec<OnceCell<Box<TileKeyingOfRasterSpace<'a>>>>>,
     list: &'a TileKeyingOfList<'a>,
     geometry: &'a RasterSpaceGeometry<'a>,
     spatial_content_hashes: LazyContentHashesPerNode,
@@ -1158,6 +1183,7 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         Self {
             list,
             geometry,
+            per_boundary: OnceCell::new(),
             spatial_content_hashes: LazyContentHashesPerNode::new(tree.spatial_nodes.len()),
             clip_content_hashes: LazyContentHashesPerNode::new(tree.clip_nodes.len()),
             effect_content_hashes_by_scope: [
@@ -1754,10 +1780,10 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         let first_run_of_chunk = self.list.display_list.first_run_of_chunk(item.chunk_index());
         self.records_of_item(bound_layer, item).iter().find_map(|record| {
             self.list
-                .run_groups()
+                .depth_sorting()
                 .run_is_sorted_by_depth(first_run_of_chunk + record.run_index.0 as usize)
                 .then(|| {
-                    self.list.run_groups().root_of_context_sorting_planes_by_depth(
+                    self.list.depth_sorting().root_of_context_sorting_planes_by_depth(
                         chunk.runs()[record.run_index.0 as usize].context.spatial,
                     )
                 })
@@ -1903,7 +1929,7 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         let display_list = list.display_list;
         // A depth sort splits and orders the planes of its context by every one of them, so the runs of the context
         // replay whole wherever any of them shows.
-        let run_groups = list.run_groups();
+        let depth_sorting = list.depth_sorting();
         let mut reach_and_first_position_by_root_of_sorting_context: BTreeMap<u32, (Reach<IntRect>, ListPosition)> =
             BTreeMap::new();
         let mut held_runs_replayed_whole: Vec<(ChunkIndexInList, RunIndexInChunk, SpatialNodeIndex)> = Vec::new();
@@ -1912,7 +1938,7 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
             for &run_index in &held_chunk.held_run_indices {
                 let run = &runs[run_index.0 as usize];
                 let Some(root_of_sorting_context) =
-                    run_groups.root_of_context_sorting_planes_by_depth(run.context.spatial)
+                    depth_sorting.root_of_context_sorting_planes_by_depth(run.context.spatial)
                 else {
                     continue;
                 };
@@ -1943,14 +1969,74 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
             .collect()
     }
 
+    // Most layers agree on which effects are composited. A re-entered effect can instead be
+    // flattened in one occurrence (for instance inside a depth sort) and composited in another.
+    // Share separate geometry and hash caches for layers that replay up to the same boundary.
+    fn with_effect_boundary(&self, boundary: Option<EffectNodeIndex>) -> &Self {
+        let Some(boundary) = boundary else {
+            return self;
+        };
+        let list = self.list;
+        let count = list.tree.effect_nodes.len();
+        let index = if boundary.is_none() { count } else { boundary.0 as usize };
+        let views = self
+            .per_boundary
+            .get_or_init(|| (0..=count).map(|_| OnceCell::new()).collect());
+        views[index].get_or_init(|| {
+            let lists = list
+                .per_boundary
+                .get_or_init(|| (0..=count).map(|_| OnceCell::new()).collect());
+            let scoped = lists[index].get_or_init(|| {
+                let mut composited = vec![false; count];
+                for ancestor in list.tree.effect_chain_from(boundary) {
+                    composited[ancestor.0 as usize] = list.compositor_composites(ancestor);
+                }
+                Box::new(TileKeyingOfList::with_composited_effects(
+                    list.display_list,
+                    list.tree,
+                    list.frame_state,
+                    list.replays_every_record_into_every_tile,
+                    list.tree_sorts_planes_by_depth,
+                    list.frame_state_hash,
+                    &composited,
+                ))
+            });
+            Box::new(TileKeyingOfRasterSpace::new(scoped, self.geometry))
+        })
+    }
+
     /// The tiles of `layer_index` bound to the list and the geometry of the frame and to the layer in `stack`, with no
     /// tile keyed yet.
     pub fn bind_layer(&self, stack: &LayerStack, layer_index: LayerIndex) -> LayerTileKeys {
+        let enclosing = stack.effect_of_layer(layer_index).unwrap_or(EffectNodeIndex::NONE);
+        let list = self.list.display_list;
+        let effect_boundary = (stack.groups().len() != 0
+            && stack.layer(layer_index).record_spans.iter().any(|&span| {
+                list.parts_of_span(span).any(|(chunk, begin, end)| {
+                    let chunk = list.chunk(chunk);
+                    let first = chunk.index_of_first_run_ending_after(begin);
+                    chunk.runs()[first..]
+                        .iter()
+                        .take_while(|run| run.offset < end)
+                        .any(|run| {
+                            self.list
+                                .innermost_composited_effect_by_effect_index
+                                .get(run.context.effect.0 as usize)
+                                .copied()
+                                .unwrap_or(EffectNodeIndex::NONE)
+                                != enclosing
+                        })
+                })
+            }))
+        .then_some(enclosing);
         LayerTileKeys {
+            effect_boundary,
             layer: layer_index,
             cells: BTreeMap::new(),
             cells_looked_at: CellRange::NONE,
-            bound_layer: self.bind_layer_to_list_and_geometry(stack, layer_index),
+            bound_layer: self
+                .with_effect_boundary(effect_boundary)
+                .bind_layer_to_list_and_geometry(stack, layer_index),
             values_of_frame_tiles_were_keyed_with: None,
         }
     }
@@ -1966,7 +2052,8 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         kept_rect: IntRect,
         frame: Option<IntRect>,
     ) -> TileKeyingCounts {
-        let list = self.list;
+        let space = self.with_effect_boundary(tile_keys.effect_boundary);
+        let list = space.list;
         let layer_index = tile_keys.layer;
         let layer = &stack.layer(layer_index);
         tile_keys
@@ -1996,7 +2083,7 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         };
         if tile_keys.values_of_frame_tiles_were_keyed_with.replace(values_of_frame) != Some(values_of_frame) {
             for (coord, tiles) in &mut tile_keys.cells {
-                counts.tiles_keyed += self.key_tile(
+                counts.tiles_keyed += space.key_tile(
                     bound_layer,
                     *coord,
                     tiles.as_mut(),
@@ -2010,8 +2097,8 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         if new_coords.is_empty() {
             return counts;
         }
-        for (coord, mut tiles) in self.bin_new_cells(bound_layer, stack, layer_index, &new_coords) {
-            counts.tiles_keyed += self.key_tile(
+        for (coord, mut tiles) in space.bin_new_cells(bound_layer, stack, layer_index, &new_coords) {
+            counts.tiles_keyed += space.key_tile(
                 bound_layer,
                 coord,
                 tiles.as_mut(),
@@ -3016,6 +3103,35 @@ mod tests {
         let part_of_cell_in_viewport = tile.coord.cell_rect().intersected(VIEWPORT);
         assert_eq!(
             raster_space.coverage_of_tile(&tile_keys, tile, part_of_cell_in_viewport, white),
+            TileCoverage::Unknown
+        );
+    }
+
+    #[test]
+    fn coverage_replays_the_opacity_of_a_scope_that_is_composited_on_reentry() {
+        let (mut tree, root) = tree_with_root_isolation_effect(1.0);
+        let translucent = tree.append_effect_node_under(root, effects(0.5, CompositingAndBlendingOperator::Normal));
+        let list = ListOfOneChunk::default()
+            .with(fill(VIEWPORT, BLUE), translucent)
+            .with(fill(IntRect::new(700, 500, 10, 10), GREEN), root)
+            .with(canvas(VIEWPORT, 1), translucent)
+            .storage();
+        let stack = stack_of(&list, &tree);
+        assert_eq!(
+            stack
+                .groups()
+                .filter(|group| group.effect == translucent.effect)
+                .count(),
+            1
+        );
+        let keys = TileKeyingOfList::new(&list, &tree, &stack, NO_FRAME_STATE);
+        let geometry = geometry_of_space(&tree, &stack, RasterSpaceIndex::VIEWPORT);
+        let space = TileKeyingOfRasterSpace::new(&keys, &geometry);
+        let mut layer = space.bind_layer(&stack, stack.base_layer);
+        key_layer(&space, &mut layer, &stack, stack.base_layer, VIEWPORT);
+        let tile = layer.tile(TileCoord::new(0, 0)).unwrap();
+        assert_eq!(
+            space.coverage_of_tile(&layer, tile, IntRect::new(10, 10, 20, 20), Color::TRANSPARENT),
             TileCoverage::Unknown
         );
     }

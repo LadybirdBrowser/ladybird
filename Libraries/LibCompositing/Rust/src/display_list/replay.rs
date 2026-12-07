@@ -1737,7 +1737,7 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
 
     fn spans_hold_records_sorted_by_depth(&self, record_spans: &[ListSpan]) -> bool {
         let display_list = self.display_list;
-        let run_groups = display_list.run_groups(self.tree);
+        let depth_sorting = display_list.depth_sorting(self.tree);
         record_spans.iter().any(|span| {
             display_list
                 .parts_of_span(*span)
@@ -1751,7 +1751,7 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
                         .skip(first_run_index_in_chunk)
                         .take_while(|(_, run)| run.offset < end_offset)
                         .any(|(run_index_in_chunk, _)| {
-                            run_groups.run_is_sorted_by_depth(
+                            depth_sorting.run_is_sorted_by_depth(
                                 display_list.first_run_of_chunk(chunk_index) + run_index_in_chunk,
                             )
                         })

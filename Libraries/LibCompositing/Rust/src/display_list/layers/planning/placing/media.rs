@@ -9,11 +9,8 @@
 use super::*;
 
 impl ListBeingPlaced<'_> {
-    pub(super) fn place_media(
-        &self,
-        runs: &RunGroupsPlaced,
-    ) -> (Vec<PlacedMedia>, Vec<(LiveContent, WhyMediaHasNoLayer)>) {
-        let (tree, list, run_groups) = (self.tree, self.list, &*self.run_groups);
+    pub(super) fn place_media(&self, runs: &[PlacedRun]) -> (Vec<PlacedMedia>, Vec<(LiveContent, WhyMediaHasNoLayer)>) {
+        let (tree, list) = (self.tree, self.list);
         let mut placed_media: Vec<PlacedMedia> = Vec::new();
         let mut media_without_layers = Vec::new();
         let spatial_node_is_under_transform_animation_leaving_plane =
@@ -25,7 +22,7 @@ impl ListBeingPlaced<'_> {
             }
             let record: IndexedRecord = live_content_record.record;
             let (run_index, record_position) = (record.run_index, record.position);
-            let why_no_layer = if run_groups.run_is_sorted_by_depth(run_index as usize) {
+            let why_no_layer = if self.depth_sorting.run_is_sorted_by_depth(run_index as usize) {
                 Some(WhyMediaHasNoLayer::SortedByDepthInA3DSortingContext)
             } else {
                 self.why_media_has_no_layer(
@@ -45,7 +42,7 @@ impl ListBeingPlaced<'_> {
                         record_position, record_span.begin,
                         "live content with a layer is alone in its run"
                     );
-                    let reach = runs.reach_of_run_by_run_index[run_index as usize];
+                    let reach = runs[run_index as usize].reach;
                     placed_media.push(PlacedMedia {
                         content,
                         ordinal: 0,
@@ -84,12 +81,6 @@ impl ListBeingPlaced<'_> {
             gets_layer
         });
         placed_media.sort_by_key(|media| media.record_span.begin);
-        let mut drawings_painted_before_by_content: HashMap<LiveContent, u32> = HashMap::new();
-        for media in &mut placed_media {
-            let drawings_painted_before = drawings_painted_before_by_content.entry(media.content).or_insert(0);
-            media.ordinal = *drawings_painted_before;
-            *drawings_painted_before += 1;
-        }
         (placed_media, media_without_layers)
     }
 
@@ -98,7 +89,7 @@ impl ListBeingPlaced<'_> {
     // live content does: it has no layer inside an effect that a replay draws into a layer of its own.
     fn why_media_has_no_layer(
         &self,
-        runs: &RunGroupsPlaced,
+        runs: &[PlacedRun],
         content: LiveContent,
         record: IndexedRecord,
         is_under_transform_animation_leaving_plane: bool,
@@ -110,7 +101,7 @@ impl ListBeingPlaced<'_> {
             return Some(WhyMediaHasNoLayer::DrawnInsideAnotherCommand);
         }
         let run = self.list.run(run_index);
-        let geometry = &self.geometries[self.space_of_run(runs, run_index).0].raster;
+        let geometry = &self.geometries[runs[run_index].location.raster_space_index.0].raster;
         if is_under_transform_animation_leaving_plane || !geometry.world.draw_matrix(run.context.spatial).is_2d_affine()
         {
             return Some(WhyMediaHasNoLayer::UnderTransformThatIsNot2DAffine);
@@ -123,13 +114,13 @@ impl ListBeingPlaced<'_> {
                 return Some(WhyMediaHasNoLayer::InsideAnEffectThatPushesALayerAtReplay);
             }
             // Its reach is then wherever its fixed clips let it show.
-            if runs.run_moves_within_space_by_run_index[run_index] {
+            if runs[run_index].moves_within_space {
                 return Some(WhyMediaHasNoLayer::MovesWithinItsSpace);
             }
         } else if let Some(why) = self.why_compositor_cannot_composite_effect_or_effects_around(run.context.effect) {
             return Some(WhyMediaHasNoLayer::InsideAnEffectTheCompositorCannotComposite(why));
         }
-        if runs.reach_of_run_by_run_index[run_index].is_empty() {
+        if runs[run_index].reach.is_empty() {
             return Some(WhyMediaHasNoLayer::DrawsNothingVisible);
         }
         None

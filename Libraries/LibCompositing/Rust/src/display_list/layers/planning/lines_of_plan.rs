@@ -7,7 +7,6 @@
 //! The lines the dump and the overlay of layers tell of a plan, and the layers the dump names for each record.
 
 use super::{AnimatedNode, PlacedEffect, PlannedLayers, WhyEffectIsComposited};
-use crate::display_list::commands::EffectNodeIndex;
 use crate::display_list::layers::{
     EffectGroup, LayerContent, LayerIndex, NodeNamesFromIndices, VisualContextNodeNamer,
     WindowServerPresentationOfMedia, media_name, wire,
@@ -15,7 +14,7 @@ use crate::display_list::layers::{
 use crate::display_list::reach::Reach;
 use crate::display_list::storage::ListPosition;
 use libgfx_rust::{CornerRadii, IntRect};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 impl PlannedLayers {
     // Each effect the stack composites, with why it is composited and what it reads of what is composited below it, as
@@ -23,19 +22,19 @@ impl PlannedLayers {
     pub(super) fn composited_effects_with_why_and_backdrop_read_reach(
         &self,
     ) -> impl Iterator<Item = (EffectGroup<'_>, WhyEffectIsComposited, Reach<IntRect>)> + '_ {
-        let placed_effect_by_effect: HashMap<EffectNodeIndex, &PlacedEffect> = self
+        let occurrences: BTreeMap<_, &PlacedEffect> = self
             .placement
             .placed_effects
             .iter()
-            .map(|placed_effect| (placed_effect.effect, placed_effect))
+            .map(|placed| ((placed.effect, placed.first_record), placed))
             .collect();
         self.stack.groups().filter_map(move |composited| {
-            let placed_effect = placed_effect_by_effect.get(&composited.effect)?;
-            // A placed effect whose layer content decides whether it is composited is composited only for this.
-            let why = placed_effect
-                .why_composited_regardless_of_layer_content
-                .unwrap_or(WhyEffectIsComposited::ItReadsWhatItsOwnLayerDoesNotHold);
-            Some((composited, why, placed_effect.backdrop_read_reach))
+            let effect = composited.effect;
+            let position = self.stack.layer(composited.first_layer).record_spans.first()?.begin;
+            let (_, placed_effect) = occurrences
+                .range((effect, ListPosition::default())..=(effect, position))
+                .next_back()?;
+            Some((composited, placed_effect.why, placed_effect.backdrop_read_reach))
         })
     }
 

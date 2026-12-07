@@ -17,7 +17,7 @@ use super::commands::{
 };
 use super::ffi_bytes::FfiBytes;
 use super::nested_records::span_bytes;
-use super::placement::RunGroups;
+use super::placement::DepthSorting;
 use super::summary::{DisplayListSummary, summarize, summary_of_pieces};
 use super::tile_keys::{ChunkPlacedInRasterSpace, ContentHash, RecordTable};
 use super::validate::validate_tape;
@@ -246,11 +246,8 @@ pub struct DisplayListStorage {
     chunks_in_paint_order: Vec<Arc<ListChunk>>,
     first_run_index_of_each_chunk_then_run_count: Vec<u32>,
     tree_if_recorded_in_this_process: Option<Arc<VisualContextTree>>,
-    // One epoch fixes the tree structure run groups follow, but transforms decide which 3D sorting contexts sort their
-    // planes by depth. The samples of a tree sort the same contexts unless a transform animation animates a plane of
-    // one, so the groups are kept with the copy of the tree without the samples of the compositor's animations that
-    // they were found to hold for, and found to hold again only for the samples of such an animation.
-    cached_run_groups: Mutex<Option<(u64, Arc<RunGroups>)>>,
+    // A transform animation can change which 3D contexts sort their planes by depth between samples.
+    cached_depth_sorting: Mutex<Option<(u64, Arc<DepthSorting>)>>,
     summary: OnceLock<DisplayListSummary>,
     declaration_of_mask_content_by_mask_effect: OnceLock<HashMap<EffectNodeIndex, ListPosition>>,
 }
@@ -271,7 +268,7 @@ impl DisplayListStorage {
             chunks_in_paint_order,
             first_run_index_of_each_chunk_then_run_count,
             tree_if_recorded_in_this_process,
-            cached_run_groups: Mutex::new(None),
+            cached_depth_sorting: Mutex::new(None),
             summary: OnceLock::new(),
             declaration_of_mask_content_by_mask_effect: OnceLock::new(),
         })
@@ -477,21 +474,21 @@ impl DisplayListStorage {
         entered
     }
 
-    pub fn run_groups(&self, tree: &VisualContextTree) -> Arc<RunGroups> {
-        let mut cached_run_groups = self.cached_run_groups.lock().unwrap_or_else(PoisonError::into_inner);
+    pub fn depth_sorting(&self, tree: &VisualContextTree) -> Arc<DepthSorting> {
+        let mut cached_depth_sorting = self.cached_depth_sorting.lock().unwrap_or_else(PoisonError::into_inner);
         let tree_copy_without_animation_samples = tree.copy_without_animation_samples();
-        if let Some((tree_copy, run_groups)) = cached_run_groups.as_mut()
+        if let Some((tree_copy, depth_sorting)) = cached_depth_sorting.as_mut()
             && ((*tree_copy == tree_copy_without_animation_samples
                 && !tree.transform_animation_animates_plane_of_sorting_context())
-                || run_groups.match_depth_sorting_roots(&tree.roots_of_contexts_sorting_planes_by_depth()))
+                || depth_sorting.match_depth_sorting_roots(&tree.roots_of_contexts_sorting_planes_by_depth()))
         {
             *tree_copy = tree_copy_without_animation_samples;
-            return run_groups.clone();
+            return depth_sorting.clone();
         }
-        cached_run_groups
+        cached_depth_sorting
             .insert((
                 tree_copy_without_animation_samples,
-                Arc::new(RunGroups::new(tree, self.runs())),
+                Arc::new(DepthSorting::new(tree, self.runs())),
             ))
             .1
             .clone()
@@ -876,10 +873,10 @@ mod tests {
 
         let sliding = tree.with_visual_animation_samples(450_000_000);
         assert!(!sliding.sorts_planes_by_depth());
-        assert!(!storage.run_groups(&sliding).run_is_sorted_by_depth(1));
+        assert!(!storage.depth_sorting(&sliding).run_is_sorted_by_depth(1));
 
         let before_the_slide = tree.with_visual_animation_samples(0);
         assert!(before_the_slide.sorts_planes_by_depth());
-        assert!(storage.run_groups(&before_the_slide).run_is_sorted_by_depth(1));
+        assert!(storage.depth_sorting(&before_the_slide).run_is_sorted_by_depth(1));
     }
 }
