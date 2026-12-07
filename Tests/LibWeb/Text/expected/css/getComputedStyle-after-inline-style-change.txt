@@ -2,7 +2,7 @@ initial color: rgb(10, 20, 30)
 initial priority: '' / ''
 initial before color: rgb(10, 20, 30)
 after unrelated inline style: color=rgb(10, 20, 30) bg=rgb(1, 2, 3) pad=4px margin=8px border=2px ls=normal lh=20px
-after unrelated inline style ::before: color=rgb(10, 20, 30) content=normal
+after unrelated inline style ::before: color=rgb(10, 20, 30) content=none
 after unrelated computedStyleMap: color=rgb(10, 20, 30) custom=initial-val
 after target inline style: bg=rgb(11, 22, 33) pad=15px margin=25px border=5px ls=3px lh=32px
 after ancestor inline style: color=rgb(40, 50, 60) before=rgb(40, 50, 60) custom=updated-val
