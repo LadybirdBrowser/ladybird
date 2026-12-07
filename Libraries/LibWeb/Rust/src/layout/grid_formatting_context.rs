@@ -6793,9 +6793,7 @@ pub(crate) fn resolve_intrinsic_track_sizes(
             continue;
         }
         let dominated = |track: &Track| match phase {
-            FlexibleMinimumPhase::Intrinsic => {
-                available == AvailableSize::MaxContent || track.min_sizing.is_intrinsic(available)
-            }
+            FlexibleMinimumPhase::Intrinsic => track.min_sizing.is_intrinsic(available),
             FlexibleMinimumPhase::MinContent => track.min_sizing.is_min_content() || track.min_sizing.is_max_content(),
             FlexibleMinimumPhase::LimitedMaxContent => {
                 track.min_sizing.is_auto(available) || track.min_sizing.is_max_content()
