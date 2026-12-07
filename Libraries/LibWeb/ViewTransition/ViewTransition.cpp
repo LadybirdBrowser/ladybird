@@ -123,7 +123,7 @@ void ViewTransition::skip_transition()
 // https://drafts.csswg.org/css-view-transitions-1/#setup-view-transition
 void ViewTransition::setup_view_transition()
 {
-    auto& realm = document().relevant_settings_object().realm();
+    auto& settings_object = document().relevant_settings_object();
     // To setup view transition for a ViewTransition transition, perform the following steps:
 
     // 1. Let document be transition’s relevant global object’s associated document.
@@ -150,8 +150,8 @@ void ViewTransition::setup_view_transition()
 
     // 5. Queue a global task on the DOM manipulation task source, given transition’s relevant global object, to
     //    perform the following steps:
-    HTML::queue_global_task(HTML::Task::Source::DOMManipulation, document.relevant_settings_object(), GC::create_function<void()>(GC::Heap::the(), GC::captures(*this, realm, document), [](ViewTransition& self, auto& realm, auto& document) {
-        HTML::TemporaryExecutionContext context(realm);
+    HTML::queue_global_task(HTML::Task::Source::DOMManipulation, document.relevant_settings_object(), GC::create_function<void()>(GC::Heap::the(), GC::captures(*this, settings_object, document), [](ViewTransition& self, auto& settings_object, auto& document) {
+        HTML::TemporaryExecutionContext context(settings_object);
         // 1. If transition’s phase is "done", then abort these steps.
         if (self.m_phase == Phase::Done)
             return;
@@ -639,7 +639,7 @@ void ViewTransition::setup_transition_pseudo_elements()
 // https://drafts.csswg.org/css-view-transitions-1/#call-the-update-callback
 void ViewTransition::call_the_update_callback()
 {
-    auto& realm = document().relevant_settings_object().realm();
+    auto& settings_object = document().relevant_settings_object();
     // To call the update callback of a ViewTransition transition:
 
     // 1. Assert: transition’s phase is "done", or before "update-callback-called".
@@ -649,7 +649,7 @@ void ViewTransition::call_the_update_callback()
     if (m_phase != Phase::Done)
         m_phase = Phase::UpdateCallbackCalled;
 
-    HTML::TemporaryExecutionContext execution_context(realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
+    HTML::TemporaryExecutionContext execution_context(settings_object, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
 
     // 3. Let callbackPromise be null.
     GC::Ptr<WebIDL::Promise> callback_promise;
@@ -667,8 +667,8 @@ void ViewTransition::call_the_update_callback()
     }
 
     // 6. Let fulfillSteps be to following steps:
-    auto fulfill_steps = GC::create_function<void()>(GC::Heap::the(), GC::captures(*this, realm), [](ViewTransition& self, auto& realm) {
-        HTML::TemporaryExecutionContext context(realm);
+    auto fulfill_steps = GC::create_function<void()>(GC::Heap::the(), GC::captures(*this, settings_object), [](ViewTransition& self, auto& settings_object) {
+        HTML::TemporaryExecutionContext context(settings_object);
         // 1. Resolve transition’s update callback done promise with undefined.
         WebIDL::resolve_promise(self.m_update_callback_done_promise);
 
@@ -678,8 +678,8 @@ void ViewTransition::call_the_update_callback()
 
     // 7. Let rejectSteps be the following steps given reason:
     // NB: The reason is the one that callbackPromise was rejected with.
-    auto reject_steps = GC::create_function<void()>(GC::Heap::the(), GC::captures(*this, realm, *callback_promise), [](ViewTransition& self, auto& realm, WebIDL::Promise& callback_promise) {
-        HTML::TemporaryExecutionContext context(realm);
+    auto reject_steps = GC::create_function<void()>(GC::Heap::the(), GC::captures(*this, settings_object, *callback_promise), [](ViewTransition& self, auto& settings_object, WebIDL::Promise& callback_promise) {
+        HTML::TemporaryExecutionContext context(settings_object);
         // 1. Reject transition’s update callback done promise with reason.
         WebIDL::reject_promise_with_reason_of(self.m_update_callback_done_promise, callback_promise);
 
@@ -728,7 +728,7 @@ void ViewTransition::schedule_the_update_callback()
 // https://drafts.csswg.org/css-view-transitions-1/#skip-the-view-transition
 void ViewTransition::skip_the_view_transition(SkipReason reason)
 {
-    auto& realm = document().relevant_settings_object().realm();
+    auto& settings_object = document().relevant_settings_object();
     // To skip the view transition for ViewTransition transition with reason reason:
 
     // 1. Let document be transition’s relevant global object’s associated document.
@@ -753,7 +753,7 @@ void ViewTransition::skip_the_view_transition(SkipReason reason)
     m_phase = Phase::Done;
 
     // 7. Reject transition’s ready promise with reason.
-    HTML::TemporaryExecutionContext context(realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
+    HTML::TemporaryExecutionContext context(settings_object, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
     reason.visit(
         [&](GC::Ref<WebIDL::DOMException> exception) { WebIDL::reject_promise(m_ready_promise, exception); },
         [&](GC::Ref<WebIDL::Promise> rejected_promise) { WebIDL::reject_promise_with_reason_of(m_ready_promise, rejected_promise); });
@@ -766,7 +766,7 @@ void ViewTransition::skip_the_view_transition(SkipReason reason)
 // https://drafts.csswg.org/css-view-transitions-1/#handle-transition-frame
 void ViewTransition::handle_transition_frame()
 {
-    auto& realm = document().relevant_settings_object().realm();
+    auto& settings_object = document().relevant_settings_object();
     // To handle transition frame given a ViewTransition transition
 
     // 1. Let document be transition’s relevant global object’s associated document.
@@ -802,7 +802,7 @@ void ViewTransition::handle_transition_frame()
         // 3. Resolve transition’s finished promise.
         // FIXME: Without this TemporaryExecutionContext, this would fail an assert later on about missing one.
         //        Figure out why and where this actually needs to be handled.
-        HTML::TemporaryExecutionContext context(realm);
+        HTML::TemporaryExecutionContext context(settings_object);
         WebIDL::resolve_promise(m_finished_promise);
 
         // 4. Return.

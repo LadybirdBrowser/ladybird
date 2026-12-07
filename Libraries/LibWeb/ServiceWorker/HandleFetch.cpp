@@ -211,8 +211,7 @@ static void read_request_body_stream_for_fetch_event(u64 fetch_event_id, Fetch::
     });
 
     auto const& task_destination = controller->task_destination();
-    auto& realm = task_destination.get<GC::Ref<HTML::EnvironmentSettingsObject>>()->realm();
-    HTML::TemporaryExecutionContext const execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    HTML::TemporaryExecutionContext const execution_context { task_destination.get<GC::Ref<HTML::EnvironmentSettingsObject>>(), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
     request_body_reader->body->incrementally_read_loop(request_body_reader->reader, task_destination, process_body_chunk, process_end_of_body, process_body_error);
 }
 

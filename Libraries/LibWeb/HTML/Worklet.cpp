@@ -40,7 +40,6 @@ void Worklet::add_module(Utf16String const& module_url, Bindings::WorkletOptions
 {
     // 1. Let outsideSettings be the relevant settings object of this.
     auto& outside_settings = relevant_settings_object(relevant_window_or_worker_global_scope(*m_relevant_global));
-    auto& realm = outside_settings.realm();
 
     // 2. Let moduleURLRecord be the result of encoding-parsing a URL given moduleURL, relative to outsideSettings.
     auto module_url_record = outside_settings.encoding_parse_url(module_url);
@@ -75,10 +74,10 @@ void Worklet::add_module(Utf16String const& module_url, Bindings::WorkletOptions
     // 2. Let script be the result of fetching a worklet script graph given moduleURLRecord, outsideSettings,
     //    workletType's fetch destination, credentialOptions's credentials, insideSettings, and the following
     //    options:...
-    auto on_complete = create_on_fetch_script_complete(realm.heap(), GC::captures(promise, realm),
-        [](auto& promise, auto& realm, GC::Ptr<Script> script) {
+    auto on_complete = create_on_fetch_script_complete(outside_settings.heap(), GC::captures(promise, outside_settings),
+        [](auto& promise, auto& outside_settings, GC::Ptr<Script> script) {
             // 3. If script is null, then reject promise with an "AbortError" DOMException and abort these steps.
-            TemporaryExecutionContext execution_context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
+            TemporaryExecutionContext execution_context { outside_settings, TemporaryExecutionContext::CallbacksEnabled::Yes };
             if (!script) {
                 WebIDL::reject_promise(promise,
                     WebIDL::AbortError::create("Failed to fetch worklet module script"_utf16));
@@ -105,8 +104,8 @@ void Worklet::add_module(Utf16String const& module_url, Bindings::WorkletOptions
             //       1. Set pendingTasks to pendingTasks − 1.
             //       2. If pendingTasks is 0, then resolve promise.
             // NB: With our single global scope, pendingTasks is 1 here.
-            queue_global_task(Task::Source::Networking, principal_realm_settings_object(realm), GC::create_function(realm.heap(), GC::captures(promise, realm), [](auto& promise, auto& realm) {
-                TemporaryExecutionContext execution_context { realm, TemporaryExecutionContext::CallbacksEnabled::Yes };
+            queue_global_task(Task::Source::Networking, outside_settings, GC::create_function(outside_settings.heap(), GC::captures(promise, outside_settings), [](auto& promise, auto& outside_settings) {
+                TemporaryExecutionContext execution_context { outside_settings, TemporaryExecutionContext::CallbacksEnabled::Yes };
                 WebIDL::resolve_promise(promise);
             }));
         });

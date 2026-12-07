@@ -134,7 +134,7 @@ void ServiceWorkerGlobalScope::skip_waiting_finished(ServiceWorkerRequestId requ
     if (!promise.has_value())
         return;
     HTML::queue_a_task(HTML::Task::Source::Unspecified, HTML::relevant_settings_object(*this).responsible_event_loop(), nullptr, GC::create_function(heap(), GC::captures(GC::Ref { *this }, *promise), [](auto& self, auto& promise) {
-        HTML::TemporaryExecutionContext const context { HTML::relevant_settings_object(*self).realm(), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+        HTML::TemporaryExecutionContext const context { HTML::relevant_settings_object(*self), HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
         WebIDL::resolve_promise(promise);
     }));
 }
