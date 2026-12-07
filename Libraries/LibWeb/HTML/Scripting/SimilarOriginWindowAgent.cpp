@@ -27,12 +27,12 @@ SimilarOriginWindowAgent& relevant_similar_origin_window_agent(DOM::Node const& 
 {
     // The relevant agent for a platform object platformObject is platformObject's relevant Realm's agent.
     // Spec Note: This pointer is not yet defined in the JavaScript specification; see tc39/ecma262#1357.
-    return as<SimilarOriginWindowAgent>(*relevant_realm(node).vm().agent());
+    return as<SimilarOriginWindowAgent>(relevant_agent(node));
 }
 
 SimilarOriginWindowAgent& relevant_similar_origin_window_agent(Window const& window)
 {
-    return as<SimilarOriginWindowAgent>(*window.principal_realm().vm().agent());
+    return as<SimilarOriginWindowAgent>(relevant_agent(relevant_settings_object(window)));
 }
 
 SimilarOriginWindowAgent::SimilarOriginWindowAgent(CanBlock can_block)

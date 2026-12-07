@@ -48,22 +48,24 @@ Agent& surrounding_agent()
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#relevant-agent
-Agent& relevant_agent(WindowOrWorkerGlobalScopeMixin const& global_scope)
+// NB: Every agent has a thread and a heap of its own, so an object of a heap is only ever reached on the thread of its
+//     agent, and its relevant agent is the surrounding agent.
+Agent& relevant_agent(WindowOrWorkerGlobalScopeMixin const&)
 {
     // The relevant agent for a platform object platformObject is platformObject's relevant Realm's agent.
     // Spec Note: This pointer is not yet defined in the JavaScript specification; see tc39/ecma262#1357.
-    return *static_cast<Agent*>(relevant_realm(global_scope).vm().agent());
+    return surrounding_agent();
 }
 
 // NB: The agent of the realm of the settings object, which is the relevant agent of its global object.
-Agent& relevant_agent(EnvironmentSettingsObject const& settings_object)
+Agent& relevant_agent(EnvironmentSettingsObject const&)
 {
-    return *static_cast<Agent*>(settings_object.realm().vm().agent());
+    return surrounding_agent();
 }
 
-Agent& relevant_agent(DOM::Node const& node)
+Agent& relevant_agent(DOM::Node const&)
 {
-    return *static_cast<Agent*>(relevant_realm(node).vm().agent());
+    return surrounding_agent();
 }
 
 }
