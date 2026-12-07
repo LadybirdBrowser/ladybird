@@ -22,7 +22,7 @@ use crate::bytecode::constant_fold::constant_to_string;
 use crate::bytecode::constant_fold::parse_bigint;
 use crate::bytecode::executable_data::PendingClassBlueprint;
 use crate::bytecode::executable_data::PendingClassElement;
-use crate::bytecode::executable_data::PendingLiteralValueKind;
+use crate::bytecode::executable_data::PendingLiteralValue;
 use crate::bytecode::instruction::typed as op;
 use crate::bytecode::operand::*;
 use crate::bytecode::source_map::SourceOffset;
@@ -455,15 +455,13 @@ impl Generator<'_> {
                 };
                 let index = self.register_function_of_class(tree.node_b(function));
                 PendingClassElement {
-                    kind: kind as u8,
+                    kind,
                     is_static,
                     is_private,
                     identifier,
                     shared_function_data_index: Some(index),
                     has_initializer: false,
-                    literal_value_kind: PendingLiteralValueKind::None,
-                    literal_value_number: 0.0,
-                    literal_value_string: None,
+                    literal_value: None,
                 }
             }
             ClassElementData::Field {
@@ -472,39 +470,33 @@ impl Generator<'_> {
                 is_static,
                 ..
             } => {
-                let literal = initializer.map(|initializer| literal_initializer(self, initializer));
-                let is_literal = literal.as_ref().is_some_and(|literal| literal.kind.is_some());
-                let shared_function_data_index = (initializer.is_some() && !is_literal).then(|| {
+                let literal_value = initializer.and_then(|initializer| literal_initializer(self, initializer));
+                let shared_function_data_index = (initializer.is_some() && literal_value.is_none()).then(|| {
                     let row = tree.extra_at(tree.node_b(NodeId(tree.node_b(field))) + 1);
                     let name = class_field_name(tree, field);
                     self.register_field_initializer(row, name, is_private)
                 });
-                let literal = literal.unwrap_or_default();
                 PendingClassElement {
-                    kind: ClassElementKind::Field as u8,
+                    kind: ClassElementKind::Field,
                     is_static,
                     is_private,
                     identifier,
                     shared_function_data_index,
                     has_initializer: initializer.is_some(),
-                    literal_value_kind: literal.kind.unwrap_or(PendingLiteralValueKind::None),
-                    literal_value_number: literal.number,
-                    literal_value_string: literal.string,
+                    literal_value,
                 }
             }
             ClassElementData::StaticInitializer { block } => {
                 let row = tree.extra_at(tree.node_b(block) + 1);
                 let index = self.register_function_of_class(row);
                 PendingClassElement {
-                    kind: ClassElementKind::StaticInitializer as u8,
+                    kind: ClassElementKind::StaticInitializer,
                     is_static: true,
                     is_private: false,
                     identifier: None,
                     shared_function_data_index: Some(index),
                     has_initializer: false,
-                    literal_value_kind: PendingLiteralValueKind::None,
-                    literal_value_number: 0.0,
-                    literal_value_string: None,
+                    literal_value: None,
                 }
             }
         }
@@ -1963,47 +1955,20 @@ impl Generator<'_> {
     }
 }
 
-/// The literal that an initializer of a field consists of, if it does.
-#[derive(Default)]
-pub(super) struct LiteralInitializer {
-    pub(super) kind: Option<PendingLiteralValueKind>,
-    pub(super) number: f64,
-    pub(super) string: Option<ak::Utf16String>,
-}
-
-pub(super) fn literal_initializer(generator: &Generator<'_>, initializer: NodeId) -> LiteralInitializer {
+/// The value of an initializer of a field that is a literal.
+fn literal_initializer(generator: &Generator<'_>, initializer: NodeId) -> Option<PendingLiteralValue> {
     let tree = generator.tree;
-    let of_kind = |kind| LiteralInitializer {
-        kind: Some(kind),
-        ..LiteralInitializer::default()
-    };
     match tree.node_tag(initializer) {
-        tag::NUM => LiteralInitializer {
-            kind: Some(PendingLiteralValueKind::Number),
-            number: tree.number_value(initializer),
-            string: None,
-        },
-        tag::TRUE => of_kind(PendingLiteralValueKind::BooleanTrue),
-        tag::FALSE => of_kind(PendingLiteralValueKind::BooleanFalse),
-        tag::NULL => of_kind(PendingLiteralValueKind::Null),
-        tag::STR => LiteralInitializer {
-            kind: Some(PendingLiteralValueKind::String),
-            number: 0.0,
-            string: Some(tree.string_literal_value(initializer)),
-        },
+        tag::NUM => Some(PendingLiteralValue::Number(tree.number_value(initializer))),
+        tag::TRUE => Some(PendingLiteralValue::Boolean(true)),
+        tag::FALSE => Some(PendingLiteralValue::Boolean(false)),
+        tag::NULL => Some(PendingLiteralValue::Null),
+        tag::STR => Some(PendingLiteralValue::String(tree.string_literal_value(initializer))),
         tag::UNARY if tree.unary_operator(initializer) == UnaryOp::Minus => {
             let operand = tree.expression_a(initializer);
-            if tree.node_tag(operand) == tag::NUM {
-                LiteralInitializer {
-                    kind: Some(PendingLiteralValueKind::Number),
-                    number: -tree.number_value(operand),
-                    string: None,
-                }
-            } else {
-                LiteralInitializer::default()
-            }
+            (tree.node_tag(operand) == tag::NUM).then(|| PendingLiteralValue::Number(-tree.number_value(operand)))
         }
-        _ => LiteralInitializer::default(),
+        _ => None,
     }
 }
 

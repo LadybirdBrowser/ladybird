@@ -14,7 +14,7 @@ use crate::utf16::Utf16View;
 use libgc_api::Trace;
 use libjs_abi::ClassElementKind;
 
-use crate::bytecode::executable_data::{PendingClassBlueprint, PendingClassElement, PendingLiteralValueKind};
+use crate::bytecode::executable_data::{PendingClassBlueprint, PendingClassElement, PendingLiteralValue};
 use crate::gc::defer_gc::DeferGc;
 use crate::interpreter::vm::Vm;
 use crate::layout::value::Value;
@@ -44,17 +44,6 @@ pub struct ClassBlueprint {
     pub source_text_offset: usize,
     pub source_text_length: usize,
     pub elements: Vec<ClassElementDescriptor>,
-}
-
-fn class_element_kind(kind: u8) -> ClassElementKind {
-    match kind {
-        0 => ClassElementKind::Method,
-        1 => ClassElementKind::Getter,
-        2 => ClassElementKind::Setter,
-        3 => ClassElementKind::Field,
-        4 => ClassElementKind::StaticInitializer,
-        _ => unreachable!("{kind} is not a class element kind"),
-    }
 }
 
 impl ClassBlueprint {
@@ -91,19 +80,15 @@ impl ClassBlueprint {
             .identifier
             .as_ref()
             .map(|identifier| Utf16View::of_string(identifier).to_utf16_fly_string());
-        let literal_value = match element.literal_value_kind {
-            PendingLiteralValueKind::None => None,
-            PendingLiteralValueKind::Number => Some(Value::from_f64(element.literal_value_number)),
-            PendingLiteralValueKind::BooleanTrue => Some(Value::TRUE),
-            PendingLiteralValueKind::BooleanFalse => Some(Value::FALSE),
-            PendingLiteralValueKind::Null => Some(Value::NULL),
-            PendingLiteralValueKind::String => {
-                let string = element.literal_value_string.clone().unwrap_or_default();
-                Some(Value::from_string(PrimitiveString::create(vm, string)))
-            }
-        };
+        let literal_value = element.literal_value.as_ref().map(|value| match value {
+            PendingLiteralValue::Number(number) => Value::from_f64(*number),
+            PendingLiteralValue::Boolean(true) => Value::TRUE,
+            PendingLiteralValue::Boolean(false) => Value::FALSE,
+            PendingLiteralValue::Null => Value::NULL,
+            PendingLiteralValue::String(string) => Value::from_string(PrimitiveString::create(vm, string.clone())),
+        });
         ClassElementDescriptor {
-            kind: class_element_kind(element.kind),
+            kind: element.kind,
             is_static: element.is_static,
             is_private: element.is_private,
             identifier,
