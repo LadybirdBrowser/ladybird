@@ -11,7 +11,6 @@
 #include <LibJS/Runtime/Realm.h>
 #include <LibJS/Script.h>
 #include <LibTest/TestCase.h>
-#include <LibWeb/Bindings/HostDefined.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
@@ -114,10 +113,10 @@ TEST_CASE(per_world_windowproxy_and_window_wrapper)
     EXPECT_EQ(entries_before_extension_init.as_double(), 1);
 
     auto extension_world = vm.heap().allocate<Web::Bindings::WrapperWorld>(Web::Bindings::WrapperWorld::Type::Extension);
-    auto extension_execution_context = Web::Bindings::create_a_new_javascript_realm(Web::HTML::CrossOriginIsolationMode::None, *window, browsing_context, extension_world);
-    auto& extension_realm = Web::Bindings::realm_of_realm_execution_context(extension_execution_context);
-    Web::Bindings::set_host_defined_of_new_realm(extension_execution_context, vm.heap().allocate<Web::Bindings::HostDefined>(*extension_world, window->principal_realm()));
-    MUST(Web::Bindings::initialize_window_web_interfaces(*window, extension_realm));
+    auto extension_execution_context = Web::Bindings::create_a_realm_of_wrapper_world_for_window(*window, extension_world);
+    Web::Bindings::push_realm_execution_context(extension_execution_context);
+    auto& extension_realm = *vm.current_realm();
+    vm.pop_execution_context();
 
     auto entries_after_extension_init = run_script(window->principal_realm(), "performance.getEntriesByType('mark').length;"_utf16);
     EXPECT(entries_after_extension_init.is_number());

@@ -50,7 +50,6 @@ namespace Web::Bindings {
 class WrapperWorld;
 
 WEB_API WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window&);
-WEB_API WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window&, JS::Realm&);
 
 }
 
@@ -95,7 +94,6 @@ class WEB_API AK_COMPACT_EMPTY_BASES Window final
     GC_DECLARE_ALLOCATOR(Window);
 
     friend WebIDL::ExceptionOr<void> Bindings::initialize_window_web_interfaces(Window&);
-    friend WebIDL::ExceptionOr<void> Bindings::initialize_window_web_interfaces(Window&, JS::Realm&);
 
 public:
     [[nodiscard]] static GC::Ref<Window> create();
