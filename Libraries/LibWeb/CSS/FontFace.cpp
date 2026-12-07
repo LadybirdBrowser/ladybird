@@ -144,12 +144,30 @@ static int compute_slope(StyleValue const& value)
     return StyleComputer::compute_font_style(value)->as_font_style().to_font_slope();
 }
 
-static int compute_width(StyleValue const& value)
+static int compute_one_width(StyleValue const& value)
 {
     if (value.to_keyword() == Keyword::Auto || value.to_keyword() == Keyword::Normal)
         return 100;
 
-    return static_cast<int>(StyleComputer::compute_font_width(value)->as_percentage().raw_value());
+    // NB: Truncate as a matching key, after keeping the percentage within the range of int.
+    auto percentage = StyleComputer::compute_font_width(value)->as_percentage().raw_value();
+    return static_cast<int>(clamp(percentage, static_cast<double>(NumericLimits<int>::min()), static_cast<double>(NumericLimits<int>::max())));
+}
+
+static int compute_width(StyleValue const& value)
+{
+    if (!value.is_value_list())
+        return compute_one_width(value);
+    auto const& width_values = value.as_value_list().values();
+    if (width_values.size() == 1)
+        return compute_one_width(width_values[0]);
+    if (width_values.size() == 2) {
+        // FIXME: Match against the whole range. Until then, use the width of a normal face clamped into it.
+        auto first = compute_one_width(width_values[0]);
+        auto second = compute_one_width(width_values[1]);
+        return clamp(100, min(first, second), max(first, second));
+    }
+    return 100;
 }
 
 static NonnullRefPtr<Core::Promise<NonnullRefPtr<Gfx::Typeface const>>> load_vector_font(ByteBuffer data)

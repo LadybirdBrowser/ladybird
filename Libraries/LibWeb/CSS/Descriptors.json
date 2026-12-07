@@ -77,10 +77,9 @@
       },
       "font-width": {
         "initial": "auto",
-        "FIXME": "Support multiple font-width values",
         "syntax": [
           "auto",
-          "<'font-width'>"
+          "<'font-width'>{1,2}"
         ]
       },
       "line-gap-override": {
