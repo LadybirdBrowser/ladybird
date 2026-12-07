@@ -10,7 +10,6 @@
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
 #include <AK/String.h>
-#include <LibJS/Runtime/Value.h>
 #include <LibWebCommon/WebDriver/Error.h>
 
 namespace Web::WebDriver {
@@ -24,12 +23,15 @@ static ErrorOr<PropertyType, WebDriver::Error> get_property(JsonObject const& pa
         return WebDriver::Error::from_code(ErrorCode::InvalidArgument, MUST(String::formatted("No property called '{}' present", key)));
 
     auto is_safe_number = []<typename T>(T value) {
+        // NB: A safe integer is one that a double holds exactly, from -(2^53 - 1) to 2^53 - 1.
+        static constexpr u64 max_safe_integer = (1ull << 53) - 1;
+
         if constexpr (sizeof(T) >= 8) {
-            if (value > static_cast<T>(JS::MAX_ARRAY_LIKE_INDEX))
+            if (value > static_cast<T>(max_safe_integer))
                 return false;
 
             if constexpr (IsSigned<T>) {
-                if (value < -static_cast<T>(JS::MAX_ARRAY_LIKE_INDEX))
+                if (value < -static_cast<T>(max_safe_integer))
                     return false;
             }
         }
