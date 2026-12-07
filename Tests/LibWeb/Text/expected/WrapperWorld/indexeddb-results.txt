@@ -5,3 +5,5 @@ IDBObjectStore.getAllKeys(): true
 IDBIndex.get(): true, true
 IDBCursorWithValue.value: true, true, true
 IDBCursorWithValue.value of an index: true
+IDBCursorWithValue.value after continue() of another world: true, true, same value: true
+IDBCursor.key and primaryKey after another world read them: true, true

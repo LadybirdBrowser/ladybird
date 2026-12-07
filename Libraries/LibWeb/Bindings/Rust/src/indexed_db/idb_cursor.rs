@@ -17,6 +17,7 @@ use libjs_rust::api::{Gc, GcRefCell, Realm, ThrowCompletionOr, Trace, Value, Vm}
 
 use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
+use crate::bindings::world_value::value_for_world_of_call;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::structured_serialize::structured_serialize_for_storage;
 use crate::indexed_db::idb_cursor_with_value::IDBCursorWithValue;
@@ -367,7 +368,8 @@ impl IDBCursor {
             let value = convert_a_key_to_a_value(cx, &key);
             *self.cached_key_value.borrow_mut(cx.vm()) = CachedKeyValue { key: Some(key), value };
         }
-        Ok(self.cached_key_value.borrow().value)
+        // NB: Script of another world gets its own view of the value that the first read created in its realm.
+        Ok(value_for_world_of_call(cx, self.cached_key_value.borrow().value))
     }
 
     pub(crate) fn primary_key(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
@@ -394,7 +396,11 @@ impl IDBCursor {
                 value,
             };
         }
-        Ok(self.cached_primary_key_value.borrow().value)
+        // NB: As for the key.
+        Ok(value_for_world_of_call(
+            cx,
+            self.cached_primary_key_value.borrow().value,
+        ))
     }
 
     pub(crate) fn is_source_or_object_store_deleted(&self) -> bool {

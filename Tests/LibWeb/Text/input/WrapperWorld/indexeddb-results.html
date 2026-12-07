@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <script src="../include.js"></script>
+<body>
 <script>
     // Script of a world other than the main one gets the results of its IndexedDB requests in its own realm.
     asyncTest(async done => {
@@ -31,6 +32,33 @@
             database.close();
             return lines.join("\\n");
         })()`));
+
+        // A cursor of the main world that script of another world continues gets its next record in the realm of the
+        // main world, as the main world reads it.
+        internals.evaluateInWorld("extension", `
+            document.body.addEventListener("continue-cursor", event => event.detail.continue());
+            document.body.addEventListener("read-cursor-keys", event => [event.detail.key, event.detail.primaryKey]);
+        `);
+        const finished = request => new Promise((resolve, reject) => {
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+        });
+        indexedDB.deleteDatabase("main-results");
+        const openRequest = indexedDB.open("main-results", 1);
+        openRequest.onupgradeneeded = () => openRequest.result.createObjectStore("store");
+        const database = await finished(openRequest);
+        const writeStore = database.transaction("store", "readwrite").objectStore("store");
+        writeStore.put({ list: [1] }, [1]);
+        await finished(writeStore.put({ list: [2] }, [2]));
+        const cursorRequest = database.transaction("store").objectStore("store").openCursor();
+        const cursor = await finished(cursorRequest);
+        const next = finished(cursorRequest);
+        document.body.dispatchEvent(new CustomEvent("continue-cursor", { detail: cursor }));
+        await next;
+        document.body.dispatchEvent(new CustomEvent("read-cursor-keys", { detail: cursor }));
+        println("IDBCursorWithValue.value after continue() of another world: " + (cursor.value instanceof Object) + ", " + (cursor.value.list instanceof Array) + ", same value: " + (cursor.value === cursor.value));
+        println("IDBCursor.key and primaryKey after another world read them: " + (cursor.key instanceof Array) + ", " + (cursor.primaryKey instanceof Array));
+        database.close();
         done();
     });
 </script>
