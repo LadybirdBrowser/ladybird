@@ -1705,6 +1705,19 @@ TEST_CASE(test_avif_missing_pixi_property)
     EXPECT(Gfx::AVIFImageDecoderPlugin::sniff(file->bytes()));
 }
 
+TEST_CASE(test_avif_exif_without_tiff_header)
+{
+    // This is simple-lossy.avif with an added Exif item that holds only "Exif\0\0", without the TIFF header that
+    // should follow it.
+    auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("avif/exif-without-tiff-header.avif"sv)));
+    EXPECT(Gfx::AVIFImageDecoderPlugin::sniff(file->bytes()));
+    auto plugin_decoder = TRY_OR_FAIL(Gfx::AVIFImageDecoderPlugin::create(file->bytes()));
+
+    auto frame = TRY_OR_FAIL(expect_single_frame_of_size(*plugin_decoder, { 240, 240 }));
+    EXPECT_EQ(frame.image->get_pixel(120, 232), Gfx::Color(0xf1, 0xef, 0xf0, 255));
+    EXPECT_EQ(frame.image->get_pixel(198, 202), Gfx::Color(0x7b, 0xaa, 0xd6, 255));
+}
+
 TEST_CASE(test_jpeg_gain_map)
 {
     auto base_file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jpg/gain-map-base.jpg"sv)));
