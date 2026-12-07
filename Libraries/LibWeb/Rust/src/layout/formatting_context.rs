@@ -546,8 +546,10 @@ pub(crate) fn place_child(
     );
     let physical_contents_shift = pass.frame.offset_to_physical(contents_shift);
     let node_facts = NodeFacts::new(pass, node);
+    // NB: An outermost svg element is laid out as a CSS box, so its clip path is laid out as a CSS box's is.
     let has_url_clip_path = node_facts.is_box()
-        && !crate::painting::style_queries::kind_is_svg_element_box(node_facts.data().kind.get())
+        && (!crate::painting::style_queries::kind_is_svg_element_box(node_facts.data().kind.get())
+            || is_outermost_svg_box(pass, node))
         && node_facts
             .computed_values_view_if_styled()
             .is_some_and(|style| crate::painting::style_queries::clip_path_is_url(style.mask()));
@@ -4313,6 +4315,14 @@ fn layout_subtree_with_frozen_root_geometry(run: &FormattingContextRun<'_>) {
         "the run of {root:?} changed the committed geometry of its root"
     );
     let root_geometry = root_layout.placed_child().geometry;
+    let root_border_box_size = {
+        let metrics = &root_geometry.cells;
+        let collapsed = metrics.uses_collapsing_borders_model();
+        pass.frame.size_to_physical(
+            metrics.border_box_inline_size(collapsed),
+            metrics.border_box_block_size(collapsed),
+        )
+    };
     let fragment_arrival = root_layout.into_fragment_arrival(run);
     let facts_decided_by_parent = run_state::FactsDecidedByParent::of_committed_link(
         &committed_root_link,
@@ -4346,6 +4356,15 @@ fn layout_subtree_with_frozen_root_geometry(run: &FormattingContextRun<'_>) {
         None,
         FfiCssPixelPoint::default(),
     );
+    // NB: An outermost svg element is clipped as a CSS box is, and its run does not lay out its clip path, so the
+    //     relayout lays it out again as the placement of the box would.
+    if is_outermost_svg_box(pass, root)
+        && facts
+            .computed_values_view_if_styled()
+            .is_some_and(|style| crate::painting::style_queries::clip_path_is_url(style.mask()))
+    {
+        svg_formatting_context::lay_out_clip_path_of_css_box(run, root, root_border_box_size);
+    }
 }
 
 #[cfg(test)]
@@ -4430,4 +4449,13 @@ mod baseline_tests {
             .free_subtree(parent)
             .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
     }
+}
+
+/// Whether `node` is the box of an outermost svg element, one that no SVG box contains.
+fn is_outermost_svg_box(pass: &LayoutPass<'_>, node: Node) -> bool {
+    if pass.node_data(node).kind.get() != NodeKind::SVGSVGBox {
+        return false;
+    }
+    let parent = pass.parent(node);
+    parent.is_invalid() || !crate::painting::style_queries::kind_is_svg_element_box(pass.node_data(parent).kind.get())
 }
