@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const wasmBytes = new Uint8Array([
+            0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+            // Type section: () -> ()
+            0x01, 0x04, 0x01, 0x60, 0x00, 0x00,
+            // Import section: "m" "f" (func 0), "m" "t" (tag 0)
+            0x02, 0x0e, 0x02, 0x01, 0x6d, 0x01, 0x66, 0x00, 0x00, 0x01, 0x6d, 0x01, 0x74, 0x04, 0x00, 0x00,
+            // Function section
+            0x03, 0x02, 0x01, 0x00,
+            // Tag section
+            0x0d, 0x03, 0x01, 0x00, 0x00,
+            // Export section: "t" (tag 1), "f" (func 1)
+            0x07, 0x09, 0x02, 0x01, 0x74, 0x04, 0x01, 0x01, 0x66, 0x00, 0x01,
+            // Code section
+            0x0a, 0x04, 0x01, 0x02, 0x00, 0x0b,
+        ]);
+
+        const module = new WebAssembly.Module(wasmBytes);
+        for (const descriptor of WebAssembly.Module.imports(module))
+            println(`import "${descriptor.module}" "${descriptor.name}": ${descriptor.kind}`);
+        for (const descriptor of WebAssembly.Module.exports(module))
+            println(`export "${descriptor.name}": ${descriptor.kind}`);
+    });
+</script>

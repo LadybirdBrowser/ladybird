@@ -45,6 +45,7 @@ pub(crate) enum ImportExportKind {
     Table,
     Memory,
     Global,
+    Tag,
 }
 
 /// https://webassembly.github.io/spec/js-api/#dictdef-moduleexportdescriptor
@@ -60,13 +61,14 @@ pub(crate) struct ModuleImportDescriptor {
     pub(crate) kind: ImportExportKind,
 }
 
-fn import_export_kind(kind: ExternalKind) -> Option<ImportExportKind> {
+/// https://webassembly.github.io/spec/js-api/#string-value-of-the-extern-type
+fn import_export_kind(kind: ExternalKind) -> ImportExportKind {
     match kind {
-        ExternalKind::Function => Some(ImportExportKind::Function),
-        ExternalKind::Table => Some(ImportExportKind::Table),
-        ExternalKind::Memory => Some(ImportExportKind::Memory),
-        ExternalKind::Global => Some(ImportExportKind::Global),
-        ExternalKind::Tag => None,
+        ExternalKind::Function => ImportExportKind::Function,
+        ExternalKind::Table => ImportExportKind::Table,
+        ExternalKind::Memory => ImportExportKind::Memory,
+        ExternalKind::Global => ImportExportKind::Global,
+        ExternalKind::Tag => ImportExportKind::Tag,
     }
 }
 
@@ -185,7 +187,7 @@ impl Module {
         self.imported_string_module.as_ref()
     }
 
-    // https://webassembly.github.io/threads/js-api/index.html#dom-module-exports
+    // https://webassembly.github.io/spec/js-api/#dom-module-exports
     pub(crate) fn exports(_: &mut CallContext, module_object: Ref<Self>) -> WebIdlResult<Vec<ModuleExportDescriptor>> {
         // 1. Let module be moduleObject.[[Module]].
         // 2. Let exports be « ».
@@ -194,17 +196,16 @@ impl Module {
             .module
             .exports
             .iter()
-            .filter_map(|export| {
+            .map(|export| {
                 // 3.1. Let kind be the string value of the extern type type.
-                // FIXME: Exporting tags.
-                let kind = import_export_kind(export.kind)?;
+                let kind = import_export_kind(export.kind);
 
                 // 3.2. Let obj be «[ "name" → name, "kind" → kind ]».
                 // 3.3. Append obj to exports.
-                Some(ModuleExportDescriptor {
+                ModuleExportDescriptor {
                     name: UsvString::from_utf8(&export.name),
                     kind,
-                })
+                }
             })
             .collect();
 
@@ -240,8 +241,7 @@ impl Module {
                 }
 
                 // 3. Let kind be the string value of the extern type type.
-                // FIXME: Importing tags.
-                let kind = import_export_kind(kind_of_import(&import.description))?;
+                let kind = import_export_kind(kind_of_import(&import.description));
 
                 // 4. Let obj be «[ "module" → moduleName, "name" → name, "kind" → kind ]».
                 // 5. Append obj to imports.
