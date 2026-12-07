@@ -415,9 +415,11 @@ fn sizing_directives_match_ignoring_unobserved(
         treat_block_axis_percentage_insets_as_auto_beyond_root,
         math_stretch_size_constraint,
         root_is_measured_for_its_content_block_size,
+        table_ignores_specified_block_size,
     } = *a;
     forced_content_block_size == b.forced_content_block_size
         && forced_min_border_box_block_size == b.forced_min_border_box_block_size
+        && table_ignores_specified_block_size == b.table_ignores_specified_block_size
         && forced_table_box_border_box_inline_size == b.forced_table_box_border_box_inline_size
         && table_box_content_block_offset_in_wrapper == b.table_box_content_block_offset_in_wrapper
         && (content_block_size_after_run == b.content_block_size_after_run

@@ -153,6 +153,11 @@ pub(crate) struct TableWrapperBlockSizes {
     pub(crate) table_box_border_box_block_size: CssPixels,
     /// The table box plus its captions.
     pub(crate) wrapper_content_block_size: CssPixels,
+    /// The wrapper's content inline size. For a table that establishes an orthogonal flow, that is the block size of
+    /// the table box plus its captions in the table's own writing mode.
+    pub(crate) wrapper_content_inline_size: Option<CssPixels>,
+    /// For a table that establishes an orthogonal flow, the block size of the table box in its own writing mode.
+    pub(crate) orthogonal_table_box_border_box_inline_size: Option<CssPixels>,
 }
 
 /// A box a sizing step sizes, with the sizes, size constraints and box sides the step reads of it: held in cells of its
@@ -4306,6 +4311,18 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         available_space: AvailableSpace,
         table_wrapper_constraints: ContainingBlockConstraints,
     ) -> TableWrapperBlockSizes {
+        self.measure_table_box_block_size_inside_wrapper_with(sized, available_space, table_wrapper_constraints, false)
+    }
+
+    /// See [`Self::measure_table_box_block_size_inside_wrapper`]. With `ignore_specified_block_size`, the table box is
+    /// as tall as its rows make it, whatever its specified block size.
+    pub(crate) fn measure_table_box_block_size_inside_wrapper_with(
+        &self,
+        sized: SizedBox<'_>,
+        available_space: AvailableSpace,
+        table_wrapper_constraints: ContainingBlockConstraints,
+        ignore_specified_block_size: bool,
+    ) -> TableWrapperBlockSizes {
         let wrapper = sized.node;
         // The table wrapper block size should equal the block size of the table box it contains.
         let wrapper_inner_space = sized
@@ -4320,16 +4337,14 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         } else {
             wrapper_cells.has_definite_block_size = false;
         }
-        let wrapper_outputs = formatting_context::lay_out_measurement_root_for_its_result(
-            self.pass,
-            wrapper,
-            wrapper_cells,
-            LayoutInput::new(
-                wrapper_inner_space,
-                table_wrapper_constraints,
-                ParticipationInParentFormattingContext::Root,
-            ),
+        let mut input = LayoutInput::new(
+            wrapper_inner_space,
+            table_wrapper_constraints,
+            ParticipationInParentFormattingContext::Root,
         );
+        input.sizing.table_ignores_specified_block_size = ignore_specified_block_size;
+        let wrapper_outputs =
+            formatting_context::lay_out_measurement_root_for_its_result(self.pass, wrapper, wrapper_cells, input);
 
         // NB: A table is as tall as its rows and its specified height make it, even when that's taller than the space
         //     available to it, which it then overflows.
@@ -4340,6 +4355,9 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         TableWrapperBlockSizes {
             table_box_border_box_block_size,
             wrapper_content_block_size: wrapper_outputs.automatic_content_block_size,
+            wrapper_content_inline_size: wrapper_outputs.table_wrapper_content_inline_size,
+            orthogonal_table_box_border_box_inline_size: wrapper_outputs
+                .orthogonal_table_box_in_wrapper_border_box_inline_size,
         }
     }
 
