@@ -18,8 +18,8 @@ pub(super) struct BackdropRead {
     pub reach: Reach<IntRect>,
 }
 
-// The raster space and ink bounds at the first run of each composited reader occurrence.
-pub(super) type CompositedReaderBounds = HashMap<(usize, EffectNodeIndex), (RasterSpaceIndex, IntRect)>;
+// The raster space and ink bounds of each composited reader.
+pub(super) type CompositedReaderBounds = HashMap<EffectNodeIndex, (RasterSpaceIndex, IntRect)>;
 
 pub(super) struct PlacedScene {
     pub placement: ListPlacement,
@@ -430,9 +430,6 @@ impl ScenePlacement<'_, '_> {
                     result.needs_backdrop_in_tiles = !can_composite;
                     if can_composite && !mirrored {
                         result.group = Some(WhyEffectIsComposited::ItsBackdropFilterReadsPastTheEdgeOfTheFrame);
-                    } else if can_composite && self.scene.occurrences[effect.0 as usize] > 1 {
-                        // Each re-entry opens a fresh group on the backdrop painted up to that occurrence.
-                        result.group = Some(WhyEffectIsComposited::ItReadsOnReentry);
                     }
                 }
             }

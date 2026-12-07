@@ -326,7 +326,6 @@ struct LeafLookup {
 struct GroupLookup {
     address: NodeAddress,
     identity: CompositingIdentity,
-    ordinal: u32,
     first_layer: usize,
     end_layer: usize,
     reads_below: bool,
@@ -341,7 +340,6 @@ pub struct EffectGroup<'a> {
     pub parent: Option<GroupIndex>,
     pub group_index: GroupIndex,
     pub identity: CompositingIdentity,
-    pub ordinal: u32,
     pub first_layer: LayerIndex,
     pub reads_what_is_composited_below_it: bool,
     pub filter_spreads_what_it_composites: bool,
@@ -745,17 +743,14 @@ impl LayerStack {
                 CompositingNode::EffectGroup { effect, children, .. } => {
                     let child = *children;
                     let identity = identity_of_composited_node(identity, *effect);
-                    let ordinal = ordinals.entry(identity).or_default();
                     let (reads_below, spreads) = effect_reads(*effect);
                     self.group_lookup[child.0] = GroupLookup {
                         address,
                         identity,
-                        ordinal: *ordinal,
                         reads_below,
                         spreads,
                         ..Default::default()
                     };
-                    *ordinal += 1;
                     self.index_children(child, ordinals, effect_reads);
                     continue;
                 }
@@ -813,7 +808,6 @@ impl LayerStack {
             parent: (address.group.0 != 0).then_some(address.group),
             group_index: index,
             identity: info.identity,
-            ordinal: info.ordinal,
             first_layer: LayerIndex(info.first_layer),
             reads_what_is_composited_below_it: info.reads_below,
             filter_spreads_what_it_composites: info.spreads,

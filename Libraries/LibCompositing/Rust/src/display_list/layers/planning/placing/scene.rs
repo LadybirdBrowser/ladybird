@@ -36,7 +36,8 @@ pub(super) struct Item {
 pub(super) struct Scene {
     pub items: Vec<Item>,
     pub roots: Vec<usize>,
-    pub occurrences: Vec<usize>,
+    /// An effect that only a depth sort replays has no scope.
+    pub has_scope_by_effect_index: Vec<bool>,
 }
 
 struct OpenScope {
@@ -55,7 +56,7 @@ impl Scene {
         let mut scene = Self {
             items: Vec::new(),
             roots: Vec::new(),
-            occurrences: vec![0; tree.effect_nodes.len()],
+            has_scope_by_effect_index: vec![false; tree.effect_nodes.len()],
         };
         const NOT_ENTERED: usize = usize::MAX;
         // Per effect, the first run of the scope or of the depth sort that enters it.
@@ -145,6 +146,7 @@ impl Scene {
                     return Err(WhyListIsOneLayer::EffectIsEnteredTwice);
                 }
                 *entered_at = first;
+                scene.has_scope_by_effect_index[effect.0 as usize] = true;
                 open.push(OpenScope {
                     effect,
                     first_run: first,
@@ -170,7 +172,6 @@ impl Scene {
 
     fn close(&mut self, open: &mut Vec<OpenScope>, end: usize) {
         let scope = open.pop().unwrap();
-        self.occurrences[scope.effect.0 as usize] += 1;
         self.append(
             open,
             Item {

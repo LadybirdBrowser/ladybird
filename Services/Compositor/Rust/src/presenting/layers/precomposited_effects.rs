@@ -31,15 +31,13 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
-/// Names a precomposited effect from one stack to the next: its placement and its occurrence in paint order.
-pub(crate) type PrecompositedEffectIdentity = (CompositingIdentity, u32);
-
 /// An effect a frame precomposites, and what of the frame the surface of the effect holds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct PrecompositedEffect {
     /// The effect group in the stack the frame draws with.
     pub(crate) group_index: GroupIndex,
-    pub(crate) identity: PrecompositedEffectIdentity,
+    /// Names the effect from one stack to the next.
+    pub(crate) identity: CompositingIdentity,
     /// What of the raster the surface holds, at its top left.
     pub(crate) rect_in_raster: IntRect,
     surface_size: IntSize,
@@ -90,7 +88,7 @@ pub(super) fn precomposited_effects_of_frame(
                 rect_in_raster_and_surface_size(reach_in_raster, effect_moves_by_whole_pixels, rect_of_raster_shown)?;
             Some(PrecompositedEffect {
                 group_index,
-                identity: (node.identity, node.ordinal),
+                identity: node.identity,
                 rect_in_raster,
                 surface_size,
             })
@@ -159,7 +157,7 @@ impl HasherOfSurfaceContent {
 /// The surfaces a context holds of the effects its frames precomposite.
 #[derive(Default)]
 pub(crate) struct SurfacesOfPrecompositedEffects {
-    by_identity: HashMap<PrecompositedEffectIdentity, SurfacesOfPrecompositedEffect>,
+    by_identity: HashMap<CompositingIdentity, SurfacesOfPrecompositedEffect>,
 }
 
 /// The surfaces one effect is precomposited into in turn, as nothing is painted into a surface the window server shows
@@ -291,7 +289,7 @@ impl ContextPresenting {
             let layer_index = compositing.layer_index;
             for group_index in stack.groups_around_layer(layer_index) {
                 let node = &stack.group(group_index);
-                hasher.write((node.identity, node.ordinal));
+                hasher.write(node.identity);
                 hasher.write(painted.content_hash_by_composited_node.get(&node.identity));
                 hasher.write_space_to_frame(layer_update.spaces_to_frame[node.placement.raster_space_index.0]);
                 hasher.write_rect_in_raster(

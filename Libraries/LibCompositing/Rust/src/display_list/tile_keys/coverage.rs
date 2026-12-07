@@ -262,17 +262,16 @@ impl TileKeyingOfRasterSpace<'_> {
         area: IntRect,
         clear_color: Color,
     ) -> TileCoverage {
-        let space = self.with_effect_boundary(tile_keys.effect_boundary);
         let bound_layer = &tile_keys.bound_layer;
-        if space.list.replays_every_record_into_every_tile || area.is_empty() {
+        if self.list.replays_every_record_into_every_tile || area.is_empty() {
             return TileCoverage::Unknown;
         }
         // Fills are walked in list order, which depth-sorted planes are not replayed in.
-        if space.list.tree_sorts_planes_by_depth
+        if self.list.tree_sorts_planes_by_depth
             && tile
                 .replay_items_in_paint_order
                 .iter()
-                .any(|&item| space.root_of_context_sorting_item_by_depth(bound_layer, item).is_some())
+                .any(|&item| self.root_of_context_sorting_item_by_depth(bound_layer, item).is_some())
         {
             return TileCoverage::Unknown;
         }
@@ -285,7 +284,7 @@ impl TileKeyingOfRasterSpace<'_> {
             {
                 continue;
             }
-            coverage = match space.what_one_fill_item_does_within_area(
+            coverage = match self.what_one_fill_item_does_within_area(
                 bound_layer,
                 item,
                 area_in_device_pixels,
@@ -294,7 +293,7 @@ impl TileKeyingOfRasterSpace<'_> {
                 Some(WhatOneFillDoesWithinArea::DrawsNothing) => coverage,
                 Some(WhatOneFillDoesWithinArea::CoversItWith(color)) => coverage.under_plain_fill_of(color),
                 None => coverage
-                    .under_content_other_than_plain_fill(space.item_can_lower_destination_alpha(bound_layer, item)),
+                    .under_content_other_than_plain_fill(self.item_can_lower_destination_alpha(bound_layer, item)),
             };
             if coverage == TileCoverage::Unknown {
                 break;

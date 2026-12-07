@@ -106,10 +106,7 @@ impl ScenePlacement<'_, '_> {
                     if !self.placing.tree.visual_animations().is_empty()
                         && self.placing.facts_of(*effect).backdrop_reader.is_some()
                     {
-                        composited_reader_bounds.insert(
-                            (item.runs.start, *effect),
-                            (child.location.raster_space_index, child.reach),
-                        );
+                        composited_reader_bounds.insert(*effect, (child.location.raster_space_index, child.reach));
                     }
                     prefix = child.flat_prefix.take();
                     open.push(OpenGroup {
