@@ -3697,10 +3697,7 @@ static void populate_mouse_event_options_from_hover_event_data(UIEvents::MouseEv
     options.client_x = hover_event_data.viewport_position.x().to_double();
     options.client_y = hover_event_data.viewport_position.y().to_double();
     options.view = window_proxy;
-    if (hover_event_data.movement.has_value()) {
-        options.movement_x = hover_event_data.movement->x().to_double();
-        options.movement_y = hover_event_data.movement->y().to_double();
-    }
+    // NB: Boundary events are not moves, so their movementX and movementY stay 0.
     options.button = UIEvents::mouse_button_to_button_code(static_cast<UIEvents::MouseButton>(hover_event_data.button));
     options.buttons = hover_event_data.buttons;
 }
