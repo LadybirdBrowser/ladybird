@@ -53,7 +53,7 @@ extern "C" {
 Wrappable* web_bindings_wrappable_relevant_global_impl(Wrappable*);
 RustInterfaceCell* web_bindings_wrappable_rust_interface_owner(Wrappable*, u16* interface_name);
 JSObject* web_bindings_create_wrapper(void* realm, Wrappable*);
-void web_bindings_set_prototype_from_custom_element_definition_if_needed(DOM::Element*, JSObject* wrapper);
+HTML::CustomElementDefinition* web_bindings_custom_element_definition_of_custom_element(DOM::Element*);
 }
 
 JS::Object& wrap(JS::Realm& realm, InterfaceName interface_name, RustInterfaceCell& cell)
@@ -79,9 +79,9 @@ JSObject* web_bindings_create_wrapper(void* realm, Wrappable* wrappable)
     return JS::HostABI::object_to_abi(create_wrapper_for_wrappable(*static_cast<JS::Realm*>(realm), *wrappable).ptr());
 }
 
-void web_bindings_set_prototype_from_custom_element_definition_if_needed(DOM::Element* element, JSObject* wrapper)
+HTML::CustomElementDefinition* web_bindings_custom_element_definition_of_custom_element(DOM::Element* element)
 {
-    set_prototype_from_custom_element_definition_if_needed(*element, as<JS::HostObject>(*JS::HostABI::object_from_abi(wrapper)));
+    return custom_element_definition_of_custom_element(*element).ptr();
 }
 
 constexpr JSHostClass web_bindings_rust_interface_wrapper_host_class = JS::make_host_class(JS_HOST_CLASS_OBJECT, "RustInterface"sv,
