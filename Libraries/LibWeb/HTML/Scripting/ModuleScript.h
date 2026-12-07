@@ -8,7 +8,6 @@
 
 #include <AK/ByteBuffer.h>
 #include <AK/Utf16String.h>
-#include <LibJS/ScriptCompilation.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/Scripting/Script.h>
 
@@ -22,8 +21,7 @@ class WEB_API ModuleScript : public Script {
 public:
     virtual ~ModuleScript() override;
 
-    static GC::Ref<ModuleScript> create_from_pre_parsed(ByteString const& filename, JS::SourceCode const&, EnvironmentSettingsObject&, URL::URL base_url, JS::ParsedProgram);
-    static GC::Ref<ModuleScript> create_from_pre_compiled(ByteString const& filename, JS::SourceCode const&, EnvironmentSettingsObject&, URL::URL base_url, JS::CompiledProgram);
+    static GC::Ref<ModuleScript> create_from_compilation(ByteString const& filename, ScriptCompilation, EnvironmentSettingsObject&, URL::URL base_url);
     static GC::Ref<ModuleScript> create_a_javascript_module_script(ByteString const& filename, Utf16String source, EnvironmentSettingsObject&, URL::URL base_url, size_t source_line_number = 1, ScriptRegistry::IsInlineSource = ScriptRegistry::IsInlineSource::No);
     static GC::Ref<ModuleScript> create_a_css_module_script(ByteString const& filename, Utf16String const& source, EnvironmentSettingsObject&);
     static GC::Ref<ModuleScript> create_a_json_module_script(ByteString const& filename, Utf16String const& source, EnvironmentSettingsObject&);

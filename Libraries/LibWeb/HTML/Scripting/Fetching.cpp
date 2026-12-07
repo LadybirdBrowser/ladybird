@@ -18,8 +18,6 @@
 #include <LibGC/Root.h>
 #include <LibHTTP/Cache/Utilities.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/ScriptCompilation.h>
-#include <LibJS/SourceCode.h>
 #include <LibTextCodec/Decoder.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
@@ -33,10 +31,10 @@
 #include <LibWeb/HTML/HTMLScriptElement.h>
 #include <LibWeb/HTML/PotentialCORSRequest.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
-#include <LibWeb/HTML/Scripting/CompiledScriptCache.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/Fetching.h>
 #include <LibWeb/HTML/Scripting/ModuleScript.h>
+#include <LibWeb/HTML/Scripting/ScriptCompilation.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Infra/SerializedURL.h>
@@ -46,17 +44,8 @@
 #include <LibWebCommon/Infra/Strings.h>
 #include <LibWebCommon/MimeSniff/MimeType.h>
 
-namespace Web::HTML {
-
-struct OffThreadCompiledProgram {
-    JS::ParsedProgram parsed {};
-    JS::CompiledProgram compiled {};
-};
-
-}
-
-// NB: A parsed or compiled program is held outside of the GC heap.
-GC_UNTRACED_CAPTURE(Web::HTML::OffThreadCompiledProgram);
+// NB: A compilation is held outside of the GC heap.
+GC_UNTRACED_CAPTURE(Web::HTML::ScriptCompilation);
 
 namespace Web::HTML {
 
@@ -72,7 +61,7 @@ static ByteBuffer take_body_bytes_as_byte_buffer(Fetch::Infrastructure::FetchAlg
 
 // The key that a script compiled from a response is stored under, if the rules of HTTP caching let a cache store the
 // response, and the request has a partition to store it in.
-static Optional<CompiledScriptCacheKey> compiled_script_cache_key(Fetch::Infrastructure::Request const& request, URL::URL const& url, u32 status_code, HTTP::HeaderList const& response_headers, JS::ProgramType type, size_t line_number_offset)
+static Optional<ScriptCompilation::CacheKey> compiled_script_cache_key(Fetch::Infrastructure::Request const& request, URL::URL const& url, u32 status_code, HTTP::HeaderList const& response_headers)
 {
     if (!Fetch::Fetching::http_memory_cache_enabled() || request.cache_mode() == HTTP::CacheMode::NoStore)
         return {};
@@ -83,77 +72,39 @@ static Optional<CompiledScriptCacheKey> compiled_script_cache_key(Fetch::Infrast
     if (!partition.has_value())
         return {};
 
-    return CompiledScriptCacheKey {
+    return ScriptCompilation::CacheKey {
         .partition = partition.release_value(),
-        .url_without_fragment = HTTP::serialize_url_for_cache_storage(url),
-        .program_type = type,
-        .line_number_offset = line_number_offset,
+        .url_without_fragment = Utf16String::from_utf8(HTTP::serialize_url_for_cache_storage(url)),
     };
 }
 
 // Submit parsing and top-level bytecode generation to the thread pool, then bounce back to the main thread via
 // deferred_invoke once the worker is done, and on to a task of the settings object's global there. Syntax errors still
-// come back as a ParsedProgram so the main thread can report them through the same Script/ModuleScript construction
-// paths; successful programs come back as CompiledProgram artifacts whose GC-backed Executable materialization must
-// still happen on the main thread.
-// With a cache key, a program that the cache of compiled scripts has for the source code skips all of this, and
-// otherwise the program goes there before anything runs it.
-static void compile_off_thread(EnvironmentSettingsObject& settings_object, Utf16String source_filename, Utf16String source_text, JS::ProgramType type, size_t line_number_offset, Optional<CompiledScriptCacheKey> cache_key, GC::Ref<GC::Function<void(OffThreadCompiledProgram, NonnullRefPtr<JS::SourceCode const>)>> on_compiled)
+// come back in the compilation so the main thread can report them through the same Script/ModuleScript construction
+// paths; successful programs still need to be turned into records on the main thread.
+// A compilation that found its program in the cache of compiled scripts skips all of this.
+static void compile_off_thread(EnvironmentSettingsObject& settings_object, ScriptCompilation compilation, GC::Ref<GC::Function<void(ScriptCompilation)>> on_compiled)
 {
     // The script runs in a task of the settings object's global, so never beside a rendering update in flight that holds
     // back the tasks of its document, and the microtasks it queues (e.g. promise reactions from react_to_promise during
     // module linking) are drained after it.
-    auto run_callback = [settings_object = GC::make_root(settings_object), on_compiled = GC::make_root(on_compiled), source_filename = move(source_filename), cache_key](OffThreadCompiledProgram result, Utf16String source_text, RefPtr<JS::SourceCode const> source_code_to_share) mutable {
-        auto source_code = source_code_to_share
-            ? JS::SourceCode::create_sharing_code(move(source_filename), *source_code_to_share)
-            : JS::SourceCode::create(move(source_filename), move(source_text));
-        // NB: The record that the task creates holds the source code, and so does every function of it.
-        if (cache_key.has_value() && result.compiled)
-            CompiledScriptCache::the().note_linked(*cache_key, *source_code);
-        queue_global_task(Task::Source::Networking, *settings_object, GC::create_function(GC::Heap::the(), GC::captures(on_compiled, move(source_code), move(result)), [](auto& on_compiled, auto& source_code, auto& result) {
-            on_compiled->function()(move(result), move(source_code));
+    auto run_callback = [settings_object = GC::make_root(settings_object), on_compiled = GC::make_root(on_compiled)](ScriptCompilation compilation) mutable {
+        compilation.finish();
+        queue_global_task(Task::Source::Networking, *settings_object, GC::create_function(GC::Heap::the(), GC::captures(on_compiled, move(compilation)), [](auto& on_compiled, auto& compilation) {
+            on_compiled->function()(move(compilation));
         }));
     };
 
-    // NB: Text that the cache has no entry for is fingerprinted on the thread pool, beside its compilation.
-    if (cache_key.has_value() && CompiledScriptCache::the().contains(*cache_key)) {
-        if (auto hit = CompiledScriptCache::the().find(*cache_key, CompiledScriptFingerprint::of(source_text)); hit.has_value()) {
-            run_callback(OffThreadCompiledProgram { .compiled = move(hit->program) }, move(source_text), move(hit->source_code_to_share));
-            return;
-        }
+    if (!compilation.needs_compiling()) {
+        run_callback(move(compilation));
+        return;
     }
 
-    struct OffThreadCompilation {
-        OffThreadCompiledProgram result;
-        Utf16String source_text;
-        Optional<CompiledScriptFingerprint> fingerprint;
+    auto compile = [compilation = move(compilation)]() mutable {
+        compilation.compile();
+        return move(compilation);
     };
-
-    auto compile = [source_text = move(source_text), type, line_number_offset, wants_fingerprint = cache_key.has_value()]() mutable {
-        OffThreadCompiledProgram result { .parsed = JS::ParsedProgram::parse(source_text, type, line_number_offset) };
-        if (result.parsed && !result.parsed.has_errors())
-            result.compiled = JS::CompiledProgram::compile(move(result.parsed));
-        Optional<CompiledScriptFingerprint> fingerprint;
-        if (wants_fingerprint && result.compiled)
-            fingerprint = CompiledScriptFingerprint::of(source_text);
-        return OffThreadCompilation { .result = move(result), .source_text = move(source_text), .fingerprint = move(fingerprint) };
-    };
-    Platform::run_on_thread_pool<OffThreadCompilation>(move(compile),
-        [cache_key = move(cache_key), run_callback = move(run_callback)](OffThreadCompilation compilation) mutable {
-            auto result = move(compilation.result);
-            RefPtr<JS::SourceCode const> source_code_to_share;
-            if (cache_key.has_value() && result.compiled) {
-                // NB: Another load of the script may have stored it while this one compiled.
-                if (auto hit = CompiledScriptCache::the().find(*cache_key, *compilation.fingerprint); hit.has_value()) {
-                    result.compiled = move(hit->program);
-                    source_code_to_share = move(hit->source_code_to_share);
-                } else {
-                    CompiledScriptCache::the().store(cache_key.release_value(), *compilation.fingerprint, result.compiled);
-                }
-            }
-
-            run_callback(move(result), move(compilation.source_text), move(source_code_to_share));
-        });
+    Platform::run_on_thread_pool<ScriptCompilation>(move(compile), move(run_callback));
 }
 
 GC_DEFINE_ALLOCATOR(FetchContext);
@@ -659,13 +610,12 @@ void fetch_classic_script(URL::URL const& url, EnvironmentSettingsObject& settin
         auto filename = request->url().to_byte_string();
         auto source_filename = utf16_string_from_url_ascii(filename.view());
 
-        auto cache_key = compiled_script_cache_key(request, request->url(), response->status(), response->header_list(), JS::ProgramType::Script, 1);
+        auto cache_key = compiled_script_cache_key(request, request->url(), response->status(), response->header_list());
+        auto compilation = ScriptCompilation::start(move(source_filename), move(source_text), ScriptCompilation::Type::ClassicScript, 1, move(cache_key));
 
-        compile_off_thread(settings_object, move(source_filename), move(source_text), JS::ProgramType::Script, 1, move(cache_key),
-            GC::create_function(GC::Heap::the(), GC::captures(move(response_url), move(filename), muted_errors, on_complete, settings_object), [](URL::URL& response_url, ByteString& filename, ClassicScript::MutedErrors muted_errors, OnFetchScriptComplete& on_complete, EnvironmentSettingsObject& settings_object, OffThreadCompiledProgram result, NonnullRefPtr<JS::SourceCode const> source_code) {
-                auto script = result.compiled
-                    ? ClassicScript::create_from_pre_compiled(move(filename), *source_code, settings_object, move(response_url), move(result.compiled), muted_errors)
-                    : ClassicScript::create_from_pre_parsed(move(filename), *source_code, settings_object, move(response_url), move(result.parsed), muted_errors);
+        compile_off_thread(settings_object, move(compilation),
+            GC::create_function(GC::Heap::the(), GC::captures(move(response_url), move(filename), muted_errors, on_complete, settings_object), [](URL::URL& response_url, ByteString& filename, ClassicScript::MutedErrors muted_errors, OnFetchScriptComplete& on_complete, EnvironmentSettingsObject& settings_object, ScriptCompilation compilation) {
+                auto script = ClassicScript::create_from_compilation(move(filename), move(compilation), settings_object, move(response_url), muted_errors);
                 on_complete->function()(script);
             }));
     });
@@ -1035,13 +985,12 @@ void fetch_single_module_script(URL::URL const& url,
                 auto module_type_string = module_type;
                 auto source_filename = utf16_string_from_url_ascii(url_string.view());
 
-                auto cache_key = compiled_script_cache_key(request, url, internal_response->status(), internal_response->header_list(), JS::ProgramType::Module, 0);
+                auto cache_key = compiled_script_cache_key(request, url, internal_response->status(), internal_response->header_list());
+                auto compilation = ScriptCompilation::start(move(source_filename), move(source_text), ScriptCompilation::Type::Module, 0, move(cache_key));
 
-                compile_off_thread(settings_object, move(source_filename), move(source_text), JS::ProgramType::Module, 0, move(cache_key),
-                    GC::create_function(GC::Heap::the(), GC::captures(url, move(url_string), move(response_url), move(module_type_string), options, settings_object), [](URL::URL& url, ByteString& url_string, URL::URL& response_url, Utf16String& module_type_string, ScriptFetchOptions& options, EnvironmentSettingsObject& settings_object, OffThreadCompiledProgram result, NonnullRefPtr<JS::SourceCode const> source_code) {
-                        auto module_script = result.compiled
-                            ? ModuleScript::create_from_pre_compiled(url_string, *source_code, settings_object, move(response_url), move(result.compiled))
-                            : ModuleScript::create_from_pre_parsed(url_string, *source_code, settings_object, move(response_url), move(result.parsed));
+                compile_off_thread(settings_object, move(compilation),
+                    GC::create_function(GC::Heap::the(), GC::captures(url, move(url_string), move(response_url), move(module_type_string), options, settings_object), [](URL::URL& url, ByteString& url_string, URL::URL& response_url, Utf16String& module_type_string, ScriptFetchOptions& options, EnvironmentSettingsObject& settings_object, ScriptCompilation compilation) {
+                        auto module_script = ModuleScript::create_from_compilation(url_string, move(compilation), settings_object, move(response_url));
                         module_script->set_fetch_options(options);
                         settings_object.module_map().complete_fetch(url, module_type_string, module_script);
                     }));

@@ -17,12 +17,6 @@
 #include <LibJS/Forward.h>
 #include <LibJS/Position.h>
 
-namespace JS::FFI {
-
-struct WeakSourceCode;
-
-}
-
 namespace JS {
 
 // The source code that scripts, modules and functions are compiled from. A pointer to it is the Rust runtime's source
@@ -36,8 +30,6 @@ public:
     GC_HOLDS_NO_CELL_EDGES;
 
     static NonnullRefPtr<SourceCode const> create(Utf16String filename, Utf16String code);
-    // Source code under another filename that shares the code of the given source code, parked or not.
-    static NonnullRefPtr<SourceCode const> create_sharing_code(Utf16String filename, SourceCode const&);
 
     Utf16String const& filename() const;
     // NB: The runtime may hold the code compressed, so this is a string of its own, not a reference to one.
@@ -49,23 +41,6 @@ public:
 
     SourceCode() = delete;
     ~SourceCode() = delete;
-};
-
-// A weak reference to source code, which tells whether anything still holds it. Only the VM's thread may use it.
-class JS_API WeakSourceCode {
-    AK_MAKE_NONCOPYABLE(WeakSourceCode);
-
-public:
-    explicit WeakSourceCode(SourceCode const&);
-    WeakSourceCode(WeakSourceCode&&);
-    WeakSourceCode& operator=(WeakSourceCode&&);
-    ~WeakSourceCode();
-
-    bool is_alive() const;
-    RefPtr<SourceCode const> strong_ref() const;
-
-private:
-    FFI::WeakSourceCode* m_weak { nullptr };
 };
 
 }

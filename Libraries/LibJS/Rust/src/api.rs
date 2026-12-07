@@ -11,7 +11,7 @@
 
 pub use libgc_api::capi::GC_PRIMITIVE_STORAGE_NULL_HANDLE;
 
-pub use crate::ast::FunctionKind;
+pub use crate::ast::{FunctionKind, ProgramType};
 pub use crate::bytecode::property_access::Strict;
 pub use crate::console::{
     Console, ConsoleClient, ConsoleClientMethods, Group as ConsoleGroup, PrinterArguments as ConsolePrinterArguments,
@@ -22,7 +22,7 @@ pub use crate::embedding::abi_types::{
     JSSourceCode, completion_from_abi, completion_into_abi, object_from_abi, vm_from_abi,
 };
 pub use crate::embedding::async_wait::{AsyncWaitHostHooks, AsyncWaitQueue};
-pub use crate::embedding::compile::EmbedderProgram;
+pub use crate::embedding::compile::{EmbedderCompiledProgram, EmbedderProgram};
 pub use crate::embedding::completion::log_exception_if_enabled;
 pub use crate::embedding::function::functions_share_code;
 pub use crate::embedding::host::hook_arguments::{

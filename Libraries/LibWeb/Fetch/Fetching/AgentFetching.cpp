@@ -59,8 +59,8 @@
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/PreloadEntry.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
-#include <LibWeb/HTML/Scripting/CompiledScriptCache.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Scripting/ScriptCompilation.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/SupportedImageTypes.h>
 #include <LibWeb/HTML/Window.h>
@@ -896,7 +896,7 @@ GC::Ptr<Infrastructure::Body> adopt_navigation_response_body(HTML::EnvironmentSe
 void clear_http_memory_cache()
 {
     clear_http_memory_cache_entries();
-    HTML::CompiledScriptCache::the().clear();
+    HTML::ScriptCompilation::clear_cache();
 }
 
 class ResourceLoaderKnownHSTSHostProvider final : public Engine::KnownHSTSHostProvider {

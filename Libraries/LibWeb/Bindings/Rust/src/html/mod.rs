@@ -318,6 +318,8 @@ pub(crate) mod sanitizer;
 #[cfg(not(test))]
 pub(crate) mod sanitizer_configuration;
 #[cfg(not(test))]
+pub(crate) mod script_compilation;
+#[cfg(not(test))]
 pub(crate) mod scripts;
 #[cfg(not(test))]
 pub(crate) mod session_history_entry;

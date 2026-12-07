@@ -20,10 +20,10 @@
 //! (exception_reporting.rs) read the state directly, and C++ callers that need a script's error to rethrow ask for a
 //! typed operation, such as rejecting a promise with it.
 //!
-//! FIXME: Parsing and compiling fetched scripts off the main thread, the cache of compiled scripts, and the script
-//!        registry that DevTools reads the source code of scripts from stay in C++ (HTML/Scripting/Fetching.cpp,
-//!        CompiledScriptCache.cpp and ScriptRegistry.cpp), so C++ still hands programs and source code over to the
-//!        steps here.
+//! Fetched scripts are compiled by a ScriptCompilation (script_compilation.rs), which C++ hands over to the steps here.
+//!
+//! FIXME: The script registry that DevTools reads the source code of scripts from stays in C++
+//!        (HTML/Scripting/ScriptRegistry.cpp), so the steps here still hand it source code.
 
 use core::cell::Cell;
 use core::ffi::c_void;
@@ -31,9 +31,9 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderProgram, EmbedderValue, ErrorKind, ForeignCellSlot, Gc, JSSourceCode, Module,
-    Object, ParserError, Realm, Script, ScriptOrModule, SourceCode, SourceTextModule, Trace, Utf16View, Value, Vm,
-    create_text_module, parse_json_module, shared_source_code_from_abi, source_code_into_abi,
+    EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ForeignCellSlot, Gc, Module, Object, ParserError, Realm,
+    Script, ScriptOrModule, SourceCode, SourceTextModule, Trace, Utf16View, Value, Vm, create_text_module,
+    parse_json_module, source_code_into_abi,
 };
 
 use crate::bindings::CallContext;
@@ -43,6 +43,7 @@ use crate::bindings::interface::{Ref, cell_from_abi, with_temporary_execution_co
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::{promise_from_abi, reject_promise};
 use crate::css::css_style_sheet::CSSStyleSheet;
+use crate::html::script_compilation::{ScriptCompilation, take_compilation_from_abi};
 
 unsafe extern "C" {
     /// The ScriptJavaScriptState cell that the HTML::Script holds, or null if it has none yet.
@@ -292,29 +293,25 @@ pub unsafe extern "C" fn web_html_create_classic_script_record(
 }
 
 /// Steps 10 to 13 of creating a classic script, for C++, as web_html_create_classic_script_record() runs them, but
-/// with a program that C++ parsed (if `parsed` is not null) or compiled (otherwise) from the code of the source code
-/// off the main thread instead of ParseScript. Gives up the program, and lends the source code.
+/// with the program of a finished compilation of the source instead of ParseScript. Gives up the compilation.
 ///
 /// # Safety
 ///
-/// The script and its settings object must be live, exactly one of the programs a live program of a classic script
-/// that the caller gives up, and the source code live.
+/// The script and its settings object must be live, and the compilation a live, finished compilation of a classic
+/// script that the caller gives up.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_create_classic_script_record_from_program(
+pub unsafe extern "C" fn web_html_create_classic_script_record_from_compilation(
     script: NonNull<c_void>,
     settings_object: NonNull<c_void>,
     display_filename: LentUtf16String,
-    parsed: *mut c_void,
-    compiled: *mut c_void,
-    source_code: NonNull<c_void>,
+    compilation: *mut ScriptCompilation,
 ) {
     let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes a live script and its live settings object, and gives up the program.
-    let (new_script, program, source_code) = unsafe {
+    // SAFETY: The caller passes a live script and its live settings object, and gives up the compilation.
+    let (new_script, (program, source_code)) = unsafe {
         (
             NewScript::new(script, settings_object, display_filename),
-            embedder_program(parsed, compiled),
-            shared_source_code_from_abi(source_code.as_ptr().cast::<JSSourceCode>()),
+            take_compilation_from_abi(compilation).into_program(),
         )
     };
     create_javascript_state(vm, script);
@@ -326,20 +323,6 @@ pub unsafe extern "C" fn web_html_create_classic_script_record_from_program(
         host_defined_slot(script),
     );
     set_classic_script_record(vm, &new_script, result, false, 1);
-}
-
-/// # Safety
-///
-/// Exactly one of the programs must be a live program that the caller gives up.
-unsafe fn embedder_program(parsed: *mut c_void, compiled: *mut c_void) -> EmbedderProgram {
-    if parsed.is_null() {
-        // SAFETY: The caller gives up the compiled program.
-        unsafe { EmbedderProgram::take_compiled_from_abi(compiled) }
-    } else {
-        assert!(compiled.is_null(), "C++ passes one program");
-        // SAFETY: The caller gives up the parsed program.
-        unsafe { EmbedderProgram::take_parsed_from_abi(parsed) }
-    }
 }
 
 /// Steps 7 to 10 of creating a JavaScript module script, given the result of ParseModule or of turning a program into
@@ -416,29 +399,26 @@ pub unsafe extern "C" fn web_html_create_javascript_module_script_record(
 }
 
 /// Steps 7 to 10 of creating a JavaScript module script, for C++, as web_html_create_javascript_module_script_record()
-/// runs them, but with a program that C++ parsed (if `parsed` is not null) or compiled (otherwise) from the code of the
-/// source code off the main thread instead of ParseModule. Gives up the program, and lends the source code.
+/// runs them, but with the program of a finished compilation of the source instead of ParseModule. Gives up the
+/// compilation.
 ///
 /// # Safety
 ///
-/// The script and its settings object must be live, exactly one of the programs a live program of a module that the
-/// caller gives up, and the source code live.
+/// The script and its settings object must be live, and the compilation a live, finished compilation of a module that
+/// the caller gives up.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_create_javascript_module_script_record_from_program(
+pub unsafe extern "C" fn web_html_create_javascript_module_script_record_from_compilation(
     script: NonNull<c_void>,
     settings_object: NonNull<c_void>,
     display_filename: LentUtf16String,
-    parsed: *mut c_void,
-    compiled: *mut c_void,
-    source_code: NonNull<c_void>,
+    compilation: *mut ScriptCompilation,
 ) {
     let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes a live script and its live settings object, and gives up the program.
-    let (new_script, program, source_code) = unsafe {
+    // SAFETY: The caller passes a live script and its live settings object, and gives up the compilation.
+    let (new_script, (program, source_code)) = unsafe {
         (
             NewScript::new(script, settings_object, display_filename),
-            embedder_program(parsed, compiled),
-            shared_source_code_from_abi(source_code.as_ptr().cast::<JSSourceCode>()),
+            take_compilation_from_abi(compilation).into_program(),
         )
     };
     create_javascript_state(vm, script);

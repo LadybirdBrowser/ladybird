@@ -28,13 +28,6 @@
 #include <LibJS/Runtime/FunctionKind.h>
 #include <LibJS/Script.h>
 
-namespace JS::FFI {
-
-struct ParsedProgram;
-struct CompiledProgram;
-
-}
-
 namespace JS {
 
 enum class ProgramType : u8 {
@@ -69,72 +62,5 @@ JS_API Vector<Position> breakpoint_positions_for_source(SourceCode const&, Progr
 
 // Whether two functions run the same compiled code, which compiles them if they did not run yet. Only for tests.
 JS_API bool functions_share_code(VM&, FunctionObject const&, FunctionObject const&);
-
-class ParsedProgram;
-class CompiledProgram;
-
-// ParsedProgram and CompiledProgram hold a program outside of the VM and the GC heap. Parsing, compiling and destroying
-// them is thread-safe, so a host can do that work on a worker thread.
-class JS_API ParsedProgram {
-    AK_MAKE_NONCOPYABLE(ParsedProgram);
-
-public:
-    static ParsedProgram parse(Utf16String source_text, ProgramType, size_t line_number_offset);
-
-    ParsedProgram() = default;
-    ParsedProgram(ParsedProgram&&);
-    ParsedProgram& operator=(ParsedProgram&&);
-    ~ParsedProgram();
-
-    explicit operator bool() const { return m_program; }
-    bool has_errors() const;
-
-    // Gives up the program to an embedder's Rust side, which turns it into a record on the VM's thread with
-    // EmbedderProgram::take_parsed_from_abi(). Null for an empty program.
-    void* release_to_rust() && { return exchange(m_program, nullptr); }
-
-private:
-    friend class CompiledProgram;
-
-    explicit ParsedProgram(FFI::ParsedProgram*);
-
-    FFI::ParsedProgram* m_program { nullptr };
-};
-
-class JS_API CompiledProgram {
-    AK_MAKE_NONCOPYABLE(CompiledProgram);
-
-public:
-    // Consumes a program without errors, and generates bytecode for the top level and for the functions it invokes
-    // immediately. Every other function is compiled on its first call.
-    static CompiledProgram compile(ParsedProgram);
-
-    CompiledProgram() = default;
-    CompiledProgram(CompiledProgram&&);
-    CompiledProgram& operator=(CompiledProgram&&);
-    ~CompiledProgram();
-
-    explicit operator bool() const { return m_program; }
-
-    // Another reference to the same program, which can be turned into a record of its own, in any realm. They all share
-    // the program's code, and each record gets the caches and the functions that depend on its realm.
-    CompiledProgram clone() const;
-
-    // Whether the code that the program's functions compile to stays with the program from now on, so that the next
-    // record finds them compiled. Otherwise, it goes away with the function that compiled it.
-    void set_retains_compiled_functions(bool) const;
-
-    // The bytes that the program holds on to right now, which grows as functions compile while it retains them.
-    size_t memory_size() const;
-
-    // Gives up the program to an embedder's Rust side, which turns it into a record on the VM's thread with
-    // EmbedderProgram::take_compiled_from_abi(). Null for an empty program.
-    void* release_to_rust() && { return exchange(m_program, nullptr); }
-
-private:
-    explicit CompiledProgram(FFI::CompiledProgram*);
-
-    FFI::CompiledProgram* m_program { nullptr };
-};
 
 }
