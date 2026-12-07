@@ -84,9 +84,6 @@ extern "C" {
 
 // Defined in Bindings/Rust/src/fetch/fetching.rs.
 void* web_fetch_response_body_stream_for_consumer(Streams::ReadableStream* stream, GC::Function<void()>* process_response_end_of_body);
-
-// Defined in Bindings/Rust/src/streams/exports.rs.
-Streams::ReadableStream* web_rust_readable_stream_create_in_realm(void* realm);
 }
 
 // The view of the body of response, for the document that loads it, which takes the channel the body's bytes arrive
@@ -119,14 +116,6 @@ GC::Ref<Infrastructure::FetchController> fetch(HTML::EnvironmentSettingsObject& 
 GC::Ref<Infrastructure::FetchController> fetch(HTML::EnvironmentSettingsObject& settings_object, Infrastructure::Request& request, Infrastructure::FetchAlgorithms const& algorithms, GC::Ref<CreateBodyStreamSteps> create_body_stream_steps)
 {
     return fetch_with_body_streams(settings_object, request, algorithms, UseParallelQueue::No, CreateResponseBodyTransferLease::No, create_body_stream_steps);
-}
-
-GC::Ref<Infrastructure::FetchController> fetch(JS::Realm& realm, Infrastructure::Request& request, Infrastructure::FetchAlgorithms const& algorithms)
-{
-    auto create_body_stream_steps = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { realm }), [](auto& realm) {
-        return GC::Ref { *web_rust_readable_stream_create_in_realm(realm.ptr()) };
-    });
-    return fetch(HTML::principal_realm_settings_object(realm), request, algorithms, create_body_stream_steps);
 }
 
 // https://fetch.spec.whatwg.org/#concept-fetch

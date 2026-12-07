@@ -47,13 +47,14 @@ CacheStorage* web_rust_service_worker_cache_storage_create();
 
 // Defined in Bindings/Rust/src/service_worker/cache.rs.
 void web_rust_service_worker_cache_process_response(void* fetch, ResponseView*);
+Streams::ReadableStream* web_rust_service_worker_cache_create_body_stream(void* fetch);
 
 // Declared in Bindings/Rust/src/service_worker/cache.rs.
 bool web_service_worker_request_method_is_get(Request*);
 bool web_service_worker_request_url_is_http_or_https(Request*);
 void web_service_worker_request_opt_out_of_service_workers_if_needed(Request*);
 bool web_service_worker_response_for_each_vary_header(ResponseView*, void* context, bool (*callback)(void*, ReadonlyBytes field_value));
-Fetch::Infrastructure::FetchController* web_service_worker_fetch(void* realm, Request*, void* fetch);
+Fetch::Infrastructure::FetchController* web_service_worker_fetch(HTML::EnvironmentSettingsObject*, Request*, void* fetch);
 
 struct FfiCacheBatchOperation {
     u8 type;
@@ -113,17 +114,21 @@ bool web_service_worker_response_for_each_vary_header(ResponseView* response, vo
     return completed;
 }
 
-// Fetches the request, and hands the response to processResponse of the fetch, a cell of the Rust caller.
-Fetch::Infrastructure::FetchController* web_service_worker_fetch(void* realm, Request* request, void* fetch)
+// Fetches the request, and hands the response to processResponse of the fetch, a cell of the Rust caller, which also
+// creates the response's body streams in the realm of the addAll() call. The settings object is that of the principal
+// realm of that realm.
+Fetch::Infrastructure::FetchController* web_service_worker_fetch(HTML::EnvironmentSettingsObject* settings_object, Request* request, void* fetch)
 {
-    auto& js_realm = *static_cast<JS::Realm*>(realm);
     GC::Ref<GC::Cell> fetch_cell = *static_cast<GC::Cell*>(fetch);
 
     Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::DeliverStreamToConsumerAgent };
     fetch_algorithms_input.process_response = GC::create_function(GC::Heap::the(), GC::captures(fetch_cell), [](auto& fetch, GC::Ref<ResponseView> response) {
         web_rust_service_worker_cache_process_response(fetch.ptr(), response.ptr());
     });
-    return Fetch::Fetching::fetch(js_realm, *request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input))).ptr();
+    auto create_body_stream = GC::create_function(GC::Heap::the(), GC::captures(fetch_cell), [](auto& fetch) {
+        return GC::Ref { *web_rust_service_worker_cache_create_body_stream(fetch.ptr()) };
+    });
+    return Fetch::Fetching::fetch(*settings_object, *request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)), create_body_stream).ptr();
 }
 
 // The settings objects that the operations of this thread's agent that wait for the Hub run in.
