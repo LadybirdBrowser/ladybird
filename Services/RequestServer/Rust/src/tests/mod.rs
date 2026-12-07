@@ -26,5 +26,6 @@ mod network_usage;
 #[cfg(target_os = "linux")]
 mod proxy_host_resolution;
 mod request_timing_info;
+mod shared_connections;
 mod site_binding;
 mod unspecified_addresses;
