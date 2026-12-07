@@ -1,7 +1,7 @@
 webgl alpha: false
-  alpha after clearing to alpha 0: 0
-  alpha after drawing alpha 0: 0
-  alpha of the canvas drawn into a 2D canvas: 0
+  alpha after clearing to alpha 0: 255
+  alpha after drawing alpha 0: 255
+  alpha of the canvas drawn into a 2D canvas: 255
   color write mask: true,false,true,true
   alpha of a framebuffer object cleared to alpha 1: 255
   alpha of a framebuffer object cleared to alpha 0: 0
@@ -13,14 +13,14 @@ webgl alpha: true
   alpha of a framebuffer object cleared to alpha 1: 255
   alpha of a framebuffer object cleared to alpha 0: 0
 webgl2 alpha: false
-  alpha after clearing to alpha 0: 0
-  alpha after drawing alpha 0: 0
-  alpha of the canvas drawn into a 2D canvas: 0
+  alpha after clearing to alpha 0: 255
+  alpha after drawing alpha 0: 255
+  alpha of the canvas drawn into a 2D canvas: 255
   color write mask: true,false,true,true
   alpha of a framebuffer object cleared to alpha 1: 255
   alpha of a framebuffer object cleared to alpha 0: 0
   GL error after blitting: 0
-  alpha after blitting alpha 0: 0
+  alpha after blitting alpha 0: 255
 webgl2 alpha: true
   alpha after clearing to alpha 0: 0
   alpha after drawing alpha 0: 0
