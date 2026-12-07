@@ -26,16 +26,15 @@ use crate::bindings::interface::report_an_exception_to_global_object;
 use crate::bindings::promise::{WebIdlPromise, create_rejected_promise, create_resolved_promise};
 use crate::bindings::{CallContext, Exception};
 use crate::html::environments::{
-    clean_up_after_running_a_callback, clean_up_after_running_script, prepare_to_run_a_callback, prepare_to_run_script,
+    clean_up_after_running_a_callback, clean_up_after_running_script, incumbent_settings_object,
+    prepare_to_run_a_callback, prepare_to_run_script,
 };
+use crate::webidl::callback_type::web_bindings_create_callback_with_context;
 
 unsafe extern "C" {
     /// The wrapper of an object of an interface implemented in Rust in the wrapper world of the realm, see the
     /// generated bindings.
     fn web_rust_bindings_wrap(realm: *mut c_void, interface_name: u16, cell: *mut c_void) -> *mut c_void;
-
-    /// A new WebIDL::CallbackType of the object, whose callback context is the incumbent settings object.
-    fn web_bindings_create_callback_function(callable: *mut c_void, returns_promise: bool) -> *mut c_void;
 
     /// Whether the origins of the settings objects are same origin-domain.
     fn web_bindings_settings_objects_are_same_origin_domain(
@@ -110,8 +109,9 @@ impl CallbackType {
         //    represents, with the incumbent realm as the callback context.
         // SAFETY: The value is a live object.
         Ok(unsafe {
-            Self::from_raw(web_bindings_create_callback_function(
+            Self::from_raw(web_bindings_create_callback_with_context(
                 value.as_object().as_ptr().cast(),
+                incumbent_settings_object(vm).as_ptr(),
                 returns_promise,
             ))
         })
@@ -522,8 +522,9 @@ impl CallbackInterface {
         //    as the callback context.
         // SAFETY: The value is a live object.
         Ok(Self(unsafe {
-            CallbackType::from_raw(web_bindings_create_callback_function(
+            CallbackType::from_raw(web_bindings_create_callback_with_context(
                 value.as_object().as_ptr().cast(),
+                incumbent_settings_object(vm).as_ptr(),
                 false,
             ))
         }))

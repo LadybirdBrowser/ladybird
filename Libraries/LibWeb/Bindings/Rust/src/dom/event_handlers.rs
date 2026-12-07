@@ -27,6 +27,7 @@ use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject,
 use crate::bindings::interface::report_an_exception_to_global_object;
 use crate::dom::event_handler_processing::create_event_handler_listener_function;
 use crate::html::environments::realm_execution_context;
+use crate::webidl::callback_type::web_bindings_create_callback_with_context;
 
 /// An event handler whose value is an internal raw uncompiled handler, as LibWeb's C++ code writes it where it finds
 /// one while getting the current value of an event handler: the event target whose event handler map has it, the
@@ -71,9 +72,6 @@ unsafe extern "C" {
 
     /// Sets the value of the HTML::EventHandler to the WebIDL::CallbackType, or to null.
     fn web_dom_set_event_handler_value(event_handler: *mut c_void, value: *mut c_void);
-
-    /// A new WebIDL::CallbackType of the object, whose callback context is the settings object.
-    fn web_bindings_create_callback_with_context(callable: *mut c_void, callback_context: *mut c_void) -> *mut c_void;
 }
 
 /// The result of getting the current value of an event handler, given what LibWeb found while getting it: the callback,
@@ -273,7 +271,8 @@ pub(crate) fn compile_event_handler(vm: &Vm, uncompiled_handler: &UncompiledEven
     // FIXME: Update this comment once the ShadowRealm proposal is merged to pass realm.
     // SAFETY: The function, the settings object and the event handler are live, and LibWeb returns a live callback.
     let callback = unsafe {
-        let callback = web_bindings_create_callback_with_context(function.as_ptr().cast(), settings_object.as_ptr());
+        let callback =
+            web_bindings_create_callback_with_context(function.as_ptr().cast(), settings_object.as_ptr(), false);
         web_dom_set_event_handler_value(event_handler, callback);
         CallbackFunction::from_raw(callback)
     };
@@ -325,6 +324,7 @@ pub extern "C" fn web_dom_create_event_handler_listener_callback(
         web_bindings_create_callback_with_context(
             function.as_ptr().cast(),
             settings_object_of_realm(vm, realm).as_ptr(),
+            false,
         )
     }
 }

@@ -19,10 +19,12 @@ unsafe extern "C" {
     /// Runs the WebIDL::NativeCallbackSteps with the DOM::Event, or with null.
     fn web_webidl_run_native_callback_steps(steps: *mut c_void, event: *mut c_void);
 
-    /// A new WebIDL::CallbackType of the object, whose callback context is the settings object.
+    /// A new WebIDL::CallbackType of the object, whose callback context is the settings object, of an operation that
+    /// returns a promise or not.
     pub(crate) fn web_bindings_create_callback_with_context(
         callable: *mut c_void,
         callback_context: *mut c_void,
+        returns_promise: bool,
     ) -> *mut c_void;
 }
 
@@ -52,5 +54,5 @@ pub extern "C" fn web_webidl_create_native_callback(
         None,
     );
     // SAFETY: The function and the settings object are live, and LibWeb returns a live callback.
-    unsafe { web_bindings_create_callback_with_context(function.as_ptr().cast(), settings_object.as_ptr()) }
+    unsafe { web_bindings_create_callback_with_context(function.as_ptr().cast(), settings_object.as_ptr(), false) }
 }

@@ -225,6 +225,7 @@ impl CppEventTarget {
             CppCell::from_raw(web_bindings_create_callback_with_context(
                 callback.as_ptr().cast(),
                 settings_object.as_ptr(),
+                false,
             ))
         };
         // SAFETY: The EventTarget and the callback are live, and the type is lent for the call.
