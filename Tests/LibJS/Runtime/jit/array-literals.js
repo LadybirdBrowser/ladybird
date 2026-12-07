@@ -5,6 +5,20 @@
 const iterations = 100;
 
 describe("array literals in JIT code", () => {
+    test("each primitive literal has its own indexed storage and preserves holes", () => {
+        function make() {
+            return [1, , null];
+        }
+        const first = make();
+        first[0] = 9;
+        first[1] = 2;
+        const second = make();
+        expect(second.length).toBe(3);
+        expect(second[0]).toBe(1);
+        expect(1 in second).toBeFalse();
+        expect(second[2]).toBeNull();
+    });
+
     test("elements, lengths and growth", () => {
         function pair(a, b) {
             return [a, b];
