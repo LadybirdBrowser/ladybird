@@ -29,6 +29,16 @@ public:
         VERIFY_NOT_REACHED();
     }
 
+    bool contains(T value) const
+    {
+        auto found = false;
+        for_each([&](T added) {
+            found = added == value;
+            return found ? IterationDecision::Break : IterationDecision::Continue;
+        });
+        return found;
+    }
+
     // Calls `callback` with each value in the order they were added, until it returns IterationDecision::Break.
     template<typename Callback>
     void for_each(Callback callback) const

@@ -1993,7 +1993,10 @@ NO_SANITIZE_ADDRESS void Heap::gather_conservative_roots(ConservativeScanOrigin 
         // The walk starts at the entry point's frame, which is the lowest one that the scan below covers. Its code is
         // the collector's, which needs no program counter to find its caller.
         AK::StackFrameWalk walk { 0, stack_reference, read_words, &scanned_stack };
-        for (;;) {
+        // A walk follows the frame record of a call to another stack wherever it leads, so overwritten records can take
+        // it round in circles. Without them, it takes no more steps than the scanned stack has words.
+        auto maximum_steps = (stack_top - stack_reference) / sizeof(FlatPtr);
+        for (size_t step = 0; step < maximum_steps; ++step) {
             auto frame_start = walk.frame_pointer();
             if (!walk.move_to_caller())
                 break;

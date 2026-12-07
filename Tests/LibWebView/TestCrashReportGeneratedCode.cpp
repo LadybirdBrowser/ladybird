@@ -27,6 +27,7 @@ static Failure s_failure;
 void fail_below_generated_code(Failure);
 void enter_javascript(Failure, StringView jit_options);
 void enter_webassembly(Failure, StringView jit_options);
+void enter_suspendable_call(Failure);
 
 [[gnu::noinline]] void fail_below_generated_code(Failure failure)
 {
@@ -74,6 +75,7 @@ static constexpr size_t FRAMES_OF_COMPILED_JAVASCRIPT = 3;
 
 // From Tests/LibWasm/Callback.
 extern "C" void wasm_callback_test_run(void (*callback)());
+extern "C" void wasm_callback_test_run_on_a_stack_of_its_own(void (*callback)());
 
 // Once the module is compiled, each of its two functions has a frame between those of the entry trampoline that calls
 // it and of the runtime adapter that it calls.
@@ -92,6 +94,15 @@ static void fail_in_callback()
     s_failure = failure;
 
     wasm_callback_test_run(fail_in_callback);
+    _exit(0);
+}
+
+[[gnu::noinline]] void enter_suspendable_call(Failure failure)
+{
+    MUST(Core::Environment::set("LIBWASM_JIT"sv, "off"sv, Core::Environment::Overwrite::Yes));
+    s_failure = failure;
+
+    wasm_callback_test_run_on_a_stack_of_its_own(fail_in_callback);
     _exit(0);
 }
 
@@ -147,6 +158,12 @@ TEST_CASE(signal_below_compiled_webassembly)
     expect_frames_beyond_generated_code(stack, "enter_webassembly"sv, FRAMES_OF_COMPILED_WEBASSEMBLY);
 }
 
+TEST_CASE(signal_in_a_callback_of_a_call_on_a_stack_of_its_own)
+{
+    auto stack = stack_of_crash([] { enter_suspendable_call(Failure::Signal); });
+    expect_frames_beyond_generated_code(stack, "enter_suspendable_call"sv, 0);
+}
+
 #if defined(TEST_HAS_CPPTRACE)
 // Without cpptrace, a failed assertion has no backtrace for a report to continue.
 TEST_CASE(assertion_below_the_javascript_interpreter)
@@ -171,5 +188,11 @@ TEST_CASE(assertion_below_compiled_webassembly)
 {
     auto stack = stack_of_crash([] { enter_webassembly(Failure::Assertion, "forced"sv); });
     expect_frames_beyond_generated_code(stack, "enter_webassembly"sv, FRAMES_OF_COMPILED_WEBASSEMBLY);
+}
+
+TEST_CASE(assertion_in_a_callback_of_a_call_on_a_stack_of_its_own)
+{
+    auto stack = stack_of_crash([] { enter_suspendable_call(Failure::Assertion); });
+    expect_frames_beyond_generated_code(stack, "enter_suspendable_call"sv, 0);
 }
 #endif

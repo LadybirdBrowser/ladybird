@@ -50,6 +50,9 @@ public:
     // Whether a stack frame walker knew the frame that the walk last left.
     bool left_frame_of_walker() const { return m_left_frame_of_walker; }
 
+    // Whether the walk last moved to a caller on another stack, which may be at any address.
+    bool moved_to_another_stack() const { return m_moved_to_another_stack; }
+
     // Moves to the caller of the frame. The outermost caller has no frame pointer. Returns false where the caller
     // cannot be told.
     bool move_to_caller();
@@ -63,6 +66,7 @@ private:
     StackWordsReader m_read_words { nullptr };
     void* m_reader_context { nullptr };
     bool m_left_frame_of_walker { false };
+    bool m_moved_to_another_stack { false };
     bool m_shares_frame_pointer_with_callee { false };
 };
 
@@ -70,3 +74,7 @@ private:
 
 // Adding a walker a second time does nothing.
 extern "C" void ladybird_add_stack_frame_walker(AK::StackFrameWalker);
+
+// Marks the frames that are in a call that returns to `return_address` as frames whose frame record leads to a caller on
+// another stack, which may be at any address. Adding an address a second time does nothing.
+extern "C" void ladybird_add_stack_crossing(FlatPtr return_address);

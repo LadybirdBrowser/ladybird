@@ -41,6 +41,18 @@ TEST_CASE(adding_a_value_again_takes_no_room)
     EXPECT_EQ(values_of(set), (Vector<int> { 7, 8, 9, 10 }));
 }
 
+TEST_CASE(contains_only_the_values_added)
+{
+    AddOnlyAtomicSet<int, 4> set;
+    EXPECT(!set.contains(1));
+    set.add(1);
+    set.add(2);
+
+    EXPECT(set.contains(1));
+    EXPECT(set.contains(2));
+    EXPECT(!set.contains(3));
+}
+
 TEST_CASE(for_each_stops_where_the_callback_says)
 {
     AddOnlyAtomicSet<int, 4> set;
