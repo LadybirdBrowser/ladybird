@@ -207,6 +207,7 @@ enum class InvalidateLayoutTreeReason {
     X(ElementClientHeight, true)                    \
     X(ElementClientWidth, true)                     \
     X(ElementGetClientRects, true)                  \
+    X(ElementIsFocusableScrollContainer, false)     \
     X(ElementIsPotentiallyScrollable, false)        \
     X(ElementScroll, false)                         \
     X(ElementScrollHeight, false)                   \

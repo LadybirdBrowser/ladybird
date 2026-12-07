@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<button id="start">start</button>
+<textarea id="textarea" disabled rows="2">1
+2
+3
+4
+5
+6
+7
+8</textarea>
+<fieldset id="fieldset" disabled style="overflow: auto; height: 40px"><div style="height: 200px">x</div></fieldset>
+<fieldset disabled><div id="divInDisabledFieldset" style="overflow: auto; height: 40px"><div style="height: 200px">x</div></div></fieldset>
+<select id="select" multiple disabled size="2"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
+<button id="button" disabled style="overflow: auto; width: 50px; height: 50px"><div style="height: 200px"></div></button>
+<select id="enabledSelect" multiple size="2"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
+<button id="end">end</button>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        for (const id of ["textarea", "fieldset", "divInDisabledFieldset", "select", "button"]) {
+            document.activeElement.blur();
+            document.getElementById(id).focus();
+            println(`${id}: ${document.activeElement.id === id ? "focused" : "not focused"}`);
+        }
+        start.focus();
+        const stops = [];
+        for (let i = 0; i < 4 && document.activeElement !== end; i++) {
+            internals.sendKey(document.activeElement, "Tab");
+            stops.push(document.activeElement.id || document.activeElement.tagName);
+        }
+        println(`Tab from start: ${stops.join(", ")}`);
+    });
+</script>
