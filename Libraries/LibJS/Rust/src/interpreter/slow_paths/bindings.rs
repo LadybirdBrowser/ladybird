@@ -102,25 +102,6 @@ pub fn update_environment_coordinate_cache(
     }
 }
 
-/// The environment a static coordinate refers to. The bytecode only carries static coordinates of declarative
-/// environments.
-pub fn environment_at_coordinate(
-    environment: Gc<Environment>,
-    coordinate: EnvironmentCoordinate,
-) -> Gc<DeclarativeEnvironment> {
-    assert!(coordinate.is_valid());
-
-    let mut environment = environment;
-    for _ in 0..coordinate.hops {
-        environment = environment
-            .outer_environment()
-            .expect("a static coordinate stays within the environment chain");
-    }
-    environment
-        .downcast::<DeclarativeEnvironment>()
-        .expect("static coordinates refer to declarative environments")
-}
-
 /// What CreateLexicalEnvironment does besides storing the new environment as the running context's lexical
 /// environment and in its destination.
 pub fn create_lexical_environment(

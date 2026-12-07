@@ -65,28 +65,6 @@ pub fn log_level_into_abi(log_level: LogLevel) -> u8 {
     }
 }
 
-pub fn log_level_from_abi(log_level: u8) -> LogLevel {
-    match log_level {
-        JS_CONSOLE_LOG_LEVEL_ASSERT => LogLevel::Assert,
-        JS_CONSOLE_LOG_LEVEL_COUNT => LogLevel::Count,
-        JS_CONSOLE_LOG_LEVEL_COUNT_RESET => LogLevel::CountReset,
-        JS_CONSOLE_LOG_LEVEL_DEBUG => LogLevel::Debug,
-        JS_CONSOLE_LOG_LEVEL_DIR => LogLevel::Dir,
-        JS_CONSOLE_LOG_LEVEL_DIR_XML => LogLevel::DirXML,
-        JS_CONSOLE_LOG_LEVEL_ERROR => LogLevel::Error,
-        JS_CONSOLE_LOG_LEVEL_GROUP => LogLevel::Group,
-        JS_CONSOLE_LOG_LEVEL_GROUP_COLLAPSED => LogLevel::GroupCollapsed,
-        JS_CONSOLE_LOG_LEVEL_INFO => LogLevel::Info,
-        JS_CONSOLE_LOG_LEVEL_LOG => LogLevel::Log,
-        JS_CONSOLE_LOG_LEVEL_TIME_END => LogLevel::TimeEnd,
-        JS_CONSOLE_LOG_LEVEL_TIME_LOG => LogLevel::TimeLog,
-        JS_CONSOLE_LOG_LEVEL_TABLE => LogLevel::Table,
-        JS_CONSOLE_LOG_LEVEL_TRACE => LogLevel::Trace,
-        JS_CONSOLE_LOG_LEVEL_WARN => LogLevel::Warn,
-        _ => panic!("{log_level} is not a console log level"),
-    }
-}
-
 /// # Safety
 ///
 /// `console` must point to a live Console.

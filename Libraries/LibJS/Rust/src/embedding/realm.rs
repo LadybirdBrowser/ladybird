@@ -66,8 +66,6 @@ pub const JS_INTRINSIC_FLOAT32_ARRAY_CONSTRUCTOR: JSIntrinsic = 19;
 pub const JS_INTRINSIC_FLOAT64_ARRAY_CONSTRUCTOR: JSIntrinsic = 20;
 pub const JS_INTRINSIC_JSON_STRINGIFY_FUNCTION: JSIntrinsic = 21;
 pub const JS_INTRINSIC_CONSOLE_OBJECT: JSIntrinsic = 22;
-/// One more than the largest JSIntrinsic.
-pub const JS_INTRINSIC_COUNT: JSIntrinsic = 23;
 
 /// A slot holding `cell`, or an empty one for null.
 ///

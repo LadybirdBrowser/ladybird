@@ -56,7 +56,7 @@ use crate::runtime::temporal::zoned_date_time::{
     MatchBehavior, OffsetBehavior, ZonedDateTime, create_temporal_zoned_date_time, interpret_iso_date_time_offset,
 };
 use crate::runtime::value_conversions::string_to_number;
-use crate::utf16::{TrimMode, Utf16Display, Utf16View};
+use crate::utf16::{Utf16Display, Utf16View};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ArithmeticOperation {
@@ -2448,11 +2448,6 @@ pub fn to_positive_integer_with_truncation(
 
     // 3. Return integer.
     Ok(integer)
-}
-
-/// Trims the trailing code units of a view that are `code_unit`, as AK's Utf16String::trim(..., TrimMode::Right).
-pub fn trim_trailing(view: Utf16View<'_>, code_unit: u8) -> Utf16View<'_> {
-    view.trim(&[u16::from(code_unit)], TrimMode::Right)
 }
 
 /// Whether a BigInt is negative, for the BigInt arithmetic of Temporal.

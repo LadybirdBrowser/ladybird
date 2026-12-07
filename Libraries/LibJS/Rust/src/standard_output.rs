@@ -74,12 +74,6 @@ pub fn flush() {
     }
 }
 
-/// Writes `bytes` past the buffer, as a write through Core::File::standard_output() after fflush(stdout) does.
-pub fn write_unbuffered(bytes: &[u8]) {
-    flush();
-    write_to_file_descriptor(bytes);
-}
-
 /// A writer past the buffer, like Core::File::standard_output() and Core::File::standard_error(). Each write goes
 /// straight to the file descriptor and fails like write(), also on a closed descriptor, which the standard streams of
 /// std report as written. The caller flushes the buffer before writing to the standard output with it.

@@ -504,13 +504,6 @@ impl Token {
         }
     }
 
-    pub fn new_eof() -> Self {
-        Token {
-            token_type: TokenType::EndOfFile,
-            ..Default::default()
-        }
-    }
-
     #[inline(always)]
     pub fn tag_name(&self) -> &HtmlName {
         match &self.payload {

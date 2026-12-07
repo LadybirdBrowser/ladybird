@@ -56,12 +56,6 @@ impl GlobalObject {
     }
 }
 
-impl Object {
-    pub fn is_global_object(&self) -> bool {
-        self.is::<GlobalObject>()
-    }
-}
-
 // 9.3.3 SetDefaultGlobalBindings ( realmRec ), https://tc39.es/ecma262/#sec-setdefaultglobalbindings
 pub fn set_default_global_bindings(vm: &Vm, realm: Gc<Realm>) {
     let names = &vm.names;
