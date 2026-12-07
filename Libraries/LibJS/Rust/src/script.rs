@@ -20,7 +20,6 @@ use crate::gc::class::{GcCell, define_cell};
 use crate::gc::foreign::ForeignCellSlot;
 use crate::gc::gc_ref_cell::GcRefCell;
 use crate::gc::root::MarkedVec;
-use crate::hash_table::Utf16FlyStringHashTable;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::realm::Realm;
@@ -36,6 +35,7 @@ use crate::runtime::private_environment::PrivateEnvironment;
 use crate::runtime::shared_function_instance_data::SharedFunctionInstanceData;
 use crate::source_code::SourceCode;
 use ak::Utf16String;
+use indexmap::IndexSet;
 
 /// Script::FunctionToInitialize.
 #[derive(Trace)]
@@ -348,7 +348,7 @@ impl Script {
         }
 
         // 9. Let declaredVarNames be a new empty List.
-        let mut declared_var_names = Utf16FlyStringHashTable::default();
+        let mut declared_var_names = IndexSet::new();
 
         // 10. For each element d of varDeclarations, do
         for name in self.var_scoped_names.clone() {
@@ -367,7 +367,7 @@ impl Script {
 
             // c. If vn is not an element of declaredVarNames, then
             // i. Append vn to declaredVarNames.
-            declared_var_names.set(name);
+            declared_var_names.insert(name);
         }
 
         // 12. NOTE: Annex B.3.2.2 adds additional steps at this point.
@@ -441,7 +441,7 @@ impl Script {
         }
 
         // 17. For each String vn of declaredVarNames, do
-        for var_name in declared_var_names.iter() {
+        for var_name in &declared_var_names {
             // a. Perform ? env.CreateGlobalVarBinding(vn, false).
             global_environment.create_global_var_binding(vm, var_name, false)?;
         }

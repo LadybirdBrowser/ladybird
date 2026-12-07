@@ -4,8 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! AK::HashTable, for the places where the runtime walks one where the spec walks a List: the order it visits its
-//! values in is the order of its buckets, which is observable, so this keeps the buckets of AK::HashTable.
+//! AK::HashTable bucket order, used by the shell when enumerating configuration entries.
 
 use ak::Utf16FlyString;
 
@@ -70,8 +69,6 @@ impl<T> Default for HashTable<T> {
         }
     }
 }
-
-pub type Utf16FlyStringHashTable = HashTable<Utf16FlyString>;
 
 impl<T: HashTableTraits> HashTable<T> {
     const GROW_CAPACITY_AT_LEAST: usize = 8;
