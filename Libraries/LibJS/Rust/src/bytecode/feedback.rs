@@ -315,31 +315,35 @@ impl CallFeedback {
         decode_weak_reference(&self.forwarded_target)
     }
 
-    /// Records that the first callee forwarded a call to `target`.
+    /// Records that the first callee forwarded a call to `target`. Returns whether the feedback changed.
     pub fn record_forwarded_call(
         &self,
         target: Gc<CellHeader>,
         forwarding: CallFeedbackForwarding,
         argument_count: usize,
-    ) {
+    ) -> bool {
         let argument_count = u16::try_from(argument_count).unwrap_or(u16::MAX);
         let Some(forwarded_target) = self.forwarded_target() else {
             self.forwarded_target.set(Some(target));
             self.forwarding.set(forwarding as u8);
             self.forwarded_argument_count.set(argument_count);
-            return;
+            return true;
         };
-        if self.forwarding.get() != forwarding as u8 || self.forwarded_argument_count.get() != argument_count {
-            self.flags
-                .set(self.flags.get() | call_feedback_flags::FORWARDED_POLYMORPHIC);
+        let flag = if self.forwarding.get() != forwarding as u8 || self.forwarded_argument_count.get() != argument_count
+        {
+            call_feedback_flags::FORWARDED_POLYMORPHIC
         } else if forwarded_target != target {
-            let flag = if are_closures_of_one_function(forwarded_target, target) {
+            if are_closures_of_one_function(forwarded_target, target) {
                 call_feedback_flags::FORWARDED_CLOSURES
             } else {
                 call_feedback_flags::FORWARDED_POLYMORPHIC
-            };
-            self.flags.set(self.flags.get() | flag);
-        }
+            }
+        } else {
+            return false;
+        };
+        let old_flags = self.flags.get();
+        self.flags.set(old_flags | flag);
+        old_flags | flag != old_flags
     }
 }
 

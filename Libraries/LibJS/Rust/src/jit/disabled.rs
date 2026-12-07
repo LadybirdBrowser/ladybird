@@ -51,6 +51,8 @@ impl JitState {
     pub fn abandon_compile_jobs(&self) {}
 
     pub fn flush_coverage(&self) {}
+
+    pub fn print_hint_stats(&self) {}
 }
 
 unsafe impl Trace for JitState {

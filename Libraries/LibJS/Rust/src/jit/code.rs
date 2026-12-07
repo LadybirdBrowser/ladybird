@@ -29,6 +29,7 @@ use crate::gc::gc_ref_cell::ref_cell_for_trace;
 use crate::gc::sweep::Sweep;
 use crate::gc::visitor::Visitor;
 use crate::interpreter::vm::Vm;
+use crate::jit_hints::{RefusalReason, keeps_shape_exit};
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::execution_context::ExecutionContext;
 use crate::layout::function_object::EcmascriptFunctionObject;
@@ -752,8 +753,10 @@ pub struct ExecutableJitState {
     /// shapes of a property lookup cache that learned more of them since (see `jit_exit_sites_for_recompile()`).
     exit_sites: RefCell<Vec<(u32, ExitKind)>>,
     /// For the pcs of `exit_sites` where JIT code exited with `ExitKind::BadShape` at an instruction whose property
-    /// lookup cache it speculated on: the size the cache had when the last code that exited there was compiled.
-    shape_exit_cache_sizes: RefCell<Vec<(u32, u8)>>,
+    /// lookup cache it speculated on: the size the cache had when the last code that exited there was compiled. A site
+    /// that a hint gave has none until the first code of the executable is installed (see
+    /// `note_hinted_shape_exit()`).
+    shape_exit_cache_sizes: RefCell<Vec<(u32, Option<u8>)>>,
     /// Places in builtins written in JavaScript where the executable's JIT code exited while running them inlined,
     /// by the builtin's executable. Builtins are inlined into all their callers, so these are kept per caller: what
     /// failed in one caller says nothing about the others.
@@ -774,6 +777,9 @@ pub struct ExecutableJitState {
     /// The loads and stores of bindings of the environments of the executable's closure (see `jit::snapshot`). The
     /// bytecode never changes, so snapshots find them once.
     pub(crate) captured_binding_accesses: OnceCell<CapturedBindingAccesses>,
+    /// How the executable finds the hint of its function and what it learns for it, unless the "no-hints" option is given (see
+    /// `jit::hints`).
+    pub(crate) hint: OnceCell<Box<super::hints::ExecutableHint>>,
 }
 
 // SAFETY: The executables of the builtins are the only cells the state keeps.
@@ -870,7 +876,7 @@ impl Executable {
         let slot = table.allocate(core::ptr::from_ref(&self.head) as u64);
         self.head.jit_entry_slot.set(slot);
         if slot == NO_JIT_ENTRY_SLOT {
-            super::tier_up::refuse_jit_compile(vm, self);
+            super::tier_up::refuse_jit_compile(vm, self, RefusalReason::NoEntrySlot);
         }
     }
 
@@ -927,7 +933,7 @@ impl Executable {
     /// The sites where JIT code exited that recompiles do not speculate at again (see `jit_exit_sites()`). A bad shape
     /// at an instruction whose property lookup cache grew since the code that exited there was compiled is left out:
     /// the interpreter added the shapes the code did not know to the cache, so recompiles speculate on them all. Each
-    /// such exit needs a larger cache, so this ends once the cache is megamorphic.
+    /// such exit needs a larger cache, so this ends once the cache is megamorphic (see `jit_hints::keeps_shape_exit()`).
     pub fn jit_exit_sites_for_recompile(&self) -> Vec<(u32, ExitKind)> {
         let sizes = self.jit_state().shape_exit_cache_sizes.borrow();
         self.jit_exit_sites()
@@ -936,11 +942,11 @@ impl Executable {
                 if kind != ExitKind::BadShape {
                     return true;
                 }
-                let Some(&(_, size)) = sizes.iter().find(|(site, _)| *site == pc) else {
+                let Some(&(_, failed_size)) = sizes.iter().find(|(site, _)| *site == pc) else {
                     return true;
                 };
                 self.speculated_property_lookup_cache(pc)
-                    .is_none_or(|cache| speculated_cache_size(cache) <= size)
+                    .is_none_or(|cache| keeps_shape_exit(failed_size, speculated_cache_size(cache)))
             })
             .collect()
     }
@@ -950,6 +956,28 @@ impl Executable {
     fn speculated_property_lookup_cache(&self, pc: u32) -> Option<&PropertyLookupCache> {
         let index = speculated_property_lookup_cache_index(self.bytecode(), pc)?;
         self.property_lookup_caches().get(index as usize)
+    }
+
+    /// Notes that a hint gave the executable the exit site `(pc, ExitKind::BadShape)` (see `jit::hints`). The first
+    /// code of the executable leaves the speculation there out, whatever the property lookup cache at `pc` learned
+    /// before it was compiled, and its install takes the size the cache had then as the size of a failed speculation
+    /// (see `measure_hinted_shape_exits()`), so that later code speculates there again once the cache learned more.
+    pub fn note_hinted_shape_exit(&self, pc: u32) {
+        let mut sizes = self.jit_state().shape_exit_cache_sizes.borrow_mut();
+        if !sizes.iter().any(|(site, _)| *site == pc) {
+            sizes.push((pc, None));
+        }
+    }
+
+    /// Gives each bad shape exit site from a hint that has no size yet the size of its property lookup cache in
+    /// `cache_sizes`, the sizes the caches had when the code that is being installed was compiled.
+    fn measure_hinted_shape_exits(&self, cache_sizes: &[u8]) {
+        for (pc, failed_size) in self.jit_state().shape_exit_cache_sizes.borrow_mut().iter_mut() {
+            if failed_size.is_none() {
+                *failed_size = speculated_property_lookup_cache_index(self.bytecode(), *pc)
+                    .and_then(|index| cache_sizes.get(index as usize).copied());
+            }
+        }
     }
 
     /// Notes that JIT code compiled when the property lookup caches of the executable had `cache_sizes` exited with
@@ -963,13 +991,13 @@ impl Executable {
         };
         let mut sizes = self.jit_state().shape_exit_cache_sizes.borrow_mut();
         match sizes.iter_mut().find(|(site, _)| *site == pc) {
-            Some((_, recorded)) if *recorded >= size => false,
+            Some((_, Some(recorded))) if *recorded >= size => false,
             Some((_, recorded)) => {
-                *recorded = size;
+                *recorded = Some(size);
                 true
             }
             None => {
-                sizes.push((pc, size));
+                sizes.push((pc, Some(size)));
                 true
             }
         }
@@ -986,7 +1014,10 @@ impl Executable {
             return index;
         }
         sites.push(site);
-        sites.len() - 1
+        let index = sites.len() - 1;
+        drop(sites);
+        super::hints::note_exit_site(self, site);
+        index
     }
 
     /// The sites where JIT code exited in inlined builtins (see `add_jit_builtin_exit_site()`), each mapped by `map`,
@@ -1029,6 +1060,7 @@ impl Executable {
         let (table, slot) = self
             .jit_entry_table_slot(vm)
             .expect("only executables with a JIT entry slot are compiled");
+        self.measure_hinted_shape_exits(&code.snapshot_executable(0).property_cache_sizes);
         table.set_entry(slot, Some(code.entry() as *const c_void));
         table.attach_code(slot, code, defer_gc);
         self.set_jit_compile_state(CompileState::Installed);
@@ -1155,13 +1187,15 @@ impl Executable {
         vm.jit.count_coverage("discard");
         let discard_count = state.discard_count.get() + 1;
         state.discard_count.set(discard_count);
+        let learned_exit_site = state.learned_exit_site.replace(false);
+        super::hints::note_discard(vm, self, learned_exit_site);
         if vm.jit.options.log_exits {
             ak::warnln!(
                 "JIT discard: {}, discard {discard_count}",
                 super::describe_executable(self)
             );
         }
-        if state.learned_exit_site.replace(false) {
+        if learned_exit_site {
             state.fruitless_discard_count.set(0);
         } else {
             state
@@ -1172,7 +1206,12 @@ impl Executable {
             || state.fruitless_discard_count.get() >= MAX_FRUITLESS_DISCARD_COUNT
             || state.refused_once_detached.get()
         {
-            super::tier_up::refuse_jit_compile(vm, self);
+            let reason = if state.refused_once_detached.get() {
+                RefusalReason::RefusedWhileDiscarding
+            } else {
+                RefusalReason::DiscardLimit
+            };
+            super::tier_up::refuse_jit_compile(vm, self, reason);
             return;
         }
         self.set_jit_compile_state(CompileState::None);

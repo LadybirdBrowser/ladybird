@@ -32,6 +32,7 @@ use super::tier_up;
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::jit::InterpreterTier;
+use crate::jit_hints::RefusalReason;
 use crate::layout::cell::Gc;
 use crate::layout::function_object::EcmascriptFunctionObject;
 use crate::layout::object::Object;
@@ -108,7 +109,7 @@ fn prepare(vm: &Vm) -> ThrowCompletionOr<Value> {
         return Ok(Value::UNDEFINED);
     }
     executable.set_interpreter_tier(InterpreterTier::Profiling);
-    executable.head.tier_up_budget.set(i32::MAX);
+    super::hints::replace_profiling_budget(&executable, i32::MAX);
     Ok(Value::UNDEFINED)
 }
 
@@ -162,7 +163,7 @@ fn never_compile(vm: &Vm) -> ThrowCompletionOr<Value> {
         executable.refuse_jit_compile_once_detached();
         return Ok(Value::UNDEFINED);
     }
-    tier_up::refuse_jit_compile(vm, &executable);
+    tier_up::refuse_jit_compile(vm, &executable, RefusalReason::Requested);
     Ok(Value::UNDEFINED)
 }
 

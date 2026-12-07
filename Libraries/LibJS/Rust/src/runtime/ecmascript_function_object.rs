@@ -635,6 +635,8 @@ impl EcmascriptFunctionObject {
             return Ok(executable);
         }
         let rust_executable = SharedFunctionInstanceData::compile_function(vm, shared_data, false)?;
+        #[cfg(feature = "jit")]
+        crate::jit::hints::attach(vm, &rust_executable, &shared_data);
         shared_data.set_executable(Some(rust_executable));
         rust_executable.set_name(self.name());
         if should_dump_bytecode() {

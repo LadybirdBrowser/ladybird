@@ -20,6 +20,7 @@ pub mod entry_table;
 pub mod executable_memory;
 pub mod feedback_dump;
 pub mod helper_calls;
+pub mod hints;
 pub mod intrinsics;
 pub mod runtime_info;
 pub mod snapshot;
@@ -215,6 +216,8 @@ pub struct JitState {
     next_code_id: Cell<u64>,
     /// Whether an object with the `[[IsHTMLDDA]]` internal slot was ever made.
     pub(crate) htmldda_objects_exist: Cell<bool>,
+    /// What the hints did, unless the "no-hints" option is given (see `hints`).
+    pub(crate) hint_stats: hints::HintStats,
 }
 
 impl JitState {
@@ -238,6 +241,9 @@ impl JitState {
         let stress_exit_countdown = Box::new(Cell::new(0));
         if options.stress_exits != 0 {
             stress_exit_countdown.set(stress_random.between(1, options.stress_exits));
+        }
+        if options.uses_hints() {
+            hints::note_hints_are_used();
         }
         Self {
             options,
@@ -265,6 +271,7 @@ impl JitState {
             dependents: dependencies::Dependents::default(),
             next_code_id: Cell::new(1),
             htmldda_objects_exist: Cell::new(false),
+            hint_stats: hints::HintStats::default(),
         }
     }
 
@@ -405,6 +412,15 @@ impl JitState {
         {
             self.write_coverage(directory);
             self.coverage.borrow_mut().clear();
+        }
+    }
+
+    /// With the "hint-stats" option, prints what the JIT hints did in one line to stderr (see
+    /// `hints::print_stats()`). VMs do this when they go away, and `js` does it after running a script, as it never
+    /// destroys its VM. Other processes that keep their VM until they exit print only at evictions.
+    pub fn print_hint_stats(&self) {
+        if self.options.hint_stats {
+            hints::print_stats(self, "exit");
         }
     }
 
@@ -550,6 +566,7 @@ impl JitState {
 impl Drop for JitState {
     fn drop(&mut self) {
         self.flush_coverage();
+        self.print_hint_stats();
     }
 }
 

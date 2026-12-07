@@ -991,6 +991,22 @@ impl SharedFunctionInstanceData {
         &self.rare_data().var_environment_shape
     }
 
+    /// The payload the function compiles from, if it has one.
+    #[cfg(feature = "jit")]
+    pub(crate) fn payload(&self) -> Option<Arc<FunctionPayload>> {
+        match self.storage.compile_input.take() {
+            CompileInput::Unparsed(payload) => {
+                let clone = payload.clone();
+                self.storage.compile_input.set(CompileInput::Unparsed(payload));
+                Some(clone)
+            }
+            input => {
+                self.storage.compile_input.set(input);
+                None
+            }
+        }
+    }
+
     /// RustIntegration::compile_function(): the function's executable, from the bytecode compiled ahead of time if
     /// there is some, and otherwise parsed and compiled now. Running out of stack on the way is a RangeError, like
     /// running out of stack in the call that got here.
