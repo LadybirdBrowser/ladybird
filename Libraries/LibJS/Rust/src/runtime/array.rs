@@ -456,8 +456,9 @@ impl Array {
             // h. Let succeeded be ! OrdinaryDefineOwnProperty(A, P, Desc).
             let mut succeeded = true;
             let attributes = property_descriptor.attributes();
-            // OPTIMIZATION: Fast path for arrays with non-Dictionary indexed storage and default attributes.
-            if property_descriptor.is_data_descriptor()
+            // OPTIMIZATION: Fast path for arrays with non-Dictionary indexed storage, given a value with default
+            //               attributes.
+            if let Some(value) = property_descriptor.value
                 && attributes == DEFAULT_ATTRIBUTES
                 && array.indexed_storage_kind() != IndexedStorageKind::Dictionary
             {
@@ -468,13 +469,7 @@ impl Array {
                     }
                 }
 
-                array.indexed_put(
-                    property_key.as_number(),
-                    property_descriptor
-                        .value
-                        .expect("a data descriptor with default attributes has a value"),
-                    DEFAULT_ATTRIBUTES,
-                );
+                array.indexed_put(property_key.as_number(), value, DEFAULT_ATTRIBUTES);
             } else {
                 succeeded = array
                     .ordinary_define_own_property(vm, property_key, property_descriptor, precomputed_get_own_property)
