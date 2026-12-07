@@ -192,7 +192,7 @@ static GC::Ref<Infrastructure::FetchController> fetch_with_body_streams(HTML::En
     // AD-HOC: The blob URL entry of request’s URL is resolved here, when the fetch starts, so that scheme fetch needs no
     //         page. It is the entry of request’s current URL there, since no redirect leads to a blob URL.
     if (request.url().scheme() == "blob"sv) {
-        auto& page = Bindings::principal_host_defined_page(settings_object.realm());
+        auto& page = settings_object.page();
         auto blob_url_entry = FileAPI::blob_url_entry_in_the_user_agent_store(page, request.url());
         fetch_params->set_blob_url_entry(move(blob_url_entry));
     }

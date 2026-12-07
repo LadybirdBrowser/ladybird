@@ -130,7 +130,7 @@ public:
     Optional<URL::URL> parse_url(Utf16View);
     Optional<URL::URL> encoding_parse_url(Utf16View);
 
-    JS::Realm& realm();
+    Page& page();
     // The object that the global object wraps, which is the same in every world.
     Bindings::Wrappable& global_object_impl();
     Bindings::Wrappable const& global_object_impl() const;

@@ -44,7 +44,7 @@ ModuleScript::ModuleScript(Optional<URL::URL> base_url, ByteString filename, Env
 
 GC::Ref<ModuleScript> ModuleScript::create_internal(Optional<URL::URL> base_url, ByteString const& filename, EnvironmentSettingsObject& settings)
 {
-    return settings.realm().create<ModuleScript>(move(base_url), filename, settings);
+    return GC::Heap::the().allocate<ModuleScript>(move(base_url), filename, settings);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-javascript-module-script

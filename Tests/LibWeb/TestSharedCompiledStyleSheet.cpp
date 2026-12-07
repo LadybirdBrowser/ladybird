@@ -24,7 +24,7 @@ static GC::Ref<Web::DOM::Document> create_document()
     auto realm = Web::Bindings::create_a_principal_javascript_realm();
     auto* window = as_if<Web::HTML::Window>(Web::HTML::principal_realm_settings_object(*realm).global_object_impl());
     VERIFY(window);
-    auto document = Web::HTML::HTMLDocument::create(Web::Bindings::principal_host_defined_page(*realm), *window);
+    auto document = Web::HTML::HTMLDocument::create(Web::Bindings::principal_host_defined_environment_settings_object(*realm).page(), *window);
     document->set_document_type(Web::DOM::Document::Type::HTML);
     document->set_window(*window);
     window->set_associated_document(document);

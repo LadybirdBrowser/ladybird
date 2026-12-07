@@ -184,7 +184,7 @@ static void tell_the_hub_of_collected_cache_objects()
         auto settings = HTML::environment_settings_object_with_id(environment_id);
         if (!settings)
             continue;
-        Bindings::principal_host_defined_page(settings->realm()).client().page_did_release_cache_objects(environment_id, cache_ids);
+        settings->page().client().page_did_release_cache_objects(environment_id, cache_ids);
     }
 }
 
@@ -238,7 +238,7 @@ static Utf16String cache_name_from(u16 const* cache_name, size_t length)
 static void perform(HTML::EnvironmentSettingsObject& settings, u64 request_id, CacheStorageRequest request)
 {
     settings_objects_of_pending_operations().set(request_id, GC::make_root(settings));
-    if (Bindings::principal_host_defined_page(settings.realm()).client().page_did_request_cache_storage_operation(settings.id, request_id, request) == HubWillReply::Yes)
+    if (settings.page().client().page_did_request_cache_storage_operation(settings.id, request_id, request) == HubWillReply::Yes)
         return;
 
     // Without a Hub to hold the caches, there are none to use.

@@ -7,8 +7,10 @@
 
 use core::ffi::c_void;
 
-use libjs_rust::api::{Gc, Realm, Trace, Value, Vm};
+use libjs_rust::api::{Trace, Value, Vm};
 
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
@@ -73,20 +75,20 @@ pub extern "C" fn web_rust_abort_controller_signal(controller: &InterfaceCell) -
 }
 
 /// Signals abort on the controller with the result of deserialize a serialized abort reason given the serialized
-/// abort reason, an HTML::IPCSerializationRecord or null, and the realm. The caller runs it in an execution context of
-/// the realm.
+/// abort reason, an HTML::IPCSerializationRecord or null, and the realm of the settings object. The caller runs it in an
+/// execution context of the settings object.
 ///
 /// # Safety
 ///
-/// `realm` must be live, and `abort_reason` must be null or a record that stays live and unchanged for the call.
+/// `abort_reason` must be null or a record that stays live and unchanged for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_abort_controller_abort_with_serialized_reason(
-    realm: Gc<Realm>,
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     controller: &InterfaceCell,
     abort_reason: *const c_void,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+    let vm = Vm::of_this_thread();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
     // SAFETY: Guaranteed by the caller.
     let reason = unsafe { deserialize_a_serialized_abort_reason(vm, realm, abort_reason) };
     let controller = controller.object::<AbortController>();

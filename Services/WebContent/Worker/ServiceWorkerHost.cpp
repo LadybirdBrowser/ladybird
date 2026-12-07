@@ -734,11 +734,9 @@ void ServiceWorkerHost::run_fetch_event_task(FetchEventInFlight& fetch_event)
         auto* fetch_event = protected_this->fetch_event_with_dispatch_id(dispatch_id);
         if (!fetch_event)
             return;
-        auto& realm = protected_this->m_settings_object->realm();
-
         // 2. Let abortController be a new AbortController object with workerRealm.
         GC::Ref<Web::DOM::AbortController> abort_controller = [&] {
-            Web::HTML::TemporaryExecutionContext const execution_context { realm };
+            Web::HTML::TemporaryExecutionContext const execution_context { *protected_this->m_settings_object };
             return Web::DOM::AbortController::create();
         }();
         fetch_event->abort_controller = GC::make_root(abort_controller);
@@ -753,7 +751,7 @@ void ServiceWorkerHost::run_fetch_event_task(FetchEventInFlight& fetch_event)
             body = Web::Fetch::Infrastructure::byte_sequence_as_body(stream, bytes);
         }
         auto request_object = [&] {
-            Web::HTML::TemporaryExecutionContext const execution_context { realm };
+            Web::HTML::TemporaryExecutionContext const execution_context { *protected_this->m_settings_object };
             return Web::Fetch::Request::create(request, Web::Fetch::Headers::Guard::Immutable, abort_controller->signal(), body);
         }();
 
@@ -763,7 +761,7 @@ void ServiceWorkerHost::run_fetch_event_task(FetchEventInFlight& fetch_event)
         GC::Ptr<Web::WebIDL::Promise> preload_response;
         if (auto* preload = protected_this->navigation_preload_with_dispatch_id(dispatch_id)) {
             {
-                Web::HTML::TemporaryExecutionContext const execution_context { realm };
+                Web::HTML::TemporaryExecutionContext const execution_context { *protected_this->m_settings_object };
                 preload_response = Web::WebIDL::create_promise_for(*protected_this->m_settings_object);
             }
 
@@ -849,8 +847,7 @@ void ServiceWorkerHost::settle_navigation_preload(NavigationPreload& preload, Na
     // 15.1.7.1. Set preloadFetchController to the result of fetching preloadRequest.
     //           To processResponse for navigationPreloadResponse, run these substeps:
     // NB: The Hub fetches preloadRequest, and these are the substeps for the response it got.
-    auto& realm = m_settings_object->realm();
-    Web::HTML::TemporaryExecutionContext const execution_context { realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    Web::HTML::TemporaryExecutionContext const execution_context { *m_settings_object, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
     auto preload_response = GC::Ref { *preload.preload_response };
 
     // 1. If navigationPreloadResponse's type is "error", reject preloadResponse with a TypeError and terminate these
@@ -898,8 +895,7 @@ void ServiceWorkerHost::fetch_event_did_end(u64 dispatch_id)
     if (!preload->preload_response)
         return;
 
-    auto& realm = m_settings_object->realm();
-    Web::HTML::TemporaryExecutionContext const execution_context { realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    Web::HTML::TemporaryExecutionContext const execution_context { *m_settings_object, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
     if (!preload->preload_response_object) {
         auto error = Web::WebIDL::AbortError::create("The navigation preload was cancelled because its fetch event ended. Extend the event's lifetime until preloadResponse settles to use it."_utf16);
         Web::WebIDL::reject_promise(*preload->preload_response, error);

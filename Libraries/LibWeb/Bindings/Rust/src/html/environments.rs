@@ -497,6 +497,23 @@ pub unsafe extern "C" fn web_html_realm_of_realm_execution_context(
     unsafe { realm_of_cell(realm_execution_context) }.as_ptr().cast()
 }
 
+/// The [[HostDefined]] field of the realm of the realm execution context, a RealmExecutionContext cell: the
+/// Web::Bindings::HostDefined that LibWeb set, or null if it set none yet.
+///
+/// # Safety
+///
+/// `realm_execution_context` must be a live RealmExecutionContext cell.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_host_defined_of_realm_execution_context(
+    realm_execution_context: NonNull<c_void>,
+) -> *mut c_void {
+    // SAFETY: Guaranteed by the caller.
+    let realm = unsafe { realm_of_cell(realm_execution_context) };
+    realm
+        .host_defined()
+        .map_or(core::ptr::null_mut(), |host_defined| host_defined.as_ptr())
+}
+
 /// Pushes the realm execution context, a RealmExecutionContext cell, onto the execution context stack.
 ///
 /// # Safety

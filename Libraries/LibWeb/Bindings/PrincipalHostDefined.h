@@ -38,11 +38,6 @@ private:
     return *host_defined_of(realm).principal_host_defined().environment_settings_object;
 }
 
-[[nodiscard]] inline Page& principal_host_defined_page(JS::Realm& realm)
-{
-    return *host_defined_of(realm).principal_host_defined().page;
-}
-
 }
 
 template<>

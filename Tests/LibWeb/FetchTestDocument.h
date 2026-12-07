@@ -26,7 +26,7 @@ inline void install_font_plugin()
 inline GC::Ref<Web::DOM::Document> create_test_document()
 {
     auto principal_realm = Web::Bindings::create_a_principal_javascript_realm();
-    auto& page = Web::Bindings::principal_host_defined_page(*principal_realm);
+    auto& page = Web::Bindings::principal_host_defined_environment_settings_object(*principal_realm).page();
     auto traversable = Web::HTML::LocalTraversableNavigable::create_a_new_top_level_traversable(page, nullptr, {});
     page.set_top_level_traversable(traversable);
     return *traversable->active_document();

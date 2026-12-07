@@ -26,7 +26,7 @@ NonnullRefPtr<PolicyContainer> create_a_policy_container_from_a_fetch_response(G
         if (auto entry = FileAPI::local_blob_url_entry(*response_url); entry.has_value()) {
             blob_url_entry_environment_policy_container = entry->environment->policy_container();
         } else if (auto* settings = as_if<EnvironmentSettingsObject>(environment.ptr())) {
-            if (auto entry = FileAPI::blob_url_entry_in_the_user_agent_store(Bindings::principal_host_defined_page(settings->realm()), *response_url); entry.has_value())
+            if (auto entry = FileAPI::blob_url_entry_in_the_user_agent_store(settings->page(), *response_url); entry.has_value())
                 blob_url_entry_environment_policy_container = create_a_policy_container_from_serialized_policy_container(entry->environment_policy_container);
         }
     }

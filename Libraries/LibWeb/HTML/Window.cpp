@@ -246,11 +246,9 @@ Window::Window()
     all_windows().set(*this);
 }
 
+// NB: The global object of the principal realm of a window is the wrapper of the window in the main world.
 JS::Realm& Window::principal_realm() const
 {
-    if (m_environment_settings_object)
-        return m_environment_settings_object->realm();
-
     return *Bindings::web_bindings_main_world_wrapper_realm(this);
 }
 

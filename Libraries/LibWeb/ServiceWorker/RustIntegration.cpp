@@ -106,7 +106,7 @@ void* web_rust_service_worker_service_worker_object(HTML::EnvironmentSettingsObj
 
 static Page& page_of(HTML::EnvironmentSettingsObject& settings)
 {
-    return Bindings::principal_host_defined_page(settings.realm());
+    return settings.page();
 }
 
 GC::Ref<ServiceWorkerContainer> ServiceWorkerContainer::of_service_worker_client(HTML::EnvironmentSettingsObject& settings)

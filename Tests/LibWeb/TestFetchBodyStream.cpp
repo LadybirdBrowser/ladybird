@@ -29,6 +29,7 @@
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
+#include <LibWeb/HTML/Window.h>
 #include <LibWeb/Streams/ReadableStream.h>
 #include <LibWeb/Streams/ReadableStreamDefaultReader.h>
 
@@ -90,7 +91,7 @@ NonnullRefPtr<FetchParams> create_sync_xhr_fetch_params(Web::Fetch::Infrastructu
 
 struct BodyStreamHarness {
     BodyStreamHarness()
-        : realm(create_test_document()->relevant_settings_object().realm())
+        : realm(create_test_document()->window()->principal_realm())
         , execution_context(*realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes)
     {
     }
@@ -597,7 +598,7 @@ TEST_CASE(cancelling_an_incremental_read_from_outside_any_script_closes_the_stre
 {
     Core::EventLoop event_loop;
     install_font_plugin();
-    auto& realm = create_test_document()->relevant_settings_object().realm();
+    auto& realm = create_test_document()->window()->principal_realm();
     GC::Ptr<Web::Streams::ReadableStream> stream;
     GC::Ptr<Web::Streams::ReadableStreamDefaultReader> reader;
     {

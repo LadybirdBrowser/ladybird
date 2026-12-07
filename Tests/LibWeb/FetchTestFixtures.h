@@ -34,6 +34,7 @@
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
+#include <LibWeb/HTML/Window.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 
 namespace FetchTest {
@@ -274,7 +275,7 @@ inline void run_tasks_until(GC::Heap& heap, GC::Ref<GC::Function<bool()>> condit
 struct FetchHarness {
     FetchHarness()
         : document(create_test_document())
-        , realm(document->relevant_settings_object().realm())
+        , realm(document->window()->principal_realm())
     {
         // Each case has an event loop of its own, which the window agent's fetches have to run on.
         auto& agent = Web::HTML::surrounding_agent();
@@ -373,7 +374,7 @@ struct FetchHarness {
     {
         auto& settings = (from_document ? *from_document : *document).relevant_settings_object();
         request.set_client(settings.address());
-        Web::HTML::TemporaryExecutionContext execution_context { settings.realm(), Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+        Web::HTML::TemporaryExecutionContext execution_context { settings, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
         return Web::Fetch::Fetching::fetch(settings, request, algorithms);
     }
 

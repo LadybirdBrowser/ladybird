@@ -1830,8 +1830,7 @@ void PageClient::did_delete_all_cookies(u64 request_id)
         return;
 
     auto promise = maybe_promise.release_value();
-    auto& realm = promise->promise()->shape().realm();
-    Web::HTML::TemporaryExecutionContext execution_context { realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    Web::HTML::TemporaryExecutionContext execution_context { Web::WebIDL::promise_relevant_settings_object(promise), Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
     Web::WebIDL::resolve_promise(promise);
 }
 

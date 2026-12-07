@@ -25,7 +25,7 @@ TEST_CASE(nested_pause_handles_keep_the_event_loop_paused)
     URL::URL url;
     auto* window = as_if<Web::HTML::Window>(Web::HTML::principal_realm_settings_object(*realm).global_object_impl());
     VERIFY(window);
-    auto document = Web::DOM::Document::create(Web::Bindings::principal_host_defined_page(*realm), *window, url);
+    auto document = Web::DOM::Document::create(Web::Bindings::principal_host_defined_environment_settings_object(*realm).page(), *window, url);
     document->set_window(*window);
     window->set_associated_document(document);
     auto& event_loop = Web::HTML::main_thread_event_loop();

@@ -13,6 +13,7 @@ use libjs_rust::api::{Gc, NativeFunction, PropertyKey, Realm, Trace, Value, Vm};
 use crate::bindings::callback::PromiseCallbackFunction;
 #[cfg(web_idl_bindings)]
 use crate::bindings::conversions::ToJs;
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi, wrap};
@@ -485,8 +486,11 @@ impl LockManager {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_web_locks_create_lock_manager(realm: Gc<Realm>) -> *mut c_void {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
-    cell_into_abi(LockManager::create(vm, realm))
+pub extern "C" fn web_rust_web_locks_create_lock_manager(
+    environment: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) -> *mut c_void {
+    // NB: The lock manager is created in the principal realm of the settings object, as script of every world shares
+    //     it.
+    let realm = CppEnvironmentSettingsObject::from_lent(environment).realm();
+    cell_into_abi(LockManager::create(Vm::of_this_thread(), realm))
 }

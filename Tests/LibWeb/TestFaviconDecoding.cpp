@@ -56,7 +56,7 @@ TEST_CASE(each_favicon_is_decoded_once)
     auto realm = Web::Bindings::create_a_principal_javascript_realm();
     auto& agent = Web::HTML::surrounding_agent();
     agent.fetch_executor = Web::Fetch::Fetching::create_inline_fetch_executor(agent.network_activity_observers);
-    auto& page = Web::Bindings::principal_host_defined_page(*realm);
+    auto& page = Web::Bindings::principal_host_defined_environment_settings_object(*realm).page();
     auto traversable = Web::HTML::LocalTraversableNavigable::create_a_new_top_level_traversable(page, nullptr, {});
     page.set_top_level_traversable(traversable);
     auto document = GC::Ref { *traversable->active_document() };

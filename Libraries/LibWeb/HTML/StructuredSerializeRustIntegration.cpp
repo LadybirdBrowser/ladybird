@@ -144,7 +144,7 @@ bool web_structured_serialize_cpp_interface_name(Bindings::Wrappable* wrappable,
 
 bool web_structured_serialize_is_exposed(u16 interface_name, EnvironmentSettingsObject* settings_object)
 {
-    return Bindings::is_exposed(static_cast<Bindings::InterfaceName>(interface_name), settings_object->realm());
+    return Bindings::is_exposed(static_cast<Bindings::InterfaceName>(interface_name), *settings_object);
 }
 
 // AD-HOC: Gather the pixels of the transferred ImageBitmaps in one buffer of shared memory. Without it, as when there

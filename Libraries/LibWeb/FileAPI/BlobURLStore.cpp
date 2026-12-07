@@ -111,7 +111,7 @@ ErrorOr<Utf16String> add_entry_to_blob_url_store(BlobURLEntry::Object object)
     BlobURLEntry entry { object, settings };
 
     // 4. Set store[url] to entry.
-    entry.token = Bindings::principal_host_defined_page(settings.realm()).client().page_did_add_blob_url_entry(settings, url, TRY(serialize_blob_url_entry(entry)));
+    entry.token = settings.page().client().page_did_add_blob_url_entry(settings, url, TRY(serialize_blob_url_entry(entry)));
     store.set(url, move(entry));
 
     // 5. Return url.
