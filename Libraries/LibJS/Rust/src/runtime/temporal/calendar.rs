@@ -2718,11 +2718,6 @@ pub fn non_iso_date_surpasses(
     )
 }
 
-/// Utf16View::trim("L"sv, TrimMode::Right) of a month code, for the month codes that end in L.
-pub fn month_code_without_leap_marker(month_code: Utf16View<'_>) -> Utf16String {
-    month_code.trim(&[u16::from(b'L')], TrimMode::Right).to_utf16_string()
-}
-
 /// ISO8601_CALENDAR as a view.
 pub fn iso8601_calendar_view() -> Utf16View<'static> {
     ascii_view(ISO8601_CALENDAR)
