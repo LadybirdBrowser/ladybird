@@ -185,11 +185,11 @@ def interface_prototype_has_immutable_prototype(interface: Interface) -> bool:
 #     constructor".
 def interface_prototype_host_class(interface: Interface) -> str:
     flags = "JS_HOST_CLASS_IMMUTABLE_PROTOTYPE" if interface_prototype_has_immutable_prototype(interface) else "0"
-    return f'JS::make_host_class(JS_HOST_CLASS_OBJECT, "{interface.name}"sv, &interface_prototype_object_parent_host_class, nullptr, &metadata, {flags})'
+    return f'JS::make_host_class(JS_HOST_CLASS_OBJECT, "{interface.name}"sv, &web_bindings_interface_prototype_object_parent_host_class, nullptr, &metadata, {flags})'
 
 
 def interface_constructor_host_class(name: str, metadata_variable: str) -> str:
-    return f'JS::make_host_class(JS_HOST_CLASS_FUNCTION, "{name}"sv, &interface_constructor_parent_host_class, &web_bindings_interface_object_hooks, &{metadata_variable}, JS_HOST_CLASS_HAS_CONSTRUCTOR)'
+    return f'JS::make_host_class(JS_HOST_CLASS_FUNCTION, "{name}"sv, &web_bindings_interface_constructor_parent_host_class, &web_bindings_interface_object_hooks, &{metadata_variable}, JS_HOST_CLASS_HAS_CONSTRUCTOR)'
 
 
 def lookup_legacy_constructor(interface: Interface) -> Optional[LegacyConstructor]:

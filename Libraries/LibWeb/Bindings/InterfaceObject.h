@@ -28,9 +28,10 @@ struct InterfaceObjectMetadata {
 // bindings define in Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs.
 extern "C" JSHostFunctionHooks const web_bindings_interface_object_hooks;
 
-// The parents of every interface's prototype_host_class and constructor_host_class. Those classes share the parents'
-// allocators, as each of them has only one object per realm.
-extern JSHostClass const interface_prototype_object_parent_host_class;
-extern JSHostClass const interface_constructor_parent_host_class;
+// The parents of every interface's prototype_host_class and constructor_host_class, which the Rust bindings define in
+// Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs. Those classes share the parents' allocators, as each of
+// them has only one object per realm.
+extern "C" JSHostClass const web_bindings_interface_prototype_object_parent_host_class;
+extern "C" JSHostClass const web_bindings_interface_constructor_parent_host_class;
 
 }

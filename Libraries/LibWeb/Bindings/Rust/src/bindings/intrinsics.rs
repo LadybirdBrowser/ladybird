@@ -18,10 +18,11 @@ use std::collections::HashMap;
 
 use ak::{FastHasher, Utf16FlyString};
 use libjs_rust::api::{
-    Attribute, ErrorKind, ErrorType, Gc, GcRefCell, HostFunction, HostObject, HostObjectAllocator, JSCompletion,
-    JSHostClass, JSHostFunctionHooks, JSObject, JSVM, Object, PrimitiveString, PropertyAttributes, PropertyKey,
-    RawNativeFunction, RawNativeFunctionPointer, Realm, Shape, Trace, Value, Visitor, Vm, completion_from_abi,
-    completion_into_abi, host_class_of, object_from_abi, vm_from_abi,
+    Attribute, ErrorKind, ErrorType, Gc, GcRefCell, HostFunction, HostObject, HostObjectAllocator,
+    JS_HOST_CLASS_FUNCTION, JS_HOST_CLASS_HAS_CONSTRUCTOR, JS_HOST_CLASS_OBJECT, JSCompletion, JSHostClass,
+    JSHostFunctionHooks, JSObject, JSVM, Object, PrimitiveString, PropertyAttributes, PropertyKey, RawNativeFunction,
+    RawNativeFunctionPointer, Realm, Shape, Trace, Value, Visitor, Vm, completion_from_abi, completion_into_abi,
+    host_class_of, object_from_abi, vm_from_abi,
 };
 
 use crate::bindings::cpp_cell::vm_of_cell;
@@ -563,3 +564,27 @@ pub static web_bindings_interface_object_hooks: JSHostFunctionHooks = JSHostFunc
     construct: Some(construct_interface_object),
     finalize: None,
 };
+
+/// The parent of the class of every interface prototype object. The classes share the parent's allocator, as each of
+/// them has only one object per realm.
+#[unsafe(no_mangle)]
+#[allow(non_upper_case_globals, reason = "C++ names the class by this symbol")]
+pub static web_bindings_interface_prototype_object_parent_host_class: JSHostClass = JSHostClass::new(
+    JS_HOST_CLASS_OBJECT,
+    "InterfacePrototypeObject",
+    None,
+    core::ptr::null(),
+    0,
+);
+
+/// The parent of the class of every interface object and legacy factory function. The classes share the parent's
+/// allocator, as each of them has only one object per realm.
+#[unsafe(no_mangle)]
+#[allow(non_upper_case_globals, reason = "C++ names the class by this symbol")]
+pub static web_bindings_interface_constructor_parent_host_class: JSHostClass = JSHostClass::new(
+    JS_HOST_CLASS_FUNCTION,
+    "InterfaceConstructor",
+    None,
+    (&raw const web_bindings_interface_object_hooks).cast(),
+    JS_HOST_CLASS_HAS_CONSTRUCTOR,
+);

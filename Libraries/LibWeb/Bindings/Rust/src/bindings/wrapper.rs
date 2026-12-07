@@ -42,8 +42,9 @@ use core::ptr::NonNull;
 use std::collections::HashMap;
 
 use libjs_rust::api::{
-    CellHeader, Gc, GcWeak, JSCompletion, JSHostClass, JSObject, Object, PropertyKey, Realm, Trace, Visitor, Vm,
-    completion_into_abi, host_class_of, is_host_instance_of, object_from_abi, wrappable_of,
+    CellHeader, Gc, GcWeak, JS_HOST_CLASS_IS_PLATFORM_OBJECT, JS_HOST_CLASS_OBJECT, JSCompletion, JSHostClass,
+    JSObject, Object, PropertyKey, Realm, Trace, Visitor, Vm, completion_into_abi, host_class_of, is_host_instance_of,
+    object_from_abi, wrappable_of,
 };
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_class::{NODE_CLASS_ID_COUNT, NodeClassId};
@@ -56,6 +57,17 @@ use crate::bindings::realm_data::{WrapperWorld, realm_data, wrapper_world_if_set
 use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::html::environments::agent_data;
 use crate::html::environments::realm_execution_context_of_raw_settings_object;
+
+/// The class that the wrapper class of every interface implemented in Rust derives from.
+#[unsafe(no_mangle)]
+#[allow(non_upper_case_globals, reason = "C++ names the class by this symbol")]
+pub static web_bindings_rust_interface_wrapper_host_class: JSHostClass = JSHostClass::new(
+    JS_HOST_CLASS_OBJECT,
+    "RustInterface",
+    None,
+    core::ptr::null(),
+    JS_HOST_CLASS_IS_PLATFORM_OBJECT,
+);
 
 unsafe extern "C" {
     /// The Bindings::Wrappable that the wrappable's relevant global object wraps, if the wrappable knows it.
@@ -71,9 +83,6 @@ unsafe extern "C" {
     /// The wrapper of an object of an interface implemented in Rust in the wrapper world of the realm, which the
     /// generated Rust bindings define.
     fn web_rust_bindings_wrap(realm: *mut c_void, interface_name: u16, cell: *mut c_void) -> *mut c_void;
-
-    /// The class that the wrapper class of every interface implemented in Rust derives from.
-    static web_bindings_rust_interface_wrapper_host_class: JSHostClass;
 
     /// The custom element definition of the element, a HTML::CustomElementDefinition, if it is a custom element that has
     /// one, or else null.
@@ -282,8 +291,7 @@ pub(crate) fn wrapper_is_preserved(vm: &Vm, wrapper: Gc<Object>) -> bool {
     let realm = wrapper.shape().realm();
     let is_in_main_world = wrapper_world_of(vm, realm).is_main_world();
     // NB: An object of an interface implemented in Rust keeps its wrapper in the main world alive itself.
-    // SAFETY: LibWeb defines the class as a constant.
-    if is_in_main_world && is_host_instance_of(&wrapper, unsafe { &web_bindings_rust_interface_wrapper_host_class }) {
+    if is_in_main_world && is_host_instance_of(&wrapper, &web_bindings_rust_interface_wrapper_host_class) {
         return true;
     }
     let Some(wrappable) = wrappable_of(&wrapper) else {
