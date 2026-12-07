@@ -1,0 +1,15 @@
+Ladybird counts a URL as one that denotes a “secure” connection for
+cookies if its scheme is https or wss, or if its host is a loopback
+address, localhost, or a .localhost name.
+
+Chrome 158 and Firefox 151 both keep a Secure cookie that an
+http://127.0.0.1 page sets, from a Set-Cookie header or from
+document.cookie; WebKit 26.5 drops both. That was run with Playwright
+through engine-compare.mjs. In Chromium, CookieAccessDelegateImpl::
+ShouldTreatUrlAsTrustworthy() returns IsUrlPotentiallyTrustworthy(),
+and cookie_util’s ProvisionalAccessScheme() treats IsLocalhost() URLs
+(loopback addresses, localhost, and .localhost names) as trustworthy.
+Gecko’s CookieService checks nsMixedContentBlocker::IsPotentially-
+TrustworthyOrigin(), whose IsPotentiallyTrustworthyLoopbackHost()
+accepts the same hosts. WebKit’s code wasn’t traced; only its
+behavior was checked.
