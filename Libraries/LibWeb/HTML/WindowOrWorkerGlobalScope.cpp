@@ -1414,13 +1414,18 @@ bool WindowOrWorkerGlobalScopeMixin::expose_experimental_interface(EnvironmentSe
 
 namespace Web::HTML {
 
-extern "C" DOM::EventTarget* web_html_set_in_error_reporting_mode(JSObject* global_object, bool enter);
+extern "C" DOM::EventTarget* web_html_set_in_error_reporting_mode(Bindings::Wrappable* global, bool enter);
 
-// Sets the in error reporting mode of the global object, if it is a Window or a WorkerGlobalScope. When entering the
-// mode, returns its EventTarget if it was not in the mode already, and null otherwise.
-DOM::EventTarget* web_html_set_in_error_reporting_mode(JSObject* global_object, bool enter)
+// Sets the in error reporting mode of the global, the wrappable of a global object, if it is a Window or a
+// WorkerGlobalScope. When entering the mode, returns its EventTarget if it was not in the mode already, and null
+// otherwise.
+DOM::EventTarget* web_html_set_in_error_reporting_mode(Bindings::Wrappable* global, bool enter)
 {
-    auto* global_scope = window_or_worker_global_scope_from_global_object(*JS::HostABI::object_from_abi(global_object));
+    WindowOrWorkerGlobalScopeMixin* global_scope = nullptr;
+    if (auto* window = as_if<Window>(global))
+        global_scope = window;
+    else if (auto* worker_global_scope = as_if<WorkerGlobalScope>(global))
+        global_scope = worker_global_scope;
     if (!global_scope)
         return nullptr;
     if (!enter) {
