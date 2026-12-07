@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	:modal pseudo-class is not active with dialog.show()
+Pass	:modal pseudo-class invalidation with showModal + close
+Pass	:modal pseudo-class invalidation with showModal + remove
+Pass	:modal pseudo-class invalidation with requestFullscreen + exitFullscreen
+Pass	:modal pseudo-class invalidation with requestFullscreen + remove

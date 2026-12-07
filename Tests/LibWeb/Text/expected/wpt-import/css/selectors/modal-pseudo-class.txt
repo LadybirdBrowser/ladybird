@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Test that :modal matches modal <dialog>
+Pass	Test that :modal matches the fullscreen element
