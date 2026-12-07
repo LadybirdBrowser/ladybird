@@ -579,7 +579,7 @@ void ConnectionFromClient::run_transform_init(u64 transform_id, Web::HTML::Seria
         return;
     }
     auto& realm = Web::HTML::relevant_realm(*global_scope);
-    Web::HTML::TemporaryExecutionContext context(realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
+    Web::HTML::TemporaryExecutionContext context(Web::HTML::relevant_settings_object(*global_scope), Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
 
     // Spec step 8.1: deserialize serializedOptions in the worker realm.
     auto deserialized_or_err = Web::HTML::structured_deserialize_with_transfer(options_record, realm);
@@ -644,7 +644,7 @@ void ConnectionFromClient::rtc_transform_encoded_frame(u64 transform_id, Web::We
     if (!m_worker_host || !m_worker_host->global_scope())
         return;
     auto& realm = Web::HTML::relevant_realm(*m_worker_host->global_scope());
-    Web::HTML::TemporaryExecutionContext context(realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
+    Web::HTML::TemporaryExecutionContext context(Web::HTML::relevant_settings_object(*m_worker_host->global_scope()), Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
 
     JS::Value wrapped_frame;
     if (encoded_frame.video.has_value()) {

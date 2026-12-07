@@ -2307,7 +2307,7 @@ void RTCPeerConnection::on_create_offer_result_received(u64 request_id, bool ok,
         return;
     auto& realm = relevant_realm();
     auto& promise_ref = **promise;
-    HTML::TemporaryExecutionContext context(realm);
+    HTML::TemporaryExecutionContext context(relevant_settings_object());
     if (!ok) {
         WebIDL::reject_promise(relevant_settings_object(), promise_ref, WebIDL::OperationError::create(Utf16String::from_utf8(error_message)));
         return;
@@ -2326,7 +2326,7 @@ void RTCPeerConnection::on_create_answer_result_received(u64 request_id, bool ok
         return;
     auto& realm = relevant_realm();
     auto& promise_ref = **promise;
-    HTML::TemporaryExecutionContext context(realm);
+    HTML::TemporaryExecutionContext context(relevant_settings_object());
     if (!ok) {
         WebIDL::reject_promise(relevant_settings_object(), promise_ref, WebIDL::OperationError::create(Utf16String::from_utf8(error_message)));
         return;

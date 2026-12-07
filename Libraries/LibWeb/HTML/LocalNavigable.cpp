@@ -3245,11 +3245,9 @@ bool LocalNavigable::store_scroll_offset(Web::AsyncScrollNodeStableID stable_nod
 
 static void queue_async_scroll_operation_promise_resolution(GC::Ref<WebIDL::Promise> promise)
 {
-    auto& realm = promise->promise()->shape().realm();
-    HTML::queue_a_microtask(nullptr, GC::create_function(realm.heap(), GC::captures(promise), [](auto& promise) {
-        auto& realm = promise->promise()->shape().realm();
+    HTML::queue_a_microtask(nullptr, GC::create_function(GC::Heap::the(), GC::captures(promise), [](auto& promise) {
         HTML::TemporaryExecutionContext execution_context {
-            realm,
+            WebIDL::promise_relevant_settings_object(*promise),
             HTML::TemporaryExecutionContext::CallbacksEnabled::Yes
         };
         WebIDL::resolve_promise(promise);
