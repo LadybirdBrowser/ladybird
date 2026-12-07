@@ -551,6 +551,13 @@ EventResult Page::handle_mouseup(HTML::LocalNavigable& root, DevicePixelPoint po
     // INTEROP: Releasing outside an iframe still ends selection and drag tracking in the child document where the
     //          interaction began, while the mouseup event itself remains targeted at the document under the pointer.
     ScopeGuard reset_mouse_input_tracking = [&] {
+        // NB: A release while another button stays pressed leaves the press going, whose last release ends it. A primary
+        //     release still ends what only the primary button does, also where the mouseup could not reach.
+        if (buttons != 0) {
+            if (auto navigable = m_mouse_event_tracking_navigable; navigable && button == UIEvents::MouseButton::Primary)
+                navigable->event_handler().end_primary_press({});
+            return;
+        }
         if (auto navigable = m_mouse_event_tracking_navigable) {
             m_mouse_event_tracking_navigable = nullptr;
             navigable->event_handler().reset_mouse_input_tracking({});
@@ -571,7 +578,8 @@ EventResult Page::handle_mouseup(DevicePixelPoint position, DevicePixelPoint scr
 
 EventResult Page::handle_mousedown(HTML::LocalNavigable& root, DevicePixelPoint position, DevicePixelPoint screen_position, unsigned button, unsigned buttons, unsigned modifiers, int click_count, Optional<Web::ScrollbarDraggedByCompositor> const& scrollbar_dragged_by_compositor, Optional<RemoteInputEventTarget>* remote_target)
 {
-    if (button == UIEvents::MouseButton::Primary) {
+    // NB: A primary press while another button is held continues that press, which keeps its tracking.
+    if (button == UIEvents::MouseButton::Primary && (buttons & ~button) == 0) {
         if (auto navigable = m_mouse_event_tracking_navigable)
             navigable->event_handler().reset_mouse_input_tracking({});
         m_mouse_event_tracking_navigable = nullptr;

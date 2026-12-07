@@ -174,6 +174,7 @@ public:
     Optional<SelectionDragForLanes> selection_drag_for_lanes(Layout::BegunRead const&) const;
 
     void reset_mouse_input_tracking(Badge<Page>);
+    void end_primary_press(Badge<Page>);
     // The hover stood still while the pointer was locked, and catches up with where the pointer rests.
     void note_hover_may_be_stale_after_pointer_lock(Badge<Page>) { note_hover_may_be_stale(); }
     void reset_hover_for_document_replacement(Badge<HTML::LocalNavigable>);
