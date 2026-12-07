@@ -17,6 +17,14 @@
             document.body.addEventListener("main-error", event => check("ErrorEvent.error", event.error, event.error));
             document.body.addEventListener("window", event => lines.push("CustomEvent.detail of a WindowProxy: " + (event.detail === window)));
             document.body.addEventListener("location", event => lines.push("CustomEvent.detail of a Location: " + (event.detail === location)));
+            var reentrantEvent = null;
+            var reentrantValue = null;
+            document.body.addEventListener("reenter", () => { reentrantValue = reentrantEvent.detail; });
+            document.body.addEventListener("reentrant", event => {
+                reentrantEvent = event;
+                const value = event.detail;
+                lines.push("CustomEvent.detail read again while it is cloned: same value: " + (value === reentrantValue) + ", " + (value === event.detail));
+            });
         `);
         const lines = [];
         document.body.addEventListener("world", event => {
@@ -29,6 +37,17 @@
         document.body.dispatchEvent(new ErrorEvent("main-error", { error: { list: [1] } }));
         document.body.dispatchEvent(new CustomEvent("window", { detail: window }));
         document.body.dispatchEvent(new CustomEvent("location", { detail: location }));
+        let reentered = false;
+        const reentrantDetail = {
+            get value() {
+                if (!reentered) {
+                    reentered = true;
+                    document.body.dispatchEvent(new Event("reenter"));
+                }
+                return 1;
+            },
+        };
+        document.body.dispatchEvent(new CustomEvent("reentrant", { detail: reentrantDetail }));
         internals.evaluateInWorld("extension", `document.body.dispatchEvent(new CustomEvent("world", { detail: { list: [1] } }));`);
         window.postMessage({ list: [1] }, "*");
         await new Promise(resolve => window.addEventListener("message", resolve, { once: true }));

@@ -104,6 +104,10 @@ pub(crate) fn value_for_world_of_call(cx: &CallContext, value: Value) -> Value {
         TransferRecord::discard(serialized);
         deserialized.map_or(Value::NULL, |record| record.deserialized)
     });
+    // NB: Serializing the value runs the getters of its objects, which may have read the same value through here.
+    if let Some(clone) = clones.weak_map_get(value.as_cell()) {
+        return clone;
+    }
     clones.weak_map_set(vm, value.as_cell(), clone);
     clone
 }
