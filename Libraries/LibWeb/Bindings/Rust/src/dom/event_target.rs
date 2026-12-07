@@ -20,13 +20,14 @@ use crate::bindings::event_target::web_bindings_dispatch_event;
 use crate::bindings::interface::{ConstructedCppCell, Ref, cell_into_abi};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::abort_signal::AbortSignal;
+use crate::html::environments::incumbent_settings_object;
+use crate::webidl::callback_type::web_bindings_create_callback_with_context;
 
 unsafe extern "C" {
     fn web_dom_event_target_create_for_constructor() -> *mut c_void;
-    /// Makes an event listener whose type is the interned string whose raw word is `type_`, whose callback is the IDL
-    /// callback interface type value of the object `callback` with the incumbent realm as its callback context, and
-    /// whose capture, passive, once and signal are the others, and runs steps 5 and 6 of adding it to the event
-    /// target, whose event listener list contains no event listener like it.
+    /// Makes an event listener whose type is the interned string whose raw word is `type_`, whose callback is the
+    /// WebIDL::CallbackType `callback`, and whose capture, passive, once and signal are the others, and runs steps 5
+    /// and 6 of adding it to the event target, whose event listener list contains no event listener like it.
     fn web_bindings_append_event_listener(
         target: *const EventTargetCell,
         type_: usize,
@@ -114,7 +115,7 @@ fn flatten_more(options: AddEventListenerOptionsOrBoolean) -> FlattenedOptions {
 #[inline(always)]
 pub(crate) fn add_event_listener(
     this: &DomEventTarget,
-    _: &mut CallContext,
+    cx: &mut CallContext,
     type_: Utf16String,
     callback: Option<CallbackInterfaceObject>,
     options: AddEventListenerOptionsOrBoolean,
@@ -158,14 +159,22 @@ pub(crate) fn add_event_listener(
 
     // 6. If listener’s signal is not null, then add the following abort steps to it:
     //     1. Remove an event listener with eventTarget and listener.
-    // NB: C++ makes the listener, appends it, and adds the abort steps.
-    // SAFETY: The target, the callback and the signal are live, and the type is an interned string that the call
-    //         borrows.
+    // NB: C++ makes the listener, appends it, and adds the abort steps. Its callback is the IDL callback interface type
+    //     value of the callback, with the incumbent settings object as its callback context, which is the one that was
+    //     incumbent when the bindings converted the callback argument to it.
+    //     https://webidl.spec.whatwg.org/#js-callback-interface
+    // SAFETY: The target, the callback and the signal are live, the type is an interned string that the call borrows,
+    //         and LibWeb returns a live callback, which the listener keeps alive.
     unsafe {
+        let callback = web_bindings_create_callback_with_context(
+            callback.as_ptr(),
+            incumbent_settings_object(cx.vm()).as_ptr(),
+            false,
+        );
         web_bindings_append_event_listener(
             this.cell(),
             event_type.raw_identity(),
-            callback.as_ptr(),
+            callback,
             capture,
             passive,
             once,

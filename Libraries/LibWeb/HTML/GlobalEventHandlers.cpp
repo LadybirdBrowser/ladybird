@@ -55,7 +55,7 @@ void web_html_set_event_handler_attribute(DOM::EventTarget*, FlatPtr event_type,
 bool web_html_is_event_handler_content_attribute(FlatPtr name);
 
 // Defined in Bindings/RustBindingsServices.cpp.
-void* web_bindings_create_callback_function(JSObject* callable, bool returns_promise);
+WebIDL::CallbackType* web_bindings_create_callback_with_context(JSObject* callable, EnvironmentSettingsObject* callback_context, bool returns_promise);
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-idl-attributes
 // NB: The Rust bindings get the current value of an event handler that this writes to uncompiled_handler.
@@ -74,7 +74,7 @@ void web_html_set_event_handler_attribute(DOM::EventTarget* object, FlatPtr raw_
 {
     GC::Ptr<WebIDL::CallbackType> callback;
     if (value)
-        callback = static_cast<WebIDL::CallbackType*>(web_bindings_create_callback_function(value, false));
+        callback = web_bindings_create_callback_with_context(value, &incumbent_settings_object(), false);
     if (owner == EventHandlerOwner::DedicatedWorkerGlobalScopeMessage)
         return static_cast<DedicatedWorkerGlobalScope&>(*object).set_onmessage(callback.ptr());
     auto event_type = Utf16FlyString::from_raw(raw_event_type);
