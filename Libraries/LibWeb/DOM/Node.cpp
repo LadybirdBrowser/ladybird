@@ -87,6 +87,7 @@
 #include <LibWeb/HTML/HTMLBaseElement.h>
 #include <LibWeb/HTML/HTMLButtonElement.h>
 #include <LibWeb/HTML/HTMLDataListElement.h>
+#include <LibWeb/HTML/HTMLDialogElement.h>
 #include <LibWeb/HTML/HTMLDocument.h>
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/HTMLFieldSetElement.h>
@@ -4035,6 +4036,9 @@ public:
         case RustFFI::FullscreenStep::FullscreenFlagChanged: {
             auto& element = as<Element>(*node);
             CSS::record_element_state_changed(element, CSS::PseudoClass::Fullscreen, flag);
+            // NB: A fullscreen element is modal, as a dialog shown as modal is.
+            auto const* dialog_element = as_if<HTML::HTMLDialogElement>(element);
+            CSS::record_element_state_changed(element, CSS::PseudoClass::Modal, flag || (dialog_element && HTML::dialog_is_modal(*dialog_element)));
 
             // https://w3c.github.io/picture-in-picture/#fullscreen
             // It is RECOMMENDED that when a Picture-in-Picture element's fullscreen flag is set, the user agent runs
@@ -4103,7 +4107,8 @@ public:
         auto& element = as<HTML::HTMLElement>(*dialog);
         switch (step) {
         case RustFFI::DialogStep::ModalStateChanged:
-            CSS::Invalidation::invalidate_style_after_modal_state_change(element, flag);
+            // NB: A fullscreen element is modal whether or not it is a dialog shown as modal.
+            CSS::Invalidation::invalidate_style_after_modal_state_change(element, flag || element.is_fullscreen_element());
             return;
         case RustFFI::DialogStep::BlockingChanged:
             HTML::HTMLElement::update_inertness_after_modal_blocking_change(element);
