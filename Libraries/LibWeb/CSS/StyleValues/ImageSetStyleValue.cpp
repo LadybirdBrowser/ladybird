@@ -39,6 +39,11 @@ Optional<size_t> ImageSetStyleValue::select_option_index(double device_pixels_pe
 
         auto resolution = Resolution::from_style_value(option.resolution).to_dots_per_pixel();
 
+        // INTEROP: An option with a resolution of 0 would have an infinite natural size. Other engines never choose it,
+        //          so an image-set() of such options alone is an invalid image.
+        if (!(resolution > 0))
+            continue;
+
         if (resolution >= device_pixels_per_css_pixel) {
             if (!best_above_resolution.has_value() || resolution < *best_above_resolution) {
                 best_above = option_index;
