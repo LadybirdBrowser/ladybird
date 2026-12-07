@@ -5065,6 +5065,8 @@ impl<'pass> BlockFormattingContext<'pass> {
                     } else {
                         geometry::PackedOptionalCssPixels::from(None)
                     },
+                    table_ignores_specified_block_size: is_table_formatting_context
+                        && input.sizing.table_ignores_specified_block_size,
                     forced_table_box_border_box_inline_size: if is_table_formatting_context {
                         input.sizing.forced_table_box_border_box_inline_size
                     } else {
