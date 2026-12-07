@@ -763,8 +763,13 @@ void HTMLParser::the_end(GC::Ref<DOM::Document> document, GC::Ptr<HTMLParser> pa
     // We can avoid these issues and also avoid doing unnecessary work by simply skipping "the end" for HTML fragment
     // parsers.
     // See the message of the commit that added this for more details.
-    if (parser && parser->m_parsing_fragment)
+    if (parser && parser->m_parsing_fragment) {
+        // 8. Repeatedly pop the current node off the stack of open elements until it is empty.
+        // NB: This still runs for fragments, so that the elements left open at the end of the input get the steps that
+        //     run when they're popped, such as a media element's blocked-on-parser flag being unset.
+        parser->pop_all_open_elements();
         return;
+    }
 
     // INTEROP: Blink and WebKit keep a parser object associated with media documents, so parser identity prevents stale
     //          completion after document.open(). Ladybird's media documents are parserless, so also compare a generation
@@ -1389,6 +1394,12 @@ GC::Ref<DOM::Element> HTMLParser::create_element_for(Utf16FlyString const& local
             media_element.set_muted(true);
         }
     }
+
+    // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
+    // When a media element is created by an HTML parser or XML parser, the user agent must set the element's
+    // blocked-on-parser flag to true.
+    if (auto* media_element = as_if<HTMLMediaElement>(*element))
+        media_element->set_blocked_on_parser();
 
     // 19. If willExecuteScript is true:
     if (will_execute_script) {
@@ -2661,6 +2672,13 @@ extern "C" void ladybird_html_parser_handle_element_popped(size_t element)
     // up-to-date before cloning.
     if (auto* option_element = as_if<HTML::HTMLOptionElement>(node_from_html_parser_ffi(element)))
         DOM::RustFFI::rust_html_option_maybe_clone_into_selectedcontent(option_element);
+
+    // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
+    // When a media element is popped off the stack of open elements of an HTML parser or XML parser, the user agent
+    // must honor user preferences for automatic text track selection, populate the list of pending text tracks, and set
+    // the element's blocked-on-parser flag to false.
+    if (auto* media_element = as_if<HTMLMediaElement>(node_from_html_parser_ffi(element)))
+        media_element->did_pop_off_parser_stack_of_open_elements();
 }
 
 extern "C" void ladybird_html_parser_set_script_source_line(void* parser, size_t element, size_t source_line_number)

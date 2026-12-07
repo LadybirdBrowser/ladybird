@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        // The XHTML document keeps its video, then ends in a fatal error with the video still open.
+        const xhtml = `<html xmlns="http://www.w3.org/1999/xhtml"><body><video><script>parent.postMessage("parsed", "*"); parent.videoFromXML = document.querySelector("video");</` + `script><unclosed></body>`;
+        const frame = document.createElement("iframe");
+        const parsed = new Promise(resolve => window.addEventListener("message", resolve, { once: true }));
+        const frameLoaded = new Promise(resolve => (frame.onload = resolve));
+        frame.src = URL.createObjectURL(new Blob([xhtml], { type: "application/xhtml+xml" }));
+        document.body.appendChild(frame);
+        await parsed;
+        await frameLoaded;
+
+        const video = window.videoFromXML;
+        document.body.appendChild(video);
+        const track = document.createElement("track");
+        track.default = true;
+        track.src = "data:text/vtt,WEBVTT%0A%0A00:00.000 --> 00:01.000%0Acue";
+        video.appendChild(track);
+        await new Promise(resolve => track.addEventListener("load", resolve, { once: true }));
+        println(`track: ${track.track.mode} [${Array.from(track.track.cues, cue => cue.text).join(", ")}]`);
+        done();
+    });
+</script>

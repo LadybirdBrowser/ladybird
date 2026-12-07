@@ -17,6 +17,9 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
+use libweb_rust::dom::bindings::compare_document_position;
+use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::queries::DOCUMENT_POSITION_FOLLOWING;
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
@@ -36,6 +39,11 @@ unsafe extern "C" {
         task: TextTrackEventTask,
         target: *mut c_void,
         other: *mut c_void,
+    );
+    fn web_html_media_element_queue_task(
+        element: *mut c_void,
+        cell: *mut c_void,
+        steps: unsafe extern "C" fn(*mut c_void),
     );
 }
 
@@ -80,6 +88,13 @@ pub(crate) struct TextTrackList {
     /// they have run.
     #[gc(untraced = "a time holds no cells")]
     time_marches_on_last_time: Cell<Option<f64>>,
+    // NB: This flag and the next are flags of the media element, which keeps them with its list of text tracks.
+    // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
+    blocked_on_parser: Cell<bool>,
+    // https://html.spec.whatwg.org/multipage/media.html#did-perform-automatic-track-selection
+    did_perform_automatic_track_selection: Cell<bool>,
+    /// Whether a media element task is queued that honors user preferences for automatic text track selection.
+    automatic_track_selection_task_queued: Cell<bool>,
 }
 
 impl Wrappable for TextTrackList {
@@ -112,6 +127,9 @@ impl TextTrackList {
             media_element,
             list_of_newly_introduced_cues: GcRefCell::new(Vec::new()),
             time_marches_on_last_time: Cell::new(None),
+            blocked_on_parser: Cell::new(false),
+            did_perform_automatic_track_selection: Cell::new(false),
+            automatic_track_selection_task_queued: Cell::new(false),
         });
         list.event_target.set_owner(list);
         list
@@ -133,7 +151,29 @@ impl TextTrackList {
     }
 
     pub(crate) fn add_track(&self, vm: &Vm, track: Ref<TextTrack>) {
-        self.text_tracks.borrow_mut(vm).push(track);
+        // https://html.spec.whatwg.org/multipage/media.html#list-of-text-tracks
+        // The text tracks are sorted as follows:
+        // 1. The text tracks corresponding to track element children of the media element, in tree order.
+        // 2. Any text tracks added using the addTextTrack() method, in the order they were added, oldest first.
+        // 3. Any media-resource-specific text tracks (text tracks corresponding to data in the media resource), in the
+        //    order defined by the media resource's format specification.
+        let mut tracks = self.text_tracks.borrow_mut(vm);
+        let index = match track.track_element() {
+            Some(track_element) => tracks
+                .iter()
+                .position(|entry| match entry.track_element() {
+                    // SAFETY: The track elements are live nodes, and this runs on the main thread.
+                    Some(entry_element) => unsafe {
+                        compare_document_position(node_cell(track_element), node_cell(entry_element))
+                            & DOCUMENT_POSITION_FOLLOWING
+                            != 0
+                    },
+                    None => true,
+                })
+                .unwrap_or(tracks.len()),
+            None => tracks.len(),
+        };
+        tracks.insert(index, track);
     }
 
     pub(crate) fn remove_track(&self, vm: &Vm, track: Ref<TextTrack>) {
@@ -163,6 +203,116 @@ impl TextTrackList {
     fn queue_task(&self, task: TextTrackEventTask, target: *mut c_void, other: *mut c_void) {
         // SAFETY: The media element, the target and the other cell, if any, are live.
         unsafe { web_html_media_element_queue_text_track_event_task(self.media_element_ptr(), task, target, other) };
+    }
+
+    // https://html.spec.whatwg.org/multipage/media.html#sourcing-out-of-band-text-tracks
+    pub(crate) fn text_track_corresponding_to_track_element_added(vm: &Vm, list: Ref<TextTrackList>) {
+        // When a text track corresponding to a track element is added to a media element's list of text tracks, the
+        // user agent must queue a media element task given the media element to run the following steps for the media
+        // element:
+        Self::queue_automatic_track_selection_task(vm, list);
+    }
+
+    fn queue_automatic_track_selection_task(vm: &Vm, list: Ref<TextTrackList>) {
+        list.automatic_track_selection_task_queued.set(true);
+        let cell = crate::bindings::promise::pending_steps(vm, list, |vm, list: Ref<TextTrackList>| {
+            list.automatic_track_selection_task_queued.set(false);
+
+            // 1. If the element's blocked-on-parser flag is true, then return.
+            if list.blocked_on_parser.get() {
+                return;
+            }
+
+            // 2. If the element's did-perform-automatic-track-selection flag is true, then return.
+            if list.did_perform_automatic_track_selection.get() {
+                return;
+            }
+
+            // 3. Honor user preferences for automatic text track selection for this element.
+            list.honor_user_preferences_for_automatic_text_track_selection(vm);
+        });
+        // SAFETY: The media element and the cell are live.
+        unsafe {
+            web_html_media_element_queue_task(
+                list.media_element_ptr(),
+                cell,
+                crate::bindings::promise::run_pending_steps,
+            );
+        }
+    }
+
+    // https://html.spec.whatwg.org/multipage/media.html#honor-user-preferences-for-automatic-text-track-selection
+    fn honor_user_preferences_for_automatic_text_track_selection(&self, vm: &Vm) {
+        // INTEROP: Engines do not use up the automatic text track selection of a media element whose list of text
+        //          tracks is empty, so they still select a default track that script adds to it later.
+        if self.text_tracks.borrow().is_empty() {
+            return;
+        }
+
+        // 1. Perform automatic text track selection for subtitles and captions.
+        self.perform_automatic_text_track_selection(vm, &[TextTrackKind::Subtitles, TextTrackKind::Captions]);
+
+        // 2. Perform automatic text track selection for descriptions.
+        self.perform_automatic_text_track_selection(vm, &[TextTrackKind::Descriptions]);
+
+        // 3. If there are any text tracks in the media element's list of text tracks whose text track kind is chapters
+        //    or metadata that correspond to track elements with a default attribute set whose text track mode is set to
+        //    disabled, then set the text track mode of all such tracks to hidden.
+        let tracks = MarkedVec::new(vm);
+        for track in self.text_tracks.borrow().iter() {
+            if matches!(track.kind_value(), TextTrackKind::Chapters | TextTrackKind::Metadata)
+                && track.corresponds_to_track_element_with_default_attribute()
+                && track.mode_value() == TextTrackMode::Disabled
+            {
+                tracks.push(*track);
+            }
+        }
+        for track in tracks.values().iter() {
+            track.set_mode_value(vm, TextTrackMode::Hidden);
+        }
+
+        // 4. Set the element's did-perform-automatic-track-selection flag to true.
+        self.did_perform_automatic_track_selection.set(true);
+    }
+
+    // https://html.spec.whatwg.org/multipage/media.html#perform-automatic-text-track-selection
+    fn perform_automatic_text_track_selection(&self, vm: &Vm, kinds: &[TextTrackKind]) {
+        // 1. Let candidates be a list consisting of the text tracks in the media element's list of text tracks whose
+        //    text track kind is one of the kinds that were passed to the algorithm, if any, in the order given in the
+        //    list of text tracks.
+        let candidates = MarkedVec::new(vm);
+        for track in self.text_tracks.borrow().iter() {
+            if kinds.contains(&track.kind_value()) {
+                candidates.push(*track);
+            }
+        }
+        let candidates = candidates.values();
+
+        // 2. If candidates is empty, then return.
+        if candidates.is_empty() {
+            return;
+        }
+
+        // 3. If any of the text tracks in candidates have a text track mode set to showing, return.
+        if candidates
+            .iter()
+            .any(|track| track.mode_value() == TextTrackMode::Showing)
+        {
+            return;
+        }
+
+        // 4. If the user has expressed an interest in having a track from candidates enabled based on its text track
+        //    kind, text track language, and text track label, then set its text track mode to showing.
+        // NB: The user has expressed no such interest, as there is no way to.
+
+        // Otherwise, if there are any text tracks in candidates that correspond to track elements with a default
+        // attribute set whose text track mode is set to disabled, then set the text track mode of the first such track
+        // to showing.
+        if let Some(track) = candidates.iter().find(|track| {
+            track.corresponds_to_track_element_with_default_attribute() && track.mode_value() == TextTrackMode::Disabled
+        }) {
+            track.set_mode_value(vm, TextTrackMode::Showing);
+        }
     }
 
     pub(crate) fn queue_track_event_task(&self, event: TrackListEvent, track: Ref<TextTrack>) {
@@ -483,6 +633,44 @@ pub extern "C" fn web_rust_text_track_list_time_marches_on(list: &InterfaceCell,
     list.implementation::<TextTrackList>().time_marches_on(vm, reason);
 }
 
+/// Sets the blocked-on-parser flag of the media element whose list of text tracks this is, which an HTML or XML parser
+/// created. https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_text_track_list_set_blocked_on_parser(list: &InterfaceCell) {
+    list.implementation::<TextTrackList>().blocked_on_parser.set(true);
+}
+
+// https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_text_track_list_media_element_popped_off_parser_stack(list: &InterfaceCell) {
+    let vm = list.vm();
+    let list = list.implementation::<TextTrackList>();
+
+    // When a media element is popped off the stack of open elements of an HTML parser or XML parser, the user agent
+    // must honor user preferences for automatic text track selection, populate the list of pending text tracks, and set
+    // the element's blocked-on-parser flag to false.
+    list.honor_user_preferences_for_automatic_text_track_selection(vm);
+    // FIXME: Populate the list of pending text tracks.
+    list.blocked_on_parser.set(false);
+}
+
+/// The node that a cell that is a node is.
+fn node_cell(cell: &CppCell) -> &NodeCell {
+    // SAFETY: The cell is a live node, which the CppCell keeps alive for as long as it is borrowed.
+    unsafe { &*cell.as_ptr().cast_const().cast::<NodeCell>() }
+}
+
+/// Queues the media element task that honors user preferences for automatic text track selection again, if the media
+/// element load algorithm removed it.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_text_track_list_media_element_tasks_removed(list: &InterfaceCell) {
+    let vm = list.vm();
+    let list = list.object::<TextTrackList>();
+    if list.automatic_track_selection_task_queued.get() {
+        TextTrackList::queue_automatic_track_selection_task(vm, list);
+    }
+}
+
 /// Unsets the text track cue active flag of the cues of the text tracks of the list.
 /// https://html.spec.whatwg.org/multipage/media.html#text-track-cue-active-flag
 #[unsafe(no_mangle)]
@@ -509,8 +697,8 @@ pub(crate) fn add_text_track(
     text_track.set_kind(kind);
     text_track.set_label(label);
     text_track.set_language(language);
-    text_track.set_readiness_state(ReadinessState::Loaded);
-    text_track.set_mode_value(TextTrackMode::Hidden);
+    text_track.set_readiness_state(vm, ReadinessState::Loaded);
+    text_track.set_mode_value(vm, TextTrackMode::Hidden);
 
     // FIXME: 3. Initially, the text track list of cues is not associated with any rules for updating the text track
     //           rendering. When a text track cue is added to it, the text track list of cues has its rules

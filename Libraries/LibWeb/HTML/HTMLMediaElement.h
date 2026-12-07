@@ -170,6 +170,11 @@ public:
     bool muted() const { return has_media_flag(DOM::RustFFI::MEDIA_MUTED); }
     void set_muted(bool);
 
+    // When a media element is created by an HTML or XML parser, and when it is popped off the stack of open elements of
+    // one: https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
+    void set_blocked_on_parser();
+    void did_pop_off_parser_stack_of_open_elements();
+
     void toggle_fullscreen();
 
     double effective_media_volume() const;

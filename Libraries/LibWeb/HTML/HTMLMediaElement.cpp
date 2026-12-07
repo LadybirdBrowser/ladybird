@@ -97,6 +97,9 @@ extern "C" {
 // Defined in Bindings/Rust/src/html/text_track_list.rs.
 void web_rust_text_track_list_time_marches_on(void* list, HTMLMediaElement::TimeMarchesOnReason);
 void web_rust_text_track_list_unset_active_flag_of_cues(void* list);
+void web_rust_text_track_list_set_blocked_on_parser(void* list);
+void web_rust_text_track_list_media_element_popped_off_parser_stack(void* list);
+void web_rust_text_track_list_media_element_tasks_removed(void* list);
 
 // Declared in Bindings/Rust/src/html/text_track_list.rs.
 double web_html_media_element_current_playback_position(HTMLMediaElement&);
@@ -105,6 +108,7 @@ void web_html_media_element_pause_element(HTMLMediaElement&);
 void web_html_media_element_queue_time_update_event_if_due(HTMLMediaElement&);
 void web_html_media_element_text_track_mode_changed(HTMLMediaElement&);
 void web_html_media_element_queue_text_track_event_task(HTMLMediaElement&, TextTrackEventTask, GC::Cell* target, void* other);
+void web_html_media_element_queue_task(HTMLMediaElement&, GC::Cell*, void (*steps)(void*));
 }
 
 class HTMLMediaElement::ActiveVideoSink {
@@ -722,6 +726,10 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
             return task.source() == self.media_element_event_task_source();
         });
         self.m_play_promises_held_for_kept_tasks.clear();
+        // AD-HOC: The task that performs automatic text track selection after a track element's text track is added
+        //         is on the same task source, but nothing in the load algorithm queues it again. Queue it again, so
+        //         that a track added in the same task as a load is still selected.
+        web_rust_text_track_list_media_element_tasks_removed(self.m_text_tracks.ptr());
         return false;
     case Step::CancelTheFetchingProcess:
         self.cancel_the_fetching_process();
@@ -2936,6 +2944,18 @@ void HTMLMediaElement::dispatch_time_update_event()
     dispatch_event(create_event_for_element(*this, HTML::EventNames::timeupdate));
 }
 
+// https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
+void HTMLMediaElement::set_blocked_on_parser()
+{
+    web_rust_text_track_list_set_blocked_on_parser(m_text_tracks.ptr());
+}
+
+// https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
+void HTMLMediaElement::did_pop_off_parser_stack_of_open_elements()
+{
+    web_rust_text_track_list_media_element_popped_off_parser_stack(m_text_tracks.ptr());
+}
+
 // https://html.spec.whatwg.org/multipage/media.html#time-marches-on
 void HTMLMediaElement::time_marches_on(TimeMarchesOnReason reason)
 {
@@ -2986,6 +3006,15 @@ void web_html_media_element_queue_time_update_event_if_due(HTMLMediaElement& ele
 void web_html_media_element_text_track_mode_changed(HTMLMediaElement& element)
 {
     DOM::RustFFI::rust_html_media_text_track_mode_changed(&element);
+}
+
+void web_html_media_element_queue_task(HTMLMediaElement& element, GC::Cell* cell, void (*steps)(void*))
+{
+    // NB: Losing the task with its document would leave the text tracks of the element unselected after it is adopted.
+    element.queue_a_media_element_task(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *cell }, steps), [](auto& cell, auto& steps, HTMLMediaElement&) {
+        steps(cell.ptr());
+    }),
+        Task::Retention::KeptUntilRunnable);
 }
 
 void web_html_media_element_queue_text_track_event_task(HTMLMediaElement& element, TextTrackEventTask task, GC::Cell* target, void* other)

@@ -2,5 +2,5 @@ Harness status: OK
 
 Found 1 tests
 
-1 Fail
-Fail	HTMLTrackElement Text Track Selection Task Order
+1 Pass
+Pass	HTMLTrackElement Text Track Selection Task Order

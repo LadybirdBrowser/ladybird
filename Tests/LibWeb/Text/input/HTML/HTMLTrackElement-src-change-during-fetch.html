@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const server = httpTestServer();
+        const gate = `track-src-change-during-fetch-${uniqueID()}`;
+        const heldURL = await server.createEcho("GET", `/${gate}.vtt`, {
+            status: 200,
+            headers: { "Content-Type": "text/vtt", "Access-Control-Allow-Origin": "*" },
+            body: "WEBVTT\n\n00:00.000 --> 00:01.000\nfirst",
+            wait_for_unblock: gate,
+        });
+
+        const video = document.createElement("video");
+        // The track is fetched from another origin, which a request in CORS mode may do.
+        video.crossOrigin = "anonymous";
+        const trackElement = document.createElement("track");
+        trackElement.src = heldURL;
+        video.appendChild(trackElement);
+        document.body.appendChild(video);
+        const track = trackElement.track;
+        track.mode = "showing";
+
+        const events = [];
+        trackElement.addEventListener("error", () => events.push(`error (readyState ${trackElement.readyState})`));
+        const loaded = new Promise(resolve => trackElement.addEventListener("load", () => {
+            events.push("load");
+            resolve();
+        }));
+
+        // Wait for the fetch of the first URL to reach the server, so that it is ongoing when the URL changes.
+        while (!(await fetch(server.recordedRequestHeadersURL(heldURL)).then(response => response.ok, () => false)))
+            await timeout(10);
+        trackElement.src = "data:text/vtt,WEBVTT%0A%0A00:00.000 --> 00:01.000%0Asecond";
+
+        await loaded;
+        println(`events: ${events.join(", ")}`);
+        println(`cues: ${Array.from(track.cues, cue => cue.text).join(", ")}`);
+        await fetch(`${server.baseURL}/unblock/${gate}`);
+        done();
+    });
+</script>

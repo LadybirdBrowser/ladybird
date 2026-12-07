@@ -1,4 +1,4 @@
-subtitles: mode=hidden, started loading=true
-metadata: mode=hidden, started loading=true
+subtitles: mode=disabled, started loading=false
+metadata: mode=disabled, started loading=false
 metadata: mode=hidden, loaded=true, cues=1
-subtitles: started loading=true
+subtitles: started loading=false

@@ -104,6 +104,7 @@ pub enum TrackElementAttribute {
     Srclang,
     Src,
     Id,
+    Default,
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#texttrack
@@ -137,6 +138,8 @@ pub(crate) struct TextTrack {
 
     /// The track element that the text track corresponds to, if any.
     track_element: Option<CppCell>,
+    /// Whether the track element that the text track corresponds to, if any, has a default attribute.
+    track_element_has_default_attribute: Cell<bool>,
     /// The list of text tracks of the media element whose list of text tracks the text track is in, if any.
     media_element_text_tracks: GcRefCell<Option<Ref<TextTrackList>>>,
 
@@ -150,10 +153,20 @@ pub(crate) struct TextTrack {
     loading: Cell<bool>,
     /// Whether the track processing model waits until the track URL changes, at step 12.
     awaiting_track_url_change: Cell<bool>,
+    /// The URL that the track processing model took from the track URL at step 7.
+    #[gc(untraced)]
+    processing_model_url: RefCell<Utf16String>,
     /// Whether the track processing model waits until the readiness state is no longer loading, at step 11.
     awaiting_readiness: Cell<bool>,
     /// Incremented whenever the src attribute changes, so cues from a previously given URL are not added.
     src_generation: Cell<u64>,
+    /// The src generation of the fetch that the track processing model started last.
+    fetch_src_generation: Cell<u64>,
+    /// The src generation of the fetch that the track processing model aborted last, whose pending tasks are
+    /// discarded.
+    aborted_src_generation: Cell<Option<u64>>,
+    /// Whether the track processing model jumped to the step labeled top and awaits a stable state.
+    awaiting_stable_state: Cell<bool>,
 }
 
 impl Wrappable for TextTrack {
@@ -222,14 +235,19 @@ impl TextTrack {
             list_of_cues: GcRefCell::new(Vec::new()),
             next_cue_order_added: Cell::new(0),
             track_element,
+            track_element_has_default_attribute: Cell::new(false),
             media_element_text_tracks: GcRefCell::new(None),
             cues: GcRefCell::new(None),
             active_cues: GcRefCell::new(None),
             track_url: RefCell::default(),
             loading: Cell::new(false),
             awaiting_track_url_change: Cell::new(false),
+            processing_model_url: RefCell::default(),
             awaiting_readiness: Cell::new(false),
             src_generation: Cell::new(0),
+            fetch_src_generation: Cell::new(0),
+            aborted_src_generation: Cell::new(None),
+            awaiting_stable_state: Cell::new(false),
         });
         track.this.set(Some(track));
         track.event_target.set_owner(track);
@@ -250,6 +268,14 @@ impl TextTrack {
 
     pub(crate) fn mode_value(&self) -> TextTrackMode {
         self.mode.get()
+    }
+
+    pub(crate) fn kind_value(&self) -> TextTrackKind {
+        self.kind.get()
+    }
+
+    pub(crate) fn corresponds_to_track_element_with_default_attribute(&self) -> bool {
+        self.track_element.is_some() && self.track_element_has_default_attribute.get()
     }
 
     pub(crate) fn readiness_state(&self) -> ReadinessState {
@@ -290,7 +316,7 @@ impl TextTrack {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttrack-mode
-    pub(crate) fn set_mode_value(&self, mode: TextTrackMode) {
+    pub(crate) fn set_mode_value(&self, vm: &Vm, mode: TextTrackMode) {
         if self.mode.get() == mode {
             return;
         }
@@ -304,16 +330,24 @@ impl TextTrack {
             list.text_track_mode_changed();
         }
 
+        // https://html.spec.whatwg.org/multipage/media.html#start-the-track-processing-model
+        // When a text track corresponding to a track element experiences any of the following circumstances, the user
+        // agent must start the track processing model for that text track and its track element:
+        // - The text track has its text track mode changed.
+        if self.track_element.is_some() && !self.continue_after_track_url_change(vm) {
+            self.start_the_track_processing_model(vm);
+        }
+
         // FIXME: Update activeSourceBuffers for tracks from a SourceBuffer:
         //        https://w3c.github.io/media-source/#active-source-buffer-changes
     }
 
-    pub(crate) fn set_readiness_state(&self, readiness_state: ReadinessState) {
+    pub(crate) fn set_readiness_state(&self, vm: &Vm, readiness_state: ReadinessState) {
         self.readiness_state.set(readiness_state);
 
         // 11. Wait until the text track readiness state is no longer set to loading.
         if self.awaiting_readiness.get() && readiness_state != ReadinessState::Loading {
-            self.track_became_ready();
+            self.track_became_ready(vm);
         }
     }
 
@@ -441,8 +475,8 @@ impl TextTrack {
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#dom-texttrack-mode
-    pub(crate) fn set_mode(&self, _: &mut CallContext, value: TextTrackMode) -> WebIdlResult<()> {
-        self.set_mode_value(value);
+    pub(crate) fn set_mode(&self, cx: &mut CallContext, value: TextTrackMode) -> WebIdlResult<()> {
+        self.set_mode_value(cx.vm(), value);
         Ok(())
     }
 
@@ -574,6 +608,7 @@ impl TextTrack {
                 // id attribute, if any.
                 *self.id.borrow_mut() = value_or_empty();
             }
+            TrackElementAttribute::Default => self.track_element_has_default_attribute.set(value.is_some()),
         }
     }
 
@@ -586,6 +621,14 @@ impl TextTrack {
         let track_is_hidden_or_showing = self.track_is_hidden_or_showing();
 
         // https://html.spec.whatwg.org/multipage/media.html#start-the-track-processing-model
+        // If, while fetching is ongoing, either:
+        // - the track URL changes so that it is no longer equal to URL, while the text track mode is set to hidden or
+        //   showing; or
+        // - the text track mode changes to hidden or showing, while the track URL is not equal to URL,
+        // ...then the user agent must abort fetching, discarding any pending tasks generated by that algorithm (and in
+        // particular, not adding any cues to the text track list of cues after the moment the URL changed), and then
+        // queue an element task on the DOM manipulation task source given the track element that first changes the
+        // text track readiness state to failed to load and then fires an event named error at the track element.
         // SAFETY: The track element is live.
         if self.loading.get()
             && unsafe { web_html_track_element_has_fetch_controller(self.track_element_ptr()) }
@@ -594,15 +637,34 @@ impl TextTrack {
             self.loading.set(false);
             // SAFETY: The track element is live.
             unsafe { web_html_track_element_abort_fetch(self.track_element_ptr()) };
+            self.aborted_src_generation.set(Some(self.fetch_src_generation.get()));
+            self.track_failed_to_load(vm);
         }
 
-        // https://html.spec.whatwg.org/multipage/media.html#start-the-track-processing-model
-        if self.awaiting_track_url_change.get() && track_is_hidden_or_showing {
-            self.awaiting_track_url_change.set(false);
+        self.continue_after_track_url_change(vm);
+    }
 
-            // 13. Jump to the step labeled top.
-            self.start_the_track_processing_model_parallel_steps(vm);
+    // https://html.spec.whatwg.org/multipage/media.html#start-the-track-processing-model
+    fn continue_after_track_url_change(&self, vm: &Vm) -> bool {
+        // 12. Wait until the track URL is no longer equal to URL, at the same time as the text track mode is set to
+        //     hidden or showing.
+        if !self.awaiting_track_url_change.get()
+            || *self.track_url.borrow() == *self.processing_model_url.borrow()
+            || !self.track_is_hidden_or_showing()
+        {
+            return false;
         }
+        self.awaiting_track_url_change.set(false);
+
+        // 13. Jump to the step labeled top.
+        // NB: The step labeled top awaits a stable state, so the steps that follow it run once whatever changed the
+        //     track URL or the text track mode has finished.
+        self.awaiting_stable_state.set(true);
+        deferred_invoke(vm, self.this(), |vm, track| {
+            track.awaiting_stable_state.set(false);
+            track.start_the_track_processing_model_parallel_steps(vm);
+        });
+        true
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#sourcing-out-of-band-text-tracks
@@ -630,6 +692,7 @@ impl TextTrack {
             self.set_media_element_text_tracks(vm, Some(list));
             list.add_newly_introduced_cues(vm, &self.list_of_cues.borrow());
             list.queue_track_event_task(TrackListEvent::AddTrack, self.this());
+            TextTrackList::text_track_corresponding_to_track_element_added(vm, list);
         }
     }
 
@@ -640,11 +703,6 @@ impl TextTrack {
             self.parent_changed(vm, None, Some(list));
         }
 
-        // AD-HOC: This is a hack to allow tracks to start loading, without needing to implement the entire
-        //         "honor user preferences for automatic text track selection" AO detailed here:
-        //         https://html.spec.whatwg.org/multipage/media.html#honor-user-preferences-for-automatic-text-track-selection
-        self.set_mode_value(TextTrackMode::Hidden);
-
         self.start_the_track_processing_model(vm);
     }
 
@@ -652,7 +710,12 @@ impl TextTrack {
     fn start_the_track_processing_model(&self, vm: &Vm) {
         // 1. If another occurrence of this algorithm is already running for this text track and its track element,
         //    return, letting that other algorithm take care of this element.
-        if self.loading.get() {
+        // NB: An occurrence that got past step 4 runs from then on, as it either loads or waits at step 11 or 12.
+        if self.loading.get()
+            || self.awaiting_readiness.get()
+            || self.awaiting_track_url_change.get()
+            || self.awaiting_stable_state.get()
+        {
             return;
         }
 
@@ -679,10 +742,11 @@ impl TextTrack {
         // 5. Top: Await a stable state. The synchronous section consists of the following steps.
 
         // 6. ⌛ Set the text track readiness state to loading.
-        self.set_readiness_state(ReadinessState::Loading);
+        self.set_readiness_state(vm, ReadinessState::Loading);
 
         // 7. ⌛ Let URL be the track URL of the track element.
         let url = self.track_url.borrow().clone();
+        *self.processing_model_url.borrow_mut() = url.clone();
 
         // 8. ⌛ If the track element's parent is a media element, then let corsAttributeState be the state of the
         //    parent media element's crossorigin content attribute. Otherwise, let corsAttributeState be No CORS.
@@ -697,29 +761,33 @@ impl TextTrack {
             // 2. Set request's client to the track element's node document's relevant settings object.
             // 3. Set request's initiator type to "track".
             // 4. Fetch request.
+            self.loading.set(true);
+            self.fetch_src_generation.set(self.src_generation.get());
             // SAFETY: The track element is live, and the URL is a live string while the call borrows it.
             unsafe {
                 web_html_track_element_fetch(self.track_element_ptr(), url.raw_identity(), self.src_generation.get());
             }
         } else {
+            self.loading.set(false);
             self.track_failed_to_load(vm);
-            return;
         }
 
         // 11. Wait until the text track readiness state is no longer set to loading.
         if self.readiness_state.get() == ReadinessState::Loading {
             self.awaiting_readiness.set(true);
         } else {
-            self.track_became_ready();
+            self.track_became_ready(vm);
         }
     }
 
-    fn track_became_ready(&self) {
+    fn track_became_ready(&self, vm: &Vm) {
         self.awaiting_readiness.set(false);
 
         // 12. Wait until the track URL is no longer equal to URL, at the same time as the text track mode is set to
         //     hidden or showing.
+        // NB: The track URL may have changed while the track was loading, in which case the wait is already over.
         self.awaiting_track_url_change.set(true);
+        self.continue_after_track_url_change(vm);
     }
 
     fn queue_track_element_task<C: Trace + Clone + 'static>(
@@ -747,14 +815,18 @@ impl TextTrack {
     }
 
     fn track_failed_to_load(&self, vm: &Vm) {
-        self.queue_track_element_task(vm, TrackElementTaskSource::DOMManipulation, self.this(), |_, track| {
-            track.set_readiness_state(ReadinessState::FailedToLoad);
+        self.queue_track_element_task(vm, TrackElementTaskSource::DOMManipulation, self.this(), |vm, track| {
+            track.set_readiness_state(vm, ReadinessState::FailedToLoad);
             track.fire_track_element_event(TrackElementEvent::Error);
         });
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#start-the-track-processing-model
     fn process_response(&self, vm: &Vm, src_generation: u64, body: Option<&[u8]>) {
+        // NB: The response of an aborted fetch is one of the pending tasks that aborting discards.
+        if self.aborted_src_generation.get() == Some(src_generation) {
+            return;
+        }
         self.loading.set(false);
 
         // If fetching fails for any reason (network error, the server returns an error code, CORS fails, etc.), or if
@@ -787,6 +859,9 @@ impl TextTrack {
         };
         self.queue_track_element_task(vm, TrackElementTaskSource::Networking, loaded, |vm, loaded| {
             let track = loaded.track;
+            if track.aborted_src_generation.get() == Some(loaded.src_generation) {
+                return;
+            }
             if loaded.src_generation == track.src_generation.get() {
                 for parsed_cue in loaded.cues.iter() {
                     let Ok(cue) =
@@ -799,7 +874,7 @@ impl TextTrack {
                 }
             }
 
-            track.set_readiness_state(ReadinessState::Loaded);
+            track.set_readiness_state(vm, ReadinessState::Loaded);
             track.fire_track_element_event(TrackElementEvent::Load);
         });
     }
