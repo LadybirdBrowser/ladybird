@@ -76,12 +76,15 @@ unsafe extern "C" {
         url: usize,
     ) -> usize;
 
-    /// Throws the exception that a step of a DOM algorithm threw, which `exception` holds and gives up, in the realm,
-    /// as the C++ bindings throw a WebIDL::Exception.
-    pub(crate) fn web_bindings_throw_hook_exception(
-        realm: *mut c_void,
+    /// Takes the exception that a step of a DOM algorithm threw, which `exception` holds and gives up: 0 for a simple
+    /// exception, whose type and message, a raw AK::Utf16String, it writes, 1 for a DOMException, which it writes, and
+    /// 2 for the pending JavaScript exception.
+    pub(crate) fn web_bindings_take_hook_exception(
         exception: *mut libweb_rust::dom::bindings::HookException,
-    ) -> libjs_rust::api::RawNativeFunctionResult;
+        simple_exception_type: &mut u8,
+        message: &mut usize,
+        dom_exception: &mut *mut c_void,
+    ) -> u8;
 
     /// The WindowProxy whose object scripts of the realm see for the WindowProxy, a pointer to a HTML::WindowProxy, or
     /// null if the WindowProxy is null: the WindowProxy of its browsing context for the wrapper world of the realm, or
