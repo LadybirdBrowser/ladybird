@@ -18,6 +18,7 @@
 #include <LibWeb/HTML/PolicyContainerFromFetchResponse.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Scripting/ScriptAbortHandle.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/HTML/WorkerLocation.h>
@@ -118,7 +119,7 @@ void WorkerGlobalScope::terminate_a_worker()
     close_a_worker();
 
     // 3. Abort the script currently running in the worker.
-    relevant_realm(*this).vm().request_interrupt();
+    request_script_interrupt();
 
     // 4. If the worker's WorkerGlobalScope object is actually a DedicatedWorkerGlobalScope object (i.e. the worker is
     //    a dedicated worker), then empty the port message queue of the port that the worker's implicit port is

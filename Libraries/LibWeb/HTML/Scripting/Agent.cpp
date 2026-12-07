@@ -32,7 +32,7 @@ void Agent::spin_event_loop_until(GC::Root<GC::Function<bool()>> goal_condition)
 NonnullRefPtr<ScriptAbortHandle> Agent::script_abort_handle()
 {
     if (!m_script_abort_handle)
-        m_script_abort_handle = ScriptAbortHandle::create(JS::VM::the());
+        m_script_abort_handle = ScriptAbortHandle::create();
     return *m_script_abort_handle;
 }
 

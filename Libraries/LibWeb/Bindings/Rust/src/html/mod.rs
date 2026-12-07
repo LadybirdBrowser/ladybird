@@ -320,6 +320,8 @@ pub(crate) mod sanitizer_configuration;
 #[cfg(not(test))]
 pub(crate) mod script_compilation;
 #[cfg(not(test))]
+pub(crate) mod script_interrupter;
+#[cfg(not(test))]
 pub(crate) mod script_registry;
 #[cfg(not(test))]
 pub(crate) mod scripts;
