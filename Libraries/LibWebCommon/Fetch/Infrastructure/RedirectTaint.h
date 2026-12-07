@@ -16,3 +16,5 @@ enum class RedirectTaint {
 };
 
 }
+
+#include <LibWebCommon/Fetch/Infrastructure/RedirectTaintCodecs.h>

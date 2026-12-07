@@ -1,0 +1,13 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibHTTP/Cache/CacheMode.h>
+
+[ExistingCpp]
+enum HTTP::CacheMode : u8 {
+    Default,
+    NoStore,
+    Reload,
+    NoCache,
+    ForceCache,
+    OnlyIfCached,
+}

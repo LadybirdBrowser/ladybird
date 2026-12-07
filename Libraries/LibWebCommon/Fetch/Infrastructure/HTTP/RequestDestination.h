@@ -36,3 +36,5 @@ enum class RequestDestination {
 };
 
 }
+
+#include <LibWebCommon/Fetch/Infrastructure/HTTP/RequestDestinationCodecs.h>
