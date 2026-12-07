@@ -430,6 +430,7 @@ WebContentView::~WebContentView()
 #if defined(Q_OS_MACOS)
     // An assistive technology can still hold elements of this view's accessibility tree, which goes away with it.
     uninstall_accessibility(this);
+    release_cursor_from_pointer_lock();
 #endif
 
 #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
@@ -1043,9 +1044,13 @@ void WebContentView::lock_pointer(QString host)
     //     the Wayland compositor holds in place over the toolbar or the toast would otherwise go to them.
     grabMouse();
     // NB: A Wayland compositor tells when it holds the pointer. Elsewhere the view holds it now: the cursor is moved back
-    //     to the middle of the view once it moves far from there, so that it never reaches the edge of the screen.
+    //     to the middle of the view once it moves far from there, so that it never reaches the edge of the screen. On
+    //     macOS the cursor then stays where it is, over the view, and AppKit reports how far the pointer moves.
     if (!m_wayland_pointer_lock) {
         recenter_locked_cursor(m_pointer_lock_global_position);
+#if defined(Q_OS_MACOS)
+        hold_cursor_for_pointer_lock();
+#endif
         did_capture_pointer();
     }
     if (on_pointer_lock_notice)
@@ -1090,6 +1095,9 @@ void WebContentView::unlock_pointer()
         return;
     m_pointer_lock_host = {};
     m_wayland_pointer_lock = nullptr;
+#if defined(Q_OS_MACOS)
+    release_cursor_from_pointer_lock();
+#endif
     if (mouseGrabber() == this)
         releaseMouse();
 
@@ -1135,7 +1143,13 @@ void WebContentView::mouseMoveEvent(QMouseEvent* event)
     if (pointer_is_locked()) {
         // NB: The Wayland lock reports the relative motion itself, also before the compositor engages the lock, so the
         //     moves of the cursor until then are not counted twice.
-        if (m_wayland_pointer_lock) {
+        //     On macOS, the cursor is held in place, and AppKit reports the relative motion.
+#if defined(Q_OS_MACOS)
+        bool const motion_is_reported_by_platform = true;
+#else
+        bool const motion_is_reported_by_platform = m_wayland_pointer_lock != nullptr;
+#endif
+        if (motion_is_reported_by_platform) {
             event->accept();
             return;
         }
@@ -1150,10 +1164,10 @@ void WebContentView::mouseMoveEvent(QMouseEvent* event)
                 event->accept();
                 return;
             }
-            // NB: The platform can fold the move back into the moves that the pointer made after it, as X11 and macOS fold
-            //     moves that come in faster than they are handled, and Windows reports only where the cursor is now. A
-            //     move nearer the middle than where the pointer was seen last is one of those, measured from the middle,
-            //     see recenter_locked_cursor().
+            // NB: The platform can fold the move back into the moves that the pointer made after it, as X11 folds moves
+            //     that come in faster than they are handled, and Windows reports only where the cursor is now. A move
+            //     nearer the middle than where the pointer was seen last is one of those, measured from the middle, see
+            //     recenter_locked_cursor().
             if ((global_position - recentered_position).manhattanLength() < (global_position - m_pointer_lock_reference_position).manhattanLength()) {
                 m_pointer_lock_recentered_position = {};
                 m_pointer_lock_reference_position = recentered_position;
