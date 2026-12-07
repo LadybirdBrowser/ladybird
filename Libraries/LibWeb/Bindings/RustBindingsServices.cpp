@@ -85,7 +85,7 @@ HTML::CustomElementDefinition* web_bindings_custom_element_definition_of_custom_
 
 extern "C" {
 
-void* web_bindings_wrapper_world(void* realm, bool* is_main_world);
+void* web_bindings_wrapper_world(HostDefined*, bool* is_main_world);
 void web_bindings_deferred_invoke(void* cell, void (*steps)(void*));
 void web_bindings_run_in_parallel(HTML::EnvironmentSettingsObject*, void* cell, void (*steps)(void*));
 void web_bindings_queue_a_task(u8 task_source, void* cell, void (*steps)(void*));
@@ -169,7 +169,7 @@ NavigationTiming::PerformanceNavigationTiming* web_bindings_document_navigation_
 void web_bindings_document_set_navigation_timing_entry(DOM::Document*, NavigationTiming::PerformanceNavigationTiming*);
 bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_suffix_string, URL::FFI::FfiUrlHost const* original_host);
 HTML::WorkerGlobalScope* web_bindings_wrappable_as_worker_global_scope(Wrappable*);
-HTML::EnvironmentSettingsObject* web_bindings_principal_realm_settings_object(void* realm);
+HTML::EnvironmentSettingsObject* web_bindings_principal_realm_settings_object(HostDefined*);
 double web_bindings_environment_settings_object_time_origin(HTML::EnvironmentSettingsObject*);
 bool web_bindings_environment_settings_object_is_secure_context(HTML::EnvironmentSettingsObject*);
 bool web_bindings_environment_settings_object_agent_cluster(HTML::EnvironmentSettingsObject*, u64* agent_cluster);
@@ -194,13 +194,10 @@ size_t web_bindings_encoding_parse_and_serialize_url_relative_to_node_document(v
 u8 web_bindings_take_hook_exception(DOM::RustFFI::HookException* exception, u8* simple_exception_type, FlatPtr* message, WebIDL::DOMException** dom_exception);
 bool web_bindings_extract_an_origin(Wrappable* wrappable, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
 
-// The wrapper world of the realm, or null while the realm has no host defined data yet.
-void* web_bindings_wrapper_world(void* realm, bool* is_main_world)
+// The wrapper world of the host defined data of a realm.
+void* web_bindings_wrapper_world(HostDefined* host_defined, bool* is_main_world)
 {
-    auto& js_realm = *static_cast<JS::Realm*>(realm);
-    if (!js_realm.host_defined())
-        return nullptr;
-    auto& wrapper_world = host_defined_wrapper_world(js_realm);
+    auto& wrapper_world = *host_defined->wrapper_world;
     *is_main_world = wrapper_world.is_main_world();
     return &wrapper_world;
 }
@@ -465,9 +462,10 @@ bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_
     return DOM::is_a_registrable_domain_suffix_of_or_is_equal_to(Utf16String::from_raw(host_suffix_string), URL::RustIntegration::host_from_ffi(*original_host).value());
 }
 
-HTML::EnvironmentSettingsObject* web_bindings_principal_realm_settings_object(void* realm)
+// The settings object of the realm whose host defined data this is, which is that of its principal realm.
+HTML::EnvironmentSettingsObject* web_bindings_principal_realm_settings_object(HostDefined* host_defined)
 {
-    return &HTML::principal_realm_settings_object(*static_cast<JS::Realm*>(realm));
+    return &HTML::principal_realm_settings_object(*host_defined->principal_realm);
 }
 
 double web_bindings_environment_settings_object_time_origin(HTML::EnvironmentSettingsObject* settings_object)
