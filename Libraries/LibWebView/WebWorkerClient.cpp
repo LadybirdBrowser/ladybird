@@ -453,6 +453,10 @@ void WebWorkerClient::did_request_cache_storage_operation(Web::HTML::Environment
 
 void WebWorkerClient::did_request_navigation_preload(Web::HTML::EnvironmentId environment_id, u64 request_id, u64 registration_id, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation operation, ByteString header_value)
 {
+    if (header_value.length() > Web::ServiceWorker::MAX_NAVIGATION_PRELOAD_HEADER_VALUE_LENGTH) {
+        did_misbehave("did_request_navigation_preload"sv, "header value longer than a registration can have"sv);
+        return;
+    }
     auto session = m_session.strong_ref();
     auto settings = hosted_environment(environment_id);
     if (!session || !settings.has_value())

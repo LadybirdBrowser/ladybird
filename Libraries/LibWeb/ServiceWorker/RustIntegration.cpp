@@ -70,6 +70,7 @@ void web_service_worker_request_ready(HTML::EnvironmentSettingsObject* settings_
 void web_service_worker_post_message_to_service_worker(HTML::EnvironmentSettingsObject* settings_object, u64 service_worker_id, HTML::SerializedTransferRecord* record);
 void web_service_worker_post_message_to_client(HTML::EnvironmentSettingsObject* settings_object, ReadonlyBytes client_id, HTML::SerializedTransferRecord* record);
 void web_service_worker_request_navigation_preload(HTML::EnvironmentSettingsObject* settings_object, u64 request_id, u64 registration_id, u8 operation, ReadonlyBytes header_value);
+size_t web_service_worker_max_navigation_preload_header_value_length();
 void web_service_worker_request_clients(HTML::EnvironmentSettingsObject* settings_object, u64 request_id, ReadonlyBytes client_id, bool is_get, bool include_uncontrolled, u8 type);
 bool web_service_worker_claim(HTML::EnvironmentSettingsObject* settings_object, u64 request_id);
 void web_service_worker_navigate_client(HTML::EnvironmentSettingsObject* settings_object, u64 request_id, ReadonlyBytes client_id, ReadonlyBytes url);
@@ -249,6 +250,11 @@ void web_service_worker_request_navigation_preload(HTML::EnvironmentSettingsObje
 {
     auto& settings = *settings_object;
     page_of(*settings_object).client().page_did_request_navigation_preload(settings.id, request_id, registration_id, static_cast<ServiceWorkerNavigationPreloadOperation>(operation), ByteString { header_value });
+}
+
+size_t web_service_worker_max_navigation_preload_header_value_length()
+{
+    return MAX_NAVIGATION_PRELOAD_HEADER_VALUE_LENGTH;
 }
 
 void web_service_worker_request_clients(HTML::EnvironmentSettingsObject* settings_object, u64 request_id, ReadonlyBytes client_id, bool is_get, bool include_uncontrolled, u8 type)

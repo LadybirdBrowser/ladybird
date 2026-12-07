@@ -4644,6 +4644,10 @@ void WebContentPage::did_release_cache_objects(Web::HTML::EnvironmentId environm
 
 void WebContentPage::did_request_navigation_preload(Web::HTML::EnvironmentId environment_id, u64 request_id, u64 registration_id, Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation operation, ByteString header_value)
 {
+    if (header_value.length() > Web::ServiceWorker::MAX_NAVIGATION_PRELOAD_HEADER_VALUE_LENGTH) {
+        client().did_misbehave("did_request_navigation_preload"sv, "header value longer than a registration can have"sv);
+        return;
+    }
     auto settings = hosted_environment(environment_id);
     if (!settings.has_value()) {
         client().async_navigation_preload_settled(request_id, {});

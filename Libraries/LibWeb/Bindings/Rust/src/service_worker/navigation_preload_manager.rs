@@ -33,6 +33,9 @@ unsafe extern "C" {
         operation: u8,
         header_value: ak::Span<'_, u8>,
     );
+
+    /// The longest navigation preload header value that a registration can have, once normalized.
+    fn web_service_worker_max_navigation_preload_header_value_length() -> usize;
 }
 
 /// In the order of Web::ServiceWorker::ServiceWorkerNavigationPreloadOperation, whose underlying value C++ takes.
@@ -147,6 +150,19 @@ impl NavigationPreloadManager {
             (Some(start), Some(end)) => &bytes[start..=end],
             _ => &[],
         };
+
+        // AD-HOC: A value longer than a registration can have is rejected with a TypeError, before the Hub is asked.
+        // SAFETY: The function returns a constant.
+        if value.len() > unsafe { web_service_worker_max_navigation_preload_header_value_length() } {
+            return Ok(StoredPromise::create_rejected_with_exception(
+                cx.vm(),
+                self.realm,
+                Exception::TypeError(Utf16String::from_utf8(
+                    "The value is longer than a navigation preload header value can be",
+                )),
+            )
+            .load(cx));
+        }
 
         Ok(self
             .request(cx.vm(), NavigationPreloadOperation::SetHeaderValue, value)

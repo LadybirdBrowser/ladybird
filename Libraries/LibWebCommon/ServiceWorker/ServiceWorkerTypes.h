@@ -119,6 +119,9 @@ enum class ServiceWorkerNavigationPreloadOperation : u8 {
     GetState,
 };
 
+// The longest navigation preload header value that a registration can have, once normalized.
+constexpr size_t MAX_NAVIGATION_PRELOAD_HEADER_VALUE_LENGTH = 8 * KiB;
+
 // https://w3c.github.io/ServiceWorker/#dictdef-navigationpreloadstate
 struct ServiceWorkerNavigationPreloadState {
     bool enabled { false };

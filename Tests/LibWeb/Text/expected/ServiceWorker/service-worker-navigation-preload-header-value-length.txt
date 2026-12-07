@@ -1,0 +1,3 @@
+Length after setting 8 KiB with whitespace around it: 8192
+A value longer than 8 KiB: TypeError
+Length after that: 8192
