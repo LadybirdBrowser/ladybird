@@ -15,7 +15,7 @@ block0:
   [  2a] End value:reg5
 
 
-forLetClosure$ef476903 for-loop-scoping.js:2:15
+forLetClosure$2ff86547 for-loop-scoping.js:2:15
   Registers: 8
   Blocks:    4
   Locals:    fns~0
@@ -30,35 +30,33 @@ block0:
   [  12] CreateVariable `i`, is_immutable:false, is_global:false, is_strict:false
   [  19] InitializeLexicalBinding `i`, src:Int32(0)
   [  20] GetBinding value_feedback:0, dst:reg6, `i`
-  [  29] SetLexicalEnvironment environment:reg4
-  [  2b] CreateLexicalEnvironment dst:reg5, parent:reg4, capacity:1, is_catch_environment:false
-  [  37] CreateVariable `i`, is_immutable:false, is_global:false, is_strict:false
-  [  3e] InitializeLexicalBinding `i`, src:reg6
-  [  45] Jump target:block2
+  [  29] CreateLexicalEnvironment dst:reg5, parent:reg4, capacity:1, is_catch_environment:false
+  [  35] CreateVariable `i`, is_immutable:false, is_global:false, is_strict:false
+  [  3c] InitializeLexicalBinding `i`, src:reg6
+  [  43] Jump target:block2
 
 block1:
-  [  4a] GetById dst:reg6, base:fns~0, `push`
-  [  51] NewFunction dst:reg7, shared_function_data_index:0
-  [  58] Call call_feedback:0, dst:reg6, callee:reg6, this_value:fns~0, arguments:[reg7]
-  [  60] GetBinding value_feedback:1, dst:reg6, `i`
-  [  69] SetLexicalEnvironment environment:reg4
-  [  6b] CreateLexicalEnvironment dst:reg5, parent:reg4, capacity:1, is_catch_environment:false
-  [  77] CreateVariable `i`, is_immutable:false, is_global:false, is_strict:false
-  [  7e] InitializeLexicalBinding `i`, src:reg6
-  [  85] GetBinding value_feedback:2, dst:reg6, `i`
-  [  8e] Increment arith_feedback:0, dst:reg6
-  [  92] SetLexicalBinding `i`, src:reg6
+  [  48] GetById dst:reg6, base:fns~0, `push`
+  [  4f] NewFunction dst:reg7, shared_function_data_index:0
+  [  56] Call call_feedback:0, dst:reg6, callee:reg6, this_value:fns~0, arguments:[reg7]
+  [  5e] GetBinding value_feedback:1, dst:reg6, `i`
+  [  67] CreateLexicalEnvironment dst:reg5, parent:reg4, capacity:1, is_catch_environment:false
+  [  73] CreateVariable `i`, is_immutable:false, is_global:false, is_strict:false
+  [  7a] InitializeLexicalBinding `i`, src:reg6
+  [  81] GetBinding value_feedback:2, dst:reg6, `i`
+  [  8a] Increment arith_feedback:0, dst:reg6
+  [  8e] SetLexicalBinding `i`, src:reg6
 
 block2:
-  [  99] GetBinding value_feedback:3, dst:reg6, `i`
-  [  a2] JumpLessThanLoopRhsInt32 arith_feedback:1, lhs:reg6, rhs:3, true_target:block1, false_target:block3
+  [  95] GetBinding value_feedback:3, dst:reg6, `i`
+  [  9e] JumpLessThanLoopRhsInt32 arith_feedback:1, lhs:reg6, rhs:3, true_target:block1, false_target:block3
 
 block3:
-  [  b2] SetLexicalEnvironment environment:reg4
-  [  b4] GetById dst:reg5, base:fns~0, `map`
-  [  bb] NewFunction dst:reg6, shared_function_data_index:1
-  [  c2] Call call_feedback:1, dst:reg5, callee:reg5, this_value:fns~0, arguments:[reg6]
-  [  ca] Return value:reg5
+  [  ae] SetLexicalEnvironment environment:reg4
+  [  b0] GetById dst:reg5, base:fns~0, `map`
+  [  b7] NewFunction dst:reg6, shared_function_data_index:1
+  [  be] Call call_feedback:1, dst:reg5, callee:reg5, this_value:fns~0, arguments:[reg6]
+  [  c6] Return value:reg5
 
 
 map$21f2fe02 BuiltinFile:275:11
