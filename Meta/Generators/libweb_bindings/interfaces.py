@@ -159,22 +159,14 @@ def write_create_wrapper_function(out: TextIO, context: GenerationContext, inter
         return JS::HostObject::create(realm, {host_class}, nullptr, impl);
 """
         )
-    if not wrapper_keeps_shape(context, interface):
-        out.write(
-            f"""    auto& prototype = ensure_web_prototype<{interface.prototype_class}>(realm, InterfaceName::{interface.name}, "{interface.namespaced_name}"sv);
-    auto wrapper = JS::HostObject::create(realm, {host_class}, &prototype, impl);
+    keeps_shape = "true" if wrapper_keeps_shape(context, interface) else "false"
+    out.write(
+        f"""    auto* wrapper_object = web_bindings_create_wrapper_of_interface(&realm, to_underlying(InterfaceName::{interface.name}), {host_class}, static_cast<GC::Cell*>(impl.ptr()), {keeps_shape}, [](void* realm) -> JSObject* {{
+        return JS::HostABI::object_to_abi(&ensure_web_prototype<{interface.prototype_class}>(*static_cast<JS::Realm*>(realm), "{interface.namespaced_name}"_utf16_fly_string));
+    }});
+    GC::Ref<JS::HostObject> wrapper = static_cast<JS::HostObject&>(*JS::HostABI::object_from_abi(wrapper_object));
 """
-        )
-    else:
-        out.write(
-            f"""    GC::Ptr<JS::HostObject> wrapper_or_null = create_wrapper_with_kept_shape(realm, InterfaceName::{interface.name}, {host_class}, *impl);
-    if (!wrapper_or_null) [[unlikely]] {{
-        auto& prototype = ensure_web_prototype<{interface.prototype_class}>(realm, InterfaceName::{interface.name}, "{interface.namespaced_name}"sv);
-        wrapper_or_null = create_wrapper_and_keep_shape(realm, InterfaceName::{interface.name}, {host_class}, prototype, *impl);
-    }}
-    GC::Ref<JS::HostObject> wrapper = *wrapper_or_null;
-"""
-        )
+    )
     for interface_in_chain in interfaces_defining_unforgeable_members_on_wrapper(context, interface):
         out.write(f"    {interface_in_chain.prototype_class}::define_unforgeable_attributes(realm, *wrapper);\n")
     if interface.name == "Location":
@@ -341,6 +333,8 @@ namespace Web::Bindings {{
         )
     if any(is_event_handler_in_rust(interface, attribute, context) for attribute in interface.regular_attributes):
         out.write(DEFINE_EVENT_HANDLER_ATTRIBUTE_DECLARATION)
+    if any("LegacyUnforgeable" in attribute.extended_attributes for attribute in interface.regular_attributes):
+        out.write(attributes.ENSURE_UNFORGEABLE_FUNCTION_DECLARATION)
 
     rust_members = rust_implemented_members(interface)
     if rust_members is not None:

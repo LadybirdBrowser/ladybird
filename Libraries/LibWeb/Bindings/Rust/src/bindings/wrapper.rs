@@ -593,7 +593,7 @@ unsafe fn create_wrapper(vm: &Vm, realm: Gc<Realm>, wrappable: NonNull<c_void>) 
     let owner = if class_id.is_a(NodeClassId::Node) {
         // OPTIMIZATION: Once the realm keeps the shape of the wrappers of the interface of a node whose wrappers are
         //               created with nothing more, the wrapper is created here, as the generated C++ function that
-        //               creates it would through web_bindings_create_wrapper_with_kept_shape(), without a call into
+        //               creates it would through web_bindings_create_wrapper_of_interface(), without a call into
         //               C++. The first wrapper of the interface in the realm takes that call, and keeps the shape.
         if let Some(host_class) = web_bindings_node_wrapper_host_classes[class_id.index()]
             // SAFETY: Guaranteed by the caller, and the table gives the host class of the wrappers of the interface.

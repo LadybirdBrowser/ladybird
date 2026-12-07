@@ -30,6 +30,20 @@ from Generators.libweb_bindings.security_checks import window_member_is_cross_or
 from Utils.webidl_parser import Attribute
 from Utils.webidl_parser import Interface
 
+# NB: The Rust bindings create the accessor functions of the [LegacyUnforgeable] attributes of a realm, which every
+#     wrapper in the realm shares, see Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs.
+ENSURE_UNFORGEABLE_FUNCTION_DECLARATION = """extern "C" JSObject* web_bindings_ensure_unforgeable_function(void* realm, FlatPtr interface_name, FlatPtr attribute_name, JS::NativeFunctionPointer behaviour, UnforgeableFunctionType);
+
+"""
+
+
+def ensure_unforgeable_function_call(cpp_name: str, behaviour: str, function_type: str) -> str:
+    return (
+        f"static_cast<JS::NativeFunction&>(*JS::HostABI::object_from_abi(web_bindings_ensure_unforgeable_function("
+        f"&realm, interface_name.raw_identity(), {cpp_name}_id.raw_identity(), {behaviour}, "
+        f"UnforgeableFunctionType::{function_type})))"
+    )
+
 
 def attribute_has_setter(attribute: Attribute) -> bool:
     return (
@@ -199,7 +213,7 @@ def define_the_attributes(
         if "LegacyUnforgeable" in attribute.extended_attributes:
             includes.add("LibWeb/Bindings/Intrinsics.h")
             definition.write(
-                f"    auto {native_getter_name} = ensure_web_unforgeable_function(realm, interface_name, {cpp_name}_id, {getter_name}, UnforgeableFunctionType::Getter);\n"
+                f"    GC::Ref<JS::NativeFunction> {native_getter_name} = {ensure_unforgeable_function_call(cpp_name, getter_name, 'Getter')};\n"
             )
         elif "DirectGetter" in attribute.extended_attributes:
             direct_getter_field = attribute.extended_attributes.get("DirectGetter") or idl_identifier_cpp_name(
@@ -232,7 +246,7 @@ def define_the_attributes(
             if "LegacyUnforgeable" in attribute.extended_attributes:
                 includes.add("LibWeb/Bindings/Intrinsics.h")
                 definition.write(
-                    f"    auto {native_setter_name} = ensure_web_unforgeable_function(realm, interface_name, {cpp_name}_id, {setter_name}, UnforgeableFunctionType::Setter);\n"
+                    f"    GC::Ptr<JS::NativeFunction> {native_setter_name} = &{ensure_unforgeable_function_call(cpp_name, setter_name, 'Setter')};\n"
                 )
             else:
                 definition.write(
