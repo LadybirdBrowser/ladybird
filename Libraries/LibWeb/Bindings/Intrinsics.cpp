@@ -6,11 +6,8 @@
  */
 
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/HostFunction.h>
 #include <LibJS/Runtime/HostObject.h>
 #include <LibJS/Runtime/NativeFunction.h>
-#include <LibJS/Runtime/PrimitiveString.h>
-#include <LibWeb/Bindings/InterfaceObject.h>
 #include <LibWeb/Bindings/Intrinsics.h>
 
 namespace Web::Bindings {
@@ -72,41 +69,6 @@ GC::Ref<JS::NativeFunction> ensure_web_unforgeable_function(
     auto function = JS::NativeFunction::create(realm, behaviour, type == UnforgeableFunctionType::Setter ? 1 : 0, attribute_name, &realm, type == UnforgeableFunctionType::Setter ? "set"sv : "get"sv);
     web_bindings_set_unforgeable_function(&realm, interface_name.raw_identity(), attribute_name.raw_identity(), type, JS::HostABI::object_to_abi(function.ptr()));
     return *function;
-}
-
-static void create_web_constructor(JS::Realm& realm, InterfaceObjectMetadata const& metadata, JS::Object& prototype)
-{
-    auto& vm = realm.vm();
-
-    auto constructor = JS::HostFunction::create_without_own_properties(realm, metadata.constructor_host_class, Utf16FlyString::from_utf16(metadata.utf16_name));
-    metadata.initialize_constructor(realm, constructor);
-    remember_intrinsic(realm, IntrinsicKind::Constructor, Utf16FlyString::from_utf16(metadata.utf16_namespaced_name), constructor);
-
-    prototype.define_direct_property(vm.names.constructor, constructor.ptr(), JS::Attribute::Writable | JS::Attribute::Configurable);
-}
-
-void create_web_prototype_and_constructor(JS::Realm& realm, InterfaceObjectMetadata const& metadata)
-{
-    auto prototype = JS::HostObject::create(realm, metadata.prototype_host_class, nullptr);
-    metadata.initialize_prototype(realm, prototype);
-    remember_intrinsic(realm, IntrinsicKind::Prototype, Utf16FlyString::from_utf16(metadata.utf16_namespaced_name), prototype);
-
-    create_web_constructor(realm, metadata, prototype);
-}
-
-// https://webidl.spec.whatwg.org/#legacy-factory-functions
-void create_legacy_factory_function(JS::Realm& realm, InterfaceObjectMetadata const& metadata)
-{
-    auto& vm = realm.vm();
-
-    // https://webidl.spec.whatwg.org/#create-a-legacy-factory-function
-    // 4. Let F be CreateBuiltinFunction(steps, length, id, « », realm).
-    // NB: CreateBuiltinFunction() gives F an [[InitialName]] of id, which Function.prototype.toString() has to include.
-    auto legacy_factory_function = JS::HostFunction::create_without_own_properties(realm, metadata.constructor_host_class, Utf16FlyString::from_utf16(metadata.utf16_name));
-    legacy_factory_function->define_direct_property(vm.names.length, JS::Value(metadata.function_length), JS::Attribute::Configurable);
-    legacy_factory_function->define_direct_property(vm.names.name, JS::PrimitiveString::create(vm, metadata.utf16_name), JS::Attribute::Configurable);
-    legacy_factory_function->define_direct_property(vm.names.prototype, &metadata.ensure_interface_prototype_object(realm), 0);
-    remember_intrinsic(realm, IntrinsicKind::Constructor, Utf16FlyString::from_utf16(metadata.utf16_name), legacy_factory_function);
 }
 
 }
