@@ -553,6 +553,7 @@ pub struct Finally {
     pub(super) completion_type: Operand,
     pub(super) completion_value: Operand,
     pub(super) body: Label,
+    has_normal_completion: bool,
     /// The exits that went through the clause, which go on from there. Their completion types follow the fixed ones.
     pub(super) exits: Vec<Exit>,
 }
@@ -1218,6 +1219,7 @@ impl Generator<'_> {
             completion_type,
             completion_value,
             body,
+            has_normal_completion: false,
             exits: Vec::new(),
         });
         index
@@ -1228,7 +1230,8 @@ impl Generator<'_> {
         if self.is_stream_dead() {
             return;
         }
-        let finally = &self.context.stream.finallies[finally as usize];
+        let finally = &mut self.context.stream.finallies[finally as usize];
+        finally.has_normal_completion = true;
         let (completion_type, body) = (finally.completion_type, finally.body);
         let normal = self.add_constant_i32(Finally::NORMAL);
         self.emit_mov(completion_type, normal);
@@ -1280,9 +1283,11 @@ impl Generator<'_> {
             });
         };
 
-        let next = self.new_label();
-        compare_and_branch(self, Finally::NORMAL, end_label, next);
-        self.bind_label(next);
+        if finally.has_normal_completion {
+            let next = self.new_label();
+            compare_and_branch(self, Finally::NORMAL, end_label, next);
+            self.bind_label(next);
+        }
         for (position, &exit) in exits.iter().enumerate() {
             let this_exit = self.new_label();
             let next = self.new_label();
