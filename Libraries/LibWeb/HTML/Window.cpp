@@ -368,7 +368,7 @@ WebIDL::ExceptionOr<Window::OpenedWindow> Window::window_open_steps_internal(Utf
 
     // 2. Let sourceDocument be the entry global object's associated Document.
     // NB: The entry global object is the global object of the entry settings object.
-    auto* source_window = window_from_global_object(entry_settings_object().global_object());
+    auto* source_window = Bindings::window_from_global_object(entry_settings_object().global_object());
     VERIFY(source_window);
     auto& source_document = source_window->associated_document();
 

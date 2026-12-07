@@ -21,7 +21,7 @@ ProhibitsMixedSecurityContexts does_settings_prohibit_mixed_security_contexts(HT
         return ProhibitsMixedSecurityContexts::ProhibitsMixedSecurityContexts;
 
     // 2. If settings’ global object is a window, then:
-    if (auto* window = HTML::window_from_global_object(settings.global_object())) {
+    if (auto* window = Bindings::window_from_global_object(settings.global_object())) {
         // 1. Set document to settings’ global object's associated Document.
         auto document = window->document();
 

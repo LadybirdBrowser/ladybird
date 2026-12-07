@@ -22,7 +22,7 @@ static GC::Ref<Web::DOM::Document> create_document()
         font_plugin_installed = true;
     }
     auto realm = Web::Bindings::create_a_principal_javascript_realm();
-    auto* window = Web::HTML::window_from_global_object(realm->global_object());
+    auto* window = Web::Bindings::window_from_global_object(realm->global_object());
     VERIFY(window);
     auto document = Web::HTML::HTMLDocument::create(Web::Bindings::principal_host_defined_page(*realm), *window);
     document->set_document_type(Web::DOM::Document::Type::HTML);

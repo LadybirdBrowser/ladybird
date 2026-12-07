@@ -1830,7 +1830,7 @@ TaskID queue_global_task(HTML::Task::Source source, EnvironmentSettingsObject& g
 
     // 2. Let document be global's associated Document, if global is a Window object; otherwise null.
     DOM::Document* document { nullptr };
-    if (auto* window_object = window_from_global_object(global_object))
+    if (auto* window_object = Bindings::window_from_global_object(global_object))
         document = &window_object->associated_document();
 
     // 3. Queue a task given source, event loop, document, and steps.

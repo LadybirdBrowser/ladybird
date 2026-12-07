@@ -22,7 +22,7 @@ TaskDestination::TaskDestination(GC::Ref<HTML::EnvironmentSettingsObject> settin
     : Variant(settings_object)
 {
     // AD-HOC: SVG images share a Window. Track it's document so that it can be made active when executing the task.
-    if (auto* window = HTML::window_from_global_object(settings_object->global_object()); window && window->associated_document().is_decoded_svg())
+    if (auto* window = Bindings::window_from_global_object(settings_object->global_object()); window && window->associated_document().is_decoded_svg())
         document_override = window->associated_document();
 }
 

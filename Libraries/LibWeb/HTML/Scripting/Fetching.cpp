@@ -206,7 +206,7 @@ WebIDL::ExceptionOr<URL::URL> resolve_module_specifier(Optional<Script&> referri
     ImportMap import_map;
 
     // 5. If settingsObject's global object implements Window, then set importMap to settingsObject's global object's import map.
-    if (auto* window = window_from_global_object(settings_object->global_object()))
+    if (auto* window = Bindings::window_from_global_object(settings_object->global_object()))
         import_map = window->import_map();
 
     // 6. Let serializedBaseURL be baseURL, serialized.
@@ -580,7 +580,7 @@ Utf16String resolve_a_module_integrity_metadata(URL::URL const& url, Environment
 {
     // 1. Let map be settingsObject's global object's import map.
     // NB: Only a Window's import map is ever modified from the initial empty one.
-    auto const* window = window_from_global_object(settings_object.global_object());
+    auto const* window = Bindings::window_from_global_object(settings_object.global_object());
     if (!window)
         return {};
 
@@ -1107,7 +1107,7 @@ void fetch_modulepreload_module_script_graph(URL::URL const& url, Fetch::Infrast
         on_complete->function()(result);
 
         // 2. Assert: settingsObject's global object implements Window.
-        VERIFY(window_from_global_object(settings_object.global_object()));
+        VERIFY(Bindings::window_from_global_object(settings_object.global_object()));
 
         // 3. If result is not null, optionally fetch the descendants of and link result given settingsObject,
         //    destination, and an empty algorithm.

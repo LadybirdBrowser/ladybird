@@ -87,7 +87,7 @@ static HashMap<HTML::EnvironmentSettingsObject const*, String>& other_realm_ids(
 //     process routes commands to. A window that a new document reuses is a new realm for WebDriver BiDi.
 String realm_id(HTML::EnvironmentSettingsObject& settings)
 {
-    if (auto* window = HTML::window_from_global_object(settings.global_object())) {
+    if (auto* window = Bindings::window_from_global_object(settings.global_object())) {
         auto id = window->associated_document().id();
         return MUST(String::formatted("{}.{}", id.namespace_id, id.local_id));
     }
@@ -152,7 +152,7 @@ ErrorOr<GC::Ref<DOM::Node>, Error> deserialize_shared_reference(JsonObject const
     // 1. Assert shared reference matches the script.SharedReference production.
     // 2. Let navigable be get the navigable with realm.
     // https://w3c.github.io/webdriver-bidi/#get-the-navigable
-    auto* window = HTML::window_from_global_object(settings.global_object());
+    auto* window = Bindings::window_from_global_object(settings.global_object());
     auto navigable = window ? window->associated_document().navigable() : nullptr;
 
     // 3. If navigable is null, return error with error code no such node.

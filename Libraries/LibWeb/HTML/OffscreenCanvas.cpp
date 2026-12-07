@@ -304,7 +304,7 @@ CSS::FontComputer& OffscreenCanvas::canvas_font_computer()
     auto& global_object = relevant_global_object();
 
     // 2. If global is a Window object, then return global's associated Document.
-    if (auto* window = window_from_global_object(global_object))
+    if (auto* window = Bindings::window_from_global_object(global_object))
         return window->associated_document().font_computer();
 
     // 3. Assert: global implements WorkerGlobalScope.
