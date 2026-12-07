@@ -96,11 +96,6 @@ private:
     Utf16FlyString m_string;
 };
 
-[[nodiscard]] inline LegacyPlatformObjectInfo const* legacy_platform_object_info_of(JS::HostObject const& wrapper)
-{
-    return static_cast<LegacyPlatformObjectInfo const*>(wrapper.host_class().user_data);
-}
-
 template<typename Implementation>
 [[nodiscard]] Implementation& wrapped_implementation_of(JS::HostObject const& wrapper)
 {
