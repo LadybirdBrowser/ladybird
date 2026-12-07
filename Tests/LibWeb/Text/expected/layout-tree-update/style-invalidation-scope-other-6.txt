@@ -17,7 +17,7 @@ PRESERVED: content-visibility auto -> hidden on math in table-row-group | DOM pa
 PRESERVED: content-visibility auto -> hidden on math in table-row-group | preceding sibling
 PRESERVED: content-visibility auto -> hidden on math in table-row-group | preceding sibling descendant
 RECREATED: content-visibility auto -> hidden on math in table-row-group | target
-REMOVED: content-visibility auto -> hidden on math in table-row-group | target descendant
+RECREATED: content-visibility auto -> hidden on math in table-row-group | target descendant
 PRESERVED: content-visibility auto -> hidden on math in table-row-group | following sibling
 PRESERVED: content-visibility auto -> hidden on math in table-row-group | following sibling descendant
 STATS: content-visibility auto -> hidden on math in table-row-group | rebuilt [Box<SECTION>#DOM-parent]

@@ -17,7 +17,7 @@ PRESERVED: content-visibility hidden -> visible on table-row-group in list-item 
 PRESERVED: content-visibility hidden -> visible on table-row-group in list-item | preceding sibling
 PRESERVED: content-visibility hidden -> visible on table-row-group in list-item | preceding sibling descendant
 RECREATED: content-visibility hidden -> visible on table-row-group in list-item | target
-CREATED: content-visibility hidden -> visible on table-row-group in list-item | target descendant
+RECREATED: content-visibility hidden -> visible on table-row-group in list-item | target descendant
 PRESERVED: content-visibility hidden -> visible on table-row-group in list-item | following sibling
 PRESERVED: content-visibility hidden -> visible on table-row-group in list-item | following sibling descendant
 STATS: content-visibility hidden -> visible on table-row-group in list-item | rebuilt [ListItemBox<SECTION>#DOM-parent]

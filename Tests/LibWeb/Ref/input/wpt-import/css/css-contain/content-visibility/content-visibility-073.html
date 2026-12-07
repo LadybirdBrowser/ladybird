@@ -1,0 +1,44 @@
+<!doctype HTML>
+<html class="reftest-wait">
+<meta charset="utf8">
+<title>CSS Content Visibility: switching to inline starts painting</title>
+<link rel="author" title="Vladimir Levin" href="mailto:vmpstr@chromium.org">
+<link rel="help" href="https://drafts.csswg.org/css-contain/#content-visibility">
+<link rel="match" href="../../../../../expected/wpt-import/css/css-contain/content-visibility/inline-container-with-child-ref.html">
+<meta name="assert" content="content-visibility has no effect on non-atomic inlines">
+
+<script src="../../../common/reftest-wait.js"></script>
+
+<style>
+#container {
+  content-visibility: hidden;
+  width: 150px;
+  height: 150px;
+  background: lightblue;
+}
+.inline {
+  display: inline;
+}
+#child {
+  width: 50px;
+  height: 50px;
+  background: green;
+}
+</style>
+
+<p>Test passes if you can see PASS and a green box below.
+<div id=container>
+  PASS
+  <div id=child></div>
+</div>
+
+<script>
+function runTest() {
+  const container = document.getElementById("container");
+  container.classList.add("inline");
+  takeScreenshot();
+}
+
+window.onload = () => requestAnimationFrame(runTest);
+</script>
+</html>
