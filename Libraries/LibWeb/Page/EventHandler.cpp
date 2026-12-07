@@ -525,13 +525,17 @@ EventResult EventHandler::handle_mousedown(CSSPixelPoint visual_viewport_positio
     if (!pressed_on_chrome && !scrollbar_dragged_by_compositor.has_value() && !press_goes_to_nested_navigable)
         m_navigable->page().stop_dimming_for_find_in_page();
 
-    if (button == UIEvents::MouseButton::Primary) {
+    // NB: Another button pressed during a press continues that press, whose target clicks are fired at. A primary press
+    //     starts its own, as it is what drags, activates and selects from where it is pressed.
+    auto continues_press = button != UIEvents::MouseButton::Primary && (buttons & ~button) != 0 && m_mousedown_target;
+    if (button == UIEvents::MouseButton::Primary && !continues_press) {
         clear_mousedown_tracking();
         m_mouse_pointer.nested_target = press_goes_to_nested_navigable ? node : nullptr;
         m_navigable->page().set_mouse_event_tracking_navigable({}, *m_navigable);
     }
 
-    m_mousedown_click_count = click_count;
+    if (!continues_press)
+        m_mousedown_click_count = click_count;
 
     if (!scrollbar_is_in_this_document && (scrollbar_dragged_by_compositor.has_value() || !next_pointer_event_is_captured())) {
         auto dispath_result = dispatch_event_to_nested_navigable(*this, *target_layout_node, node, visual_viewport_position, remote_target, [=](EventHandler& event_handler, CSSPixelPoint position) -> EventResult {
@@ -565,11 +569,13 @@ EventResult EventHandler::handle_mousedown(CSSPixelPoint visual_viewport_positio
     m_mousedown_was_locked = press_is_locked;
     if (pointer_lock_target)
         mousedown_target = pointer_lock_target;
-    m_mousedown_target = mousedown_target;
+    if (!continues_press) {
+        m_mousedown_target = mousedown_target;
+        m_mousedown_visual_viewport_position = visual_viewport_position;
+    }
     if (m_last_mousedown_target.ptr().ptr() != node.ptr() && !document->focused_area())
         document->page().invalidate_compositor_keyboard_scroll_state_for_document(*document);
     m_last_mousedown_target = node;
-    m_mousedown_visual_viewport_position = visual_viewport_position;
 
     auto coordinates = compute_mouse_event_coordinates(visual_viewport_position, viewport_position, *layout_node);
     auto dispatched_pointer_down = dispatch_a_pointer_event_for_a_device_that_supports_hover(read, PointerEventType::PointerDown, *node, chrome_widget, coordinates, screen_position, {}, button, buttons, modifiers, click_count);
@@ -959,8 +965,14 @@ EventResult EventHandler::handle_mouseup(CSSPixelPoint visual_viewport_position,
     auto middle_button_autoscrolled = m_middle_button_scroll_handler && m_middle_button_scroll_handler->mouse_has_moved_beyond_dead_zone();
 
     ScopeGuard clear_mousedown_tracking_and_stop_selection([&] {
-        clear_mousedown_tracking();
-        stop_updating_selection();
+        // NB: A release while another button stays pressed leaves the press going, whose last release ends it. A
+        //     selection ends with the release of the primary button that makes it.
+        if (buttons == 0)
+            clear_mousedown_tracking();
+        else if (button == UIEvents::MouseButton::Primary)
+            m_mousedown_target_is_drag_candidate = false;
+        if (buttons == 0 || button == UIEvents::MouseButton::Primary)
+            stop_updating_selection();
 
         if (middle_button_autoscrolled && button == UIEvents::MouseButton::Middle)
             stop_middle_button_scroll();
@@ -5959,6 +5971,14 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
     return EventResult::Handled;
 }
 
+// NB: The primary button was released during a chorded press, maybe where its mouseup could not reach this document.
+//     What only the primary button does ends, while the press goes on for the buttons still held.
+void EventHandler::end_primary_press(Badge<Page>)
+{
+    m_mousedown_target_is_drag_candidate = false;
+    stop_updating_selection();
+}
+
 void EventHandler::reset_mouse_input_tracking(Badge<Page>)
 {
     m_mouse_pointer.slider_drag.clear();
@@ -6210,7 +6230,14 @@ EventHandler::DispatchedPointerEvent EventHandler::dispatch_a_pointer_event_for_
             coordinates = compute_mouse_event_coordinates(coordinates.visual_viewport_position, coordinates.viewport_position, *pointer_capture_target_layout_node);
     }
 
-    auto pointer_event_name = [&] {
+    // https://w3c.github.io/pointerevents/#chorded-button-interactions
+    // A press while another button is already pressed, or a release while another stays pressed, fires a pointermove
+    // rather than a pointerdown or pointerup. Its compatibility mouse event is still a mousedown or mouseup.
+    auto pointer_type = type;
+    if ((type == PointerEventType::PointerDown && (buttons & ~button) != 0) || (type == PointerEventType::PointerUp && buttons != 0))
+        pointer_type = PointerEventType::PointerMove;
+
+    auto pointer_event_name_for = [](PointerEventType type) {
         switch (type) {
         case PointerEventType::PointerDown:
             return UIEvents::EventNames::pointerdown;
@@ -6222,7 +6249,8 @@ EventHandler::DispatchedPointerEvent EventHandler::dispatch_a_pointer_event_for_
             return UIEvents::EventNames::pointercancel;
         }
         VERIFY_NOT_REACHED();
-    }();
+    };
+    auto pointer_event_name = pointer_event_name_for(pointer_type);
     // https://w3c.github.io/pointerevents/#the-button-property
     // Neither buttons nor touch/pen contact changed since last event
     auto pointer_button = type == PointerEventType::PointerMove ? UIEvents::MouseButton::None : static_cast<UIEvents::MouseButton>(button);
@@ -6262,7 +6290,8 @@ EventHandler::DispatchedPointerEvent EventHandler::dispatch_a_pointer_event_for_
     // The events above may have changed layout, and chrome widgets are very likely to touch committed boxes.
     if (chrome_widget || m_captured_chrome_widget)
         document.update_layout(DOM::UpdateLayoutReason::EventHandlerDispatchChromeWidgetEvent);
-    dispatch_chrome_widget_pointer_event(chrome_widget, pointer_event_name, button, coordinates.visual_viewport_position);
+    // NB: Chrome widgets such as resize handles follow the primary button's own presses and releases, chorded or not.
+    dispatch_chrome_widget_pointer_event(chrome_widget, pointer_event_name_for(type), button, coordinates.visual_viewport_position);
 
     // FIXME: This will be moved to the click event and need to track the targets of the pointerdown and pointerup events.
     //        https://github.com/w3c/pointerevents/pull/460
@@ -6275,17 +6304,17 @@ EventHandler::DispatchedPointerEvent EventHandler::dispatch_a_pointer_event_for_
 
     // 4. If the pointer event dispatched was pointerdown and event's canceled flag is set, then set the PREVENT MOUSE
     //    EVENT flag for this pointerType.
-    if (type == PointerEventType::PointerDown && pointer_event_cancelled)
+    if (pointer_type == PointerEventType::PointerDown && pointer_event_cancelled)
         m_mouse_pointer.prevent_mouse_event = true;
 
     // https://w3c.github.io/pointerevents/#implicit-release-of-pointer-capture
-    if (type == PointerEventType::PointerUp || type == PointerEventType::PointerCancel) {
+    if (pointer_type == PointerEventType::PointerUp || pointer_type == PointerEventType::PointerCancel) {
         release_pointer_capture_implicitly(read, m_mouse_pointer);
 
         // After running process pending pointer capture steps, if the pointer supports hover, user agent MUST also
         // send corresponding boundary events necessary to reflect the current position of the pointer with no capture.
         // NB: A cancelled pointer leaves the window, which its caller moves it out of.
-        if (type == PointerEventType::PointerUp && pointer_capture_target && m_navigable->active_document().ptr() == &document) {
+        if (pointer_type == PointerEventType::PointerUp && pointer_capture_target && m_navigable->active_document().ptr() == &document) {
             // NB: The listeners of the events above may have invalidated layout.
             document.update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseUp);
             track_the_effective_position_of_the_legacy_mouse_pointer(hit_test_target, DOM::HoverEventData {
@@ -6330,7 +6359,7 @@ EventHandler::DispatchedPointerEvent EventHandler::dispatch_a_pointer_event_for_
 
     // 6. If the pointer event dispatched was pointerup or pointercancel, clear the PREVENT MOUSE EVENT flag for this
     //    pointerType.
-    if (type == PointerEventType::PointerUp || type == PointerEventType::PointerCancel)
+    if (pointer_type == PointerEventType::PointerUp || pointer_type == PointerEventType::PointerCancel)
         m_mouse_pointer.prevent_mouse_event = false;
 
     return { result, pointer_capture_target };
