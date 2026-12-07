@@ -270,6 +270,14 @@ ErrorOr<NonnullOwnPtr<HistoryStore>> HistoryStore::create(Database::Database& da
         LEFT JOIN Favicons AS f ON f.hash = h.favicon_hash
         WHERE h.url = ?;
     )#"sv));
+    statements.get_favicon_for_urls_in_range = TRY(database.prepare_statement(R"#(
+        SELECT f.png_data
+        FROM History AS h
+        JOIN Favicons AS f ON f.hash = h.favicon_hash
+        WHERE h.url >= ?1 AND h.url < ?2
+        ORDER BY h.last_visited_time DESC
+        LIMIT 1;
+    )#"sv));
     statements.search_entries = TRY(database.prepare_statement(R"#(
         SELECT
             h.url,
@@ -807,6 +815,18 @@ void HistoryStore::TransientStorage::update_favicon(String const& url, String co
     entry->value.favicon_png = m_favicon_store->favicon_png(favicon_hash);
 }
 
+Optional<ByteBuffer> HistoryStore::favicon_for_origin(URL::URL const& url)
+{
+    if (m_is_disabled || !url.scheme().is_one_of("http"sv, "https"sv))
+        return {};
+
+    // NB: History keeps a URL as it serializes, which begins with the serialization of its origin and a slash.
+    auto origin = url.origin();
+    if (origin.is_opaque())
+        return {};
+    return m_storage->favicon_for_urls_starting_with(MUST(String::formatted("{}/", origin.serialize())));
+}
+
 Optional<HistoryEntry> HistoryStore::TransientStorage::entry_for_url(String const& url)
 {
     auto entry = m_entries.get(url);
@@ -814,6 +834,20 @@ Optional<HistoryEntry> HistoryStore::TransientStorage::entry_for_url(String cons
         return {};
 
     return *entry;
+}
+
+Optional<ByteBuffer> HistoryStore::TransientStorage::favicon_for_urls_starting_with(String const& prefix)
+{
+    HistoryEntry const* last_visited = nullptr;
+    for (auto const& entry : m_entries) {
+        if (!entry.value.favicon_png.has_value() || !entry.key.starts_with_bytes(prefix))
+            continue;
+        if (!last_visited || entry.value.last_visited_time > last_visited->last_visited_time)
+            last_visited = &entry.value;
+    }
+    if (!last_visited)
+        return {};
+    return last_visited->favicon_png;
 }
 
 Vector<HistoryEntry> HistoryStore::TransientStorage::autocomplete_entries(StringView title_query, StringView url_query, size_t limit)
@@ -1022,6 +1056,27 @@ void HistoryStore::PersistedStorage::update_favicon(String const& url, String co
         {},
         favicon_hash,
         url);
+}
+
+Optional<ByteBuffer> HistoryStore::PersistedStorage::favicon_for_urls_starting_with(String const& prefix)
+{
+    auto prefix_view = prefix.bytes_as_string_view();
+    VERIFY(prefix_view.ends_with('/'));
+
+    // NB: Every URL that starts with the prefix sorts between the prefix and the prefix with its slash replaced by the
+    //     character after the slash, so the lookup uses the index on the URLs.
+    auto end_of_range = MUST(String::formatted("{}{}", prefix_view.substring_view(0, prefix_view.length() - 1), static_cast<char>('/' + 1)));
+
+    Optional<ByteBuffer> favicon_png;
+    m_database->execute_statement(
+        m_statements.get_favicon_for_urls_in_range,
+        [&](auto statement_id) -> ErrorOr<void> {
+            if (auto png = m_database->result_column<ByteBuffer>(statement_id, 0); !png.is_empty())
+                favicon_png = move(png);
+            return {};
+        },
+        prefix, end_of_range);
+    return favicon_png;
 }
 
 Optional<HistoryEntry> HistoryStore::PersistedStorage::entry_for_url(String const& url)
