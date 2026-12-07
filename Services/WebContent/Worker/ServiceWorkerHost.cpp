@@ -11,7 +11,6 @@
 #include <LibGC/Heap.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/Promise.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/ServiceWorkerGlobalScope.h>
@@ -352,11 +351,11 @@ void ServiceWorkerHost::run_service_worker(GC::Ref<Web::Page> page, GC::Ref<Web:
         auto evaluation_promise = as<Web::HTML::ModuleScript>(*script).run(Web::HTML::ModuleScript::PreventErrorReporting::Yes);
 
         // 2. Assert: evaluationPromise.[[PromiseState]] is not "pending".
-        auto const& promise = as<JS::Promise>(*evaluation_promise->promise());
-        VERIFY(promise.state() != JS::Promise::State::Pending);
+        auto evaluation_promise_state = Web::WebIDL::promise_state(*evaluation_promise);
+        VERIFY(evaluation_promise_state != Web::WebIDL::PromiseState::Pending);
 
         // 3. If evaluationPromise.[[PromiseState]] is "rejected":
-        if (promise.state() == JS::Promise::State::Rejected) {
+        if (evaluation_promise_state == Web::WebIDL::PromiseState::Rejected) {
             // 1. Set evaluationStatus to ThrowCompletion(evaluationPromise.[[PromiseResult]]).
             evaluation_status_is_normal = false;
         }

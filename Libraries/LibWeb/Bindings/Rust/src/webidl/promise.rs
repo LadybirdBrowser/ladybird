@@ -463,6 +463,18 @@ pub extern "C" fn web_webidl_react_to_promise_with_undefined(
     ))
 }
 
+/// The [[PromiseState]] of the [[Promise]] of the promise, for C++, as a WebIDL::PromiseState: 0 for "pending", 1 for
+/// "fulfilled" and 2 for "rejected".
+#[unsafe(no_mangle)]
+pub extern "C" fn web_webidl_promise_state(promise: *mut c_void) -> u8 {
+    // SAFETY: C++ lends a live promise.
+    match promise_object(unsafe { promise_from_abi(promise) }).state() {
+        PromiseState::Pending => 0,
+        PromiseState::Fulfilled => 1,
+        PromiseState::Rejected => 2,
+    }
+}
+
 /// reject_promise(), for C++, with the reason that another promise, which is rejected, was rejected with:
 /// https://webidl.spec.whatwg.org/#reject
 #[unsafe(no_mangle)]

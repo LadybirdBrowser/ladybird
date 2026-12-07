@@ -25,6 +25,13 @@ namespace Web::WebIDL {
 
 using ReactionSteps = GC::Function<WebIDL::ExceptionOr<JS::Value>(JS::Value)>;
 
+// NB: The [[PromiseState]] of the [[Promise]] of a promise.
+enum class PromiseState : u8 {
+    Pending,
+    Fulfilled,
+    Rejected,
+};
+
 WEB_API GC::Ref<Promise> create_promise_for(HTML::EnvironmentSettingsObject&);
 WEB_API GC::Ref<Promise> create_promise_for(DOM::Node const&);
 WEB_API GC::Ref<Promise> create_promise_for(HTML::Window const&);
@@ -73,6 +80,7 @@ WEB_API GC::Ref<Promise> upon_fulfillment(Promise const&, GC::Ref<ReactionSteps>
 WEB_API GC::Ref<Promise> upon_fulfillment(Promise const&, GC::Ptr<GC::Function<void()>>);
 WEB_API GC::Ref<Promise> upon_rejection(Promise const&, GC::Ref<ReactionSteps>);
 WEB_API void mark_promise_as_handled(Promise const&);
+WEB_API PromiseState promise_state(Promise const&);
 // NB: The success steps and the failure steps of C++ take neither the results nor the reason.
 WEB_API void wait_for_all(HTML::EnvironmentSettingsObject&, ReadonlySpan<GC::Ref<Promise>> promises, GC::Ref<GC::Function<void()>> success_steps, GC::Ref<GC::Function<void()>> failure_steps);
 // NB: The promise is created in the realm of promise_of_realm.
