@@ -58,6 +58,10 @@ pub struct ReadPixelsResult {
 
 struct WebGLContext {
     webgl2: bool,
+    /// Whether the drawing buffer has an alpha channel (WebGLContextAttributes.alpha).
+    alpha: bool,
+    /// The color mask that the page set, which GL does not have while an opaque drawing buffer is bound for drawing.
+    page_color_mask: [u8; 4],
     objects: ObjectMap,
     command_buffer: Option<Box<dyn MappedMemory>>,
     /// A drawing buffer that is not preserved is cleared before the next command that draws or reads after the frame
@@ -70,9 +74,11 @@ struct WebGLContext {
 }
 
 impl WebGLContext {
-    fn new(webgl2: bool) -> Self {
+    fn new(webgl2: bool, alpha: bool) -> Self {
         Self {
             webgl2,
+            alpha,
+            page_color_mask: [1, 1, 1, 1],
             objects: ObjectMap::default(),
             command_buffer: None,
             needs_clear_before_next_frame: false,
@@ -256,12 +262,16 @@ impl WebGLContexts {
             }
         }
         let gl = self.gl.as_deref().expect("the GL functions are loaded");
-        host.make_webgl_context_current(client, canvas_id);
+        let defaults = host.make_webgl_context_current(client, canvas_id);
+        // NB: GL zeroes a new drawing buffer, which one without an alpha channel would show as transparent.
+        if !options.alpha {
+            clear_buffer_to_default_values(gl, options.webgl2, options.alpha, defaults);
+        }
         let supported_extensions = supported_extensions(gl);
         self.clients
             .entry(client)
             .or_default()
-            .insert(canvas_id, WebGLContext::new(options.webgl2));
+            .insert(canvas_id, WebGLContext::new(options.webgl2, options.alpha));
         Some(CreatedContext {
             canvas_id,
             supported_extensions,
@@ -319,9 +329,13 @@ impl WebGLContexts {
             objects: &mut context.objects,
             stashed_errors: &mut context.stashed_errors,
             defaults,
+            alpha: context.alpha,
+            page_color_mask: &mut context.page_color_mask,
             image_sources,
             payload_in_shared_memory: None,
         };
+        // NB: This also masks the alpha of a new context's drawing buffer before the page first draws to it.
+        replayer.keep_drawing_buffer_opaque();
         commands(&mut replayer)
     }
 
@@ -455,7 +469,7 @@ impl WebGLContexts {
             return;
         };
         let defaults = host.make_webgl_context_current(client, canvas_id);
-        clear_buffer_to_default_values(gl, context.webgl2, defaults);
+        clear_buffer_to_default_values(gl, context.webgl2, context.alpha, defaults);
         context.needs_clear_before_next_frame = false;
     }
 
@@ -565,6 +579,6 @@ fn clear_drawing_buffer_if_needed(context: &mut WebGLContext, gl: &GlFunctions, 
     if !context.needs_clear_before_next_frame {
         return;
     }
-    clear_buffer_to_default_values(gl, context.webgl2, defaults);
+    clear_buffer_to_default_values(gl, context.webgl2, context.alpha, defaults);
     context.needs_clear_before_next_frame = false;
 }
