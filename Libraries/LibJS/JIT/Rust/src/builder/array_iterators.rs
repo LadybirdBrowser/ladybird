@@ -122,7 +122,6 @@ impl<'a> GraphBuilder<'a, '_> {
     pub(super) fn try_build_iterator_next_unpack(
         &mut self,
         dst_value: Operand,
-        dst_done: Operand,
         iterator_object: Operand,
         iterator_next: Operand,
         iterator_done: Operand,
@@ -157,7 +156,7 @@ impl<'a> GraphBuilder<'a, '_> {
         // NB: The done operand keeps the iteration done, also if the array
         //     grows.
         self.block = outside;
-        self.end_hot_path(&mut slow_paths, &[undefined, done, iterator, done]);
+        self.end_hot_path(&mut slow_paths, &[undefined, iterator, done]);
 
         self.block = inside;
         let index = self.refine(BranchCondition::IndexInBounds, true, &[index, length]);
@@ -166,13 +165,13 @@ impl<'a> GraphBuilder<'a, '_> {
         let one = self.int32_constant(1);
         let next_index = self.emit_checked(Op::Int32Binary { op: BinaryOp::Add }, &[index, one], Some(Repr::Int32));
         let next_index = self.emit(Op::BoxInt32, &[next_index], Some(Repr::Tagged));
-        self.end_hot_path(&mut slow_paths, &[element, not_done, next_index, iterator_is_done]);
+        self.end_hot_path(&mut slow_paths, &[element, next_index, iterator_is_done]);
 
         // Array iterators. NB: Without them, the other values take the slow
         //     path.
         let Some(builtin_next) = self.array_iterator_next() else {
             let outputs = self.join_hot_paths_with(slow_paths, |_, _| {});
-            self.write_iterator_next_unpack_outputs(outputs, dst_value, dst_done, iterator_object, iterator_done)?;
+            self.write_iterator_next_unpack_outputs(outputs, dst_value, iterator_object, iterator_done)?;
             return Ok(Some(Flow::Continue));
         };
         let started = self.start_next_case(&mut slow_paths);
@@ -191,7 +190,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let array = self.emit(Op::LoadArrayIteratorArray, &[object], Some(Repr::Tagged));
         let (exhausted, live) = self.branch_both_ways(BranchCondition::Undefined, &[array]);
         self.block = exhausted;
-        self.end_hot_path(&mut slow_paths, &[undefined, done, iterator, done]);
+        self.end_hot_path(&mut slow_paths, &[undefined, iterator, done]);
 
         self.block = live;
         let array = self.refine(BranchCondition::Undefined, false, &[array]);
@@ -207,7 +206,7 @@ impl<'a> GraphBuilder<'a, '_> {
         // NB: The array has no element at the index, so the iterator is done.
         self.block = outside;
         self.emit(Op::FinishArrayIterator, &[object], None);
-        self.end_hot_path(&mut slow_paths, &[undefined, done, iterator, done]);
+        self.end_hot_path(&mut slow_paths, &[undefined, iterator, done]);
 
         self.block = inside;
         let index = self.refine(BranchCondition::IndexInBounds, true, &[index, length]);
@@ -215,8 +214,8 @@ impl<'a> GraphBuilder<'a, '_> {
         let one = self.int32_constant(1);
         let next_index = self.emit_checked(Op::Int32Binary { op: BinaryOp::Add }, &[index, one], Some(Repr::Int32));
         self.emit(Op::StoreArrayIteratorIndex, &[object, next_index], None);
-        let outputs = self.join_paths(slow_paths, &[element, not_done, iterator, iterator_is_done], |_, _| {});
-        self.write_iterator_next_unpack_outputs(outputs, dst_value, dst_done, iterator_object, iterator_done)?;
+        let outputs = self.join_paths(slow_paths, &[element, iterator, iterator_is_done], |_, _| {});
+        self.write_iterator_next_unpack_outputs(outputs, dst_value, iterator_object, iterator_done)?;
         Ok(Some(Flow::Continue))
     }
 
@@ -244,14 +243,12 @@ impl<'a> GraphBuilder<'a, '_> {
         &mut self,
         outputs: &[NodeId],
         dst_value: Operand,
-        dst_done: Operand,
         iterator_object: Operand,
         iterator_done: Operand,
     ) -> Result<(), CompileFailure> {
         self.write(dst_value, outputs[0])?;
-        self.write(dst_done, outputs[1])?;
-        self.write(iterator_object, outputs[2])?;
-        self.write(iterator_done, outputs[3])?;
+        self.write(iterator_object, outputs[1])?;
+        self.write(iterator_done, outputs[2])?;
         Ok(())
     }
 }

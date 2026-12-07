@@ -13,8 +13,8 @@ block0:
   [  15] End value:reg5
 
 
-f$e6c2970a for-of-cond-rhs-block-order.js:2:15
-  Registers: 15
+f$779fd25f for-of-cond-rhs-block-order.js:2:15
+  Registers: 13
   Blocks:    18
   Locals:    r~0, n~1
   Constants:
@@ -42,58 +42,58 @@ block3:
   [  37] GetIterator dst_iterator_object:reg6, dst_iterator_next:reg7, dst_iterator_done:reg8, iterable:reg5, fast_array_mode_allowed:true
 
 block4:
-  [  40] IteratorNextUnpack dst_value:reg5, dst_done:reg9, iterator_object:reg6, iterator_next:reg7, iterator_done:reg8
-  [  46] JumpTrue condition:reg9, target:block17
+  [  40] IteratorNextUnpack dst_value:reg5, iterator_object:reg6, iterator_next:reg7, iterator_done:reg8
+  [  45] JumpTrue condition:reg8, target:block17
 
 block5:
-  [  4c] GetIterator dst_iterator_object:reg10, dst_iterator_next:reg11, dst_iterator_done:reg12, iterable:reg5, fast_array_mode_allowed:true
+  [  4b] GetIterator dst_iterator_object:reg9, dst_iterator_next:reg10, dst_iterator_done:reg11, iterable:reg5, fast_array_mode_allowed:true
 
 block6:
-  [  55] IteratorNextUnpack dst_value:reg14, dst_done:reg13, iterator_object:reg10, iterator_next:reg11, iterator_done:reg12
+  [  54] IteratorNextUnpack dst_value:reg12, iterator_object:reg9, iterator_next:reg10, iterator_done:reg11
 
 block7:
-  [  5b] Mov dst:r~0, src:reg14
-  [  5e] Mov dst:reg14, src:Undefined
-  [  61] JumpTrue condition:reg12, target:block9
+  [  59] Mov dst:r~0, src:reg12
+  [  5c] Mov dst:reg12, src:Undefined
+  [  5f] JumpTrue condition:reg11, target:block9
 
 block8:
-  [  67] IteratorNextUnpack dst_value:reg14, dst_done:reg13, iterator_object:reg10, iterator_next:reg11, iterator_done:reg12
+  [  65] IteratorNextUnpack dst_value:reg12, iterator_object:reg9, iterator_next:reg10, iterator_done:reg11
 
 block9:
-  [  6d] Mov dst:n~1, src:reg14
+  [  6a] Mov dst:n~1, src:reg12
 
 block10:
-  [  70] JumpTrue condition:reg12, target:block15
+  [  6d] JumpTrue condition:reg11, target:block15
 
 block11:
-  [  76] IteratorClose iterator_object:reg10, iterator_next:reg11, iterator_done:reg12, completion_value:Undefined
-  [  7e] Jump target:block15
+  [  73] IteratorClose iterator_object:reg9, iterator_next:reg10, iterator_done:reg11, completion_value:Undefined
+  [  7b] Jump target:block15
 
 block12:
-  [  83] Catch value_feedback:1, dst:reg14
-  [  87] JumpTrue condition:reg12, target:block14
+  [  80] Catch value_feedback:1, dst:reg12
+  [  84] JumpTrue condition:reg11, target:block14
 
 block13:
-  [  8d] IteratorClose iterator_object:reg10, iterator_next:reg11, iterator_done:reg12, completion_value:reg14
+  [  8a] IteratorClose iterator_object:reg9, iterator_next:reg10, iterator_done:reg11, completion_value:reg12
 
 block14:
-  [  95] Throw src:reg14
+  [  92] Throw src:reg12
 
 block15:
-  [  97] JumpLoop target:block4
+  [  94] JumpLoop target:block4
 
 block16:
-  [  9c] Catch value_feedback:2, dst:reg10
-  [  a0] IteratorClose iterator_object:reg6, iterator_next:reg7, iterator_done:reg8, completion_value:reg10
-  [  a8] Throw src:reg10
+  [  99] Catch value_feedback:2, dst:reg9
+  [  9d] IteratorClose iterator_object:reg6, iterator_next:reg7, iterator_done:reg8, completion_value:reg9
+  [  a5] Throw src:reg9
 
 block17:
-  [  aa] End value:Undefined
+  [  a7] End value:Undefined
 
 Exception handlers:
-  [  4c ..   55] => handler block16
-  [  55 ..   5b] => handler block16
-  [  5b ..   67] => handler block12
-  [  67 ..   6d] => handler block16
-  [  6d ..   70] => handler block12
-  [  70 ..   9c] => handler block16
+  [  4b ..   54] => handler block16
+  [  54 ..   59] => handler block16
+  [  59 ..   65] => handler block12
+  [  65 ..   6a] => handler block16
+  [  6a ..   6d] => handler block12
+  [  6d ..   99] => handler block16

@@ -33,9 +33,9 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::generator_object::GeneratorObject;
 use crate::runtime::iterator::{
-    IterationResult, IteratorHint, IteratorRecord, IteratorRecordImpl, get_iterator_from_method_impl,
-    get_iterator_impl_with_cache, get_iterator_values, get_sync_iterator_method, iterator_close_with_cache,
-    iterator_hint_from_bytecode, iterator_step, iterator_step_value,
+    IteratorHint, IteratorRecord, IteratorRecordImpl, get_iterator_from_method_impl, get_iterator_impl_with_cache,
+    get_iterator_values, get_sync_iterator_method, iterator_close_with_cache, iterator_hint_from_bytecode,
+    iterator_step, iterator_step_value,
 };
 use crate::runtime::map::Map;
 use crate::runtime::map_iterator::map_iteration_is_unobservable;
@@ -551,7 +551,6 @@ pub fn iterator_next_unpack(vm: &Vm, pc: u32, values: &mut op::IteratorNextUnpac
         );
         let element = asm_try!(vm, pc, element);
         values.dst_value = element.unwrap_or(Value::UNDEFINED);
-        values.dst_done = Value::from_bool(element.is_none());
         return SlowPathControl::continue_at(pc + op::IteratorNextUnpack::LENGTH);
     }
 
@@ -562,13 +561,7 @@ pub fn iterator_next_unpack(vm: &Vm, pc: u32, values: &mut op::IteratorNextUnpac
         values.iterator_done = Value::TRUE;
     }
 
-    if let Some(iteration_result) = asm_try!(vm, pc, iteration_result_or_error) {
-        values.dst_value = iteration_result;
-        values.dst_done = Value::FALSE;
-    } else {
-        values.dst_value = Value::UNDEFINED;
-        values.dst_done = Value::TRUE;
-    }
+    values.dst_value = asm_try!(vm, pc, iteration_result_or_error).unwrap_or(Value::UNDEFINED);
 
     SlowPathControl::continue_at(pc + op::IteratorNextUnpack::LENGTH)
 }
@@ -582,7 +575,7 @@ pub fn iterator_step_slow_path(vm: &Vm, pc: u32, values: &mut op::IteratorStepVa
             values.iterator_next,
             &mut values.iterator_done,
         );
-        values.dst_done = Value::from_bool(asm_try!(vm, pc, element).is_none());
+        asm_try!(vm, pc, element);
         return SlowPathControl::continue_at(pc + op::IteratorStep::LENGTH);
     }
 
@@ -592,7 +585,7 @@ pub fn iterator_step_slow_path(vm: &Vm, pc: u32, values: &mut op::IteratorStepVa
     if iterator_record.done() {
         values.iterator_done = Value::TRUE;
     }
-    values.dst_done = Value::from_bool(matches!(asm_try!(vm, pc, result), IterationResult::Done));
+    asm_try!(vm, pc, result);
     SlowPathControl::continue_at(pc + op::IteratorStep::LENGTH)
 }
 

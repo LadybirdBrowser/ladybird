@@ -4485,7 +4485,6 @@ handler IteratorClose(
 
 # IteratorStep, which unlike IteratorNextUnpack does not read the value of the result.
 handler IteratorStep(
-    dst_done: out Operand,
     iterator_object: inout Operand,
     iterator_next: Operand,
     iterator_done: inout Operand
@@ -4493,7 +4492,6 @@ handler IteratorStep(
 
 handler IteratorNextUnpack(
     dst_value: out Operand,
-    dst_done: out Operand,
     iterator_object: inout Operand,
     iterator_next: Operand,
     iterator_done: inout Operand
@@ -4520,7 +4518,6 @@ handler IteratorNextUnpack(
     # keeps the iteration done, also if the array grows.
     if unsigned_index >= array.indexed_array_like_size {
         store(dst_value, Value<Undefined>);
-        store(dst_done, Value<True>);
         store(iterator_done, Value<True>);
         dispatch_next;
     }
@@ -4533,7 +4530,6 @@ handler IteratorNextUnpack(
         guard value is not Value<Empty> else slow;
         guard let next_index = checked_add(index, 1) else slow;
         store(dst_value, value);
-        store(dst_done, Value<False>);
         store(iterator_object, box_i32(next_index));
         dispatch_next;
     };

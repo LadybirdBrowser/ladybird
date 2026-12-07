@@ -99,17 +99,10 @@ impl<'a> GraphBuilder<'a, '_> {
             },
             Instruction::IteratorNextUnpack {
                 dst_value,
-                dst_done,
                 iterator_object,
                 iterator_next,
                 iterator_done,
-            } => match self.try_build_iterator_next_unpack(
-                dst_value,
-                dst_done,
-                iterator_object,
-                iterator_next,
-                iterator_done,
-            )? {
+            } => match self.try_build_iterator_next_unpack(dst_value, iterator_object, iterator_next, iterator_done)? {
                 Some(flow) => Ok(flow),
                 None => self.build_generic(instruction, info),
             },

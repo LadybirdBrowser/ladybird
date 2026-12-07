@@ -1,5 +1,5 @@
-$9800b6d6 destructuring-no-base-identifier.js:1:5
-  Registers: 14
+$e82cf5e7 destructuring-no-base-identifier.js:1:5
+  Registers: 13
   Blocks:    10
   Constants:
     [0] = Undefined
@@ -13,35 +13,35 @@ block0:
   [  1c] GetIterator dst_iterator_object:reg8, dst_iterator_next:reg9, dst_iterator_done:reg10, iterable:reg7, fast_array_mode_allowed:true
 
 block1:
-  [  25] GetGlobal value_feedback:0, dst:reg12, `x`
+  [  25] GetGlobal value_feedback:0, dst:reg11, `x`
 
 block2:
-  [  2d] IteratorNextUnpack dst_value:reg13, dst_done:reg11, iterator_object:reg8, iterator_next:reg9, iterator_done:reg10
+  [  2d] IteratorNextUnpack dst_value:reg12, iterator_object:reg8, iterator_next:reg9, iterator_done:reg10
 
 block3:
-  [  33] PutById base:reg12, `y`, src:reg13, kind:Normal
+  [  32] PutById base:reg11, `y`, src:reg12, kind:Normal
 
 block4:
-  [  3b] JumpTrue condition:reg10, target:block9
+  [  3a] JumpTrue condition:reg10, target:block9
 
 block5:
-  [  41] IteratorClose iterator_object:reg8, iterator_next:reg9, iterator_done:reg10, completion_value:Undefined
-  [  49] Jump target:block9
+  [  40] IteratorClose iterator_object:reg8, iterator_next:reg9, iterator_done:reg10, completion_value:Undefined
+  [  48] Jump target:block9
 
 block6:
-  [  4e] Catch value_feedback:1, dst:reg12
-  [  52] JumpTrue condition:reg10, target:block8
+  [  4d] Catch value_feedback:1, dst:reg11
+  [  51] JumpTrue condition:reg10, target:block8
 
 block7:
-  [  58] IteratorClose iterator_object:reg8, iterator_next:reg9, iterator_done:reg10, completion_value:reg12
+  [  57] IteratorClose iterator_object:reg8, iterator_next:reg9, iterator_done:reg10, completion_value:reg11
 
 block8:
-  [  60] Throw src:reg12
+  [  5f] Throw src:reg11
 
 block9:
-  [  62] Mov dst:reg5, src:reg7
-  [  65] End value:reg5
+  [  61] Mov dst:reg5, src:reg7
+  [  64] End value:reg5
 
 Exception handlers:
   [  25 ..   2d] => handler block6
-  [  33 ..   3b] => handler block6
+  [  32 ..   3a] => handler block6
