@@ -13,7 +13,7 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{
     Array, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, MarkedVec, Object, PrimitiveString,
-    Realm, Throw, Trace, Value, Vm,
+    PromiseState, Realm, Throw, Trace, Value, Vm,
 };
 
 use crate::bindings::callback::CallbackFunction;
@@ -23,8 +23,8 @@ use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::pending_exception::take_pending_exception;
 use crate::bindings::promise::{
     ReactionSteps, WebIdlPromise, create_promise, create_rejected_promise, create_resolved_promise,
-    get_promise_for_wait_for_all, mark_promise_as_handled, promise_from_abi, promise_realm, react_to_promise,
-    reject_promise, resolve_promise, upon_fulfillment, wait_for_all_with_cpp_steps,
+    get_promise_for_wait_for_all, mark_promise_as_handled, promise_from_abi, promise_object, promise_realm,
+    react_to_promise, reject_promise, resolve_promise, upon_fulfillment, wait_for_all_with_cpp_steps,
 };
 use crate::bindings::{CallContext, WebIdlResult};
 
@@ -389,6 +389,81 @@ pub extern "C" fn web_webidl_upon_fulfillment_with_undefined(promise: *mut c_voi
     // SAFETY: C++ lends live steps.
     let steps = CPP_FULFILLMENT_STEPS_CLASS.allocate(vm, |_| CppFulfillmentSteps(unsafe { CppCell::from_raw(steps) }));
     promise_into_abi(upon_fulfillment(vm, promise, steps, run_fulfillment_steps))
+}
+
+/// The GC::Function<void()>s of C++ that a reaction performs upon fulfillment and upon rejection of a promise.
+#[derive(Trace)]
+struct CppSettlementSteps {
+    on_fulfilled: CppCell,
+    on_rejected: CppCell,
+}
+
+static CPP_SETTLEMENT_STEPS_CLASS: EmbedderClass<CppSettlementSteps> = EmbedderClass::new("WebIDLCppSettlementSteps");
+
+impl EmbedderValue for CppSettlementSteps {
+    const CLASS: &'static EmbedderClass<Self> = &CPP_SETTLEMENT_STEPS_CLASS;
+}
+
+fn run_settlement_steps_upon_fulfillment(
+    _: &CallContext,
+    steps: Gc<EmbedderCell<CppSettlementSteps>>,
+    _: Value,
+) -> WebIdlResult<Value> {
+    // SAFETY: The steps are a live GC::Function<void()>.
+    unsafe { web_webidl_run_fulfillment_steps(steps.on_fulfilled.as_ptr()) };
+    Ok(Value::UNDEFINED)
+}
+
+fn run_settlement_steps_upon_rejection(
+    _: &CallContext,
+    steps: Gc<EmbedderCell<CppSettlementSteps>>,
+    _: Value,
+) -> WebIdlResult<Value> {
+    // SAFETY: The steps are a live GC::Function<void()>.
+    unsafe { web_webidl_run_fulfillment_steps(steps.on_rejected.as_ptr()) };
+    Ok(Value::UNDEFINED)
+}
+
+/// react_to_promise(), for C++, with steps to perform if the promise is fulfilled and if it is rejected that are
+/// GC::Function<void()>s, which take neither the value nor the reason and return nothing, so that the promise that this
+/// returns is fulfilled with undefined: https://webidl.spec.whatwg.org/#dfn-perform-steps-once-promise-is-settled
+#[unsafe(no_mangle)]
+pub extern "C" fn web_webidl_react_to_promise_with_undefined(
+    promise: *mut c_void,
+    on_fulfilled: NonNull<c_void>,
+    on_rejected: NonNull<c_void>,
+) -> *mut c_void {
+    let vm = Vm::of_this_thread();
+    // SAFETY: C++ lends a live promise.
+    let promise = unsafe { promise_from_abi(promise) };
+    let steps = CPP_SETTLEMENT_STEPS_CLASS.allocate(vm, |_| CppSettlementSteps {
+        // SAFETY: C++ lends live steps.
+        on_fulfilled: unsafe { CppCell::from_raw(on_fulfilled.as_ptr()) },
+        // SAFETY: C++ lends live steps.
+        on_rejected: unsafe { CppCell::from_raw(on_rejected.as_ptr()) },
+    });
+    promise_into_abi(react_to_promise(
+        vm,
+        promise,
+        steps,
+        Some(run_settlement_steps_upon_fulfillment as ReactionSteps<_>),
+        Some(run_settlement_steps_upon_rejection as ReactionSteps<_>),
+    ))
+}
+
+/// reject_promise(), for C++, with the reason that another promise, which is rejected, was rejected with:
+/// https://webidl.spec.whatwg.org/#reject
+#[unsafe(no_mangle)]
+pub extern "C" fn web_webidl_reject_promise_with_reason_of(promise: *mut c_void, rejected_promise: *mut c_void) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: C++ lends live promises.
+    let (promise, rejected_promise) = unsafe { (promise_from_abi(promise), promise_from_abi(rejected_promise)) };
+    let rejected_promise = promise_object(rejected_promise);
+    assert!(
+        rejected_promise.state() == PromiseState::Rejected,
+        "the promise whose reason C++ asks for is rejected"
+    );
+    reject_promise(vm, promise, rejected_promise.result());
 }
 
 /// mark_promise_as_handled(), for C++: https://webidl.spec.whatwg.org/#mark-a-promise-as-handled

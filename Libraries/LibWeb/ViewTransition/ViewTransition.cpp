@@ -667,27 +667,26 @@ void ViewTransition::call_the_update_callback()
     }
 
     // 6. Let fulfillSteps be to following steps:
-    auto fulfill_steps = GC::create_function<WebIDL::ExceptionOr<JS::Value>(JS::Value)>(GC::Heap::the(), GC::captures(*this, realm), [](ViewTransition& self, auto& realm, JS::Value) -> WebIDL::ExceptionOr<JS::Value> {
+    auto fulfill_steps = GC::create_function<void()>(GC::Heap::the(), GC::captures(*this, realm), [](ViewTransition& self, auto& realm) {
         HTML::TemporaryExecutionContext context(realm);
         // 1. Resolve transition’s update callback done promise with undefined.
         WebIDL::resolve_promise(self.m_update_callback_done_promise);
 
         // 2. Activate transition.
         self.activate_view_transition();
-
-        return JS::js_undefined();
     });
 
     // 7. Let rejectSteps be the following steps given reason:
-    auto reject_steps = GC::create_function<WebIDL::ExceptionOr<JS::Value>(JS::Value)>(GC::Heap::the(), GC::captures(*this, realm), [](ViewTransition& self, auto& realm, JS::Value reason) -> WebIDL::ExceptionOr<JS::Value> {
+    // NB: The reason is the one that callbackPromise was rejected with.
+    auto reject_steps = GC::create_function<void()>(GC::Heap::the(), GC::captures(*this, realm, *callback_promise), [](ViewTransition& self, auto& realm, WebIDL::Promise& callback_promise) {
         HTML::TemporaryExecutionContext context(realm);
         // 1. Reject transition’s update callback done promise with reason.
-        WebIDL::reject_promise(self.m_update_callback_done_promise, reason);
+        WebIDL::reject_promise_with_reason_of(self.m_update_callback_done_promise, callback_promise);
 
         // 2. If transition’s phase is "done", then return.
         // NOTE: This happens if transition was skipped before this point.
         if (self.m_phase == Phase::Done)
-            return JS::js_undefined();
+            return;
 
         // 3. Mark as handled transition’s ready promise.
         // NOTE: transition’s update callback done promise will provide the unhandledrejection. This
@@ -695,9 +694,7 @@ void ViewTransition::call_the_update_callback()
         WebIDL::mark_promise_as_handled(self.m_update_callback_done_promise);
 
         // 4. Skip the view transition transition with reason.
-        self.skip_the_view_transition(reason);
-
-        return JS::js_undefined();
+        self.skip_the_view_transition(GC::Ref { callback_promise });
     });
 
     // 8. React to callbackPromise with fulfillSteps and rejectSteps.
@@ -729,7 +726,7 @@ void ViewTransition::schedule_the_update_callback()
 }
 
 // https://drafts.csswg.org/css-view-transitions-1/#skip-the-view-transition
-void ViewTransition::skip_the_view_transition(JS::Value reason)
+void ViewTransition::skip_the_view_transition(SkipReason reason)
 {
     auto& realm = document().relevant_settings_object().realm();
     // To skip the view transition for ViewTransition transition with reason reason:
@@ -757,16 +754,13 @@ void ViewTransition::skip_the_view_transition(JS::Value reason)
 
     // 7. Reject transition’s ready promise with reason.
     HTML::TemporaryExecutionContext context(realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
-    WebIDL::reject_promise(m_ready_promise, reason);
+    reason.visit(
+        [&](GC::Ref<WebIDL::DOMException> exception) { WebIDL::reject_promise(m_ready_promise, exception); },
+        [&](GC::Ref<WebIDL::Promise> rejected_promise) { WebIDL::reject_promise_with_reason_of(m_ready_promise, rejected_promise); });
 
     // 8. Resolve transition’s finished promise with the result of reacting to transition’s update callback done promise:
     //    - If the promise was fulfilled, then return undefined.
     WebIDL::resolve_promise(m_finished_promise, *WebIDL::upon_fulfillment(m_update_callback_done_promise, nullptr));
-}
-
-void ViewTransition::skip_the_view_transition(GC::Ref<WebIDL::DOMException> reason)
-{
-    skip_the_view_transition(throw_completion(document().relevant_settings_object().realm(), reason).value());
 }
 
 // https://drafts.csswg.org/css-view-transitions-1/#handle-transition-frame
