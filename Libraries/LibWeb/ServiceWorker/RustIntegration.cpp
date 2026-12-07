@@ -5,7 +5,6 @@
  */
 
 #include <LibFetch/Fetch/Fetching/Checks.h>
-#include <LibJS/Runtime/Realm.h>
 #include <LibURL/Parser.h>
 #include <LibURL/RustIntegration.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
@@ -63,19 +62,19 @@ struct FfiServiceWorkerRegistrationSnapshot {
 
 extern "C" {
 
-void web_service_worker_service_worker_client(void* realm, void* ctx, void (*on_client)(void*, ReadonlyBytes, URL::FFI::FfiOrigin const*));
-void web_service_worker_active_service_worker(void* realm, void* ctx, void (*on_service_worker)(void*, u64, ReadonlyBytes, u8));
-void web_service_worker_schedule_job(void* realm, u64 request_id, u8 job_type, ReadonlyBytes scope_url, ReadonlyBytes script_url, u8 worker_type, u8 update_via_cache, bool has_registration_id, u64 registration_id);
-void web_service_worker_request_registrations(void* realm, u64 request_id, ReadonlyBytes client_url);
-void web_service_worker_request_ready(void* realm, u64 request_id);
-void web_service_worker_post_message_to_service_worker(void* realm, u64 service_worker_id, HTML::SerializedTransferRecord* record);
-void web_service_worker_post_message_to_client(void* realm, ReadonlyBytes client_id, HTML::SerializedTransferRecord* record);
-void web_service_worker_request_navigation_preload(void* realm, u64 request_id, u64 registration_id, u8 operation, ReadonlyBytes header_value);
-void web_service_worker_request_clients(void* realm, u64 request_id, ReadonlyBytes client_id, bool is_get, bool include_uncontrolled, u8 type);
-bool web_service_worker_claim(void* realm, u64 request_id);
-void web_service_worker_navigate_client(void* realm, u64 request_id, ReadonlyBytes client_id, ReadonlyBytes url);
-bool web_service_worker_global_scope_is_installing(void* realm);
-bool web_service_worker_response_is_blocked_by_cross_origin_resource_policy(void* realm, Fetch::Infrastructure::ResponseView*);
+void web_service_worker_service_worker_client(HTML::EnvironmentSettingsObject* settings_object, void* ctx, void (*on_client)(void*, ReadonlyBytes, URL::FFI::FfiOrigin const*));
+void web_service_worker_active_service_worker(HTML::EnvironmentSettingsObject* settings_object, void* ctx, void (*on_service_worker)(void*, u64, ReadonlyBytes, u8));
+void web_service_worker_schedule_job(HTML::EnvironmentSettingsObject* settings_object, u64 request_id, u8 job_type, ReadonlyBytes scope_url, ReadonlyBytes script_url, u8 worker_type, u8 update_via_cache, bool has_registration_id, u64 registration_id);
+void web_service_worker_request_registrations(HTML::EnvironmentSettingsObject* settings_object, u64 request_id, ReadonlyBytes client_url);
+void web_service_worker_request_ready(HTML::EnvironmentSettingsObject* settings_object, u64 request_id);
+void web_service_worker_post_message_to_service_worker(HTML::EnvironmentSettingsObject* settings_object, u64 service_worker_id, HTML::SerializedTransferRecord* record);
+void web_service_worker_post_message_to_client(HTML::EnvironmentSettingsObject* settings_object, ReadonlyBytes client_id, HTML::SerializedTransferRecord* record);
+void web_service_worker_request_navigation_preload(HTML::EnvironmentSettingsObject* settings_object, u64 request_id, u64 registration_id, u8 operation, ReadonlyBytes header_value);
+void web_service_worker_request_clients(HTML::EnvironmentSettingsObject* settings_object, u64 request_id, ReadonlyBytes client_id, bool is_get, bool include_uncontrolled, u8 type);
+bool web_service_worker_claim(HTML::EnvironmentSettingsObject* settings_object, u64 request_id);
+void web_service_worker_navigate_client(HTML::EnvironmentSettingsObject* settings_object, u64 request_id, ReadonlyBytes client_id, ReadonlyBytes url);
+bool web_service_worker_global_scope_is_installing(HTML::EnvironmentSettingsObject* settings_object);
+bool web_service_worker_response_is_blocked_by_cross_origin_resource_policy(HTML::EnvironmentSettingsObject* settings_object, Fetch::Infrastructure::ResponseView*);
 
 // Defined on the Rust side.
 void* web_rust_service_worker_container_of_service_worker_client(void* realm);
@@ -105,14 +104,9 @@ void* web_rust_service_worker_registration_object(void* realm, FfiServiceWorkerR
 void* web_rust_service_worker_service_worker_object(void* realm, FfiServiceWorkerDescriptor const*);
 }
 
-static JS::Realm& realm_from_abi(void* realm)
+static Page& page_of(HTML::EnvironmentSettingsObject& settings)
 {
-    return *static_cast<JS::Realm*>(realm);
-}
-
-static HTML::EnvironmentSettingsObject& relevant_settings_object_of(void* realm)
-{
-    return HTML::principal_realm_settings_object(realm_from_abi(realm));
+    return Bindings::principal_host_defined_page(settings.realm());
 }
 
 GC::Ref<ServiceWorkerContainer> ServiceWorkerContainer::of_service_worker_client(HTML::EnvironmentSettingsObject& settings)
@@ -121,18 +115,18 @@ GC::Ref<ServiceWorkerContainer> ServiceWorkerContainer::of_service_worker_client
     return *static_cast<ServiceWorkerContainer*>(web_rust_service_worker_container_of_service_worker_client(&realm));
 }
 
-void web_service_worker_service_worker_client(void* realm, void* ctx, void (*on_client)(void*, ReadonlyBytes, URL::FFI::FfiOrigin const*))
+void web_service_worker_service_worker_client(HTML::EnvironmentSettingsObject* settings_object, void* ctx, void (*on_client)(void*, ReadonlyBytes, URL::FFI::FfiOrigin const*))
 {
-    auto& settings = relevant_settings_object_of(realm);
+    auto& settings = *settings_object;
     auto api_base_url = settings.api_base_url().serialize();
     URL::RustIntegration::lend_origin_to_ffi(settings.origin(), [&](URL::FFI::FfiOrigin const& origin) {
         on_client(ctx, api_base_url.bytes(), &origin);
     });
 }
 
-void web_service_worker_active_service_worker(void* realm, void* ctx, void (*on_service_worker)(void*, u64, ReadonlyBytes, u8))
+void web_service_worker_active_service_worker(HTML::EnvironmentSettingsObject* settings_object, void* ctx, void (*on_service_worker)(void*, u64, ReadonlyBytes, u8))
 {
-    auto const& active_service_worker = relevant_settings_object_of(realm).active_service_worker;
+    auto const& active_service_worker = settings_object->active_service_worker;
     if (!active_service_worker.has_value())
         return;
     auto script_url = active_service_worker->script_url.serialize();
@@ -153,9 +147,9 @@ static bool has_dispatched_dom_content_loaded_for_service_worker_jobs(HTML::Envi
     return false;
 }
 
-void web_service_worker_schedule_job(void* realm, u64 request_id, u8 job_type, ReadonlyBytes scope_url, ReadonlyBytes script_url, u8 worker_type, u8 update_via_cache, bool has_registration_id, u64 registration_id)
+void web_service_worker_schedule_job(HTML::EnvironmentSettingsObject* settings_object, u64 request_id, u8 job_type, ReadonlyBytes scope_url, ReadonlyBytes script_url, u8 worker_type, u8 update_via_cache, bool has_registration_id, u64 registration_id)
 {
-    auto& settings = relevant_settings_object_of(realm);
+    auto& settings = *settings_object;
     ServiceWorkerJobRequest request {
         .request_id = request_id,
         .job_type = static_cast<ServiceWorkerJobType>(job_type),
@@ -167,19 +161,19 @@ void web_service_worker_schedule_job(void* realm, u64 request_id, u8 job_type, R
         .client_has_dispatched_dom_content_loaded = has_dispatched_dom_content_loaded_for_service_worker_jobs(settings),
         .registration_id = has_registration_id ? Optional<ServiceWorkerRegistrationId> { registration_id } : Optional<ServiceWorkerRegistrationId> {},
     };
-    Bindings::principal_host_defined_page(realm_from_abi(realm)).client().page_did_schedule_service_worker_job(request);
+    page_of(*settings_object).client().page_did_schedule_service_worker_job(request);
 }
 
-void web_service_worker_request_ready(void* realm, u64 request_id)
+void web_service_worker_request_ready(HTML::EnvironmentSettingsObject* settings_object, u64 request_id)
 {
-    auto& settings = relevant_settings_object_of(realm);
-    Bindings::principal_host_defined_page(realm_from_abi(realm)).client().page_did_request_service_worker_ready(settings.id, request_id, settings.creation_url);
+    auto& settings = *settings_object;
+    page_of(*settings_object).client().page_did_request_service_worker_ready(settings.id, request_id, settings.creation_url);
 }
 
-void web_service_worker_request_registrations(void* realm, u64 request_id, ReadonlyBytes client_url)
+void web_service_worker_request_registrations(HTML::EnvironmentSettingsObject* settings_object, u64 request_id, ReadonlyBytes client_url)
 {
-    auto& settings = relevant_settings_object_of(realm);
-    auto& client = Bindings::principal_host_defined_page(realm_from_abi(realm)).client();
+    auto& settings = *settings_object;
+    auto& client = page_of(*settings_object).client();
     if (client_url.is_empty()) {
         client.page_did_request_service_worker_registrations(settings.id, request_id);
         return;
@@ -233,7 +227,7 @@ static ServiceWorkerClientSnapshot client_snapshot_of(HTML::EnvironmentSettingsO
     return snapshot;
 }
 
-void web_service_worker_post_message_to_service_worker(void* realm, u64 service_worker_id, HTML::SerializedTransferRecord* record)
+void web_service_worker_post_message_to_service_worker(HTML::EnvironmentSettingsObject* settings_object, u64 service_worker_id, HTML::SerializedTransferRecord* record)
 {
     auto message = adopt_own(*record);
 
@@ -242,48 +236,48 @@ void web_service_worker_post_message_to_service_worker(void* realm, u64 service_
     // AD-HOC: This is the relevant settings object of the ServiceWorker object instead, which is the client that web
     //         content expects the reply to go to.
     // NB: The Hub substitutes the service worker for the client of a ServiceWorkerGlobalScope.
-    auto& settings = relevant_settings_object_of(realm);
-    Bindings::principal_host_defined_page(realm_from_abi(realm)).client().page_did_post_message_to_service_worker(client_snapshot_of(settings), service_worker_id, move(*message));
+    auto& settings = *settings_object;
+    page_of(*settings_object).client().page_did_post_message_to_service_worker(client_snapshot_of(settings), service_worker_id, move(*message));
 }
 
-void web_service_worker_post_message_to_client(void* realm, ReadonlyBytes client_id, HTML::SerializedTransferRecord* record)
+void web_service_worker_post_message_to_client(HTML::EnvironmentSettingsObject* settings_object, ReadonlyBytes client_id, HTML::SerializedTransferRecord* record)
 {
     auto message = adopt_own(*record);
-    Bindings::principal_host_defined_page(realm_from_abi(realm)).client().page_did_post_message_to_service_worker_client(String::from_utf8_without_validation(client_id), move(*message));
+    page_of(*settings_object).client().page_did_post_message_to_service_worker_client(String::from_utf8_without_validation(client_id), move(*message));
 }
 
-void web_service_worker_request_navigation_preload(void* realm, u64 request_id, u64 registration_id, u8 operation, ReadonlyBytes header_value)
+void web_service_worker_request_navigation_preload(HTML::EnvironmentSettingsObject* settings_object, u64 request_id, u64 registration_id, u8 operation, ReadonlyBytes header_value)
 {
-    auto& settings = relevant_settings_object_of(realm);
-    Bindings::principal_host_defined_page(realm_from_abi(realm)).client().page_did_request_navigation_preload(settings.id, request_id, registration_id, static_cast<ServiceWorkerNavigationPreloadOperation>(operation), ByteString { header_value });
+    auto& settings = *settings_object;
+    page_of(*settings_object).client().page_did_request_navigation_preload(settings.id, request_id, registration_id, static_cast<ServiceWorkerNavigationPreloadOperation>(operation), ByteString { header_value });
 }
 
-void web_service_worker_request_clients(void* realm, u64 request_id, ReadonlyBytes client_id, bool is_get, bool include_uncontrolled, u8 type)
+void web_service_worker_request_clients(HTML::EnvironmentSettingsObject* settings_object, u64 request_id, ReadonlyBytes client_id, bool is_get, bool include_uncontrolled, u8 type)
 {
-    Bindings::principal_host_defined_page(realm_from_abi(realm)).client().page_did_request_service_worker_clients(request_id, String::from_utf8_without_validation(client_id), is_get, include_uncontrolled, static_cast<Bindings::ClientType>(type));
+    page_of(*settings_object).client().page_did_request_service_worker_clients(request_id, String::from_utf8_without_validation(client_id), is_get, include_uncontrolled, static_cast<Bindings::ClientType>(type));
 }
 
-bool web_service_worker_global_scope_is_installing(void* realm)
+bool web_service_worker_global_scope_is_installing(HTML::EnvironmentSettingsObject* settings_object)
 {
-    auto* global_scope = Bindings::impl_from<ServiceWorkerGlobalScope>(&realm_from_abi(realm).global_object());
+    auto* global_scope = as_if<ServiceWorkerGlobalScope>(settings_object->global_object_impl());
     return global_scope && global_scope->service_worker_descriptor().state == ServiceWorkerState::Installing;
 }
 
 // https://w3c.github.io/ServiceWorker/#cache-matchall
-bool web_service_worker_response_is_blocked_by_cross_origin_resource_policy(void* realm, Fetch::Infrastructure::ResponseView* response)
+bool web_service_worker_response_is_blocked_by_cross_origin_resource_policy(HTML::EnvironmentSettingsObject* settings_object, Fetch::Infrastructure::ResponseView* response)
 {
     // 5.4.1. If response's type is "opaque" and cross-origin resource policy check with promise's relevant settings
     //        object's origin, promise's relevant settings object, "", and response's internal response returns
     //        blocked, then reject promise with a TypeError and abort these steps.
     if (response->type() != Fetch::Infrastructure::Response::Type::Opaque)
         return false;
-    auto const& settings = relevant_settings_object_of(realm);
+    auto const& settings = *settings_object;
     return Fetch::Fetching::cross_origin_resource_policy_check(settings.origin(), settings.policy_container()->embedder_policy, *response->record()->unsafe_response()) == Fetch::Infrastructure::RequestOrResponseBlocking::Blocked;
 }
 
-bool web_service_worker_claim(void* realm, u64 request_id)
+bool web_service_worker_claim(HTML::EnvironmentSettingsObject* settings_object, u64 request_id)
 {
-    auto* global_scope = Bindings::impl_from<ServiceWorkerGlobalScope>(&realm_from_abi(realm).global_object());
+    auto* global_scope = as_if<ServiceWorkerGlobalScope>(settings_object->global_object_impl());
     VERIFY(global_scope);
 
     // https://w3c.github.io/ServiceWorker/#clients-claim
@@ -291,7 +285,7 @@ bool web_service_worker_claim(void* realm, u64 request_id)
     //    DOMException.
     if (!global_scope->is_active_worker())
         return false;
-    Bindings::principal_host_defined_page(realm_from_abi(realm)).client().page_did_request_service_worker_claim(request_id);
+    page_of(*settings_object).client().page_did_request_service_worker_claim(request_id);
     return true;
 }
 
@@ -300,11 +294,11 @@ void service_worker_claim_finished(ServiceWorkerRequestId request_id, bool succe
     web_rust_service_worker_claim_finished(request_id, succeeded);
 }
 
-void web_service_worker_navigate_client(void* realm, u64 request_id, ReadonlyBytes client_id, ReadonlyBytes url)
+void web_service_worker_navigate_client(HTML::EnvironmentSettingsObject* settings_object, u64 request_id, ReadonlyBytes client_id, ReadonlyBytes url)
 {
     auto parsed_url = URL::Parser::basic_parse(StringView { url });
     VERIFY(parsed_url.has_value());
-    Bindings::principal_host_defined_page(realm_from_abi(realm)).client().page_did_request_service_worker_client_navigation(request_id, String::from_utf8_without_validation(client_id), parsed_url.release_value());
+    page_of(*settings_object).client().page_did_request_service_worker_client_navigation(request_id, String::from_utf8_without_validation(client_id), parsed_url.release_value());
 }
 
 struct SerializedRegistrationSnapshotURLs {

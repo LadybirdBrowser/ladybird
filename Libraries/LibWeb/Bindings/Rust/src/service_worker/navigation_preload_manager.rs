@@ -12,6 +12,7 @@ use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Must, PropertyKey, Realm, Trace, Value, Vm};
 
 use crate::bindings::conversions::{ByteString, ToJs};
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{
     Ref, Wrappable, allocate, create_dictionary_object, set_dictionary_member,
     with_temporary_execution_context_and_callbacks,
@@ -28,7 +29,7 @@ use crate::service_worker::service_worker_container::{
 unsafe extern "C" {
     /// Asks the Hub to run the operation on the registration's navigation preload state.
     fn web_service_worker_request_navigation_preload(
-        realm: *mut c_void,
+        settings_object: *mut c_void,
         request_id: u64,
         registration_id: u64,
         operation: u8,
@@ -92,7 +93,7 @@ impl NavigationPreloadManager {
         // SAFETY: The realm is live, and the header value is lent for the call.
         unsafe {
             web_service_worker_request_navigation_preload(
-                self.realm.as_ptr().cast(),
+                settings_object_of_realm(Vm::of_this_thread(), self.realm).as_ptr(),
                 request_id,
                 self.registration_id,
                 operation as u8,

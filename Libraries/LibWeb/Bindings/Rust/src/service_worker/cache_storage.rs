@@ -14,6 +14,7 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use super::cache::{CacheQueryOptions, construct_request};
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::promise::{WebIdlPromise, reject_promise_with_exception};
 use crate::bindings::{CallContext, WebIdlResult};
@@ -22,14 +23,14 @@ use crate::service_worker::service_worker_container::{ServiceWorkerRequestKind, 
 
 unsafe extern "C" {
     fn web_service_worker_cache_storage_name_operation(
-        realm: *mut c_void,
+        settings_object: *mut c_void,
         request_id: u64,
         operation: u8,
         cache_name: *const u16,
         cache_name_length: usize,
     );
     fn web_service_worker_cache_storage_match(
-        realm: *mut c_void,
+        settings_object: *mut c_void,
         request_id: u64,
         request: *mut c_void,
         ignore_search: bool,
@@ -133,7 +134,7 @@ impl CacheStorage {
         // SAFETY: The realm and the request are live, and the cache name is lent for the call.
         unsafe {
             web_service_worker_cache_storage_match(
-                realm.as_ptr().cast(),
+                settings_object_of_realm(Vm::of_this_thread(), realm).as_ptr(),
                 request_id,
                 inner_request.as_ptr(),
                 options.parent.ignore_search,
@@ -264,7 +265,7 @@ fn perform_name_operation(
     // SAFETY: The realm is live, and the cache name is lent for the call.
     unsafe {
         web_service_worker_cache_storage_name_operation(
-            realm.as_ptr().cast(),
+            settings_object_of_realm(Vm::of_this_thread(), realm).as_ptr(),
             request_id,
             operation as u8,
             cache_name_pointer,
