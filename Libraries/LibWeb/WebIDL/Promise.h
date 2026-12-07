@@ -74,11 +74,9 @@ WEB_API GC::Ref<Promise> react_to_promise(Promise const&, GC::Ptr<ReactionSteps>
 // NB: The steps take neither the value nor the reason, and return nothing, so the promise this returns is fulfilled
 //     with undefined.
 WEB_API GC::Ref<Promise> react_to_promise(Promise const&, GC::Ref<GC::Function<void()>> on_fulfilled_steps, GC::Ref<GC::Function<void()>> on_rejected_steps);
-WEB_API GC::Ref<Promise> upon_fulfillment(Promise const&, GC::Ref<ReactionSteps>);
 // NB: The steps take neither the value nor return one, so the promise this returns is fulfilled with undefined. Null
 //     steps do nothing.
 WEB_API GC::Ref<Promise> upon_fulfillment(Promise const&, GC::Ptr<GC::Function<void()>>);
-WEB_API GC::Ref<Promise> upon_rejection(Promise const&, GC::Ref<ReactionSteps>);
 WEB_API void mark_promise_as_handled(Promise const&);
 WEB_API PromiseState promise_state(Promise const&);
 // NB: The success steps and the failure steps of C++ take neither the results nor the reason.
