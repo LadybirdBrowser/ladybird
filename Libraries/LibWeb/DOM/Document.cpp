@@ -6665,6 +6665,11 @@ void Document::abort()
                 continue;
             cancel_fetch(controller.ptr());
         }
+
+        // NB: The fetches of the document's service worker jobs run in the UI process, which cancels them.
+        // AD-HOC: The document does not learn whether one of those was running, so they never make it unsalvageable.
+        if (m_has_scheduled_service_worker_jobs)
+            page().client().page_did_abort_document_for_service_worker_jobs(relevant_settings_object().id);
     }
 
     if (canceled_fetch)

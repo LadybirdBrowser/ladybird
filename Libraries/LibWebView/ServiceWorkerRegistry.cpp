@@ -176,6 +176,7 @@ ServiceWorkerRegistry::~ServiceWorkerRegistry()
 void ServiceWorkerRegistry::environment_was_discarded(Web::HTML::EnvironmentId const& environment_id)
 {
     for (auto* registry : live_registries()) {
+        registry->cancel_fetches_in_the_context_of(environment_id);
         registry->client_did_dispatch_dom_content_loaded(environment_id);
         registry->m_ready_requests.remove_all_matching([&](ReadyRequest const& ready_request) {
             return ready_request.environment_id == environment_id;
@@ -966,6 +967,43 @@ void ServiceWorkerRegistry::client_did_dispatch_dom_content_loaded(Web::HTML::En
 
     for (auto const& job_queue_key : job_queues_to_run)
         run_job(job_queue_key);
+}
+
+// https://html.spec.whatwg.org/multipage/document-lifecycle.html#abort-a-document
+void ServiceWorkerRegistry::cancel_fetches_in_the_context_of(Web::HTML::EnvironmentId const& client)
+{
+    // 2. Cancel any instances of the fetch algorithm in the context of document, discarding any tasks queued for them,
+    //    and discarding any further data received from the network for them.
+    // NB: This process fetches in the context of a document for a running job whose client is the document's
+    //     environment.
+    Vector<NonnullRefPtr<ServiceWorkerScriptFetch>> script_fetches;
+    Vector<ServiceWorkerId> starting_module_workers;
+    for (auto const& [job_queue_key, job_queue] : m_scope_to_job_queue_map) {
+        if (job_queue.is_empty())
+            continue;
+        auto const& job = *job_queue.first();
+        if (!job.has_started || !job.client.has_value() || job.client->environment_id != client)
+            continue;
+        if (auto ongoing_update = m_ongoing_updates.find_if([&](auto const& update) { return update.job_id == job.id; }); ongoing_update != m_ongoing_updates.end())
+            script_fetches.append(ongoing_update->script_fetch);
+        for (auto const& [worker_id, worker] : m_service_workers) {
+            if (worker->job_in_progress.has_value() && worker->job_in_progress->job_id == job.id && worker->awaited_step == AwaitedStep::Start && worker->type == Web::HTML::WorkerType::Module)
+                starting_module_workers.append(worker_id);
+        }
+    }
+
+    // AD-HOC: A job whose script fetch is cancelled would wait for it forever, so the fetch completes as with a network
+    //         error.
+    for (auto& script_fetch : script_fetches)
+        script_fetch->stop();
+
+    // AD-HOC: The process of a starting module worker fetches the rest of its script's graph, which Update fetches in
+    //         the context of the job's client. The worker is stopped, also if it has fetched its graph already, since
+    //         this process does not learn when it has.
+    for (auto worker_id : starting_module_workers) {
+        if (auto worker = m_service_workers.get(worker_id); worker.has_value())
+            terminate_service_worker(**worker);
+    }
 }
 
 // https://w3c.github.io/ServiceWorker/#finish-job-algorithm

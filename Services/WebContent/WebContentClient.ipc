@@ -223,6 +223,7 @@ endpoint WebContentClient routed by Web::PageId page_id
     [NotRouted] did_request_service_worker_registration(Web::PageId page_id, Web::HTML::EnvironmentId environment_id, u64 request_id, URL::URL client_url) =|
     [NotRouted] did_request_service_worker_registrations(Web::PageId page_id, Web::HTML::EnvironmentId environment_id, u64 request_id) =|
     did_dispatch_dom_content_loaded_for_service_worker_jobs(Web::PageId page_id, Web::HTML::EnvironmentId environment_id) =|
+    did_abort_document_for_service_worker_jobs(Web::PageId page_id, Web::HTML::EnvironmentId environment_id) =|
     did_set_execution_ready_flag(Web::PageId page_id, Web::HTML::EnvironmentId environment_id) =|
     did_request_service_worker_ready(Web::PageId page_id, Web::HTML::EnvironmentId environment_id, u64 request_id, URL::URL creation_url) =|
     did_post_message_to_service_worker(Web::PageId page_id, Web::ServiceWorker::ServiceWorkerClientSnapshot source, u64 service_worker_id, Web::HTML::SerializedTransferRecord message) =|

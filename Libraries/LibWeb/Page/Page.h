@@ -1190,6 +1190,7 @@ public:
     virtual void page_did_request_service_worker_registration([[maybe_unused]] HTML::EnvironmentId const& environment_id, [[maybe_unused]] ServiceWorker::ServiceWorkerRequestId request_id, [[maybe_unused]] URL::URL const& client_url) { }
     virtual void page_did_request_service_worker_registrations([[maybe_unused]] HTML::EnvironmentId const& environment_id, [[maybe_unused]] ServiceWorker::ServiceWorkerRequestId request_id) { }
     virtual void page_did_dispatch_dom_content_loaded_for_service_worker_jobs([[maybe_unused]] HTML::EnvironmentId const& environment_id) { }
+    virtual void page_did_abort_document_for_service_worker_jobs([[maybe_unused]] HTML::EnvironmentId const& environment_id) { }
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-execution-ready-flag
     virtual void page_did_set_execution_ready_flag([[maybe_unused]] HTML::EnvironmentId const& environment_id) { }
     virtual void page_did_request_service_worker_ready([[maybe_unused]] HTML::EnvironmentId const& environment_id, [[maybe_unused]] ServiceWorker::ServiceWorkerRequestId request_id, [[maybe_unused]] URL::URL const& creation_url) { }

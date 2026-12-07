@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Stopping the document whose update() is checking a script that the worker imported ends that check as a failed
+    // fetch, which the update leaves out of its comparison, so the update goes on and settles.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const runId = uniqueID();
+        const directory = `/service-worker-update-stopped-${runId}`;
+        const token = `${runId}-import`;
+
+        const javascript = { "Content-Type": "text/javascript", "Cache-Control": "no-store" };
+        const importedOptions = { status: 200, headers: javascript, body: "self.imported = true;" };
+        const imported = await server.createEcho("GET", `${directory}/imported.js`, importedOptions);
+        const script = await server.createEcho("GET", `${directory}/worker.js`, { status: 200, headers: javascript, body: `importScripts("${imported}");` });
+        const requestsFor = async url => (await fetch(server.recordedRequestCountURL(url))).json();
+
+        const frameUrl = await server.createEcho("GET", `${directory}/frame.html`, {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html><script>
+                let registration;
+                addEventListener("message", async event => {
+                    if (event.data === "stop") {
+                        stop();
+                        return;
+                    }
+                    try {
+                        if (event.data === "register") {
+                            registration = await navigator.serviceWorker.register("${script}");
+                            const worker = registration.installing;
+                            await new Promise(resolve => worker.addEventListener("statechange", () => worker.state === "activated" && resolve()));
+                        } else {
+                            await registration.update();
+                        }
+                        parent.postMessage("resolved", "*");
+                    } catch (error) {
+                        parent.postMessage(error.name, "*");
+                    }
+                });
+            <\/script>`,
+        });
+        const frame = document.createElement("iframe");
+        document.body.appendChild(frame);
+        await new Promise(resolve => {
+            frame.onload = resolve;
+            frame.src = frameUrl;
+        });
+        const ask = message => {
+            const settled = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+            frame.contentWindow.postMessage(message, "*");
+            return settled;
+        };
+
+        println(`register(): ${await ask("register")}`);
+
+        // The update check fetches the imported script again, and is stopped while the server holds the response.
+        await server.createEcho("GET", `${directory}/imported.js`, { ...importedOptions, wait_for_unblock: token, replace: true });
+        const requestsBefore = await requestsFor(imported);
+        const updated = ask("update");
+        while ((await requestsFor(imported)) === requestsBefore)
+            await timeout(10);
+        frame.contentWindow.postMessage("stop", "*");
+        println(`update(), stopped during the check of an imported script: ${await updated}`);
+        await fetch(`${server.baseURL}/unblock/${token}`);
+    });
+</script>

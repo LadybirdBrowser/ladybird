@@ -102,6 +102,7 @@ public:
     void get_registrations(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRequestId);
     void get_ready_registration(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRequestId, URL::URL creation_url);
     void client_did_dispatch_dom_content_loaded(Web::HTML::EnvironmentId const&);
+    void cancel_fetches_in_the_context_of(Web::HTML::EnvironmentId const&);
 
     bool is_service_worker_agent(Web::HTML::WorkerAgentId) const;
     void service_worker_did_run(Web::HTML::WorkerAgentId, Web::ServiceWorker::RunServiceWorkerResult, Vector<String> event_types_to_handle);

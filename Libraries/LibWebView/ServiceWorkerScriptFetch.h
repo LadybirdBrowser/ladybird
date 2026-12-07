@@ -66,6 +66,9 @@ public:
 
     void cancel();
 
+    // The fetch completes as with a network error, if it has neither completed nor been cancelled.
+    void stop();
+
 private:
     enum class IsTopLevel : u8 {
         No,

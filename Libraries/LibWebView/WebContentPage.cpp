@@ -4685,6 +4685,13 @@ void WebContentPage::did_dispatch_dom_content_loaded_for_service_worker_jobs(Web
     client().session().service_worker_registry->client_did_dispatch_dom_content_loaded(environment_id);
 }
 
+void WebContentPage::did_abort_document_for_service_worker_jobs(Web::HTML::EnvironmentId environment_id)
+{
+    if (!hosted_environment(environment_id).has_value())
+        return;
+    client().session().service_worker_registry->cancel_fetches_in_the_context_of(environment_id);
+}
+
 void WebContentPage::did_finish_test(String text)
 {
     if (displays_tab() && view().on_test_finish)

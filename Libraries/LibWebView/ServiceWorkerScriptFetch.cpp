@@ -392,6 +392,11 @@ void ServiceWorkerScriptFetch::complete(Result result)
         on_complete(move(result));
 }
 
+void ServiceWorkerScriptFetch::stop()
+{
+    complete(Web::ServiceWorker::ServiceWorkerJobError::TypeError);
+}
+
 void ServiceWorkerScriptFetch::cancel()
 {
     if (m_cancelled)

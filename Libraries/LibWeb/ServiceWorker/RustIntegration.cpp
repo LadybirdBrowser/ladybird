@@ -149,6 +149,8 @@ static bool has_dispatched_dom_content_loaded_for_service_worker_jobs(HTML::Envi
 void web_service_worker_schedule_job(HTML::EnvironmentSettingsObject* settings_object, u64 request_id, u8 job_type, ReadonlyBytes scope_url, ReadonlyBytes script_url, u8 worker_type, u8 update_via_cache, bool has_registration_id, u64 registration_id)
 {
     auto& settings = *settings_object;
+    if (auto* window = as_if<HTML::Window>(settings.global_object_impl()))
+        window->associated_document().set_has_scheduled_service_worker_jobs();
     ServiceWorkerJobRequest request {
         .request_id = request_id,
         .job_type = static_cast<ServiceWorkerJobType>(job_type),

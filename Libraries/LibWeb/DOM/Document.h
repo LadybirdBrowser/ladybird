@@ -901,6 +901,7 @@ public:
 
     bool has_service_worker_jobs_waiting_for_dom_content_loaded() const { return m_has_service_worker_jobs_waiting_for_dom_content_loaded; }
     void set_has_service_worker_jobs_waiting_for_dom_content_loaded() { m_has_service_worker_jobs_waiting_for_dom_content_loaded = true; }
+    void set_has_scheduled_service_worker_jobs() { m_has_scheduled_service_worker_jobs = true; }
     void update_readiness(HTML::DocumentReadyState);
 
     Utf16String last_modified() const;
@@ -2179,6 +2180,7 @@ private:
     HTML::DocumentReadyState m_readiness { HTML::DocumentReadyState::Complete };
 
     bool m_has_service_worker_jobs_waiting_for_dom_content_loaded { false };
+    bool m_has_scheduled_service_worker_jobs { false };
     Utf16FlyString m_content_type { "application/xml"_utf16_fly_string };
     Optional<Utf16String> m_pragma_set_default_language;
     Optional<Utf16String> m_http_content_language;
