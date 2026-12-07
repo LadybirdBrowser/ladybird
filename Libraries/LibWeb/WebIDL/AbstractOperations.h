@@ -13,7 +13,6 @@
 #include <AK/Utf16String.h>
 #include <LibGC/Ptr.h>
 #include <LibGC/RootVector.h>
-#include <LibJS/HostObjectABI.h>
 #include <LibJS/Runtime/PrimitiveString.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -22,16 +21,6 @@ namespace Web::WebIDL {
 
 // NB: The buffer source is an ArrayBuffer, a DataView or a typed array, which the Rust bindings lend.
 WEB_API ErrorOr<ByteBuffer> get_buffer_source_copy(void* buffer_source);
-
-// The conversions of the generated C++ bindings, which the Rust bindings run, in
-// Libraries/LibWeb/Bindings/Rust/src/bindings/conversions.rs.
-extern "C" {
-// https://webidl.spec.whatwg.org/#abstract-opdef-converttoint, which writes the integer to out in the bits of a u64,
-// sign-extended for a signed type.
-JSCompletion web_webidl_convert_to_int(JSValue, u8 bit_length, bool is_signed, bool enforce_range, bool clamp, u64* out);
-// Converts to a DOMString, or to a USVString if usv is true, and transfers its AK::Utf16String to out.
-JSCompletion web_webidl_to_string(JSValue, bool usv, FlatPtr* out);
-}
 
 template<typename T>
 GC::Ref<JS::PrimitiveString> primitive_string_from_string(JS::VM& vm, T&& value)

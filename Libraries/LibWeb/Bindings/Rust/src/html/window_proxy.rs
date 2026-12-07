@@ -24,7 +24,7 @@ use libjs_rust::api::{
     property_key_lent_to_hook,
 };
 
-use crate::bindings::conversions::{window_proxy_cell, window_proxy_from_object, window_proxy_object};
+use crate::bindings::conversions::window_proxy_object;
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::realm_data::wrapper_world_if_set_up;
 use crate::bindings::wrapper::{main_world_wrapper, preserve_wrapper, wrap_wrappable_in_realm};
@@ -194,18 +194,6 @@ pub unsafe extern "C" fn web_html_window_proxy_object_did_change_window(object: 
     let vm = Vm::of_this_thread();
     // SAFETY: Guaranteed by the caller.
     unsafe { follow_window(vm, Gc::from_non_null(object.cast()), NonNull::new(window)) };
-}
-
-/// The WindowProxy, an HTML::WindowProxy, whose exotic object the object is, or null for any other object, for the
-/// generated C++ bindings.
-///
-/// # Safety
-///
-/// `object` must be a live object.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_window_proxy_of_object(object: *mut JSObject) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    window_proxy_from_object(unsafe { object_from_abi(object) }).map_or(core::ptr::null_mut(), window_proxy_cell)
 }
 
 /// The WindowProxy, an HTML::WindowProxy, whose exotic object is the [[GlobalThisValue]] of the [[GlobalEnv]] of the

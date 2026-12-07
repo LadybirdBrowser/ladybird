@@ -30,10 +30,7 @@ from Generators.libweb_bindings.intrinsics import write_wrapper_factory_implemen
 from Generators.libweb_bindings.json_conversions import check_no_cpp_json_conversions
 from Generators.libweb_bindings.rust_usage import DefinitionUsage
 from Generators.libweb_bindings.to_idl_value import dictionaries_in_dependency_order
-from Generators.libweb_bindings.to_idl_value import write_dictionary_conversion
 from Generators.libweb_bindings.to_idl_value import write_dictionary_declaration
-from Generators.libweb_bindings.to_idl_value import write_enumeration_conversion
-from Generators.libweb_bindings.to_idl_value import write_enumeration_declaration
 from Generators.libweb_bindings.to_idl_value import write_enumeration_definition
 from Generators.libweb_bindings.to_js_value import write_dictionary_to_javascript_value_conversion
 from Generators.libweb_bindings.to_js_value import write_dictionary_to_javascript_value_declaration
@@ -116,7 +113,6 @@ def write_idl_header(out: TextIO, module: Module, context: GenerationContext, us
         interfaces.write_declaration(body, includes, context, module.interface)
 
     for enumeration in module.enumerations:
-        write_enumeration_declaration(body, enumeration, includes)
         write_enumeration_to_javascript_value_declaration(body, enumeration, includes)
 
     # NB: A dictionary that only the bindings of the interfaces implemented in Rust convert has no C++ representation.
@@ -143,11 +139,9 @@ def write_idl_implementation(out: TextIO, module: Module, context: GenerationCon
         interfaces.write_implementation(body, includes, context, module.interface)
 
     for enumeration in module.enumerations:
-        write_enumeration_conversion(body, enumeration, includes)
         write_enumeration_to_javascript_value_conversion(body, enumeration)
 
     for dictionary in usage.cpp_dictionaries(module):
-        write_dictionary_conversion(body, dictionary, includes, context)
         write_dictionary_to_javascript_value_conversion(body, dictionary, includes, context)
 
     includes.write(out)

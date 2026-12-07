@@ -16,12 +16,11 @@ use std::borrow::Cow;
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits, convert_valid_utf16_to_utf8, utf8_length_from_valid_utf16};
 use libjs_rust::api::{
     Array, ArrayBuffer, ArrayBufferOrder, ArrayBufferShared, DataView, ErrorKind, ErrorType, FunctionObject, Gc,
-    IntegrityLevel, JSCompletion, JSValue, MarkedVec, Must, Object, PrimitiveString, PropertyKey, Realm,
-    ThrowCompletionOr, Trace, TypedArrayBase, TypedArrayKind, Value, Vm, completion_into_abi,
-    create_typed_array_on_buffer, get_iterator_from_method_impl, get_view_byte_length, host_class_of, host_data_of,
-    is_typed_array_out_of_bounds, is_view_out_of_bounds, iterator_step_value,
-    make_data_view_with_buffer_witness_record, make_typed_array_with_buffer_witness_record, to_well_formed,
-    typed_array_byte_length, wrappable_of,
+    IntegrityLevel, MarkedVec, Must, Object, PrimitiveString, PropertyKey, Realm, ThrowCompletionOr, Trace,
+    TypedArrayBase, TypedArrayKind, Value, Vm, create_typed_array_on_buffer, get_iterator_from_method_impl,
+    get_view_byte_length, host_class_of, host_data_of, is_typed_array_out_of_bounds, is_view_out_of_bounds,
+    iterator_step_value, make_data_view_with_buffer_witness_record, make_typed_array_with_buffer_witness_record,
+    to_well_formed, typed_array_byte_length, wrappable_of,
 };
 
 use crate::ak_format::ak_formatted;
@@ -1767,55 +1766,4 @@ fn convert_to_int(
 
     // 12. Otherwise, return x.
     Ok(integer_bits(x))
-}
-
-/// ConvertToInt for the generated C++ bindings, https://webidl.spec.whatwg.org/#abstract-opdef-converttoint, which
-/// writes the integer to `out` in the bits of a u64, sign-extended for a signed type.
-///
-/// # Safety
-///
-/// `value` must be a live value, and `out` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_webidl_convert_to_int(
-    value: JSValue,
-    bit_length: u8,
-    signed: bool,
-    enforce_range: bool,
-    clamp: bool,
-    out: *mut u64,
-) -> JSCompletion {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes a live value.
-    let value = unsafe { Value::from_raw(value) };
-    let result = convert_to_int(vm, value, u32::from(bit_length), signed, enforce_range, clamp);
-    if let Ok(integer) = result {
-        // SAFETY: The caller passes a writable integer.
-        unsafe { out.write(integer) };
-    }
-    completion_into_abi(result.map(|_| Value::UNDEFINED))
-}
-
-/// A JS value converted to a DOMString or a USVString for the generated C++ bindings,
-/// https://webidl.spec.whatwg.org/#es-DOMString and https://webidl.spec.whatwg.org/#es-USVString, which transfers the
-/// AK::Utf16String to `out`.
-///
-/// # Safety
-///
-/// `value` must be a live value, and `out` writable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_webidl_to_string(value: JSValue, usv: bool, out: *mut usize) -> JSCompletion {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes a live value.
-    let value = unsafe { Value::from_raw(value) };
-    let result = if usv {
-        to_usv_string(vm, value).map(|string| string.0)
-    } else {
-        to_dom_string(vm, value)
-    };
-    let result = result.map(|string| {
-        // SAFETY: The caller passes a writable string, which takes the reference that into_raw() gives up.
-        unsafe { out.write(string.into_raw()) };
-        Value::UNDEFINED
-    });
-    completion_into_abi(result)
 }
