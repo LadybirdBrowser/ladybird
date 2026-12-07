@@ -10,11 +10,9 @@
 #include <AK/Error.h>
 #include <AK/NonnullRefPtr.h>
 #include <LibGfx/Forward.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/Bindings/ImageData.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/Bindings/PredefinedColorSpace.h>
 
 namespace Web::HTML {
@@ -26,10 +24,6 @@ class WEB_API ImageData final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(ImageData, image_data)
 
 public:
-    // A new ImageData of the size, with transparent black pixels and the sRGB color space,
-    // https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#initialize-an-imagedata-object
-    static WebIDL::ExceptionOr<GC::Ref<ImageData>> create(JS::Realm&, u32 width, u32 height);
-
     u32 width() const;
     u32 height() const;
 
