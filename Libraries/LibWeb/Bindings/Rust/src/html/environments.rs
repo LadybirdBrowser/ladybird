@@ -15,14 +15,16 @@ use core::ptr::NonNull;
 use std::collections::{HashSet, VecDeque};
 
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, ExecutionContext, Gc, GcRefCell, Object, Realm, ScriptOrModule, Trace,
-    Vm,
+    EmbedderCell, EmbedderClass, EmbedderValue, ExecutionContext, Gc, GcRefCell, Must, Object, Realm, ScriptOrModule,
+    Trace, Vm,
 };
 
+use crate::bindings::conversions::window_proxy_object;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{
     CppEnvironmentSettingsObject, current_settings_object, settings_object_of_realm,
 };
+use crate::bindings::wrapper::create_wrapper;
 use crate::html::microtask_queue::{EventLoopOfAgent, Microtask, perform_a_microtask_checkpoint};
 
 unsafe extern "C" {
@@ -308,4 +310,94 @@ pub extern "C" fn web_html_entry_settings_object() -> *mut c_void {
 pub extern "C" fn web_html_current_settings_object() -> *mut c_void {
     let vm = Vm::of_this_thread();
     current_settings_object(vm).as_ptr()
+}
+
+/// What creating a new JavaScript realm asks C++ to do for a browsing context, with the customizations that C++ passed
+/// and the new realm: before the global object is created, and for the WindowProxy that is the global this binding.
+pub type NewRealmCreateWindowProxyCallback = unsafe extern "C" fn(customizations: *mut c_void, realm: *mut c_void);
+pub type NewRealmGlobalThisWindowProxyCallback =
+    unsafe extern "C" fn(customizations: *mut c_void, realm: *mut c_void) -> *mut c_void;
+
+/// https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-new-javascript-realm
+///
+/// NB: agent is given as whether its agent cluster's cross-origin isolation mode is "none", which is all these steps read
+///     of it, and is the agent of the current thread. The customizations are given as the Bindings::Wrappable that the
+///     global object wraps and, for a browsing context, the callbacks that create its WindowProxy before the global
+///     object exists and give the WindowProxy that is the global this binding. The realm execution context is
+///     constructed in `new_context`, which C++ owns.
+///
+/// # Safety
+///
+/// `new_context` must be a live execution context without slots that is on no execution context stack, `global` the
+/// start of the cell of a live Bindings::Wrappable, and the callbacks must return a live WindowProxy.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_create_a_new_javascript_realm(
+    new_context: NonNull<c_void>,
+    cross_origin_isolation_mode_is_none: bool,
+    global: NonNull<c_void>,
+    customizations: *mut c_void,
+    create_window_proxy: Option<NewRealmCreateWindowProxyCallback>,
+    global_this_window_proxy: Option<NewRealmGlobalThisWindowProxyCallback>,
+) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: Guaranteed by the caller.
+    let new_context = unsafe { new_context.cast::<ExecutionContext>().as_ref() };
+
+    let create_global_object = |realm: Gc<Realm>| -> Gc<Object> {
+        if let Some(create_window_proxy) = create_window_proxy {
+            // SAFETY: The realm is live, and C++ passed the callback with its customizations.
+            unsafe { create_window_proxy(customizations, realm.as_ptr().cast()) };
+        }
+        // SAFETY: The realm is live, and the caller guarantees that the global is.
+        let wrapper = unsafe { create_wrapper(vm, realm, global) };
+        // NB: Until the bindings remember the global object wrapper for its realm, which waits for C++ to set up the
+        //     realm's [[HostDefined]], the realm is reachable only through the realm execution context, which the GC
+        //     does not see once it is off the execution context stack, and the wrapper keeps the realm alive through
+        //     its shape. The agent keeps the wrapper alive until then.
+        agent_data(vm)
+            .global_object_wrappers_of_realms_being_set_up
+            .borrow_mut(vm)
+            .push(wrapper);
+        wrapper
+    };
+    let create_global_this_value = |realm: Gc<Realm>| -> Gc<Object> {
+        let global_this_window_proxy = global_this_window_proxy.expect("the global this binding is a WindowProxy");
+        // SAFETY: The realm is live, C++ passed the callback with its customizations, and it returns a live
+        //         WindowProxy.
+        unsafe { window_proxy_object(global_this_window_proxy(customizations, realm.as_ptr().cast())) }
+            .expect("a browsing context has a WindowProxy")
+            .wrapper()
+    };
+
+    // 1. Perform InitializeHostDefinedRealm() with the provided customizations for creating the global object and the
+    //    global this binding.
+    // 2. Let realm execution context be the running JavaScript execution context.
+    let realm = Realm::initialize_host_defined_realm_in(
+        vm,
+        new_context,
+        Some(&create_global_object),
+        global_this_window_proxy
+            .is_some()
+            .then_some(&create_global_this_value as &dyn Fn(Gc<Realm>) -> Gc<Object>),
+    )
+    .must();
+
+    // 3. Remove realm execution context from the JavaScript execution context stack.
+    assert_eq!(vm.pop_execution_context(), NonNull::from(new_context));
+
+    // 4. Let realm be realm execution context's Realm component.
+
+    // 5. If agent's agent cluster's cross-origin isolation mode is "none":
+    if cross_origin_isolation_mode_is_none {
+        // 1. Let global be realm's global object.
+        let global = realm.global_object();
+
+        // 2. Let status be ! global.[[Delete]]("SharedArrayBuffer").
+        let status = global.internal_delete(vm, &vm.names.SharedArrayBuffer).must();
+
+        // 3. Assert: status is true.
+        assert!(status);
+    }
+
+    // 6. Return realm execution context.
 }

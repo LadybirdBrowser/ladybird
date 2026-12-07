@@ -21,7 +21,6 @@
 #include <LibGC/DeferGC.h>
 #include <LibGC/Heap.h>
 #include <LibGfx/SystemTheme.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
@@ -276,73 +275,53 @@ JS::VM& main_thread_vm()
     return *vm;
 }
 
-// NB: Declared on the Rust side in Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs, which keeps the global object
-//     wrapper of a new realm alive until cache_global_object_wrapper() runs for the realm.
-extern "C" void web_bindings_keep_global_object_wrapper_of_realm_being_set_up(JSObject* wrapper);
 extern "C" void web_bindings_remember_global_object_wrapper(void* realm);
-
-static GC::Ref<JS::HostObject> create_global_object_wrapper(JS::Realm& wrapper_realm, GC::Ref<Wrappable> wrappable)
-{
-    // NB: HostDefined is not installed yet, so the wrapper is created first and cache_global_object_wrapper() must be
-    //     called after the caller installs HostDefined for the new realm.
-    VERIFY(!wrapper_realm.host_defined());
-    auto wrapper = create_wrapper_for_wrappable(wrapper_realm, wrappable);
-    web_bindings_keep_global_object_wrapper_of_realm_being_set_up(JS::HostABI::object_to_abi(wrapper.ptr()));
-    return wrapper;
-}
 
 void cache_global_object_wrapper(JS::Realm& realm)
 {
     web_bindings_remember_global_object_wrapper(&realm);
 }
 
+// NB: The Rust bindings create a new JavaScript realm, in Libraries/LibWeb/Bindings/Rust/src/html/environments.rs, and
+//     keep its global object wrapper alive until cache_global_object_wrapper() runs for the realm, which the caller
+//     calls after it installs HostDefined for the new realm. They ask for the WindowProxy of a browsing context with
+//     these callbacks.
+struct NewRealmCustomizations {
+    GC::Ptr<HTML::BrowsingContext> browsing_context;
+    GC::Ptr<WrapperWorld> wrapper_world;
+};
+
+using NewRealmCreateWindowProxyCallback = void (*)(void* customizations, void* realm);
+using NewRealmGlobalThisWindowProxyCallback = HTML::WindowProxy* (*)(void* customizations, void* realm);
+
+extern "C" void web_html_create_a_new_javascript_realm(void* new_context, bool cross_origin_isolation_mode_is_none, Wrappable* global, void* customizations, NewRealmCreateWindowProxyCallback, NewRealmGlobalThisWindowProxyCallback);
+
 // https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-new-javascript-realm
-// NB: agent is given as its agent cluster's cross-origin isolation mode, which is all these steps read of it, and is
-//     the agent of the current thread. The customizations are given as the object that the global object wraps, and
-//     the browsing context whose WindowProxy object is the global this binding, if any.
 NonnullOwnPtr<JS::ExecutionContext> create_a_new_javascript_realm(HTML::CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode, GC::Ref<Wrappable> global, GC::Ptr<HTML::BrowsingContext> browsing_context, GC::Ptr<WrapperWorld> wrapper_world)
 {
-    auto& vm = JS::VM::the();
+    auto realm_execution_context = JS::ExecutionContext::create(0, {}, 0);
+    NewRealmCustomizations customizations { browsing_context, wrapper_world };
 
-    auto create_global_object = [&](JS::Realm& realm) -> GC::Ref<JS::Object> {
-        // NB: A browsing context without a WindowProxy gets one in the new realm, before the global object exists.
-        if (browsing_context && !wrapper_world && !browsing_context->window_proxy())
-            browsing_context->set_window_proxy(HTML::WindowProxy::create(realm));
-        return create_global_object_wrapper(realm, global);
-    };
-    Function<GC::Ref<JS::Object>(JS::Realm&)> create_global_this_value;
+    NewRealmCreateWindowProxyCallback create_window_proxy = nullptr;
+    NewRealmGlobalThisWindowProxyCallback global_this_window_proxy = nullptr;
     if (browsing_context) {
-        create_global_this_value = [&](JS::Realm& realm) -> GC::Ref<JS::Object> {
+        // NB: A browsing context without a WindowProxy gets one in the new realm, before the global object exists.
+        if (!wrapper_world && !browsing_context->window_proxy()) {
+            create_window_proxy = [](void* customizations, void* realm) {
+                auto& browsing_context = *static_cast<NewRealmCustomizations*>(customizations)->browsing_context;
+                if (!browsing_context.window_proxy())
+                    browsing_context.set_window_proxy(HTML::WindowProxy::create(*static_cast<JS::Realm*>(realm)));
+            };
+        }
+        global_this_window_proxy = [](void* customizations, void* realm) -> HTML::WindowProxy* {
+            auto& [browsing_context, wrapper_world] = *static_cast<NewRealmCustomizations*>(customizations);
             if (wrapper_world)
-                return browsing_context->window_proxy_for(*wrapper_world, realm)->object();
-            return browsing_context->window_proxy()->object();
+                return browsing_context->window_proxy_for(*wrapper_world, *static_cast<JS::Realm*>(realm));
+            return browsing_context->window_proxy();
         };
     }
 
-    // 1. Perform InitializeHostDefinedRealm() with the provided customizations for creating the global object and the global this binding.
-    // 2. Let realm execution context be the running JavaScript execution context.
-    auto realm_execution_context = MUST(JS::Realm::initialize_host_defined_realm(vm, move(create_global_object), move(create_global_this_value)));
-
-    // 3. Remove realm execution context from the JavaScript execution context stack.
-    auto* popped_execution_context = vm.pop_execution_context();
-    VERIFY(popped_execution_context == realm_execution_context.ptr());
-
-    // 4. Let realm be realm execution context's Realm component.
-    auto& realm = *realm_execution_context->realm();
-
-    // 5. If agent's agent cluster's cross-origin isolation mode is "none":
-    if (agent_cluster_cross_origin_isolation_mode == HTML::CrossOriginIsolationMode::None) {
-        // 1. Let global be realm's global object.
-        auto& global = realm.global_object();
-
-        // 2. Let status be ! global.[[Delete]]("SharedArrayBuffer").
-        auto status = MUST(global.internal_delete(vm.names.SharedArrayBuffer));
-
-        // 3. Assert: status is true.
-        VERIFY(status);
-    }
-
-    // 6. Return realm execution context.
+    web_html_create_a_new_javascript_realm(realm_execution_context.ptr(), agent_cluster_cross_origin_isolation_mode == HTML::CrossOriginIsolationMode::None, global.ptr(), &customizations, create_window_proxy, global_this_window_proxy);
     return realm_execution_context;
 }
 
