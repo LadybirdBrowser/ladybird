@@ -17,6 +17,7 @@ use crate::storage_api::storage_key::obtain_a_storage_key;
 
 unsafe extern "C" {
     fn web_storage_api_storage_usage(environment: *mut c_void) -> u64;
+    fn web_storage_api_quota_of_partition() -> u64;
 }
 
 // https://storage.spec.whatwg.org/#storage-shelf
@@ -71,15 +72,16 @@ impl StorageShelf {
     }
 
     /// https://storage.spec.whatwg.org/#storage-quota
-    #[allow(clippy::unused_self, reason = "every shelf has the same quota")]
-    pub(crate) fn storage_quota(&self) -> u64 {
+    #[allow(clippy::unused_self, reason = "every shelf has the same quota beyond its usage")]
+    pub(crate) fn storage_quota(&self, usage: u64) -> u64 {
         // "The storage quota of a storage shelf is an implementation-defined conservative estimate of the total amount of
         //  bytes it can hold. This amount should be less than the total storage space on the device. It must not be a
         //  function of the available storage space on the device."
-        // The bottles with a quota of their own (localStorage, sessionStorage) hold a few MiB each, Cache Storage holds
-        // 1 GiB, and the rest (IndexedDB, service worker registrations) are unbounded, so the shelf reports the 10 GiB
-        // a site may reasonably put in those. Nothing about the device goes into the figure.
-        10 * 1024 * 1024 * 1024
+        // AD-HOC: The quota is the usage and the most that one partition's caches and service worker scripts may take,
+        //         which can be more than the shelf can still hold, so that it tells a site neither whether the session
+        //         is private nor what other storage keys use.
+        // SAFETY: The function returns a constant.
+        usage.saturating_add(unsafe { web_storage_api_quota_of_partition() })
     }
 }
 

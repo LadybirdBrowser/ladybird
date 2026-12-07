@@ -25,6 +25,7 @@
 #include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/HeadlessWebView.h>
+#include <LibWebView/ServiceWorkerCacheStore.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/ServiceWorkerStore.h>
 #include <LibWebView/Utilities.h>
@@ -534,6 +535,36 @@ TEST_CASE(service_worker_quotas)
 
     a_worker_whose_script_the_quotas_have_no_room_for_is_refused(browser);
     an_update_takes_the_room_of_the_worker_it_replaces(browser);
+}
+
+// Whether the page's usage is more than nothing once it stores something in its caches, and the quota beyond it.
+static ByteString usage_and_quota_beyond_it(Browser& browser, WebView::IsPrivate is_private)
+{
+    auto tab = browser.open_blank_page(is_private);
+    auto outcome = Browser::outcome_of(*tab, R"js(caches.open('estimate')
+        .then(cache => cache.put('/stored', new Response('stored')))
+        .then(() => navigator.storage.estimate())
+        .then(estimate => `${estimate.usage > 0} ${estimate.quota - estimate.usage}`))js"sv);
+    browser.close(move(tab));
+    return outcome;
+}
+
+TEST_CASE(storage_estimate_reports_the_same_quota_in_a_private_session_as_in_one_with_a_store)
+{
+    Test::HeadlessTestEnvironment environment { "TestStorageEstimateQuota"sv, 120 };
+    auto app = TRY_OR_FAIL(environment.create_application());
+
+    auto database = TRY_OR_FAIL(Database::Database::create_memory_backed());
+    EXPECT_EQ(TRY_OR_FAIL(ServiceWorkerStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
+    auto& session = WebView::Application::default_session();
+    session.service_worker_store = TRY_OR_FAIL(ServiceWorkerStore::create(*database));
+    session.service_worker_cache_store = TRY_OR_FAIL(WebView::ServiceWorkerCacheStore::create(*database));
+    session.service_worker_registry->load_stored_caches();
+
+    Browser browser;
+    auto expected = ByteString::formatted("true {}", 1 * GiB);
+    EXPECT_EQ(usage_and_quota_beyond_it(browser, WebView::IsPrivate::No), expected);
+    EXPECT_EQ(usage_and_quota_beyond_it(browser, WebView::IsPrivate::Yes), expected);
 }
 
 TEST_CASE(service_worker_sessions)

@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const cache = await caches.open("estimate");
+        await cache.put(new URL("/stored", location.href).href, new Response("stored"));
+        const before = await navigator.storage.estimate();
+        println(`The page uses some of its storage: ${before.usage > 0}`);
+        println(`The quota is the usage and 1 GiB: ${before.quota - before.usage === 2 ** 30}`);
+
+        const frameURL = new URL(await server.createEcho("GET", `/${uniqueID()}/fill-caches.html`, {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html><script>
+                (async () => {
+                    try {
+                        const cache = await caches.open("filler");
+                        await cache.put("/filler", new Response(new Uint8Array(1024 * 1024)));
+                        parent.postMessage("stored 1 MiB in its caches", "*");
+                    } catch (error) {
+                        parent.postMessage(error.name, "*");
+                    }
+                })();
+            <\/script>`,
+        }));
+        frameURL.hostname = "127.0.0.1";
+        const stored = new Promise(resolve => window.addEventListener("message", event => resolve(event.data), { once: true }));
+        const frame = document.createElement("iframe");
+        frame.src = frameURL;
+        document.body.appendChild(frame);
+        println(`A frame of another site under this top-level site: ${await stored}`);
+
+        const after = await navigator.storage.estimate();
+        println(`The usage and the quota stay as they were: ${after.usage === before.usage && after.quota === before.quota}`);
+        frame.remove();
+    });
+</script>

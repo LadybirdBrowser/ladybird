@@ -18,6 +18,7 @@
 #include <LibWebCommon/HTML/Scripting/EnvironmentId.h>
 #include <LibWebCommon/ServiceWorker/CacheStorageTypes.h>
 #include <LibWebCommon/StorageAPI/StorageKey.h>
+#include <LibWebCommon/StorageAPI/StorageQuota.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 
@@ -72,7 +73,7 @@ public:
 
     // What a partition may be charged, what the partitions of a pool may be charged together, and what every partition
     // of a session that keeps its caches in memory may be charged together.
-    static constexpr u64 QUOTA_OF_PARTITION = 1 * GiB;
+    static constexpr u64 QUOTA_OF_PARTITION = Web::StorageAPI::QUOTA_OF_PARTITION;
     static constexpr u64 QUOTA_OF_POOL = 1 * GiB;
     static constexpr u64 QUOTA_OF_SESSION_IN_MEMORY = 2 * GiB;
 

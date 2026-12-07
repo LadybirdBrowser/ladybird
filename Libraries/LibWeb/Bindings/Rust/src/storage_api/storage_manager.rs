@@ -182,7 +182,7 @@ impl StorageManager {
                 let usage = shelf.storage_usage();
 
                 // 2. Let quota be storage quota for shelf.
-                let quota = shelf.storage_quota();
+                let quota = shelf.storage_quota(usage);
 
                 // 3. Let dictionary be a new StorageEstimate dictionary whose usage member is usage and quota member is quota.
                 // 4. If there was an internal error while obtaining usage and quota, then queue a storage task with global to

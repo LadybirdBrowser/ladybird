@@ -1,0 +1,4 @@
+The page uses some of its storage: true
+The quota is the usage and 1 GiB: true
+A frame of another site under this top-level site: stored 1 MiB in its caches
+The usage and the quota stay as they were: true
