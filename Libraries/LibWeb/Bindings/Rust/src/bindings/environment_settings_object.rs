@@ -18,7 +18,7 @@ use crate::bindings::realm_data::realm_data;
 use crate::html::environments::realm_execution_context;
 
 unsafe extern "C" {
-    fn web_bindings_principal_realm_settings_object(realm: *mut c_void) -> *mut c_void;
+    fn web_bindings_principal_realm_settings_object(host_defined: *mut c_void) -> *mut c_void;
     fn web_bindings_environment_settings_object_time_origin(settings_object: *mut c_void) -> f64;
     fn web_bindings_environment_settings_object_is_secure_context(settings_object: *mut c_void) -> bool;
     fn web_bindings_environment_settings_object_agent_cluster(
@@ -100,9 +100,11 @@ pub(crate) fn settings_object_of_realm(vm: &Vm, realm: Gc<Realm>) -> CppEnvironm
     if let Some(settings_object) = data.settings_object() {
         return settings_object;
     }
-    // SAFETY: The realm is live, and LibWeb returns its live settings object.
+    let host_defined = realm.host_defined().expect("a realm of LibWeb has host defined data");
+    // SAFETY: The host defined data of a realm of LibWeb is a live Web::Bindings::HostDefined, and LibWeb returns the
+    //         live settings object of the realm.
     let settings_object = CppEnvironmentSettingsObject(unsafe {
-        CppCell::from_raw(web_bindings_principal_realm_settings_object(realm.as_ptr().cast()))
+        CppCell::from_raw(web_bindings_principal_realm_settings_object(host_defined.as_ptr()))
     });
     data.set_settings_object(&settings_object);
     settings_object

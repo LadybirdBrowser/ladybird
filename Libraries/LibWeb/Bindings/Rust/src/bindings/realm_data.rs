@@ -169,11 +169,12 @@ pub(crate) fn wrapper_world_if_set_up(vm: &Vm, realm: Gc<Realm>) -> Option<Wrapp
     if let Some(wrapper_world) = data.wrapper_world.get() {
         return Some(wrapper_world);
     }
+    let host_defined = realm.host_defined()?;
     let mut is_main_world = false;
-    // SAFETY: The realm is live.
-    let world = unsafe { web_bindings_wrapper_world(realm.as_ptr().cast(), &raw mut is_main_world) };
+    // SAFETY: The host defined data of a realm of LibWeb is a live Web::Bindings::HostDefined.
+    let world = unsafe { web_bindings_wrapper_world(host_defined.as_ptr(), &raw mut is_main_world) };
     let wrapper_world = WrapperWorld {
-        world: NonNull::new(world)?,
+        world: NonNull::new(world).expect("host defined data has a wrapper world"),
         is_main_world,
     };
     data.wrapper_world.set(Some(wrapper_world));

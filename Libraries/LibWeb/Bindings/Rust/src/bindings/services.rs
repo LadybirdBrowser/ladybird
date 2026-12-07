@@ -21,9 +21,9 @@ unsafe extern "C" {
     /// The iterator prototype object of the interface in the realm, likewise, for an interface with a pair iterator.
     pub(crate) fn web_bindings_ensure_web_iterator_prototype(realm: *mut c_void, interface_name: u16) -> *mut c_void;
 
-    /// The wrapper world of the realm, a cell that the realm keeps alive, and whether it is the main world of its
-    /// agent, or null while the realm has no host defined data yet.
-    pub(crate) fn web_bindings_wrapper_world(realm: *mut c_void, is_main_world: *mut bool) -> *mut c_void;
+    /// The wrapper world of the host defined data of a realm, a cell that the realm keeps alive, and whether it is the
+    /// main world of its agent.
+    pub(crate) fn web_bindings_wrapper_world(host_defined: *mut c_void, is_main_world: *mut bool) -> *mut c_void;
 
     /// Defines the unforgeable attributes of the interface implemented in C++ on the wrapper.
     pub(crate) fn web_bindings_define_unforgeable_attributes(
