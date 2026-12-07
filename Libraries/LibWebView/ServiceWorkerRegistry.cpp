@@ -4098,14 +4098,11 @@ void ServiceWorkerRegistry::discard_service_worker(ServiceWorkerId worker_id)
     auto worker = m_service_workers.get(worker_id);
     if (!worker.has_value())
         return;
-    for (auto* timer : { &(*worker)->deadline_timer, &(*worker)->heartbeat_timer }) {
-        if (!*timer)
-            continue;
-        (*timer)->stop();
-        Core::deferred_invoke([timer = move(*timer)] { });
-    }
-    if ((*worker)->agent_id.has_value())
-        WorkerAgentManager::the().close_service_worker_agent(*(*worker)->agent_id);
+
+    // The worker stops without the step it awaited, whose job is discarded with it.
+    (*worker)->awaited_step = AwaitedStep::None;
+    (*worker)->activate_event_waits_for_run = false;
+    terminate_service_worker(**worker);
     m_service_workers.remove(worker_id);
 }
 
@@ -4114,12 +4111,8 @@ void ServiceWorkerRegistry::reload_stored_registrations_for_testing(URL::Origin 
     auto is_of_test = is_partition_of_test(top_level_origin);
     store_changed_registrations();
 
-    auto discard = [&](Registration const& registration) {
-        for (auto worker_id : { registration.installing_worker, registration.waiting_worker, registration.active_worker }) {
-            if (worker_id.has_value())
-                discard_service_worker(*worker_id);
-        }
-    };
+    // The registrations are out of the registry by the time their workers stop.
+    Vector<NonnullOwnPtr<Registration>> discarded_registrations;
     Vector<RegistrationKey> registration_keys;
     for (auto& [key, registration] : m_registration_map) {
         if (is_of_test(key.partition))
@@ -4127,14 +4120,20 @@ void ServiceWorkerRegistry::reload_stored_registrations_for_testing(URL::Origin 
     }
     for (auto const& key : registration_keys) {
         if (auto registration = m_registration_map.take(key); registration.has_value())
-            discard(**registration);
+            discarded_registrations.append(registration.release_value());
     }
-    m_unregistered_registrations.remove_all_matching([&](auto const& registration) {
-        if (!is_of_test(registration->key.partition))
-            return false;
-        discard(*registration);
-        return true;
-    });
+    for (size_t i = 0; i < m_unregistered_registrations.size();) {
+        if (is_of_test(m_unregistered_registrations[i]->key.partition))
+            discarded_registrations.append(m_unregistered_registrations.take(i));
+        else
+            ++i;
+    }
+    for (auto const& registration : discarded_registrations) {
+        for (auto worker_id : { registration->installing_worker, registration->waiting_worker, registration->active_worker }) {
+            if (worker_id.has_value())
+                discard_service_worker(*worker_id);
+        }
+    }
 
     // A worker whose job is in progress is not yet a worker of its registration.
     Vector<ServiceWorkerId> workers_of_jobs_in_progress;
@@ -4154,6 +4153,10 @@ void ServiceWorkerRegistry::reload_stored_registrations_for_testing(URL::Origin 
     m_ready_requests.remove_all_matching([&](auto const& ready_request) { return is_of_test(ready_request.partition); });
 
     load_stored_registrations([&](Partition const& partition) { return is_of_test(partition); });
+
+    // A client of a discarded worker that was not loaded again uses no registration.
+    m_controlled_clients.remove_all_matching([&](ControlledClient const& client) { return !m_service_workers.contains(client.active_service_worker); });
+
     m_cache_storage.reload_stored_caches_for_testing([&](Partition const& partition) { return is_of_test(partition); });
 }
 

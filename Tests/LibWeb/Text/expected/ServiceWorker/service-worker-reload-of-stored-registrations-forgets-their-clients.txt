@@ -1,0 +1,3 @@
+Controlled before the reload: true
+Created a frame after the reload: true
+Registrations after the reload: 0

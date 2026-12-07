@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Reloading the stored registrations stops their workers, so a navigation that waits for the fetch event of such a
+    // worker goes to the network.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const runId = uniqueID();
+        const directory = `/reload-settles-fetch-events-${runId}`;
+        const channelName = `${directory}-held`;
+        const script = await server.createEcho("GET", `${directory}/worker.js`, {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `self.addEventListener("fetch", event => {
+                if (!new URL(event.request.url).searchParams.has("held"))
+                    return;
+                new BroadcastChannel("${channelName}").postMessage("held");
+                event.respondWith(new Promise(() => {}));
+            });`,
+        });
+        const frameURL = await server.createEcho("GET", `${directory}/frame.html`, {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: "<!DOCTYPE html>From the network",
+        });
+
+        const registration = await navigator.serviceWorker.register(script);
+        const worker = registration.installing;
+        await waitForCondition(() => worker.state === "activated");
+
+        const held = new Promise(resolve => {
+            new BroadcastChannel(channelName).onmessage = resolve;
+        });
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => frame.addEventListener("load", resolve, { once: true }));
+        frame.src = `${frameURL}?held`;
+        document.body.appendChild(frame);
+        await held;
+
+        internals.reloadStoredServiceWorkerRegistrations();
+        await loaded;
+        println(`The frame shows: ${frame.contentDocument.body.textContent}`);
+        await registration.unregister();
+    });
+</script>
