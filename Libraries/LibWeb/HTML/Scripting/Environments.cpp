@@ -257,7 +257,7 @@ Optional<URL::URL> EnvironmentSettingsObject::encoding_parse_url(Utf16View url)
 
     // 3. Otherwise, if environment's relevant global object is a Window object, set encoding to environment's relevant
     //    global object's associated Document's character encoding.
-    if (auto const* window = window_from_global_object(global_object()))
+    if (auto const* window = Bindings::window_from_global_object(global_object()))
         encoding = window->associated_document().encoding_or_default();
 
     // 4. Let baseURL be environment's base URL, if environment is a Document object; otherwise environment's API base URL.
@@ -327,7 +327,7 @@ void add_module_to_resolved_module_set(EnvironmentSettingsObject& settings_objec
     auto& global = settings_object.global_object();
 
     // 2. If global does not implement Window, then return.
-    auto* window = window_from_global_object(global);
+    auto* window = Bindings::window_from_global_object(global);
     if (!window)
         return;
 
@@ -364,7 +364,7 @@ Window& incumbent_window()
 {
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-incumbent-global
     // Similarly, the incumbent global object is the global object of the incumbent settings object.
-    auto* window = window_from_global_object(incumbent_settings_object().global_object());
+    auto* window = Bindings::window_from_global_object(incumbent_settings_object().global_object());
     VERIFY(window);
     return *window;
 }
@@ -389,7 +389,7 @@ EnvironmentSettingsObject& current_settings_object()
 Window& current_window()
 {
     // NB: The global object of the current settings object is the current global object.
-    auto* window = window_from_global_object(current_settings_object().global_object());
+    auto* window = Bindings::window_from_global_object(current_settings_object().global_object());
     VERIFY(window);
     return *window;
 }
@@ -461,14 +461,9 @@ JS::Object& relevant_global_object(WindowOrWorkerGlobalScopeMixin const& global_
     return relevant_realm(global_scope).global_object();
 }
 
-Window* window_from_global_object(JS::Object& object)
-{
-    return Bindings::window_from_global_object(object);
-}
-
 WindowOrWorkerGlobalScopeMixin* window_or_worker_global_scope_from_global_object(JS::Object& object)
 {
-    if (auto* window = window_from_global_object(object))
+    if (auto* window = Bindings::window_from_global_object(object))
         return window;
     return Bindings::worker_global_scope_from_global_object(object);
 }
@@ -566,7 +561,7 @@ SerializedEnvironmentSettingsObject EnvironmentSettingsObject::serialize()
         bool relevant_settings_object_is_secure_context = is_secure_context(*this);
         auto relevant_settings_object_policy_container = policy_container()->serialize();
         auto& global = global_object();
-        if (auto const* window = window_from_global_object(global)) {
+        if (auto const* window = Bindings::window_from_global_object(global)) {
             auto navigable = window->navigable();
             return SerializedWindow {
                 .associated_document {

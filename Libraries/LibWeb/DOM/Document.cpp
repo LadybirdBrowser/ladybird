@@ -519,7 +519,7 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
         auto realm_execution_context = HTML::create_window_realm(window, *browsing_context, new_window.cross_origin_isolation_mode);
 
         // 6. Set window to the global object of realmExecutionContext's Realm component.
-        window = HTML::window_from_global_object(realm_execution_context->realm()->global_object());
+        window = Bindings::window_from_global_object(realm_execution_context->realm()->global_object());
         VERIFY(window);
 
         // 7. Let topLevelCreationURL be creationURL.
@@ -1630,7 +1630,7 @@ WebIDL::ExceptionOr<Document*> Document::open(Optional<Utf16String> const&, Opti
 
     // 3. Let entryDocument be the entry global object's associated Document.
     // NB: The entry global object is the global object of the entry settings object.
-    auto* entry_window = HTML::window_from_global_object(HTML::entry_settings_object().global_object());
+    auto* entry_window = Bindings::window_from_global_object(HTML::entry_settings_object().global_object());
     VERIFY(entry_window);
     auto& entry_document = entry_window->associated_document();
 
@@ -11524,7 +11524,7 @@ WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_html(JS::Object& global, Utf1
 {
     auto& realm = HTML::relevant_realm(global);
     // AD-HOC: Setting the origin to match that of the associated document matches the behavior of existing browsers.
-    auto* window = HTML::window_from_global_object(realm.global_object());
+    auto* window = Bindings::window_from_global_object(realm.global_object());
     VERIFY(window);
 
     // 1. Let document be a new Document, whose content type is "text/html" and origin is this's relevant global
@@ -11564,7 +11564,7 @@ WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_html_unsafe(JS::Realm& realm,
         TrustedTypes::InjectionSink::Document_parseHTMLUnsafe));
 
     // AD-HOC: Setting the origin to match that of the associated document matches the behavior of existing browsers.
-    auto* window = HTML::window_from_global_object(realm.global_object());
+    auto* window = Bindings::window_from_global_object(realm.global_object());
     VERIFY(window);
 
     // 2. Let document be a new Document, whose content type is "text/html" and origin is this's relevant global

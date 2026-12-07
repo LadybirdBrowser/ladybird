@@ -149,7 +149,7 @@ NotificationIcon* web_notifications_api_fetch_icon(Notification* notification, H
     url.set_from_rust(*rust_url);
     auto icon = GC::Heap::the().allocate<NotificationIcon>(*notification);
     GC::Ptr<Page> page;
-    if (auto* window = HTML::window_from_global_object(settings->global_object()))
+    if (auto* window = Bindings::window_from_global_object(settings->global_object()))
         page = window->page();
 
     // 1. Let request be a new request whose URL is url, client is settings, destination is "image", mode is

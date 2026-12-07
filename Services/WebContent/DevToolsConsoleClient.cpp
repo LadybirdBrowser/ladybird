@@ -31,7 +31,7 @@ GC_DEFINE_ALLOCATOR(DevToolsConsoleClient);
 
 GC::Ref<DevToolsConsoleClient> DevToolsConsoleClient::create(JS::Realm& realm, JS::Console& console, PageClient& client)
 {
-    auto& window = *Web::HTML::window_from_global_object(realm.global_object());
+    auto& window = *Web::Bindings::window_from_global_object(realm.global_object());
     auto console_global_environment_extensions = ConsoleGlobalEnvironmentExtensions::create(realm, window);
 
     return GC::Heap::the().allocate<DevToolsConsoleClient>(console, client, console_global_environment_extensions);

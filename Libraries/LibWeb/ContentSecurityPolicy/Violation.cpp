@@ -70,7 +70,7 @@ GC::Ref<Violation> Violation::create_a_violation_object_for_global_policy_and_di
 
     // 3. If global is a Window object, set violation’s referrer to global’s document's referrer.
     if (global_settings_object) {
-        if (auto* window = HTML::window_from_global_object(global_settings_object->global_object()))
+        if (auto* window = Bindings::window_from_global_object(global_settings_object->global_object()))
             violation->m_referrer = URL::Parser::basic_parse(window->associated_document().referrer());
     }
 

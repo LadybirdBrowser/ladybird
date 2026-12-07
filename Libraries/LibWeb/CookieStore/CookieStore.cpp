@@ -65,7 +65,7 @@ void CookieStore::process_cookie_changes(Vector<HTTP::Cookie::Cookie> const& coo
 static PageClient& page_client(HTML::EnvironmentSettingsObject& settings_object)
 {
     auto& global_object = settings_object.global_object();
-    if (auto* window = HTML::window_from_global_object(global_object))
+    if (auto* window = Bindings::window_from_global_object(global_object))
         return window->page().client();
     return Bindings::service_worker_global_scope_from_global_object(global_object)->page()->client();
 }

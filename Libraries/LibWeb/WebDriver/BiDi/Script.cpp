@@ -52,7 +52,7 @@ Optional<JsonObject> get_the_realm_info(HTML::EnvironmentSettingsObject& environ
 
     // 5. Run the steps under the first matching condition:
     // -> global object is a Window object
-    if (auto* window = HTML::window_from_global_object(global_object)) {
+    if (auto* window = Bindings::window_from_global_object(global_object)) {
         // 1. Let document be environment settings' relevant global object's associated Document.
         auto& document = window->associated_document();
 
@@ -101,7 +101,7 @@ JsonObject get_the_source(HTML::EnvironmentSettingsObject& environment_settings)
     //     4. Let user context id be the user context id of navigable's associated user context.
     //    Otherwise let navigable be null.
     GC::Ptr<HTML::Navigable> navigable;
-    if (auto* window = HTML::window_from_global_object(environment_settings.global_object()))
+    if (auto* window = Bindings::window_from_global_object(environment_settings.global_object()))
         navigable = window->associated_document().navigable();
 
     // 4. Let source be a map matching the script.Source production with the realm field set to realm, the context field
@@ -225,7 +225,7 @@ static void run_activation_notification_steps(HTML::EnvironmentSettingsObject& s
 {
     // AD-HOC: Notify the window of the realm, the way a user interaction with its document does.
     auto& environment_settings = settings;
-    if (auto* window = HTML::window_from_global_object(environment_settings.global_object()))
+    if (auto* window = Bindings::window_from_global_object(environment_settings.global_object()))
         window->notify_about_user_activation();
 }
 
@@ -336,7 +336,7 @@ void web_bidi_emit_script_message(ReadonlyBytes channel, void* context, JSONClon
     auto& environment_settings = current_settings;
 
     // 2. Let related navigables be the result of get related navigables given environment settings.
-    auto* window = HTML::window_from_global_object(environment_settings.global_object());
+    auto* window = Bindings::window_from_global_object(environment_settings.global_object());
     auto navigable = window ? window->associated_document().navigable() : nullptr;
     if (!navigable)
         return;
@@ -597,7 +597,7 @@ void run_webdriver_bidi_preload_scripts(HTML::EnvironmentSettingsObject& environ
         return;
 
     // 1. Let document be environment settings' relevant global object's associated Document.
-    auto* window = HTML::window_from_global_object(environment_settings.global_object());
+    auto* window = Bindings::window_from_global_object(environment_settings.global_object());
     if (!window)
         return;
     auto& document = window->associated_document();

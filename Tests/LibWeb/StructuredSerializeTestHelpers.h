@@ -421,7 +421,7 @@ inline JS::Realm& principal_test_realm()
         static Web::Platform::FontPlugin font_plugin { false };
         Web::Platform::FontPlugin::install(font_plugin);
 
-        auto* window = Web::HTML::window_from_global_object(realm->global_object());
+        auto* window = Web::Bindings::window_from_global_object(realm->global_object());
         VERIFY(window);
 
         auto& settings = Web::Bindings::principal_host_defined_environment_settings_object(*realm);
