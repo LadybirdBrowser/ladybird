@@ -174,7 +174,6 @@ void web_bindings_document_set_navigation_timing_entry(DOM::Document*, Navigatio
 bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_suffix_string, URL::FFI::FfiUrlHost const* original_host);
 HTML::WorkerGlobalScope* web_bindings_wrappable_as_worker_global_scope(Wrappable*);
 HTML::EnvironmentSettingsObject* web_bindings_principal_realm_settings_object(void* realm);
-JS::Realm* web_bindings_environment_settings_object_realm(HTML::EnvironmentSettingsObject*);
 double web_bindings_environment_settings_object_time_origin(HTML::EnvironmentSettingsObject*);
 bool web_bindings_environment_settings_object_is_secure_context(HTML::EnvironmentSettingsObject*);
 bool web_bindings_environment_settings_object_agent_cluster(HTML::EnvironmentSettingsObject*, u64* agent_cluster);
@@ -473,11 +472,6 @@ bool web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(FlatPtr host_
 HTML::EnvironmentSettingsObject* web_bindings_principal_realm_settings_object(void* realm)
 {
     return &HTML::principal_realm_settings_object(*static_cast<JS::Realm*>(realm));
-}
-
-JS::Realm* web_bindings_environment_settings_object_realm(HTML::EnvironmentSettingsObject* settings_object)
-{
-    return &settings_object->realm();
 }
 
 double web_bindings_environment_settings_object_time_origin(HTML::EnvironmentSettingsObject* settings_object)
