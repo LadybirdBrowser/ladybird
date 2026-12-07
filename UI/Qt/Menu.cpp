@@ -79,7 +79,7 @@ static QAction* create_session_history_traversal_menu_action(QMenu& menu, Remote
 {
     static constexpr int const MENU_ICON_SIZE = 16;
 
-    auto* action = new QAction(qstring_from_ak_string(item.title), &menu);
+    auto* action = new QAction(escape_ampersands(qstring_from_ak_string(item.title)), &menu);
     action->setToolTip(qstring_from_ak_string(item.url));
     if (item.favicon_png.has_value())
         action->setIcon(favicon_from_png(item.favicon_png->bytes(), MENU_ICON_SIZE));
@@ -202,7 +202,7 @@ static void show_history_entry_in_action(QAction& action, QMenu& menu, QObject& 
     static constexpr int const MENU_ICON_SIZE = 16;
 
     auto title = entry.title.has_value() && !entry.title->is_empty() ? *entry.title : entry.url;
-    action.setText(qstring_from_ak_string(title));
+    action.setText(escape_ampersands(qstring_from_ak_string(title)));
     action.setToolTip(qstring_from_ak_string(entry.url));
     if (entry.favicon_png.has_value())
         action.setIcon(history_menu_favicon(entry.favicon_png->bytes(), MENU_ICON_SIZE));
