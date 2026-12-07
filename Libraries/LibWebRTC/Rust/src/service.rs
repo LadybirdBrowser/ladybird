@@ -2123,7 +2123,12 @@ async fn forward_video_track(
                 return;
             }
         };
+        // Padding shares the media payload type and consumes sequence numbers, so notify the assembler.
+        // Before the first media packet, there is no sequence gap to account for.
         if packet.payload.is_empty() {
+            if let Some((_, assembler)) = assembler.as_mut() {
+                assembler.push(packet);
+            }
             continue;
         }
 
