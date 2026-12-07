@@ -43,6 +43,7 @@ from Generators.libweb_bindings.rust_cpp_steps import SlotValue
 from Generators.libweb_bindings.rust_cpp_steps import cpp_steps_members
 from Generators.libweb_bindings.rust_cpp_steps import key_of_member
 from Generators.libweb_bindings.rust_cpp_steps import rust_cpp_steps_call
+from Generators.libweb_bindings.rust_cpp_steps import rust_cpp_steps_result
 from Generators.libweb_bindings.rust_cpp_steps import rust_parameter_values
 from Generators.libweb_bindings.rust_cpp_steps import write_rust_cpp_steps_export_declaration
 from Generators.libweb_bindings.rust_event_handlers import write_rust_event_handler_attributes
@@ -1378,13 +1379,18 @@ def write_rust_attributes(
             continue
         conversion = (
             "Ok(result)"
-            if attribute.returns_js_value or has_cpp_steps(attribute.attribute)
+            if attribute.returns_js_value
             else rust_to_js_value(attribute.attribute.type, "result", "&cx", context, f"{interface.name}.{name}")
         )
-        if has_cpp_steps(attribute.attribute) and is_promise_type(attribute.attribute.type):
-            # NB: A promise that C++ keeps is of the realm of the main world, which script of another world gets a
-            #     promise of its own realm in place of, see crate::bindings::world_value.
-            conversion = "Ok(crate::bindings::world_value::promise_value_for_world_of_call(&cx, result))"
+        if has_cpp_steps(attribute.attribute):
+            conversion = rust_cpp_steps_result(
+                attribute.attribute.type,
+                attribute.attribute.extended_attributes,
+                "result",
+                context,
+                caller_realm="NeedsCallerRealm" in attribute.attribute.extended_attributes,
+                is_attribute=True,
+            )
         call = f"Implementation::{attribute.getter_method}(&implementation, &mut cx)"
         if has_cpp_steps(attribute.attribute):
             call = rust_cpp_steps_call(
@@ -2382,7 +2388,7 @@ def write_rust_static_operation_function(
     arguments = "".join(f", {rust_local_name(parameter.name)}" for parameter in operation.parameters)
     cpp_steps = has_cpp_steps(operation)
     steps.write(f"        let {'' if cpp_steps else 'mut '}cx = CallContext::new(vm, realm);\n")
-    # NB: The C++ steps of an operation create its promise themselves.
+    # NB: The C++ steps of a static operation do not create a promise, see cpp_steps_members().
     creates_promise = "CreatesPromise" in operation.extended_attributes and not cpp_steps
     promise_argument = ", promise" if creates_promise else ""
     call = f"Implementation::{overload.method}(&mut cx{promise_argument}{arguments})"
@@ -2413,9 +2419,11 @@ def write_rust_static_operation_function(
     else:
         conversion = (
             "Ok(result)"
-            if "ReturnsJSValue" in operation.extended_attributes or cpp_steps
+            if "ReturnsJSValue" in operation.extended_attributes
             else rust_to_js_value(operation.return_type, "result", "&cx", context, what)
         )
+        if cpp_steps:
+            conversion = rust_cpp_steps_result(operation.return_type, operation.extended_attributes, "result", context)
         steps.write(
             f"""        let result = {call}
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
@@ -2809,16 +2817,23 @@ def write_rust_operation_function(
                 argument = f"Some({argument})" if parameter in operation.parameters else "None"
             arguments += f", {argument}"
     cpp_steps = has_cpp_steps(operation)
-    # NB: The C++ steps of an operation create its promise themselves.
-    creates_promise = "CreatesPromise" in operation.extended_attributes and not cpp_steps
+    creates_promise = "CreatesPromise" in operation.extended_attributes
     promise_argument = ", promise" if creates_promise else ""
     call = f"Implementation::{overload.method}(&implementation, &mut cx{promise_argument}{arguments})"
+    promise_realm = "cx.realm()"
     if cpp_steps:
+        values = rust_parameter_values(operation)
+        if creates_promise:
+            # NB: The C++ steps receive the promise in the slot after those of the arguments, in the realm that they
+            #     run in.
+            values.append((SlotValue(operation.return_type, 0), "&promise", True))
+            if "NeedsCallerRealm" in operation.extended_attributes:
+                promise_realm = 'vm.current_realm().expect("a native function runs in a realm")'
         call = rust_cpp_steps_call(
             context.interfaces[interface.name],
             context,
             key_of_member("operation", operation),
-            rust_parameter_values(operation),
+            values,
             what,
         )
     if "CEReactions" in operation.extended_attributes:
@@ -2828,7 +2843,7 @@ def write_rust_operation_function(
     if creates_promise:
         conversion = rust_to_js_value(operation.return_type, "promise", "&cx", context, what)
         steps.write(
-            f"""        let promise = crate::bindings::promise::create_promise(cx.vm(), cx.realm());
+            f"""        let promise = crate::bindings::promise::create_promise(cx.vm(), {promise_realm});
         {call}
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
         {conversion}
@@ -2845,9 +2860,17 @@ def write_rust_operation_function(
     else:
         conversion = (
             "Ok(result)"
-            if "ReturnsJSValue" in operation.extended_attributes or cpp_steps
+            if "ReturnsJSValue" in operation.extended_attributes
             else rust_to_js_value(operation.return_type, "result", "&cx", context, what)
         )
+        if cpp_steps:
+            conversion = rust_cpp_steps_result(
+                operation.return_type,
+                operation.extended_attributes,
+                "result",
+                context,
+                caller_realm="NeedsCallerRealm" in operation.extended_attributes,
+            )
         steps.write(
             f"""        let result = {call}
             .map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
