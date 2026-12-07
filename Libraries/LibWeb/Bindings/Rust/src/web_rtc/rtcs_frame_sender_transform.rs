@@ -4,18 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The definitions of WebRTC/RTCSFrameSenderTransform.idl that the interfaces implemented in Rust use, and the
-//! constructor of RTCSFrameSenderTransform, https://w3c.github.io/webrtc-encoded-transform/#sframe
+//! RTCSFrameSenderTransform, https://w3c.github.io/webrtc-encoded-transform/#rtcsframesendertransform
 
-use core::ffi::c_void;
-use core::ptr::NonNull;
+use libjs_rust::api::Trace;
 
-use crate::bindings::interface::ConstructedCppCell;
+use crate::bindings::interface::Wrappable;
 use crate::bindings::{CallContext, WebIdlResult};
-
-unsafe extern "C" {
-    fn web_rtc_sframe_sender_transform_create_for_constructor() -> *mut c_void;
-}
 
 // https://w3c.github.io/webrtc-encoded-transform/#enumdef-sframeciphersuite
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -65,12 +59,16 @@ pub(crate) struct RTCSFrameSenderTransformOptions {
     pub(crate) r#type: SFrameType,
 }
 
-/// https://w3c.github.io/webrtc-encoded-transform/#dom-rtcsframesendertransform-rtcsframesendertransform
-pub(crate) fn construct(_: &mut CallContext, _: RTCSFrameSenderTransformOptions) -> WebIdlResult<ConstructedCppCell> {
-    // FIXME: RTCSFrameSenderTransform is a stub. Wire up the options once SFrame transforms are implemented.
-    // SAFETY: LibWeb creates a new RTCSFrameSenderTransform.
-    let transform = unsafe { web_rtc_sframe_sender_transform_create_for_constructor() };
-    Ok(ConstructedCppCell(
-        NonNull::new(transform).expect("LibWeb creates the transform"),
-    ))
+// https://w3c.github.io/webrtc-encoded-transform/#rtcsframesendertransform
+#[derive(Trace)]
+pub(crate) struct RTCSFrameSenderTransform;
+
+impl Wrappable for RTCSFrameSenderTransform {}
+
+impl RTCSFrameSenderTransform {
+    // https://w3c.github.io/webrtc-encoded-transform/#dom-rtcsframesendertransform-rtcsframesendertransform
+    pub(crate) fn construct(_: &mut CallContext, _: RTCSFrameSenderTransformOptions) -> WebIdlResult<Self> {
+        // FIXME: RTCSFrameSenderTransform is a stub. Wire up the options once SFrame transforms are implemented.
+        Ok(Self)
+    }
 }

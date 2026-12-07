@@ -60,7 +60,7 @@ private:
     Vector<RTCRtpEncodingParameters> m_send_encodings;
     // [[LastReturnedParameters]]
     Optional<RTCRtpSendParameters> m_last_returned_parameters;
-    GC::Ptr<Bindings::Wrappable> m_transform;
+    RTCRtpSenderTransform m_transform { Empty {} };
 };
 
 }

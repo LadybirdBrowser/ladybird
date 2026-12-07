@@ -716,8 +716,6 @@ set(SOURCES
     WebRTC/RTCRtpSender.cpp
     WebRTC/RTCRtpTransceiver.cpp
     WebRTC/RTCSessionDescription.cpp
-    WebRTC/RTCSFrameReceiverTransform.cpp
-    WebRTC/RTCSFrameSenderTransform.cpp
     WebRTC/RTCTransformEvent.cpp
     WebRTC/WebRTCAgent.cpp
     WebSockets/WebSocket.cpp
