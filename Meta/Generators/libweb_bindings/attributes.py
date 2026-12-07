@@ -261,7 +261,7 @@ def define_the_attributes(
             # Non-main-world wrappers do not currently participate in that
             # invalidation path.
             includes.add("LibWeb/Bindings/WrapperWorld.h")
-            define_accessor = f"""if (host_defined_wrapper_world(realm).is_main_world())
+            define_accessor = f"""if (web_bindings_realm_is_of_main_world(&realm))
         object.define_direct_cached_accessor({cpp_name}_id, {native_getter_name}, {native_setter_name}, {cpp_name}_attributes);
     else
         object.define_direct_accessor({cpp_name}_id, {native_getter_name}, {native_setter_name}, {cpp_name}_attributes);"""

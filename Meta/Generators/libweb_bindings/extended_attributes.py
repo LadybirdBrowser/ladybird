@@ -16,7 +16,7 @@ def wrap_with_extended_attribute_exposure_checks(
     if "SecureContext" in extended_attributes:
         includes.add("LibWeb/HTML/Scripting/Environments.h")
         text = text.replace("\n", "\n    ")
-        text = f"""    if (HTML::is_secure_context(HTML::principal_realm_settings_object(realm))) {{
+        text = f"""    if (HTML::is_secure_context(*HTML::web_bindings_settings_object_of_realm(&realm))) {{
     {text}    }}
 """
 
@@ -24,7 +24,7 @@ def wrap_with_extended_attribute_exposure_checks(
         includes.add("LibWeb/HTML/Scripting/Environments.h")
         includes.add("LibWeb/HTML/Window.h")
         text = text.replace("\n", "\n    ")
-        text = f"""    if (is<HTML::Window>(HTML::principal_realm_settings_object(realm).global_object_impl())) {{
+        text = f"""    if (is<HTML::Window>(HTML::web_bindings_settings_object_of_realm(&realm)->global_object_impl())) {{
     {text}    }}
 """
 
@@ -45,7 +45,7 @@ def wrap_with_extended_attribute_exposure_checks(
         includes.add("LibWeb/HTML/Scripting/Environments.h")
         includes.add("LibWeb/HTML/WindowOrWorkerGlobalScope.h")
         text = text.replace("\n", "\n    ")
-        text = f"""    if (HTML::WindowOrWorkerGlobalScopeMixin::expose_experimental_interface(HTML::principal_realm_settings_object(realm), "{experimental_name}"sv)) {{
+        text = f"""    if (HTML::WindowOrWorkerGlobalScopeMixin::expose_experimental_interface(*HTML::web_bindings_settings_object_of_realm(&realm), "{experimental_name}"sv)) {{
     {text}    }}
 """
 

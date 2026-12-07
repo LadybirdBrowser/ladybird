@@ -163,6 +163,18 @@ pub(crate) fn wrapper_world_of(vm: &Vm, realm: Gc<Realm>) -> WrapperWorld {
     wrapper_world_if_set_up(vm, realm).expect("a realm of LibWeb has a wrapper world")
 }
 
+/// Whether the realm is one of the main world, for the C++ bindings that LibWeb generates.
+///
+/// # Safety
+///
+/// `realm` must be a live realm of LibWeb.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_realm_is_of_main_world(realm: *mut c_void) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (vm, realm) = unsafe { crate::bindings::interface::realm_argument(realm) };
+    wrapper_world_of(vm, realm).is_main_world()
+}
+
 /// The wrapper world of the realm, or none while LibWeb has yet to set the host defined data of the realm up.
 pub(crate) fn wrapper_world_if_set_up(vm: &Vm, realm: Gc<Realm>) -> Option<WrapperWorld> {
     let data = realm_data(vm, realm);

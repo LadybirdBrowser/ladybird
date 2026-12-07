@@ -6,7 +6,6 @@
 
 #include <LibGC/Heap.h>
 #include <LibGC/WeakInlines.h>
-#include <LibWeb/Bindings/HostDefined.h>
 #include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
@@ -28,11 +27,6 @@ WrapperWorld::WrapperWorld(Type type)
 }
 
 WrapperWorld::~WrapperWorld() = default;
-
-WrapperWorld& host_defined_wrapper_world(JS::Realm& realm)
-{
-    return *host_defined_of(realm).wrapper_world;
-}
 
 // NB: The principal realm of a window is the realm of its wrapper in the main world.
 bool is_of_principal_realm_of_window(GC::Cell const& cell, HTML::Window const& window)
