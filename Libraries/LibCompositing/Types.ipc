@@ -225,6 +225,8 @@ struct Compositing::WheelStepLetThrough {
     Web::ScrollGesturePhase scroll_gesture_phase;
     // The scroll containers around the target of the step, innermost first, ending at the viewport.
     Vector<Web::AsyncScrollNodeStableID> scroll_chain;
+    // For each box of the scroll chain, the last scroll request the page made for it before it let the step through.
+    Vector<u64> last_scroll_request_ids;
 }
 
 enum Compositing::VisualContextNodeKind : u8 {

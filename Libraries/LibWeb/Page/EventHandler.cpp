@@ -1475,6 +1475,8 @@ EventResult EventHandler::handle_mousewheel(CSSPixelPoint visual_viewport_positi
     }
 
     auto device_position = m_navigable->page().css_to_device_point(visual_viewport_position);
+    auto scroll_chain = scroll_chain_start ? wheel_scroll_chain_from(*scroll_chain_start) : Vector<Web::AsyncScrollNodeStableID> {};
+    auto last_scroll_request_ids = m_navigable->note_wheel_step_let_through(scroll_chain);
     Compositing::WheelStepLetThrough step {
         .document_id = document->unique_id(),
         .wheel_gesture_mark = *wheel_gesture_mark,
@@ -1482,7 +1484,8 @@ EventResult EventHandler::handle_mousewheel(CSSPixelPoint visual_viewport_positi
         .delta_in_css_pixels = { static_cast<float>(wheel_delta_x), static_cast<float>(wheel_delta_y) },
         .wheel_delta_precision = wheel_delta_precision,
         .scroll_gesture_phase = scroll_gesture_phase,
-        .scroll_chain = scroll_chain_start ? wheel_scroll_chain_from(*scroll_chain_start) : Vector<Web::AsyncScrollNodeStableID> {},
+        .scroll_chain = move(scroll_chain),
+        .last_scroll_request_ids = move(last_scroll_request_ids),
     };
     auto answer = m_navigable->compositor_context().wheel_event_let_through(step, operation_tracking);
     record_input_routing(answer.routing_decision.value_or(InputRoutingDecision::NoAnswerFromCompositor), answer.routed_scroller, {}, InputTraceStage::CompositorForMainThread);

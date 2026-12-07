@@ -266,6 +266,8 @@ public:
     // once it is. An operation that ends before then is remembered until the wait begins.
     void expect_wait_for_async_scroll_operation(Compositing::AsyncScrollOperationID);
     void forget_expected_wait_for_async_scroll_operation(Compositing::AsyncScrollOperationID);
+    // Answers the last scroll request made for each box, which the wheel step the page lets through comes after.
+    Vector<u64> note_wheel_step_let_through(ReadonlySpan<Web::AsyncScrollNodeStableID> scroll_chain);
     void wait_for_wheel_scrolls(Vector<GC::Ref<WebIDL::Promise>>&);
     // Answers whether a scroll of the user's is still moving, which updates the hover once it stops.
     bool leave_hover_update_to_end_of_user_scroll();
@@ -722,6 +724,8 @@ private:
     };
     HashMap<Web::AsyncScrollNodeStableID, ScrollRequestState> m_scroll_request_states;
     u64 m_last_scroll_request_id { 0 };
+    // The last request that a wheel step the page let through came after.
+    u64 m_last_scroll_request_id_before_wheel_step { 0 };
     Compositing::AsyncScrollOperationID m_last_requested_operation_id { Compositing::first_operation_id_the_main_thread_requests };
     // How many times the compositor reported having scrolled each box for its own user input.
     HashMap<Web::AsyncScrollNodeStableID, u64> m_compositor_user_input_scroll_counts;

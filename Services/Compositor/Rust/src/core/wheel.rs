@@ -10,6 +10,7 @@ use super::input::position_in_nested_context;
 use super::*;
 use crate::context_state::{
     FirstWheelStepRouteKind, NestedContextWheelStep, WheelEventListenerGate, WheelStep, WheelStepAdmission,
+    WheelStepAfterScrollRequests,
 };
 use libcompositing_rust::ipc_types::{
     Compositing_AsyncScrollOperationTracking as AsyncScrollOperationTracking,
@@ -52,6 +53,7 @@ impl CompositorCore {
 
         let mut result;
         let mut presents_frame;
+        let mut scrolled_context_id;
         let route_from_listener = listener_context
             .is_some_and(|listener_context| !std::ptr::eq(listener_context, context))
             && listener_gate.page_let_the_gesture_through
@@ -81,6 +83,7 @@ impl CompositorCore {
             result = applied_step.result;
             result.nested_context_hand_off = Some(InputRoutingDecision::HandedToNestedContext);
             presents_frame = applied_step.presents_frame;
+            scrolled_context_id = applied_step.scrolled_context_id;
         } else {
             result = match origin {
                 WheelStepOrigin::UI => {
@@ -98,6 +101,7 @@ impl CompositorCore {
                 ),
             };
             presents_frame = result.frame_to_present.is_some();
+            scrolled_context_id = Some(context_id);
             if let Some(nested_step) = &result.nested_context_wheel_step {
                 let applied_step = self.hand_wheel_step_to_nested_context(
                     context_id,
@@ -110,7 +114,25 @@ impl CompositorCore {
                 );
                 result = applied_step.result;
                 presents_frame = applied_step.presents_frame;
+                scrolled_context_id = applied_step.scrolled_context_id;
             }
+        }
+        if listener_gate.page_let_the_gesture_through
+            && scrolled_context_id == Some(listener_context_id)
+            && let Some(scroller) = result.routed_scroller
+            && let Some(listener_context) = listener_context
+        {
+            let step = WheelStep::for_wheel_event(event, gesture_id, operation_tracking);
+            listener_context
+                .borrow_mut()
+                .note_later_wheel_step_of_gesture_the_page_let_through(
+                    scroller,
+                    &WheelStepAfterScrollRequests {
+                        delta_in_css_pixels: step.delta_in_css_pixels,
+                        wheel_delta_precision: step.wheel_delta_precision,
+                        scroll_gesture_phase: step.scroll_gesture_phase,
+                    },
+                );
         }
 
         // If the compositor accepts a momentum step of the fling but does not scroll, the scroller is at its edge.
@@ -156,6 +178,7 @@ impl CompositorCore {
                 ..Default::default()
             },
             presents_frame: result.frame_to_present.is_some(),
+            scrolled_context_id: Some(context_id),
         }
     }
 
@@ -226,7 +249,11 @@ impl CompositorCore {
                     .scroll_for_wheel_event_passed_on_by_nested_context(event, operation_tracking, now);
             result.nested_context_hand_off = Some(InputRoutingDecision::NestedContextPassedStepOn);
             let presents_frame = result.frame_to_present.is_some();
-            return AppliedWheelStep { result, presents_frame };
+            return AppliedWheelStep {
+                result,
+                presents_frame,
+                ..Default::default()
+            };
         };
 
         let mut applied_step;
@@ -610,6 +637,23 @@ impl CompositorCore {
         };
         let scroll_chain = let_through.scroll_chain.as_slice();
         let answer = |applied_step: &AppliedWheelStep| {
+            // Each page numbers its own requests, so only a step that scrolled a box of the listener's own page
+            // comes after the requests that page made.
+            if let Some(scroller) = applied_step.result.routed_scroller
+                && applied_step.scrolled_context_id == Some(listener_context_id)
+                && let Some(index) = scroll_chain.iter().position(|&node| node == scroller)
+                && let Some(&last_request_id) = let_through.last_scroll_request_ids.get(index)
+            {
+                listener_context.borrow_mut().note_wheel_step_the_page_let_through(
+                    scroller,
+                    last_request_id,
+                    &WheelStepAfterScrollRequests {
+                        delta_in_css_pixels: let_through.delta_in_css_pixels,
+                        wheel_delta_precision: let_through.wheel_delta_precision,
+                        scroll_gesture_phase: let_through.scroll_gesture_phase,
+                    },
+                );
+            }
             self.wheel_event_answer_for(applied_step, Some(let_through.wheel_gesture_mark.clone()))
         };
         let declined = |decision| {

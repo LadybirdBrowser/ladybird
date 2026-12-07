@@ -535,18 +535,48 @@ impl ContextState {
             // scroll carries the steps of the user's scroll along with it. A request that only aborts is for the main
             // thread's own scrolls.
             let mut shifts_running_animation = false;
+            let mut user_scroll_is_running = false;
+            // A request the page made before it let wheel steps scroll the box comes before them, even where it arrives
+            // after them. So, it doesn't abort the user's scroll: The steps go again from wherever it moves the box.
+            let wheel_steps_after_request = self
+                .wheel_steps_after_scroll_requests
+                .get(&scroll_request.stable_node_id)
+                .copied()
+                .filter(|steps| scroll_request.request_id <= steps.last_request_id);
+            // A relative scroll goes from wherever the steps have taken the box, so only a jump takes them over again.
+            let wheel_steps_after_jump = wheel_steps_after_request.filter(|_| scroll_request.jump_offset.is_some());
+            if self
+                .wheel_steps_after_scroll_requests
+                .get(&scroll_request.stable_node_id)
+                .is_some_and(|steps| scroll_request.request_id >= steps.last_request_id)
+            {
+                self.wheel_steps_after_scroll_requests
+                    .remove(&scroll_request.stable_node_id);
+            }
+            if wheel_steps_after_request.is_some()
+                && let Some(scroll) = smooth_scroll.take()
+            {
+                self.async_scroll_update_outbox
+                    .note_operation_taken_over_by_user_input(scroll.operation_id);
+                self.async_scroll_update_outbox.complete_operation(scroll.operation_id);
+                smooth_scroll_is_for_script = false;
+            }
             if let Some(index) = running_animation
                 && !retargets_running_animation
             {
                 let animation = &self.smooth_scroll_animations[index];
                 let running_animation_is_requested =
                     animation.operation_id >= FIRST_OPERATION_ID_THE_MAIN_THREAD_REQUESTS;
+                let running_animation_is_snap_scroll = self
+                    .scroll_snap_controller
+                    .is_snap_scroll(scroll_request.stable_node_id, animation.operation_id);
                 let running_animation_is_user_step = animation.is_user_scroll
                     && animation.animation.kind() != ScrollAnimationKind::Momentum
-                    && !self
-                        .scroll_snap_controller
-                        .is_snap_scroll(scroll_request.stable_node_id, animation.operation_id);
-                if smooth_scroll.is_some() {
+                    && !running_animation_is_snap_scroll;
+                if wheel_steps_after_request.is_some() && animation.is_user_scroll {
+                    user_scroll_is_running = true;
+                    shifts_running_animation = has_instant_scroll && scroll_request.jump_offset.is_none();
+                } else if smooth_scroll.is_some() {
                     self.cancel_smooth_scroll(scroll_request.stable_node_id);
                 } else if has_instant_scroll && instant_scroll_is_for_script && running_animation_is_user_step {
                     shifts_running_animation = true;
@@ -596,6 +626,17 @@ impl ContextState {
                     .async_scroll_tree
                     .clamped_scroll_offset_for_node(scroll_node_index, instant_scroll_destination);
             }
+            // A request that leaves the box where it is leaves the user's scroll running.
+            let mut wheel_steps_travel = None;
+            if let Some(steps) = wheel_steps_after_jump
+                && !shifts_running_animation
+                && (!user_scroll_is_running || instant_scroll_destination != offset_before_instant_scroll)
+            {
+                self.cancel_smooth_scroll(scroll_request.stable_node_id);
+                if steps.delta_in_css_pixels != FloatPoint::default() {
+                    wheel_steps_travel = Some(steps);
+                }
+            }
             self.move_scroller(
                 scroll_node_index,
                 instant_scroll_destination,
@@ -603,6 +644,29 @@ impl ContextState {
                     is_for_script: instant_scroll_is_for_script,
                 },
             );
+            if let Some(steps) = wheel_steps_travel {
+                // The steps go again on their own, so the gesture under way stays latched where it is.
+                let latched_scroller = self.wheel_latched_scroller();
+                let delta = steps
+                    .delta_in_css_pixels
+                    .scaled(self.async_scroll_tree.device_pixels_per_css_pixel() as f32);
+                self.scroll_node_by_wheel_delta(
+                    scroll_node_index,
+                    delta,
+                    steps.wheel_delta_precision.unwrap_or(WheelDeltaPrecision::Discrete),
+                    if steps.is_momentum {
+                        ScrollGesturePhase::Momentum
+                    } else {
+                        ScrollGesturePhase::None
+                    },
+                    AsyncScrollOperationTracking::No,
+                    ScrollChaining::None,
+                    now,
+                );
+                if let Some(latched_scroller) = latched_scroller {
+                    self.wheel_gesture_routing.relatch_to(latched_scroller);
+                }
+            }
             let instant_scroll_delta = instant_scroll_destination - offset_before_instant_scroll;
             if shifts_running_animation {
                 let animation = &mut self.smooth_scroll_animations[running_animation.unwrap()];
@@ -1263,6 +1327,40 @@ mod tests {
             FloatPoint { x: 0.0, y: 300.0 }
         );
         assert_eq!(recorded.scroll_offsets[0].applied_scroll_request_id, 2);
+    }
+
+    #[test]
+    fn a_jump_before_wheel_steps_that_cancel_out_still_ends_their_animation() {
+        let mut test = WheelTest::new(AsyncScrollNodeKind::Element);
+        test.context.has_async_scrolling_state = true;
+        let start = MonotonicTime::from_nanoseconds(1_000_000_000);
+        test.context
+            .apply_scroll_requests(&[scroll_request_jumping_to(1, FloatPoint { x: 0.0, y: 200.0 })], start);
+        for delta in [120.0, -120.0] {
+            test.context.scroll_node_by_wheel_delta(
+                test.node_index,
+                FloatPoint { x: 0.0, y: delta },
+                WheelDeltaPrecision::Discrete,
+                ScrollGesturePhase::None,
+                AsyncScrollOperationTracking::Yes,
+                ScrollChaining::None,
+                start,
+            );
+            test.context.note_wheel_step_the_page_let_through(
+                scroller_of_kind(AsyncScrollNodeKind::Element),
+                2,
+                &WheelStepAfterScrollRequests {
+                    delta_in_css_pixels: FloatPoint { x: 0.0, y: delta },
+                    wheel_delta_precision: WheelDeltaPrecision::Discrete,
+                    scroll_gesture_phase: ScrollGesturePhase::None,
+                },
+            );
+        }
+        test.context
+            .apply_scroll_requests(&[scroll_request_jumping_to(2, FloatPoint { x: 0.0, y: 400.0 })], start);
+        test.context
+            .advance_smooth_scroll_animations(start + Duration::from_milliseconds(500));
+        assert_eq!(test.offset(), FloatPoint { x: 0.0, y: 400.0 });
     }
 
     #[test]
