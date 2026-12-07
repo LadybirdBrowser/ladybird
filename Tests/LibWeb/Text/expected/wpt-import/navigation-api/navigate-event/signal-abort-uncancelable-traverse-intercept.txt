@@ -2,9 +2,9 @@ Harness status: OK
 
 Found 5 tests
 
-5 Fail
-Fail	window.stop() after intercept() in an uncancelable same-document traverse navigate listener does not cancel traversal or leak transition
-Fail	intercept() throws InvalidStateError after window.stop() in an uncancelable same-document traverse navigate listener
-Fail	document.open() after intercept() in an uncancelable same-document traverse navigate listener does not cancel traversal or leak transition
-Fail	intercept() throws InvalidStateError after document.open() in an uncancelable same-document traverse navigate listener
-Fail	re-entrant intercepted pushState() in an uncancelable same-document traverse navigate listener is aborted before the traverse applies
+5 Pass
+Pass	window.stop() after intercept() in an uncancelable same-document traverse navigate listener does not cancel traversal or leak transition
+Pass	intercept() throws InvalidStateError after window.stop() in an uncancelable same-document traverse navigate listener
+Pass	document.open() after intercept() in an uncancelable same-document traverse navigate listener does not cancel traversal or leak transition
+Pass	intercept() throws InvalidStateError after document.open() in an uncancelable same-document traverse navigate listener
+Pass	re-entrant intercepted pushState() in an uncancelable same-document traverse navigate listener is aborted before the traverse applies

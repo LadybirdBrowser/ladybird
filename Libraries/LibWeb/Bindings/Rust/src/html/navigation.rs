@@ -1149,7 +1149,8 @@ impl Navigation {
             .unwrap_or_else(|| exception_value(vm, self.realm(), dom_exception("AbortError", "Navigation aborted")));
 
         // 6. If event's dispatch flag is set, then set event's canceled flag to true.
-        if event.event().dispatched() {
+        // AD-HOC: Only when event's cancelable attribute value is true. See https://github.com/whatwg/html/pull/13321
+        if event.event().dispatched() && event.event().cancelable() {
             event.event().set_canceled();
         }
 
@@ -1637,6 +1638,16 @@ impl Navigation {
 
             // 3. Return false.
             return false;
+        }
+
+        // AD-HOC: If event's abort controller's signal is aborted, inform the navigation API about aborting
+        //         navigation in navigable and return true, so an uncancelable traversal proceeds without creating a
+        //         navigation transition or acting on the ongoing navigate event of a navigation started while aborting.
+        //         See https://github.com/whatwg/html/pull/13321
+        if event.abort_controller_signal_is_aborted() {
+            // SAFETY: The Document is live.
+            unsafe { web_html_navigation_inform_the_navigation_api_about_aborting_navigation(document.as_ptr()) };
+            return true;
         }
 
         // 29. If event's interception state is not "none":

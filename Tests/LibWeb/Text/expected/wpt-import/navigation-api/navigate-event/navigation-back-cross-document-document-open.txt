@@ -2,5 +2,5 @@ Harness status: OK
 
 Found 1 tests
 
-1 Fail
-Fail	document.open() in the navigate event does not cancel a cross-document navigation.back()
+1 Pass
+Pass	document.open() in the navigate event does not cancel a cross-document navigation.back()

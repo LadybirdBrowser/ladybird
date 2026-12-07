@@ -2,12 +2,12 @@ Harness status: OK
 
 Found 8 tests
 
-8 Fail
-Fail	window.stop() inside a navigate listener aborts a fragment navigation
-Fail	window.stop() inside a navigate listener aborts history.pushState()
-Fail	window.stop() inside a navigate listener aborts a cancelable traversal
-Fail	window.stop() aborts an intercepted fragment navigation
-Fail	window.stop() aborts an intercepted history.pushState()
-Fail	window.stop() aborts an intercepted navigation.reload()
-Fail	window.stop() aborts an intercepted same-document traversal
-Fail	window.stop() immediately after an unintercepted fragment navigation aborts the ongoing navigate event
+8 Pass
+Pass	window.stop() inside a navigate listener aborts a fragment navigation
+Pass	window.stop() inside a navigate listener aborts history.pushState()
+Pass	window.stop() inside a navigate listener aborts a cancelable traversal
+Pass	window.stop() aborts an intercepted fragment navigation
+Pass	window.stop() aborts an intercepted history.pushState()
+Pass	window.stop() aborts an intercepted navigation.reload()
+Pass	window.stop() aborts an intercepted same-document traversal
+Pass	window.stop() immediately after an unintercepted fragment navigation aborts the ongoing navigate event

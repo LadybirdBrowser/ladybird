@@ -1,0 +1,15 @@
+Harness status: OK
+
+Found 10 tests
+
+10 Pass
+Pass	document.open() inside a navigate listener aborts a fragment navigation
+Pass	document.open() inside a navigate listener aborts history.pushState()
+Pass	document.open() before commit aborts a precommitHandler fragment navigation
+Pass	document.open() aborts an intercepted fragment navigation
+Pass	document.open() aborts an intercepted history.pushState()
+Pass	document.open() aborts an intercepted navigation.reload()
+Pass	document.open() aborts an intercepted same-document traversal
+Pass	document.open() immediately after an unintercepted fragment navigation aborts the ongoing navigate event
+Pass	document.open() aborts navigations started re-entrantly inside navigateerror
+Pass	document.open() with no ongoing navigation does not fire navigatesuccess or navigateerror

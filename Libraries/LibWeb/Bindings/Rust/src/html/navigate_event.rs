@@ -442,6 +442,12 @@ impl NavigateEvent {
             ));
         }
 
+        // AD-HOC: Throw an "InvalidStateError" DOMException if this's abort controller's signal is aborted.
+        //         See https://github.com/whatwg/html/pull/13321
+        if self.abort_controller_signal_is_aborted() {
+            return Err(dom_exception("InvalidStateError", "NavigateEvent has been aborted"));
+        }
+
         // 4. If options["precommitHandler"] exists:
         if let Some(precommit_handler) = options.precommit_handler {
             // 1. If this's cancelable attribute is initialized to false, then throw an "InvalidStateError" DOMException.

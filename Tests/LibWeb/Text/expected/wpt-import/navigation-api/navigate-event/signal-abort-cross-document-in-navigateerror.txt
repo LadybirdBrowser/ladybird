@@ -2,6 +2,6 @@ Harness status: OK
 
 Found 2 tests
 
-2 Fail
-Fail	window.stop() stops a cross-document navigation started in navigateerror
-Fail	document.open() stops a cross-document navigation started in navigateerror
+2 Pass
+Pass	window.stop() stops a cross-document navigation started in navigateerror
+Pass	document.open() stops a cross-document navigation started in navigateerror
