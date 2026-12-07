@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<fieldset id="fieldset" style="display: inline; content-visibility: hidden"><span id="child">child</span></fieldset>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // An inline fieldset behaves as an inline-block, so content-visibility applies and its children have no box.
+        println(`child has a box: ${child.getClientRects().length > 0}`);
+    });
+</script>

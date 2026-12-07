@@ -2533,9 +2533,18 @@ impl<'a> Planner<'a> {
             std::mem::replace(&mut self.in_unit_list, self.unit.is_some() && node == self.root_row);
         let has_assigned_nodes = engine.assigned_node_count(element) != 0;
         let shadow_root = engine.shadow_root_of(element);
-        let content_visibility_hidden = content_visibility == crate::css::css_enums::content_visibility::HIDDEN;
         let planned = self.tree.node(node);
         let (kind, flags, facts) = (planned.kind(), planned.flags(), planned.facts());
+        // https://drafts.csswg.org/css-contain-2/#content-visibility
+        // content-visibility applies to elements for which layout containment can apply, which an inline box is not. An
+        // inline fieldset is one, as it behaves as an inline-block, and so is any replaced box.
+        let content_visibility_hidden = content_visibility == crate::css::css_enums::content_visibility::HIDDEN
+            && self.tree.style_of(node).is_none_or(|style| {
+                crate::layout::node_facts::kind_is_replaced_box(kind)
+                    || crate::css::computed_value_views::containment_applies_to_principal_box(
+                        crate::layout::tree_builder::used_display_of_box(kind, flags, style.display()),
+                    )
+            });
         // https://drafts.csswg.org/css-tables-3/#fixup-algorithm
         // 1. Remove irrelevant boxes:
         // The following boxes are discarded as if they were display:none:
