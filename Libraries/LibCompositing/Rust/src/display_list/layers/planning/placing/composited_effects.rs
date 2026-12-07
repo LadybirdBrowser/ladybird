@@ -217,9 +217,6 @@ impl ListBeingPlaced<'_> {
         if facts.holds_run_sorted_by_depth {
             return Some(WhyAnimationHasNoLayer::SortedByDepthInA3DSortingContext);
         }
-        if facts.holds_records_blending_with_what_is_below_them {
-            return Some(WhyAnimationHasNoLayer::ItHoldsRecordsThatBlendWithWhatIsBelowThem);
-        }
         // Only the animated effect itself is asked: an effect inside it that reads what is below it reads the content
         // of the animated effect alone, which is a group of its own at every sample.
         if effect_reads_below_it(tree, effect) {

@@ -35,7 +35,7 @@ use crate::painting::border_radii::BorderRadii;
 use crate::painting::display_list::builder::{PendingInlineClip, RecordedDisplayList};
 use crate::painting::display_list::commands::{ContextRef, SpatialNodeIndex, VISUAL_VIEWPORT_NODE_INDEX};
 use crate::painting::display_list::device_pixels::DevicePixelConverter;
-use crate::painting::display_list::recorder::DisplayListRecorder;
+use crate::painting::display_list::recorder::{DisplayListRecorder, ImageBlend};
 use crate::painting::paintable_data::{InlineBoxPieceRecord, PaintableData};
 use crate::painting::record::frame_inputs::FrameInputs;
 use crate::painting::record::svg_resources::SvgResourceWalk;
@@ -317,7 +317,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
         has_active_view_box: bool,
         dest_rect: libgfx_rust::FloatRect,
         accumulated_scale: libgfx_rust::FloatSize,
-        compositing_and_blending_operator: libgfx_rust::CompositingAndBlendingOperator,
+        blend: ImageBlend,
     ) {
         use libgfx_rust::CompositingAndBlendingOperator;
         // NB: The destination is in device pixels, and the accumulated scale doesn't include the device pixel ratio.
@@ -345,7 +345,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
             self.vector_image_color_scheme(source.owner()),
             self.vector_image_classifies_for_force_dark(),
         ));
-        if compositing_and_blending_operator != CompositingAndBlendingOperator::Normal {
+        if blend.operator != CompositingAndBlendingOperator::Normal {
             let dest_device_rect = libgfx_rust::enclosing_int_rect(dest_rect);
             if dest_device_rect.is_empty() {
                 return;
@@ -369,7 +369,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
                     height: dest_device_rect.height as f32,
                 },
                 libgfx_rust::ScalingMode::Bilinear,
-                compositing_and_blending_operator,
+                blend,
                 crate::painting::display_list::commands::Repeat { x: false, y: false },
             );
             return;

@@ -317,6 +317,13 @@ impl<O: Observer> AssemblyHost for PaintRecorder<'_, O> {
         if chunk.records.is_empty() {
             return None;
         }
+        debug_assert!(
+            self.inputs.records_without_visual_contexts
+                || !crate::painting::display_list::summary::records_blend_with_content_painted_before_them(
+                    &chunk.records
+                ),
+            "a page reads the backdrop of another layer through an effect node"
+        );
         let chunk = RecordedChunk::new(
             chunk,
             draws_vector_image_placeholders,

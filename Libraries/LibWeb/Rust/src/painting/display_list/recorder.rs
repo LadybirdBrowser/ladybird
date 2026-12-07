@@ -88,6 +88,20 @@ impl CommandPayloadBuilder {
     }
 }
 
+/// An image layer blends either with the group being painted or with its own opaque background color.
+#[derive(Clone, Copy)]
+pub struct ImageBlend {
+    pub operator: CompositingAndBlendingOperator,
+    pub isolated_backdrop_color: Option<Color>,
+}
+
+impl ImageBlend {
+    pub const NORMAL: Self = Self {
+        operator: CompositingAndBlendingOperator::Normal,
+        isolated_backdrop_color: None,
+    };
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ColorStops {
     pub colors: Vec<Color>,
@@ -682,16 +696,7 @@ impl DisplayListRecorder {
     }
 
     pub fn fill_path(&mut self, params: FillPathParams<'_>) {
-        self.fill_path_with_compositing_and_blending_operator(params, CompositingAndBlendingOperator::Normal);
-    }
-
-    pub fn fill_path_with_compositing_and_blending_operator(
-        &mut self,
-        params: FillPathParams<'_>,
-        compositing_and_blending_operator: CompositingAndBlendingOperator,
-    ) {
-        if compositing_and_blending_operator == CompositingAndBlendingOperator::Normal
-            && let PaintStyleOrColor::Color(color) = &params.paint_style_or_color
+        if let PaintStyleOrColor::Color(color) = &params.paint_style_or_color
             && color.alpha() == 0
         {
             return;
@@ -714,7 +719,6 @@ impl DisplayListRecorder {
             paint_style,
             winding_rule: params.winding_rule,
             should_anti_alias: params.should_anti_alias,
-            compositing_and_blending_operator,
         };
         self.append_command(&command, payload.inline_data());
     }
@@ -768,11 +772,18 @@ impl DisplayListRecorder {
         self.append_command(&DrawEllipse { rect, color, thickness }, &[]);
     }
 
+    fn resolve_backdrop_color(&mut self, blend: ImageBlend) -> OptionalColor {
+        blend
+            .isolated_backdrop_color
+            .map(|color| self.resolve_color(color, ForceDarkRole::Background))
+            .into()
+    }
+
     pub fn fill_rect_with_linear_gradient(
         &mut self,
         gradient_rect: IntRect,
         data: &LinearGradientData,
-        compositing_and_blending_operator: CompositingAndBlendingOperator,
+        blend: ImageBlend,
         force_dark_role: ForceDarkRole,
     ) {
         if gradient_rect.is_empty() {
@@ -789,7 +800,8 @@ impl DisplayListRecorder {
             first_stop_position: data.first_stop_position,
             repeat_length: data.repeat_length,
             interpolation_method: data.interpolation_method,
-            compositing_and_blending_operator,
+            compositing_and_blending_operator: blend.operator,
+            isolated_backdrop_color: self.resolve_backdrop_color(blend),
         };
         self.append_command(&command, payload.inline_data());
     }
@@ -799,7 +811,7 @@ impl DisplayListRecorder {
         rect: IntRect,
         data: &ConicGradientData,
         position: IntPoint,
-        compositing_and_blending_operator: CompositingAndBlendingOperator,
+        blend: ImageBlend,
         force_dark_role: ForceDarkRole,
     ) {
         if rect.is_empty() {
@@ -817,7 +829,8 @@ impl DisplayListRecorder {
             repeat_length: data.repeat_length,
             interpolation_method: data.interpolation_method,
             position,
-            compositing_and_blending_operator,
+            compositing_and_blending_operator: blend.operator,
+            isolated_backdrop_color: self.resolve_backdrop_color(blend),
         };
         self.append_command(&command, payload.inline_data());
     }
@@ -828,7 +841,7 @@ impl DisplayListRecorder {
         data: &RadialGradientData,
         center: IntPoint,
         size: IntSize,
-        compositing_and_blending_operator: CompositingAndBlendingOperator,
+        blend: ImageBlend,
         force_dark_role: ForceDarkRole,
     ) {
         if rect.is_empty() {
@@ -844,7 +857,8 @@ impl DisplayListRecorder {
             interpolation_method: data.interpolation_method,
             center,
             size,
-            compositing_and_blending_operator,
+            compositing_and_blending_operator: blend.operator,
+            isolated_backdrop_color: self.resolve_backdrop_color(blend),
         };
         self.append_command(&command, payload.inline_data());
     }
@@ -920,8 +934,7 @@ impl DisplayListRecorder {
         src_rect: Option<FloatRect>,
         frame_id: ImageFrameResourceId,
         scaling_mode: ScalingMode,
-        compositing_and_blending_operator: CompositingAndBlendingOperator,
-        isolated_backdrop_color: Option<Color>,
+        blend: ImageBlend,
         force_dark_role: ForceDarkRole,
     ) {
         if dst_rect.is_empty() {
@@ -930,10 +943,7 @@ impl DisplayListRecorder {
         if src_rect.is_some_and(|src| src.is_empty()) {
             return;
         }
-        // The lone-layer backdrop paints as this element's background, so it resolves like one; the player then
-        // blends it as handed over and filters only the image.
-        let isolated_backdrop_color =
-            isolated_backdrop_color.map(|color| self.resolve_color(color, ForceDarkRole::Background));
+        let isolated_backdrop_color = self.resolve_backdrop_color(blend);
         let apply_force_dark = self.force_dark_applies(force_dark_role);
         self.append_command(
             &DrawScaledDecodedImageFrame {
@@ -941,8 +951,8 @@ impl DisplayListRecorder {
                 src_rect: OptionalFloatRect::from(src_rect),
                 frame_id,
                 scaling_mode,
-                compositing_and_blending_operator,
-                isolated_backdrop_color: OptionalColor::from(isolated_backdrop_color),
+                compositing_and_blending_operator: blend.operator,
+                isolated_backdrop_color,
                 apply_force_dark,
             },
             &[],
@@ -958,17 +968,13 @@ impl DisplayListRecorder {
         scaling_mode: ScalingMode,
         repeat_x: bool,
         repeat_y: bool,
-        compositing_and_blending_operator: CompositingAndBlendingOperator,
-        isolated_backdrop_color: Option<Color>,
+        blend: ImageBlend,
         force_dark_role: ForceDarkRole,
     ) {
         if dst_rect.is_empty() || clip_rect.is_empty() {
             return;
         }
-        // The lone-layer backdrop paints as this element's background, so it resolves like one; the player then
-        // blends it as handed over and filters only the image.
-        let isolated_backdrop_color =
-            isolated_backdrop_color.map(|color| self.resolve_color(color, ForceDarkRole::Background));
+        let isolated_backdrop_color = self.resolve_backdrop_color(blend);
         let apply_force_dark = self.force_dark_applies(force_dark_role);
         self.append_command(
             &DrawRepeatedDecodedImageFrame {
@@ -980,8 +986,8 @@ impl DisplayListRecorder {
                     x: repeat_x,
                     y: repeat_y,
                 },
-                compositing_and_blending_operator,
-                isolated_backdrop_color: OptionalColor::from(isolated_backdrop_color),
+                compositing_and_blending_operator: blend.operator,
+                isolated_backdrop_color,
                 apply_force_dark,
             },
             &[],
@@ -1128,7 +1134,7 @@ impl DisplayListRecorder {
         tile_size: IntSize,
         tile_step: FloatSize,
         scaling_mode: ScalingMode,
-        compositing_and_blending_operator: CompositingAndBlendingOperator,
+        blend: ImageBlend,
         repeat: Repeat,
     ) {
         debug_assert_eq!(self.context, group.context);
@@ -1142,7 +1148,8 @@ impl DisplayListRecorder {
             tile_step,
             tile: self.builder.group_content_span(&group.group),
             scaling_mode,
-            compositing_and_blending_operator,
+            compositing_and_blending_operator: blend.operator,
+            isolated_backdrop_color: self.resolve_backdrop_color(blend),
             repeat,
         };
         self.builder

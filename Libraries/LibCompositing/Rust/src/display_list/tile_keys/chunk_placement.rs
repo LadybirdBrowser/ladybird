@@ -13,12 +13,10 @@ use crate::display_list::commands::{
     ContextRef, DisplayListCommandRun, DisplayListCommandType, EffectNodeIndex, FillRect, FillRectWithRoundedCorners,
     FillRoundedRectRing,
 };
-use crate::display_list::nested_records::{
-    NestedRecordsRole, for_each_command_including_nested, for_each_nested_record_span, span_bytes,
-};
+use crate::display_list::nested_records::for_each_command_including_nested;
 use crate::display_list::reach::Reach;
 use crate::display_list::storage::{ChunkIndexInList, ListChunk, RunIndexInChunk};
-use crate::display_list::summary::{command_blend, live_content_of};
+use crate::display_list::summary::live_content_of;
 use crate::display_list::window_server_placement::RoundedRect;
 use crate::visual_context::SpatialNodeTransforms;
 use libgfx_rust::{Color, CompositingAndBlendingOperator, CornerRadii, IntRect};
@@ -38,7 +36,6 @@ pub(crate) struct ChunkRecord {
     pub(crate) bounding_rect: IntRect,
     draws_something: bool,
     pub(super) frame_state_read_flags: u8,
-    pub(super) can_lower_destination_alpha: bool,
     // Record bytes hold no offset into the chunk, so a record hashes alike wherever it is.
     pub(super) content_hash_of_bytes: ContentHash,
 }
@@ -72,23 +69,6 @@ fn frame_state_read_flags_of_record(record_bytes: &[u8]) -> u8 {
         }
     });
     flags
-}
-
-// Records nested in a group, a pattern tile or a mask draw into a layer of their own; only those of a vector image draw
-// straight into the destination.
-fn record_can_lower_destination_alpha(command_type: DisplayListCommandType, payload: &[u8]) -> bool {
-    if command_blend(command_type, payload).is_some_and(|(operator, _)| operator.lowers_destination_alpha()) {
-        return true;
-    }
-    let mut can_lower = false;
-    for_each_nested_record_span(command_type, payload, |role, span| {
-        if role == NestedRecordsRole::VectorImage {
-            for_each_command(span_bytes(payload, span), |header, _, payload| {
-                can_lower |= record_can_lower_destination_alpha(header.command_type, payload);
-            });
-        }
-    });
-    can_lower
 }
 
 pub(super) fn background_color_animation_effect_of(
@@ -128,7 +108,6 @@ impl RecordTable {
                     draws_something: !header.command_type.is_compositor_metadata()
                         && bounding_rect.is_some_and(|rect| !rect.is_empty()),
                     frame_state_read_flags: frame_state_read_flags_of_record(record_bytes),
-                    can_lower_destination_alpha: record_can_lower_destination_alpha(header.command_type, payload),
                     content_hash_of_bytes: hasher.finish(),
                 });
             });

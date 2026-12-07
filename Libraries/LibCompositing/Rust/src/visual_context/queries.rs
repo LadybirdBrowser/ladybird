@@ -560,7 +560,14 @@ impl VisualContextTree {
             matches!(data, EffectNodeData::Effects(effects)
                 if effects.blend_mode != CompositingAndBlendingOperator::Normal || effects.backdrop_filter.is_some())
         };
-        if !self.effect_nodes.iter().any(|node| reads_backdrop(&node.data)) {
+        // A blend directly inside an isolated group, such as the holes in the find-in-page overlay, only reads that
+        // group. Avoid building the ancestry tables when all readers have such a parent.
+        if !self.effect_nodes.iter().any(|node| {
+            reads_backdrop(&node.data)
+                && (node.parent.is_none()
+                    || self.root_isolation_effect == Some(node.parent)
+                    || !matches!(&self.effect_nodes[node.parent.0 as usize].data, EffectNodeData::Effects(parent) if parent.needs_layer()))
+        }) {
             return false;
         }
         let reader_by_effect_index = self.nodes_reading_the_backdrops_of_effects();

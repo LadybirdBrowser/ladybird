@@ -310,6 +310,7 @@ pub(crate) struct FreshTree {
 }
 
 pub(crate) const FIND_IN_PAGE_DIM_EFFECT: EffectNodeIndex = EffectNodeIndex(1);
+pub(crate) const FIND_IN_PAGE_HOLES_EFFECT: EffectNodeIndex = EffectNodeIndex(2);
 
 pub(crate) fn create_fresh_tree_with_viewport_nodes(
     layout_arena: &impl PaintableRowsRead,
@@ -337,6 +338,13 @@ pub(crate) fn create_fresh_tree_with_viewport_nodes(
         ClipNodeIndex::NONE,
     );
     assert_eq!(find_in_page_dim_effect, FIND_IN_PAGE_DIM_EFFECT);
+    let holes = tree.append_effect(
+        EffectNodeData::layer_blending_with(CompositingAndBlendingOperator::DestinationOut),
+        find_in_page_dim_effect,
+        VISUAL_VIEWPORT_NODE_INDEX,
+        ClipNodeIndex::NONE,
+    );
+    assert_eq!(holes, FIND_IN_PAGE_HOLES_EFFECT);
     let root_context = ContextRef {
         spatial: VISUAL_VIEWPORT_NODE_INDEX,
         clip: ClipNodeIndex::NONE,

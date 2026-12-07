@@ -38,15 +38,8 @@ impl ListBeingPlaced<'_> {
         &self,
         animated_spaces_holding_readers_their_tiles_cannot_draw: &[RasterSpaceIndex],
     ) -> (RunGroupsPlaced, Vec<(AnimatedNode, WhyAnimationHasNoLayer)>) {
-        let (tree, list, tables) = (self.tree, self.list, &self.tables);
+        let (list, tables) = (self.list, &self.tables);
         let spaces = tables.spaces();
-        let mut run_blends_with_root_group_by_run_index = vec![false; list.run_count()];
-        for record in &list.summary().destination_blending_records {
-            let effect = list.run(record.run_index as usize).context.effect;
-            if tree.content_under_effect_composites_into_root_group(effect) {
-                run_blends_with_root_group_by_run_index[record.run_index as usize] = true;
-            }
-        }
         let mut runs_of_animated_space_by_space_index: Vec<Vec<usize>> = vec![Vec::new(); spaces.len()];
         if self.some_space_is_animated {
             for run_index in 0..list.run_count() {
@@ -81,7 +74,7 @@ impl ListBeingPlaced<'_> {
                     &mut placed,
                 );
             }
-            let group = self.place_run_group(run_indices, &run_blends_with_root_group_by_run_index, &mut placed);
+            let group = self.place_run_group(run_indices, &mut placed);
             placed.groups.push(group);
         }
         let node_by_effect_holding_content_of_several_spaces = self
@@ -176,7 +169,6 @@ impl ListBeingPlaced<'_> {
     fn place_run_group(
         &self,
         run_indices: std::ops::RangeInclusive<usize>,
-        run_blends_with_root_group_by_run_index: &[bool],
         placed: &mut RunGroupsBeingPlaced,
     ) -> PlacedRunGroup {
         let (tree, list) = (self.tree, self.list);
@@ -191,7 +183,6 @@ impl ListBeingPlaced<'_> {
             moves_within_space |= run_moves_within_space;
         }
         let mut reach_of_run_group = IntRect::default();
-        let mut reach_read_by_records_blending_with_root_group = Reach::Nothing;
         for run_index in run_indices.clone() {
             let run = list.run(run_index);
             let reach_of_run = geometry.part_of_extent_reached_by(self.reach_of_content_in_space(
@@ -202,11 +193,6 @@ impl ListBeingPlaced<'_> {
             ));
             placed.reach_of_run_by_run_index[run_index] = reach_of_run;
             reach_of_run_group = reach_of_run_group.united(reach_of_run);
-            if run_blends_with_root_group_by_run_index[run_index] {
-                let blend_reads_below_where_it_draws = Reach::Within(reach_of_run);
-                reach_read_by_records_blending_with_root_group =
-                    reach_read_by_records_blending_with_root_group.united(blend_reads_below_where_it_draws);
-            }
         }
         let paints_within_root_group = match tree.root_isolation_effect {
             None => true,
@@ -224,7 +210,6 @@ impl ListBeingPlaced<'_> {
             reach: reach_of_run_group,
             moves_within_space,
             paints_within_root_group,
-            reach_read_by_records_blending_with_root_group,
             inside_effect_holding_content_of_several_spaces,
         }
     }
@@ -265,22 +250,14 @@ impl ListBeingPlaced<'_> {
     }
 
     // Rasters of an animated space are composited through its anchor's transform (and inside any static ancestor
-    // effects wrapping that space alone) over whatever is below them. That fails if any record in the space blends
-    // with the backdrop, or if any such wrapping effect reads the backdrop or cannot be composited by the compositor.
+    // effects wrapping that space alone) over whatever is below them. That requires each wrapping effect to be one the
+    // compositor can apply without reading the backdrop.
     fn why_frame_cannot_composite_runs_through_anchor_of(
         &self,
         space: RasterSpaceIndex,
         run_indices_of_space: &[usize],
     ) -> Option<WhyAnimationHasNoLayer> {
         let (tree, list, tables) = (self.tree, self.list, &self.tables);
-        if list
-            .summary()
-            .destination_blending_records
-            .iter()
-            .any(|record| run_indices_of_space.binary_search(&(record.run_index as usize)).is_ok())
-        {
-            return Some(WhyAnimationHasNoLayer::ItHoldsRecordsThatBlendWithWhatIsBelowThem);
-        }
         for &run_index in run_indices_of_space {
             for effect in tree.effect_chain_from(list.run(run_index).context.effect) {
                 let effect_spatial = tree.effect_nodes[effect.0 as usize].spatial;

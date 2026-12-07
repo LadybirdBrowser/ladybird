@@ -72,7 +72,6 @@ impl ListBeingPlaced<'_> {
                 && facts.backdrop_reader.is_none()
                 && !filter_may_spread_at_some_sample(tree, effect)
                 && facts.why_compositor_cannot_composite_it_or_effect_around.is_none()
-                && !facts.holds_records_blending_with_what_is_below_them
                 && !facts.holds_run_sorted_by_depth;
         });
         if !may_hold_content_of_several_spaces.contains(&true) {

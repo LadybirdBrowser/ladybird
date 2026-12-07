@@ -13,8 +13,8 @@ use crate::css::css_pixels::{CssPixelPoint, CssPixelRect};
 use crate::layout::grid_formatting_context;
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::display_list::commands::{ContextRef, DisplayListGlyph, FontResourceId};
-use crate::painting::display_list::recorder::GlyphRunForRecording;
 use crate::painting::display_list::recorder::IsolatedGroupEffects;
+use crate::painting::display_list::recorder::{GlyphRunForRecording, ImageBlend};
 use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::host::{FfiFlexOverlayInput, FfiGridOverlayInput};
 use crate::painting::paintable_geometry;
@@ -64,8 +64,7 @@ fn paint_drag_image<O: Observer>(recorder: &mut PaintRecorder<'_, O>, drag_image
         None,
         frame_id,
         ScalingMode::Bilinear,
-        CompositingAndBlendingOperator::Normal,
-        None,
+        ImageBlend::NORMAL,
         ForceDarkRole::None,
     );
     recorder.recorder.finish_group_with_effects(

@@ -374,6 +374,17 @@ static void apply_compositing_and_blending_operator(SkPaint& paint, Gfx::Composi
         paint.setBlender(Gfx::to_skia_blender(compositing_and_blending_operator));
 }
 
+static void set_blended_shader(SkPaint& paint, sk_sp<SkShader> shader, auto const& command)
+{
+    if (command.isolated_backdrop_color.has_value()) {
+        auto backdrop_shader = SkShaders::Color(to_skia_color(command.isolated_backdrop_color.value()));
+        shader = SkShaders::Blend(Gfx::to_skia_blender(command.compositing_and_blending_operator), move(backdrop_shader), move(shader));
+    } else {
+        apply_compositing_and_blending_operator(paint, command.compositing_and_blending_operator);
+    }
+    paint.setShader(move(shader));
+}
+
 void DisplayListPlayerSkia::fill_rect(RustFFI::ResolvedFillRect const& fill)
 {
     auto& canvas = surface().canvas();
@@ -605,8 +616,7 @@ void DisplayListPlayerSkia::play_command(DrawScaledDecodedImageFrame const& comm
         // blended result would run the backdrop through the image transform on top of its own.
         if (should_force_dark)
             image_shader = image_shader->makeWithColorFilter(force_dark_image_color_filter());
-        auto backdrop_shader = SkShaders::Color(to_skia_color(command.isolated_backdrop_color.value()));
-        paint.setShader(SkShaders::Blend(Gfx::to_skia_blender(command.compositing_and_blending_operator), move(backdrop_shader), move(image_shader)));
+        set_blended_shader(paint, move(image_shader), command);
         canvas.drawRect(dst_rect, paint);
         return;
     }
@@ -646,53 +656,46 @@ void DisplayListPlayerSkia::play_command(DrawRepeatedDecodedImageFrame const& co
     SkPaint paint;
     paint.setAntiAlias(true);
     auto should_force_dark = command.apply_force_dark && image_frame(command.frame_id).should_force_dark();
-    if (command.isolated_backdrop_color.has_value()) {
-        // The backdrop arrives already resolved by the recorder, so only the image gets the filter; filtering the
-        // blended result would run the backdrop through the image transform on top of its own.
-        if (should_force_dark)
-            shader = shader->makeWithColorFilter(force_dark_image_color_filter());
-        auto backdrop_shader = SkShaders::Color(to_skia_color(command.isolated_backdrop_color.value()));
-        paint.setShader(SkShaders::Blend(Gfx::to_skia_blender(command.compositing_and_blending_operator), move(backdrop_shader), move(shader)));
-    } else {
-        if (should_force_dark)
-            paint.setColorFilter(force_dark_image_color_filter());
-        paint.setShader(shader);
-    }
-    if (!command.isolated_backdrop_color.has_value() && command.compositing_and_blending_operator != Gfx::CompositingAndBlendingOperator::Normal)
-        paint.setBlender(Gfx::to_skia_blender(command.compositing_and_blending_operator));
+    if (should_force_dark)
+        shader = shader->makeWithColorFilter(force_dark_image_color_filter());
+    set_blended_shader(paint, move(shader), command);
     auto& canvas = surface().canvas();
     canvas.drawPaint(paint);
 }
 
-static void paint_repeated_image(SkCanvas& canvas, SkImage& image, Gfx::FloatRect const& dst_rect, Gfx::FloatSize const& tile_step, Gfx::ScalingMode scaling_mode, Gfx::CompositingAndBlendingOperator compositing_and_blending_operator, bool repeat_x, bool repeat_y)
+void DisplayListPlayerSkia::play_command(DrawRepeatedTile const& command)
 {
-    auto scale_x = dst_rect.width() / image.width();
-    auto scale_y = dst_rect.height() / image.height();
+    auto image = exchange(m_raster_state->tile_raster_for_next_command, nullptr);
+    if (!image)
+        return;
+    auto const& dst_rect = command.dst_rect;
+    auto const& tile_step = command.tile_step;
+    auto scale_x = dst_rect.width() / image->width();
+    auto scale_y = dst_rect.height() / image->height();
     SkMatrix matrix;
     matrix.setTranslate(dst_rect.x(), dst_rect.y());
     matrix.preScale(scale_x, scale_y);
 
-    auto tile_mode_x = repeat_x ? SkTileMode::kRepeat : SkTileMode::kDecal;
-    auto tile_mode_y = repeat_y ? SkTileMode::kRepeat : SkTileMode::kDecal;
-    auto sampling_options = to_skia_sampling_options(scaling_mode);
+    auto tile_mode_x = command.repeat.x ? SkTileMode::kRepeat : SkTileMode::kDecal;
+    auto tile_mode_y = command.repeat.y ? SkTileMode::kRepeat : SkTileMode::kDecal;
+    auto sampling_options = to_skia_sampling_options(command.scaling_mode);
     sk_sp<SkShader> shader;
     if (tile_step == dst_rect.size()) {
-        shader = image.makeShader(tile_mode_x, tile_mode_y, sampling_options, &matrix);
+        shader = image->makeShader(tile_mode_x, tile_mode_y, sampling_options, &matrix);
     } else {
         // The transparent part of the picture is the gap between tiles. Keep its bounds fractional:
         // rounding the period to the raster size would accumulate an error across the background.
         SkPictureRecorder tile_recorder;
         auto tile_bounds = SkRect::MakeWH(tile_step.width() / scale_x, tile_step.height() / scale_y);
         auto* tile_canvas = tile_recorder.beginRecording(tile_bounds);
-        tile_canvas->drawImage(&image, 0, 0, sampling_options);
+        tile_canvas->drawImage(image.get(), 0, 0, sampling_options);
         auto tile_picture = tile_recorder.finishRecordingAsPicture();
         shader = tile_picture->makeShader(tile_mode_x, tile_mode_y, sampling_options.filter, &matrix, &tile_bounds);
     }
     SkPaint paint;
     paint.setAntiAlias(true);
-    paint.setShader(shader);
-    apply_compositing_and_blending_operator(paint, compositing_and_blending_operator);
-    canvas.drawPaint(paint);
+    set_blended_shader(paint, move(shader), command);
+    surface().canvas().drawPaint(paint);
 }
 
 void DisplayListPlayerSkia::play_command(DrawTiledDecodedImageFrame const& command)
@@ -766,14 +769,6 @@ void DisplayListPlayerSkia::play_command(DrawTiledDecodedImageFrame const& comma
 
     auto& canvas = surface().canvas();
     canvas.drawRect(to_skia_rect(pattern_rect), paint);
-}
-
-void DisplayListPlayerSkia::play_command(DrawRepeatedTile const& command)
-{
-    auto image = exchange(m_raster_state->tile_raster_for_next_command, nullptr);
-    if (!image)
-        return;
-    paint_repeated_image(surface().canvas(), *image, command.dst_rect, command.tile_step, command.scaling_mode, command.compositing_and_blending_operator, command.repeat.x, command.repeat.y);
 }
 
 static Gfx::IntSize raster_size_of(RustFFI::TileRaster const& tile)
@@ -939,8 +934,7 @@ void DisplayListPlayerSkia::play_command(PaintLinearGradient const& command)
 
     SkPaint paint;
     paint.setDither(true);
-    paint.setShader(shader);
-    apply_compositing_and_blending_operator(paint, command.compositing_and_blending_operator);
+    set_blended_shader(paint, move(shader), command);
     surface().canvas().drawRect(to_skia_rect(rect), paint);
 }
 
@@ -1306,7 +1300,6 @@ void DisplayListPlayerSkia::play_command(FillPath const& command)
         paint.setColor(to_skia_color(command.color));
     }
     paint.setAntiAlias(command.should_anti_alias == Gfx::ShouldAntiAlias::Yes);
-    apply_compositing_and_blending_operator(paint, command.compositing_and_blending_operator);
     surface().canvas().drawPath(path, paint);
 }
 
@@ -1436,8 +1429,7 @@ void DisplayListPlayerSkia::play_command(PaintRadialGradient const& command)
     SkPaint paint;
     paint.setDither(true);
     paint.setAntiAlias(true);
-    paint.setShader(shader);
-    apply_compositing_and_blending_operator(paint, command.compositing_and_blending_operator);
+    set_blended_shader(paint, move(shader), command);
     surface().canvas().drawRect(to_skia_rect(rect), paint);
 }
 
@@ -1465,8 +1457,7 @@ void DisplayListPlayerSkia::play_command(PaintConicGradient const& command)
     SkPaint paint;
     paint.setDither(true);
     paint.setAntiAlias(true);
-    paint.setShader(shader);
-    apply_compositing_and_blending_operator(paint, command.compositing_and_blending_operator);
+    set_blended_shader(paint, move(shader), command);
     surface().canvas().drawRect(to_skia_rect(rect), paint);
 }
 

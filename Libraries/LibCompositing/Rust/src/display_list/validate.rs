@@ -404,6 +404,11 @@ fn validate_command_fields(
                 DrawRepeatedTile,
                 compositing_and_blending_operator
             ))?;
+            validate_optional_at(
+                p,
+                offset_of!(DrawRepeatedTile, isolated_backdrop_color),
+                offset_of!(OptionalColor, has_value),
+            )?;
             let repeat = offset_of!(DrawRepeatedTile, repeat);
             p.bool_at(repeat + offset_of!(Repeat, x))?;
             p.bool_at(repeat + offset_of!(Repeat, y))?;
@@ -435,6 +440,11 @@ fn validate_command_fields(
                 PaintLinearGradient,
                 compositing_and_blending_operator
             ))?;
+            validate_optional_at(
+                p,
+                offset_of!(PaintLinearGradient, isolated_backdrop_color),
+                offset_of!(OptionalColor, has_value),
+            )?;
         }
         T::PaintRadialGradient => {
             validate_color_stops(p, offset_of!(PaintRadialGradient, color_stops), true)?;
@@ -443,6 +453,11 @@ fn validate_command_fields(
                 PaintRadialGradient,
                 compositing_and_blending_operator
             ))?;
+            validate_optional_at(
+                p,
+                offset_of!(PaintRadialGradient, isolated_backdrop_color),
+                offset_of!(OptionalColor, has_value),
+            )?;
         }
         T::PaintConicGradient => {
             validate_color_stops(p, offset_of!(PaintConicGradient, color_stops), true)?;
@@ -451,6 +466,11 @@ fn validate_command_fields(
                 PaintConicGradient,
                 compositing_and_blending_operator
             ))?;
+            validate_optional_at(
+                p,
+                offset_of!(PaintConicGradient, isolated_backdrop_color),
+                offset_of!(OptionalColor, has_value),
+            )?;
         }
         T::PaintTextShadow => {
             p.array_span_at::<DisplayListGlyph>(offset_of!(PaintTextShadow, glyphs))?;
@@ -472,7 +492,6 @@ fn validate_command_fields(
             )?;
             p.enum_at::<WindingRule>(offset_of!(FillPath, winding_rule))?;
             p.enum_at::<ShouldAntiAlias>(offset_of!(FillPath, should_anti_alias))?;
-            p.enum_at::<CompositingAndBlendingOperator>(offset_of!(FillPath, compositing_and_blending_operator))?;
         }
         T::StrokePath => {
             p.enum_at::<CapStyle>(offset_of!(StrokePath, cap_style))?;

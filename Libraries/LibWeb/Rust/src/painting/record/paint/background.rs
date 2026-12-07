@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::painting::display_list::recorder::ImageBlend;
 use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::record::trace::{Observer, Operation};
 
@@ -54,26 +55,6 @@ impl BackgroundBox {
     fn shrink(&mut self, top: CssPixels, right: CssPixels, bottom: CssPixels, left: CssPixels) {
         self.rect.shrink(top, right, bottom, left);
         self.radii.shrink(top, right, bottom, left);
-    }
-}
-
-#[derive(Clone, Copy)]
-enum LayerBackdrop {
-    Canvas,
-    OpaqueColorUnderLoneLayer(libgfx_rust::Color),
-    IsolatedGroup,
-}
-
-impl LayerBackdrop {
-    fn is_isolated_group(self) -> bool {
-        matches!(self, Self::IsolatedGroup)
-    }
-
-    fn opaque_color_under_lone_layer(self) -> Option<libgfx_rust::Color> {
-        match self {
-            Self::OpaqueColorUnderLoneLayer(color) => Some(color),
-            Self::Canvas | Self::IsolatedGroup => None,
-        }
     }
 }
 
@@ -229,14 +210,6 @@ pub(crate) fn paint_resolved_background<O: Observer>(
     let some_layer_blends = layers
         .iter()
         .any(|layer| layer.compositing_and_blending_operator != CompositingAndBlendingOperator::Normal);
-    let backdrop = if !some_layer_blends {
-        LayerBackdrop::Canvas
-    } else if resolved.paintable_layer_count == 1 && color.alpha() == 255 && color_box.rect == background_rect {
-        LayerBackdrop::OpaqueColorUnderLoneLayer(color)
-    } else {
-        LayerBackdrop::IsolatedGroup
-    };
-
     // https://drafts.csswg.org/css-backgrounds-4/#valdef-background-clip-text
     let clips_to_text = resolved.clips_any_part_to_text() && !inputs.is_root_element;
     let text_clip_fragments = if clips_to_text {
@@ -251,23 +224,26 @@ pub(crate) fn paint_resolved_background<O: Observer>(
     // text is masked on its own, and the parts clipped to some other box paint unmasked between them.
     let masks_whole_stack = clips_to_text && resolved.clips_every_part_to_text();
     let text_mask_per_part = (clips_to_text && !masks_whole_stack).then_some(text_clip_fragments.as_slice());
-    // A blending layer can't blend with the color under it when the color is left out, or masked to the text.
-    let backdrop = match backdrop {
-        LayerBackdrop::OpaqueColorUnderLoneLayer(_) if omit_text_clipped || text_mask_per_part.is_some() => {
-            LayerBackdrop::IsolatedGroup
+    if !masks_whole_stack {
+        // A lone image can blend against the opaque background color in its own shader when the color covers it.
+        let backdrop = (some_layer_blends
+            && layers.len() == 1
+            && color.alpha() == 255
+            && color_box.rect == background_rect
+            && !omit_text_clipped
+            && text_mask_per_part.is_none())
+        .then_some(color);
+        if !some_layer_blends || backdrop.is_some() {
+            paint_background_layers(
+                recorder,
+                paintable,
+                inputs,
+                backdrop,
+                omit_text_clipped,
+                text_mask_per_part,
+            );
+            return;
         }
-        backdrop => backdrop,
-    };
-    if !backdrop.is_isolated_group() && !masks_whole_stack {
-        paint_background_layers(
-            recorder,
-            paintable,
-            inputs,
-            backdrop,
-            omit_text_clipped,
-            text_mask_per_part,
-        );
-        return;
     }
 
     // https://drafts.fxtf.org/compositing/#background-blend-mode
@@ -283,14 +259,7 @@ pub(crate) fn paint_resolved_background<O: Observer>(
     };
     let mut group = recorder.recorder.begin_isolated_group();
     recorder.trace_paint(Operation::Named(Some(paintable), "background-group"), |recorder| {
-        paint_background_layers(
-            recorder,
-            paintable,
-            inputs,
-            backdrop,
-            omit_text_clipped,
-            text_mask_per_part,
-        );
+        paint_background_layers(recorder, paintable, inputs, None, omit_text_clipped, text_mask_per_part);
     });
     if masks_whole_stack {
         recorder.recorder.begin_group_mask(&mut group);
@@ -310,7 +279,7 @@ fn paint_background_layers<O: Observer>(
     recorder: &mut PaintRecorder<'_, O>,
     paintable: NodeSlotId,
     inputs: &BackgroundPaintInputs<'_>,
-    backdrop: LayerBackdrop,
+    isolated_backdrop_color: Option<libgfx_rust::Color>,
     // Leaves out the color and the layers clipped to the text, which the caller found none of.
     omit_text_clipped: bool,
     // The text that masks each part clipped to it, when only some parts are.
@@ -415,6 +384,15 @@ fn paint_background_layers<O: Observer>(
         }
 
         let text_mask = text_mask_per_part.filter(|_| layer.clip == css_enums::background_box::TEXT);
+        let blend = if text_mask.is_some() {
+            // The masked group applies the layer's operator.
+            ImageBlend::NORMAL
+        } else {
+            ImageBlend {
+                operator: compositing_and_blending_operator,
+                isolated_backdrop_color,
+            }
+        };
         if layer.attachment != css_enums::background_attachment::SCROLL
             && layer.image.is_some()
             && text_mask.is_none()
@@ -426,16 +404,7 @@ fn paint_background_layers<O: Observer>(
                     handles.background_context(inputs.part, layer.attachment, layer.clip)
                 })
         {
-            paint_attached_image_layer(
-                recorder,
-                paintable,
-                inputs,
-                layer,
-                context,
-                clip_rect,
-                compositing_and_blending_operator,
-                backdrop,
-            );
+            paint_attached_image_layer(recorder, paintable, inputs, layer, context, clip_rect, blend);
             continue;
         }
 
@@ -475,8 +444,7 @@ fn paint_background_layers<O: Observer>(
                             inputs.image_rendering,
                             css_clip_rect,
                             clip_rect,
-                            CompositingAndBlendingOperator::Normal,
-                            backdrop,
+                            ImageBlend::NORMAL,
                             inputs.visible_device_rect,
                         );
                     }
@@ -491,12 +459,6 @@ fn paint_background_layers<O: Observer>(
             continue;
         }
 
-        // A layer clipped to the text paints into a group masked by the text, which composites it with its operator.
-        let (layer_operator, layer_backdrop) = if text_mask.is_some() {
-            (CompositingAndBlendingOperator::Normal, LayerBackdrop::Canvas)
-        } else {
-            (compositing_and_blending_operator, backdrop)
-        };
         let paint_layer = |recorder: &mut PaintRecorder<'_, O>| {
             if layer.image.is_some() {
                 paint_image_layer(
@@ -506,8 +468,7 @@ fn paint_background_layers<O: Observer>(
                     inputs.image_rendering,
                     css_clip_rect,
                     clip_rect,
-                    layer_operator,
-                    layer_backdrop,
+                    blend,
                     inputs.visible_device_rect,
                 );
             }
@@ -596,7 +557,7 @@ pub(crate) fn paint_decoded_image_frame<O: Observer>(
     frame: &libgfx_rust::image_frame::ImageFrameHandle,
     dest_rect: FloatRect,
     image_rendering: u8,
-    compositing_and_blending_operator: CompositingAndBlendingOperator,
+    blend: ImageBlend,
     force_dark_role: ForceDarkRole,
 ) {
     let frame_id = recorder.register_image_frame(frame);
@@ -613,15 +574,9 @@ pub(crate) fn paint_decoded_image_frame<O: Observer>(
         recorder.inputs.device_pixels_per_css_pixel,
         frame.natural_size(),
     );
-    recorder.recorder.draw_scaled_decoded_image_frame(
-        dest_rect,
-        None,
-        frame_id,
-        scaling_mode,
-        compositing_and_blending_operator,
-        None,
-        force_dark_role,
-    );
+    recorder
+        .recorder
+        .draw_scaled_decoded_image_frame(dest_rect, None, frame_id, scaling_mode, blend, force_dark_role);
 }
 
 pub(crate) fn paint_image_content<O: Observer>(
@@ -631,7 +586,7 @@ pub(crate) fn paint_image_content<O: Observer>(
     dest_rect: FloatRect,
     image_rendering: u8,
     accumulated_scale: libgfx_rust::FloatSize,
-    compositing_and_blending_operator: CompositingAndBlendingOperator,
+    blend: ImageBlend,
 ) {
     use crate::painting::image_content::ImageContent;
     match content {
@@ -648,7 +603,7 @@ pub(crate) fn paint_image_content<O: Observer>(
                 frame,
                 dest_rect,
                 image_rendering,
-                compositing_and_blending_operator,
+                blend,
                 ForceDarkRole::Background,
             );
         }
@@ -661,7 +616,7 @@ pub(crate) fn paint_image_content<O: Observer>(
             *has_active_view_box,
             dest_rect,
             accumulated_scale,
-            compositing_and_blending_operator,
+            blend,
         ),
         ImageContent::None | ImageContent::Raster(None) => {}
     }
@@ -675,8 +630,7 @@ fn paint_attached_image_layer<O: Observer>(
     layer: &ResolvedBackgroundLayer<'_>,
     context: crate::painting::visual_context::ContextRef,
     clip_rect: IntRect,
-    compositing_and_blending_operator: CompositingAndBlendingOperator,
-    backdrop: LayerBackdrop,
+    blend: ImageBlend,
 ) {
     let area = if layer.attachment == css_enums::background_attachment::LOCAL {
         // https://drafts.csswg.org/css-backgrounds-3/#valdef-background-attachment-local
@@ -705,8 +659,7 @@ fn paint_attached_image_layer<O: Observer>(
             inputs.image_rendering,
             area,
             device_area,
-            compositing_and_blending_operator,
-            backdrop,
+            blend,
             None,
         );
     });
@@ -721,8 +674,7 @@ fn paint_image_layer<O: Observer>(
     image_rendering: u8,
     css_clip_rect: CssPixelRect,
     clip_rect: IntRect,
-    compositing_and_blending_operator: CompositingAndBlendingOperator,
-    backdrop: LayerBackdrop,
+    blend: ImageBlend,
     visible_device_rect: Option<IntRect>,
 ) {
     let converter = recorder.converter;
@@ -883,8 +835,6 @@ fn paint_image_layer<O: Observer>(
     };
     let tile_count = tile_columns * tile_rows;
 
-    let inline_operator = compositing_and_blending_operator;
-
     if let (None, Some(single_pixel_color)) = (&resolved_gradient, facts.single_pixel_color)
         && !repeat_x_has_gap
         && !repeat_y_has_gap
@@ -907,20 +857,36 @@ fn paint_image_layer<O: Observer>(
                 fill_rect = fill_rect.intersected(visible);
             }
         }
-        if inline_operator == CompositingAndBlendingOperator::Normal {
+        if fill_rect.is_empty() {
+            return;
+        }
+        if blend.operator == CompositingAndBlendingOperator::Normal {
             recorder
                 .recorder
                 .fill_rect(fill_rect, single_pixel_color, ForceDarkRole::Background);
         } else {
+            let group = blend.isolated_backdrop_color.map(|color| {
+                let group = recorder.recorder.begin_isolated_group();
+                recorder.recorder.fill_rect(fill_rect, color, ForceDarkRole::Background);
+                group
+            });
             recorder.recorder.fill_rect_with_compositing_and_blending_operator(
                 fill_rect,
                 single_pixel_color,
-                inline_operator,
+                blend.operator,
                 ForceDarkRole::Background,
             );
+            if let Some(group) = group {
+                recorder.recorder.finish_isolated_group(
+                    group,
+                    fill_rect.to_float(),
+                    CompositingAndBlendingOperator::Normal,
+                    MaskKind::Alpha,
+                );
+            }
         }
     } else if facts.content != crate::painting::image_content::ImageContent::None
-        && ((repeat_x || repeat_y) || compositing_and_blending_operator != CompositingAndBlendingOperator::Normal)
+        && ((repeat_x || repeat_y) || blend.operator != CompositingAndBlendingOperator::Normal)
         && !repeat_x_has_gap
         && !repeat_y_has_gap
     {
@@ -1030,7 +996,7 @@ fn paint_image_layer<O: Observer>(
             ));
             // OPTIMIZATION: Paint a single untransformed SVG tile directly to keep filters clipped to the background.
             //               Rasterize other tiles to preserve placement, subpixel opacity and seamless boundaries.
-            if inline_operator == CompositingAndBlendingOperator::Normal && tile_count == 1.0 && is_untransformed {
+            if blend.operator == CompositingAndBlendingOperator::Normal && tile_count == 1.0 && is_untransformed {
                 recorder
                     .recorder
                     .paint_vector_image_records(display_list_id, dest_rect.to_float(), tile_size);
@@ -1057,7 +1023,7 @@ fn paint_image_layer<O: Observer>(
                     height: dest_rect.height as f32,
                 },
                 scaling_mode,
-                inline_operator,
+                blend,
                 Repeat {
                     x: repeat_x,
                     y: repeat_y,
@@ -1105,8 +1071,7 @@ fn paint_image_layer<O: Observer>(
                     Some(source_rect),
                     frame_id,
                     scaling_mode,
-                    compositing_and_blending_operator,
-                    backdrop.opaque_color_under_lone_layer(),
+                    blend,
                     force_dark_role,
                 );
             } else if tile_count > 1.0 {
@@ -1129,8 +1094,7 @@ fn paint_image_layer<O: Observer>(
                     scaling_mode,
                     repeat_x,
                     repeat_y,
-                    compositing_and_blending_operator,
-                    backdrop.opaque_color_under_lone_layer(),
+                    blend,
                     force_dark_role,
                 );
             }
@@ -1180,7 +1144,7 @@ fn paint_image_layer<O: Observer>(
                 recorder,
                 gradient,
                 FloatRect::new(0.0, 0.0, tile_size.width as f32, tile_size.height as f32),
-                CompositingAndBlendingOperator::Normal,
+                ImageBlend::NORMAL,
             );
         });
         recorder.recorder.finish_repeated_tile(
@@ -1194,7 +1158,7 @@ fn paint_image_layer<O: Observer>(
                 (tile_size.width, tile_size.height),
                 (tile_size.width, tile_size.height),
             ),
-            inline_operator,
+            blend,
             Repeat {
                 x: repeat_x,
                 y: repeat_y,
@@ -1204,7 +1168,7 @@ fn paint_image_layer<O: Observer>(
         for image_device_rect in device_rects(image_rect) {
             let dest_rect = image_device_rect.to_float();
             if let Some(gradient) = &resolved_gradient {
-                record_gradient_fill(recorder, gradient, dest_rect, inline_operator);
+                record_gradient_fill(recorder, gradient, dest_rect, blend);
                 continue;
             }
             let accumulated_scale =
@@ -1216,7 +1180,7 @@ fn paint_image_layer<O: Observer>(
                 dest_rect,
                 image_rendering,
                 accumulated_scale,
-                inline_operator,
+                blend,
             );
         }
     }

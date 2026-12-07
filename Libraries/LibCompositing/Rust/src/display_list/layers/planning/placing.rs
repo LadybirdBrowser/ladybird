@@ -199,7 +199,6 @@ struct EffectFacts {
     why_compositor_cannot_composite_it_or_effect_around: Option<WhyCompositorCannotCompositeEffect>,
     backdrop_reader: Option<BackdropReader>,
     holds_run_sorted_by_depth: bool,
-    holds_records_blending_with_what_is_below_them: bool,
 }
 
 // What placing a list reads: its inputs, and what is worked out of them alone before anything is placed.
@@ -266,21 +265,6 @@ struct PlacedBeforeEffects {
     backdrop_reads: BackdropReads,
 }
 
-// Marks `effect` and its ancestors, stopping at the first ancestor already marked (whose own ancestors were marked
-// with it).
-fn mark_effect_chain(
-    tree: &VisualContextTree,
-    effect_facts: &mut [EffectFacts],
-    effect: EffectNodeIndex,
-    mark_of: fn(&mut EffectFacts) -> &mut bool,
-) {
-    for effect in tree.effect_chain_from(effect) {
-        if std::mem::replace(mark_of(&mut effect_facts[effect.0 as usize]), true) {
-            break;
-        }
-    }
-}
-
 // Lists effects that hold at least one run in paint order, with outer effects before inner ones.
 fn effect_facts_and_effects_in_paint_order(
     tree: &VisualContextTree,
@@ -305,7 +289,6 @@ fn effect_facts_and_effects_in_paint_order(
             why_compositor_cannot_composite_it_or_effect_around: None,
             backdrop_reader,
             holds_run_sorted_by_depth: false,
-            holds_records_blending_with_what_is_below_them: false,
         })
         .collect();
     tree.visit_effect_nodes_parents_first(|index| {
@@ -332,16 +315,12 @@ fn effect_facts_and_effects_in_paint_order(
         }
         effects_in_paint_order_with_outer_before_inner.extend(newly_reached_effects_inner_to_outer.into_iter().rev());
         if run_groups.run_is_sorted_by_depth(run_index) {
-            mark_effect_chain(tree, &mut effect_facts, run.context.effect, |facts| {
-                &mut facts.holds_run_sorted_by_depth
-            });
+            for effect in tree.effect_chain_from(run.context.effect) {
+                if std::mem::replace(&mut effect_facts[effect.0 as usize].holds_run_sorted_by_depth, true) {
+                    break;
+                }
+            }
         }
-    }
-    for record in &list.summary().destination_blending_records {
-        let effect = list.run(record.run_index as usize).context.effect;
-        mark_effect_chain(tree, &mut effect_facts, effect, |facts| {
-            &mut facts.holds_records_blending_with_what_is_below_them
-        });
     }
     (effect_facts, effects_in_paint_order_with_outer_before_inner)
 }

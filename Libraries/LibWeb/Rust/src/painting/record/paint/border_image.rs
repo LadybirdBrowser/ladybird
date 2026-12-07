@@ -6,6 +6,7 @@
 
 use crate::css::computed_value_types::ComputedStyleValueHandle;
 use crate::css::style_value::BorderImageSlicePayload;
+use crate::painting::display_list::recorder::ImageBlend;
 use crate::painting::paint_read::PaintRead;
 use crate::painting::record::trace::Observer;
 
@@ -30,7 +31,7 @@ use crate::painting::record::vector_images::{
 };
 use crate::painting::style_queries;
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libgfx_rust::{AffineTransform, CompositingAndBlendingOperator, FloatRect, FloatSize, IntRect, IntSize};
+use libgfx_rust::{AffineTransform, FloatRect, FloatSize, IntRect, IntSize};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Track {
@@ -366,7 +367,7 @@ fn paint_vector_border_image_slice<O: Observer>(
             (tile_width, tile_height),
             tile_size_for_scaling(&tiling),
         ),
-        CompositingAndBlendingOperator::Normal,
+        ImageBlend::NORMAL,
         // NB: The clip to the piece's destination stops a repeat at either end of it.
         Repeat {
             x: tiling.count_x != Some(1),
@@ -434,7 +435,7 @@ fn paint_gradient_border_image_slice<O: Observer>(
         recorder.converter,
         gradient,
         FloatRect::new(0.0, 0.0, image_size.width as f32, image_size.height as f32),
-        CompositingAndBlendingOperator::Normal,
+        ImageBlend::NORMAL,
         ForceDarkRole::Border,
     );
     recorder.recorder.set_ambient_inline_transform(previous_transform);
@@ -449,7 +450,7 @@ fn paint_gradient_border_image_slice<O: Observer>(
             (tile_size.width, tile_size.height),
             tile_size_for_scaling(&tiling),
         ),
-        CompositingAndBlendingOperator::Normal,
+        ImageBlend::NORMAL,
         Repeat {
             x: tiling.count_x != Some(1),
             y: tiling.count_y != Some(1),

@@ -244,10 +244,8 @@ impl TileKeyingOfRasterSpace<'_> {
         let chunk = self.list.display_list.chunk(item.chunk_index());
         self.records_of_item(bound_band, item).iter().any(|record| {
             let context = chunk.runs()[record.run_index.0 as usize].context;
-            record.can_lower_destination_alpha
-                || self
-                    .list
-                    .effects_applied_in_tiles_can_lower_destination_alpha(context.effect)
+            self.list
+                .effects_applied_in_tiles_can_lower_destination_alpha(context.effect)
         })
     }
 

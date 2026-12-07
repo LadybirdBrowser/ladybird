@@ -20,7 +20,7 @@ use crate::painting::display_list::commands::{
 use crate::painting::display_list::ffi_bytes::FfiBytes;
 use crate::painting::display_list::ids::allocate_display_list_id;
 use crate::painting::display_list::nested_records::for_each_nested_record_span;
-use crate::painting::display_list::recorder::DisplayListRecorder;
+use crate::painting::display_list::recorder::{DisplayListRecorder, ImageBlend};
 use crate::painting::display_list::summary::{
     records_blend_with_content_painted_before_them, vector_image_records_require_direct_replay,
 };
@@ -87,8 +87,7 @@ impl VectorImageRecords {
             None,
             ImageFrameResourceId(frame.id()),
             ScalingMode::Bilinear,
-            CompositingAndBlendingOperator::Normal,
-            None,
+            ImageBlend::NORMAL,
             ForceDarkRole::None,
         );
         let mut resources = DisplayListResources::default();
@@ -506,6 +505,7 @@ mod tests {
                 tile: tile_span,
                 scaling_mode: ScalingMode::Bilinear,
                 compositing_and_blending_operator: CompositingAndBlendingOperator::Normal,
+                isolated_backdrop_color: None.into(),
                 repeat: Repeat { x: true, y: true },
             },
             context,
