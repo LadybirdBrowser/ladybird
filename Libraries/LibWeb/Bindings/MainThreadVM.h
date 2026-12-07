@@ -31,6 +31,9 @@ WEB_API void set_collect_garbage_on_every_allocation_in_new_agents(bool);
 // The VM of the window agent, from that agent's thread only. Code that a worker can reach has to use JS::VM::the().
 WEB_API JS::VM& main_thread_vm();
 
+// Whether errors of the window agent keep long stack traces, for DevTools and WebDriver BiDi to list their frames.
+WEB_API void set_keeps_long_stack_traces(bool);
+
 // Ends the agent of the current thread: releases what it keeps outside its heap, runs the events queued on the thread,
 // and destroys its VM and heap. The caller has run its closing steps and given up its roots. None of this ends the
 // thread or the process, and the agent's thread has to be the one that calls it. Other agents carry on.

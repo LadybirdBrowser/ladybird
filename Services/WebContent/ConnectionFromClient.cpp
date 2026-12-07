@@ -1282,7 +1282,7 @@ struct LeakedDocumentPaths {
 static void report_leaked_documents()
 {
     static constexpr size_t max_documents = 1000;
-    auto paths = Web::Bindings::main_thread_vm().heap().find_retaining_paths([](GC::Cell& cell) {
+    auto paths = GC::Heap::the().find_retaining_paths([](GC::Cell& cell) {
         // NB: Most cells are not C++ objects, so check the class their heap block records before casting.
         if (!GC::class_name_of(cell).is_one_of("Document"sv, "HTMLDocument"sv, "XMLDocument"sv))
             return false;
@@ -1439,7 +1439,7 @@ void ConnectionFromClient::debug_request(Web::PageId page_id, ByteString request
     if (request == "collect-garbage") {
         // NOTE: We use deferred_invoke here to ensure that GC runs with as little on the stack as possible.
         Core::deferred_invoke([] {
-            Web::Bindings::main_thread_vm().heap().collect_garbage(GC::Heap::CollectionType::CollectGarbage, true);
+            GC::Heap::the().collect_garbage(GC::Heap::CollectionType::CollectGarbage, true);
         });
         return;
     }
@@ -2874,7 +2874,7 @@ static void append_display_list(Web::Page& page, StringBuilder& builder)
 
 static void append_gc_graph(StringBuilder& builder)
 {
-    auto gc_graph = Web::Bindings::main_thread_vm().heap().dump_graph();
+    auto gc_graph = GC::Heap::the().dump_graph();
     gc_graph.serialize(builder);
 }
 
@@ -4150,7 +4150,7 @@ void ConnectionFromClient::request_close_preflight(Web::PageId page_id, u64 requ
         return;
     }
 
-    traversable->request_close_preflight(GC::create_function(Web::Bindings::main_thread_vm().heap(), GC::captures(make_weak_ptr<ConnectionFromClient>(), page_id, request_id), [](auto& connection, auto& page_id, auto& request_id, bool approved) {
+    traversable->request_close_preflight(GC::create_function(GC::Heap::the(), GC::captures(make_weak_ptr<ConnectionFromClient>(), page_id, request_id), [](auto& connection, auto& page_id, auto& request_id, bool approved) {
         if (!connection)
             return;
         connection->async_did_complete_close_preflight(page_id, request_id, approved);

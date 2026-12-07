@@ -69,6 +69,11 @@ bool web_html_javascript_execution_context_stack_is_empty();
 
 GC_DEFINE_ALLOCATOR(EventLoop);
 
+bool javascript_execution_context_stack_is_empty()
+{
+    return web_html_javascript_execution_context_stack_is_empty();
+}
+
 EventLoop::EventLoop(Type type)
     : m_type(type)
 {

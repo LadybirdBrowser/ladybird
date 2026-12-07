@@ -7,8 +7,8 @@
  */
 
 #include <AK/HashMap.h>
+#include <LibGC/Heap.h>
 #include <LibGC/RootVector.h>
-#include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Geolocation/GeolocationCoordinates.h>
 #include <LibWeb/HTML/BrowsingContext.h>
@@ -48,7 +48,6 @@ LocalTraversableNavigable::~LocalTraversableNavigable() = default;
 // https://html.spec.whatwg.org/multipage/document-sequences.html#creating-a-new-top-level-traversable
 GC::Ref<LocalTraversableNavigable> LocalTraversableNavigable::create_a_new_top_level_traversable(GC::Ref<Page> page, GC::Ptr<HTML::BrowsingContext> opener, Optional<SessionHistoryEntryDescriptor> initial_history_entry_from_owner, Optional<CrossProcessId> document_id, Optional<EnvironmentId> environment_id)
 {
-    auto& vm = Bindings::main_thread_vm();
     page->ensure_compositor_host();
 
     // NB: A traversable with no owning process, such as an SVG image's, mints its own entry
@@ -89,7 +88,7 @@ GC::Ref<LocalTraversableNavigable> LocalTraversableNavigable::create_a_new_top_l
     document_state->set_about_base_url(document->about_base_url());
 
     // 5. Let traversable be a new traversable navigable.
-    auto traversable = vm.heap().allocate<LocalTraversableNavigable>(page);
+    auto traversable = GC::Heap::the().allocate<LocalTraversableNavigable>(page);
 
     // 6. Initialize the navigable traversable given documentState.
     traversable->initialize_navigable(document_state, nullptr, *document, page->system_visibility_state());
@@ -167,7 +166,7 @@ GC::Ref<LocalTraversableNavigable> LocalTraversableNavigable::create_stand_in(Ba
     // hold for the tab's document is its browsing context's.
     auto [browsing_context, document] = BrowsingContext::create_a_new_browsing_context_and_document(page, nullptr, nullptr, remote_navigable.window_proxy(), current_history_entry.document_state.origin);
 
-    auto traversable = Bindings::main_thread_vm().heap().allocate<LocalTraversableNavigable>(page);
+    auto traversable = GC::Heap::the().allocate<LocalTraversableNavigable>(page);
     traversable->initialize_stand_in(remote_navigable, current_history_entry, browsing_context, document, VisibilityState::Hidden);
 
     // The stand-in displays the tab until the document it populates does: its document completes as a fresh

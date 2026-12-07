@@ -224,7 +224,7 @@ static size_t s_pages_with_devtools_client = 0;
 // Errors keep long stacks while a DevTools client or a WebDriver BiDi session may list their frames.
 void PageClient::update_keeps_long_stack_traces()
 {
-    Web::Bindings::main_thread_vm().set_keeps_long_stack_traces(s_pages_with_devtools_client > 0 || Web::WebDriver::BiDi::is_active());
+    Web::Bindings::set_keeps_long_stack_traces(s_pages_with_devtools_client > 0 || Web::WebDriver::BiDi::is_active());
 }
 
 void PageClient::finalize()

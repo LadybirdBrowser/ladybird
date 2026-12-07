@@ -17,7 +17,6 @@
 #include <LibGC/Heap.h>
 #include <LibGC/RootVector.h>
 #include <LibTextCodec/Decoder.h>
-#include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
@@ -449,8 +448,7 @@ bool HTMLParser::process_script_end_tag_from_rust_parser(HTMLScriptElement& scri
 {
     // If the active speculative HTML parser is null and the JavaScript execution context stack is empty, then perform a microtask checkpoint.
     // The active speculative HTML parser is null here; start/stop are paired around the spin_until below.
-    auto& vm = Bindings::main_thread_vm();
-    if (!vm.has_running_execution_context())
+    if (javascript_execution_context_stack_is_empty())
         perform_a_microtask_checkpoint();
 
     // Let the old insertion point have the same value as the current insertion point.
@@ -1326,8 +1324,7 @@ GC::Ref<DOM::Element> HTMLParser::create_element_for(Utf16FlyString const& local
             parser_document->increment_throw_on_dynamic_markup_insertion_counter({});
 
         // 3. If the JavaScript execution context stack is empty, then perform a microtask checkpoint.
-        auto& vm = Bindings::main_thread_vm();
-        if (!vm.has_running_execution_context())
+        if (javascript_execution_context_stack_is_empty())
             perform_a_microtask_checkpoint();
 
         // 4. Push a new element queue onto document's relevant agent's custom element reactions stack.
