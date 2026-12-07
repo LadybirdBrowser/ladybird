@@ -248,26 +248,6 @@ pub unsafe extern "C" fn web_bindings_remember_global_object_wrapper(realm: *mut
     unsafe { remember_wrapper(vm, wrapper_world_of(vm, realm), global, global_object) };
 }
 
-/// Keeps the new global object wrapper of a realm being set up alive until web_bindings_remember_global_object_wrapper()
-/// runs for the realm. Until then, the realm is reachable only through the realm execution context that creating it
-/// returned, which the GC does not see once it is off the execution context stack, and the wrapper keeps the realm
-/// alive through its shape.
-///
-/// # Safety
-///
-/// `wrapper` must be a live object.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_keep_global_object_wrapper_of_realm_being_set_up(wrapper: *mut JSObject) {
-    // SAFETY: Guaranteed by the caller.
-    let wrapper = unsafe { object_from_abi(wrapper) };
-    // SAFETY: The wrapper is a live cell.
-    let vm = unsafe { vm_of_cell(wrapper.as_ptr().cast()) };
-    agent_data(vm)
-        .global_object_wrappers_of_realms_being_set_up
-        .borrow_mut(vm)
-        .push(wrapper);
-}
-
 /// Preserves the wrapper: script gave it state of its own, so it lives as long as its wrappable does from now on, and
 /// is not dropped and recreated anymore. A wrapper in the main world of an object of an interface implemented in Rust,
 /// whose object keeps that wrapper alive itself, and an object without a wrappable or outside a realm of LibWeb, are
@@ -608,7 +588,7 @@ impl WorldWrappers {
 /// # Safety
 ///
 /// `realm` must be a live realm of LibWeb in `vm`, and `wrappable` the start of the cell of a live Bindings::Wrappable.
-unsafe fn create_wrapper(vm: &Vm, realm: Gc<Realm>, wrappable: NonNull<c_void>) -> Gc<Object> {
+pub(crate) unsafe fn create_wrapper(vm: &Vm, realm: Gc<Realm>, wrappable: NonNull<c_void>) -> Gc<Object> {
     let mut interface_name = 0;
     // SAFETY: Guaranteed by the caller.
     let class_id = unsafe { dom_bindings::node_class_id_of_wrappable(wrappable) };
