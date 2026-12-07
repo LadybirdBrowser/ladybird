@@ -37,6 +37,7 @@ pub(crate) mod svg_string_list;
 pub(crate) mod svg_style_element;
 pub(crate) mod svg_transform;
 pub(crate) mod svg_transform_list;
+pub(crate) mod svg_unit_types;
 pub(crate) mod svga_element;
 pub(crate) mod svgfe_drop_shadow_element;
 pub(crate) mod svgfe_gaussian_blur_element;
