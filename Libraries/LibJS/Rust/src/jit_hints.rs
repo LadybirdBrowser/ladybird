@@ -23,8 +23,9 @@ const MAX_EXIT_SITES: usize = 2;
 const EXIT_SITE_PC_BITS: u32 = 19;
 const MAX_EXIT_SITE_PC: u32 = (1 << EXIT_SITE_PC_BITS) - 1;
 const EXIT_SITE_KIND_BITS: u32 = 5;
+const EXIT_SITE_SEEN_SHIFT: u32 = EXIT_SITE_PC_BITS + EXIT_SITE_KIND_BITS;
 
-const _: () = assert!(EXIT_SITE_PC_BITS + EXIT_SITE_KIND_BITS + 8 == u32::BITS);
+const _: () = assert!(EXIT_SITE_SEEN_SHIFT + 8 == u32::BITS);
 
 /// The first word of a hint is its tag (see `tag_of()`) in the low 24 bits, then its compile floor (see
 /// `JitHint::compile_floor()`) in units of `COMPILE_FLOOR_UNIT` invocations, rounded up, where the highest value stands
@@ -184,6 +185,23 @@ impl JitHint {
         }
         self.exit_sites.rotate_left(1);
         self.exit_sites[MAX_EXIT_SITES - 1] = word;
+    }
+
+    /// The 8 bits of feedback seen at the exit site `(pc, kind)`, or 0 if the hint does not have the site.
+    pub fn seen(&self, pc: u32, kind: u8) -> u8 {
+        self.exit_sites
+            .into_iter()
+            .find(|&word| unpack_exit_site(word) == Some((pc, kind)))
+            .map_or(0, |word| (word >> EXIT_SITE_SEEN_SHIFT).to_le_bytes()[0])
+    }
+
+    /// Sets the 8 bits of feedback seen at the exit site `(pc, kind)`, if the hint has it.
+    pub fn set_seen(&mut self, pc: u32, kind: u8, seen: u8) {
+        for word in &mut self.exit_sites {
+            if unpack_exit_site(*word) == Some((pc, kind)) {
+                *word = (*word & !(0xff << EXIT_SITE_SEEN_SHIFT)) | (u32::from(seen) << EXIT_SITE_SEEN_SHIFT);
+            }
+        }
     }
 
     /// Notes that the function got code, after its feedback last changed `stable_count` invocations into collecting
@@ -729,6 +747,21 @@ mod tests {
             [(1, 1), (99, 16)],
             "a hint keeps no site past its offsets or kinds"
         );
+    }
+
+    #[test]
+    fn what_an_exit_site_saw_moves_with_it() {
+        let mut hint = JitHint::new(1);
+        hint.add_exit_site(12, 7);
+        hint.add_exit_site(MAX_EXIT_SITE_PC, 16);
+        hint.set_seen(12, 7, 0xa5);
+        hint.set_seen(MAX_EXIT_SITE_PC, 16, 0xff);
+        assert_eq!(hint.seen(12, 7), 0xa5);
+        assert_eq!(hint.seen(12, 3), 0, "a site is the offset and the kind");
+        assert_eq!(hint.exit_sites().collect::<Vec<_>>(), [(12, 7), (MAX_EXIT_SITE_PC, 16)]);
+        hint.add_exit_site(0, 1);
+        assert_eq!(hint.seen(12, 7), 0, "the oldest site goes");
+        assert_eq!(hint.seen(MAX_EXIT_SITE_PC, 16), 0xff);
     }
 
     #[test]
