@@ -406,7 +406,7 @@ void WebContentPage::for_each_hosted_document(Function<IterationDecision(Canonic
 {
     traversable().for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
         auto decision = IterationDecision::Continue;
-        if (traversable().hosts(navigable, *this))
+        if (hosts_active_document_of(navigable))
             decision = callback(navigable.active_document());
         navigable.for_each_populated_document_state([&](CanonicalDocumentState const& document_state) {
             auto& document = *document_state.populated_document;
