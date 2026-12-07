@@ -48,6 +48,18 @@
             await settled("ViewTransition.updateCallbackDone", transition.updateCallbackDone, value => value === undefined);
             return lines.join("\\n");
         })()`));
+        // A fulfilled promise is mirrored with the value it was fulfilled with, whatever then() script of the world
+        // gives the value.
+        const fulfilledAnimation = target.animate([{ opacity: 0 }, { opacity: 1 }], 100000);
+        await fulfilledAnimation.ready;
+        println(await internals.evaluateInWorld("extension", `(async () => {
+            const animation = document.getAnimations().at(-1);
+            Animation.prototype.then = resolve => resolve("replaced");
+            const value = await animation.ready;
+            delete Animation.prototype.then;
+            return "Animation.ready fulfilled before the read, with a then() of the world: " + (value === animation);
+        })()`));
+
         println("FontFaceSet.ready of the main world: " + (document.fonts.ready instanceof Promise) + ", same promise: " + (document.fonts.ready === document.fonts.ready));
         println("Animation.finished of the main world: " + (animation.finished instanceof Promise) + ", same promise: " + (animation.finished === animation.finished));
         done();
