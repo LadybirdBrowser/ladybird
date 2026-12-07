@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Mouse down and capture to green.
+Pass	Mouse down at green and capture to blue.
+Pass	Mouse down and capture to green, move to blue and release capture

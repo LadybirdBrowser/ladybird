@@ -39,7 +39,6 @@ press the other element, which hands the pointer to the thumb:
   pointerdown@other
   mousedown@other
 move as the thumb takes the capture:
-  gotpointercapture@thumb
   pointerout@other
   mouseout@other
   pointerleave@other
@@ -50,6 +49,7 @@ move as the thumb takes the capture:
   mouseenter@track
   pointerenter@thumb
   mouseenter@thumb
+  gotpointercapture@thumb
   pointermove@thumb client=210,330 offset=60,230
   mousemove@thumb
 release:
