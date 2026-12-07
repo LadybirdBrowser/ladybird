@@ -1,0 +1,29 @@
+<!doctype html>
+<html class="test-wait">
+<script>
+    const frameLoad = iframe => new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+    (async () => {
+        if (document.readyState !== "complete")
+            await new Promise(resolve => window.addEventListener("load", resolve, { once: true }));
+
+        const outer = document.createElement("iframe");
+        outer.srcdoc = "<iframe srcdoc='inner'></iframe>";
+        const outerLoaded = frameLoad(outer);
+        document.body.append(outer);
+        await outerLoaded;
+        const inner = outer.contentDocument.querySelector("iframe");
+        if (inner.contentDocument.readyState !== "complete")
+            await frameLoad(inner);
+
+        const innerLoaded = frameLoad(inner);
+        inner.contentWindow.location.href = "about:blank";
+        await innerLoaded;
+
+        // The reload applies the step the traversal goes back to before the inner frame shows its entry for it.
+        outer.contentWindow.history.back();
+        outer.contentWindow.location.reload();
+        await frameLoad(outer);
+        await internals.flushSessionHistoryTraversalQueue();
+        document.documentElement.classList.remove("test-wait");
+    })();
+</script>
