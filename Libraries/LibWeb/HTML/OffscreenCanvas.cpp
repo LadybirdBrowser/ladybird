@@ -220,10 +220,11 @@ void OffscreenCanvas::convert_to_blob(Optional<Bindings::ImageEncodeOptions> con
     // 5. Let result be a new promise object.
 
     // 6. Let global be this's relevant global object.
-    auto& global = relevant_global_object();
+    // NB: The steps below only queue a task given global, for which its relevant settings object suffices.
+    auto& global_settings = relevant_settings_object();
 
     // 7. Run these steps in parallel:
-    Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(global, result_promise, bitmap, image_encode_options), [](auto& global, auto& result_promise, auto& bitmap, auto& image_encode_options) {
+    Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(global_settings, result_promise, bitmap, image_encode_options), [](auto& global_settings, auto& result_promise, auto& bitmap, auto& image_encode_options) {
         // 1. Let file be a serialization of bitmap as a file, with options's type and quality if present.
         Optional<SerializeBitmapResult> file_result {};
 
@@ -233,7 +234,7 @@ void OffscreenCanvas::convert_to_blob(Optional<Bindings::ImageEncodeOptions> con
         }
 
         // 2. Queue a global task on the canvas blob serialization task source given global to run these steps:
-        queue_global_task(Task::Source::CanvasBlobSerializationTask, HTML::relevant_settings_object(global), GC::create_function(GC::Heap::the(), GC::captures(result_promise, move(file_result)), [](auto& result_promise, auto& file_result) -> void {
+        queue_global_task(Task::Source::CanvasBlobSerializationTask, global_settings, GC::create_function(GC::Heap::the(), GC::captures(result_promise, move(file_result)), [](auto& result_promise, auto& file_result) -> void {
             TemporaryExecutionContext context(WebIDL::promise_relevant_settings_object(*result_promise), TemporaryExecutionContext::CallbacksEnabled::Yes);
 
             // 1. If file is null, then reject result with an "EncodingError" DOMException.

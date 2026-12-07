@@ -11,7 +11,6 @@
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibGfx/Forward.h>
 #include <LibGfx/Size.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/PixelUnits.h>
@@ -30,7 +29,7 @@ public:
 
     virtual Page& canvas_page() = 0;
     virtual DOM::EventTarget& canvas_event_target() = 0;
-    virtual JS::Object& canvas_relevant_global_object() const = 0;
+    virtual EnvironmentSettingsObject& canvas_relevant_settings_object() const = 0;
     virtual GC::Ptr<Bindings::Wrappable> canvas_relevant_global_impl() const = 0;
 
     virtual void did_change_canvas_content() { }

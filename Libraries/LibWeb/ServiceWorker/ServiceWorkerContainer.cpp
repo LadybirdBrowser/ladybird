@@ -43,14 +43,14 @@ ServiceWorkerRegistration* web_service_worker_match_registration_object(URL::FFI
     auto registration = Registration::match(storage_key, url_from_rust(*url));
     if (!registration.has_value() || (require_active_worker && !registration->active_worker()))
         return nullptr;
-    return HTML::relevant_settings_object(promise->promise()).get_service_worker_registration_object(*registration).ptr();
+    return WebIDL::promise_relevant_settings_object(*promise).get_service_worker_registration_object(*registration).ptr();
 }
 
 void web_service_worker_for_each_registration_object(URL::FFI::FfiOrigin const* storage_key_origin, WebIDL::Promise* promise, void* registration_objects, void (*on_registration_object)(void*, ServiceWorkerRegistration*))
 {
     StorageAPI::StorageKey const storage_key { URL::RustIntegration::origin_from_ffi(*storage_key_origin) };
     for (auto const* registration : Registration::for_storage_key(storage_key))
-        on_registration_object(registration_objects, HTML::relevant_settings_object(promise->promise()).get_service_worker_registration_object(*registration).ptr());
+        on_registration_object(registration_objects, WebIDL::promise_relevant_settings_object(*promise).get_service_worker_registration_object(*registration).ptr());
 }
 
 void web_service_worker_schedule_register_job(URL::FFI::FfiOrigin const* storage_key_origin, URL::FFI::RustUrl const* scope_url, URL::FFI::RustUrl const* script_url, WebIDL::Promise* promise, HTML::EnvironmentSettingsObject* client, URL::FFI::RustUrl const* referrer, Bindings::WorkerType worker_type, Bindings::ServiceWorkerUpdateViaCache update_via_cache)

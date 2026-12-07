@@ -183,7 +183,7 @@ TEST_CASE(per_world_windowproxy_and_window_wrapper)
     auto callback = GC::Heap::the().allocate<Web::WebIDL::CallbackType>(*callback_function, principal_settings);
     window->add_event_listener("windowproxy-test"_utf16_fly_string, Web::DOM::IDLEventListener::create(*callback), {});
 
-    auto event = Web::DOM::Event::create(Web::HTML::relevant_settings_object(extension_realm.global_object()), "windowproxy-test"_utf16_fly_string);
+    auto event = Web::DOM::Event::create(Web::HTML::principal_realm_settings_object(extension_realm), "windowproxy-test"_utf16_fly_string);
     EXPECT(window->dispatch_event(*event));
     EXPECT(listener_was_called->value);
 

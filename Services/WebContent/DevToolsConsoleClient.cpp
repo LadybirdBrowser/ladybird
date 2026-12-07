@@ -133,7 +133,7 @@ void DevToolsConsoleClient::visit_edges(JS::Cell::Visitor& visitor)
 
 void DevToolsConsoleClient::handle_result(JS::Value result)
 {
-    auto& settings = Web::HTML::relevant_settings_object(m_console_global_environment_extensions->binding_object());
+    auto& settings = Web::HTML::relevant_settings_object(m_console_global_environment_extensions->window());
     Web::HTML::TemporaryExecutionContext execution_context { settings.realm() };
     m_client->did_execute_js_console_input(m_object_table.serialize_value(JS::HostABI::value_to_abi(result)));
 }
@@ -145,7 +145,7 @@ bool DevToolsConsoleClient::has_object(u64 object_id) const
 
 ErrorOr<WebView::DebuggerObjectProperties> DevToolsConsoleClient::properties_for_object(u64 object_id)
 {
-    auto& settings = Web::HTML::relevant_settings_object(m_console_global_environment_extensions->binding_object());
+    auto& settings = Web::HTML::relevant_settings_object(m_console_global_environment_extensions->window());
     Web::HTML::TemporaryExecutionContext execution_context { settings.realm() };
     if (m_logged_objects.contains(object_id))
         return m_logged_objects.properties_for_object(object_id);

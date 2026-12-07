@@ -284,7 +284,7 @@ void Canvas2DContextBase::notify_backing_storage_lost()
     // When the user agent detects that the backing storage associated with a canvas context has been lost, then it
     // must queue a global task on the DOM manipulation task source given canvas's relevant global object to run
     // these steps:
-    queue_global_task(HTML::Task::Source::DOMManipulation, HTML::relevant_settings_object(canvas_host().canvas_relevant_global_object()), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *this }), [](auto& context) {
+    queue_global_task(HTML::Task::Source::DOMManipulation, canvas_host().canvas_relevant_settings_object(), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *this }), [](auto& context) {
         // 1. Let canvas be context's canvas element.
         auto& canvas = context->canvas_host();
 
@@ -305,7 +305,7 @@ void Canvas2DContextBase::notify_backing_storage_lost()
         //    attribute initialized to true.
         DOM::EventInit context_lost_event_init;
         context_lost_event_init.cancelable = true;
-        bool should_restore = canvas.canvas_event_target().dispatch_event(DOM::Event::create(HTML::relevant_settings_object(canvas.canvas_relevant_global_object()), HTML::EventNames::contextlost, context_lost_event_init));
+        bool should_restore = canvas.canvas_event_target().dispatch_event(DOM::Event::create(canvas.canvas_relevant_settings_object(), HTML::EventNames::contextlost, context_lost_event_init));
 
         // 6. If shouldRestore is false, then abort these steps.
         if (!should_restore)
@@ -321,7 +321,7 @@ void Canvas2DContextBase::notify_backing_storage_lost()
         web_canvas_2d_context_set_lost(context.ptr(), false);
 
         // 9. Fire an event named contextrestored at canvas.
-        canvas.canvas_event_target().dispatch_event(DOM::Event::create(HTML::relevant_settings_object(canvas.canvas_relevant_global_object()), HTML::EventNames::contextrestored));
+        canvas.canvas_event_target().dispatch_event(DOM::Event::create(canvas.canvas_relevant_settings_object(), HTML::EventNames::contextrestored));
     }));
 }
 
@@ -358,7 +358,7 @@ bool web_canvas_2d_canvas_create_transport(void* canvas_host, Compositor::Compos
 
 void* web_canvas_2d_canvas_relevant_realm(void* canvas_host)
 {
-    return &host_from(canvas_host).canvas_relevant_global_object().shape().realm();
+    return &host_from(canvas_host).canvas_relevant_settings_object().realm();
 }
 
 u64 web_canvas_2d_canvas_font_environment_generation(void* canvas_host)

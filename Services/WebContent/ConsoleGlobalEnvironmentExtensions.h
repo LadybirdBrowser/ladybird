@@ -28,6 +28,7 @@ public:
     virtual ~ConsoleGlobalEnvironmentExtensions() override = default;
 
     JS::Object& binding_object() const { return *m_binding_object; }
+    Web::HTML::Window& window() const { return *m_window_object; }
 
     void set_most_recent_result(JS::Value result) { m_most_recent_result = move(result); }
 
