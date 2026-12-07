@@ -160,7 +160,6 @@ public:
     Utf16String devtools_log(ReadonlySpan<JSValue> arguments);
     Utf16String devtools_logged_properties(u64 object_id);
     Utf16String devtools_log_table(JSValue table_data);
-    void set_long_stack_traces_enabled(bool);
     Optional<Vector<String>> complete_console_input(Utf16String const& input);
 
     void find_in_page(Utf16String const& query, bool highlight_all, bool case_sensitive, bool dim_page);

@@ -444,6 +444,15 @@ pub(crate) fn wrapper_is_preserved(
 
 /// Clears the binding of the variable and has the next collection treat its current cell as garbage. This finds only
 /// bindings of environments, not values that the bytecode generator keeps in optimized locals or registers.
+pub(crate) fn set_long_stack_traces_enabled(
+    _this: &CppInterface,
+    cx: &mut CallContext,
+    enabled: bool,
+) -> WebIdlResult<()> {
+    cx.vm().set_keeps_long_stack_traces(enabled);
+    Ok(())
+}
+
 pub(crate) fn mark_as_garbage(
     _this: &CppInterface,
     cx: &mut CallContext,
