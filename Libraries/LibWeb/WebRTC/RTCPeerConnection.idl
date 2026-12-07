@@ -30,7 +30,7 @@ interface RTCPeerConnection : EventTarget {
 
     [ImplementedIn=Rust] undefined restartIce();
     RTCConfiguration getConfiguration();
-    [FIXME] undefined setConfiguration(optional RTCConfiguration configuration = {});
+    undefined setConfiguration(optional RTCConfiguration configuration = {});
     [ImplementedIn=Rust] undefined close();
 
     attribute EventHandler onnegotiationneeded;
