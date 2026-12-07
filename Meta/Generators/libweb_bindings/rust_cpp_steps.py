@@ -477,7 +477,8 @@ def rust_core_slot_writes(
             raise UnsupportedByRustBindings(
                 f"{what} has the range type {idl_type}, which the C++ steps do not read yet"
             )
-        return [f"slots[{offset}] = {expression}.wrapper().as_ptr() as u64;"]
+        # NB: The slot holds the Bindings::Wrappable that the wrapper wraps.
+        return [f"slots[{offset}] = {expression}.cell_ptr().as_ptr() as u64;"]
     named_rust_interface = rust_interface(idl_type, context)
     if named_rust_interface is not None:
         inheriting = inheriting_interfaces(named_rust_interface, context)
@@ -576,7 +577,7 @@ def write_rust_cpp_steps_export_declaration(out: TextIO, interface: Interface, t
     the object that the members run on is None if only constructors call the export."""
     export = cpp_steps_export(interface)
     # NB: The export receives a node, a range, an event target or an event as the start of its cell, and any other
-    #     object as its wrapper, see cpp_receiver().
+    #     object as the Bindings::Wrappable that its wrapper wraps, see cpp_receiver().
     if this_type is None:
         pointer = None
     elif this_type in ("DomNode", "DomEvent"):
@@ -584,7 +585,7 @@ def write_rust_cpp_steps_export_declaration(out: TextIO, interface: Interface, t
     elif this_type in ("DomRange", "DomEventTarget"):
         pointer = "core::ptr::from_ref(implementation.cell()).cast_mut().cast()"
     elif this_type == "CppInterface":
-        pointer = "implementation.wrapper().as_ptr().cast()"
+        pointer = "implementation.cell_ptr().as_ptr()"
     else:
         raise UnsupportedByRustBindings(
             f"{interface.path}: {interface.name} has [RustBindings] members, whose C++ steps do not run on a "
@@ -860,8 +861,9 @@ def cpp_core_slot_value(
         if receives_dom_node_handles(interface, context) and node_class_name(named_interface, context) is not None:
             return f"GC::Ref {{ static_cast<{cpp_class}&>(*reinterpret_cast<DOM::Node*>({slot})) }}"
         includes.add("LibWeb/Bindings/Wrappable.h")
-        # NB: The Rust bindings have checked that the wrapper is one of an object of the interface.
-        return f"GC::Ref {{ static_cast<{cpp_class}&>(*Bindings::wrappable_impl_from(JS::HostABI::object_from_abi(reinterpret_cast<JSObject*>({slot})))) }}"
+        # NB: The Rust bindings have checked that the wrapper is one of an object of the interface, and hand over the
+        #     Bindings::Wrappable that it wraps.
+        return f"GC::Ref {{ static_cast<{cpp_class}&>(*static_cast<Bindings::Wrappable*>(reinterpret_cast<GC::Cell*>({slot}))) }}"
     named_rust_interface = rust_interface(idl_type, context)
     if named_rust_interface is not None:
         # NB: The slot holds the cell of the object, as the C++ class of the interface names it, which is that of an
@@ -961,9 +963,9 @@ def cpp_receiver(interface: Interface, context: GenerationContext, includes: Gen
         base = "DOM::Event"
     else:
         includes.add("LibWeb/Bindings/Wrappable.h")
-        # NB: The Rust bindings have checked that the wrapper is one of an object of the interface, so the export finds
-        #     that object without checking its class again.
-        return f"&static_cast<{cpp_class}&>(*Bindings::wrappable_impl_from(JS::HostABI::object_from_abi(static_cast<JSObject*>(receiver))))"
+        # NB: The Rust bindings have checked that the wrapper is one of an object of the interface, and hand over the
+        #     Bindings::Wrappable that it wraps.
+        return f"&static_cast<{cpp_class}&>(*static_cast<Bindings::Wrappable*>(static_cast<GC::Cell*>(receiver)))"
     return f"&static_cast<{cpp_class}&>(*static_cast<{base}*>(receiver))"
 
 
