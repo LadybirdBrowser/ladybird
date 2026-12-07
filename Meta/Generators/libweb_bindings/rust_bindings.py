@@ -30,6 +30,7 @@ from typing import Optional
 from typing import TextIO
 from typing import Tuple
 
+from Generators.libweb_bindings import constructors
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.cpp_types import is_string_type
 from Generators.libweb_bindings.includes import GeneratedIncludes
@@ -262,7 +263,7 @@ extern "C" WEB_API JSHostClass const {wrapper_host_class_symbol(interface)};
 struct {interface.constructor_class} {{
 public:
     static void initialize(JS::Realm&, JS::NativeFunction&);
-    static JS::ThrowCompletionOr<GC::Ref<JS::Object>> construct(JS::HostFunction&, JS::FunctionObject&);
+    static JSCompletion construct(JSObject* constructor, JSObject* new_target);
 }};
 
 struct {interface.prototype_class} {{
@@ -548,21 +549,14 @@ void {interface.constructor_class}::initialize(JS::Realm& realm, JS::NativeFunct
     {initialize_constructor}(&realm, JS::HostABI::object_to_abi(&object));
 }}
 
-JS::ThrowCompletionOr<GC::Ref<JS::Object>> {interface.constructor_class}::construct([[maybe_unused]] JS::HostFunction& constructor, [[maybe_unused]] JS::FunctionObject& new_target)
-{{
 """
     )
     if interface.constructors:
-        out.write(
-            f"""    auto object = TRY(JS::HostABI::completion_from_abi<JS::Value>({construct}(JS::HostABI::object_to_abi(&constructor), JS::HostABI::object_to_abi(&new_target))));
-    return GC::Ref {{ object.as_object() }};
-"""
-        )
+        constructors.write_construct_through_rust(out, interface, construct)
     else:
-        out.write(
-            f'    return constructor.vm().throw_completion<JS::TypeError>(JS::ErrorType::NotAConstructor, "{interface.name}");\n'
-        )
-    out.write("}\n\n")
+        constructors.write_construct_steps_start(out, interface)
+        constructors.write_not_a_constructor_steps(out, interface)
+        constructors.write_construct_steps_end(out, interface)
     if rust_members(interface).pair_iterator is not None:
         initialize_iterator_prototype = rust_entry_point_name(interface, "initialize_iterator_prototype")
         out.write(

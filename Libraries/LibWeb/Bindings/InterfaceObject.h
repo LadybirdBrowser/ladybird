@@ -9,13 +9,12 @@
 #include <AK/StringView.h>
 #include <AK/Utf16View.h>
 #include <LibJS/HostObjectABI.h>
-#include <LibJS/Runtime/HostFunction.h>
-#include <LibJS/Runtime/Object.h>
 
 namespace Web::Bindings {
 
 struct InterfaceObjectMetadata {
-    using ConstructFunction = JS::ThrowCompletionOr<GC::Ref<JS::Object>> (*)(JS::HostFunction&, JS::FunctionObject&);
+    // The [[Construct]] steps, which complete with the new object as a value.
+    using ConstructFunction = JSCompletion (*)(JSObject* constructor, JSObject* new_target);
 
     StringView namespaced_name;
     ConstructFunction construct { nullptr };
@@ -25,8 +24,9 @@ struct InterfaceObjectMetadata {
     JSHostClass constructor_host_class {};
 };
 
-// The [[Call]] and [[Construct]] behavior of every interface object and legacy factory function.
-extern JSHostFunctionHooks const interface_constructor_hooks;
+// The [[Call]] and [[Construct]] behavior of every interface object and legacy factory function, which the Rust
+// bindings define in Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs.
+extern "C" JSHostFunctionHooks const web_bindings_interface_object_hooks;
 
 // The parents of every interface's prototype_host_class and constructor_host_class. Those classes share the parents'
 // allocators, as each of them has only one object per realm.
