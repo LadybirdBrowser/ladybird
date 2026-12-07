@@ -60,7 +60,7 @@ public:
     Optional<Gfx::DecodedImageFrame> read_back_drawing_buffer(Gfx::IntRect const&);
 
 protected:
-    static WebGLRenderingContextBase* create(JS::Realm&, CanvasOwner, ContextAttributes const&, WebGLVersion);
+    static WebGLRenderingContextBase* create(CanvasOwner, ContextAttributes const&, WebGLVersion);
 };
 
 }

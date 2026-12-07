@@ -15,6 +15,7 @@ use libweb_rust::dom::bindings::HookException;
 use crate::bindings::conversions::implements_cpp_interface;
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::dom_node::{hook_exception_in_realm, wrapped_cpp_object};
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter};
 use crate::bindings::{CallContext, WebIdlResult};
 
@@ -26,7 +27,7 @@ unsafe extern "C" {
         object: *mut c_void,
         fields: &mut TransferredFields,
     ) -> bool;
-    fn web_offscreen_canvas_create_from_transfer(realm: *mut c_void, fields: &TransferredFields) -> *mut c_void;
+    fn web_offscreen_canvas_create_from_transfer(settings: *mut c_void, fields: &TransferredFields) -> *mut c_void;
 }
 
 /// What the transfer steps of Libraries/LibWeb/HTML/OffscreenCanvas.cpp set the fields of the data holder to.
@@ -101,10 +102,13 @@ pub(crate) fn create_from_transfer(data_holder: &mut TransferDataReader) -> WebI
         fields.placeholder_secret = data_holder.read()?;
     }
     let realm = data_holder.realm();
-    // SAFETY: The realm is live, and the call borrows the fields.
-    let offscreen_canvas = unsafe { web_offscreen_canvas_create_from_transfer(realm.as_ptr().cast(), &fields) };
     // SAFETY: The realm is a live cell.
     let cx = CallContext::new(unsafe { vm_of_cell(realm.as_ptr().cast()) }, realm);
+    // NB: The new OffscreenCanvas belongs to the global object of the realm, which every wrapper world shares, so the
+    //     settings object of the realm, that of its principal realm, names that global object too.
+    let settings = settings_object_of_realm(cx.vm(), realm);
+    // SAFETY: The settings object is live, and the call borrows the fields.
+    let offscreen_canvas = unsafe { web_offscreen_canvas_create_from_transfer(settings.as_ptr(), &fields) };
     // SAFETY: LibWeb returns a live OffscreenCanvas.
     let wrapper = unsafe { wrapped_cpp_object(&cx, offscreen_canvas) }.expect("LibWeb creates an OffscreenCanvas");
     Ok(Value::from_object(wrapper.wrapper()))

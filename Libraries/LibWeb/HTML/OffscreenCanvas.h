@@ -37,7 +37,6 @@ public:
 
     virtual ~OffscreenCanvas() override;
 
-    JS::Object& relevant_global_object() const;
     EnvironmentSettingsObject& relevant_settings_object() const;
 
     virtual GC::Ptr<Bindings::Wrappable> relevant_global_impl() const override { return m_global_object; }

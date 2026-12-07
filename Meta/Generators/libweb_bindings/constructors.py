@@ -21,7 +21,8 @@ from Utils.webidl_parser import Interface
 def bindings_constructor_call(interface: Interface, arguments: str, needs_realm: bool) -> str:
     arguments_with_leading_comma = f", {arguments}" if arguments else ""
     if needs_realm:
-        return f"Web::Bindings::construct_{idl_identifier_cpp_name(interface)}(realm{arguments_with_leading_comma})"
+        # NB: The steps receive the settings object of the realm of the constructor, that of its principal realm.
+        return f"Web::Bindings::construct_{idl_identifier_cpp_name(interface)}(HTML::principal_realm_settings_object(realm){arguments_with_leading_comma})"
     return f"Web::Bindings::construct_{idl_identifier_cpp_name(interface)}({arguments})"
 
 
@@ -102,6 +103,7 @@ def cpp_construction_steps(
     implementation_type = fully_qualified_name_for_interface(interface)
     if "ImplementedInBindings" in constructor.extended_attributes:
         includes.add(bindings_glue_header_for_interface(interface))
+        includes.add("LibWeb/HTML/Scripting/Environments.h")
         construct_impl_call = bindings_constructor_call(
             interface,
             arguments,
