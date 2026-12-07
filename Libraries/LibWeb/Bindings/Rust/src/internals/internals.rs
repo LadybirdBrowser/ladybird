@@ -12,12 +12,12 @@ use core::ptr::NonNull;
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{
     ErrorKind, ErrorType, ExecutionContext, Gc, MarkedVec, Object, PropertyKey, Script, Strict, Throw, Value,
-    can_be_held_weakly, wrappable_of,
+    can_be_held_weakly, functions_share_code as js_functions_share_code, wrappable_of,
 };
 use libweb_rust::dom::bindings::HookException;
 use libweb_rust::dom::node::NodeCell;
 
-use crate::bindings::conversions::{CppInterface, UsvString};
+use crate::bindings::conversions::{CppInterface, UsvString, window_proxy_cell, window_proxy_from_object};
 use crate::bindings::dom_node::{hook_exception, wrap_node_in_realm};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::webdriver::json::{JsonNode, JsonNodeSteps, js_value_of_json_nodes, json_node_steps};
@@ -26,6 +26,31 @@ unsafe extern "C" {
     /// The realm execution context of the realm that the window of the Internals object has in the world of the name,
     /// which the Internals object owns.
     fn web_internals_world_realm_execution_context(internals: *mut c_void, world_name: usize) -> NonNull<c_void>;
+
+    /// Whether the wrappable is an event target that has pending activity in the window of the document, if it is not
+    /// null, or else in the relevant global, the Window or WorkerGlobalScope of the realm of its wrapper.
+    fn web_internals_has_pending_activity(
+        wrappable: NonNull<c_void>,
+        document: *mut c_void,
+        relevant_global: NonNull<c_void>,
+    ) -> bool;
+
+    /// The HTML::Window of the HTML::WindowProxy, if it is not null, or else the wrappable if it is a Window, or null.
+    fn web_internals_window_of(window_proxy: *mut c_void, wrappable: *mut c_void) -> *mut c_void;
+
+    /// Whether the wrappable, a global object, is a Window whose associated document has been destroyed.
+    fn web_internals_window_has_destroyed_document(global: NonNull<c_void>) -> bool;
+
+    fn web_internals_active_timer_count(internals: *mut c_void, window: NonNull<c_void>) -> u64;
+
+    /// Writes the IDs of the active timers of the window to `ids`, up to `capacity` of them, and returns how many there
+    /// are.
+    fn web_internals_active_timer_ids(
+        internals: *mut c_void,
+        window: NonNull<c_void>,
+        ids: *mut i32,
+        capacity: usize,
+    ) -> usize;
 
     fn web_internals_compare_layout_tree_with_full_rebuild(
         internals: *mut c_void,
@@ -472,6 +497,93 @@ pub(crate) fn mark_as_garbage(
         vm.heap().uproot_cell(unsafe { Gc::from_non_null(wrappable) });
     }
     Ok(())
+}
+
+/// Whether the object is an event target that has pending activity in the window of the document, if one is given,
+/// or else in its relevant global object.
+pub(crate) fn has_pending_activity(
+    _this: &CppInterface,
+    _cx: &mut CallContext,
+    object: Gc<Object>,
+    document: Option<CppInterface>,
+) -> WebIdlResult<bool> {
+    let Some(wrappable) = wrappable_of(&object) else {
+        return Ok(false);
+    };
+    let document = document.map_or(core::ptr::null_mut(), |document| document.cell_ptr().as_ptr());
+    let relevant_global = wrappable_of(&object.shape().realm().global_object())
+        .expect("the global object of a realm of LibWeb is a wrapper");
+    // SAFETY: The wrapper keeps its wrappable alive, the wrapper of the document its document, and the realm its global
+    //         object.
+    Ok(unsafe { web_internals_has_pending_activity(wrappable, document, relevant_global) })
+}
+
+/// Whether both values are ECMAScript functions that run the same compiled code.
+pub(crate) fn functions_share_code(
+    _this: &CppInterface,
+    cx: &mut CallContext,
+    a: Value,
+    b: Value,
+) -> WebIdlResult<bool> {
+    if !a.is_function() || !b.is_function() {
+        return Ok(false);
+    }
+    Ok(js_functions_share_code(cx.vm(), a.as_function(), b.as_function()))
+}
+
+/// Whether the object is in the realm of a window whose associated document has been destroyed.
+pub(crate) fn is_in_realm_of_destroyed_document(
+    _this: &CppInterface,
+    cx: &mut CallContext,
+    object: Gc<Object>,
+) -> WebIdlResult<bool> {
+    // An object in the empty realm, such as the WindowProxy of a navigable that another process hosts, is in the realm
+    // of no document.
+    let realm = object.shape().realm();
+    if realm == cx.vm().empty_realm() {
+        return Ok(false);
+    }
+    let Some(global) = wrappable_of(&realm.global_object()) else {
+        return Ok(false);
+    };
+    // SAFETY: The realm keeps its global object alive, and that its wrappable.
+    Ok(unsafe { web_internals_window_has_destroyed_document(global) })
+}
+
+/// The HTML::Window of the object, a WindowProxy or a Window, if it has one.
+fn window_of_object(object: Gc<Object>) -> Option<NonNull<c_void>> {
+    let window_proxy = window_proxy_from_object(object).map_or(core::ptr::null_mut(), window_proxy_cell);
+    let wrappable = wrappable_of(&object).map_or(core::ptr::null_mut(), NonNull::as_ptr);
+    // SAFETY: The object keeps its WindowProxy or its wrappable alive.
+    NonNull::new(unsafe { web_internals_window_of(window_proxy, wrappable) })
+}
+
+/// The number of active timers of the window of the object, a WindowProxy or a Window.
+pub(crate) fn active_timer_count(this: &CppInterface, _cx: &mut CallContext, object: Gc<Object>) -> WebIdlResult<u64> {
+    let Some(window) = window_of_object(object) else {
+        return Ok(0);
+    };
+    // SAFETY: The Internals object and the window are live.
+    Ok(unsafe { web_internals_active_timer_count(this.cell_ptr().as_ptr(), window) })
+}
+
+/// The IDs of the active timers of the window of the object, a WindowProxy or a Window.
+pub(crate) fn active_timer_ids(
+    this: &CppInterface,
+    _cx: &mut CallContext,
+    object: Gc<Object>,
+) -> WebIdlResult<Vec<i32>> {
+    let Some(window) = window_of_object(object) else {
+        return Ok(Vec::new());
+    };
+    let internals = this.cell_ptr().as_ptr();
+    // SAFETY: The Internals object and the window are live.
+    let count = unsafe { web_internals_active_timer_count(internals, window) };
+    let mut ids = vec![0; count as usize];
+    // SAFETY: As above, and `ids` has room for `count` IDs.
+    let written = unsafe { web_internals_active_timer_ids(internals, window, ids.as_mut_ptr(), ids.len()) };
+    ids.truncate(written);
+    Ok(ids)
 }
 
 pub(crate) fn evaluate_in_world(
