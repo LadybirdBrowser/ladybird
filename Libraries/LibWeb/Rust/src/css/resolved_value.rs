@@ -1093,6 +1093,7 @@ pub struct FfiResolvedValueStyle {
     pub writing_mode: u8,
     pub direction: u8,
     pub generates_no_box: bool,
+    pub is_before_or_after: bool,
     pub computed_value_context: *mut c_void,
     /// The computed value of a longhand of the style, as one strong reference.
     pub computed_value: unsafe extern "C" fn(context: *mut c_void, property: u16) -> *const StyleValueData,
@@ -1267,6 +1268,16 @@ pub unsafe extern "C" fn rust_resolved_value_of_style(
                     Some(length) => length_value(length),
                     None => length_value(font.line_height_used().to_double()),
                 },
+            }
+        }
+        // https://drafts.csswg.org/css-content-3/#valdef-content-normal
+        // For ::before and ::after, this computes to none.
+        // NB: Their styles keep normal, which keeps them out of the box tree just as none does.
+        property_id::CONTENT if query.is_before_or_after => {
+            let content = computed();
+            match &*content {
+                StyleValueData::Keyword { keyword } if *keyword == keyword::NORMAL => keyword_value(keyword::NONE),
+                _ => content,
             }
         }
         property_id::TOUCH_ACTION => resolve_touch_action_style_value(&computed()),

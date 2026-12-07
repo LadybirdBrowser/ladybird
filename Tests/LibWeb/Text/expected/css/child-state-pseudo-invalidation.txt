@@ -149,7 +149,7 @@ not-empty parent before child append: rgb(0, 0, 0)
 not-empty parent after child append: rgb(0, 128, 0)
 not-empty parent before child remove: rgb(0, 128, 0)
 not-empty parent after child remove: rgb(0, 0, 0)
-empty pseudo before child remove: normal
+empty pseudo before child remove: none
 empty pseudo after child remove: "empty"
 empty text pseudo before text mutation: none
 empty text pseudo after text mutation: empty text
