@@ -38,15 +38,6 @@ void DOMException::visit_edges(GC::Cell::Visitor& visitor)
 
 }
 
-namespace Web::Bindings {
-
-static WebIDL::DOMException* dom_exception_from_object(JS::Object& object)
-{
-    return Bindings::impl_from<WebIDL::DOMException>(&object);
-}
-
-}
-
 // The pending JavaScript exception of the Rust bindings, see Bindings/Rust/src/bindings/pending_exception.rs.
 extern "C" {
 JSValue web_bindings_take_pending_exception();
@@ -87,7 +78,7 @@ JS::Completion throw_completion(JS::Realm& realm, GC::Ref<WebIDL::DOMException> 
 // DOMException and create one with. Rust owns the strings that it reads, and lends those that it creates one with.
 extern "C" {
 
-bool web_dom_exception_name_and_message(JSObject*, FlatPtr* name, FlatPtr* message);
+bool web_dom_exception_name_and_message(Web::Bindings::Wrappable*, FlatPtr* name, FlatPtr* message);
 
 // Called by the Rust bindings of DOMException, which own the string this returns and lend those it takes.
 WEB_API FlatPtr web_dom_exception_name(Web::WebIDL::DOMException const*);
@@ -112,10 +103,10 @@ Web::WebIDL::DOMException* web_dom_exception_create_for_constructor(FlatPtr mess
     return exception.ptr();
 }
 
-// Writes the name and the message of the object if it is a DOMException, and returns whether it is one.
-bool web_dom_exception_name_and_message(JSObject* object, FlatPtr* name, FlatPtr* message)
+// Writes the name and the message of the wrappable if it is a DOMException, and returns whether it is one.
+bool web_dom_exception_name_and_message(Web::Bindings::Wrappable* wrappable, FlatPtr* name, FlatPtr* message)
 {
-    auto const* exception = Web::Bindings::dom_exception_from_object(*JS::HostABI::object_from_abi(object));
+    auto const* exception = as_if<Web::WebIDL::DOMException>(wrappable);
     if (!exception)
         return false;
     *name = exception->name().to_utf16_string().into_raw();
