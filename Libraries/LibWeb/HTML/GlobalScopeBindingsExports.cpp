@@ -6,7 +6,6 @@
 
 #include <AK/Utf16String.h>
 #include <LibGC/RootVector.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/CSS.h>
 #include <LibWeb/Bindings/MessagePort.h>
 #include <LibWeb/Bindings/Wrappable.h>
@@ -211,7 +210,7 @@ extern "C" {
 double web_html_window_metric(DOM::EventTarget*, WindowMetric);
 void web_html_window_move_or_resize(DOM::EventTarget*, WindowMoveOrResize, i32, i32);
 bool web_html_global_scope_object(DOM::RustFFI::HookException*, DOM::EventTarget*, bool is_window, GlobalScopeObject, ObjectToWrap* result);
-JSValue web_html_service_worker_global_scope_skip_waiting(DOM::EventTarget*);
+WebIDL::Promise* web_html_service_worker_global_scope_skip_waiting(DOM::EventTarget*);
 CSS::FontFaceSet* web_html_worker_global_scope_fonts(DOM::EventTarget*);
 CustomElementRegistry* web_html_window_custom_elements(DOM::EventTarget*);
 FlatPtr web_html_global_scope_string(DOM::EventTarget*, bool is_window, GlobalScopeString);
@@ -374,10 +373,9 @@ bool web_html_global_scope_object(DOM::RustFFI::HookException* exception, DOM::E
     return true;
 }
 
-JSValue web_html_service_worker_global_scope_skip_waiting(DOM::EventTarget* target)
+WebIDL::Promise* web_html_service_worker_global_scope_skip_waiting(DOM::EventTarget* target)
 {
-    auto promise = static_cast<ServiceWorker::ServiceWorkerGlobalScope&>(*target).skip_waiting();
-    return JS::HostABI::value_to_abi(JS::Value { promise->promise() });
+    return static_cast<ServiceWorker::ServiceWorkerGlobalScope&>(*target).skip_waiting().ptr();
 }
 
 FlatPtr web_html_global_scope_string(DOM::EventTarget* target, bool is_window, GlobalScopeString which)

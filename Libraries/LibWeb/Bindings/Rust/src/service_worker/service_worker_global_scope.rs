@@ -12,12 +12,14 @@ use core::ffi::c_void;
 use libjs_rust::api::Value;
 
 use crate::bindings::dom_event_target::DomEventTarget;
+use crate::bindings::promise::promise_from_abi;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::window_or_worker_global_scope::{GlobalScopeObject, global_scope_cell, global_scope_object};
 
 unsafe extern "C" {
-    /// Runs the skipWaiting() method steps of the ServiceWorkerGlobalScope, and returns their promise.
-    fn web_html_service_worker_global_scope_skip_waiting(global_scope: *mut c_void) -> Value;
+    /// Runs the skipWaiting() method steps of the ServiceWorkerGlobalScope, and returns their promise, a
+    /// WebIDL::Promise.
+    fn web_html_service_worker_global_scope_skip_waiting(global_scope: *mut c_void) -> *mut c_void;
 }
 
 /// https://cookiestore.spec.whatwg.org/#dom-serviceworkerglobalscope-cookiestore
@@ -42,6 +44,11 @@ pub(crate) fn service_worker(this: &DomEventTarget, cx: &mut CallContext) -> Web
 
 /// https://w3c.github.io/ServiceWorker/#dom-serviceworkerglobalscope-skipwaiting
 pub(crate) fn skip_waiting(this: &DomEventTarget, _: &mut CallContext) -> WebIdlResult<Value> {
-    // SAFETY: The global scope is live.
-    Ok(unsafe { web_html_service_worker_global_scope_skip_waiting(global_scope_cell(this)) })
+    // SAFETY: The global scope is live, and LibWeb returns a live promise.
+    let promise = unsafe {
+        promise_from_abi(web_html_service_worker_global_scope_skip_waiting(global_scope_cell(
+            this,
+        )))
+    };
+    Ok(Value::from_object(promise.promise()))
 }
