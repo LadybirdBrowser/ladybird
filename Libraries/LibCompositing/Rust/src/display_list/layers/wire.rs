@@ -288,6 +288,7 @@ fn check_nodes(
     list: &DisplayListStorage,
     tree: &VisualContextTree,
 ) -> Result<(), &'static str> {
+    let entered = std::cell::OnceCell::new();
     let mut effects_of_composited_nodes = HashSet::new();
     for (index, node) in nodes.iter().enumerate() {
         if node.raster_space_index.0 >= spaces.len() {
@@ -332,11 +333,8 @@ fn check_nodes(
         let Some(effect) = node.composited_effect else {
             continue;
         };
-        let effect_takes_part_in_replay = tree.effect_is_live(effect)
-            && list
-                .effect_clip_plan(tree)
-                .output_clip_if_participating(effect)
-                .is_some();
+        let effect_takes_part_in_replay =
+            tree.effect_is_live(effect) && entered.get_or_init(|| list.effects_entered(tree))[effect.0 as usize];
         if !effect_takes_part_in_replay {
             return Err("a node is composited inside an effect that a replay of the list does not enter");
         }

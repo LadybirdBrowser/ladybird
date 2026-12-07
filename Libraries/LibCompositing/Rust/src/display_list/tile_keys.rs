@@ -17,7 +17,6 @@ use super::commands::{
     ClipNodeIndex, ContextRef, DisplayListCommandRun, DisplayListCommandType, DrawCompositedContext, EffectNodeIndex,
     PaintCaret, PaintScrollBar, SpatialNodeIndex,
 };
-use super::effect_clip_plan::EffectClipPlan;
 use super::effect_geometry::{
     FiltersOfEffects, LARGEST_FILTER_READ_REACH_IN_DEVICE_PIXELS, backdrop_filter_read_reach,
     filter_read_reach_in_device_pixels, nearest_effects_at_or_above_where, spreading_filter_of,
@@ -212,7 +211,6 @@ impl LayerRasterSettings {
 
 pub struct TileKeyingOfList<'a> {
     display_list: &'a DisplayListStorage,
-    effect_clips: &'a EffectClipPlan,
     tree: &'a VisualContextTree,
     frame_state: FrameStateReadByReplay<'a>,
     // Worked out on first use, as most frames bind no band and key no tile.
@@ -251,7 +249,6 @@ impl<'a> TileKeyingOfList<'a> {
             nearest_effects_at_or_above_where(tree, |effect, _| is_composited_by_effect_index[effect.0 as usize]);
         Self {
             display_list,
-            effect_clips: display_list.effect_clip_plan(tree),
             tree,
             frame_state,
             run_groups: OnceCell::new(),
@@ -1196,7 +1193,6 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         let filters_and_clips = FiltersAndClipsOfList {
             tree: list.tree,
             filters: list.filters_of_effects(),
-            effect_clips: list.effect_clips,
         };
         let composited_effect = if context.effect.is_none() {
             EffectNodeIndex::NONE
@@ -1274,7 +1270,7 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         let region_in_effect_space = backdrop_filter.region.to_float();
         let backdrop_context = ContextRef {
             spatial: node.spatial,
-            clip: self.list.effect_clips.output_clip(effect),
+            clip: node.output_clip,
             effect,
         };
         let region_reach = self.reach_of_content_within(region_in_effect_space, backdrop_context);
@@ -1430,7 +1426,7 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
             content_hash = self.content_hash_of_effect_node(
                 effect,
                 content_hash,
-                self.clip_content_hash(self.list.effect_clips.output_clip(effect)),
+                self.clip_content_hash(tree.effect_output_clip(effect)),
                 scope,
             );
             cached_hashes.cache(effect.0, content_hash);
@@ -1456,8 +1452,7 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
             },
         );
         for effect in effects_to_hash.into_iter().rev().map(EffectNodeIndex) {
-            let output_clip_hash =
-                self.clip_content_hash_near_area(self.list.effect_clips.output_clip(effect), near_area);
+            let output_clip_hash = self.clip_content_hash_near_area(tree.effect_output_clip(effect), near_area);
             content_hash = self.content_hash_of_effect_node(
                 effect,
                 content_hash,

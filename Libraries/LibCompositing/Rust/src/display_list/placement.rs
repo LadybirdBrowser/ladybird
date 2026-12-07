@@ -16,7 +16,6 @@ use crate::display_list::commands::{
     ClipMode, ClipNodeIndex, ContextRef, DisplayListCommandRun, EffectNodeIndex, SpatialNodeIndex,
     VISUAL_VIEWPORT_NODE_INDEX,
 };
-use crate::display_list::effect_clip_plan::EffectClipPlan;
 use crate::display_list::effect_geometry::{Extent, FiltersOfEffects, changed_extent_through_filters};
 use crate::display_list::reach::Reach;
 use crate::visual_context::queries::TreeCullingScratch;
@@ -852,25 +851,24 @@ pub struct FiltersAndClipsOfList<'a> {
     /// The filters of the whole effect chain of each effect: of every sample of the animations of the tree, as placing
     /// follows them, or those the tree holds, as keying the tiles of a frame follows them.
     pub filters: &'a FiltersOfEffects,
-    pub effect_clips: &'a EffectClipPlan,
 }
 
 impl FiltersAndClipsOfList<'_> {
     /// The clip that bounds how far the filters that content of `context` is drawn through spread it: the clip outside
     /// every such filter, or the clip of the context where no filter spreads it.
     pub(crate) fn clip_bounding_filter_spread(&self, context: ContextRef) -> ClipNodeIndex {
-        clip_bounding_spread_of_filters(self.filters, self.effect_clips, context)
+        clip_bounding_spread_of_filters(self.filters, self.tree, context)
     }
 }
 
 fn clip_bounding_spread_of_filters(
     filters: &FiltersOfEffects,
-    effect_clips: &EffectClipPlan,
+    tree: &VisualContextTree,
     context: ContextRef,
 ) -> ClipNodeIndex {
     filters
         .effect_bounding_spread_of(context.effect)
-        .map_or(context.clip, |effect| effect_clips.output_clip(effect))
+        .map_or(context.clip, |effect| tree.effect_output_clip(effect))
 }
 
 /// What `bounds_by_clip` holds for `clip`, or none for no clip.
@@ -1147,11 +1145,8 @@ impl<'a> RasterSpaceGeometry<'a> {
             return Reach::Nothing;
         };
         let clip_bounding_filter_spread =
-            clip_bounding_spread_of_filters(filters_inside_composited_effects, list.effect_clips, context);
-        let clip_composited_effect_is_entered_within = list
-            .effect_clips
-            .output_clip_if_participating(composited_effect)
-            .unwrap_or(ClipNodeIndex::NONE);
+            clip_bounding_spread_of_filters(filters_inside_composited_effects, list.tree, context);
+        let clip_composited_effect_is_entered_within = list.tree.effect_output_clip(composited_effect);
         let bounds_of_clips_inside_composited_effect =
             bounds_of_rastered_clips(clip_bounding_filter_spread, clip_composited_effect_is_entered_within);
         let clips_entered_within_widened_by_what_filters_left_out_read =

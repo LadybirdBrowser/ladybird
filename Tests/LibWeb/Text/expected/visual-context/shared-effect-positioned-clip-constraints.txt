@@ -19,3 +19,9 @@ both restored: layer inside overflow clip: false
 fresh tree: owned nodes: effects=[opacity=0.5]
 fresh tree: one shared layer: true
 fresh tree: layer inside overflow clip: false
+nested fixed child: opacity 0.5 inside overflow clip: false
+nested fixed child: opacity 0.75 inside overflow clip: false
+nested absolute child alone: opacity 0.5 inside overflow clip: true
+nested absolute child alone: opacity 0.75 inside overflow clip: true
+shared clip added above branches: true
+last escape moved outside layer: true

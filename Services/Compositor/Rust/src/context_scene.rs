@@ -298,22 +298,11 @@ impl ContextScene {
         if self
             .display_list
             .as_ref()
-            .is_some_and(|list| !visual_context_tree.display_list_references_only_live_nodes(list.storage().runs()))
+            .is_some_and(|list| !visual_context_tree.display_list_contexts_are_valid(list.storage().runs()))
         {
             let _ = writeln!(
                 std::io::stderr(),
-                "Compositor: Dropping visual context tree update without a node the display list names"
-            );
-            return false;
-        }
-        if self
-            .display_list
-            .as_ref()
-            .is_some_and(|list| !list.storage().effect_clip_plan_holds_under(&visual_context_tree))
-        {
-            let _ = writeln!(
-                std::io::stderr(),
-                "Compositor: Dropping visual context tree update that nests the effects of the display list otherwise"
+                "Compositor: Dropping visual context tree update incompatible with the display list's recorded contexts"
             );
             return false;
         }

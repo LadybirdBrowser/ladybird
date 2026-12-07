@@ -442,13 +442,12 @@ impl ClipNode {
     }
 }
 
-/// `local_clip` is the clip in force where the effect begins. Replay widens this boundary to accommodate the recorded
-/// descendants' clip chains.
 #[derive(Clone, PartialEq, Encode)]
 pub struct EffectNode {
     pub parent: EffectNodeIndex,
     pub spatial: SpatialNodeIndex,
-    pub local_clip: ClipNodeIndex,
+    /// The clip around the effect, shared by every context drawn inside it.
+    pub output_clip: ClipNodeIndex,
     pub data: EffectNodeData,
 }
 
@@ -457,13 +456,13 @@ impl EffectNode {
         data: EffectNodeData,
         parent: EffectNodeIndex,
         spatial: SpatialNodeIndex,
-        local_clip: ClipNodeIndex,
+        output_clip: ClipNodeIndex,
     ) -> Self {
         Self {
             data,
             parent,
             spatial,
-            local_clip,
+            output_clip,
         }
     }
 }
@@ -1232,7 +1231,7 @@ impl VisualContextTree {
         data: EffectNodeData,
         parent: EffectNodeIndex,
         spatial: SpatialNodeIndex,
-        local_clip: ClipNodeIndex,
+        output_clip: ClipNodeIndex,
     ) -> EffectNodeIndex {
         assert!(
             self.spatial_is_live(spatial),
@@ -1240,8 +1239,8 @@ impl VisualContextTree {
         );
         assert!(data.is_live(), "appended effect nodes are live");
         assert!(
-            self.clip_is_none_or_live(local_clip),
-            "an effect node's local clip must be a live node"
+            self.clip_is_none_or_live(output_clip),
+            "an effect node's output clip must be a live node"
         );
         if !parent.is_none() {
             assert!(
@@ -1250,7 +1249,7 @@ impl VisualContextTree {
             );
         }
         self.effect_nodes
-            .push(EffectNode::new(data, parent, spatial, local_clip));
+            .push(EffectNode::new(data, parent, spatial, output_clip));
         self.effect_slots.live_count += 1;
         EffectNodeIndex((self.effect_nodes.len() - 1) as u32)
     }
@@ -1258,20 +1257,6 @@ impl VisualContextTree {
     pub fn append_effect_node_under(&mut self, context: ContextRef, data: EffectNodeData) -> ContextRef {
         let effect = self.append_effect(data, context.effect, context.spatial, context.clip);
         ContextRef { effect, ..context }
-    }
-
-    /// Root path lengths of the clip nodes; the absent clip has depth 0.
-    pub fn clip_depths(&self) -> Vec<u32> {
-        let mut depths = vec![0; self.clip_nodes.len()];
-        self.visit_clip_nodes_parents_first(|index| {
-            let parent = self.clip_nodes[index].parent;
-            depths[index] = if parent.is_none() {
-                1
-            } else {
-                depths[parent.0 as usize] + 1
-            };
-        });
-        depths
     }
 
     pub fn visit_spatial_nodes_parents_first(&self, visit: impl FnMut(usize)) {
@@ -1495,17 +1480,6 @@ impl VisualContextTree {
         dependency_order.order
     }
 
-    pub fn effect_dependency_order(&self) -> Vec<u32> {
-        let dependency_order = self.effect_dependency_order_with_back_edges();
-        debug_assert!(
-            dependency_order.back_edges.is_empty() && dependency_order.dangling_references.is_empty(),
-            "effect node parents form a cycle or dangle: {:?} {:?}",
-            dependency_order.back_edges,
-            dependency_order.dangling_references
-        );
-        dependency_order.order
-    }
-
     /// Whether some plane of a 3D sorting context of the tree leaves the plane of its context, so that the planes of
     /// the context have to be sorted by depth. Planes that all stay in the plane of their context are coplanar, which
     /// paint order sorts as depth does.
@@ -1601,33 +1575,6 @@ impl VisualContextTree {
     }
 }
 
-/// The deepest clip on both root paths, or the absent clip when the paths only share the root.
-pub fn clip_lowest_common_ancestor_with_depths(
-    parent_of: impl Fn(ClipNodeIndex) -> ClipNodeIndex,
-    depth_of: impl Fn(ClipNodeIndex) -> u32,
-    mut a: ClipNodeIndex,
-    mut b: ClipNodeIndex,
-) -> ClipNodeIndex {
-    if a == b {
-        return a;
-    }
-    let mut a_depth = depth_of(a);
-    let mut b_depth = depth_of(b);
-    while a_depth > b_depth {
-        a = parent_of(a);
-        a_depth -= 1;
-    }
-    while b_depth > a_depth {
-        b = parent_of(b);
-        b_depth -= 1;
-    }
-    while a != b {
-        a = parent_of(a);
-        b = parent_of(b);
-    }
-    a
-}
-
 pub trait VisualContextNodeSink {
     fn append_spatial_node(&mut self, data: SpatialData, parent: SpatialNodeIndex) -> SpatialNodeIndex;
     fn append_clip_node(
@@ -1651,7 +1598,32 @@ pub trait VisualContextNodeSink {
         ContextRef { clip, ..context }
     }
 
+    /// The deepest clip on both paths. Walking each path and then the other aligns their common suffix,
+    /// including the absent clip at the root, without a depth table.
+    fn common_clip(&self, a: ClipNodeIndex, b: ClipNodeIndex) -> ClipNodeIndex {
+        if a.is_none() || b.is_none() {
+            return ClipNodeIndex::NONE;
+        }
+        let (mut left, mut right) = (a, b);
+        while left != right {
+            left = if left.is_none() {
+                b
+            } else {
+                self.clip_node_at(left).parent
+            };
+            right = if right.is_none() {
+                a
+            } else {
+                self.clip_node_at(right).parent
+            };
+        }
+        left
+    }
+
     fn clip_is_ancestor_or_self(&self, ancestor: ClipNodeIndex, mut node: ClipNodeIndex) -> bool {
+        if ancestor.is_none() {
+            return true;
+        }
         loop {
             if node == ancestor {
                 return true;
@@ -1886,7 +1858,10 @@ mod tests {
         let child = append_viewport_effect(&mut tree, root_effect);
         let parent = append_viewport_effect(&mut tree, root_effect);
         tree.effect_nodes[child.0 as usize].parent = parent;
-        assert_eq!(tree.effect_dependency_order(), vec![root_effect.0, parent.0, child.0]);
+        assert_eq!(
+            tree.effect_dependency_order_with_back_edges().order,
+            vec![root_effect.0, parent.0, child.0]
+        );
 
         let outer = tree.append_clip(unit_clip(), ClipNodeIndex::NONE, VISUAL_VIEWPORT_NODE_INDEX);
         let inner_child = tree.append_clip(unit_clip(), outer, VISUAL_VIEWPORT_NODE_INDEX);
@@ -1906,21 +1881,12 @@ mod tests {
         let left_leaf = tree.append_clip(unit_clip(), left, VISUAL_VIEWPORT_NODE_INDEX);
         let right = tree.append_clip(unit_clip(), root, VISUAL_VIEWPORT_NODE_INDEX);
         let other_root = tree.append_clip(unit_clip(), ClipNodeIndex::NONE, VISUAL_VIEWPORT_NODE_INDEX);
-        let depths = tree.clip_depths();
-        let common_ancestor = |a, b| {
-            clip_lowest_common_ancestor_with_depths(
-                |index| tree.clip_nodes[index.0 as usize].parent,
-                |index| if index.is_none() { 0 } else { depths[index.0 as usize] },
-                a,
-                b,
-            )
-        };
-        assert_eq!(common_ancestor(left_leaf, right), root);
-        assert_eq!(common_ancestor(left_leaf, left), left);
-        assert_eq!(common_ancestor(left, left_leaf), left);
-        assert_eq!(common_ancestor(left_leaf, left_leaf), left_leaf);
-        assert_eq!(common_ancestor(left_leaf, other_root), ClipNodeIndex::NONE);
-        assert_eq!(common_ancestor(ClipNodeIndex::NONE, right), ClipNodeIndex::NONE);
+        assert_eq!(tree.common_clip(left_leaf, right), root);
+        assert_eq!(tree.common_clip(left_leaf, left), left);
+        assert_eq!(tree.common_clip(left, left_leaf), left);
+        assert_eq!(tree.common_clip(left_leaf, left_leaf), left_leaf);
+        assert_eq!(tree.common_clip(left_leaf, other_root), ClipNodeIndex::NONE);
+        assert_eq!(tree.common_clip(ClipNodeIndex::NONE, right), ClipNodeIndex::NONE);
         assert!(tree.clip_is_ancestor_or_self(ClipNodeIndex::NONE, left_leaf));
         assert!(tree.clip_is_ancestor_or_self(root, left_leaf));
         assert!(!tree.clip_is_ancestor_or_self(right, left_leaf));
@@ -1935,7 +1901,7 @@ mod tests {
         assert_eq!(layered.spatial, root.spatial);
         assert_eq!(layered.clip, clipped.clip);
         assert_eq!(clipped.effect, EffectNodeIndex::NONE);
-        assert_eq!(tree.effect_nodes[layered.effect.0 as usize].local_clip, clipped.clip);
+        assert_eq!(tree.effect_nodes[layered.effect.0 as usize].output_clip, clipped.clip);
         assert_eq!(tree.live_node_count(), 3);
     }
 
@@ -2044,7 +2010,7 @@ mod tests {
         );
         assert_eq!(tree.clip_nodes[empty_clip.0 as usize].parent, ClipNodeIndex::NONE);
         assert!(!tree.clip_nodes[empty_clip.0 as usize].clips_everything);
-        assert_eq!(tree.effect_nodes[effect.0 as usize].local_clip, empty_clip);
+        assert_eq!(tree.effect_nodes[effect.0 as usize].output_clip, empty_clip);
         assert_eq!(tree.live_spatial_node_count(), 1);
         assert_eq!(tree.live_clip_node_count(), 0);
         assert_eq!(tree.live_effect_node_count(), 0);
@@ -2132,7 +2098,7 @@ mod tests {
         assert_eq!(order.order, vec![VISUAL_VIEWPORT_NODE_INDEX.0, other.0]);
         assert!(order.back_edges.is_empty());
         assert!(order.dangling_references.is_empty());
-        assert!(tree.effect_dependency_order().is_empty());
+        assert!(tree.effect_dependency_order_with_back_edges().order.is_empty());
         assert!(tree.clip_dependency_order_with_back_edges().order.is_empty());
     }
 

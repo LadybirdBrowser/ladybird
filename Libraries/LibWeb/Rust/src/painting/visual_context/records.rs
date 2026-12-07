@@ -32,6 +32,8 @@ pub struct VisualContextState {
     // The boxes whose transform node has an offset path, which depends on the geometry of their containing block.
     pub offset_path_boxes: crate::cow_map::CowSet<NodeSlotId>,
     pub(crate) backgrounds_clipped_by_other_boxes: crate::cow_map::CowSet<NodeSlotId>,
+    // Subtrees queried by effects whose positioned descendants can escape their clip.
+    pub(crate) positioned_descendants: crate::cow_map::CowMap<NodeSlotId, super::box_build::PositionedDescendants>,
     // What the updates did since a test began tracing them.
     pub(crate) trace: Option<super::trace::VisualContextTrace>,
 }

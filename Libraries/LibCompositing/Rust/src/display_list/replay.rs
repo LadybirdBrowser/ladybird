@@ -14,7 +14,6 @@ use crate::display_list::commands::{
     PaintVectorImage, PathPaintKind, ReplayClip, ReplayLayer, ReplayMask, SpatialNodeIndex, StrokePath,
 };
 use crate::display_list::depth_sorted_plan::{DepthSortedReplayStep, build_depth_sorted_replay_plan};
-use crate::display_list::effect_clip_plan::EffectClipPlan;
 use crate::display_list::effect_geometry::{
     EffectGeometry, Extent, compute_effect_geometry, filter_read_reach_in_device_pixels,
     nearest_effects_at_or_above_where,
@@ -1052,7 +1051,6 @@ struct ReplayDriver<'a, Painter: ReplayPainter + ?Sized> {
     tree: &'a VisualContextTree,
     display_list: &'a DisplayListStorage,
     frame: &'a ReplayFrame<'a>,
-    effect_clips: &'a EffectClipPlan,
     root_group_color: Color,
     selection: ReplaySelection<'a>,
     canvas: ReplayCanvas<'a, Painter>,
@@ -1073,7 +1071,6 @@ struct ReplayDriver<'a, Painter: ReplayPainter + ?Sized> {
 
 fn effects_and_clips_left_to_composite_around(
     tree: &VisualContextTree,
-    effect_clips: &EffectClipPlan,
     composited_effect: Option<EffectNodeIndex>,
 ) -> (Vec<bool>, Vec<bool>) {
     let Some(composited_effect) = composited_effect else {
@@ -1081,7 +1078,7 @@ fn effects_and_clips_left_to_composite_around(
     };
     (
         tree.effects_at_and_above(composited_effect),
-        tree.clips_at_and_above(effect_clips.output_clip(composited_effect)),
+        tree.clips_at_and_above(tree.effect_output_clip(composited_effect)),
     )
 }
 
@@ -1172,16 +1169,17 @@ pub(crate) fn backdrop_is_drawn_by_masks(tree: &VisualContextTree, effect: Effec
 }
 
 // Per mask, the first effect whose backdrop the mask draws as the outermost of the masks of its box, if any. An effect
-// that no run of the list is inside has no output clip, so the mask draws none of its backdrop.
+// that no run of the list enters contributes no backdrop.
 fn first_backdrop_drawn_by_masks_by_reading_mask(
     tree: &VisualContextTree,
-    effect_clips: &EffectClipPlan,
+    list: &DisplayListStorage,
 ) -> Vec<EffectNodeIndex> {
+    let entered = list.effects_entered(tree);
     let mut first_backdrop_by_reading_mask = vec![EffectNodeIndex::NONE; tree.effect_nodes.len()];
     let node_reading_backdrop_by_effect_index = tree.nodes_reading_the_backdrops_of_effects();
     for index in 0..tree.effect_nodes.len() {
         let effect = EffectNodeIndex(index as u32);
-        if !backdrop_is_drawn_by_masks(tree, effect) || effect_clips.output_clip_if_participating(effect).is_none() {
+        if !backdrop_is_drawn_by_masks(tree, effect) || !entered[index] {
             continue;
         }
         let first_backdrop =
@@ -1376,7 +1374,7 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
         let backdrop_effect = backdrop_effect_in_target_canvas_stack.or_else(|| {
             let backdrop_effect = self
                 .first_backdrop_drawn_by_masks_by_reading_mask
-                .get_or_init(|| first_backdrop_drawn_by_masks_by_reading_mask(tree, self.effect_clips))
+                .get_or_init(|| first_backdrop_drawn_by_masks_by_reading_mask(tree, self.display_list))
                 [mask_effect.0 as usize];
             (!backdrop_effect.is_none()).then_some(backdrop_effect)
         })?;
@@ -1418,7 +1416,7 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
                 blur_edge = blur_edge.intersected(target_to_effect.map_rect(frame_in_target));
             }
         }
-        let mut clip = self.effect_clips.output_clip(effect);
+        let mut clip = node.output_clip;
         while !clip.is_none() {
             let clip_node = &tree.clip_nodes[clip.0 as usize];
             let clip_rect = match &clip_node.data {
@@ -1468,7 +1466,7 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
         let mut effect = context.effect;
         while !effect.is_none() {
             let node = &tree.effect_nodes[effect.0 as usize];
-            while clip != self.effect_clips.output_clip(effect) {
+            while clip != node.output_clip {
                 debug_assert!(
                     !clip.is_none(),
                     "an effect's output clip lies on the context's clip chain"
@@ -1867,10 +1865,9 @@ impl<'a, Painter: ReplayPainter + ?Sized> ReplayDriver<'a, Painter> {
         painter: &'a mut Painter,
     ) -> Self {
         let replay_base_matrix = start.matrix;
-        let effect_clips = display_list.effect_clip_plan(tree);
         let mut scratch = take_replay_scratch_storage();
         let (effects_left_to_composite, clips_left_to_composite) =
-            effects_and_clips_left_to_composite_around(tree, effect_clips, selection.composited_effect);
+            effects_and_clips_left_to_composite_around(tree, selection.composited_effect);
         if selection.composites_nothing_left_out {
             tree.fill_culling_scratch_leaving_out(
                 &mut scratch.culling,
@@ -1889,7 +1886,6 @@ impl<'a, Painter: ReplayPainter + ?Sized> ReplayDriver<'a, Painter> {
             tree,
             display_list,
             frame,
-            effect_clips,
             root_group_color,
             selection,
             canvas: ReplayCanvas::with_levels(painter, start, scratch.canvas_levels),
@@ -1942,7 +1938,7 @@ impl<Painter: ReplayPainter + ?Sized> CompositingInsideEffects<'_, '_, Painter> 
         let node = &self.driver.tree.effect_nodes[effect.0 as usize];
         let context = ContextRef {
             spatial: node.spatial,
-            clip: self.driver.effect_clips.output_clip(effect),
+            clip: node.output_clip,
             effect,
         };
         self.driver.switch_to_context(context, false);
@@ -3082,18 +3078,16 @@ mod tests {
     #[test]
     fn a_layer_nothing_escapes_is_entered_inside_the_clips_its_contexts_share() {
         let mut tree = identity_tree();
-        let layer = effect_under(&mut tree, effects(0.5), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
         let outer_clip = root_clip(&mut tree, FloatRect::new(0.0, 0.0, 100.0, 100.0));
         let inner_clip = tree.append_clip(
             clip(FloatRect::new(0.0, 0.0, 50.0, 50.0)),
             outer_clip,
             VISUAL_VIEWPORT_NODE_INDEX,
         );
-        let nested = effect_under(&mut tree, effects(0.25), layer, ClipNodeIndex::NONE);
+        let layer = effect_under(&mut tree, effects(0.5), EffectNodeIndex::NONE, outer_clip);
+        let nested = effect_under(&mut tree, effects(0.25), layer, inner_clip);
         let outer_context = context_of(outer_clip, layer);
         let nested_context = context_of(inner_clip, nested);
-        tree.effect_nodes[layer.0 as usize].local_clip = outer_clip;
-        tree.effect_nodes[nested.0 as usize].local_clip = inner_clip;
         let runs = [
             run(VISUAL_VIEWPORT_NODE_INDEX, outer_context, visible_bounds()),
             run(VISUAL_VIEWPORT_NODE_INDEX, nested_context, visible_bounds()),
@@ -3204,9 +3198,9 @@ mod tests {
     fn a_later_clip_escape_keeps_the_opacity_group_open() {
         let mut tree = identity_tree();
         let rect = FloatRect::new(0.0, 0.0, 100.0, 100.0);
-        let local_clip = root_clip(&mut tree, rect);
-        let effect = effect_under(&mut tree, effects(0.5), EffectNodeIndex::NONE, local_clip);
-        let runs = [local_clip, ClipNodeIndex::NONE]
+        let overflow_clip = root_clip(&mut tree, rect);
+        let effect = effect_under(&mut tree, effects(0.5), EffectNodeIndex::NONE, ClipNodeIndex::NONE);
+        let runs = [overflow_clip, ClipNodeIndex::NONE]
             .map(|clip| run(VISUAL_VIEWPORT_NODE_INDEX, context_of(clip, effect), visible_bounds()));
         let mut painter = RecordingPainter::new();
         replay(&tree, &runs, &mut painter);

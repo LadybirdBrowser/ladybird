@@ -8,7 +8,8 @@ use super::world_transforms::MINIMUM_PROJECTION_W;
 use super::{
     ClipData, ClipMode, ClipNode, ClipNodeData, ClipNodeIndex, ContextRef, EffectNodeData, EffectNodeIndex,
     IncludeVisualViewportTransform, SpatialData, SpatialNodeIndex, SpatialNodeTransforms, StickyData,
-    TransformDataRole, VISUAL_VIEWPORT_NODE_INDEX, VisualContextTree, WorldTransforms, device_offset_for_index,
+    TransformDataRole, VISUAL_VIEWPORT_NODE_INDEX, VisualContextNodeSink, VisualContextTree, WorldTransforms,
+    device_offset_for_index,
 };
 use libgfx_rust::{CompositingAndBlendingOperator, FloatMatrix4x4, FloatPoint, FloatRect, IntPoint, IntRect};
 
@@ -752,14 +753,19 @@ impl VisualContextTree {
         }
     }
 
+    pub fn effect_output_clip(&self, effect: EffectNodeIndex) -> ClipNodeIndex {
+        if effect.is_none() {
+            ClipNodeIndex::NONE
+        } else {
+            self.effect_nodes[effect.0 as usize].output_clip
+        }
+    }
+
     pub fn context_is_valid(&self, context: ContextRef) -> bool {
-        // A recorded context may escape its effect's starting clip. Replay resolves
-        // the shared output boundary once all of the list's contexts are available.
         self.spatial_is_live(context.spatial)
             && self.clip_is_none_or_live(context.clip)
             && self.effect_is_none_or_live(context.effect)
-            && (context.effect.is_none()
-                || self.clip_is_none_or_live(self.effect_nodes[context.effect.0 as usize].local_clip))
+            && self.clip_is_ancestor_or_self(self.effect_output_clip(context.effect), context.clip)
     }
 
     /// Visits the id of every image frame that a filter or backdrop filter of an effect node draws.
@@ -778,7 +784,7 @@ impl VisualContextTree {
         }
     }
 
-    pub fn display_list_references_only_live_nodes<'a>(
+    pub fn display_list_contexts_are_valid<'a>(
         &self,
         command_runs: impl IntoIterator<Item = &'a crate::display_list::commands::DisplayListCommandRun>,
     ) -> bool {
@@ -1016,7 +1022,7 @@ mod tests {
     }
 
     #[test]
-    fn direct_contexts_validate_indices_and_allow_clip_escapes() {
+    fn direct_contexts_validate_indices_and_the_effect_output_clip() {
         let mut tree = identity_tree();
         let outer = tree.append_clip(
             clip(FloatRect::new(0.0, 0.0, 20.0, 20.0), ClipMode::Intersect),
@@ -1048,8 +1054,8 @@ mod tests {
             effect: EffectNodeIndex(50),
             ..context
         }));
-        assert!(tree.context_is_valid(ContextRef { clip: outer, ..context }));
-        assert!(tree.context_is_valid(ContextRef {
+        assert!(!tree.context_is_valid(ContextRef { clip: outer, ..context }));
+        assert!(!tree.context_is_valid(ContextRef {
             clip: ClipNodeIndex::NONE,
             ..context
         }));
@@ -1647,12 +1653,10 @@ mod tests {
             context,
             ..DisplayListCommandRun::default()
         };
-        assert!(tree.display_list_references_only_live_nodes(&[run(context_of(live_spatial, live_context))]));
-        assert!(tree.display_list_references_only_live_nodes(&[run(ContextRef::spatial_only(live_spatial))]));
-        assert!(!tree.display_list_references_only_live_nodes(&[run(ContextRef::spatial_only(dead_spatial))]));
-        assert!(
-            !tree.display_list_references_only_live_nodes(&[run(context_of(live_spatial, context_of_dead_effect))])
-        );
+        assert!(tree.display_list_contexts_are_valid(&[run(context_of(live_spatial, live_context))]));
+        assert!(tree.display_list_contexts_are_valid(&[run(ContextRef::spatial_only(live_spatial))]));
+        assert!(!tree.display_list_contexts_are_valid(&[run(ContextRef::spatial_only(dead_spatial))]));
+        assert!(!tree.display_list_contexts_are_valid(&[run(context_of(live_spatial, context_of_dead_effect))]));
     }
 
     #[test]

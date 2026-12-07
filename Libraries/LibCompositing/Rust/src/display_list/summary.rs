@@ -83,6 +83,8 @@ pub struct DisplayListSummary {
     pub composited_context_ids: Vec<u64>,
     pub live_content_records: Vec<LiveContentRecord>,
     pub mask_declarations: Vec<MaskDeclarationRecord>,
+    /// The distinct innermost effects named by the runs.
+    pub(crate) effects_of_runs: Vec<EffectNodeIndex>,
 }
 
 #[derive(Default)]
@@ -234,6 +236,10 @@ pub fn summarize(tape: &[u8], command_runs: &[DisplayListCommandRun]) -> Display
     let mut ids = ReferencedIds::default();
     let mut summary = DisplayListSummary::default();
     for (run_index, run) in command_runs.iter().enumerate() {
+        let effect = run.context.effect;
+        if !effect.is_none() && summary.effects_of_runs.last() != Some(&effect) {
+            summary.effects_of_runs.push(effect);
+        }
         let run_start = run.offset as usize;
         let records = &tape[run_start..run_start + run.size as usize];
         for_each_command(records, |header, offset_in_run, payload| {
@@ -265,6 +271,8 @@ pub fn summarize(tape: &[u8], command_runs: &[DisplayListCommandRun]) -> Display
             });
         });
     }
+    summary.effects_of_runs.sort_unstable();
+    summary.effects_of_runs.dedup();
     summary.font_ids = sorted(ids.fonts);
     summary.image_frame_ids = sorted(ids.image_frames);
     summary.video_sink_handles = sorted(ids.video_sinks);
@@ -304,6 +312,9 @@ pub fn summary_of_pieces<'a>(
                         mask_effect: declaration.mask_effect,
                     }),
             );
+        summary
+            .effects_of_runs
+            .extend_from_slice(&chunk_summary.effects_of_runs);
         summary.font_ids.extend_from_slice(&chunk_summary.font_ids);
         summary
             .image_frame_ids
@@ -319,6 +330,8 @@ pub fn summary_of_pieces<'a>(
             .composited_context_ids
             .extend_from_slice(&chunk_summary.composited_context_ids);
     }
+    summary.effects_of_runs.sort_unstable();
+    summary.effects_of_runs.dedup();
     for ids in [
         &mut summary.font_ids,
         &mut summary.image_frame_ids,

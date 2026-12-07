@@ -1218,12 +1218,7 @@ impl ContextPresenting {
         let composite_offsets = stack.composite_offsets(scroll_offsets);
         let spaces_to_frame = stack.spaces_to_frame(&composite_offsets, |anchor| world_of_frame.draw_matrix(anchor));
         let window_server_placements_of_effects = if window_server_compositing.shows_tiles_of_painted_layers {
-            stack.window_server_placements_of_composited_effects(
-                storage,
-                tree,
-                &world_of_frame,
-                window_server_compositing,
-            )
+            stack.window_server_placements_of_composited_effects(tree, &world_of_frame, window_server_compositing)
         } else {
             WindowServerPlacementsOfEffects::default()
         };

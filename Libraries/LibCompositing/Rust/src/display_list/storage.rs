@@ -15,7 +15,6 @@ use super::commands::{
     ContextRef, DeclareMaskContent, DisplayListCommandHeader, DisplayListCommandRun, DisplayListCommandType,
     EffectNodeIndex,
 };
-use super::effect_clip_plan::EffectClipPlan;
 use super::ffi_bytes::FfiBytes;
 use super::nested_records::span_bytes;
 use super::placement::RunGroups;
@@ -247,8 +246,6 @@ pub struct DisplayListStorage {
     chunks_in_paint_order: Vec<Arc<ListChunk>>,
     first_run_index_of_each_chunk_then_run_count: Vec<u32>,
     tree_if_recorded_in_this_process: Option<Arc<VisualContextTree>>,
-    // Lists replay against trees of one structural epoch only, so one plan serves every replay.
-    effect_clip_plan: OnceLock<EffectClipPlan>,
     // One epoch fixes the tree structure run groups follow, but transforms decide which 3D sorting contexts sort their
     // planes by depth. The samples of a tree sort the same contexts unless a transform animation animates a plane of
     // one, so the groups are kept with the copy of the tree without the samples of the compositor's animations that
@@ -274,7 +271,6 @@ impl DisplayListStorage {
             chunks_in_paint_order,
             first_run_index_of_each_chunk_then_run_count,
             tree_if_recorded_in_this_process,
-            effect_clip_plan: OnceLock::new(),
             cached_run_groups: Mutex::new(None),
             summary: OnceLock::new(),
             declaration_of_mask_content_by_mask_effect: OnceLock::new(),
@@ -468,20 +464,17 @@ impl DisplayListStorage {
         Some(span_bytes(payload, read_command::<DeclareMaskContent>(payload).content))
     }
 
-    pub fn effect_clip_plan(&self, tree: &VisualContextTree) -> &EffectClipPlan {
-        self.effect_clip_plan.get_or_init(|| {
-            EffectClipPlan::new(tree, self.runs()).expect("a display list's runs name live nodes of its tree")
-        })
-    }
-
-    /// Whether `tree` can take the place of the tree the list was paired with: the plan of the clips of its effects
-    /// that the list keeps, if it keeps one yet, is the plan of the list under `tree` too. A tree from another process
-    /// can claim the structural epoch of the list and still nest its effects otherwise.
-    pub fn effect_clip_plan_holds_under(&self, tree: &VisualContextTree) -> bool {
-        let Some(kept_plan) = self.effect_clip_plan.get() else {
-            return true;
-        };
-        EffectClipPlan::new(tree, self.runs()).is_some_and(|plan| plan.places_effects_as(kept_plan))
+    /// The effects that replay enters, including the root group even for an empty list.
+    pub fn effects_entered(&self, tree: &VisualContextTree) -> Vec<bool> {
+        let mut entered = vec![false; tree.effect_nodes.len()];
+        for &effect in tree.root_isolation_effect.iter().chain(&self.summary().effects_of_runs) {
+            for ancestor in tree.effect_chain_from(effect) {
+                if std::mem::replace(&mut entered[ancestor.0 as usize], true) {
+                    break;
+                }
+            }
+        }
+        entered
     }
 
     pub fn run_groups(&self, tree: &VisualContextTree) -> Arc<RunGroups> {
@@ -694,6 +687,27 @@ mod tests {
         let occurrences_within_limit = (u32::MAX as usize) / chunk.records().len();
         assert!(DisplayListStorage::of_chunks(vec![chunk.clone(); occurrences_within_limit]).is_ok());
         assert!(DisplayListStorage::of_chunks(vec![chunk; occurrences_within_limit + 1]).is_err());
+    }
+
+    #[test]
+    fn an_unused_effect_keeps_its_output_clip_without_being_entered_by_replay() {
+        use super::super::test_fixtures::{chunk_of, effects, tree_with_root_isolation_effect};
+        use crate::visual_context::{ClipNodeData, VisualContextNodeSink};
+        use libgfx_rust::{CompositingAndBlendingOperator, FloatRect};
+
+        let (mut tree, root) = tree_with_root_isolation_effect(1.0);
+        let clipped = tree.append_clip_node_under(root, ClipNodeData::rect_clip(FloatRect::new(0.0, 0.0, 8.0, 8.0)));
+        let group = effects(0.5, CompositingAndBlendingOperator::Normal);
+        let outer = tree.append_effect_node_under(clipped, group.clone());
+        let nested = tree.append_effect_node_under(outer, group.clone());
+        let unused = tree.append_effect_node_under(clipped, group);
+        let list = DisplayListStorage::of_chunks(vec![chunk_of(fill_rect(0), nested)]).unwrap();
+        let entered = list.effects_entered(&tree);
+        assert!(entered[root.effect.0 as usize]);
+        assert!(entered[outer.effect.0 as usize]);
+        assert!(entered[nested.effect.0 as usize]);
+        assert!(!entered[unused.effect.0 as usize]);
+        assert_eq!(tree.effect_output_clip(unused.effect), clipped.clip);
     }
 
     #[test]

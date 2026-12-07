@@ -242,11 +242,55 @@ fn append_clip_to_positioned_chain<Sink: VisualContextNodeSink>(
     PositioningContext { clip, ..chain }
 }
 
+/// Which positioning chains the paint children of a box use, directly or through descendants whose
+/// containing block is outside their subtree. This follows the paint tree across stacking contexts,
+/// including positioned boxes that will be hoisted when the list is recorded.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct PositionedDescendants {
+    absolute: bool,
+    fixed: bool,
+}
+
+impl PositionedDescendants {
+    pub(crate) fn of(
+        arena: &impl PaintableRowsRead,
+        slot: NodeSlotId,
+        cache: &mut crate::cow_map::CowMap<NodeSlotId, Self>,
+    ) -> Self {
+        use crate::css::css_enums::positioning;
+        use crate::painting::{paint_order, style_queries};
+
+        if let Some(&known) = cache.get(&slot) {
+            return known;
+        }
+        let mut used = Self::default();
+        paint_order::for_each_paint_child(arena, slot, |child| {
+            match style_queries::position(arena, child) {
+                positioning::ABSOLUTE => used.absolute = true,
+                positioning::FIXED => used.fixed = true,
+                _ => {}
+            }
+            if (used.absolute && used.fixed) || paint_order::first_paint_child(arena, child).is_none() {
+                return;
+            }
+            let (absolute_cb, fixed_cb) = style_queries::establishes_positioning_containing_blocks(arena, child);
+            if (!used.absolute && !absolute_cb) || (!used.fixed && !fixed_cb) {
+                let below = Self::of(arena, child, cache);
+                used.absolute |= below.absolute && !absolute_cb;
+                used.fixed |= below.fixed && !fixed_cb;
+            }
+        });
+        cache.insert(slot, used);
+        used
+    }
+}
+
 pub(crate) fn build_box_visual_context_nodes<Arena: PaintableRowsRead>(
     env: &BoxBuildEnvironment<'_, Arena>,
     sink: &mut BoxNodeWriter<'_>,
     slot: NodeSlotId,
     inherited: DescendantVisualContexts,
+    positioned_descendants: &mut crate::cow_map::CowMap<NodeSlotId, PositionedDescendants>,
     anchor_scroll_shift_resolver: &dyn AnchorScrollShiftResolver,
 ) -> PaintableVisualContextAssignment {
     let layout_arena = env.layout_arena;
@@ -338,8 +382,21 @@ pub(crate) fn build_box_visual_context_nodes<Arena: PaintableRowsRead>(
 
     macro_rules! append_shared_effect {
         ($make:expr) => {{
-            let effect = sink.append_effect_node($make, own_state.effect, own_state.spatial, own_state.clip);
-            own_state.effect = effect;
+            let mut output_clip = own_state.clip;
+            let absolute_clip = state_for_absolute_position_descendants.clip;
+            let fixed_clip = state_for_fixed_position_descendants.clip;
+            let absolute_can_escape = !establishes_absolute_cb && absolute_clip != output_clip;
+            let fixed_can_escape = !establishes_fixed_cb && fixed_clip != output_clip;
+            if !output_clip.is_none() && (absolute_can_escape || fixed_can_escape) {
+                let used = PositionedDescendants::of(layout_arena, slot, positioned_descendants);
+                if absolute_can_escape && used.absolute {
+                    output_clip = sink.common_clip(output_clip, absolute_clip);
+                }
+                if fixed_can_escape && used.fixed {
+                    output_clip = sink.common_clip(output_clip, fixed_clip);
+                }
+            }
+            own_state.effect = sink.append_effect_node($make, own_state.effect, own_state.spatial, output_clip);
         }};
     }
 

@@ -24,12 +24,13 @@ use crate::painting::record::paint::background_resolution::has_attached_backgrou
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct ChildCascade {
     input_changed: bool,
+    clip_reparented: bool,
     geometry_walk: bool,
 }
 
 impl ChildCascade {
     fn visits_every_child(self) -> bool {
-        self.input_changed || self.geometry_walk
+        self.input_changed || self.clip_reparented || self.geometry_walk
     }
 }
 
@@ -626,7 +627,7 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
     state: &mut VisualContextState,
 ) -> IncrementalUpdateResult {
     let root_background_source = crate::layout::viewport_propagation::root_background_source(layout_arena);
-    let plan = if scope.rebuilds_every_box() {
+    let mut plan = if scope.rebuilds_every_box() {
         WorkPlan::default()
     } else {
         match expand_dirty_entries(&*layout_arena, state, root_background_source) {
@@ -650,10 +651,40 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
     );
     for removed in &state.dirty_boxes.removed {
         state.backgrounds_clipped_by_other_boxes.remove(&removed.slot);
+        state.positioned_descendants.remove(&removed.slot);
     }
     if scope.rebuilds_every_box() {
         state.offset_path_boxes.clear();
         state.backgrounds_clipped_by_other_boxes.clear();
+        state.positioned_descendants.clear();
+    } else if !state.positioned_descendants.is_empty() {
+        // Only a changed subtree can select a different positioning chain. Forget its cached answers
+        // before asking again for effects above the change, including the former parent of a removed box.
+        let mut owners = Vec::new();
+        for slot in plan
+            .work
+            .keys()
+            .chain(&plan.revalidate_children_of)
+            .chain(&plan.ancestors_of_work)
+        {
+            if let Some(previous) = state.positioned_descendants.remove(slot)
+                && layout_arena
+                    .paintable_visual_context_node_handles(*slot)
+                    .is_some_and(|handles| !handles.effects.is_empty())
+            {
+                owners.push((*slot, previous));
+            }
+        }
+        for (slot, previous) in owners {
+            if super::box_build::PositionedDescendants::of(layout_arena, slot, &mut state.positioned_descendants)
+                != previous
+            {
+                plan.work
+                    .entry(slot)
+                    .or_default()
+                    .insert(VisualContextBoxDirtyKind::StyleStructuralChange);
+            }
+        }
     }
 
     let viewport_output = layout_arena
@@ -729,7 +760,14 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
             (true, false, false)
         } else {
             let record = layout_arena.paintable_visual_context_record(slot);
-            let rebuild = work_bits.is_some_and(|bits| !bits.is_move_only())
+            // Reparenting a clip can change the common ancestor of two chains even when both tips keep their indices.
+            let effect_may_have_a_new_output_clip = pending.cascade.clip_reparented
+                && state.positioned_descendants.contains_key(&slot)
+                && layout_arena
+                    .paintable_visual_context_node_handles(slot)
+                    .is_some_and(|handles| !handles.effects.is_empty());
+            let rebuild = effect_may_have_a_new_output_clip
+                || work_bits.is_some_and(|bits| !bits.is_move_only())
                 || record.is_none_or(|record| *record.inherited_input != input)
                 || (moved && record.is_some_and(|record| record.owns_geometry_dependent_nodes));
             // OPTIMIZATION: A relayout changes the geometry of most boxes of a document, and most of them own no node:
@@ -779,6 +817,7 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
                 &mut writer,
                 slot,
                 input,
+                &mut state.positioned_descendants,
                 &WalkAnchorScrollShiftResolver {
                     layout_arena: &*layout_arena,
                     assignments: &assignments,
@@ -894,6 +933,8 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
             assignments.push(assignment);
             let cascade = ChildCascade {
                 input_changed: previous_output != Some(new_output),
+                clip_reparented: pending.cascade.clip_reparented
+                    || (reconcile.clip_reparented && !state.positioned_descendants.is_empty()),
                 geometry_walk: pending.cascade.geometry_walk || work_bits.is_some_and(|bits| bits.moves_descendants()),
             };
             (cascade, Some(new_output))
@@ -902,6 +943,7 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
                 pending.cascade.geometry_walk || work_bits.is_some_and(|bits| bits.moves_descendants());
             let cascade = ChildCascade {
                 input_changed: false,
+                clip_reparented: pending.cascade.clip_reparented,
                 geometry_walk: moves_descendants && subtree_may_own_geometry_dependent_nodes,
             };
             (cascade, None)
