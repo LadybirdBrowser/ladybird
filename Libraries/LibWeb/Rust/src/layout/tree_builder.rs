@@ -381,15 +381,22 @@ fn has_unrendered_flat_tree_ancestor(host: &TreeBuilderHost<'_>, style_node: Opt
     let arena = host.arena();
     let mut ancestor = style_node.and_then(|style_node| arena.flat_tree_parent(style_node));
     while let Some(current) = ancestor {
-        if !arena
-            .published_box_facts(Some(current))
-            .is_some_and(|facts| !facts.display.is_none())
-        {
+        let Some(facts) = arena.published_box_facts(Some(current)) else {
+            return true;
+        };
+        if facts.display.is_none() || skips_contents(facts) {
             return true;
         }
         ancestor = arena.flat_tree_parent(current);
     }
     false
+}
+
+// https://drafts.csswg.org/css-contain-2/#valdef-content-visibility-hidden
+/// Whether a box with `facts` skips its contents, which keeps a top-layer element among them from rendering too.
+pub(crate) fn skips_contents(facts: crate::css::style::PublishedBoxFacts) -> bool {
+    facts.content_visibility == crate::css::css_enums::content_visibility::HIDDEN
+        && crate::css::computed_value_views::containment_applies_to_principal_box(facts.display)
 }
 
 /// A document's layout tree build, which the host sends its render state: builds or updates the
