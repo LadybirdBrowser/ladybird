@@ -1,0 +1,9 @@
+array of the world: false, same array: true
+sheet of the world: false, length: 1
+shadow root array of the world: false, sheet of the world: false
+push of a non-sheet: TypeError, of the world: false
+main length: 2, sheet of the main world: false
+main background: rgb(4, 5, 6), color: rgb(1, 2, 3)
+held array after the main world reversed it: length 2, first is the sheet of the world: true
+held array after the main world popped: length 1, same array: true
+main length after the world cleared it: 0, background: rgba(0, 0, 0, 0)
