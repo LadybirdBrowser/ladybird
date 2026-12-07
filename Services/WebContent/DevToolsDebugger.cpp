@@ -5,9 +5,12 @@
  */
 
 #include <AK/Enumerate.h>
+#include <AK/JsonObject.h>
+#include <AK/MemoryStream.h>
 #include <AK/NumericLimits.h>
 #include <LibCore/EventLoop.h>
 #include <LibJS/HostClassBuilder.h>
+#include <LibJS/Print.h>
 #include <LibJS/Runtime/AbstractOperations.h>
 #include <LibJS/Runtime/DeclarativeEnvironment.h>
 #include <LibJS/Runtime/FunctionEnvironment.h>
@@ -15,12 +18,14 @@
 #include <LibJS/Runtime/ObjectEnvironment.h>
 #include <LibJS/Runtime/ValueInlines.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
+#include <LibWeb/Bindings/Wrappable.h>
+#include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
+#include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWebCommon/WebView/Debugger.h>
 #include <WebContent/ConnectionFromClient.h>
-#include <WebContent/DevToolsConsoleClient.h>
 #include <WebContent/DevToolsDebugger.h>
 #include <WebContent/PageClient.h>
 #include <WebContent/PageHost.h>
@@ -334,6 +339,86 @@ PageClient* DevToolsDebugger::paused_page_client() const
     return nullptr;
 }
 
+static String console_text(JS::Realm& realm, JS::Value value)
+{
+    if (value.is_object()) {
+        if (auto const* element = Web::Bindings::impl_from<Web::DOM::Element>(&value.as_object())) {
+            StringBuilder builder;
+            builder.append('<');
+            auto name = element->local_name().view();
+            builder.append(name.substring_view(0, min(name.length_in_code_units(), 256uz)).to_utf8_but_should_be_ported_to_utf16());
+            if (element->id().has_value()) {
+                auto id = element->id()->view();
+                builder.append(" id=\""sv);
+                builder.append(id.substring_view(0, min(id.length_in_code_units(), 256uz)).to_utf8_but_should_be_ported_to_utf16());
+                builder.append('"');
+            }
+            builder.append('>');
+            return MUST(builder.to_string());
+        }
+    }
+
+    Web::HTML::TemporaryExecutionContext execution_context { realm };
+    AllocatingMemoryStream stream;
+    JS::PrintContext context { .vm = realm.vm(), .stream = &stream, .strip_ansi = true, .compact = true };
+    MUST(JS::print(value, context));
+    return MUST(String::from_stream(stream, stream.used_buffer_size()));
+}
+
+// https://firefox-source-docs.mozilla.org/devtools/backend/protocol.html#grips
+static JsonValue serialize_logpoint_argument(JS::Realm& realm, JS::Value value)
+{
+    auto serialize_type = [](StringView type) {
+        JsonObject serialized;
+        serialized.set("type"sv, type);
+        return serialized;
+    };
+
+    if (value.is_undefined())
+        return serialize_type("undefined"sv);
+
+    if (value.is_null())
+        return serialize_type("null"sv);
+
+    if (value.is_boolean())
+        return value.as_bool();
+
+    if (value.is_string()) {
+        auto text = value.as_string().utf16_string_view();
+        auto prefix = text.substring_view(0, min(text.length_in_code_units(), 1024uz)).to_utf8_but_should_be_ported_to_utf16();
+        if (text.length_in_code_units() > 1024)
+            return MUST(String::formatted("{}...", prefix));
+        return prefix;
+    }
+
+    if (value.is_number()) {
+        if (value.is_nan())
+            return serialize_type("NaN"sv);
+        if (value.is_positive_infinity())
+            return serialize_type("Infinity"sv);
+        if (value.is_negative_infinity())
+            return serialize_type("-Infinity"sv);
+        if (value.is_negative_zero())
+            return serialize_type("-0"sv);
+        return value.as_double();
+    }
+
+    if (value.is_bigint()) {
+        auto serialized = serialize_type("BigInt"sv);
+        auto text = console_text(realm, value);
+        serialized.set("text"sv, text.ends_with('n') ? MUST(text.substring_from_byte_offset(0, text.bytes_as_string_view().length() - 1)) : text);
+        return serialized;
+    }
+
+    if (value.is_symbol())
+        return console_text(realm, value);
+
+    if (value.is_object())
+        return console_text(realm, value);
+
+    return {};
+}
+
 static Optional<WebView::StackFrame> console_stack_frame(PageClient& page, JS::StackTraceElement const& stack_frame)
 {
     auto const* source_code = stack_frame.execution_context->source_code();
@@ -394,7 +479,7 @@ void DevToolsDebugger::emit_logpoint(PageClient& page, JS::Debugger::PauseInfo c
                         append_error(argument.throw_completion().value().to_utf16_string_without_side_effects().to_utf8());
                         break;
                     }
-                    arguments.unchecked_append(DevToolsConsoleClient::serialize_value(*context.realm(), argument.release_value()));
+                    arguments.unchecked_append(serialize_logpoint_argument(*context.realm(), argument.release_value()));
                 }
             }
         }
@@ -412,7 +497,7 @@ void DevToolsDebugger::emit_logpoint(PageClient& page, JS::Debugger::PauseInfo c
     page.did_output_js_console_message({
         .timestamp = UnixDateTime::now(),
         .output = WebView::ConsoleLog {
-            .level = type == WebView::ConsoleLogType::LogPoint ? JS::Console::LogLevel::Log : JS::Console::LogLevel::Error,
+            .level = type == WebView::ConsoleLogType::LogPoint ? JS::ConsoleLogLevel::Log : JS::ConsoleLogLevel::Error,
             .arguments = move(arguments),
             .type = type,
             .location = console_stack_frame(page, pause.stack_trace.first()),
