@@ -822,16 +822,20 @@ static constexpr int THE_END_TIMEOUT_MS = 15000;
 // delayer creation from update_the_image_data step 8) must be drained before checking parser progress. The empty-queue
 // fast path avoids the save/clear/restore of the execution context stack and notify_about_rejected_promises when there
 // is nothing to drain.
+extern "C" {
+// Defined in Bindings/Rust/src/html/microtask_queue.rs.
+void web_html_set_aside_the_javascript_execution_context_stack();
+void web_html_restore_the_javascript_execution_context_stack();
+}
+
 static void perform_pre_progress_microtask_checkpoint()
 {
     auto& event_loop = main_thread_event_loop();
     if (event_loop.microtask_queue_empty())
         return;
-    auto& vm = JS::VM::the();
-    vm.save_execution_context_stack();
-    vm.clear_execution_context_stack();
+    web_html_set_aside_the_javascript_execution_context_stack();
     perform_a_microtask_checkpoint();
-    vm.restore_execution_context_stack();
+    web_html_restore_the_javascript_execution_context_stack();
 }
 
 GC::Ref<HTMLParserEndState> HTMLParserEndState::create(GC::Ref<DOM::Document> document, GC::Ptr<HTMLParser> parser, u64 parser_generation)

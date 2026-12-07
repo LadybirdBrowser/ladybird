@@ -59,6 +59,13 @@
 
 namespace Web::HTML {
 
+extern "C" {
+// Defined in Bindings/Rust/src/html/microtask_queue.rs.
+void web_html_set_aside_the_javascript_execution_context_stack();
+void web_html_restore_the_javascript_execution_context_stack();
+bool web_html_javascript_execution_context_stack_is_empty();
+}
+
 GC_DEFINE_ALLOCATOR(EventLoop);
 
 EventLoop::EventLoop(Type type)
@@ -178,9 +185,7 @@ void EventLoop::spin_until(GC::Ref<GC::Function<bool()>> goal_condition)
 
     // 3. Let old stack be a copy of the JavaScript execution context stack.
     // 4. Empty the JavaScript execution context stack.
-    auto& vm = JS::VM::the();
-    vm.save_execution_context_stack();
-    vm.clear_execution_context_stack();
+    web_html_set_aside_the_javascript_execution_context_stack();
 
     // AD-HOC: A rendering update whose style update flies finishes first, as a pause that updates the rendering
     //         finishes it: the tasks the nested event loop runs come after the whole of it.
@@ -213,7 +218,7 @@ void EventLoop::spin_until(GC::Ref<GC::Function<bool()>> goal_condition)
         return goal_condition->function()();
     }));
 
-    vm.restore_execution_context_stack();
+    web_html_restore_the_javascript_execution_context_stack();
 
     // 7. Stop task, allowing whatever algorithm that invoked it to resume.
     // NOTE: This is achieved by returning from the function.
@@ -1781,7 +1786,7 @@ void EventLoop::take_finished_frames_in()
 
     // NB: This runs between tasks, so no end of a task takes what the style drains above queued, such as the reaction
     //     to a promise an animation resolved, and no task may follow for a long time.
-    if (!microtask_queue_empty() && JS::VM::the().execution_context_stack().is_empty())
+    if (!microtask_queue_empty() && web_html_javascript_execution_context_stack_is_empty())
         perform_a_microtask_checkpoint();
 }
 
