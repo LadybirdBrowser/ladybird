@@ -56,14 +56,12 @@ void WindowProxy::visit_edges(JS::Cell::Visitor& visitor)
     visitor.visit(m_object);
     visitor.visit(m_window);
     visitor.visit(m_remote_window);
-    visitor.visit(m_cross_origin_window_wrapper);
 }
 
 void WindowProxy::set_window(GC::Ref<Window> window)
 {
     m_window = move(window);
     m_remote_window = nullptr;
-    m_cross_origin_window_wrapper = nullptr;
 
     if (!is_of_main_world()) {
         m_object->set_prototype(nullptr);
@@ -91,7 +89,6 @@ void WindowProxy::set_window(GC::Ref<RemoteWindow> window)
 void WindowProxy::set_remote_window_over_provisional_window(GC::Ref<RemoteWindow> window)
 {
     m_remote_window = window;
-    m_cross_origin_window_wrapper = nullptr;
 
     if (!is_of_main_world()) {
         m_object->set_prototype(nullptr);
@@ -109,17 +106,6 @@ bool WindowProxy::is_of_main_world() const
     if (&realm() == &vm().empty_realm())
         return true;
     return realm().host_defined() && Bindings::host_defined_wrapper_world(realm()).is_main_world();
-}
-
-JS::HostObject& WindowProxy::cross_origin_window_wrapper() const
-{
-    if (m_cross_origin_window_wrapper)
-        return *m_cross_origin_window_wrapper;
-
-    auto& window_wrapper = Bindings::platform_object_for_window(*const_cast<Window*>(m_window.ptr()), realm());
-    Bindings::web_bindings_preserve_identity_of_platform_object(reinterpret_cast<JSObject*>(&window_wrapper));
-    m_cross_origin_window_wrapper = window_wrapper;
-    return window_wrapper;
 }
 
 GC::Ptr<BrowsingContext> WindowProxy::associated_browsing_context() const
@@ -226,7 +212,11 @@ JSObject* web_html_window_proxy_cross_origin_window_wrapper(WindowProxy* window_
 {
     if (window_proxy->remote_window())
         return nullptr;
-    return JS::HostABI::object_to_abi(&window_proxy->cross_origin_window_wrapper());
+    // NB: The map holds the cross-origin property descriptors that the WindowProxy hands out, so the wrapper lives as
+    //     long as W does from now on, and later accesses through the WindowProxy reuse them.
+    auto* window_wrapper = JS::HostABI::object_to_abi(&Bindings::platform_object_for_window(*window_proxy->window(), window_proxy->realm()));
+    Bindings::web_bindings_preserve_identity_of_platform_object(window_wrapper);
+    return window_wrapper;
 }
 
 }
