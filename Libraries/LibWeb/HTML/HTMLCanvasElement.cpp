@@ -42,7 +42,6 @@
 #include <LibWeb/WebGL/WebGLRenderingContext.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/DOMException.h>
-#include <LibWeb/WebIDL/ExceptionOrUtils.h>
 
 namespace Web::HTML {
 
@@ -367,13 +366,12 @@ HTMLCanvasElement::HasOrCreatedContext HTMLCanvasElement::create_bitmap_renderer
     return HasOrCreatedContext::Yes;
 }
 
-JS::ThrowCompletionOr<void> HTMLCanvasElement::throw_if_control_transferred_to_offscreen() const
+WebIDL::ExceptionOr<void> HTMLCanvasElement::throw_if_control_transferred_to_offscreen() const
 {
     if (!m_is_placeholder)
         return {};
 
-    auto& realm = HTML::relevant_realm(*this);
-    return WebIDL::exception_to_throw_completion(realm, WebIDL::InvalidStateError::create("Canvas has transferred control to an OffscreenCanvas"_utf16));
+    return WebIDL::InvalidStateError::create("Canvas has transferred control to an OffscreenCanvas"_utf16);
 }
 
 template<typename ContextType>
@@ -391,8 +389,23 @@ HTMLCanvasElement::HasOrCreatedContext HTMLCanvasElement::create_webgl_context(W
     return HasOrCreatedContext::Yes;
 }
 
+// Defined in Bindings/Rust/src/bindings/pending_exception.rs.
+extern "C" void web_bindings_set_pending_exception(JSValue exception);
+
+// The dictionary that options converted to, or else what the conversion threw, left pending in the Rust bindings for
+// the steps to hand up.
+template<typename T>
+static WebIDL::ExceptionOr<T> pending_exception_if_thrown(JS::ThrowCompletionOr<T> result)
+{
+    if (result.is_error()) {
+        web_bindings_set_pending_exception(JS::HostABI::value_to_abi(result.error_value()));
+        return WebIDL::PendingJavaScriptException {};
+    }
+    return result.release_value();
+}
+
 // https://html.spec.whatwg.org/multipage/canvas.html#convert-rendering-context-options
-JS::ThrowCompletionOr<RenderingContextSettings> convert_rendering_context_options(JS::VM& vm, Utf16View context_id, JS::Value options)
+WebIDL::ExceptionOr<RenderingContextSettings> convert_rendering_context_options(JS::VM& vm, Utf16View context_id, JS::Value options)
 {
     // 1. If options is not an object, then set options to null.
     if (!options.is_object())
@@ -404,12 +417,12 @@ JS::ThrowCompletionOr<RenderingContextSettings> convert_rendering_context_option
     // 3. If contextId is "2d", then return the result of converting options to the dictionary type
     //    CanvasRenderingContext2DSettings.
     if (context_id == u"2d"sv)
-        return RenderingContextSettings { TRY(Bindings::convert_to_idl_value_for_canvas_rendering_context2d_settings(vm, options)) };
+        return RenderingContextSettings { TRY(pending_exception_if_thrown(Bindings::convert_to_idl_value_for_canvas_rendering_context2d_settings(vm, options))) };
 
     // 4. If contextId is "bitmaprenderer", then return the result of converting options to the dictionary type
     //    ImageBitmapRenderingContextSettings.
     if (context_id == u"bitmaprenderer"sv)
-        return RenderingContextSettings { TRY(Bindings::convert_to_idl_value_for_image_bitmap_rendering_context_settings(vm, options)) };
+        return RenderingContextSettings { TRY(pending_exception_if_thrown(Bindings::convert_to_idl_value_for_image_bitmap_rendering_context_settings(vm, options))) };
 
     // 5. If contextId is "webgl" or "webgl2", then return the result of converting options to the dictionary type
     //    WebGLContextAttributes.
@@ -421,7 +434,7 @@ JS::ThrowCompletionOr<RenderingContextSettings> convert_rendering_context_option
 }
 
 // https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-getcontext
-JS::ThrowCompletionOr<HTMLCanvasElement::RenderingContext> HTMLCanvasElement::get_context(Utf16View type, JS::Value options)
+WebIDL::ExceptionOr<HTMLCanvasElement::RenderingContext> HTMLCanvasElement::get_context(Utf16View type, JS::Value options)
 {
     // NOTE: The WebGL spec says "experimental-webgl" is also acceptable and must be equivalent to "webgl". Other engines accept this, so we do too.
     if (type == u"experimental-webgl"sv)

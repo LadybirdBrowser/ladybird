@@ -27,7 +27,6 @@
 #include <LibWeb/HTML/ImageData.h>
 #include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/WebIDL/DOMException.h>
-#include <LibWeb/WebIDL/ExceptionOrUtils.h>
 #include <LibWeb/WebIDL/QuotaExceededError.h>
 #include <LibWeb/WebRTC/RTCEncodedAudioFrame.h>
 
@@ -1091,14 +1090,10 @@ TEST_CASE(rtc_encoded_audio_frame_cannot_be_serialized_for_storage)
 {
     auto& realm = test_realm();
     auto wrapper = rtc_encoded_audio_frame_of_packet(realm, {});
-    auto result = Web::WebIDL::throw_dom_exception_if_needed(realm, [&] {
-        return structured_serialize_for_storage(wrapper);
-    });
+    auto result = structured_serialize_for_storage(wrapper);
     EXPECT(result.is_error());
-    if (result.is_error()) {
-        auto& exception = unwrap_wrappable<Web::WebIDL::DOMException>(result.error_value());
-        EXPECT_EQ(exception.name(), "DataCloneError"_utf16);
-    }
+    if (result.is_error())
+        EXPECT_EQ(unwrap_wrappable<Web::WebIDL::DOMException>(result.error_value()).name(), "DataCloneError"_utf16);
 }
 
 // The records that processes without a JS VM use for undefined and null are those that StructuredSerializeForStorage

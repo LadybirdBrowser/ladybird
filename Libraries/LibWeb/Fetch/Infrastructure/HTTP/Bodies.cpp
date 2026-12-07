@@ -14,7 +14,6 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/Streams/ReadableStream.h>
-#include <LibWeb/WebIDL/ExceptionOrUtils.h>
 
 namespace Web::Fetch::Infrastructure {
 

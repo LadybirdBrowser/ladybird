@@ -238,10 +238,8 @@ extern "C" JS::Object* web_bindings_wrap(void* realm, Wrappable* wrappable);
 // The same, for the code outside of LibWeb, which cannot call the Rust bindings directly on every platform.
 WEB_API JS::Object& wrap(JS::Realm&, Wrappable&);
 
-// Give the new wrapper of an object of an interface implemented in C++ the prototype of its construction, from the
-// prototype that the Rust bindings found, or else from the new target of an [HTMLConstructor]. Defined in
-// Libraries/LibWeb/Bindings/Rust/src/bindings/interface.rs.
-extern "C" JSCompletion web_bindings_set_prototype_of_constructed_wrapper(JSObject* wrapper, JSObject* prototype, u16 interface_name);
+// Give the new wrapper of an object of an interface implemented in C++ the prototype of its construction, from the new
+// target of an [HTMLConstructor]. Defined in Libraries/LibWeb/Bindings/Rust/src/bindings/interface.rs.
 extern "C" JSCompletion web_bindings_set_prototype_from_new_target(JSObject* wrapper, JSObject* new_target, u16 interface_name);
 
 WEB_API Wrappable* wrappable_impl_from(JS::Object*);

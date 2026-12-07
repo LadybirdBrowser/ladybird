@@ -9,10 +9,10 @@
 #include <LibGC/Heap.h>
 #include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/Wrappable.h>
+#include <LibWeb/DOM/Node.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/WebIDL/DOMException.h>
-#include <LibWeb/WebIDL/ExceptionOrUtils.h>
 #include <LibWeb/WebIDL/Promise.h>
 
 namespace Web::WebIDL {
@@ -48,7 +48,7 @@ void web_webidl_reject_promise_with_reason_of(Promise const&, Promise const& rej
 void web_webidl_reject_promise_with_pending_exception(Promise const&);
 
 // Called by Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs.
-bool web_webidl_run_reaction_steps(ReactionSteps&, JS::Realm&, JSValue value, JSValue* result);
+bool web_webidl_run_reaction_steps(ReactionSteps&, JSValue value, JSValue* result, DOM::RustFFI::HookException* exception);
 
 // Called by Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs.
 void web_webidl_run_fulfillment_steps(GC::Function<void()>& steps);
@@ -193,15 +193,13 @@ GC::Ref<Promise> react_to_promise(Promise const& promise, GC::Ptr<ReactionSteps>
     return *web_webidl_react_to_promise(promise, on_fulfilled_callback.ptr(), on_rejected_callback.ptr());
 }
 
-// Performs the reaction steps given the value, for the Rust bindings, which writes the result or the value that the
-// steps threw if this returns false.
-bool web_webidl_run_reaction_steps(ReactionSteps& steps, JS::Realm& realm, JSValue value, JSValue* result)
+// Performs the reaction steps given the value, for the Rust bindings, which writes the result, or puts what the steps
+// threw into the slot of the exception and returns false.
+bool web_webidl_run_reaction_steps(ReactionSteps& steps, JSValue value, JSValue* result, DOM::RustFFI::HookException* exception)
 {
-    auto completion = WebIDL::throw_dom_exception_if_needed(realm, [&] { return steps.function()(JS::HostABI::value_from_abi(value)); });
-    if (completion.is_error()) {
-        *result = JS::HostABI::value_to_abi(completion.release_error().value());
+    auto completion = steps.function()(JS::HostABI::value_from_abi(value));
+    if (!DOM::completed_normally(*exception, completion))
         return false;
-    }
     *result = JS::HostABI::value_to_abi(completion.release_value());
     return true;
 }

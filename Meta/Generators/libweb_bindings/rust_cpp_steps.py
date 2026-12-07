@@ -528,14 +528,16 @@ def rust_cpp_steps_call(
     what: str,
 ) -> str:
     """The expression of a WebIdlResult<Value> that runs the C++ steps of a member, given the values of its arguments
-    with the Rust expressions of references to them, and whether each is a parameter."""
+    with the Rust expressions of references to them, and whether each is a parameter. For a constructor, it is a
+    WebIdlResult<ConstructedCppCell> of the new object, whose wrapper the bindings create."""
     number = cpp_steps_member_numbers(interface)[key]
-    # NB: A static operation runs on no object, and the C++ steps of a constructor receive the prototype of the new
-    #     object.
-    receiver = {
-        "static operation": "core::ptr::null_mut()",
-        "constructor": "prototype.as_ptr().cast()",
-    }.get(key[0], "implementation_pointer(&implementation)")
+    # NB: A static operation and a constructor run on no object.
+    receiver = (
+        "core::ptr::null_mut()"
+        if key[0] in ("static operation", "constructor")
+        else "implementation_pointer(&implementation)"
+    )
+    cpp_steps = "cpp_construction_steps" if key[0] == "constructor" else "cpp_steps"
     lines: List[str] = []
     offset = 0
     for value, expression, is_parameter in values:
@@ -547,18 +549,18 @@ def rust_cpp_steps_call(
         lines.extend(rust_slot_writes(value, expression, offset, interface, context, what, is_parameter))
         offset += count
     if offset == 0 and not lines:
-        return f"cpp_steps({receiver}, &cx, {number}, &[])"
+        return f"{cpp_steps}({receiver}, &cx, {number}, &[])"
     body = "".join(f"            {line}\n" for line in lines)
     slots = f"[0_u64; {offset}]"
     if offset == 0:
         return f"""{{
-{body}            cpp_steps({receiver}, &cx, {number}, &[])
+{body}            {cpp_steps}({receiver}, &cx, {number}, &[])
         }}"""
     if any(appends_slots(value.core_type, context) for value, _, _ in values):
         slots = f"crate::bindings::cpp_steps::SlotBuffer::new({offset})"
     return f"""{{
             let mut slots = {slots};
-{body}            cpp_steps({receiver}, &cx, {number}, &slots)
+{body}            {cpp_steps}({receiver}, &cx, {number}, &slots)
         }}"""
 
 
@@ -592,22 +594,63 @@ def write_rust_cpp_steps_export_declaration(out: TextIO, interface: Interface, t
     }}
 """
     )
-    out.write(
-        f"""
-    unsafe extern "C" {{
-        fn {export}(receiver: *mut c_void, realm: *mut c_void, member: u16, slots: *const u64) -> RawNativeFunctionResult;
-    }}
-{implementation_pointer}
+    kinds = {member.kind for member in cpp_steps_members(interface)}
+    steps_functions = ""
+    if kinds - {"constructor"}:
+        steps_functions += """
     /// Runs the C++ steps of the member with the number, with the IDL values of its arguments in the slots, and returns
     /// their result converted to a JS value.
     #[inline(always)]
-    fn cpp_steps(receiver: *mut c_void, cx: &CallContext, member: u16, slots: &[u64]) -> WebIdlResult<Value> {{
-        // SAFETY: The receiver is a live object of the interface, null for a static operation, or the live prototype
-        //         of the new object for a constructor, the realm is live, and the slots hold the arguments that the C++
-        //         steps of the member read, which the caller keeps alive for the call.
-        Ok(unsafe {{ {export}(receiver, cx.realm().as_ptr().cast(), member, slots.as_ptr()) }}.into_completion()?)
-    }}
+    fn cpp_steps(receiver: *mut c_void, cx: &CallContext, member: u16, slots: &[u64]) -> WebIdlResult<Value> {
+        let result = run_cpp_steps(receiver, cx, member, slots)?;
+        // SAFETY: The C++ steps of a member other than a constructor return a live value.
+        Ok(unsafe { Value::from_raw(result) })
+    }
 """
+    if "constructor" in kinds:
+        steps_functions += """
+    /// Runs the C++ steps of the constructor with the number, with the IDL values of its arguments in the slots, and
+    /// returns the new object that they create.
+    #[inline(always)]
+    fn cpp_construction_steps(
+        receiver: *mut c_void,
+        cx: &CallContext,
+        member: u16,
+        slots: &[u64],
+    ) -> WebIdlResult<crate::bindings::interface::ConstructedCppCell> {
+        let result = run_cpp_steps(receiver, cx, member, slots)?;
+        let object = core::ptr::NonNull::new(result as *mut c_void).expect("the C++ steps of a constructor create an object");
+        Ok(crate::bindings::interface::ConstructedCppCell(object))
+    }
+"""
+    out.write(
+        f"""
+    unsafe extern "C" {{
+        fn {export}(
+            receiver: *mut c_void,
+            realm: *mut c_void,
+            member: u16,
+            slots: *const u64,
+            exception: &mut libweb_rust::dom::hooks::HookException,
+        ) -> u64;
+    }}
+{implementation_pointer}
+    /// Runs the C++ steps of the member with the number, with the IDL values of its arguments in the slots, and returns
+    /// their result as a word: a JS value, or the new object of a constructor. What the steps threw is thrown in the
+    /// current realm.
+    #[inline(always)]
+    fn run_cpp_steps(receiver: *mut c_void, cx: &CallContext, member: u16, slots: &[u64]) -> WebIdlResult<u64> {{
+        let mut exception = libweb_rust::dom::hooks::HookException::new();
+        // SAFETY: The receiver is a live object of the interface, or null for a static operation or a constructor, the
+        //         realm is live, and the slots hold the arguments that the C++ steps of the member read, which the
+        //         caller keeps alive for the call.
+        let result = unsafe {{ {export}(receiver, cx.realm().as_ptr().cast(), member, slots.as_ptr(), &mut exception) }};
+        if exception.holds_exception() {{
+            return Err(crate::bindings::dom_node::hook_exception(cx.vm(), &mut exception));
+        }}
+        Ok(result)
+    }}
+{steps_functions}"""
     )
 
 
@@ -943,7 +986,8 @@ def write_cpp_steps_export(
     if not members:
         return
     includes.add("LibJS/HostClassBuilder.h")
-    includes.add("LibWeb/WebIDL/ExceptionOrUtils.h")
+    includes.add("LibWeb/DOM/Node.h")
+    includes.add("LibWeb/WebIDL/ExceptionOr.h")
     receiver = cpp_receiver(interface, context, includes)
 
     export = cpp_steps_export(interface)
@@ -971,9 +1015,7 @@ def write_cpp_steps_export(
                 if "ReturnsJSValue" in member.extended_attributes
                 else to_javascript_value(member.type, "R", includes, context, realm_argument)
             )
-            lines.append(
-                f"[[maybe_unused]] auto R = TRY(WebIDL::throw_dom_exception_if_needed(realm, [&] {{ return {call}; }}));"
-            )
+            lines.append(f"[[maybe_unused]] auto R = TRY(WebIDL::exception_or_of([&] {{ return {call}; }}));")
             lines.append(f"return {result};")
         elif entry.kind == "setter":
             assert isinstance(member, Attribute)
@@ -989,7 +1031,7 @@ def write_cpp_steps_export(
             if "ImplementedInBindings" in member.extended_attributes:
                 includes.add(bindings_glue_header_for_interface(interface))
                 call = bindings_attribute_setter_call(context, member, realm_argument)
-            lines.append(f"TRY(WebIDL::throw_dom_exception_if_needed(realm, [&] {{ return {call}; }}));")
+            lines.append(f"TRY(WebIDL::exception_or_of([&] {{ return {call}; }}));")
             lines.append("return JS::js_undefined();")
         else:
             assert isinstance(member, (Operation, Constructor))
@@ -1021,15 +1063,12 @@ def write_cpp_steps_export(
             arguments = cpp_steps_arguments(member.parameters, context)
             if is_constructor:
                 assert isinstance(member, Constructor)
-                lines.append("auto& prototype = *JS::HostABI::object_from_abi(static_cast<JSObject*>(receiver));")
                 lines.extend(cpp_construction_steps(context, includes, interface, member, arguments))
             elif is_static:
                 assert isinstance(member, Operation)
                 includes.add("LibWeb/HTML/Scripting/Environments.h")
                 call = static_operation_call(interface, member, arguments, includes)
-                lines.append(
-                    f"[[maybe_unused]] auto R = TRY(WebIDL::throw_dom_exception_if_needed(realm, [&] {{ return {call}; }}));"
-                )
+                lines.append(f"[[maybe_unused]] auto R = TRY(WebIDL::exception_or_of([&] {{ return {call}; }}));")
                 lines.append(
                     f"return {to_javascript_value(member.return_type, 'R', includes, context, realm_argument)};"
                 )
@@ -1041,7 +1080,7 @@ def write_cpp_steps_export(
                     interface, member, arguments, realm_argument, extra_argument="promise"
                 )
                 lines.append(f"auto promise = WebIDL::create_promise({realm_argument});")
-                lines.append(f"TRY(WebIDL::throw_dom_exception_if_needed(realm, [&] {{ return {call}; }}));")
+                lines.append(f"TRY(WebIDL::exception_or_of([&] {{ return {call}; }}));")
                 lines.append("return promise->promise();")
             else:
                 assert isinstance(member, Operation)
@@ -1052,23 +1091,28 @@ def write_cpp_steps_export(
                     call = bindings_operation_call(
                         member, arguments, has_this_object=True, realm_argument=realm_argument
                     )
-                lines.append(
-                    f"[[maybe_unused]] auto R = TRY(WebIDL::throw_dom_exception_if_needed(realm, [&] {{ return {call}; }}));"
-                )
+                lines.append(f"[[maybe_unused]] auto R = TRY(WebIDL::exception_or_of([&] {{ return {call}; }}));")
                 lines.append(
                     f"return {to_javascript_value(member.return_type, 'R', includes, context, realm_argument)};"
                 )
         body = "".join(f"        {line}\n" for line in lines)
         function = f"{export}_{number}"
         functions.append(function)
+        # NB: The steps of a constructor return the new object, whose wrapper the Rust bindings create, and those of
+        #     any other member their result as a JS value.
+        result_type = "u64" if is_constructor else "JS::Value"
+        result = "result.release_value()" if is_constructor else "JS::HostABI::value_to_abi(result.release_value())"
         out.write(
-            f"""static JSCompletion {function}([[maybe_unused]] void* receiver, JS::Realm& this_object_realm, [[maybe_unused]] u64 const* slots)
+            f"""static u64 {function}([[maybe_unused]] void* receiver, JS::Realm& this_object_realm, [[maybe_unused]] u64 const* slots, DOM::RustFFI::HookException& exception)
 {{
     auto& vm = this_object_realm.vm();
     [[maybe_unused]] auto& realm = *vm.current_realm();
-    auto steps = [&]() -> JS::ThrowCompletionOr<JS::Value> {{
+    auto steps = [&]() -> WebIDL::ExceptionOr<{result_type}> {{
 {body}    }};
-    return JS::HostABI::completion_to_abi(steps());
+    auto result = steps();
+    if (!DOM::completed_normally(exception, result))
+        return 0;
+    return {result};
 }}
 
 """
@@ -1081,14 +1125,14 @@ def write_cpp_steps_export(
 //     The steps of each member are a function of their own, which the export calls through a table, so that the stack
 //     frame of a call holds only the values of that member: the garbage collector scans the stack conservatively, and
 //     a frame that all members shared would keep the stale values of earlier calls, and so the cells they point to,
-//     alive.
-extern "C" WEB_API JSCompletion {export}(void* receiver, void* this_realm, u16 member, u64 const* slots);
-JSCompletion {export}(void* receiver, void* this_realm, u16 member, u64 const* slots)
+//     alive. What the steps throw goes into the slot of the exception, for the Rust bindings to throw.
+extern "C" WEB_API u64 {export}(void* receiver, void* this_realm, u16 member, u64 const* slots, DOM::RustFFI::HookException* exception);
+u64 {export}(void* receiver, void* this_realm, u16 member, u64 const* slots, DOM::RustFFI::HookException* exception)
 {{
-    static constexpr JSCompletion (*steps[])(void*, JS::Realm&, u64 const*) = {{
+    static constexpr u64 (*steps[])(void*, JS::Realm&, u64 const*, DOM::RustFFI::HookException&) = {{
 {table}    }};
     VERIFY(member < array_size(steps));
-    return steps[member](receiver, *static_cast<JS::Realm*>(this_realm), slots);
+    return steps[member](receiver, *static_cast<JS::Realm*>(this_realm), slots, *exception);
 }}
 
 """

@@ -85,7 +85,6 @@
 #include <LibWeb/Speech/SpeechSynthesis.h>
 #include <LibWeb/ViewTransition/ViewTransition.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
-#include <LibWeb/WebIDL/ExceptionOrUtils.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/Infra/CharacterTypes.h>
 

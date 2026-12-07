@@ -36,7 +36,6 @@
 #include <LibWeb/WebGL/WebGL2RenderingContext.h>
 #include <LibWeb/WebGL/WebGLRenderingContext.h>
 #include <LibWeb/WebIDL/DOMException.h>
-#include <LibWeb/WebIDL/ExceptionOrUtils.h>
 #include <LibWeb/WebIDL/Promise.h>
 
 namespace Web::HTML {
@@ -414,13 +413,12 @@ OffscreenCanvas::HasOrCreatedContext OffscreenCanvas::create_2d_context(CanvasRe
     return HasOrCreatedContext::Yes;
 }
 
-JS::ThrowCompletionOr<void> OffscreenCanvas::throw_if_detached() const
+WebIDL::ExceptionOr<void> OffscreenCanvas::throw_if_detached() const
 {
     if (!is_detached())
         return {};
 
-    auto& realm = relevant_global_object().shape().realm();
-    return WebIDL::exception_to_throw_completion(realm, WebIDL::InvalidStateError::create("OffscreenCanvas is detached"_utf16));
+    return WebIDL::InvalidStateError::create("OffscreenCanvas is detached"_utf16);
 }
 
 template<typename ContextType>
@@ -449,7 +447,7 @@ WebIDL::ExceptionOr<GC::Ref<HTML::OffscreenCanvas>> construct_offscreen_canvas(J
     return HTML::OffscreenCanvas::create(global_scope.this_impl(), width, height);
 }
 
-JS::ThrowCompletionOr<HTML::OffscreenRenderingContext> get_context(HTML::OffscreenCanvas& offscreen_canvas, OffscreenRenderingContextId context_id, JS::Value options)
+WebIDL::ExceptionOr<HTML::OffscreenRenderingContext> get_context(HTML::OffscreenCanvas& offscreen_canvas, OffscreenRenderingContextId context_id, JS::Value options)
 {
     // 1. Let settings be the result of converting rendering context options given contextId and options.
     auto settings = TRY(HTML::convert_rendering_context_options(JS::VM::the(), idl_enum_to_string(context_id), options));

@@ -13,12 +13,13 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{
     Array, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, MarkedVec, Object, PrimitiveString,
-    PromiseState, Realm, Throw, Trace, Value, Vm,
+    PromiseState, Realm, Trace, Value, Vm,
 };
+use libweb_rust::dom::hooks::HookException;
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::dom_node::wrap_wrappable;
+use crate::bindings::dom_node::{hook_exception_in_realm, wrap_wrappable};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::pending_exception::take_pending_exception;
 use crate::bindings::promise::{
@@ -29,9 +30,14 @@ use crate::bindings::promise::{
 use crate::bindings::{CallContext, WebIdlResult};
 
 unsafe extern "C" {
-    /// Performs the WebIDL::ReactionSteps given the value, in the realm, which any DOMException they throw is created
-    /// in. Writes the result, or the value that the steps threw if this returns false.
-    fn web_webidl_run_reaction_steps(steps: *mut c_void, realm: *mut c_void, value: u64, result: *mut u64) -> bool;
+    /// Performs the WebIDL::ReactionSteps given the value. Writes the result, or puts what the steps threw into the slot
+    /// of the exception if this returns false.
+    fn web_webidl_run_reaction_steps(
+        steps: *mut c_void,
+        value: u64,
+        result: *mut u64,
+        exception: &mut HookException,
+    ) -> bool;
 
     /// The wrapper of an object of an interface implemented in Rust in the wrapper world of the realm, see the
     /// generated bindings.
@@ -538,24 +544,18 @@ impl EmbedderValue for CppReactionSteps {
     const CLASS: &'static EmbedderClass<Self> = &CPP_REACTION_STEPS_CLASS;
 }
 
+/// Performs the reaction steps given the value. A DOMException that they throw is thrown in the realm of the call.
 fn run_reaction_steps(cx: &CallContext, steps: &CppCell, value: Value) -> WebIdlResult<Value> {
     let mut result = 0;
-    // SAFETY: The steps, the realm and the value are live, and the out parameter outlives the call.
-    let completed = unsafe {
-        web_webidl_run_reaction_steps(
-            steps.as_ptr(),
-            cx.realm().as_ptr().cast(),
-            value.to_raw(),
-            &raw mut result,
-        )
-    };
-    // SAFETY: C++ writes a live value.
-    let result = unsafe { Value::from_raw(result) };
-    if completed {
-        Ok(result)
-    } else {
-        Err(Throw::new(result).into())
+    let mut exception = HookException::new();
+    // SAFETY: The steps and the value are live, and the out parameters outlive the call.
+    let completed =
+        unsafe { web_webidl_run_reaction_steps(steps.as_ptr(), value.to_raw(), &raw mut result, &mut exception) };
+    if !completed {
+        return Err(hook_exception_in_realm(cx.realm(), &mut exception));
     }
+    // SAFETY: C++ writes a live value.
+    Ok(unsafe { Value::from_raw(result) })
 }
 
 fn run_on_fulfilled(cx: &CallContext, steps: Gc<EmbedderCell<CppReactionSteps>>, value: Value) -> WebIdlResult<Value> {

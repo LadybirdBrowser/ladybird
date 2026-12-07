@@ -2962,8 +2962,8 @@ def write_rust_cpp_constructors(out: TextIO, context: GenerationContext, interfa
             )
         out.write(
             f"""        let cx = CallContext::new(vm, realm);
-        let result = {call};
-        result.map_err(|exception| exception.throw_in_current_realm(cx.vm()))
+        let object = {call}.map_err(|exception| exception.throw_in_current_realm(cx.vm()))?;
+        Ok(Value::from_object(construct_cpp_wrapper(realm, prototype, object, {interface_name})))
     }}
 """
         )
