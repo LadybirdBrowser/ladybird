@@ -8,8 +8,6 @@
 
 use core::ffi::c_void;
 
-use core::ptr::NonNull;
-
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Object, Realm, Trace, Vm};
 use liburl_rust::origin::Origin;
@@ -17,10 +15,10 @@ use liburl_rust::{FfiOrigin, RustUrl, Url};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::realm_data::realm_data;
+use crate::html::environments::realm_execution_context;
 
 unsafe extern "C" {
     fn web_bindings_principal_realm_settings_object(realm: *mut c_void) -> *mut c_void;
-    fn web_bindings_environment_settings_object_realm(settings_object: *mut c_void) -> *mut c_void;
     fn web_bindings_environment_settings_object_time_origin(settings_object: *mut c_void) -> f64;
     fn web_bindings_environment_settings_object_is_secure_context(settings_object: *mut c_void) -> bool;
     fn web_bindings_environment_settings_object_agent_cluster(
@@ -151,10 +149,12 @@ impl CppEnvironmentSettingsObject {
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#environment-settings-object's-realm
     pub(crate) fn realm(&self) -> Gc<Realm> {
-        // SAFETY: The settings object is live, and LibWeb returns its live realm.
-        let realm = unsafe { web_bindings_environment_settings_object_realm(self.as_ptr()) };
-        // SAFETY: The realm is live.
-        unsafe { Gc::from_non_null(NonNull::new(realm.cast()).expect("a settings object has a realm")) }
+        // An environment settings object's realm execution context's Realm component is the environment settings
+        // object's Realm.
+        // SAFETY: The settings object owns its realm execution context, which lives as long as it does.
+        unsafe { realm_execution_context(self).as_ref() }
+            .realm()
+            .expect("a settings object has a realm")
     }
 
     /// https://html.spec.whatwg.org/multipage/webappapis.html#secure-context
