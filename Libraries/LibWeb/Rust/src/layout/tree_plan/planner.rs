@@ -2395,6 +2395,19 @@ impl<'a> Planner<'a> {
             self.stale_subtrees.push((element, StaleSubtreeScope::Inclusive));
             return;
         };
+        // https://drafts.fxtf.org/css-masking/#ClipPathElement
+        // A clipPath's content is shape elements, text and use elements. Any other child, a container such as g
+        // included, gets no box and draws nothing into the clipping path. The clipPath that clips a clipPath has its
+        // box there too.
+        if self.tree.node(self.current_parent()).kind() == NodeKind::SVGClipBox
+            && type_facts & element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT == 0
+            && self.engine.element_construction_facts(element)
+                & element_construction_fact::IS_SVG_CLIP_PATH_CONTENT_ELEMENT
+                == 0
+        {
+            self.stale_subtrees.push((element, StaleSubtreeScope::Inclusive));
+            return;
+        }
         // NB: See plan_element_box_descendants(): a table-column-group keeps only its table-column children.
         if self.in_column_group_list && !(display.is_table_column() && box_facts & box_fact::TABLE_NON_ROOT != 0) {
             self.stale_subtrees.push((element, StaleSubtreeScope::Inclusive));

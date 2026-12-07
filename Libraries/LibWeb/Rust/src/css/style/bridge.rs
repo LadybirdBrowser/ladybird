@@ -802,6 +802,9 @@ pub mod element_construction_fact {
     /// The element holds the editable text of a text input, inside the input's internal shadow tree. Its box has the
     /// baselines of one empty line while it has no content, as the text has none before the input has a value.
     pub const IS_TEXT_INPUT_INNER_EDITOR: u32 = 1 << 13;
+    /// The element is a shape, a text or a use element, the elements that can draw a clipPath's clipping path.
+    /// https://drafts.fxtf.org/css-masking/#ClipPathElement
+    pub const IS_SVG_CLIP_PATH_CONTENT_ELEMENT: u32 = 1 << 14;
     /// The layout algorithm a MathML element's tag name selects, as a `MathLayoutKind` in these bits.
     pub const MATHML_LAYOUT_KIND_SHIFT: u32 = 16;
     pub const MATHML_LAYOUT_KIND_MASK: u32 = 0x1f << MATHML_LAYOUT_KIND_SHIFT;

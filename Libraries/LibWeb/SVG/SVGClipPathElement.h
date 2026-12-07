@@ -18,14 +18,6 @@ class SVGClipPathElement final : public SVGGraphicsElement {
 public:
     virtual ~SVGClipPathElement();
 
-    virtual Optional<ViewBox> active_view_box() const override
-    {
-        // Same trick as SVGMaskElement.
-        if (clip_path_units() == MaskContentUnits::ObjectBoundingBox)
-            return ViewBox { 0, 0, 1, 1 };
-        return {};
-    }
-
     virtual void attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_) override;
 
     ClipPathUnits clip_path_units() const
