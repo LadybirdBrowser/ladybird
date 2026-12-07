@@ -874,6 +874,11 @@ impl SnapshotBuilder<'_> {
             return None;
         }
         let executable = builtin.shared_data().executable()?;
+        // NB: A callee still in WarmingUp has collected no feedback, so inlining it would only fill the caller with
+        //     NoFeedback exits. Its own calls warm it up.
+        if executable.interpreter_tier() == super::InterpreterTier::WarmingUp {
+            return None;
+        }
         let index = u32::try_from(self.entries.len()).expect("the executable count fits in u32");
         self.entries.push(Entry {
             executable,
@@ -893,6 +898,11 @@ impl SnapshotBuilder<'_> {
             return Some(*index);
         }
         let executable = function.bytecode_executable()?;
+        // NB: A callee still in WarmingUp has collected no feedback, so inlining it would only fill the caller with
+        //     NoFeedback exits. Its own calls warm it up.
+        if executable.interpreter_tier() == super::InterpreterTier::WarmingUp {
+            return None;
+        }
         if caller.depth + 1 > self.vm.jit.options.inline_depth {
             return None;
         }
