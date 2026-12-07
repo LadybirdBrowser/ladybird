@@ -677,10 +677,60 @@ pub(crate) fn is_text_decoration_propagation_boundary(arena: &impl PaintRead, no
     row.is_out_of_flow() || row.is_atomic_inline()
 }
 
+/// The stack level of every box in the top layer, above any z-index in the root stacking context.
+pub(crate) const TOP_LAYER_STACK_LEVEL: i32 = i32::MAX;
+
 pub(crate) fn z_index(arena: &impl PaintRead, node: NodeSlotId) -> Option<i32> {
+    // https://drafts.csswg.org/css-position-4/#top-layer
+    // The top layer is painted in its own order, above everything else in the root stacking context, so z-index has
+    // no effect on an element or ::backdrop in it.
+    // NB: Every top-layer box takes the highest stack level. Boxes of one stack level paint in tree order, and the top
+    //     layer's boxes follow the root element's box among the viewport's children, in the order they were shown.
+    if is_rendered_in_top_layer(arena, node) {
+        return Some(TOP_LAYER_STACK_LEVEL);
+    }
     let style = arena.node_style_if_live(node)?;
     let box_values = style.box_values();
     box_values.has_z_index.then_some(box_values.z_index)
+}
+
+// NB: The boxes of the top layer, and their ::backdrop boxes, are the children of the viewport after the root element's
+//     box.
+fn is_rendered_in_top_layer(arena: &impl PaintRead, node: NodeSlotId) -> bool {
+    let Some(parent) = arena.node_parent_if_live(node) else {
+        return false;
+    };
+    if arena.node_kind_if_live(parent) != Some(NodeKind::Viewport) {
+        return false;
+    }
+    let Some(document_element_box) = document_element_box_under(arena, parent) else {
+        return true;
+    };
+    // NB: The document element's box may sit in an anonymous wrapper, e.g. with display: table.
+    if arena.is_inclusive_ancestor_of(node, document_element_box) {
+        return false;
+    }
+    // NB: The document element stays in place when it is in the top layer, e.g. as the fullscreen element, so its
+    //     ::backdrop stays below it as well.
+    // NB: The ::backdrop's box may sit in an anonymous wrapper too, e.g. with display: table.
+    let mut generated_box = node;
+    while arena.node_flags_if_live(generated_box) & NodeFlag::Anonymous as u32 != 0
+        && arena.node_generated_for(generated_box) == 0
+    {
+        let Some(child) = arena.node_first_child_if_live(generated_box) else {
+            break;
+        };
+        generated_box = child;
+    }
+    let Some(row) = arena.node(generated_box) else {
+        return false;
+    };
+    if row.generated_for() == crate::layout::node_data::GENERATED_FOR_BACKDROP
+        && row.style_node() == arena.node(document_element_box).and_then(|root| root.style_node())
+    {
+        return false;
+    }
+    true
 }
 
 pub(crate) fn effective_z_index(arena: &impl PaintRead, paintable: NodeSlotId) -> Option<i32> {
@@ -751,6 +801,12 @@ pub(crate) fn establishes_stacking_context(arena: &impl PaintRead, node: NodeSlo
 
     let flags = row.flags();
     if flags & NodeFlag::Anonymous as u32 == 0 && flags & NodeFlag::IsHtmlHtmlElement as u32 != 0 {
+        return true;
+    }
+
+    // https://drafts.csswg.org/css-position-4/#top-layer
+    // Each element and ::backdrop in the top layer establishes a stacking context.
+    if is_rendered_in_top_layer(arena, node) {
         return true;
     }
 
