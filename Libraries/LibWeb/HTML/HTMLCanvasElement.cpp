@@ -491,7 +491,7 @@ Gfx::IntSize HTMLCanvasElement::bitmap_size_for_canvas() const
 }
 
 // https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-todataurl
-WebIDL::ExceptionOr<Utf16String> HTMLCanvasElement::to_data_url(Utf16View type, Optional<JS::Value> js_quality)
+WebIDL::ExceptionOr<Utf16String> HTMLCanvasElement::to_data_url(Utf16View type, Optional<double> quality)
 {
     // 1. If this canvas element's bitmap's origin-clean flag is set to false, then throw a "SecurityError" DOMException.
     if (!is_origin_clean())
@@ -506,7 +506,6 @@ WebIDL::ExceptionOr<Utf16String> HTMLCanvasElement::to_data_url(Utf16View type, 
         return "data:,"_utf16;
 
     // 3. Let file be a serialization of this canvas element's bitmap as a file, passing type and quality if given.
-    Optional<double> quality = js_quality.has_value() && js_quality->is_number() ? js_quality->as_double() : Optional<double>();
     auto file = serialize_bitmap(*bitmap, type, quality);
 
     // 4. If file is null, then return "data:,".
@@ -525,7 +524,7 @@ WebIDL::ExceptionOr<Utf16String> HTMLCanvasElement::to_data_url(Utf16View type, 
 }
 
 // https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-toblob
-WebIDL::ExceptionOr<void> HTMLCanvasElement::to_blob(GC::Ref<WebIDL::CallbackType> callback, Utf16View type, Optional<JS::Value> js_quality)
+WebIDL::ExceptionOr<void> HTMLCanvasElement::to_blob(GC::Ref<WebIDL::CallbackType> callback, Utf16View type, Optional<double> quality)
 {
     // 1. If this canvas element's bitmap's origin-clean flag is set to false, then throw a "SecurityError" DOMException.
     if (!is_origin_clean())
@@ -540,7 +539,6 @@ WebIDL::ExceptionOr<void> HTMLCanvasElement::to_blob(GC::Ref<WebIDL::CallbackTyp
 
     // 4. Run these steps in parallel:
     auto type_string = Utf16String::from_utf16(type);
-    Optional<double> quality = js_quality.has_value() && js_quality->is_number() ? js_quality->as_double() : Optional<double>();
     Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(heap(), GC::captures(*this, callback, bitmap_result, move(type_string), quality), [](auto& self, auto& callback, auto& bitmap_result, auto& type, auto& quality) {
         // 1. If result is non-null, then set result to a serialization of result as a file with type and quality if given.
         Optional<SerializeBitmapResult> file_result;
@@ -713,4 +711,26 @@ bool HTMLCanvasElement::is_origin_clean() const
     return CanvasHost::is_origin_clean();
 }
 
+}
+
+// The steps of the members of HTMLCanvasElement that the Rust bindings implement, in
+// Libraries/LibWeb/Bindings/Rust/src/html/html_canvas_element.rs.
+extern "C" {
+FlatPtr web_html_canvas_element_to_data_url(Web::DOM::RustFFI::HookException*, Web::DOM::Node*, FlatPtr type, bool has_quality, double quality);
+bool web_html_canvas_element_to_blob(Web::DOM::RustFFI::HookException*, Web::DOM::Node*, Web::WebIDL::CallbackType*, FlatPtr type, bool has_quality, double quality);
+}
+
+FlatPtr web_html_canvas_element_to_data_url(Web::DOM::RustFFI::HookException* exception, Web::DOM::Node* node, FlatPtr type, bool has_quality, double quality)
+{
+    auto& canvas = static_cast<Web::HTML::HTMLCanvasElement&>(*node);
+    auto result = canvas.to_data_url(Utf16String::from_raw(type), has_quality ? quality : Optional<double> {});
+    if (!Web::DOM::completed_normally(*exception, result))
+        return 0;
+    return result.release_value().into_raw();
+}
+
+bool web_html_canvas_element_to_blob(Web::DOM::RustFFI::HookException* exception, Web::DOM::Node* node, Web::WebIDL::CallbackType* callback, FlatPtr type, bool has_quality, double quality)
+{
+    auto& canvas = static_cast<Web::HTML::HTMLCanvasElement&>(*node);
+    return Web::DOM::completed_normally(*exception, canvas.to_blob(*callback, Utf16String::from_raw(type), has_quality ? quality : Optional<double> {}));
 }
