@@ -796,6 +796,16 @@ void CompositorConnection::animated_content_moved_under_pointer(Web::CompositorC
     }
 }
 
+void CompositorConnection::raster_scale_of_embedding_changed(Web::CompositorContextId context_id, double raster_scale)
+{
+    for (auto& navigable : Web::HTML::all_local_navigables()) {
+        if (!navigable.has_compositor_context() || navigable.compositor_context().id() != context_id)
+            continue;
+        navigable.adopt_compositor_raster_scale_of_embedding(raster_scale);
+        return;
+    }
+}
+
 void CompositorConnection::overlay_scrollbar_visibilities_changed(Vector<Web::OverlayScrollbarVisibility> visibilities)
 {
     // Each scroller belongs to the active document of one of our navigables, which takes its scrollbar's visibility.

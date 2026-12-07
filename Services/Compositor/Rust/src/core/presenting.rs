@@ -391,6 +391,10 @@ impl CompositorCore {
         // A context nested in itself, through others, is already being painted.
         let mut child_presenting = self.presenting_of(child_context_id)?.try_borrow_mut().ok()?;
         child_presenting.update_composited_raster_transform(destination_rect, canvas_matrix, visible_device_rect);
+        child_state
+            .try_borrow_mut()
+            .ok()?
+            .report_raster_scale_of_embedding(child_presenting.raster_scale());
         if child_presenting.needs_rasterization() {
             let (display_list, frame_inputs) = {
                 let mut child_state = child_state.try_borrow_mut().ok()?;

@@ -10522,6 +10522,17 @@ static double pinch_zoom_scale_of_top_level_document_of(Document const& document
     return top_level_document->visual_viewport()->scale();
 }
 
+// NB: The compositor rasters a navigable that another one draws at the scale that one draws it at, which takes in every
+//     scale above it, the pinch zoom of the top-level document included.
+static double scale_the_device_pixels_of_document_are_shown_at(Document const& document)
+{
+    if (auto const* navigable = as_if<HTML::LocalNavigable>(document.navigable().ptr())) {
+        if (auto raster_scale = navigable->raster_scale_of_embedding(); raster_scale.has_value())
+            return *raster_scale;
+    }
+    return pinch_zoom_scale_of_top_level_document_of(document);
+}
+
 void Document::decode_images_at_sizes_drawn()
 {
     if (!m_layout_node_arena)
@@ -10530,7 +10541,7 @@ void Document::decode_images_at_sizes_drawn()
     Layout::RustFFI::render_state_visit_image_draw_scales_of_landed_recording(m_layout_node_arena->host(), &scales, [](void* sink, u64 image_id, float device_pixels_per_image_pixel) {
         static_cast<Vector<HTML::BitmapDecodedImageData::ImageDrawScale>*>(sink)->append({ .image_id = image_id, .device_pixels_per_image_pixel = device_pixels_per_image_pixel });
     });
-    HTML::BitmapDecodedImageData::decode_images_at_sizes_drawn(scales, pinch_zoom_scale_of_top_level_document_of(*this));
+    HTML::BitmapDecodedImageData::decode_images_at_sizes_drawn(scales, scale_the_device_pixels_of_document_are_shown_at(*this));
 }
 
 bool Document::hit_test_items_on_screen_are_as_adopted() const

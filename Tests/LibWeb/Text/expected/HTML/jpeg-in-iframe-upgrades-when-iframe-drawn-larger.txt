@@ -1,0 +1,3 @@
+iframe drawn at its size: 256x192
+iframe drawn 4 times larger: 1024x768
+and the page pinch zoomed: 2048x1536
