@@ -191,6 +191,11 @@ JS::Object& EnvironmentSettingsObject::global_object()
     return realm().global_object();
 }
 
+Bindings::Wrappable const& EnvironmentSettingsObject::global_object_impl() const
+{
+    return *Bindings::wrappable_impl_from(&realm().global_object());
+}
+
 // https://html.spec.whatwg.org/multipage/webappapis.html#responsible-event-loop
 EventLoop& EnvironmentSettingsObject::responsible_event_loop()
 {
@@ -209,7 +214,7 @@ RunScriptDecision can_run_script(EnvironmentSettingsObject const& settings)
 {
     // 1. If the global object specified by settings is a Window object whose Document object is not fully active,
     //     then return "do not run".
-    if (auto const* window = Bindings::window_from_global_object(settings.global_object())) {
+    if (auto const* window = as_if<Window>(settings.global_object_impl())) {
         if (!window->associated_document().is_fully_active())
             return RunScriptDecision::DoNotRun;
     }
@@ -280,7 +285,7 @@ bool is_scripting_enabled(EnvironmentSettingsObject const& settings)
     // NOTE: This is always true in LibWeb :^)
 
     // FIXME: Do the right thing for workers.
-    auto const* window = Bindings::window_from_global_object(settings.global_object());
+    auto const* window = as_if<Window>(settings.global_object_impl());
     if (!window)
         return true;
 
@@ -508,10 +513,10 @@ bool is_secure_context(Environment const& environment)
     // 1. If environment is an environment settings object, then:
     if (auto const* environment_settings_object = as_if<EnvironmentSettingsObject>(environment)) {
         // 1. Let global be environment's global object.
-        auto const& global = environment_settings_object->global_object();
+        auto const& global = environment_settings_object->global_object_impl();
 
         // 2. If global is a WorkerGlobalScope, then:
-        if (auto const* worker = Bindings::worker_global_scope_from_global_object(global)) {
+        if (auto const* worker = as_if<WorkerGlobalScope>(global)) {
             // 1. If global's owner set[0]'s relevant settings object is a secure context, then return true.
             // NOTE: We only need to check the 0th item since they will necessarily all be consistent.
             if (worker->owner_set().at(0).visit([](auto const& owner) { return owner.relevant_settings_object_is_secure_context; }))
@@ -523,7 +528,7 @@ bool is_secure_context(Environment const& environment)
 
         // 3. If global is a WorkletGlobalScope, then return true.
         // NOTE: Worklets can only be created in secure contexts.
-        if (Bindings::impl_from<WorkletGlobalScope>(&global))
+        if (is<WorkletGlobalScope>(global))
             return true;
     }
 

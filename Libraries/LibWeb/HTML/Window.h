@@ -50,7 +50,6 @@ namespace Web::Bindings {
 class WrapperWorld;
 
 WEB_API HTML::Window* window_from_global_object(JS::Object&);
-WEB_API HTML::Window const* window_from_global_object(JS::Object const&);
 WEB_API WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window&);
 WEB_API WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window&, JS::Realm&);
 

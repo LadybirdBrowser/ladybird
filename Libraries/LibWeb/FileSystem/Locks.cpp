@@ -26,7 +26,7 @@ static HashTable<HTML::EnvironmentSettingsObject const*>& environments_that_took
 void did_take_lock(HTML::EnvironmentSettingsObject const& environment)
 {
     // NB: A worker runs on a thread of its own, and its environment is never that of a document that is unloaded.
-    if (!Bindings::window_from_global_object(environment.global_object()))
+    if (!is<HTML::Window>(environment.global_object_impl()))
         return;
     environments_that_took_locks().set(&environment);
 }
