@@ -164,11 +164,6 @@ JS::Realm& EnvironmentSettingsObject::realm()
     return Bindings::realm_of_realm_execution_context(m_realm_execution_context);
 }
 
-JS::Realm const& EnvironmentSettingsObject::realm() const
-{
-    return Bindings::realm_of_realm_execution_context(m_realm_execution_context);
-}
-
 // https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-global
 Bindings::Wrappable& EnvironmentSettingsObject::global_object_impl()
 {
@@ -296,7 +291,7 @@ bool is_scripting_disabled(EnvironmentSettingsObject const& settings)
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#module-type-allowed
-bool module_type_allowed(EnvironmentSettingsObject const& settings, Utf16View module_type)
+bool module_type_allowed(EnvironmentSettingsObject& settings, Utf16View module_type)
 {
     // 1. If moduleType is not "javascript-or-wasm", "css", "json", or "text", then return false.
     if (module_type != "javascript-or-wasm"sv && module_type != "css"sv && module_type != "json"sv && module_type != "text"sv)
