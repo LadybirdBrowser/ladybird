@@ -100,15 +100,6 @@ pub extern "C" fn web_webidl_resolve_promise_with_undefined(promise: *mut c_void
     resolve_promise(vm, promise, Value::UNDEFINED);
 }
 
-/// reject_promise(), for C++: https://webidl.spec.whatwg.org/#reject
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_reject_promise(promise: *mut c_void, reason: u64) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: C++ lends a live promise and a live reason.
-    let (promise, reason) = unsafe { (promise_from_abi(promise), Value::from_raw(reason)) };
-    reject_promise(vm, promise, reason);
-}
-
 /// reject_promise(), for C++, with the pending exception, which it takes: https://webidl.spec.whatwg.org/#reject
 #[unsafe(no_mangle)]
 pub extern "C" fn web_webidl_reject_promise_with_pending_exception(promise: *mut c_void) {

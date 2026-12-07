@@ -58,7 +58,6 @@ WEB_API void resolve_promise(Promise const&, Bindings::InterfaceName, Bindings::
 // NB: Resolves the promise with a new array, created in the realm of the promise, of the wrappers in that realm of
 //     objects of an interface implemented in Rust, whose cells start at the given pointers.
 WEB_API void resolve_promise(Promise const&, Bindings::InterfaceName, ReadonlySpan<void*> cells);
-WEB_API void reject_promise(Promise const&, JS::Value);
 // NB: Rejects the promise with the wrapper of the DOMException, or with a new error of the simple exception's type,
 //     in the realm of the promise, or in the realm of the given settings object.
 WEB_API void reject_promise(Promise const&, GC::Ref<DOMException>);
