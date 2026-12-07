@@ -1,0 +1,23 @@
+main WindowProxy: true
+marks before the extension world: 1
+marks after the extension world: 1
+extension WindowProxy is not the main one: true
+extension WindowProxy is stable: true
+extension WindowProxy is of the same window: shared title
+self, top and parent are the extension WindowProxy: true
+self, top and parent are of the extension world: true
+extension property: 123, in the main world: undefined
+main property in the extension world: undefined
+dispatched to the window: true
+main MessageEvent.source: true
+dispatched the MessageEvent: true
+dispatched to the element: true
+window listener this: true
+window listener event: true
+window listener target: true
+window listener currentTarget: true
+MessageEvent.source: true
+element listener this: true
+element listener event: true
+element listener currentTarget: true
+element listener base URL: true

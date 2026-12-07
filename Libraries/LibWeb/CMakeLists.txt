@@ -14,6 +14,7 @@ set(SOURCES
     Bindings/PlatformObject.cpp
     Bindings/RustBindingsServices.cpp
     Bindings/RustEventTarget.cpp
+    Bindings/Testing.cpp
     Bindings/PrincipalHostDefined.cpp
     Bindings/Wrappable.cpp
     Bindings/WrapperWorld.cpp

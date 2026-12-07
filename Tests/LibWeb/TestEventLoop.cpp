@@ -8,7 +8,6 @@
 #include <AK/NumericLimits.h>
 #include <LibTest/TestCase.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
-#include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventLoop/RenderingSchedulerCounters.h>
@@ -21,11 +20,9 @@ TEST_CASE(nested_pause_handles_keep_the_event_loop_paused)
     static Web::Platform::FontPlugin font_plugin { false };
     Web::Platform::FontPlugin::install(font_plugin);
 
-    auto realm = Web::Bindings::create_a_principal_javascript_realm();
+    auto* window = &Web::Bindings::create_a_window_for_testing();
     URL::URL url;
-    auto* window = as_if<Web::HTML::Window>(Web::HTML::principal_realm_settings_object(*realm).global_object_impl());
-    VERIFY(window);
-    auto document = Web::DOM::Document::create(Web::Bindings::principal_host_defined_environment_settings_object(*realm).page(), *window, url);
+    auto document = Web::DOM::Document::create(window->relevant_settings_object().page(), *window, url);
     document->set_window(*window);
     window->set_associated_document(document);
     auto& event_loop = Web::HTML::main_thread_event_loop();

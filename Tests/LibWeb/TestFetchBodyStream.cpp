@@ -91,15 +91,15 @@ NonnullRefPtr<FetchParams> create_sync_xhr_fetch_params(Web::Fetch::Infrastructu
 
 struct BodyStreamHarness {
     BodyStreamHarness()
-        : realm(create_test_document()->window()->principal_realm())
-        , execution_context(*realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes)
+        : settings(create_test_document()->relevant_settings_object())
+        , execution_context(*settings, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes)
     {
     }
 
     void create_stream(FetchByteChannel::Watermarks watermarks = { .low = 16, .high = 64 })
     {
         channel = FetchByteChannel::create(watermarks, adopt_ref(*new IgnoringProducerSink));
-        body = Web::Fetch::Fetching::create_body_from_channel(Web::Streams::ReadableStream::create(Web::HTML::principal_realm_settings_object(*realm)), fetch_controller, *channel);
+        body = Web::Fetch::Fetching::create_body_from_channel(Web::Streams::ReadableStream::create(*settings), fetch_controller, *channel);
         stream = body->stream();
     }
 
@@ -114,12 +114,12 @@ struct BodyStreamHarness {
     {
         if (!reader)
             reader = MUST(stream->get_a_reader());
-        auto request = realm->heap().allocate<RecordingReadRequest>();
+        auto request = GC::Heap::the().allocate<RecordingReadRequest>();
         reader->read_a_chunk(*request);
         if (!request->settled()) {
             auto deadline = Core::Timer::create_single_shot(AK::Duration::from_seconds(10), [] { });
             deadline->start();
-            Web::HTML::main_thread_event_loop().spin_until(GC::create_function(realm->heap(), GC::captures(request, deadline->make_weak_ptr<Core::Timer>()), [](auto& request, auto& deadline) {
+            Web::HTML::main_thread_event_loop().spin_until(GC::create_function(GC::Heap::the(), GC::captures(request, deadline->make_weak_ptr<Core::Timer>()), [](auto& request, auto& deadline) {
                 return request->settled() || !deadline || !deadline->is_active();
             }));
         }
@@ -133,7 +133,7 @@ struct BodyStreamHarness {
             Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
     }
 
-    GC::Ref<JS::Realm> realm;
+    GC::Ref<Web::HTML::EnvironmentSettingsObject> settings;
     Web::HTML::TemporaryExecutionContext execution_context;
     RefPtr<FetchParams const> fetch_params;
     GC::Ptr<Web::Fetch::Infrastructure::FetchController> fetch_controller;
@@ -276,7 +276,7 @@ TEST_CASE(sniffing_waits_for_the_resource_header_and_leaves_it_in_the_channel)
     install_font_plugin();
     BodyStreamHarness harness;
     harness.create_stream({ .low = 2 * KiB, .high = 4 * KiB });
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
 
     auto waiter = make_ref_counted<SniffWaiter>();
     harness.body->wait_for_sniff_bytes(waiter->callback(heap));
@@ -305,7 +305,7 @@ TEST_CASE(sniffing_a_body_set_up_during_a_pause_waits_for_the_resource_header)
     Core::EventLoop event_loop;
     install_font_plugin();
     BodyStreamHarness harness;
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto whole_body = make_bytes(2000, 0);
     {
         auto pause = Web::HTML::main_thread_event_loop().pause(Web::HTML::EventLoop::UpdateTheRendering::No);
@@ -338,7 +338,7 @@ TEST_CASE(sniffing_a_body_that_ends_short_gives_all_of_it)
     install_font_plugin();
     BodyStreamHarness harness;
     harness.create_stream({ .low = 2 * KiB, .high = 4 * KiB });
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
 
     auto waiter = make_ref_counted<SniffWaiter>();
     harness.body->wait_for_sniff_bytes(waiter->callback(heap));
@@ -358,7 +358,7 @@ TEST_CASE(sniffing_a_body_that_errors_fails)
     install_font_plugin();
     BodyStreamHarness harness;
     harness.create_stream({ .low = 2 * KiB, .high = 4 * KiB });
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
 
     auto waiter = make_ref_counted<SniffWaiter>();
     harness.body->wait_for_sniff_bytes(waiter->callback(heap));
@@ -378,7 +378,7 @@ TEST_CASE(sniffing_keeps_a_complete_header_through_a_later_error)
     install_font_plugin();
     BodyStreamHarness harness;
     harness.create_stream({ .low = 2 * KiB, .high = 4 * KiB });
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
 
     auto waiter = make_ref_counted<SniffWaiter>();
     harness.body->wait_for_sniff_bytes(waiter->callback(heap));
@@ -405,7 +405,7 @@ static void check_a_channel_ending_fails_the_sniff_once(size_t written_byte_coun
     install_font_plugin();
     BodyStreamHarness harness;
     harness.create_stream({ .low = 2 * KiB, .high = 4 * KiB });
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
 
     auto waiter = make_ref_counted<SniffWaiter>();
     harness.body->wait_for_sniff_bytes(waiter->callback(heap));
@@ -446,10 +446,10 @@ TEST_CASE(a_body_over_bytes_sniffs_at_once)
     Core::EventLoop event_loop;
     install_font_plugin();
     BodyStreamHarness harness;
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
 
     auto bytes = make_bytes(2000, 0);
-    auto body = Body::create_over_bytes(Web::Streams::ReadableStream::create(Web::HTML::principal_realm_settings_object(*harness.realm)), bytes);
+    auto body = Body::create_over_bytes(Web::Streams::ReadableStream::create(*harness.settings), bytes);
     auto sniff_bytes = body->sniff_bytes_if_available();
     EXPECT(sniff_bytes.has_value());
     EXPECT_EQ(sniff_bytes->bytes, bytes.bytes().trim(MAX_SNIFF_BYTES));
@@ -514,7 +514,7 @@ TEST_CASE(the_end_of_a_body_runs_only_the_steps_awaited_for_its_delivery)
     Core::EventLoop event_loop;
     install_font_plugin();
     BodyStreamHarness harness;
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto& controller_registry = Web::HTML::surrounding_agent().fetch_controller_registry;
     auto controller = Web::Fetch::Infrastructure::FetchController::create(controller_registry);
 
@@ -598,13 +598,13 @@ TEST_CASE(cancelling_an_incremental_read_from_outside_any_script_closes_the_stre
 {
     Core::EventLoop event_loop;
     install_font_plugin();
-    auto& realm = create_test_document()->window()->principal_realm();
+    auto& settings = create_test_document()->relevant_settings_object();
     GC::Ptr<Web::Streams::ReadableStream> stream;
     GC::Ptr<Web::Streams::ReadableStreamDefaultReader> reader;
     {
-        Web::HTML::TemporaryExecutionContext execution_context { realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+        Web::HTML::TemporaryExecutionContext execution_context { settings, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
         auto channel = FetchByteChannel::create({ .low = 16, .high = 64 }, adopt_ref(*new IgnoringProducerSink));
-        auto body = Web::Fetch::Fetching::create_body_from_channel(Web::Streams::ReadableStream::create(Web::HTML::principal_realm_settings_object(realm)), nullptr, *channel);
+        auto body = Web::Fetch::Fetching::create_body_from_channel(Web::Streams::ReadableStream::create(settings), nullptr, *channel);
         stream = body->stream();
         reader = MUST(stream->get_a_reader());
     }

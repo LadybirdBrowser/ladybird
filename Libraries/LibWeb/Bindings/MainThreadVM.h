@@ -65,10 +65,9 @@ WEB_API void push_realm_execution_context(GC::Cell& realm_execution_context);
 // caller keeps alive.
 WEB_API GC::Ref<GC::Cell> create_a_realm_of_wrapper_world_for_window(HTML::Window&, WrapperWorld&);
 
-// Creates a bare Window-backed realm for tests and tools that do not need a full Document.
-WEB_API GC::Ref<JS::Realm> create_a_simple_javascript_realm();
-
-// Creates a principal realm backed by a Page and window environment settings object.
-WEB_API GC::Ref<JS::Realm> create_a_principal_javascript_realm();
+// For tests and tools that do not need a full Document: sets up the window agent if there is none yet, creates a new
+// window, whose principal realm is backed by a Page and a window environment settings object, pushes the realm
+// execution context of the realm, which stays on the execution context stack, and returns the window.
+WEB_API HTML::Window& create_a_window_for_testing();
 
 }

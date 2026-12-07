@@ -307,7 +307,7 @@ TEST_CASE(webassembly_module_encodes_to_frozen_ipc_bytes)
 
     auto& realm = principal_test_realm();
     auto& vm = realm.vm();
-    auto& settings = Web::Bindings::principal_host_defined_environment_settings_object(realm);
+    auto& settings = principal_test_settings();
     auto record = [&] {
         Web::HTML::TemporaryExecutionContext execution_context { settings };
         auto bytes = JS::ArrayBuffer::create(realm, MUST(ByteBuffer::copy(module_bytes.span())));
@@ -339,19 +339,15 @@ TEST_CASE(webassembly_module_encodes_to_frozen_ipc_bytes)
     EXPECT_NE(shared_module_id, 0u);
 }
 
-TEST_CASE(realm_helpers_share_vm_initialization)
+TEST_CASE(test_windows_share_vm_initialization)
 {
     auto& vm = test_realm().vm();
     auto depth = vm.execution_context_stack().size();
 
-    auto principal = Web::Bindings::create_a_principal_javascript_realm();
-    EXPECT_EQ(&principal->vm(), &vm);
+    auto principal = create_test_window();
+    EXPECT_EQ(&principal.realm->vm(), &vm);
+    EXPECT(principal.realm.ptr() != &test_realm());
 
-    auto simple = Web::Bindings::create_a_simple_javascript_realm();
-    EXPECT_EQ(&simple->vm(), &vm);
-
-    // The simple realm hands its execution context to the stack, so it's freed once popped.
-    delete vm.pop_execution_context();
     while (vm.execution_context_stack().size() > depth)
         vm.pop_execution_context();
 }
@@ -447,7 +443,7 @@ TEST_CASE(image_serializables_encode_to_frozen_bytes)
     {
         // NB: The global object of a principal realm has the interface objects.
         auto& realm = principal_test_realm();
-        Web::HTML::TemporaryExecutionContext execution_context { Web::Bindings::principal_host_defined_environment_settings_object(realm) };
+        Web::HTML::TemporaryExecutionContext execution_context { principal_test_settings() };
         auto& image_data_constructor = MUST(realm.global_object().get("ImageData"_utf16_fly_string)).as_function();
         auto& image_wrapper = *MUST(JS::construct(realm.vm(), image_data_constructor, JS::Value(1), JS::Value(1)));
         auto image = GC::Ref { *Web::Bindings::impl_from<Web::HTML::ImageData>(&image_wrapper) };
@@ -487,7 +483,7 @@ TEST_CASE(image_serializables_encode_to_frozen_bytes)
 
 static GC::Ref<JS::Object> wrap_image_bitmap(JS::Realm& realm, GC::Ref<Web::HTML::ImageBitmap> image_bitmap)
 {
-    return Web::Bindings::wrap(realm, *image_bitmap);
+    return wrap_for_testing(test_settings_of(realm), realm, *image_bitmap);
 }
 
 static GC::Ref<Web::HTML::ImageBitmap> create_image_bitmap(NonnullRefPtr<Gfx::Bitmap> bitmap)
@@ -581,9 +577,9 @@ TEST_CASE(any_number_of_transferred_image_bitmaps_share_one_attachment)
         values.append(wrapper);
     }
     auto buffer = MUST(JS::ArrayBuffer::create(realm, 1));
-    auto port = Web::HTML::MessagePort::create(Web::HTML::principal_realm_settings_object(realm));
+    auto port = Web::HTML::MessagePort::create(test_settings_of(realm));
     transfer.append(buffer);
-    transfer.append(Web::Bindings::wrap(realm, *port));
+    transfer.append(wrap_for_testing(test_settings_of(realm), realm, *port));
 
 #if !defined(AK_OS_WINDOWS)
     // Receiving the batch must not retain one descriptor per bitmap, even with a small descriptor limit.
@@ -645,14 +641,14 @@ static Web::HTML::SerializedTransferRecord decode_queued_message(IPC::Decoder& d
 TEST_CASE(image_bitmaps_queued_on_a_transferred_message_port_keep_their_pixels)
 {
     auto& realm = test_realm();
-    auto port = Web::HTML::MessagePort::create(Web::HTML::principal_realm_settings_object(realm));
+    auto port = Web::HTML::MessagePort::create(test_settings_of(realm));
     static constexpr size_t count = IPC::MAX_MESSAGE_FD_COUNT + 1;
     auto bitmap = MUST(Gfx::Bitmap::create_shareable(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, { 1, 1 }));
     bitmap->set_pixel(0, 0, Gfx::Color::Blue);
     GC::RootVector<JS::Value> values;
     for (size_t i = 0; i < count; ++i)
         values.append(wrap_image_bitmap(realm, create_image_bitmap(bitmap)));
-    auto& port_wrapper = Web::Bindings::wrap(realm, *port);
+    auto& port_wrapper = wrap_for_testing(test_settings_of(realm), realm, *port);
     auto post_message = MUST(port_wrapper.get(JS::PropertyKey { "postMessage"_utf16_fly_string }));
     MUST(JS::call(realm.vm(), post_message.as_function(), &port_wrapper, JS::Array::create_from(realm, values), JS::Array::create_from(realm, values)));
     EXPECT_EQ(port->pending_outgoing_message_count(), 1u);

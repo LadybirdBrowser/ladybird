@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="shared"></div>
+<div id="first-wrapped-elsewhere"></div>
+<div id="events"></div>
+<div id="preserved"></div>
+<script>
+    // Each world has a wrapper of its own for an object, which is stable within the world, keeps its expandos to itself,
+    // and is preserved while it has expandos.
+    asyncTest(async done => {
+        const inWorld = source => internals.evaluateInWorld("extension", source);
+
+        const shared = document.getElementById("shared");
+        inWorld(`var shared = document.getElementById("shared");`);
+        println(`main wrapper is of the main world: ${shared instanceof HTMLDivElement}`);
+        println(`extension wrapper is of the extension world: ${inWorld("shared instanceof HTMLDivElement")}`);
+        println(`extension wrapper is not of the main world: ${!(inWorld("shared") instanceof HTMLDivElement)}`);
+        println(`extension wrapper is not the main one: ${inWorld("shared") !== shared}`);
+        shared.setAttribute("data-from", "main");
+        println(`both wrap the same element: ${inWorld("shared.getAttribute('data-from')")}`);
+
+        // The first wrap in the extension world must not fill the main world's slot.
+        println(`extension wrapper is stable: ${inWorld(`document.getElementById("first-wrapped-elsewhere") === document.getElementById("first-wrapped-elsewhere")`)}`);
+        const firstWrappedElsewhere = document.getElementById("first-wrapped-elsewhere");
+        println(`main wrapper after an extension wrap is of the main world: ${firstWrappedElsewhere instanceof HTMLDivElement}`);
+        println(`main wrapper is stable: ${document.getElementById("first-wrapped-elsewhere") === firstWrappedElsewhere}`);
+        println(`main wrapper is not the extension one: ${inWorld(`document.getElementById("first-wrapped-elsewhere")`) !== firstWrappedElsewhere}`);
+
+        shared.expando = 1;
+        println(`main expando is not seen in the extension world: ${inWorld("typeof shared.expando")}`);
+        inWorld("shared.expando = 2;");
+        println(`main expando: ${shared.expando}, extension expando: ${inWorld("shared.expando")}`);
+
+        // Wrappers with expandos are preserved in every world, including those of objects of interfaces implemented in
+        // Rust, such as FocusEvent.
+        const focusEvent = new FocusEvent("focus");
+        const target = document.getElementById("preserved");
+        target.addEventListener("focus", event => { event.mainExpando = 1; });
+        inWorld(`
+            document.getElementById("preserved").addEventListener("focus", event => {
+                if (!globalThis.focusEventWrapper) {
+                    event.extensionExpando = 2;
+                    globalThis.focusEventWrapper = new WeakRef(event);
+                } else {
+                    globalThis.focusEventIsPreserved = event === focusEventWrapper.deref() && event.extensionExpando === 2;
+                }
+            });
+        `);
+        target.dispatchEvent(focusEvent);
+
+        // The other world keeps each event alive, but nothing references the wrapper in this one but a WeakRef.
+        const eventTarget = document.getElementById("events");
+        let preservedMainWrapper;
+        eventTarget.addEventListener("preserve", event => {
+            event.expando = 1;
+            preservedMainWrapper = new WeakRef(event);
+        }, { once: true });
+        inWorld(`
+            var eventsOfTheExtensionWorld = [new Event("preserve")];
+            for (const event of eventsOfTheExtensionWorld)
+                document.getElementById("events").dispatchEvent(event);
+        `);
+        const eventsOfTheMainWorld = [new Event("preserve-in-extension")];
+        inWorld(`
+            document.getElementById("events").addEventListener("preserve-in-extension", event => {
+                event.expando = 2;
+                globalThis.preservedWrapper = new WeakRef(event);
+            }, { once: true });
+        `);
+        for (const event of eventsOfTheMainWorld)
+            eventTarget.dispatchEvent(event);
+
+        // Collect garbage in a few tasks of their own.
+        await collectGarbageUntil(() => false, 5);
+        println(`main wrapper with expandos is preserved: ${preservedMainWrapper.deref()?.expando === 1}`);
+        println(`extension wrapper with expandos is preserved: ${inWorld("preservedWrapper.deref()?.expando === 2")}`);
+        eventTarget.addEventListener("preserve", event => println(`and is the one that a listener gets again: ${event === preservedMainWrapper.deref()}`));
+        inWorld(`document.getElementById("events").dispatchEvent(eventsOfTheExtensionWorld[0]);`);
+        inWorld(`document.getElementById("events").addEventListener("preserve-in-extension", event => { globalThis.preservedWrapperIsGivenAgain = event === preservedWrapper.deref(); });`);
+        eventTarget.dispatchEvent(eventsOfTheMainWorld[0]);
+        println(`and the one that an extension listener gets again: ${inWorld("preservedWrapperIsGivenAgain")}`);
+
+        // NB: Wrappers of nodes are preserved as well.
+        const preservedNode = document.getElementById("preserved");
+        preservedNode.nodeExpando = 1;
+        inWorld(`document.getElementById("preserved").nodeExpando = 2;`);
+        println(`node expandos: ${document.getElementById("preserved").nodeExpando}, ${inWorld(`document.getElementById("preserved").nodeExpando`)}`);
+
+        println(`extension wrapper of a FocusEvent is preserved: ${inWorld("focusEventWrapper.deref() !== undefined")}`);
+        target.dispatchEvent(focusEvent);
+        println(`and is the one that a FocusEvent listener gets again: ${inWorld("focusEventIsPreserved")}`);
+        println(`main expando of the FocusEvent: ${focusEvent.mainExpando}`);
+        done();
+    });
+</script>

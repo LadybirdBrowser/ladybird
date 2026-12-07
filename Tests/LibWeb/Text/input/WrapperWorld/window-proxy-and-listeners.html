@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    // A world other than the main one has a WindowProxy and a Window wrapper of its own for the window, and its event
+    // listeners get their this value and arguments in its own realm.
+    test(() => {
+        const inWorld = source => internals.evaluateInWorld("extension", source);
+
+        println(`main WindowProxy: ${globalThis === window && self === window}`);
+        performance.clearMarks();
+        performance.mark("before-extension-init");
+        println(`marks before the extension world: ${performance.getEntriesByType("mark").length}`);
+        inWorld("1");
+        println(`marks after the extension world: ${performance.getEntriesByType("mark").length}`);
+
+        const extensionProxy = inWorld("globalThis");
+        println(`extension WindowProxy is not the main one: ${extensionProxy !== window}`);
+        println(`extension WindowProxy is stable: ${inWorld("globalThis") === extensionProxy}`);
+        document.title = "shared title";
+        println(`extension WindowProxy is of the same window: ${inWorld("document.title")}`);
+        println(`self, top and parent are the extension WindowProxy: ${inWorld("self === globalThis && top === globalThis && parent === globalThis")}`);
+        println(`self, top and parent are of the extension world: ${inWorld("self instanceof Window && top instanceof Window && parent instanceof Window")}`);
+
+        window.mainMarker = true;
+        inWorld("globalThis.extensionMarker = 123;");
+        println(`extension property: ${inWorld("extensionMarker")}, in the main world: ${typeof extensionMarker}`);
+        println(`main property in the extension world: ${inWorld("typeof mainMarker")}`);
+
+        inWorld(`
+            var lines = [];
+            window.addEventListener("windowproxy-test", function (event) {
+                lines.push("window listener this: " + (this === globalThis));
+                lines.push("window listener event: " + (event instanceof Event));
+                lines.push("window listener target: " + (event.target === globalThis && event.target instanceof Window));
+                lines.push("window listener currentTarget: " + (event.currentTarget === globalThis));
+            });
+            window.addEventListener("windowproxy-source-test", event => {
+                lines.push("MessageEvent.source: " + (event.source === globalThis));
+            });
+            var target = document.getElementById("target");
+            target.addEventListener("world-callback-test", function (event) {
+                lines.push("element listener this: " + (this === target && this instanceof HTMLDivElement));
+                lines.push("element listener event: " + (event instanceof Event));
+                lines.push("element listener currentTarget: " + (event.currentTarget === target && event.currentTarget instanceof HTMLDivElement));
+                lines.push("element listener base URL: " + (new URL("x", document.baseURI).href === new URL("x", location.href).href));
+            });
+        `);
+        println(`dispatched to the window: ${window.dispatchEvent(new Event("windowproxy-test"))}`);
+
+        const messageEvent = new MessageEvent("windowproxy-source-test", { source: window });
+        println(`main MessageEvent.source: ${messageEvent.source === window}`);
+        println(`dispatched the MessageEvent: ${window.dispatchEvent(messageEvent)}`);
+
+        println(`dispatched to the element: ${document.getElementById("target").dispatchEvent(new Event("world-callback-test"))}`);
+        println(inWorld("lines.join('\\n')"));
+    });
+</script>

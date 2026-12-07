@@ -275,7 +275,7 @@ inline void run_tasks_until(GC::Heap& heap, GC::Ref<GC::Function<bool()>> condit
 struct FetchHarness {
     FetchHarness()
         : document(create_test_document())
-        , realm(document->window()->principal_realm())
+        , settings(document->relevant_settings_object())
     {
         // Each case has an event loop of its own, which the window agent's fetches have to run on.
         auto& agent = Web::HTML::surrounding_agent();
@@ -381,46 +381,46 @@ struct FetchHarness {
     // Fetches as a navigation does: on a parallel queue, with a transfer lease on each response's body.
     GC::Ref<Web::Fetch::Infrastructure::FetchController> fetch_as_a_navigation(Web::Fetch::Infrastructure::Request& request, Web::Fetch::Infrastructure::FetchAlgorithms::Input input) const
     {
-        Web::HTML::TemporaryExecutionContext execution_context { *realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+        Web::HTML::TemporaryExecutionContext execution_context { *settings, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
         auto algorithms = Web::Fetch::Infrastructure::FetchAlgorithms::create(move(input));
-        return Web::Fetch::Fetching::fetch(Web::HTML::principal_realm_settings_object(*realm), request, algorithms, Web::Fetch::Fetching::UseParallelQueue::Yes, Web::Fetch::Fetching::CreateResponseBodyTransferLease::Yes);
+        return Web::Fetch::Fetching::fetch(*settings, request, algorithms, Web::Fetch::Fetching::UseParallelQueue::Yes, Web::Fetch::Fetching::CreateResponseBodyTransferLease::Yes);
     }
 
     void with_execution_context(Function<void()> steps) const
     {
-        Web::HTML::TemporaryExecutionContext execution_context { *realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+        Web::HTML::TemporaryExecutionContext execution_context { *settings, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
         steps();
     }
 
     // The event loop runs no task while the handle lives.
     Web::HTML::EventLoop::PauseHandle pause_event_loop() const
     {
-        Web::HTML::TemporaryExecutionContext execution_context { *realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+        Web::HTML::TemporaryExecutionContext execution_context { *settings, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
         return Web::HTML::main_thread_event_loop().pause(Web::HTML::EventLoop::UpdateTheRendering::No);
     }
 
     // Runs the fetch's steps and the tasks they queue until the condition holds, or for the given time.
     void run_tasks_until(GC::Ref<GC::Function<bool()>> condition, AK::Duration timeout = AK::Duration::from_seconds(10)) const
     {
-        FetchTest::run_tasks_until(realm->heap(), condition, timeout);
+        FetchTest::run_tasks_until(GC::Heap::the(), condition, timeout);
     }
 
     void run_until_step(NonnullRefPtr<ReachedSteps> const& reached, StringView step) const
     {
         auto expected = ByteString { step };
-        run_tasks_until(GC::create_function(realm->heap(), GC::captures(reached, expected), [](auto& reached, auto& expected) { return reached->steps.contains_slow(expected); }));
+        run_tasks_until(GC::create_function(GC::Heap::the(), GC::captures(reached, expected), [](auto& reached, auto& expected) { return reached->steps.contains_slow(expected); }));
     }
 
     void run_until_responses(NonnullRefPtr<AlgorithmCalls> const& record, size_t count) const
     {
-        run_tasks_until(GC::create_function(realm->heap(), GC::captures(record, count), [](auto& record, auto& count) { return record->responses.size() == count; }));
+        run_tasks_until(GC::create_function(GC::Heap::the(), GC::captures(record, count), [](auto& record, auto& count) { return record->responses.size() == count; }));
         VERIFY(record->responses.size() == count);
     }
 
     // Runs everything for a while. What has not happened by then is taken not to happen.
     void settle(AK::Duration duration = AK::Duration::from_milliseconds(300)) const
     {
-        run_tasks_until(GC::create_function(realm->heap(), [] { return false; }), duration);
+        run_tasks_until(GC::create_function(GC::Heap::the(), [] { return false; }), duration);
     }
 
     // Runs the deferred invocations queued so far, then those that they queue.
@@ -430,11 +430,11 @@ struct FetchHarness {
         Core::deferred_invoke([reached] {
             Core::deferred_invoke([reached] { reached->marker_reached = true; });
         });
-        run_tasks_until(GC::create_function(realm->heap(), GC::captures(reached), [](auto& reached) { return reached->marker_reached; }));
+        run_tasks_until(GC::create_function(GC::Heap::the(), GC::captures(reached), [](auto& reached) { return reached->marker_reached; }));
     }
 
     GC::Ref<Web::DOM::Document> document;
-    GC::Ref<JS::Realm> realm;
+    GC::Ref<Web::HTML::EnvironmentSettingsObject> settings;
     NonnullRefPtr<ReachedSteps> records_gone { make_ref_counted<ReachedSteps>() };
     NonnullRefPtr<HandedOverResponses> handed_over { make_ref_counted<HandedOverResponses>() };
 };
@@ -494,7 +494,7 @@ public:
     explicit StandInRequestServer(FetchHarness const& harness)
         : m_harness(harness)
     {
-        Web::ResourceLoader::initialize(harness.realm->heap());
+        Web::ResourceLoader::initialize(GC::Heap::the());
         auto pair = MUST(IPC::Transport::create_paired());
         m_client = make_ref_counted<Requests::RequestClient>(move(pair.local), 1);
         Web::ResourceLoader::the().set_client({}, *m_client);
@@ -517,7 +517,7 @@ public:
         wake_timer->start();
 
         auto expected = ByteString { method };
-        m_harness.run_tasks_until(GC::create_function(m_harness.realm->heap(), GC::captures(m_received, m_taken_count, expected), [](auto& received, auto& taken_count, auto& expected) {
+        m_harness.run_tasks_until(GC::create_function(GC::Heap::the(), GC::captures(m_received, m_taken_count, expected), [](auto& received, auto& taken_count, auto& expected) {
             received->read();
             for (size_t index = taken_count; index < received->started_methods.size(); ++index) {
                 if (received->started_methods[index] == expected)
@@ -541,7 +541,7 @@ public:
         wake_timer->start();
 
         auto expected = ByteString { message };
-        m_harness.run_tasks_until(GC::create_function(m_harness.realm->heap(), GC::captures(m_received, expected), [](auto& received, auto& expected) {
+        m_harness.run_tasks_until(GC::create_function(GC::Heap::the(), GC::captures(m_received, expected), [](auto& received, auto& expected) {
             received->read();
             return received->messages.contains_slow(expected);
         }));
@@ -553,7 +553,7 @@ public:
     {
         auto wake_timer = Core::Timer::create_repeating(AK::Duration::from_milliseconds(10), [] { });
         wake_timer->start();
-        m_harness.run_tasks_until(GC::create_function(m_harness.realm->heap(), GC::captures(m_received), [](auto& received) {
+        m_harness.run_tasks_until(GC::create_function(GC::Heap::the(), GC::captures(m_received), [](auto& received) {
             received->read();
             return !received->held_known_hsts_host_lookup_ids.is_empty();
         }));

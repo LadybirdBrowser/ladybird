@@ -7,12 +7,9 @@
 #include <LibCore/AnonymousBuffer.h>
 #include <LibFetch/Loader/ContentBlocker.h>
 #include <LibGC/CellAllocator.h>
-#include <LibJS/Runtime/Realm.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
-#include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/HTML/AttributeNames.h>
@@ -83,10 +80,8 @@ static void install_font_plugin()
 TEST_CASE(replacing_custom_property_only_inline_blocks_updates_dependent_style)
 {
     install_font_plugin();
-    auto principal_realm = Web::Bindings::create_a_principal_javascript_realm();
-    VERIFY(principal_realm.ptr());
-    auto& vm = JS::VM::the();
-    auto client = vm.heap().allocate<TestPageClient>();
+    (void)Web::Bindings::create_a_window_for_testing();
+    auto client = GC::Heap::the().allocate<TestPageClient>();
     auto page = Web::Page::create(client);
     client->m_page = page.ptr();
     auto traversable = Web::HTML::LocalTraversableNavigable::create_a_new_top_level_traversable(page, nullptr, {});
@@ -117,11 +112,9 @@ TEST_CASE(replacing_custom_property_only_inline_blocks_updates_dependent_style)
 TEST_CASE(content_blocking_policy_isolated_between_pages)
 {
     install_font_plugin();
-    auto principal_realm = Web::Bindings::create_a_principal_javascript_realm();
-    VERIFY(principal_realm.ptr());
-    auto& vm = JS::VM::the();
+    (void)Web::Bindings::create_a_window_for_testing();
     auto make_page = [&] {
-        auto client = vm.heap().allocate<TestPageClient>();
+        auto client = GC::Heap::the().allocate<TestPageClient>();
         auto page = Web::Page::create(client);
         client->m_page = page.ptr();
         auto traversable = Web::HTML::LocalTraversableNavigable::create_a_new_top_level_traversable(page, nullptr, {});
