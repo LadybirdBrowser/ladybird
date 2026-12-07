@@ -4,24 +4,19 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include "CrashingChild.h"
 #include <AK/AssertionFailure.h>
 #include <AK/ScopeGuard.h>
-#include <LibCore/CrashHandler.h>
 #include <LibCore/CrashReportData.h>
-#include <LibCore/DirIterator.h>
 #include <LibCore/StandardPaths.h>
 #include <LibCore/System.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibTest/TestCase.h>
-#include <LibWebView/CrashReport.h>
 #include <LibWebView/ProcessManager.h>
 #include <LibWebView/SystemDescription.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
-#include <sys/resource.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 #if defined(TEST_CRASH_REPORT_LATE_LIBRARY)
 #    include <dlfcn.h>
@@ -97,23 +92,6 @@ enum class CrashThread {
     Main,
     Worker,
 };
-
-template<typename Crash>
-static int crash_child_running(WebView::CrashReport& report, Crash crash)
-{
-    auto pid = fork();
-    VERIFY(pid >= 0);
-    if (pid == 0) {
-        struct rlimit limit { 0, 0 };
-        setrlimit(RLIMIT_CORE, &limit);
-        MUST(Core::CrashHandler::initialize(report.fd()));
-        crash();
-        _exit(0);
-    }
-    int status;
-    VERIFY(waitpid(pid, &status, 0) == pid);
-    return status;
-}
 
 static int crash_child(WebView::CrashReport& report, int signal, CrashThread thread = CrashThread::Main)
 {
@@ -226,40 +204,27 @@ TEST_CASE(worker_crash_preserves_signal_termination)
 
 TEST_CASE(normal_exit_does_not_create_a_report)
 {
-    cleanup();
-    ScopeGuard guard = cleanup;
     auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
-    MUST(report->save(0, test_directory()));
-    EXPECT(!FileSystem::exists(test_directory()));
+    EXPECT(!saved_report_text(*report, 0).has_value());
 }
 
 TEST_CASE(intentional_termination_does_not_create_a_report)
 {
-    cleanup();
-    ScopeGuard guard = cleanup;
     for (int signal : { SIGTERM, SIGKILL }) {
         auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
         auto status = crash_child(*report, signal);
         EXPECT(WIFSIGNALED(status));
         EXPECT_EQ(WTERMSIG(status), signal);
-        MUST(report->save(status, test_directory()));
-        EXPECT(!FileSystem::exists(test_directory()));
+        EXPECT(!saved_report_text(*report, status).has_value());
     }
 }
 
 TEST_CASE(missing_or_malformed_capture_produces_a_minimal_report)
 {
-    cleanup();
-    ScopeGuard guard = cleanup;
     auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
     constexpr auto private_text = "https://private.example/secret user@example.com /Users/private"sv;
     VERIFY(pwrite(report->fd(), private_text.characters_without_null_termination(), private_text.length(), 0) == static_cast<ssize_t>(private_text.length()));
-    MUST(report->save(SIGSEGV, test_directory()));
-    auto paths = report_paths();
-    EXPECT_EQ(paths.size(), 1u);
-    auto file = MUST(Core::File::open(paths[0], Core::File::OpenMode::Read));
-    auto contents = MUST(file->read_until_eof());
-    StringView text { contents };
+    auto text = saved_report_text(*report, SIGSEGV).release_value();
     EXPECT(text.contains("Termination signal: SIGSEGV\nTermination signal number: 11\n"sv));
     EXPECT(text.contains("Unavailable:"sv));
     EXPECT(!text.contains(private_text));
@@ -267,47 +232,26 @@ TEST_CASE(missing_or_malformed_capture_produces_a_minimal_report)
 
 TEST_CASE(helper_reports_carry_the_platform_features_they_were_launched_with)
 {
-    cleanup();
-    ScopeGuard guard = cleanup;
     auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::Compositor));
     constexpr auto description = "Platform features: [{\"id\":\"gpu_painting\",\"state\":\"Enabled\"}]\nGPU device: NVIDIA GeForce RTX 3090 (10de:2204)\nPlatform facts: {\"gpu\":{\"vendor_id\":4318}}\n"sv;
     report->set_platform_features_description(description);
-    MUST(report->save(SIGSEGV, test_directory()));
-    auto paths = report_paths();
-    EXPECT_EQ(paths.size(), 1u);
-    auto file = MUST(Core::File::open(paths[0], Core::File::OpenMode::Read));
-    auto contents = MUST(file->read_until_eof());
-    EXPECT(StringView { contents }.contains(description));
+    EXPECT(saved_report_text(*report, SIGSEGV).release_value().contains(description));
 }
 
 TEST_CASE(reports_of_processes_without_platform_features_say_so)
 {
-    cleanup();
-    ScopeGuard guard = cleanup;
     auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
-    MUST(report->save(SIGSEGV, test_directory()));
-    auto paths = report_paths();
-    EXPECT_EQ(paths.size(), 1u);
-    auto file = MUST(Core::File::open(paths[0], Core::File::OpenMode::Read));
-    auto contents = MUST(file->read_until_eof());
-    EXPECT(StringView { contents }.contains("\nPlatform features: []\n"sv));
+    EXPECT(saved_report_text(*report, SIGSEGV).release_value().contains("\nPlatform features: []\n"sv));
 }
 
 TEST_CASE(reports_say_what_kind_of_system_crashed)
 {
-    cleanup();
-    ScopeGuard guard = cleanup;
     StringBuilder system;
     WebView::append_system_for_report(system, WebView::describe_system_for_report());
     EXPECT(system.string_view().contains("Install method: "sv));
 
     auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
-    MUST(report->save(SIGSEGV, test_directory()));
-    auto paths = report_paths();
-    EXPECT_EQ(paths.size(), 1u);
-    auto file = MUST(Core::File::open(paths[0], Core::File::OpenMode::Read));
-    auto contents = MUST(file->read_until_eof());
-    EXPECT(StringView { contents }.contains(system.string_view()));
+    EXPECT(saved_report_text(*report, SIGSEGV).release_value().contains(system.string_view()));
 
     // A browser records the same before it can crash, for the launch that formats its report.
     EXPECT(WebView::CrashReport::describe_current_build(WebView::ProcessType::Browser).contains(system.string_view()));
@@ -315,8 +259,6 @@ TEST_CASE(reports_say_what_kind_of_system_crashed)
 
 TEST_CASE(invalid_frame_lengths_are_ignored)
 {
-    cleanup();
-    ScopeGuard guard = cleanup;
     auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
     Core::CrashReportData::ReportHeader header;
     header.frame_count = 1;
@@ -327,19 +269,13 @@ TEST_CASE(invalid_frame_lengths_are_ignored)
     frame.binary.size = 0xffffffff;
     VERIFY(pwrite(report->fd(), &header, sizeof(header), 0) == sizeof(header));
     VERIFY(pwrite(report->fd(), &frame, sizeof(frame), sizeof(header)) == sizeof(frame));
-    MUST(report->save(SIGSEGV, test_directory()));
-    auto paths = report_paths();
-    EXPECT_EQ(paths.size(), 1u);
-    auto file = MUST(Core::File::open(paths[0], Core::File::OpenMode::Read));
-    auto contents = MUST(file->read_until_eof());
-    EXPECT(StringView { contents }.contains("#0 unavailable"sv));
-    EXPECT(!StringView { contents }.contains("Verification failed:"sv));
+    auto text = saved_report_text(*report, SIGSEGV).release_value();
+    EXPECT(text.contains("#0 unavailable"sv));
+    EXPECT(!text.contains("Verification failed:"sv));
 }
 
 TEST_CASE(frames_beyond_the_captured_count_are_ignored)
 {
-    cleanup();
-    ScopeGuard guard = cleanup;
     auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
     Core::CrashReportData::ReportHeader header;
     header.frame_count = 1;
@@ -347,11 +283,9 @@ TEST_CASE(frames_beyond_the_captured_count_are_ignored)
     VERIFY(pwrite(report->fd(), &header, sizeof(header), 0) == sizeof(header));
     VERIFY(pwrite(report->fd(), &frame, sizeof(frame), sizeof(header)) == sizeof(frame));
     VERIFY(pwrite(report->fd(), &frame, sizeof(frame), sizeof(header) + sizeof(frame)) == sizeof(frame));
-    MUST(report->save(SIGSEGV, test_directory()));
-    auto file = MUST(Core::File::open(report_paths()[0], Core::File::OpenMode::Read));
-    auto contents = MUST(file->read_until_eof());
-    EXPECT(StringView { contents }.contains("#0 unavailable"sv));
-    EXPECT(!StringView { contents }.contains("#1"sv));
+    auto text = saved_report_text(*report, SIGSEGV).release_value();
+    EXPECT(text.contains("#0 unavailable"sv));
+    EXPECT(!text.contains("#1"sv));
 }
 
 [[gnu::noinline]] static int exhaust_stack(size_t depth)
@@ -366,27 +300,12 @@ TEST_CASE(frames_beyond_the_captured_count_are_ignored)
 
 TEST_CASE(main_thread_stack_overflow)
 {
-    cleanup();
-    ScopeGuard guard = cleanup;
     auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
-    auto pid = fork();
-    VERIFY(pid >= 0);
-    if (pid == 0) {
-        struct rlimit limit { 0, 0 };
-        setrlimit(RLIMIT_CORE, &limit);
-        MUST(Core::CrashHandler::initialize(report->fd()));
-        _exit(exhaust_stack(0));
-    }
-    int status;
-    VERIFY(waitpid(pid, &status, 0) == pid);
+    auto status = crash_child_running(*report, [] { _exit(exhaust_stack(0)); });
     EXPECT(WIFSIGNALED(status));
-    MUST(report->save(status, test_directory()));
-    auto paths = report_paths();
-    EXPECT_EQ(paths.size(), 1u);
-    auto file = MUST(Core::File::open(paths[0], Core::File::OpenMode::Read));
-    auto contents = MUST(file->read_until_eof());
-    EXPECT(StringView { contents }.contains("Captured signal:"sv));
-    EXPECT(StringView { contents }.contains("#0 "sv));
+    auto text = saved_report_text(*report, status).release_value();
+    EXPECT(text.contains("Captured signal:"sv));
+    EXPECT(text.contains("#0 "sv));
 }
 
 TEST_CASE(helper_process_names)
@@ -439,18 +358,11 @@ static ByteString assertion_report(AK::AssertionFailureKind kind, char const* me
     int status;
     VERIFY(waitpid(pid, &status, 0) == pid);
     EXPECT(WIFSIGNALED(status));
-    MUST(report->save(status, test_directory()));
-    auto paths = report_paths();
-    VERIFY(paths.size() == 1);
-    auto file = MUST(Core::File::open(paths[0], Core::File::OpenMode::Read));
-    auto contents = MUST(file->read_until_eof());
-    return ByteString { StringView { contents } };
+    return saved_report_text(*report, status).release_value();
 }
 
 TEST_CASE(assertion_text_and_source_location)
 {
-    cleanup();
-    ScopeGuard guard = cleanup;
     ByteString terminal;
     auto text = assertion_report(AK::AssertionFailureKind::Verification, "value != 0 at " __FILE__ ":123", &terminal);
     EXPECT(text.contains("Verification failed: value != 0 at Tests/LibWebView/TestCrashReport.cpp:123\n"sv));
@@ -469,25 +381,13 @@ TEST_CASE(assertion_text_and_source_location)
 
 TEST_CASE(error_returned_from_main)
 {
-    cleanup();
-    ScopeGuard guard = cleanup;
     auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
-    auto pid = fork();
-    VERIFY(pid >= 0);
-    if (pid == 0) {
-        MUST(Core::CrashHandler::initialize(report->fd()));
+    auto status = crash_child_running(*report, [] {
         AK::report_main_returned_error("landlock_restrict_self: Operation not permitted at startup (errno=1)");
         _exit(1);
-    }
-    int status;
-    VERIFY(waitpid(pid, &status, 0) == pid);
+    });
     EXPECT(WIFEXITED(status));
-    MUST(report->save(status, test_directory()));
-    auto paths = report_paths();
-    VERIFY(paths.size() == 1);
-    auto file = MUST(Core::File::open(paths[0], Core::File::OpenMode::Read));
-    auto contents = MUST(file->read_until_eof());
-    auto text = ByteString { StringView { contents } };
+    auto text = saved_report_text(*report, status).release_value();
     EXPECT(text.contains("Exit code: 1\n"sv));
     EXPECT(text.contains("Main returned error: landlock_restrict_self: Operation not permitted at startup (errno=1)\n"sv));
 }
@@ -499,40 +399,24 @@ static void report_sandbox_violation(int, siginfo_t* info, void* context)
 
 TEST_CASE(sandbox_violations_name_the_refused_call)
 {
-    cleanup();
-    ScopeGuard guard = cleanup;
     auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
-    auto pid = fork();
-    VERIFY(pid >= 0);
-    if (pid == 0) {
-        struct rlimit limit { 0, 0 };
-        setrlimit(RLIMIT_CORE, &limit);
-        MUST(Core::CrashHandler::initialize(report->fd()));
+    auto status = crash_child_running(*report, [] {
         struct sigaction action {};
         action.sa_sigaction = report_sandbox_violation;
         action.sa_flags = SA_SIGINFO;
         sigemptyset(&action.sa_mask);
         sigaction(SIGSYS, &action, nullptr);
         raise(SIGSYS);
-        _exit(0);
-    }
-    int status;
-    VERIFY(waitpid(pid, &status, 0) == pid);
+    });
     EXPECT(WIFSIGNALED(status));
     EXPECT_EQ(WTERMSIG(status), SIGSYS);
-    MUST(report->save(status, test_directory()));
-    auto paths = report_paths();
-    VERIFY(paths.size() == 1);
-    auto file = MUST(Core::File::open(paths[0], Core::File::OpenMode::Read));
-    auto contents = MUST(file->read_until_eof());
-    EXPECT(StringView { contents }.contains("Sandbox violation: disallowed syscall fcntl (72), args [0x5, 0x406]\n"sv));
-    EXPECT(StringView { contents }.contains("Captured signal: SIGSYS"sv));
+    auto text = saved_report_text(*report, status).release_value();
+    EXPECT(text.contains("Sandbox violation: disallowed syscall fcntl (72), args [0x5, 0x406]\n"sv));
+    EXPECT(text.contains("Captured signal: SIGSYS"sv));
 }
 
 TEST_CASE(assertion_locations_outside_the_checkout)
 {
-    cleanup();
-    ScopeGuard guard = cleanup;
     auto text = assertion_report(AK::AssertionFailureKind::Assertion, "value != 0 at /Users/private/build/Assertion.cpp:42");
     EXPECT(text.contains("Assertion failed: value != 0 at Assertion.cpp:42\n"sv));
     EXPECT(!text.contains("/Users/private"sv));
@@ -570,8 +454,6 @@ TEST_CASE(resolved_backtrace_descriptions_are_private_and_bounded)
 
 TEST_CASE(long_assertion_text_is_bounded)
 {
-    cleanup();
-    ScopeGuard guard = cleanup;
     auto message = ByteString::repeated('x', 4096);
     auto text = assertion_report(AK::AssertionFailureKind::Verification, message.characters());
     EXPECT(text.contains(" [truncated]\n"sv));
@@ -581,8 +463,6 @@ TEST_CASE(long_assertion_text_is_bounded)
 
 TEST_CASE(oversized_assertion_location_is_omitted)
 {
-    cleanup();
-    ScopeGuard guard = cleanup;
     auto message = ByteString::formatted("value != 0 at /Users/private/{}:42", ByteString::repeated('x', 8192));
     auto text = assertion_report(AK::AssertionFailureKind::Verification, message.characters());
     EXPECT(text.contains("Verification failed: value != 0 at [location unavailable] [truncated]\n"sv));
