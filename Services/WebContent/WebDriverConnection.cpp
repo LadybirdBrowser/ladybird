@@ -29,7 +29,6 @@
 #include <LibHTTP/Cookie/Cookie.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
 #include <LibIPC/Transport.h>
-#include <LibJS/Runtime/Value.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Bindings/CSS.h>
 #include <LibWeb/Bindings/PlatformObject.h>
@@ -870,21 +869,12 @@ Web::WebDriver::Response WebDriverConnection::fullscreen_window()
             auto promise = Web::WebIDL::create_promise_for(document->relevant_settings_object());
             document->document_element()->request_fullscreen(promise, Web::DOM::Element::FullscreenRequester::WebDriver);
 
-            Web::WebIDL::upon_fulfillment(promise, GC::create_function(GC::Heap::the(), GC::captures(connection, document), [](auto& connection, auto& document, JS::Value) -> Web::WebIDL::ExceptionOr<JS::Value> {
+            auto on_settled = GC::create_function(GC::Heap::the(), GC::captures(connection, document), [](auto& connection, auto& document) {
                 if (!connection)
-                    return JS::js_undefined();
+                    return;
                 connection->driver_execution_complete(serialize_rect(compute_window_rect(document->page())));
-
-                return JS::js_undefined();
-            }));
-
-            Web::WebIDL::upon_rejection(promise, GC::create_function(GC::Heap::the(), GC::captures(connection, document), [](auto& connection, auto& document, JS::Value) -> Web::WebIDL::ExceptionOr<JS::Value> {
-                if (!connection)
-                    return JS::js_undefined();
-                connection->driver_execution_complete(serialize_rect(compute_window_rect(document->page())));
-
-                return JS::js_undefined();
-            }));
+            });
+            Web::WebIDL::react_to_promise(promise, on_settled, on_settled);
         }));
     }));
 

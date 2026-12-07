@@ -201,16 +201,6 @@ bool web_webidl_run_reaction_steps(ReactionSteps& steps, JSValue value, JSValue*
 }
 
 // https://webidl.spec.whatwg.org/#upon-fulfillment
-GC::Ref<Promise> upon_fulfillment(Promise const& promise, GC::Ref<ReactionSteps> steps)
-{
-    // 1. Return the result of reacting to promise:
-    return react_to_promise(promise,
-        // - If promise was fulfilled with value v, then:
-        // 1. Perform steps with v.
-        steps,
-        {});
-}
-
 GC::Ref<Promise> upon_fulfillment(Promise const& promise, GC::Ptr<GC::Function<void()>> steps)
 {
     return *web_webidl_upon_fulfillment_with_undefined(promise, steps.ptr());
@@ -229,16 +219,6 @@ void reject_promise_with_reason_of(Promise const& promise, Promise const& reject
 void web_webidl_run_fulfillment_steps(GC::Function<void()>& steps)
 {
     steps.function()();
-}
-
-// https://webidl.spec.whatwg.org/#upon-rejection
-GC::Ref<Promise> upon_rejection(Promise const& promise, GC::Ref<ReactionSteps> steps)
-{
-    // 1. Return the result of reacting to promise:
-    return react_to_promise(promise, {},
-        // - If promise was rejected with reason r, then:
-        // 1. Perform steps with r.
-        steps);
 }
 
 // https://webidl.spec.whatwg.org/#mark-a-promise-as-handled
