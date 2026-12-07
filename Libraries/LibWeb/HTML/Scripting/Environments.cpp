@@ -168,7 +168,7 @@ JS::Realm& EnvironmentSettingsObject::realm()
 Bindings::Wrappable& EnvironmentSettingsObject::global_object_impl()
 {
     // An environment settings object's Realm then has a [[GlobalObject]] field, which contains the environment settings object's global object.
-    return *Bindings::wrappable_impl_from(&realm().global_object());
+    return Bindings::global_of_realm_execution_context(m_realm_execution_context);
 }
 
 Bindings::Wrappable const& EnvironmentSettingsObject::global_object_impl() const
