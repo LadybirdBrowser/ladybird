@@ -4,20 +4,25 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! What StructuredSerializeWithTransfer asks of OffscreenCanvas, which LibWeb implements in C++, in
-//! Libraries/LibWeb/HTML/OffscreenCanvas.cpp.
+//! The members of OffscreenCanvas that are implemented in Rust, and what StructuredSerializeWithTransfer asks of
+//! OffscreenCanvas, which LibWeb implements in C++, in Libraries/LibWeb/HTML/OffscreenCanvas.cpp.
 
 use core::ffi::c_void;
 
 use libjs_rust::api::{Gc, Object, Value, wrappable_of};
 use libweb_rust::dom::bindings::HookException;
 
-use crate::bindings::conversions::implements_cpp_interface;
+use crate::bindings::conversions::{CppInterface, implements_cpp_interface};
 use crate::bindings::cpp_cell::vm_of_cell;
-use crate::bindings::dom_node::{hook_exception_in_realm, wrapped_cpp_object};
+use crate::bindings::dom_node::{hook_exception, hook_exception_in_realm, wrapped_cpp_object};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
+use crate::bindings::interface::cell_if_abi;
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter};
 use crate::bindings::{CallContext, WebIdlResult};
+use crate::html::html_canvas_element::{
+    RenderingContextSettings, RenderingContextSettingsType, convert_rendering_context_options,
+};
+use crate::html::offscreen_canvas_base::OffscreenRenderingContext;
 
 unsafe extern "C" {
     fn web_offscreen_canvas_interface_name() -> u16;
@@ -28,6 +33,86 @@ unsafe extern "C" {
         fields: &mut TransferredFields,
     ) -> bool;
     fn web_offscreen_canvas_create_from_transfer(settings: *mut c_void, fields: &TransferredFields) -> *mut c_void;
+    fn web_offscreen_canvas_get_context(
+        exception: *mut HookException,
+        object: *mut c_void,
+        context_id: u8,
+        settings: &RenderingContextSettings,
+        context: &mut *mut c_void,
+    ) -> bool;
+}
+
+/// https://html.spec.whatwg.org/multipage/canvas.html#offscreenrenderingcontextid, in the order of
+/// Web::Bindings::OffscreenRenderingContextId, which C++ takes as its underlying value.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum OffscreenRenderingContextId {
+    _2d,
+    Bitmaprenderer,
+    Webgl,
+    Webgl2,
+    Webgpu,
+}
+
+/// https://html.spec.whatwg.org/multipage/canvas.html#dom-offscreencanvas-getcontext
+pub(crate) fn get_context(
+    this: &CppInterface,
+    cx: &mut CallContext,
+    context_id: OffscreenRenderingContextId,
+    options: Value,
+) -> WebIdlResult<Option<OffscreenRenderingContext>> {
+    let settings_type = match context_id {
+        OffscreenRenderingContextId::_2d => RenderingContextSettingsType::CanvasRenderingContext2DSettings,
+        OffscreenRenderingContextId::Bitmaprenderer => {
+            RenderingContextSettingsType::ImageBitmapRenderingContextSettings
+        }
+        OffscreenRenderingContextId::Webgl | OffscreenRenderingContextId::Webgl2 => {
+            RenderingContextSettingsType::WebGLContextAttributes
+        }
+        OffscreenRenderingContextId::Webgpu => RenderingContextSettingsType::None,
+    };
+
+    // 1. Let settings be the result of converting rendering context options given contextId and options.
+    let settings = convert_rendering_context_options(cx.vm(), settings_type, options)?;
+
+    // 2. Run the steps in the cell of the following table whose column header matches this's context mode and whose
+    //    row header matches contextId:
+    // NB: The C++ steps run the table.
+    let mut exception = HookException::new();
+    let mut context = core::ptr::null_mut();
+    // SAFETY: The slot holds no exception, the object is a live OffscreenCanvas, and the call borrows the settings.
+    if !unsafe {
+        web_offscreen_canvas_get_context(
+            &raw mut exception,
+            this.cell_ptr().as_ptr(),
+            context_id as u8,
+            &settings,
+            &mut context,
+        )
+    } {
+        return Err(hook_exception(cx.vm(), &mut exception));
+    }
+    if context.is_null() {
+        return Ok(None);
+    }
+    // NB: The steps return a context of the type that the context id names.
+    // SAFETY: The steps return a live context.
+    Ok(Some(unsafe {
+        match context_id {
+            OffscreenRenderingContextId::_2d => OffscreenRenderingContext::OffscreenCanvasRenderingContext2D(
+                cell_if_abi(context).expect("a 2D context"),
+            ),
+            OffscreenRenderingContextId::Webgl => {
+                OffscreenRenderingContext::WebGLRenderingContext(cell_if_abi(context).expect("a WebGL context"))
+            }
+            OffscreenRenderingContextId::Webgl2 => {
+                OffscreenRenderingContext::WebGL2RenderingContext(cell_if_abi(context).expect("a WebGL 2 context"))
+            }
+            OffscreenRenderingContextId::Bitmaprenderer | OffscreenRenderingContextId::Webgpu => {
+                unreachable!("the steps return null for a context that an OffscreenCanvas does not have")
+            }
+        }
+    }))
 }
 
 /// What the transfer steps of Libraries/LibWeb/HTML/OffscreenCanvas.cpp set the fields of the data holder to.

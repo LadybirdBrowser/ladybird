@@ -17,6 +17,14 @@
 
 namespace Web::HTML {
 
+// https://html.spec.whatwg.org/multipage/canvas.html#convert-rendering-context-options
+using RenderingContextSettings = Variant<CanvasRenderingContext2DSettings, Bindings::ImageBitmapRenderingContextSettings, WebGL::ContextAttributes, Empty>;
+
+// NB: The settings that the Rust bindings convert the options of getContext() to, in
+//     Libraries/LibWeb/Bindings/Rust/src/html/html_canvas_element.rs.
+struct RenderingContextSettingsFromRust;
+RenderingContextSettings rendering_context_settings_from_rust(RenderingContextSettingsFromRust const&);
+
 class HTMLCanvasElement final
     : public HTMLElement
     , public CanvasHost {
@@ -45,7 +53,7 @@ public:
     virtual Optional<Gfx::DecodedImageFrame> get_srgb_frame_from_surface() override;
     virtual bool is_origin_clean() const override;
 
-    WebIDL::ExceptionOr<RenderingContext> get_context(Utf16View type, JS::Value options);
+    WebIDL::ExceptionOr<RenderingContext> get_context(Utf16View type, RenderingContextSettings const&);
     enum class HasOrCreatedContext {
         No,
         Yes,
@@ -113,9 +121,5 @@ private:
     Optional<Compositing::CanvasId> m_placeholder_canvas_id;
     bool m_placeholder_frame_is_origin_clean { true };
 };
-
-using RenderingContextSettings = Variant<CanvasRenderingContext2DSettings, Bindings::ImageBitmapRenderingContextSettings, WebGL::ContextAttributes, Empty>;
-
-WebIDL::ExceptionOr<RenderingContextSettings> convert_rendering_context_options(JS::VM&, Utf16View context_id, JS::Value options);
 
 }

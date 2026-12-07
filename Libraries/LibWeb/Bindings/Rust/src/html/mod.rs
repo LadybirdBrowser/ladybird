@@ -230,6 +230,8 @@ pub(crate) mod image_bitmap;
 #[cfg(not(test))]
 pub(crate) mod image_bitmap_rendering_context;
 #[cfg(not(test))]
+pub(crate) mod image_bitmap_rendering_context_settings;
+#[cfg(not(test))]
 pub(crate) mod image_data;
 #[cfg(not(test))]
 pub(crate) mod import_map;
@@ -291,6 +293,8 @@ pub(crate) mod navigator_mixins;
 pub(crate) mod numbers;
 #[cfg(not(test))]
 pub(crate) mod offscreen_canvas;
+#[cfg(not(test))]
+pub(crate) mod offscreen_canvas_base;
 #[cfg(not(test))]
 pub(crate) mod offscreen_canvas_rendering_context2d;
 #[cfg(not(test))]

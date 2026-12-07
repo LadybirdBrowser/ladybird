@@ -8,9 +8,6 @@
 
 #include <AK/Optional.h>
 #include <LibGC/Forward.h>
-#include <LibJS/Forward.h>
-#include <LibJS/Runtime/Completion.h>
-#include <LibJS/Runtime/Value.h>
 #include <LibWeb/Bindings/OffscreenCanvas.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -22,6 +19,5 @@
 namespace Web::Bindings {
 
 WEB_API WebIDL::ExceptionOr<GC::Ref<HTML::OffscreenCanvas>> construct_offscreen_canvas(HTML::EnvironmentSettingsObject&, WebIDL::UnsignedLongLong width, WebIDL::UnsignedLongLong height);
-WEB_API WebIDL::ExceptionOr<HTML::OffscreenRenderingContext> get_context(HTML::OffscreenCanvas&, OffscreenRenderingContextId, JS::Value options);
 
 }

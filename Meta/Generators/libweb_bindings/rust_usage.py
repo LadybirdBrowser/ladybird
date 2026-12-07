@@ -105,6 +105,12 @@ def types_named_by_interface(interface: Interface, with_unimplemented_members: b
     return [idl_type for idl_type in types if idl_type is not None]
 
 
+def is_converted_in_rust(dictionary: Dictionary) -> bool:
+    """Whether the Rust bindings convert JS values to the dictionary for an implementation in Rust, which hands the
+    result to C++ steps that take the C++ struct of the dictionary."""
+    return "ConvertedInRust" in dictionary.extended_attributes
+
+
 @dataclass
 class ConversionDirections:
     """The directions in which the Rust bindings convert a definition."""
@@ -148,9 +154,11 @@ class DefinitionUsage:
 
     def _collect_rust_dictionaries(self) -> None:
         # NB: An implementation in Rust converts JS values to a dictionary marked [ImplementedIn=Rust] itself, as the
-        #     constructor of ReadableStream converts its underlyingSource object to an UnderlyingSource.
+        #     constructor of ReadableStream converts its underlyingSource object to an UnderlyingSource. It does the
+        #     same for a dictionary marked [ConvertedInRust], which keeps its C++ struct as well, for the C++ steps
+        #     that the implementation hands the converted dictionary to.
         for dictionary in self.context.dictionaries.values():
-            if dictionary.extended_attributes.get("ImplementedIn") == "Rust":
+            if dictionary.extended_attributes.get("ImplementedIn") == "Rust" or is_converted_in_rust(dictionary):
                 self._name_for_rust(IDLType(dictionary.name), from_js=True, to_js=False)
         for module in self.context.modules:
             interface = module.interface
@@ -284,7 +292,7 @@ class DefinitionUsage:
             #     or not an interface names it, unless only the Rust bindings convert JS values to it.
             for dictionary in module.dictionaries:
                 directions = self.rust_dictionaries.get(dictionary.name)
-                if directions is None or not directions.from_js:
+                if directions is None or not directions.from_js or is_converted_in_rust(dictionary):
                     self._name_for_cpp(dictionary.name)
             self._name_types_for_cpp(self.types_named_by_cpp_module(module))
 

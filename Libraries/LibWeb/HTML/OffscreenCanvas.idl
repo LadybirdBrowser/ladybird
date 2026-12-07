@@ -18,7 +18,7 @@ interface OffscreenCanvas : EventTarget {
     [EnforceRange] attribute unsigned long long width;
     [EnforceRange] attribute unsigned long long height;
 
-    [ImplementedInBindings] OffscreenRenderingContext? getContext(OffscreenRenderingContextId contextId, optional any options = null);
+    [ImplementedIn=Rust] OffscreenRenderingContext? getContext(OffscreenRenderingContextId contextId, optional any options = null);
     ImageBitmap transferToImageBitmap();
     [CreatesPromise] Promise<Blob> convertToBlob(optional ImageEncodeOptions options = {});
 
