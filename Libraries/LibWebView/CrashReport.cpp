@@ -10,6 +10,7 @@
 #include <LibCore/CrashReportData.h>
 #include <LibCore/StandardPaths.h>
 #include <LibCore/System.h>
+#include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebView/BuildInformation.h>
 #include <LibWebView/CrashReport.h>
 #include <LibWebView/CrashReportStore.h>
@@ -318,7 +319,7 @@ ErrorOr<void> CrashReport::save(int exit_status, ByteString const& path, Optiona
         crashed_time = UnixDateTime::now();
 
     StringBuilder builder;
-    builder.appendff("Ladybird crash report, format 1\nProcess: {}\n", process_name_from_type(m_process_type));
+    builder.appendff("{} crash report, format 1\nProcess: {}\n", BROWSER_NAME, process_name_from_type(m_process_type));
     if (auto time = crashed_time.to_string("%Y-%m-%dT%H:%M:%SZ"sv, UnixDateTime::LocalTime::No); !time.is_error())
         builder.appendff("Crashed at: {}\n", time.value());
     if (m_process_type == ProcessType::Browser) {
