@@ -2254,6 +2254,10 @@ impl<'pass> FlexFormattingContext<'pass> {
             self.set_main_size(index, target);
             if self.post_flexing_main_size_is_definite(index) {
                 self.set_has_definite_main_size(index);
+            } else if !self.main_axis_is_parallel_to_inline_axis_of_item(index) {
+                // NB: The item's own block size property can have made its block size definite before flexing, but
+                //     the post-flexing size replaces it, so percentages inside the item no longer resolve against it.
+                self.flex_item_details[index].cells.has_definite_block_size = false;
             }
         }
     }
