@@ -24,7 +24,7 @@
 static void install_test_host_defined(JS::Realm& realm, Web::Bindings::WrapperWorld::Type world_type, JS::Realm& principal_realm)
 {
     auto wrapper_world = realm.heap().allocate<Web::Bindings::WrapperWorld>(world_type);
-    realm.set_host_defined(realm.heap().allocate<Web::Bindings::HostDefined>(*wrapper_world, principal_realm));
+    realm.set_host_defined(realm.heap().allocate<Web::Bindings::HostDefined>(*wrapper_world, Web::Bindings::host_defined_of(principal_realm).principal_host_defined()));
 }
 
 // A realm with an ordinary global object, as the realm of an extension world.

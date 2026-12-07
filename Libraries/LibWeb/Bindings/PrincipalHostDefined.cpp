@@ -15,7 +15,7 @@ namespace Web::Bindings {
 GC_DEFINE_ALLOCATOR(PrincipalHostDefined);
 
 PrincipalHostDefined::PrincipalHostDefined(GC::Ref<HTML::EnvironmentSettingsObject> environment_settings_object, GC::Ref<WrapperWorld> wrapper_world, GC::Ref<Page> page)
-    : HostDefined(wrapper_world, environment_settings_object->realm(), PrincipalRealmUnderConstruction::Yes)
+    : HostDefined(wrapper_world)
     , environment_settings_object(environment_settings_object)
     , page(page)
 {

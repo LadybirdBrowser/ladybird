@@ -359,11 +359,8 @@ Window& incumbent_window()
 EnvironmentSettingsObject& principal_realm_settings_object(JS::Realm& realm)
 {
     // A principal realm has a [[HostDefined]] field, which contains the principal realm's settings object.
-    auto& host_defined = Bindings::host_defined_of(realm);
-    if (host_defined.is_principal_host_defined())
-        return Bindings::principal_host_defined_environment_settings_object(realm);
-
-    return Bindings::principal_host_defined_environment_settings_object(*host_defined.principal_realm);
+    // NB: The [[HostDefined]] field of any other realm names that of its principal realm.
+    return Bindings::principal_host_defined_environment_settings_object(realm);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#current-settings-object

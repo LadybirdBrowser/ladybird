@@ -31,7 +31,7 @@ public:
         vm.pop_execution_context();
         auto& extension_realm = *m_extension_execution_context->realm();
         auto wrapper_world = extension_realm.heap().allocate<Web::Bindings::WrapperWorld>(Web::Bindings::WrapperWorld::Type::Extension);
-        extension_realm.set_host_defined(extension_realm.heap().allocate<Web::Bindings::HostDefined>(*wrapper_world, *m_main_realm));
+        extension_realm.set_host_defined(extension_realm.heap().allocate<Web::Bindings::HostDefined>(*wrapper_world, Web::Bindings::host_defined_of(*m_main_realm).principal_host_defined()));
         vm.push_execution_context(*m_extension_execution_context);
     }
 
