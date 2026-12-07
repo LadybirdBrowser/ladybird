@@ -1,0 +1,10 @@
+<!DOCTYPE html>
+<svg width="200" height="200"><path id="path" d="M 0 10 L 100 10" stroke-width="4" stroke-dasharray="0.000001 0.000001"/></svg>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // Dashes this small would cut the path into a hundred million pieces, so it is hit tested as a solid stroke.
+        println(`on the stroke: ${path.isPointInStroke(new DOMPoint(50, 10))}`);
+        println(`off the stroke: ${path.isPointInStroke(new DOMPoint(50, 20))}`);
+    });
+</script>

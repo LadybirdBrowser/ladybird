@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<svg width="200" height="200"><rect id="rect" width="1" height="1" rx="0.01" ry="0.25" transform="scale(200)"/><rect id="square" width="1" height="1" rx="0.004" ry="0" transform="scale(200)"/></svg>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // The radii are in user units, which the transform scales up, so they keep their precision.
+        const length = rect.getTotalLength();
+        println(`length: ${length.toFixed(4)}`);
+        println(`rounded corners: ${length < 4}`);
+        // A radius on only one axis leaves the corners square.
+        println(`square length: ${square.getTotalLength().toFixed(4)}`);
+    });
+</script>

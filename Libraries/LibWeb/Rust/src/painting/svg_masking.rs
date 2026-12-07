@@ -31,18 +31,17 @@ pub(crate) fn object_bounding_box_content_units_transform(
     arena: &impl PaintRead,
     resource_box: NodeSlotId,
 ) -> AffineTransform {
-    let bounding_box = css_pixel_rect_of(
-        paintable_geometry::committed_object_bounding_box_of_svg_resource_target(arena, resource_box)
-            .unwrap_or_default(),
-    );
+    // NB: The bounding box keeps the precision of the geometry it is of, which objectBoundingBox units scale up.
+    let bounding_box = paintable_geometry::committed_object_bounding_box_of_svg_resource_target(arena, resource_box)
+        .unwrap_or_default();
     AffineTransform {
         values: [
-            bounding_box.width.to_float(),
+            bounding_box.width,
             0.0,
             0.0,
-            bounding_box.height.to_float(),
-            bounding_box.x.to_float(),
-            bounding_box.y.to_float(),
+            bounding_box.height,
+            bounding_box.x,
+            bounding_box.y,
         ],
     }
 }

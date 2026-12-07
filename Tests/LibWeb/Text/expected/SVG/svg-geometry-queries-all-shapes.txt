@@ -4,7 +4,7 @@ rect with percentage rx and auto ry: length=262.83 point=(116.9, 12.76) fill=111
 rect with oversized ry and auto rx: length=198.65 point=(88.47, 36.3) fill=1010
 rect with zero width: length=0 fill=0000
 circle: length=125.66 point=(90, 67.32) fill=0100
-circle with percentages: length=99.25 point=(92.1, 63.68) fill=0100
+circle with percentages: length=99.34 point=(92.1, 63.69) fill=0100
 circle with zero r: length=0 fill=0000
 ellipse: length=193.77 point=(83.97, 68.32) fill=0100
 ellipse with percentages: length=193.77 point=(83.97, 68.32) fill=0100
