@@ -593,6 +593,16 @@ EventResult EventHandler::handle_mousedown(CSSPixelPoint visual_viewport_positio
         if (m_navigable->active_document() != document)
             return EventResult::Accepted;
 
+        // NB: Focus and blur listeners may have changed the document, so the press is hit tested again on up to date
+        //     layout before the caret moves.
+        document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseDown);
+        if (!has_committed_root_box())
+            return EventResult::Accepted;
+        hit_node = nullptr;
+        if (auto hit = document->hit_test(read, visual_viewport_position); hit.has_value())
+            hit_node = hit->dom_node();
+        editing_host = hit_node ? associated_descendant_editing_host(read, *hit_node) : nullptr;
+
         if (hit_node)
             move_caret_for_context_menu_press(read, *document, visual_viewport_position, *hit_node, editing_host);
 

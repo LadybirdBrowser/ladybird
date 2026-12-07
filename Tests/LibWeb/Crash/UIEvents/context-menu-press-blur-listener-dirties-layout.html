@@ -1,0 +1,16 @@
+<!doctype html>
+<input id="other" />
+<div id="plain">plain text to right-click</div>
+<script>
+    const other = document.getElementById("other");
+    const plain = document.getElementById("plain");
+    other.focus();
+    other.addEventListener("blur", () => {
+        plain.style.fontSize = "40px";
+        plain.prepend("more text ");
+        getComputedStyle(plain).fontSize;
+    });
+    const rect = plain.getBoundingClientRect();
+    internals.mouseDown(rect.left + 20, rect.top + rect.height / 2, 1, internals.BUTTON_RIGHT);
+    internals.mouseUp(rect.left + 20, rect.top + rect.height / 2, internals.BUTTON_RIGHT);
+</script>
