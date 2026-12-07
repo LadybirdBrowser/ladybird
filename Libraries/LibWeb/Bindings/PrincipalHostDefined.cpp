@@ -23,9 +23,7 @@ PrincipalHostDefined::PrincipalHostDefined(GC::Ref<HTML::EnvironmentSettingsObje
 
 GC::Ref<HostDefined> create_principal_host_defined(GC::Ref<HTML::EnvironmentSettingsObject> environment_settings_object, GC::Ref<Page> page)
 {
-    auto* agent = static_cast<HTML::Agent*>(environment_settings_object->realm().vm().agent());
-    VERIFY(agent);
-    return environment_settings_object->heap().allocate<PrincipalHostDefined>(environment_settings_object, agent->main_world(), page);
+    return environment_settings_object->heap().allocate<PrincipalHostDefined>(environment_settings_object, HTML::surrounding_agent().main_world(), page);
 }
 
 void PrincipalHostDefined::visit_edges(Cell::Visitor& visitor)

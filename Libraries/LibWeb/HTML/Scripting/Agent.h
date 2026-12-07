@@ -73,6 +73,9 @@ private:
 // The agent of the current thread, which has one if it runs any web code at all.
 WEB_API Agent& surrounding_agent();
 
+// NB: Whatever creates the agent of a thread and shuts it down tells which agent the thread has.
+void set_surrounding_agent(Agent*);
+
 Agent& relevant_agent(DOM::Node const&);
 Agent& relevant_agent(WindowOrWorkerGlobalScopeMixin const&);
 Agent& relevant_agent(EnvironmentSettingsObject const&);

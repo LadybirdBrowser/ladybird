@@ -109,7 +109,7 @@ HTML::SimilarOriginWindowAgent& main_thread_similar_origin_window_agent()
 {
     auto* agent = main_thread_similar_origin_window_agent_ptr();
     VERIFY(agent);
-    VERIFY(JS::VM::the().agent() == agent);
+    VERIFY(&HTML::surrounding_agent() == agent);
     return *agent;
 }
 
@@ -191,8 +191,10 @@ void initialize_agent(HTML::AgentType type)
         ++s_worker_agent_count;
         ladybird_did_start_short_lived_thread();
     }
-    vm.set_agent(create_agent(vm.heap(), type));
-    auto& event_loop = *static_cast<HTML::Agent&>(*vm.agent()).event_loop;
+    auto agent = create_agent(vm.heap(), type);
+    HTML::set_surrounding_agent(agent.ptr());
+    vm.set_agent(move(agent));
+    auto& event_loop = *HTML::surrounding_agent().event_loop;
     auto* async_wait_event_loop = Core::EventLoop::is_running() ? new AsyncWaitEventLoop { Core::EventLoop::current_weak() } : nullptr;
     web_html_initialize_agent(event_loop, event_loop.microtask_checkpoint_state(), async_wait_event_loop);
 
@@ -219,7 +221,7 @@ void shut_down_agent()
     // NB: A window agent lives as long as its process does.
     VERIFY(&vm != main_thread_vm_ptr().ptr());
 
-    auto& agent = static_cast<HTML::Agent&>(*vm.agent());
+    auto& agent = HTML::surrounding_agent();
     agent.detach_script_abort_handle();
 
     // What the agent keeps outside its heap refers to cells in it, so that goes while the heap is alive.
@@ -256,6 +258,7 @@ void shut_down_agent()
 
     // NB: The VM stays reachable while it is destroyed, as the finalizers of the cells in its heap use it.
     vm.unref();
+    HTML::set_surrounding_agent(nullptr);
 
     // NB: What this agent used is of no use to this process unless another worker comes along, which may be never. What
     //     this thread's allocator still holds goes back when the thread exits.
