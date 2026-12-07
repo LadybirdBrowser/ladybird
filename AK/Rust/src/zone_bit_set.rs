@@ -46,16 +46,19 @@ impl<'z> ZoneBitSet<'z> {
     }
 
     /// Takes all elements out. The set keeps its memory.
+    #[inline]
     pub fn clear(&mut self) {
         self.first_word = 0;
         self.extra_words.fill(0);
     }
 
     /// The exclusive upper bound of the integers this set can hold.
+    #[inline]
     pub fn capacity(&self) -> usize {
         self.len
     }
 
+    #[inline]
     pub fn contains(&self, index: usize) -> bool {
         assert!(index < self.len, "bit {index} out of range {}", self.len);
         let word = if index < 64 {
@@ -66,6 +69,7 @@ impl<'z> ZoneBitSet<'z> {
         word & (1 << (index % 64)) != 0
     }
 
+    #[inline]
     pub fn insert(&mut self, index: usize) {
         assert!(index < self.len, "bit {index} out of range {}", self.len);
         if index < 64 {
@@ -75,6 +79,7 @@ impl<'z> ZoneBitSet<'z> {
         }
     }
 
+    #[inline]
     pub fn remove(&mut self, index: usize) {
         assert!(index < self.len, "bit {index} out of range {}", self.len);
         if index < 64 {
@@ -113,6 +118,7 @@ impl<'z> ZoneBitSet<'z> {
         }
     }
 
+    #[inline]
     pub fn is_empty(&self) -> bool {
         self.first_word == 0 && self.extra_words.iter().all(|word| *word == 0)
     }
