@@ -255,7 +255,7 @@ def write_html_constructor_steps(
 
         // 2. Set prototype to the interface prototype object of realm whose interface is the same as the interface of the active function object.
         VERIFY(function_realm);
-        prototype = &Bindings::ensure_web_prototype<{interface.prototype_class}>(*function_realm, interface_name);
+        prototype = JS::HostABI::object_from_abi(web_bindings_ensure_intrinsic(function_realm, IntrinsicKind::Prototype, interface_name.raw_identity(), create_web_prototype_and_constructor<{interface.prototype_class}>));
     }}
 
     VERIFY(prototype.is_object());

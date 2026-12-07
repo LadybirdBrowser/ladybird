@@ -104,10 +104,8 @@ WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window& window,
 {
     auto& global_object = realm.global_object();
 
-    if (!global_object.shape().prototype()) {
-        static NeverDestroyed<Utf16FlyString> name { "Window"_utf16_fly_string };
-        global_object.set_prototype(&Bindings::ensure_web_prototype<Bindings::WindowPrototype>(realm, *name));
-    }
+    if (!global_object.shape().prototype())
+        global_object.set_prototype(JS::HostABI::object_from_abi(Bindings::web_bindings_ensure_intrinsic(&realm, Bindings::IntrinsicKind::Prototype, "Window"_utf16_fly_string.raw_identity(), Bindings::create_web_prototype_and_constructor<Bindings::WindowPrototype>)));
 
     // OPTIMIZATION: The Window wrapper becomes the internal prototype of its WindowProxy. Mark it
     // as a prototype before adding its many own properties so that attaching it does not copy them.

@@ -10,6 +10,7 @@ from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interface
 from Generators.libweb_bindings.cpp_types import idl_implementation_cpp_name
 from Generators.libweb_bindings.includes import GeneratedIncludes
+from Generators.libweb_bindings.intrinsic_objects import ensure_prototype
 from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
 from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
 from Generators.libweb_bindings.rust_types import without_rust_bindings
@@ -639,9 +640,7 @@ def write_named_properties_object_implementation(
     traits = f"{name}Traits"
     hooks = f"{title_case_to_snake_case(name)}_hooks"
     host_class = named_properties_object_host_class_name(interface)
-    parent_prototype = (
-        f'&ensure_web_prototype<{interface.parent_name}Prototype>(realm, "{interface.parent_name}"_utf16_fly_string)'
-    )
+    parent_prototype = f"&{ensure_prototype(f'{interface.parent_name}Prototype', interface.parent_name)}"
     enumerable = "false" if "LegacyUnenumerableNamedProperties" in interface.extended_attributes else "true"
 
     out.write(

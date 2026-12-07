@@ -10,6 +10,7 @@ from Generators.libweb_bindings.attributes import define_the_unforgeable_attribu
 from Generators.libweb_bindings.constants import define_the_constants
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.includes import GeneratedIncludes
+from Generators.libweb_bindings.intrinsic_objects import ensure_prototype
 from Generators.libweb_bindings.operations import define_the_regular_operations
 from Generators.libweb_bindings.operations import define_the_stringifier
 from Generators.libweb_bindings.rust_event_handlers import DEFINE_EVENT_HANDLER_ATTRIBUTE_DECLARATION
@@ -68,7 +69,7 @@ void {interface.name}GlobalMixin::initialize(JS::Realm& realm, [[maybe_unused]] 
     [[maybe_unused]] auto& vm = realm.vm();
     [[maybe_unused]] u8 default_attributes = JS::Attribute::Enumerable | JS::Attribute::Configurable | JS::Attribute::Writable;
 
-    object.set_prototype(&ensure_web_prototype<{interface.prototype_class}>(realm, "{interface.namespaced_name}"_utf16_fly_string));
+    object.set_prototype(&{ensure_prototype(interface.prototype_class, interface.namespaced_name)});
 """
     )
     define_the_regular_attributes(out, includes, context, interface)

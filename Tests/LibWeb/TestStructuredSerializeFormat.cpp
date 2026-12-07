@@ -312,7 +312,8 @@ TEST_CASE(webassembly_module_encodes_to_frozen_ipc_bytes)
     auto record = [&] {
         Web::HTML::TemporaryExecutionContext execution_context { settings };
         auto bytes = JS::ArrayBuffer::create(realm, MUST(ByteBuffer::copy(module_bytes.span())));
-        auto& module_constructor = Web::Bindings::ensure_web_constructor<Web::Bindings::ModulePrototype>(realm, "WebAssembly.Module"_utf16_fly_string);
+        auto& web_assembly = MUST(realm.global_object().get("WebAssembly"_utf16_fly_string)).as_object();
+        auto& module_constructor = MUST(web_assembly.get("Module"_utf16_fly_string)).as_function();
         auto module = MUST(JS::construct(vm, module_constructor, bytes.ptr()));
         return MUST(structured_serialize(JS::Value(module.ptr())));
     }();
@@ -436,10 +437,11 @@ TEST_CASE(geometry_serializables_encode_to_frozen_bytes)
 
 TEST_CASE(image_serializables_encode_to_frozen_bytes)
 {
-    auto& realm = test_realm();
-
     {
-        auto& image_data_constructor = Web::Bindings::ensure_web_constructor<Web::Bindings::ImageDataPrototype>(realm, "ImageData"_utf16_fly_string);
+        // NB: The global object of a principal realm has the interface objects.
+        auto& realm = principal_test_realm();
+        Web::HTML::TemporaryExecutionContext execution_context { Web::Bindings::principal_host_defined_environment_settings_object(realm) };
+        auto& image_data_constructor = MUST(realm.global_object().get("ImageData"_utf16_fly_string)).as_function();
         auto& image_wrapper = *MUST(JS::construct(realm.vm(), image_data_constructor, JS::Value(1), JS::Value(1)));
         auto image = GC::Ref { *Web::Bindings::impl_from<Web::HTML::ImageData>(&image_wrapper) };
         auto pixels = GC::Ref { MUST(image_wrapper.get("data"_utf16_fly_string)).as_object() };
