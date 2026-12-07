@@ -12,11 +12,11 @@ use core::cell::Cell;
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Trace, Value, Vm};
+use libjs_rust::api::{Trace, Value, Vm};
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::relevant_settings_object;
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{
     InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context,
@@ -389,10 +389,12 @@ pub extern "C" fn web_rust_history_set_state_to_null(history: &InterfaceCell) {
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_history_restore_state(
     history: &InterfaceCell,
-    target_realm: Gc<Realm>,
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     classic_history_api_state: ak::Span<'_, u8>,
 ) {
-    let vm = Vm::of_this_thread();
+    let vm = settings.vm();
+    // NB: The target realm is the realm of the relevant settings object of the document.
+    let target_realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
     let cx = CallContext::new(vm, target_realm);
 
     // 2. Let state be StructuredDeserialize(entry's classic history API state, targetRealm). If this throws an

@@ -12,6 +12,7 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Inherits, Wrappable, allocate};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::document::CppDocument;
@@ -241,7 +242,7 @@ fn create_the_navigation_timing_entry(
 /// type of `body_info` raw AK::Utf16Strings that LibWeb hands over.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_navigation_timing_create_the_navigation_timing_entry(
-    realm: Gc<Realm>,
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     document: &LentCppCell<cpp_class::Document>,
     document_url: Utf16String,
     timing_info: *mut c_void,
@@ -251,8 +252,8 @@ pub unsafe extern "C" fn web_rust_navigation_timing_create_the_navigation_timing
     body_info: ResponseBodyInfoAbi,
     response_status: u16,
 ) {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+    let vm = settings.vm();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
     // SAFETY: The caller passes a live Document, hands over the timing info and the strings.
     unsafe {
         create_the_navigation_timing_entry(
