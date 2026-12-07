@@ -69,7 +69,7 @@ pub(crate) fn media_name(content: LiveContent) -> &'static str {
 }
 
 /// Why the compositor cannot composite an effect, which keeps what it holds from having layers of its own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WhyCompositorCannotCompositeEffect {
     FilterMovesWhatItFilters,
     FilterReadsFartherThanTilesAreFollowed,
@@ -91,9 +91,7 @@ impl std::fmt::Display for WhyCompositorCannotCompositeEffect {
 pub enum WhyListIsOneLayer {
     EmptyViewport,
     EmptyDisplayList,
-    SortingContext3D,
     RootIsolationEffectIsNotPlainGroup,
-    EffectTheCompositorCannotCompositeIsComposited(WhyCompositorCannotCompositeEffect),
     CompositedEffectsNestTooDeep,
     PlanHoldsMoreThanCompositorDecodes,
     /// The frame draws the list otherwise than a plan of its layers is made for, as through a raster transform or a
@@ -110,14 +108,7 @@ impl std::fmt::Display for WhyListIsOneLayer {
         formatter.write_str(match self {
             WhyListIsOneLayer::EmptyViewport => "empty viewport",
             WhyListIsOneLayer::EmptyDisplayList => "empty display list",
-            WhyListIsOneLayer::SortingContext3D => {
-                "3D sorting context holding an effect that is composited, filters what is below it or blends with \
-                 the root group"
-            }
             WhyListIsOneLayer::RootIsolationEffectIsNotPlainGroup => "root isolation effect is not a plain group",
-            WhyListIsOneLayer::EffectTheCompositorCannotCompositeIsComposited(why) => {
-                return write!(formatter, "{why} is composited");
-            }
             WhyListIsOneLayer::CompositedEffectsNestTooDeep => {
                 return write!(
                     formatter,

@@ -1580,10 +1580,6 @@ fn a_color_filter_animation_is_composited_and_a_blur_animation_is_not() {
             WhyAnimationHasNoLayer::ItsFilterSpreadsWhatItFilters
         )]
     );
-    assert_eq!(
-        planned.placement.why_compositor_cannot_composite_by_effect_index[element.effect.0 as usize],
-        None
-    );
 
     // Also where the tree holds no filter, as the first keyframe gives none.
     let (tree, list, element) = page_with_animated_element(Animated::BlurFilterFromNone, UnderAnimatedNode::Fill);
@@ -1635,11 +1631,16 @@ fn a_blur_animation_whose_easing_overshoots_reads_farther_than_is_known() {
     assert_eq!(
         ListOfOneChunk::default()
             .with(fill(IntRect::new(0, 0, 200, 200), GREEN), viewport)
-            .with(fill(ELEMENT, GREEN), element)
+            .with(canvas(ELEMENT, 1), element)
             .planned(&tree, &[])
             .placement
-            .why_compositor_cannot_composite_by_effect_index[element.effect.0 as usize],
-        Some(WhyCompositorCannotCompositeEffect::FilterReadsFartherThanTilesAreFollowed)
+            .media_without_layers,
+        [(
+            LiveContent::Canvas(CanvasId(1)),
+            WhyMediaHasNoLayer::InsideAnEffectTheCompositorCannotComposite(
+                WhyCompositorCannotCompositeEffect::FilterReadsFartherThanTilesAreFollowed
+            )
+        )]
     );
 }
 

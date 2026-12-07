@@ -139,14 +139,7 @@ impl ListBeingPlaced<'_> {
 
     pub(super) fn place_scene(&self, scene: &Scene) -> (PlacedScene, Result<Vec<GroupChildren>, WhyListIsOneLayer>) {
         let spaces = self.tables.spaces();
-        let mut placement = ListPlacement {
-            why_compositor_cannot_composite_by_effect_index: self
-                .effect_facts
-                .iter()
-                .map(|facts| facts.why_compositor_cannot_composite)
-                .collect(),
-            ..Default::default()
-        };
+        let mut placement = ListPlacement::default();
         let (swept, runs_of_space) = self.animated_spaces(&mut placement.animations_without_layers);
         for (i, run) in self.list.runs().enumerate() {
             let mut space = self.tables.deepest_space_of(run.context.spatial);

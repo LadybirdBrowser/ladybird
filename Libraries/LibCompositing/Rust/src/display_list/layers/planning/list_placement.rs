@@ -161,5 +161,4 @@ pub struct ListPlacement {
     pub composited_effects_by_group_index: Vec<Option<(WhyEffectIsComposited, Reach<IntRect>)>>,
     /// The nodes that read the backdrop of a backdrop filter or a blend mode, in paint order.
     pub backdrop_readers_in_paint_order: Vec<EffectNodeIndex>,
-    pub why_compositor_cannot_composite_by_effect_index: Vec<Option<WhyCompositorCannotCompositeEffect>>,
 }

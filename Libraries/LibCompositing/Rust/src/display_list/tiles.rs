@@ -13,7 +13,6 @@ pub const TILE_HEIGHT_IN_DEVICE_PIXELS: i32 = 512;
 /// How far past its part of a cell a tile holds what lies around it, so that a tile shown scaled or at a fraction of a
 /// pixel blends its edges with the pixels of the tiles beside it instead of repeating its own edge.
 pub const TILE_BORDER_IN_DEVICE_PIXELS: i32 = 1;
-const MAXIMUM_CELLS_CONTENT_IS_FOLLOWED_INTO_ONE_BY_ONE: u64 = 4096;
 
 /// A cell of the tile grid of a layer's raster space, which starts at the space's origin.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -181,19 +180,6 @@ impl CellRange {
     }
 }
 
-/// The cells that `rect` reaches into, row by row. A caller bounds `rect` first, since a rect far larger than the
-/// viewport reaches into a great many cells; to find what a map holds within a rect of any size, it uses
-/// `entries_within` or `for_each_entry_within`.
-pub fn tile_coords_touching(rect: IntRect) -> impl Iterator<Item = TileCoord> {
-    CellRange::touched_by(rect).coords()
-}
-
-/// Whether content within `rect` reaches too many cells to be followed into each of them, and is taken to reach every
-/// cell it can instead.
-pub fn reaches_too_many_cells_to_follow_one_by_one(rect: IntRect) -> bool {
-    CellRange::touched_by(rect).cell_count() > MAXIMUM_CELLS_CONTENT_IS_FOLLOWED_INTO_ONE_BY_ONE
-}
-
 // A map is looked up row by row where the range has no more rows than the map has entries, and walked whole otherwise,
 // so that a range of many more cells than the map holds costs no more than the map.
 fn looks_up_rows_of_range<V>(cells: &BTreeMap<TileCoord, V>, range: CellRange) -> bool {
@@ -246,12 +232,13 @@ mod tests {
 
     #[test]
     fn a_rect_touches_the_cells_it_reaches_into_row_by_row() {
-        let coords: Vec<TileCoord> = tile_coords_touching(IntRect::new(
+        let coords: Vec<TileCoord> = CellRange::touched_by(IntRect::new(
             TILE_WIDTH_IN_DEVICE_PIXELS - 6,
             10,
             TILE_WIDTH_IN_DEVICE_PIXELS + 44,
             TILE_HEIGHT_IN_DEVICE_PIXELS - 6,
         ))
+        .coords()
         .collect();
         assert_eq!(
             coords,
@@ -268,26 +255,28 @@ mod tests {
 
     #[test]
     fn a_rect_ending_on_a_cell_edge_does_not_touch_the_next_cell() {
-        let coords: Vec<TileCoord> = tile_coords_touching(IntRect::new(
+        let coords: Vec<TileCoord> = CellRange::touched_by(IntRect::new(
             0,
             0,
             TILE_WIDTH_IN_DEVICE_PIXELS,
             2 * TILE_HEIGHT_IN_DEVICE_PIXELS,
         ))
+        .coords()
         .collect();
         assert_eq!(coords, [TileCoord::new(0, 0), TileCoord::new(0, 1)]);
     }
 
     #[test]
     fn cells_left_of_and_above_the_origin_have_negative_coords() {
-        let coords: Vec<TileCoord> =
-            tile_coords_touching(IntRect::new(-1, -TILE_HEIGHT_IN_DEVICE_PIXELS - 1, 2, 1)).collect();
+        let coords: Vec<TileCoord> = CellRange::touched_by(IntRect::new(-1, -TILE_HEIGHT_IN_DEVICE_PIXELS - 1, 2, 1))
+            .coords()
+            .collect();
         assert_eq!(coords, [TileCoord::new(-1, -2), TileCoord::new(0, -2)]);
     }
 
     #[test]
     fn an_empty_rect_touches_no_cell() {
-        assert_eq!(tile_coords_touching(IntRect::new(10, 10, 0, 20)).count(), 0);
+        assert_eq!(CellRange::touched_by(IntRect::new(10, 10, 0, 20)).coords().count(), 0);
         assert!(CellRange::touched_by(IntRect::new(10, 10, 0, 20)).is_empty());
         assert_eq!(CellRange::default(), CellRange::NONE);
     }
