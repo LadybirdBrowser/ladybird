@@ -453,7 +453,9 @@ void HistoryExecutor::run_ui_changing_navigable_history_job(CrossProcessId opera
                 break;
             case Bindings::NavigationType::Traverse:
                 // - "traverse": Assert: targetEntry's document state's ever populated is true.
-                VERIFY(target_entry->document_state()->ever_populated());
+                // AD-HOC: document.open() on an initial about:blank clears its is initial about:blank without
+                //         populating its entry, so the next navigation pushes a new entry rather than replacing it,
+                //         and traversing back reaches an entry that was never populated.
                 break;
             case Bindings::NavigationType::Replace:
                 // FIXME: Add ever populated check
