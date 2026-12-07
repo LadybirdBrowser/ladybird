@@ -1,0 +1,2 @@
+<p>a<ruby>b<rt>c</rt></ruby>d</p>
+<p><b>a</b></p><b><ruby>b</ruby></b>
