@@ -13,8 +13,6 @@
 #include <LibGC/Heap.h>
 #include <LibGC/HoldsNoCellEdges.h>
 #include <LibGC/Root.h>
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
@@ -75,11 +73,11 @@ void web_service_worker_cache_batch(void* realm, u64 request_id, u64 cache_id, v
 void web_service_worker_cache_object_was_collected(u64 object_id);
 
 // Defined in Bindings/Rust/src/service_worker/cache.rs.
-void web_rust_service_worker_cache_operation_failed(JSVM*, u64 request_id, u8 error);
-void web_rust_service_worker_cache_operation_finished_with_boolean(JSVM*, u64 request_id, bool);
-void web_rust_service_worker_cache_operation_finished_with_cache(JSVM*, u64 request_id, u64 cache_id, u64 object_id);
-void web_rust_service_worker_cache_operation_finished_with_names(JSVM*, u64 request_id, ReadonlySpan<ReadonlySpan<u16>>);
-void web_rust_service_worker_cache_operation_finished_with_items(JSVM*, u64 request_id, ReadonlySpan<Request*> requests, ReadonlySpan<GC::Ref<ResponseView>> responses);
+void web_rust_service_worker_cache_operation_failed(u64 request_id, u8 error);
+void web_rust_service_worker_cache_operation_finished_with_boolean(u64 request_id, bool);
+void web_rust_service_worker_cache_operation_finished_with_cache(u64 request_id, u64 cache_id, u64 object_id);
+void web_rust_service_worker_cache_operation_finished_with_names(u64 request_id, ReadonlySpan<ReadonlySpan<u16>>);
+void web_rust_service_worker_cache_operation_finished_with_items(u64 request_id, ReadonlySpan<Request*> requests, ReadonlySpan<GC::Ref<ResponseView>> responses);
 }
 
 GC::Ref<CacheStorage> CacheStorage::create()
@@ -340,7 +338,7 @@ void web_service_worker_cache_batch(void* realm_pointer, u64 request_id, u64 cac
             if (exchange(batch->failed, true))
                 return;
             realms_of_pending_operations().remove(batch->request_id);
-            web_rust_service_worker_cache_operation_failed(JS::HostABI::vm_to_abi(JS::VM::the()), batch->request_id, to_underlying(CacheStorageError::TypeError));
+            web_rust_service_worker_cache_operation_failed(batch->request_id, to_underlying(CacheStorageError::TypeError));
         });
         body->fully_read(HTML::principal_realm_settings_object(realm), process_body, process_body_error, GC::Ref { HTML::principal_realm_settings_object(realm) });
     }
@@ -349,18 +347,17 @@ void web_service_worker_cache_batch(void* realm_pointer, u64 request_id, u64 cac
 
 void cache_storage_operation_finished(u64 request_id, CacheStorageResult result)
 {
-    auto* vm = JS::HostABI::vm_to_abi(JS::VM::the());
     auto realm = realms_of_pending_operations().take(request_id);
     if (!realm.has_value())
         return;
     result.visit(
-        [&](CacheStorageError error) { web_rust_service_worker_cache_operation_failed(vm, request_id, to_underlying(error)); },
-        [&](bool boolean) { web_rust_service_worker_cache_operation_finished_with_boolean(vm, request_id, boolean); },
+        [&](CacheStorageError error) { web_rust_service_worker_cache_operation_failed(request_id, to_underlying(error)); },
+        [&](bool boolean) { web_rust_service_worker_cache_operation_finished_with_boolean(request_id, boolean); },
         [&](CacheStorageOpenedCache const& opened_cache) {
             auto& objects = cache_objects();
             auto object_id = ++objects.next_object_id;
             objects.live.set(object_id, { HTML::principal_realm_settings_object(**realm).id, opened_cache.cache });
-            web_rust_service_worker_cache_operation_finished_with_cache(vm, request_id, opened_cache.cache, object_id);
+            web_rust_service_worker_cache_operation_finished_with_cache(request_id, opened_cache.cache, object_id);
         },
         [&](CacheStorageNames const& names) {
             Vector<Vector<u16>> code_units;
@@ -374,7 +371,7 @@ void cache_storage_operation_finished(u64 request_id, CacheStorageResult result)
             }
             for (auto const& units : code_units)
                 spans.append(units.span());
-            web_rust_service_worker_cache_operation_finished_with_names(vm, request_id, spans.span());
+            web_rust_service_worker_cache_operation_finished_with_names(request_id, spans.span());
         },
         [&](CacheStorageItems& items) {
             HTML::TemporaryExecutionContext const execution_context { **realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
@@ -403,7 +400,7 @@ void cache_storage_operation_finished(u64 request_id, CacheStorageResult result)
                 // Rust adopts the reference to the request.
                 requests.append(&request_from(request_description.release_value()).leak_ref());
             }
-            web_rust_service_worker_cache_operation_finished_with_items(vm, request_id, requests.span(), responses.span());
+            web_rust_service_worker_cache_operation_finished_with_items(request_id, requests.span(), responses.span());
         });
 }
 

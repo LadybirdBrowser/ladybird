@@ -167,18 +167,17 @@ fn dispatch(
 ///
 /// # Safety
 ///
-/// The pointers must be the live VM, a live realm and the realm's live global EventTarget. `on_finished` must be
+/// The pointers must be a live realm and the realm's live global EventTarget. `on_finished` must be
 /// callable with `ctx` for as long as the process runs the worker.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_service_worker_dispatch_lifecycle_event(
-    _vm: *mut c_void,
     realm: *mut c_void,
     global: *mut c_void,
     kind: u8,
     ctx: *mut c_void,
     on_finished: OnLifecycleEventFinished,
 ) {
-    // SAFETY: The caller passes the live VM, a live realm and its global EventTarget.
+    // SAFETY: The caller passes a live realm and its global EventTarget.
     let (vm, realm, global) = unsafe {
         let (vm, realm) = realm_argument(realm);
         (vm, realm, CppEventTarget::from_raw(global))
@@ -192,14 +191,9 @@ pub unsafe extern "C" fn web_rust_service_worker_dispatch_lifecycle_event(
 }
 
 /// Sets the timed out flag of the lifecycle event in flight, if there is one.
-///
-/// # Safety
-///
-/// `vm` must be the live VM.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_service_worker_time_out_lifecycle_event(vm: *mut c_void) {
-    // SAFETY: The caller passes the live VM.
-    let vm = unsafe { &*vm.cast::<Vm>() };
+pub extern "C" fn web_rust_service_worker_time_out_lifecycle_event() {
+    let vm = Vm::of_this_thread();
     let lifetime =
         LIFECYCLE_EVENT_IN_FLIGHT.with_borrow(|in_flight| in_flight.as_ref().map(|in_flight| in_flight.lifetime));
     if let Some(lifetime) = lifetime {

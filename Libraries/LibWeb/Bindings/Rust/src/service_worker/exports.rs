@@ -115,13 +115,10 @@ fn snapshot_from_abi(snapshot: &FfiServiceWorkerRegistrationSnapshot<'_>) -> Ser
 
 /// # Safety
 ///
-/// The pointers must be the live VM and a live realm.
+/// `realm` must be a live realm.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_service_worker_container_of_service_worker_client(
-    _vm: *mut c_void,
-    realm: *mut c_void,
-) -> *mut c_void {
-    // SAFETY: The caller passes the live VM and a live realm.
+pub unsafe extern "C" fn web_rust_service_worker_container_of_service_worker_client(realm: *mut c_void) -> *mut c_void {
+    // SAFETY: The caller passes a live realm.
     let (vm, realm) = unsafe { realm_argument(realm) };
     cell_into_abi(ServiceWorkerContainer::of_service_worker_client(vm, realm))
 }
@@ -131,17 +128,15 @@ pub unsafe extern "C" fn web_rust_service_worker_container_of_service_worker_cli
 ///
 /// # Safety
 ///
-/// `vm` must be the live VM, and `registration` must be null or lent for the call.
+/// `registration` must be null or lent for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_service_worker_job_settled(
-    vm: *mut c_void,
     request_id: u64,
     kind: u8,
     registration: *const FfiServiceWorkerRegistrationSnapshot<'_>,
     boolean: bool,
 ) {
-    // SAFETY: The caller passes the live VM.
-    let vm = unsafe { &*vm.cast::<Vm>() };
+    let vm = Vm::of_this_thread();
     let result = match kind {
         // SAFETY: The caller lends the registration.
         0 => ServiceWorkerJobResult::Registration(snapshot_from_abi(unsafe { &*registration })),
@@ -157,15 +152,13 @@ pub unsafe extern "C" fn web_rust_service_worker_job_settled(
 ///
 /// # Safety
 ///
-/// `vm` must be the live VM, and the registrations must be lent for the call.
+/// The registrations must be lent for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_service_worker_registration_lookup_finished(
-    vm: *mut c_void,
     request_id: u64,
     registrations: ak::Span<'_, FfiServiceWorkerRegistrationSnapshot<'_>>,
 ) {
-    // SAFETY: The caller passes the live VM.
-    let vm = unsafe { &*vm.cast::<Vm>() };
+    let vm = Vm::of_this_thread();
     let registrations = registrations.as_slice().iter().map(snapshot_from_abi).collect();
     service_worker_registration_lookup_finished(vm, request_id, registrations);
 }
@@ -174,16 +167,16 @@ pub unsafe extern "C" fn web_rust_service_worker_registration_lookup_finished(
 ///
 /// # Safety
 ///
-/// `vm` must be the live VM, and the worker must be lent for the call.
+/// The worker must be lent for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_service_worker_registration_state_changed(
-    vm: *mut c_void,
     registration_id: u64,
     target: u8,
     worker: *const FfiServiceWorkerDescriptor<'_>,
 ) {
-    // SAFETY: The caller passes the live VM and lends the worker.
-    let (vm, worker) = unsafe { (&*vm.cast::<Vm>(), descriptor_from_abi(&*worker)) };
+    let vm = Vm::of_this_thread();
+    // SAFETY: The caller lends the worker.
+    let worker = unsafe { descriptor_from_abi(&*worker) };
     let target = ServiceWorkerRegistrationSlot::from_u8(target).expect("C++ passes a ServiceWorkerRegistrationSlot");
     service_worker_registration_state_changed(vm, registration_id, target, worker);
 }
@@ -192,42 +185,29 @@ pub unsafe extern "C" fn web_rust_service_worker_registration_state_changed(
 ///
 /// # Safety
 ///
-/// `vm` must be the live VM, and the worker must be lent for the call.
+/// The worker must be lent for the call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_service_worker_state_changed(
-    vm: *mut c_void,
-    worker: *const FfiServiceWorkerDescriptor<'_>,
-) {
-    // SAFETY: The caller passes the live VM and lends the worker.
-    let (vm, worker) = unsafe { (&*vm.cast::<Vm>(), descriptor_from_abi(&*worker)) };
+pub unsafe extern "C" fn web_rust_service_worker_state_changed(worker: *const FfiServiceWorkerDescriptor<'_>) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: The caller lends the worker.
+    let worker = unsafe { descriptor_from_abi(&*worker) };
     service_worker_state_changed(vm, &worker.expect("C++ passes a worker"));
 }
 
 /// The Hub found an update of a registration, which it is installing.
-///
-/// # Safety
-///
-/// `vm` must be the live VM.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_service_worker_update_found(vm: *mut c_void, registration_id: u64) {
-    // SAFETY: The caller passes the live VM.
-    let vm = unsafe { &*vm.cast::<Vm>() };
+pub extern "C" fn web_rust_service_worker_update_found(registration_id: u64) {
+    let vm = Vm::of_this_thread();
     service_worker_update_found(vm, registration_id);
 }
 
 /// The Hub changed the update via cache mode of a registration.
-///
-/// # Safety
-///
-/// `vm` must be the live VM.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_service_worker_registration_update_via_cache_changed(
-    vm: *mut c_void,
+pub extern "C" fn web_rust_service_worker_registration_update_via_cache_changed(
     registration_id: u64,
     update_via_cache: u8,
 ) {
-    // SAFETY: The caller passes the live VM.
-    let vm = unsafe { &*vm.cast::<Vm>() };
+    let vm = Vm::of_this_thread();
     let update_via_cache =
         ServiceWorkerUpdateViaCache::from_u8(update_via_cache).expect("C++ passes a ServiceWorkerUpdateViaCache");
     service_worker_registration_update_via_cache_changed(vm, registration_id, update_via_cache);
@@ -237,15 +217,15 @@ pub unsafe extern "C" fn web_rust_service_worker_registration_update_via_cache_c
 ///
 /// # Safety
 ///
-/// `vm` must be the live VM, and the registration must be lent for the call.
+/// The registration must be lent for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_service_worker_ready(
-    vm: *mut c_void,
     request_id: u64,
     registration: *const FfiServiceWorkerRegistrationSnapshot<'_>,
 ) {
-    // SAFETY: The caller passes the live VM and lends the registration.
-    let (vm, registration) = unsafe { (&*vm.cast::<Vm>(), snapshot_from_abi(&*registration)) };
+    let vm = Vm::of_this_thread();
+    // SAFETY: The caller lends the registration.
+    let registration = unsafe { snapshot_from_abi(&*registration) };
     service_worker_ready(vm, request_id, registration);
 }
 
@@ -253,17 +233,16 @@ pub unsafe extern "C" fn web_rust_service_worker_ready(
 ///
 /// # Safety
 ///
-/// The pointers must be the live VM and a live realm, the source and the origin must be lent for the call, and LibWeb
+/// `realm` must be a live realm, the source and the origin must be lent for the call, and LibWeb
 /// hands `record` over.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_service_worker_message_to_client(
-    _vm: *mut c_void,
     realm: *mut c_void,
     source: *const FfiServiceWorkerDescriptor<'_>,
     origin: ak::Span<'_, u8>,
     record: *mut c_void,
 ) {
-    // SAFETY: The caller passes the live VM and a live realm, lends the source, and hands the record over.
+    // SAFETY: The caller passes a live realm, lends the source, and hands the record over.
     let (vm, realm, source, record) = unsafe {
         let (vm, realm) = realm_argument(realm);
         (
@@ -286,10 +265,10 @@ pub unsafe extern "C" fn web_rust_service_worker_message_to_client(
 ///
 /// # Safety
 ///
-/// The pointers must be the live VM and a live realm.
+/// `realm` must be a live realm.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_service_worker_notify_controller_change(_vm: *mut c_void, realm: *mut c_void) {
-    // SAFETY: The caller passes the live VM and a live realm.
+pub unsafe extern "C" fn web_rust_service_worker_notify_controller_change(realm: *mut c_void) {
+    // SAFETY: The caller passes a live realm.
     let (vm, realm) = unsafe { realm_argument(realm) };
     notify_controller_change(vm, realm);
 }
@@ -298,10 +277,10 @@ pub unsafe extern "C" fn web_rust_service_worker_notify_controller_change(_vm: *
 ///
 /// # Safety
 ///
-/// The pointers must be the live VM and a live realm.
+/// `realm` must be a live realm.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_service_worker_enable_client_message_queue(_vm: *mut c_void, realm: *mut c_void) {
-    // SAFETY: The caller passes the live VM and a live realm.
+pub unsafe extern "C" fn web_rust_service_worker_enable_client_message_queue(realm: *mut c_void) {
+    // SAFETY: The caller passes a live realm.
     let (vm, realm) = unsafe { realm_argument(realm) };
     enable_client_message_queue(vm, realm);
 }
@@ -310,14 +289,13 @@ pub unsafe extern "C" fn web_rust_service_worker_enable_client_message_queue(_vm
 ///
 /// # Safety
 ///
-/// The pointers must be the live VM and a live realm, and the registration must be lent for the call.
+/// `realm` must be a live realm, and the registration must be lent for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_service_worker_registration_object(
-    _vm: *mut c_void,
     realm: *mut c_void,
     registration: *const FfiServiceWorkerRegistrationSnapshot<'_>,
 ) -> *mut c_void {
-    // SAFETY: The caller passes the live VM and a live realm, and lends the registration.
+    // SAFETY: The caller passes a live realm, and lends the registration.
     let (vm, realm, registration) = unsafe {
         let (vm, realm) = realm_argument(realm);
         (vm, realm, snapshot_from_abi(&*registration))
@@ -329,14 +307,13 @@ pub unsafe extern "C" fn web_rust_service_worker_registration_object(
 ///
 /// # Safety
 ///
-/// The pointers must be the live VM and a live realm, and the worker must be lent for the call.
+/// `realm` must be a live realm, and the worker must be lent for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_service_worker_service_worker_object(
-    _vm: *mut c_void,
     realm: *mut c_void,
     worker: *const FfiServiceWorkerDescriptor<'_>,
 ) -> *mut c_void {
-    // SAFETY: The caller passes the live VM and a live realm, and lends the worker.
+    // SAFETY: The caller passes a live realm, and lends the worker.
     let (vm, realm, worker) = unsafe {
         let (vm, realm) = realm_argument(realm);
         (
@@ -365,17 +342,15 @@ pub unsafe extern "C" fn web_rust_service_worker_id(service_worker: *mut c_void)
 ///
 /// # Safety
 ///
-/// `vm` must be the live VM, and the header value must be lent for the call.
+/// The header value must be lent for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_service_worker_navigation_preload_settled(
-    vm: *mut c_void,
     request_id: u64,
     succeeded: bool,
     enabled: bool,
     header_value: ak::Span<'_, u8>,
 ) {
-    // SAFETY: The caller passes the live VM.
-    let vm = unsafe { &*vm.cast::<Vm>() };
+    let vm = Vm::of_this_thread();
     let state = succeeded.then(|| (enabled, header_value.as_slice().to_vec()));
     navigation_preload_settled(vm, request_id, state);
 }
@@ -384,29 +359,22 @@ pub unsafe extern "C" fn web_rust_service_worker_navigation_preload_settled(
 ///
 /// # Safety
 ///
-/// `vm` must be the live VM, and the clients must be lent for the call.
+/// The clients must be lent for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_service_worker_clients_matched(
-    vm: *mut c_void,
     request_id: u64,
     clients: ak::Span<'_, FfiServiceWorkerClientSnapshot<'_>>,
 ) {
-    // SAFETY: The caller passes the live VM.
-    let vm = unsafe { &*vm.cast::<Vm>() };
+    let vm = Vm::of_this_thread();
     let clients = clients.as_slice().iter().map(client_snapshot_from_abi).collect();
     service_worker_clients_matched(vm, request_id, clients);
 }
 
 /// The Hub ran the substeps of a claim() of this process's service worker, or found that the worker is no longer
 /// an active worker.
-///
-/// # Safety
-///
-/// `vm` must be the live VM.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_service_worker_claim_finished(vm: *mut c_void, request_id: u64, succeeded: bool) {
-    // SAFETY: The caller passes the live VM.
-    let vm = unsafe { &*vm.cast::<Vm>() };
+pub extern "C" fn web_rust_service_worker_claim_finished(request_id: u64, succeeded: bool) {
+    let vm = Vm::of_this_thread();
     service_worker_claim_finished(vm, request_id, succeeded);
 }
 
@@ -416,16 +384,14 @@ pub unsafe extern "C" fn web_rust_service_worker_claim_finished(vm: *mut c_void,
 ///
 /// # Safety
 ///
-/// `vm` must be the live VM, and `client` null or a client snapshot that is lent for the call.
+/// `client` null or a client snapshot that is lent for the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_service_worker_client_navigated(
-    vm: *mut c_void,
     request_id: u64,
     error: u8,
     client: *const FfiServiceWorkerClientSnapshot<'_>,
 ) {
-    // SAFETY: The caller passes the live VM.
-    let vm = unsafe { &*vm.cast::<Vm>() };
+    let vm = Vm::of_this_thread();
     let outcome = match error {
         0 => {
             // SAFETY: The caller lends the client, if there is one, for the call.
@@ -442,10 +408,10 @@ pub unsafe extern "C" fn web_rust_service_worker_client_navigated(
 ///
 /// # Safety
 ///
-/// The pointers must be the live VM and a live realm.
+/// `realm` must be a live realm.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_service_worker_create_clients(_vm: *mut c_void, realm: *mut c_void) -> *mut c_void {
-    // SAFETY: The caller passes the live VM and a live realm.
+pub unsafe extern "C" fn web_rust_service_worker_create_clients(realm: *mut c_void) -> *mut c_void {
+    // SAFETY: The caller passes a live realm.
     let (vm, realm) = unsafe { realm_argument(realm) };
     cell_into_abi(Clients::create(vm, realm))
 }

@@ -527,14 +527,13 @@ pub(crate) fn time_out_fetch_event(vm: &Vm, extended_event_id: u64) {
 ///
 /// # Safety
 ///
-/// The pointers must be the live VM, a live realm, the realm's live global EventTarget and a live Request object of
+/// The pointers must be a live realm, the realm's live global EventTarget and a live Request object of
 /// the realm, and `preload_response` a live promise of the realm or null. The client ids must be lent for the call.
 /// `on_settled` must be callable with `ctx` until it is called, `on_ended` with `ctx` until it is called or the agent
 /// goes away, and `on_pending_events_changed` with `pending_events_ctx` for as long as the process runs the worker.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn web_rust_service_worker_dispatch_fetch_event(
-    _vm: *mut c_void,
     realm: *mut c_void,
     global: *mut c_void,
     request: *mut c_void,
@@ -548,7 +547,7 @@ pub unsafe extern "C" fn web_rust_service_worker_dispatch_fetch_event(
     pending_events_ctx: *mut c_void,
     on_pending_events_changed: OnPendingEventsChanged,
 ) -> u64 {
-    // SAFETY: The caller passes the live VM, a live realm, its global EventTarget and a live Request object.
+    // SAFETY: The caller passes a live realm, its global EventTarget and a live Request object.
     let (vm, realm, global, request) = unsafe {
         let (vm, realm) = realm_argument(realm);
         (

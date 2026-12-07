@@ -299,13 +299,12 @@ fn dispatch_message_event(
 ///
 /// # Safety
 ///
-/// The pointers must be the live VM, a live realm and the realm's live global EventTarget. One of `client` and
+/// The pointers must be a live realm and the realm's live global EventTarget. One of `client` and
 /// `worker` must be lent for the call, and the other null. LibWeb hands `record` over. `on_pending_events_changed`
 /// must be callable with `ctx` for as long as the process runs the worker.
 #[unsafe(no_mangle)]
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn web_rust_service_worker_dispatch_message_event(
-    _vm: *mut c_void,
     realm: *mut c_void,
     global: *mut c_void,
     client: *const FfiServiceWorkerClientSnapshot<'_>,
@@ -317,7 +316,7 @@ pub unsafe extern "C" fn web_rust_service_worker_dispatch_message_event(
 ) -> u64 {
     // SAFETY: The caller lends the origin for the call.
     let origin = unsafe { (*origin).to_origin() };
-    // SAFETY: The caller passes the live VM, a live realm, its global EventTarget, a lent source and the record.
+    // SAFETY: The caller passes a live realm, its global EventTarget, a lent source and the record.
     let (vm, realm, global, source, record) = unsafe {
         let (vm, realm) = realm_argument(realm);
         let source = if client.is_null() {
@@ -354,14 +353,9 @@ pub unsafe extern "C" fn web_rust_service_worker_set_on_extended_event_left_set(
 }
 
 /// Sets the timed out flag of the event in the set of extended events with the id, if it is still there.
-///
-/// # Safety
-///
-/// `vm` must be the live VM.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_service_worker_time_out_extended_event(vm: *mut c_void, id: u64) {
-    // SAFETY: The caller passes the live VM.
-    let vm = unsafe { &*vm.cast::<Vm>() };
+pub extern "C" fn web_rust_service_worker_time_out_extended_event(id: u64) {
+    let vm = Vm::of_this_thread();
     let lifetime = SET_OF_EXTENDED_EVENTS.with(|set| {
         set.items
             .borrow()

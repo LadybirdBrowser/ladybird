@@ -788,12 +788,12 @@ pub(crate) fn fetch_steps(vm: &Vm, realm: Gc<Realm>, input: &RequestInfo, init: 
 /// `body` a live body or null.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_fetch_request_create(
-    vm: &Vm,
     request: *mut c_void,
     guard: u8,
     signal: *mut c_void,
     body: *mut c_void,
 ) -> *mut c_void {
+    let vm = Vm::of_this_thread();
     // SAFETY: The caller hands over a reference to the request, and passes a live signal and a live body or null.
     let (request, signal, body) = unsafe {
         (
