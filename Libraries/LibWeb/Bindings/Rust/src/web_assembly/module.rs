@@ -8,6 +8,10 @@
 
 //! Module, https://webassembly.github.io/spec/js-api/#modules
 
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+
 use ak::Utf16String;
 use libjs_rust::api::{ArrayBuffer, ArrayBufferShared, Gc, MarkedVec, Realm, Trace, Value, Vm};
 use libwasm_engine::module::{ExternalKind, ImportDescription};
@@ -20,7 +24,10 @@ use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::web_assembly::builtins::{import_refers_to_a_builtin, validate_builtins_and_imported_strings};
 use crate::web_assembly::errors::{WebAssemblyError, throw_webassembly_error};
 use crate::web_assembly::web_assembly::WebAssemblyCompileOptions;
-use crate::web_assembly::{CompiledModule, compile_a_webassembly_module, implementation_of_value, stable_bytes_of};
+use crate::web_assembly::{
+    CompiledModule, compile_a_webassembly_module, host_ensure_can_compile_wasm_bytes, implementation_of_value,
+    stable_bytes_of,
+};
 
 unsafe extern "C" {
     /// The current Realm's corresponding agent cluster, as the ID it has if it has one.
@@ -80,15 +87,63 @@ fn kind_of_import(description: &ImportDescription) -> ExternalKind {
     }
 }
 
+/// A compiled module and the bytes it was compiled from, which the Module objects of every agent of the process that
+/// receives it share. A serialized module names it by its id, so that an agent of this process that receives the module
+/// does not compile the bytes again.
+struct SharedModule {
+    module: CompiledModule,
+    // NB: The compiled module can't provide these, as the validator quickens the code in its own copy of the bytes.
+    bytes: Box<[u8]>,
+    /// The id that serialized modules name the module by, which it gets when it is serialized for the first time.
+    id: OnceLock<u64>,
+}
+
+type SharedModulesById = HashMap<u64, Weak<SharedModule>>;
+
+fn shared_modules_by_id() -> MutexGuard<'static, SharedModulesById> {
+    static SHARED_MODULES_BY_ID: LazyLock<Mutex<SharedModulesById>> = LazyLock::new(Mutex::default);
+    SHARED_MODULES_BY_ID.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl SharedModule {
+    fn new(module: CompiledModule, bytes: Vec<u8>) -> Arc<Self> {
+        Arc::new(Self {
+            module,
+            bytes: bytes.into_boxed_slice(),
+            id: OnceLock::new(),
+        })
+    }
+
+    /// The shared module of this process that `id` names, if there is one.
+    fn with_id(id: u64) -> Option<Arc<Self>> {
+        shared_modules_by_id().get(&id)?.upgrade()
+    }
+
+    fn id(self: &Arc<Self>) -> u64 {
+        *self.id.get_or_init(|| {
+            // NB: The id is only a hint, as a serialized module can come from another process. The deserialization
+            //     steps check that the module was compiled from the bytes of the record.
+            static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+            let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+            shared_modules_by_id().insert(id, Arc::downgrade(self));
+            id
+        })
+    }
+}
+
+impl Drop for SharedModule {
+    fn drop(&mut self) {
+        if let Some(id) = self.id.get() {
+            shared_modules_by_id().remove(id);
+        }
+    }
+}
+
 #[derive(Trace)]
 pub(crate) struct Module {
-    // [[Module]]
+    // [[Module]] and [[Bytes]]
     #[gc(untraced)]
-    module: CompiledModule,
-    // [[Bytes]]
-    // NB: The compiled module can't provide these, as the validator quickens the code in its own copy of the bytes.
-    #[gc(untraced)]
-    bytes: Vec<u8>,
+    shared: Arc<SharedModule>,
     // [[BuiltinSets]]
     #[gc(untraced)]
     builtin_sets: Vec<UsvString>,
@@ -114,8 +169,7 @@ impl Module {
         // 5. Set moduleObject.[[ImportedStringModule]] to importedStringModule.
         // 6. Return moduleObject.
         Self {
-            module,
-            bytes,
+            shared: SharedModule::new(module, bytes),
             builtin_sets,
             imported_string_module,
         }
@@ -174,7 +228,7 @@ impl Module {
     }
 
     pub(crate) fn compiled_module(&self) -> &CompiledModule {
-        &self.module
+        &self.shared.module
     }
 
     pub(crate) fn builtin_sets(&self) -> &[UsvString] {
@@ -191,6 +245,7 @@ impl Module {
         // 2. Let exports be « ».
         // 3. For each (name, type) of module_exports(module),
         let exports = module_object
+            .shared
             .module
             .exports
             .iter()
@@ -215,7 +270,7 @@ impl Module {
     // https://webassembly.github.io/spec/js-api/#dom-module-imports
     pub(crate) fn imports(_: &mut CallContext, module_object: Ref<Self>) -> WebIdlResult<Vec<ModuleImportDescriptor>> {
         // 1. Let module be moduleObject.[[Module]].
-        let module = &module_object.module;
+        let module = &module_object.shared.module;
 
         // 2. Let builtinSetNames be moduleObject.[[BuiltinSets]].
         let builtin_set_names = &module_object.builtin_sets;
@@ -265,7 +320,7 @@ impl Module {
     ) -> WebIdlResult<MarkedVec<'vm, Gc<ArrayBuffer>>> {
         // 1. Let bytes be moduleObject.[[Bytes]].
         // 2. Let customSections be « ».
-        let module = &module_object.module;
+        let module = &module_object.shared.module;
         let custom_sections = MarkedVec::new(cx.vm());
 
         // 3. For each custom section customSection of bytes, interpreted according to the module grammar,
@@ -305,7 +360,7 @@ impl Serializable for Module {
         }
 
         // 2. Set serialized.[[Bytes]] to the sub-serialization of value.[[Bytes]].
-        serialized.write_bytes(&self.bytes);
+        serialized.write_bytes(&self.shared.bytes);
 
         // 3. Set serialized.[[AgentCluster]] to the current Realm’s corresponding agent cluster.
         serialized.write_optional_u64(current_agent_cluster());
@@ -321,6 +376,11 @@ impl Serializable for Module {
             serialized.write_utf16_string(imported_string_module.as_utf16_string());
         }
 
+        // AD-HOC: An agent of this process that receives the module shares the compiled module, if it still exists,
+        //         rather than compiling the bytes again, which takes time, and memory for each agent that a large
+        //         module needs a lot of. Other agents compile the bytes.
+        serialized.write_u64(self.shared.id());
+
         Ok(())
     }
 
@@ -328,7 +388,7 @@ impl Serializable for Module {
     fn deserialization_steps(cx: &mut CallContext, serialized: &mut SerializationReader) -> WebIdlResult<Self> {
         // 1. Let bytes be the sub-deserialization of serialized.[[Bytes]].
         // 2. Set value.[[Bytes]] to bytes.
-        let bytes = serialized.read_bytes()?;
+        let bytes = serialized.read_borrowed_bytes()?;
 
         // 3. If targetRealm’s corresponding agent cluster is not serialized.[[AgentCluster]], then throw a "DataCloneError" DOMException.
         let agent_cluster = serialized.read_optional_u64()?;
@@ -351,8 +411,21 @@ impl Serializable for Module {
             None
         };
 
+        // AD-HOC: See the serialization steps. Compiling the bytes would give the module that was compiled from the
+        //         same bytes. The realm may still not allow it.
+        let shared = SharedModule::with_id(serialized.read_u64()?).filter(|shared| *shared.bytes == *bytes);
+        if let Some(shared) = shared {
+            host_ensure_can_compile_wasm_bytes(cx.vm(), cx.realm())?;
+            return Ok(Self {
+                shared,
+                builtin_sets,
+                imported_string_module,
+            });
+        }
+
         // 4. Compile a WebAssembly module from bytes and set value.[[Module]] to the result.
-        let module = compile_a_webassembly_module(cx.vm(), cx.realm(), &bytes)?;
+        let module = compile_a_webassembly_module(cx.vm(), cx.realm(), bytes)?;
+        let bytes = serialized.copy_of_bytes(bytes)?;
         Ok(Self::new(module, bytes, builtin_sets, imported_string_module))
     }
 }

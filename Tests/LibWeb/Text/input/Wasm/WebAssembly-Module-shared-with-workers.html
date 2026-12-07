@@ -1,0 +1,49 @@
+<!doctype html>
+<script type="worker">
+    onmessage = ({ data }) => {
+        const result = new WebAssembly.Instance(data).exports.f();
+        // NB: Send the module on, so that the window receives the module that this worker received.
+        postMessage({ result, module: data });
+    };
+    onmessageerror = () => postMessage("messageerror");
+</script>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        // (module (func (export "f") (result i32) (i32.const 1000)) (@custom "name-of-section" "data"))
+        const bytes = new Uint8Array([
+            0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7f, 0x03,
+            0x02, 0x01, 0x00, 0x07, 0x05, 0x01, 0x01, 0x66, 0x00, 0x00, 0x0a, 0x07, 0x01, 0x05, 0x00, 0x41,
+            0xe8, 0x07, 0x0b, 0x00, 0x14, 0x0f, 0x6e, 0x61, 0x6d, 0x65, 0x2d, 0x6f, 0x66, 0x2d, 0x73, 0x65,
+            0x63, 0x74, 0x69, 0x6f, 0x6e, 0x64, 0x61, 0x74, 0x61,
+        ]);
+        const module = new WebAssembly.Module(bytes);
+
+        const source = document.querySelector("[type=worker]").innerText;
+        const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+        const replies = await Promise.all(
+            [0, 1, 2].map(() => {
+                const worker = new Worker(url);
+                const reply = new Promise(resolve => (worker.onmessage = ({ data }) => resolve(data)));
+                worker.postMessage(module);
+                return reply;
+            })
+        );
+
+        for (const reply of replies) {
+            if (reply === "messageerror") {
+                println("messageerror");
+                continue;
+            }
+            const received = reply.module;
+            const sections = WebAssembly.Module.customSections(received, "name-of-section");
+            println(
+                `result: ${reply.result}, same object: ${received === module}, ` +
+                    `instance: ${new WebAssembly.Instance(received).exports.f()}, ` +
+                    `custom section: ${new TextDecoder().decode(sections[0])}, ` +
+                    `cloned again: ${new WebAssembly.Instance(structuredClone(received)).exports.f()}`
+            );
+        }
+        done();
+    });
+</script>

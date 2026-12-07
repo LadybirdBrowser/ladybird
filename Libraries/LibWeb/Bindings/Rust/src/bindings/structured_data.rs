@@ -208,6 +208,11 @@ impl<'a, 'memory> SerializationReader<'a, 'memory> {
     /// A copy of bytes that the record holds. If the copy cannot be allocated, a "DataCloneError" DOMException.
     pub(crate) fn read_bytes(&mut self) -> WebIdlResult<Vec<u8>> {
         let bytes = self.read_borrowed_bytes()?;
+        self.copy_of_bytes(bytes)
+    }
+
+    /// A copy of bytes that the record lends. If the copy cannot be allocated, a "DataCloneError" DOMException.
+    pub(crate) fn copy_of_bytes(&self, bytes: &[u8]) -> WebIdlResult<Vec<u8>> {
         let mut copy = Vec::new();
         copy.try_reserve_exact(bytes.len()).map_err(|_| {
             data_clone_error_from_serialization_error(
