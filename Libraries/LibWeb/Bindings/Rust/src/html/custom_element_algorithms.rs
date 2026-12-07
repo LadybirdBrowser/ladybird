@@ -20,6 +20,7 @@ use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::{DomNode, wrap_wrappable};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::report_an_exception_to_global_object;
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::promise::exception_value;
@@ -36,8 +37,8 @@ unsafe extern "C" {
     /// Sets the custom element state of the element to "precustomized".
     fn web_html_set_custom_element_state_precustomized(element: *mut c_void);
 
-    /// The realm of the relevant settings object of the document.
-    fn web_html_document_relevant_realm(document: *mut c_void) -> *mut c_void;
+    /// The relevant settings object of the document.
+    fn web_html_document_relevant_settings_object(document: *mut c_void) -> *mut c_void;
 
     /// The node document of the node.
     fn web_html_node_document(node: *mut c_void) -> *mut c_void;
@@ -143,12 +144,8 @@ fn cell_ptr<Class>(cell: &LentCppCell<Class>) -> *mut c_void {
 
 /// The realm of the relevant settings object of the document.
 pub(crate) fn document_relevant_realm(document: *mut c_void) -> Gc<Realm> {
-    // SAFETY: The caller passes a live document, whose relevant settings object has a live realm.
-    unsafe {
-        Gc::from_non_null(
-            NonNull::new(web_html_document_relevant_realm(document).cast()).expect("a settings object has a realm"),
-        )
-    }
+    // SAFETY: The caller passes a live document, whose relevant settings object is live.
+    unsafe { CppEnvironmentSettingsObject::from_raw(web_html_document_relevant_settings_object(document)) }.realm()
 }
 
 /// A "NotSupportedError" DOMException with the message, created in the realm.

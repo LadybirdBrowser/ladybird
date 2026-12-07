@@ -49,7 +49,7 @@ extern "C" {
 WEB_API bool web_html_custom_element_upgrade_begin(DOM::Element*, CustomElementDefinition*);
 WEB_API CustomElementRegistry* web_html_element_custom_element_registry(DOM::Element*);
 WEB_API void web_html_set_custom_element_state_precustomized(DOM::Element*);
-WEB_API void* web_html_document_relevant_realm(DOM::Document*);
+WEB_API EnvironmentSettingsObject* web_html_document_relevant_settings_object(DOM::Document*);
 WEB_API DOM::Document* web_html_node_document(DOM::Node*);
 WEB_API void web_html_custom_element_upgrade_failed(DOM::Element*);
 WEB_API void web_html_custom_element_upgrade_finish(DOM::Element*);
@@ -98,9 +98,9 @@ void web_html_set_custom_element_state_precustomized(DOM::Element* element)
     element->set_custom_element_state(DOM::CustomElementState::Precustomized);
 }
 
-void* web_html_document_relevant_realm(DOM::Document* document)
+EnvironmentSettingsObject* web_html_document_relevant_settings_object(DOM::Document* document)
 {
-    return &document->relevant_settings_object().realm();
+    return &document->relevant_settings_object();
 }
 
 DOM::Document* web_html_node_document(DOM::Node* node)

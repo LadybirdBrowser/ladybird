@@ -25,6 +25,7 @@ use super::drawing_state::{CanvasColor, DrawingState};
 use super::host::{CompositorTransport, TransportAbi, VideoFrameHold};
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::vm_of_cell;
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::html::canvas_text_drawing_styles::{
     CanvasFontKerning, CanvasFontStretch, CanvasFontVariantCaps, CanvasTextRendering,
@@ -35,7 +36,7 @@ unsafe extern "C" {
     fn web_canvas_2d_canvas_did_change_content(canvas_host: *mut c_void);
     fn web_canvas_2d_canvas_did_create_backing_storage(canvas_host: *mut c_void);
     fn web_canvas_2d_canvas_create_transport(canvas_host: *mut c_void, out_transport: *mut TransportAbi) -> bool;
-    fn web_canvas_2d_canvas_relevant_realm(canvas_host: *mut c_void) -> *mut c_void;
+    fn web_canvas_2d_canvas_relevant_settings_object(canvas_host: *mut c_void) -> *mut c_void;
     fn web_canvas_2d_canvas_font_environment_generation(canvas_host: *mut c_void) -> u64;
     fn web_canvas_2d_canvas_directionality_is_rtl(canvas: *mut c_void, canvas_is_offscreen: bool) -> bool;
     fn web_canvas_2d_canvas_resolve_font(
@@ -300,11 +301,13 @@ impl Canvas {
         unsafe { CppInterface::from_wrapper(wrapper) }
     }
 
-    /// The realm of the relevant global object of the canvas, once that global object has a wrapper.
+    /// The realm of the relevant settings object of the canvas.
     pub(crate) fn relevant_realm(self) -> Option<Gc<Realm>> {
-        let realm = unsafe { web_canvas_2d_canvas_relevant_realm(self.host.as_ptr()) };
-        // SAFETY: LibWeb returns a live realm, or null.
-        NonNull::new(realm.cast::<Realm>()).map(|realm| unsafe { Gc::from_non_null(realm) })
+        // SAFETY: LibWeb returns the live relevant settings object of the canvas.
+        let settings_object = unsafe {
+            CppEnvironmentSettingsObject::from_raw(web_canvas_2d_canvas_relevant_settings_object(self.host.as_ptr()))
+        };
+        Some(settings_object.realm())
     }
 
     /// The generation of the fonts that the canvas can use, which changes when a font loads.

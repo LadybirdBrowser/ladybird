@@ -32,7 +32,7 @@ use super::animation_playback_event::{
 use super::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record};
 use super::document_timeline::document_of_realm;
 use crate::bindings::conversions::ToJs;
-use crate::bindings::environment_settings_object::settings_object_of_realm;
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent, current_high_resolution_time};
 use crate::bindings::interface::{
     Inherits, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context,
@@ -58,9 +58,9 @@ unsafe extern "C" {
         pseudo_element: u8,
         scope: StyleUpdateScope,
     );
-    fn web_animation_realm_of_element(element: *mut c_void) -> *mut c_void;
+    fn web_animation_settings_object_of_element(element: *mut c_void) -> *mut c_void;
     fn web_animation_absolutize_style_value(document: *mut c_void, value: *const c_void) -> *const c_void;
-    fn web_animation_realm_of_document(document: *mut c_void) -> *mut c_void;
+    fn web_animation_settings_object_of_document(document: *mut c_void) -> *mut c_void;
     fn web_animation_append_pending_playback_event(
         document: *mut c_void,
         animation: *const c_void,
@@ -167,23 +167,15 @@ pub(crate) fn effect_timing_changed(animation: &AnimationRecordRef) {
 
 /// The realm of the host's `DOM::Element`'s node document's relevant global object.
 pub(crate) fn realm_of_element(element: NonNull<c_void>) -> Gc<Realm> {
-    // SAFETY: The element is live, and the host returns the live realm of its document.
-    unsafe {
-        Gc::from_non_null(
-            NonNull::new(web_animation_realm_of_element(element.as_ptr()).cast::<Realm>())
-                .expect("an element's document has a relevant realm"),
-        )
-    }
+    // SAFETY: The element is live, and the host returns the live relevant settings object of its document.
+    unsafe { CppEnvironmentSettingsObject::from_raw(web_animation_settings_object_of_element(element.as_ptr())) }
+        .realm()
 }
 
 fn realm_of_document(document: NonNull<c_void>) -> Gc<Realm> {
-    // SAFETY: The document is live, and the host returns its live relevant realm.
-    unsafe {
-        Gc::from_non_null(
-            NonNull::new(web_animation_realm_of_document(document.as_ptr()).cast::<Realm>())
-                .expect("a document has a relevant realm"),
-        )
-    }
+    // SAFETY: The document is live, and the host returns its live relevant settings object.
+    unsafe { CppEnvironmentSettingsObject::from_raw(web_animation_settings_object_of_document(document.as_ptr())) }
+        .realm()
 }
 
 // NB: A remove event is created in the realm of the document whose replaced animations are removed, which is the
