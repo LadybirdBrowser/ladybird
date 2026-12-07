@@ -37,7 +37,7 @@ public:
 
     Utf16String const& name() const { return m_name; }
     auto const& file_or_contents() const { return m_file_or_contents; }
-    ByteBuffer take_contents();
+    ErrorOr<ByteBuffer> take_contents();
 
     // In milliseconds since the epoch.
     Optional<i64> last_modified() const { return m_last_modified; }
