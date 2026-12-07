@@ -7,7 +7,6 @@
 #pragma once
 
 #include <LibGfx/Forward.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/Forward.h>

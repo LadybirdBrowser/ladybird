@@ -441,10 +441,11 @@ WebIDL::ExceptionOr<GC::Ref<HTML::OffscreenCanvas>> construct_offscreen_canvas(H
     return HTML::OffscreenCanvas::create(global_scope.this_impl(), width, height);
 }
 
-WebIDL::ExceptionOr<HTML::OffscreenRenderingContext> get_context(HTML::OffscreenCanvas& offscreen_canvas, OffscreenRenderingContextId context_id, JS::Value options)
+// https://html.spec.whatwg.org/multipage/canvas.html#dom-offscreencanvas-getcontext
+static WebIDL::ExceptionOr<HTML::OffscreenRenderingContext> get_context(HTML::OffscreenCanvas& offscreen_canvas, OffscreenRenderingContextId context_id, HTML::RenderingContextSettings const& settings)
 {
+    // NB: The Rust bindings run step 1.
     // 1. Let settings be the result of converting rendering context options given contextId and options.
-    auto settings = TRY(HTML::convert_rendering_context_options(JS::VM::the(), idl_enum_to_string(context_id), options));
 
     // 2. Run the steps in the cell of the following table whose column header matches this's context mode and whose
     //    row header matches contextId:
@@ -494,6 +495,9 @@ struct OffscreenCanvasTransferredFields {
 
 bool web_offscreen_canvas_transfer_steps(Web::DOM::RustFFI::HookException*, Web::HTML::OffscreenCanvas&, OffscreenCanvasTransferredFields*);
 Web::HTML::OffscreenCanvas* web_offscreen_canvas_create_from_transfer(Web::HTML::EnvironmentSettingsObject&, OffscreenCanvasTransferredFields const*);
+// The steps of getContext() after the conversion of its options, which the Rust bindings run. Writes the context, or
+// null for none.
+bool web_offscreen_canvas_get_context(Web::DOM::RustFFI::HookException*, Web::HTML::OffscreenCanvas&, u8 context_id, Web::HTML::RenderingContextSettingsFromRust const*, void** context);
 
 u16 web_offscreen_canvas_interface_name()
 {
@@ -532,5 +536,16 @@ Web::HTML::OffscreenCanvas* web_offscreen_canvas_create_from_transfer(Web::HTML:
         placeholder_link = Web::Compositor::PlaceholderCanvasLink { Compositing::CanvasId { fields->placeholder_canvas_id }, fields->placeholder_secret };
     offscreen_canvas->transfer_receiving_steps({ .width = fields->width, .height = fields->height, .placeholder_link = placeholder_link });
     return offscreen_canvas.ptr();
+}
+
+bool web_offscreen_canvas_get_context(Web::DOM::RustFFI::HookException* exception, Web::HTML::OffscreenCanvas& offscreen_canvas, u8 context_id, Web::HTML::RenderingContextSettingsFromRust const* settings, void** context)
+{
+    auto result = Web::Bindings::get_context(offscreen_canvas, static_cast<Web::Bindings::OffscreenRenderingContextId>(context_id), Web::HTML::rendering_context_settings_from_rust(*settings));
+    if (!Web::DOM::completed_normally(*exception, result))
+        return false;
+    *context = result.value().visit(
+        [](Empty) -> void* { return nullptr; },
+        [](auto const& context) -> void* { return static_cast<Web::Bindings::RustInterfaceCell*>(context.ptr()); });
+    return true;
 }
 }

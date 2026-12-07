@@ -10,7 +10,6 @@
 #include <LibGC/Heap.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/SharedImage.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/CanvasRenderingContext2DSettings.h>
 #include <LibWeb/Bindings/ImageBitmapRenderingContextSettings.h>
 #include <LibWeb/Bindings/WebGLRenderingContextBase.h>
@@ -389,59 +388,50 @@ HTMLCanvasElement::HasOrCreatedContext HTMLCanvasElement::create_webgl_context(W
     return HasOrCreatedContext::Yes;
 }
 
-// Defined in Bindings/Rust/src/bindings/pending_exception.rs.
-extern "C" void web_bindings_set_pending_exception(JSValue exception);
+// NB: This has the layout of RenderingContextSettings in Libraries/LibWeb/Bindings/Rust/src/html/html_canvas_element.rs.
+struct RenderingContextSettingsFromRust {
+    enum class Kind : u8 {
+        Null,
+        CanvasRenderingContext2DSettings,
+        ImageBitmapRenderingContextSettings,
+        WebGLContextAttributes,
+    };
 
-// The dictionary that options converted to, or else what the conversion threw, left pending in the Rust bindings for
-// the steps to hand up.
-template<typename T>
-static WebIDL::ExceptionOr<T> pending_exception_if_thrown(JS::ThrowCompletionOr<T> result)
+    Kind kind;
+    bool alpha;
+    bool desynchronized;
+    u8 color_space;
+    u8 color_type;
+    bool will_read_frequently;
+    WebGL::ContextAttributes context_attributes;
+};
+
+RenderingContextSettings rendering_context_settings_from_rust(RenderingContextSettingsFromRust const& settings)
 {
-    if (result.is_error()) {
-        web_bindings_set_pending_exception(JS::HostABI::value_to_abi(result.error_value()));
-        return WebIDL::PendingJavaScriptException {};
+    switch (settings.kind) {
+    case RenderingContextSettingsFromRust::Kind::Null:
+        return Empty {};
+    case RenderingContextSettingsFromRust::Kind::CanvasRenderingContext2DSettings:
+        return CanvasRenderingContext2DSettings {
+            .alpha = settings.alpha,
+            .color_space = static_cast<Bindings::PredefinedColorSpace>(settings.color_space),
+            .color_type = static_cast<Bindings::CanvasColorType>(settings.color_type),
+            .desynchronized = settings.desynchronized,
+            .will_read_frequently = settings.will_read_frequently,
+        };
+    case RenderingContextSettingsFromRust::Kind::ImageBitmapRenderingContextSettings:
+        return Bindings::ImageBitmapRenderingContextSettings { .alpha = settings.alpha };
+    case RenderingContextSettingsFromRust::Kind::WebGLContextAttributes:
+        return settings.context_attributes;
     }
-    return result.release_value();
-}
-
-// https://html.spec.whatwg.org/multipage/canvas.html#convert-rendering-context-options
-WebIDL::ExceptionOr<RenderingContextSettings> convert_rendering_context_options(JS::VM& vm, Utf16View context_id, JS::Value options)
-{
-    // 1. If options is not an object, then set options to null.
-    if (!options.is_object())
-        options = JS::js_null();
-
-    // 2. Set options to the result of converting options to a JavaScript value.
-    // NB: options is already a JavaScript value.
-
-    // 3. If contextId is "2d", then return the result of converting options to the dictionary type
-    //    CanvasRenderingContext2DSettings.
-    if (context_id == u"2d"sv)
-        return RenderingContextSettings { TRY(pending_exception_if_thrown(Bindings::convert_to_idl_value_for_canvas_rendering_context2d_settings(vm, options))) };
-
-    // 4. If contextId is "bitmaprenderer", then return the result of converting options to the dictionary type
-    //    ImageBitmapRenderingContextSettings.
-    if (context_id == u"bitmaprenderer"sv)
-        return RenderingContextSettings { TRY(pending_exception_if_thrown(Bindings::convert_to_idl_value_for_image_bitmap_rendering_context_settings(vm, options))) };
-
-    // 5. If contextId is "webgl" or "webgl2", then return the result of converting options to the dictionary type
-    //    WebGLContextAttributes.
-    if (context_id.is_one_of(u"webgl"sv, u"webgl2"sv))
-        return RenderingContextSettings { TRY(WebGL::convert_to_context_attributes(options)) };
-
-    // 6. Return null.
-    return Empty {};
+    VERIFY_NOT_REACHED();
 }
 
 // https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-getcontext
-WebIDL::ExceptionOr<HTMLCanvasElement::RenderingContext> HTMLCanvasElement::get_context(Utf16View type, JS::Value options)
+WebIDL::ExceptionOr<HTMLCanvasElement::RenderingContext> HTMLCanvasElement::get_context(Utf16View type, RenderingContextSettings const& settings)
 {
-    // NOTE: The WebGL spec says "experimental-webgl" is also acceptable and must be equivalent to "webgl". Other engines accept this, so we do too.
-    if (type == u"experimental-webgl"sv)
-        type = u"webgl"sv;
-
+    // NB: The Rust bindings treat "experimental-webgl" as "webgl", and run step 1.
     // 1. Let settings be the result of converting rendering context options given contextId and options.
-    auto settings = TRY(convert_rendering_context_options(JS::VM::the(), type, options));
 
     // 2. Run the steps in the cell of the following table whose column header matches this's context mode and whose
     //    row header matches contextId:
@@ -733,4 +723,20 @@ bool web_html_canvas_element_to_blob(Web::DOM::RustFFI::HookException* exception
 {
     auto& canvas = static_cast<Web::HTML::HTMLCanvasElement&>(*node);
     return Web::DOM::completed_normally(*exception, canvas.to_blob(*callback, Utf16String::from_raw(type), has_quality ? quality : Optional<double> {}));
+}
+
+// The steps of getContext() after the conversion of its options, which the Rust bindings run, in
+// Libraries/LibWeb/Bindings/Rust/src/html/html_canvas_element.rs. Writes the context, or null for none.
+extern "C" bool web_html_canvas_element_get_context(Web::DOM::RustFFI::HookException*, Web::DOM::Node*, FlatPtr type, Web::HTML::RenderingContextSettingsFromRust const*, void** context);
+
+bool web_html_canvas_element_get_context(Web::DOM::RustFFI::HookException* exception, Web::DOM::Node* node, FlatPtr type, Web::HTML::RenderingContextSettingsFromRust const* settings, void** context)
+{
+    auto& canvas = static_cast<Web::HTML::HTMLCanvasElement&>(*node);
+    auto result = canvas.get_context(Utf16String::from_raw(type), Web::HTML::rendering_context_settings_from_rust(*settings));
+    if (!Web::DOM::completed_normally(*exception, result))
+        return false;
+    *context = result.value().visit(
+        [](Empty) -> void* { return nullptr; },
+        [](auto const& context) -> void* { return static_cast<Web::Bindings::RustInterfaceCell*>(context.ptr()); });
+    return true;
 }

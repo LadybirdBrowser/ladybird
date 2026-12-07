@@ -1,4 +1,5 @@
 // https://html.spec.whatwg.org/multipage/canvas.html#imagebitmaprenderingcontextsettings
+[ConvertedInRust]
 dictionary ImageBitmapRenderingContextSettings {
     boolean alpha = true;
 };

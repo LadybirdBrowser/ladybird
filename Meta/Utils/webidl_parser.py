@@ -21,6 +21,8 @@ ALLOWED_EXTENDED_ATTRIBUTES = frozenset(
         "AllowShared",
         "AttributeCallbackName",
         "CEReactions",
+        # The Rust bindings convert JS values to the dictionary, which keeps its C++ struct for the C++ steps that take it.
+        "ConvertedInRust",
         # Cache the immutable getter result in an engine-private receiver slot.
         "CachedAccessor",
         "CachedAttribute",
