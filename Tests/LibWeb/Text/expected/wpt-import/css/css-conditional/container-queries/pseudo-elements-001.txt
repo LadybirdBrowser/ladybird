@@ -2,7 +2,6 @@ Harness status: OK
 
 Found 2 tests
 
-1 Pass
-1 Fail
-Fail	Pseudo-elements ::before and ::after respond to container size changes
+2 Pass
+Pass	Pseudo-elements ::before and ::after respond to container size changes
 Pass	Pseudo-element ::marker responds to container size changes

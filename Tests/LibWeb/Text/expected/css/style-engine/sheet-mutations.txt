@@ -50,7 +50,7 @@ detach the gated style element: []
 attach a sheet whose only rule styles .item::before: [item, slottee]
   item::before content: ""
 detach the pseudo-element sheet: [item, slottee]
-  item::before content: normal
+  item::before content: none
 detach and reattach a subtree holding a sheet: [dispatch, by-id, by-tag, by-attr, style]
 adopt a sheet into a shadow root: [inner]
 unadopt it from the shadow root: [inner]
