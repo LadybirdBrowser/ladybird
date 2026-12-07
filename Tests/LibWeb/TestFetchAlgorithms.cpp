@@ -718,26 +718,18 @@ TEST_CASE(an_error_from_a_request_body_stream_aborts_or_terminates_the_fetch)
     FetchHarness harness;
     auto& realm = *harness.realm;
 
-    JS::Value abort_error;
-    JS::Value type_error;
-    {
-        Web::HTML::TemporaryExecutionContext execution_context { realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
-        abort_error = Web::throw_completion(realm, Web::WebIDL::AbortError::create("The body was aborted"_utf16)).value();
-        type_error = JS::TypeError::create(realm, "The body failed"sv);
-    }
-
     auto& heap = harness.realm->heap();
     auto record = make_ref_counted<UploadCalls>();
-    auto fetch_with_a_body_stream_errored_with = [&](JS::Value error) {
+    auto fetch_with_a_body_stream_errored_with = [&](auto error_stream) {
         auto input = upload_algorithms(heap, record);
-        input.request_body_reader = create_request_body_reader(realm, [error](auto& stream) { stream.error(error); });
+        input.request_body_reader = create_request_body_reader(realm, move(error_stream));
         auto request = harness.create_request();
         auto controller = harness.fetch(request, move(input));
         FetchEventSink { controller }.handle_event(ReadRequestBodyStream {});
         return controller;
     };
-    auto aborted = fetch_with_a_body_stream_errored_with(abort_error);
-    auto terminated = fetch_with_a_body_stream_errored_with(type_error);
+    auto aborted = fetch_with_a_body_stream_errored_with([](auto& stream) { stream.error(Web::WebIDL::AbortError::create("The body was aborted"_utf16)); });
+    auto terminated = fetch_with_a_body_stream_errored_with([](auto& stream) { stream.error_with_type_error("The body failed"_utf16); });
 
     harness.run_tasks_until(GC::create_function(heap, GC::captures(aborted, terminated), [](auto& aborted, auto& terminated) {
         return aborted->state() != FetchController::State::Ongoing && terminated->state() != FetchController::State::Ongoing;
