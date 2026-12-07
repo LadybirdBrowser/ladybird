@@ -6,7 +6,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
 #include <LibURL/RustIntegration.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/HTML/MessageEvent.h>
@@ -16,7 +15,7 @@ namespace Web::HTML {
 
 extern "C" {
 // Defined in Bindings/Rust/src/html/exports.rs.
-DOM::Event* web_rust_html_create_message_event(HighResolutionTime::DOMHighResTimeStamp time_stamp, FlatPtr type, JSValue data, MessagePort* const* ports, size_t count, MessagePort* source, URL::FFI::FfiOrigin const* origin);
+DOM::Event* web_rust_html_create_message_event(HighResolutionTime::DOMHighResTimeStamp time_stamp, FlatPtr type, FlatPtr data, MessagePort* const* ports, size_t count, MessagePort* source, URL::FFI::FfiOrigin const* origin);
 DOM::Event* web_rust_html_create_message_event_for_create_event(HighResolutionTime::DOMHighResTimeStamp time_stamp);
 }
 
@@ -28,7 +27,7 @@ GC::Ref<DOM::Event> create_message_event(HighResolutionTime::DOMHighResTimeStamp
         ports.unchecked_append(port.ptr());
 
     auto create = [&](URL::FFI::FfiOrigin const* ffi_origin) {
-        return web_rust_html_create_message_event(time_stamp, type.raw_identity(), JS::HostABI::value_to_abi(event_init.data), ports.data(), ports.size(), event_init.source.ptr(), ffi_origin);
+        return web_rust_html_create_message_event(time_stamp, type.raw_identity(), Utf16String { event_init.data }.into_raw(), ports.data(), ports.size(), event_init.source.ptr(), ffi_origin);
     };
     if (!origin.has_value())
         return *create(nullptr);

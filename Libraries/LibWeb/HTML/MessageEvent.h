@@ -10,10 +10,9 @@
 
 #include <AK/Optional.h>
 #include <AK/Utf16FlyString.h>
+#include <AK/Utf16String.h>
 #include <LibGC/Ptr.h>
 #include <LibGC/RootVector.h>
-#include <LibJS/Forward.h>
-#include <LibJS/Runtime/Value.h>
 #include <LibURL/Origin.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -21,8 +20,9 @@
 
 namespace Web::HTML {
 
+// NB: The implementation only fires MessageEvents whose data is a string.
 struct MessageEventInit {
-    JS::Value data { JS::js_null() };
+    Utf16String data;
     GC::RootVector<GC::Ref<MessagePort>> ports {};
     GC::Ptr<MessagePort> source;
 };

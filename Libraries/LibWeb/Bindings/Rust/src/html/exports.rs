@@ -16,7 +16,7 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libjs_rust::api::{Gc, RawDescriptor, Realm, Value, Vm};
+use libjs_rust::api::{Gc, PrimitiveString, RawDescriptor, Realm, Value, Vm};
 use liburl_rust::FfiOrigin;
 
 use super::broadcast_channel::{BROADCAST_CHANNEL_MESSAGE_CLASS, BroadcastChannel, BroadcastChannelMessage};
@@ -410,14 +410,14 @@ pub extern "C" fn web_rust_html_create_storage_event(time_stamp: f64) -> *mut c_
 ///
 /// # Safety
 ///
-/// The data and each port must be live, and so must the source if it is not null. The type, the port array and the
-/// origin are lent for the call.
+/// Each port must be live, and so must the source if it is not null. The type, the port array and the origin are lent
+/// for the call, and the data string is given up.
 #[allow(clippy::too_many_arguments, reason = "C++ passes each member of the dictionary")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_html_create_message_event(
     time_stamp: f64,
     r#type: LentUtf16FlyString<'_>,
-    data: Value,
+    data: usize,
     ports: *const *mut c_void,
     count: usize,
     source: Option<&InterfaceCell>,
@@ -425,7 +425,9 @@ pub unsafe extern "C" fn web_rust_html_create_message_event(
 ) -> *mut c_void {
     let vm = Vm::of_this_thread();
     let mut event_init = MessageEventInit::new(vm);
-    event_init.data = data;
+    // SAFETY: C++ gives up the string.
+    let data = unsafe { Utf16String::from_raw_owned(data) };
+    event_init.data = Value::from_string(PrimitiveString::create(vm, data));
     // SAFETY: The caller lends the ports for the call.
     for &port in unsafe { ak::slice_from_raw_parts(ports, count) } {
         // SAFETY: Each port is a live MessagePort.
