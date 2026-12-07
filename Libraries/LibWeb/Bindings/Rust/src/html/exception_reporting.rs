@@ -38,9 +38,10 @@ unsafe extern "C" {
     /// The filename of the HTML::Script, as a string that the caller owns.
     fn web_html_script_filename(script: *mut c_void) -> usize;
 
-    /// Sets the in error reporting mode of the global object, if it is a Window or a WorkerGlobalScope. When entering
-    /// the mode, returns its EventTarget if it was not in the mode already, and null otherwise.
-    fn web_html_set_in_error_reporting_mode(global_object: *mut c_void, enter: bool) -> *mut c_void;
+    /// Sets the in error reporting mode of the global, the wrappable of a global object or null, if it is a Window or a
+    /// WorkerGlobalScope. When entering the mode, returns its EventTarget if it was not in the mode already, and null
+    /// otherwise.
+    fn web_html_set_in_error_reporting_mode(global: *mut c_void, enter: bool) -> *mut c_void;
 
     /// Reports the exception of the DedicatedWorkerGlobalScope to its page, which tells the Worker object of the
     /// worker. Lends the strings for the call.
@@ -363,8 +364,9 @@ pub(crate) fn report_an_exception(
     // NB: WorkletGlobalScope's IDL interface does not inherit from EventTarget, so nothing can observe its in error
     //     reporting mode and only Window and WorkerGlobalScope keep one.
     // 1. Set global's in error reporting mode to true.
-    // SAFETY: The global object is live.
-    let event_target = unsafe { web_html_set_in_error_reporting_mode(global.as_ptr().cast(), true) };
+    let global_wrappable = wrappable_of(&global).map_or(core::ptr::null_mut(), NonNull::as_ptr);
+    // SAFETY: The global object keeps its wrappable alive.
+    let event_target = unsafe { web_html_set_in_error_reporting_mode(global_wrappable, true) };
     if !event_target.is_null() {
         // 2. If global implements EventTarget, then set notHandled to the result of firing an event named
         //    error at global, using ErrorEvent, with the cancelable attribute initialized to true, and
@@ -374,8 +376,8 @@ pub(crate) fn report_an_exception(
         not_handled = unsafe { CppEventTarget::from_raw(event_target) }.dispatch_event(event.event());
 
         // 3. Set global's in error reporting mode to false.
-        // SAFETY: The global object is live.
-        unsafe { web_html_set_in_error_reporting_mode(global.as_ptr().cast(), false) };
+        // SAFETY: As above.
+        unsafe { web_html_set_in_error_reporting_mode(global_wrappable, false) };
     }
 
     // 7. If notHandled is true:
