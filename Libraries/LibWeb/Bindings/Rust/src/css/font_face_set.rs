@@ -16,6 +16,7 @@ use std::collections::{HashMap, HashSet};
 
 use ak::Utf16String;
 use libjs_rust::api::{Array, Gc, GcRefCell, MarkedVec, Object, Realm, Set, Trace, Value, Visitor, Vm, wrappable_of};
+use libweb_rust::dom::strings::equals_ignoring_ascii_case;
 use libweb_rust::typed_om::font_family_names;
 
 use super::css_rule::wrap_cpp_cell;
@@ -571,9 +572,12 @@ impl FontFaceSet {
         let font_faces = font_faces.values();
         let family_names: Vec<_> = font_faces.iter().map(CppFontFaceState::family_name).collect();
         for font_family_name in &font_family_list {
-            // FIXME: The matching below is super basic. We currently just match font family names by their string value.
+            // FIXME: The matching below is super basic. We currently just match font family names ASCII
+            //        case-insensitively.
             for (font_face, family_name) in font_faces.iter().zip(&family_names) {
-                if family_name == font_family_name && !contains(&matched_font_faces.values(), font_face) {
+                if equals_ignoring_ascii_case(family_name.as_units(), font_family_name.as_units())
+                    && !contains(&matched_font_faces.values(), font_face)
+                {
                     matched_font_faces.push(font_face.clone());
                 }
             }

@@ -35,5 +35,13 @@
             println("Load valid font: FAIL");
             println(e);
         }
+
+        try {
+            const result = await fontFaceSet.load("1em hash sans");
+            println(`Load valid font with family name in a different case: ${result.length > 0 ? "PASS" : "FAIL"}`);
+        } catch (e) {
+            println("Load valid font with family name in a different case: FAIL");
+            println(e);
+        }
     });
 </script>
