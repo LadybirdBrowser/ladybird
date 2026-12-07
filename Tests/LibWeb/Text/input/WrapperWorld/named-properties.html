@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<iframe name="namedFrame"></iframe>
+<img name="namedImage">
+<img name="sharedName"><img name="sharedName">
+<div id="namedDiv"></div>
+<script>
+    // Script of a world other than the main one gets the named properties of the window and the document in its own
+    // realm, and the WindowProxy of a named iframe that it sees for that browsing context.
+    test(() => {
+        println(internals.evaluateInWorld("extension", `const contentWindow = document.querySelector("iframe").contentWindow;
+        [
+            "window.namedFrame: " + (window.namedFrame === contentWindow),
+            "window.namedDiv: " + (window.namedDiv instanceof HTMLDivElement),
+            "window.sharedName: " + (window.sharedName instanceof HTMLCollection),
+            "document.namedFrame: " + (document.namedFrame === contentWindow),
+            "document.namedImage: " + (document.namedImage instanceof HTMLImageElement),
+            "document.sharedName: " + (document.sharedName instanceof HTMLCollection),
+        ].join("\\n")`));
+    });
+</script>
