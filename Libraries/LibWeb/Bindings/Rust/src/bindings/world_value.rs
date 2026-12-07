@@ -54,7 +54,7 @@ pub(crate) fn is_of_another_world(vm: &Vm, realm: Gc<Realm>, value_realm: Gc<Rea
 }
 
 /// The weak map of the realm in the slot, which the first use creates.
-fn weak_map_in(vm: &Vm, realm: Gc<Realm>, slot: &core::cell::Cell<Option<Gc<WeakMap>>>) -> Gc<WeakMap> {
+pub(crate) fn weak_map_in(vm: &Vm, realm: Gc<Realm>, slot: &core::cell::Cell<Option<Gc<WeakMap>>>) -> Gc<WeakMap> {
     if let Some(map) = slot.get() {
         return map;
     }

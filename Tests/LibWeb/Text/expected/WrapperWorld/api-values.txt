@@ -1,6 +1,6 @@
 Window.opener setter: true, true
-Document.adoptedStyleSheets: false, true
-ShadowRoot.adoptedStyleSheets: false
+Document.adoptedStyleSheets: true, true
+ShadowRoot.adoptedStyleSheets: true
 PerformanceMark.detail: true, true, same value: true
 PerformanceMeasure.detail: true, true
 ReadableStreamDefaultReader.read() of Blob.stream(): true, true
