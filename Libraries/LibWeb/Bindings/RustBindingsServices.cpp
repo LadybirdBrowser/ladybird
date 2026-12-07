@@ -83,9 +83,6 @@ HTML::CustomElementDefinition* web_bindings_custom_element_definition_of_custom_
     return custom_element_definition_of_custom_element(*element).ptr();
 }
 
-constexpr JSHostClass web_bindings_rust_interface_wrapper_host_class = JS::make_host_class(JS_HOST_CLASS_OBJECT, "RustInterface"sv,
-    nullptr, nullptr, nullptr, JS_HOST_CLASS_IS_PLATFORM_OBJECT);
-
 extern "C" {
 
 void* web_bindings_wrapper_world(void* realm, bool* is_main_world);
