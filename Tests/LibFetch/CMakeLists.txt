@@ -6,6 +6,7 @@ set(TEST_SOURCES
     TestFetchByteChannel.cpp
     TestFetchEngineMessages.cpp
     TestFetchEngineRecord.cpp
+    TestFetchEventChannel.cpp
     TestFetchEventTypes.cpp
     TestFetchExecutor.cpp
     TestFetchWholeBodyRead.cpp

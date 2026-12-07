@@ -113,6 +113,10 @@ void FetchEventChannel::close()
 // https://w3c.github.io/ServiceWorker/#create-fetch-event-and-dispatch
 void FetchEventChannel::fetch_event_settled(FetchEventId fetch_id, FetchEventOutcome outcome, Optional<FetchEventResponse> response, Optional<IPC::TransportHandle> body)
 {
+    if (fetch_id == 0 || fetch_id > m_next_fetch_id) {
+        misbehaved("The service worker's process settled a fetch event that it was not sent"sv);
+        return;
+    }
     auto pending = m_pending_fetch_events.take(fetch_id);
 
     // NB: A fetch event that was cancelled can still settle.
@@ -137,9 +141,8 @@ void FetchEventChannel::fetch_event_settled(FetchEventId fetch_id, FetchEventOut
     }
 
     if (!response.has_value()) {
-        dbgln("A service worker's process settled a fetch event with a response it did not describe");
         (*on_settled)(FetchEventNetworkError {});
-        close();
+        misbehaved("The service worker's process settled a fetch event with a response it did not describe"sv);
         return;
     }
     (*on_settled)(FetchEventResponseWithBody { .response = response.release_value(), .body = move(body) });
@@ -167,6 +170,12 @@ void FetchEventChannel::connection_closed()
     Core::deferred_invoke([connection = m_connection] { });
     if (auto steps = move(on_close))
         steps();
+}
+
+void FetchEventChannel::misbehaved(StringView reason)
+{
+    dbgln("A service worker's process misbehaved on a fetch event channel: {}", reason);
+    close();
 }
 
 }
