@@ -13,7 +13,8 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    ErrorKind, ErrorType, Gc, Object, Realm, Throw, ThrowCompletionOr, Trace, Value, Visitor, Vm, wrappable_of,
+    ErrorKind, ErrorType, Gc, JSCompletion, Object, Realm, Throw, ThrowCompletionOr, Trace, Value, Visitor, Vm,
+    completion_into_abi, log_exception_if_enabled, wrappable_of,
 };
 use libweb_rust::dom::bindings::{
     self as dom_bindings, CollectionFilter, HookException, NodeOrString, NodeOrStringKind, NodesOrStringsMethod,
@@ -400,6 +401,32 @@ pub(crate) fn hook_exception(vm: &Vm, exception: &mut HookException) -> Exceptio
 #[cold]
 #[inline(never)]
 pub(crate) fn hook_exception_in_realm(realm: Gc<Realm>, exception: &mut HookException) -> Exception {
+    Exception::Thrown(Throw::new(hook_exception_value(realm, exception)))
+}
+
+/// Throws the WebIDL::Exception that the slot holds, which C++ gives up, in the realm, for the generated C++ bindings:
+/// a simple exception as a new error of the current realm, a DOMException as its wrapper in the wrapper world of the
+/// realm, and the pending JavaScript exception as itself.
+///
+/// # Safety
+///
+/// `realm` must be a live realm of LibWeb, and the slot must hold an exception.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_throw_hook_exception(
+    realm: NonNull<c_void>,
+    exception: &mut HookException,
+) -> JSCompletion {
+    // SAFETY: Guaranteed by the caller.
+    let realm = unsafe { Gc::from_non_null(realm.cast::<Realm>()) };
+    let value = hook_exception_value(realm, exception);
+    // NB: This is where the generated C++ bindings throw, so the exception is logged here if exceptions are logged.
+    log_exception_if_enabled(Vm::of_this_thread(), value);
+    completion_into_abi::<Value>(Err(Throw::new(value)))
+}
+
+#[cold]
+#[inline(never)]
+fn hook_exception_value(realm: Gc<Realm>, exception: &mut HookException) -> Value {
     debug_assert!(exception.holds_exception());
     let (mut simple_exception_type, mut message, mut dom_exception) = (0, 0, core::ptr::null_mut());
     // SAFETY: The slot holds an exception, which LibWeb takes.
@@ -412,7 +439,7 @@ pub(crate) fn hook_exception_in_realm(realm: Gc<Realm>, exception: &mut HookExce
         )
     };
     let vm = Vm::of_this_thread();
-    let value = match kind {
+    match kind {
         // NB: The C++ bindings created the error of a simple exception in the current realm.
         // SAFETY: LibWeb hands over the message.
         0 => simple_exception_value(
@@ -430,6 +457,5 @@ pub(crate) fn hook_exception_in_realm(realm: Gc<Realm>, exception: &mut HookExce
             )
         }),
         _ => take_pending_exception(),
-    };
-    Exception::Thrown(Throw::new(value))
+    }
 }

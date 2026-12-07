@@ -13,7 +13,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Object, Realm, Vm, wrappable_of};
+use libjs_rust::api::{ErrorDataCell, Gc, Object, Realm, Vm, wrappable_of};
 use libweb_rust::dom::strings::units_equal_ascii;
 
 use crate::bindings::dom_node::wrap_wrappable;
@@ -25,6 +25,13 @@ unsafe extern "C" {
     /// Writes the name and the message of the wrappable if it is a DOMException, and returns whether it is one.
     fn web_dom_exception_name_and_message(wrappable: NonNull<c_void>, name: &mut usize, message: &mut usize) -> bool;
     fn web_dom_exception_create_for_constructor(message: usize, name: usize) -> *mut c_void;
+}
+
+/// The [[ErrorData]] of a new DOMException, which its wrappers give as theirs: the call stack of the running execution
+/// context, in a cell that the DOMException keeps alive, and whose address is that of its error data.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_dom_exception_capture_error_data() -> *mut c_void {
+    ErrorDataCell::capture(Vm::of_this_thread()).as_ptr().cast()
 }
 
 /// The name and the message of a DOMException.

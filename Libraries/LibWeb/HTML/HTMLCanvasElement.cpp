@@ -42,6 +42,7 @@
 #include <LibWeb/WebGL/WebGLRenderingContext.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/DOMException.h>
+#include <LibWeb/WebIDL/ExceptionOrUtils.h>
 
 namespace Web::HTML {
 
@@ -372,7 +373,7 @@ JS::ThrowCompletionOr<void> HTMLCanvasElement::throw_if_control_transferred_to_o
         return {};
 
     auto& realm = HTML::relevant_realm(*this);
-    return throw_completion(realm, WebIDL::InvalidStateError::create("Canvas has transferred control to an OffscreenCanvas"_utf16));
+    return WebIDL::exception_to_throw_completion(realm, WebIDL::InvalidStateError::create("Canvas has transferred control to an OffscreenCanvas"_utf16));
 }
 
 template<typename ContextType>

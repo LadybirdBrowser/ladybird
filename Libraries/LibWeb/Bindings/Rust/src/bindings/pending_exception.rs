@@ -54,12 +54,6 @@ pub(crate) fn pending_exception() -> Value {
     with_slot(|_, slot| slot.borrow().last().copied()).expect("a JavaScript exception is pending")
 }
 
-/// Takes the pending exception, for C++ code that throws it as a completion, as the generated C++ bindings do.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_bindings_take_pending_exception() -> u64 {
-    take_pending_exception().to_raw()
-}
-
 /// Makes the value that script threw under a call that C++ made the pending exception, for C++ steps that then hand it
 /// up as a WebIDL::PendingJavaScriptException.
 #[unsafe(no_mangle)]

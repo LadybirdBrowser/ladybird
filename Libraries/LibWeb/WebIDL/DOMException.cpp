@@ -8,6 +8,7 @@
 #include <LibWeb/Bindings/DOMException.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
+#include <LibWeb/DOM/Node.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWeb/WebIDL/ExceptionOrUtils.h>
@@ -16,13 +17,16 @@ namespace Web::WebIDL {
 
 GC_DEFINE_ALLOCATOR(DOMException);
 
+// Called on the Rust bindings, in Bindings/Rust/src/webidl/dom_exception.rs.
+extern "C" GC::ForeignCell* web_dom_exception_capture_error_data();
+
 GC::Ref<DOMException> DOMException::create(Utf16FlyString name, Utf16String const& message)
 {
     return GC::Heap::the().allocate<DOMException>(move(name), message);
 }
 
 DOMException::DOMException(Utf16FlyString name, Utf16String const& message)
-    : m_error_data(JS::ErrorDataCell::capture(JS::VM::the()))
+    : m_error_data(*web_dom_exception_capture_error_data())
     , m_name(move(name))
     , m_message(message)
 {
@@ -40,17 +44,11 @@ void DOMException::visit_edges(GC::Cell::Visitor& visitor)
 
 // The pending JavaScript exception of the Rust bindings, see Bindings/Rust/src/bindings/pending_exception.rs.
 extern "C" {
-JSValue web_bindings_take_pending_exception();
 void web_bindings_discard_pending_exception();
 FlatPtr web_bindings_pending_exception_message();
 }
 
 namespace Web::WebIDL {
-
-JS::Completion take_pending_javascript_exception()
-{
-    return JS::throw_completion(JS::HostABI::value_from_abi(web_bindings_take_pending_exception()));
-}
 
 void discard_exception(Exception const& exception)
 {
@@ -65,11 +63,16 @@ Utf16String pending_javascript_exception_message()
 
 }
 
-namespace Web {
+// Called on the Rust bindings, in Bindings/Rust/src/bindings/dom_node.rs.
+extern "C" JSCompletion web_bindings_throw_hook_exception(void* realm, Web::DOM::RustFFI::HookException*);
 
-JS::Completion throw_completion(JS::Realm& realm, GC::Ref<WebIDL::DOMException> exception)
+namespace Web::WebIDL {
+
+JS::Completion exception_to_throw_completion(JS::Realm& realm, Exception const& exception)
 {
-    return JS::throw_completion(Bindings::web_bindings_wrap(&realm, exception.ptr()));
+    DOM::RustFFI::HookException slot {};
+    DOM::store_hook_exception(slot, exception);
+    return JS::HostABI::completion_from_abi<JS::Value>(web_bindings_throw_hook_exception(&realm, &slot));
 }
 
 }

@@ -58,33 +58,9 @@ struct ExtractExceptionOrValueType<ExceptionOr<void>> {
 
 }
 
-// Takes the pending JavaScript exception out of the Rust bindings, as a throw completion.
-WEB_API JS::Completion take_pending_javascript_exception();
-
-ALWAYS_INLINE JS::Completion exception_to_throw_completion(JS::Realm& realm, auto&& exception)
-{
-    return exception.visit(
-        [&](SimpleException const& exception) {
-            auto const& message = exception.message;
-            switch (exception.type) {
-#define E(x)                     \
-    case SimpleExceptionType::x: \
-        return realm.vm().template throw_completion<JS::x>(message);
-
-                ENUMERATE_SIMPLE_WEBIDL_EXCEPTION_TYPES(E)
-
-#undef E
-            default:
-                VERIFY_NOT_REACHED();
-            }
-        },
-        [&](GC::Ref<DOMException> const& exception) {
-            return throw_completion(realm, exception);
-        },
-        [&](PendingJavaScriptException const&) {
-            return take_pending_javascript_exception();
-        });
-}
+// Throws the exception in the realm, which the Rust bindings do: a simple exception as a new error of the current realm,
+// a DOMException as its wrapper in the wrapper world of the realm, and the pending JavaScript exception as itself.
+WEB_API JS::Completion exception_to_throw_completion(JS::Realm&, Exception const&);
 
 template<typename T>
 using ExtractExceptionOrValueType = typename Detail::ExtractExceptionOrValueType<T>::Type;
