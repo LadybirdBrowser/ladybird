@@ -35,11 +35,10 @@
 #include <LibIPC/Transport.h>
 #include <LibJS/Runtime/ConsoleObject.h>
 #include <LibJS/Runtime/Date.h>
-#include <LibJS/Runtime/HostObject.h>
-#include <LibJS/Runtime/Object.h>
 #include <LibJS/ScriptCompilation.h>
 #include <LibUnicode/TimeZone.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
+#include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
 #include <LibWeb/CSS/Parser/ErrorReporter.h>
 #include <LibWeb/CSS/StyleComputer.h>
@@ -1195,23 +1194,13 @@ static bool is_held_by_script(GC::Heap::RetainingPath const& path)
     auto window = document.window();
     if (window && &window->associated_document() != &document)
         window = nullptr;
-    JS::Realm const* realm = window ? &window->principal_realm() : nullptr;
-
-    auto as_object = [](GC::Cell const& cell) -> JS::Object const* {
-        if (cell.cell_kind() != GC::CellKind::Object)
-            return nullptr;
-        return GC::static_cell_cast<JS::Object const>(&cell);
-    };
 
     auto is_of_document_realm = [&](GC::Cell const& cell) {
         if (&cell == &document)
             return true;
         if (!window)
             return false;
-        if (&cell == window.ptr() || &cell == GC::as_cell(realm))
-            return true;
-        auto const* object = as_object(cell);
-        return object && &object->shape().realm() == realm;
+        return &cell == window.ptr() || Web::Bindings::is_of_principal_realm_of_window(cell, *window);
     };
 
     auto entry = path.steps.find_first_index_if([&](auto const& step) { return is_of_document_realm(*step.cell); });
@@ -1219,17 +1208,14 @@ static bool is_held_by_script(GC::Heap::RetainingPath const& path)
     for (size_t i = *entry; i > 0; --i) {
         auto const& holder = *path.steps[i - 1].cell;
         // NB: As for documents, the class the heap block records tells a callback apart without a cast.
-        if (as_object(holder) || GC::class_name_of(holder) == "CallbackType"sv)
+        if (holder.cell_kind() == GC::CellKind::Object || GC::class_name_of(holder) == "CallbackType"sv)
             return true;
         // NB: The heap block of a cell that is not a C++ object records the type its foreign implementation gave it.
         if (!GC::HeapBlockBase::from_cell(&holder)->foreign_type())
             return false;
         // NB: The wrapper of a platform object that is implemented in Rust holds the object as its host data.
-        if (i >= 2) {
-            auto const* wrapper = as_object(*path.steps[i - 2].cell);
-            if (wrapper && JS::host_data_of(*wrapper).ptr() == &holder)
-                return false;
-        }
+        if (i >= 2 && Web::Bindings::is_wrapper_with_host_data(*path.steps[i - 2].cell, holder))
+            return false;
     }
     return false;
 }

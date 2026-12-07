@@ -43,8 +43,8 @@ use std::collections::HashMap;
 
 use libjs_rust::api::{
     CellHeader, Gc, GcWeak, JS_HOST_CLASS_IS_PLATFORM_OBJECT, JS_HOST_CLASS_OBJECT, JSCompletion, JSHostClass,
-    JSObject, Object, PropertyKey, Realm, Trace, Visitor, Vm, completion_into_abi, host_class_of, is_host_instance_of,
-    object_from_abi, wrappable_of,
+    JSObject, Object, PropertyKey, Realm, Trace, Visitor, Vm, completion_into_abi, host_class_of, host_data_of,
+    is_host_instance_of, object_from_abi, wrappable_of,
 };
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_class::{NODE_CLASS_ID_COUNT, NodeClassId};
@@ -375,6 +375,44 @@ pub unsafe extern "C" fn web_bindings_main_world_wrapper_realm(wrappable: NonNul
     // SAFETY: Guaranteed by the caller.
     let wrapper = unsafe { main_world_wrapper(wrappable) }.expect("the wrappable has a wrapper in the main world");
     wrapper.shape().realm().as_ptr().cast()
+}
+
+/// Whether the cell is of the realm of the wrapper of the wrappable in the main world, which it must have, for C++:
+/// the realm itself, or an object whose shape has that realm.
+///
+/// # Safety
+///
+/// `cell` must be a live cell, an object if `cell_is_object` is true, and `wrappable` the start of the cell of a live
+/// Bindings::Wrappable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_is_of_main_world_wrapper_realm(
+    cell: NonNull<c_void>,
+    cell_is_object: bool,
+    wrappable: NonNull<c_void>,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let wrapper = unsafe { main_world_wrapper(wrappable) }.expect("the wrappable has a wrapper in the main world");
+    let realm = wrapper.shape().realm();
+    if cell.as_ptr() == realm.as_ptr().cast() {
+        return true;
+    }
+    // SAFETY: Guaranteed by the caller.
+    cell_is_object && unsafe { Gc::<Object>::from_non_null(cell.cast()) }.shape().realm() == realm
+}
+
+/// Whether the object holds the cell as its host data, as the wrapper of an object implemented in Rust does, for C++.
+///
+/// # Safety
+///
+/// `object` must be a live object.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_is_wrapper_with_host_data(
+    object: NonNull<c_void>,
+    host_data: NonNull<c_void>,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let object = unsafe { Gc::<Object>::from_non_null(object.cast()) };
+    host_data_of(&object) == Some(host_data)
 }
 
 /// Invalidates the property lookup caches of the wrapper of the wrappable in the main world, if it has one, for C++.
