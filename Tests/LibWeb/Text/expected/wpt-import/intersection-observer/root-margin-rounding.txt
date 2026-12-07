@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	IntersectionObserver root margin cannot end up with negative rect (and thus non-intersecting) due to rounding

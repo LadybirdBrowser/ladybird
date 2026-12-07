@@ -70,7 +70,7 @@ GC::Ptr<DOM::Node> intersection_root_node(ObserverView const&);
 
 // https://www.w3.org/TR/intersection-observer/#intersectionobserver-root-intersection-rectangle
 // An element root's box is mapped with the compositor's animations sampled at the time, where one is given.
-CSSPixelRect root_intersection_rectangle(ObserverView const&, DOM::Node& intersection_root, Layout::BegunRead const&, Optional<MonotonicTime> visual_animation_sample_time = {});
+Optional<CSSPixelRect> root_intersection_rectangle(ObserverView const&, DOM::Node& intersection_root, Layout::BegunRead const&, Optional<MonotonicTime> visual_animation_sample_time = {});
 
 // Inflates the clip rect of a scroll container by the [[scrollMargin]] of the ObserverView that the context is.
 CSSPixelRect apply_observer_scroll_margin(void const* context, CSSPixelRect clip_rect);
