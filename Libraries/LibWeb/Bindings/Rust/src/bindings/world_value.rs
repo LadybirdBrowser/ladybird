@@ -22,6 +22,7 @@ use libjs_rust::api::{
 };
 
 use crate::bindings::CallContext;
+use crate::bindings::conversions::{window_proxy_from_object, window_proxy_to_js};
 use crate::bindings::interface::with_temporary_execution_context;
 use crate::bindings::promise::{WebIdlPromise, create_promise, promise_object, reject_promise, resolve_promise};
 use crate::bindings::realm_data::{realm_data, wrapper_world_if_set_up};
@@ -63,8 +64,12 @@ fn weak_map_in(vm: &Vm, realm: Gc<Realm>, slot: &core::cell::Cell<Option<Gc<Weak
 }
 
 /// The wrapper in the world of the realm of the call of the object that the platform object wraps, if it is a
-/// platform object.
+/// platform object, or the WindowProxy that script of the realm of the call sees for the same browsing context, if it
+/// is a WindowProxy.
 fn same_platform_object_in_realm_of_call(cx: &CallContext, object: Gc<Object>) -> Option<Gc<Object>> {
+    if let Some(window_proxy) = window_proxy_from_object(object) {
+        return Some(window_proxy_to_js(cx, window_proxy).as_object());
+    }
     if let Some(wrappable) = wrappable_of(&object) {
         // SAFETY: A platform object holds a live Bindings::Wrappable, and the realm of a call is a realm of LibWeb.
         return Some(unsafe { wrap_wrappable_in_realm(cx.vm(), cx.realm(), wrappable) });
