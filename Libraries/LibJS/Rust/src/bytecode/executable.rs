@@ -1342,6 +1342,8 @@ impl ObjectPropertyIteratorCacheData {
 /// The parts of an executable that few executables need.
 #[derive(Default)]
 struct ExecutableRareData {
+    /// Annex B assignments enabled when this script or eval was instantiated. Each evaluation links its own executable.
+    enabled_block_functions: RefCell<Vec<bool>>,
     /// The global variable caches of the dynamic binding accesses that found their binding in the global environment,
     /// indexed like the environment coordinate caches. Made when the first such access needs one.
     dynamic_global_variable_caches: OnceCell<Box<[GlobalVariableCache]>>,
@@ -1960,6 +1962,20 @@ impl Executable {
 
     pub fn number_of_arguments(&self) -> u32 {
         self.code.number_of_arguments
+    }
+
+    pub fn enable_block_function(&self, candidate: usize) {
+        let mut enabled = self.rare_data().enabled_block_functions.borrow_mut();
+        if candidate >= enabled.len() {
+            enabled.resize(candidate + 1, false);
+        }
+        enabled[candidate] = true;
+    }
+
+    pub fn block_function_is_enabled(&self, candidate: usize) -> bool {
+        self.rare_data
+            .get()
+            .is_some_and(|data| data.enabled_block_functions.borrow().get(candidate) == Some(&true))
     }
 
     fn rare_data_mut(&mut self) -> &mut ExecutableRareData {

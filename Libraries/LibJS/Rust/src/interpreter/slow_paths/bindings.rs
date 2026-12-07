@@ -1207,7 +1207,7 @@ pub fn dynamic_set_variable_binding(
 
 /// What evaluating a block function in non-strict program code does in place of FunctionDeclaration Evaluation:
 /// GlobalDeclarationInstantiation step 12.b.ii.2.a.ii.3 for a script, EvalDeclarationInstantiation step 13.b.ii.7.b for
-/// an eval. Declaration instantiation decides whether it applies, which gets decided again here.
+/// an eval. Declaration instantiation decided whether this assignment applies.
 pub fn set_variable_binding_of_block_function(
     vm: &Vm,
     pc: u32,
@@ -1215,42 +1215,13 @@ pub fn set_variable_binding_of_block_function(
     values: &mut op::SetVariableBindingOfBlockFunctionValues,
 ) -> SlowPathControl {
     let next = pc + op::SetVariableBindingOfBlockFunction::LENGTH;
+    if !current_executable(vm).block_function_is_enabled(instruction.candidate as usize) {
+        return SlowPathControl::continue_at(next);
+    }
     let name = get_identifier(vm, &instruction.identifier);
-    let context = running_execution_context(vm);
-    let variable_environment = context
+    let variable_environment = running_execution_context(vm)
         .variable_environment()
         .expect("program code has a VariableEnvironment");
-    let mut environment = context
-        .lexical_environment
-        .get()
-        .expect("program code has a LexicalEnvironment");
-    for _ in 0..instruction.program_environment_depth {
-        environment = environment
-            .outer_environment()
-            .expect("the environment of the program encloses the running one");
-    }
-
-    // NB: This is the walk of EvalDeclarationInstantiation step 13.b.ii.4. The lexical environment of a script is its
-    //     variable environment, so only an eval gets through it.
-    while environment != variable_environment {
-        if !environment.is_object_environment()
-            && environment.has_binding(vm, &name, None).must()
-            && !environment.is_catch_environment()
-        {
-            return SlowPathControl::continue_at(next);
-        }
-        environment = environment
-            .outer_environment()
-            .expect("the variable environment encloses the lexical environment");
-    }
-    if let Some(global_environment) = variable_environment.downcast::<GlobalEnvironment>() {
-        // NB: This is GlobalDeclarationInstantiation step 12.b.ii.2.a and EvalDeclarationInstantiation step 13.b.ii.5.
-        let is_definable = !global_environment.has_lexical_declaration(&name)
-            && asm_try!(vm, pc, global_environment.can_declare_global_var(vm, &name));
-        if !is_definable {
-            return SlowPathControl::continue_at(next);
-        }
-    }
 
     // Perform ? globalEnv.SetMutableBinding(funcName, funcObj, false).
     asm_try!(
