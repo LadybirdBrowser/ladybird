@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	Moving a non-form ID match updates custom control form owners in a document
+Pass	Moving a non-form ID match updates custom control form owners in a shadow tree
+Pass	Moving an ancestor of an ID match across a shadow boundary updates custom control form owners in both trees
+Pass	Moving a custom control without an ID across a shadow boundary resets its form owner
