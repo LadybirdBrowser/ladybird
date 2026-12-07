@@ -9,8 +9,11 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use ak::Utf16String;
-use libjs_rust::api::{ErrorKind, ExecutionContext, Gc, MarkedVec, Object, PropertyKey, Script, Throw, Value};
+use ak::{Utf16FlyString, Utf16String};
+use libjs_rust::api::{
+    ErrorKind, ErrorType, ExecutionContext, Gc, MarkedVec, Object, PropertyKey, Script, Strict, Throw, Value,
+    can_be_held_weakly, wrappable_of,
+};
 use libweb_rust::dom::bindings::HookException;
 use libweb_rust::dom::node::NodeCell;
 
@@ -410,6 +413,65 @@ pub(crate) fn wrapper_is_preserved(
     object: Gc<Object>,
 ) -> WebIdlResult<bool> {
     Ok(crate::bindings::wrapper::wrapper_is_preserved(cx.vm(), object))
+}
+
+/// Clears the binding of the variable and has the next collection treat its current cell as garbage. This finds only
+/// bindings of environments, not values that the bytecode generator keeps in optimized locals or registers.
+pub(crate) fn mark_as_garbage(
+    _this: &CppInterface,
+    cx: &mut CallContext,
+    variable_name: Utf16String,
+) -> WebIdlResult<()> {
+    let vm = cx.vm();
+    let variable_name = Utf16FlyString::from_utf16_string(&variable_name);
+
+    // NB: A native function has no lexical environment, so the binding resolves in that of the nearest execution
+    //     context that has one.
+    let outer_environment = vm
+        .last_execution_context_matching(|execution_context| {
+            // SAFETY: The contexts on the stack are live.
+            unsafe { execution_context.as_ref() }
+                .lexical_environment
+                .get()
+                .is_some()
+        })
+        // SAFETY: The context is on the stack.
+        .and_then(|execution_context| unsafe { execution_context.as_ref() }.lexical_environment.get());
+    let Some(outer_environment) = outer_environment else {
+        return Ok(vm.throw_completion(
+            ErrorKind::ReferenceError,
+            ErrorType::UnknownIdentifier,
+            &[&variable_name],
+        )?);
+    };
+
+    let reference = vm.resolve_binding(&variable_name, Strict::No, Some(outer_environment))?;
+    if reference.is_unresolvable() {
+        return Ok(vm.throw_completion(
+            ErrorKind::ReferenceError,
+            ErrorType::UnknownIdentifier,
+            &[&variable_name],
+        )?);
+    }
+    let environment = reference.base_environment();
+    let value = environment.get_binding_value(vm, &variable_name, false)?;
+
+    if !can_be_held_weakly(value) {
+        return Ok(vm.throw_completion(ErrorKind::TypeError, ErrorType::CannotBeHeldWeakly, &[&value])?);
+    }
+
+    environment.set_mutable_binding(vm, &variable_name, Value::UNDEFINED, false)?;
+    environment.delete_binding(vm, &variable_name)?;
+    vm.heap().uproot_cell(value.as_cell());
+    // NB: A wrapper's wrappable is a cell of its own, so a stale stack word that points at it could still keep it
+    //     alive.
+    if value.is_object()
+        && let Some(wrappable) = wrappable_of(&value.as_object())
+    {
+        // SAFETY: The wrappable of a live wrapper is a live cell.
+        vm.heap().uproot_cell(unsafe { Gc::from_non_null(wrappable) });
+    }
+    Ok(())
 }
 
 pub(crate) fn evaluate_in_world(
