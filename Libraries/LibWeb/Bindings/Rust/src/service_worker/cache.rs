@@ -1076,7 +1076,8 @@ const CACHE_REQUEST_KINDS: [ServiceWorkerRequestKind; 9] = [
 /// The steps that the Hub ran for the request threw. `error` is 0 for a TypeError, 1 for an "InvalidStateError"
 /// DOMException, 2 for a "SecurityError" DOMException and 3 for a QuotaExceededError.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_service_worker_cache_operation_failed(vm: &Vm, request_id: u64, error: u8) {
+pub extern "C" fn web_rust_service_worker_cache_operation_failed(request_id: u64, error: u8) {
+    let vm = Vm::of_this_thread();
     let Some((request, _root)) = take_pending_request_of_kinds(vm, request_id, &CACHE_REQUEST_KINDS) else {
         return;
     };
@@ -1112,11 +1113,8 @@ pub extern "C" fn web_rust_service_worker_cache_operation_failed(vm: &Vm, reques
 
 /// The steps that the Hub ran for the request gave a boolean.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_boolean(
-    vm: &Vm,
-    request_id: u64,
-    boolean: bool,
-) {
+pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_boolean(request_id: u64, boolean: bool) {
+    let vm = Vm::of_this_thread();
     let Some((request, _root)) = take_pending_request_of_kinds(vm, request_id, &CACHE_REQUEST_KINDS) else {
         return;
     };
@@ -1134,11 +1132,11 @@ pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_boolean(
 /// `object_id`.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_cache(
-    vm: &Vm,
     request_id: u64,
     cache_id: u64,
     object_id: u64,
 ) {
+    let vm = Vm::of_this_thread();
     let Some((request, _root)) = take_pending_request_of_kinds(vm, request_id, &CACHE_REQUEST_KINDS) else {
         web_service_worker_cache_object_was_collected(object_id);
         return;
@@ -1156,10 +1154,10 @@ pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_cache(
 /// The Hub got the keys of the name to cache map for CacheStorage.keys().
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_names(
-    vm: &Vm,
     request_id: u64,
     names: ak::Span<'_, ak::Span<'_, u16>>,
 ) {
+    let vm = Vm::of_this_thread();
     let Some((request, _root)) = take_pending_request_of_kinds(vm, request_id, &CACHE_REQUEST_KINDS) else {
         return;
     };
@@ -1181,11 +1179,11 @@ pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_names(
 /// reference to the request of each item, and lends its response.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_items(
-    vm: &Vm,
     request_id: u64,
     requests: ak::Span<'_, *mut c_void>,
     responses: ak::Span<'_, *mut c_void>,
 ) {
+    let vm = Vm::of_this_thread();
     // The references to the requests are adopted whether or not anything still waits for them.
     let requests: Vec<CppRequest> = requests
         .as_slice()
