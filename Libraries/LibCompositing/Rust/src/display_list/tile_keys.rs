@@ -3108,35 +3108,6 @@ mod tests {
     }
 
     #[test]
-    fn coverage_replays_the_opacity_of_a_scope_that_is_composited_on_reentry() {
-        let (mut tree, root) = tree_with_root_isolation_effect(1.0);
-        let translucent = tree.append_effect_node_under(root, effects(0.5, CompositingAndBlendingOperator::Normal));
-        let list = ListOfOneChunk::default()
-            .with(fill(VIEWPORT, BLUE), translucent)
-            .with(fill(IntRect::new(700, 500, 10, 10), GREEN), root)
-            .with(canvas(VIEWPORT, 1), translucent)
-            .storage();
-        let stack = stack_of(&list, &tree);
-        assert_eq!(
-            stack
-                .groups()
-                .filter(|group| group.effect == translucent.effect)
-                .count(),
-            1
-        );
-        let keys = TileKeyingOfList::new(&list, &tree, &stack, NO_FRAME_STATE);
-        let geometry = geometry_of_space(&tree, &stack, RasterSpaceIndex::VIEWPORT);
-        let space = TileKeyingOfRasterSpace::new(&keys, &geometry);
-        let mut layer = space.bind_layer(&stack, stack.base_layer);
-        key_layer(&space, &mut layer, &stack, stack.base_layer, VIEWPORT);
-        let tile = layer.tile(TileCoord::new(0, 0)).unwrap();
-        assert_eq!(
-            space.coverage_of_tile(&layer, tile, IntRect::new(10, 10, 20, 20), Color::TRANSPARENT),
-            TileCoverage::Unknown
-        );
-    }
-
-    #[test]
     fn the_coverage_of_a_tile_under_deeply_nested_effects_and_clips_holds_what_its_fills_draw() {
         use crate::visual_context::VisualContextNodeSink;
         let (mut tree, root) = tree_with_root_isolation_effect(1.0);

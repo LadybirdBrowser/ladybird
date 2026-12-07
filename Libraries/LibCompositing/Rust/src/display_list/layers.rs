@@ -96,6 +96,9 @@ pub enum WhyListIsOneLayer {
     EffectTheCompositorCannotCompositeIsComposited(WhyCompositorCannotCompositeEffect),
     CompositedEffectsNestTooDeep,
     PlanHoldsMoreThanCompositorDecodes,
+    /// What an effect that replays into a layer of its own applies to is not one stretch of the list: other content is
+    /// painted in between, or a depth sort replays some of it.
+    EffectIsEnteredTwice,
     /// The frame draws the list otherwise than a plan of its layers is made for, as through a raster transform or a
     /// visual viewport transform the plan does not know.
     FrameIsNotDrawnAsPlanned,
@@ -127,6 +130,7 @@ impl std::fmt::Display for WhyListIsOneLayer {
             WhyListIsOneLayer::PlanHoldsMoreThanCompositorDecodes => {
                 "plan holds more nodes or run spans than the compositor decodes"
             }
+            WhyListIsOneLayer::EffectIsEnteredTwice => "an effect is entered twice",
             WhyListIsOneLayer::FrameIsNotDrawnAsPlanned => "frame is not drawn as the plan was made for",
             WhyListIsOneLayer::PlanShowsTooManyTiles => "plan shows more tiles than a frame holds",
             WhyListIsOneLayer::PlanFailsChecksOfCompositor => "plan fails the checks of the compositor",

@@ -4,8 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Paint-order occurrences of effects. An effect entered again after intervening paint gets a new scope.
+//! The effects of a list as scopes in paint order, each around what its effect applies to.
 //! Children precede their parent in the arena, including for arbitrarily deep effect chains.
+//!
+//! WebContent paints what an effect that replays into a layer of its own applies to as one stretch of the list. A list
+//! that enters such an effect twice, or whose depth sort replays some of what such an effect applies to, has no scene.
 
 use super::*;
 use crate::display_list::placement::DepthSorting;
@@ -48,12 +51,15 @@ impl Scene {
         tree: &VisualContextTree,
         sorting: &DepthSorting,
         nesting: &NestingOfLiveEffects,
-    ) -> Self {
+    ) -> Result<Self, WhyListIsOneLayer> {
         let mut scene = Self {
             items: Vec::new(),
             roots: Vec::new(),
             occurrences: vec![0; tree.effect_nodes.len()],
         };
+        const NOT_ENTERED: usize = usize::MAX;
+        // Per effect, the first run of the scope or of the depth sort that enters it.
+        let mut first_run_of_what_enters_effect = vec![NOT_ENTERED; tree.effect_nodes.len()];
         let mut open: Vec<OpenScope> = Vec::new();
         let mut entering = Vec::new();
         let mut foreign = list
@@ -95,6 +101,20 @@ impl Scene {
                 {
                     effect = nearest_layer(tree.effect_nodes[effect.0 as usize].parent);
                 }
+                for run_of_depth_sort in first..end {
+                    let mut replayed = nearest_layer(list.run(run_of_depth_sort).context.effect);
+                    while replayed != effect && !replayed.is_none() {
+                        let entered_at = &mut first_run_of_what_enters_effect[replayed.0 as usize];
+                        if *entered_at == first {
+                            break;
+                        }
+                        if *entered_at != NOT_ENTERED {
+                            return Err(WhyListIsOneLayer::EffectIsEnteredTwice);
+                        }
+                        *entered_at = first;
+                        replayed = nearest_layer(tree.effect_nodes[replayed.0 as usize].parent);
+                    }
+                }
                 SceneItem::SortingContext3D {
                     root,
                     enclosing: effect,
@@ -119,17 +139,24 @@ impl Scene {
                 entering.push(effect);
                 effect = nearest_layer(tree.effect_nodes[effect.0 as usize].parent);
             }
-            open.extend(entering.drain(..).rev().map(|effect| OpenScope {
-                effect,
-                first_run: first,
-                children: Vec::new(),
-            }));
+            for effect in entering.drain(..).rev() {
+                let entered_at = &mut first_run_of_what_enters_effect[effect.0 as usize];
+                if *entered_at != NOT_ENTERED {
+                    return Err(WhyListIsOneLayer::EffectIsEnteredTwice);
+                }
+                *entered_at = first;
+                open.push(OpenScope {
+                    effect,
+                    first_run: first,
+                    children: Vec::new(),
+                });
+            }
             scene.append(&mut open, Item { kind, runs: first..end });
         }
         while !open.is_empty() {
             scene.close(&mut open, list.run_count());
         }
-        scene
+        Ok(scene)
     }
 
     fn append(&mut self, open: &mut [OpenScope], item: Item) {

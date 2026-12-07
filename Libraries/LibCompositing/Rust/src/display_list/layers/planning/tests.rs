@@ -14,7 +14,6 @@ use crate::display_list::layers::{
     NodeNamesFromIndices, WhyCompositorCannotCompositeEffect, WindowServerPresentationOfMedia, media_name,
 };
 use crate::display_list::placement::{RasterSpaceAnchorKind, RasterSpaceIndex};
-use crate::display_list::reach::Reach;
 use crate::display_list::storage::ListSpan;
 use crate::display_list::summary::LiveContent;
 use crate::display_list::test_fixtures::{
@@ -1472,35 +1471,18 @@ fn an_animated_backdrop_read_sweeps_its_blur_margin_in_the_parent_space() {
 }
 
 #[test]
-fn reentering_a_reader_with_a_new_backdrop_composites_each_occurrence() {
+fn a_list_that_enters_an_effect_twice_is_one_layer() {
     let (mut tree, root) = tree_with_root_isolation_effect(1.0);
-    let reader = tree.append_effect_node_under(root, effects(1.0, CompositingAndBlendingOperator::Multiply));
+    let translucent = tree.append_effect_node_under(root, effects(0.5, CompositingAndBlendingOperator::Normal));
     let rect = IntRect::new(10, 10, 100, 100);
     let planned = ListOfOneChunk::default()
+        .with(fill(rect, GREEN), translucent)
         .with(fill(rect, GREEN), root)
-        .with(fill(rect, GREEN), reader)
-        .with(canvas(rect, 1), root)
-        .with(fill(rect.translated(30, 0), GREEN), reader)
+        .with(canvas(rect, 1), translucent)
         .planned(&tree, &[]);
-    let readers: Vec<_> = planned
-        .composited_effects_with_why_and_backdrop_read_reach()
-        .filter(|(group, _, _)| group.effect == reader.effect)
-        .map(|(group, why, read)| (group.ordinal, why, read))
-        .collect();
     assert_eq!(
-        readers,
-        [
-            (
-                0,
-                WhyEffectIsComposited::ItReadsOnReentry,
-                Reach::Within(planned.placement.runs[1].reach)
-            ),
-            (
-                1,
-                WhyEffectIsComposited::ItReadsOnReentry,
-                Reach::Within(planned.placement.runs[3].reach)
-            ),
-        ]
+        planned.stack.why_list_is_one_layer,
+        Some(WhyListIsOneLayer::EffectIsEnteredTwice)
     );
 }
 
@@ -1913,6 +1895,23 @@ fn a_depth_sorted_reader_replays_atomically_with_its_backdrop() {
             &[storage.whole_span()]
         );
     }
+}
+
+#[test]
+fn a_list_whose_depth_sort_replays_some_of_what_an_effect_applies_to_is_one_layer() {
+    let (tree, viewport, translucent, _) = tree_with_blending_element_in_plane_sorted_by_depth(true);
+    let outside_the_depth_sort = ContextRef {
+        spatial: viewport.spatial,
+        ..translucent
+    };
+    let planned = ListOfOneChunk::default()
+        .with(fill(ELEMENT, GREEN), translucent)
+        .with(canvas(ELEMENT, 1), outside_the_depth_sort)
+        .planned(&tree, &[]);
+    assert_eq!(
+        planned.stack.why_list_is_one_layer,
+        Some(WhyListIsOneLayer::EffectIsEnteredTwice)
+    );
 }
 
 #[test]
