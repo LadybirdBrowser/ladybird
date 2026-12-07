@@ -46,7 +46,6 @@ private:
 
     ResponseBodyReader(NonnullRefPtr<Fetch::Fetching::NetworkBodyPump>, ByteBuffer bytes_read_before, u64 byte_count_allowed_before);
 
-    void tear_down();
     void source_misbehaved(StringView reason);
     void did_read_bytes(ByteBuffer);
     void did_end(bool succeeded);

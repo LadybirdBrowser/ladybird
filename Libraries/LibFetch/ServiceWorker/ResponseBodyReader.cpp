@@ -85,24 +85,13 @@ ResponseBodyReader::~ResponseBodyReader()
 
 void ResponseBodyReader::tear_down_all_on_this_thread()
 {
-    // Tearing a reader down can drop the last reference to it, which removes it from the set.
+    // Stopping a reader can drop the last reference to it, which removes it from the set.
     Vector<NonnullRefPtr<ResponseBodyReader>> readers;
     readers.ensure_capacity(readers_of_this_thread().size());
     for (auto* reader : readers_of_this_thread())
         readers.unchecked_append(*reader);
     for (auto& reader : readers)
-        reader->tear_down();
-}
-
-void ResponseBodyReader::tear_down()
-{
-    if (m_finished)
-        return;
-    m_finished = true;
-    m_undelivered_bytes.clear();
-    auto pump = m_pump;
-    pump->handle_network_teardown(Requests::Request::TeardownReason::Stopped);
-    close();
+        reader->stop();
 }
 
 void ResponseBodyReader::set_response(NonnullRefPtr<Fetch::Infrastructure::Response> response)
@@ -145,8 +134,12 @@ void ResponseBodyReader::pause_body_delivery()
 
 void ResponseBodyReader::stop()
 {
+    if (m_finished)
+        return;
     m_finished = true;
     m_undelivered_bytes.clear();
+    auto pump = m_pump;
+    pump->handle_network_teardown(Requests::Request::TeardownReason::Stopped);
     close();
 }
 

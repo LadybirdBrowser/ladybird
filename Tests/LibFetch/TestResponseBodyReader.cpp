@@ -139,3 +139,23 @@ TEST_CASE(a_source_may_deliver_what_the_previous_reader_of_its_channel_allowed_a
         EXPECT_EQ(byte_count_taken(*reader->channel()), byte_count_delivered);
     }
 }
+
+TEST_CASE(a_stopped_reader_cancels_its_body_and_is_let_go)
+{
+    Core::EventLoop loop;
+    auto reader_and_source = create_reader_and_source();
+    RefPtr<ResponseBodyReader> reader = move(reader_and_source.reader);
+    auto& source = reader_and_source.source;
+    EXPECT(spin_until([&] { return source->allowed_byte_count() > 0; }));
+    deliver(*source, 16);
+    EXPECT(spin_until([&] { return reader->channel()->peek_up_to(0).buffered_byte_count == 16; }));
+
+    auto channel = reader->channel();
+    auto weak_reader = reader->make_weak_ptr();
+    reader->stop();
+    reader = nullptr;
+
+    EXPECT(!weak_reader);
+    EXPECT(channel->peek_up_to(0).state.has<FetchByteChannel::ConsumerCancelled>());
+    EXPECT(spin_until([&] { return source->reader_went_away(); }));
+}
