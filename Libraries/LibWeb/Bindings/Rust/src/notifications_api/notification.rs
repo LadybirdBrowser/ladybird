@@ -851,7 +851,7 @@ impl Notification {
         if current_state == PermissionState::Prompt {
             let window = window_from_global_object(global).expect("requestPermission() is exposed only to windows");
             let refuse = |message: &str| {
-                realm.intrinsics().console_object(vm).console().output_debug_message(
+                crate::html::debug_output::output_debug_message(
                     ConsoleLogLevel::Error,
                     Utf16View::of_string(&Utf16String::from_utf8(message)),
                 );

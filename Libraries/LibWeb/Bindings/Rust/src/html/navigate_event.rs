@@ -670,13 +670,10 @@ pub(crate) fn dom_exception(name: &'static str, message: &str) -> Exception {
     Exception::Dom(name, Utf16String::from_utf8(message))
 }
 
-fn report_warning(cx: &CallContext, message: &str) {
-    cx.realm()
-        .intrinsics()
-        .console_object(cx.vm())
-        .console()
-        .output_debug_message(
-            ConsoleLogLevel::Warn,
-            Utf16View::of_string(&Utf16String::from_utf8(message)),
-        );
+// NB: Each console writes its warnings to the same debug output.
+fn report_warning(_cx: &CallContext, message: &str) {
+    crate::html::debug_output::output_debug_message(
+        ConsoleLogLevel::Warn,
+        Utf16View::of_string(&Utf16String::from_utf8(message)),
+    );
 }

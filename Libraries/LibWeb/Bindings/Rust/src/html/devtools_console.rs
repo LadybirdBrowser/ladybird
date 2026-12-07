@@ -280,12 +280,11 @@ fn printer<'vm>(
     log_level: ConsoleLogLevel,
     arguments: ConsolePrinterArguments<'vm>,
 ) -> ThrowCompletionOr<Value> {
-    let console = client.console();
     let devtools_console = devtools_console_of_client(client);
 
     let argument_values = match arguments {
         ConsolePrinterArguments::Trace(trace) => {
-            console.output_debug_message(log_level, Utf16View::of_string(&trace.label));
+            crate::html::debug_output::output_debug_message(log_level, Utf16View::of_string(&trace.label));
             let Some(devtools_console) = devtools_console else {
                 return Ok(Value::UNDEFINED);
             };
@@ -321,7 +320,7 @@ fn printer<'vm>(
             return Ok(Value::UNDEFINED);
         }
         ConsolePrinterArguments::Group(group) => {
-            console.output_debug_message(log_level, Utf16View::of_string(&group.label));
+            crate::html::debug_output::output_debug_message(log_level, Utf16View::of_string(&group.label));
             if let Some(devtools_console) = devtools_console {
                 let label = Utf16View::of_string(&group.label).to_wtf8();
                 devtools_console.send_log(log_level, Destination::BufferAndClient, vec![Json::String(label)]);
@@ -369,7 +368,7 @@ fn printer<'vm>(
         }
     }
     let output = output_builder.to_utf16_string();
-    console.output_debug_message(log_level, Utf16View::of_string(&output));
+    crate::html::debug_output::output_debug_message(log_level, Utf16View::of_string(&output));
 
     let Some(devtools_console) = devtools_console else {
         return Ok(Value::UNDEFINED);
