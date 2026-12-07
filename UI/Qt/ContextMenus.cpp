@@ -12,6 +12,7 @@
 #include <UI/Qt/ContextMenus.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Menu.h>
+#include <UI/Qt/StringUtils.h>
 #include <UI/Qt/Tab.h>
 #include <UI/Qt/WebContentView.h>
 
@@ -156,9 +157,10 @@ static void add_search_action(QMenu& menu, u64 view_id, Optional<String> const& 
     auto url = URL::Parser::basic_parse(search_engine->format_search_query_for_navigation(*selected_text));
     VERIFY(url.has_value());
 
-    add_menu_action(menu, search_engine->format_search_query_for_display(*selected_text), on_view(view_id, [url = url.release_value()](RemoteView& view) {
+    auto* action = add_menu_action(menu, search_engine->format_search_query_for_display(*selected_text), on_view(view_id, [url = url.release_value()](RemoteView& view) {
         view.open_url_in_new_tab(url, Web::HTML::ActivateTab::Yes);
     }));
+    action->setText(escape_ampersands(action->text()));
 }
 
 static void add_spelling_actions(QMenu& menu, u64 view_id, ContextMenuRequest const& request)
