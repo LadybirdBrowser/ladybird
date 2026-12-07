@@ -88,7 +88,7 @@ void request_permission_with_user_prompt(Web::Permissions::PermissionName name, 
 
     // 3. Ask the user for express permission for the calling algorithm to use the powerful feature described by descriptor.
     // NB: Only windows have a page to ask through; a worker's request is denied.
-    auto* window = Bindings::window_from_global_object(settings.global_object());
+    auto* window = as_if<HTML::Window>(settings.global_object_impl());
     if (!window) {
         on_decided->function()(PermissionState::Denied);
         return;
@@ -133,7 +133,7 @@ PermissionState permission_state(Web::Permissions::PermissionName name, Optional
 
     // 4. If there exists a policy-controlled feature for feature and settings' relevant global object has an associated Document run the following step:
     auto policy_controlled_feature = policy_controlled_feature_for(feature);
-    if (auto* window = Bindings::window_from_global_object(settings_object.global_object()); policy_controlled_feature.has_value() && window) {
+    if (auto* window = as_if<HTML::Window>(settings_object.global_object_impl()); policy_controlled_feature.has_value() && window) {
         // 1. Let document be settings' relevant global object's associated Document.
         auto& document = window->associated_document();
 

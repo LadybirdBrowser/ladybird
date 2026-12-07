@@ -499,7 +499,7 @@ void WindowOrWorkerGlobalScopeMixin::create_image_bitmap_impl(GC::Ref<WebIDL::Pr
         // -> Blob
         [&](GC::Ref<FileAPI::Blob> blob) {
             if (Core::StatsLog::the()) {
-                if (auto* window = Bindings::window_from_global_object(settings_object.global_object()))
+                if (auto* window = as_if<HTML::Window>(settings_object.global_object_impl()))
                     begin_rendering_pending_operation(GC::as_cell(p.ptr()), window->associated_document(), RenderingPendingReason::ImageDecodes);
             }
             // Run these step in parallel:
@@ -1364,7 +1364,7 @@ TrustedTypes::TrustedTypePolicyFactory* web_html_window_or_worker_global_scope_t
 
 TrustedTypes::TrustedTypePolicyFactory* web_html_window_or_worker_global_scope_trusted_types(EnvironmentSettingsObject& global_settings_object)
 {
-    auto* global = window_or_worker_global_scope_from_global_object(global_settings_object.global_object());
+    auto* global = HTML::global_window_or_worker_global_scope_if_any(global_settings_object);
     VERIFY(global);
     return global->trusted_types().ptr();
 }
@@ -1441,7 +1441,7 @@ extern "C" void web_html_window_or_worker_global_scope_register_permission_statu
 
 void web_html_window_or_worker_global_scope_register_permission_status(EnvironmentSettingsObject& global_settings_object, DOM::EventTarget* status)
 {
-    if (auto* global_scope = window_or_worker_global_scope_from_global_object(global_settings_object.global_object()))
+    if (auto* global_scope = HTML::global_window_or_worker_global_scope_if_any(global_settings_object))
         global_scope->register_permission_status(*status);
 }
 
@@ -1449,7 +1449,7 @@ extern "C" void web_html_window_or_worker_global_scope_run_steps_after_a_timeout
 
 void web_html_window_or_worker_global_scope_run_steps_after_a_timeout(EnvironmentSettingsObject& global_settings_object, u64 milliseconds, void* cell, void (*steps)(void*))
 {
-    auto* scope = window_or_worker_global_scope_from_global_object(global_settings_object.global_object());
+    auto* scope = HTML::global_window_or_worker_global_scope_if_any(global_settings_object);
     VERIFY(scope);
     scope->run_steps_after_a_timeout(milliseconds, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *static_cast<GC::Cell*>(cell) }, steps), [](auto& cell, auto& steps) {
         steps(cell.ptr());

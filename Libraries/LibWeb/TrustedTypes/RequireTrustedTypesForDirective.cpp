@@ -62,11 +62,11 @@ static bool is_tt_policy_name(Utf16View token)
 
 static ContentSecurityPolicy::PolicyList const* csp_list_of_global(HTML::EnvironmentSettingsObject& global_settings_object)
 {
-    auto& global = global_settings_object.global_object();
-    if (auto* window = Bindings::window_from_global_object(global))
+    auto& global = global_settings_object.global_object_impl();
+    if (auto* window = as_if<HTML::Window>(global))
         return &window->associated_document().policy_container()->csp_list;
 
-    if (auto* worker = Bindings::worker_global_scope_from_global_object(global))
+    if (auto* worker = as_if<HTML::WorkerGlobalScope>(global))
         return &worker->policy_container()->csp_list;
 
     return nullptr;

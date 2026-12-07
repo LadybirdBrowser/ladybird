@@ -62,7 +62,7 @@ static double device_pixel_ratio_of(EnvironmentSettingsObject& environment)
     // 5. Let devicePixelRatio be 1.0.
     // 6. If document is fully active, then set devicePixelRatio to the result of determining the device pixel ratio for
     //    document.
-    if (auto const* window = Bindings::window_from_global_object(environment.global_object()); window && window->associated_document().is_fully_active())
+    if (auto const* window = as_if<HTML::Window>(environment.global_object_impl()); window && window->associated_document().is_fully_active())
         return window->device_pixel_ratio();
     return 1.0;
 }

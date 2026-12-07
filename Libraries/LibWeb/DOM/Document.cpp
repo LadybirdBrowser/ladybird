@@ -1630,7 +1630,7 @@ WebIDL::ExceptionOr<Document*> Document::open(Optional<Utf16String> const&, Opti
 
     // 3. Let entryDocument be the entry global object's associated Document.
     // NB: The entry global object is the global object of the entry settings object.
-    auto* entry_window = Bindings::window_from_global_object(HTML::entry_settings_object().global_object());
+    auto* entry_window = as_if<HTML::Window>(HTML::entry_settings_object().global_object_impl());
     VERIFY(entry_window);
     auto& entry_document = entry_window->associated_document();
 

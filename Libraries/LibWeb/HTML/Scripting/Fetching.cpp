@@ -157,7 +157,7 @@ WebIDL::ExceptionOr<URL::URL> resolve_module_specifier(Optional<Script&> referri
     ImportMap import_map;
 
     // 5. If settingsObject's global object implements Window, then set importMap to settingsObject's global object's import map.
-    if (auto* window = Bindings::window_from_global_object(settings_object->global_object()))
+    if (auto* window = as_if<HTML::Window>(settings_object->global_object_impl()))
         import_map = window->import_map();
 
     // 6. Let serializedBaseURL be baseURL, serialized.
@@ -258,8 +258,8 @@ void web_html_finish_loading_imported_module(GC::Cell& load, Script* module_scri
 // Whether the global object of the settings object implements WorkletGlobalScope or ServiceWorkerGlobalScope.
 bool web_html_global_object_is_worklet_or_service_worker_global_scope(EnvironmentSettingsObject& settings_object)
 {
-    auto const* global_object = Bindings::wrappable_impl_from(&settings_object.global_object());
-    return global_object && (global_object->implements_interface("WorkletGlobalScope"_string) || global_object->implements_interface("ServiceWorkerGlobalScope"_string));
+    auto const& global_object = settings_object.global_object_impl();
+    return global_object.implements_interface("WorkletGlobalScope"_string) || global_object.implements_interface("ServiceWorkerGlobalScope"_string);
 }
 
 EnvironmentSettingsObject* web_html_script_settings_object(Script& script)
@@ -531,7 +531,7 @@ Utf16String resolve_a_module_integrity_metadata(URL::URL const& url, Environment
 {
     // 1. Let map be settingsObject's global object's import map.
     // NB: Only a Window's import map is ever modified from the initial empty one.
-    auto const* window = Bindings::window_from_global_object(settings_object.global_object());
+    auto const* window = as_if<HTML::Window>(settings_object.global_object_impl());
     if (!window)
         return {};
 
@@ -1056,7 +1056,7 @@ void fetch_modulepreload_module_script_graph(URL::URL const& url, Fetch::Infrast
         on_complete->function()(result);
 
         // 2. Assert: settingsObject's global object implements Window.
-        VERIFY(Bindings::window_from_global_object(settings_object.global_object()));
+        VERIFY(as_if<HTML::Window>(settings_object.global_object_impl()));
 
         // 3. If result is not null, optionally fetch the descendants of and link result given settingsObject,
         //    destination, and an empty algorithm.

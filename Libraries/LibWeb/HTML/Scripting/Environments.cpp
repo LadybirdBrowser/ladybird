@@ -185,15 +185,15 @@ JS::Realm const& EnvironmentSettingsObject::realm() const
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-global
-JS::Object& EnvironmentSettingsObject::global_object()
+Bindings::Wrappable& EnvironmentSettingsObject::global_object_impl()
 {
     // An environment settings object's Realm then has a [[GlobalObject]] field, which contains the environment settings object's global object.
-    return realm().global_object();
+    return *Bindings::wrappable_impl_from(&realm().global_object());
 }
 
 Bindings::Wrappable const& EnvironmentSettingsObject::global_object_impl() const
 {
-    return *Bindings::wrappable_impl_from(&realm().global_object());
+    return const_cast<EnvironmentSettingsObject&>(*this).global_object_impl();
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#responsible-event-loop
@@ -262,7 +262,7 @@ Optional<URL::URL> EnvironmentSettingsObject::encoding_parse_url(Utf16View url)
 
     // 3. Otherwise, if environment's relevant global object is a Window object, set encoding to environment's relevant
     //    global object's associated Document's character encoding.
-    if (auto const* window = Bindings::window_from_global_object(global_object()))
+    if (auto const* window = as_if<Window>(global_object_impl()))
         encoding = window->associated_document().encoding_or_default();
 
     // 4. Let baseURL be environment's base URL, if environment is a Document object; otherwise environment's API base URL.
@@ -329,10 +329,10 @@ bool module_type_allowed(EnvironmentSettingsObject const& settings, Utf16View mo
 void add_module_to_resolved_module_set(EnvironmentSettingsObject& settings_object, Utf16View serialized_base_url, Utf16View normalized_specifier, Optional<URL::URL> const& as_url)
 {
     // 1. Let global be settingsObject's global object.
-    auto& global = settings_object.global_object();
+    auto& global = settings_object.global_object_impl();
 
     // 2. If global does not implement Window, then return.
-    auto* window = Bindings::window_from_global_object(global);
+    auto* window = as_if<Window>(global);
     if (!window)
         return;
 
@@ -369,7 +369,7 @@ Window& incumbent_window()
 {
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-incumbent-global
     // Similarly, the incumbent global object is the global object of the incumbent settings object.
-    auto* window = Bindings::window_from_global_object(incumbent_settings_object().global_object());
+    auto* window = as_if<Window>(incumbent_settings_object().global_object_impl());
     VERIFY(window);
     return *window;
 }
@@ -394,7 +394,7 @@ EnvironmentSettingsObject& current_settings_object()
 Window& current_window()
 {
     // NB: The global object of the current settings object is the current global object.
-    auto* window = Bindings::window_from_global_object(current_settings_object().global_object());
+    auto* window = as_if<Window>(current_settings_object().global_object_impl());
     VERIFY(window);
     return *window;
 }
@@ -455,24 +455,6 @@ EnvironmentSettingsObject& relevant_settings_object(DOM::Node const& node)
     return const_cast<DOM::Document&>(node.document()).relevant_settings_object();
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#concept-relevant-global
-JS::Object& relevant_global_object(DOM::Node const& node)
-{
-    return relevant_realm(node).global_object();
-}
-
-JS::Object& relevant_global_object(WindowOrWorkerGlobalScopeMixin const& global_scope)
-{
-    return relevant_realm(global_scope).global_object();
-}
-
-WindowOrWorkerGlobalScopeMixin* window_or_worker_global_scope_from_global_object(JS::Object& object)
-{
-    if (auto* window = Bindings::window_from_global_object(object))
-        return window;
-    return Bindings::worker_global_scope_from_global_object(object);
-}
-
 Window& relevant_window(DOM::Node const& node)
 {
     // NB: The relevant global object of a node is the relevant global object of its node document.
@@ -481,9 +463,17 @@ Window& relevant_window(DOM::Node const& node)
 
 WindowOrWorkerGlobalScopeMixin& global_window_or_worker_global_scope(EnvironmentSettingsObject& settings_object)
 {
-    auto* global_scope = window_or_worker_global_scope_from_global_object(settings_object.global_object());
+    auto* global_scope = global_window_or_worker_global_scope_if_any(settings_object);
     VERIFY(global_scope);
     return *global_scope;
+}
+
+WindowOrWorkerGlobalScopeMixin* global_window_or_worker_global_scope_if_any(EnvironmentSettingsObject& settings_object)
+{
+    auto& global = settings_object.global_object_impl();
+    if (auto* window = as_if<Window>(global))
+        return window;
+    return as_if<WorkerGlobalScope>(global);
 }
 
 WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(DOM::Node const& node)
@@ -565,8 +555,8 @@ SerializedEnvironmentSettingsObject EnvironmentSettingsObject::serialize()
     auto serialized_global = [this]() -> SerializedGlobal {
         bool relevant_settings_object_is_secure_context = is_secure_context(*this);
         auto relevant_settings_object_policy_container = policy_container()->serialize();
-        auto& global = global_object();
-        if (auto const* window = Bindings::window_from_global_object(global)) {
+        auto& global = global_object_impl();
+        if (auto const* window = as_if<Window>(global)) {
             auto navigable = window->navigable();
             return SerializedWindow {
                 .associated_document {
@@ -578,8 +568,8 @@ SerializedEnvironmentSettingsObject EnvironmentSettingsObject::serialize()
                 .navigable_is_top_level = navigable && navigable->is_top_level_traversable(),
             };
         }
-        VERIFY(Bindings::worker_global_scope_from_global_object(global));
-        auto const* worker_global_scope = Bindings::worker_global_scope_from_global_object(global);
+        auto const* worker_global_scope = as_if<WorkerGlobalScope>(global);
+        VERIFY(worker_global_scope);
         auto const* dedicated_worker_global_scope = as_if<DedicatedWorkerGlobalScope>(worker_global_scope);
         auto supported_animation_frame_provider = dedicated_worker_global_scope && dedicated_worker_global_scope->is_supported();
         return SerializedWorkerGlobalScope {

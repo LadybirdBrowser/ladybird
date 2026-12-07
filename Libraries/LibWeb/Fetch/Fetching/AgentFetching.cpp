@@ -200,7 +200,7 @@ static GC::Ref<Infrastructure::FetchController> fetch_in_realm(JS::Realm& realm,
     // FIXME: Run the WebDriver BiDi clone network request body steps.
 
     auto local_client = HTML::settings_object_of_fetch_client(client);
-    auto* client_window = local_client ? Bindings::window_from_global_object(local_client->global_object()) : nullptr;
+    auto* client_window = local_client ? as_if<HTML::Window>(local_client->global_object_impl()) : nullptr;
 
     // 11. If all of the following conditions are true:
     if (
@@ -323,11 +323,11 @@ void populate_request_from_client(Infrastructure::Request& request, Optional<HTM
         //         requests have no traversable for user prompts.
         if (local_client) {
             // 1. Let global be request’s client’s global object.
-            auto& global = local_client->global_object();
+            auto& global = local_client->global_object_impl();
 
             // 2. If global is a Window object and global’s navigable is not null, then set request’s traversable for
             //    user prompts to global’s navigable’s traversable navigable.
-            if (auto const* window = Bindings::window_from_global_object(global)) {
+            if (auto const* window = as_if<HTML::Window>(global)) {
                 if (window->navigable())
                     request.set_traversable_for_user_prompts(window->navigable()->traversable_navigable()->id());
             }

@@ -192,7 +192,7 @@ bool web_bindings_wrappable_implements_interface(Wrappable*, u16 interface_name)
 HTML::WindowProxy* web_bindings_window_proxy_in_realm(HTML::WindowProxy* window_proxy, void* realm);
 bool web_bindings_a_require_trusted_types_for_directive_was_made();
 void* web_bindings_element_attribute_map(void* element);
-void* web_bindings_relevant_global_object_of_node_document(void* node);
+void* web_bindings_relevant_settings_object_of_node_document(void* node);
 size_t web_bindings_encoding_parse_and_serialize_url_relative_to_node_document(void* node, size_t url);
 u8 web_bindings_take_hook_exception(DOM::RustFFI::HookException* exception, u8* simple_exception_type, FlatPtr* message, WebIDL::DOMException** dom_exception);
 bool web_bindings_extract_an_origin(Wrappable* wrappable, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
@@ -218,10 +218,10 @@ void* web_bindings_element_attribute_map(void* element)
     return static_cast<DOM::Element*>(static_cast<GC::Cell*>(element))->attributes().ptr();
 }
 
-void* web_bindings_relevant_global_object_of_node_document(void* node)
+void* web_bindings_relevant_settings_object_of_node_document(void* node)
 {
     auto& document = static_cast<DOM::Node*>(static_cast<GC::Cell*>(node))->document();
-    return JS::HostABI::object_to_abi(&HTML::relevant_global_object(document));
+    return &document.relevant_settings_object();
 }
 
 size_t web_bindings_encoding_parse_and_serialize_url_relative_to_node_document(void* node, size_t url)

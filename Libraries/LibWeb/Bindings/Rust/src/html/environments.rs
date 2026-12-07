@@ -99,15 +99,23 @@ fn create_agent_data(vm: &Vm) -> Gc<EmbedderCell<AgentData>> {
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#realm-execution-context
 pub(crate) fn realm_execution_context(settings: &CppEnvironmentSettingsObject) -> NonNull<ExecutionContext> {
-    // SAFETY: The settings object is live, and owns its realm execution context, which it holds in a pointer at that
-    //         offset from its construction on.
+    // SAFETY: The settings object is live.
+    unsafe { realm_execution_context_of_raw_settings_object(settings.as_ptr()) }
+}
+
+/// realm_execution_context(), for a settings object that C++ passes.
+///
+/// # Safety
+///
+/// `settings` must be a live HTML::EnvironmentSettingsObject.
+pub(crate) unsafe fn realm_execution_context_of_raw_settings_object(
+    settings: *mut c_void,
+) -> NonNull<ExecutionContext> {
+    // SAFETY: The caller passes a live settings object, which owns its realm execution context and holds it in a
+    //         pointer at that offset from its construction on.
     unsafe {
         let offset = web_html_environment_settings_object_realm_execution_context_offset;
-        let context = settings
-            .as_ptr()
-            .byte_add(offset)
-            .cast::<*mut ExecutionContext>()
-            .read();
+        let context = settings.byte_add(offset).cast::<*mut ExecutionContext>().read();
         NonNull::new(context).expect("a settings object has a realm execution context")
     }
 }

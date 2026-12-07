@@ -86,7 +86,7 @@ OffscreenCanvas::~OffscreenCanvas() = default;
 
 JS::Object& OffscreenCanvas::relevant_global_object() const
 {
-    return HTML::relevant_global_object(HTML::relevant_window_or_worker_global_scope(*m_global_object));
+    return HTML::relevant_realm(HTML::relevant_window_or_worker_global_scope(*m_global_object)).global_object();
 }
 
 EnvironmentSettingsObject& OffscreenCanvas::relevant_settings_object() const
@@ -301,14 +301,14 @@ CSS::FontComputer& OffscreenCanvas::canvas_font_computer()
     // 2. Otherwise, object's font style source object is an OffscreenCanvas object:
 
     // 1. Let global be object's relevant global object.
-    auto& global_object = relevant_global_object();
+    auto& global_object = *m_global_object;
 
     // 2. If global is a Window object, then return global's associated Document.
-    if (auto* window = Bindings::window_from_global_object(global_object))
+    if (auto* window = as_if<Window>(global_object))
         return window->associated_document().font_computer();
 
     // 3. Assert: global implements WorkerGlobalScope.
-    auto* worker_global_scope = Bindings::worker_global_scope_from_global_object(global_object);
+    auto* worker_global_scope = as_if<WorkerGlobalScope>(global_object);
     VERIFY(worker_global_scope);
 
     // 4. Return global.
@@ -444,9 +444,8 @@ namespace Web::Bindings {
 
 WebIDL::ExceptionOr<GC::Ref<HTML::OffscreenCanvas>> construct_offscreen_canvas(JS::Realm& realm, WebIDL::UnsignedLongLong width, WebIDL::UnsignedLongLong height)
 {
-    auto* global_scope = HTML::window_or_worker_global_scope_from_global_object(realm.global_object());
-    VERIFY(global_scope);
-    return HTML::OffscreenCanvas::create(global_scope->this_impl(), width, height);
+    auto& global_scope = HTML::global_window_or_worker_global_scope(HTML::principal_realm_settings_object(realm));
+    return HTML::OffscreenCanvas::create(global_scope.this_impl(), width, height);
 }
 
 JS::ThrowCompletionOr<HTML::OffscreenRenderingContext> get_context(HTML::OffscreenCanvas& offscreen_canvas, OffscreenRenderingContextId context_id, JS::Value options)
@@ -532,10 +531,8 @@ bool web_offscreen_canvas_transfer_steps(Web::DOM::RustFFI::HookException* excep
 // A new OffscreenCanvas in the realm, after its transfer-receiving steps given the fields of the data holder.
 Web::HTML::OffscreenCanvas* web_offscreen_canvas_create_from_transfer(void* realm, OffscreenCanvasTransferredFields const* fields)
 {
-    auto& js_realm = *static_cast<JS::Realm*>(realm);
-    auto* global_scope = Web::HTML::window_or_worker_global_scope_from_global_object(js_realm.global_object());
-    VERIFY(global_scope);
-    auto offscreen_canvas = Web::HTML::OffscreenCanvas::create(global_scope->this_impl(), 0, 0);
+    auto& global_scope = Web::HTML::global_window_or_worker_global_scope(Web::HTML::principal_realm_settings_object(*static_cast<JS::Realm*>(realm)));
+    auto offscreen_canvas = Web::HTML::OffscreenCanvas::create(global_scope.this_impl(), 0, 0);
     Optional<Web::Compositor::PlaceholderCanvasLink> placeholder_link;
     if (fields->has_placeholder_canvas)
         placeholder_link = Web::Compositor::PlaceholderCanvasLink { Compositing::CanvasId { fields->placeholder_canvas_id }, fields->placeholder_secret };

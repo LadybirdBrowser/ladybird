@@ -20,7 +20,7 @@ HTML::EnvironmentSettingsObject* web_audio_processor_scope_settings_object(Audio
 
 AudioWorkletGlobalScope* web_audio_processor_global_scope(HTML::EnvironmentSettingsObject* settings_object)
 {
-    return Bindings::impl_from<AudioWorkletGlobalScope>(&settings_object->global_object());
+    return as_if<AudioWorkletGlobalScope>(settings_object->global_object_impl());
 }
 
 AudioWorkletNode* web_audio_processor_pending_node_reference(AudioWorkletGlobalScope* scope)

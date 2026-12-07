@@ -65,8 +65,8 @@ unsafe extern "C" {
     /// The start of the cell of the element's NamedNodeMap, which this makes where the element has none.
     pub(crate) fn web_bindings_element_attribute_map(element: *mut c_void) -> *mut c_void;
 
-    /// The relevant global object of the node document of the node.
-    pub(crate) fn web_bindings_relevant_global_object_of_node_document(node: *mut c_void) -> *mut c_void;
+    /// The relevant settings object of the node document of the node, an HTML::EnvironmentSettingsObject.
+    pub(crate) fn web_bindings_relevant_settings_object_of_node_document(node: *mut c_void) -> *mut c_void;
 
     /// The raw word of the AK::Utf16String that encoding-parsing-and-serializing the URL `url`, the raw word of an
     /// AK::Utf16String, relative to the node document of the node results in, whose reference passes to the caller, or
