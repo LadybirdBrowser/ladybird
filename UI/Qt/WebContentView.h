@@ -384,6 +384,11 @@ private:
 
     NativeTextEditingBindings m_native_text_editing_bindings;
 
+    void hold_cursor_for_pointer_lock();
+    void release_cursor_from_pointer_lock();
+    // Reports how far the pointer moves while the cursor is held in place for a pointer lock.
+    void* m_pointer_lock_event_monitor { nullptr };
+
     // The end of a flick's fingers, held back while the momentum AppKit said would follow it has yet to begin.
     std::unique_ptr<QWheelEvent> m_wheel_end_awaiting_momentum;
     Qt::ScrollPhase m_last_wheel_event_phase { Qt::NoScrollPhase };
