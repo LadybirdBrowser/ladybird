@@ -12,11 +12,32 @@
 #include <AK/Variant.h>
 #include <AK/Vector.h>
 #include <LibIPC/Forward.h>
-#include <LibJS/ConsoleLogLevel.h>
 #include <LibWebCommon/Export.h>
 #include <LibWebCommon/Forward.h>
 
 namespace WebView {
+
+// https://console.spec.whatwg.org/#logger
+// These are not really levels, but that's the term used in the spec.
+// NB: The order is that of the ConsoleLogLevel of LibJS, whose levels the consoles of LibWeb send as numbers.
+enum class ConsoleLogLevel : u8 {
+    Assert,
+    Count,
+    CountReset,
+    Debug,
+    Dir,
+    DirXML,
+    Error,
+    Group,
+    GroupCollapsed,
+    Info,
+    Log,
+    TimeEnd,
+    TimeLog,
+    Table,
+    Trace,
+    Warn,
+};
 
 enum class ConsoleLogType : u8 {
     ConsoleAPI,
@@ -32,7 +53,7 @@ struct WEBCOMMON_API StackFrame {
 };
 
 struct WEBCOMMON_API ConsoleLog {
-    JS::ConsoleLogLevel level;
+    ConsoleLogLevel level;
     Vector<JsonValue> arguments;
     ConsoleLogType type { ConsoleLogType::ConsoleAPI };
     Optional<StackFrame> location;

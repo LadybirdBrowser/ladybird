@@ -198,7 +198,7 @@ void web_html_devtools_console_send_log(DOM::Document& document, u8 level, Conso
         {
             .timestamp = UnixDateTime::now(),
             .output = WebView::ConsoleLog {
-                .level = static_cast<JS::ConsoleLogLevel>(level),
+                .level = static_cast<WebView::ConsoleLogLevel>(level),
                 .arguments = move(serialized_arguments),
                 .type = WebView::ConsoleLogType::ConsoleAPI,
                 .location = {},

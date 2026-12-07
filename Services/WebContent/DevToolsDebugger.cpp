@@ -276,7 +276,7 @@ void DevToolsDebugger::emit_logpoint(PageClient& page, Web::HTML::ScriptDebugger
     page.did_output_js_console_message({
         .timestamp = UnixDateTime::now(),
         .output = WebView::ConsoleLog {
-            .level = type == WebView::ConsoleLogType::LogPoint ? JS::ConsoleLogLevel::Log : JS::ConsoleLogLevel::Error,
+            .level = type == WebView::ConsoleLogType::LogPoint ? WebView::ConsoleLogLevel::Log : WebView::ConsoleLogLevel::Error,
             .arguments = move(arguments),
             .type = type,
             .location = console_stack_frame(page, pause, 0),

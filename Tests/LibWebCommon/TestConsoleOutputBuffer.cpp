@@ -13,7 +13,7 @@ static WebView::ConsoleOutput log_of(String text)
     return {
         .timestamp = UnixDateTime::from_seconds_since_epoch(1),
         .output = WebView::ConsoleLog {
-            .level = JS::ConsoleLogLevel::Log,
+            .level = WebView::ConsoleLogLevel::Log,
             .arguments = { move(text) },
             .type = WebView::ConsoleLogType::ConsoleAPI,
             .location = {},
@@ -75,7 +75,7 @@ TEST_CASE(counts_text_inside_an_argument)
     buffer.append({
         .timestamp = UnixDateTime::from_seconds_since_epoch(1),
         .output = WebView::ConsoleLog {
-            .level = JS::ConsoleLogLevel::Log,
+            .level = WebView::ConsoleLogLevel::Log,
             .arguments = { move(big_int) },
             .type = WebView::ConsoleLogType::ConsoleAPI,
             .location = {},

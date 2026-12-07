@@ -1398,7 +1398,7 @@ public:
         on_dom_mutation(move(mutation));
     }
 
-    void emit_console_log(JS::ConsoleLogLevel level, Vector<JsonValue> arguments) const
+    void emit_console_log(WebView::ConsoleLogLevel level, Vector<JsonValue> arguments) const
     {
         VERIFY(on_console_message);
         on_console_message({
@@ -1427,7 +1427,7 @@ public:
         on_console_message({
             UnixDateTime::from_seconds_since_epoch(10),
             WebView::ConsoleLog {
-                .level = JS::ConsoleLogLevel::Log,
+                .level = WebView::ConsoleLogLevel::Log,
                 .arguments = { 42 },
                 .type = WebView::ConsoleLogType::LogPoint,
                 .location = move(location),
@@ -1442,7 +1442,7 @@ public:
         on_console_message({
             UnixDateTime::from_seconds_since_epoch(10),
             WebView::ConsoleLog {
-                .level = JS::ConsoleLogLevel::Log,
+                .level = WebView::ConsoleLogLevel::Log,
                 .arguments = { "Logpoint expression did not produce an argument list"_string },
                 .type = WebView::ConsoleLogType::LogPointError,
                 .location = {},
@@ -4790,7 +4790,7 @@ TEST_CASE(console_log_object_grips)
     // WebContent names a logged object by ID; the server makes it an object actor.
     auto logged_object = MUST(JsonValue::from_string(R"~~~({"type":"object","objectId":9,"class":"Object",
         "preview":{"kind":"Object","ownProperties":{"answer":42},"ownPropertiesLength":1}})~~~"sv));
-    session->delegate.emit_console_log(JS::ConsoleLogLevel::Log, { "label"_string, move(logged_object) });
+    session->delegate.emit_console_log(WebView::ConsoleLogLevel::Log, { "label"_string, move(logged_object) });
     auto arguments = read_resource(client, "console-message"sv).get_array("arguments"sv).release_value();
     EXPECT_EQ(arguments.at(0).as_string(), "label"sv);
     auto grip = arguments.at(1).as_object();
@@ -4854,20 +4854,20 @@ TEST_CASE(console_message_levels)
     (void)get_frame_target(client, actor_from(get_tab(client), "actor"sv));
 
     // Every console method reaches the client as a level it knows. The console formats counts and times itself.
-    auto level_of = [&](JS::ConsoleLogLevel level) {
+    auto level_of = [&](WebView::ConsoleLogLevel level) {
         session->delegate.emit_console_log(level, { "text"_string });
         return read_resource(client, "console-message"sv).get_string("level"sv).release_value();
     };
-    EXPECT_EQ(level_of(JS::ConsoleLogLevel::Assert), "error"sv);
-    EXPECT_EQ(level_of(JS::ConsoleLogLevel::Count), "log"sv);
-    EXPECT_EQ(level_of(JS::ConsoleLogLevel::CountReset), "warn"sv);
-    EXPECT_EQ(level_of(JS::ConsoleLogLevel::Dir), "dir"sv);
-    EXPECT_EQ(level_of(JS::ConsoleLogLevel::DirXML), "dirxml"sv);
-    EXPECT_EQ(level_of(JS::ConsoleLogLevel::Group), "group"sv);
-    EXPECT_EQ(level_of(JS::ConsoleLogLevel::GroupCollapsed), "groupCollapsed"sv);
-    EXPECT_EQ(level_of(JS::ConsoleLogLevel::Table), "table"sv);
-    EXPECT_EQ(level_of(JS::ConsoleLogLevel::TimeEnd), "log"sv);
-    EXPECT_EQ(level_of(JS::ConsoleLogLevel::TimeLog), "log"sv);
+    EXPECT_EQ(level_of(WebView::ConsoleLogLevel::Assert), "error"sv);
+    EXPECT_EQ(level_of(WebView::ConsoleLogLevel::Count), "log"sv);
+    EXPECT_EQ(level_of(WebView::ConsoleLogLevel::CountReset), "warn"sv);
+    EXPECT_EQ(level_of(WebView::ConsoleLogLevel::Dir), "dir"sv);
+    EXPECT_EQ(level_of(WebView::ConsoleLogLevel::DirXML), "dirxml"sv);
+    EXPECT_EQ(level_of(WebView::ConsoleLogLevel::Group), "group"sv);
+    EXPECT_EQ(level_of(WebView::ConsoleLogLevel::GroupCollapsed), "groupCollapsed"sv);
+    EXPECT_EQ(level_of(WebView::ConsoleLogLevel::Table), "table"sv);
+    EXPECT_EQ(level_of(WebView::ConsoleLogLevel::TimeEnd), "log"sv);
+    EXPECT_EQ(level_of(WebView::ConsoleLogLevel::TimeLog), "log"sv);
 
     session->delegate.emit_console_group_end();
     auto group_end = read_resource(client, "console-message"sv);
@@ -5828,7 +5828,7 @@ TEST_CASE(console_network_navigation_and_accessibility)
     auto target = get_frame_target(client, actor_from(get_tab(client), "actor"sv));
     auto accessibility_actor = actor_from(target, "accessibilityActor"sv);
 
-    session->delegate.emit_console_log(JS::ConsoleLogLevel::Warn, { "careful"_string });
+    session->delegate.emit_console_log(WebView::ConsoleLogLevel::Warn, { "careful"_string });
     auto warning = read_resource(client, "console-message"sv);
     EXPECT_EQ(warning.get_string("level"sv).value(), "warn"sv);
 

@@ -18,7 +18,6 @@ THIS_SCRIPT = pathlib.Path(__file__).resolve().relative_to(REPO_ROOT)
 
 ALLOWED_HEADERS = {
     "LibJS/Console.h",
-    "LibJS/ConsoleLogLevel.h",
     "LibJS/Forward.h",
     "LibJS/Heap/Cell.h",
     "LibJS/HostClassBuilder.h",
