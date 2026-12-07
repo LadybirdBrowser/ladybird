@@ -56,12 +56,14 @@ fn promise_into_abi(promise: WebIdlPromise) -> *mut c_void {
     promise.as_ptr().cast()
 }
 
-/// create_promise(), for C++: https://webidl.spec.whatwg.org/#a-new-promise
+/// create_promise_for(), for C++, in the realm of the settings object: https://webidl.spec.whatwg.org/#a-new-promise
 #[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_create_promise(realm: NonNull<c_void>) -> *mut c_void {
+pub extern "C" fn web_webidl_create_promise(
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) -> *mut c_void {
     let vm = Vm::of_this_thread();
-    // SAFETY: C++ lends a live realm.
-    promise_into_abi(create_promise(vm, unsafe { Gc::from_non_null(realm.cast()) }))
+    let realm = realm_of_settings(settings);
+    promise_into_abi(create_promise(vm, realm))
 }
 
 /// The settings object of the principal realm of the relevant realm of the promise's [[Promise]], which the caller
