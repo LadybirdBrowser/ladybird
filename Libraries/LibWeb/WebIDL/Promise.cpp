@@ -43,6 +43,8 @@ void web_webidl_reject_promise_with_dom_exception(HTML::EnvironmentSettingsObjec
 void web_webidl_reject_promise_with_simple_exception(HTML::EnvironmentSettingsObject*, Promise const&, SimpleExceptionType, FlatPtr message);
 Promise* web_webidl_create_promise_rejected_with_simple_exception(HTML::EnvironmentSettingsObject&, SimpleExceptionType, FlatPtr message);
 Promise* web_webidl_upon_fulfillment_with_undefined(Promise const&, GC::Function<void()>* steps);
+Promise* web_webidl_react_to_promise_with_undefined(Promise const&, GC::Function<void()>& on_fulfilled, GC::Function<void()>& on_rejected);
+void web_webidl_reject_promise_with_reason_of(Promise const&, Promise const& rejected_promise);
 void web_webidl_reject_promise_with_pending_exception(Promise const&);
 
 // Called by Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs.
@@ -228,6 +230,16 @@ GC::Ref<Promise> upon_fulfillment(Promise const& promise, GC::Ref<ReactionSteps>
 GC::Ref<Promise> upon_fulfillment(Promise const& promise, GC::Ptr<GC::Function<void()>> steps)
 {
     return *web_webidl_upon_fulfillment_with_undefined(promise, steps.ptr());
+}
+
+GC::Ref<Promise> react_to_promise(Promise const& promise, GC::Ref<GC::Function<void()>> on_fulfilled_steps, GC::Ref<GC::Function<void()>> on_rejected_steps)
+{
+    return *web_webidl_react_to_promise_with_undefined(promise, on_fulfilled_steps, on_rejected_steps);
+}
+
+void reject_promise_with_reason_of(Promise const& promise, Promise const& rejected_promise)
+{
+    web_webidl_reject_promise_with_reason_of(promise, rejected_promise);
 }
 
 void web_webidl_run_fulfillment_steps(GC::Function<void()>& steps)
