@@ -657,6 +657,13 @@ not fit, and then the function is never compiled earlier than without the hint. 
 apart from the count, which the first code of every executable of the function replaces, and a hint
 with a floor is kept.
 
+Where an exit met a type, element kind or callee that the feedback keeps, the hint also keeps 8
+bits of that feedback, which the next run ORs into its own before the first compile, so that its
+first code makes the speculation that a recompile made in the last run. The exit is noted before
+the interpreter records what it met, so that observation reaches the hint with the next install,
+discard or refusal. A run that ends before one of those leaves the site with the feedback from
+before the exit, which keeps the failed speculation out all the same.
+
 The table has 8192 entries of 16 bytes, 128 KiB that it allocates when the first hint is written.
 It keeps only hints that change something, and a full set of 8 entries forgets a hint of a function
 without code first, then the hint used the longest time ago. Functions look for their hint once
