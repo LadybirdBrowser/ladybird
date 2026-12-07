@@ -158,10 +158,13 @@ class NetworkEventClient(devtools["DevToolsClient"]):
     def __init__(self, port):
         self.network_events = {}
         self.network_event_updates = {}
+        self.target_url = None
         super().__init__(port)
 
     def receive(self):
         packet = super().receive()
+        if packet.get("type") == "target-available-form":
+            self.target_url = packet["target"]["url"]
         if packet.get("type") in ["resources-available-array", "resources-updated-array"]:
             for resource_type, resources in packet["array"]:
                 if resource_type != "network-event":
@@ -328,6 +331,16 @@ def check_stopped_fetch(client, origin, server):
     print("PASS: A fetch stopped while its body is held reports no completion")
 
 
+def wait_for_document_load(client, url):
+    # The next check's script must run in the document at url. evaluate() runs a script again if a target switch drops
+    # its result, so a script that navigates or adds a frame would run twice if the document's load switched the target
+    # while it ran. The server switches the target in a task it queues once the load ends, so wait for the new target.
+    devtools["wait_until"](
+        f"{url} loads",
+        lambda: client.evaluate("document.readyState") == "complete" and client.target_url == url,
+    )
+
+
 def check_document_navigation(client, origin):
     redirect_url = f"{origin}/redirect-document"
     document_url = f"{origin}/document"
@@ -349,6 +362,7 @@ def check_document_navigation(client, origin):
     document_headers = client.network_event_updates[client.network_events_for(document_url)[0]][0]
     assert document_headers["mimeType"] == "text/html", document_headers
     assert subresource_id not in client.network_events_for(document_url), client.network_events
+    wait_for_document_load(client, document_url)
     print("PASS: A redirected document navigation reports a network event for each request, then its subresource's")
 
 
@@ -370,11 +384,7 @@ def check_streamed_document(client, origin, server):
     client.send({"to": event["actor"], "type": "getResponseContent"})
     content = client.receive_matching(lambda packet: packet.get("from") == event["actor"])["content"]
     assert content["text"] == expected_body.decode(), content
-    # The next check's script runs in the streamed document only once the tab shows it.
-    devtools["wait_until"](
-        "the streamed document loads",
-        lambda: client.evaluate("location.pathname + ' ' + document.readyState") == "/streamed-document complete",
-    )
+    wait_for_document_load(client, url)
     print("PASS: A document whose body ends after the page takes it over reports its completion and its body")
 
 
