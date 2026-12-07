@@ -631,9 +631,44 @@ LIBJS_JIT=threshold=100,help ./Build/release/bin/js script.js
 | `inline-budget=N`       | 250     | How many bytecode instructions the inlined callees of one compile may have together.                               |
 | `inline-max-size=N`     | 30      | How many bytecode instructions one inlined callee may have.                                                        |
 | `inline-depth=N`        | 5       | How deeply inlined calls may nest; 0 turns inlining off.                                                           |
+| `no-hints`              | off     | Do not keep what the JIT learned about the functions of cached scripts, nor use it when they run again. |
 
 The thresholds are the knobs for tuning: `threshold=0,warmup=0` compiles every function at its first
 call (without feedback), and larger values compile less and later.
+
+Unless `no-hints` is given, the JIT keeps what it learned about the functions of scripts that the
+embedder gives a hint key, as the browser does for scripts in its cache of compiled scripts, in one
+table per process (`Libraries/LibJS/Rust/src/jit_hints.rs` and `jit/hints.rs`). A hint is found by
+the partition of the HTTP cache, a fingerprint of the script's content, the function's row in the
+script and its bytecode length, so the same content compiled again in the same partition finds it.
+It says whether the function got code, after how many invocations its feedback last changed before
+that, whether it was refused, a compile floor, and up to two exit sites. A function with a hint
+compiles a few invocations after its feedback settled in the last run, but not before the floor, and
+never later than it would without the hint; its first code leaves out the speculations that exited
+before, and a refused function stays refused. Only a refusal for what the code is, like bytecode the
+JIT does not handle, goes into the hint, never one for what happened in a run, like too many
+discards. The first code of a function leaves out a bad shape speculation at an exit site from a
+hint, whatever the property lookup cache there learned before, and later code speculates there again
+once the cache learned more shapes than it had for that first code. With `dump-feedback`, a hint
+leaves alone when a function is compiled and whether it is refused. When code compiled early from a
+hint is discarded because a speculation failed, the floor rises to 100 invocations after the point
+where that code was compiled, but not past the tier-up threshold. A floor past 1016 invocations does
+not fit, and then the function is never compiled earlier than without the hint. The floor is kept
+apart from the count, which the first code of every executable of the function replaces, and a hint
+with a floor is kept.
+
+The table has 8192 entries of 16 bytes, 128 KiB that it allocates when the first hint is written.
+It keeps only hints that change something, and a full set of 8 entries forgets a hint of a function
+without code first, then the hint used the longest time ago. Functions look for their hint once
+they are done warming up, so cold functions spend nothing on hints. A key can find the hint of
+another function, so a function checks a found hint against its bytecode before it uses it, and
+forgets one that does not fit before it writes its own. WebContent clears the hints when it clears
+the HTTP memory caches of all its threads. Hints are never written to disk, hold no pointers, and
+only change when functions are compiled and what their code speculates on, never what a program
+computes. `hint-stats` prints what they did at powers of two of the evictions, when a VM goes away,
+and after `js` ran a script. WebContent destroys the VM of a dedicated worker when the worker
+closes, which prints a report, but keeps its window VM until the process exits, like the `js` REPL
+keeps its VM, so those print only at evictions.
 
 Options for debugging the JIT:
 
@@ -642,9 +677,10 @@ Options for debugging the JIT:
 | `dump-ir`            | Print the IR of every compile.                                                                  |
 | `dump-passes`        | Print the IR after building it and after every pass.                                            |
 | `dump-asm`           | Print the machine code of every compile.                                                        |
-| `dump-feedback`      | Print the interpreter feedback of each function the first time it gets hot.                     |
+| `dump-feedback`      | Print the interpreter feedback of each function the first time it gets hot, which JIT hints then neither move nor prevent. |
 | `verify-ir`          | Check the IR, the register allocation and the lowerings (sections 6 and 7), also in release builds.|
 | `log-exits`          | Print every exit from compiled code to the interpreter, and every discard of compiled code.     |
+| `hint-stats`         | Print what the JIT hints did in one line, at evictions, when a VM goes away and after `js` ran a script (see above). |
 | `perf-map`           | Describe compiled code in `/tmp/perf-<pid>.map` for `perf`.                                     |
 | `coverage=DIRECTORY` | Write what compiled code contained and did into `DIRECTORY`, one JSON file per VM.              |
 

@@ -2039,6 +2039,7 @@ fn ladybird_main(arguments: &[String], line_editor: Option<JSLineEditor>) -> c_i
     let result = parse_and_run(vm, realm, &options, &builder, source_name, options.parse_only, true);
     // NB: The VM lives until the process exits.
     vm.jit.flush_coverage();
+    vm.jit.print_hint_stats();
     match result {
         Ok(true) => EXIT_CODE.load(Ordering::Relaxed),
         Ok(false) => 1,

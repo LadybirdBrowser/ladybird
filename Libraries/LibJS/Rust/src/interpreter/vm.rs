@@ -2512,6 +2512,19 @@ impl Vm {
         unsafe { &*vm }
     }
 
+    /// Calls `callback` with the VM whose heap is the default heap of this thread, if it has one. The VM is only
+    /// borrowed for the call, so that no reference to it outlives the VM.
+    #[cfg(feature = "jit")]
+    pub(crate) fn with_vm_of_this_thread_if_any(callback: impl FnOnce(&Vm)) {
+        let vm = VM_OF_THIS_THREAD.get();
+        if vm.is_null() {
+            return;
+        }
+        // SAFETY: The VM stays at this address until it is dropped, which clears the pointer, and it is not dropped
+        //         during the call, which runs on its thread.
+        callback(unsafe { &*vm });
+    }
+
     /// The VM whose heap `cell` lives in.
     pub(crate) fn of_cell<T: GcCell>(cell: &T) -> &Vm {
         assert!(

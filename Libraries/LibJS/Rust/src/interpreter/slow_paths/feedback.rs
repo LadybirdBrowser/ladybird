@@ -42,6 +42,20 @@ fn record_for_running_executable(vm: &Vm, record: impl FnOnce(&ExecutableFeedbac
     }
 }
 
+/// Like record_for_running_executable(), for a `record` that returns whether it changed feedback that the JIT reads,
+/// which the JIT hints note (see `jit::hints::stamp()`).
+fn record_change_for_running_executable(vm: &Vm, record: impl FnOnce(&ExecutableFeedback) -> bool) {
+    record_for_running_executable(vm, |feedback| {
+        let changed = record(feedback);
+        #[cfg(feature = "jit")]
+        if changed {
+            crate::jit::hints::stamp(&vm.current_executable());
+        }
+        #[cfg(not(feature = "jit"))]
+        let _ = changed;
+    });
+}
+
 /// Stores `value` in the bucket of value feedback slot `slot` of the running executable.
 pub fn record_value(vm: &Vm, slot: u16, value: Value) {
     record_for_running_executable(vm, |feedback| {
@@ -109,13 +123,17 @@ pub fn record_call_value_after(
 
 /// Records a callee of the call site with call feedback slot `slot`, and `flags`.
 pub fn record_call(vm: &Vm, slot: u16, callee: Value, mut flags: u8) {
-    record_for_running_executable(vm, |feedback| {
+    record_change_for_running_executable(vm, |feedback| {
         let call = &feedback.call()[usize::from(slot)];
+        let mut changed = false;
         if callee.is_cell() {
             let target = callee.as_cell();
             if call.target() != Some(target) {
                 match call.target() {
-                    None => call.target.set(Some(target)),
+                    None => {
+                        call.target.set(Some(target));
+                        changed = true;
+                    }
                     Some(first) => {
                         flags |= call_feedback_flags::POLYMORPHIC;
                         if !are_closures_of_one_function(first, target) {
@@ -128,23 +146,30 @@ pub fn record_call(vm: &Vm, slot: u16, callee: Value, mut flags: u8) {
                 }
             }
         }
-        call.flags.set(call.flags.get() | flags);
+        let old_flags = call.flags.get();
+        call.flags.set(old_flags | flags);
+        changed || (old_flags | flags) != old_flags
     });
 }
 
 /// ORs `bits` into keyed feedback slot `slot`.
 pub fn record_keyed_bits(vm: &Vm, slot: u16, bits: u32) {
-    record_for_running_executable(vm, |feedback| {
+    record_change_for_running_executable(vm, |feedback| {
         let keyed = &feedback.keyed()[usize::from(slot)];
-        keyed.bits.set(keyed.bits.get() | bits);
+        let old_bits = keyed.bits.get();
+        keyed.bits.set(old_bits | bits);
+        (old_bits | bits) != old_bits
     });
 }
 
 /// Records the key and element kinds of a keyed access of `property` on `base`.
 pub fn record_keyed(vm: &Vm, slot: u16, base: Value, property: Value) {
-    record_for_running_executable(vm, |feedback| {
+    record_change_for_running_executable(vm, |feedback| {
         let keyed = &feedback.keyed()[usize::from(slot)];
-        keyed.bits.set(keyed.bits.get() | keyed_bits(keyed, base, property));
+        let old_bits = keyed.bits.get();
+        let new_bits = old_bits | keyed_bits(keyed, base, property);
+        keyed.bits.set(new_bits);
+        new_bits != old_bits
     });
 }
 
@@ -229,7 +254,14 @@ pub fn record_forwarded_call(
     if call_feedback.target() != Some(callee) {
         return;
     }
-    call_feedback.record_forwarded_call(target, forwarding, argument_count);
+    let changed = call_feedback.record_forwarded_call(target, forwarding, argument_count);
+    // NB: The feedback is that of the executable of `frame`, which is not the running one for a call from native code.
+    #[cfg(feature = "jit")]
+    if changed {
+        crate::jit::hints::stamp(&executable);
+    }
+    #[cfg(not(feature = "jit"))]
+    let _ = changed;
 }
 
 /// record_forwarded_call() for the call that the running frame, the frame the interpreter's call fast path built for a

@@ -1853,4 +1853,22 @@ mod tests {
         );
         assert_eq!(table.find(key_in(b"other partition")), None);
     }
+
+    #[test]
+    fn jit_hints_check_exit_sites_against_the_bytecode() {
+        use crate::jit_hints::is_instruction_start;
+        let compiled = compile_with_enough_stack(&first_payload(&compile(SOURCE)), false);
+        let bytecode: &[u8] = &compiled.executable.bytecode;
+        let length = u32::try_from(bytecode.len()).expect("the bytecode is small");
+        assert!(is_instruction_start(bytecode, 0));
+        assert!(!is_instruction_start(bytecode, length));
+        assert!(!is_instruction_start(bytecode, u32::MAX));
+        let first_length = crate::bytecode::instruction::instruction_length_from_bytes(bytecode[0], bytecode, 0)
+            .expect("the first instruction has a length");
+        let second_pc = u32::try_from(first_length).expect("an instruction is small");
+        assert_eq!(is_instruction_start(bytecode, second_pc), second_pc < length);
+        if first_length > 1 {
+            assert!(!is_instruction_start(bytecode, 1), "an offset inside an instruction");
+        }
+    }
 }
