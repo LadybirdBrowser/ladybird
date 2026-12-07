@@ -1613,6 +1613,22 @@ mod tests {
     }
 
     #[test]
+    fn discarded_instructions_reserve_no_inline_caches_or_feedback() {
+        let live = compile("var hoisted; liveGlobal + 1;");
+        let with_dead_code = compile("if (false) { var hoisted; deadGlobal + 1; } liveGlobal + 1;");
+        let expected = live.executable.cache_counts();
+        let actual = with_dead_code.executable.cache_counts();
+        assert_eq!(actual.global_variable, 1);
+        assert_eq!(actual.global_variable, expected.global_variable);
+        assert_eq!(actual.value_feedback, expected.value_feedback);
+        assert_eq!(actual.arith_feedback, expected.arith_feedback);
+        assert_eq!(
+            with_dead_code.into_script().declarations.var_names,
+            live.into_script().declarations.var_names
+        );
+    }
+
+    #[test]
     fn requested_modules_keep_the_first_occurrence_of_each_request() {
         let source = Utf16String::from_utf8(
             r#"

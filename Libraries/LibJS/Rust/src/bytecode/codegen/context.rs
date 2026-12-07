@@ -134,10 +134,15 @@ pub struct Generator<'t> {
     pub(super) next_keyed_feedback: u32,
 }
 
+// A dead segment discards the instruction and its placeholder index. Emission into a live function head
+// uses that segment's own cursor and reserves slots as usual.
 macro_rules! next_cache_method {
     ($method:ident, $field:ident) => {
         #[inline(always)]
         pub(super) fn $method(&mut self) -> u32 {
+            if self.is_stream_dead() {
+                return 0;
+            }
             let index = self.$field;
             self.$field += 1;
             index
@@ -149,6 +154,9 @@ macro_rules! next_shared_cache_method {
     ($method:ident, $field:ident) => {
         #[inline(always)]
         pub(super) fn $method(&mut self) -> u32 {
+            if self.is_stream_dead() {
+                return 0;
+            }
             let index = self.$field.min(UNCACHED_SITE);
             self.$field = index + 1;
             index
@@ -160,6 +168,9 @@ macro_rules! next_feedback_slot_method {
     ($method:ident, $field:ident) => {
         #[inline(always)]
         pub(super) fn $method(&mut self) -> u16 {
+            if self.is_stream_dead() {
+                return 0;
+            }
             let index = u16::try_from(self.$field).unwrap_or(u16::MAX);
             self.$field = (self.$field + 1).min(MAX_FEEDBACK_SLOT_COUNT);
             index

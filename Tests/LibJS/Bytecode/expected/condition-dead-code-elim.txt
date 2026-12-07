@@ -95,8 +95,8 @@ while_falsey$86d89894 condition-dead-code-elim.js:22:17
 
 block0:
   [   0] Enter
-  [   1] GetGlobal value_feedback:3, dst:reg5, `alive`
-  [   9] Call call_feedback:3, dst:reg5, callee:reg5, this_value:Undefined
+  [   1] GetGlobal value_feedback:0, dst:reg5, `alive`
+  [   9] Call call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined
   [  10] End value:Undefined
 
 
@@ -138,8 +138,8 @@ if_falsely$cf1162b2 condition-dead-code-elim.js:51:14
 
 block0:
   [   0] Enter
-  [   1] GetGlobal value_feedback:3, dst:reg5, `alive`
-  [   9] Call call_feedback:3, dst:reg5, callee:reg5, this_value:Undefined
+  [   1] GetGlobal value_feedback:0, dst:reg5, `alive`
+  [   9] Call call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined
   [  10] End value:Undefined
 
 
@@ -156,18 +156,18 @@ block0:
   [  10] Jump target:block1
 
 block1:
-  [  15] GetGlobal value_feedback:2, dst:reg5, `alive`
-  [  1d] Call call_feedback:2, dst:reg5, callee:reg5, this_value:Undefined
+  [  15] GetGlobal value_feedback:1, dst:reg5, `alive`
+  [  1d] Call call_feedback:1, dst:reg5, callee:reg5, this_value:Undefined
   [  24] Jump target:block2
 
 block2:
-  [  29] GetGlobal value_feedback:4, dst:reg5, `alive`
-  [  31] Call call_feedback:4, dst:reg5, callee:reg5, this_value:Undefined
+  [  29] GetGlobal value_feedback:2, dst:reg5, `alive`
+  [  31] Call call_feedback:2, dst:reg5, callee:reg5, this_value:Undefined
   [  38] Jump target:block3
 
 block3:
-  [  3d] GetGlobal value_feedback:6, dst:reg5, `alive`
-  [  45] Call call_feedback:6, dst:reg5, callee:reg5, this_value:Undefined
+  [  3d] GetGlobal value_feedback:3, dst:reg5, `alive`
+  [  45] Call call_feedback:3, dst:reg5, callee:reg5, this_value:Undefined
   [  4c] End value:Undefined
 
 
@@ -179,15 +179,15 @@ if_exhausted$dbfc994c condition-dead-code-elim.js:85:14
 
 block0:
   [   0] Enter
-  [   1] GetGlobal value_feedback:2, dst:reg5, `alive`
-  [   9] Call call_feedback:2, dst:reg5, callee:reg5, this_value:Undefined
-  [  10] GetGlobal value_feedback:3, dst:reg5, `alive`
-  [  18] Call call_feedback:3, dst:reg5, callee:reg5, this_value:Undefined
+  [   1] GetGlobal value_feedback:0, dst:reg5, `alive`
+  [   9] Call call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined
+  [  10] GetGlobal value_feedback:1, dst:reg5, `alive`
+  [  18] Call call_feedback:1, dst:reg5, callee:reg5, this_value:Undefined
   [  1f] Jump target:block1
 
 block1:
-  [  24] GetGlobal value_feedback:6, dst:reg5, `alive`
-  [  2c] Call call_feedback:6, dst:reg5, callee:reg5, this_value:Undefined
+  [  24] GetGlobal value_feedback:2, dst:reg5, `alive`
+  [  2c] Call call_feedback:2, dst:reg5, callee:reg5, this_value:Undefined
   [  33] End value:Undefined
 
 
