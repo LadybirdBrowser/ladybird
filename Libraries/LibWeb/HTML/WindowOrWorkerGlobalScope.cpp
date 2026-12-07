@@ -134,8 +134,6 @@ bool WindowOrWorkerGlobalScopeMixin::cross_origin_isolated() const
 // https://html.spec.whatwg.org/multipage/webappapis.html#dom-btoa
 WebIDL::ExceptionOr<Utf16String> WindowOrWorkerGlobalScopeMixin::btoa(Utf16View data) const
 {
-    auto& vm = this_impl().vm();
-
     // The btoa(data) method must throw an "InvalidCharacterError" DOMException if data contains any character whose code point is greater than U+00FF.
     Vector<u8> byte_string;
     byte_string.ensure_capacity(data.length_in_code_units());
@@ -147,17 +145,15 @@ WebIDL::ExceptionOr<Utf16String> WindowOrWorkerGlobalScopeMixin::btoa(Utf16View 
 
     // Otherwise, the user agent must convert data to a byte sequence whose nth byte is the eight-bit representation of the nth code point of data,
     // and then must apply forgiving-base64 encode to that byte sequence and return the result.
-    return TRY_OR_THROW_OOM(vm, encode_base64_to_utf16(byte_string.span()));
+    return MUST(encode_base64_to_utf16(byte_string.span()));
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#dom-atob
 WebIDL::ExceptionOr<Utf16String> WindowOrWorkerGlobalScopeMixin::atob(Utf16View data) const
 {
-    auto& vm = this_impl().vm();
-
     // 1. Let decodedData be the result of running forgiving-base64 decode on data.
     ByteBuffer decoded_data;
-    TRY_OR_THROW_OOM(vm, decoded_data.try_resize(size_required_to_decode_base64(data)));
+    decoded_data.resize(size_required_to_decode_base64(data));
     auto decode_result = decode_base64_into(data, decoded_data);
 
     // 2. If decodedData is failure, then throw an "InvalidCharacterError" DOMException.
