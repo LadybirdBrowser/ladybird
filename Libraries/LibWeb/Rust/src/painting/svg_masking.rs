@@ -172,10 +172,7 @@ pub(crate) fn clip_area(arena: &impl PaintRead, target: NodeSlotId) -> Option<Cs
 }
 
 fn css_box_clip_path_box(arena: &impl PaintRead, target: NodeSlotId) -> Option<(NodeSlotId, AffineTransform)> {
-    if arena
-        .node_kind_if_live(target)
-        .is_none_or(style_queries::kind_is_svg_element_box)
-    {
+    if !style_queries::is_clipped_as_css_box(arena, target) {
         return None;
     }
     let clip_box = first_child_paintable_of_kind(arena, target, NodeKind::SVGClipBox)?;
