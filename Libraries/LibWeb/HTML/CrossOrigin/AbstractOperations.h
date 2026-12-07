@@ -11,12 +11,6 @@
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/CrossOrigin/CrossOriginPropertyDescriptorMap.h>
 
-namespace JS {
-
-class HostObject;
-
-}
-
 namespace Web::HTML {
 
 template<typename Callback>
@@ -30,9 +24,5 @@ decltype(auto) invoke_on_window(Window* window, RemoteWindow* remote_window, Cal
 bool is_platform_object_same_origin(Location const&);
 bool is_platform_object_same_origin(Window const&);
 bool is_platform_object_same_origin(RemoteWindow const&);
-
-// The [[CrossOriginPropertyDescriptorMap]] internal slot of a Location or Window wrapper. It lives in a companion cell
-// in the wrapper's host data, which is created on first use.
-WEB_API CrossOriginPropertyDescriptorMap& cross_origin_property_descriptor_map(JS::HostObject& location_or_window_wrapper);
 
 }
