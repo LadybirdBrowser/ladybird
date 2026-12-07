@@ -27,6 +27,7 @@ use crate::bindings::conversions::{window_proxy_in_realm, window_proxy_object};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::{DomEventTarget, WindowOrRemoteWindow};
 use crate::bindings::dom_node::{DomNode, hook_exception, wrap_wrappable};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{Interface, Ref, implementation_of, with_temporary_execution_context_and_callbacks};
@@ -60,7 +61,7 @@ unsafe extern "C" {
     fn web_window_post_message_settings_origin(settings: *mut c_void, context: *mut c_void, receive: ReceiveOrigin);
     fn web_window_post_message_source(settings: *mut c_void) -> *mut c_void;
     fn web_window_post_message_parse_target_origin(target: usize, context: *mut c_void, receive: ReceiveOrigin);
-    fn web_window_post_message_realm(window: *mut c_void) -> *mut c_void;
+    fn web_window_post_message_settings_object(window: *mut c_void) -> *mut c_void;
     fn web_window_post_message_document_origin(window: *mut c_void, context: *mut c_void, receive: ReceiveOrigin);
     fn web_window_post_message_send_remote(
         target: *mut c_void,
@@ -102,12 +103,9 @@ fn origin_of(cell: &CppCell, query: unsafe extern "C" fn(*mut c_void, *mut c_voi
 }
 
 fn realm_of(window: &CppCell) -> Gc<Realm> {
-    // SAFETY: The window is live, and C++ returns its live principal realm.
-    unsafe {
-        Gc::from_non_null(
-            NonNull::new(web_window_post_message_realm(window.as_ptr()).cast()).expect("a Window has a realm"),
-        )
-    }
+    // SAFETY: The window is live, and C++ returns its live relevant settings object, whose realm is the principal realm
+    //         of the window.
+    unsafe { CppEnvironmentSettingsObject::from_raw(web_window_post_message_settings_object(window.as_ptr())) }.realm()
 }
 
 // https://html.spec.whatwg.org/multipage/web-messaging.html#window-post-message-steps

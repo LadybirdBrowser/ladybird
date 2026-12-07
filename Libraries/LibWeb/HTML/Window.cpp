@@ -1381,7 +1381,7 @@ EnvironmentSettingsObject* web_window_post_message_incumbent_settings();
 void web_window_post_message_settings_origin(EnvironmentSettingsObject*, void*, void (*)(void*, URL::FFI::FfiOrigin const*));
 WindowProxy* web_window_post_message_source(EnvironmentSettingsObject*);
 void web_window_post_message_parse_target_origin(FlatPtr, void*, void (*)(void*, URL::FFI::FfiOrigin const*));
-void* web_window_post_message_realm(Window*);
+EnvironmentSettingsObject* web_window_post_message_settings_object(Window*);
 void web_window_post_message_document_origin(Window*, void*, void (*)(void*, URL::FFI::FfiOrigin const*));
 }
 
@@ -1408,9 +1408,9 @@ void web_window_post_message_parse_target_origin(FlatPtr raw_target_origin, void
         URL::RustIntegration::lend_origin_to_ffi(url->origin(), [&](auto const& origin) { receive(context, &origin); });
 }
 
-void* web_window_post_message_realm(Window* window)
+EnvironmentSettingsObject* web_window_post_message_settings_object(Window* window)
 {
-    return &window->principal_realm();
+    return &window->relevant_settings_object();
 }
 
 void web_window_post_message_document_origin(Window* window, void* context, void (*receive)(void*, URL::FFI::FfiOrigin const*))
