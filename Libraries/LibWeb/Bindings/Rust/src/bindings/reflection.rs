@@ -22,7 +22,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 use libjs_rust::api::{
     Array, ErrorKind, ErrorType, Gc, IntegrityLevel, MarkedVec, Must, Object, PrimitiveString, PropertyKey,
-    RawNativeFunctionPointer, ThrowCompletionOr, Value, Vm,
+    RawNativeFunctionPointer, ThrowCompletionOr, Value, Vm, wrappable_of,
 };
 use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute as ContentAttribute};
 use libweb_rust::dom::node::NodeCell;
@@ -796,17 +796,17 @@ pub(crate) fn reflected_setter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
 }
 
 unsafe extern "C" {
-    /// Whether the object is a wrapper of an ElementInternals object, and if it is, the value of its target element's
-    /// internal content attribute map for the interned content attribute name whose raw word is `content_attribute`:
-    /// the raw word of a string that the caller takes, or zero if the map has no such entry.
+    /// Whether the wrappable is an ElementInternals object, and if it is, the value of its target element's internal
+    /// content attribute map for the interned content attribute name whose raw word is `content_attribute`: the raw
+    /// word of a string that the caller takes, or zero if the map has no such entry.
     fn web_html_element_internals_reflected_attribute(
-        wrapper: *mut c_void,
+        wrappable: NonNull<c_void>,
         content_attribute: usize,
         value: *mut usize,
     ) -> bool;
 
-    /// The ElementInternals object that the object is a wrapper of, or null if it is no wrapper of one.
-    fn web_html_element_internals_of_wrapper(wrapper: *mut c_void) -> *mut c_void;
+    /// The wrappable as an ElementInternals object, or null if it is no ElementInternals object.
+    fn web_html_element_internals_of_wrappable(wrappable: NonNull<c_void>) -> *mut c_void;
 
     /// Sets the entry of the internal content attribute map of the ElementInternals object's target element for the
     /// interned content attribute name whose raw word is `content_attribute` to the string whose raw word is `value`,
@@ -816,6 +816,17 @@ unsafe extern "C" {
         content_attribute: usize,
         value: usize,
     );
+}
+
+/// The ElementInternals object that the value is a wrapper of, or null if it is no wrapper of one.
+fn element_internals_of_value(value: Value) -> *mut c_void {
+    if !value.is_object() {
+        return core::ptr::null_mut();
+    }
+    // SAFETY: The wrapper keeps its wrappable alive.
+    wrappable_of(&value.as_object()).map_or(core::ptr::null_mut(), |wrappable| unsafe {
+        web_html_element_internals_of_wrappable(wrappable)
+    })
 }
 
 /// The this value of a binding of the attribute of the number, a reflected attribute of ElementInternals. A nullish
@@ -853,18 +864,16 @@ fn element_internals_reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowComp
     let name = const { REFLECTED_ATTRIBUTES[NUMBER].name };
     let this_value = element_internals_this_value(vm);
     let mut value = 0;
-    // SAFETY: The object is live, the content attribute is interned for as long as the program runs, and LibWeb
-    //         initializes the out-param.
-    if !this_value.is_object()
-        || !this_value.as_object().is_platform_object()
-        || !unsafe {
-            web_html_element_internals_reflected_attribute(
-                this_value.as_object().as_ptr().cast(),
-                content_attribute::<NUMBER>().raw(),
-                &raw mut value,
-            )
-        }
-    {
+    let wrappable = if this_value.is_object() {
+        wrappable_of(&this_value.as_object())
+    } else {
+        None
+    };
+    // SAFETY: The wrapper keeps its wrappable alive, the content attribute is interned for as long as the program runs,
+    //         and LibWeb initializes the out-param.
+    if !wrappable.is_some_and(|wrappable| unsafe {
+        web_html_element_internals_reflected_attribute(wrappable, content_attribute::<NUMBER>().raw(), &raw mut value)
+    }) {
         return this_is_no_element_internals(vm, this_value, name, SecurityCheckType::Getter);
     }
     // If a reflected IDL attribute has the type DOMString?:
@@ -887,11 +896,7 @@ fn element_internals_reflected_setter<const NUMBER: usize>(vm: &Vm) -> ThrowComp
     let name = const { REFLECTED_ATTRIBUTES[NUMBER].name };
     let value = vm.argument(0);
     let this_value = element_internals_this_value(vm);
-    let mut element_internals = core::ptr::null_mut();
-    if this_value.is_object() && this_value.as_object().is_platform_object() {
-        // SAFETY: The object is live.
-        element_internals = unsafe { web_html_element_internals_of_wrapper(this_value.as_object().as_ptr().cast()) };
-    }
+    let element_internals = element_internals_of_value(this_value);
     if element_internals.is_null() {
         return this_is_no_element_internals(vm, this_value, name, SecurityCheckType::Setter);
     }
@@ -1036,12 +1041,7 @@ fn reflected_element_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionOr<V
         ReflectedTarget::ElementInternals => {
             let name = const { REFLECTED_ATTRIBUTES[NUMBER].name };
             let this_value = element_internals_this_value(vm);
-            let mut element_internals = core::ptr::null_mut();
-            if this_value.is_object() && this_value.as_object().is_platform_object() {
-                // SAFETY: The object is live.
-                element_internals =
-                    unsafe { web_html_element_internals_of_wrapper(this_value.as_object().as_ptr().cast()) };
-            }
+            let element_internals = element_internals_of_value(this_value);
             if element_internals.is_null() {
                 return this_is_no_element_internals(vm, this_value, name, SecurityCheckType::Getter);
             }
@@ -1097,12 +1097,7 @@ fn reflected_element_setter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionOr<V
         }
         ReflectedTarget::ElementInternals => {
             let this_value = element_internals_this_value(vm);
-            let mut element_internals = core::ptr::null_mut();
-            if this_value.is_object() && this_value.as_object().is_platform_object() {
-                // SAFETY: The object is live.
-                element_internals =
-                    unsafe { web_html_element_internals_of_wrapper(this_value.as_object().as_ptr().cast()) };
-            }
+            let element_internals = element_internals_of_value(this_value);
             if element_internals.is_null() {
                 return this_is_no_element_internals(vm, this_value, name, SecurityCheckType::Setter);
             }
