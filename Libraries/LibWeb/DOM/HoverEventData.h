@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <AK/Optional.h>
 #include <AK/Types.h>
 #include <LibWebCommon/PixelUnits.h>
 
@@ -17,7 +16,6 @@ struct HoverEventData {
     CSSPixelPoint page_offset;
     CSSPixelPoint viewport_position;
     CSSPixelPoint offset;
-    Optional<CSSPixelPoint> movement;
     u32 button { 0 };
     u32 buttons { 0 };
     u32 modifiers { 0 };
