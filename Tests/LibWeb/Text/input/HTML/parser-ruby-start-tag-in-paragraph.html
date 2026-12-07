@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const parser = new DOMParser();
+        for (const markup of ["<p>a<ruby>b<rt>c</rt></ruby>d</p>", "<p><b>a</p><ruby>b</ruby>"])
+            println(parser.parseFromString(markup, "text/html").body.innerHTML);
+    });
+</script>

@@ -1657,16 +1657,6 @@ impl TreeBuilder {
             return;
         }
 
-        // FIXME: A "ruby" start tag belongs to the "any other start tag" rule: reconstruct the active formatting
-        //        elements, then insert an HTML element for the token. It must not close an open paragraph here.
-        if token.is_start_tag_named(tag_id!("ruby")) {
-            if self.has_in_button_scope(tag_name!("p")) {
-                self.close_a_p_element();
-            }
-            self.insert_html_element_for(token);
-            return;
-        }
-
         if token.is_start_tag_named(tag_id!("image")) {
             // Parse error. Change the token's tag name to "img" and reprocess it. (Don't ask.)
             self.parse_error("image start tag in in body insertion mode");
