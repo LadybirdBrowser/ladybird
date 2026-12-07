@@ -69,13 +69,8 @@ static WebIDL::Exception throw_pending(JS::Completion completion)
 
 GC_DEFINE_ALLOCATOR(RTCPeerConnection);
 
-WebIDL::ExceptionOr<GC::Ref<RTCPeerConnection>> RTCPeerConnection::create_for_constructor(HTML::EnvironmentSettingsObject& settings_object, RTCConfiguration const& configuration)
+static String serialize_configuration_for_helper(RTCConfiguration const& configuration)
 {
-    if (!WebRTCAgent::the().is_ready())
-        return WebIDL::OperationError::create("Unable to start the WebRTC helper"_utf16);
-    auto* global_scope = HTML::window_or_worker_global_scope_from_global_object(settings_object.global_object());
-    VERIFY(global_scope);
-    auto connection = GC::Heap::the().allocate<RTCPeerConnection>(global_scope->this_impl(), configuration);
     JsonArray servers;
     for (auto const& server : configuration.ice_servers) {
         JsonArray urls;
@@ -98,9 +93,19 @@ WebIDL::ExceptionOr<GC::Ref<RTCPeerConnection>> RTCPeerConnection::create_for_co
     // https://datatracker.ietf.org/doc/html/draft-ietf-mmusic-mdns-ice-candidates#section-3.1
     auto may_capture = PermissionsAPI::permission_state(Web::Permissions::PermissionName::Microphone) == PermissionsAPI::PermissionState::Granted;
     config.set("host_candidates"sv, may_capture ? "exposed"sv : "obfuscated"sv);
+    return config.serialized();
+}
+
+WebIDL::ExceptionOr<GC::Ref<RTCPeerConnection>> RTCPeerConnection::create_for_constructor(HTML::EnvironmentSettingsObject& settings_object, RTCConfiguration const& configuration)
+{
+    if (!WebRTCAgent::the().is_ready())
+        return WebIDL::OperationError::create("Unable to start the WebRTC helper"_utf16);
+    auto* global_scope = HTML::window_or_worker_global_scope_from_global_object(settings_object.global_object());
+    VERIFY(global_scope);
+    auto connection = GC::Heap::the().allocate<RTCPeerConnection>(global_scope->this_impl(), configuration);
     if (!configuration.certificates.is_empty())
         return WebIDL::NotSupportedError::create("Custom RTC certificates are not supported"_utf16);
-    auto result = WebRTCAgent::the().client()->try_create_peer_connection(connection->m_pc_id, config.serialized());
+    auto result = WebRTCAgent::the().client()->try_create_peer_connection(connection->m_pc_id, serialize_configuration_for_helper(configuration));
     if (result.is_error()) {
         connection->m_is_closed = true;
         return WebIDL::OperationError::create("WebRTC helper disconnected during construction"_utf16);
@@ -111,6 +116,83 @@ WebIDL::ExceptionOr<GC::Ref<RTCPeerConnection>> RTCPeerConnection::create_for_co
     }
     WebRTCAgent::the().register_peer_connection(connection->m_pc_id, connection);
     return connection;
+}
+
+// https://w3c.github.io/webrtc-pc/#dom-rtcpeerconnection-setconfiguration
+WebIDL::ExceptionOr<void> RTCPeerConnection::set_configuration(RTCConfiguration const& configuration)
+{
+    // 2. If connection.[[IsClosed]] is true, throw an InvalidStateError.
+    if (m_is_closed)
+        return WebIDL::InvalidStateError::create("The peer connection is closed"_utf16);
+
+    // 3. Set the configuration specified by configuration.
+    // https://w3c.github.io/webrtc-pc/#set-the-configuration
+    // 2. If configuration.certificates is set and the set of certificates differs from the ones used when connection
+    //    was constructed, throw an InvalidModificationError.
+    // NB: Construction rejects custom certificates.
+    if (!configuration.certificates.is_empty())
+        return WebIDL::InvalidModificationError::create("The certificates of a peer connection cannot be changed"_utf16);
+
+    // 3. If the value of configuration.bundlePolicy is set and its value differs from the connection's bundle policy,
+    //    throw an InvalidModificationError.
+    if (configuration.bundle_policy != m_configuration.bundle_policy)
+        return WebIDL::InvalidModificationError::create("The bundle policy of a peer connection cannot be changed"_utf16);
+
+    // 4. If the value of configuration.rtcpMuxPolicy is set and its value differs from the connection's rtcpMux
+    //    policy, throw an InvalidModificationError.
+    if (configuration.rtcp_mux_policy != m_configuration.rtcp_mux_policy)
+        return WebIDL::InvalidModificationError::create("The RTCP mux policy of a peer connection cannot be changed"_utf16);
+
+    // 5. If the value of configuration.iceCandidatePoolSize is set and its value differs from the connection's
+    //    previously set iceCandidatePoolSize, and setLocalDescription has already been called, throw an
+    //    InvalidModificationError.
+    if (configuration.ice_candidate_pool_size != m_configuration.ice_candidate_pool_size && m_set_local_description_was_called)
+        return WebIDL::InvalidModificationError::create("The ICE candidate pool size cannot be changed after a local description is set"_utf16);
+
+    // FIXME: The backend keeps gathering with its initial ICE servers and transport policy. Reject narrowing
+    //        the policy to relay, since it would allow candidates the page has forbidden.
+    if (configuration.ice_transport_policy == Bindings::RTCIceTransportPolicy::Relay && m_configuration.ice_transport_policy != Bindings::RTCIceTransportPolicy::Relay)
+        return WebIDL::NotSupportedError::create("Restricting a peer connection to relayed candidates after it is constructed is not supported"_utf16);
+
+    // 6. Let validatedServers be an empty list.
+    // 7. If configuration.iceServers is defined, then run the following steps for each element:
+    for (auto const& server : configuration.ice_servers) {
+        // 1. Let urls be server.urls.
+        // 2. If urls is a string, set urls to a list consisting of just that string.
+        Vector<Utf16String> urls;
+        server.urls.visit(
+            [&](Utf16String const& url) { urls.append(url); },
+            [&](auto const& entries) { urls.extend(entries); });
+
+        // 3. If urls is empty, throw a "SyntaxError" DOMException.
+        if (urls.is_empty())
+            return WebIDL::SyntaxError::create("An ICE server needs at least one URL"_utf16);
+
+        // 4. For each url in urls, run the validate an ICE server URL algorithm on url.
+        // https://w3c.github.io/webrtc-pc/#dfn-validate-an-ice-server-url
+        // 6. If scheme name is turn or turns, and either of server.username or server.credential do not exist,
+        //    then throw an InvalidAccessError.
+        // NB: The backend takes the other steps.
+        for (auto const& url : urls) {
+            auto utf8_url = url.to_utf8();
+            auto is_turn = utf8_url.bytes_as_string_view().starts_with("turn:"sv, CaseSensitivity::CaseInsensitive)
+                || utf8_url.bytes_as_string_view().starts_with("turns:"sv, CaseSensitivity::CaseInsensitive);
+            if (is_turn && (!server.username.has_value() || !server.credential.has_value()))
+                return WebIDL::InvalidAccessError::create("A TURN server needs a username and a credential"_utf16);
+        }
+    }
+    auto* client = WebRTCAgent::the().existing_client();
+    if (!client)
+        return WebIDL::OperationError::create("The WebRTC helper is not running"_utf16);
+    auto result = client->try_set_configuration(m_pc_id, serialize_configuration_for_helper(configuration));
+    if (result.is_error())
+        return WebIDL::OperationError::create("WebRTC helper disconnected while setting the configuration"_utf16);
+    if (!result.value().is_empty())
+        return WebIDL::SyntaxError::create(Utf16String::from_utf8(result.value()));
+
+    // 8. Store configuration in the [[Configuration]] internal slot.
+    m_configuration = configuration;
+    return {};
 }
 
 RTCPeerConnection::RTCPeerConnection(GC::Ref<DOM::EventTarget> relevant_global_object, RTCConfiguration configuration)
@@ -364,6 +446,7 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::create_an_answer()
 // https://www.w3.org/TR/webrtc/#dom-rtcpeerconnection-setlocaldescription
 GC::Ref<WebIDL::Promise> RTCPeerConnection::set_local_description(RTCLocalSessionDescriptionInit const& description)
 {
+    m_set_local_description_was_called = true;
     return chain_operation(GC::create_function(heap(), GC::captures(*this, description), [](auto& self, auto& description, JS::Value) -> WebIDL::ExceptionOr<JS::Value> {
         return self.set_local_description_impl(description)->promise();
     }));
