@@ -27,6 +27,7 @@
                 headers: {
                     "Content-Type": "audio/mpeg",
                     "Content-Length": String(mediaBytes.length),
+                    "Accept-Ranges": "bytes",
                     "Cache-Control": "no-store",
                 },
                 body,
@@ -56,23 +57,31 @@
             return { audio, unblockURL };
         }
 
-        // Once the held back data is released, a resumed download completes, which fires a progress event.
-        async function releaseDataAndWaitForProgress({ audio, unblockURL }, name) {
-            const progress = new Promise(resolve => audio.addEventListener("progress", resolve, { once: true }));
+        function bufferedDuration(audio) {
+            let duration = 0;
+            for (let i = 0; i < audio.buffered.length; ++i)
+                duration += audio.buffered.end(i) - audio.buffered.start(i);
+            return duration;
+        }
+
+        // Once the held back data is released, a resumed download buffers more of the resource.
+        async function releaseDataAndWaitForMoreData({ audio, unblockURL }, name) {
+            const bufferedDurationBefore = bufferedDuration(audio);
             await fetch(unblockURL);
-            await progress;
+            while (bufferedDuration(audio) <= bufferedDurationBefore)
+                await new Promise(resolve => setTimeout(resolve, 10));
             println(`${name}: download resumed`);
         }
 
         // Seeking past the buffered data has to fetch it.
         const seeking = await loadUntilSuspended("seek");
         seeking.audio.currentTime = seeking.audio.duration / 2;
-        await releaseDataAndWaitForProgress(seeking, "seek");
+        await releaseDataAndWaitForMoreData(seeking, "seek");
 
         // Playing resumes the download.
         const playing = await loadUntilSuspended("play");
         playing.audio.play().catch(() => {});
-        await releaseDataAndWaitForProgress(playing, "play");
+        await releaseDataAndWaitForMoreData(playing, "play");
         playing.audio.pause();
 
         done();

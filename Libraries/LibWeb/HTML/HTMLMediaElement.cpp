@@ -755,8 +755,12 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
     case Step::FireEvent:
         self.dispatch_event(create_event_for_element(self, event_name_of_media_task(static_cast<DOM::RustFFI::MediaTask>(argument))));
         return false;
-    case Step::RemoteFetchMaySuspend:
-        return self.m_remote_fetch_data && !self.m_remote_fetch_data->resource_was_complete && self.m_remote_fetch_data->may_suspend_after_first_frame;
+    case Step::RemoteFetchMaySuspend: {
+        auto const& fetch_data = self.m_remote_fetch_data;
+        if (!fetch_data || fetch_data->resource_was_complete || !fetch_data->may_suspend_after_first_frame)
+            return false;
+        return fetch_data->accepts_byte_ranges;
+    }
     case Step::IsCurrentFetchGeneration:
         return argument == self.m_current_fetch_generation;
     case Step::NodeDocumentIsCompletelyLoaded:
