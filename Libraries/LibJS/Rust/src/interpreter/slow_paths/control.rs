@@ -35,7 +35,7 @@ use crate::runtime::generator_object::GeneratorObject;
 use crate::runtime::iterator::{
     IterationResult, IteratorHint, IteratorRecord, IteratorRecordImpl, get_iterator_from_method_impl,
     get_iterator_impl_with_cache, get_iterator_values, get_sync_iterator_method, iterator_close_with_cache,
-    iterator_hint_from_bytecode, iterator_next, iterator_step, iterator_step_value,
+    iterator_hint_from_bytecode, iterator_step, iterator_step_value,
 };
 use crate::runtime::map::Map;
 use crate::runtime::map_iterator::map_iteration_is_unobservable;
@@ -538,17 +538,6 @@ pub fn iterator_close_slow_path(
         iterator_close_with_cache(vm, &iterator_record, completion, cache).into_throw_completion_or()
     );
     SlowPathControl::continue_at(pc + op::IteratorClose::LENGTH)
-}
-
-pub fn iterator_next_slow_path(vm: &Vm, pc: u32, values: &mut op::IteratorNextValues) -> SlowPathControl {
-    let iterator_record =
-        iterator_record_from_registers(values.iterator_object, values.iterator_next, values.iterator_done);
-    let result = iterator_next(vm, &iterator_record, None);
-    if iterator_record.done() {
-        values.iterator_done = Value::TRUE;
-    }
-    values.dst = Value::from_object(asm_try!(vm, pc, result));
-    SlowPathControl::continue_at(pc + op::IteratorNext::LENGTH)
 }
 
 pub fn iterator_next_unpack(vm: &Vm, pc: u32, values: &mut op::IteratorNextUnpackValues) -> SlowPathControl {

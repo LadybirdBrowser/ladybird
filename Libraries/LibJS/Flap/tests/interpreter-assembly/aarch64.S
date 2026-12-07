@@ -155,7 +155,6 @@ asm_dispatch_table:
     .quad asm_handler_GetObjectPropertyIterator
     .quad asm_handler_ObjectPropertyIteratorNext
     .quad asm_handler_IteratorClose
-    .quad asm_handler_IteratorNext
     .quad asm_handler_IteratorStep
     .quad asm_handler_IteratorNextUnpack
     .quad asm_handler_IteratorToArray
@@ -245,6 +244,7 @@ asm_dispatch_table:
     .quad asm_handler_JumpStrictlyInequalsLoopRhsInt32
     .quad asm_handler_JumpLooselyEqualsLoopRhsInt32
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32
+    .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
@@ -1101,10 +1101,6 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_IteratorClose_hot_end
     .quad asm_handler_IteratorClose_cold
     .quad asm_handler_IteratorClose_cold_end
-    .quad asm_handler_IteratorNext
-    .quad asm_handler_IteratorNext_hot_end
-    .quad asm_handler_IteratorNext_cold
-    .quad asm_handler_IteratorNext_cold_end
     .quad asm_handler_IteratorStep
     .quad asm_handler_IteratorStep_hot_end
     .quad asm_handler_IteratorStep_cold
@@ -1461,6 +1457,10 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_hot_end
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_cold
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_cold_end
+    .quad asm_handler_fallback
+    .quad asm_handler_fallback_hot_end
+    .quad asm_handler_fallback_cold
+    .quad asm_handler_fallback_cold_end
     .quad asm_handler_fallback
     .quad asm_handler_fallback_hot_end
     .quad asm_handler_fallback_cold
@@ -16193,76 +16193,6 @@ asm_handler_IteratorClose_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 asm_handler_IteratorClose_cold_end:
-.p2align 4
-asm_handler_IteratorNext:
-    mov x0, x20
-    sub w1, w21, w26
-    str w1, [x28, #64]
-    sub sp, sp, #32
-    ldrb w12, [x21, #2]
-    ldr x11, [x27, x12, lsl #3]
-.Lasm_IteratorNext.value_ready_1:
-    mov x4, x11
-    ldrb w12, [x21, #3]
-    ldr x11, [x27, x12, lsl #3]
-.Lasm_IteratorNext.value_ready_2:
-    mov x5, x11
-    ldrb w12, [x21, #4]
-    ldr x11, [x27, x12, lsl #3]
-.Lasm_IteratorNext.value_ready_3:
-    mov x6, x11
-    mov x0, x20
-    sub w1, w21, w26
-    mov x2, x21
-    add x3, sp, #0
-    bl CSYM(asm_slow_path_iterator_next)
-    tbnz x0, #63, .Lasm_IteratorNext.values_exceptional_outputs_5
-    tbz x0, #32, .Lasm_IteratorNext.values_exceptional_outputs_5
-    ldrb w12, [x21, #1]
-    ldr x11, [sp]
-    str x11, [x27, x12, lsl #3]
-.Lasm_IteratorNext.skip_output_value_6:
-    ldrb w12, [x21, #4]
-    ldr x11, [sp, #24]
-    str x11, [x27, x12, lsl #3]
-.Lasm_IteratorNext.skip_output_value_7:
-    add sp, sp, #32
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_IteratorNext.values_exceptional_outputs_5:
-    ldr x9, [x20]
-    cmp x9, x28
-    b.ne .Lasm_IteratorNext.values_restore_stack_4
-    ldrb w12, [x21, #4]
-    ldr x11, [sp, #24]
-    str x11, [x27, x12, lsl #3]
-.Lasm_IteratorNext.skip_exceptional_output_8:
-.Lasm_IteratorNext.values_restore_stack_4:
-    add sp, sp, #32
-.Lasm_IteratorNext.values_call_done_0:
-    tbz x0, #63, 1f
-    b .Lexit
-1:
-    tbz x0, #32, .Lasm_IteratorNext.slow_path_transfer_9
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_IteratorNext.slow_path_transfer_9:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-asm_handler_IteratorNext_hot_end:
-asm_handler_IteratorNext_cold:
-asm_handler_IteratorNext_cold_end:
-
 .p2align 4
 asm_handler_IteratorStep:
     mov x0, x20
