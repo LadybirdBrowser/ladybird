@@ -13,6 +13,8 @@ endpoint WebRTCClientServer
     init_transport(int peer_pid) => (int peer_pid)
 
     create_peer_connection(u64 pc_id, String configuration) => (String error)
+    // Validates without applying. An empty error means the configuration may be stored.
+    set_configuration(u64 pc_id, String configuration) => (String error)
     close_peer_connection(u64 pc_id) =|
 
     get_stats(u64 pc_id, u64 request_id) =|

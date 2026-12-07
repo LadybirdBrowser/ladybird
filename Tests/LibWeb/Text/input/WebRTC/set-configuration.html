@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const attempt = (description, callback) => {
+            try {
+                callback();
+                println(`${description}: ok`);
+            } catch (error) {
+                println(`${description}: ${error.name}`);
+            }
+        };
+
+        // LiveKit makes its connections before it knows their ICE servers, and sets those once the server names them.
+        const pc = new RTCPeerConnection();
+        attempt("no arguments", () => pc.setConfiguration());
+        attempt("new ICE servers", () => pc.setConfiguration({ iceServers: [{ urls: "stun:127.0.0.1:3478" }] }));
+        println(`stored ICE servers: ${JSON.stringify(pc.getConfiguration().iceServers.map(server => server.urls))}`);
+        attempt("invalid ICE server URL", () => pc.setConfiguration({ iceServers: [{ urls: "not-a-url" }] }));
+        println(`still stored: ${JSON.stringify(pc.getConfiguration().iceServers.map(server => server.urls))}`);
+        attempt("ICE server without URLs", () => pc.setConfiguration({ iceServers: [{ urls: [] }] }));
+        attempt("TURN server without credentials", () => pc.setConfiguration({ iceServers: [{ urls: "turn:127.0.0.1:3478" }] }));
+        attempt("TURN server with credentials", () => pc.setConfiguration({ iceServers: [{ urls: "turn:127.0.0.1:3478", username: "user", credential: "secret" }] }));
+        attempt("another bundle policy", () => pc.setConfiguration({ bundlePolicy: "max-bundle" }));
+        attempt("another pool size before a local description", () => pc.setConfiguration({ iceCandidatePoolSize: 1 }));
+        attempt("relayed candidates only", () => pc.setConfiguration({ iceCandidatePoolSize: 1, iceTransportPolicy: "relay" }));
+
+        // The call alone counts, before the description it sets has been applied.
+        pc.setLocalDescription().catch(() => {});
+        attempt("another pool size after setLocalDescription()", () => pc.setConfiguration({ iceCandidatePoolSize: 2 }));
+        attempt("the same pool size after setLocalDescription()", () => pc.setConfiguration({ iceCandidatePoolSize: 1 }));
+
+        const relayed = new RTCPeerConnection({ iceTransportPolicy: "relay" });
+        attempt("relay to relay", () => relayed.setConfiguration({ iceTransportPolicy: "relay" }));
+        attempt("relay to all", () => relayed.setConfiguration({ iceTransportPolicy: "all" }));
+        relayed.close();
+
+        pc.close();
+        attempt("closed connection", () => pc.setConfiguration());
+    });
+</script>

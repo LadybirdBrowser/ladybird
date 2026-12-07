@@ -76,6 +76,7 @@ public:
     GC::Ref<WebIDL::Promise> create_offer(RTCOfferOptions const&);
     GC::Ref<WebIDL::Promise> create_an_offer();
     RTCConfiguration const& get_configuration() const { return m_configuration; }
+    WebIDL::ExceptionOr<void> set_configuration(RTCConfiguration const&);
     void restart_ice();
     bool m_restart_ice { false };
     GC::Ref<WebIDL::Promise> create_answer(RTCAnswerOptions const&);
@@ -169,6 +170,7 @@ private:
     Bindings::RTCPeerConnectionState m_connection_state { Bindings::RTCPeerConnectionState::New };
     // [[IsClosed]]
     bool m_is_closed { false };
+    bool m_set_local_description_was_called { false };
     // [[SctpTransport]]
     GC::Ptr<RTCSctpTransport> m_sctp;
     // [[Transceivers]]
