@@ -4,18 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include "CrashingChild.h"
 #include <AK/Demangle.h>
-#include <AK/ScopeGuard.h>
-#include <LibCore/CrashHandler.h>
-#include <LibCore/DirIterator.h>
 #include <LibCore/StandardPaths.h>
-#include <LibFileSystem/FileSystem.h>
 #include <LibTest/TestCase.h>
-#include <LibWebView/CrashReport.h>
 #include <signal.h>
-#include <sys/resource.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 extern "C" void test_rust_panic(u8);
 
@@ -36,39 +29,22 @@ enum class NativeCrash {
 
 static ByteString run_panic(PanicMode mode, NativeCrash native_crash = NativeCrash::No)
 {
-    auto directory = ByteString::formatted("{}/test-rust-crash-{}", Core::StandardPaths::tempfile_directory(), getpid());
-    ScopeGuard cleanup = [&] {
-        if (FileSystem::exists(directory))
-            MUST(FileSystem::remove(directory, FileSystem::RecursionMode::Allowed));
-    };
     auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
-    auto pid = fork();
-    VERIFY(pid >= 0);
-    if (pid == 0) {
-        struct rlimit limit { 0, 0 };
-        setrlimit(RLIMIT_CORE, &limit);
-        MUST(Core::CrashHandler::initialize(report->fd()));
+    auto status = crash_child_running(*report, [&] {
         test_rust_panic(to_underlying(mode));
         if (native_crash == NativeCrash::Yes)
             raise(SIGSEGV);
-        _exit(0);
-    }
-    int status;
-    VERIFY(waitpid(pid, &status, 0) == pid);
-    MUST(report->save(status, directory));
+    });
+    auto text = saved_report_text(*report, status);
     if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
-        EXPECT(!FileSystem::exists(directory));
+        EXPECT(!text.has_value());
         return {};
     }
     EXPECT(WIFSIGNALED(status));
     EXPECT_EQ(WTERMSIG(status), native_crash == NativeCrash::Yes ? SIGSEGV : SIGABRT);
-    Core::DirIterator iterator(directory, Core::DirIterator::SkipDots);
-    VERIFY(iterator.has_next());
-    auto file = MUST(Core::File::open(iterator.next_full_path(), Core::File::OpenMode::Read));
-    auto bytes = MUST(file->read_until_eof());
-    auto text = ByteString { StringView { bytes } };
-    EXPECT(!text.contains(Core::StandardPaths::home_directory()));
-    return text;
+    VERIFY(text.has_value());
+    EXPECT(!text->contains(Core::StandardPaths::home_directory()));
+    return text.release_value();
 }
 
 TEST_CASE(rust_panic_message_and_source_location)
