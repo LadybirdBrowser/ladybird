@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+
+        // A script one byte longer than the 16 MiB that the browser takes, sent compressed.
+        const tooLarge = `//${"x".repeat(16 * 1024 * 1024 - 1)}`;
+        const compressed = new Uint8Array(await new Response(new Blob([tooLarge]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer());
+        let binary = "";
+        for (const byte of compressed)
+            binary += String.fromCharCode(byte);
+        const tooLargeScript = {
+            status: 200,
+            headers: { "Content-Type": "text/javascript", "Content-Encoding": "gzip" },
+            body: btoa(binary),
+            body_encoding: "base64",
+        };
+
+        const large = await server.createEcho("GET", "/script-size-limit/large/worker.js", tooLargeScript);
+        try {
+            await navigator.serviceWorker.register(large);
+            println("A worker whose script has more than 16 MiB was registered");
+        } catch (error) {
+            println(`A worker whose script has more than 16 MiB: ${error.name}`);
+        }
+
+        const imported = await server.createEcho("GET", "/script-size-limit/importer/imported.js", tooLargeScript);
+        const importer = await server.createEcho("GET", "/script-size-limit/importer/worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: `let outcome = "imported";
+            try {
+                importScripts("${imported}");
+            } catch (error) {
+                outcome = error.name;
+            }
+            self.addEventListener("message", event => event.source.postMessage(outcome));`,
+        });
+        const registration = await navigator.serviceWorker.register(importer);
+        const worker = registration.installing;
+        await new Promise(resolve => {
+            worker.addEventListener("statechange", () => {
+                if (worker.state === "activated")
+                    resolve();
+            });
+        });
+        const outcome = new Promise(resolve => navigator.serviceWorker.addEventListener("message", event => resolve(event.data), { once: true }));
+        worker.postMessage("outcome");
+        println(`A worker that imports a script of more than 16 MiB: ${await outcome}`);
+        println(`unregister(): ${await registration.unregister()}`);
+    });
+</script>

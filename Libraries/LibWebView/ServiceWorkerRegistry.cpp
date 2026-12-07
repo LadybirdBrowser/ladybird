@@ -1495,6 +1495,7 @@ void ServiceWorkerRegistry::finish_update(OngoingUpdate ongoing_update)
             .top_level_origin = move(top_level_origin),
             .script_resources = {},
             .script_resources_are_stored = false,
+            .refused_a_script = false,
             .set_of_used_scripts = { *job.script_url },
             .force_bypass_cache_for_import_scripts = job.force_bypass_cache,
             .messages_waiting_for_run = {},
@@ -1745,6 +1746,13 @@ void ServiceWorkerRegistry::service_worker_did_import_script(Web::HTML::WorkerAg
     if (!worker || !first_is_one_of(worker->state, ServiceWorkerState::Parsed, ServiceWorkerState::Installing) || script.url == worker->script_url)
         return;
 
+    // AD-HOC: A worker that imports a script whose body has more bytes than a service worker's script can have fails to
+    //         install, and the Hub records none of the scripts it imports from then on.
+    if (script.body.size() > Web::ServiceWorker::MAX_SCRIPT_SIZE)
+        worker->refused_a_script = true;
+    if (worker->refused_a_script)
+        return;
+
     // 12. Set map[url] to response.
     // 13. Append url to serviceWorker's set of used scripts.
     if (!worker->set_of_used_scripts.contains_slow(script.url))
@@ -1913,6 +1921,10 @@ void ServiceWorkerRegistry::finish_install(ServiceWorkerRecord& worker, bool ins
     auto job_queue = m_scope_to_job_queue_map.get(job_in_progress.job_queue_key);
     auto& job = *job_queue->first();
     auto& registration = *registration_by_id(worker.registration_id);
+
+    // AD-HOC: A worker that imported a script the Hub refused fails to install.
+    if (worker.refused_a_script)
+        install_failed = true;
 
     // 12. If installFailed is true, then:
     if (install_failed) {
@@ -3936,6 +3948,7 @@ void ServiceWorkerRegistry::load_stored_registrations(Function<bool(Partition co
                                                  .top_level_origin = move(stored_worker->top_level_origin),
                                                  .script_resources = {},
                                                  .script_resources_are_stored = true,
+                                                 .refused_a_script = false,
                                                  .set_of_used_scripts = {},
                                                  .force_bypass_cache_for_import_scripts = false,
                                                  .messages_waiting_for_run = {},

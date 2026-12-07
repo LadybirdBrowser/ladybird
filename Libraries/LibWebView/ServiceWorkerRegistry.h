@@ -199,6 +199,9 @@ private:
         Vector<Web::ServiceWorker::ServiceWorkerScriptResource> script_resources;
         bool script_resources_are_stored { false };
 
+        // Whether the Hub refused a script that the worker imported, which fails the worker's install.
+        bool refused_a_script { false };
+
         // https://w3c.github.io/ServiceWorker/#dfn-set-of-used-scripts
         Vector<URL::URL> set_of_used_scripts;
 

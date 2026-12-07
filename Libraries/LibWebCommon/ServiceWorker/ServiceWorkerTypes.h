@@ -33,6 +33,9 @@ namespace Web::ServiceWorker {
 
 using ServiceWorkerUpdateViaCache = Bindings::ServiceWorkerUpdateViaCache;
 
+// The largest body of a script that a service worker can have.
+constexpr u64 MAX_SCRIPT_SIZE = 16 * MiB;
+
 // https://w3c.github.io/ServiceWorker/#dfn-job-type
 enum class ServiceWorkerJobType : u8 {
     Register,
