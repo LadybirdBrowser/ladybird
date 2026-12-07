@@ -166,6 +166,28 @@ bool EventLoop::destroy_if_requested()
     return true;
 }
 
+// NB: Spins the event loop until goal_condition(goal_context) is true, for the agent of the VM, which the Rust bindings
+//     set up in Libraries/LibWeb/Bindings/Rust/src/html/microtask_queue.rs. The goal holds no cell edges.
+struct SpinGoalCondition {
+    bool (*condition)(void*);
+    void* context;
+};
+
+}
+
+GC_UNTRACED_CAPTURE(Web::HTML::SpinGoalCondition);
+
+extern "C" void web_html_spin_event_loop_until(Web::HTML::EventLoop&, bool (*goal_condition)(void*), void* goal_context);
+
+void web_html_spin_event_loop_until(Web::HTML::EventLoop& event_loop, bool (*goal_condition)(void*), void* goal_context)
+{
+    event_loop.spin_until(GC::create_function(GC::Heap::the(), GC::captures(Web::HTML::SpinGoalCondition { goal_condition, goal_context }), [](auto& goal) {
+        return goal.condition(goal.context);
+    }));
+}
+
+namespace Web::HTML {
+
 EventLoop& main_thread_event_loop()
 {
     return *Bindings::main_thread_similar_origin_window_agent().event_loop;

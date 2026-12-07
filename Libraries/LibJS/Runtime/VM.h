@@ -35,7 +35,6 @@
 #include <LibJS/Export.h>
 #include <LibJS/Heap/Cell.h>
 #include <LibJS/Heap/EngineCell.h>
-#include <LibJS/Runtime/Agent.h>
 #include <LibJS/Runtime/CommonPropertyNames.h>
 #include <LibJS/Runtime/Completion.h>
 #include <LibJS/Runtime/Error.h>
@@ -374,8 +373,6 @@ public:
 
     CommonPropertyNames names;
 
-    void set_agent(OwnPtr<Agent>);
-
     // How Error.prototype.stack writes its frames and how Function.prototype.toString writes a built-in function: the
     // embedder's choice, since scripts read both to tell engines apart. This goes for all the VMs of the process, on any
     // thread.
@@ -388,8 +385,6 @@ public:
         MultiLine,  // "function f() {\n    [native code]\n}"
     };
     static void set_source_text_syntaxes(StackFrameSyntax, NativeFunctionSourceSyntax);
-    Agent* agent() { return m_agent; }
-    Agent const* agent() const { return m_agent; }
 
     void save_execution_context_stack();
     void clear_execution_context_stack();
@@ -497,7 +492,6 @@ private:
     mutable u32 m_reference_count { 1 };
     GC::Heap* m_heap { nullptr };
     ErrorMessages m_error_messages;
-    OwnPtr<Agent> m_agent;
 };
 
 template<typename GlobalObjectType, typename... Args>

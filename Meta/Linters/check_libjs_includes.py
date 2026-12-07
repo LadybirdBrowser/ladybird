@@ -26,7 +26,6 @@ ALLOWED_HEADERS = {
     "LibJS/HostObjectABI.h",
     "LibJS/Print.h",
     "LibJS/Runtime/AbstractOperations.h",
-    "LibJS/Runtime/Agent.h",
     "LibJS/Runtime/Array.h",
     "LibJS/Runtime/ArrayBuffer.h",
     "LibJS/Runtime/BigInt.h",

@@ -250,7 +250,7 @@ TEST_CASE(bytes_reach_a_stream_while_the_event_loop_is_paused)
     Core::EventLoop event_loop;
     install_font_plugin();
     BodyStreamHarness harness;
-    auto& controller_registry = static_cast<Web::HTML::Agent&>(*harness.realm->vm().agent()).fetch_controller_registry;
+    auto& controller_registry = Web::HTML::surrounding_agent().fetch_controller_registry;
     harness.fetch_controller = Web::Fetch::Infrastructure::FetchController::create(controller_registry);
     harness.fetch_params = create_sync_xhr_fetch_params(*harness.fetch_controller);
     auto pause = Web::HTML::main_thread_event_loop().pause(Web::HTML::EventLoop::UpdateTheRendering::No);
@@ -514,7 +514,7 @@ TEST_CASE(the_end_of_a_body_runs_only_the_steps_awaited_for_its_delivery)
     install_font_plugin();
     BodyStreamHarness harness;
     auto& heap = harness.realm->heap();
-    auto& controller_registry = static_cast<Web::HTML::Agent&>(*harness.realm->vm().agent()).fetch_controller_registry;
+    auto& controller_registry = Web::HTML::surrounding_agent().fetch_controller_registry;
     auto controller = Web::Fetch::Infrastructure::FetchController::create(controller_registry);
 
     // A later delivery's steps replace an earlier delivery's, and run once, given the body's end time.
@@ -569,7 +569,7 @@ TEST_CASE(a_body_records_its_sizes_in_its_response_before_its_end_reaches_the_ag
     Core::EventLoop event_loop;
     install_font_plugin();
     BodyStreamHarness harness;
-    auto& controller_registry = static_cast<Web::HTML::Agent&>(*harness.realm->vm().agent()).fetch_controller_registry;
+    auto& controller_registry = Web::HTML::surrounding_agent().fetch_controller_registry;
     auto controller = Web::Fetch::Infrastructure::FetchController::create(controller_registry);
     auto fetch_params = create_sync_xhr_fetch_params(*controller);
     auto response = Response::create();

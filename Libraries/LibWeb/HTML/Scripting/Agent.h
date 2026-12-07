@@ -10,24 +10,29 @@
 #include <LibFetch/Fetch/Engine/FetchExecutor.h>
 #include <LibFetch/Fetch/Engine/NetworkActivityObservers.h>
 #include <LibGC/Root.h>
-#include <LibJS/Forward.h>
-#include <LibJS/Runtime/Agent.h>
 #include <LibWeb/Fetch/Infrastructure/FetchControllerRegistry.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/EventLoop/Task.h>
 #include <LibWeb/HTML/Scripting/ScriptAbortHandle.h>
 
-namespace JS {
-
-class HostObject;
-
-}
-
 namespace Web::HTML {
 
 class WindowOrWorkerGlobalScopeMixin;
 
-struct WEB_API Agent : public JS::Agent {
+// https://tc39.es/ecma262/#sec-agents
+struct WEB_API Agent {
+    AK_ALLOC_WITH_KMALLOC;
+
+    enum class CanBlock : u8 {
+        No,
+        Yes,
+    };
+
+    virtual ~Agent();
+
+    // [[CanBlock]]
+    CanBlock can_block() const { return m_can_block; }
+
     Bindings::WrapperWorld& main_world();
     Bindings::WrapperWorld const& main_world() const;
 
@@ -47,8 +52,6 @@ struct WEB_API Agent : public JS::Agent {
     // https://w3c.github.io/web-locks/#lock-task-queue
     RefPtr<ParallelQueue> lock_task_queue;
 
-    virtual void spin_event_loop_until(GC::Root<GC::Function<bool()>> goal_condition) override;
-
     virtual bool is_similar_origin_window_agent() const { return false; }
 
     // Only the agent's thread may call this, the first time at least. The handle is for other threads.
@@ -56,7 +59,10 @@ struct WEB_API Agent : public JS::Agent {
     void detach_script_abort_handle();
 
 protected:
-    using JS::Agent::Agent;
+    explicit Agent(CanBlock can_block)
+        : m_can_block(can_block)
+    {
+    }
 
 private:
     // Main-world wrapper identity is shared by all realms that can directly
@@ -68,13 +74,17 @@ private:
     mutable GC::Root<Bindings::WrapperWorld> m_main_world;
 
     RefPtr<ScriptAbortHandle> m_script_abort_handle;
+
+    CanBlock m_can_block { CanBlock::No };
 };
 
 // The agent of the current thread, which has one if it runs any web code at all.
 WEB_API Agent& surrounding_agent();
 
-// NB: Whatever creates the agent of a thread and shuts it down tells which agent the thread has.
-void set_surrounding_agent(Agent*);
+// NB: Whatever creates the agent of a thread gives the thread the agent, and takes it back when it shuts the agent
+//     down. The agent of the window agent's thread lives as long as the process does.
+void set_surrounding_agent(NonnullOwnPtr<Agent>);
+NonnullOwnPtr<Agent> take_surrounding_agent();
 
 Agent& relevant_agent(DOM::Node const&);
 Agent& relevant_agent(WindowOrWorkerGlobalScopeMixin const&);

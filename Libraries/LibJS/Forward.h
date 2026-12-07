@@ -126,7 +126,6 @@ enum class Strict : u8 {
     Yes,
 };
 
-class Agent;
 class BigInt;
 class Cell;
 class Completion;
