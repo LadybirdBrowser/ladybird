@@ -161,7 +161,6 @@ fn parsed_program_without_errors(parsed: ParsedProgram) -> Result<ParsedProgram,
 
 /// Drops every JIT hint of the process (see `jit_hints`), as when the HTTP memory cache is cleared. Any thread may call
 /// this.
-#[unsafe(no_mangle)]
-pub extern "C" fn js_jit_hints_clear() {
+pub fn clear_jit_hints() {
     crate::jit_hints::table().clear();
 }

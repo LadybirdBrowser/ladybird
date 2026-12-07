@@ -59,7 +59,6 @@ ALLOWED_HEADERS = {
     "LibJS/Runtime/Value.h",
     "LibJS/Runtime/ValueInlines.h",
     "LibJS/Runtime/VM.h",
-    "LibJS/ScriptCompilation.h",
     "LibJS/ToolEntryPoints.h",
 }
 

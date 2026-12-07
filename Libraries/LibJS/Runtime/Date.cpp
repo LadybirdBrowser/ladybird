@@ -58,11 +58,6 @@ u16 ms_from_time(double time)
     return js_date_ms_from_time(time);
 }
 
-void clear_system_time_zone_cache()
-{
-    js_vm_clear_system_time_zone_cache();
-}
-
 double make_time(double hour, double min, double sec, double ms)
 {
     return js_date_make_time(hour, min, sec, ms);

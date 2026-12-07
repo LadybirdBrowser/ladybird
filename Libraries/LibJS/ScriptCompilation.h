@@ -59,7 +59,4 @@ private:
 // Whether two functions run the same compiled code, which compiles them if they did not run yet. Only for tests.
 JS_API bool functions_share_code(VM&, FunctionObject const&, FunctionObject const&);
 
-// Drops every JIT hint of the process, as when the HTTP memory cache is cleared.
-JS_API void clear_jit_hints();
-
 }

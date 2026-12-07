@@ -171,13 +171,6 @@ pub unsafe extern "C" fn js_vm_stack_trace(vm: *mut JSVM, sink: *const JSStackTr
     }
 }
 
-/// Forgets the system time zone that Date and Temporal cached, so that they pick up a change of the host's time zone.
-/// It is the cache of the process rather than of a VM, and any thread may call this.
-#[unsafe(no_mangle)]
-pub extern "C" fn js_vm_clear_system_time_zone_cache() {
-    crate::runtime::date::clear_system_time_zone_cache();
-}
-
 /// Has the VM call the embedder's `hooks`, each with `data`, in place of its own host-defined behavior from now on,
 /// instead of the hooks it had before. A null hook, like every hook of a null table, gets the runtime's own behavior.
 /// The embedder can call this again at any time, such as whenever it changes which of its hooks it has, and keeps each

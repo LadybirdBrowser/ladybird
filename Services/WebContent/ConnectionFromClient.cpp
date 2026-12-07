@@ -34,8 +34,6 @@
 #include <LibGfx/Palette.h>
 #include <LibIPC/Transport.h>
 #include <LibJS/Runtime/ConsoleObject.h>
-#include <LibJS/Runtime/Date.h>
-#include <LibJS/ScriptCompilation.h>
 #include <LibUnicode/TimeZone.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
@@ -179,7 +177,7 @@ void ConnectionFromClient::release_memory()
     Web::CSS::StyleScope::release_kept_data();
     Web::CSS::StyleScope::release_shaped_texts();
     // NB: The JIT hints are shared by every thread of the process, so they go here, once, with the HTTP memory caches.
-    JS::clear_jit_hints();
+    Web::Bindings::clear_javascript_jit_hints();
 
     WebWorker::post_to_worker_threads(release_memory_of_this_thread);
     // NB: This is deferred so that garbage collection runs with as little on the stack as possible.
@@ -1467,7 +1465,7 @@ void ConnectionFromClient::debug_request(Web::PageId page_id, ByteString request
     if (request == "clear-cache") {
         Web::Fetch::Fetching::clear_http_memory_cache();
         WebWorker::post_to_worker_threads(Web::Fetch::Fetching::clear_http_memory_cache);
-        JS::clear_jit_hints();
+        Web::Bindings::clear_javascript_jit_hints();
         Web::CSS::StyleScope::release_kept_data();
         return;
     }
@@ -3912,7 +3910,7 @@ void ConnectionFromClient::toggle_media_controls_state(Web::PageId page_id)
 
 void ConnectionFromClient::system_time_zone_changed()
 {
-    JS::clear_system_time_zone_cache();
+    Web::Bindings::clear_javascript_system_time_zone_cache();
     Unicode::clear_system_time_zone_cache();
 }
 
