@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const workerScript = `
+            onconnect = event => {
+                const port = event.ports[0];
+                port.postMessage([
+                    event.constructor.name,
+                    JSON.stringify(event.data),
+                    event.ports.length,
+                    Object.isFrozen(event.ports),
+                    event.source === port,
+                    JSON.stringify(event.origin),
+                    event.isTrusted,
+                ].join(" "));
+            };
+        `;
+        const workerURL = URL.createObjectURL(new Blob([workerScript], { type: "text/javascript" }));
+        const worker = new SharedWorker(workerURL);
+        const message = new Promise(resolve => worker.port.addEventListener("message", event => resolve(event.data)));
+        worker.port.start();
+        println(await message);
+    });
+</script>
