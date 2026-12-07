@@ -30,7 +30,6 @@ namespace {
 // `ContextCreationArguments` of Bindings/Rust/src/web_gl/exports.rs.
 struct ContextCreationArguments {
     bool is_webgl2 { false };
-    void* realm { nullptr };
     void* canvas { nullptr };
     void* canvas_host { nullptr };
     ContextAttributes context_attributes;
@@ -85,13 +84,12 @@ HTML::CanvasHost& canvas_host_for(CanvasOwner const& canvas)
     return canvas.visit([](auto const& canvas) -> HTML::CanvasHost& { return *canvas; });
 }
 
-WebGLRenderingContextBase* WebGLRenderingContextBase::create(JS::Realm& realm, CanvasOwner canvas, ContextAttributes const& context_attributes, WebGLVersion webgl_version)
+WebGLRenderingContextBase* WebGLRenderingContextBase::create(CanvasOwner canvas, ContextAttributes const& context_attributes, WebGLVersion webgl_version)
 {
     // We should be coming here from getContext being called on a wrapped <canvas> element or OffscreenCanvas.
     auto& canvas_host = canvas_host_for(canvas);
     ContextCreationArguments arguments {
         .is_webgl2 = webgl_version == WebGLVersion::WebGL2,
-        .realm = &realm,
         .canvas = canvas.visit([](auto const& canvas) -> void* { return static_cast<GC::Cell*>(canvas.ptr()); }),
         .canvas_host = &canvas_host,
         .context_attributes = context_attributes,
@@ -99,14 +97,14 @@ WebGLRenderingContextBase* WebGLRenderingContextBase::create(JS::Realm& realm, C
     return static_cast<WebGLRenderingContextBase*>(web_webgl_context_create(&arguments));
 }
 
-GC::Ptr<WebGLRenderingContext> WebGLRenderingContext::create(JS::Realm& realm, CanvasOwner canvas, ContextAttributes const& context_attributes)
+GC::Ptr<WebGLRenderingContext> WebGLRenderingContext::create(CanvasOwner canvas, ContextAttributes const& context_attributes)
 {
-    return static_cast<WebGLRenderingContext*>(WebGLRenderingContextBase::create(realm, canvas, context_attributes, WebGLVersion::WebGL1));
+    return static_cast<WebGLRenderingContext*>(WebGLRenderingContextBase::create(canvas, context_attributes, WebGLVersion::WebGL1));
 }
 
-GC::Ptr<WebGL2RenderingContext> WebGL2RenderingContext::create(JS::Realm& realm, CanvasOwner canvas, ContextAttributes const& context_attributes)
+GC::Ptr<WebGL2RenderingContext> WebGL2RenderingContext::create(CanvasOwner canvas, ContextAttributes const& context_attributes)
 {
-    return static_cast<WebGL2RenderingContext*>(WebGLRenderingContextBase::create(realm, canvas, context_attributes, WebGLVersion::WebGL2));
+    return static_cast<WebGL2RenderingContext*>(WebGLRenderingContextBase::create(canvas, context_attributes, WebGLVersion::WebGL2));
 }
 
 bool WebGLRenderingContextBase::is_context_lost() const

@@ -10,7 +10,7 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libjs_rust::api::{Gc, Realm, Vm};
+use libjs_rust::api::Vm;
 
 use super::canvas::Canvas;
 use super::context_loss::{
@@ -87,7 +87,6 @@ impl From<WebGLContextAttributes> for ContextAttributes {
 #[repr(C)]
 pub struct ContextCreationArguments {
     is_webgl2: bool,
-    realm: Gc<Realm>,
     canvas: *mut c_void,
     canvas_host: *mut c_void,
     context_attributes: ContextAttributes,
@@ -127,12 +126,13 @@ fn with_context<R>(context: &InterfaceCell, function: impl FnOnce(&ContextState)
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_webgl_context_create(arguments: &ContextCreationArguments) -> *mut c_void {
     let vm = Vm::of_this_thread();
-    let realm = arguments.realm;
 
     let canvas = Canvas {
         cell: NonNull::new(arguments.canvas).expect("C++ passes the canvas"),
         host: NonNull::new(arguments.canvas_host).expect("C++ passes the canvas"),
     };
+    // NB: The context is of the relevant realm of its canvas, the realm of the canvas's relevant settings object.
+    let realm = canvas.relevant_realm().expect("the canvas has a relevant realm");
     let version = if arguments.is_webgl2 {
         WebGLVersion::WebGL2
     } else {
