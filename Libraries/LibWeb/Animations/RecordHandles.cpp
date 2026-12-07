@@ -445,7 +445,7 @@ void web_animation_perform_host_effect(RustFFI::FfiHostEffect const* host_effect
         // NB: The task runs whether or not the animation has an object, as the finish notification steps note that the
         //     animation finished.
         auto& settings_object = relevant_settings_object_of(animation);
-        auto* window = Bindings::window_from_global_object(settings_object.global_object());
+        auto* window = as_if<HTML::Window>(settings_object.global_object_impl());
         VERIFY(window);
         auto& document = window->associated_document();
         auto task = HTML::Task::create(HTML::Task::Source::DOMManipulation, &document, GC::create_function(GC::Heap::the(), GC::captures(animation, settings_object), [](AnimationRef const& animation, HTML::EnvironmentSettingsObject& settings_object) {

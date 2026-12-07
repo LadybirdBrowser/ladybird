@@ -135,8 +135,8 @@ public:
 
     JS::Realm& realm();
     JS::Realm const& realm() const;
-    JS::Object& global_object();
     // The object that the global object wraps, which is the same in every world.
+    Bindings::Wrappable& global_object_impl();
     Bindings::Wrappable const& global_object_impl() const;
     EventLoop& responsible_event_loop();
 
@@ -260,12 +260,11 @@ EnvironmentSettingsObject& relevant_settings_object(Window const&);
 WEB_API EnvironmentSettingsObject& relevant_settings_object(WorkerGlobalScope const&);
 WEB_API EnvironmentSettingsObject& relevant_settings_object(WindowOrWorkerGlobalScopeMixin const&);
 
-WEB_API JS::Object& relevant_global_object(DOM::Node const&);
-WEB_API JS::Object& relevant_global_object(WindowOrWorkerGlobalScopeMixin const&);
-WEB_API WindowOrWorkerGlobalScopeMixin* window_or_worker_global_scope_from_global_object(JS::Object&);
 WEB_API Window& relevant_window(DOM::Node const&);
 // NB: The global object of the settings object, which must be a Window or a WorkerGlobalScope.
 WEB_API WindowOrWorkerGlobalScopeMixin& global_window_or_worker_global_scope(EnvironmentSettingsObject&);
+// NB: The global object of the settings object, if it is a Window or a WorkerGlobalScope.
+WEB_API WindowOrWorkerGlobalScopeMixin* global_window_or_worker_global_scope_if_any(EnvironmentSettingsObject&);
 WEB_API WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(DOM::Node const&);
 WEB_API WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(DOM::EventTarget const&);
 

@@ -787,12 +787,12 @@ void MediaDevices::run_device_change_notification_steps(Vector<StoredDevice> con
     // 6. Queue a task that fires an event named devicechange, using the DeviceChangeEvent constructor
     //    with devices initialized to newExposedDevices, at mediaDevices.
     // FIXME: Dispatch DeviceChangeEvent with devices once DeviceChangeEvent is implemented in LibWeb.
-    auto& relevant_global_object = HTML::relevant_global_object(*m_window);
+    auto& relevant_settings_object = HTML::relevant_settings_object(*m_window);
     HTML::queue_global_task(HTML::Task::Source::DOMManipulation,
-        HTML::relevant_settings_object(*m_window),
-        GC::create_function(GC::Heap::the(), GC::captures(GC::Ref(*this), GC::Ref(relevant_global_object)), [](auto& media_devices, auto& relevant_global_object) {
+        relevant_settings_object,
+        GC::create_function(GC::Heap::the(), GC::captures(GC::Ref(*this), GC::Ref(relevant_settings_object)), [](auto& media_devices, auto& relevant_settings_object) {
             media_devices->dispatch_event(DOM::Event::create(HTML::EventNames::devicechange,
-                HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*relevant_global_object))));
+                HighResolutionTime::current_high_resolution_time(*relevant_settings_object)));
         }));
 }
 

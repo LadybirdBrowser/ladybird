@@ -39,18 +39,6 @@ WEB_API void initialize_worker_web_interfaces(HTML::WorkerGlobalScope&);
 
 }
 
-namespace Web::ServiceWorker {
-
-class ServiceWorkerGlobalScope;
-
-}
-
-namespace Web::Bindings {
-
-WEB_API ServiceWorker::ServiceWorkerGlobalScope* service_worker_global_scope_from_global_object(JS::Object&);
-
-}
-
 namespace Web::HTML {
 
 // https://html.spec.whatwg.org/multipage/workers.html#the-workerglobalscope-common-interface

@@ -91,7 +91,7 @@ static Optional<URL::URL> referrer_source_of_client(HTML::SerializedEnvironmentS
 static Optional<URL::URL> referrer_source_of_client(HTML::EnvironmentSettingsObject& environment)
 {
     // 2. If environment’s global object is a Window object, then
-    if (auto const* window = Bindings::window_from_global_object(environment.global_object())) {
+    if (auto const* window = as_if<HTML::Window>(environment.global_object_impl())) {
         // 1. Let document be the associated Document of environment’s global object.
         auto const& document = window->associated_document();
 
@@ -128,16 +128,16 @@ NonnullRefPtr<Infrastructure::ClientContextSnapshot const> snapshot_client_conte
 {
     using Context = Infrastructure::ClientContext;
 
-    auto& global = client.global_object();
-    auto const* window = Bindings::window_from_global_object(global);
+    auto& global = client.global_object_impl();
+    auto const* window = as_if<HTML::Window>(global);
     auto global_kind = Context::GlobalKind::Other;
     if (window)
         global_kind = Context::GlobalKind::Window;
-    else if (Bindings::worker_global_scope_from_global_object(global))
+    else if (is<HTML::WorkerGlobalScope>(global))
         global_kind = Context::GlobalKind::Worker;
     auto navigable = window ? window->navigable() : nullptr;
     auto document = client.responsible_document();
-    auto const* worker = Bindings::worker_global_scope_from_global_object(global);
+    auto const* worker = as_if<HTML::WorkerGlobalScope>(global);
     auto site_for_cookies = URL::Origin::create_opaque();
     if (document)
         site_for_cookies = document->site_for_cookies();

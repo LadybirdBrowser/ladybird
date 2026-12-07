@@ -73,7 +73,7 @@ WebIDL::ExceptionOr<GC::Ref<RTCPeerConnection>> RTCPeerConnection::create_for_co
 {
     if (!WebRTCAgent::the().is_ready())
         return WebIDL::OperationError::create("Unable to start the WebRTC helper"_utf16);
-    auto* global_scope = HTML::window_or_worker_global_scope_from_global_object(settings_object.global_object());
+    auto* global_scope = HTML::global_window_or_worker_global_scope_if_any(settings_object);
     VERIFY(global_scope);
     auto connection = GC::Heap::the().allocate<RTCPeerConnection>(global_scope->this_impl(), configuration);
     JsonArray servers;

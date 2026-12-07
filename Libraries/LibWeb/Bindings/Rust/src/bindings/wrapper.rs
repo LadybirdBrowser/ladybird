@@ -53,8 +53,9 @@ use crate::bindings::custom_element_prototype::custom_element_definition_prototy
 use crate::bindings::interface::realm_argument;
 use crate::bindings::intrinsics::create_wrapper_with_shape_kept_in_realm;
 use crate::bindings::realm_data::{WrapperWorld, realm_data, wrapper_world_if_set_up, wrapper_world_of};
-use crate::bindings::services::web_bindings_relevant_global_object_of_node_document;
+use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::html::environments::agent_data;
+use crate::html::environments::realm_execution_context_of_raw_settings_object;
 
 unsafe extern "C" {
     /// The Bindings::Wrappable that the wrappable's relevant global object wraps, if the wrappable knows it.
@@ -653,10 +654,11 @@ unsafe fn wrapper_realm_for_wrappable(
         // NB: The relevant realm of a node is the realm of the relevant settings object of its node document, whose
         //     global object is the relevant global object of the node document.
         // SAFETY: The wrappable is a live node.
-        let global = unsafe { web_bindings_relevant_global_object_of_node_document(wrappable.as_ptr()) };
-        let global = NonNull::new(global.cast::<Object>()).expect("a node document has a relevant global object");
-        // SAFETY: LibWeb returns a live global object.
-        let relevant_realm = unsafe { Gc::<Object>::from_non_null(global) }.shape().realm();
+        let settings_object = unsafe { web_bindings_relevant_settings_object_of_node_document(wrappable.as_ptr()) };
+        // SAFETY: LibWeb returns a live settings object.
+        let relevant_realm = unsafe { realm_execution_context_of_raw_settings_object(settings_object).as_ref() }
+            .realm()
+            .expect("a settings object has a realm");
         // OPTIMIZATION: The preferred realm is in the world, so a relevant realm that is the preferred one needs no
         //               look at its world.
         if relevant_realm == preferred_realm {

@@ -163,7 +163,7 @@ Page& HTMLCanvasElement::canvas_page()
 
 JS::Object& HTMLCanvasElement::canvas_relevant_global_object() const
 {
-    return HTML::relevant_global_object(*this);
+    return HTML::relevant_realm(*this).global_object();
 }
 
 GC::Ptr<Bindings::Wrappable> HTMLCanvasElement::canvas_relevant_global_impl() const

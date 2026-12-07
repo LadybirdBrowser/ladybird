@@ -213,7 +213,7 @@ static GC::Ptr<HTML::Navigable> related_navigable(HTML::EnvironmentSettingsObjec
     //     2. If navigable is not null, append navigable to related navigables.
     // FIXME: 3. Otherwise if the global object specified by settings is a WorkerGlobalScope, for each owner in the global
     //           object's owner set:
-    if (auto* window = Bindings::window_from_global_object(settings.global_object()))
+    if (auto* window = as_if<HTML::Window>(settings.global_object_impl()))
         return window->associated_document().navigable();
 
     // 4. Return related navigables.

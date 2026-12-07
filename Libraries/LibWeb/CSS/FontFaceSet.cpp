@@ -214,7 +214,7 @@ void web_css_font_face_set_record_loading_fonts(void* raw_set, size_t count)
     if (!Core::StatsLog::the())
         return;
     auto& set = set_from_abi(raw_set);
-    auto* window = Bindings::window_from_global_object(set.relevant_settings_object().global_object());
+    auto* window = as_if<HTML::Window>(set.relevant_settings_object().global_object_impl());
     if (!window || window->associated_document().fonts().ptr() != &set)
         return;
     set_rendering_pending(window->associated_document(), RenderingPendingReason::FontLoads, count);
@@ -222,7 +222,7 @@ void web_css_font_face_set_record_loading_fonts(void* raw_set, size_t count)
 
 void web_css_font_face_set_update_layout(void* set, bool skip_if_running)
 {
-    auto* window = Bindings::window_from_global_object(set_from_abi(set).relevant_settings_object().global_object());
+    auto* window = as_if<HTML::Window>(set_from_abi(set).relevant_settings_object().global_object_impl());
     if (!window)
         return;
     auto& document = window->associated_document();
@@ -232,7 +232,7 @@ void web_css_font_face_set_update_layout(void* set, bool skip_if_running)
 
 bool web_css_font_face_set_for_each_font_face_rule(void* set, void* context, void (*callback)(void*, u64, size_t))
 {
-    auto* window = Bindings::window_from_global_object(set_from_abi(set).relevant_settings_object().global_object());
+    auto* window = as_if<HTML::Window>(set_from_abi(set).relevant_settings_object().global_object_impl());
     if (!window)
         return false;
     Vector<Parser::ValueParserFFI::NativeStyleSheet const*> sheets;
@@ -245,7 +245,7 @@ bool web_css_font_face_set_for_each_font_face_rule(void* set, void* context, voi
 
 void web_css_font_face_set_synchronize_font_computer(void* set, void* const* font_faces, size_t count)
 {
-    auto* window = Bindings::window_from_global_object(set_from_abi(set).relevant_settings_object().global_object());
+    auto* window = as_if<HTML::Window>(set_from_abi(set).relevant_settings_object().global_object_impl());
     if (!window)
         return;
     Vector<NonnullRefPtr<FontFaceState>> states;

@@ -249,7 +249,7 @@ WebIDL::ExceptionOr<void> RemoteNavigable::continue_navigation_in_active_documen
     auto fetch_client = settings_object_of_fetch_client(navigation.source_snapshot_params->fetch_client);
     if (!fetch_client)
         return {};
-    auto& source_document = Bindings::window_from_global_object(fetch_client->global_object())->associated_document();
+    auto& source_document = as_if<HTML::Window>(fetch_client->global_object_impl())->associated_document();
     auto source_navigable = source_document.navigable();
     if (!source_navigable)
         return {};

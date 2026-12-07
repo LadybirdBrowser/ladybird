@@ -1828,14 +1828,14 @@ TaskID queue_a_task(HTML::Task::Source source, GC::Ptr<EventLoop> event_loop, GC
 // https://html.spec.whatwg.org/multipage/webappapis.html#queue-a-global-task
 TaskID queue_global_task(HTML::Task::Source source, EnvironmentSettingsObject& global_settings_object, GC::Ref<GC::Function<void()>> steps, Task::Priority priority, GC::Ptr<GC::Function<void()>> discard_steps)
 {
-    auto& global_object = global_settings_object.global_object();
+    auto& global_object = global_settings_object.global_object_impl();
 
     // 1. Let event loop be global's relevant agent's event loop.
     auto& event_loop = relevant_agent(global_settings_object).event_loop;
 
     // 2. Let document be global's associated Document, if global is a Window object; otherwise null.
     DOM::Document* document { nullptr };
-    if (auto* window_object = Bindings::window_from_global_object(global_object))
+    if (auto* window_object = as_if<Window>(global_object))
         document = &window_object->associated_document();
 
     // 3. Queue a task given source, event loop, document, and steps.

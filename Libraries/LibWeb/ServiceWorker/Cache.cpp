@@ -16,6 +16,7 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/ServiceWorker/CacheStorage.h>
+#include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
 #include <LibWeb/Streams/ReadableStream.h>
 #include <LibWeb/Streams/ReadableStreamDefaultReader.h>
 #include <LibWeb/WebIDL/ExceptionOrUtils.h>
@@ -80,7 +81,7 @@ bool web_service_worker_request_header_values_match(Request* request, Request* q
 void web_service_worker_request_opt_out_of_service_workers_if_needed(Request* request)
 {
     auto client = Fetch::Fetching::resolve_client(*request);
-    if (client && Bindings::service_worker_global_scope_from_global_object(client->global_object()))
+    if (client && is<Web::ServiceWorker::ServiceWorkerGlobalScope>(client->global_object_impl()))
         request->set_service_workers_mode(Request::ServiceWorkersMode::None);
 }
 
