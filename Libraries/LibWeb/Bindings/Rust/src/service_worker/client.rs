@@ -13,6 +13,7 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, Object, Realm, ThrowCompletionOr, Trace, Value, Vm};
 
 use crate::bindings::conversions::{ToJs, UsvString};
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::document::DocumentVisibilityState;
@@ -23,7 +24,11 @@ use crate::service_worker::clients::ClientType;
 use crate::service_worker::window_client::WindowClient;
 
 unsafe extern "C" {
-    fn web_service_worker_post_message_to_client(realm: *mut c_void, client_id: ak::Span<'_, u8>, record: *mut c_void);
+    fn web_service_worker_post_message_to_client(
+        settings_object: *mut c_void,
+        client_id: ak::Span<'_, u8>,
+        record: *mut c_void,
+    );
 }
 
 // https://w3c.github.io/ServiceWorker/#enumdef-frametype
@@ -207,7 +212,7 @@ impl Client {
         // SAFETY: The realm is live, the id is lent for the call, and LibWeb takes the record over.
         unsafe {
             web_service_worker_post_message_to_client(
-                self.realm.as_ptr().cast(),
+                settings_object_of_realm(Vm::of_this_thread(), self.realm).as_ptr(),
                 ak::Span::new(id.as_bytes()),
                 TransferRecord::into_cpp(serialize_with_transfer_result, cx.vm()).into_raw(),
             );

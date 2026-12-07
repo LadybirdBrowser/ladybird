@@ -15,6 +15,7 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::conversions::UsvString;
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::{WebIdlPromise, create_promise, create_rejected_promise_from_exception};
@@ -49,7 +50,7 @@ impl ServiceWorkerUpdateViaCache {
 
 unsafe extern "C" {
     /// Whether the realm's global object is a ServiceWorkerGlobalScope whose service worker is installing.
-    fn web_service_worker_global_scope_is_installing(realm: *mut c_void) -> bool;
+    fn web_service_worker_global_scope_is_installing(settings_object: *mut c_void) -> bool;
 }
 
 // https://w3c.github.io/ServiceWorker/#serviceworkerregistration-interface
@@ -189,7 +190,11 @@ impl ServiceWorkerRegistration {
         //    associated service worker's state is "installing", return a promise rejected with an "InvalidStateError"
         //    DOMException and abort these steps.
         // SAFETY: The realm is live.
-        if unsafe { web_service_worker_global_scope_is_installing(self.realm.as_ptr().cast()) } {
+        if unsafe {
+            web_service_worker_global_scope_is_installing(
+                settings_object_of_realm(Vm::of_this_thread(), self.realm).as_ptr(),
+            )
+        } {
             return Ok(create_rejected_promise_from_exception(
                 vm,
                 self.realm,

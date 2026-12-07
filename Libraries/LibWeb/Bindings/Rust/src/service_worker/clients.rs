@@ -14,6 +14,7 @@ use libjs_rust::api::{
     Value, Vm,
 };
 
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks, wrap};
 use crate::bindings::promise::{
     TaskSource, WebIdlPromise, create_promise, create_rejected_promise_from_exception, promise_realm,
@@ -29,7 +30,7 @@ use crate::service_worker::window_client::WindowClient;
 unsafe extern "C" {
     /// Asks the Hub for the service worker client with the id, or for the clients of the type.
     fn web_service_worker_request_clients(
-        realm: *mut c_void,
+        settings_object: *mut c_void,
         request_id: u64,
         client_id: ak::Span<'_, u8>,
         is_get: bool,
@@ -39,7 +40,7 @@ unsafe extern "C" {
 
     /// Asks the Hub to claim the service worker clients for the service worker of the realm's global object,
     /// unless the service worker is not an active worker, which this returns false for.
-    fn web_service_worker_claim(realm: *mut c_void, request_id: u64) -> bool;
+    fn web_service_worker_claim(settings_object: *mut c_void, request_id: u64) -> bool;
 }
 
 // https://w3c.github.io/ServiceWorker/#enumdef-clienttype
@@ -99,7 +100,7 @@ impl Clients {
         // SAFETY: The realm is live, and the id is lent for the call.
         unsafe {
             web_service_worker_request_clients(
-                self.realm.as_ptr().cast(),
+                settings_object_of_realm(Vm::of_this_thread(), self.realm).as_ptr(),
                 request_id,
                 ak::Span::new(client_id.as_bytes()),
                 kind == ServiceWorkerRequestKind::ClientsGet,
@@ -159,7 +160,12 @@ impl Clients {
         // 3. Run the following substeps in parallel:
         // NB: The Hub runs the substeps, and service_worker_claim_finished() resolves the promise.
         // SAFETY: The realm is live.
-        let is_active_worker = unsafe { web_service_worker_claim(self.realm.as_ptr().cast(), request_id) };
+        let is_active_worker = unsafe {
+            web_service_worker_claim(
+                settings_object_of_realm(Vm::of_this_thread(), self.realm).as_ptr(),
+                request_id,
+            )
+        };
         if !is_active_worker {
             take_pending_request(vm, request_id, ServiceWorkerRequestKind::ClientsClaim);
             return Ok(create_rejected_promise_from_exception(

@@ -13,6 +13,7 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Tra
 use liburl_rust::url::{ExcludeFragment, Url};
 
 use crate::bindings::conversions::UsvString;
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{
     Inherits, Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks, wrap,
 };
@@ -29,7 +30,7 @@ use crate::service_worker::service_worker_container::{
 
 unsafe extern "C" {
     fn web_service_worker_navigate_client(
-        realm: *mut c_void,
+        settings_object: *mut c_void,
         request_id: u64,
         client_id: ak::Span<'_, u8>,
         url: ak::Span<'_, u8>,
@@ -161,7 +162,7 @@ impl WindowClient {
         // SAFETY: The realm is live, and the strings are lent for the call.
         unsafe {
             web_service_worker_navigate_client(
-                realm.as_ptr().cast(),
+                settings_object_of_realm(Vm::of_this_thread(), realm).as_ptr(),
                 request_id,
                 ak::Span::new(client_id.as_bytes()),
                 ak::Span::new(url.serialize(ExcludeFragment::No).as_bytes()),

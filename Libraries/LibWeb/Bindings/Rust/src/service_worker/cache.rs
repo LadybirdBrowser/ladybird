@@ -18,6 +18,7 @@ use libjs_rust::api::{
 };
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks, wrap};
 use crate::bindings::promise::{
     WebIdlPromise, create_promise, create_resolved_promise, deferred_invoke, get_promise_for_wait_for_all,
@@ -49,12 +50,12 @@ unsafe extern "C" {
         callback: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>) -> bool,
     ) -> bool;
     fn web_service_worker_response_is_blocked_by_cross_origin_resource_policy(
-        realm: *mut c_void,
+        settings_object: *mut c_void,
         response: *mut c_void,
     ) -> bool;
     fn web_service_worker_fetch(realm: *mut c_void, request: *mut c_void, fetch: *mut c_void) -> *mut c_void;
     fn web_service_worker_cache_query(
-        realm: *mut c_void,
+        settings_object: *mut c_void,
         request_id: u64,
         cache_id: u64,
         kind: u8,
@@ -66,7 +67,7 @@ unsafe extern "C" {
     /// `cache_object` is the Cache object of the request response list, which LibWeb keeps alive until the Hub has the
     /// operations.
     fn web_service_worker_cache_batch(
-        realm: *mut c_void,
+        settings_object: *mut c_void,
         request_id: u64,
         cache_id: u64,
         cache_object: *mut c_void,
@@ -877,7 +878,7 @@ fn query(
     // SAFETY: The realm is live, and so is the request, if there is one.
     unsafe {
         web_service_worker_cache_query(
-            realm.as_ptr().cast(),
+            settings_object_of_realm(Vm::of_this_thread(), realm).as_ptr(),
             request_id,
             cache_id,
             query_kind as u8,
@@ -929,7 +930,7 @@ fn run_cache_job(vm: &Vm, job: CacheJobRef, result: CacheJobResult) {
     // SAFETY: The realm is live, and the requests and responses of the operations are live for the call.
     unsafe {
         web_service_worker_cache_batch(
-            job.realm.as_ptr().cast(),
+            settings_object_of_realm(Vm::of_this_thread(), job.realm).as_ptr(),
             request_id,
             job.cache.cache_id,
             job.cache.as_ptr().cast(),
@@ -1215,7 +1216,7 @@ pub extern "C" fn web_rust_service_worker_cache_operation_finished_with_items(
             // SAFETY: The realm and the response are live.
             unsafe {
                 web_service_worker_response_is_blocked_by_cross_origin_resource_policy(
-                    realm.as_ptr().cast(),
+                    settings_object_of_realm(Vm::of_this_thread(), realm).as_ptr(),
                     response.as_ptr(),
                 )
             }

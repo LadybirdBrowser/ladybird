@@ -14,6 +14,7 @@ use core::ptr::NonNull;
 use libjs_rust::api::{Gc, MarkedVec, Object, Realm, Trace, Value, Vm};
 
 use crate::bindings::conversions::UsvString;
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::realm_data::realm_data;
@@ -27,7 +28,7 @@ unsafe extern "C" {
     /// Sends the message to the service worker, with the realm's settings object as its source. LibWeb takes the
     /// record over.
     fn web_service_worker_post_message_to_service_worker(
-        realm: *mut c_void,
+        settings_object: *mut c_void,
         service_worker_id: u64,
         record: *mut c_void,
     );
@@ -158,7 +159,7 @@ impl ServiceWorker {
         // SAFETY: The realm is live, and LibWeb takes the record over.
         unsafe {
             web_service_worker_post_message_to_service_worker(
-                self.realm.as_ptr().cast(),
+                settings_object_of_realm(Vm::of_this_thread(), self.realm).as_ptr(),
                 self.id,
                 TransferRecord::into_cpp(serialize_with_transfer_result, cx.vm()).into_raw(),
             );

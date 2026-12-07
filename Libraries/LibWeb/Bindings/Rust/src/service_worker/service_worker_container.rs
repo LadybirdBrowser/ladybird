@@ -22,6 +22,7 @@ use liburl_rust::origin::Origin;
 use liburl_rust::url::{BasicParseOptions, ExcludeFragment, Url, basic_parse};
 
 use crate::bindings::conversions::UsvString;
+use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::event_target::{CppEvent, CppEventTarget, GetTheParent, set_event_handler_attribute};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{
@@ -55,7 +56,7 @@ unsafe extern "C" {
     /// Calls the function with the API base URL and the origin of the realm's settings object, which it lends for the
     /// call.
     fn web_service_worker_service_worker_client(
-        realm: *mut c_void,
+        settings_object: *mut c_void,
         ctx: *mut c_void,
         on_client: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>, *const FfiOrigin),
     );
@@ -63,7 +64,7 @@ unsafe extern "C" {
     /// Calls the function with the active service worker of the realm's settings object, if it has one, which it lends
     /// for the call.
     fn web_service_worker_active_service_worker(
-        realm: *mut c_void,
+        settings_object: *mut c_void,
         ctx: *mut c_void,
         on_service_worker: unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u8>, u8),
     );
@@ -71,7 +72,7 @@ unsafe extern "C" {
     /// Has the Hub schedule a job of the type, with the realm's settings object as its client, which settles as
     /// web_rust_service_worker_job_settled() says.
     fn web_service_worker_schedule_job(
-        realm: *mut c_void,
+        settings_object: *mut c_void,
         request_id: u64,
         job_type: u8,
         scope_url: ak::Span<'_, u8>,
@@ -84,11 +85,15 @@ unsafe extern "C" {
 
     /// Has the Hub resolve the ready promise of the realm's settings object, which
     /// web_rust_service_worker_ready() reports.
-    fn web_service_worker_request_ready(realm: *mut c_void, request_id: u64);
+    fn web_service_worker_request_ready(settings_object: *mut c_void, request_id: u64);
 
     /// Has the Hub look up the registration that matches the client URL, or every registration if the URL is
     /// empty, for the realm's settings object, which web_rust_service_worker_registration_lookup_finished() reports.
-    fn web_service_worker_request_registrations(realm: *mut c_void, request_id: u64, client_url: ak::Span<'_, u8>);
+    fn web_service_worker_request_registrations(
+        settings_object: *mut c_void,
+        request_id: u64,
+        client_url: ak::Span<'_, u8>,
+    );
 }
 
 // https://w3c.github.io/ServiceWorker/#dictdef-registrationoptions
@@ -146,8 +151,9 @@ pub(crate) fn service_worker_client(realm: Gc<Realm>) -> ServiceWorkerClient {
     }
 
     let mut client: Option<ServiceWorkerClient> = None;
-    // SAFETY: The realm is live, and the client outlives the call.
-    unsafe { web_service_worker_service_worker_client(realm.as_ptr().cast(), (&raw mut client).cast(), on_client) };
+    let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm);
+    // SAFETY: The settings object is live, and the client outlives the call.
+    unsafe { web_service_worker_service_worker_client(settings_object.as_ptr(), (&raw mut client).cast(), on_client) };
     client.expect("LibWeb lends the service worker client")
 }
 
@@ -360,7 +366,7 @@ impl ServiceWorkerContainer {
         // SAFETY: The realm is live, and the service worker outlives the call.
         unsafe {
             web_service_worker_active_service_worker(
-                self.realm.as_ptr().cast(),
+                settings_object_of_realm(Vm::of_this_thread(), self.realm).as_ptr(),
                 (&raw mut active_service_worker).cast(),
                 on_service_worker,
             );
@@ -402,8 +408,9 @@ impl ServiceWorkerContainer {
         // 3. If readyPromise is pending, run the following substeps in parallel:
         // NB: The Hub runs the substeps once for each new promise, and answers when it can resolve the promise.
         let request_id = add_pending_request(vm, ready_promise, ServiceWorkerRequestKind::Ready);
-        // SAFETY: The realm is live.
-        unsafe { web_service_worker_request_ready(self.realm.as_ptr().cast(), request_id) };
+        let settings_object = settings_object_of_realm(vm, self.realm);
+        // SAFETY: The settings object is live.
+        unsafe { web_service_worker_request_ready(settings_object.as_ptr(), request_id) };
 
         // 4. Return readyPromise.
         // NOTE: The returned ready promise will never reject. If it does not resolve in this algorithm, it will
@@ -527,7 +534,7 @@ impl ServiceWorkerContainer {
         // SAFETY: The realm is live, and the URL is lent for the call.
         unsafe {
             web_service_worker_request_registrations(
-                self.realm.as_ptr().cast(),
+                settings_object_of_realm(Vm::of_this_thread(), self.realm).as_ptr(),
                 request_id,
                 ak::Span::new(client_url.as_bytes()),
             );
@@ -554,7 +561,11 @@ impl ServiceWorkerContainer {
         let request_id = add_pending_request(vm, promise, ServiceWorkerRequestKind::GetRegistrations);
         // SAFETY: The realm is live.
         unsafe {
-            web_service_worker_request_registrations(self.realm.as_ptr().cast(), request_id, ak::Span::default());
+            web_service_worker_request_registrations(
+                settings_object_of_realm(Vm::of_this_thread(), self.realm).as_ptr(),
+                request_id,
+                ak::Span::default(),
+            );
         };
 
         // 5. Return promise.
@@ -704,7 +715,7 @@ pub(crate) fn schedule_job(
     // SAFETY: The realm is live, and the URLs are lent for the call.
     unsafe {
         web_service_worker_schedule_job(
-            realm.as_ptr().cast(),
+            settings_object_of_realm(Vm::of_this_thread(), realm).as_ptr(),
             request_id,
             job_type as u8,
             ak::Span::new(scope_url.as_bytes()),
