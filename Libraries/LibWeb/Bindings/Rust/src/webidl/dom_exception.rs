@@ -13,7 +13,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Object, Realm, Vm};
+use libjs_rust::api::{Gc, Object, Realm, Vm, wrappable_of};
 use libweb_rust::dom::strings::units_equal_ascii;
 
 use crate::bindings::dom_node::wrap_wrappable;
@@ -22,7 +22,8 @@ use crate::html::structured_serialize::reader::StructuredSerializeReader;
 use crate::html::structured_serialize::writer::StructuredSerializeWriter;
 
 unsafe extern "C" {
-    fn web_dom_exception_name_and_message(exception: *mut c_void, name: &mut usize, message: &mut usize) -> bool;
+    /// Writes the name and the message of the wrappable if it is a DOMException, and returns whether it is one.
+    fn web_dom_exception_name_and_message(wrappable: NonNull<c_void>, name: &mut usize, message: &mut usize) -> bool;
     fn web_dom_exception_create_for_constructor(message: usize, name: usize) -> *mut c_void;
 }
 
@@ -41,8 +42,9 @@ impl DOMExceptionFields {
     /// The fields of the object, if it is a DOMException or an object of an interface that inherits from it.
     pub(crate) fn of_if_dom_exception(object: Gc<Object>) -> Option<Self> {
         let (mut name, mut message) = (0, 0);
-        // SAFETY: The object is live.
-        if !unsafe { web_dom_exception_name_and_message(object.as_ptr().cast(), &mut name, &mut message) } {
+        let wrappable = wrappable_of(&object)?;
+        // SAFETY: The object keeps its wrappable alive.
+        if !unsafe { web_dom_exception_name_and_message(wrappable, &mut name, &mut message) } {
             return None;
         }
         // SAFETY: LibWeb hands over the strings.
