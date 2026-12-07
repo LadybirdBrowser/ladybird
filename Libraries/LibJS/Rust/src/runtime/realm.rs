@@ -319,6 +319,17 @@ impl Realm {
         self.host_defined.get()
     }
 
+    /// Sets [[HostDefined]] to null or a cell, which the realm keeps alive from then on.
+    ///
+    /// # Safety
+    ///
+    /// `host_defined` must be null or a live cell of the heap the realm is in.
+    pub unsafe fn set_host_defined(&self, host_defined: Option<NonNull<c_void>>) {
+        self.assert_not_empty();
+        // SAFETY: Guaranteed by the caller.
+        unsafe { self.host_defined.set(host_defined) };
+    }
+
     /// The data of the realm that an embedder written in Rust set, if it is a cell of the embedder's type.
     pub fn embedder_data<T: EmbedderValue>(&self) -> Option<Gc<EmbedderCell<T>>> {
         let cell = self.storage.embedder_data.get()?;

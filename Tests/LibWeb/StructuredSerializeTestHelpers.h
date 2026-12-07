@@ -41,6 +41,7 @@
 #include <LibWeb/FileAPI/Blob.h>
 #include <LibWeb/Geometry/DOMPoint.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Platform/FontPlugin.h>
@@ -477,16 +478,9 @@ inline Vector<FileSystemHandleGolden> file_system_handle_goldens()
 inline JS::ThrowCompletionOr<JS::Value> principal_storage_deserialize(Web::HTML::StorageSerializationRecord const& record)
 {
     auto& realm = principal_test_realm();
-    auto& vm = realm.vm();
     auto& settings = Web::Bindings::principal_host_defined_environment_settings_object(realm);
-    auto depth = vm.execution_context_stack().size();
-    vm.push_execution_context(settings.realm_execution_context());
-
-    auto result = structured_deserialize(record, realm);
-
-    while (vm.execution_context_stack().size() > depth)
-        vm.pop_execution_context();
-    return result;
+    Web::HTML::TemporaryExecutionContext execution_context { settings };
+    return structured_deserialize(record, realm);
 }
 
 // `declared_handle_size` lets tests overstate the raw ByteBuffer handle length.

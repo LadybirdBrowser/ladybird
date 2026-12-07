@@ -39,7 +39,7 @@ public:
     {
         auto& vm = Web::Bindings::main_thread_vm();
         VERIFY(vm.pop_execution_context() == m_extension_execution_context.ptr());
-        VERIFY(vm.pop_execution_context() == &Web::Bindings::principal_host_defined_environment_settings_object(*m_main_realm).realm_execution_context());
+        VERIFY(vm.pop_execution_context()->realm().ptr() == m_main_realm.ptr());
     }
 
     JS::Realm& main_realm() { return *m_main_realm; }

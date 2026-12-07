@@ -15,8 +15,8 @@ use core::ptr::NonNull;
 use std::collections::{HashSet, VecDeque};
 
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, ExecutionContext, Gc, GcRefCell, Must, Object, Realm, ScriptOrModule,
-    Trace, Vm,
+    EmbedderCell, EmbedderClass, EmbedderValue, ExecutionContext, Gc, GcRefCell, Must, Object, OwnedExecutionContext,
+    Realm, ScriptOrModule, Trace, Vm, wrappable_of,
 };
 
 use crate::bindings::conversions::window_proxy_object;
@@ -24,13 +24,52 @@ use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{
     CppEnvironmentSettingsObject, current_settings_object, settings_object_of_realm,
 };
-use crate::bindings::wrapper::create_wrapper;
+use crate::bindings::wrapper::{create_wrapper, remember_global_object_wrapper};
 use crate::html::microtask_queue::{EventLoopOfAgent, Microtask, perform_a_microtask_checkpoint};
 
 unsafe extern "C" {
-    /// The offset of the realm execution context of an HTML::EnvironmentSettingsObject, which the settings object owns
-    /// and holds in a pointer at that offset.
+    /// The offset of the realm execution context of an HTML::EnvironmentSettingsObject, a RealmExecutionContext cell
+    /// that the settings object keeps alive and holds in a pointer at that offset.
     static web_html_environment_settings_object_realm_execution_context_offset: usize;
+}
+
+/// https://html.spec.whatwg.org/multipage/webappapis.html#realm-execution-context
+///
+/// The realm execution context of a new realm, which C++ keeps in this cell, as the environment settings object of the
+/// realm, or else the owner of a realm of a wrapper world, does. Only these bindings read it.
+#[derive(Trace)]
+pub(crate) struct RealmExecutionContext {
+    context: OwnedExecutionContext,
+}
+
+static REALM_EXECUTION_CONTEXT_CLASS: EmbedderClass<RealmExecutionContext> =
+    EmbedderClass::new("RealmExecutionContext");
+
+impl EmbedderValue for RealmExecutionContext {
+    const CLASS: &'static EmbedderClass<Self> = &REALM_EXECUTION_CONTEXT_CLASS;
+}
+
+/// The realm execution context in the RealmExecutionContext cell that C++ passes.
+///
+/// # Safety
+///
+/// `cell` must be a live RealmExecutionContext cell, which keeps the context alive.
+pub(crate) unsafe fn realm_execution_context_of_cell(cell: NonNull<c_void>) -> NonNull<ExecutionContext> {
+    // SAFETY: Guaranteed by the caller.
+    let cell = unsafe { Gc::<EmbedderCell<RealmExecutionContext>>::from_non_null(cell.cast()) };
+    cell.context.as_non_null()
+}
+
+/// The realm of the realm execution context in the RealmExecutionContext cell that C++ passes.
+///
+/// # Safety
+///
+/// As for realm_execution_context_of_cell().
+unsafe fn realm_of_cell(cell: NonNull<c_void>) -> Gc<Realm> {
+    // SAFETY: Guaranteed by the caller, and the cell keeps the context and its realm alive.
+    unsafe { realm_execution_context_of_cell(cell).as_ref() }
+        .realm()
+        .expect("a realm execution context has a realm")
 }
 
 /// What the algorithms of this module and of the microtask queue keep for the surrounding agent.
@@ -111,12 +150,12 @@ pub(crate) fn realm_execution_context(settings: &CppEnvironmentSettingsObject) -
 pub(crate) unsafe fn realm_execution_context_of_raw_settings_object(
     settings: *mut c_void,
 ) -> NonNull<ExecutionContext> {
-    // SAFETY: The caller passes a live settings object, which owns its realm execution context and holds it in a
-    //         pointer at that offset from its construction on.
+    // SAFETY: The caller passes a live settings object, which keeps its realm execution context alive and holds it in
+    //         a pointer at that offset from its construction on.
     unsafe {
         let offset = web_html_environment_settings_object_realm_execution_context_offset;
-        let context = settings.byte_add(offset).cast::<*mut ExecutionContext>().read();
-        NonNull::new(context).expect("a settings object has a realm execution context")
+        let cell = settings.byte_add(offset).cast::<*mut c_void>().read();
+        realm_execution_context_of_cell(NonNull::new(cell).expect("a settings object has a realm execution context"))
     }
 }
 
@@ -331,25 +370,26 @@ pub type NewRealmGlobalThisWindowProxyCallback =
 /// NB: agent is given as whether its agent cluster's cross-origin isolation mode is "none", which is all these steps read
 ///     of it, and is the agent of the current thread. The customizations are given as the Bindings::Wrappable that the
 ///     global object wraps and, for a browsing context, the callbacks that create its WindowProxy before the global
-///     object exists and give the WindowProxy that is the global this binding. The realm execution context is
-///     constructed in `new_context`, which C++ owns.
+///     object exists and give the WindowProxy that is the global this binding. The realm execution context is returned
+///     in a new RealmExecutionContext cell, which the caller keeps alive.
 ///
 /// # Safety
 ///
-/// `new_context` must be a live execution context without slots that is on no execution context stack, `global` the
-/// start of the cell of a live Bindings::Wrappable, and the callbacks must return a live WindowProxy.
+/// `global` must be the start of the cell of a live Bindings::Wrappable, and the callbacks must return a live
+/// WindowProxy.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_html_create_a_new_javascript_realm(
-    new_context: NonNull<c_void>,
     cross_origin_isolation_mode_is_none: bool,
     global: NonNull<c_void>,
     customizations: *mut c_void,
     create_window_proxy: Option<NewRealmCreateWindowProxyCallback>,
     global_this_window_proxy: Option<NewRealmGlobalThisWindowProxyCallback>,
-) {
+) -> NonNull<c_void> {
     let vm = Vm::of_this_thread();
-    // SAFETY: Guaranteed by the caller.
-    let new_context = unsafe { new_context.cast::<ExecutionContext>().as_ref() };
+    let cell = REALM_EXECUTION_CONTEXT_CLASS.allocate(vm, |_| RealmExecutionContext {
+        context: OwnedExecutionContext::create(0, 0, 0),
+    });
+    let new_context = &*cell.context;
 
     let create_global_object = |realm: Gc<Realm>| -> Gc<Object> {
         if let Some(create_window_proxy) = create_window_proxy {
@@ -408,4 +448,64 @@ pub unsafe extern "C" fn web_html_create_a_new_javascript_realm(
     }
 
     // 6. Return realm execution context.
+    cell.as_non_null().cast()
+}
+
+/// Sets the [[HostDefined]] field of the realm of the realm execution context, a new RealmExecutionContext cell, to
+/// the host defined data, a Bindings::HostDefined, and makes the world of the realm remember its global object.
+///
+/// # Safety
+///
+/// `realm_execution_context` must be a live RealmExecutionContext cell, and `host_defined` a live cell.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_set_host_defined_of_new_realm(
+    realm_execution_context: NonNull<c_void>,
+    host_defined: NonNull<c_void>,
+) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: Guaranteed by the caller.
+    let realm = unsafe { realm_of_cell(realm_execution_context) };
+    // SAFETY: Guaranteed by the caller.
+    unsafe { realm.set_host_defined(Some(host_defined)) };
+    remember_global_object_wrapper(vm, realm);
+}
+
+/// The Bindings::Wrappable that the global object of the realm of the realm execution context, a RealmExecutionContext
+/// cell, wraps.
+///
+/// # Safety
+///
+/// `realm_execution_context` must be a live RealmExecutionContext cell.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_global_of_realm_execution_context(
+    realm_execution_context: NonNull<c_void>,
+) -> NonNull<c_void> {
+    // SAFETY: Guaranteed by the caller.
+    let global_object = unsafe { realm_of_cell(realm_execution_context) }.global_object();
+    wrappable_of(&global_object).expect("the global object of a realm of LibWeb wraps a global")
+}
+
+/// The realm of the realm execution context, a RealmExecutionContext cell.
+///
+/// # Safety
+///
+/// `realm_execution_context` must be a live RealmExecutionContext cell.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_realm_of_realm_execution_context(
+    realm_execution_context: NonNull<c_void>,
+) -> *mut c_void {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { realm_of_cell(realm_execution_context) }.as_ptr().cast()
+}
+
+/// Pushes the realm execution context, a RealmExecutionContext cell, onto the execution context stack.
+///
+/// # Safety
+///
+/// `realm_execution_context` must be a live RealmExecutionContext cell, which the caller keeps alive until it pops the
+/// context off the stack again.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_push_realm_execution_context(realm_execution_context: NonNull<c_void>) {
+    // SAFETY: Guaranteed by the caller.
+    Vm::of_this_thread().push_execution_context(unsafe { realm_execution_context_of_cell(realm_execution_context) });
 }

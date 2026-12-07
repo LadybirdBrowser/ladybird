@@ -128,8 +128,6 @@ BrowsingContext::BrowsingContextAndDocument BrowsingContext::create_a_new_browsi
     // - For the global this binding, use browsingContext's WindowProxy object.
     auto realm_execution_context = Bindings::create_a_new_javascript_realm(agent_cluster_cross_origin_isolation_mode, window, browsing_context);
 
-    auto& realm = *realm_execution_context->realm();
-
     // 11. Let topLevelCreationURL be the return value of running these steps:
     auto top_level_creation_url = [&] {
         // 1. If embedder is non-null, then return embedder's relevant settings object's top-level creation URL.
@@ -168,7 +166,7 @@ BrowsingContext::BrowsingContextAndDocument BrowsingContext::create_a_new_browsi
     auto load_timing_info = DOM::DocumentLoadTimingInfo();
     load_timing_info.navigation_start_time = HighResolutionTime::coarsen_time(
         unsafe_context_creation_time,
-        as<WindowEnvironmentSettingsObject>(Bindings::principal_host_defined_environment_settings_object(realm)).cross_origin_isolated_capability());
+        as<WindowEnvironmentSettingsObject>(relevant_settings_object(*window)).cross_origin_isolated_capability());
 
     // 15. Let document be a new Document, with:
     auto document = HTML::HTMLDocument::create(page, *window);

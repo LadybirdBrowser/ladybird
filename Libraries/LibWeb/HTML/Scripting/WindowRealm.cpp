@@ -13,7 +13,7 @@
 
 namespace Web::HTML {
 
-NonnullOwnPtr<JS::ExecutionContext> create_window_realm(GC::Ptr<Window>& window, BrowsingContext& browsing_context, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode)
+GC::Ref<GC::Cell> create_window_realm(GC::Ptr<Window>& window, BrowsingContext& browsing_context, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode)
 {
     // For the global object, create a new Window object.
     window = Window::create();

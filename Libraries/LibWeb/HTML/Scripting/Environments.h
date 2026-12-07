@@ -91,10 +91,6 @@ public:
 
     EnvironmentSettingsObjectAddress address() const { return m_address; }
 
-    // https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-target-browsing-context
-    JS::ExecutionContext& realm_execution_context();
-    JS::ExecutionContext const& realm_execution_context() const;
-
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-module-map
     ModuleMap& module_map();
 
@@ -186,12 +182,14 @@ public:
     static size_t realm_execution_context_offset() { return offsetof(EnvironmentSettingsObject, m_realm_execution_context); }
 
 protected:
-    explicit EnvironmentSettingsObject(NonnullOwnPtr<JS::ExecutionContext>);
+    explicit EnvironmentSettingsObject(GC::Ref<GC::Cell> realm_execution_context);
 
     virtual void visit_edges(Cell::Visitor&) override;
 
 private:
-    NonnullOwnPtr<JS::ExecutionContext> m_realm_execution_context;
+    // https://html.spec.whatwg.org/multipage/webappapis.html#realm-execution-context
+    // NB: A cell from Bindings::create_a_new_javascript_realm(), which only the Rust bindings read.
+    GC::Ref<GC::Cell> m_realm_execution_context;
     EnvironmentSettingsObjectAddress m_address;
     GC::Ptr<ModuleMap> m_module_map;
 
