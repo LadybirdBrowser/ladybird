@@ -141,6 +141,31 @@ pub unsafe extern "C" fn web_bindings_wrap(realm: *mut c_void, wrappable: NonNul
     wrapper.as_ptr().cast()
 }
 
+/// Preserves the wrapper of the node in the main world, which this creates in the node's relevant realm if there is
+/// none, for C++.
+///
+/// # Safety
+///
+/// `node` must be the start of the cell of a live DOM::Node.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_preserve_main_world_wrapper_of_node(node: NonNull<c_void>) {
+    // SAFETY: Guaranteed by the caller.
+    if unsafe { dom_bindings::wrappable_main_world_wrapper_is_preserved(node) } {
+        return;
+    }
+    // SAFETY: Guaranteed by the caller.
+    let settings_object = unsafe { web_bindings_relevant_settings_object_of_node_document(node.as_ptr()) };
+    // SAFETY: LibWeb returns a live settings object.
+    let realm = unsafe { realm_execution_context_of_raw_settings_object(settings_object).as_ref() }
+        .realm()
+        .expect("a settings object has a realm");
+    // SAFETY: The node is live.
+    let vm = unsafe { vm_of_cell(node.as_ptr()) };
+    // SAFETY: The realm and the node are live.
+    let wrapper = unsafe { wrap_wrappable_in_realm(vm, realm, node) };
+    preserve_wrapper(vm, wrapper);
+}
+
 /// The wrapper of the wrappable in the wrapper world of `preferred_realm`, which this creates if the world has none,
 /// given `main_world_wrapper`, the wrapper of the wrappable in the main world, if it has one.
 ///

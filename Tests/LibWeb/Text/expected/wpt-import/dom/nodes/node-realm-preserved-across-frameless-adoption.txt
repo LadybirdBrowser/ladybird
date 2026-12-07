@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	Built-in element from a frameless document keeps its creation realm after adoption
+Pass	Text node from a frameless document keeps its creation realm after adoption
+Pass	Comment node from a frameless document keeps its creation realm after adoption
+Pass	Never-wrapped descendant from a frameless document keeps its creation realm after adoption

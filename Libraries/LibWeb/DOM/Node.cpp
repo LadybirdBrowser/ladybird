@@ -1157,6 +1157,11 @@ WebIDL::ExceptionOr<GC::Ref<Node>> Node::clone_single_node(Document& document, G
 
 void Node::set_document(Badge<Document, NamedNodeMap>, Document& document)
 {
+    // https://dom.spec.whatwg.org/#create-a-node
+    // NB: A node keeps the realm it was created in when it moves to a document of another realm.
+    if (&this->document().relevant_settings_object() != &document.relevant_settings_object())
+        Bindings::web_bindings_preserve_main_world_wrapper_of_node(this);
+
     set_document(document);
 }
 

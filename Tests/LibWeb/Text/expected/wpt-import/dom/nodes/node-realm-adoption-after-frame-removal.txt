@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Never-wrapped node keeps its creation realm: subtree detached, iframe removed, then adopted
+Pass	Never-wrapped node keeps its creation realm: iframe removed before adoption (subtree not pre-detached)
+Pass	Node reached through the adopting document still reports its creation realm (frame removed before adoption)
