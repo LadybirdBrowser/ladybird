@@ -20,6 +20,9 @@ from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interf
 from Generators.libweb_bindings.cpp_types import idl_implementation_cpp_name
 from Generators.libweb_bindings.cpp_types import implementation_header_for_interface
 from Generators.libweb_bindings.includes import GeneratedIncludes
+from Generators.libweb_bindings.intrinsic_objects import ensure_constructor
+from Generators.libweb_bindings.intrinsic_objects import ensure_intrinsic_call
+from Generators.libweb_bindings.intrinsic_objects import ensure_prototype
 from Generators.libweb_bindings.named_and_indexed_properties import interface_supports_named_properties
 from Generators.libweb_bindings.named_and_indexed_properties import legacy_platform_object_info_functions
 from Generators.libweb_bindings.overload_resolution import parameter_list_length
@@ -163,7 +166,7 @@ def write_create_wrapper_function(out: TextIO, context: GenerationContext, inter
     keeps_shape = "true" if wrapper_keeps_shape(context, interface) else "false"
     out.write(
         f"""    auto* wrapper_object = web_bindings_create_wrapper_of_interface(&realm, to_underlying(InterfaceName::{interface.name}), {host_class}, static_cast<GC::Cell*>(impl.ptr()), {keeps_shape}, [](void* realm) -> JSObject* {{
-        return JS::HostABI::object_to_abi(&ensure_web_prototype<{interface.prototype_class}>(*static_cast<JS::Realm*>(realm), "{interface.namespaced_name}"_utf16_fly_string));
+        return {ensure_intrinsic_call("Prototype", f"create_web_prototype_and_constructor<{interface.prototype_class}>", interface.namespaced_name, "realm")};
     }});
     GC::Ref<JS::HostObject> wrapper = static_cast<JS::HostObject&>(*JS::HostABI::object_from_abi(wrapper_object));
 """
@@ -283,7 +286,9 @@ namespace Web::Bindings {{
         # Object.getPrototypeOf(DOMException.prototype) === Error.prototype
         parent_prototype = "realm.intrinsics().error_prototype()"
     if interface.parent_name:
-        parent_prototype = f'GC::Ref {{ ensure_web_prototype<{interface.parent_name}Prototype>(realm, "{interface.parent_name}"_utf16_fly_string) }}'
+        parent_prototype = (
+            f"GC::Ref {{ {ensure_prototype(f'{interface.parent_name}Prototype', interface.parent_name)} }}"
+        )
 
     constructor_length = 0
     if interface.constructors:
@@ -304,10 +309,10 @@ namespace Web::Bindings {{
     auto& vm = realm.vm();
     [[maybe_unused]] u8 default_attributes = JS::Attribute::Enumerable;
 
-    {f'object.set_prototype(&ensure_web_constructor<{interface.parent_name}Prototype>(realm, "{interface.parent_name}"_utf16_fly_string));' if interface.parent_name else ""}
+    {f"object.set_prototype(&{ensure_constructor(f'{interface.parent_name}Prototype', interface.parent_name)});" if interface.parent_name else ""}
     object.define_direct_property(vm.names.length, JS::Value({constructor_length}), JS::Attribute::Configurable);
     object.define_direct_property(vm.names.name, JS::PrimitiveString::create(vm, "{interface.name}"_utf16), JS::Attribute::Configurable);
-    object.define_direct_property(vm.names.prototype, &ensure_web_prototype<{interface.prototype_class}>(realm, "{interface.namespaced_name}"_utf16_fly_string), 0);
+    object.define_direct_property(vm.names.prototype, &{ensure_prototype(interface.prototype_class, interface.namespaced_name)}, 0);
 """)
     constants.define_the_constants(out, context, includes, interface)
     attributes.define_the_static_attributes(out, includes, interface)
@@ -371,7 +376,7 @@ namespace Web::Bindings {{
     if interface_supports_named_properties(interface):
         includes.add("LibWeb/Bindings/Intrinsics.h")
         out.write(
-            f'    object.set_prototype(&ensure_web_prototype<{interface.prototype_class}>(realm, "{interface.name}Properties"_utf16_fly_string));\n'
+            f"    object.set_prototype(&{ensure_prototype(interface.prototype_class, f'{interface.name}Properties')});\n"
         )
 
     if "Global" in interface.extended_attributes:

@@ -8,9 +8,6 @@
 
 #include <AK/Forward.h>
 #include <AK/Utf16FlyString.h>
-#include <LibGC/Ptr.h>
-#include <LibJS/Forward.h>
-#include <LibJS/Runtime/FunctionObject.h>
 #include <LibWeb/Bindings/IntrinsicDefinitions.h>
 #include <LibWeb/Export.h>
 
@@ -29,13 +26,6 @@ enum class UnforgeableFunctionType : u8 {
     Setter = 1,
 };
 
-// NB: The generated bindings create the objects of each interface implemented in C++ in a realm on first use, and
-//     remember them in the Rust data of the realm.
-template<typename NamespaceType>
-void create_web_namespace(JS::Realm&);
-template<typename PrototypeType>
-void create_web_prototype_and_constructor(JS::Realm&);
-
 // NB: The Rust bindings create the interface prototype object and the interface object of an interface implemented in
 //     C++, which the initialize functions of its generated prototype and constructor classes then set up, and its
 //     legacy factory function, see Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs.
@@ -44,42 +34,23 @@ void web_bindings_create_interface_prototype_object_and_interface_object(void* r
 void web_bindings_create_legacy_factory_function(void* realm, JSHostClass const& constructor_host_class, FlatPtr name, i32 length, JSObject* prototype);
 }
 
-WEB_API JS::Object* find_intrinsic(JS::Realm&, IntrinsicKind, Utf16FlyString const& name);
-WEB_API void remember_intrinsic(JS::Realm&, IntrinsicKind, Utf16FlyString const& name, JS::Object&);
+// NB: The Rust bindings keep the objects of each realm by their kind and name, see
+//     Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs. The generated bindings create those of each interface
+//     implemented in C++ and of each namespace in a realm on first use: its create function, which they define for
+//     the generated prototype class of the interface or the namespace class, remembers them in the realm.
+template<typename NamespaceType>
+void create_web_namespace(void* realm);
+template<typename PrototypeType>
+void create_web_prototype_and_constructor(void* realm);
 
-template<typename T>
-[[nodiscard]] JS::Object& ensure_web_namespace(JS::Realm& realm, Utf16FlyString const& namespace_name)
-{
-    if (auto* object = find_intrinsic(realm, IntrinsicKind::Namespace, namespace_name))
-        return *object;
-
-    create_web_namespace<T>(realm);
-    return *find_intrinsic(realm, IntrinsicKind::Namespace, namespace_name);
-}
-
-template<typename T>
-[[nodiscard]] JS::Object& ensure_web_prototype(JS::Realm& realm, Utf16FlyString const& class_name)
-{
-    if (auto* object = find_intrinsic(realm, IntrinsicKind::Prototype, class_name))
-        return *object;
-
-    create_web_prototype_and_constructor<T>(realm);
-    return *find_intrinsic(realm, IntrinsicKind::Prototype, class_name);
+extern "C" {
+JSObject* web_bindings_ensure_intrinsic(void* realm, IntrinsicKind, FlatPtr name, void (*create)(void* realm));
+void web_bindings_set_intrinsic(void* realm, IntrinsicKind, FlatPtr name, JSObject*);
 }
 
 // NB: The Rust bindings create the wrappers of the interfaces implemented in C++, with the interface prototype object
 //     that `ensure_prototype` ensures, which they keep in the table of interfaces of the realm, and the accessor
 //     functions of their [LegacyUnforgeable] attributes, see Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs.
 extern "C" JSObject* web_bindings_create_wrapper_of_interface(void* realm, u16 interface_name, JSHostClass const& host_class, void* wrappable, bool keeps_shape, JSObject* (*ensure_prototype)(void* realm));
-
-template<typename T>
-[[nodiscard]] JS::FunctionObject& ensure_web_constructor(JS::Realm& realm, Utf16FlyString const& class_name)
-{
-    if (auto* object = find_intrinsic(realm, IntrinsicKind::Constructor, class_name))
-        return static_cast<JS::FunctionObject&>(*object);
-
-    create_web_prototype_and_constructor<T>(realm);
-    return static_cast<JS::FunctionObject&>(*find_intrinsic(realm, IntrinsicKind::Constructor, class_name));
-}
 
 }

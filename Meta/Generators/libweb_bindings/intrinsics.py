@@ -12,6 +12,9 @@ from typing import TextIO
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interface
 from Generators.libweb_bindings.cpp_types import implementation_header_for_interface
+from Generators.libweb_bindings.intrinsic_objects import ensure_constructor
+from Generators.libweb_bindings.intrinsic_objects import ensure_namespace
+from Generators.libweb_bindings.intrinsic_objects import ensure_prototype
 from Generators.libweb_bindings.named_and_indexed_properties import create_named_properties_object_function_name
 from Generators.libweb_bindings.named_and_indexed_properties import interface_supports_named_properties
 from Generators.libweb_bindings.named_and_indexed_properties import named_properties_object_name
@@ -457,12 +460,14 @@ def write_global_exposed_switch(out: TextIO, global_name: str, interfaces: List[
 def write_namespace_creation(out: TextIO, interface: Interface, interfaces: List[Interface]) -> None:
     out.write(
         f"""template<>
-void create_web_namespace<{interface.namespace_class}>(JS::Realm& realm)
+void create_web_namespace<{interface.namespace_class}>(void* raw_realm)
 {{
+    auto& realm = *static_cast<JS::Realm*>(raw_realm);
+
     // https://webidl.spec.whatwg.org/#namespace-object
     auto namespace_object = JS::Object::create(realm, realm.intrinsics().object_prototype());
     {interface.namespace_class}::initialize(realm, namespace_object);
-    remember_intrinsic(realm, IntrinsicKind::Namespace, "{interface.name}"_utf16_fly_string, *namespace_object);
+    web_bindings_set_intrinsic(raw_realm, IntrinsicKind::Namespace, "{interface.name}"_utf16_fly_string.raw_identity(), JS::HostABI::object_to_abi(namespace_object.ptr()));
 
     [[maybe_unused]] static constexpr u8 attr = JS::Attribute::Writable | JS::Attribute::Configurable;
 """
@@ -473,7 +478,7 @@ void create_web_namespace<{interface.namespace_class}>(JS::Realm& realm)
             continue
 
         out.write(
-            f"""    namespace_object->define_intrinsic_accessor("{owned_interface.name}"_utf16_fly_string, attr, [](auto& realm) -> JS::Value {{ return &Bindings::ensure_web_constructor<{owned_interface.prototype_class}>(realm, "{interface.name}.{owned_interface.name}"_utf16_fly_string); }});
+            f"""    namespace_object->define_intrinsic_accessor("{owned_interface.name}"_utf16_fly_string, attr, [](auto& realm) -> JS::Value {{ return &{ensure_constructor(owned_interface.prototype_class, f"{interface.name}.{owned_interface.name}")}; }});
 """
         )
 
@@ -498,8 +503,9 @@ def write_interface_creation(out: TextIO, interface: Interface) -> None:
     if interface.is_callback_interface:
         out.write(
             f"""template<>
-WEB_API void create_web_prototype_and_constructor<{interface.prototype_class}>(JS::Realm& realm)
+WEB_API void create_web_prototype_and_constructor<{interface.prototype_class}>(void* raw_realm)
 {{
+    auto& realm = *static_cast<JS::Realm*>(raw_realm);
     static constexpr InterfaceObjectMetadata metadata {{
         .namespaced_name = "{interface.namespaced_name}"sv,
         .prototype_host_class = {interface_prototype_host_class(interface)},
@@ -518,8 +524,9 @@ WEB_API void create_web_prototype_and_constructor<{interface.prototype_class}>(J
 
     out.write(
         f"""template<>
-WEB_API void create_web_prototype_and_constructor<{interface.prototype_class}>(JS::Realm& realm)
+WEB_API void create_web_prototype_and_constructor<{interface.prototype_class}>(void* raw_realm)
 {{
+    auto& realm = *static_cast<JS::Realm*>(raw_realm);
 """
     )
 
@@ -538,7 +545,7 @@ WEB_API void create_web_prototype_and_constructor<{interface.prototype_class}>(J
     if interface_supports_named_properties(interface):
         out.write(
             f"""    auto named_properties_object = {create_named_properties_object_function_name(interface)}(realm);
-    remember_intrinsic(realm, IntrinsicKind::Prototype, "{named_properties_object_name(interface)}"_utf16_fly_string, *named_properties_object);
+    web_bindings_set_intrinsic(raw_realm, IntrinsicKind::Prototype, "{named_properties_object_name(interface)}"_utf16_fly_string.raw_identity(), JS::HostABI::object_to_abi(named_properties_object.ptr()));
 """
         )
 
@@ -555,7 +562,7 @@ WEB_API void create_web_prototype_and_constructor<{interface.prototype_class}>(J
         .construct = &{legacy_constructor.entry_point},
         .constructor_host_class = {interface_constructor_host_class(legacy_constructor.name, "legacy_factory_function_metadata")},
     }};
-    auto& legacy_factory_function_prototype = Web::Bindings::ensure_web_prototype<{interface.prototype_class}>(realm, "{interface.namespaced_name}"_utf16_fly_string);
+    auto& legacy_factory_function_prototype = {ensure_prototype(interface.prototype_class, interface.namespaced_name)};
     web_bindings_create_legacy_factory_function(&realm, legacy_factory_function_metadata.constructor_host_class, "{legacy_constructor.name}"_utf16_fly_string.raw_identity(), {legacy_constructor.length}, JS::HostABI::object_to_abi(&legacy_factory_function_prototype));
 """
         )
@@ -578,11 +585,12 @@ def write_iterator_prototype_creation(out: TextIO, interface: Interface) -> None
     for iterator_name, parent_prototype_intrinsic in iterator_prototypes:
         out.write(
             f"""template<>
-WEB_API void create_web_prototype_and_constructor<{iterator_name}Prototype>(JS::Realm& realm)
+WEB_API void create_web_prototype_and_constructor<{iterator_name}Prototype>(void* raw_realm)
 {{
+    auto& realm = *static_cast<JS::Realm*>(raw_realm);
     auto prototype = JS::Object::create(realm, realm.intrinsics().{parent_prototype_intrinsic}());
     {iterator_name}Prototype::initialize(realm, prototype);
-    remember_intrinsic(realm, IntrinsicKind::Prototype, "{iterator_name}"_utf16_fly_string, *prototype);
+    web_bindings_set_intrinsic(raw_realm, IntrinsicKind::Prototype, "{iterator_name}"_utf16_fly_string.raw_identity(), JS::HostABI::object_to_abi(prototype.ptr()));
 }}
 """
         )
@@ -607,7 +615,9 @@ void add_{snake_name}_exposed_interfaces(JS::Object&);
 def write_exposed_interface_implementation(out: TextIO, class_name: str, exposed_interfaces: List[Interface]) -> None:
     snake_name = title_case_to_snake_case(class_name)
     out.write(
-        f"""#include <LibJS/Runtime/Object.h>
+        f"""#include <LibJS/HostClassBuilder.h>
+#include <LibJS/Runtime/FunctionObject.h>
+#include <LibJS/Runtime/Object.h>
 #include <LibWeb/Bindings/Intrinsics.h>
 #include <LibWeb/Bindings/{class_name}ExposedInterfaces.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -662,7 +672,7 @@ def write_interface_global_accessor(out: TextIO, class_name: str, interface: Int
 
     def write_constructor_accessor(name: str, constructor_name: str) -> None:
         out.write(
-            f'{indentation}global.define_intrinsic_accessor("{name}"_utf16_fly_string, attr, [](auto& realm) -> JS::Value {{ return &ensure_web_constructor<{interface.prototype_class}>(realm, "{constructor_name}"_utf16_fly_string); }});\n'
+            f'{indentation}global.define_intrinsic_accessor("{name}"_utf16_fly_string, attr, [](auto& realm) -> JS::Value {{ return &{ensure_constructor(interface.prototype_class, constructor_name)}; }});\n'
         )
 
     if "SecureContext" in interface.extended_attributes:
@@ -728,7 +738,7 @@ def write_interface_global_accessor(out: TextIO, class_name: str, interface: Int
 
 def write_namespace_global_accessor(out: TextIO, interface: Interface) -> None:
     out.write(
-        f"""    global.define_intrinsic_accessor("{interface.name}"_utf16_fly_string, attr, [](auto& realm) -> JS::Value {{ return &ensure_web_namespace<{interface.namespace_class}>(realm, "{interface.name}"_utf16_fly_string); }});
+        f"""    global.define_intrinsic_accessor("{interface.name}"_utf16_fly_string, attr, [](auto& realm) -> JS::Value {{ return &{ensure_namespace(interface.namespace_class, interface.name)}; }});
 """
     )
 

@@ -43,7 +43,7 @@ struct TestVM {
 // new ImageData(data, sw, sh), whose implementation is in Rust.
 static JS::ThrowCompletionOr<GC::Ref<JS::Object>> construct_image_data(JS::Realm& realm, JS::Value data, u32 sw, u32 sh)
 {
-    auto& constructor = Web::Bindings::ensure_web_constructor<Web::Bindings::ImageDataPrototype>(realm, "ImageData"_utf16_fly_string);
+    auto& constructor = MUST(realm.global_object().get("ImageData"_utf16_fly_string)).as_function();
     return JS::construct(realm.vm(), constructor, data, JS::Value(static_cast<i32>(sw)), JS::Value(static_cast<i32>(sh)));
 }
 

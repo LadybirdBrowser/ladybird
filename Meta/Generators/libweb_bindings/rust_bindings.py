@@ -34,6 +34,7 @@ from Generators.libweb_bindings import constructors
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.cpp_types import is_string_type
 from Generators.libweb_bindings.includes import GeneratedIncludes
+from Generators.libweb_bindings.intrinsic_objects import ensure_intrinsic_call
 from Generators.libweb_bindings.json_conversions import write_rust_dictionary_json_conversions
 from Generators.libweb_bindings.operations import idl_type_is_json_type
 from Generators.libweb_bindings.operations import operation_is_default_to_json
@@ -648,13 +649,12 @@ def write_ensure_web_prototype_implementation(
             f"""
 JSObject* {function}(void* realm, u16 interface_name)
 {{
-    [[maybe_unused]] auto& js_realm = *static_cast<JS::Realm*>(realm);
     switch (static_cast<InterfaceName>(interface_name)) {{
 """
         )
         out.writelines(
             f"""    case InterfaceName::{interface.name}:
-        return JS::HostABI::object_to_abi(&{object_of(interface)});
+        return {object_of(interface)};
 """
             for interface in interfaces
         )
@@ -669,15 +669,21 @@ JSObject* {function}(void* realm, u16 interface_name)
     write_switch(
         "web_bindings_ensure_web_prototype",
         prototype_interfaces,
-        lambda interface: (
-            f'ensure_web_prototype<{interface.prototype_class}>(js_realm, "{interface.namespaced_name}"_utf16_fly_string)'
+        lambda interface: ensure_intrinsic_call(
+            "Prototype",
+            f"create_web_prototype_and_constructor<{interface.prototype_class}>",
+            interface.namespaced_name,
+            "realm",
         ),
     )
     write_switch(
         "web_bindings_ensure_web_constructor",
         prototype_interfaces,
-        lambda interface: (
-            f'ensure_web_constructor<{interface.prototype_class}>(js_realm, "{interface.namespaced_name}"_utf16_fly_string)'
+        lambda interface: ensure_intrinsic_call(
+            "Constructor",
+            f"create_web_prototype_and_constructor<{interface.prototype_class}>",
+            interface.namespaced_name,
+            "realm",
         ),
     )
     # NB: An interface has a pair iterator or an asynchronously iterable declaration, not both.
@@ -689,9 +695,19 @@ JSObject* {function}(void* realm, u16 interface_name)
             if rust_members(interface).pair_iterator is not None or rust_members(interface).async_iterator is not None
         ],
         lambda interface: (
-            f'ensure_web_prototype<{interface.name}AsyncIteratorPrototype>(js_realm, "{interface.name}AsyncIterator"_utf16_fly_string)'
+            ensure_intrinsic_call(
+                "Prototype",
+                f"create_web_prototype_and_constructor<{interface.name}AsyncIteratorPrototype>",
+                f"{interface.name}AsyncIterator",
+                "realm",
+            )
             if rust_members(interface).async_iterator is not None
-            else f'ensure_web_prototype<{interface.name}IteratorPrototype>(js_realm, "{interface.name}Iterator"_utf16_fly_string)'
+            else ensure_intrinsic_call(
+                "Prototype",
+                f"create_web_prototype_and_constructor<{interface.name}IteratorPrototype>",
+                f"{interface.name}Iterator",
+                "realm",
+            )
         ),
     )
 

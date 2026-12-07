@@ -10,7 +10,6 @@ set(SOURCES
     ARIA/ReflectedElementsBindingsExports.cpp
     ARIA/Roles.cpp
     Bindings/HostDefined.cpp
-    Bindings/Intrinsics.cpp
     Bindings/MainThreadVM.cpp
     Bindings/PlatformObject.cpp
     Bindings/RustBindingsServices.cpp
