@@ -79,7 +79,10 @@ pub(super) fn place_list(
         filters: &filters_at_some_sample,
     };
     let placing = ListBeingPlaced::new(inputs, spaces, geometries, nesting_of_live_effects, filters_and_clips);
-    let scene = Scene::new(inputs.list, tree, &placing.depth_sorting, nesting_of_live_effects);
+    let scene = match Scene::new(inputs.list, tree, &placing.depth_sorting, nesting_of_live_effects) {
+        Ok(scene) => scene,
+        Err(why) => return (ListPlacement::default(), Err(why)),
+    };
     let (placed, groups) = placing.place_scene(&scene);
     let groups = match groups {
         Ok(groups) => groups,

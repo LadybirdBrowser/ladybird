@@ -12,6 +12,8 @@ use super::{
     COORDINATE_LIMIT_IN_DEVICE_PIXELS, CompositingNode, LayerPlacement, LayerStack, LayeredPlan, LayeringObstacles,
     MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD, MAXIMUM_NESTING_OF_COMPOSITED_EFFECTS, WhyListIsOneLayer,
 };
+use crate::display_list::commands::EffectNodeIndex;
+use crate::display_list::effect_geometry::nearest_effects_at_or_above_where;
 use crate::display_list::placement::{RasterSpace, RasterSpaceAnchorKind, RasterSpaces, raster_space_anchors};
 use crate::display_list::reach::Reach;
 use crate::display_list::storage::{DisplayListStorage, ListPosition, ListSpan};
@@ -197,6 +199,15 @@ fn span_is_of_whole_runs(list: &DisplayListStorage, span: ListSpan) -> bool {
 }
 
 // The span of live content with a layer is one run of the list, which starts with a record that draws that content.
+fn runs_of_span(list: &DisplayListStorage, span: ListSpan) -> impl Iterator<Item = &DisplayListCommandRun> {
+    list.parts_of_span(span).flat_map(move |(chunk, begin, end)| {
+        let chunk = list.chunk(chunk);
+        chunk.runs()[chunk.index_of_first_run_ending_after(begin)..]
+            .iter()
+            .take_while(move |run| run.offset < end)
+    })
+}
+
 fn span_is_run_drawing_content(list: &DisplayListStorage, span: ListSpan, content: LiveContent) -> bool {
     if matches!(content, LiveContent::ImageFrame(_)) {
         return false;
@@ -313,6 +324,7 @@ fn check_tree(
         return Err("the root must start with an unclipped viewport or document base layer");
     }
     let mut parents = vec![None; plan.groups.len()];
+    let mut is_composited_by_effect_index = vec![false; tree.effect_nodes.len()];
     let entered = std::cell::OnceCell::new();
     let mut spans: Vec<ListSpan> = Vec::new();
     let mut media = Vec::new();
@@ -362,6 +374,9 @@ fn check_tree(
                     {
                         return Err("composited effect is not entered within its enclosing effect");
                     }
+                    if std::mem::replace(&mut is_composited_by_effect_index[effect.0 as usize], true) {
+                        return Err("two effect groups composite one effect");
+                    }
                     if children.0 <= index
                         || children.0 >= plan.groups.len()
                         || plan.groups[children.0].0.is_empty()
@@ -383,7 +398,48 @@ fn check_tree(
     if spans.windows(2).any(|pair| pair[0].end > pair[1].begin) {
         return Err("two layers own the same record");
     }
+    check_runs_of_layers_are_inside_their_groups_only(plan, &parents, &is_composited_by_effect_index, list, tree)?;
     check_ordinals_of_media(media)
+}
+
+// The tiles of a layer replay the effects around each of its runs up to the innermost one the compositor composites,
+// and compositing applies the effects from the group of the layer outwards. A run whose innermost composited effect
+// is not that group would have effects applied to it twice or not at all.
+fn check_runs_of_layers_are_inside_their_groups_only(
+    plan: &LayeredPlan,
+    parents: &[Option<(EffectNodeIndex, usize)>],
+    is_composited_by_effect_index: &[bool],
+    list: &DisplayListStorage,
+    tree: &VisualContextTree,
+) -> Result<(), &'static str> {
+    if plan.groups.len() == 1 {
+        return Ok(());
+    }
+    let innermost_composited_effect_by_effect_index =
+        nearest_effects_at_or_above_where(tree, |effect, _| is_composited_by_effect_index[effect.0 as usize]);
+    for (group, parent) in plan.groups.iter().zip(parents) {
+        let effect_of_group = parent.map_or(EffectNodeIndex::NONE, |(effect, _)| effect);
+        for node in &group.0 {
+            let spans = match node {
+                CompositingNode::Painted(layer) => layer.runs.as_slice(),
+                CompositingNode::Foreign(layer) => std::slice::from_ref(&layer.record_span),
+                CompositingNode::EffectGroup { .. } => &[],
+            };
+            let runs_are_inside_the_group_only = spans.iter().all(|&span| {
+                runs_of_span(list, span).all(|run| {
+                    innermost_composited_effect_by_effect_index
+                        .get(run.context.effect.0 as usize)
+                        .copied()
+                        .unwrap_or(EffectNodeIndex::NONE)
+                        == effect_of_group
+                })
+            });
+            if !runs_are_inside_the_group_only {
+                return Err("a layer holds a run whose innermost composited effect is not the group of the layer");
+            }
+        }
+    }
+    Ok(())
 }
 
 fn check_placement(placement: &LayerPlacement, spaces: &[RasterSpace]) -> Result<(), &'static str> {
@@ -483,7 +539,6 @@ pub fn compositor_takes_plans_within(viewport_rect: IntRect) -> bool {
 mod tests {
     use super::*;
     use crate::display_list::builder::DisplayListBuilder;
-    use crate::display_list::commands::EffectNodeIndex;
     use crate::display_list::commands::{
         CanvasId, ClipNodeIndex, ContextRef, ImageFrameResourceId, SpatialNodeIndex, VISUAL_VIEWPORT_NODE_INDEX,
     };
@@ -1428,6 +1483,26 @@ mod tests {
             mutate(&mut plan);
             assert!(page.validated_plan(plan).is_err());
         }
+
+        let page = page_with_two_fading_siblings();
+        fn effects_of_first_two_groups(plan: &mut LayeredPlan) -> (&mut EffectNodeIndex, &mut EffectNodeIndex) {
+            let mut effects = plan.groups[0].0.iter_mut().filter_map(|node| match node {
+                CompositingNode::EffectGroup { effect, .. } => Some(effect),
+                _ => None,
+            });
+            (effects.next().unwrap(), effects.next().unwrap())
+        }
+        let mut plan = page.planned_plan();
+        let (left, right) = effects_of_first_two_groups(&mut plan);
+        *right = *left;
+        assert_eq!(page.validated_plan(plan), Err("two effect groups composite one effect"));
+        let mut plan = page.planned_plan();
+        let (left, right) = effects_of_first_two_groups(&mut plan);
+        std::mem::swap(left, right);
+        assert_eq!(
+            page.validated_plan(plan),
+            Err("a layer holds a run whose innermost composited effect is not the group of the layer")
+        );
 
         let page = page_with_one_scroll_bar_past_the_most_that_get_layers();
         let mut plan = page.planned_plan();
