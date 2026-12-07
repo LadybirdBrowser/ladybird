@@ -80,7 +80,7 @@ static u8 change_result(WebIDL::ExceptionOr<T> result, FlatPtr* message)
             *message = exception->message().to_utf16_string().into_raw();
             return ChangeResult::NoModificationAllowedError;
         },
-        [](JS::Completion const&) -> ChangeResult {
+        [](WebIDL::PendingJavaScriptException const&) -> ChangeResult {
             VERIFY_NOT_REACHED();
         }));
 }

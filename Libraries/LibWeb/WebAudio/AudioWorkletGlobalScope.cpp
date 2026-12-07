@@ -33,7 +33,7 @@ AudioWorkletGlobalScope::~AudioWorkletGlobalScope() = default;
 
 // Steps 3 to 6.1 of registerProcessor(), which the Rust bindings run, in
 // Libraries/LibWeb/Bindings/Rust/src/web_audio/audio_worklet_global_scope.rs.
-extern "C" JSCompletion web_audio_read_processor_constructor(WebIDL::CallbackType& processor_ctor, Vector<AudioParamDescriptor>* descriptors, void (*append_descriptor)(Vector<AudioParamDescriptor>*, FlatPtr name, float default_value, float min_value, float max_value, RustFFI::AutomationRate));
+extern "C" bool web_audio_read_processor_constructor(WebIDL::CallbackType& processor_ctor, Vector<AudioParamDescriptor>* descriptors, void (*append_descriptor)(Vector<AudioParamDescriptor>*, FlatPtr name, float default_value, float min_value, float max_value, RustFFI::AutomationRate));
 
 // https://webaudio.github.io/web-audio-api/#dom-audioworkletglobalscope-registerprocessor
 WebIDL::ExceptionOr<void> AudioWorkletGlobalScope::register_processor(Utf16String name, GC::Ref<WebIDL::CallbackType> processor_ctor)
@@ -53,7 +53,7 @@ WebIDL::ExceptionOr<void> AudioWorkletGlobalScope::register_processor(Utf16Strin
     //     6.1. Let parameterDescriptorSequence be the result of the conversion from parameterDescriptorsValue
     //          to an IDL value of type sequence<AudioParamDescriptor>.
     Vector<AudioParamDescriptor> descriptors;
-    TRY(JS::HostABI::completion_from_abi<void>(web_audio_read_processor_constructor(processor_ctor, &descriptors, [](Vector<AudioParamDescriptor>* descriptors, FlatPtr name, float default_value, float min_value, float max_value, RustFFI::AutomationRate automation_rate) {
+    bool completed_normally = web_audio_read_processor_constructor(processor_ctor, &descriptors, [](Vector<AudioParamDescriptor>* descriptors, FlatPtr name, float default_value, float min_value, float max_value, RustFFI::AutomationRate automation_rate) {
         descriptors->append({
             .automation_rate = static_cast<Bindings::AutomationRate>(automation_rate),
             .default_value = default_value,
@@ -61,7 +61,9 @@ WebIDL::ExceptionOr<void> AudioWorkletGlobalScope::register_processor(Utf16Strin
             .min_value = min_value,
             .name = Utf16String::adopt_raw(name),
         });
-    })));
+    });
+    if (!completed_normally)
+        return WebIDL::PendingJavaScriptException {};
 
     // 6.2/6.3. Let paramNames be an empty Vector; for each descriptor: if paramNames contains its name,
     //          throw a NotSupportedError; validate that defaultValue is within [minValue, maxValue],

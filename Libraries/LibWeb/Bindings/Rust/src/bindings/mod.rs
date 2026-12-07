@@ -41,6 +41,7 @@ pub(crate) mod lent_string;
 pub(crate) mod location;
 pub(crate) mod maplike;
 pub(crate) mod new_global_object;
+pub(crate) mod pending_exception;
 pub(crate) mod platform_object;
 pub(crate) mod promise;
 pub(crate) mod realm_data;

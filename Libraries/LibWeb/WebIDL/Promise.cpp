@@ -43,6 +43,7 @@ void web_webidl_reject_promise_with_dom_exception(HTML::EnvironmentSettingsObjec
 void web_webidl_reject_promise_with_simple_exception(HTML::EnvironmentSettingsObject*, Promise const&, SimpleExceptionType, FlatPtr message);
 Promise* web_webidl_create_promise_rejected_with_simple_exception(HTML::EnvironmentSettingsObject&, SimpleExceptionType, FlatPtr message);
 Promise* web_webidl_upon_fulfillment_with_undefined(Promise const&, GC::Function<void()>* steps);
+void web_webidl_reject_promise_with_pending_exception(Promise const&);
 
 // Called by Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs.
 bool web_webidl_run_reaction_steps(ReactionSteps&, JS::Realm&, JSValue value, JSValue* result);
@@ -277,9 +278,9 @@ GC::Ref<Promise> create_rejected_promise_from_exception(HTML::EnvironmentSetting
     return exception.visit(
         [&](SimpleException& exception) { return create_rejected_promise_for(settings_object, move(exception)); },
         [&](GC::Ref<DOMException> exception) { return create_rejected_promise_for(settings_object, exception); },
-        [&](JS::Completion const& completion) {
+        [&](PendingJavaScriptException) {
             auto promise = create_promise_for(settings_object);
-            reject_promise(promise, completion.value());
+            web_webidl_reject_promise_with_pending_exception(promise);
             return promise;
         });
 }
@@ -290,7 +291,7 @@ void reject_promise_with_exception(HTML::EnvironmentSettingsObject& settings_obj
     exception.visit(
         [&](SimpleException& exception) { reject_promise(settings_object, promise, move(exception)); },
         [&](GC::Ref<DOMException> exception) { reject_promise(settings_object, promise, exception); },
-        [&](JS::Completion const& completion) { reject_promise(promise, completion.value()); });
+        [&](PendingJavaScriptException) { web_webidl_reject_promise_with_pending_exception(promise); });
 }
 
 void reject_promise_with_exception(Promise const& promise, Exception exception)
@@ -301,7 +302,7 @@ void reject_promise_with_exception(Promise const& promise, Exception exception)
     exception.visit(
         [&](SimpleException& exception) { reject_promise(promise, move(exception)); },
         [&](GC::Ref<DOMException> exception) { reject_promise(promise, exception); },
-        [&](JS::Completion const& completion) { reject_promise(promise, completion.value()); });
+        [&](PendingJavaScriptException) { web_webidl_reject_promise_with_pending_exception(promise); });
 }
 
 }

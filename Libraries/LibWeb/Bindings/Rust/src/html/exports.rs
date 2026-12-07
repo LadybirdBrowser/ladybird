@@ -16,7 +16,7 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libjs_rust::api::{Gc, RawDescriptor, RawNativeFunctionResult, Realm, Value, Vm};
+use libjs_rust::api::{Gc, RawDescriptor, Realm, Value, Vm};
 use liburl_rust::FfiOrigin;
 
 use super::broadcast_channel::{BROADCAST_CHANNEL_MESSAGE_CLASS, BroadcastChannel, BroadcastChannelMessage};
@@ -37,6 +37,7 @@ use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{InterfaceCell, allocate, cell_from_abi, cell_into_abi, wrap};
 use crate::bindings::lent_string::LentUtf16FlyString;
+use crate::bindings::pending_exception::completed_normally;
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
 use crate::canvas_2d::canvas::Canvas;
 use crate::dom::event::EventInit;
@@ -51,22 +52,20 @@ use crate::storage_api::storage_bottle::{obtain_a_local_storage_bottle_map, obta
 use crate::storage_api::storage_key::StorageKey;
 
 /// Creates an ImageData of the size, with transparent black pixels and the sRGB color space, in the realm, and stores
-/// its cell, or throws what initializing an ImageData throws.
+/// its cell, or leaves what initializing an ImageData throws pending.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_image_data_create(
     realm: Gc<Realm>,
     width: u32,
     height: u32,
     out_image_data: &mut *mut c_void,
-) -> RawNativeFunctionResult {
+) -> bool {
     // SAFETY: The caller passes a live realm.
     let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     let mut cx = CallContext::new(vm, realm);
-    let result = ImageData::create(&mut cx, width, height, None, None).map(|image_data| {
-        *out_image_data = cell_into_abi(image_data);
-        Value::UNDEFINED
-    });
-    RawNativeFunctionResult::from_completion(result.map_err(|exception| exception.throw(&cx)))
+    let result = ImageData::create(&mut cx, width, height, None, None)
+        .map(|image_data| *out_image_data = cell_into_abi(image_data));
+    completed_normally(&cx, result)
 }
 
 #[unsafe(no_mangle)]
@@ -211,7 +210,7 @@ pub extern "C" fn web_rust_message_port_transfer_steps(
     may_leave_process: bool,
     out_data_holder: &mut *mut c_void,
     out_parked_end_token: &mut u64,
-) -> RawNativeFunctionResult {
+) -> bool {
     let vm = settings.vm();
     let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
     let port = port.object::<MessagePort>();
@@ -223,11 +222,7 @@ pub extern "C" fn web_rust_message_port_transfer_steps(
         *out_parked_end_token = payload.park_channel_end(may_leave_process);
         *out_data_holder = payload.into_cpp();
     }
-    RawNativeFunctionResult::from_completion(
-        result
-            .map(|()| Value::UNDEFINED)
-            .map_err(|exception| exception.throw(&cx)),
-    )
+    completed_normally(&cx, result)
 }
 
 /// Tells that nobody in this process is going to claim the channel end of the token, unless somebody did.

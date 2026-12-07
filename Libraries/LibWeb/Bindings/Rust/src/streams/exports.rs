@@ -10,14 +10,15 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, RawNativeFunctionResult, Realm, ThrowCompletionOr, Value, Vm};
+use libjs_rust::api::{Gc, Realm, Value, Vm};
 
 use crate::bindings::conversions::BufferSource;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{InterfaceCell, Ref, allocate, cell_into_abi};
+use crate::bindings::pending_exception::completed_normally;
 use crate::bindings::promise::{WebIdlPromise, exception_value};
-use crate::bindings::{CallContext, Exception, MustNotThrow, WebIdlResult};
+use crate::bindings::{CallContext, Exception, MustNotThrow};
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm};
 use crate::streams::cpp::{CppBytesSteps, CppFailureSteps, CppPromiseAlgorithm, CppReadRequest};
 use crate::streams::readable_byte_stream_controller::readable_byte_stream_controller_enqueue_native_bytes;
@@ -28,13 +29,6 @@ use crate::streams::readable_stream_default_reader::{ReadAllBytesSteps, Readable
 use crate::streams::readable_stream_generic_reader::ReadableStreamGenericReader;
 use crate::streams::readable_stream_tee::readable_stream_tee;
 use crate::streams::underlying_source::ReadableStreamController;
-
-fn completion(cx: &CallContext, result: WebIdlResult<()>) -> RawNativeFunctionResult {
-    let result: ThrowCompletionOr<Value> = result
-        .map(|()| Value::UNDEFINED)
-        .map_err(|exception| exception.throw(cx));
-    RawNativeFunctionResult::from_completion(result)
-}
 
 fn promise_into_abi(promise: WebIdlPromise) -> *mut c_void {
     promise.as_ptr().cast()
@@ -141,7 +135,7 @@ pub extern "C" fn web_rust_readable_stream_desired_size(stream: &InterfaceCell, 
 pub extern "C" fn web_rust_readable_stream_enqueue_native_bytes(
     stream: &InterfaceCell,
     bytes: ak::Span<'_, u8>,
-) -> RawNativeFunctionResult {
+) -> bool {
     let vm = stream.vm();
     let stream = stream.object::<ReadableStream>();
     let cx = stream.context(vm);
@@ -149,7 +143,7 @@ pub extern "C" fn web_rust_readable_stream_enqueue_native_bytes(
         panic!("C++ enqueues bytes into a stream with a ReadableByteStreamController");
     };
     let result = readable_byte_stream_controller_enqueue_native_bytes(&cx, controller, bytes.as_slice());
-    completion(&cx, result)
+    completed_normally(&cx, result)
 }
 
 /// ReadableByteStreamControllerEnqueue on the controller of the stream, a ReadableByteStreamController, with a chunk of
@@ -191,14 +185,11 @@ pub extern "C" fn web_rust_readable_stream_current_byob_request_view_byte_length
 
 /// https://streams.spec.whatwg.org/#readablestream-pull-from-bytes
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_readable_stream_pull_from_bytes(
-    stream: &InterfaceCell,
-    bytes: ak::Span<'_, u8>,
-) -> RawNativeFunctionResult {
+pub extern "C" fn web_rust_readable_stream_pull_from_bytes(stream: &InterfaceCell, bytes: ak::Span<'_, u8>) -> bool {
     let vm = stream.vm();
     let stream = stream.object::<ReadableStream>();
     let result = ReadableStream::pull_from_bytes(stream, vm, bytes.as_slice());
-    completion(&stream.context(vm), result)
+    completed_normally(&stream.context(vm), result)
 }
 
 /// Pulls from the bytes into the stream, https://streams.spec.whatwg.org/#readablestream-pull-from-bytes, and if that
@@ -254,7 +245,7 @@ pub extern "C" fn web_rust_readable_stream_tee(
     stream: &InterfaceCell,
     branch1: &mut *mut c_void,
     branch2: &mut *mut c_void,
-) -> RawNativeFunctionResult {
+) -> bool {
     let vm = stream.vm();
     let stream = stream.object::<ReadableStream>();
     let cx = stream.context(vm);
@@ -264,20 +255,17 @@ pub extern "C" fn web_rust_readable_stream_tee(
         *branch1 = cell_into_abi(first);
         *branch2 = cell_into_abi(second);
     });
-    completion(&cx, result)
+    completed_normally(&cx, result)
 }
 
 /// To get a reader for a ReadableStream, https://streams.spec.whatwg.org/#readablestream-get-a-reader, which sets the
 /// reader.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_readable_stream_get_a_reader(
-    stream: &InterfaceCell,
-    reader: &mut *mut c_void,
-) -> RawNativeFunctionResult {
+pub extern "C" fn web_rust_readable_stream_get_a_reader(stream: &InterfaceCell, reader: &mut *mut c_void) -> bool {
     let vm = stream.vm();
     let stream = stream.object::<ReadableStream>();
     let result = ReadableStream::get_a_reader(stream, vm).map(|new_reader| *reader = cell_into_abi(new_reader));
-    completion(&stream.context(vm), result)
+    completed_normally(&stream.context(vm), result)
 }
 
 /// The reader as a ReadableStreamReader.

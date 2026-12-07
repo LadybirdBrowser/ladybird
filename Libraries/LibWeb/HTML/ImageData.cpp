@@ -20,7 +20,7 @@ static_assert(to_underlying(Bindings::PredefinedColorSpace::DisplayP3Linear) == 
 extern "C" {
 
 // Defined in Bindings/Rust/src/html/exports.rs.
-JSCompletion web_image_data_create(void* realm, u32 width, u32 height, void** out_image_data);
+bool web_image_data_create(void* realm, u32 width, u32 height, void** out_image_data);
 u32 web_image_data_width(void const* image_data);
 u32 web_image_data_height(void const* image_data);
 bool web_image_data_is_detached(void const* image_data);
@@ -31,7 +31,8 @@ u8 web_image_data_color_space(void const* image_data);
 WebIDL::ExceptionOr<GC::Ref<ImageData>> ImageData::create(JS::Realm& realm, u32 width, u32 height)
 {
     void* image_data = nullptr;
-    TRY(JS::HostABI::completion_from_abi<void>(web_image_data_create(&realm, width, height, &image_data)));
+    if (!web_image_data_create(&realm, width, height, &image_data))
+        return WebIDL::PendingJavaScriptException {};
     return GC::Ref { *static_cast<ImageData*>(image_data) };
 }
 

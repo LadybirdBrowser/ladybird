@@ -109,7 +109,11 @@ ContentSecurityPolicy::Directives::Directive::Result require_trusted_types_for_p
         InjectionSink::Location_href);
 
     // If that algorithm threw an error or convertedScriptSource is not a TrustedScript object, return "Blocked" and abort further steps.
-    if (converted_script_source.is_error() || !converted_script_source.value().has_value())
+    if (converted_script_source.is_error()) {
+        WebIDL::discard_exception(converted_script_source.exception());
+        return Result::Blocked;
+    }
+    if (!converted_script_source.value().has_value())
         return Result::Blocked;
 
     auto const* converted_script_source_value = converted_script_source.value().value().get_pointer<GC::Ref<TrustedScript>>();

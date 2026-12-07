@@ -147,7 +147,8 @@ inline ByteBuffer transfer_data_holder_bytes(IPC::MessageBuffer const& carried)
 }
 
 // StructuredDeserializeWithTransfer of a record whose [[Serialized]] is undefined and whose only data holder is the
-// bytes: the transferred value, or the exception.
+// bytes: the transferred value, or the exception, which only says that receiving failed, as a pending JavaScript
+// exception is let go.
 inline Web::WebIDL::ExceptionOr<JS::Value> receive_transfer_data_holder(IPC::MessageBuffer data_holder, Vector<Core::AnonymousBuffer> shared_buffers = {})
 {
     auto& realm = test_realm();
@@ -155,8 +156,13 @@ inline Web::WebIDL::ExceptionOr<JS::Value> receive_transfer_data_holder(IPC::Mes
     record.serialized = MUST(structured_serialize(JS::js_undefined()));
     record.transfer_data_holders.append(Web::HTML::TransferDataEncoder { carried_transfer_data_holder(move(data_holder)) });
     record.shared_buffers = move(shared_buffers);
-    auto deserialized = TRY(Web::HTML::structured_deserialize_with_transfer(record, realm));
-    return JS::Value { deserialized.transferred_values[0].ptr() };
+    auto deserialized = Web::HTML::structured_deserialize_with_transfer(record, realm);
+    if (deserialized.is_error()) {
+        auto exception = deserialized.release_error();
+        Web::WebIDL::discard_exception(exception);
+        return exception;
+    }
+    return JS::Value { deserialized.value().transferred_values[0].ptr() };
 }
 
 // Reads the bytes and the attachments of a transfer data holder, which it takes.

@@ -13,6 +13,7 @@ use core::ptr::NonNull;
 use libjs_rust::api::{Gc, MarkedVec, Object, RawNativeFunctionResult, Realm, ThrowCompletionOr, Value, Vm};
 use libwebcommon_rust::html::serialization_records::SerializationType;
 
+use crate::bindings::pending_exception::completed_normally;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::structured_serialize::cpp::{
     IPCSerializationRecord, ReceivedIPCSerializationRecord, SerializedTransferRecord, StorageSerializationRecord,
@@ -201,7 +202,7 @@ pub unsafe extern "C" fn web_rust_structured_serialize_with_transfer(
     transfer_list: *const *mut c_void,
     count: usize,
     out_record: &mut *mut c_void,
-) -> RawNativeFunctionResult {
+) -> bool {
     // SAFETY: The caller passes a live realm.
     let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
     let cx = CallContext::new(vm, realm);
@@ -213,17 +214,14 @@ pub unsafe extern "C" fn web_rust_structured_serialize_with_transfer(
         });
     }
     let result = structured_serialize_with_transfer(&cx, value, &transfer_list_values.values());
-    completion(
+    completed_normally(
         &cx,
-        result.map(|record| {
-            *out_record = TransferRecord::into_cpp(record, vm).into_raw();
-            Value::UNDEFINED
-        }),
+        result.map(|record| *out_record = TransferRecord::into_cpp(record, vm).into_raw()),
     )
 }
 
-/// StructuredDeserializeWithTransfer in the realm, which returns [[Deserialized]], and appends [[TransferredValues]] to
-/// the list.
+/// StructuredDeserializeWithTransfer in the realm, which writes [[Deserialized]] to `out_deserialized`, and appends
+/// [[TransferredValues]] to the list.
 ///
 /// # Safety
 ///
@@ -233,7 +231,8 @@ pub unsafe extern "C" fn web_rust_structured_deserialize_with_transfer(
     target_realm: Gc<Realm>,
     record: *mut c_void,
     transferred_values: *mut c_void,
-) -> RawNativeFunctionResult {
+    out_deserialized: &mut u64,
+) -> bool {
     // SAFETY: The caller passes a live realm.
     let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(target_realm.as_ptr().cast()) };
     let cx = CallContext::new(vm, target_realm);
@@ -247,13 +246,13 @@ pub unsafe extern "C" fn web_rust_structured_deserialize_with_transfer(
     let record = TransferRecord::from_cpp(vm, record);
     let result = structured_deserialize_with_transfer(&cx, record);
     TransferRecord::discard(record);
-    completion(
+    completed_normally(
         &cx,
         result.map(|deserialize_record| {
             for value in deserialize_record.transferred_values.values().iter() {
                 transferred_values.append(*value);
             }
-            deserialize_record.deserialized
+            *out_deserialized = deserialize_record.deserialized.to_raw();
         }),
     )
 }
