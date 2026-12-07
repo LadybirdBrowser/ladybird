@@ -41,12 +41,10 @@ ALLOWED_REALM_MENTIONS = {
         "CSS Typed OM, parser-facing reification, style-value JS materialization, and setlike/maplike glue",
     ),
     "HTML": (
-        4,
-        8,
-        "HTML algorithms still contain structured serialization, including canvas, navigation transfer/reconstruction, worker/worklet, and event realm use; window postMessage glue supplies principal realms and routes remote messages; "
-        "WebRTC's C++ entry points of the Rust structured serialization with transfer take a realm; "
-        "the C++ glue of the Rust Storage and of the Rust events creates them in a given realm; "
-        "and the exports for the Rust bindings of the global scopes wrap objects in the realm of the call",
+        3,
+        5,
+        "WebRTC's C++ entry points of the Rust structured serialization with transfer take a realm, "
+        "and the window sets up its web interfaces in the realm of a realm execution context",
     ),
     "WebRTC": (
         8,

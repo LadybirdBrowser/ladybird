@@ -49,7 +49,7 @@ namespace Web::Bindings {
 
 class WrapperWorld;
 
-WEB_API WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window&);
+WEB_API WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window&, GC::Cell& realm_execution_context);
 
 }
 
@@ -93,14 +93,13 @@ class WEB_API AK_COMPACT_EMPTY_BASES Window final
     WEB_WRAPPABLE(Window, DOM::EventTarget);
     GC_DECLARE_ALLOCATOR(Window);
 
-    friend WebIDL::ExceptionOr<void> Bindings::initialize_window_web_interfaces(Window&);
+    friend WebIDL::ExceptionOr<void> Bindings::initialize_window_web_interfaces(Window&, GC::Cell&);
 
 public:
     [[nodiscard]] static GC::Ref<Window> create();
 
     ~Window();
 
-    JS::Realm& principal_realm() const;
     EnvironmentSettingsObject& relevant_settings_object() const;
     void set_environment_settings_object(Badge<WindowEnvironmentSettingsObject>, WindowEnvironmentSettingsObject&);
 
