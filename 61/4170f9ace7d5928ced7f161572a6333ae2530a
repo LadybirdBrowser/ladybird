@@ -1,0 +1,8 @@
+Ladybird stores a __Host- cookie only if its Path attribute is present
+and its value is /. The other engines do the same. Chromium’s
+cookie_util::IsCookiePrefixValid() passes the parsed Path attribute,
+or an empty path when there’s none, to HasValidHostPrefixAttributes(),
+which requires /. WebKit’s curl port rejects a __Host- cookie whose
+path isn’t / in CookieJarDB. And Gecko checks the prefix (in
+CookiePrefixes.cpp) against the path before CookieParser::FixPath()
+fills in the default path, so a cookie without a Path attribute fails.
