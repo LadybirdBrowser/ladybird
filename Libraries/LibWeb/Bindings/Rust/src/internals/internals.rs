@@ -11,14 +11,15 @@ use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{
-    ErrorKind, ErrorType, ExecutionContext, Gc, MarkedVec, Object, PropertyKey, Script, Strict, Throw, Value,
-    can_be_held_weakly, functions_share_code as js_functions_share_code, wrappable_of,
+    DEFAULT_ATTRIBUTES, ErrorKind, ErrorType, ExecutionContext, Gc, MarkedVec, Object, PropertyKey, Realm, Script,
+    Strict, Throw, Value, Vm, can_be_held_weakly, functions_share_code as js_functions_share_code, wrappable_of,
 };
 use libweb_rust::dom::bindings::HookException;
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::conversions::{CppInterface, UsvString, window_proxy_cell, window_proxy_from_object};
 use crate::bindings::dom_node::{hook_exception, wrap_node_in_realm};
+use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::webdriver::json::{JsonNode, JsonNodeSteps, js_value_of_json_nodes, json_node_steps};
 
@@ -584,6 +585,27 @@ pub(crate) fn active_timer_ids(
     let written = unsafe { web_internals_active_timer_ids(internals, window, ids.as_mut_ptr(), ids.len()) };
     ids.truncate(written);
     Ok(ids)
+}
+
+/// Defines the internals property of the global object of the realm, a Window, whose value is the wrapper in the realm
+/// of the Internals object that C++ created for the window.
+///
+/// # Safety
+///
+/// `realm` must be a live realm of LibWeb, and `internals` the cell of a live Internals object.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_define_internals_property(realm: NonNull<c_void>, internals: NonNull<c_void>) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: Guaranteed by the caller.
+    let realm = unsafe { Gc::<Realm>::from_non_null(realm.cast()) };
+    // SAFETY: Guaranteed by the caller.
+    let wrapper = unsafe { wrap_wrappable_in_realm(vm, realm, internals) };
+    realm.global_object().define_direct_property(
+        vm,
+        &PropertyKey::from_utf8("internals"),
+        Value::from_object(wrapper),
+        DEFAULT_ATTRIBUTES,
+    );
 }
 
 pub(crate) fn evaluate_in_world(
