@@ -15,6 +15,8 @@
             window.addEventListener("popstate", event => check("PopStateEvent.state", event.state, event.state));
             document.body.addEventListener("main", event => check("CustomEvent.detail", event.detail, event.detail));
             document.body.addEventListener("main-error", event => check("ErrorEvent.error", event.error, event.error));
+            document.body.addEventListener("window", event => lines.push("CustomEvent.detail of a WindowProxy: " + (event.detail === window)));
+            document.body.addEventListener("location", event => lines.push("CustomEvent.detail of a Location: " + (event.detail === location)));
         `);
         const lines = [];
         document.body.addEventListener("world", event => {
@@ -25,6 +27,8 @@
         window.dispatchEvent(new PopStateEvent("popstate", { state: { list: [1] } }));
         document.body.dispatchEvent(new CustomEvent("main", { detail: { list: [1] } }));
         document.body.dispatchEvent(new ErrorEvent("main-error", { error: { list: [1] } }));
+        document.body.dispatchEvent(new CustomEvent("window", { detail: window }));
+        document.body.dispatchEvent(new CustomEvent("location", { detail: location }));
         internals.evaluateInWorld("extension", `document.body.dispatchEvent(new CustomEvent("world", { detail: { list: [1] } }));`);
         window.postMessage({ list: [1] }, "*");
         await new Promise(resolve => window.addEventListener("message", resolve, { once: true }));
