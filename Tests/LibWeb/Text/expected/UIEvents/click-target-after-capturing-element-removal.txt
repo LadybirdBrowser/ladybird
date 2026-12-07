@@ -1,0 +1,9 @@
+Captured drag:
+window: click@handle connected=true
+handle: click@handle connected=true
+Captured drag that moves the element under the pointer to another document on pointerup:
+window: click@handle connected=true
+handle: click@handle connected=true
+Other element in this document: false
+Captured drag that removes the handle on pointerup:
+Handle connected: false

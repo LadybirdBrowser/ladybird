@@ -903,9 +903,20 @@ EventResult EventHandler::handle_mousemove(CSSPixelPoint visual_viewport_positio
     return result_of_move(EventResult::Handled);
 }
 
-static GC::Ptr<DOM::Node> target_for_click_event(DOM::Node* mouse_down_target, DOM::Node& mouse_up_target)
+static GC::Ptr<DOM::Node> target_for_click_event(DOM::Node* mouse_down_target, DOM::Node& mouse_up_target, GC::Ptr<DOM::Node> pointer_capture_target)
 {
-    if (!mouse_down_target || !mouse_down_target->is_connected() || &mouse_down_target->document() != &mouse_up_target.document())
+    // INTEROP: Blink and Gecko fire no click once the mousedown target has been removed, not even at the pointer
+    //          capture target.
+    if (!mouse_down_target || !mouse_down_target->is_connected())
+        return nullptr;
+
+    // https://w3c.github.io/pointerevents/#the-click-auxclick-and-contextmenu-events
+    // The target of click and auxclick events is the pointer capture target override of the pointerup event, if the
+    // pointer was captured as it fired, even though lostpointercapture has fired by now.
+    if (pointer_capture_target)
+        return pointer_capture_target;
+
+    if (&mouse_down_target->document() != &mouse_up_target.document())
         return nullptr;
 
     if (mouse_down_target == &mouse_up_target)
@@ -1032,11 +1043,8 @@ EventResult EventHandler::handle_mouseup(CSSPixelPoint visual_viewport_position,
         finish_selection_from_preserved_mousedown(*document, visual_viewport_position);
 #endif
 
-    // https://w3c.github.io/pointerevents/#the-click-auxclick-and-contextmenu-events
-    // The target of click and auxclick events is the pointer capture target override of the pointerup event, if the
-    // pointer was captured as it fired, even though lostpointercapture has fired by now.
     // NB: If the middle button was used to scroll, suppress click and activation behavior.
-    auto click_target = dispatched_pointer_up.pointer_capture_target ? dispatched_pointer_up.pointer_capture_target : target_for_click_event(m_mousedown_target, *node);
+    auto click_target = target_for_click_event(m_mousedown_target, *node, dispatched_pointer_up.pointer_capture_target);
     if (click_target && !middle_button_autoscrolled) {
         // NB: Mouseup listeners may have invalidated layout. Click offsets are relative to the click target,
         //     which may differ from the mouseup target.
@@ -5830,7 +5838,7 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
         if (m_navigable->active_document() != document)
             return EventResult::Handled;
         if (name == UIEvents::EventNames::pointerup && input.button == UIEvents::MouseButton::Primary && !pointer.suppress_click) {
-            auto click_target = capture_target ? target : target_for_click_event(pointer.down_target.ptr().ptr(), *target);
+            auto click_target = target_for_click_event(pointer.down_target.ptr().ptr(), *target, capture_target);
             if (click_target) {
                 document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseUp);
                 auto click_coordinates = coordinates;
