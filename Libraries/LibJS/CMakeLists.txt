@@ -86,7 +86,6 @@ set(SOURCES
     Script.cpp
     ScriptCompilation.cpp
     SourceCode.cpp
-    SyntaxHighlighter.cpp
     ToolEntryPoints.cpp
 )
 

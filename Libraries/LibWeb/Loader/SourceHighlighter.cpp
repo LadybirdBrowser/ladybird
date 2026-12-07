@@ -7,8 +7,6 @@
 
 #include <AK/StringBuilder.h>
 #include <AK/Utf16String.h>
-#include <LibJS/SyntaxHighlighter.h>
-#include <LibJS/Token.h>
 #include <LibURL/URL.h>
 #include <LibWeb/CSS/SyntaxHighlighter/SyntaxHighlighter.h>
 #include <LibWeb/DOMURL/DOMURL.h>
@@ -40,8 +38,8 @@ SourceDocument::SourceDocument(String const& source)
             case '\r':
                 previous_was_cr = true;
                 break;
-            case JS::LINE_SEPARATOR:
-            case JS::PARAGRAPH_SEPARATOR:
+            case 0x2028:
+            case 0x2029:
                 builder.append('\n');
                 break;
             default:
@@ -86,7 +84,7 @@ SourceHighlighterClient::SourceHighlighterClient(String const& source, Syntax::L
         m_highlighter = make<Web::HTML::SyntaxHighlighter>();
         break;
     case Syntax::Language::JavaScript:
-        m_highlighter = make<JS::SyntaxHighlighter>();
+        m_highlighter = make<Web::HTML::JavaScriptSyntaxHighlighter>();
         break;
     default:
         break;
@@ -161,25 +159,24 @@ StringView SourceHighlighterClient::class_for_token(u64 token_type) const
     };
 
     auto class_for_js_token = [](u64 token_type) {
-        auto category = JS::token_category_from_packed(token_type);
-        switch (category) {
-        case JS::TokenCategory::Invalid:
+        switch (static_cast<Web::HTML::JavaScriptTokenCategory>(token_type)) {
+        case Web::HTML::JavaScriptTokenCategory::Invalid:
             return "invalid"sv;
-        case JS::TokenCategory::Trivia:
+        case Web::HTML::JavaScriptTokenCategory::Trivia:
             return "comment"sv;
-        case JS::TokenCategory::Number:
+        case Web::HTML::JavaScriptTokenCategory::Number:
             return "number"sv;
-        case JS::TokenCategory::String:
+        case Web::HTML::JavaScriptTokenCategory::String:
             return "string"sv;
-        case JS::TokenCategory::Punctuation:
+        case Web::HTML::JavaScriptTokenCategory::Punctuation:
             return "punctuation"sv;
-        case JS::TokenCategory::Operator:
+        case Web::HTML::JavaScriptTokenCategory::Operator:
             return "operator"sv;
-        case JS::TokenCategory::Keyword:
+        case Web::HTML::JavaScriptTokenCategory::Keyword:
             return "keyword"sv;
-        case JS::TokenCategory::ControlKeyword:
+        case Web::HTML::JavaScriptTokenCategory::ControlKeyword:
             return "control-keyword"sv;
-        case JS::TokenCategory::Identifier:
+        case Web::HTML::JavaScriptTokenCategory::Identifier:
             return "identifier"sv;
         default:
             break;

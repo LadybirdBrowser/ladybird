@@ -6,14 +6,125 @@
  */
 
 #include <AK/Debug.h>
+#include <AK/UnicodeUtils.h>
 #include <AK/Utf16String.h>
-#include <LibJS/SyntaxHighlighter.h>
-#include <LibJS/Token.h>
+#include <LibGfx/Palette.h>
 #include <LibWeb/CSS/SyntaxHighlighter/SyntaxHighlighter.h>
 #include <LibWeb/HTML/Parser/HTMLTokenizer.h>
 #include <LibWeb/HTML/SyntaxHighlighter/SyntaxHighlighter.h>
 
 namespace Web::HTML {
+
+namespace {
+
+// A token of JavaScript, with the trivia (whitespace and comments) before it, whose offsets and lengths count UTF-16
+// code units. Mirrors JavaScriptToken of Libraries/LibWeb/Bindings/Rust/src/html/javascript_tokens.rs.
+struct JavaScriptToken {
+    JavaScriptTokenCategory category;
+    u32 offset;
+    u32 length;
+    u32 trivia_offset;
+    u32 trivia_length;
+};
+
+}
+
+// Defined in Libraries/LibWeb/Bindings/Rust/src/html/javascript_tokens.rs.
+extern "C" void web_html_tokenize_javascript(FlatPtr source, void* context, void (*append)(void* context, JavaScriptToken const*));
+
+static Gfx::TextAttributes style_for_javascript_token_category(Gfx::Palette const& palette, JavaScriptTokenCategory category)
+{
+    switch (category) {
+    case JavaScriptTokenCategory::Invalid:
+        return { palette.syntax_comment() };
+    case JavaScriptTokenCategory::Number:
+        return { palette.syntax_number() };
+    case JavaScriptTokenCategory::String:
+        return { palette.syntax_string() };
+    case JavaScriptTokenCategory::Punctuation:
+        return { palette.syntax_punctuation() };
+    case JavaScriptTokenCategory::Operator:
+        return { palette.syntax_operator() };
+    case JavaScriptTokenCategory::Keyword:
+        return { palette.syntax_keyword(), {}, true };
+    case JavaScriptTokenCategory::ControlKeyword:
+        return { palette.syntax_control_keyword(), {}, true };
+    case JavaScriptTokenCategory::Identifier:
+        return { palette.syntax_identifier() };
+    default:
+        return { palette.base_text() };
+    }
+}
+
+struct JavaScriptHighlightState {
+    Gfx::Palette const& palette;
+    Vector<Syntax::TextDocumentSpan>& spans;
+    Utf16View source;
+    Syntax::TextPosition position { 0, 0 };
+};
+
+// Moves the position past the code units, counting a surrogate pair as one column.
+static void advance_position(Syntax::TextPosition& position, Utf16View const& source, u32 start, u32 length)
+{
+    for (u32 i = 0; i < length; ++i) {
+        if (auto code_unit = source.code_unit_at(start + i); code_unit == '\n') {
+            position.set_line(position.line() + 1);
+            position.set_column(0);
+        } else {
+            position.set_column(position.column() + 1);
+
+            if (AK::UnicodeUtils::is_utf16_high_surrogate(code_unit)
+                && i + 1 < length
+                && AK::UnicodeUtils::is_utf16_low_surrogate(source.code_unit_at(start + i + 1))) {
+                ++i;
+            }
+        }
+    }
+}
+
+static void append_javascript_token(void* context, JavaScriptToken const* token)
+{
+    auto& state = *static_cast<JavaScriptHighlightState*>(context);
+
+    if (token->trivia_length > 0) {
+        auto trivia_start = state.position;
+        advance_position(state.position, state.source, token->trivia_offset, token->trivia_length);
+        Syntax::TextDocumentSpan span;
+        span.range.set_start(trivia_start);
+        span.range.set_end({ state.position.line(), state.position.column() });
+        span.attributes = style_for_javascript_token_category(state.palette, JavaScriptTokenCategory::Trivia);
+        span.is_skippable = true;
+        span.data = to_underlying(JavaScriptTokenCategory::Trivia);
+        state.spans.append(span);
+    }
+
+    if (token->length > 0) {
+        auto token_start = state.position;
+        advance_position(state.position, state.source, token->offset, token->length);
+        Syntax::TextDocumentSpan span;
+        span.range.set_start(token_start);
+        span.range.set_end({ state.position.line(), state.position.column() });
+        span.attributes = style_for_javascript_token_category(state.palette, token->category);
+        span.is_skippable = false;
+        span.data = to_underlying(token->category);
+        state.spans.append(span);
+    }
+}
+
+void JavaScriptSyntaxHighlighter::rehighlight(Palette const& palette)
+{
+    auto source = Utf16String::from_utf8_with_replacement_character(m_client->get_text());
+
+    Vector<Syntax::TextDocumentSpan> spans;
+    JavaScriptHighlightState state {
+        .palette = palette,
+        .spans = spans,
+        .source = source.utf16_view(),
+    };
+    web_html_tokenize_javascript(source.raw_identity(), &state, append_javascript_token);
+
+    m_client->do_set_spans(move(spans));
+}
 
 void SyntaxHighlighter::rehighlight(Palette const& palette)
 {
@@ -81,7 +192,7 @@ void SyntaxHighlighter::rehighlight(Palette const& palette)
                         substring_builder.string_view()
                     };
                     {
-                        JS::SyntaxHighlighter highlighter;
+                        JavaScriptSyntaxHighlighter highlighter;
                         highlighter.attach(proxy_client);
                         highlighter.rehighlight(palette);
                         highlighter.detach();
@@ -90,7 +201,7 @@ void SyntaxHighlighter::rehighlight(Palette const& palette)
                     spans.extend(proxy_client.corrected_spans());
                     substring_builder.clear();
                 } else if (state == State::CSS) {
-                    VERIFY(static_cast<u64>(AugmentedTokenKind::__Count) + static_cast<u64>(JS::TokenType::_COUNT_OF_TOKENS) < CSS_TOKEN_START_VALUE);
+                    VERIFY(static_cast<u64>(AugmentedTokenKind::__Count) + static_cast<u64>(JavaScriptTokenCategory::__Count) < CSS_TOKEN_START_VALUE);
                     Syntax::ProxyHighlighterClient proxy_client {
                         substring_start_position,
                         CSS_TOKEN_START_VALUE,

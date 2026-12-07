@@ -160,6 +160,8 @@ pub use crate::script::Script;
 pub use crate::source_code::SourceCode;
 pub use crate::standard_output;
 pub use crate::terminal::escape_for_terminal;
+pub use crate::token::TokenCategory;
+pub use crate::tokenize::{SourceToken, tokenize};
 pub use crate::utf16::{
     Utf16Display, Utf16StringBuilder, Utf16View, to_well_formed, utf16_formatted, utf16_from_wtf8,
     utf16_string_external_memory_size,

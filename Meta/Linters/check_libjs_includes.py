@@ -69,8 +69,6 @@ ALLOWED_HEADERS = {
     "LibJS/Script.h",
     "LibJS/ScriptCompilation.h",
     "LibJS/SourceCode.h",
-    "LibJS/SyntaxHighlighter.h",
-    "LibJS/Token.h",
     "LibJS/ToolEntryPoints.h",
 }
 
