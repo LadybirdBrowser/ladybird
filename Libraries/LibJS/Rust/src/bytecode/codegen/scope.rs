@@ -2098,6 +2098,12 @@ impl Generator<'_> {
             enclosing_code
         };
         self.seal_stream();
+        let scope = &self.context.scope;
+        let variable_name_count = scope.locals.len() + scope.parameters.len();
+        let other_tables_size = self.context.names.room_for_tables()
+            + SliceBlock::room_for::<ak::Utf16FlyString>(variable_name_count)
+            + SliceBlock::room_for::<LocalVariableMetadata>(scope.locals.len());
+        let (assembled, mut block) = self.finish_stream(other_tables_size);
         // SAFETY: The slices and the block end up in an ExecutableData, which drops the slices first.
         let mut link_block = unsafe {
             SliceBlock::builder(
@@ -2136,12 +2142,6 @@ impl Generator<'_> {
             pending
         }));
 
-        let scope = &self.context.scope;
-        let variable_name_count = scope.locals.len() + scope.parameters.len();
-        let other_tables_size = self.context.names.room_for_tables()
-            + SliceBlock::room_for::<ak::Utf16FlyString>(variable_name_count)
-            + SliceBlock::room_for::<LocalVariableMetadata>(scope.locals.len());
-        let (assembled, mut block) = self.finish_stream(other_tables_size);
         let (identifier_table, property_key_table, string_table) =
             self.context.names.take_tables(tree, &mut block, &mut link_block);
         let context = &mut *self.context;
