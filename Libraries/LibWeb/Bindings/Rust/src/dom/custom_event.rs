@@ -12,14 +12,22 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{GcRefCell, Trace, Value, Vm};
+use libjs_rust::api::{Gc, GcRefCell, Object, Trace, Value, Vm};
 
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::{CppEvent, current_high_resolution_time};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world_value::value_for_world_of_call;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::dom::event::EventInit;
+
+unsafe extern "C" {
+    /// The wrapper of an object of an interface implemented in Rust in the wrapper world of the realm, see the
+    /// generated bindings.
+    fn web_rust_bindings_wrap(realm: *mut c_void, interface_name: u16, cell: *mut c_void) -> *mut c_void;
+}
 
 /// The dictionary CustomEventInit of DOM/CustomEvent.idl.
 pub(crate) struct CustomEventInit {
@@ -109,14 +117,24 @@ impl CustomEvent {
     }
 }
 
-/// The Event of a new trusted CustomEvent, for the implementation to fire.
+/// The Event of a new trusted CustomEvent, for the implementation to fire, whose detail is the wrapper, in the realm of
+/// the settings object, of an object of an interface implemented in Rust, whose Web::Bindings::InterfaceName is
+/// `interface_name`.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_custom_event_create(
+pub extern "C" fn web_rust_custom_event_create_with_interface_detail(
     time_stamp: f64,
     r#type: LentUtf16FlyString<'_>,
-    detail: Value,
+    detail_settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+    interface_name: u16,
+    detail: NonNull<c_void>,
 ) -> *mut c_void {
-    let vm = Vm::of_this_thread();
+    let vm = detail_settings_object.vm();
+    let realm = CppEnvironmentSettingsObject::from_lent(detail_settings_object).realm();
+    // SAFETY: The realm of the settings object is live, and C++ lends the live cell of an object of the interface.
+    let wrapper = unsafe { web_rust_bindings_wrap(realm.as_ptr().cast(), interface_name, detail.as_ptr()) };
+    let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("the bindings return the wrapper of the object");
+    // SAFETY: The bindings return a live wrapper.
+    let detail = Value::from_object(unsafe { Gc::from_non_null(wrapper) });
     create_trusted_custom_event(vm, time_stamp, &r#type.to_utf16_fly_string().into(), detail)
 }
 
