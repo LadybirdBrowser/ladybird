@@ -342,6 +342,16 @@ impl Promise {
         self.set_is_handled();
     }
 
+    /// Adds reactions to a pending promise as PerformPromiseThen does, but leaves [[PromiseIsHandled]] as it was, for a
+    /// host that watches the promise without being a handler that script of the promise's realm added, so that the
+    /// host still reports a rejection of the promise that has no other handler.
+    pub fn perform_then_on_pending_without_handling(&self, vm: &Vm, on_fulfilled: Value, on_rejected: Value) {
+        assert!(self.state() == PromiseState::Pending);
+        let was_handled = self.is_handled.get();
+        self.perform_then(vm, on_fulfilled, on_rejected, None);
+        self.is_handled.set(was_handled);
+    }
+
     fn is_settled(&self) -> bool {
         matches!(self.state.get(), PromiseState::Fulfilled | PromiseState::Rejected)
     }
