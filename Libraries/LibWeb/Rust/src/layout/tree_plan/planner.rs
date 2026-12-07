@@ -3919,11 +3919,10 @@ impl<'a> Planner<'a> {
     fn has_unrendered_flat_tree_ancestor(&self, element: StyleNodeID) -> bool {
         let mut ancestor = self.arena.flat_tree_parent(element);
         while let Some(current) = ancestor {
-            if !self
-                .engine
-                .element_published_box_facts(current)
-                .is_some_and(|facts| !facts.display.is_none())
-            {
+            let Some(facts) = self.engine.element_published_box_facts(current) else {
+                return true;
+            };
+            if facts.display.is_none() || crate::layout::tree_builder::skips_contents(facts) {
                 return true;
             }
             ancestor = self.arena.flat_tree_parent(current);

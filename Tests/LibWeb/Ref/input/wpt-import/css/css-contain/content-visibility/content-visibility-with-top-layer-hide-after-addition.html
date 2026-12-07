@@ -1,0 +1,33 @@
+<!doctype html>
+<html class="reftest-wait">
+<meta charset="utf8">
+<title>CSS Content Visibility: dialog doesn't show when hidden after showModal()</title>
+<link rel="author" title="Martin Robinson" href="mailto:mrobinson@igalia.com">
+<link rel="help" href="https://drafts.csswg.org/css-contain/#content-visibility">
+<link rel="match" href="../../../../../expected/wpt-import/css/css-contain/content-visibility/container-ref.html">
+<meta name="assert" content="top layer dialogs don't render when in skipped subtrees">
+
+<script src="../../../common/reftest-wait.js"></script>
+
+<style>
+.box { width: 150px; height: 150px; background: lightblue }
+.hidden { content-visibility: hidden }
+</style>
+
+<div id=container class=box>
+FAIL
+<dialog id=dialog>FAIL<div id=inner></div></dialog>
+</div>
+
+<script>
+function runTest() {
+  dialog.showModal();
+  inner.getBoundingClientRect();
+
+  container.classList.add("hidden");
+
+  takeScreenshot();
+}
+
+onload = () => requestAnimationFrame(() => requestAnimationFrame(runTest));
+</script>
