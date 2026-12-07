@@ -115,11 +115,6 @@ pub fn require_object_coercible(vm: &Vm, value: Value) -> ThrowCompletionOr<Valu
     Ok(value)
 }
 
-// 7.2.3 IsCallable ( argument ), https://tc39.es/ecma262/#sec-iscallable
-pub fn is_callable(argument: Value) -> bool {
-    argument.is_function()
-}
-
 // 7.2.4 IsConstructor ( argument ), https://tc39.es/ecma262/#sec-isconstructor
 pub fn is_constructor(argument: Value) -> bool {
     argument.is_constructor()

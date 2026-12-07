@@ -301,11 +301,6 @@ impl Realm {
         self.global_object.get().expect("the realm has a global object")
     }
 
-    pub fn set_global_object(&self, global: Gc<Object>) {
-        self.assert_not_empty();
-        self.global_object.set(Some(global));
-    }
-
     pub fn global_environment(&self) -> Gc<GlobalEnvironment> {
         self.global_environment
             .get()

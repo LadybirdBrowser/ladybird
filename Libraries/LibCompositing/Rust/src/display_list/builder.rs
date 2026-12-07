@@ -64,13 +64,6 @@ impl PendingInlineClip {
         }
     }
 
-    pub fn subtracting_rounded_rect(rect: FloatRect, corner_radii: CornerRadii) -> Self {
-        Self {
-            mode: ClipMode::Difference,
-            ..Self::intersecting_rounded_rect(rect, corner_radii)
-        }
-    }
-
     pub fn intersecting_path(path: &Path, path_winding_rule: WindingRule) -> Self {
         Self {
             kind: InlineClipKind::Path,

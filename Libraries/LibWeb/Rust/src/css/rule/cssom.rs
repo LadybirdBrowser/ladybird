@@ -591,12 +591,6 @@ impl NativeRuleList {
         super::rust_rule_list_identity_at(self, index)
     }
 
-    /// The path of indices from the list down to the rule with the identity.
-    pub fn cssom_path_to_rule(&self, identity: u64) -> Option<Vec<usize>> {
-        let mut path = Vec::new();
-        self.find_path(identity, &mut path).then_some(path)
-    }
-
     pub fn cssom_insert_rule(&self, index: usize, rule: Rc<NativeRule>, nested: bool) -> RuleInsertionResult {
         self.insert_css_rule(index, rule, nested)
     }

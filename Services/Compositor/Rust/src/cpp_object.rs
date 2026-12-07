@@ -53,18 +53,3 @@ impl Drop for CppObject {
         unsafe { (self.destroy)(self.object.as_ptr()) };
     }
 }
-
-#[cfg(test)]
-pub mod testing {
-    use super::*;
-
-    unsafe extern "C" fn destroy_nothing(_: *mut c_void) {}
-
-    /// An object that stands for one of the C++ side, which is told apart by its address.
-    pub fn object_for_testing(address: usize) -> CppObject {
-        CppObject {
-            object: NonNull::new(address as *mut c_void).expect("an address"),
-            destroy: destroy_nothing,
-        }
-    }
-}

@@ -454,15 +454,6 @@ impl Program {
     pub fn current_offset(&self) -> u32 {
         self.instructions.len() as u32
     }
-
-    pub fn patch_jump(&mut self, at: u32, target: u32) {
-        match &mut self.instructions[at as usize] {
-            Instruction::Jump(t) => *t = target,
-            Instruction::Split { prefer, .. } if *prefer == u32::MAX => *prefer = target,
-            Instruction::Split { other, .. } if *other == u32::MAX => *other = target,
-            inst => panic!("cannot patch non-jump instruction: {inst:?}"),
-        }
-    }
 }
 
 /// Encode a Unicode code point as WTF-16 into `out`.
