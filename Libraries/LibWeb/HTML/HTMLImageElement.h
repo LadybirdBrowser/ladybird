@@ -30,8 +30,7 @@ class HTMLImageElement final
     : public HTMLElement
     , public LazyLoadingElement<HTMLImageElement>
     , public Layout::ImageProvider
-    , public DOM::ViewportClient
-    , public DecodedImageData::Client {
+    , public DOM::ViewportClient {
     WEB_WRAPPABLE(HTMLImageElement, HTMLElement);
     LAZY_LOADING_ELEMENT(HTMLImageElement);
 
@@ -186,8 +185,8 @@ private:
     void set_needs_layout_update_or_repaint_after_image_data_change();
     void record_box_kind();
 
-    virtual void decoded_image_data_did_update() override;
-    virtual bool decoded_image_data_may_be_rendered() const override { return has_layout_box(); }
+    // ^Layout::ImageProvider
+    virtual DOM::Element const* element_showing_image() const override { return this; }
 
     Optional<DOM::DocumentLoadEventDelayer> m_load_event_delayer;
 

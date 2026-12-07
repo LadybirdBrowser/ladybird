@@ -59,7 +59,7 @@
 namespace Web::HTML {
 
 #if defined(AK_OS_LINUX)
-static_assert(sizeof(HTMLImageElement) == 424);
+static_assert(sizeof(HTMLImageElement) == 416);
 #endif
 
 // NB: The steps of an image that finished loading run as a task of their own, in the order the images finished. An image
@@ -1246,13 +1246,6 @@ GC::Ptr<DecodedImageData> HTMLImageElement::decoded_image_data() const
     if (!m_current_request)
         return nullptr;
     return m_current_request->image_data();
-}
-
-void HTMLImageElement::decoded_image_data_did_update()
-{
-    // An SVG image works out its natural size again after it redraws itself or changes color scheme.
-    CSS::record_element_replaced_content_input(*this);
-    Painting::push_replaced_image_paint_facts(*this, *this);
 }
 
 bool HTMLImageElement::is_image_pending() const

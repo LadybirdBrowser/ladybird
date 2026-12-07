@@ -11,13 +11,15 @@
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibGfx/Size.h>
 #include <LibWeb/Forward.h>
+#include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/SVG/AttributeParsing.h>
 #include <LibWebCommon/PixelUnits.h>
 
 namespace Web::Layout {
 
-// FIXME: Update all ImageProviders to be DecodedImageData::Clients (i.e. support animated images)
-class ImageProvider {
+// The image a box shows. A provider that registers with its image data passes the changes it hears of on to the
+// element that shows the image.
+class ImageProvider : public HTML::DecodedImageData::Client {
 public:
     virtual ~ImageProvider() { }
 
@@ -33,8 +35,6 @@ public:
     // blank space, matching other engines.
     bool renders_as_alt_text() const { return !is_image_available() && !is_image_pending(); }
 
-    virtual GC::Ptr<HTML::DecodedImageData> decoded_image_data() const = 0;
-
     virtual Optional<CSSPixels> intrinsic_width() const;
     virtual Optional<CSSPixels> intrinsic_height() const;
     Optional<CSSPixelSize> intrinsic_size() const;
@@ -47,6 +47,14 @@ public:
     Optional<Gfx::DecodedImageFrame> default_image_frame(Optional<Gfx::IntSize> size = {}) const;
 
     virtual void layout_node_was_detached() const { }
+
+    // ^HTML::DecodedImageData::Client
+    virtual void decoded_image_data_did_update() override;
+    virtual bool decoded_image_data_may_be_rendered() const override;
+
+private:
+    // The element whose box shows the image, or none for a provider that does not register with its image data.
+    virtual DOM::Element const* element_showing_image() const = 0;
 };
 
 }

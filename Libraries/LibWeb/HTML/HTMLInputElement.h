@@ -413,6 +413,8 @@ private:
         void visit_edges(GC::Cell::Visitor& visitor) const { visitor.visit(m_input); }
 
     private:
+        virtual DOM::Element const* element_showing_image() const override { return m_input.ptr(); }
+
         GC::Ref<HTMLInputElement const> m_input;
     };
 
