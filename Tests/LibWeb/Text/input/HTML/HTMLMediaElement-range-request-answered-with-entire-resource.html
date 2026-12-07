@@ -4,7 +4,8 @@
     // A server can say it accepts byte ranges, and then answer a range request with 200 and the entire resource. Once it
     // has, the media element waits for that fetch to deliver the data it wants, rather than asking for a range again.
     // The echo ignores Range headers, and answers every request with 200 and the entire resource. The video's moov box is at its end, so its
-    // metadata can only be read once that end arrives.
+    // metadata can only be read once that end arrives. The first request already asks for a range, so it is the only
+    // one.
     asyncTest(async done => {
         const server = httpTestServer();
 

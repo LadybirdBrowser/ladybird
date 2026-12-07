@@ -3,9 +3,9 @@
 <script>
     // Once a media element has its metadata, a failed response to a range request is a fatal network error: The element
     // gets a MEDIA_ERR_NETWORK error and fires error at itself, rather than failing over to its next <source> candidate.
-    // The echo answers every request with 206 and no Content-Range: The initial request asks for the entire resource,
-    // so its response passes verification as-is. But the range request that a seek far past the buffered data makes
-    // fails verification.
+    // The echo answers every request with 206 and the entire resource, whatever range was requested: The initial
+    // request asks for the range from the start, so its response passes verification. But the range request that a
+    // seek far past the buffered data makes fails verification, since the response doesn't begin at the requested byte.
     asyncTest(async done => {
         const server = httpTestServer();
 
@@ -26,11 +26,13 @@
             headers: {
                 "Content-Type": "audio/mpeg",
                 "Content-Length": String(mediaBytes.length),
+                "Content-Range": `bytes 0-${mediaBytes.length - 1}/${mediaBytes.length}`,
                 "Accept-Ranges": "bytes",
                 "Cache-Control": "no-store",
             },
             body: btoa(binary),
             body_encoding: "base64",
+            ignore_range: true,
         });
 
         const audio = document.createElement("audio");

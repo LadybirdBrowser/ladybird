@@ -1,2 +1,2 @@
 loadedmetadata fired: true
-requests for the video: 2
+requests for the video: 1
