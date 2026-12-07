@@ -2778,7 +2778,10 @@ EventResult EventHandler::handle_drag_and_drop_event(DragEvent::Type type, CSSPi
     if (!target_layout_node)
         return EventResult::Dropped;
 
-    if (!m_drag_and_drop_event_handler->has_ongoing_drag_and_drop_operation()) {
+    // NB: A drag starts from the press in this document, even when the pointer has since moved over a nested navigable.
+    //     A drag that enters from outside the page has no press here, and starts where it enters.
+    auto drag_starts_from_press_here = type == DragEvent::Type::DragStart && m_mousedown_target;
+    if (!m_drag_and_drop_event_handler->has_ongoing_drag_and_drop_operation() && !drag_starts_from_press_here) {
         auto dispath_result = dispatch_event_to_nested_navigable(*this, *target_layout_node, node, visual_viewport_position, nullptr, [&](EventHandler& event_handler, CSSPixelPoint position) {
             return event_handler.handle_drag_and_drop_event(type, position, screen_position, button, buttons, modifiers, move(files));
         });
