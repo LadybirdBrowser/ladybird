@@ -38,7 +38,6 @@ ALLOWED_HEADERS = {
     "LibJS/Runtime/DataView.h",
     "LibJS/Runtime/Date.h",
     "LibJS/Runtime/DeclarativeEnvironment.h",
-    "LibJS/Runtime/Environment.h",
     "LibJS/Runtime/Error.h",
     "LibJS/Runtime/ErrorData.h",
     "LibJS/Runtime/ExternalMemory.h",

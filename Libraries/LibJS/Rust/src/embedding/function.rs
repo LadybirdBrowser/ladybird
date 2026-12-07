@@ -431,6 +431,12 @@ pub unsafe extern "C" fn js_function_compile_dynamic(
 pub unsafe extern "C" fn js_function_shares_code(vm: *mut JSVM, a: *mut JSObject, b: *mut JSObject) -> bool {
     // SAFETY: See the module documentation.
     let (vm, a, b) = unsafe { (vm_from_abi(vm), function_from_abi(a), function_from_abi(b)) };
+    functions_share_code(vm, a, b)
+}
+
+/// Whether two ECMAScript functions run the same compiled code, which compiles them if they did not run yet. Main
+/// thread only.
+pub fn functions_share_code(vm: &Vm, a: Gc<FunctionObject>, b: Gc<FunctionObject>) -> bool {
     let compiled_executable = |function: Gc<FunctionObject>| {
         function
             .downcast::<EcmascriptFunctionObject>()?

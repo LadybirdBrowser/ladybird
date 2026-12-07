@@ -29,17 +29,8 @@
 #include <LibGfx/Cursor.h>
 #include <LibHTTP/Cache/Utilities.h>
 #include <LibHTTP/HSTS/ParsedHSTSPolicy.h>
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/AbstractOperations.h>
-#include <LibJS/Runtime/Array.h>
-#include <LibJS/Runtime/ArrayBuffer.h>
 #include <LibJS/Runtime/Date.h>
-#include <LibJS/Runtime/Environment.h>
-#include <LibJS/Runtime/Error.h>
-#include <LibJS/Runtime/Intrinsics.h>
-#include <LibJS/Runtime/Object.h>
 #include <LibJS/Runtime/VM.h>
-#include <LibJS/Runtime/ValueInlines.h>
 #include <LibMedia/Demuxer.h>
 #include <LibMedia/DemuxerRegistry.h>
 #include <LibMedia/IncrementallyPopulatedStream.h>
@@ -524,16 +515,6 @@ WebIDL::ExceptionOr<Utf16String> Internals::set_time_zone(Utf16String const& tim
 
     JS::clear_system_time_zone_cache();
     return current_time_zone;
-}
-
-bool Internals::has_pending_activity(JS::Object& object, GC::Ptr<DOM::Document> document)
-{
-    auto* target = Bindings::impl_from<DOM::EventTarget>(&object);
-    if (!target)
-        return false;
-    if (document)
-        return document->window() && document->window()->has_pending_activity(*target);
-    return HTML::relevant_window_or_worker_global_scope(object).has_pending_activity(*target);
 }
 
 WebIDL::UnsignedLongLong Internals::message_port_pending_outgoing_message_count(HTML::MessagePort& port)
@@ -1529,13 +1510,6 @@ bool Internals::set_http_memory_cache_enabled(bool enabled)
     auto was_enabled = Web::Fetch::Fetching::http_memory_cache_enabled();
     Web::Fetch::Fetching::set_http_memory_cache_enabled(enabled);
     return was_enabled;
-}
-
-bool Internals::functions_share_code(JS::Value a, JS::Value b)
-{
-    if (!a.is_function() || !b.is_function())
-        return false;
-    return JS::functions_share_code(vm(), a.as_function(), b.as_function());
 }
 
 bool Internals::compiled_script_cache_contains(Utf16String const& url)
@@ -2645,19 +2619,6 @@ Vector<String> Internals::documents_in_this_process()
     for (auto const& document : HTML::main_thread_event_loop().documents_in_this_event_loop_matching([](auto const&) { return true; }))
         urls.append(document->url().serialize());
     return urls;
-}
-
-bool Internals::is_in_realm_of_destroyed_document(JS::Object& object)
-{
-    // An object in the empty realm, such as the WindowProxy of a navigable that another process hosts, is in the realm
-    // of no document.
-    if (&HTML::relevant_realm(object) == &object.vm().empty_realm())
-        return false;
-
-    auto* window = HTML::window_from_global_object(HTML::relevant_realm(object).global_object());
-    if (!window)
-        return false;
-    return window->associated_document().has_been_destroyed();
 }
 
 void Internals::close_tab_through_ui_process()
@@ -4015,28 +3976,14 @@ void Internals::set_hidden_document_intensive_timer_throttling(double wake_up_in
     window().set_hidden_document_intensive_timer_throttling({}, wake_up_interval, grace_period_once_loaded, grace_period_while_loading);
 }
 
-WebIDL::UnsignedLongLong Internals::active_timer_count(JS::Object& object)
+size_t Internals::active_timer_count(HTML::Window& window)
 {
-    if (auto* window_proxy = HTML::WindowProxy::from_object(object)) {
-        if (auto window = window_proxy->window())
-            return window->active_timer_count({});
-        return 0;
-    }
-    if (auto* window = HTML::window_from_global_object(object))
-        return window->active_timer_count({});
-    return 0;
+    return window.active_timer_count({});
 }
 
-Vector<WebIDL::Long> Internals::active_timer_ids(JS::Object& object)
+Vector<i32> Internals::active_timer_ids(HTML::Window& window)
 {
-    if (auto* window_proxy = HTML::WindowProxy::from_object(object)) {
-        if (auto window = window_proxy->window())
-            return window->active_timer_ids({});
-        return {};
-    }
-    if (auto* window = HTML::window_from_global_object(object))
-        return window->active_timer_ids({});
-    return {};
+    return window.active_timer_ids({});
 }
 
 WebIDL::UnsignedLongLong Internals::task_queue_length()
@@ -4448,11 +4395,52 @@ FlatPtr web_internals_devtools_properties(Internals&, JSValue);
 FlatPtr web_internals_devtools_log(Internals&, JSValue const* arguments, size_t count);
 FlatPtr web_internals_devtools_log_table(Internals&, JSValue table_data);
 JS::ExecutionContext* web_internals_world_realm_execution_context(Internals&, FlatPtr world_name);
+bool web_internals_has_pending_activity(Bindings::Wrappable&, DOM::Document*, Bindings::Wrappable& relevant_global);
+HTML::Window* web_internals_window_of(HTML::WindowProxy*, Bindings::Wrappable*);
+bool web_internals_window_has_destroyed_document(Bindings::Wrappable&);
+u64 web_internals_active_timer_count(Internals&, HTML::Window&);
+size_t web_internals_active_timer_ids(Internals&, HTML::Window&, i32* ids, size_t capacity);
 }
 
 JS::ExecutionContext* web_internals_world_realm_execution_context(Internals& internals, FlatPtr world_name)
 {
     return &internals.world_realm_execution_context(Utf16String::from_raw(world_name));
+}
+
+bool web_internals_has_pending_activity(Bindings::Wrappable& wrappable, DOM::Document* document, Bindings::Wrappable& relevant_global)
+{
+    auto* target = as_if<DOM::EventTarget>(wrappable);
+    if (!target)
+        return false;
+    if (document)
+        return document->window() && document->window()->has_pending_activity(*target);
+    return HTML::relevant_window_or_worker_global_scope(as<DOM::EventTarget>(relevant_global)).has_pending_activity(*target);
+}
+
+HTML::Window* web_internals_window_of(HTML::WindowProxy* window_proxy, Bindings::Wrappable* wrappable)
+{
+    if (window_proxy)
+        return window_proxy->window().ptr();
+    return wrappable ? as_if<HTML::Window>(*wrappable) : nullptr;
+}
+
+bool web_internals_window_has_destroyed_document(Bindings::Wrappable& global)
+{
+    auto* window = as_if<HTML::Window>(global);
+    return window && window->associated_document().has_been_destroyed();
+}
+
+u64 web_internals_active_timer_count(Internals& internals, HTML::Window& window)
+{
+    return internals.active_timer_count(window);
+}
+
+size_t web_internals_active_timer_ids(Internals& internals, HTML::Window& window, i32* ids, size_t capacity)
+{
+    auto active_timer_ids = internals.active_timer_ids(window);
+    for (size_t index = 0; index < min(capacity, active_timer_ids.size()); ++index)
+        ids[index] = active_timer_ids[index];
+    return active_timer_ids.size();
 }
 
 extern "C" {

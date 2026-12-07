@@ -51,7 +51,7 @@ interface Internals {
     // of the script as it is, or throws what the script throws.
     [ImplementedIn=Rust] any evaluateInWorld(DOMString worldName, DOMString source);
     // Asks the global of the given document, or else the global of the object's realm.
-    boolean hasPendingActivity(object object, optional Document document);
+    [ImplementedIn=Rust] boolean hasPendingActivity(object object, optional Document document);
     unsigned long long messagePortPendingOutgoingMessageCount(MessagePort port);
     // Whether the collection holds the elements it collected, which a mutation that may change them discards.
     boolean htmlCollectionHasValidCache(HTMLCollection collection);
@@ -219,7 +219,7 @@ interface Internals {
 
     boolean setHttpMemoryCacheEnabled(boolean enabled);
     // Whether two functions run the same compiled code, which compiles them if they did not run yet.
-    boolean functionsShareCode(any a, any b);
+    [ImplementedIn=Rust] boolean functionsShareCode(any a, any b);
     // Whether a classic script from the given URL is in the compiled script cache for this window's partition.
     boolean compiledScriptCacheContains(DOMString url);
     boolean setDiskCacheEnabledForNavigations(boolean enabled);
@@ -324,7 +324,7 @@ interface Internals {
     // The URLs of the documents this process has not collected yet, whether or not they are still displayed.
     sequence<USVString> documentsInThisProcess();
     // Whether the object lives in the realm of a window whose document has been destroyed, which the object keeps alive.
-    boolean isInRealmOfDestroyedDocument(object object);
+    [ImplementedIn=Rust] boolean isInRealmOfDestroyedDocument(object object);
     // Closes this tab as the browser's close button does when it has no beforeunload check to run.
     undefined closeTabThroughUIProcess();
     // Stops loading and reloads as the browser's Stop and Reload buttons do.
@@ -550,8 +550,8 @@ interface Internals {
     // hidden for the grace period, and that grace period, both in milliseconds (60000 ms and 300000 ms by default).
     undefined setHiddenDocumentIntensiveTimerThrottling(double wakeUpInterval, double gracePeriodOnceLoaded, double gracePeriodWhileLoading);
     // Returns how many timers are armed on the given window (a Window or WindowProxy object).
-    unsigned long long activeTimerCount(object window);
-    sequence<long> activeTimerIds(object window);
+    [ImplementedIn=Rust] unsigned long long activeTimerCount(object window);
+    [ImplementedIn=Rust] sequence<long> activeTimerIds(object window);
     // Returns how many tasks sit in the main thread event loop's task queue, runnable or not.
     unsigned long long taskQueueLength();
     DOMString canvasColorScheme();
