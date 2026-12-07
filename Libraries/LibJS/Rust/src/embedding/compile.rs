@@ -73,6 +73,14 @@ impl EmbedderCompiledProgram {
     pub fn memory_size(&self) -> usize {
         self.0.memory_size()
     }
+
+    /// Keys the JIT hints of the program's functions by `partition`, which names the partition of the HTTP cache that
+    /// the source was fetched in, and `content_fingerprint`, a fingerprint of the source's content, so that a program
+    /// compiled later from the same content in the same partition finds them, even after this one is gone. Programs
+    /// without this have no hints. Any thread may call this.
+    pub fn set_jit_hint_source(&self, partition: &[u8], content_fingerprint: &[u8]) {
+        self.0.set_jit_hint_source(partition, content_fingerprint);
+    }
 }
 
 impl EmbedderProgram {
@@ -198,6 +206,13 @@ const _: () = {
     assert!(JS_TOKEN_CATEGORY_CONTROL_KEYWORD == TokenCategory::ControlKeyword as u8);
     assert!(JS_TOKEN_CATEGORY_IDENTIFIER == TokenCategory::Identifier as u8);
 };
+
+/// Drops every JIT hint of the process (see `jit_hints`), as when the HTTP memory cache is cleared. Any thread may call
+/// this.
+#[unsafe(no_mangle)]
+pub extern "C" fn js_jit_hints_clear() {
+    crate::jit_hints::table().clear();
+}
 
 /// Tokenizes `source` without parsing it, as JS::SyntaxHighlighter does, and hands every token to `tokens` on the
 /// calling thread. The last token is the end-of-file token, whose trivia is whatever follows the token before it.
