@@ -38,8 +38,8 @@ interface mixin SFrameDecrypterManager {
     [FIXME] attribute EventHandler onerror;
 };
 
-[Exposed=Window]
+[Exposed=Window, ImplementedIn=Rust]
 interface RTCSFrameSenderTransform {
-    [ImplementedIn=Rust] constructor(RTCSFrameSenderTransformOptions options);
+    constructor(RTCSFrameSenderTransformOptions options);
 };
 RTCSFrameSenderTransform includes SFrameEncrypterManager;

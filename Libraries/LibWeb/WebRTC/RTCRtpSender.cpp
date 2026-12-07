@@ -58,7 +58,7 @@ void RTCRtpSender::visit_edges(JS::Cell::Visitor& visitor)
     Base::visit_edges(visitor);
     visitor.visit(m_connection);
     visitor.visit(m_track);
-    visitor.visit(m_transform);
+    m_transform.visit([](Empty) { }, [&](auto const& transform) { visitor.visit(transform); });
 }
 
 void RTCRtpSender::set_track(GC::Ptr<MediaCapture::MediaStreamTrack> track)
@@ -69,13 +69,7 @@ void RTCRtpSender::set_track(GC::Ptr<MediaCapture::MediaStreamTrack> track)
 
 RTCRtpSenderTransform RTCRtpSender::transform() const
 {
-    if (!m_transform)
-        return Empty {};
-    if (auto* script_transform = as_if<RTCRtpScriptTransform>(*m_transform))
-        return GC::Ref { *script_transform };
-    if (auto* sframe_transform = as_if<RTCSFrameSenderTransform>(*m_transform))
-        return GC::Ref { *sframe_transform };
-    return Empty {};
+    return m_transform;
 }
 
 // https://w3c.github.io/webrtc-pc/#dom-rtcrtpsender-getcapabilities
@@ -86,9 +80,9 @@ Optional<RTCRtpCapabilities> RTCRtpSender::get_capabilities(Utf16View kind)
 
 GC::Ptr<RTCRtpScriptTransform> RTCRtpSender::script_transform()
 {
-    if (!m_transform)
-        return nullptr;
-    return as_if<RTCRtpScriptTransform>(*m_transform);
+    if (auto* script_transform = m_transform.get_pointer<GC::Ref<RTCRtpScriptTransform>>())
+        return *script_transform;
+    return nullptr;
 }
 
 // https://w3c.github.io/webrtc-encoded-transform/#dom-rtcrtpsender-transform
@@ -101,13 +95,10 @@ WebIDL::ExceptionOr<void> RTCRtpSender::set_transform(RTCRtpSenderTransform valu
     if (new_script_transform)
         (*new_script_transform)->set_has_owner();
 
-    if (auto* old_script_transform = m_transform ? as_if<RTCRtpScriptTransform>(*m_transform) : nullptr)
-        old_script_transform->detach();
-    m_transform = value.visit(
-        [](Empty) -> GC::Ptr<Bindings::Wrappable> { return nullptr; },
-        [](GC::Ref<RTCSFrameSenderTransform> const& t) -> GC::Ptr<Bindings::Wrappable> { return t.ptr(); },
-        [](GC::Ref<RTCRtpScriptTransform> const& t) -> GC::Ptr<Bindings::Wrappable> { return t.ptr(); });
-    dbgln_if(WEBRTC_DEBUG, "RTCRtpSender::set_transform: transform set={}", m_transform != nullptr);
+    if (auto* old_script_transform = m_transform.get_pointer<GC::Ref<RTCRtpScriptTransform>>())
+        (*old_script_transform)->detach();
+    m_transform = move(value);
+    dbgln_if(WEBRTC_DEBUG, "RTCRtpSender::set_transform: transform set={}", !m_transform.has<Empty>());
     m_connection->on_sender_transform_changed(*this);
     return {};
 }

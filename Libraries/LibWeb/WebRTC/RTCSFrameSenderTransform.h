@@ -6,20 +6,13 @@
 
 #pragma once
 
-#include <LibWeb/Bindings/Wrappable.h>
+#include <LibWeb/Bindings/RTCSFrameSenderTransform.h>
+#include <LibWeb/Bindings/RustInterface.h>
 
 namespace Web::WebRTC {
 
-class RTCSFrameSenderTransform final : public Bindings::GCAllocatedWrappable {
-    WEB_WRAPPABLE(RTCSFrameSenderTransform, Bindings::GCAllocatedWrappable);
-    GC_DECLARE_ALLOCATOR(RTCSFrameSenderTransform);
-
-public:
-    static GC::Ref<RTCSFrameSenderTransform> create();
-    virtual ~RTCSFrameSenderTransform() override;
-
-private:
-    explicit RTCSFrameSenderTransform();
+class RTCSFrameSenderTransform final : public Bindings::RustInterfaceCell {
+    WEB_RUST_INTERFACE(RTCSFrameSenderTransform, rtcs_frame_sender_transform)
 };
 
 }
