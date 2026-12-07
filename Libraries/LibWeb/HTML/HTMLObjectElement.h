@@ -79,6 +79,7 @@ private:
 
     // ^Layout::ImageProvider
     virtual GC::Ptr<DecodedImageData> decoded_image_data() const override { return image_data(); }
+    virtual DOM::Element const* element_showing_image() const override { return this; }
 
     GC::Ptr<DecodedImageData> image_data() const;
 

@@ -82,6 +82,9 @@ public:
     virtual Optional<CSSPixelFraction> intrinsic_aspect_ratio() const override { return natural_size().aspect_ratio; }
 
 private:
+    // NB: The provider hears of changes to its image through the image's style value instead.
+    virtual DOM::Element const* element_showing_image() const override { return nullptr; }
+
     class ImageClient final : public CSS::ImageStyleValue::Client {
     public:
         AK_ALLOC_WITH_KMALLOC;

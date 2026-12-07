@@ -18,8 +18,7 @@ namespace Web::SVG {
 class SVGImageElement final
     : public SVGGraphicsElement
     , public SVGURIReferenceMixin<SupportsXLinkHref::Yes>
-    , public Layout::ImageProvider
-    , public HTML::DecodedImageData::Client {
+    , public Layout::ImageProvider {
     WEB_WRAPPABLE(SVGImageElement, SVGGraphicsElement);
 
 public:
@@ -62,8 +61,8 @@ protected:
 private:
     virtual void finalize() override;
 
-    virtual void decoded_image_data_did_update() override;
-    virtual bool decoded_image_data_may_be_rendered() const override { return has_layout_box(); }
+    // ^Layout::ImageProvider
+    virtual DOM::Element const* element_showing_image() const override { return this; }
 
     Optional<URL::URL> m_href;
 

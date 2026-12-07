@@ -37,6 +37,7 @@ private:
     virtual void attribute_changed(Utf16FlyString const&, Optional<Utf16String> const&, Optional<Utf16String> const&, Optional<Utf16FlyString> const&) override;
     virtual CSS::ElementBoxKind box_kind() const override;
     virtual GC::Ptr<DecodedImageData> decoded_image_data() const override;
+    virtual DOM::Element const* element_showing_image() const override { return this; }
 
     void queue_setup_steps();
     bool is_potentially_active();
