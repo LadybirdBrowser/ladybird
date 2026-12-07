@@ -152,14 +152,14 @@ pub(crate) fn states_set(this: &DomNode) -> Ref<CustomStateSet> {
 }
 
 /// https://drafts.csswg.org/cssom/#dom-documentorshadowroot-adoptedstylesheets
-pub(crate) fn adopted_style_sheets(this: &DomNode, _: &mut CallContext) -> WebIdlResult<Value> {
-    Ok(super::adopted_style_sheets::adopted_style_sheets(this.as_ptr()))
+pub(crate) fn adopted_style_sheets(this: &DomNode, cx: &mut CallContext) -> WebIdlResult<Value> {
+    Ok(super::adopted_style_sheets::adopted_style_sheets(cx, this.as_ptr()))
 }
 
 /// https://drafts.csswg.org/cssom/#dom-documentorshadowroot-adoptedstylesheets
 pub(crate) fn set_adopted_style_sheets(this: &DomNode, cx: &mut CallContext, value: Value) -> WebIdlResult<()> {
     Ok(super::adopted_style_sheets::set_adopted_style_sheets(
-        cx.vm(),
+        cx,
         this.as_ptr(),
         value,
     )?)
