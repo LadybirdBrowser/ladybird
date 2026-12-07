@@ -117,7 +117,7 @@ pub struct PendingClassElement {
     pub kind: u8,
     pub is_static: bool,
     pub is_private: bool,
-    pub private_identifier: Option<Utf16String>,
+    pub identifier: Option<Utf16String>,
     pub shared_function_data_index: Option<u32>,
     pub has_initializer: bool,
     pub literal_value_kind: PendingLiteralValueKind,
@@ -144,7 +144,7 @@ impl PendingClassBlueprint {
             + self
                 .elements
                 .iter()
-                .map(|element| string_size(&element.private_identifier) + string_size(&element.literal_value_string))
+                .map(|element| string_size(&element.identifier) + string_size(&element.literal_value_string))
                 .sum::<usize>()
     }
 }

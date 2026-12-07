@@ -9450,7 +9450,11 @@ asm_handler_NewClass:
     ldr x11, [x27, x12, lsl #3]
 .Lasm_NewClass.value_ready_5:
     str x11, [sp, #32]
+    movz x11, #0x7ffb, lsl #48
     ldrb w12, [x21, #4]
+    mov w13, #255
+    cmp w12, w13
+    b.eq .Lasm_NewClass.value_ready_6
     ldr x11, [x27, x12, lsl #3]
 .Lasm_NewClass.value_ready_6:
     str x11, [sp, #40]
@@ -9470,10 +9474,6 @@ asm_handler_NewClass:
     cmp x9, x10
     b.hs .Lasm_NewClass.array_values_end_10
     ldrb w12, [x3, x9]
-    movz x11, #0x7ffb, lsl #48
-    mov w13, #255
-    cmp w12, w13
-    b.eq .Lasm_NewClass.array_value_ready_9
     ldr x11, [x27, x12, lsl #3]
 .Lasm_NewClass.array_value_ready_9:
     str x11, [x14, x9, lsl #3]

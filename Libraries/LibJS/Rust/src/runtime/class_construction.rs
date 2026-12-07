@@ -50,22 +50,20 @@ fn update_function_name(vm: &Vm, value: Value, name: &ClassElementName, prefix: 
 fn resolve_element_key(
     vm: &Vm,
     descriptor: &ClassElementDescriptor,
-    property_key: Value,
+    computed_keys: &mut core::slice::Iter<'_, Value>,
 ) -> ThrowCompletionOr<ClassElementName> {
-    if descriptor.is_private {
-        let private_environment = running_execution_context(vm)
-            .private_environment()
-            .expect("a class with private elements has a private environment");
-        return Ok(ClassElementName::PrivateName(
-            private_environment.resolve_private_identifier(
-                descriptor
-                    .private_identifier
-                    .as_ref()
-                    .expect("a private element has a private identifier"),
-            ),
-        ));
+    if let Some(identifier) = &descriptor.identifier {
+        if descriptor.is_private {
+            let private_environment = running_execution_context(vm)
+                .private_environment()
+                .expect("a class with private elements has a private environment");
+            return Ok(ClassElementName::PrivateName(
+                private_environment.resolve_private_identifier(identifier),
+            ));
+        }
+        return Ok(ClassElementName::PropertyKey(PropertyKey::from(identifier.clone())));
     }
-
+    let property_key = *computed_keys.next().expect("each computed element has a key");
     assert!(!property_key.is_empty());
 
     let mut property_key = property_key;
@@ -208,7 +206,8 @@ pub fn construct_class(
     let instance_fields: MarkedVec<ClassFieldDefinition> = MarkedVec::new(vm);
     let static_elements: MarkedVec<StaticElement> = MarkedVec::new(vm);
 
-    for (element_index, descriptor) in blueprint.elements.iter().enumerate() {
+    let mut computed_keys = element_keys.iter();
+    for descriptor in &blueprint.elements {
         let home_object: Gc<Object> = if descriptor.is_static {
             class_constructor.upcast()
         } else {
@@ -217,7 +216,7 @@ pub fn construct_class(
 
         match descriptor.kind {
             ClassElementKind::Method | ClassElementKind::Getter | ClassElementKind::Setter => {
-                let element_name = resolve_element_key(vm, descriptor, element_keys[element_index])?;
+                let element_name = resolve_element_key(vm, descriptor, &mut computed_keys)?;
 
                 let shared_data = executable.shared_function_data(
                     descriptor
@@ -340,7 +339,7 @@ pub fn construct_class(
             }
 
             ClassElementKind::Field => {
-                let element_name = resolve_element_key(vm, descriptor, element_keys[element_index])?;
+                let element_name = resolve_element_key(vm, descriptor, &mut computed_keys)?;
 
                 let mut initializer = ClassFieldInitializer::Empty;
                 if descriptor.has_initializer {

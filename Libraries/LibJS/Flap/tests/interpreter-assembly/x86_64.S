@@ -9418,7 +9418,10 @@ asm_handler_NewClass:
     mov rax, QWORD PTR [rbx + r10 * 8]
 .Lasm_NewClass.value_ready_5:
     mov QWORD PTR [rsp + 32], rax
+    movabs rax, 9221964661971222528
     movzx r10d, BYTE PTR [rcx + 4]
+    cmp r10d, 255
+    je .Lasm_NewClass.value_ready_6
     mov rax, QWORD PTR [rbx + r10 * 8]
 .Lasm_NewClass.value_ready_6:
     mov QWORD PTR [rsp + 40], rax
@@ -9435,9 +9438,6 @@ asm_handler_NewClass:
     cmp r11, r10
     jae .Lasm_NewClass.array_values_end_10
     movzx edx, BYTE PTR [rcx + r11 + 14]
-    movabs rax, 9221964661971222528
-    cmp edx, 255
-    je .Lasm_NewClass.array_value_ready_9
     mov rax, QWORD PTR [rbx + rdx * 8]
 .Lasm_NewClass.array_value_ready_9:
     mov QWORD PTR [rsp + r11 * 8 + 56], rax

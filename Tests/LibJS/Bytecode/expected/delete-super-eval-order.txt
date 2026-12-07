@@ -1,10 +1,9 @@
-$c1fe9c05 delete-super-eval-order.js:4:1
+$71d25cf4 delete-super-eval-order.js:4:1
   Registers: 8
   Blocks:    4
   Constants:
     [0] = Undefined
-    [1] = String("m")
-    [2] = String("x")
+    [1] = String("x")
 
 block0:
   [   0] Enter
@@ -13,28 +12,28 @@ block0:
   [   6] CreateLexicalEnvironment dst:reg7, parent:reg4, capacity:1, is_catch_environment:false
   [  12] CreateVariable `A`, is_immutable:true, is_global:false, is_strict:true
   [  19] SetLexicalEnvironment environment:reg4
-  [  1b] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false, element_keys:[element_keys:String("m")]
-  [  2a] DynamicInitializeLexicalBinding `A`, src:reg6
-  [  30] Mov dst:reg5, src:Undefined
+  [  1b] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
+  [  29] DynamicInitializeLexicalBinding `A`, src:reg6
+  [  2f] Mov dst:reg5, src:Undefined
 
 block1:
-  [  33] GetGlobal value_feedback:0, dst:reg6, `A`
-  [  3b] CallConstruct call_feedback:0, dst:reg6, callee:reg6
-  [  41] GetById dst:reg7, base:reg6, `m`
-  [  48] Call call_feedback:1, dst:reg5, callee:reg7, this_value:reg6, arguments:[String("x")]
-  [  50] Jump target:block3
+  [  32] GetGlobal value_feedback:0, dst:reg6, `A`
+  [  3a] CallConstruct call_feedback:0, dst:reg6, callee:reg6
+  [  40] GetById dst:reg7, base:reg6, `m`
+  [  47] Call call_feedback:1, dst:reg5, callee:reg7, this_value:reg6, arguments:[String("x")]
+  [  4f] Jump target:block3
 
 block2:
-  [  55] Catch value_feedback:1, dst:reg6
-  [  59] SetLexicalEnvironment environment:reg4
-  [  5b] Mov dst:reg5, src:Undefined
-  [  5e] Jump target:block3
+  [  54] Catch value_feedback:1, dst:reg6
+  [  58] SetLexicalEnvironment environment:reg4
+  [  5a] Mov dst:reg5, src:Undefined
+  [  5d] Jump target:block3
 
 block3:
-  [  63] End value:reg5
+  [  62] End value:reg5
 
 Exception handlers:
-  [  33 ..   55] => handler block2
+  [  32 ..   54] => handler block2
 
 
 A$5e284e97
