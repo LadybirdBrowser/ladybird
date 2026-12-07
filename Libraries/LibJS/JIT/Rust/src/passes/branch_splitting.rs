@@ -74,9 +74,9 @@ fn side_of(dominators: &Dominators, split: &Split, block: BlockId) -> Option<usi
 
 /// Whether `block` has the shape of `Split`, and its split if so.
 /// It puts the nodes that each side gets a copy of in `moved`.
-fn find_split(graph: &Graph, dominators: &Dominators, block: BlockId, moved: &mut ZoneVec<NodeId>) -> Option<Split> {
+fn find_split(graph: &Graph, block: BlockId, moved: &mut ZoneVec<NodeId>) -> Option<Split> {
     let data = graph.block(block);
-    if data.phis.is_empty() || data.is_loop_header || data.predecessors.len() != 2 || !dominators.is_reachable(block) {
+    if data.phis.is_empty() || data.is_loop_header || data.predecessors.len() != 2 {
         return None;
     }
     let movable = |body: &[NodeId]| body.iter().all(|node| is_movable(graph, *node));
@@ -250,16 +250,23 @@ fn renamed(renames: &[(NodeId, NodeId)], value: NodeId) -> NodeId {
 /// phis are on one side of its branch. Returns whether it split one. The
 /// data of the split that `lists` does not keep goes in `step`.
 fn split_one(graph: &mut Graph, dominators: &mut Dominators, lists: &mut Lists, step: &Zone) -> bool {
-    dominators.compute(graph);
-    let dominators = &*dominators;
+    let mut dominators_computed = false;
     // NB: Splits add nodes, so the set grows ahead of them.
     if lists.phis.capacity() < graph.nodes.len() {
         lists.phis = ZoneBitSet::new_in(graph.nodes.len().max(lists.phis.capacity() * 2), lists.zone);
     }
     for index in 0..graph.blocks.len() {
-        let Some(split) = find_split(graph, dominators, BlockId::from_index(index), &mut lists.moved) else {
+        let Some(split) = find_split(graph, BlockId::from_index(index), &mut lists.moved) else {
             continue;
         };
+        if !dominators_computed {
+            dominators.compute(graph);
+            dominators_computed = true;
+        }
+        let dominators = &*dominators;
+        if !dominators.is_reachable(split.block) {
+            continue;
+        }
         let phis = &mut lists.phis;
         phis.clear();
         for phi in &graph.block(split.block).phis {
