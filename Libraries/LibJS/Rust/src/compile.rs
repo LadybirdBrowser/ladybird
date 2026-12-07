@@ -159,15 +159,7 @@ pub fn parse(source: &ak::Utf16String, program_type: ProgramType, initial_line_n
             }
         };
         let code = TopLevelCode {
-            executable: compile_program(
-                tree,
-                top_level_rows,
-                ProgramOptions {
-                    strict: has_top_level_await || tree.is_strict_mode(),
-                    is_async_module: has_top_level_await,
-                    module_scope,
-                },
-            ),
+            executable: compile_program(tree, top_level_rows, module_scope),
             declarations,
             script: tree.script.clone(),
         };
@@ -278,27 +270,17 @@ fn finish_top_level_code(executable: &mut ExecutableData, compile_direct_iifes: 
     }
 }
 
-/// What the kinds of programs differ in, as far as generating their code goes.
-struct ProgramOptions {
-    strict: bool,
-    /// Whether the program is a module with top-level await, which runs like an async function.
-    is_async_module: bool,
-    module_scope: Option<Arc<bytecode::codegen::EnclosingEnvironmentScope>>,
-}
-
 /// Generates the code of the program of `tree` from the rows of its top level. The functions that it calls right away
 /// are marked for an eager compile, which is up to the caller.
 fn compile_program<'z>(
     tree: &SyntaxTree<'z>,
     top_level_rows: TopLevelRows<'z>,
-    options: ProgramOptions,
+    module_scope: Option<Arc<bytecode::codegen::EnclosingEnvironmentScope>>,
 ) -> ExecutableData {
     let input = bytecode::codegen::ProgramInput {
         tree,
         top_level_rows,
-        strict: options.strict,
-        is_async_module: options.is_async_module,
-        enclosing_environment_scope: options.module_scope,
+        enclosing_environment_scope: module_scope,
         stack_limit: stack_limit_of_this_thread(),
     };
     bytecode::codegen::compile_program(&input)
@@ -604,15 +586,7 @@ pub fn parse_eval(source: &ak::Utf16String, context: EvalContext) -> Result<Pars
     options.allow_super_constructor_call = context.allow_super_constructor_call;
     options.in_class_field_initializer = context.in_class_field_initializer;
     with_parsed_tree(source, &options, |tree, top_level_rows| {
-        let mut executable = compile_program(
-            tree,
-            top_level_rows,
-            ProgramOptions {
-                strict: tree.is_strict_mode(),
-                is_async_module: false,
-                module_scope: None,
-            },
-        );
+        let mut executable = compile_program(tree, top_level_rows, None);
         finish_top_level_code(&mut executable, false);
         ParsedEval {
             compiled: CompiledEval {
