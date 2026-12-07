@@ -106,10 +106,8 @@ JS::HostObject& platform_object_for_window(HTML::Window& window, JS::Realm& real
     return as<JS::HostObject>(*Bindings::web_bindings_wrap(&realm, &window));
 }
 
-static void define_internals_property(JS::Realm& realm, HTML::Window& window, JS::Object& global_object)
-{
-    global_object.define_direct_property("internals"_utf16_fly_string, web_bindings_wrap(&realm, GC::Heap::the().allocate<Internals::Internals>(window).ptr()), JS::default_attributes);
-}
+// Defined on the Rust side, see Bindings/Rust/src/internals/internals.rs.
+extern "C" void web_rust_define_internals_property(void* realm, Wrappable* internals);
 
 WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window& window)
 {
@@ -137,7 +135,7 @@ WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window& window,
     window_global_mixin.define_unforgeable_attributes(realm, global_object);
 
     if (window.is_internals_object_exposed())
-        define_internals_property(realm, window, global_object);
+        web_rust_define_internals_property(&realm, GC::Heap::the().allocate<Internals::Internals>(window).ptr());
 
     return {};
 }
