@@ -543,3 +543,10 @@ pub extern "C" fn web_html_clear_javascript_jit_hints() {
 pub extern "C" fn web_html_clear_javascript_system_time_zone_cache() {
     libjs_rust::api::clear_system_time_zone_cache();
 }
+
+/// Sets whether the errors of the agent of the current thread keep long stack traces, for a debugger that lists their
+/// frames. What script can observe stays the same.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_set_keeps_long_stack_traces_of_surrounding_agent(keeps_long_stack_traces: bool) {
+    Vm::of_this_thread().set_keeps_long_stack_traces(keeps_long_stack_traces);
+}
