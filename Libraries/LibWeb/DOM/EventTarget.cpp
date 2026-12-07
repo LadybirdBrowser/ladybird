@@ -53,9 +53,12 @@
 
 namespace Web::Bindings {
 
+// Defined in Libraries/LibWeb/Bindings/Rust/src/bindings/callback.rs.
+extern "C" HTML::Window* web_bindings_callback_associated_window(WebIDL::CallbackType&);
+
 HTML::Window* window_from_callback(WebIDL::CallbackType& callback)
 {
-    return Bindings::impl_from<HTML::Window>(&callback.associated_realm().global_object());
+    return web_bindings_callback_associated_window(callback);
 }
 
 }

@@ -103,7 +103,7 @@ WebIDL::CallbackType* web_bindings_create_callback_with_context(JSObject* callab
     return GC::Heap::the().allocate<WebIDL::CallbackType>(*JS::HostABI::object_from_abi(callable), *callback_context).ptr();
 }
 
-JS::Realm* web_bindings_callback_associated_realm(void* callback);
+bool web_bindings_settings_objects_are_same_origin_domain(HTML::EnvironmentSettingsObject*, HTML::EnvironmentSettingsObject*);
 bool web_bindings_is_settings_object_of_inactive_window(HTML::EnvironmentSettingsObject*);
 HTML::CustomElementReactionsStack* web_bindings_push_element_queue();
 void web_bindings_pop_element_queue_and_invoke_reactions(HTML::CustomElementReactionsStack*);
@@ -693,9 +693,9 @@ void* web_bindings_create_callback_function(JSObject* callable, bool returns_pro
     return GC::Heap::the().allocate<WebIDL::CallbackType>(object, HTML::incumbent_settings_object(), returns_promise ? WebIDL::OperationReturnsPromise::Yes : WebIDL::OperationReturnsPromise::No).ptr();
 }
 
-JS::Realm* web_bindings_callback_associated_realm(void* callback)
+bool web_bindings_settings_objects_are_same_origin_domain(HTML::EnvironmentSettingsObject* settings_object, HTML::EnvironmentSettingsObject* other_settings_object)
 {
-    return &static_cast<WebIDL::CallbackType*>(callback)->associated_realm();
+    return settings_object->origin().is_same_origin_domain(other_settings_object->origin());
 }
 
 // AD-HOC: None of invoking a callback function, constructing one, or calling a user object's operation checks that the
