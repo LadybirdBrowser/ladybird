@@ -61,6 +61,7 @@ private:
     };
 
     void start_buffered_scan_thread();
+    AK::Duration reported_duration() const;
     TrackStatus& track_status();
 
     NonnullRefPtr<MediaStream> m_stream;

@@ -444,14 +444,12 @@ void FrameScanTimeline::derive_range_times(Optional<u64> file_size)
     }
 }
 
-// A declared duration is trusted over any estimate of the bytes it describes, and only raised
-// by frames walked past it or by bytes that lie beyond them.
 AK::Duration FrameScanTimeline::reported_duration(Optional<u64> file_size) const
 {
     auto last = last_scanned_endpoint();
     if (m_duration_source == DurationSource::Estimated) {
         auto anchor = end_anchor(file_size);
-        return anchor.has_value() ? anchor->time : last.time;
+        return anchor.has_value() ? anchor->time : AK::Duration::max();
     }
 
     auto duration = max(m_declared_duration, last.time);
