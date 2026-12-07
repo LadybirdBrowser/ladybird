@@ -1,0 +1,22 @@
+Harness status: OK
+
+Found 17 tests
+
+17 Pass
+Pass	Slots: Directionality: dir=rtl on slot
+Pass	Slots: Directionality: dir=rtl on host
+Pass	Slots: Directionality: dir=auto on host with Arabic shadow tree content
+Pass	Slots: Directionality: dir=auto in shadow tree with Arabic light tree content
+Pass	Slots: Directionality: dir=auto in shadow tree with Arabic shadow tree content
+Pass	Slots: Directionality: dir=auto on slot with Arabic light tree content
+Pass	slot provides its directionality (from host) to a dir=auto container
+Pass	children with dir attribute are skipped by dir=auto
+Pass	slot with dir attribute is skipped by dir=auto
+Pass	dir=auto slot ignores assigned nodes with dir attribute
+Pass	dir=auto slot ignores text in bdi assigned nodes
+Pass	dir=auto slot ignores text in value of input element children
+Pass	dir=auto slot is not affected by value of auto-directionality form associated elements
+Pass	inner slot is given directionality from slotted content
+Pass	dir=auto slot is not affected by content inside inner slot (version 1)
+Pass	dir=auto slot is not affected by content inside inner slot (version 2)
+Pass	Slot assigned node manual removal
