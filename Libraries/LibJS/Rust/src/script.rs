@@ -376,7 +376,7 @@ impl Script {
         if !self.is_strict_mode {
             // a. Let declaredFunctionOrVarNames be the list-concatenation of declaredFunctionNames and declaredVarNames.
             // b. For each FunctionDeclaration f that is directly contained in the StatementList of a Block, CaseClause, or DefaultClause Contained within script, do
-            for function_name in self.annex_b_candidate_names.clone() {
+            for (candidate, function_name) in self.annex_b_candidate_names.clone().into_iter().enumerate() {
                 // i. Let F be StringValue of the BindingIdentifier of f.
 
                 // 1. If env.HasLexicalDeclaration(F) is false, then
@@ -390,6 +390,10 @@ impl Script {
                 if !function_definable {
                     continue;
                 }
+
+                self.cached_executable()
+                    .expect("declaration instantiation precedes evaluation")
+                    .enable_block_function(candidate);
 
                 // ii. If declaredFunctionOrVarNames does not contain F, then
                 if !self.declared_function_names.contains(&function_name)

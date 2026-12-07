@@ -1952,17 +1952,21 @@ impl Generator<'_> {
         if self.context.scope.program.is_some() {
             // NB: Which names hoist at all is known from the first parse.
             let is_in_the_way = next.is_some_and(|index| self.context.scope.binding(index).block != BlockId::default());
-            if !is_in_the_way && self.context.annexb_function_names.contains(&name) {
+            if !is_in_the_way
+                && let Some(candidate) = self
+                    .context
+                    .annexb_function_names
+                    .iter()
+                    .position(|&candidate| candidate == name)
+            {
                 let inner_ident = self.identifier_of_binding(inner);
                 self.value_of_identifier(inner_ident);
                 let (value, _) = self.pop_operand();
                 let identifier = self.intern_identifier(name);
-                // NB: Whether the function gets stored is decided again when it is evaluated.
-                let program_environment_depth = self.context.scope.scope_environment_depth;
                 self.put(op::SetVariableBindingOfBlockFunction {
                     identifier,
                     src: value,
-                    program_environment_depth,
+                    candidate: u32_from_usize(candidate),
                 });
                 self.end_of_statement();
             }

@@ -33,7 +33,7 @@ block3:
   [  5f] CreateVariable `x`, is_immutable:false, is_global:false, is_strict:false
   [  66] InitializeLexicalBinding `x`, src:reg6
   [  6d] NewFunction dst:probeDecl~0, shared_function_data_index:0
-  [  74] SetVariableBindingOfBlockFunction `probeDecl`, src:probeDecl~0, program_environment_depth:1
+  [  74] SetVariableBindingOfBlockFunction `probeDecl`, src:probeDecl~0, candidate:0
   [  7c] SetLexicalEnvironment environment:reg4
   [  7e] JumpLoop target:block2
 

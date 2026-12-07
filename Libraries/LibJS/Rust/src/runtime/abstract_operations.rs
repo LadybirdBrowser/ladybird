@@ -1237,6 +1237,7 @@ pub fn perform_eval(vm: &Vm, x: Value, strict_caller: CallerMode, direct: EvalMo
     eval_declaration_instantiation(
         vm,
         &eval_declaration_data,
+        executable,
         variable_environment,
         lexical_environment,
         private_environment,
@@ -1422,6 +1423,7 @@ fn compile_eval(
 pub fn eval_declaration_instantiation(
     vm: &Vm,
     data: &EvalDeclarationData<'_>,
+    executable: Gc<Executable>,
     variable_environment: Gc<Environment>,
     lexical_environment: Gc<Environment>,
     private_environment: Option<Gc<PrivateEnvironment>>,
@@ -1563,7 +1565,7 @@ pub fn eval_declaration_instantiation(
         let mut hoisted_functions = HashSet::new();
 
         // b. For each FunctionDeclaration funcDecl that is directly contained in the StatementList of any Block, CaseClause, or DefaultClause x such that body Contains x is true, do
-        for function_name in &data.annex_b_candidate_names {
+        for (candidate, function_name) in data.annex_b_candidate_names.iter().enumerate() {
             // i. Let funcName be the StringValue of the BindingIdentifier of funcDecl.
 
             // ii. If replacing the FunctionDeclaration funcDecl with a VariableStatement that has funcName as a BindingIdentifier would not produce any Early Errors for body, then
@@ -1651,6 +1653,8 @@ pub fn eval_declaration_instantiation(
                 // iii. Append funcName to declaredFuncOrVariableNames.
                 hoisted_functions.insert(function_name.clone());
             }
+
+            executable.enable_block_function(candidate);
 
             // b. When the FunctionDeclaration funcDecl is evaluated, perform the following steps in place of the FunctionDeclaration Evaluation algorithm provided in 15.2.6:
             //     i. Let globalEnv be the running execution context's VariableEnvironment.
