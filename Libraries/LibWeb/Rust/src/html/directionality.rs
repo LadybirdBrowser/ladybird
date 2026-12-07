@@ -222,8 +222,17 @@ fn next_skipping_children(node: NodeRef, root: NodeRef) -> Option<NodeRef> {
     None
 }
 
+fn is_bdi_element(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+    node.class_id().is_a(NodeClassId::HTMLElement)
+        && node
+            .read(main_thread)
+            .as_element()
+            .is_some_and(|element| units_equal_ascii(element.local_name().units(), "bdi"))
+}
+
 fn is_one_of_the_filtered_elements(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
-    node.class_id().is_a(NodeClassId::HTMLScriptElement)
+    is_bdi_element(main_thread, node)
+        || node.class_id().is_a(NodeClassId::HTMLScriptElement)
         || node.class_id().is_a(NodeClassId::HTMLStyleElement)
         || node.class_id().is_a(NodeClassId::HTMLTextAreaElement)
         || (node.is_element() && dir_state(main_thread, node) != DIR_STATE_UNDEFINED)
@@ -246,7 +255,7 @@ fn contained_text_auto_directionality(
         //    - any ancestor element of descendant that is a descendant of element
         //    - if canExcludeRoot is true, element
         //    is one of
-        //    - FIXME: a bdi element
+        //    - a bdi element
         //    - a script element
         //    - a style element
         //    - a textarea element
