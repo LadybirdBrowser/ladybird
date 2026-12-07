@@ -167,7 +167,7 @@ static GC::Ref<Infrastructure::FetchController> fetch_in_realm(JS::Realm& realm,
     //    process early hints response is processEarlyHintsResponse, process response is processResponse, process
     //    response consume body is processResponseConsumeBody, process response end-of-body is processResponseEndOfBody,
     //    task destination is taskDestination, and cross-origin isolated capability is crossOriginIsolatedCapability.
-    auto& agent = HTML::relevant_agent(settings_object.global_object());
+    auto& agent = HTML::relevant_agent(settings_object);
     VERIFY(agent.fetch_executor);
     auto controller = Infrastructure::FetchController::create(agent.fetch_controller_registry);
     auto fetch_params = controller->create_fetch_params(request, algorithms, timing_info, current_loader_config());
@@ -802,7 +802,7 @@ GC::Ptr<Infrastructure::Body> adopt_navigation_response_body(HTML::EnvironmentSe
 
     auto network_transport = Engine::NetworkTransportHandle::create(*request);
     body_pump->delivery_gate()->attach_transport(network_transport);
-    auto& fetch_executor = *HTML::relevant_agent(settings_object.global_object()).fetch_executor;
+    auto& fetch_executor = *HTML::relevant_agent(settings_object).fetch_executor;
     network_transport->set_control_executor(fetch_executor);
     Engine::Command::NavigationBodyAdopted adopted { network_transport, body_pump->delivery_gate() };
     fetch_executor.post(move(adopted));

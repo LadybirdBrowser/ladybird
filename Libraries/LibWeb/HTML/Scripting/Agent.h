@@ -25,6 +25,8 @@ class HostObject;
 
 namespace Web::HTML {
 
+class WindowOrWorkerGlobalScopeMixin;
+
 struct WEB_API Agent : public JS::Agent {
     Bindings::WrapperWorld& main_world();
     Bindings::WrapperWorld const& main_world() const;
@@ -74,7 +76,8 @@ private:
 // The agent of the current thread, which has one if it runs any web code at all.
 WEB_API Agent& surrounding_agent();
 
-Agent& relevant_agent(JS::Object const&);
 Agent& relevant_agent(DOM::Node const&);
+Agent& relevant_agent(WindowOrWorkerGlobalScopeMixin const&);
+Agent& relevant_agent(EnvironmentSettingsObject const&);
 
 }

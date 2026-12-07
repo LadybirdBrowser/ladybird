@@ -860,7 +860,7 @@ WebIDL::ExceptionOr<i32> WindowOrWorkerGlobalScopeMixin::run_timer_initializatio
     //    then let nesting level be the task's timer nesting level. Otherwise, let nesting level be 0.
     // NB: Only a task created by this algorithm, or a microtask run in such a task's checkpoint, carries a nonzero
     //     timer nesting level — so reading the level of whatever task is running covers both cases.
-    u32 nesting_level = relevant_agent(relevant_global_object(*this)).event_loop->timer_nesting_level_of_currently_running_task();
+    u32 nesting_level = relevant_agent(*this).event_loop->timer_nesting_level_of_currently_running_task();
 
     // 5. If timeout is less than 0, then set timeout to 0.
     if (timeout < 0)
@@ -995,7 +995,7 @@ WebIDL::ExceptionOr<i32> WindowOrWorkerGlobalScopeMixin::run_timer_initializatio
             task->function()();
         }));
         queued_task->set_timer_nesting_level(nesting_level);
-        relevant_agent(global).event_loop->task_queue().add(queued_task);
+        relevant_agent(self).event_loop->task_queue().add(queued_task);
     });
 
     // 14. Set uniqueHandle to the result of running steps after a timeout given global, "setTimeout/setInterval",
