@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    #handle {
+        width: 40px;
+        height: 40px;
+        background: gray;
+    }
+    #other {
+        height: 100px;
+        background: lightblue;
+    }
+</style>
+<div id="list"><div id="handle"></div></div>
+<div id="other"></div>
+<script>
+    test(() => {
+        const list = document.getElementById("list");
+        const handle = document.getElementById("handle");
+        const describe = e => `${e.type}@${e.target.id || e.target.nodeName} connected=${e.target.isConnected}`;
+        window.addEventListener("click", e => println(`window: ${describe(e)}`), { capture: true });
+        handle.addEventListener("click", e => println(`handle: ${describe(e)}`));
+        handle.addEventListener("pointerdown", e => handle.setPointerCapture(e.pointerId));
+
+        const drag = label => {
+            println(`${label}:`);
+            internals.mouseDown(20, 20);
+            internals.mouseMove(20, 80, 0, 1);
+            internals.mouseUp(20, 80);
+        };
+
+        drag("Captured drag");
+
+        const other = document.getElementById("other");
+        document.addEventListener("pointerup", () => {
+            document.implementation.createHTMLDocument().body.appendChild(other);
+        }, { capture: true, once: true });
+        drag("Captured drag that moves the element under the pointer to another document on pointerup");
+        println(`Other element in this document: ${other.ownerDocument === document}`);
+
+        document.addEventListener("pointerup", e => {
+            handle.releasePointerCapture(e.pointerId);
+            list.replaceChildren(document.createElement("div"));
+        }, { capture: true, once: true });
+        drag("Captured drag that removes the handle on pointerup");
+        println(`Handle connected: ${handle.isConnected}`);
+    });
+</script>
