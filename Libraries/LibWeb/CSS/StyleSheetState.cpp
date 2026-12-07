@@ -317,10 +317,10 @@ void StyleSheetState::replace(Utf16String text, GC::Ref<WebIDL::Promise> promise
     //     sheet remembers the document whose realm created it.
     VERIFY(constructed());
     VERIFY(!disallow_modification());
-    auto& realm = HTML::relevant_realm(*constructor_document());
+    auto& settings_object = constructor_document()->relevant_settings_object();
     set_disallow_modification(true);
-    Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(realm.heap(), GC::captures(GC::Ref { cssom_sheet() }, realm, move(text), GC::Root(promise)), [](auto& sheet, auto& realm, auto& text, auto& promise) {
-        HTML::TemporaryExecutionContext execution_context { realm, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(settings_object.heap(), GC::captures(GC::Ref { cssom_sheet() }, settings_object, move(text), GC::Root(promise)), [](auto& sheet, auto& settings_object, auto& text, auto& promise) {
+        HTML::TemporaryExecutionContext execution_context { settings_object, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
         auto& state = sheet->state();
 
         // 1. Let rules be the result of running parse a stylesheet’s contents from text.
