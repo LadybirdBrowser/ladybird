@@ -11,7 +11,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Realm, Value, Vm};
+use libjs_rust::api::{Value, Vm};
 
 use crate::bindings::conversions::BufferSource;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
@@ -42,12 +42,6 @@ pub extern "C" fn web_rust_readable_stream_create(
     settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
 ) -> *mut c_void {
     let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
-    cell_into_abi(allocate(Vm::of_this_thread(), |_| ReadableStream::new(realm)))
-}
-
-/// A new ReadableStream in the realm.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_readable_stream_create_in_realm(realm: Gc<Realm>) -> *mut c_void {
     cell_into_abi(allocate(Vm::of_this_thread(), |_| ReadableStream::new(realm)))
 }
 

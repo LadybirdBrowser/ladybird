@@ -19,7 +19,9 @@ use libjs_rust::api::{
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
-use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks, wrap};
+use crate::bindings::interface::{
+    Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks, wrap,
+};
 use crate::bindings::promise::{
     WebIdlPromise, create_promise, create_resolved_promise, deferred_invoke, get_promise_for_wait_for_all,
     promise_realm, react_to_promise, reject_promise, reject_promise_with_exception, resolve_promise,
@@ -53,7 +55,7 @@ unsafe extern "C" {
         settings_object: *mut c_void,
         response: *mut c_void,
     ) -> bool;
-    fn web_service_worker_fetch(realm: *mut c_void, request: *mut c_void, fetch: *mut c_void) -> *mut c_void;
+    fn web_service_worker_fetch(settings_object: *mut c_void, request: *mut c_void, fetch: *mut c_void) -> *mut c_void;
     fn web_service_worker_cache_query(
         settings_object: *mut c_void,
         request_id: u64,
@@ -514,10 +516,14 @@ impl Cache {
                 }
 
                 // * Append the result of fetching r.
-                // SAFETY: The realm, the request and the cell are live, and LibWeb returns a live fetch controller.
+                // NB: The fetch creates the response's body streams in the realm of the call, with
+                //     web_rust_service_worker_cache_create_body_stream().
+                let settings_object = settings_object_of_realm(vm, fetch.add_all.realm);
+                // SAFETY: The settings object, the request and the cell are live, and LibWeb returns a live fetch
+                //         controller.
                 let fetch_controller = unsafe {
                     CppFetchController::from_raw(web_service_worker_fetch(
-                        fetch.add_all.realm.as_ptr().cast(),
+                        settings_object.as_ptr(),
                         fetch.request.as_ptr(),
                         fetch.as_ptr().cast(),
                     ))
@@ -989,6 +995,20 @@ static ADD_ALL_FETCH_CLASS: EmbedderClass<AddAllFetch> = EmbedderClass::new("Cac
 
 impl EmbedderValue for AddAllFetch {
     const CLASS: &'static EmbedderClass<Self> = &ADD_ALL_FETCH_CLASS;
+}
+
+/// A new ReadableStream in the realm of the addAll() call, for a body of the response of one of its fetches.
+///
+/// # Safety
+///
+/// `fetch` must be the live cell that web_service_worker_fetch() was given.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_service_worker_cache_create_body_stream(fetch: NonNull<c_void>) -> *mut c_void {
+    // SAFETY: Guaranteed by the caller.
+    let fetch = unsafe { ADD_ALL_FETCH_CLASS.downcast(fetch) }.expect("LibWeb passes the cell of a fetch of addAll()");
+    cell_into_abi(allocate(Vm::of_this_thread(), |_| {
+        ReadableStream::new(fetch.add_all.realm)
+    }))
 }
 
 /// processResponse of a fetch of addAll(), https://w3c.github.io/ServiceWorker/#cache-addAll

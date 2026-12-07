@@ -40,12 +40,6 @@ ALLOWED_REALM_MENTIONS = {
         0,
         "CSS Typed OM, parser-facing reification, style-value JS materialization, and setlike/maplike glue",
     ),
-    "Fetch": (
-        2,
-        2,
-        "a fetch that a Cache starts keeps the realm of the call, which may be that of another world than the main "
-        "one, and creates the response's body streams in it",
-    ),
     "HTML": (
         5,
         11,
@@ -54,7 +48,6 @@ ALLOWED_REALM_MENTIONS = {
         "the C++ glue of the Rust Storage and of the Rust events creates them in a given realm; "
         "and the exports for the Rust bindings of the global scopes wrap objects in the realm of the call",
     ),
-    "ServiceWorker": (1, 1, "Cache.addAll() fetches in the realm of the call, whose body streams are created in it"),
     "WebGL": (4, 6, "WebGL contexts are created in the realm of their canvas, and their events in it"),
     "WebRTC": (
         8,
