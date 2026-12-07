@@ -145,10 +145,12 @@ fn push_line(
     let _ = write!(output, "SC for {description} ");
     push_css_pixel_rect(output, rect);
     output.push_str(" (z-index: ");
-    if let Some(z_index) = effective_z_index {
-        let _ = write!(output, "{z_index}");
-    } else {
-        output.push_str("auto");
+    match effective_z_index {
+        Some(crate::painting::style_queries::TOP_LAYER_STACK_LEVEL) => output.push_str("top layer"),
+        Some(z_index) => {
+            let _ = write!(output, "{z_index}");
+        }
+        None => output.push_str("auto"),
     }
     output.push(')');
     if has_transform {

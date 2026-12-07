@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/css/popover-above-root-with-z-index-ref.html">
+<style>
+html { position: relative; z-index: 1; }
+body { margin: 0; }
+#cover { position: absolute; top: 0; left: 0; width: 200px; height: 200px; background: red; }
+[popover] { margin: 0; padding: 0; border: none; top: 0; left: 0; width: 100px; height: 100px; background: green; }
+#second { left: 50px; background: blue; }
+</style>
+<div id="cover"></div>
+<div popover id="first" style="z-index: 2"></div>
+<div popover="manual" id="second" style="z-index: -5"></div>
+<script>
+    first.showPopover();
+    second.showPopover();
+</script>

@@ -35,7 +35,7 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
 
 SC for Viewport<#document> [0,0 800x600] (z-index: auto)
  SC for BlockContainer<HTML> [0,0 800x104] (z-index: auto)
- SC for BlockContainer(anonymous) [0,0 800x600] (z-index: auto)
- SC for BlockContainer<DIALOG>#first [19,19 43.921875x16] (z-index: auto)
- SC for BlockContainer(anonymous) [0,0 800x600] (z-index: auto)
- SC for BlockContainer<DIALOG>#second [19,19 43.921875x16] (z-index: auto)
+ SC for BlockContainer(anonymous) [0,0 800x600] (z-index: top layer)
+ SC for BlockContainer<DIALOG>#first [19,19 43.921875x16] (z-index: top layer)
+ SC for BlockContainer(anonymous) [0,0 800x600] (z-index: top layer)
+ SC for BlockContainer<DIALOG>#second [19,19 43.921875x16] (z-index: top layer)
