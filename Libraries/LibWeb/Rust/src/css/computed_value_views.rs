@@ -503,7 +503,7 @@ fn counter_definitions(handle: &ComputedStyleValueHandle) -> &[crate::css::style
 }
 
 // https://drafts.csswg.org/css-contain-2/#containment-types
-fn containment_applies_to_principal_box(display: FfiDisplay) -> bool {
+pub(crate) fn containment_applies_to_principal_box(display: FfiDisplay) -> bool {
     if display.is_internal_table() && !display.is_table_cell() {
         return false;
     }
