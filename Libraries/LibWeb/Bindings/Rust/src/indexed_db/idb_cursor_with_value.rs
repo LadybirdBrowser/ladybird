@@ -10,6 +10,7 @@
 use libjs_rust::api::{Trace, Value};
 
 use crate::bindings::interface::{Inherits, Wrappable};
+use crate::bindings::world_value::value_for_world_of_call;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::indexed_db::idb_cursor::IDBCursor;
 
@@ -33,8 +34,13 @@ impl IDBCursorWithValue {
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbcursorwithvalue-value
-    pub(crate) fn value(&self, _: &mut CallContext) -> WebIdlResult<Value> {
+    pub(crate) fn value(&self, cx: &mut CallContext) -> WebIdlResult<Value> {
         // The value getter steps are to return this’s current value.
-        Ok(self.cursor.current_value().unwrap_or(Value::UNDEFINED))
+        // NB: The value is of the realm of the call that iterated the cursor, so script of another world gets its own
+        //     view of it.
+        Ok(value_for_world_of_call(
+            cx,
+            self.cursor.current_value().unwrap_or(Value::UNDEFINED),
+        ))
     }
 }
