@@ -171,6 +171,10 @@ navigator.serviceWorker.register("/worker.js");
 document.title = "scheduled";
 </script><script src="/never.js"></script>)html"sv;
 
+constexpr auto page_registering_a_script_that_never_arrives = R"html(<!DOCTYPE html><script>
+navigator.serviceWorker.register("/never-worker.js");
+</script>)html"sv;
+
 constexpr auto worker_script = R"js(
 self.addEventListener("message", async event => {
     await clients.claim();
@@ -244,6 +248,8 @@ private:
             body = plain_page;
         } else if (path.starts_with("/blocked"sv)) {
             body = page_registering_before_dom_content_loaded;
+        } else if (path.starts_with("/fetching"sv)) {
+            body = page_registering_a_script_that_never_arrives;
         } else if (path.starts_with("/strict-cookie"sv)) {
             body = plain_page;
             extra_headers = "Set-Cookie: strict=1; SameSite=Strict\r\n"sv;
@@ -322,6 +328,14 @@ public:
     {
         auto tab = open("/blocked"sv);
         Core::EventLoop::current().spin_until([&] { return tab->title() == "scheduled"sv; });
+        return tab;
+    }
+
+    // Returns once the job's script is being fetched.
+    Tab open_page_registering_a_script_that_never_arrives()
+    {
+        auto tab = open("/fetching"sv);
+        (void)request_for("/never-worker.js"sv);
         return tab;
     }
 
@@ -504,6 +518,21 @@ TEST_CASE(service_worker_clients_of_a_lost_process)
     auto& session = registering_tab->page().client().session();
     registering_tab->debug_request("crash-current-page"sv);
     Core::EventLoop::current().spin_until([&] { return !Browser::running_service_worker(session).has_value(); });
+
+    browser.close(move(lost_tab));
+    browser.close(move(registering_tab));
+}
+
+// A job whose client is lost with its process stops fetching its script, so it holds up no other job of its scope.
+TEST_CASE(service_worker_job_of_a_lost_client)
+{
+    Test::HeadlessTestEnvironment environment { "TestServiceWorkerJobOfALostClient"sv, 120 };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    Browser browser;
+
+    auto lost_tab = browser.open_page_registering_a_script_that_never_arrives();
+    lost_tab->debug_request("crash-current-page"sv);
+    auto registering_tab = browser.open_registering_page();
 
     browser.close(move(lost_tab));
     browser.close(move(registering_tab));
