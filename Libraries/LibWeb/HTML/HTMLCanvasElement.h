@@ -34,7 +34,7 @@ public:
     virtual ImageBitmapRenderingContext* canvas_bitmap_renderer_context() const override;
     virtual Page& canvas_page() override;
     virtual DOM::EventTarget& canvas_event_target() override { return *this; }
-    virtual JS::Object& canvas_relevant_global_object() const override;
+    virtual EnvironmentSettingsObject& canvas_relevant_settings_object() const override;
     virtual GC::Ptr<Bindings::Wrappable> canvas_relevant_global_impl() const override;
     virtual void did_change_canvas_content() override;
     virtual void did_create_canvas_backing_storage() override;

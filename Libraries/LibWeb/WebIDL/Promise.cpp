@@ -106,7 +106,7 @@ GC::Ref<Promise> create_rejected_promise_for(HTML::EnvironmentSettingsObject& se
 
 HTML::EnvironmentSettingsObject& promise_relevant_settings_object(Promise const& promise)
 {
-    return HTML::relevant_settings_object(*promise.promise());
+    return HTML::principal_realm_settings_object(HTML::relevant_realm(*promise.promise()));
 }
 
 // https://webidl.spec.whatwg.org/#resolve

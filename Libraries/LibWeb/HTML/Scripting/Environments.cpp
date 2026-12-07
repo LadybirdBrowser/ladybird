@@ -410,13 +410,6 @@ JS::Realm& relevant_realm(WindowOrWorkerGlobalScopeMixin const& global_scope)
     return *Bindings::web_bindings_main_world_wrapper_realm(worker_global_scope);
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#relevant-settings-object
-EnvironmentSettingsObject& relevant_settings_object(JS::Object const& object)
-{
-    // Then, the relevant settings object for a platform object o is the environment settings object of the relevant realm for o.
-    return Bindings::principal_host_defined_environment_settings_object(relevant_realm(object));
-}
-
 EnvironmentSettingsObject& relevant_settings_object(Window const& window)
 {
     return const_cast<Window&>(window).relevant_settings_object();

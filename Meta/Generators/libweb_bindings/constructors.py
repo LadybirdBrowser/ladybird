@@ -48,7 +48,7 @@ def cpp_construction_steps(
         includes.add("LibWeb/HTML/Scripting/Environments.h")
         includes.add("LibWeb/HighResolutionTime/TimeOrigin.h")
         time_stamp_argument = (
-            "HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(realm.global_object()))"
+            "HighResolutionTime::current_high_resolution_time(HTML::principal_realm_settings_object(realm))"
         )
         event_constructor_timestamp_argument = (
             f"{arguments}, {time_stamp_argument}" if arguments else time_stamp_argument
@@ -79,7 +79,7 @@ def cpp_construction_steps(
             f"[&]<typename StaticImplementation>() -> decltype(StaticImplementation::construct_impl(realm{arguments_with_leading_comma})) {{ return StaticImplementation::construct_impl(realm{arguments_with_leading_comma}); }}",
             f"[&]<typename StaticImplementation>() -> decltype(StaticImplementation::construct_impl({arguments_with_vm})) {{ return StaticImplementation::construct_impl({arguments_with_vm}); }}",
             f"[&]<typename StaticImplementation>() -> decltype(StaticImplementation::construct_impl({arguments})) {{ return StaticImplementation::construct_impl({arguments}); }}",
-            f"[&]<typename StaticImplementation>() -> decltype(StaticImplementation::create_for_constructor(HTML::relevant_settings_object(realm.global_object()){arguments_with_leading_comma})) {{ return StaticImplementation::create_for_constructor(HTML::relevant_settings_object(realm.global_object()){arguments_with_leading_comma}); }}",
+            f"[&]<typename StaticImplementation>() -> decltype(StaticImplementation::create_for_constructor(HTML::principal_realm_settings_object(realm){arguments_with_leading_comma})) {{ return StaticImplementation::create_for_constructor(HTML::principal_realm_settings_object(realm){arguments_with_leading_comma}); }}",
             f"[&]<typename StaticImplementation>() -> decltype(StaticImplementation::create_for_constructor(realm{arguments_with_leading_comma})) {{ return StaticImplementation::create_for_constructor(realm{arguments_with_leading_comma}); }}",
             f"[&]<typename StaticImplementation>() -> decltype(StaticImplementation::create_for_constructor({arguments_with_vm})) {{ return StaticImplementation::create_for_constructor({arguments_with_vm}); }}",
             f"[&]<typename StaticImplementation>() -> decltype(StaticImplementation::create_for_constructor({arguments})) {{ return StaticImplementation::create_for_constructor({arguments}); }}",
