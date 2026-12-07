@@ -69,3 +69,33 @@ test("destructuring targets retain their bindings through source side effects", 
         expect(scope.target).toEqual(isRest ? (isArray ? [3] : { x: 3 }) : 3);
     }
 });
+
+test("array rest closes for a throwing assignment target only before exhaustion", () => {
+    const log = [];
+    const iterable = {
+        [Symbol.iterator]() {
+            return {
+                next() {
+                    log.push("next");
+                    return { done: true };
+                },
+                return() {
+                    log.push("return");
+                    return {};
+                },
+            };
+        },
+    };
+    function fail() {
+        throw new Error("target");
+    }
+    expect(() => ([...fail().x] = iterable)).toThrowWithMessage(Error, "target");
+    expect(log).toEqual(["return"]);
+    const target = {
+        set x(value) {
+            fail();
+        },
+    };
+    expect(() => ([...target.x] = iterable)).toThrowWithMessage(Error, "target");
+    expect(log).toEqual(["return", "next"]);
+});
