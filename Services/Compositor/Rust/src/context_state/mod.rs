@@ -66,6 +66,34 @@ pub struct TrackedScrollOperation {
     pub operation_id: AsyncScrollOperationID,
 }
 
+// The wheel steps of gestures the page let through that scrolled a box after the last scroll request the page had made
+// for it. Requests up to that one come before those steps, even where they arrive after them.
+#[derive(Clone, Copy, Default)]
+struct WheelStepsAfterScrollRequests {
+    last_request_id: u64,
+    delta_in_css_pixels: FloatPoint,
+    wheel_delta_precision: Option<WheelDeltaPrecision>,
+    is_momentum: bool,
+}
+
+impl WheelStepsAfterScrollRequests {
+    fn add(&mut self, step: &WheelStepAfterScrollRequests) {
+        if step.delta_in_css_pixels == FloatPoint::default() {
+            return;
+        }
+        self.delta_in_css_pixels.x += step.delta_in_css_pixels.x;
+        self.delta_in_css_pixels.y += step.delta_in_css_pixels.y;
+        self.wheel_delta_precision = Some(step.wheel_delta_precision);
+        self.is_momentum = step.scroll_gesture_phase == ScrollGesturePhase::Momentum;
+    }
+}
+
+pub struct WheelStepAfterScrollRequests {
+    pub delta_in_css_pixels: FloatPoint,
+    pub wheel_delta_precision: WheelDeltaPrecision,
+    pub scroll_gesture_phase: ScrollGesturePhase,
+}
+
 #[derive(Default)]
 pub struct ContextUpdateResult {
     pub accepted: bool,
@@ -327,6 +355,7 @@ pub struct ContextState {
     // How many times this context scrolled each box for user input of its own, which the reports are marked with too.
     user_input_scroll_counts: HashMap<AsyncScrollNodeStableID, u64>,
     context_user_input_scroll_count: u64,
+    wheel_steps_after_scroll_requests: HashMap<AsyncScrollNodeStableID, WheelStepsAfterScrollRequests>,
     // The boxes the last frame brought, whose offsets came from that frame's snapshot.
     scroll_nodes_seeded_by_last_frame: HashSet<AsyncScrollNodeStableID>,
     scroll_offsets_differ_from_last_frame: bool,
@@ -434,6 +463,7 @@ impl ContextState {
             async_scroll_update_outbox: Default::default(),
             applied_scroll_request_ids: Default::default(),
             user_input_scroll_counts: Default::default(),
+            wheel_steps_after_scroll_requests: Default::default(),
             context_user_input_scroll_count: Default::default(),
             scroll_nodes_seeded_by_last_frame: Default::default(),
             scroll_offsets_differ_from_last_frame: Default::default(),
@@ -555,6 +585,35 @@ impl ContextState {
     }
     pub fn note_page_let_wheel_gesture_through(&mut self, gesture_id: u64) {
         self.wheel_gesture_routing.note_page_let_gesture_through(gesture_id);
+    }
+    pub fn note_wheel_step_the_page_let_through(
+        &mut self,
+        scroller: AsyncScrollNodeStableID,
+        last_request_id: u64,
+        step: &WheelStepAfterScrollRequests,
+    ) {
+        // A box the page never asked to scroll has no request for the step to come after.
+        if last_request_id == 0 || step.delta_in_css_pixels == FloatPoint::default() {
+            return;
+        }
+        let steps = self.wheel_steps_after_scroll_requests.entry(scroller).or_default();
+        if last_request_id > steps.last_request_id {
+            *steps = WheelStepsAfterScrollRequests {
+                last_request_id,
+                ..Default::default()
+            };
+        }
+        steps.add(step);
+    }
+    // A later step of a gesture the page let through skips the page, and comes after the same requests.
+    pub fn note_later_wheel_step_of_gesture_the_page_let_through(
+        &mut self,
+        scroller: AsyncScrollNodeStableID,
+        step: &WheelStepAfterScrollRequests,
+    ) {
+        if let Some(steps) = self.wheel_steps_after_scroll_requests.get_mut(&scroller) {
+            steps.add(step);
+        }
     }
     pub fn forget_page_let_wheel_gesture_through(&mut self, gesture_id: u64) {
         self.wheel_gesture_routing.forget_page_let_gesture_through(gesture_id);

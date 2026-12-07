@@ -76,6 +76,8 @@ struct AppliedWheelStep {
     // What is left for the context that routes the step to present and report.
     result: ContextUpdateResult,
     presents_frame: bool,
+    // The context whose box the step scrolled, if it went through apply_wheel_step_result().
+    scrolled_context_id: Option<CompositorContextId>,
 }
 
 struct NestedContextTakingWheelStep<'a> {

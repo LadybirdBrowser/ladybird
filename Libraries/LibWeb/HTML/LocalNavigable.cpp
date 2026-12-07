@@ -5641,6 +5641,11 @@ void LocalNavigable::abort_in_flight_smooth_scrolls(Web::AsyncScrollNodeStableID
 Compositing::ScrollRequest& LocalNavigable::unsent_scroll_request_for(Web::AsyncScrollNodeStableID stable_node_id)
 {
     auto& state = m_scroll_request_states.ensure(stable_node_id);
+    // A request that changes after the page let a wheel step through takes a new id, so the step comes before it.
+    if (state.unsent_request.has_value() && state.last_request_id <= m_last_scroll_request_id_before_wheel_step) {
+        state.last_request_id = ++m_last_scroll_request_id;
+        state.unsent_request->request_id = state.last_request_id;
+    }
     if (!state.unsent_request.has_value()) {
         state.last_request_id = ++m_last_scroll_request_id;
         state.unsent_request = Compositing::ScrollRequest { .stable_node_id = stable_node_id, .request_id = state.last_request_id, .jump_offset = {}, .visual_viewport_scale = {}, .relative_scroll = {}, .relative_scroll_moves_visual_viewport_first = false, .instant_scroll_is_for_user_input = false, .smooth_scroll = {}, .takes_over_from_momentum = false };
@@ -5651,6 +5656,16 @@ Compositing::ScrollRequest& LocalNavigable::unsent_scroll_request_for(Web::Async
     if (m_user_scroll_gesture_hold_of_current_input && m_user_scroll_gesture_hold_of_current_input->takes_over_momentum())
         state.unsent_request->takes_over_from_momentum = true;
     return state.unsent_request.value();
+}
+
+Vector<u64> LocalNavigable::note_wheel_step_let_through(ReadonlySpan<Web::AsyncScrollNodeStableID> scroll_chain)
+{
+    m_last_scroll_request_id_before_wheel_step = m_last_scroll_request_id;
+    Vector<u64> last_scroll_request_ids;
+    last_scroll_request_ids.ensure_capacity(scroll_chain.size());
+    for (auto stable_node_id : scroll_chain)
+        last_scroll_request_ids.unchecked_append(last_scroll_request_id_for(stable_node_id));
+    return last_scroll_request_ids;
 }
 
 u64 LocalNavigable::last_scroll_request_id_for(Web::AsyncScrollNodeStableID stable_node_id) const

@@ -1,0 +1,2 @@
+after a scroll to where the box was, then a step: 200
+after a scroll elsewhere, then a step: 600
