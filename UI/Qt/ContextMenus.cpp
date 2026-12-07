@@ -264,10 +264,16 @@ static QMenu& create_selected_text_link_context_menu(WebContentView& view, Conte
 
 static QMenu& create_link_context_menu(WebContentView& view, ContextMenuRequest const& request)
 {
+    auto view_id = view.view_id();
+
     auto* menu = new QMenu("Link Context Menu", &view);
     add_link_actions(*menu, view, *request.link_navigation);
+    menu->addSeparator();
+    add_text_edit_actions(*menu, view_id, false, request.selected_text.has_value());
+    menu->addSeparator();
+    add_search_action(*menu, view_id, request.selected_text);
     add_copy_link_to_highlight_action(*menu, view, request);
-    add_inspect_element_action(*menu, view.view_id(), request);
+    add_inspect_element_action(*menu, view_id, request);
     return *menu;
 }
 

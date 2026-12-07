@@ -6322,13 +6322,21 @@ void ViewImplementation::did_request_link_context_menu(Badge<WebContentPage>, Gf
 {
     request_text_fragment_url(text_fragment_generation_id);
     prepare_inspect_element(content_position);
-    ++m_context_menu_request_id;
 
-    ContextMenuRequest request;
-    request.kind = ContextMenuKind::Link;
-    request.link_navigation = move(navigation);
-    request.makes_link_to_highlight = text_fragment_generation_id.has_value();
-    send_context_menu_request(move(request), content_position);
+    auto request_id = ++m_context_menu_request_id;
+    auto weak_this = make_weak_ptr();
+    auto makes_link_to_highlight = text_fragment_generation_id.has_value();
+    selected_text_with_whitespace_collapsed()->when_resolved([weak_this, request_id, content_position, navigation = move(navigation), makes_link_to_highlight](auto& selected_text) mutable {
+        if (!weak_this || request_id != weak_this->m_context_menu_request_id)
+            return;
+
+        ContextMenuRequest request;
+        request.kind = ContextMenuKind::Link;
+        request.link_navigation = move(navigation);
+        request.selected_text = selected_text;
+        request.makes_link_to_highlight = makes_link_to_highlight;
+        weak_this->send_context_menu_request(move(request), content_position);
+    });
 }
 
 void ViewImplementation::download_url(URL::URL const& url, PromptForPath prompt_for_path, Optional<String> const& image_mime_type)
