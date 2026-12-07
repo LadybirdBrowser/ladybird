@@ -7,40 +7,10 @@
 //! Plans the layers of a display list. WebContent's Paint thread plans them and sends the plan to the compositor. The
 //! compositor takes a plan as it is, once the plan passes the checks of its wire form, and never plans.
 //!
-//! A plan is made in four steps:
-//!
-//! 1. `raster_spaces_for_placing` makes the raster spaces that the tree offers, and the geometry of each. A space is
-//!    anchored at the viewport, a scroller, a sticky box, or a node whose transform the compositor animates.
-//! 2. `placing` puts each part of the list into one of those spaces. It produces a `ListPlacement` (defined in
-//!    `list_placement`) along with per-space and per-animation reach metadata. Its modules, in the order in which
-//!    `place_list` first reaches them:
-//!    - `effects_holding_several_spaces` finds group effects that can be composited around content in multiple spaces.
-//!    - `run_groups` gives each run group its space, its composite clips and its reach.
-//!    - `media` gives canvases, videos, nested contexts, carets and scroll bars layers of their own.
-//!    - `composited_effects` computes backdrop reads and decides which effects the compositor must composite.
-//!    - `animated_content` computes the regions where each visual animation can change pixels.
-//!
-//!    `placing` then merges consecutive compatible runs into record stretches. `placement_tables` tells the steps
-//!    which spaces can raster a visual context.
-//! 3. `stack_building` makes the placement nodes, cuts the stretches of each node into bands, and cuts each band at
-//!    its barriers, producing the plan sent to the compositor.
-//! 4. `LayerStack::of_plan_passing_checks` builds and validates the `LayerStack` from the plan using the same checks
-//!    the compositor runs.
-//!
-//! A list that cannot be layered falls back to a single layer that replays the whole list, with a `WhyListIsOneLayer`
-//! giving the reason. If a plan exceeds the compositor's wire limits and has more canvas, video and nested-context
-//! layers than a single band's cut budget, planning retries once with that cap applied. `lines_of_plan` formats a plan
-//! for layer dumps and the debug overlay.
-//!
-//! A nested node's band closes whenever later content outside that node can overlap the band, so stacking layers in
-//! barrier paint order preserves the display list's pixel order as long as nothing inside a layer reads below it.
-//! Accordingly, a backdrop filter or blend that finds everything it reads within its own layer stays in tiles, while
-//! one that reads across layers gets its own composited node so the compositor applies the effect over the layers
-//! below. Effects whose opacity or filter the compositor animates also get composited nodes so animation samples
-//! update compositing rather than re-rastering tiles.
+//! Placement selects a raster space and composite clips for each run group. Packing assigns whole runs to
+//! painted layers in each effect group, crossing earlier siblings only when their swept reaches are disjoint.
 
-use super::wire::CANVAS_VIDEO_AND_NESTED_CONTEXT_LAYERS_A_BAND_LEAVES_CUTS_FOR;
-use super::{LayerStack, LayeringObstacles, StackOnWire, WhyListIsOneLayer};
+use super::{LayerStack, LayeredPlan, LayeringObstacles, StackOnWire, WhyListIsOneLayer};
 use crate::display_list::placement::RasterSpace;
 use crate::display_list::storage::DisplayListStorage;
 use crate::visual_context::queries::NestingOfLiveEffects;
@@ -50,9 +20,9 @@ use std::sync::Arc;
 
 mod lines_of_plan;
 mod list_placement;
+mod packing;
 mod placing;
 mod raster_spaces_for_placing;
-mod stack_building;
 #[cfg(test)]
 mod tests;
 
@@ -62,9 +32,9 @@ pub use list_placement::{
 };
 pub use placing::MAXIMUM_ANIMATED_NODES_WITH_LAYERS;
 
-use placing::{WhatPlacingCarriesIntoPlan, place_list};
+use packing::assemble_plan;
+use placing::place_list;
 use raster_spaces_for_placing::{RasterSpaceAnchorsOfTree, spaces_with_geometries};
-use stack_building::assemble_plan;
 
 /// A plan of the layers of a list: the stack the compositor composites frames from, what of the stack a plan carries
 /// to the compositor, and where the parts of the list are placed among the spaces of the stack, which only the dump,
@@ -124,7 +94,7 @@ fn why_list_cannot_be_layered(inputs: &LayerStackInputs<'_>) -> Option<WhyListIs
 /// Works out the layers of a list from where `place_list` placed its parts among `spaces`, whose extents are not filled
 /// in.
 ///
-/// A plan of more nodes, bands, cuts or spans than the compositor decodes, or of composited effects nested deeper than
+/// A plan of more nodes or run spans than the compositor decodes, or of composited effects nested deeper than
 /// `MAXIMUM_NESTING_OF_COMPOSITED_EFFECTS`, gives the list one layer. Within those limits no layer that an effect the
 /// compositor composites or a canvas, video or nested context needs is given up, as that would draw the list wrong,
 /// and a layer holds tiles only where its content reaches, which the pool of tiles gives back.
@@ -134,12 +104,11 @@ fn why_list_cannot_be_layered(inputs: &LayerStackInputs<'_>) -> Option<WhyListIs
 fn build_layer_stack(
     inputs: &LayerStackInputs<'_>,
     placement: ListPlacement,
-    carried_into_plan: WhatPlacingCarriesIntoPlan,
+    plan: Result<LayeredPlan, WhyListIsOneLayer>,
     spaces: Vec<RasterSpace>,
     layering_obstacles: LayeringObstacles,
     nesting_of_live_effects: &NestingOfLiveEffects<'_>,
 ) -> PlannedLayers {
-    let plan = assemble_plan(inputs, &placement, carried_into_plan, &spaces, &layering_obstacles);
     let stack_of_plan = plan.and_then(|plan| {
         let stack_on_wire = StackOnWire::Layered(plan.clone());
         LayerStack::of_plan_passing_checks(
@@ -240,45 +209,28 @@ fn plan_layer_stack_at_anchors(
     if let Some(why) = why_list_cannot_be_layered(inputs) {
         return one_layer(inputs, why, layering_obstacles, ListPlacement::default());
     }
-    let plan_giving_layers_to_at_most = |most_canvas_video_and_nested_context_layers: Option<usize>| {
-        let (spaces, geometries) = spaces_with_geometries(
-            inputs.tree,
-            anchors_of_tree,
-            inputs.scroll_offsets,
-            inputs.viewport_rect,
-        );
-        let spaces_of_stack = spaces.spaces().to_vec();
-        let (placement, carried_into_plan) = place_list(
-            inputs,
-            spaces,
-            &geometries,
-            &nesting_of_live_effects,
-            most_canvas_video_and_nested_context_layers,
-        );
-        build_layer_stack(
-            inputs,
-            placement,
-            carried_into_plan,
-            spaces_of_stack,
-            layering_obstacles,
-            &nesting_of_live_effects,
-        )
-    };
-    let planned_with_layers_for_all = plan_giving_layers_to_at_most(None);
-    let canvases_videos_and_nested_contexts_cut_bands_more_than_compositor_decodes =
-        planned_with_layers_for_all.stack.why_list_is_one_layer
-            == Some(WhyListIsOneLayer::PlanHoldsMoreThanCompositorDecodes)
-            && planned_with_layers_for_all
-                .placement
-                .placed_media
-                .iter()
-                .filter(|media| !media.content.is_drawn_by_its_record())
-                .count()
-                > CANVAS_VIDEO_AND_NESTED_CONTEXT_LAYERS_A_BAND_LEAVES_CUTS_FOR;
-    if canvases_videos_and_nested_contexts_cut_bands_more_than_compositor_decodes {
-        return plan_giving_layers_to_at_most(Some(CANVAS_VIDEO_AND_NESTED_CONTEXT_LAYERS_A_BAND_LEAVES_CUTS_FOR));
-    }
-    planned_with_layers_for_all
+    let (spaces, geometries) = spaces_with_geometries(
+        inputs.tree,
+        anchors_of_tree,
+        inputs.scroll_offsets,
+        inputs.viewport_rect,
+    );
+    let spaces_of_stack = spaces.spaces().to_vec();
+    let (placement, plan) = place_list(
+        inputs,
+        spaces,
+        &geometries,
+        &nesting_of_live_effects,
+        &layering_obstacles,
+    );
+    build_layer_stack(
+        inputs,
+        placement,
+        plan,
+        spaces_of_stack,
+        layering_obstacles,
+        &nesting_of_live_effects,
+    )
 }
 
 /// What a plan of the layers of a list is made from, all of which WebContent publishes: the list, the tree, the viewport

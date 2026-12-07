@@ -24,12 +24,12 @@
 //! - **Backdrop reader**: An effect node that reads pixels painted below its layer: either a non-normal blend mode,
 //!   or a backdrop filter (attributed to the outermost backdrop-masking node of its box when masked).
 //! - **Effect holding content of several spaces**: A group effect whose runs land in multiple raster spaces. The
-//!   compositor applies it around the placement nodes for those spaces, so it does not merge its runs into one run
+//!   compositor applies it around the layers of those spaces, so it does not merge its runs into one run
 //!   group (see `effects_holding_several_spaces`).
 //! - **Composited effect**: An effect applied by the compositor around its content's layers; all other effects are
 //!   baked into tiles.
-//! - **Placed effect**: Either an unconditionally composited effect, or a backdrop reader of the root group (which
-//!   `stack_building` later resolves to composited or in-tiles once bands are known).
+//! - **Placed effect**: Either an unconditionally composited effect, or a backdrop reader whose placement depends on earlier
+//!   siblings in its enclosing group.
 //! - **Record stretch**: A contiguous span of records from one run group sharing the same enclosing placed effects,
 //!   or the single-record run of a placed media item.
 
@@ -42,7 +42,6 @@ use super::raster_spaces_for_placing::{RasterSpaceGeometryForPlacing, RasterSpac
 use crate::display_list::animated_transform_spaces::{
     SweepsOfTransformAnimations, effect_reads_below_it, spatial_nodes_under_transform_animations,
 };
-use crate::display_list::builder::{bounding_rect_computed_from_payload, record_can_paint_within};
 use crate::display_list::commands::{
     ClipNodeIndex, ContextRef, EffectNodeIndex, SpatialNodeIndex, VISUAL_VIEWPORT_NODE_INDEX,
 };
@@ -60,9 +59,9 @@ use crate::display_list::placement::{
     RasterSpaceIndex, RunGroupIndex, RunGroups, ValuesFoldedDownSpatialChains, compositor_scroll_record_of,
 };
 use crate::display_list::reach::Reach;
-use crate::display_list::storage::{DisplayListStorage, RunIndexInChunk, RunIndexInList};
+use crate::display_list::storage::{DisplayListStorage, RunIndexInList};
 use crate::display_list::summary::{IndexedRecord, LiveContent};
-use crate::display_list::tiles::CellRange;
+
 use crate::host::FfiVisualAnimationTargetKind;
 use crate::visual_context::queries::{BackdropReader, NestingOfLiveEffects, backdrop_reader_by_reading_effect_index};
 use crate::visual_context::{EffectNodeData, SpatialNodeTransforms, VisualContextTree};
@@ -96,16 +95,15 @@ pub(super) struct WhatPlacingCarriesIntoPlan {
     pub(super) reach_of_animated_content: Option<Vec<AnimatedContentReach>>,
 }
 
-/// Where each part of the list is placed among `spaces`, given the geometry of each of them, with what the stack holds
-/// per space of them and per animation of the tree. Canvases, videos and nested contexts past
-/// `most_canvas_video_and_nested_context_layers`, in paint order, get no layers.
+/// Choose raster spaces and pack the list. A reader moving with an animated transform can use that space
+/// only if its tiles replay the reader with its backdrop.
 pub(super) fn place_list(
     inputs: &LayerStackInputs<'_>,
     spaces: RasterSpacesForPlacing,
     geometries: &[RasterSpaceGeometryForPlacing],
     nesting_of_live_effects: &NestingOfLiveEffects<'_>,
-    most_canvas_video_and_nested_context_layers: Option<usize>,
-) -> (ListPlacement, WhatPlacingCarriesIntoPlan) {
+    obstacles: &super::LayeringObstacles,
+) -> (ListPlacement, Result<super::LayeredPlan, super::WhyListIsOneLayer>) {
     let tree = inputs.tree;
     // Placing decides for the filter that the tree holds and for each filter that an animation can give the effect.
     let filters_at_some_sample = FiltersOfEffects::of(tree, None, true);
@@ -119,10 +117,10 @@ pub(super) fn place_list(
     // them, which is only known to hold once the effects around them are placed. A space where it does not hold gets
     // no content, and the list is placed again without it.
     let mut animated_spaces_holding_readers_their_tiles_cannot_draw = Vec::new();
-    let (placed, media_without_layers, animations_without_layers, why_composited_regardless_of_layer_content) = loop {
+    loop {
         let (runs, mut animations_without_layers) =
             placing.place_run_groups(&animated_spaces_holding_readers_their_tiles_cannot_draw);
-        let (media, media_without_layers) = placing.place_media(&runs, most_canvas_video_and_nested_context_layers);
+        let (media, media_without_layers) = placing.place_media(&runs);
         let backdrop_reads = placing.backdrop_reads(&runs);
         let placed = PlacedBeforeEffects {
             runs,
@@ -131,57 +129,73 @@ pub(super) fn place_list(
         };
         let why_composited_regardless_of_layer_content =
             placing.effects_composited_regardless_of_layer_content(&placed, &mut animations_without_layers);
-        let more_animated_spaces_holding_readers_their_tiles_cannot_draw = placing
-            .animated_spaces_holding_readers_their_tiles_cannot_draw(
-                &placed,
-                &why_composited_regardless_of_layer_content,
-            );
-        if more_animated_spaces_holding_readers_their_tiles_cannot_draw.is_empty() {
-            break (
-                placed,
-                media_without_layers,
-                animations_without_layers,
-                why_composited_regardless_of_layer_content,
-            );
-        }
-        animated_spaces_holding_readers_their_tiles_cannot_draw
-            .extend(more_animated_spaces_holding_readers_their_tiles_cannot_draw);
-    };
-    let reach_of_animated_content = placing.reach_of_animated_content(&placed);
-    let (placed_effects, innermost_placed_effect_at_or_around_by_effect_index) =
-        placing.place_effects(&placed, &why_composited_regardless_of_layer_content);
-    let (record_stretches, tiles_hold_content_moving_within_space_by_space_index) = placing.place_record_stretches(
-        &placed,
-        &placed_effects,
-        &innermost_placed_effect_at_or_around_by_effect_index,
-    );
-    let placement = ListPlacement {
-        run_groups: placed.runs.groups,
-        record_stretches,
-        placed_media: placed.media,
-        media_without_layers,
-        animations_without_layers,
-        placed_effects,
-        backdrop_readers_in_paint_order: placed
-            .backdrop_reads
-            .in_paint_order
-            .iter()
-            .map(|read| read.effect)
-            .collect(),
-        why_compositor_cannot_composite_by_effect_index: placing
-            .effect_facts
-            .iter()
-            .map(|facts| facts.why_compositor_cannot_composite)
-            .collect(),
-    };
-    (
-        placement,
-        WhatPlacingCarriesIntoPlan {
+        let moving_readers = placing.readers_moving_with_animated_spaces(&placed);
+        let reach_of_animated_content = placing.reach_of_animated_content(&placed);
+        let (placed_effects, innermost_placed_effect_at_or_around_by_effect_index) =
+            placing.place_effects(&placed, &why_composited_regardless_of_layer_content);
+        let (record_stretches, tiles_hold_content_moving_within_space_by_space_index) = placing.place_record_stretches(
+            &placed,
+            &placed_effects,
+            &innermost_placed_effect_at_or_around_by_effect_index,
+        );
+        let placement = ListPlacement {
+            run_groups: placed.runs.groups,
+            record_stretches,
+            placed_media: placed.media,
+            media_without_layers,
+            animations_without_layers,
+            placed_effects,
+            backdrop_readers_in_paint_order: placed
+                .backdrop_reads
+                .in_paint_order
+                .iter()
+                .map(|read| read.effect)
+                .collect(),
+            why_compositor_cannot_composite_by_effect_index: placing
+                .effect_facts
+                .iter()
+                .map(|facts| facts.why_compositor_cannot_composite)
+                .collect(),
+        };
+        let carried = WhatPlacingCarriesIntoPlan {
             swept_reach_in_parent_space_by_space_index: placed.runs.swept_reach_in_parent_space_by_space_index,
             tiles_hold_content_moving_within_space_by_space_index,
             reach_of_animated_content,
-        },
-    )
+        };
+        let plan = super::assemble_plan(
+            inputs,
+            &placement,
+            carried,
+            placing.tables.spaces(),
+            obstacles,
+            &|space, rect| placing.sweep_animated_rect(space, rect),
+        );
+        if let Ok(plan) = &plan
+            && !moving_readers.is_empty()
+        {
+            let composited: std::collections::HashSet<_> = plan
+                .groups
+                .iter()
+                .flat_map(|group| &group.0)
+                .filter_map(|node| match node {
+                    crate::display_list::layers::CompositingNode::EffectGroup { effect, .. } => Some(*effect),
+                    _ => None,
+                })
+                .collect();
+            let count_before = animated_spaces_holding_readers_their_tiles_cannot_draw.len();
+            for (space, reader, can_replay) in moving_readers {
+                if (!can_replay || composited.contains(&reader))
+                    && !animated_spaces_holding_readers_their_tiles_cannot_draw.contains(&space)
+                {
+                    animated_spaces_holding_readers_their_tiles_cannot_draw.push(space);
+                }
+            }
+            if animated_spaces_holding_readers_their_tiles_cannot_draw.len() != count_before {
+                continue;
+            }
+        }
+        return (placement, plan);
+    }
 }
 
 fn is_animated_space(space: &RasterSpace) -> bool {
@@ -550,6 +564,17 @@ impl<'a> ListBeingPlaced<'a> {
                 .flatten()
         };
 
+        let packing_groups = placed_effects
+            .iter()
+            .any(|effect| effect.why_composited_regardless_of_layer_content.is_some())
+            .then(|| {
+                let mut composited = vec![false; self.tree.effect_nodes.len()];
+                for placed in placed_effects {
+                    composited[placed.effect.0 as usize] = placed.why_composited_regardless_of_layer_content.is_some();
+                }
+                RunGroups::new_leaving_runs_of_effects_ungrouped(self.tree, list.runs(), &composited)
+            });
+        let packing_groups = packing_groups.as_ref().unwrap_or(&self.run_groups);
         let mut record_stretches: Vec<PlacedRecordStretch> = Vec::with_capacity(runs.groups.len());
         let mut remaining_placed_media = placed_media.iter().enumerate().peekable();
         let mut tiles_hold_content_moving_within_space_by_space_index = vec![false; self.tables.spaces().len()];
@@ -573,21 +598,28 @@ impl<'a> ListBeingPlaced<'a> {
             }
             let run_span = list.span_of_run(run_index);
             let run_draws_nothing = list.run(run_index).ink_bounds.is_empty();
-            // The reach of an effect holding content of several spaces is in the space of its node.
+            // A spreading filter may pull source pixels from outside its output clip. Preserve the whole
+            // effect's reach in that case, since run bounds already include that clip.
             let reach_of_run_in_stretch = match innermost_placed_effect {
                 _ if run_draws_nothing => IntRect::default(),
-                Some(placed_effect_index)
-                    if placed_effects[placed_effect_index.0]
+                Some(index)
+                    if placed_effects[index.0]
                         .space_of_node_holding_content_of_several_spaces
-                        .is_none() =>
+                        .is_none()
+                        && !self
+                            .filters_and_clips
+                            .filters
+                            .nearest_spreading_effect_at_or_above(placed_effects[index.0].effect)
+                            .is_none() =>
                 {
-                    placed_effects[placed_effect_index.0].reach
+                    placed_effects[index.0].reach
                 }
                 _ => runs.reach_of_run_by_run_index[run_index],
             };
             match record_stretches.last_mut() {
                 Some(last)
-                    if last.run_group_index == run_group_index
+                    if packing_groups.group_of_run(run_index - 1) == packing_groups.group_of_run(run_index)
+                        && last.run_group_index == run_group_index
                         && last.placed_effect_index == innermost_placed_effect
                         && last.placed_media_index.is_none() =>
                 {

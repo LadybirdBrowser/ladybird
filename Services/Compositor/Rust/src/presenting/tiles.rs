@@ -16,7 +16,7 @@ use crate::host::ContextTimer;
 use crate::raster_host::{RasterHost, SurfaceBlend, SurfaceSampling};
 use crate::surfaces::painting_surface::{PaintingSurface, PixelRange};
 use crate::surfaces::presentable_surface::PresentableSurface;
-use libcompositing_rust::display_list::layers::{BarrierCutsOfCell, LayerIdentity, SpaceToFrame};
+use libcompositing_rust::display_list::layers::{LayerIdentity, SpaceToFrame};
 use libcompositing_rust::display_list::tile_keys::{ContentHash, TileCoverage};
 use libcompositing_rust::display_list::tiles::{
     CellRange, TILE_BORDER_IN_DEVICE_PIXELS, TileCoord, entries_within, with_tile_border,
@@ -41,7 +41,6 @@ pub(super) struct TileShownInFrame {
     /// keep the display at that headroom.
     pub(super) headroom_gain_maps_of_context_reach: f32,
     pub(super) part_of_cell_needed: IntRect,
-    pub(super) cuts: BarrierCutsOfCell,
     pub(super) raster_margin_in_device_pixels: Option<i32>,
     pub(super) coverage: TileCoverage,
 }
@@ -798,7 +797,7 @@ impl LayerTiles {
                 })
         };
 
-        for batch in batch_tiles_to_raster_by_cuts(shown, &tiles_to_raster) {
+        for batch in batch_tiles_to_raster_by_headroom(shown, &tiles_to_raster) {
             let batch_tiles: Vec<&TileShownInFrame> = batch
                 .iter()
                 .map(|&position_in_tiles_to_raster| {
@@ -820,10 +819,10 @@ impl LayerTiles {
                 raster.restore_to_count(&surface, save_count);
                 true
             } else {
-                // A backdrop filter reading by an unknown reach needs every shown tile cut alike replayed.
+                // A backdrop filter reading by an unknown reach needs every shown tile of the layer replayed.
                 let tiles_replayed: Vec<&TileShownInFrame> = match largest_raster_margin_if_every_one_is_known {
                     Some(_) => batch_tiles.clone(),
-                    None => shown.iter().filter(|tile| tile.cuts == batch_tiles[0].cuts).collect(),
+                    None => shown.iter().collect(),
                 };
                 let raster_margin = largest_raster_margin_if_every_one_is_known.unwrap_or(0);
                 let mut scratch_rect_in_space = bounds_held_by(&self.pool, &tiles_replayed).inflated_edges(
@@ -1069,13 +1068,14 @@ struct TileToRaster {
     was_rastered: bool,
 }
 
-fn batch_tiles_to_raster_by_cuts(shown: &[TileShownInFrame], tiles_to_raster: &[TileToRaster]) -> Vec<Vec<usize>> {
+fn batch_tiles_to_raster_by_headroom(shown: &[TileShownInFrame], tiles_to_raster: &[TileToRaster]) -> Vec<Vec<usize>> {
     let mut batches: Vec<(&TileShownInFrame, Vec<usize>)> = Vec::new();
     for (position_in_tiles_to_raster, tile_to_raster) in tiles_to_raster.iter().enumerate() {
         let tile = &shown[tile_to_raster.shown_tile_index];
-        match batches.iter_mut().find(|(first_tile, _)| {
-            first_tile.cuts == tile.cuts && first_tile.extended_range_headroom == tile.extended_range_headroom
-        }) {
+        match batches
+            .iter_mut()
+            .find(|(first_tile, _)| first_tile.extended_range_headroom == tile.extended_range_headroom)
+        {
             Some((_, batch)) => batch.push(position_in_tiles_to_raster),
             None => batches.push((tile, vec![position_in_tiles_to_raster])),
         }
@@ -1086,15 +1086,14 @@ fn batch_tiles_to_raster_by_cuts(shown: &[TileShownInFrame], tiles_to_raster: &[
 #[cfg(test)]
 mod tests {
     use super::*;
-    use libcompositing_rust::display_list::layers::{LayerIndex, LayerPresentation, PlacementNodeIdentity};
+    use libcompositing_rust::display_list::layers::{CompositingIdentity, LayerIndex, LayerPresentation};
     use libgfx_rust::AffineTransform;
 
     const VIEWPORT: IntRect = IntRect::new(0, 0, 800, 600);
 
     const LAYER: LayerIdentity = LayerIdentity::Painted {
-        node: PlacementNodeIdentity(1),
-        band_ordinal_in_node: 0,
-        above_barrier: None,
+        placement: CompositingIdentity(1),
+        ordinal: 0,
     };
 
     fn layer_composited_through(transform: AffineTransform) -> LayerCompositingInFrame {

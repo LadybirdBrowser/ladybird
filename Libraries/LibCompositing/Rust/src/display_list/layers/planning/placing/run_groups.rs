@@ -196,21 +196,17 @@ impl ListBeingPlaced<'_> {
         }
         let paints_within_root_group = match tree.root_isolation_effect {
             None => true,
-            Some(root_isolation_effect) => run_indices.clone().any(|run_index| {
+            Some(root_isolation_effect) => run_indices.into_iter().any(|run_index| {
                 self.nesting_of_live_effects
                     .is_or_is_inside(list.run(run_index).context.effect, root_isolation_effect)
             }),
         };
-        let inside_effect_holding_content_of_several_spaces = tree
-            .effect_chain_from(list.run(*run_indices.start()).context.effect)
-            .find(|&effect| self.effect_holds_content_of_several_spaces(effect));
         PlacedRunGroup {
             raster_space_index,
             composite_clips,
             reach: reach_of_run_group,
             moves_within_space,
             paints_within_root_group,
-            inside_effect_holding_content_of_several_spaces,
         }
     }
 
@@ -276,6 +272,19 @@ impl ListBeingPlaced<'_> {
         None
     }
 
+    pub(super) fn sweep_animated_rect(&self, space: &RasterSpace, rect: IntRect) -> Option<IntRect> {
+        let RasterSpaceAnchorKind::AnimatedTransform { raster_scale } = space.anchor_kind else {
+            unreachable!("only animated spaces are swept through a transform");
+        };
+        let rect_in_anchor_space = FloatRect::new(
+            rect.x as f32 / raster_scale,
+            rect.y as f32 / raster_scale,
+            rect.width as f32 / raster_scale,
+            rect.height as f32 / raster_scale,
+        );
+        self.swept_reach_in_space(space.parent_index, space.anchor, rect_in_anchor_space)
+    }
+
     /// Where content of `space`, whose anchor the compositor animates, can show in the raster coordinates of the space
     /// it is in wherever the animation takes it, or why the space holds none of it: content that a frame cannot
     /// composite through the anchor's transform, or whose reach nothing bounds, which would cut every tile around it.
@@ -286,9 +295,6 @@ impl ListBeingPlaced<'_> {
     ) -> Result<IntRect, WhyAnimationHasNoLayer> {
         let (list, tables) = (self.list, &self.tables);
         let raster_space = tables.spaces()[space.0];
-        let RasterSpaceAnchorKind::AnimatedTransform { raster_scale } = raster_space.anchor_kind else {
-            unreachable!("only spaces whose anchor the compositor animates are swept");
-        };
         if let Some(why_no_layer) = self.why_frame_cannot_composite_runs_through_anchor_of(space, run_indices_of_space)
         {
             return Err(why_no_layer);
@@ -306,25 +312,18 @@ impl ListBeingPlaced<'_> {
                 self.context_moves_within_space(run.context, space),
             ))
         });
-        let content_rect_in_anchor_space = match content_reach_in_space {
+        let content_rect = match content_reach_in_space {
             Reach::Nothing => return Ok(IntRect::default()),
             Reach::Anywhere => return Err(WhyAnimationHasNoLayer::NothingBoundsWhereItMoves),
-            Reach::Within(rect) => libgfx_rust::FloatRect::new(
-                rect.x as f32 / raster_scale,
-                rect.y as f32 / raster_scale,
-                rect.width as f32 / raster_scale,
-                rect.height as f32 / raster_scale,
-            ),
+            Reach::Within(rect) => rect,
         };
-
         let parent_space = raster_space.parent_index;
         let reach_within_clips_fixed_in_parent_space =
             self.reach_of_runs_within_clips_fixed_in_space(parent_space, run_indices_of_space.iter().copied());
-        let swept_reach =
-            match self.swept_reach_in_space(parent_space, raster_space.anchor, content_rect_in_anchor_space) {
-                Some(swept_rect) => reach_within_clips_fixed_in_parent_space.limited_to(swept_rect),
-                None => reach_within_clips_fixed_in_parent_space,
-            };
+        let swept_reach = match self.sweep_animated_rect(&raster_space, content_rect) {
+            Some(swept_rect) => reach_within_clips_fixed_in_parent_space.limited_to(swept_rect),
+            None => reach_within_clips_fixed_in_parent_space,
+        };
         if swept_reach == Reach::Anywhere {
             return Err(WhyAnimationHasNoLayer::NothingBoundsWhereItMoves);
         }

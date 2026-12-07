@@ -30,7 +30,6 @@ pub enum WhyAnimationHasNoLayer {
     ItsFilterSpreadsWhatItFilters,
     ItReadsWhatIsBelowIt,
     ItHoldsAnEffectThatReadsWhatIsBelowIt,
-    ALaterEffectReadsItAsBackdrop,
     SortedByDepthInA3DSortingContext,
     NothingBoundsWhereItMoves,
     MoreAnimationsThanLayersFor,
@@ -47,7 +46,6 @@ impl std::fmt::Display for WhyAnimationHasNoLayer {
             WhyAnimationHasNoLayer::ItHoldsAnEffectThatReadsWhatIsBelowIt => {
                 "it holds an effect that reads what is below it"
             }
-            WhyAnimationHasNoLayer::ALaterEffectReadsItAsBackdrop => "a later effect reads it as backdrop",
             WhyAnimationHasNoLayer::SortedByDepthInA3DSortingContext => "sorted by depth in a 3D sorting context",
             WhyAnimationHasNoLayer::NothingBoundsWhereItMoves => "nothing bounds where it moves",
             WhyAnimationHasNoLayer::MoreAnimationsThanLayersFor => "past the most animations that get layers",
@@ -133,9 +131,6 @@ pub struct PlacedRunGroup {
     pub moves_within_space: bool,
     /// Whether the group paints within the root group, rather than below it as the canvas background is.
     pub paints_within_root_group: bool,
-    /// The innermost effect around the group that holds content of several spaces, inside whose node the node of the
-    /// group goes.
-    pub inside_effect_holding_content_of_several_spaces: Option<EffectNodeIndex>,
 }
 
 /// The index of a placed effect in `ListPlacement::placed_effects`.
@@ -174,8 +169,7 @@ pub struct PlacedEffect {
     pub reach: IntRect,
     /// What it reads of what is composited below it there.
     pub backdrop_read_reach: Reach<IntRect>,
-    /// None for an effect placed only as it reads the content of the root group, which the bands it can read are only
-    /// known of as the stack is cut into them.
+    /// A backdrop reader without a mandatory reason is resolved against its packed siblings.
     pub why_composited_regardless_of_layer_content: Option<WhyEffectIsComposited>,
     /// For an effect that holds content of several spaces, the space of its node: the lowest space holding all of that
     /// content, whose raster coordinates `reach` is in. Each run group of its content goes into a node of its own
@@ -193,10 +187,6 @@ pub struct PlacedMedia {
     pub run_index: RunIndexInList,
     /// Where it can show, in the raster coordinates of the space of its run's group.
     pub reach: IntRect,
-    /// Whether a record painted after it can show where it can, so that it cuts the tiles it touches. Where none can, it
-    /// cuts none, and the records of its band painted after it stay in the layers below it, such as the base layer,
-    /// where text takes LCD antialiasing.
-    pub cuts_band: bool,
 }
 
 /// Where each part of a list is placed at the spaces a tree offers, under the values a frame shows. What it decides

@@ -66,7 +66,7 @@ pub fn raster_settings_hash_by_layer(stack: &LayerStack) -> Vec<ContentHash> {
         viewport_to_raster_transform: FloatMatrix4x4::identity(),
         allows_lcd_text: false,
     };
-    vec![raster_settings.content_hash(); stack.layers.len()]
+    vec![raster_settings.content_hash(); stack.layers().len()]
 }
 
 pub fn effects(opacity: f32, blend_mode: CompositingAndBlendingOperator) -> EffectNodeData {

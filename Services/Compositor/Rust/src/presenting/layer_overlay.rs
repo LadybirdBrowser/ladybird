@@ -1258,13 +1258,12 @@ impl LayerOverlaySwitch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use libcompositing_rust::display_list::layers::PlacementNodeIdentity;
+    use libcompositing_rust::display_list::layers::CompositingIdentity;
 
     fn painted_layer_identity(node: u64) -> LayerIdentity {
         LayerIdentity::Painted {
-            node: PlacementNodeIdentity(node),
-            band_ordinal_in_node: 0,
-            above_barrier: None,
+            placement: CompositingIdentity(node),
+            ordinal: 0,
         }
     }
 
