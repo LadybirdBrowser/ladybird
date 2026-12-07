@@ -3976,10 +3976,10 @@ GC::Ref<CSS::HighlightRegistry> Document::highlight_registry()
 void Document::set_source(Utf16String source)
 {
     if (source.is_empty()) {
-        m_source = nullptr;
+        m_script_registry.clear_document_source();
         return;
     }
-    m_source = JS::SourceCode::create({}, move(source));
+    m_script_registry.set_document_source(move(source));
 }
 
 Optional<Color> Document::normal_link_color() const

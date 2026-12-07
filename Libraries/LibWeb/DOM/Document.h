@@ -33,7 +33,6 @@
 #include <LibGfx/Point.h>
 #include <LibHTTP/Cache/CacheMode.h>
 #include <LibJS/Forward.h>
-#include <LibJS/SourceCode.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibUnicode/Forward.h>
@@ -724,9 +723,9 @@ public:
     GC::Ref<CSS::HighlightRegistry> highlight_registry();
     CSS::HighlightRegistry* highlight_registry_if_exists() const { return m_highlight_registry.ptr(); }
 
-    // NB: The source is kept as source code, which LibJS compresses while nothing reads it.
-    Utf16String source() const { return m_source ? m_source->code() : Utf16String {}; }
-    size_t source_length_in_code_units() const { return m_source ? m_source->length_in_code_units() : 0; }
+    // NB: The script registry keeps the source as source code, which LibJS compresses while nothing reads it.
+    Utf16String source() const { return m_script_registry.document_source(); }
+    size_t source_length_in_code_units() const { return m_script_registry.document_source_length_in_code_units(); }
     void set_source(Utf16String);
 
     HTML::EnvironmentSettingsObject& relevant_settings_object() const;
@@ -2094,8 +2093,6 @@ private:
 
     bool m_has_been_destroyed { false };
     bool m_observers_consider_document_fully_active { false };
-
-    RefPtr<JS::SourceCode const> m_source;
 
     GC::Ptr<Element> m_pending_parsing_blocking_script;
 

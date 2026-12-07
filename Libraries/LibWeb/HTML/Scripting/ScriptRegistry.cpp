@@ -4,76 +4,69 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/ScriptCompilation.h>
 #include <LibJS/SourceCode.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/HTML/Scripting/ScriptRegistry.h>
 
 namespace Web::HTML {
 
-static ScriptRegistry::Content source_content(ScriptRegistry::Script const& script)
-{
-    return script.content.visit(
-        [&](ScriptRegistry::JavaScriptSource const& js_source) -> ScriptRegistry::Content {
-            return {
-                .content_type = script.description.content_type,
-                .text = js_source.source_code->code(),
-            };
-        });
+static_assert(sizeof(ScriptRegistry::BreakpointPosition) == 2 * sizeof(u32));
+
+extern "C" {
+// Defined in Libraries/LibWeb/Bindings/Rust/src/html/script_registry.rs.
+void web_html_destroy_script_sources(RustScriptSources*);
+void web_html_script_sources_set_document_source(RustScriptSources**, FlatPtr source);
+void web_html_script_sources_clear_document_source(RustScriptSources const*);
+FlatPtr web_html_script_sources_document_source(RustScriptSources const*);
+size_t web_html_script_sources_document_source_length(RustScriptSources const*);
+bool web_html_script_sources_text(RustScriptSources const*, u64 script_id, FlatPtr* text);
+ScriptRegistry::BreakpointPosition const* web_html_script_sources_breakpoint_positions(RustScriptSources const*, u64 script_id, size_t* count);
+JS::SourceCode const* web_html_script_sources_source_code(RustScriptSources const*, u64 script_id);
+u64 web_html_script_sources_script_id_of_source_code(RustScriptSources const*, JS::SourceCode const*);
 }
 
-ScriptRegistry::Script const& ScriptRegistry::register_javascript_source(NonnullRefPtr<JS::SourceCode const> source_code, JavaScriptSource::Type type, ByteString const& filename, Utf16String display_url, Utf16String introduction_type, IsInlineSource is_inline_source, size_t source_line_number, size_t source_length)
+ScriptRegistry::~ScriptRegistry()
 {
-    // FIXME: Support WebAssembly sources once WebAssembly modules retain their original binary module bytes.
-    // FIXME: Register worker sources when DevTools can target workers.
+    if (m_sources)
+        web_html_destroy_script_sources(m_sources);
+}
+
+ScriptRegistry::Description const& ScriptRegistry::register_javascript_source(u64 script_id, ByteString const& filename, Utf16String display_url, Utf16String introduction_type, IsInlineSource is_inline_source, size_t source_line_number, size_t source_length)
+{
     auto parsed_url = URL::Parser::basic_parse(filename);
-    auto id = m_next_script_id++;
     auto is_inline = is_inline_source == IsInlineSource::Yes;
-    m_scripts.set(id, {
-                          .description = {
-                              .id = { .document_id = {}, .script_id = id },
-                              .url = move(parsed_url),
-                              .display_url = move(display_url),
-                              .introduction_type = move(introduction_type),
-                              .content_type = is_inline ? "text/html"_utf16 : "text/javascript"_utf16,
-                              .is_inline_source = is_inline,
-                              .source_start_line = static_cast<u32>(source_line_number),
-                              .source_start_column = 0,
-                              .source_length = source_length,
-                          },
-                          .content = ContentHandle { JavaScriptSource {
-                              .source_code = move(source_code),
-                              .type = type,
-                              .line_number_offset = source_line_number,
-                              .breakpoint_positions = {},
-                          } },
-                      });
+    m_scripts.set(script_id, {
+                                 .id = { .document_id = {}, .script_id = script_id },
+                                 .url = move(parsed_url),
+                                 .display_url = move(display_url),
+                                 .introduction_type = move(introduction_type),
+                                 .content_type = is_inline ? "text/html"_utf16 : "text/javascript"_utf16,
+                                 .is_inline_source = is_inline,
+                                 .source_start_line = static_cast<u32>(source_line_number),
+                                 .source_start_column = 0,
+                                 .source_length = source_length,
+                             });
 
-    return m_scripts.find(id)->value;
+    return m_scripts.find(script_id)->value;
 }
 
-Optional<ScriptRegistry::Script const&> ScriptRegistry::script_for_source_code(JS::SourceCode const& source_code) const
+Optional<ScriptRegistry::Description const&> ScriptRegistry::script_for_source_code(JS::SourceCode const& source_code) const
 {
-    for (auto const& script : m_scripts) {
-        bool has_matching_source_code = false;
-        script.value.content.visit([&](JavaScriptSource const& javascript_source) {
-            has_matching_source_code = javascript_source.source_code.ptr() == &source_code;
-        });
-        if (has_matching_source_code)
-            return script.value;
-    }
-    return {};
+    auto script_id = web_html_script_sources_script_id_of_source_code(m_sources, &source_code);
+    if (script_id == 0)
+        return {};
+    auto script = m_scripts.find(script_id);
+    if (script == m_scripts.end())
+        return {};
+    return script->value;
 }
 
 Optional<NonnullRefPtr<JS::SourceCode const>> ScriptRegistry::source_code(u64 script_id) const
 {
-    auto script = m_scripts.find(script_id);
-    if (script == m_scripts.end())
+    auto const* source_code = web_html_script_sources_source_code(m_sources, script_id);
+    if (!source_code)
         return {};
-    return script->value.content.visit(
-        [](JavaScriptSource const& javascript_source) -> Optional<NonnullRefPtr<JS::SourceCode const>> {
-            return javascript_source.source_code;
-        });
+    return adopt_ref(*source_code);
 }
 
 Optional<ScriptRegistry::Content> ScriptRegistry::script_content(u64 script_id, Utf16View document_source) const
@@ -82,31 +75,42 @@ Optional<ScriptRegistry::Content> ScriptRegistry::script_content(u64 script_id, 
     if (script == m_scripts.end())
         return {};
 
-    if (script->value.description.is_inline_source && !document_source.is_empty()) {
-        return Content { .content_type = script->value.description.content_type, .text = Utf16String::from_utf16(document_source) };
-    }
+    if (script->value.is_inline_source && !document_source.is_empty())
+        return Content { .content_type = script->value.content_type, .text = Utf16String::from_utf16(document_source) };
 
-    return source_content(script->value);
+    FlatPtr text = 0;
+    if (!web_html_script_sources_text(m_sources, script_id, &text))
+        return {};
+    return Content { .content_type = script->value.content_type, .text = Utf16String::adopt_raw(text) };
 }
 
-ReadonlySpan<JS::Position> ScriptRegistry::breakpoint_positions(u64 script_id) const
+ReadonlySpan<ScriptRegistry::BreakpointPosition> ScriptRegistry::breakpoint_positions(u64 script_id) const
 {
-    auto script = m_scripts.find(script_id);
-    if (script == m_scripts.end())
+    size_t count = 0;
+    auto const* positions = web_html_script_sources_breakpoint_positions(m_sources, script_id, &count);
+    if (!positions)
         return {};
+    return { positions, count };
+}
 
-    return script->value.content.visit(
-        [](JavaScriptSource const& source) -> ReadonlySpan<JS::Position> {
-            if (!source.breakpoint_positions.has_value()) {
-                // Function bodies are compiled lazily, so the live Executables do not necessarily contain every breakpoint
-                // position. Recompile a GC-free copy once when DevTools first requests the complete set.
-                auto program_type = source.type == JavaScriptSource::Type::Script
-                    ? JS::ProgramType::Script
-                    : JS::ProgramType::Module;
-                source.breakpoint_positions = JS::breakpoint_positions_for_source(*source.source_code, program_type, source.line_number_offset);
-            }
-            return source.breakpoint_positions->span();
-        });
+void ScriptRegistry::set_document_source(Utf16String source)
+{
+    web_html_script_sources_set_document_source(&m_sources, source.raw_identity());
+}
+
+void ScriptRegistry::clear_document_source()
+{
+    web_html_script_sources_clear_document_source(m_sources);
+}
+
+Utf16String ScriptRegistry::document_source() const
+{
+    return Utf16String::adopt_raw(web_html_script_sources_document_source(m_sources));
+}
+
+size_t ScriptRegistry::document_source_length_in_code_units() const
+{
+    return web_html_script_sources_document_source_length(m_sources);
 }
 
 }
