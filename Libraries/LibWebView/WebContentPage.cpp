@@ -442,6 +442,9 @@ bool WebContentPage::hosts_an_environment_with_storage_key(Web::StorageAPI::Stor
 void WebContentPage::for_each_hosted_environment(Function<IterationDecision(CanonicalEnvironmentSettingsObject const&, bool has_cross_site_ancestor)> const& callback) const
 {
     for_each_hosted_document([&](CanonicalDocument& document) {
+        // A document whose process was lost is not one this page hosts, though the page can stand in for it.
+        if (document.host() != this)
+            return IterationDecision::Continue;
         auto const& settings = document.relevant_global_object().relevant_settings_object();
         return callback(settings, hosted_environment_has_cross_site_ancestor(settings.id()).value_or(true));
     });

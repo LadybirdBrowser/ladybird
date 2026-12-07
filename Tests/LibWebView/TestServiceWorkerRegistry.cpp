@@ -160,6 +160,12 @@ async function unregister() {
 }
 </script>)html"sv;
 
+// The page's DOMContentLoaded event waits for a script that never arrives, and so does the job it schedules.
+constexpr auto page_registering_before_dom_content_loaded = R"html(<!DOCTYPE html><script>
+navigator.serviceWorker.register("/worker.js");
+document.title = "scheduled";
+</script><script src="/never.js"></script>)html"sv;
+
 constexpr auto worker_script = R"js(
 self.addEventListener("message", async event => {
     await clients.claim();
@@ -210,6 +216,10 @@ private:
             return;
 
         auto path = data.split_view("\r\n"sv)[0].split_view(' ')[1];
+        if (path.starts_with("/never"sv)) {
+            connection.socket->on_ready_to_read = nullptr;
+            return;
+        }
         auto is_script = path.starts_with("/worker"sv);
         auto body = registering_page;
         ByteString versioned_script;
@@ -223,6 +233,8 @@ private:
             body = updating_page;
         } else if (path.starts_with("/plain"sv)) {
             body = plain_page;
+        } else if (path.starts_with("/blocked"sv)) {
+            body = page_registering_before_dom_content_loaded;
         }
         auto response = ByteString::formatted("HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n{}",
             is_script ? "text/javascript"sv : "text/html"sv, body.length(), body);
@@ -269,6 +281,13 @@ public:
     {
         auto tab = open("/updating"sv);
         Core::EventLoop::current().spin_until([&] { return tab->title() == "ready"sv; });
+        return tab;
+    }
+
+    Tab open_page_registering_before_dom_content_loaded()
+    {
+        auto tab = open("/blocked"sv);
+        Core::EventLoop::current().spin_until([&] { return tab->title() == "scheduled"sv; });
         return tab;
     }
 
@@ -362,6 +381,29 @@ TEST_CASE(service_worker_sessions)
     Browser browser;
 
     worker_of_a_restarted_private_session_claims_only_clients_of_its_session(browser);
+}
+
+// The documents of a lost process are not service worker clients.
+TEST_CASE(service_worker_clients_of_a_lost_process)
+{
+    Test::HeadlessTestEnvironment environment { "TestServiceWorkerClientsOfALostProcess"sv, 120 };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    Browser browser;
+
+    // A job that waited for the DOMContentLoaded event of its lost client holds up no other job of its scope.
+    auto lost_tab = browser.open_page_registering_before_dom_content_loaded();
+    lost_tab->debug_request("crash-current-page"sv);
+    auto registering_tab = browser.open_registering_page();
+
+    // A worker that controlled the page stops once it has no other client.
+    registering_tab->run_javascript("claim();"_string);
+    Core::EventLoop::current().spin_until([&] { return registering_tab->title() == "claimed"sv; });
+    auto& session = registering_tab->page().client().session();
+    registering_tab->debug_request("crash-current-page"sv);
+    Core::EventLoop::current().spin_until([&] { return !Browser::running_service_worker(session).has_value(); });
+
+    browser.close(move(lost_tab));
+    browser.close(move(registering_tab));
 }
 
 // A worker that has a client in its partition runs however long it reports pending events. Once no client remains,

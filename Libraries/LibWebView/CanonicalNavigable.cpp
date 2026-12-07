@@ -1481,10 +1481,12 @@ void CanonicalNavigable::set_hosted_state(Web::HTML::HostedNavigableState state)
     m_hosted_state = move(state);
 }
 
-// The lost document neither paints into its container, nor sizes it, nor delays its load event.
+// The lost document neither paints into its container, nor sizes it, nor delays its load event. Its environment is no
+// longer a service worker client.
 void CanonicalNavigable::did_lose_active_document()
 {
     active_document().set_host(nullptr);
+    ServiceWorkerRegistry::environment_was_discarded(active_document().relevant_global_object().relevant_settings_object().id());
     if (!m_hosted_state.has_value())
         return;
     m_hosted_state->compositor_context_id = {};
