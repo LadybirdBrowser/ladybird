@@ -1,0 +1,2 @@
+Worker under its own sandbox policy: origin not sandboxed
+Sandboxed frame: data: worker ran

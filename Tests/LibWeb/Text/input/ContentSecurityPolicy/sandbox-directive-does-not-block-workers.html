@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function waitForMessage(target) {
+        return new Promise(resolve => {
+            target.onmessage = event => resolve(String(event.data));
+            target.onerror = event => {
+                event.preventDefault?.();
+                resolve("error event");
+            };
+        });
+    }
+
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const sandboxPolicy = { "Content-Security-Policy": "sandbox allow-scripts" };
+
+        const workerURL = await server.createEcho("GET", "/sandboxed-dedicated-worker.js", {
+            status: 200,
+            headers: { "Content-Type": "text/javascript", ...sandboxPolicy },
+            body: "postMessage(self.origin === location.origin ? 'origin not sandboxed' : 'origin ' + self.origin);",
+        });
+        println(`Worker under its own sandbox policy: ${await waitForMessage(new Worker(workerURL))}`);
+
+        const frameURL = await server.createEcho("GET", "/sandboxed-frame.html", {
+            status: 200,
+            headers: { "Content-Type": "text/html", ...sandboxPolicy },
+            body: `<!DOCTYPE html><script>
+                const worker = new Worker("data:text/javascript,postMessage('ran')", { type: "module" });
+                worker.onmessage = event => parent.postMessage("data: worker " + event.data, "*");
+                worker.onerror = () => parent.postMessage("data: worker failed to load", "*");
+            <\/script>`,
+        });
+        const frame = document.createElement("iframe");
+        frame.sandbox.add("allow-scripts");
+        frame.src = frameURL;
+        const frameMessage = waitForMessage(window);
+        document.body.appendChild(frame);
+        println(`Sandboxed frame: ${await frameMessage}`);
+    });
+</script>
