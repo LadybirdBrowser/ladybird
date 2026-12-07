@@ -47,6 +47,11 @@ const MAXIMUM_STICKY_BOX_SPACE_COUNT: usize = 32;
 /// The most spaces a placement makes: the viewport's, and one at each anchor.
 pub(super) const MAXIMUM_RASTER_SPACE_COUNT: usize =
     1 + MAXIMUM_SCROLLER_SPACE_COUNT + MAXIMUM_STICKY_BOX_SPACE_COUNT + MAXIMUM_ANIMATED_TRANSFORM_SPACE_COUNT;
+/// The most rounded clips the rasters of a node are composited within, each of which a frame applies on its own.
+pub(super) const MAXIMUM_ROUNDED_COMPOSITE_CLIP_COUNT_OF_NODE: usize = 8;
+/// The most clips the rasters of a node are composited within: one without rounded corners per space, and the rounded.
+pub(super) const MAXIMUM_COMPOSITE_CLIP_COUNT_OF_NODE: usize =
+    MAXIMUM_RASTER_SPACE_COUNT + MAXIMUM_ROUNDED_COMPOSITE_CLIP_COUNT_OF_NODE;
 /// How far past its bounds antialiasing can show content.
 pub(crate) const ANTIALIASING_MARGIN_IN_DEVICE_PIXELS: i32 = 3;
 const LARGEST_DEVICE_PIXEL_RATIO_EXTENTS_COVER_PAGES_AT: f32 = 8.0;

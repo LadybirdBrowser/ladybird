@@ -8,21 +8,6 @@
 
 use super::*;
 
-fn one_composite_clip_per_space_sorted_by_space(clips: &[CompositeClip]) -> Vec<CompositeClip> {
-    let mut clip_per_space: Vec<CompositeClip> = Vec::with_capacity(clips.len());
-    for clip in clips {
-        match clip_per_space
-            .iter_mut()
-            .find(|clip_of_same_space| clip_of_same_space.raster_space_index == clip.raster_space_index)
-        {
-            Some(clip_of_same_space) => clip_of_same_space.rect = clip_of_same_space.rect.intersected(clip.rect),
-            None => clip_per_space.push(*clip),
-        }
-    }
-    clip_per_space.sort_by_key(|clip| clip.raster_space_index);
-    clip_per_space
-}
-
 struct RunGroupsBeingPlaced {
     groups: Vec<PlacedRunGroup>,
     reach_of_run_by_run_index: Vec<IntRect>,
@@ -179,10 +164,7 @@ impl ListBeingPlaced<'_> {
             if let Some(first_clips) = first_clips
                 && clips_of_runs.all(|clips| clips.as_deref() == Some(&*first_clips))
             {
-                return (
-                    raster_space_index,
-                    one_composite_clip_per_space_sorted_by_space(&first_clips),
-                );
+                return (raster_space_index, composite_clips_as_a_node_keeps_them(&first_clips));
             }
             if raster_space_index == RasterSpaceIndex::VIEWPORT {
                 return (raster_space_index, Vec::new());

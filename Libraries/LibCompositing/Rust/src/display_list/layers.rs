@@ -27,8 +27,8 @@ pub use crate::display_list::placement::{
     CompositeClip, RasterSpace, RasterSpaceAnchorKind, RasterSpaceIndex, RunGroupIndex,
 };
 use crate::display_list::placement::{
-    EXTENT_LIMIT_IN_DEVICE_PIXELS, MAXIMUM_RASTER_SPACE_COUNT, enclosing_int_rect_within_extent_limit,
-    space_and_ancestors_below_viewport,
+    EXTENT_LIMIT_IN_DEVICE_PIXELS, MAXIMUM_COMPOSITE_CLIP_COUNT_OF_NODE, MAXIMUM_RASTER_SPACE_COUNT,
+    enclosing_int_rect_within_extent_limit, space_and_ancestors_below_viewport,
 };
 use crate::display_list::reach::Reach;
 use crate::display_list::storage::{DisplayListStorage, ListPosition, ListSpan};
@@ -296,7 +296,7 @@ pub struct LayerIndex(pub usize);
 pub struct PlacementNode {
     pub identity: PlacementNodeIdentity,
     pub raster_space_index: RasterSpaceIndex,
-    /// At most one per space, ordered by space.
+    /// Ordered by space. Of the clips of one space, at most one is without rounded corners, and it comes first.
     pub composite_clips: Vec<CompositeClip>,
     /// The effect the compositor composites the rasters of the node inside, within those it composites the parent
     /// node inside. The rasters leave it out, with the effects around it and the clips it is entered within.
@@ -793,7 +793,7 @@ pub struct LayeredPlan {
 #[derive(Clone, Debug, PartialEq, Encode, Decode)]
 struct NodeOfPlan {
     raster_space_index: RasterSpaceIndex,
-    #[ipc(max_size = MAXIMUM_RASTER_SPACE_COUNT)]
+    #[ipc(max_size = MAXIMUM_COMPOSITE_CLIP_COUNT_OF_NODE)]
     composite_clips: Vec<CompositeClip>,
     composited_effect: Option<EffectNodeIndex>,
     parent_index: Option<PlacementNodeIndex>,
