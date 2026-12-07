@@ -25,3 +25,16 @@ function breakThroughFinally() {
     return result;
 }
 console.log(breakThroughFinally());
+
+function continueToWhileHeader(n) {
+    let count = 0;
+    outer: while (n-- > 0) {
+        try {
+            continue outer;
+        } finally {
+            ++count;
+        }
+    }
+    return count;
+}
+console.log(continueToWhileHeader(3));

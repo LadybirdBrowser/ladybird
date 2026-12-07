@@ -1,8 +1,9 @@
-$4cc7db3b try-finally-continue.js:13:1
+$e06907a0 try-finally-continue.js:13:1
   Registers: 9
   Blocks:    1
   Constants:
     [0] = Undefined
+    [1] = Int32(3)
 
 block0:
   [   0] Enter
@@ -17,7 +18,12 @@ block0:
   [  39] GetGlobal value_feedback:3, dst:reg8, `breakThroughFinally`
   [  41] Call call_feedback:2, dst:reg8, callee:reg8, this_value:Undefined
   [  48] Call call_feedback:3, dst:reg5, callee:reg7, this_value:reg6, arguments:[reg8]
-  [  50] End value:reg5
+  [  50] GetGlobal value_feedback:4, dst:reg6, `console`
+  [  58] GetById dst:reg7, base:reg6, `log`
+  [  5f] GetGlobal value_feedback:5, dst:reg8, `continueToWhileHeader`
+  [  67] Call call_feedback:4, dst:reg8, callee:reg8, this_value:Undefined, arguments:[Int32(3)]
+  [  6f] Call call_feedback:5, dst:reg5, callee:reg7, this_value:reg6, arguments:[reg8]
+  [  77] End value:reg5
 
 
 continueThroughFinally$90d010ea try-finally-continue.js:2:9
@@ -134,5 +140,48 @@ Exception handlers:
   [   c ..   32] => handler block4
 
 
+continueToWhileHeader$bc9ca9bd try-finally-continue.js:30:9
+  Registers: 7
+  Blocks:    8
+  Locals:    count~0
+  Constants:
+    [0] = Int32(0)
+    [1] = Int32(2)
+    [2] = Int32(1)
+
+block0:
+  [   0] Enter
+  [   1] Mov dst:count~0, src:Int32(0)
+
+block1:
+  [   4] PostfixDecrement arith_feedback:0, dst:reg5, src:arg0
+  [   9] JumpGreaterThanRhsInt32 arith_feedback:1, lhs:reg5, rhs:0, true_target:block2, false_target:block7
+
+block2:
+  [  19] Mov dst:reg5, src:Int32(2)
+  [  1c] Jump target:block4
+
+block3:
+  [  21] Catch value_feedback:0, dst:reg6
+  [  25] Mov dst:reg5, src:Int32(1)
+
+block4:
+  [  28] Increment arith_feedback:2, dst:count~0
+  [  2c] JumpStrictlyEqualsRhsInt32 arith_feedback:3, lhs:reg5, rhs:2, true_target:block5, false_target:block6
+
+block5:
+  [  3c] JumpLoop target:block1
+
+block6:
+  [  41] Throw src:reg6
+
+block7:
+  [  43] Return value:count~0
+
+Exception handlers:
+  [  19 ..   21] => handler block3
+
+
 32
 301
+3
