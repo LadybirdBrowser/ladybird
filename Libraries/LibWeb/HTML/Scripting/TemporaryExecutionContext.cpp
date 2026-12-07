@@ -9,11 +9,6 @@
 
 namespace Web::HTML {
 
-TemporaryExecutionContext::TemporaryExecutionContext(JS::Realm& realm, CallbacksEnabled callbacks_enabled)
-    : TemporaryExecutionContext(principal_realm_settings_object(realm), callbacks_enabled)
-{
-}
-
 TemporaryExecutionContext::TemporaryExecutionContext(EnvironmentSettingsObject& settings, CallbacksEnabled callbacks_enabled)
     : m_settings(settings)
     , m_callbacks_enabled(callbacks_enabled)
