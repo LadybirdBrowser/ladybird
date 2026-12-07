@@ -56,8 +56,20 @@ pub fn stroke_to_fill(geometry: &PathGeometry, style: &StrokeStyle) -> PathGeome
         half_thickness,
         style,
     };
-    let dash_pattern = dash_pattern(style);
-    for subpath in subpaths_of(geometry) {
+    let subpaths = subpaths_of(geometry);
+    // NB: A pattern that would cut the path into more dashes than this strokes it without dashes instead, as the
+    //     painter does, which bounds the work and memory that tiny dash lengths can ask for.
+    const MAX_DASH_COUNT: f64 = 1_000_000.0;
+    let dash_pattern = dash_pattern(style).filter(|pattern| {
+        let pattern_length: f64 = pattern.iter().sum();
+        let dashes_per_pattern = (pattern.len() / 2) as f64;
+        let dash_count: f64 = subpaths
+            .iter()
+            .map(|subpath| polyline_length(subpath) * dashes_per_pattern / pattern_length)
+            .sum();
+        dash_count <= MAX_DASH_COUNT
+    });
+    for subpath in subpaths {
         match &dash_pattern {
             Some(pattern) => {
                 for dash in dashes_of(&subpath, pattern, f64::from(style.dash_offset)) {
@@ -70,6 +82,14 @@ pub fn stroke_to_fill(geometry: &PathGeometry, style: &StrokeStyle) -> PathGeome
     output.set_fill_rule(WindingRule::Nonzero);
     output.update_state_from_contours();
     output
+}
+
+fn polyline_length(polyline: &Polyline) -> f64 {
+    polyline
+        .points
+        .windows(2)
+        .map(|pair| pair[0].point.distance_to(pair[1].point))
+        .sum()
 }
 
 fn unit(vector: Point) -> Point {

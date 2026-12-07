@@ -701,8 +701,10 @@ pub(crate) fn parse_length_value(
         if !allows_unitless {
             return None;
         }
-        let value = if value == 0.0 {
-            0.0
+        // NB: An SVG presentation attribute's unitless number is a length in user units, which a transform can scale up
+        //     a lot, as objectBoundingBox units do, so it keeps its precision.
+        let value = if value == 0.0 || context.is_svg_presentation_attribute {
+            value
         } else {
             CssPixels::nearest_value_for(value).to_double()
         };

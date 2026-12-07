@@ -1,0 +1,2 @@
+on the stroke: true
+off the stroke: false

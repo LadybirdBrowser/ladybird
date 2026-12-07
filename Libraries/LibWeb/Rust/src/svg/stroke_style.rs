@@ -45,7 +45,7 @@ pub(crate) fn svg_stroke_style_for_percentage_basis(
     let resolve = |handle: &crate::css::computed_value_types::ComputedStyleValueHandle, default: f32| {
         handle
             .length_percentage()
-            .map_or(default, |value| value.to_px(basis).to_double() as f32)
+            .map_or(default, |value| value.to_px_without_rounding(basis) as f32)
     };
 
     let mut dash_array: Vec<f32> = svg
