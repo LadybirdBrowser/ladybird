@@ -416,6 +416,7 @@ private:
     bool toolbar_is_in_sidebar() const;
     int vertical_tabs_header_spacing() const;
     int minimum_vertical_tabs_expanded_width() const;
+    int vertical_tabs_expanded_width() const;
 
     void rebuild_layout();
     void rebuild_layout_for_horizontal_tabs();
@@ -547,6 +548,7 @@ private:
     bool m_is_updating_chrome_style { false };
     bool m_tab_updates_deferred { false };
     int m_vertical_tabs_expanded_width { 0 };
+    int m_sidebar_footer_width { 0 };
     int m_vertical_tabs_resize_start_global_x { 0 };
     int m_vertical_tabs_resize_start_width { 0 };
 };

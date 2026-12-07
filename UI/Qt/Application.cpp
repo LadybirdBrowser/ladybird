@@ -70,6 +70,7 @@
 #include <UI/Qt/PageCard.h>
 #include <UI/Qt/PictureInPictureWindow.h>
 #include <UI/Qt/PlainText.h>
+#include <UI/Qt/Popover.h>
 #include <UI/Qt/ProcessManagerWindow.h>
 #include <UI/Qt/RemoteDownloads.h>
 #include <UI/Qt/SessionStore.h>
@@ -2466,19 +2467,30 @@ void Application::show_openssl_mismatch_card(BrowserWindow& window)
 }
 
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
-void Application::display_update_check_result(WebView::UpdateCheckResult::Kind kind, Optional<String> const& version, WebView::InstallMethod install_method, WebView::UpdateCheckTrigger trigger)
+void Application::display_update_check_result(WebView::UpdateCheckResult::Kind kind, Optional<String> const& version, Optional<URL::URL> const& release_notes, WebView::InstallMethod install_method, WebView::UpdateCheckTrigger trigger)
 {
     static constexpr auto current_version = BROWSER_VERSION ""sv;
 
+    // A check that the user asked for shows its result in a new window if no window is open. On macOS, the menu bar
+    // outlives the last window.
+    auto window_for_result = [this]() -> BrowserWindow& {
+        if (auto* window = active_window_if_any())
+            return *window;
+        return new_window({ Application::settings().new_tab_page_url() }, configuration_for_new_window());
+    };
+
     switch (kind) {
     case WebView::UpdateCheckResult::Kind::UpToDate:
-        create_message_box(QMessageBox::Information, MUST(String::formatted(BROWSER_NAME " {} is the newest version.", current_version)), active_window_if_any())->open();
+        // An update that was offered earlier may have been withdrawn since.
+        if (m_update_offer.has_value() && m_update_offer->kind == UpdateOffer::Kind::UpdateAvailable)
+            set_update_offer({});
+        window_for_result().toolbar().show_update_check_result_popover(BROWSER_NAME " is up to date", qformatted("You're on {}, the newest version.", current_version), {});
         return;
     case WebView::UpdateCheckResult::Kind::DevelopmentBuild:
-        create_message_box(QMessageBox::Information, "Development builds of " BROWSER_NAME " do not check for updates."sv, active_window_if_any())->open();
+        window_for_result().toolbar().show_update_check_result_popover("This is a development build", "Development builds of " BROWSER_NAME " do not check for updates.", {});
         return;
     case WebView::UpdateCheckResult::Kind::Failed:
-        display_error_dialog(BROWSER_NAME " could not check for updates. Check your internet connection, and try again."sv);
+        window_for_result().toolbar().show_update_check_result_popover(BROWSER_NAME " could not check for updates", "Check your internet connection, and try again.", MessagePopover::Action { "Try again", [] { HubConnection::the().async_check_for_updates(WebView::UpdateCheckTrigger::UserInitiated); } });
         return;
     case WebView::UpdateCheckResult::Kind::UpdateAvailable:
         break;
@@ -2487,54 +2499,20 @@ void Application::display_update_check_result(WebView::UpdateCheckResult::Kind k
     if (!version.has_value())
         return;
 
-    // Once the system has installed a newer Ladybird in place of this one, restarting is what updates it.
+    // Once the system has installed a newer Ladybird in place of this one, restarting is what updates it. Ladybird
+    // offered that as soon as it noticed, so an automatic check does not offer it again.
     if (m_installation_replaced) {
         if (trigger != WebView::UpdateCheckTrigger::Automatic)
             offer_restart_after_update();
         return;
     }
 
-    // A later automatic check finds the update again, but one that the user asked for answers now, in a new window if
-    // no window is open. On macOS, the menu bar outlives the last window.
-    auto* window = active_window_if_any();
-    if (!window && trigger == WebView::UpdateCheckTrigger::Automatic)
+    set_update_offer(UpdateOffer { .kind = UpdateOffer::Kind::UpdateAvailable, .version = *version, .release_notes = release_notes, .install_method = install_method, .is_debug = trigger == WebView::UpdateCheckTrigger::Debug });
+
+    // An automatic check does not open a window for its offer. Windows that open later show it on their update button.
+    if (trigger == WebView::UpdateCheckTrigger::Automatic && !active_window_if_any())
         return;
-    if (!window)
-        window = &new_window({ Application::settings().new_tab_page_url() }, configuration_for_new_window());
-
-    Vector<PageCard::Button> buttons;
-    // A version skipped for the debug action would also be skipped when it is offered for real.
-    buttons.append({ "Skip", PageCard::ButtonRole::Secondary, [version = *version, trigger] {
-                        if (trigger != WebView::UpdateCheckTrigger::Debug)
-                            HubConnection::the().async_skip_update_version(version);
-                    } });
-
-    auto text = qformatted("You have " BROWSER_NAME " {}.", current_version);
-    if (WebView::install_method_traits(install_method).repository.has_value()) {
-        text = qformatted("You have " BROWSER_NAME " {}. Update it with your system's software updater.", current_version);
-        buttons.append({ "Remind me later", PageCard::ButtonRole::Primary, {} });
-#    if defined(LADYBIRD_HAS_SPARKLE)
-    } else if (install_method == WebView::InstallMethod::MacOSApp) {
-        buttons.append({ "Remind me later", PageCard::ButtonRole::Secondary, {} });
-        buttons.append({ "Install update", PageCard::ButtonRole::Primary, [trigger] {
-                            auto* software_updater = Application::the().software_updater();
-                            if (!software_updater)
-                                return;
-                            if (trigger == WebView::UpdateCheckTrigger::Debug)
-                                software_updater->install_latest_version();
-                            else
-                                software_updater->install_update();
-                        } });
-#    endif
-    } else {
-        buttons.append({ "Remind me later", PageCard::ButtonRole::Secondary, {} });
-        buttons.append({ "View release", PageCard::ButtonRole::Primary, [url = WebView::release_page_url(*version)] {
-                            if (auto release_page = URL::Parser::basic_parse(url); release_page.has_value())
-                                Application::the().open_url_in_new_tab(*release_page, Web::HTML::ActivateTab::Yes, {}, WebView::IsPrivate::No);
-                        } });
-    }
-
-    window->show_page_card(BrowserWindow::PageCardSlot::Update, qformatted(BROWSER_NAME " {} is available", *version), text, move(buttons));
+    show_update_popover(window_for_result());
 }
 #endif
 
@@ -2577,18 +2555,90 @@ void Application::watch_for_replaced_installation()
 void Application::offer_restart_after_update()
 {
     // Without the path of its executable, Ladybird could quit but not start again.
-    auto* window = active_window_if_any();
-    if (!window || m_restart_command.executable.is_empty())
+    if (m_restart_command.executable.is_empty())
         return;
 
-    Vector<PageCard::Button> buttons;
-    buttons.append({ "Not now", PageCard::ButtonRole::Secondary, {} });
-    buttons.append({ "Restart", PageCard::ButtonRole::Primary, [] { Application::the().restart(); } });
-    // A temporary profile is gone once Ladybird quits, and its windows and tabs with it. A session that could not be
-    // saved, as when its database would not open, is gone as well.
-    auto reopens = !m_profile_is_temporary && m_session_store && m_session_store->is_persistent();
-    auto text = reopens ? "Restart " BROWSER_NAME " to use the new version. Your windows and tabs will reopen, except private ones."_string : "Restart " BROWSER_NAME " to use the new version."_string;
-    window->show_page_card(BrowserWindow::PageCardSlot::Update, BROWSER_NAME " was updated", qstring_from_ak_string(text), move(buttons));
+    set_update_offer(UpdateOffer { .kind = UpdateOffer::Kind::RestartAfterUpdate, .version = {}, .release_notes = {}, .install_method = {}, .is_debug = false });
+    if (auto* window = active_window_if_any())
+        show_update_popover(*window);
+}
+
+Optional<QString> Application::update_button_label() const
+{
+    if (!m_update_offer.has_value())
+        return {};
+    return m_update_offer->kind == UpdateOffer::Kind::RestartAfterUpdate ? "Restart to update" : "Update";
+}
+
+// Every window shows the update button while there is an offer. A popover of an offer that changed would act on the old
+// one, so the windows close their update popovers.
+void Application::set_update_offer(Optional<UpdateOffer> offer)
+{
+    m_update_offer = move(offer);
+    auto label = update_button_label();
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        if (auto* window = as_if<BrowserWindow>(widget))
+            window->toolbar().set_update_button_label(label);
+    }
+}
+
+void Application::show_update_popover(BrowserWindow& window)
+{
+    if (!m_update_offer.has_value())
+        return;
+    auto& toolbar = window.toolbar();
+
+    if (m_update_offer->kind == UpdateOffer::Kind::RestartAfterUpdate) {
+        // A temporary profile is gone once Ladybird quits, and its windows and tabs with it. A session that could not be
+        // saved, as when its database would not open, is gone as well.
+        auto reopens = !m_profile_is_temporary && m_session_store && m_session_store->is_persistent();
+        auto text = reopens ? "Restart " BROWSER_NAME " to use the new version. Your windows and tabs will reopen, except private ones."_string : "Restart " BROWSER_NAME " to use the new version."_string;
+        toolbar.show_update_popover(BROWSER_NAME " was updated", qstring_from_ak_string(text), {}, MessagePopover::Action { "Not now", {} }, { "Restart", [] { Application::the().restart(); } });
+        return;
+    }
+
+#if defined(LADYBIRD_HAS_UPDATE_CHECK)
+    static constexpr auto current_version = BROWSER_VERSION ""sv;
+    auto const& offer = *m_update_offer;
+    auto open_url = [](Optional<URL::URL> url) {
+        return [url = move(url)] {
+            if (url.has_value())
+                Application::the().open_url_in_new_tab(*url, Web::HTML::ActivateTab::Yes, {}, WebView::IsPrivate::No);
+        };
+    };
+
+    // The release page on GitHub holds the downloads of a release, and the release notes of one that names none of its own.
+    auto release_page = URL::Parser::basic_parse(WebView::release_page_url(offer.version));
+    Optional<MessagePopover::Action> release_notes = MessagePopover::Action { "Release notes", open_url(offer.release_notes.has_value() ? offer.release_notes : release_page) };
+    // A version skipped for the debug action would also be skipped when it is offered for real.
+    MessagePopover::Action skip { "Skip version", [version = offer.version, is_debug = offer.is_debug] {
+                                     if (!is_debug)
+                                         HubConnection::the().async_skip_update_version(version);
+                                     Application::the().set_update_offer({});
+                                 } };
+
+    auto text = qformatted("You're on {}.", current_version);
+    MessagePopover::Action primary { "Download", open_url(move(release_page)) };
+    if (WebView::install_method_traits(offer.install_method).repository.has_value()) {
+        text = qformatted("You're on {}. Your system's software updater installs it.", current_version);
+        primary = release_notes.release_value();
+    }
+#    if defined(LADYBIRD_HAS_SPARKLE)
+    if (offer.install_method == WebView::InstallMethod::MacOSApp) {
+        primary = { "Install update", [is_debug = offer.is_debug] {
+                       Application::the().set_update_offer({});
+                       auto* software_updater = Application::the().software_updater();
+                       if (!software_updater)
+                           return;
+                       if (is_debug)
+                           software_updater->install_latest_version();
+                       else
+                           software_updater->install_update();
+                   } };
+    }
+#    endif
+    toolbar.show_update_popover(qformatted(BROWSER_NAME " {} is available", offer.version), text, move(release_notes), move(skip), move(primary));
+#endif
 }
 
 void Application::restart()

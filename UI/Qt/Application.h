@@ -8,7 +8,9 @@
 
 #include <AK/ByteString.h>
 #include <AK/Function.h>
+#include <AK/Optional.h>
 #include <AK/Platform.h>
+#include <AK/String.h>
 #include <Hub/Application.h>
 #include <Hub/ConnectionFromUI.h>
 #include <LibCore/Forward.h>
@@ -28,6 +30,7 @@
 
 #include <QApplication>
 #include <QPointer>
+#include <QString>
 
 class QAction;
 class QActionGroup;
@@ -166,6 +169,8 @@ public:
         ErrorOr<void> run();
     };
     void offer_restart_after_update();
+    Optional<QString> update_button_label() const;
+    void show_update_popover(BrowserWindow&);
     void restart();
     Optional<RestartCommand> take_restart_command();
     bool is_finishing_quit() const { return m_quit_is_finishing; }
@@ -318,7 +323,7 @@ private:
     void display_openssl_mismatch(String const& curl_openssl_version, String const& linked_openssl_version);
     void show_openssl_mismatch_card(BrowserWindow&);
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
-    void display_update_check_result(WebView::UpdateCheckResult::Kind, Optional<String> const& version, WebView::InstallMethod, WebView::UpdateCheckTrigger);
+    void display_update_check_result(WebView::UpdateCheckResult::Kind, Optional<String> const& version, Optional<URL::URL> const& release_notes, WebView::InstallMethod, WebView::UpdateCheckTrigger);
 #endif
     void open_file(String const& path) const;
 
@@ -517,6 +522,20 @@ private:
     };
     Restart m_restart { Restart::None };
     bool m_installation_replaced { false };
+
+    struct UpdateOffer {
+        enum class Kind : u8 {
+            UpdateAvailable,
+            RestartAfterUpdate,
+        };
+        Kind kind { Kind::UpdateAvailable };
+        String version;
+        Optional<URL::URL> release_notes;
+        WebView::InstallMethod install_method { WebView::InstallMethod::Source };
+        bool is_debug { false };
+    };
+    void set_update_offer(Optional<UpdateOffer>);
+    Optional<UpdateOffer> m_update_offer;
     bool m_profile_is_temporary { false };
     RestartCommand m_restart_command;
 

@@ -19,15 +19,20 @@
 
 class QFrame;
 class QKeyEvent;
+class QLabel;
 class QPushButton;
 class QTimer;
 class QCloseEvent;
 class QHideEvent;
+class QMoveEvent;
 class QMouseEvent;
 class QShowEvent;
 class QVariantAnimation;
+class QWheelEvent;
 
 namespace Ladybird {
+
+class PopoverArrow;
 
 class Popover : public QWidget {
 public:
@@ -40,7 +45,14 @@ public:
     // The point the popover hangs from, which it grows out of as it opens.
     void set_anchor_point(Optional<QPoint> point) { m_anchor_point = point; }
 
+    void set_shows_arrow(bool shows_arrow) { m_shows_arrow = shows_arrow; }
+    bool shows_arrow() const { return m_shows_arrow; }
+    void point_arrow_at(QPoint global_tip, bool card_is_below_tip);
+
+    void set_passes_scrolling_through(bool passes_scrolling_through) { m_passes_scrolling_through = passes_scrolling_through; }
+
     virtual void setVisible(bool) override;
+    void close_immediately();
 
 protected:
     explicit Popover(QWidget* parent);
@@ -48,17 +60,27 @@ protected:
     virtual void showEvent(QShowEvent*) override;
     virtual void hideEvent(QHideEvent*) override;
     virtual void mousePressEvent(QMouseEvent*) override;
+    virtual void wheelEvent(QWheelEvent*) override;
+    virtual void moveEvent(QMoveEvent*) override;
 #if !defined(AK_OS_MACOS)
     virtual void closeEvent(QCloseEvent*) override;
     virtual void paintEvent(QPaintEvent*) override;
 #endif
 
 private:
+    void place_arrow();
+
     QFrame* m_card { nullptr };
     Optional<QPoint> m_anchor_point;
+    bool m_shows_arrow { false };
+    bool m_passes_scrolling_through { false };
+    PopoverArrow* m_arrow { nullptr };
+    bool m_arrow_reaches_tip { false };
+    bool m_card_is_below_arrow_tip { false };
 #if defined(AK_OS_MACOS)
     QPointer<QWidget> m_opening_snapshot;
     Optional<QPixmap> m_closing_picture;
+    bool m_is_closing_immediately { false };
 #else
     enum class AfterFadingOut {
         Hide,
@@ -81,18 +103,21 @@ class MessagePopover final : public Popover {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    // With an icon, the icon stands in a tile before the title.
-    MessagePopover(QWidget* parent, int width, QString const& title, QString const& body, QString const& dismiss_text, QString const& accept_text, QIcon const& icon = {});
+    struct Action {
+        QString label;
+        Function<void()> on_click;
+    };
+
+    MessagePopover(QWidget* parent, int width, QString const& title, QString const& body, Optional<Action> dismiss, Action accept, QIcon const& icon = {}, Optional<Action> link = {});
 
     void update_chrome_style(QPalette const&);
 
-    Function<void()> on_accept;
-    Function<void()> on_dismiss;
-
 private:
-    virtual void hideEvent(QHideEvent*) override;
+    void show_body();
 
-    bool m_is_accepted { false };
+    QString m_body;
+    QString m_link_label;
+    QLabel* m_body_label { nullptr };
 };
 
 class PastePopover final : public Popover {
@@ -157,7 +182,7 @@ enum class PopoverAlignment : u8 {
 // The popover hangs from the anchor's rect, or from the given part of it where the anchor draws less than all of it.
 void move_popover_below(Popover&, QWidget& anchor, PopoverAlignment = PopoverAlignment::Trailing, Optional<QRect> anchor_rect = {});
 // The popover stands on the anchor, for an anchor near the bottom of the window.
-void move_popover_above(Popover&, QWidget& anchor, PopoverAlignment = PopoverAlignment::Leading);
+void move_popover_above(Popover&, QWidget& anchor, PopoverAlignment = PopoverAlignment::Leading, Optional<QRect> anchor_rect = {});
 void cast_popover_shadow(QWidget&);
 
 // A surface that is a native view of its own, floating over the page, cannot draw a shadow outside itself. This gives it

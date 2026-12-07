@@ -677,19 +677,15 @@ void Application::create_debug_actions(PageOptions const& options)
         HubConnection::the().async_set_blocks_pop_ups(blocks);
     });
 
-#if defined(LADYBIRD_HAS_UPDATE_CHECK) || defined(AK_OS_LINUX)
     m_debug_menu->addSeparator();
-#endif
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
     add_menu_action(*m_debug_menu, "Simulate Available Update"sv, []() {
         HubConnection::the().async_check_for_updates(WebView::UpdateCheckTrigger::Debug);
     });
 #endif
-#if defined(AK_OS_LINUX)
-    add_menu_action(*m_debug_menu, "Simulate Replaced Installation"sv, [this]() {
+    add_menu_action(*m_debug_menu, "Simulate Restart After Update"sv, [this]() {
         offer_restart_after_update();
     });
-#endif
 }
 
 void Application::create_help_actions()

@@ -13,6 +13,7 @@
 #include <UI/Qt/SystemAppearance.h>
 #include <UI/Qt/Theme.h>
 
+#include <QAbstractScrollArea>
 #include <QCloseEvent>
 #include <QFocusEvent>
 #include <QFrame>
@@ -24,15 +25,18 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMouseEvent>
+#include <QMoveEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
 #include <QPushButton>
 #include <QScreen>
+#include <QScrollBar>
 #include <QShowEvent>
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QVariantAnimation>
+#include <QWheelEvent>
 #include <QWindow>
 
 #if defined(USE_DIRECTX)
@@ -55,6 +59,69 @@ static constexpr QMargins POPOVER_SHADOW_MARGINS { 60, 36, 60, 90 };
 
 // The style sheets of the popovers round their cards' corners this much.
 static constexpr qreal POPOVER_CARD_CORNER_RADIUS = 12;
+
+static constexpr int POPOVER_ARROW_HALF_WIDTH = 9;
+static constexpr int POPOVER_ARROW_HEIGHT = 8;
+// The arrow's tip stays this far from the anchor.
+static constexpr int POPOVER_ARROW_ANCHOR_GAP = 2;
+
+// The arrow sticks out of the card's edge in the card's colors. Its base overlaps the card's outline by a pixel, which
+// leaves the outline open where the arrow meets it.
+class PopoverArrow final : public QWidget {
+public:
+    AK_ALLOC_WITH_KMALLOC;
+
+    explicit PopoverArrow(QWidget& parent)
+        : QWidget(&parent)
+    {
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setAttribute(Qt::WA_TranslucentBackground);
+        setFixedSize(2 * POPOVER_ARROW_HALF_WIDTH, POPOVER_ARROW_HEIGHT + 1);
+    }
+
+    void set_points_up(bool points_up)
+    {
+        if (m_points_up == points_up)
+            return;
+        m_points_up = points_up;
+        update();
+    }
+
+    void paint(QPainter& painter) const
+    {
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        if (!m_points_up) {
+            painter.translate(0, height());
+            painter.scale(1, -1);
+        }
+
+        auto width = static_cast<qreal>(this->width());
+        auto base = static_cast<qreal>(POPOVER_ARROW_HEIGHT);
+        auto tip = QPointF(width / 2, 0.5);
+
+        QPainterPath fill;
+        fill.moveTo(tip);
+        fill.lineTo(width, base + 1);
+        fill.lineTo(0, base + 1);
+        fill.closeSubpath();
+        painter.fillPath(fill, Theme::panel().surface);
+
+        QPainterPath outline;
+        outline.moveTo(0, base + 0.5);
+        outline.lineTo(tip);
+        outline.lineTo(width, base + 0.5);
+        painter.strokePath(outline, QPen(ChromeStyle::opaque_panel_edge(), 1));
+    }
+
+private:
+    virtual void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        paint(painter);
+    }
+
+    bool m_points_up { true };
+};
 
 // The window is transparent around a card that casts its own shadow. The window has no shadow of its own, which would
 // not follow the card's rounded corners.
@@ -152,6 +219,49 @@ static bool popovers_fade()
 #endif
 
 // A popover fades in quickly as it opens, growing out of its anchor.
+// The arrow points at the tip from the edge of the card nearest it, as far along that edge as the card's rounded corners
+// allow. The popover grows out of the tip.
+void Popover::point_arrow_at(QPoint global_tip, bool card_is_below_tip)
+{
+    set_anchor_point(global_tip);
+    m_card_is_below_arrow_tip = card_is_below_tip;
+    place_arrow();
+}
+
+void Popover::place_arrow()
+{
+    if (!m_arrow)
+        m_arrow = new PopoverArrow(*this);
+    m_arrow->set_points_up(m_card_is_below_arrow_tip);
+
+    auto card_rect = QRect(QPoint(POPOVER_SHADOW_MARGINS.left(), POPOVER_SHADOW_MARGINS.top()), size().shrunkBy(POPOVER_SHADOW_MARGINS));
+    auto tip = *m_anchor_point - pos();
+    auto corner_room = static_cast<int>(POPOVER_CARD_CORNER_RADIUS);
+    auto x = clamp(tip.x() - POPOVER_ARROW_HALF_WIDTH, card_rect.left() + corner_room, card_rect.right() + 1 - corner_room - m_arrow->width());
+    auto y = m_card_is_below_arrow_tip ? card_rect.top() - POPOVER_ARROW_HEIGHT : card_rect.bottom();
+    m_arrow->move(x, y);
+    m_arrow->raise();
+
+    // NB: A card that ended up further from the tip than the arrow reaches, as one that a Wayland compositor slid up or
+    //     down to keep its shadow on the screen, has no arrow, which would point at nothing.
+    auto distance_to_tip = m_card_is_below_arrow_tip ? card_rect.top() - tip.y() : tip.y() - card_rect.bottom();
+    m_arrow_reaches_tip = abs(distance_to_tip - POPOVER_ARROW_HEIGHT) <= 1;
+#if defined(AK_OS_MACOS)
+    m_arrow->setVisible(m_arrow_reaches_tip);
+#else
+    m_arrow->setVisible(m_arrow_reaches_tip && !m_fading_picture.has_value());
+    update();
+#endif
+}
+
+// NB: A Wayland compositor can slide a popup that would reach past the screen's edge, and the arrow moves with it.
+void Popover::moveEvent(QMoveEvent* event)
+{
+    QWidget::moveEvent(event);
+    if (m_arrow)
+        place_arrow();
+}
+
 void Popover::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
@@ -248,6 +358,8 @@ void Popover::stop_fading()
     m_fading_picture = {};
     m_fading_origin = {};
     m_card->show();
+    if (m_arrow)
+        m_arrow->setVisible(m_arrow_reaches_tip);
     layout()->setEnabled(true);
 }
 
@@ -267,6 +379,12 @@ void Popover::paintEvent(QPaintEvent* event)
         painter.translate(-*m_fading_origin);
     }
     painter.drawPixmap(0, 0, *m_fading_picture);
+
+    // NB: The arrow can go away while the popover fades in, so it fades with the picture instead of being part of it.
+    if (m_arrow && m_arrow_reaches_tip) {
+        painter.translate(m_arrow->pos());
+        m_arrow->paint(painter);
+    }
 }
 #endif
 
@@ -275,7 +393,7 @@ void Popover::setVisible(bool visible)
 #if defined(AK_OS_MACOS)
     // The picture a closing popover fades out with is taken while it is still shown, as it looked, with the focus that
     // it loses once hidden.
-    if (!visible && isVisible() && !size().isEmpty())
+    if (!visible && isVisible() && !size().isEmpty() && !m_is_closing_immediately)
         m_closing_picture = grab();
 #else
     if (visible) {
@@ -286,6 +404,16 @@ void Popover::setVisible(bool visible)
     }
 #endif
     QWidget::setVisible(visible);
+}
+
+void Popover::close_immediately()
+{
+#if defined(AK_OS_MACOS)
+    TemporaryChange closing_immediately { m_is_closing_immediately, true };
+#else
+    TemporaryChange finishing_close { m_is_finishing_close, true };
+#endif
+    close();
 }
 
 #if !defined(AK_OS_MACOS)
@@ -306,6 +434,8 @@ void Popover::closeEvent(QCloseEvent* event)
 // NB: The card is hidden behind its picture, with the layout set aside so the window keeps its size.
 void Popover::show_fading_picture()
 {
+    if (m_arrow)
+        m_arrow->hide();
     m_fading_picture = grab();
     layout()->setEnabled(false);
     m_card->hide();
@@ -327,13 +457,7 @@ void Popover::fade_in(Optional<QPointF> origin)
         m_fading_progress = value.toReal();
         update();
     });
-    QObject::connect(m_fading_animation, &QVariantAnimation::finished, this, [this] {
-        m_fading_animation = nullptr;
-        m_fading_picture = {};
-        m_fading_origin = {};
-        m_card->show();
-        layout()->setEnabled(true);
-    });
+    QObject::connect(m_fading_animation, &QVariantAnimation::finished, this, [this] { stop_fading(); });
     m_fading_animation->start(QAbstractAnimation::DeleteWhenStopped);
 }
 
@@ -387,6 +511,43 @@ void Popover::mousePressEvent(QMouseEvent* event)
     QWidget::mousePressEvent(event);
 }
 
+// While a popup is open, Qt gives it the wheel events of every window. A popover that passes scrolling through gives
+// them to the window it hangs from, even over its card, which has nothing to scroll, so the page below it scrolls while
+// the popover stays open.
+void Popover::wheelEvent(QWheelEvent* event)
+{
+    event->ignore();
+    if (!m_passes_scrolling_through || !parentWidget())
+        return;
+
+    auto* window = parentWidget()->window();
+    auto global_position = event->globalPosition();
+    auto position = window->mapFromGlobal(global_position).toPoint();
+    if (!window->isVisible() || !window->rect().contains(position))
+        return;
+    auto* target = window->childAt(position);
+    if (!target)
+        target = window;
+
+    // NB: QApplication drops the wheel events of widgets outside the active popup, so each widget is given the event
+    //     directly, from the one the event goes to up to its window, until one takes it. A scroll area takes its wheel
+    //     events through a filter on its viewport, which this skips, so its scroll bar is given the event instead.
+    for (QWidget* widget = target; widget; widget = widget->parentWidget()) {
+        auto* receiver = widget;
+        if (auto* scroll_area = qobject_cast<QAbstractScrollArea*>(widget)) {
+            auto is_horizontal = abs(event->angleDelta().x()) > abs(event->angleDelta().y());
+            receiver = is_horizontal ? scroll_area->horizontalScrollBar() : scroll_area->verticalScrollBar();
+        }
+        QWheelEvent forwarded(receiver->mapFromGlobal(global_position), global_position, event->pixelDelta(), event->angleDelta(), event->buttons(), event->modifiers(), event->phase(), event->inverted(), event->source(), event->pointingDevice());
+        forwarded.setTimestamp(event->timestamp());
+        static_cast<QObject*>(receiver)->event(&forwarded);
+        if (forwarded.isAccepted() || widget->isWindow()) {
+            event->accept();
+            return;
+        }
+    }
+}
+
 // A popover fades out quickly as it closes.
 void Popover::hideEvent(QHideEvent* event)
 {
@@ -408,8 +569,9 @@ void Popover::hideEvent(QHideEvent* event)
 
 // A message that asks whether to act on it. Leaving the popover in any other way than accepting it, such as by clicking
 // outside it, dismisses the message.
-MessagePopover::MessagePopover(QWidget* parent, int width, QString const& title, QString const& body, QString const& dismiss_text, QString const& accept_text, QIcon const& icon)
+MessagePopover::MessagePopover(QWidget* parent, int width, QString const& title, QString const& body, Optional<Action> dismiss, Action accept, QIcon const& icon, Optional<Action> link)
     : Popover(parent)
+    , m_body(body)
 {
     card().setObjectName("LadybirdMessagePopover");
     card().setFixedWidth(width);
@@ -426,22 +588,36 @@ MessagePopover::MessagePopover(QWidget* parent, int width, QString const& title,
     } else {
         auto* header = new QHBoxLayout;
         header->setSpacing(12);
-        auto* icon_tile = new QLabel(&card());
-        icon_tile->setObjectName("LadybirdMessagePopoverIcon");
-        icon_tile->setFixedSize(32, 32);
-        icon_tile->setAlignment(Qt::AlignCenter);
-        icon_tile->setPixmap(icon.pixmap(QSize(18, 18), devicePixelRatioF()));
-        header->addWidget(icon_tile, 0, Qt::AlignTop);
+        auto* icon_label = new QLabel(&card());
+        icon_label->setFixedSize(32, 32);
+        icon_label->setPixmap(icon.pixmap(QSize(32, 32), devicePixelRatioF()));
+        header->addWidget(icon_label, 0, Qt::AlignTop);
         header->addWidget(title_label, 1);
         layout->addLayout(header);
     }
 
-    if (!body.isEmpty()) {
-        auto* body_label = new QLabel(body, &card());
-        body_label->setObjectName("LadybirdMessagePopoverBody");
-        body_label->setWordWrap(true);
-        layout->addWidget(body_label);
+    if (!body.isEmpty() || link.has_value()) {
+        m_body_label = new QLabel(&card());
+        m_body_label->setObjectName("LadybirdMessagePopoverBody");
+        m_body_label->setWordWrap(true);
+        layout->addWidget(m_body_label);
     }
+
+    if (link.has_value()) {
+        m_link_label = link->label;
+        m_body_label->setTextFormat(Qt::RichText);
+        m_body_label->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+        QObject::connect(m_body_label, &QLabel::linkActivated, this, [on_click = AK::move(link->on_click)](QString const&) {
+            if (on_click)
+                on_click();
+        });
+#if defined(AK_OS_MACOS)
+        QObject::connect(m_body_label, &QLabel::linkHovered, this, [](QString const& link) {
+            show_appkit_link_cursor(!link.isEmpty());
+        });
+#endif
+    }
+    show_body();
 
     layout->addSpacing(8);
     auto* button_layout = new QHBoxLayout;
@@ -449,32 +625,50 @@ MessagePopover::MessagePopover(QWidget* parent, int width, QString const& title,
     button_layout->addStretch();
     layout->addLayout(button_layout);
 
-    auto* dismiss_button = new QPushButton(dismiss_text, &card());
-    dismiss_button->setObjectName("LadybirdMessagePopoverDismissButton");
-    // NB: The platform style lays out a push button by a frame of its own rather than by the button, which would
-    //     make it overlap its neighbors.
-    dismiss_button->setAttribute(Qt::WA_LayoutUsesWidgetRect);
-    dismiss_button->setFocusPolicy(Qt::NoFocus);
-    QObject::connect(dismiss_button, &QPushButton::clicked, this, [this] { close(); });
-    button_layout->addWidget(dismiss_button);
-
-    auto* accept_button = new QPushButton(accept_text, &card());
-    accept_button->setObjectName("LadybirdMessagePopoverAcceptButton");
-    accept_button->setAttribute(Qt::WA_LayoutUsesWidgetRect);
-    accept_button->setDefault(true);
-    QObject::connect(accept_button, &QPushButton::clicked, this, [this] {
-        m_is_accepted = true;
-        close();
-        if (on_accept)
-            on_accept();
-    });
-    button_layout->addWidget(accept_button);
+    auto add_button = [&](Action action, char const* object_name) {
+        auto* button = new QPushButton(action.label, &card());
+        button->setObjectName(object_name);
+        // NB: The platform style lays out a push button by a frame of its own rather than by the button, which would
+        //     make it overlap its neighbors.
+        button->setAttribute(Qt::WA_LayoutUsesWidgetRect);
+        QObject::connect(button, &QPushButton::clicked, this, [this, on_click = AK::move(action.on_click)] {
+            close();
+            if (on_click)
+                on_click();
+        });
+        button_layout->addWidget(button);
+        return button;
+    };
+    if (dismiss.has_value()) {
+        // NB: Escape does what a dismiss button that only closes the popover does, so only one that acts takes focus.
+        auto only_closes = !dismiss->on_click;
+        auto* dismiss_button = add_button(dismiss.release_value(), "LadybirdMessagePopoverDismissButton");
+        if (only_closes)
+            dismiss_button->setFocusPolicy(Qt::NoFocus);
+    }
+    add_button(AK::move(accept), "LadybirdMessagePopoverAcceptButton")->setDefault(true);
 }
 
 void MessagePopover::update_chrome_style(QPalette const& palette)
 {
     setPalette(palette);
     setStyleSheet(ChromeStyle::message_popover_style_sheet(palette));
+    show_body();
+}
+
+// NB: The link takes the color of the theme, which the label's rich text can only have inline.
+void MessagePopover::show_body()
+{
+    if (!m_body_label)
+        return;
+    auto text = m_body;
+    if (!m_link_label.isEmpty()) {
+        text = m_body.toHtmlEscaped();
+        if (!text.isEmpty())
+            text.append(' ');
+        text.append(QString(R"(<a href="link" style="color: %1; text-decoration: none;">%2</a>)").arg(Theme::panel().link.name(), m_link_label.toHtmlEscaped()));
+    }
+    m_body_label->setText(text);
 }
 
 // The Paste button stays disabled this long after the popover opens, and after each key pressed meanwhile, so a click
@@ -545,13 +739,6 @@ void PastePopover::keyPressEvent(QKeyEvent* event)
     Popover::keyPressEvent(event);
 }
 
-void MessagePopover::hideEvent(QHideEvent* event)
-{
-    Popover::hideEvent(event);
-    if (!exchange(m_is_accepted, false) && on_dismiss)
-        on_dismiss();
-}
-
 // Places the popover's card below the anchor with their left or right edges aligned, kept on the anchor's screen, and
 // above the anchor when there is no room below it. Only the shadow around the card may reach past the edge of the screen.
 void move_popover_below(Popover& popover, QWidget& anchor, PopoverAlignment alignment, Optional<QRect> anchor_rect)
@@ -559,8 +746,9 @@ void move_popover_below(Popover& popover, QWidget& anchor, PopoverAlignment alig
     auto rect = anchor_rect.value_or(anchor.rect());
     auto card_size = popover.size().shrunkBy(POPOVER_SHADOW_MARGINS);
     auto anchor_position = anchor.mapToGlobal(rect.bottomRight());
+    auto gap = popover.shows_arrow() ? POPOVER_ARROW_HEIGHT + POPOVER_ARROW_ANCHOR_GAP : POPOVER_ANCHOR_GAP;
     auto card_x = alignment == PopoverAlignment::Leading ? anchor.mapToGlobal(rect.topLeft()).x() : anchor_position.x() - card_size.width();
-    auto card_position = QPoint(card_x, anchor_position.y() + POPOVER_ANCHOR_GAP);
+    auto card_position = QPoint(card_x, anchor_position.y() + gap);
 
     if (auto* screen = QGuiApplication::screenAt(anchor_position)) {
         auto available_geometry = screen->availableGeometry();
@@ -569,25 +757,34 @@ void move_popover_below(Popover& popover, QWidget& anchor, PopoverAlignment alig
         if (card_position.x() + card_size.width() > available_geometry.right())
             card_position.setX(available_geometry.right() - card_size.width() + 1);
         if (card_position.y() + card_size.height() > available_geometry.bottom())
-            card_position.setY(anchor.mapToGlobal(rect.topRight()).y() - card_size.height() - POPOVER_ANCHOR_GAP);
+            card_position.setY(anchor.mapToGlobal(rect.topRight()).y() - card_size.height() - gap);
         if (card_position.y() < available_geometry.top())
             card_position.setY(available_geometry.top());
     }
 
     popover.move(card_position - QPoint(POPOVER_SHADOW_MARGINS.left(), POPOVER_SHADOW_MARGINS.top()));
 
+    if (popover.shows_arrow()) {
+        auto anchor_rect_in_screen = QRect(anchor.mapToGlobal(rect.topLeft()), rect.size());
+        auto card_is_below = card_position.y() > anchor_rect_in_screen.center().y();
+        auto tip_y = card_is_below ? anchor_rect_in_screen.bottom() + 1 + POPOVER_ARROW_ANCHOR_GAP : anchor_rect_in_screen.top() - POPOVER_ARROW_ANCHOR_GAP;
+        popover.point_arrow_at({ anchor_rect_in_screen.center().x(), tip_y }, card_is_below);
+        return;
+    }
+
     // The popover grows out of the corner of its card nearest the anchor.
     auto anchor_x = alignment == PopoverAlignment::Leading ? card_position.x() : card_position.x() + card_size.width();
     popover.set_anchor_point(QPoint(anchor_x, card_position.y()));
 }
 
-void move_popover_above(Popover& popover, QWidget& anchor, PopoverAlignment alignment)
+void move_popover_above(Popover& popover, QWidget& anchor, PopoverAlignment alignment, Optional<QRect> anchor_rect)
 {
-    auto rect = anchor.rect();
+    auto rect = anchor_rect.value_or(anchor.rect());
     auto card_size = popover.size().shrunkBy(POPOVER_SHADOW_MARGINS);
     auto anchor_top_left = anchor.mapToGlobal(rect.topLeft());
+    auto gap = popover.shows_arrow() ? POPOVER_ARROW_HEIGHT + POPOVER_ARROW_ANCHOR_GAP : POPOVER_ANCHOR_GAP;
     auto card_x = alignment == PopoverAlignment::Leading ? anchor_top_left.x() : anchor.mapToGlobal(rect.topRight()).x() - card_size.width();
-    auto card_position = QPoint(card_x, anchor_top_left.y() - POPOVER_ANCHOR_GAP - card_size.height());
+    auto card_position = QPoint(card_x, anchor_top_left.y() - gap - card_size.height());
 
     if (auto* screen = QGuiApplication::screenAt(anchor_top_left)) {
         auto available_geometry = screen->availableGeometry();
@@ -600,6 +797,11 @@ void move_popover_above(Popover& popover, QWidget& anchor, PopoverAlignment alig
     }
 
     popover.move(card_position - QPoint(POPOVER_SHADOW_MARGINS.left(), POPOVER_SHADOW_MARGINS.top()));
+
+    if (popover.shows_arrow()) {
+        popover.point_arrow_at({ anchor_top_left.x() + rect.width() / 2, anchor_top_left.y() - POPOVER_ARROW_ANCHOR_GAP }, false);
+        return;
+    }
 
     // The popover grows out of the corner of its card nearest the anchor.
     auto anchor_x = alignment == PopoverAlignment::Leading ? card_position.x() : card_position.x() + card_size.width();

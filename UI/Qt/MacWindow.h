@@ -36,6 +36,8 @@ void make_appkit_window_resizable(QWidget&);
 void keep_appkit_window_visible_while_inactive(QWidget&);
 // For windows that animate their own showing and hiding.
 void disable_appkit_window_animations(QWidget&);
+void show_appkit_link_cursor(bool is_over_link);
+int appkit_window_corner_radius();
 void ensure_appkit_window_is_exposed(QWidget&);
 void set_appkit_window_content_aspect_ratio(QWidget&, Gfx::IntSize);
 // The Core Animation layer that shows the widget's own surface, or null if the widget has no native window.
