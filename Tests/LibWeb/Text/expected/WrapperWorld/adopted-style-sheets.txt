@@ -1,3 +1,5 @@
+detail read first: array of the world: true, detail is the array: false, detail length: 0
+array read first: same array: true, detail is the array: false, detail length: 0
 array of the world: true, same array: true
 sheet of the world: true, length: 1
 shadow root array of the world: true, sheet of the world: true

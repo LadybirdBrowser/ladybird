@@ -1,10 +1,29 @@
 <!DOCTYPE html>
 <script src="../include.js"></script>
-<body><div id="host"></div>
+<body><div id="host"></div><div id="detail-first"></div><div id="view-first"></div>
 <script>
     // Script of a world other than the main one gets adoptedStyleSheets as an array of its own realm, holding the
     // wrappers of its world, whose changes go to the same list as those of the main world.
     asyncTest(async done => {
+        // The array of the world and the clone of an empty main array, as the detail of an event that a listener of the
+        // world gets, are different arrays, whichever of the two the world reads first.
+        const detailFirst = document.getElementById("detail-first").attachShadow({ mode: "open" });
+        const viewFirst = document.getElementById("view-first").attachShadow({ mode: "open" });
+        await internals.evaluateInWorld("extension", `(() => {
+            document.addEventListener("sheets", event => { globalThis.detail = event.detail; });
+            globalThis.viewFirstArray = document.getElementById("view-first").shadowRoot.adoptedStyleSheets;
+        })()`);
+        document.dispatchEvent(new CustomEvent("sheets", { detail: detailFirst.adoptedStyleSheets }));
+        println(await internals.evaluateInWorld("extension", `(() => {
+            const sheets = document.getElementById("detail-first").shadowRoot.adoptedStyleSheets;
+            return "detail read first: array of the world: " + (sheets instanceof Array) + ", detail is the array: " + (detail === sheets) + ", detail length: " + detail.length;
+        })()`));
+        document.dispatchEvent(new CustomEvent("sheets", { detail: viewFirst.adoptedStyleSheets }));
+        println(await internals.evaluateInWorld("extension", `(() => {
+            const sheets = document.getElementById("view-first").shadowRoot.adoptedStyleSheets;
+            return "array read first: same array: " + (sheets === viewFirstArray) + ", detail is the array: " + (detail === sheets) + ", detail length: " + detail.length;
+        })()`));
+
         const mainSheet = new CSSStyleSheet();
         mainSheet.replaceSync("body { color: rgb(1, 2, 3); }");
         document.adoptedStyleSheets = [mainSheet];

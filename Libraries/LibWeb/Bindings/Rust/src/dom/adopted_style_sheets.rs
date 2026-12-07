@@ -302,7 +302,7 @@ fn adopted_style_sheets_for_world_of_call(cx: &CallContext, node: *mut c_void) -
     }
 
     let key = Value::from_object(main_array.upcast::<Object>()).as_cell();
-    let world_arrays = weak_map_in(vm, realm, &realm_data(vm, realm).world_value_clones);
+    let world_arrays = weak_map_in(vm, realm, &realm_data(vm, realm).adopted_style_sheets_views);
     if let Some(view) = world_arrays.weak_map_get(key) {
         return view
             .as_object()
