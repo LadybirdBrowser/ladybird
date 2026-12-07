@@ -11,7 +11,6 @@
 #include <AK/Atomic.h>
 #include <AK/FFIHelpers.h>
 #include <AK/Math.h>
-#include <AK/NeverDestroyed.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Platform/ThreadQoS.h>
@@ -69,16 +68,10 @@
 
 namespace Web::Bindings {
 
-// The VM of the window agent. A process that hosts only workers has none.
-static auto& main_thread_vm_ptr()
-{
-    static NeverDestroyed<RefPtr<JS::VM>> vm;
-    return *vm;
-}
-
 static Atomic<bool, AK::MemoryOrder::memory_order_relaxed> s_collect_garbage_on_every_allocation { false };
 static Atomic<size_t, AK::MemoryOrder::memory_order_relaxed> s_worker_agent_count { 0 };
 
+// The window agent. A process that hosts only workers has none.
 static HTML::SimilarOriginWindowAgent*& main_thread_similar_origin_window_agent_ptr()
 {
     static HTML::SimilarOriginWindowAgent* agent;
@@ -183,8 +176,7 @@ void initialize_agent(HTML::AgentType type)
     auto new_vm = JS::VM::create();
     auto& vm = *new_vm;
     if (type == HTML::AgentType::SimilarOriginWindow) {
-        VERIFY(!main_thread_vm_ptr());
-        main_thread_vm_ptr() = new_vm;
+        VERIFY(!main_thread_similar_origin_window_agent_ptr());
         DOM::register_rust_rooted_node_lists();
     } else {
         ++s_worker_agent_count;
@@ -215,11 +207,11 @@ extern "C" void web_rust_shut_down_agent();
 void shut_down_agent()
 {
     auto& vm = JS::VM::the();
+    auto& agent = HTML::surrounding_agent();
 
     // NB: A window agent lives as long as its process does.
-    VERIFY(&vm != main_thread_vm_ptr().ptr());
+    VERIFY(&agent != main_thread_similar_origin_window_agent_ptr());
 
-    auto& agent = HTML::surrounding_agent();
     agent.detach_script_abort_handle();
 
     // What the agent keeps outside its heap refers to cells in it, so that goes while the heap is alive.
@@ -278,6 +270,7 @@ extern "C" {
 void web_html_request_interrupt_of_surrounding_agent();
 void web_html_clear_javascript_jit_hints();
 void web_html_clear_javascript_system_time_zone_cache();
+void web_html_set_keeps_long_stack_traces_of_surrounding_agent(bool);
 }
 
 void request_interrupt_of_surrounding_agent()
@@ -297,7 +290,8 @@ void clear_javascript_system_time_zone_cache()
 
 void set_keeps_long_stack_traces(bool keeps_long_stack_traces)
 {
-    main_thread_vm_ptr()->set_keeps_long_stack_traces(keeps_long_stack_traces);
+    VERIFY(&HTML::surrounding_agent() == main_thread_similar_origin_window_agent_ptr());
+    web_html_set_keeps_long_stack_traces_of_surrounding_agent(keeps_long_stack_traces);
 }
 
 // NB: The Rust bindings create a new JavaScript realm, in Libraries/LibWeb/Bindings/Rust/src/html/environments.rs, and
@@ -365,7 +359,7 @@ void push_realm_execution_context(GC::Cell& realm_execution_context)
 // installed its normal event-loop plugin and main-thread VM.
 static void ensure_main_thread_vm_initialized()
 {
-    if (main_thread_vm_ptr())
+    if (main_thread_similar_origin_window_agent_ptr())
         return;
 
     Platform::EventLoopPlugin::install(*new Platform::EventLoopPlugin);
