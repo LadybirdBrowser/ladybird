@@ -1,23 +1,28 @@
 # Frequently Asked Questions about Ladybird
 
-## What does 'Independent' mean, if you're including third party dependencies?
+## When can I download Ladybird for Windows?
 
-Independent means:
+Supporting Windows properly takes a bit more effort, but we're getting there. Downloads are not yet available, but
+keep an eye out for our release announcements in the coming months.
 
-- We implement the web platform standards ourselves: Ladybird is not a Blink/Chromium shell, not a WebKit port, not a Firefox fork.
-- We don't take money from anyone with strings attached
+In the meantime, Windows developers can use other tools such as WSL2 to work on Ladybird.
+
+## Can I use browser extensions?
+
+We are currently still working on supporting browser extensions. The goal is to support existing extensions.
+
+## What makes Ladybird/[Ladybird Browser Initiative](https://ladybird.org/) different?
+
+- Fully independent: Written from scratch, using no code from any other browser engine. We use existing libraries where
+  it makes sense.
+- Singular focus: Doing only one single thing: building a new browser engine and browser.
+- No monetization: Will never take funding from default search deals or any other forms of user monetization, ever.
 
 ## Is [some particular site] usable in Ladybird?
 
-Ladybird is alpha software, so some websites won’t work, and it will crash sometimes. When that happens, tell us! You can report a broken site from inside the browser. After a crash, you can read the crash report and decide whether to send it. Our [privacy policy](https://ladybird.org/privacy/) has the details.
-
-## Windows support when?
-
-There are very few maintainers working on Windows support. As such, maintaining a native Windows port would be
-a lot of effort that distracts from building out the web platform standards in a reasonable amount of time.
-
-After we have a solid foundation, we may consider a Windows port, but it's not a priority. In the meantime, Windows
-developers can use other tools such as WSL2 to work on Ladybird.
+Ladybird is alpha software, so some websites won’t work, and it will crash sometimes. When that happens, tell us! You
+can report a broken site from inside the browser. After a crash, you can read the crash report and decide whether to
+send it. Our [privacy policy](https://ladybird.org/privacy/) has the details.
 
 ## Will Ladybird support `$THING`?
 
@@ -28,9 +33,10 @@ Eventually, probably, if there's a Web Spec for it!
 There's no concrete roadmap of individual features yet. You can always raise an issue so we can keep track, if one does
 not already exist!
 
-### Will you have a built in ad blocker?
+## How do I run Ladybird?
 
-Ladybird supports user-configured content blocker lists, and we already have open issues about supporting uBlock via extensions.
+Download the alpha release for Linux or macOS from [ladybird.org](https://ladybird.org/download/).
+Or, to build it yourself, refer to the [build instructions](BuildInstructionsLadybird.md).
 
 ## Is there a release roadmap?
 
@@ -39,16 +45,10 @@ Ladybird supports user-configured content blocker lists, and we already have ope
 - 2028: stable release for general use
     ![Release roadmap](Images/release_roadmap.png)
 
-## Well, how do I run this thing then?
-
-Simple, my friend! Download the alpha release for Linux or macOS from [ladybird.org](https://ladybird.org/download/).
-Or, to build it yourself, refer to the [build instructions](BuildInstructionsLadybird.md).
-
 ## I did a `git pull` and now the build is broken! What do I do?
 
-If it builds on CI, it should build for you too. You may need to rebuild the toolchain. If that doesn't help, try it with a clean repo.
-
-If you can't figure out what to do, ask in the `#build-problems` channel on Discord.
+If it builds on CI, it should build for you too. Remove the `Build` directory and try again. If that doesn't help, try
+it with a clean repo. If you're stuck, ask the `#build-problems` channel on Discord.
 
 ## Where did Ladybird come from?
 
@@ -67,12 +67,6 @@ Here’s a short timeline:
 - 2024 June: [“I'm forking Ladybird and stepping down as SerenityOS BDFL”](https://awesomekling.substack.com/p/forking-ladybird-and-stepping-down-serenityos) announcement from Andreas.
 - 2024 July: [Ladybird Browser Initiative](https://ladybird.org/posts/announcement/) launched by Andreas and GitHub co-founder [defunkt](https://twitter.com/defunkt) (Chris Wanstrath).
 
-## What makes Ladybird/[Ladybird Browser Initiative](https://ladybird.org/) different?
-
-- Fully independent: Written from scratch, using no code from any other browser engine.
-- Singular focus: Doing only one single thing: building a new browser engine and browser.
-- No monetization: Will never take funding from default search deals or any other forms of user monetization, ever.
-
 ## Are there video/audio announcements and interviews about the start of the Ladybird Browser Initiative?
 
 - Ladybird Browser Initiative [announcement video](https://www.youtube.com/watch?v=k9edTqPMX_k) from defunkt explaining the project _raison dʼêtre_ + goals (July 2024).
@@ -89,15 +83,6 @@ Here’s a short timeline:
 - Browser engineering: Further help de-mystify it and make it a standard thing to learn (hat tip: https://browser.engineering/).
 - Using project Discord server for communication [discord.gg/nvfjVJ4Svh](https://discord.gg/nvfjVJ4Svh).
 - Using [one GitHub repo](https://github.com/LadybirdBrowser/ladybird) for issues, CI, and test automation.
-
-## What are some of the project coding conventions? And do you have any activity metrics?
-
-- Implement web-platform features exactly according to the actual steps in spec algorithms.
-- Abundant code comments with verbatim spec text copy/pasted in — showing exactly what’s being implemented.
-- Additional _`“AD-HOC:”`_ comment convention to mark code that doesn’t map to any spec requirements.
-- Class/file names tend to closely match actual current spec terms; e.g., `Navigable.h`, `Transferable.h`.
-- [“critically reading standards and reporting what is wrong”](https://matrixlogs.bakkot.com/WHATWG/2024-08-23#L10)
-- Project activity relative rankings: https://git-pulse.github.io/snapshots/?project=LadybirdBrowser_ladybird
 
 ## Do you have some general details about the code and basic architecture?
 
