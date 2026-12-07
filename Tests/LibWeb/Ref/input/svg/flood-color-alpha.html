@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/svg/flood-color-alpha-ref.html" />
+<svg width="300" height="100">
+    <filter id="flood" x="0" y="0" width="1" height="1">
+        <feFlood flood-color="rgba(0, 0, 255, 0.8)" flood-opacity="0.5" />
+    </filter>
+    <filter id="drop-shadow" x="0" y="0" width="2" height="1">
+        <feDropShadow dx="100" dy="0" stdDeviation="0" flood-color="rgba(0, 0, 255, 0.4)" />
+    </filter>
+    <rect width="100" height="100" fill="red" filter="url(#flood)" />
+    <rect x="100" width="100" height="100" fill="green" filter="url(#drop-shadow)" />
+</svg>
