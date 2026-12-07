@@ -323,26 +323,17 @@ namespace Web::Bindings {{
         out.write(
             f'extern "C" JSCompletion {rust_cpp_constructor_entry_point(interface)}(JSObject* constructor, JSObject* new_target);\n\n'
         )
-    out.write(
-        f"""JS::ThrowCompletionOr<GC::Ref<JS::Object>> {interface.constructor_class}::construct([[maybe_unused]] JS::HostFunction& constructor, [[maybe_unused]] JS::FunctionObject& new_target)
-{{
-"""
-    )
     if cpp_constructors(interface):
         # NB: The Rust bindings convert the arguments and call the C++ steps, see write_rust_cpp_constructors().
-        includes.add("LibJS/HostClassBuilder.h")
-        out.write(
-            f"""    auto object = TRY(JS::HostABI::completion_from_abi<JS::Value>({rust_cpp_constructor_entry_point(interface)}(JS::HostABI::object_to_abi(&constructor), JS::HostABI::object_to_abi(&new_target))));
-    return GC::Ref {{ object.as_object() }};
-"""
-        )
-    elif interface.constructors:
-        constructors.write_html_constructor_steps(out, interface, interface.constructors[0], includes)
+        constructors.write_construct_through_rust(out, interface, rust_cpp_constructor_entry_point(interface))
     else:
-        out.write(
-            f'    return constructor.vm().throw_completion<JS::TypeError>(JS::ErrorType::NotAConstructor, "{interface.name}");\n'
-        )
-    out.write("}\n\n")
+        includes.add("LibJS/HostClassBuilder.h")
+        constructors.write_construct_steps_start(out, interface)
+        if interface.constructors:
+            constructors.write_html_constructor_steps(out, interface, interface.constructors[0], includes)
+        else:
+            constructors.write_not_a_constructor_steps(out, interface)
+        constructors.write_construct_steps_end(out, interface)
 
     if any(is_reflected_in_rust(interface, attribute, context) for attribute in interface.regular_attributes):
         out.write(

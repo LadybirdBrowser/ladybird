@@ -185,7 +185,7 @@ def interface_prototype_host_class(interface: Interface) -> str:
 
 
 def interface_constructor_host_class(name: str, metadata_variable: str) -> str:
-    return f'JS::make_host_class(JS_HOST_CLASS_FUNCTION, "{name}"sv, &interface_constructor_parent_host_class, &interface_constructor_hooks, &{metadata_variable}, JS_HOST_CLASS_HAS_CONSTRUCTOR)'
+    return f'JS::make_host_class(JS_HOST_CLASS_FUNCTION, "{name}"sv, &interface_constructor_parent_host_class, &web_bindings_interface_object_hooks, &{metadata_variable}, JS_HOST_CLASS_HAS_CONSTRUCTOR)'
 
 
 def lookup_legacy_constructor(interface: Interface) -> Optional[LegacyConstructor]:
@@ -543,10 +543,7 @@ WEB_API void create_web_prototype_and_constructor<{interface.prototype_class}>(J
     // https://webidl.spec.whatwg.org/#legacy-factory-functions
     static constexpr InterfaceObjectMetadata legacy_factory_function_metadata {{
         .namespaced_name = "{legacy_constructor.name}"sv,
-        .construct = [](JS::HostFunction& constructor, JS::FunctionObject& new_target) -> JS::ThrowCompletionOr<GC::Ref<JS::Object>> {{
-            auto object = TRY(JS::HostABI::completion_from_abi<JS::Value>({legacy_constructor.entry_point}(JS::HostABI::object_to_abi(&constructor), JS::HostABI::object_to_abi(&new_target))));
-            return GC::Ref {{ object.as_object() }};
-        }},
+        .construct = &{legacy_constructor.entry_point},
         .constructor_host_class = {interface_constructor_host_class(legacy_constructor.name, "legacy_factory_function_metadata")},
     }};
     auto& legacy_factory_function_prototype = Web::Bindings::ensure_web_prototype<{interface.prototype_class}>(realm, "{interface.namespaced_name}"_utf16_fly_string);

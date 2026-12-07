@@ -18,8 +18,9 @@ use std::collections::HashMap;
 
 use ak::{FastHasher, Utf16FlyString};
 use libjs_rust::api::{
-    Attribute, Gc, GcRefCell, HostFunction, HostObject, HostObjectAllocator, JSHostClass, JSObject, Object,
-    PrimitiveString, PropertyAttributes, Realm, Shape, Trace, Value, Visitor, Vm, object_from_abi,
+    Attribute, ErrorKind, ErrorType, Gc, GcRefCell, HostFunction, HostObject, HostObjectAllocator, JSCompletion,
+    JSHostClass, JSHostFunctionHooks, JSObject, JSVM, Object, PrimitiveString, PropertyAttributes, Realm, Shape, Trace,
+    Value, Visitor, Vm, completion_from_abi, completion_into_abi, host_class_of, object_from_abi, vm_from_abi,
 };
 
 use crate::bindings::cpp_cell::vm_of_cell;
@@ -540,3 +541,77 @@ pub unsafe extern "C" fn web_bindings_create_legacy_factory_function(
         .borrow_mut(vm)
         .insert((IntrinsicKind::Constructor, name), function);
 }
+
+/// The start of Web::Bindings::InterfaceObjectMetadata, the user data of the host class of every interface object and
+/// legacy factory function.
+#[repr(C)]
+struct InterfaceObjectMetadata {
+    namespaced_name: *const u8,
+    namespaced_name_length: usize,
+    /// The [[Construct]] steps of the interface object, which complete with the new object as a value, or none if the
+    /// interface has no constructor.
+    construct: Option<unsafe extern "C" fn(constructor: *mut JSObject, new_target: *mut JSObject) -> JSCompletion>,
+}
+
+impl InterfaceObjectMetadata {
+    /// # Safety
+    ///
+    /// `function` must be a live interface object or legacy factory function.
+    unsafe fn of(function: *mut JSObject) -> &'static Self {
+        // SAFETY: Guaranteed by the caller.
+        let function = unsafe { object_from_abi(function) };
+        let host_class = host_class_of(&function).expect("an interface object is a host function");
+        // SAFETY: The user data of the host class of an interface object is its metadata, which lives forever.
+        unsafe { &*host_class.user_data.cast::<Self>() }
+    }
+
+    fn namespaced_name(&self) -> &'static str {
+        // SAFETY: The name is a string literal of the generated bindings, in ASCII.
+        unsafe {
+            core::str::from_utf8_unchecked(ak::slice_from_raw_parts(
+                self.namespaced_name,
+                self.namespaced_name_length,
+            ))
+        }
+    }
+}
+
+// https://webidl.spec.whatwg.org/#create-an-interface-object
+// 1. If NewTarget is undefined, then throw a TypeError.
+unsafe extern "C" fn call_interface_object(function: *mut JSObject, vm: *mut JSVM) -> JSCompletion {
+    // SAFETY: The runtime passes an interface object of LibWeb and the VM.
+    let (vm, metadata) = unsafe { (vm_from_abi(vm), InterfaceObjectMetadata::of(function)) };
+    completion_into_abi(vm.throw_completion::<Value>(
+        ErrorKind::TypeError,
+        ErrorType::ConstructorWithoutNew,
+        &[&metadata.namespaced_name()],
+    ))
+}
+
+unsafe extern "C" fn construct_interface_object(
+    function: *mut JSObject,
+    vm: *mut JSVM,
+    new_target: *mut JSObject,
+) -> JSCompletion {
+    // SAFETY: The runtime passes an interface object of LibWeb and the VM.
+    let (vm, metadata) = unsafe { (vm_from_abi(vm), InterfaceObjectMetadata::of(function)) };
+    let Some(construct) = metadata.construct else {
+        return completion_into_abi(vm.throw_completion::<Gc<Object>>(
+            ErrorKind::TypeError,
+            ErrorType::NotAConstructor,
+            &[&metadata.namespaced_name()],
+        ));
+    };
+    // SAFETY: The steps take the interface object and the new target of a construction.
+    let completion = completion_from_abi(unsafe { construct(function, new_target) });
+    completion_into_abi(completion.map(Value::as_object))
+}
+
+/// The [[Call]] and [[Construct]] behavior of every interface object and legacy factory function.
+#[unsafe(no_mangle)]
+#[allow(non_upper_case_globals, reason = "C++ names the hooks by this symbol")]
+pub static web_bindings_interface_object_hooks: JSHostFunctionHooks = JSHostFunctionHooks {
+    call: Some(call_interface_object),
+    construct: Some(construct_interface_object),
+    finalize: None,
+};
