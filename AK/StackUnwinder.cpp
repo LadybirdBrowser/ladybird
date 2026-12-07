@@ -16,6 +16,14 @@ extern "C" void ladybird_add_stack_frame_walker(AK::StackFrameWalker walker)
     s_stack_frame_walkers.add(walker);
 }
 
+// Each copy of a Rust crate that switches stacks adds the addresses of its own code.
+static AddOnlyAtomicSet<FlatPtr, 8> s_stack_crossings;
+
+extern "C" void ladybird_add_stack_crossing(FlatPtr return_address)
+{
+    s_stack_crossings.add(return_address);
+}
+
 namespace AK {
 
 // A frame is no larger than the stack of a thread, which is usually 8 MiB.
@@ -79,15 +87,20 @@ bool StackFrameWalk::move_to_caller()
     // below its own frame record. Only a frame that a walker knows does that, and never its caller as well.
     auto shares_frame_pointer_with_caller = walker_knows_frame && !m_shares_frame_pointer_with_callee && caller.previous_frame_pointer == m_frame_pointer;
 
-    // Stacks grow downwards on the supported architectures, so the frame pointer of any other caller is above the one
-    // of its callee, which also keeps a walk of overwritten frame records from going in circles. A caller further above
-    // than a frame can be large is an overwritten frame record too.
+    // The frame's call returns to the address after its program counter. The frame record of a frame in a call to another
+    // stack that leads back to its own frame was overwritten.
+    auto caller_is_on_another_stack = s_stack_crossings.contains(m_program_counter + 1) && caller.previous_frame_pointer != m_frame_pointer;
+
+    // Stacks grow downwards on the supported architectures, so the frame pointer of any other caller on the same stack
+    // is above the one of its callee, which also keeps a walk of overwritten frame records from going in circles. A
+    // caller further above than a frame can be large is an overwritten frame record too.
     auto caller_is_outermost = caller.previous_frame_pointer == 0;
     auto step = caller.previous_frame_pointer - m_frame_pointer;
-    if (!shares_frame_pointer_with_caller && !caller_is_outermost && (caller.previous_frame_pointer <= m_frame_pointer || step > maximum_frame_size))
+    if (!shares_frame_pointer_with_caller && !caller_is_outermost && !caller_is_on_another_stack && (caller.previous_frame_pointer <= m_frame_pointer || step > maximum_frame_size))
         return false;
 
     m_left_frame_of_walker = walker_knows_frame;
+    m_moved_to_another_stack = caller_is_on_another_stack;
     m_shares_frame_pointer_with_callee = shares_frame_pointer_with_caller;
     m_frame_pointer = caller.previous_frame_pointer;
     // The caller is in the call that it made, just before the address that the call returns to, which is past the end

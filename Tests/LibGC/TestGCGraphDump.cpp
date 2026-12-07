@@ -6,6 +6,7 @@
 
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
+#include <AK/StackUnwinder.h>
 #include <AK/Vector.h>
 #include <LibGC/Heap.h>
 #include <LibTest/TestCase.h>
@@ -57,6 +58,38 @@ TEST_CASE(graph_dump_lists_each_frame_of_the_stack)
     EXPECT(stack_frames > 0);
     EXPECT_EQ(stack_frames_outside_outer_caller(heap), stack_frames);
 }
+
+// Where the platform's code keeps its frame record at the frame pointer.
+#if ARCH(AARCH64) || ARCH(X86_64)
+// Dumps a heap's graph while its own frame record leads to `records`, whose frames are in calls to another stack.
+[[gnu::noinline]] static size_t stack_frames_in_graph_dump_through(GC::Heap& heap, FlatPtr const* records, FlatPtr return_address)
+{
+    auto* frame_record = static_cast<FlatPtr volatile*>(__builtin_frame_address(0));
+    FlatPtr const own_frame_record[2] = { frame_record[0], frame_record[1] };
+    frame_record[0] = reinterpret_cast<FlatPtr>(records);
+    frame_record[1] = return_address;
+    auto stack_frames = stack_frames_in_graph_dump(heap);
+    frame_record[0] = own_frame_record[0];
+    frame_record[1] = own_frame_record[1];
+    return stack_frames;
+}
+
+TEST_CASE(graph_dump_ends_where_frame_records_go_in_circles)
+{
+    GC::Heap heap([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    auto return_address_from_another_stack = reinterpret_cast<FlatPtr>(&sizes_of_stack_frames) + 4;
+    ladybird_add_stack_crossing(return_address_from_another_stack);
+
+    // Two frame records that lead to each other, as overwritten ones can.
+    alignas(16) FlatPtr records[4];
+    records[0] = reinterpret_cast<FlatPtr>(&records[2]);
+    records[1] = return_address_from_another_stack;
+    records[2] = reinterpret_cast<FlatPtr>(&records[0]);
+    records[3] = return_address_from_another_stack;
+
+    EXPECT(stack_frames_in_graph_dump_through(heap, records, return_address_from_another_stack) > 0);
+}
+#endif
 
 #if defined(TEST_RUNS_WEBASSEMBLY)
 // From Tests/LibWasm/Callback.

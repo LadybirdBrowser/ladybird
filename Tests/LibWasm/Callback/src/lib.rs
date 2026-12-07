@@ -16,7 +16,8 @@ mod rust_demangle;
 #[path = "../../../../Libraries/RustPanic.rs"]
 mod rust_panic;
 
-use libwasm_engine::runtime::{ExternValue, MarkedValues, Store, Trap, Value};
+use libwasm_engine::runtime::suspension::SuspendedCallSlot;
+use libwasm_engine::runtime::{ExternValue, FunctionAddress, MarkedValues, Store, Trap, Value};
 use libwasm_engine::types::FuncType;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -46,7 +47,22 @@ const MODULE: &[u8] = &[
 #[unsafe(no_mangle)]
 pub extern "C" fn wasm_callback_test_run(callback: extern "C" fn()) {
     let mut store = Store::new();
+    let run = instantiate(&mut store, callback);
+    let _ = store.invoke(run, &[]);
+}
 
+/// As `wasm_callback_test_run()`, but as a call that the store can suspend, which runs on a stack of its own and calls
+/// `callback` on the thread's.
+#[unsafe(no_mangle)]
+pub extern "C" fn wasm_callback_test_run_on_a_stack_of_its_own(callback: extern "C" fn()) {
+    let mut store = Store::new();
+    let run = instantiate(&mut store, callback);
+    let slot = SuspendedCallSlot::default();
+    let _ = store.invoke_suspendable(run, &[], &slot);
+}
+
+/// The exported function of the module, instantiated in `store` with an imported function that calls `callback`.
+fn instantiate(store: &mut Store, callback: extern "C" fn()) -> FunctionAddress {
     let host = move |_: &mut Store, _: &[Value]| -> Result<MarkedValues, Trap> {
         callback();
         Ok(MarkedValues::default())
@@ -64,5 +80,5 @@ pub extern "C" fn wasm_callback_test_run(callback: extern "C" fn()) {
     let Some(ExternValue::Function(run)) = store.instance(instance).export("run") else {
         panic!("the module exports run");
     };
-    let _ = store.invoke(run, &[]);
+    run
 }

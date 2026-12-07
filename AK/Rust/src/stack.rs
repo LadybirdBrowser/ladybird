@@ -38,6 +38,7 @@ pub type StackFrameWalker = unsafe extern "C" fn(
 #[cfg(ladybird_links_ak)]
 unsafe extern "C" {
     fn ladybird_add_stack_frame_walker(walker: StackFrameWalker);
+    fn ladybird_add_stack_crossing(return_address: usize);
 }
 
 /// Adds a walker, which a walk of the native stack asks for the caller of a frame. Adding a walker a second time does
@@ -56,6 +57,24 @@ pub unsafe fn add_stack_frame_walker(walker: StackFrameWalker) {
     }
     #[cfg(not(ladybird_links_ak))]
     let _ = walker;
+}
+
+/// Marks the frames that are in a call that returns to `return_address` as frames whose frame record leads to a caller
+/// on another stack, which may be at any address, for walks of the native stack. Adding an address a second time does
+/// nothing, as does adding one in a build that does not link AK.
+///
+/// # Safety
+///
+/// The frame record of every frame that is in a call that returns to `return_address` must lead to frames on another
+/// stack, and the code there must stay for as long as the process runs.
+pub unsafe fn add_stack_crossing(return_address: usize) {
+    // SAFETY: Any thread may add an address, and the caller keeps the rest of the contract.
+    #[cfg(ladybird_links_ak)]
+    unsafe {
+        ladybird_add_stack_crossing(return_address);
+    }
+    #[cfg(not(ladybird_links_ak))]
+    let _ = return_address;
 }
 
 /// The lowest address of the stack of this thread, or `None` if that cannot be told.

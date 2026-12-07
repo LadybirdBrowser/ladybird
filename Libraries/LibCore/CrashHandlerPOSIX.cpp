@@ -162,6 +162,7 @@ size_t CrashHandler::continue_backtrace_past_generated_code(ReadonlySpan<AK::Ass
     size_t count = 0;
     auto left_frame_of_walker = false;
     auto left_frame_in_no_image = false;
+    auto left_first_frame_on_another_stack = false;
     for (;;) {
         // Inline entries precede their enclosing physical frame, and have its address.
         auto physical_frame = count;
@@ -170,8 +171,9 @@ size_t CrashHandler::continue_backtrace_past_generated_code(ReadonlySpan<AK::Ass
         auto backtrace_ended = physical_frame == frames.size();
         if (backtrace_ended || frames[physical_frame].address != walk.program_counter()) {
             // A backtrace that goes on from a frame in no image had unwind information for it, as it has for a library
-            // that was loaded after the images were listed.
-            auto backtrace_lost_its_way = left_frame_of_walker || (left_frame_in_no_image && backtrace_ended);
+            // that was loaded after the images were listed. One that ends at the first frame on another stack stopped at
+            // the switch of stacks, as macOS's does.
+            auto backtrace_lost_its_way = left_frame_of_walker || ((left_frame_in_no_image || left_first_frame_on_another_stack) && backtrace_ended);
             if (!backtrace_lost_its_way || !walk.program_counter())
                 return frames.size();
             break;
@@ -179,6 +181,7 @@ size_t CrashHandler::continue_backtrace_past_generated_code(ReadonlySpan<AK::Ass
         count = physical_frame + 1;
 
         left_frame_in_no_image = frame_for_address(walk.program_counter()).binary.size == 0;
+        left_first_frame_on_another_stack = walk.moved_to_another_stack();
         if (!move_to_caller_with_frame_pointer(walk))
             return frames.size();
         left_frame_of_walker = walk.left_frame_of_walker();

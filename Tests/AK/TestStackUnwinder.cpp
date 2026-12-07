@@ -228,6 +228,70 @@ TEST_CASE(walk_ends_where_a_caller_is_further_above_than_a_frame_can_be_large)
     EXPECT(!walk.move_to_caller());
 }
 
+// The code at 0x6000 calls functions on another stack than its own, and those calls return to 0x6004.
+static constexpr FlatPtr stack_crossing = 0x6004;
+
+TEST_CASE(walk_follows_a_stack_crossing_to_a_caller_at_any_address)
+{
+    ladybird_add_stack_crossing(stack_crossing);
+
+    // A function that the code at 0x6000 called, which has a caller below it.
+    Stack stack;
+    put_frame_record(stack, 0x6800, 0x8000, stack_crossing);
+    put_frame_record(stack, 0x8000, 0x7000, 0x3004);
+    put_frame_record(stack, 0x7000, 0x7800, 0x3008);
+
+    AK::StackFrameWalk walk { native_code + 4, 0x6800, read_stack, &stack };
+    EXPECT(walk.move_to_caller());
+    EXPECT_EQ(walk.program_counter(), stack_crossing - 1);
+    EXPECT(!walk.moved_to_another_stack());
+    EXPECT(walk.move_to_caller());
+    EXPECT_EQ(walk.program_counter(), 0x3003u);
+    EXPECT_EQ(walk.frame_pointer(), 0x7000u);
+    EXPECT(walk.moved_to_another_stack());
+    EXPECT(walk.move_to_caller());
+    EXPECT_EQ(walk.frame_pointer(), 0x7800u);
+    EXPECT(!walk.moved_to_another_stack());
+
+    // One whose caller is further above than a frame can be large.
+    Stack stack_with_caller_far_above;
+    put_frame_record(stack_with_caller_far_above, 0x6800, 0x8000, stack_crossing);
+    put_frame_record(stack_with_caller_far_above, 0x8000, 0x8000 + 16 * MiB, 0x3004);
+
+    AK::StackFrameWalk walk_up { native_code + 4, 0x6800, read_stack, &stack_with_caller_far_above };
+    EXPECT(walk_up.move_to_caller());
+    EXPECT(walk_up.move_to_caller());
+    EXPECT_EQ(walk_up.frame_pointer(), 0x8000 + 16 * MiB);
+    EXPECT(walk_up.moved_to_another_stack());
+}
+
+TEST_CASE(walk_ends_where_a_stack_crossing_leads_back_to_its_own_frame)
+{
+    ladybird_add_stack_crossing(stack_crossing);
+
+    Stack stack;
+    put_frame_record(stack, 0x6800, 0x8000, stack_crossing);
+    put_frame_record(stack, 0x8000, 0x8000, stack_crossing);
+
+    AK::StackFrameWalk walk { native_code + 4, 0x6800, read_stack, &stack };
+    EXPECT(walk.move_to_caller());
+    EXPECT(!walk.move_to_caller());
+}
+
+TEST_CASE(walk_ends_where_other_code_of_a_stack_crossing_has_a_caller_below_it)
+{
+    ladybird_add_stack_crossing(stack_crossing);
+
+    // A function that returns to the code at 0x6000 after its call of a function on another stack.
+    Stack stack;
+    put_frame_record(stack, 0x6800, 0x8000, stack_crossing + 4);
+    put_frame_record(stack, 0x8000, 0x7000, 0x3004);
+
+    AK::StackFrameWalk walk { native_code + 4, 0x6800, read_stack, &stack };
+    EXPECT(walk.move_to_caller());
+    EXPECT(!walk.move_to_caller());
+}
+
 TEST_CASE(walk_ends_after_the_outermost_caller)
 {
     Stack stack;

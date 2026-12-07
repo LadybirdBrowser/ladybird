@@ -77,6 +77,13 @@ impl Stack {
                 return None;
             }
         }
+        // A walk of the native stack can only meet a switch of stacks once there is a stack to switch to.
+        #[cfg(not(windows))]
+        for return_address in arch::stack_crossings() {
+            // SAFETY: The frame record of a call that returns to one of these addresses leads to the stack that the
+            //         call left, and the code stays for as long as the process runs.
+            unsafe { crate::stack::add_stack_crossing(return_address) };
+        }
         Some(Self { base, size })
     }
 
@@ -301,6 +308,14 @@ mod arch {
     pub const FRAME_POINTER: usize = 10;
     pub const RETURN_ADDRESS: usize = 11;
 
+    pub fn stack_crossings() -> [usize; 2] {
+        // The calls end 8 bytes into `call_entry()`, and 32 bytes into `call_on_stack()`.
+        [
+            call_entry as unsafe extern "C" fn() -> ! as usize + 8,
+            call_on_stack as unsafe extern "C" fn(usize, unsafe extern "C" fn(*mut c_void), *mut c_void) as usize + 32,
+        ]
+    }
+
     /// Where the first switch to a stack returns to: calls the entry with its argument. An unwinder finds the frame
     /// that switched to the stack in the caller record that x29 points at, and the registers of that frame where its
     /// switch saved them.
@@ -452,6 +467,14 @@ mod arch {
     pub const ENTRY: usize = 4;
     pub const FRAME_POINTER: usize = 5;
     pub const RETURN_ADDRESS: usize = 6;
+
+    pub fn stack_crossings() -> [usize; 2] {
+        // The calls end 5 bytes into `call_entry()`, and 32 bytes into `call_on_stack()`.
+        [
+            call_entry as unsafe extern "C" fn() -> ! as usize + 5,
+            call_on_stack as unsafe extern "C" fn(usize, unsafe extern "C" fn(*mut c_void), *mut c_void) as usize + 32,
+        ]
+    }
 
     /// Where the first switch to a stack returns to: calls the entry with its argument. An unwinder finds the frame
     /// that switched to the stack in the caller record that rbp points at, and the registers of that frame where its
@@ -1334,6 +1357,33 @@ mod tests {
         let (from_the_stack, _) = frames_from_a_stack(false);
 
         assert_eq!(frames_after(&from_the_stack, CALL_ENTRY as usize), Some(&[][..]));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn the_stack_crossings_are_where_the_calls_to_other_stacks_return() {
+        let [entry_returns_to, function_returns_to] = arch::stack_crossings();
+
+        // The call instructions end at the two addresses: `blr x19` and `blr x1`, or `call rbx` and `call rsi`.
+        // SAFETY: Both addresses are in code, after the instructions read.
+        unsafe {
+            #[cfg(target_arch = "aarch64")]
+            {
+                assert_eq!((entry_returns_to as *const u32).sub(1).read_unaligned(), 0xd63f_0260);
+                assert_eq!((function_returns_to as *const u32).sub(1).read_unaligned(), 0xd63f_0020);
+            }
+            #[cfg(target_arch = "x86_64")]
+            {
+                assert_eq!(
+                    (entry_returns_to as *const [u8; 2]).sub(1).read_unaligned(),
+                    [0xff, 0xd3]
+                );
+                assert_eq!(
+                    (function_returns_to as *const [u8; 2]).sub(1).read_unaligned(),
+                    [0xff, 0xd6]
+                );
+            }
+        }
     }
 
     #[cfg(not(windows))]
