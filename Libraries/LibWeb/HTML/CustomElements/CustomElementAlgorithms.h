@@ -34,3 +34,8 @@ Web::DOM::Element* web_html_construct_autonomous_custom_element_and_report(Web::
 //     gave its element, for new wrappers of its elements in the realm of the prototype, declared on the Rust side in
 //     Libraries/LibWeb/Bindings/Rust/src/bindings/custom_element_prototype.rs.
 extern "C" void web_rust_remember_custom_element_definition_prototype(Web::HTML::CustomElementDefinition*, void* prototype);
+
+// NB: The export of the Rust bindings that takes the registry of NewTarget, a function object, out of the active
+//     custom element constructor map of the surrounding agent, declared on the Rust side in
+//     Libraries/LibWeb/Bindings/Rust/src/html/custom_element_algorithms.rs.
+extern "C" Web::HTML::CustomElementRegistry* web_rust_take_active_custom_element_constructor_registry(void* new_target);
