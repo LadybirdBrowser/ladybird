@@ -18,8 +18,8 @@ use std::collections::HashMap;
 
 use ak::{FastHasher, Utf16FlyString};
 use libjs_rust::api::{
-    Gc, GcRefCell, HostObject, HostObjectAllocator, JSHostClass, JSObject, Object, Realm, Shape, Trace, Visitor, Vm,
-    object_from_abi,
+    Attribute, Gc, GcRefCell, HostFunction, HostObject, HostObjectAllocator, JSHostClass, JSObject, Object,
+    PrimitiveString, PropertyAttributes, Realm, Shape, Trace, Value, Visitor, Vm, object_from_abi,
 };
 
 use crate::bindings::cpp_cell::vm_of_cell;
@@ -430,4 +430,113 @@ pub unsafe extern "C" fn web_bindings_create_wrapper_and_keep_shape(
         )
     };
     wrapper.as_ptr().cast()
+}
+
+/// The generated C++ that defines the properties of an interface prototype object or an interface object, which takes
+/// the realm and the object.
+pub type InitializeInterfaceObject = unsafe extern "C" fn(realm: *mut c_void, object: *mut JSObject);
+
+/// Creates the interface prototype object and the interface object of an interface implemented in C++ in the realm,
+/// of the host classes `prototype_host_class` and `constructor_host_class`, which `initialize_prototype` and
+/// `initialize_constructor` then define the properties of, and remembers them by the namespaced name of the
+/// interface.
+///
+/// # Safety
+///
+/// `realm` must be a live realm of LibWeb, `name` and `namespaced_name` the raw words of live AK::Utf16FlyStrings, the
+/// host classes must live forever, the first of kind JS_HOST_CLASS_OBJECT and the second of JS_HOST_CLASS_FUNCTION,
+/// and the functions must be safe to call with the realm and the objects.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_create_interface_prototype_object_and_interface_object(
+    realm: *mut c_void,
+    prototype_host_class: &'static JSHostClass,
+    constructor_host_class: &'static JSHostClass,
+    name: usize,
+    namespaced_name: usize,
+    initialize_prototype: InitializeInterfaceObject,
+    initialize_constructor: InitializeInterfaceObject,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let (vm, realm_gc) = unsafe { realm_argument(realm) };
+    // SAFETY: Guaranteed by the caller.
+    let (name, namespaced_name) = unsafe {
+        (
+            Utf16FlyString::from_raw_borrowed(name),
+            Utf16FlyString::from_raw_borrowed(namespaced_name),
+        )
+    };
+    let intrinsics = &realm_data(vm, realm_gc).intrinsics;
+
+    // SAFETY: The class is of kind JS_HOST_CLASS_OBJECT, and the object has neither a wrappable nor host data.
+    let prototype =
+        unsafe { HostObject::create(vm, realm_gc, prototype_host_class, None, None, None) }.upcast::<Object>();
+    // SAFETY: Guaranteed by the caller.
+    unsafe { initialize_prototype(realm, prototype.as_ptr().cast()) };
+    intrinsics
+        .objects
+        .borrow_mut(vm)
+        .insert((IntrinsicKind::Prototype, namespaced_name.clone()), prototype);
+
+    // SAFETY: The class is of kind JS_HOST_CLASS_FUNCTION, and the function has no host data.
+    let constructor =
+        unsafe { HostFunction::create_without_own_properties(vm, realm_gc, constructor_host_class, name, None, None) }
+            .upcast::<Object>();
+    // SAFETY: Guaranteed by the caller.
+    unsafe { initialize_constructor(realm, constructor.as_ptr().cast()) };
+    intrinsics
+        .objects
+        .borrow_mut(vm)
+        .insert((IntrinsicKind::Constructor, namespaced_name), constructor);
+
+    prototype.define_direct_property(
+        vm,
+        &vm.names.constructor,
+        Value::from_object(constructor),
+        PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),
+    );
+}
+
+/// Creates the legacy factory function of the name in the realm, of the host class `constructor_host_class`, whose
+/// "prototype" is `prototype`, the interface prototype object of its interface, and remembers it by its name:
+/// https://webidl.spec.whatwg.org/#create-a-legacy-factory-function
+///
+/// # Safety
+///
+/// `realm` must be a live realm of LibWeb, `name` the raw word of a live AK::Utf16FlyString, the host class must live
+/// forever and be of kind JS_HOST_CLASS_FUNCTION, and `prototype` must be a live object.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_create_legacy_factory_function(
+    realm: *mut c_void,
+    constructor_host_class: &'static JSHostClass,
+    name: usize,
+    length: i32,
+    prototype: *mut JSObject,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let (vm, realm) = unsafe { realm_argument(realm) };
+    // SAFETY: Guaranteed by the caller.
+    let (name, prototype) = unsafe { (Utf16FlyString::from_raw_borrowed(name), object_from_abi(prototype)) };
+
+    // 4. Let F be CreateBuiltinFunction(steps, length, id, « », realm).
+    // NB: CreateBuiltinFunction() gives F an [[InitialName]] of id, which Function.prototype.toString() has to include.
+    // SAFETY: The class is of kind JS_HOST_CLASS_FUNCTION, and the function has no host data.
+    let function = unsafe {
+        HostFunction::create_without_own_properties(vm, realm, constructor_host_class, name.clone(), None, None)
+    }
+    .upcast::<Object>();
+    let configurable = PropertyAttributes::new(Attribute::CONFIGURABLE);
+    function.define_direct_property(vm, &vm.names.length, Value::from_i32(length), configurable);
+    let name_value = Value::from_string(PrimitiveString::create_from_fly_string(vm, &name));
+    function.define_direct_property(vm, &vm.names.name, name_value, configurable);
+    function.define_direct_property(
+        vm,
+        &vm.names.prototype,
+        Value::from_object(prototype),
+        PropertyAttributes::new(0),
+    );
+    realm_data(vm, realm)
+        .intrinsics
+        .objects
+        .borrow_mut(vm)
+        .insert((IntrinsicKind::Constructor, name), function);
 }

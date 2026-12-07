@@ -16,8 +16,6 @@
 
 namespace Web::Bindings {
 
-struct InterfaceObjectMetadata;
-
 // `IntrinsicKind` of Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs.
 enum class IntrinsicKind : u8 {
     Namespace = 0,
@@ -37,8 +35,14 @@ template<typename NamespaceType>
 void create_web_namespace(JS::Realm&);
 template<typename PrototypeType>
 void create_web_prototype_and_constructor(JS::Realm&);
-WEB_API void create_web_prototype_and_constructor(JS::Realm&, InterfaceObjectMetadata const&);
-WEB_API void create_legacy_factory_function(JS::Realm&, InterfaceObjectMetadata const&);
+
+// NB: The Rust bindings create the interface prototype object and the interface object of an interface implemented in
+//     C++, which the initialize functions of its generated prototype and constructor classes then set up, and its
+//     legacy factory function, see Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs.
+extern "C" {
+void web_bindings_create_interface_prototype_object_and_interface_object(void* realm, JSHostClass const& prototype_host_class, JSHostClass const& constructor_host_class, FlatPtr name, FlatPtr namespaced_name, void (*initialize_prototype)(void* realm, JSObject*), void (*initialize_constructor)(void* realm, JSObject*));
+void web_bindings_create_legacy_factory_function(void* realm, JSHostClass const& constructor_host_class, FlatPtr name, i32 length, JSObject* prototype);
+}
 
 WEB_API JS::Object* find_intrinsic(JS::Realm&, IntrinsicKind, Utf16FlyString const& name);
 WEB_API void remember_intrinsic(JS::Realm&, IntrinsicKind, Utf16FlyString const& name, JS::Object&);

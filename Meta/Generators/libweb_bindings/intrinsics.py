@@ -474,8 +474,17 @@ void create_web_namespace<{interface.namespace_class}>(JS::Realm& realm)
     )
 
 
-# FIXME: The interface prototype objects and the interface objects of the interfaces implemented in Rust are still
-#        created by this generated C++, which only finds and remembers them through the Rust tables of the realm.
+def create_interface_objects_call(interface: Interface) -> str:
+    return f"""    web_bindings_create_interface_prototype_object_and_interface_object(&realm, metadata.prototype_host_class, metadata.constructor_host_class,
+        "{interface.name}"_utf16_fly_string.raw_identity(), "{interface.namespaced_name}"_utf16_fly_string.raw_identity(),
+        [](void* realm, JSObject* prototype) {{ {interface.prototype_class}::initialize(*static_cast<JS::Realm*>(realm), *JS::HostABI::object_from_abi(prototype)); }},
+        [](void* realm, JSObject* constructor) {{ {interface.constructor_class}::initialize(*static_cast<JS::Realm*>(realm), static_cast<JS::NativeFunction&>(*JS::HostABI::object_from_abi(constructor))); }});
+"""
+
+
+# FIXME: The Rust bindings create the interface prototype objects and the interface objects of the interfaces
+#        implemented in Rust when this generated C++ asks them to, and set them up through the initialize functions
+#        of its generated classes.
 def write_interface_creation(out: TextIO, interface: Interface) -> None:
     if interface.is_callback_interface:
         out.write(
@@ -484,15 +493,10 @@ WEB_API void create_web_prototype_and_constructor<{interface.prototype_class}>(J
 {{
     static constexpr InterfaceObjectMetadata metadata {{
         .namespaced_name = "{interface.namespaced_name}"sv,
-        .utf16_name = "{interface.name}"sv,
-        .utf16_namespaced_name = "{interface.namespaced_name}"sv,
-        .initialize_constructor = &{interface.constructor_class}::initialize,
-        .initialize_prototype = &{interface.prototype_class}::initialize,
         .prototype_host_class = {interface_prototype_host_class(interface)},
         .constructor_host_class = {interface_constructor_host_class(interface.name, "metadata")},
     }};
-    create_web_prototype_and_constructor(realm, metadata);
-}}
+{create_interface_objects_call(interface)}}}
 """
         )
         return
@@ -513,10 +517,6 @@ WEB_API void create_web_prototype_and_constructor<{interface.prototype_class}>(J
     out.write(
         f"""    static constexpr InterfaceObjectMetadata metadata {{
         .namespaced_name = "{interface.namespaced_name}"sv,
-        .utf16_name = "{interface.name}"sv,
-        .utf16_namespaced_name = "{interface.namespaced_name}"sv,
-        .initialize_constructor = &{interface.constructor_class}::initialize,
-        .initialize_prototype = &{interface.prototype_class}::initialize,
         .construct = &{interface.constructor_class}::construct,
         .prototype_host_class = {interface_prototype_host_class(interface)},
         .constructor_host_class = {interface_constructor_host_class(interface.name, "metadata")},
@@ -533,7 +533,7 @@ WEB_API void create_web_prototype_and_constructor<{interface.prototype_class}>(J
 """
         )
 
-    out.write("    create_web_prototype_and_constructor(realm, metadata);\n")
+    out.write(create_interface_objects_call(interface))
 
     legacy_constructor = lookup_legacy_constructor(interface)
     if legacy_constructor is not None:
@@ -543,17 +543,14 @@ WEB_API void create_web_prototype_and_constructor<{interface.prototype_class}>(J
     // https://webidl.spec.whatwg.org/#legacy-factory-functions
     static constexpr InterfaceObjectMetadata legacy_factory_function_metadata {{
         .namespaced_name = "{legacy_constructor.name}"sv,
-        .utf16_name = "{legacy_constructor.name}"sv,
-        .utf16_namespaced_name = "{legacy_constructor.name}"sv,
-        .ensure_interface_prototype_object = [](JS::Realm& realm) -> JS::Object& {{ return Web::Bindings::ensure_web_prototype<{interface.prototype_class}>(realm, "{interface.namespaced_name}"_utf16_fly_string); }},
         .construct = [](JS::HostFunction& constructor, JS::FunctionObject& new_target) -> JS::ThrowCompletionOr<GC::Ref<JS::Object>> {{
             auto object = TRY(JS::HostABI::completion_from_abi<JS::Value>({legacy_constructor.entry_point}(JS::HostABI::object_to_abi(&constructor), JS::HostABI::object_to_abi(&new_target))));
             return GC::Ref {{ object.as_object() }};
         }},
-        .function_length = {legacy_constructor.length},
         .constructor_host_class = {interface_constructor_host_class(legacy_constructor.name, "legacy_factory_function_metadata")},
     }};
-    create_legacy_factory_function(realm, legacy_factory_function_metadata);
+    auto& legacy_factory_function_prototype = Web::Bindings::ensure_web_prototype<{interface.prototype_class}>(realm, "{interface.namespaced_name}"_utf16_fly_string);
+    web_bindings_create_legacy_factory_function(&realm, legacy_factory_function_metadata.constructor_host_class, "{legacy_constructor.name}"_utf16_fly_string.raw_identity(), {legacy_constructor.length}, JS::HostABI::object_to_abi(&legacy_factory_function_prototype));
 """
         )
 
