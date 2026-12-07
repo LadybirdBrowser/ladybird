@@ -4429,32 +4429,6 @@ impl Object {
         self.indexed_put(self.indexed_array_like_size(), value, attributes);
     }
 
-    pub fn indexed_append_values(&self, values: &[Value]) {
-        assert!(matches!(
-            self.indexed_storage_kind(),
-            IndexedStorageKind::None | IndexedStorageKind::Packed
-        ));
-        assert!(values.len() <= (u32::MAX - self.indexed_array_like_size()) as usize);
-
-        if values.is_empty() {
-            return;
-        }
-
-        let old_size = self.indexed_array_like_size();
-        let values_size = values.len() as u32;
-        let new_size = old_size + values_size;
-        self.ensure_indexed_elements(new_size);
-
-        // NB: The storage is packed before the elements are written, since writing checks the capacity of packed or
-        //     holey storage.
-        self.indexed_storage_kind.set(IndexedStorageKind::Packed);
-        for (index, value) in values.iter().enumerate() {
-            self.set_indexed_element(old_size + index as u32, *value);
-        }
-
-        self.set_indexed_array_like_size_field(new_size);
-    }
-
     /// indexed_append(source.indexed_packed_elements_span()): appends the elements of an object whose indexed storage
     /// is packed, reading each from that storage as it is written.
     pub fn indexed_append_packed_elements_of(&self, source: &Object) {
@@ -4569,30 +4543,6 @@ impl Object {
                 self.indexed_dictionary().for_each(|index, _| indices.push(index));
                 indices.sort_unstable();
                 indices
-            }
-        }
-    }
-
-    /// Calls `callback` with the value of every element, in index order unless the storage is a dictionary. The callback
-    /// must not change the object's indexed properties, or it may see some elements twice and others not at all.
-    pub fn indexed_for_each_value(&self, mut callback: impl FnMut(Value)) {
-        match self.indexed_storage_kind() {
-            IndexedStorageKind::None => {}
-            IndexedStorageKind::Packed => {
-                for index in 0..self.indexed_array_like_size() {
-                    callback(self.indexed_element(index));
-                }
-            }
-            IndexedStorageKind::Holey => {
-                for index in 0..self.indexed_packed_element_count() {
-                    let value = self.indexed_element(index);
-                    if !value.is_empty() {
-                        callback(value);
-                    }
-                }
-            }
-            IndexedStorageKind::Dictionary => {
-                self.indexed_dictionary().for_each(|_, element| callback(element.value));
             }
         }
     }

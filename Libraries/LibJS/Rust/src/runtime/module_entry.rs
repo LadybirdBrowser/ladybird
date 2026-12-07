@@ -41,10 +41,6 @@ pub struct ExportEntry {
 }
 
 impl ExportEntry {
-    pub fn is_module_request(&self) -> bool {
-        self.module_request.is_some()
-    }
-
     pub fn module_request(&self) -> &ModuleRequest {
         self.module_request
             .as_ref()

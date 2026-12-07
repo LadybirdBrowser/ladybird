@@ -1302,10 +1302,6 @@ impl FrozenFontList {
         self.fill_generation.load(std::sync::atomic::Ordering::Acquire)
     }
 
-    pub fn has_pending_faces(&self) -> bool {
-        self.entries.iter().any(|entry| entry.pending().is_some())
-    }
-
     fn invisible_variant(&self, font: &FontHandle) -> FontHandle {
         let mut variants = self
             .invisible_variants

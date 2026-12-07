@@ -81,10 +81,6 @@ impl MathematicalValue {
         }
     }
 
-    pub fn is_mathematical_value(&self) -> bool {
-        self.is_number() || self.is_string()
-    }
-
     pub fn is_positive_infinity(&self) -> bool {
         matches!(
             self,

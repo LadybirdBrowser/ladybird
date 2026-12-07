@@ -49,9 +49,3 @@ impl RawJSONObject {
         })
     }
 }
-
-impl Object {
-    pub fn is_raw_json_object(&self) -> bool {
-        self.is::<RawJSONObject>()
-    }
-}

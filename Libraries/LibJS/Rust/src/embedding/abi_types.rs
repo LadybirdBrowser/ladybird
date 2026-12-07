@@ -293,10 +293,6 @@ pub fn completion_from_abi(completion: JSCompletion) -> ThrowCompletionOr<Value>
     }
 }
 
-pub fn value_into_abi(value: Value) -> JSValue {
-    value.0
-}
-
 pub fn value_from_abi(value: JSValue) -> Value {
     Value::from_bits(value)
 }

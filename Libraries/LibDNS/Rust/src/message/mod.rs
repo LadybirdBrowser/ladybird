@@ -59,10 +59,6 @@ impl Options {
         self.set_bit(Self::QR_MASK, !value);
     }
 
-    pub fn set_is_authoritative_answer(&mut self, value: bool) {
-        self.set_bit(Self::AUTHORITATIVE_ANSWER_MASK, value);
-    }
-
     pub fn set_is_truncated(&mut self, value: bool) {
         self.set_bit(Self::TRUNCATED_MASK, value);
     }

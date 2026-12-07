@@ -21,10 +21,7 @@ use crate::runtime::abstract_operations::{RoundingMode, get_options_object, ordi
 use crate::runtime::big_fraction::BigFraction;
 use crate::runtime::big_int::SignedBigInteger;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
-use crate::runtime::date::{
-    date_from_time, get_utc_epoch_nanoseconds, hour_from_time, min_from_time, month_from_time, ms_from_time,
-    sec_from_time, year_from_time,
-};
+use crate::runtime::date::get_utc_epoch_nanoseconds;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::intrinsics::Intrinsics;
@@ -52,8 +49,7 @@ use crate::runtime::temporal::plain_date::{
     PlainDate, add_days_to_iso_date, compare_iso_date, create_iso_date_record, pad_iso_year,
 };
 use crate::runtime::temporal::plain_time::{
-    add_time, balance_time, compare_time_record, create_time_record, difference_time, midnight_time_record,
-    regulate_time, round_time,
+    add_time, balance_time, compare_time_record, difference_time, midnight_time_record, regulate_time, round_time,
 };
 use crate::runtime::temporal::time_zone::get_iso_date_time_for;
 use crate::runtime::temporal::zoned_date_time::ZonedDateTime;
@@ -106,30 +102,6 @@ impl PlainDateTime {
     pub fn calendar(&self) -> Utf16String {
         self.calendar.clone()
     }
-}
-
-// 5.5.2 TimeValueToISODateTimeRecord ( t ), https://tc39.es/proposal-temporal/#sec-temporal-timevaluetoisodatetimerecord
-pub fn time_value_to_iso_date_time_record(time_value: f64) -> ISODateTime {
-    // 1. Let isoDate be CreateISODateRecord(ℝ(YearFromTime(t)), ℝ(MonthFromTime(t)) + 1, ℝ(DateFromTime(t))).
-    let iso_date = create_iso_date_record(
-        f64::from(year_from_time(time_value)),
-        f64::from(month_from_time(time_value)) + 1.0,
-        f64::from(date_from_time(time_value)),
-    );
-
-    // 2. Let time be CreateTimeRecord(ℝ(HourFromTime(t)), ℝ(MinFromTime(t)), ℝ(SecFromTime(t)), ℝ(msFromTime(t)), 0, 0).
-    let time = create_time_record(
-        f64::from(hour_from_time(time_value)),
-        f64::from(min_from_time(time_value)),
-        f64::from(sec_from_time(time_value)),
-        f64::from(ms_from_time(time_value)),
-        0.0,
-        0.0,
-        0.0,
-    );
-
-    // 3. Return ISO Date-Time Record { [[ISODate]]: isoDate, [[Time]]: time }.
-    ISODateTime { iso_date, time }
 }
 
 // 5.5.3 CombineISODateAndTimeRecord ( isoDate, time ), https://tc39.es/proposal-temporal/#sec-temporal-combineisodateandtimerecord
