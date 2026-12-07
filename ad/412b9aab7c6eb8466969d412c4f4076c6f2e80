@@ -1,0 +1,13 @@
+When the answer to a WebSocket’s opening handshake sets a cookie,
+Ladybird stores it before it reports the connection open, as long as
+the handshake carried the user’s cookies.
+
+Chrome 158, Firefox 151, and WebKit 26.5 all store a cookie from a 101
+Switching Protocols answer, run with Playwright against the server
+script attached to #15947: A fetch made from the open event carries the
+cookie in all three. Chromium’s WebSocketStream makes the handshake
+with a URLRequest, whose URLRequestHttpJob::SaveCookiesAndNotify-
+HeadersComplete() stores the Set-Cookie headers of any response, a 101
+included. Gecko makes the handshake with an nsHttpChannel, whose
+ContinueProcessResponse1() does the same for every response. WebKit’s
+handshake code wasn’t traced; only its behavior was checked.
