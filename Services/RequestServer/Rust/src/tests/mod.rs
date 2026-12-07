@@ -23,4 +23,5 @@ mod http2_connection_specific_fields;
 mod network_usage;
 mod proxy_host_resolution;
 mod request_timing_info;
+mod shared_connections;
 mod site_binding;
