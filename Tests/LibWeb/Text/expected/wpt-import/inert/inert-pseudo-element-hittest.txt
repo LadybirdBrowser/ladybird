@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Hit-testing cannot reach pseudo elements of inert nodes
+Pass	Hit-testing can reach pseudo elements of non-inert nodes
