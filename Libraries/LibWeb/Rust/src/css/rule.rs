@@ -604,6 +604,18 @@ impl NativeRuleList {
         self.materialized_rules_mut().insert(index, rule);
     }
 
+    /// Whether the list is the child rules of a style rule, or of a rule that is in one.
+    fn is_in_style_rule(&self) -> bool {
+        let mut rule = self.owner.borrow().upgrade();
+        while let Some(current) = rule {
+            if current.rule_type == NativeRuleType::Style {
+                return true;
+            }
+            rule = current.parent();
+        }
+        false
+    }
+
     pub(crate) fn insert_css_rule(&self, index: usize, rule: Rc<NativeRule>, nested: bool) -> RuleInsertionResult {
         let rule_type = rule.rule_type;
         {
@@ -632,7 +644,10 @@ impl NativeRuleList {
             };
             // If new rule cannot be inserted into list at the zero-indexed position index due to
             // constraints specified by CSS, then throw a HierarchyRequestError exception.
-            if disallowed || (nested && matches!(rule_type, NativeRuleType::Import | NativeRuleType::Namespace)) {
+            if disallowed
+                || (nested && matches!(rule_type, NativeRuleType::Import | NativeRuleType::Namespace))
+                || (self.is_in_style_rule() && !rule_type_is_allowed_in_style_rules(rule_type))
+            {
                 return RuleInsertionResult::HierarchyRequestError;
             }
             // If new rule is an @namespace at-rule, and list contains anything other than @import
@@ -1264,6 +1279,23 @@ pub extern "C" fn rust_rule_list_insert_css_rule(
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_rule_list_remove(list: &NativeRuleList, index: usize) {
     list.remove(index);
+}
+
+/// Whether a rule of the type can be nested in a style rule, directly or in the rules that can be.
+/// https://drafts.csswg.org/css-nesting-1/#nested-group-rules
+fn rule_type_is_allowed_in_style_rules(rule_type: NativeRuleType) -> bool {
+    matches!(
+        rule_type,
+        NativeRuleType::Style
+            | NativeRuleType::NestedDeclarations
+            | NativeRuleType::Container
+            | NativeRuleType::LayerBlock
+            | NativeRuleType::LayerStatement
+            | NativeRuleType::Media
+            | NativeRuleType::Scope
+            | NativeRuleType::StartingStyle
+            | NativeRuleType::Supports
+    )
 }
 
 #[repr(u8)]

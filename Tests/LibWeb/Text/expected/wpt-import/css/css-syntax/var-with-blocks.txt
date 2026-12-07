@@ -1,0 +1,19 @@
+Harness status: OK
+
+Found 14 tests
+
+14 Pass
+Pass	Plain var()
+Pass	Whole-value block with var()
+Pass	Whole-value block with var() (spaces)
+Pass	Trailing block, leading var()
+Pass	Leading block, trailing var()
+Pass	In-block var() with trailing token
+Pass	In-block var() with leading token
+Pass	Plain var() (custom property)
+Pass	Whole-value block with var() (custom property)
+Pass	Whole-value block with var() (spaces, custom property)
+Pass	Trailing block, leading var() (custom property)
+Pass	Leading block, trailing var() (custom property)
+Pass	In-block var() with trailing token (custom property)
+Pass	In-block var() with leading token (custom property)

@@ -1,0 +1,6 @@
+@font-face in a style rule: HierarchyRequestError
+@font-face in @media in a style rule: HierarchyRequestError
+@layer statement in a style rule: SyntaxError
+escaped @layer statement in a style rule: SyntaxError
+@media in a style rule: inserted
+rules: 2

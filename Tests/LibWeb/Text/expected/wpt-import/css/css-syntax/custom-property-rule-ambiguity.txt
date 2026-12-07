@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	Rule that looks like a custom property declaration is ignored
+Pass	Rule that looks like an invalid custom property declaration is ignored
+Pass	Nested rule that looks like a custom property declaration
+Pass	Nested rule that looks like an invalid custom property declaration

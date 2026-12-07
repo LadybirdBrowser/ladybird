@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<style id="sheet">
+div {
+    @media screen {
+        &.a { color: red; }
+    }
+}
+</style>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const styleRule = sheet.sheet.cssRules[0];
+        const mediaRule = styleRule.cssRules[0];
+        const attempt = (name, list, text) => {
+            try {
+                list.insertRule(text, 0);
+                println(`${name}: inserted`);
+            } catch (e) {
+                println(`${name}: ${e.name}`);
+            }
+        };
+        attempt("@font-face in a style rule", styleRule, "@font-face {}");
+        attempt("@font-face in @media in a style rule", mediaRule, "@font-face {}");
+        attempt("@layer statement in a style rule", styleRule, "@layer foo;");
+        attempt("escaped @layer statement in a style rule", styleRule, String.raw`@\6c ayer foo;`);
+        attempt("@media in a style rule", styleRule, "@media print { color: blue; }");
+        println(`rules: ${styleRule.cssRules.length}`);
+    });
+</script>

@@ -621,6 +621,9 @@ pub(super) trait Sink {
     /// A rule starts. `rule` has no declarations and no children: they come next, up to [`Sink::end_rule`].
     /// `prelude` is the tokens of the prelude of a qualified rule that is a selector list, or none if they are nested
     /// too deep to be a list of component values.
+    /// A qualified rule ends the list of declarations that is open, unless it is an invalid rule error, which a nested
+    /// rule's invalid selector list makes it: the declarations around that one are a single list.
+    /// https://drafts.csswg.org/css-syntax-3/#consume-block-contents
     fn begin_rule(&mut self, rule: Rule, prelude: Option<&Rows>);
     fn end_rule(&mut self);
     /// A declaration of the list of declarations that is open, which the first declaration after a rule opens.
@@ -646,6 +649,8 @@ pub(super) struct Core<'a, U: Unit> {
     lines: LineCursor,
     /// The tokens that end the blocks and functions that are open, while a component value is skipped.
     closers: Vec<Kind>,
+    /// Whether a skipped component value had a closing token in it that matches no block or function it opened.
+    saw_unmatched_closer: bool,
     /// The tokens of the prelude of the qualified rule that is parsed, for the selector parser.
     prelude_rows: Rows,
 }
@@ -659,6 +664,7 @@ impl<'a, U: Unit> Core<'a, U> {
             rule_names,
             lines: LineCursor::default(),
             closers: Vec::new(),
+            saw_unmatched_closer: false,
             prelude_rows: Rows::default(),
         }
     }
@@ -727,6 +733,8 @@ impl<'a, U: Unit> Core<'a, U> {
             } else if let Some(closer) = closer_of(token.kind) {
                 note_function(&self.stream, token);
                 self.closers.push(closer);
+            } else if matches!(token.kind, Kind::CloseParen | Kind::CloseSquare | Kind::CloseCurly) {
+                self.saw_unmatched_closer = true;
             }
         }
     }
@@ -855,8 +863,8 @@ impl<'a, U: Unit> Core<'a, U> {
                         }
                         return Err(QualifiedRuleResult::Invalid);
                     }
-                    // NB: The declarations before the rule are a list of their own.
-                    sink.end_declarations();
+                    // NB: Whether the declarations before the rule are a list of their own depends on whether the rule is
+                    //     valid, which the sink tells as it parses the prelude.
                     let rows_are_valid = is_selector && self.prelude_rows.finish(token, token.start as usize).is_ok();
                     let rule = Rule::Qualified(QualifiedRule {
                         prelude: Prelude {
@@ -982,8 +990,11 @@ impl<'a, U: Unit> Core<'a, U> {
         let mut ends = [value_start; 3];
         let mut count = 0usize;
         let mut curly_block_count = 0usize;
+        let mut has_unmatched_closer = false;
+        self.saw_unmatched_closer = false;
         loop {
             let token = self.stream.token;
+            has_unmatched_closer |= matches!(token.kind, Kind::CloseParen | Kind::CloseSquare);
             let top_level = match token.kind {
                 Kind::EndOfFile | Kind::Semicolon | Kind::CloseCurly => break,
                 Kind::OpenCurly => TopLevel::CurlyBlock,
@@ -1015,6 +1026,13 @@ impl<'a, U: Unit> Core<'a, U> {
                 (name_token.end - name_token.start) as usize
             };
             if length == 2 {
+                return None;
+            }
+            // https://drafts.csswg.org/css-variables-2/#defining-variables
+            // The value of a custom property is a <declaration-value>, which can't contain an unmatched ) or ].
+            // NB: Rejecting it here makes a nested rule that looks like such a declaration consume the remnants of a bad
+            //     declaration, rather than leave behind an empty list of declarations.
+            if has_unmatched_closer || self.saw_unmatched_closer {
                 return None;
             }
         }
