@@ -28,11 +28,10 @@ use crate::ak_format::ak_formatted;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Interface, Ref, create_dictionary_object, wrap};
 use crate::bindings::promise::WebIdlPromise;
-use crate::bindings::services::{
-    web_bindings_window_proxy_in_realm, web_bindings_wrappable_implements_interface, web_html_window_proxy_object,
-};
+use crate::bindings::realm_data::wrapper_world_of;
+use crate::bindings::services::{web_bindings_window_proxy_in_world, web_bindings_wrappable_implements_interface};
 use crate::bindings::{CallContext, WebIdlResult};
-use crate::html::window_proxy::web_html_window_proxy_hooks;
+use crate::html::window_proxy::{WINDOW_PROXY_CLASS, ensure_window_proxy_object, window_proxy_object_if_created};
 
 /// A USVString, a string without lone surrogates. Its UTF-16 code units are always well-formed. It is one word, which
 /// the C++ steps of a [RustBindings] member read as the AK::Utf16String in a sequence of them.
@@ -1496,9 +1495,8 @@ pub(crate) fn to_cpp_interface_in_union(
 
 /// The WindowProxy whose exotic object this is, if any.
 pub(crate) fn window_proxy_from_object(object: Gc<Object>) -> Option<CppInterface> {
-    // NB: The internal methods of a WindowProxy are those of its host class, which no other host class shares.
     host_class_of(&object)
-        .is_some_and(|host_class| core::ptr::eq(host_class.hooks, (&raw const web_html_window_proxy_hooks).cast()))
+        .is_some_and(|host_class| core::ptr::eq(host_class, &raw const WINDOW_PROXY_CLASS))
         .then_some(CppInterface(object))
 }
 
@@ -1531,7 +1529,7 @@ pub(crate) unsafe fn window_proxy_in_realm(
 
 /// The WindowProxy that LibWeb returned, a pointer to a HTML::WindowProxy, as the object that scripts of the realm see
 /// for it, if it is not null: that of the WindowProxy of its browsing context for the wrapper world of the realm, or
-/// its own object if it has none.
+/// its own object if it has none, which this creates in the realm if no realm handed it to script before.
 ///
 /// # Safety
 ///
@@ -1540,24 +1538,27 @@ pub(crate) unsafe fn window_proxy_of_realm(
     window_proxy: *mut core::ffi::c_void,
     realm: Gc<Realm>,
 ) -> Option<CppInterface> {
-    // SAFETY: Guaranteed by the caller, the realm is live, and LibWeb returns null or a live WindowProxy.
-    unsafe { window_proxy_object(web_bindings_window_proxy_in_realm(window_proxy, realm.as_ptr().cast())) }
+    let vm = Vm::of_this_thread();
+    let wrapper_world = wrapper_world_of(vm, realm);
+    // SAFETY: Guaranteed by the caller, the world is live, and LibWeb returns null or a live WindowProxy.
+    let window_proxy =
+        NonNull::new(unsafe { web_bindings_window_proxy_in_world(window_proxy, wrapper_world.as_ptr()) })?;
+    // SAFETY: As above.
+    Some(CppInterface(unsafe {
+        ensure_window_proxy_object(vm, window_proxy, realm)
+    }))
 }
 
 /// The exotic object of the WindowProxy that LibWeb returned, a pointer to a HTML::WindowProxy, if it is not null.
 ///
 /// # Safety
 ///
-/// `window_proxy` must be null or a live HTML::WindowProxy.
+/// `window_proxy` must be null or a live HTML::WindowProxy that a realm handed to script.
 pub(crate) unsafe fn window_proxy_object(window_proxy: *mut core::ffi::c_void) -> Option<CppInterface> {
-    if window_proxy.is_null() {
-        return None;
-    }
+    let window_proxy = NonNull::new(window_proxy)?;
     // SAFETY: Guaranteed by the caller.
-    let object = unsafe { web_html_window_proxy_object(window_proxy) };
-    let object = NonNull::new(object.cast::<Object>()).expect("a WindowProxy has an object");
-    // SAFETY: LibWeb returns a live object.
-    Some(CppInterface(unsafe { Gc::from_non_null(object) }))
+    let object = unsafe { window_proxy_object_if_created(window_proxy) }.expect("a WindowProxy has an object");
+    Some(CppInterface(object))
 }
 
 /// The HTML::WindowProxy whose exotic object the WindowProxy is.

@@ -63,10 +63,6 @@ decltype(auto) invoke_first_available_static(FirstCall&& first_call, SecondCall&
 // Wrapper identity is keyed by the caller's WrapperWorld.
 WEB_API GC::Ref<JS::HostObject> create_wrapper_for_wrappable(JS::Realm& wrapper_realm, GC::Ref<Wrappable>);
 
-// Preserves the wrapper, as script made its identity outlive the references to it: it lives as long as its wrappable
-// from now on. Defined in Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
-extern "C" void web_bindings_preserve_identity_of_platform_object(JSObject* wrapper);
-
 // What C++ asks of the wrapper of a wrappable in the main world, which the Rust bindings own, see
 // Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
 extern "C" {

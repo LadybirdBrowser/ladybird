@@ -248,48 +248,9 @@ def interface_to_javascript_value(
     wrapper_world: str = "",
 ) -> str:
     includes.add(interface_like_type.implementation_header)
-    wrapper_world_argument = wrapper_world or f"host_defined_wrapper_world({realm})"
-    if interface_like_type.name == "WindowProxy":
-        # WindowProxy is not a Wrappable. Its JS value is the exotic object it holds.
-        includes.add("LibWeb/Bindings/WrapperWorld.h")
-        includes.add("LibWeb/HTML/BrowsingContext.h")
-        return f"""[&]() -> JS::Value {{
-        auto* object_ptr = [&]<typename Value>(Value&& idl_value) -> {interface_like_type.fully_qualified_name}* {{
-            if constexpr (requires {{ idl_value.ptr(); }})
-                return const_cast<{interface_like_type.fully_qualified_name}*>(idl_value.ptr());
-            else
-                return const_cast<{interface_like_type.fully_qualified_name}*>(idl_value);
-        }}({value});
-        auto object = GC::Ptr {{ object_ptr }};
-        if (!object)
-            return JS::js_null();
-        if (auto browsing_context = object->associated_browsing_context())
-            return &browsing_context->window_proxy_for({wrapper_world_argument}, {realm})->object();
-        return &object->object();
-    }}()"""
-    if interface_like_type.name == "EventTarget":
-        includes.add("AK/TypeCasts.h")
-        includes.add("LibWeb/Bindings/Wrappable.h")
-        includes.add("LibWeb/Bindings/WrapperWorld.h")
-        includes.add("LibWeb/HTML/BrowsingContext.h")
-        includes.add("LibWeb/HTML/Window.h")
-        includes.add("LibWeb/HTML/WindowProxy.h")
-        return f"""[&]() -> JS::Value {{
-        auto* object_ptr = [&]<typename Value>(Value&& idl_value) -> {interface_like_type.fully_qualified_name}* {{
-            if constexpr (requires {{ idl_value.ptr(); }})
-                return const_cast<{interface_like_type.fully_qualified_name}*>(idl_value.ptr());
-            else
-                return const_cast<{interface_like_type.fully_qualified_name}*>(idl_value);
-        }}({value});
-        auto object = GC::Ptr {{ object_ptr }};
-        if (!object)
-            return JS::js_null();
-        if (auto* window = as_if<HTML::Window>(object.ptr())) {{
-            if (auto browsing_context = window->browsing_context())
-                return JS::Value(&browsing_context->window_proxy_for({wrapper_world_argument}, {realm})->object());
-        }}
-        return JS::Value(web_bindings_wrap(&{realm}, object.ptr()));
-    }}()"""
+    if interface_like_type.name in ("WindowProxy", "EventTarget"):
+        # NB: Only the Rust bindings find the exotic object of a WindowProxy, which a Window converts to as well.
+        raise RuntimeError(f"The C++ bindings do not convert a {interface_like_type.name} to a JavaScript value")
     includes.add("LibWeb/Bindings/RustInterface.h")
     includes.add("LibWeb/Bindings/Wrappable.h")
     includes.add("LibWeb/Bindings/WrapperWorld.h")

@@ -412,7 +412,7 @@ HTML::WindowProxy const* BrowsingContext::window_proxy() const
     return m_window_proxy.ptr();
 }
 
-HTML::WindowProxy* BrowsingContext::window_proxy_for(Bindings::WrapperWorld& wrapper_world, JS::Realm& realm)
+HTML::WindowProxy* BrowsingContext::window_proxy_for(Bindings::WrapperWorld& wrapper_world)
 {
     if (wrapper_world.is_main_world()) {
         VERIFY(m_window_proxy);
@@ -423,7 +423,7 @@ HTML::WindowProxy* BrowsingContext::window_proxy_for(Bindings::WrapperWorld& wra
     if (auto proxy = cache.get(wrapper_world))
         return proxy.ptr();
 
-    auto proxy = WindowProxy::create(realm);
+    auto proxy = WindowProxy::create();
     if (auto window = active_window())
         proxy->set_window(*window);
     cache.set(wrapper_world, proxy);

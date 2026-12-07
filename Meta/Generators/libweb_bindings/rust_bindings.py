@@ -1241,7 +1241,7 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
         to_unsigned_short_clamping,
         to_unsigned_long_enforcing_range,
         to_unsigned_long_long, to_unsigned_long_long_enforcing_range, to_usv_string, to_window_proxy,
-        window_proxy_from_object, window_proxy_to_js,
+        window_proxy_cell, window_proxy_from_object, window_proxy_to_js,
     };
     use crate::bindings::interface::{
         Inherits, Interface, Ref, Wrapped, cell_class, construct_arguments, construct_cpp_wrapper, construct_wrapper, create_dictionary_object,
@@ -3082,7 +3082,7 @@ pub(crate) mod definitions {
         to_unsigned_short_clamping, to_unsigned_short_enforcing_range,
         to_unsigned_long_enforcing_range,
         to_unsigned_long_long, to_unsigned_long_long_enforcing_range, to_usv_string, to_window_proxy,
-        window_proxy_from_object, window_proxy_to_js,
+        window_proxy_cell, window_proxy_from_object, window_proxy_to_js,
     };
     use crate::bindings::interface::{
         Interface, Ref, create_dictionary_object, implementation_if, implementation_of, set_dictionary_member,

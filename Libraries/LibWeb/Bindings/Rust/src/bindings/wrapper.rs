@@ -323,7 +323,7 @@ unsafe fn is_owned_by_rust_interface_object(wrappable: NonNull<c_void>) -> bool 
 /// # Safety
 ///
 /// `wrappable` must be the start of the cell of a live Bindings::Wrappable.
-unsafe fn main_world_wrapper(wrappable: NonNull<c_void>) -> Option<Gc<Object>> {
+pub(crate) unsafe fn main_world_wrapper(wrappable: NonNull<c_void>) -> Option<Gc<Object>> {
     // SAFETY: Guaranteed by the caller, and the weak reference holds a live wrapper.
     unsafe { dom_bindings::wrappable_main_world_wrapper(wrappable).map(|wrapper| Gc::from_non_null(wrapper.cast())) }
 }
@@ -409,14 +409,13 @@ pub unsafe extern "C" fn web_bindings_clear_cached_accessor_value_of_main_world_
     wrapper.clear_cached_accessor_value(vm, &PropertyKey::from_utf8(name));
 }
 
-/// The preserve_identity hook of wrappers, which the C++ bindings also call: script made the identity of the wrapper
-/// outlive the references to it, so the wrapper must not be dropped and recreated anymore.
+/// The preserve_identity hook of wrappers: script made the identity of the wrapper outlive the references to it, so the
+/// wrapper must not be dropped and recreated anymore.
 ///
 /// # Safety
 ///
 /// `wrapper` must be a live object.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_preserve_identity_of_platform_object(wrapper: *mut JSObject) {
+pub(crate) unsafe extern "C" fn web_bindings_preserve_identity_of_platform_object(wrapper: *mut JSObject) {
     // SAFETY: Guaranteed by the caller.
     let (wrapper, vm) = unsafe { (object_from_abi(wrapper), vm_of_cell(wrapper.cast_const().cast())) };
     preserve_wrapper(vm, wrapper);

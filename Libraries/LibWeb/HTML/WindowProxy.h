@@ -7,47 +7,34 @@
 #pragma once
 
 #include <AK/Forward.h>
+#include <LibGC/Cell.h>
+#include <LibGC/CellAllocator.h>
 #include <LibGC/Ptr.h>
-#include <LibJS/Forward.h>
-#include <LibJS/Heap/Cell.h>
-#include <LibJS/Runtime/HostObject.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 
+struct JSObject;
+
 namespace Web::HTML {
 
-extern WEB_API JSHostClass const window_proxy_host_class;
-
 // 7.2.3 The WindowProxy exotic object, https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-windowproxy-exotic-object
-// The exotic object is a host object whose internal methods are those of a WindowProxy. This cell is its companion: it
-// holds the internal slots, and the object and the cell keep each other alive.
-class WEB_API WindowProxy final : public JS::Cell {
-    GC_CELL(WindowProxy, JS::Cell);
+// The exotic object is a host object whose internal methods are those of a WindowProxy, which the Rust bindings create
+// and define in Libraries/LibWeb/Bindings/Rust/src/html/window_proxy.rs. This cell is its companion: it holds the
+// internal slots, and the object and the cell keep each other alive.
+class WEB_API WindowProxy final : public GC::Cell {
+    GC_CELL(WindowProxy, GC::Cell);
     GC_DECLARE_ALLOCATOR(WindowProxy);
 
 public:
-    // Scripts see object(), never this cell.
+    // Scripts see the exotic object, never this cell.
     using JSValueConversionIsForbidden = void;
 
-    static GC::Ref<WindowProxy> create(JS::Realm&);
-
-    // The WindowProxy whose exotic object this is, or null for any other object.
-    static WindowProxy* from_object(JS::Object const& object)
-    {
-        // Every platform object is a JS::HostObject, so its host class is read here without a virtual call. Every
-        // generated EventTarget and Window binding reaches this through impl_from().
-        if (!object.is_platform_object())
-            return nullptr;
-        auto const& host_object = static_cast<JS::HostObject const&>(object);
-        if (&host_object.host_class() != &window_proxy_host_class)
-            return nullptr;
-        return static_cast<WindowProxy*>(host_object.host_data().ptr());
-    }
+    // A WindowProxy whose exotic object the Rust bindings create in the realm that first hands it to script.
+    static GC::Ref<WindowProxy> create();
+    // A WindowProxy of a Window of another process, whose exotic object belongs to no realm.
+    static GC::Ref<WindowProxy> create(GC::Ref<RemoteWindow>);
 
     virtual ~WindowProxy() override = default;
-
-    JS::HostObject& object() const { return *m_object; }
-    JS::Realm& realm() const;
 
     GC::Ptr<Window> window() const { return m_window; }
     void set_window(GC::Ref<Window>);
@@ -60,19 +47,27 @@ public:
     GC::Ptr<BrowsingContext> associated_browsing_context() const;
     GC::Ptr<Navigable> navigable() const;
 
+    // NB: The exotic object, which only the Rust bindings read and write.
+    GC::Ptr<GC::Cell> object() const { return m_object; }
+    void set_object(GC::Ref<GC::Cell> object) { m_object = object; }
+
 private:
-    explicit WindowProxy(GC::Ref<JS::HostObject>);
+    WindowProxy() = default;
 
-    bool is_of_main_world() const;
+    void did_change_window();
 
-    virtual void visit_edges(JS::Cell::Visitor&) override;
+    virtual void visit_edges(GC::Cell::Visitor&) override;
 
-    GC::Ref<JS::HostObject> m_object;
+    GC::Ptr<GC::Cell> m_object;
 
     // [[Window]], https://html.spec.whatwg.org/multipage/window-object.html#concept-windowproxy-window
     // A Window of this process, or the RemoteWindow standing for one hosted by another.
     GC::Ptr<Window> m_window;
     GC::Ptr<RemoteWindow> m_remote_window;
 };
+
+// The WindowProxy whose exotic object the object is, or null for any other object, for the generated C++ bindings.
+// Defined in Libraries/LibWeb/Bindings/Rust/src/html/window_proxy.rs.
+extern "C" WindowProxy* web_html_window_proxy_of_object(JSObject*);
 
 }
