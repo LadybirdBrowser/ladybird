@@ -31,6 +31,7 @@ pub struct VisualContextState {
     pub published_compositor_animations: Vec<VisualAnimation>,
     // The boxes whose transform node has an offset path, which depends on the geometry of their containing block.
     pub offset_path_boxes: crate::cow_map::CowSet<NodeSlotId>,
+    pub(crate) backgrounds_clipped_by_other_boxes: crate::cow_map::CowSet<NodeSlotId>,
     // What the updates did since a test began tracing them.
     pub(crate) trace: Option<super::trace::VisualContextTrace>,
 }
@@ -96,14 +97,27 @@ pub fn publish_compositor_animations(
     }
 }
 
-// The nodes a box appended, by kind. The chain units end at the box's own accumulated
-// context; the descendant units hold what only descendants record under (the overflow clip).
+/// The box, fragment, or originating cell that limits a background image layer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, PartialOrd, Ord)]
+pub(crate) enum BackgroundPart {
+    Box,
+    Fragment(usize),
+    InlinePiece(u32),
+    Cell(u32),
+}
+
+pub(crate) type BackgroundContexts = Vec<((BackgroundPart, u8, u8), ContextRef)>;
+
+// The nodes a box appended, by kind. Chain clips end at its own context. Descendant clips hold
+// the overflow clip and the separate branches used to paint attached backgrounds.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BoxVisualContextNodeHandles {
     pub spatial: Vec<SpatialNodeIndex>,
     pub chain_clips: Vec<ClipNodeIndex>,
     pub descendant_clips: Vec<ClipNodeIndex>,
     pub effects: Vec<EffectNodeIndex>,
+    // Sorted by part, attachment and background-clip. The nodes themselves are owned by descendant_clips.
+    pub(crate) backgrounds: BackgroundContexts,
 }
 
 pub static EMPTY_BOX_VISUAL_CONTEXT_NODE_HANDLES: BoxVisualContextNodeHandles = BoxVisualContextNodeHandles {
@@ -111,9 +125,17 @@ pub static EMPTY_BOX_VISUAL_CONTEXT_NODE_HANDLES: BoxVisualContextNodeHandles = 
     chain_clips: Vec::new(),
     descendant_clips: Vec::new(),
     effects: Vec::new(),
+    backgrounds: Vec::new(),
 };
 
 impl BoxVisualContextNodeHandles {
+    pub(crate) fn background_context(&self, part: BackgroundPart, attachment: u8, clip_box: u8) -> Option<ContextRef> {
+        self.backgrounds
+            .binary_search_by_key(&(part, attachment, clip_box), |(key, _)| *key)
+            .ok()
+            .map(|index| self.backgrounds[index].1)
+    }
+
     /// Whether the box owns no node.
     pub fn is_empty(&self) -> bool {
         self.spatial.is_empty()

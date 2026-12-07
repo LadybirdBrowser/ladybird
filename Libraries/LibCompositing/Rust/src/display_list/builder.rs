@@ -25,7 +25,6 @@ pub struct PendingInlineClip {
     path_winding_rule: WindingRule,
     serialized_path_bytes: Option<Rc<Vec<u8>>>,
     narrows_clip_rect_to_the_command_bounding_rect: bool,
-    space: Option<SpatialNodeIndex>,
 }
 
 impl PendingInlineClip {
@@ -45,7 +44,6 @@ impl PendingInlineClip {
             path_winding_rule: WindingRule::Nonzero,
             serialized_path_bytes: None,
             narrows_clip_rect_to_the_command_bounding_rect: false,
-            space: None,
         }
     }
 
@@ -80,27 +78,6 @@ impl PendingInlineClip {
         }
     }
 
-    /// Whether this clip alone keeps what it clips within `rect`, in the space of the command it is recorded on.
-    pub fn lies_within(&self, rect: FloatRect) -> bool {
-        self.space.is_none()
-            && self.mode == ClipMode::Intersect
-            && rect.contains_rect(self.clip_rect_or_path_device_bounds)
-    }
-
-    /// The same clip, applied in `space` rather than in the space of the command it ends up on, unless it already has
-    /// a space of its own. A clip in a space of its own does not bound the command, as the two spaces can move apart.
-    pub fn in_space(&self, space: SpatialNodeIndex) -> Self {
-        Self {
-            narrows_clip_rect_to_the_command_bounding_rect: false,
-            space: Some(self.space.unwrap_or(space)),
-            ..self.clone()
-        }
-    }
-
-    fn confines_the_command(&self) -> bool {
-        self.space.is_none() && self.mode == ClipMode::Intersect
-    }
-
     fn recorded_clip_rect(&self, clip_rect_narrowed_to_the_command_bounding_rect: FloatRect) -> FloatRect {
         if self.narrows_clip_rect_to_the_command_bounding_rect {
             clip_rect_narrowed_to_the_command_bounding_rect
@@ -121,7 +98,7 @@ fn record_bounds<C: DisplayListCommand>(
     inline_transform: Option<AffineTransform>,
 ) -> RecordBounds {
     let command_bounding_rect = command.bounding_rect();
-    let confining_clips = || inline_clips.iter().filter(|clip| clip.confines_the_command());
+    let confining_clips = || inline_clips.iter().filter(|clip| clip.mode == ClipMode::Intersect);
     let clip_rect_narrowed_to_the_command_bounding_rect = record_bounding_rect(
         command_bounding_rect,
         inline_transform,
@@ -140,7 +117,7 @@ fn record_bounds<C: DisplayListCommand>(
 }
 
 fn rect_of_inline_clip_confining_its_command(clip: &DisplayListInlineClip) -> Option<FloatRect> {
-    (!clip.has_own_space && clip.mode == ClipMode::Intersect).then_some(clip.clip_rect_or_path_device_bounds)
+    (clip.mode == ClipMode::Intersect).then_some(clip.clip_rect_or_path_device_bounds)
 }
 
 fn record_bounding_rect(
@@ -630,9 +607,6 @@ impl DisplayListBuilder {
                 path_winding_rule: clip.path_winding_rule,
                 kind: clip.kind,
                 mode: clip.mode,
-                has_own_space: clip.space.is_some(),
-                space: clip.space.unwrap_or_default(),
-                padding: 0,
             };
             let entry_start = payload_start + entries_offset + index * INLINE_CLIP_ENTRY_SIZE;
             entry.write_ffi_bytes(&mut self.bytes[entry_start..entry_start + INLINE_CLIP_ENTRY_SIZE]);
@@ -754,17 +728,6 @@ pub fn inline_clips_of<'a>(
         .0
         .iter()
         .map(|entry| read_command::<DisplayListInlineClip>(entry))
-}
-
-/// Whether one of the inline clips of a record applies in a space of its own, read without decoding the clips.
-pub fn has_inline_clip_in_its_own_space(header: &DisplayListCommandHeader, payload: &[u8]) -> bool {
-    let count = usize::from(header.inline_clip_count);
-    let entries = &payload[payload.len() - count * INLINE_CLIP_ENTRY_SIZE..];
-    entries
-        .as_chunks::<INLINE_CLIP_ENTRY_SIZE>()
-        .0
-        .iter()
-        .any(|entry| entry[std::mem::offset_of!(DisplayListInlineClip, has_own_space)] != 0)
 }
 
 pub fn read_header(bytes: &[u8]) -> DisplayListCommandHeader {

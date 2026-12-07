@@ -250,6 +250,7 @@ impl<O: Observer> PaintRecorder<'_, O> {
         let suspended_force_dark = self.recorder.suspend_force_dark();
         // FIXME: Respect `image-rendering` here.
         let inputs = crate::painting::record::paint::background_resolution::BackgroundPaintInputs {
+            part: crate::painting::visual_context::BackgroundPart::Box,
             resolved,
             // https://drafts.csswg.org/css-backgrounds-3/#corner-clipping
             // Although border images are not affected by border-radius, other effects that clip painting or event

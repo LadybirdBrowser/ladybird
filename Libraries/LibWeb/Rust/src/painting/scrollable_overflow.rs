@@ -98,12 +98,12 @@ pub(crate) struct ScrollableOverflowState {
     pub(crate) recalculation_requests: Vec<NodeSlotId>,
     pub(crate) scroll_offset_clamp_candidates: Vec<NodeSlotId>,
     pub(crate) geometry_changed: bool,
-    pub(crate) scrollability_changed: bool,
+    pub(crate) needs_visual_context_update: bool,
 }
 
 impl ScrollableOverflowState {
     pub(crate) fn change_awaits_preparation(&self) -> bool {
-        self.geometry_changed || self.scrollability_changed
+        self.geometry_changed || self.needs_visual_context_update
     }
 }
 
@@ -128,9 +128,19 @@ impl LayoutNodeArena {
             && let Some(source) = self.paint_state().root_background_source
         {
             self.note_paint_change(source.root_layout_node, RowPaintChange::DRAWING);
+            if self
+                .paintable_visual_context_node_handles(source.root_layout_node)
+                .is_some_and(|handles| !handles.backgrounds.is_empty())
+            {
+                self.scrollable_overflow.needs_visual_context_update = true;
+                self.note_visual_context_box_dirty(
+                    source.root_layout_node,
+                    VisualContextBoxDirtyKind::RecommittedInPlace,
+                );
+            }
         }
         if had_scrollable_overflow != has_scrollable_overflow {
-            self.scrollable_overflow.scrollability_changed = true;
+            self.scrollable_overflow.needs_visual_context_update = true;
             self.note_paint_change(node, RowPaintChange::EVERYTHING_IT_PAINTS);
             self.paintable_rows_mut()
                 .note_paint_change_in_paint_subtree(node, RowPaintChange::SCROLL_METADATA);

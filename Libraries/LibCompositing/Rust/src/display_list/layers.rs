@@ -1740,9 +1740,7 @@ impl LayerStack {
                     window_server_compositing.filters_what_is_below_layers,
                 ),
                 // No record of the list is inside the effect, so nothing tells the clips it is entered within.
-                _ => Err(WhyWindowServerCannotCompositeEffect::Clipped(
-                    WhyWindowServerCannotShowMedia::ClippedInSpaceTreeDoesNotHave,
-                )),
+                _ => Err(WhyWindowServerCannotCompositeEffect::NoParticipatingRun),
             };
             placement_by_node_index[composited.placement_node_index.0] = Some(placement);
         }

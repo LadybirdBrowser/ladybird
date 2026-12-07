@@ -1145,7 +1145,7 @@ impl RecordDump<'_> {
                     write!(self.output, " gain_map={}x{}", size.width, size.height).unwrap();
                 }
                 if header.inline_clip_count > 0 {
-                    dump_inline_clips(self.output, self.names, header, payload);
+                    dump_inline_clips(self.output, header, payload);
                 }
                 if let Some(transform) = inline_transform_of(header, payload) {
                     self.output.push_str(" inline_transform=");
@@ -1268,7 +1268,7 @@ impl RecordDump<'_> {
             record.insert("gain_map".into(), json!({ "width": size.width, "height": size.height }));
         }
         if header.inline_clip_count > 0 {
-            record.insert("inline_clips".into(), json_inline_clips(self.names, header, payload));
+            record.insert("inline_clips".into(), json_inline_clips(header, payload));
         }
         if let Some(transform) = inline_transform_of(header, payload) {
             record.insert(
@@ -1332,7 +1332,7 @@ fn json_context(names: &mut DumpNames, context: ContextRef) -> serde_json::Value
     serde_json::Value::Object(object)
 }
 
-fn json_inline_clips(names: &mut DumpNames, header: &DisplayListCommandHeader, payload: &[u8]) -> serde_json::Value {
+fn json_inline_clips(header: &DisplayListCommandHeader, payload: &[u8]) -> serde_json::Value {
     use serde_json::json;
     serde_json::Value::Array(
         inline_clips_of(header, payload)
@@ -1349,9 +1349,6 @@ fn json_inline_clips(names: &mut DumpNames, header: &DisplayListCommandHeader, p
                 }
                 if clip.mode == ClipMode::Difference {
                     object.insert("mode".into(), json!("difference"));
-                }
-                if clip.has_own_space {
-                    object.insert("space".into(), json_name(names.spatial(clip.space), clip.space.0));
                 }
                 serde_json::Value::Object(object)
             })
@@ -1408,7 +1405,7 @@ fn command_fields(command_type: DisplayListCommandType, payload: &[u8]) -> Vec<(
     fields
 }
 
-fn dump_inline_clips(output: &mut String, names: &mut DumpNames, header: &DisplayListCommandHeader, payload: &[u8]) {
+fn dump_inline_clips(output: &mut String, header: &DisplayListCommandHeader, payload: &[u8]) {
     output.push_str(" inline_clips=[");
     let count = header.inline_clip_count as usize;
     let entries_size = count * INLINE_CLIP_ENTRY_SIZE;
@@ -1440,9 +1437,6 @@ fn dump_inline_clips(output: &mut String, names: &mut DumpNames, header: &Displa
         }
         if clip.mode == ClipMode::Difference {
             output.push_str(" mode=difference");
-        }
-        if clip.has_own_space {
-            write!(output, " in {}", names.spatial(clip.space)).unwrap();
         }
     }
     output.push(']');

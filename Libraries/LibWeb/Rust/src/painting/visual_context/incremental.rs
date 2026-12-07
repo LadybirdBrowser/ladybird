@@ -19,6 +19,7 @@ use crate::painting::host::FfiVisualContextTreeInputs;
 use crate::painting::paint_order;
 use crate::painting::paintable_rows::{PaintableRowsRead, PaintableRowsWrite};
 use crate::painting::record::change_ticks::RowPaintChange;
+use crate::painting::record::paint::background_resolution::has_attached_background;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct ChildCascade {
@@ -136,9 +137,10 @@ struct WorkPlan {
 
 fn expand_dirty_entries(
     layout_arena: &impl PaintableRowsRead,
-    dirty: &VisualContextDirtySet,
-    offset_path_boxes: &crate::cow_map::CowSet<NodeSlotId>,
+    state: &VisualContextState,
+    root_background_source: crate::painting::host::RootBackgroundSource,
 ) -> Result<WorkPlan, VisualContextUpdateScope> {
+    let dirty = &state.dirty_boxes;
     let mut work: HashMap<NodeSlotId, BoxDirtyBits> = HashMap::default();
     let mut svg_resource_users = SvgResourceUsers::default();
     // Whether `slot` is inside of an SVG resource, whose user is then dirty in its place.
@@ -213,7 +215,8 @@ fn expand_dirty_entries(
     }
     // The offset transform of a box with an offset path depends on the geometry and style of its containing block,
     // so the box is rebuilt whenever its containing block is.
-    let offset_path_boxes_to_rebuild: Vec<_> = offset_path_boxes
+    let offset_path_boxes_to_rebuild: Vec<_> = state
+        .offset_path_boxes
         .iter()
         .copied()
         .filter(|slot| {
@@ -228,6 +231,32 @@ fn expand_dirty_entries(
         work.entry(slot)
             .or_default()
             .insert(VisualContextBoxDirtyKind::OffsetPathContainingBlockChanged);
+    }
+    // A propagated body background takes its attachment and clipping boxes from the body's style.
+    if root_background_source.use_body_background_properties
+        && work.contains_key(&root_background_source.body_layout_node)
+        && (layout_arena
+            .paintable_visual_context_node_handles(root_background_source.root_layout_node)
+            .is_some_and(|handles| !handles.backgrounds.is_empty())
+            || layout_arena
+                .node_style_if_live(root_background_source.body_layout_node)
+                .is_some_and(has_attached_background))
+    {
+        work.entry(root_background_source.root_layout_node)
+            .or_default()
+            .insert(VisualContextBoxDirtyKind::StyleValueChange);
+    }
+    // Table parts clip to originating cells (including cells spanning into other rows), and fieldsets to their legend.
+    if !state.backgrounds_clipped_by_other_boxes.is_empty()
+        && (!dirty.removed.is_empty() || dirty.boxes.values().any(|bits| !bits.is_value_only()))
+    {
+        for &owner in state.backgrounds_clipped_by_other_boxes.iter() {
+            if layout_arena.paintable_row_is_populated(owner) {
+                work.entry(owner)
+                    .or_default()
+                    .insert(VisualContextBoxDirtyKind::RecommittedInPlace);
+            }
+        }
     }
     let mut plan = WorkPlan {
         work,
@@ -490,7 +519,9 @@ fn box_keeps_no_node_whatever_its_geometry(layout_arena: &impl PaintableRowsRead
     let effects = style.effects();
     // NB: Each of these has a node whose existence the geometry of the box decides, like the backdrop filter of a box
     //     with an empty border box, or a clip only a box with scrollable overflow has.
-    if transform.resolved_transforms.length != 0
+    if has_attached_background(style)
+        || style_queries::node_is_root_element(layout_arena, slot)
+        || transform.resolved_transforms.length != 0
         || transform.has_offset_path
         || transform.has_perspective
         || effects.filter.operations.length != 0
@@ -594,10 +625,11 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
     scope: VisualContextUpdateScope,
     state: &mut VisualContextState,
 ) -> IncrementalUpdateResult {
+    let root_background_source = crate::layout::viewport_propagation::root_background_source(layout_arena);
     let plan = if scope.rebuilds_every_box() {
         WorkPlan::default()
     } else {
-        match expand_dirty_entries(&*layout_arena, &state.dirty_boxes, &state.offset_path_boxes) {
+        match expand_dirty_entries(&*layout_arena, state, root_background_source) {
             Ok(plan) => plan,
             Err(reason) => return IncrementalUpdateResult::NeedsFullBuild(reason),
         }
@@ -616,8 +648,12 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
         &mut delta,
         state.trace.as_mut(),
     );
+    for removed in &state.dirty_boxes.removed {
+        state.backgrounds_clipped_by_other_boxes.remove(&removed.slot);
+    }
     if scope.rebuilds_every_box() {
         state.offset_path_boxes.clear();
+        state.backgrounds_clipped_by_other_boxes.clear();
     }
 
     let viewport_output = layout_arena
@@ -736,6 +772,7 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
             let environment = BoxBuildEnvironment {
                 layout_arena: &*layout_arena,
                 pixel_ratio: tree_inputs.device_pixels_per_css_pixel,
+                root_background_source,
             };
             let mut assignment = build_box_visual_context_nodes(
                 &environment,
@@ -784,6 +821,16 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
                 state.offset_path_boxes.insert(slot);
             } else {
                 state.offset_path_boxes.remove(&slot);
+            }
+            // A table part can gain its first originating cell when only that cell's row is dirty.
+            if layout_arena.node_style_if_live(slot).is_some_and(|style| {
+                (layout_arena.node_kind_if_live(slot) == Some(NodeKind::FieldSetBox)
+                    || crate::painting::record::paint::table_backgrounds::paints_background_in_cells(style.display()))
+                    && has_attached_background(style)
+            }) {
+                state.backgrounds_clipped_by_other_boxes.insert(slot);
+            } else {
+                state.backgrounds_clipped_by_other_boxes.remove(&slot);
             }
             let new_output = assignment.record.output_for_descendants;
             assignment.node_handles = handles;

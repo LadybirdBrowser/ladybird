@@ -8,6 +8,7 @@ use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::record::trace::Observer;
 
 pub mod background;
+pub(crate) mod background_context;
 pub mod background_resolution;
 pub mod border;
 pub mod border_image;
@@ -32,7 +33,7 @@ pub mod text;
 pub mod text_decoration;
 
 use crate::css::computed_value_views::ComputedValuesView;
-use crate::css::css_pixels::{CssPixelRect, CssPixels};
+use crate::css::css_pixels::CssPixels;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::painting::node_painting;
 use crate::painting::paintable_geometry;
@@ -339,34 +340,37 @@ fn paint_background_of_fragments<O: Observer>(
     let mut block_offset_in_unbroken_box = CssPixels::default();
     for index in 0..fragment_count {
         let (border_box_rect, border_radii) = recorder.fragment_border_box(paintable, index);
-        if paints_background && let Some(unbroken_block_size) = unbroken_block_size {
-            let unbroken_border_box_rect = CssPixelRect::new(
-                border_box_rect.x,
-                border_box_rect.y - block_offset_in_unbroken_box,
-                border_box_rect.width,
-                unbroken_block_size,
+        if paints_background {
+            let fragment = background::BackgroundBox {
+                rect: border_box_rect,
+                radii: border_radii,
+            };
+            let (area, edges, slice) = match unbroken_block_size {
+                Some(height) => {
+                    let rect = background_context::fragment_background_rect(
+                        border_box_rect,
+                        height,
+                        &mut block_offset_in_unbroken_box,
+                    );
+                    (background::BackgroundBox::square(rect), unbroken_edges, Some(fragment))
+                }
+                None => (
+                    fragment,
+                    (
+                        paintable_geometry::committed_fragment_padding(source, paintable, index),
+                        paintable_geometry::committed_fragment_border(source, paintable, index),
+                    ),
+                    None,
+                ),
+            };
+            background::paint_background_within(
+                recorder,
+                paintable,
+                crate::painting::visual_context::BackgroundPart::Fragment(index),
+                area,
+                Some(edges),
+                slice,
             );
-            block_offset_in_unbroken_box += border_box_rect.height;
-            let fragment_clip = crate::painting::display_list::builder::PendingInlineClip::intersecting_rounded_rect(
-                recorder.converter.rounded_device_rect(border_box_rect).to_float(),
-                border_radii.as_corners(&recorder.converter),
-            );
-            recorder.record_with_inline_clips(&[fragment_clip], |recorder| {
-                background::paint_background_within(
-                    recorder,
-                    paintable,
-                    unbroken_border_box_rect,
-                    crate::painting::border_radii::BorderRadii::default(),
-                    Some(unbroken_edges),
-                    Some(border_box_rect),
-                );
-            });
-        } else if paints_background {
-            let edges = (
-                paintable_geometry::committed_fragment_padding(source, paintable, index),
-                paintable_geometry::committed_fragment_border(source, paintable, index),
-            );
-            background::paint_background_within(recorder, paintable, border_box_rect, border_radii, Some(edges), None);
         }
         if facts.has_box_shadow {
             let padding_box_rect = paintable_geometry::absolute_fragment_padding_box_rect(source, paintable, index);

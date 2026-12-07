@@ -42,9 +42,7 @@ use super::raster_spaces_for_placing::{RasterSpaceGeometryForPlacing, RasterSpac
 use crate::display_list::animated_transform_spaces::{
     SweepsOfTransformAnimations, effect_reads_below_it, spatial_nodes_under_transform_animations,
 };
-use crate::display_list::builder::{
-    bounding_rect_computed_from_payload, for_each_command, has_inline_clip_in_its_own_space, record_can_paint_within,
-};
+use crate::display_list::builder::{bounding_rect_computed_from_payload, record_can_paint_within};
 use crate::display_list::commands::{
     ClipNodeIndex, ContextRef, EffectNodeIndex, SpatialNodeIndex, VISUAL_VIEWPORT_NODE_INDEX,
 };
@@ -62,7 +60,6 @@ use crate::display_list::placement::{
     RasterSpaceIndex, RunGroupIndex, RunGroups, ValuesFoldedDownSpatialChains, compositor_scroll_record_of,
 };
 use crate::display_list::reach::Reach;
-use crate::display_list::replay::{OwnSpaceClipExtent, own_space_clip_extent};
 use crate::display_list::storage::{DisplayListStorage, RunIndexInChunk, RunIndexInList};
 use crate::display_list::summary::{IndexedRecord, LiveContent};
 use crate::display_list::tiles::CellRange;
@@ -87,8 +84,8 @@ use composited_effects::BackdropReads;
 
 use effects_holding_several_spaces::NodeOfEffectHoldingContentOfSeveralSpaces;
 use placement_tables::{
-    PlacementTables, RunsReachingOutsideTheirContext, SpacesOfRuns, composite_clips_as_a_node_keeps_them,
-    lowest_common_ancestor_space, spaces_of_runs_by_effect_index,
+    PlacementTables, SpacesOfRuns, composite_clips_as_a_node_keeps_them, lowest_common_ancestor_space,
+    spaces_of_runs_by_effect_index,
 };
 
 /// What placing a list works out per raster space and per animation that a plan carries beside where the parts of the
@@ -218,7 +215,7 @@ struct ListBeingPlaced<'a> {
     some_space_is_animated: bool,
     effect_facts: Vec<EffectFacts>,
     effects_in_paint_order_with_outer_before_inner: Vec<EffectNodeIndex>,
-    runs_reaching_outside: RunsReachingOutsideTheirContext,
+    scrollbar_nodes_by_run: HashMap<usize, SpatialNodeIndex>,
     /// Empty where no effect holds content of several spaces.
     effect_holds_content_of_several_spaces_by_effect_index: Vec<bool>,
 }
@@ -378,7 +375,20 @@ impl<'a> ListBeingPlaced<'a> {
             some_space_is_animated,
             effect_facts,
             effects_in_paint_order_with_outer_before_inner,
-            runs_reaching_outside: RunsReachingOutsideTheirContext::new(list),
+            scrollbar_nodes_by_run: list
+                .summary()
+                .live_content_records
+                .iter()
+                .filter_map(|entry| {
+                    let LiveContent::ScrollBar { scroll_node, .. } = entry.content else {
+                        return None;
+                    };
+                    // Only a top-level scrollbar occupies a run of its own.
+                    let (header, _) = list.record_at(entry.record.position);
+                    (header.command_type == crate::display_list::commands::DisplayListCommandType::PaintScrollBar)
+                        .then_some((entry.record.run_index as usize, scroll_node))
+                })
+                .collect(),
             effect_holds_content_of_several_spaces_by_effect_index: Vec::new(),
         }
     }
@@ -464,9 +474,11 @@ impl<'a> ListBeingPlaced<'a> {
         effect_holds_content_of_several_spaces: &[bool],
     ) -> Option<Rc<[CompositeClip]>> {
         if animated_space_is_refused[space.0]
-            || self
-                .runs_reaching_outside
-                .records_keep_run_out_of(self.tree, &self.tables, run_index, space)
+            || self.scrollbar_nodes_by_run.get(&run_index).is_some_and(|scroll_node| {
+                let spaces = self.tables.spaces();
+                crate::display_list::placement::space_and_ancestors_below_viewport(spaces, space)
+                    .any(|ancestor| spaces[ancestor.0].anchor == *scroll_node)
+            })
         {
             return None;
         }

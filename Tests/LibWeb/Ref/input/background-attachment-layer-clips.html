@@ -1,0 +1,30 @@
+<!doctype html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/background-attachment-layer-clips-ref.html">
+<style>
+    html { scrollbar-width: none; }
+    body { margin: 0; height: 1400px; }
+    #box {
+        margin: 120px 25px;
+        width: 120px;
+        height: 90px;
+        padding: 18px;
+        border: 8px solid transparent;
+        border-radius: 35px;
+        overflow: auto;
+        scrollbar-width: none;
+        background-image: linear-gradient(lime, lime), linear-gradient(blue, blue);
+        background-attachment: local, fixed;
+        background-clip: padding-box, border-box;
+    }
+    #contents { height: 400px; }
+</style>
+<div id="box"><div id="contents"></div></div>
+<script>
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        box.style.backgroundClip = "content-box, padding-box";
+        box.scrollTop = 90;
+        window.scrollTo(0, 60);
+        document.documentElement.classList.remove("reftest-wait");
+    }));
+</script>

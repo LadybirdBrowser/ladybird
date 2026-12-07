@@ -280,11 +280,7 @@ impl OverlayRecords {
 fn replay_overlay_records(records: &AlignedRecords, canvas: &mut ReplayCanvas<'_, impl ReplayPainter>) {
     OVERLAY_TREE.with(|tree| {
         let frame = ReplayFrame::unscrolled(0);
-        let context = RecordsContext {
-            tree,
-            frame: &frame,
-            to_root_matrix_of_inline_clip_space: &|_| None,
-        };
+        let context = RecordsContext { tree, frame: &frame };
         replay_records(records.as_bytes(), &context, canvas);
     });
 }

@@ -572,15 +572,17 @@ pub(crate) fn prepare_for_rendering(
     root_background_source: RootBackgroundSource,
     sticky_inputs: Option<&FfiVisualContextTreeInputs>,
 ) -> RenderingPreparation {
-    let background_source_changed = arena.update_root_background_source(root_background_source);
+    let (background_source_changed, background_clips_changed) =
+        arena.update_root_background_source(root_background_source);
     // This settles all overflow left to recalculate, including the root's: the root background covers
     // the viewport united with it, so a flip in its scrollability is seen here rather than while
     // recording holds the paint state.
     let clamped_scroll_offsets = crate::painting::scrollable_overflow::update_scrollable_overflow(arena);
     let changed = std::mem::replace(&mut arena.scrollable_overflow.geometry_changed, false);
-    let flipped = std::mem::replace(&mut arena.scrollable_overflow.scrollability_changed, false);
+    let needs_visual_context_update =
+        std::mem::take(&mut arena.scrollable_overflow.needs_visual_context_update) || background_clips_changed;
     let mut visual_context_values_changed = false;
-    if let Some(inputs) = sticky_inputs.filter(|_| changed && !flipped) {
+    if let Some(inputs) = sticky_inputs.filter(|_| changed && !needs_visual_context_update) {
         visual_context_values_changed = arena.with_visual_context_state_lent(|arena, state| {
             let mut values_changed = false;
             if let Some(tree) = state.tree.as_mut() {
@@ -598,7 +600,7 @@ pub(crate) fn prepare_for_rendering(
     RenderingPreparation {
         outcome: RenderingPreparationOutcome {
             requires_display_list_recording: changed || background_source_changed,
-            requires_visual_context_update: flipped,
+            requires_visual_context_update: needs_visual_context_update,
             visual_context_values_changed,
         },
         clamped_scroll_offsets,

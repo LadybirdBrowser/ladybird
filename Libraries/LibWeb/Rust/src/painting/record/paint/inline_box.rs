@@ -5,7 +5,9 @@
  */
 
 use crate::painting::paint_read::{GeometryRead, PaintRead};
+use crate::painting::record::paint::background::BackgroundBox;
 use crate::painting::record::trace::Observer;
+use crate::painting::visual_context::BackgroundPart;
 
 use crate::css::css_pixels::{CssPixelRect, CssPixels};
 use crate::layout::node_data::NodeSlotId;
@@ -79,12 +81,7 @@ fn paint_pieces<O: Observer>(
         let has_borders = style.is_some_and(style_queries::has_css_borders);
         let border = crate::painting::paintable_geometry::committed_border(recorder.source, paintable);
         let background_rect_of = |piece: &crate::layout::inline_content::InlineBoxPieceRecord| {
-            let border_box_rect = CssPixelRect::from(piece.border_box_rect).translated_by(root_position_of(piece));
-            if has_borders {
-                border_box_rect
-            } else {
-                piece.shrunken_by_present_edges(border_box_rect, border)
-            }
+            piece_background_rect(piece, root_position_of(piece), border, has_borders)
         };
 
         // https://drafts.csswg.org/css-break-4/#valdef-box-decoration-break-slice
@@ -139,34 +136,22 @@ fn paint_pieces<O: Observer>(
             let padding_box_rect = piece.shrunken_by_present_edges(border_box_rect, border);
             let border_radii = recorder.piece_border_radii(paintable, piece);
             if !background_is_propagated_to_root {
-                let piece_background_rect = background_rect_of(piece);
-                if let Some(strip) = &background_strip {
-                    let strip_rect = strip.rect_of_piece_at(*piece_index, piece_background_rect);
-                    let piece_clip =
-                        crate::painting::display_list::builder::PendingInlineClip::intersecting_rounded_rect(
-                            recorder.converter.rounded_device_rect(piece_background_rect).to_float(),
-                            border_radii.as_corners(&recorder.converter),
-                        );
-                    recorder.record_with_inline_clips(&[piece_clip], |recorder| {
-                        background::paint_background_within(
-                            recorder,
-                            paintable,
-                            strip_rect,
-                            crate::painting::border_radii::BorderRadii::default(),
-                            None,
-                            Some(piece_background_rect),
-                        );
-                    });
-                } else {
-                    background::paint_background_within(
-                        recorder,
-                        paintable,
-                        piece_background_rect,
-                        border_radii,
-                        None,
-                        None,
-                    );
-                }
+                let (area, slice) = background_boxes_of_piece(
+                    *piece_index,
+                    BackgroundBox {
+                        rect: background_rect_of(piece),
+                        radii: border_radii,
+                    },
+                    background_strip.as_deref(),
+                );
+                background::paint_background_within(
+                    recorder,
+                    paintable,
+                    BackgroundPart::InlinePiece(*piece_index),
+                    area,
+                    None,
+                    slice,
+                );
             }
             if let (Some(strip), Some(style)) = (&shadow_strip, style) {
                 let strip_rect = strip.rect_of_piece_at(*piece_index, border_box_rect);
@@ -303,6 +288,80 @@ fn paint_pieces<O: Observer>(
                     .paint_caret(rect, color, caret.blink_cycle_start_time_ns, caret.should_blink);
             }
         }
+    }
+}
+
+fn piece_background_rect(
+    piece: &crate::layout::inline_content::InlineBoxPieceRecord,
+    position: crate::css::css_pixels::CssPixelPoint,
+    border: crate::painting::paintable_data::FfiPixelBox,
+    has_borders: bool,
+) -> CssPixelRect {
+    let rect = CssPixelRect::from(piece.border_box_rect).translated_by(position);
+    if has_borders {
+        rect
+    } else {
+        piece.shrunken_by_present_edges(rect, border)
+    }
+}
+
+fn background_boxes_of_piece(
+    index: u32,
+    piece: BackgroundBox,
+    strip: Option<&InlineStrip>,
+) -> (BackgroundBox, Option<BackgroundBox>) {
+    match strip {
+        Some(strip) => (
+            BackgroundBox::square(strip.rect_of_piece_at(index, piece.rect)),
+            Some(piece),
+        ),
+        None => (piece, None),
+    }
+}
+
+pub(super) fn for_each_background_piece(
+    arena: &impl PaintRead,
+    slot: NodeSlotId,
+    mut visit: impl FnMut(BackgroundPart, BackgroundBox, Option<BackgroundBox>),
+) {
+    use crate::painting::paintable_geometry as geometry;
+    let root = arena.paintable_data(slot).containing_block;
+    if root.is_invalid()
+        || !arena.paintable_row_is_populated(root)
+        || !crate::painting::node_painting::has_lines(arena, root)
+    {
+        return;
+    }
+    let Some(style) = arena.node_style_if_live(slot) else {
+        return;
+    };
+    let side = arena.committed_side_data(root);
+    let positions = geometry::LineRootPositions::new(arena, root);
+    let border = geometry::committed_border(arena, slot);
+    let has_borders = style_queries::has_css_borders(style);
+    let pieces = || {
+        side.inline_box_piece_indices(slot).iter().filter_map(|&index| {
+            let piece = &side.inline_box_pieces()[index as usize];
+            let position = positions.of_line(side.lines(), piece.line_index as usize);
+            (!piece.is_geometry_only_placeholder).then(|| {
+                (
+                    index,
+                    piece,
+                    piece_background_rect(piece, position, border, has_borders),
+                )
+            })
+        })
+    };
+    let strip = (style.misc_layout().box_decoration_break == crate::css::css_enums::box_decoration_break::SLICE)
+        .then(|| InlineStrip::measure(style, pieces().map(|(index, _, rect)| (index, rect))))
+        .flatten();
+    for (index, piece, rect) in pieces() {
+        let piece_box = BackgroundBox {
+            rect,
+            radii: crate::painting::border_radii::piece_border_radii(arena, slot, piece),
+        };
+        let (area, slice) = background_boxes_of_piece(index, piece_box, strip.as_ref());
+        visit(BackgroundPart::InlinePiece(index), area, slice);
     }
 }
 

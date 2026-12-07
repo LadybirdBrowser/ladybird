@@ -110,6 +110,7 @@ impl ResolvedBackground<'_> {
 }
 
 pub(crate) struct BackgroundPaintInputs<'a> {
+    pub part: crate::painting::visual_context::BackgroundPart,
     pub resolved: ResolvedBackground<'a>,
     pub border_radii: crate::painting::border_radii::BorderRadii,
     pub image_rendering: u8,
@@ -149,7 +150,7 @@ pub(crate) fn body_background_is_propagated_to_root(
         && layout_arena.node_flags_if_live(slot) & NodeFlag::IsBody as u32 != 0
 }
 
-fn background_layers_style(
+pub(super) fn background_layers_style(
     layout_arena: &impl PaintRead,
     root_background_source: RootBackgroundSource,
     node: NodeSlotId,
@@ -167,7 +168,10 @@ fn background_layers_style(
     layout_arena.node_style_if_live(source)
 }
 
-fn any_background_layer_has_an_image_with_attachment(style: ComputedValuesView<'_>, wanted_attachment: u16) -> bool {
+fn any_background_layer_has_an_image_with_attachment(
+    style: ComputedValuesView<'_>,
+    wanted_attachments: &[u16],
+) -> bool {
     if !style_queries::background_layers_have_image(style) {
         return false;
     }
@@ -183,12 +187,28 @@ fn any_background_layer_has_an_image_with_attachment(style: ComputedValuesView<'
     image_items.iter().enumerate().any(|(index, image)| {
         let attachment = attachment_items[index % attachment_items.len()];
         style_queries::is_abstract_image(image)
-            && matches!(attachment, StyleValueData::Keyword { keyword } if *keyword == wanted_attachment)
+            && matches!(attachment, StyleValueData::Keyword { keyword } if wanted_attachments.contains(keyword))
     })
 }
 
+pub(crate) fn has_attached_background(style: ComputedValuesView<'_>) -> bool {
+    any_background_layer_has_an_image_with_attachment(style, &[css_enums::keyword::FIXED, css_enums::keyword::LOCAL])
+}
+
+/// Distinct attachment and clip boxes needed by the image layers that change spatial node.
+pub(super) fn attachment_boxes(style: ComputedValuesView<'_>, owner: NodeSlotId) -> Vec<(u8, u8)> {
+    let mut boxes: Vec<_> = computed_background_layers(style, owner)
+        .into_iter()
+        .filter(|layer| layer.image.is_some() && layer.attachment != css_enums::background_attachment::SCROLL)
+        .map(|layer| (layer.attachment, layer.clip))
+        .collect();
+    boxes.sort_unstable();
+    boxes.dedup();
+    boxes
+}
+
 fn any_background_layer_has_a_fixed_attachment_image(style: ComputedValuesView<'_>) -> bool {
-    any_background_layer_has_an_image_with_attachment(style, crate::css::css_enums::keyword::FIXED)
+    any_background_layer_has_an_image_with_attachment(style, &[css_enums::keyword::FIXED])
 }
 
 pub(crate) fn background_depends_on_live_scroll_offset(
@@ -199,7 +219,7 @@ pub(crate) fn background_depends_on_live_scroll_offset(
     let Some(background_style) = background_layers_style(layout_arena, root_background_source, node) else {
         return false;
     };
-    any_background_layer_has_an_image_with_attachment(background_style, crate::css::css_enums::keyword::LOCAL)
+    any_background_layer_has_an_image_with_attachment(background_style, &[css_enums::keyword::LOCAL])
 }
 
 pub(crate) fn background_has_fixed_attachment(
@@ -979,6 +999,7 @@ pub(crate) fn resolve_background_for_paint<'a, O: Observer>(
         resolved.color_box.rect.unite(canvas_rect);
     }
     Some(BackgroundPaintInputs {
+        part: crate::painting::visual_context::BackgroundPart::Box,
         resolved,
         border_radii: source.border_radii,
         image_rendering: source.image_rendering,

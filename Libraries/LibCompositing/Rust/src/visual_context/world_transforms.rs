@@ -314,10 +314,6 @@ pub trait SpatialNodeTransforms {
         self.entry_of(entry.draw_space).to_root
     }
 
-    fn draw_matrix_if_known(&self, space: SpatialNodeIndex) -> Option<FloatMatrix4x4> {
-        ((space.0 as usize) < self.spatial_node_count()).then(|| self.draw_matrix(space))
-    }
-
     /// Where content drawn within `rect` in `space` lands in the root's space.
     fn map_rect_to_root(&self, space: SpatialNodeIndex, rect: FloatRect) -> FloatRect {
         map_rect_through(self.draw_matrix(space), rect)

@@ -17,7 +17,7 @@
     (async () => {
         await nextFrame();
         await nextFrame();
-        // Adding the images and changing attachment must work without rebuilding AVC.
+        // Changing attachment creates the clips for the new image layers.
         for (const box of document.querySelectorAll(".box")) {
             box.style.backgroundImage = "linear-gradient(to bottom, red 0px 100px, lime 100px 200px, blue 200px)";
             box.style.backgroundAttachment = box.id === "local" ? "local" : "fixed";

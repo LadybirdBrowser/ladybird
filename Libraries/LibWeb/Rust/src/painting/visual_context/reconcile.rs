@@ -49,6 +49,14 @@ impl<'a> BoxNodeWriter<'a> {
         self.events.take().unwrap_or_default()
     }
 
+    pub(crate) fn set_background_contexts(&mut self, contexts: BackgroundContexts) {
+        if contexts != self.existing.backgrounds {
+            self.outcome.shape_changed = true;
+            self.delta.requires_display_list_recording = true;
+        }
+        self.handles.backgrounds = contexts;
+    }
+
     pub(crate) fn begin_descendants(&mut self) {
         debug_assert!(!self.building_descendants);
         self.building_descendants = true;
@@ -476,6 +484,7 @@ mod tests {
             chain_clips: vec![BOX_A_CHAIN_CLIP, BOX_A_PATCHED_CHAIN_CLIP],
             descendant_clips: vec![BOX_A_DESCENDANT_CLIP],
             effects: vec![BOX_A_EFFECT],
+            ..Default::default()
         }
     }
 
