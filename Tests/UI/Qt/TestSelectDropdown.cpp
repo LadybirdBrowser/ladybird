@@ -287,3 +287,37 @@ TEST_CASE(canceling_a_long_dropdown_preserves_the_selected_option_and_reports_no
     EXPECT_EQ(report.calls, 1);
     EXPECT(!report.selected_item_id.has_value());
 }
+
+TEST_CASE(labels_show_their_ampersands)
+{
+    QWidget web_view;
+    web_view.resize(800, 600);
+    web_view.show();
+    Ladybird::SelectDropdown dropdown(&web_view);
+
+    Vector<Web::HTML::SelectItemOption> grouped_options;
+    grouped_options.append(Web::HTML::SelectItemOption { .id = 2, .label = "A&B"_utf16 });
+    Vector<Web::HTML::SelectItem> items;
+    items.append(Web::HTML::SelectItemOption { .id = 1, .label = "Tom & Jerry"_utf16 });
+    items.append(Web::HTML::SelectItemOptionGroup { .label = "Q&A"_utf16, .items = move(grouped_options) });
+
+    open_and_interact(dropdown, items, [&] {
+        // A menu shows a doubled ampersand as one.
+        auto actions = dropdown.actions();
+        EXPECT_EQ(actions[0]->text(), "Tom && Jerry");
+        EXPECT_EQ(actions[1]->text(), "Q&&A");
+        EXPECT_EQ(actions[2]->text(), "    A&&B");
+        dropdown.close();
+    });
+
+    for (u32 id = 3; id <= 25; ++id)
+        items.append(Web::HTML::SelectItemOption { .id = id, .label = Utf16String::formatted("Option {}", id) });
+    open_and_interact(dropdown, items, [&] {
+        auto* list = dropdown.findChild<QListWidget*>();
+        VERIFY(list);
+        EXPECT_EQ(list->item(0)->text(), "Tom & Jerry");
+        EXPECT_EQ(list->item(1)->text(), "Q&A");
+        EXPECT_EQ(list->item(2)->text(), "    A&B");
+        dropdown.close();
+    });
+}
