@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<style>
+    body {
+        margin: 0;
+    }
+    svg {
+        display: block;
+    }
+</style>
+<svg width="200" height="100">
+    <g opacity="0.5">
+        <rect id="rect-before" width="100" height="100" fill="green" />
+        <foreignObject width="100" height="100">
+            <div id="div-in-foreign-object" style="width: 50px; height: 100px; background: blue"></div>
+        </foreignObject>
+    </g>
+    <rect id="rect-after" x="25" width="100" height="100" fill="black" />
+</svg>
+<svg width="200" height="100">
+    <svg id="inner-svg" opacity="0.5">
+        <rect id="rect-in-inner-svg" width="100" height="100" fill="blue" />
+    </svg>
+    <rect id="rect-after-inner-svg" x="50" width="100" height="100" fill="black" />
+</svg>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const [x, y] of [[10, 50], [40, 50], [70, 50], [110, 50], [25, 150], [75, 150]]) {
+            const elements = document.elementsFromPoint(x, y).filter(element => element.id);
+            println(`(${x}, ${y}): ${elements.map(element => element.id).join(", ")}`);
+        }
+    });
+</script>
