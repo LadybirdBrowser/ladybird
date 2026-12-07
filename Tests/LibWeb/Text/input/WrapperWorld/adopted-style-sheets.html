@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body><div id="host"></div>
+<script>
+    // Script of a world other than the main one gets adoptedStyleSheets as an array of its own realm, holding the
+    // wrappers of its world, whose changes go to the same list as those of the main world.
+    asyncTest(async done => {
+        const mainSheet = new CSSStyleSheet();
+        mainSheet.replaceSync("body { color: rgb(1, 2, 3); }");
+        document.adoptedStyleSheets = [mainSheet];
+        const shadowRoot = host.attachShadow({ mode: "open" });
+        shadowRoot.adoptedStyleSheets.push(new CSSStyleSheet());
+
+        println(await internals.evaluateInWorld("extension", `(() => {
+            const lines = [];
+            const sheets = document.adoptedStyleSheets;
+            lines.push("array of the world: " + (sheets instanceof Array) + ", same array: " + (sheets === document.adoptedStyleSheets));
+            lines.push("sheet of the world: " + (sheets[0] instanceof CSSStyleSheet) + ", length: " + sheets.length);
+            const shadowSheets = document.getElementById("host").shadowRoot.adoptedStyleSheets;
+            lines.push("shadow root array of the world: " + (shadowSheets instanceof Array) + ", sheet of the world: " + (shadowSheets[0] instanceof CSSStyleSheet));
+            const worldSheet = new CSSStyleSheet();
+            worldSheet.replaceSync("body { background-color: rgb(4, 5, 6); }");
+            sheets.push(worldSheet);
+            globalThis.heldSheets = sheets;
+            globalThis.worldSheet = worldSheet;
+            try {
+                sheets.push({});
+            } catch (error) {
+                lines.push("push of a non-sheet: " + error.name + ", of the world: " + (error instanceof TypeError));
+            }
+            return lines.join("\\n");
+        })()`));
+
+        const sheets = document.adoptedStyleSheets;
+        println("main length: " + sheets.length + ", sheet of the main world: " + (sheets[1] instanceof CSSStyleSheet));
+        println("main background: " + getComputedStyle(document.body).backgroundColor + ", color: " + getComputedStyle(document.body).color);
+
+        sheets.reverse();
+        println(await internals.evaluateInWorld("extension", `(() => {
+            return "held array after the main world reversed it: length " + heldSheets.length + ", first is the sheet of the world: " + (heldSheets[0] === worldSheet);
+        })()`));
+
+        sheets.pop();
+        println(await internals.evaluateInWorld("extension", `(() => {
+            const result = "held array after the main world popped: length " + heldSheets.length + ", same array: " + (heldSheets === document.adoptedStyleSheets);
+            document.adoptedStyleSheets = [];
+            return result;
+        })()`));
+        println("main length after the world cleared it: " + document.adoptedStyleSheets.length + ", background: " + getComputedStyle(document.body).backgroundColor);
+        done();
+    });
+</script>
