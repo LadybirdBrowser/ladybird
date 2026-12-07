@@ -795,18 +795,21 @@ pub(crate) fn form_attribute_changed(main_thread: &mut MainThread<'_>, element: 
     reset_form_owner(main_thread, element);
 }
 
-/// Resets the form owner of `element`, a form-associated element, for C++.
+/// Resets the form owner of `element`, a form-associated custom element that was just upgraded, for C++.
 ///
 /// # Safety
 ///
 /// The element must be live, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_reset_form_owner(element: &NodeCell) {
+pub unsafe extern "C" fn rust_html_reset_form_owner_after_upgrade(element: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
     // SAFETY: The element is live.
     let element = unsafe { NodeRef::from_cell(element, &main_thread) };
-    reset_form_owner(&mut main_thread, element);
+    // NB: The element was not form-associated yet when its form attribute was set, so it is not among the elements
+    //     with a form attribute, whose form owners change with the IDs of the document's elements. This keeps it there
+    //     as it resets its form owner.
+    form_attribute_changed(&mut main_thread, element, true);
 }
 
 /// Resets the form owners of the elements with a form attribute of `document`, whose elements' IDs changed, for C++.

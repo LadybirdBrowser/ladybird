@@ -2,10 +2,9 @@ Harness status: OK
 
 Found 5 tests
 
-4 Pass
-1 Fail
+5 Pass
 Pass	Associate by parser, customized at element creation
 Pass	Parsed, connected, then upgraded
 Pass	Disassociation
 Pass	Updating "form" content attribute
-Fail	Updating "id" attribute of form element
+Pass	Updating "id" attribute of form element
