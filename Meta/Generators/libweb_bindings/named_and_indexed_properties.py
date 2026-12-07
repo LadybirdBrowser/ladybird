@@ -504,11 +504,13 @@ def write_named_item_value_implementation(
     operation = interface.named_property_getter
     call = named_property_getter_call(interface)
     if interface.name == "Document":
-        includes.add("LibWeb/DOM/BindingsGlue.h")
         out.write(
-            f"""{legacy_platform_object_steps_signature(interface, "named_item_value")}
+            f"""// The named item of the document as a JS value in the realm, see Bindings/Rust/src/html/named_items.rs.
+extern "C" JSValue web_rust_document_named_item_value(void* realm, DOM::Document const* document, FlatPtr name);
+
+{legacy_platform_object_steps_signature(interface, "named_item_value")}
 {{
-    return document_named_item_value(realm, wrapped_implementation_of<DOM::Document const>(wrapper), name);
+    return JS::HostABI::value_from_abi(web_rust_document_named_item_value(&realm, &wrapped_implementation_of<DOM::Document const>(wrapper), name.raw_identity()));
 }}
 
 """
@@ -643,7 +645,10 @@ def write_named_properties_object_implementation(
     enumerable = "false" if "LegacyUnenumerableNamedProperties" in interface.extended_attributes else "true"
 
     out.write(
-        f"""namespace {{
+        f"""// The named item of the window as a JS value in the realm, see Bindings/Rust/src/html/named_items.rs.
+extern "C" JSValue web_rust_window_named_item_value(void* realm, HTML::Window const* window, FlatPtr name);
+
+namespace {{
 
 struct {traits} {{
     // https://webidl.spec.whatwg.org/#named-properties-object-getownproperty
@@ -656,7 +661,7 @@ struct {traits} {{
 
         if (TRY(JS::HostABI::completion_from_abi<bool>(web_bindings_is_named_property_exposed_on_object(JS::HostABI::object_to_abi(&window_wrapper), JS::HostABI::property_key_to_abi(property_name))))) {{
             auto property_name_string = Utf16FlyString {{ property_name.to_utf16_string() }};
-            auto value = window_named_item_value(realm, *window, property_name_string);
+            auto value = JS::HostABI::value_from_abi(web_rust_window_named_item_value(&realm, window, property_name_string.raw_identity()));
             return JS::PropertyDescriptor {{ .value = value, .writable = true, .enumerable = {enumerable}, .configurable = true }};
         }}
 

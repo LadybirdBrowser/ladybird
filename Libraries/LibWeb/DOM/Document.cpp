@@ -11616,12 +11616,23 @@ GC::Ptr<ViewTransition::ViewTransition> start_view_transition(DOM::Document& doc
         WebIDL::create_promise_for(document));
 }
 
+}
+
+extern "C" {
+
+// Called by the Rust bindings of Document, see Bindings/Rust/src/html/named_items.rs. Writes the named item of the
+// document to `out_item`, and returns its kind.
+WEB_API u8 web_dom_document_named_item(Web::DOM::Document const&, FlatPtr name, void** out_item);
+
 // https://html.spec.whatwg.org/multipage/dom.html#dom-document-nameditem
-JS::Value document_named_item_value(JS::Realm& realm, DOM::Document const& document, Utf16FlyString const& name)
+u8 web_dom_document_named_item(Web::DOM::Document const& document, FlatPtr name, void** out_item)
 {
+    using namespace Web;
+    Bindings::LentUtf16FlyString lent_name { name };
+
     // 1. Let elements be the list of named elements with the name name that are in a document tree with the Document as their root.
     // NOTE: There will be at least one such element, since the algorithm would otherwise not have been invoked by Web IDL.
-    auto elements = document.named_elements_with_name(name);
+    auto elements = document.named_elements_with_name(*lent_name);
 
     // 2. If elements has only one element, and that element is an iframe element, and that iframe element's content navigable is not null,
     //    then return the active WindowProxy of the element's content navigable.
@@ -11629,19 +11640,24 @@ JS::Value document_named_item_value(JS::Realm& realm, DOM::Document const& docum
         auto& iframe_element = static_cast<HTML::HTMLIFrameElement&>(*elements.first());
         if (iframe_element.content_navigable() != nullptr) {
             auto window_proxy = iframe_element.content_navigable()->active_window_proxy();
-            return window_proxy ? JS::Value { &window_proxy->object() } : JS::js_null();
+            if (!window_proxy)
+                return to_underlying(HTML::NamedItemKind::None);
+            *out_item = window_proxy.ptr();
+            return to_underlying(HTML::NamedItemKind::WindowProxy);
         }
     }
 
     // 3. Otherwise, if elements has only one element, return that element.
-    if (elements.size() == 1)
-        return web_bindings_wrap(&realm, elements.first().ptr());
+    if (elements.size() == 1) {
+        *out_item = static_cast<Bindings::Wrappable*>(elements.first().ptr());
+        return to_underlying(HTML::NamedItemKind::Wrappable);
+    }
 
     // 4. Otherwise return an HTMLCollection rooted at the Document node, whose filter matches only named elements with the name name.
-    auto collection = DOM::HTMLCollection::create(*const_cast<DOM::Document*>(&document), DOM::HTMLCollection::Scope::Descendants, GC::create_function(document.heap(), GC::captures(name), [](auto const& name, DOM::Element const& element) { return DOM::Document::is_named_element_with_name(element, name); }), DOM::HTMLCollection::AttributeInvalidationType::IdOrName);
-    return web_bindings_wrap(&realm, collection.ptr());
+    auto collection = DOM::HTMLCollection::create(*const_cast<DOM::Document*>(&document), DOM::HTMLCollection::Scope::Descendants, GC::create_function(document.heap(), GC::captures(*lent_name), [](auto const& name, DOM::Element const& element) { return DOM::Document::is_named_element_with_name(element, name); }), DOM::HTMLCollection::AttributeInvalidationType::IdOrName);
+    *out_item = static_cast<Bindings::Wrappable*>(collection.ptr());
+    return to_underlying(HTML::NamedItemKind::Wrappable);
 }
-
 }
 
 namespace Web::DOM {
