@@ -34,6 +34,11 @@ public:
     Optional<Vector<i64>> apply_delta(AccessibilityTreeDelta const&, u64 base_sequence, u64 sequence);
 
     Function<void(String, String)> on_live_region_changed;
+    // Called once a change is known to fit, right before it's applied, with the node that has a given ID once it's
+    // applied (or null), and that node's parent.
+    using NodeAfterChange = Function<AccessibilityNodeData const*(i64)>;
+    using ParentAfterChange = Function<i64(i64)>;
+    Function<void(AccessibilityTreeDelta const&, NodeAfterChange const&, ParentAfterChange const&)> before_applying_delta;
 
     AccessibilityNodeData const* node(i64 id) const;
     AccessibilityNodeData const* root() const;

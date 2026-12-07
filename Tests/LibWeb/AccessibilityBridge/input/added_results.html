@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html>
+<body style="font: 16px sans-serif; margin: 40px;">
+<h1>Search</h1>
+<button id="search">Search</button>
+<button id="clear">Clear</button>
+<div id="results"></div>
+<button id="unname">Unname</button>
+<div id="box" aria-label="Box"><h3>Boxed</h3></div>
+<button id="move">Move</button>
+<ul>
+  <li>Origin <div id="wrapper"><h4>Moved</h4></div></li>
+  <li id="destination">Destination</li>
+</ul>
+<button id="reverse">Reverse</button>
+<ul id="order" aria-label="Order"><li>One</li><li>Two</li><li>Three</li></ul>
+<button id="gather">Gather</button>
+<ul id="source" aria-label="Source"><li id="a">A</li><li id="b">B</li></ul>
+<ul id="target" aria-label="Target"><li>X</li><li>Y</li></ul>
+<button id="swap">Swap</button>
+<ul id="mixed" aria-label="Mixed"><div id="first-box"><li id="swapped">A</li></div><li>X</li><div id="second-box"></div></ul>
+<button id="refocus">Refocus</button>
+<button id="refocus-later">Refocus later</button>
+<div id="field-box" aria-label="Field box"><input id="field" aria-label="Field"></div>
+<div id="later-box" aria-label="Later box"><input id="later-field" aria-label="Later field"></div>
+<button id="remove-focused">Remove focused</button>
+<input id="removable" aria-label="Removable">
+<button id="move-section">Move section</button>
+<button id="move-and-fill">Move and fill</button>
+<section id="outer-move" aria-label="Outer move"><section id="inner-keep" aria-label="Inner keep"></section></section>
+<div id="outer-destination" aria-label="Outer destination"></div>
+<section id="movable" aria-label="Movable"><a href="#held">Held link</a></section>
+<div id="section-destination" aria-label="Section destination"></div>
+<script>
+  document.getElementById("reverse").addEventListener("click", () => {
+    const list = document.getElementById("order");
+    list.append(...[...list.children].reverse());
+  });
+  document.getElementById("gather").addEventListener("click", () => {
+    document.getElementById("target").prepend(document.getElementById("b"), document.getElementById("a"));
+  });
+  document.getElementById("swap").addEventListener("click", () => {
+    document.getElementById("second-box").append(document.getElementById("swapped"));
+  });
+  document.getElementById("refocus").addEventListener("click", () => {
+    document.getElementById("field").focus();
+    setTimeout(() => document.getElementById("field-box").removeAttribute("aria-label"), 500);
+  });
+  document.getElementById("refocus-later").addEventListener("click", () => {
+    document.getElementById("later-field").focus();
+    setTimeout(() => document.getElementById("later-box").removeAttribute("aria-label"), 2000);
+  });
+  document.getElementById("remove-focused").addEventListener("click", () => {
+    document.getElementById("removable").focus();
+    setTimeout(() => document.getElementById("removable").remove(), 1000);
+  });
+  document.getElementById("move-and-fill").addEventListener("click", () => {
+    const heading = document.createElement("h3");
+    heading.textContent = "Filled";
+    document.getElementById("inner-keep").append(heading);
+    document.getElementById("outer-destination").append(document.getElementById("outer-move"));
+  });
+  document.getElementById("move-section").addEventListener("click", () => {
+    document.getElementById("section-destination").append(document.getElementById("movable"));
+  });
+  document.getElementById("unname").addEventListener("click", () => {
+    document.getElementById("box").removeAttribute("aria-label");
+  });
+  document.getElementById("move").addEventListener("click", () => {
+    document.getElementById("destination").append(document.getElementById("wrapper"));
+  });
+  document.getElementById("search").addEventListener("click", () => {
+    const list = document.createElement("div");
+    for (const title of ["First result", "Second result"]) {
+      const item = document.createElement("div");
+      const heading = document.createElement("h3");
+      heading.textContent = title;
+      item.append(heading);
+      list.append(item);
+    }
+    document.getElementById("results").append(list);
+  });
+  document.getElementById("clear").addEventListener("click", () => {
+    document.getElementById("results").replaceChildren();
+  });
+</script>
+</body>
+</html>
