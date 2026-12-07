@@ -127,8 +127,6 @@ ScriptFetchOptions default_script_fetch_options()
 // https://html.spec.whatwg.org/multipage/webappapis.html#resolve-a-module-specifier
 WebIDL::ExceptionOr<URL::URL> resolve_module_specifier(Optional<Script&> referring_script, Utf16View specifier)
 {
-    auto& vm = JS::VM::the();
-
     // 1. Let settingsObject and baseURL be null.
     GC::Ptr<EnvironmentSettingsObject> settings_object;
     Optional<URL::URL> base_url;
@@ -144,7 +142,7 @@ WebIDL::ExceptionOr<URL::URL> resolve_module_specifier(Optional<Script&> referri
     // 3. Otherwise:
     else {
         // 1. Assert: there is a current realm.
-        VERIFY(vm.current_realm());
+        // NB: current_settings_object() asserts this.
 
         // 2. Set settingsObject to the current settings object.
         settings_object = current_settings_object();
