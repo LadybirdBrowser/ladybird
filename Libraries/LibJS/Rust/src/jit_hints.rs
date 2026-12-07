@@ -27,6 +27,11 @@ const EXIT_SITE_SEEN_SHIFT: u32 = EXIT_SITE_PC_BITS + EXIT_SITE_KIND_BITS;
 
 const _: () = assert!(EXIT_SITE_SEEN_SHIFT + 8 == u32::BITS);
 
+/// How many property lookup caches of a function, the first ones by index, a hint tells whether they went megamorphic.
+pub const MAX_MEGAMORPHIC_CACHES: usize = 16;
+
+const _: () = assert!(MAX_MEGAMORPHIC_CACHES == u16::BITS as usize);
+
 /// The first word of a hint is its tag (see `tag_of()`) in the low 24 bits, then its compile floor (see
 /// `JitHint::compile_floor()`) in units of `COMPILE_FLOOR_UNIT` invocations, rounded up, where the highest value stands
 /// for a floor that does not fit.
@@ -204,6 +209,19 @@ impl JitHint {
         }
     }
 
+    /// The indices of the property lookup caches that went megamorphic.
+    pub fn megamorphic_caches(&self) -> impl Iterator<Item = usize> + use<> {
+        let bits = self.megamorphic_caches;
+        (0..MAX_MEGAMORPHIC_CACHES).filter(move |&index| bits & (1 << index) != 0)
+    }
+
+    /// Notes that the property lookup cache at `index` went megamorphic, unless the hint tells nothing about it.
+    pub fn note_megamorphic_cache(&mut self, index: usize) {
+        if index < MAX_MEGAMORPHIC_CACHES {
+            self.megamorphic_caches |= 1 << index;
+        }
+    }
+
     /// Notes that the function got code, after its feedback last changed `stable_count` invocations into collecting
     /// it.
     pub fn note_compiled(&mut self, stable_count: u16) {
@@ -262,20 +280,23 @@ impl JitHint {
 
     /// Whether the next run of the function does anything else with this hint than without it, with a tier-up
     /// threshold of `threshold`: it stays refused, leaves out speculations at exit sites, compiles earlier than the
-    /// threshold, or has a compile floor, which keeps a later stable count from compiling the function as early again
-    /// as the code that was discarded. The table keeps only such hints.
+    /// threshold, maybe with caches that start megamorphic, or has a compile floor, which keeps a later stable count
+    /// from compiling the function as early again as the code that was discarded. The table keeps only such hints.
     fn changes_something(&self, threshold: u32) -> bool {
         self.refused()
             || self.exit_sites().next().is_some()
             || self.compile_floor() != 0
-            || (self.compiled() && self.compile_after() < threshold)
+            || (self.compiled() && (self.compile_after() < threshold || self.megamorphic_caches != 0))
     }
 
     /// Whether the hint can be the one of a function where `is_site(pc, kind)` tells whether its code can exit at
-    /// `(pc, kind)`. A key finds the hint of another function that has the same tag in the same set, about once in 2^24
-    /// lookups per hint of the set.
-    pub fn fits(&self, is_site: impl Fn(u32, u8) -> bool) -> bool {
+    /// `(pc, kind)`, and which has `property_lookup_cache_count` property lookup caches. A key finds the hint of
+    /// another function that has the same tag in the same set, about once in 2^24 lookups per hint of the set.
+    pub fn fits(&self, is_site: impl Fn(u32, u8) -> bool, property_lookup_cache_count: usize) -> bool {
         self.exit_sites().all(|(pc, kind)| is_site(pc, kind))
+            && self
+                .megamorphic_caches()
+                .all(|index| index < property_lookup_cache_count)
     }
 }
 
@@ -1037,12 +1058,16 @@ mod tests {
         assert_eq!(table.find(5), None);
         assert_eq!(table.in_use(), 0);
 
-        let updates: [fn(&mut JitHint); 3] = [
+        let updates: [fn(&mut JitHint); 4] = [
             JitHint::set_refused,
             |hint| hint.add_exit_site(12, 7),
             |hint| {
                 hint.note_compiled(20);
                 hint.note_discard_of_early_code(30, THRESHOLD);
+            },
+            |hint| {
+                hint.note_compiled(390);
+                hint.note_megamorphic_cache(3);
             },
         ];
         for update in updates {
@@ -1054,7 +1079,30 @@ mod tests {
     fn a_hint_of_another_function_does_not_fit() {
         let mut hint = JitHint::new(1);
         hint.add_exit_site(12, 7);
-        assert!(hint.fits(|pc, kind| (pc, kind) == (12, 7)));
-        assert!(!hint.fits(|pc, _| pc < 10), "a function without the exit site");
+        hint.note_megamorphic_cache(3);
+        let sites_of_function = |pc: u32, kind: u8| (pc, kind) == (12, 7);
+        assert!(hint.fits(sites_of_function, 4));
+        assert!(!hint.fits(|pc, _| pc < 10, 4), "a function without the exit site");
+        assert!(
+            !hint.fits(sites_of_function, 3),
+            "a function without the megamorphic cache"
+        );
+    }
+
+    #[test]
+    fn megamorphic_caches_are_capped_and_kept_by_a_discard_of_early_code() {
+        let mut hint = JitHint::new(1);
+        hint.note_megamorphic_cache(0);
+        hint.note_megamorphic_cache(MAX_MEGAMORPHIC_CACHES - 1);
+        hint.note_megamorphic_cache(MAX_MEGAMORPHIC_CACHES);
+        assert_eq!(
+            hint.megamorphic_caches().collect::<Vec<_>>(),
+            [0, MAX_MEGAMORPHIC_CACHES - 1]
+        );
+        hint.note_discard_of_early_code(30, THRESHOLD);
+        assert_eq!(
+            hint.megamorphic_caches().collect::<Vec<_>>(),
+            [0, MAX_MEGAMORPHIC_CACHES - 1]
+        );
     }
 }
