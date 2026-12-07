@@ -858,6 +858,20 @@ Optional<WebView::HistoryEntry> BrowserWindow::history_entry_for_url(URL::URL co
     return Application::history_store().entry_for_url(url);
 }
 
+// A tab that hasn't loaded shows the favicon that browsing history has for its page, or else the one that the pages of
+// its origin most likely share, as the user often opens pages of a site that they haven't visited yet.
+QIcon BrowserWindow::favicon_for_unloaded_tab(URL::URL const& url, Optional<WebView::HistoryEntry> const& entry) const
+{
+    if (m_is_private == WebView::IsPrivate::Yes)
+        return {};
+    auto favicon_png = entry.has_value() ? entry->favicon_png : Optional<ByteBuffer> {};
+    if (!favicon_png.has_value())
+        favicon_png = Application::history_store().favicon_for_origin(url);
+    if (!favicon_png.has_value())
+        return {};
+    return favicon_from_png(favicon_png->bytes(), TAB_ICON_SIZE);
+}
+
 Tab& BrowserWindow::create_restored_tab(RestoredSessionTab const& restored, int index, bool defer)
 {
     if (defer) {
@@ -867,7 +881,7 @@ Tab& BrowserWindow::create_restored_tab(RestoredSessionTab const& restored, int 
             .session_tab_id = restored.tab_id,
             .url = restored.url,
             .title = entry.has_value() && entry->title.has_value() ? qstring_from_ak_string(*entry->title) : qstring_from_ak_string(restored.url.serialize()),
-            .favicon = entry.has_value() && entry->favicon_png.has_value() ? favicon_from_png(entry->favicon_png->bytes(), TAB_ICON_SIZE) : QIcon {},
+            .favicon = favicon_for_unloaded_tab(restored.url, entry),
             .history = {},
             .discarded_tab_state_id = {},
             .first_load = {},
@@ -995,7 +1009,7 @@ Tab& BrowserWindow::create_deferred_tab(Variant<URL::URL, Web::HTML::PreparedNav
         .session_tab_id = {},
         .url = url,
         .title = entry.has_value() && entry->title.has_value() ? qstring_from_ak_string(*entry->title) : qstring_from_ak_string(url.serialize()),
-        .favicon = entry.has_value() && entry->favicon_png.has_value() ? favicon_from_png(entry->favicon_png->bytes(), TAB_ICON_SIZE) : QIcon {},
+        .favicon = favicon_for_unloaded_tab(url, entry),
         .history = {},
         .discarded_tab_state_id = {},
         .first_load = AK::move(first_load),
