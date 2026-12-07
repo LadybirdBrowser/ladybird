@@ -4548,18 +4548,27 @@ impl Object {
     }
 
     pub fn set_indexed_property_elements(&self, values: &[Value]) {
-        self.free_indexed_elements();
+        self.set_indexed_literal_elements(values.iter().copied());
+    }
 
-        if values.is_empty() {
+    /// Initialize consecutive indexed properties. An empty value in an array literal represents a hole.
+    pub fn set_indexed_literal_elements(&self, values: impl ExactSizeIterator<Item = Value>) {
+        self.free_indexed_elements();
+        let size = u32::try_from(values.len()).expect("an array-like size fits in u32");
+        if size == 0 {
             return;
         }
 
-        let size = u32::try_from(values.len()).expect("an array-like size fits in u32");
         self.indexed_storage_kind.set(IndexedStorageKind::Packed);
         self.set_indexed_array_like_size_field(size);
         self.adopt_indexed_elements(self.allocate_indexed_elements(size));
-        for (index, value) in values.iter().enumerate() {
-            self.set_indexed_element(index as u32, *value);
+        let mut has_holes = false;
+        for (index, value) in values.enumerate() {
+            has_holes |= value.is_empty();
+            self.set_indexed_element(index as u32, value);
+        }
+        if has_holes {
+            self.indexed_storage_kind.set(IndexedStorageKind::Holey);
         }
     }
 

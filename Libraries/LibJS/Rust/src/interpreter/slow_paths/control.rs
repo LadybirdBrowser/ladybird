@@ -94,18 +94,6 @@ fn iterator_record_from_registers(
     )
 }
 
-/// The primitive values a NewPrimitiveArray instruction carries after its fixed fields.
-#[cfg_attr(
-    ladybird_gc_lints,
-    expect(
-        gc_container_on_stack,
-        reason = "the elements are numbers, booleans, null and holes, which are not cells"
-    )
-)]
-fn primitive_array_elements(instruction: &op::NewPrimitiveArray) -> Vec<Value> {
-    instruction.elements().collect()
-}
-
 pub fn debugger_check_breakpoint(vm: &Vm, pc: u32) {
     // NB: The dispatch table is chosen when entering the interpreter, so we keep getting called
     //     for the rest of the frame even if the host detaches its debugger in the meantime.
@@ -143,15 +131,9 @@ pub fn fallback_handler(vm: &Vm, pc: u32) -> SlowPathControl {
 }
 
 /// The array of an array literal with `elements`, where the empty value is a hole.
-fn create_array_literal(vm: &Vm, elements: &[Value]) -> Gc<Array> {
-    // OPTIMIZATION: Without holes, the elements become the packed indexed storage of the array in one step.
-    if !elements.iter().any(|element| element.is_empty()) {
-        return Array::create_from(vm, current_realm(vm), elements);
-    }
-    let array = Array::create(vm, current_realm(vm), elements.len() as u64, None).must();
-    for (index, element) in elements.iter().enumerate() {
-        array.indexed_put(index as u32, *element, DEFAULT_ATTRIBUTES);
-    }
+fn create_array_literal(vm: &Vm, elements: impl ExactSizeIterator<Item = Value>) -> Gc<Array> {
+    let array = Array::create(vm, current_realm(vm), 0, None).must();
+    array.set_indexed_literal_elements(elements);
     array
 }
 
@@ -162,7 +144,7 @@ pub fn new_array(
     values: &mut op::NewArrayValues,
     elements: &[Value],
 ) -> SlowPathControl {
-    values.dst = Value::from_object(create_array_literal(vm, elements));
+    values.dst = Value::from_object(create_array_literal(vm, elements.iter().copied()));
     SlowPathControl::continue_at(pc + instruction.length())
 }
 
@@ -172,7 +154,7 @@ pub fn new_primitive_array(
     instruction: &op::NewPrimitiveArray,
     values: &mut op::NewPrimitiveArrayValues,
 ) -> SlowPathControl {
-    values.dst = Value::from_object(create_array_literal(vm, &primitive_array_elements(instruction)));
+    values.dst = Value::from_object(create_array_literal(vm, instruction.elements()));
     SlowPathControl::continue_at(pc + instruction.length())
 }
 
