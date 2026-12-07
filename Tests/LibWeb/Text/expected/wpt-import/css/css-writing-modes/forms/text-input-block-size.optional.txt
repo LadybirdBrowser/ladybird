@@ -1,0 +1,33 @@
+Harness status: OK
+
+Found 28 tests
+
+28 Pass
+Pass	Test input[type=text] block-size in writing-mode: vertical-lr
+Pass	Test input[type=text] block-size in writing-mode: vertical-rl
+Pass	Test input[type=text] block-size in writing-mode: sideways-lr
+Pass	Test input[type=text] block-size in writing-mode: sideways-rl
+Pass	Test input[type=email] block-size in writing-mode: vertical-lr
+Pass	Test input[type=email] block-size in writing-mode: vertical-rl
+Pass	Test input[type=email] block-size in writing-mode: sideways-lr
+Pass	Test input[type=email] block-size in writing-mode: sideways-rl
+Pass	Test input[type=password] block-size in writing-mode: vertical-lr
+Pass	Test input[type=password] block-size in writing-mode: vertical-rl
+Pass	Test input[type=password] block-size in writing-mode: sideways-lr
+Pass	Test input[type=password] block-size in writing-mode: sideways-rl
+Pass	Test input[type=search] block-size in writing-mode: vertical-lr
+Pass	Test input[type=search] block-size in writing-mode: vertical-rl
+Pass	Test input[type=search] block-size in writing-mode: sideways-lr
+Pass	Test input[type=search] block-size in writing-mode: sideways-rl
+Pass	Test input[type=tel] block-size in writing-mode: vertical-lr
+Pass	Test input[type=tel] block-size in writing-mode: vertical-rl
+Pass	Test input[type=tel] block-size in writing-mode: sideways-lr
+Pass	Test input[type=tel] block-size in writing-mode: sideways-rl
+Pass	Test input[type=url] block-size in writing-mode: vertical-lr
+Pass	Test input[type=url] block-size in writing-mode: vertical-rl
+Pass	Test input[type=url] block-size in writing-mode: sideways-lr
+Pass	Test input[type=url] block-size in writing-mode: sideways-rl
+Pass	Test input[type=number] block-size in writing-mode: vertical-lr
+Pass	Test input[type=number] block-size in writing-mode: vertical-rl
+Pass	Test input[type=number] block-size in writing-mode: sideways-lr
+Pass	Test input[type=number] block-size in writing-mode: sideways-rl

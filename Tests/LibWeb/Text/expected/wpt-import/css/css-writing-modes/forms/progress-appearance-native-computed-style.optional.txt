@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	progress[style="writing-mode: horizontal-tb"] block size should match height and inline size should match width
+Pass	progress[style="writing-mode: vertical-lr"] block size should match width and inline size should match height
+Pass	progress[style="writing-mode: vertical-rl"] block size should match width and inline size should match height

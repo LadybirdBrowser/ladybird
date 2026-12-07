@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<meter id="meter" value="0.5" style="writing-mode: vertical-lr; appearance: none"></meter>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // Without its native appearance, the track of a vertical meter fills the meter's width.
+        const meterRect = meter.getBoundingClientRect();
+        const track = internals.getShadowRoot(meter).firstElementChild;
+        const trackRect = track.getBoundingClientRect();
+        println(`track fills the meter: ${trackRect.width === meterRect.width && trackRect.left === meterRect.left}`);
+    });
+</script>

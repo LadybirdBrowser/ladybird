@@ -3725,12 +3725,13 @@ public:
     static void set_slider_fill_width(Node* fill, bool has_width, double percentage)
     {
         auto& fill_element = as<Element>(*fill);
+        // NB: The fill grows along the inline axis, so it follows the writing mode of its gauge.
         if (!has_width) {
-            (void)MUST(fill_element.style()->remove_property(CSS::PropertyID::Width));
+            (void)MUST(fill_element.style()->remove_property(CSS::PropertyID::InlineSize));
             return;
         }
         auto width = Utf16String::formatted("{}%", percentage);
-        MUST(fill_element.style()->set_property(CSS::PropertyID::Width, width.utf16_view()));
+        MUST(fill_element.style()->set_property(CSS::PropertyID::InlineSize, width.utf16_view()));
     }
 
     static void meter_value_state_changed(Node* meter)
