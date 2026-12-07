@@ -2,3 +2,4 @@ Load invalid font: PASS
 Load CSS keyword as font: PASS
 Load non-existent font: PASS
 Load valid font: PASS
+Load valid font with family name in a different case: PASS
