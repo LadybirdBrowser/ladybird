@@ -233,9 +233,14 @@ void HistoryExecutor::run_ui_beforeunload_check(Vector<CrossProcessId> navigable
 {
     GC::Ptr<LocalTraversableNavigable> traversable;
     RefPtr<SessionHistoryEntry> target_entry;
-    if (target_entry_descriptor.has_value()) {
-        traversable = as<LocalTraversableNavigable>(*m_page->local_traversable());
-        target_entry = traversable->resolve_local_session_history_entry(target_entry_descriptor.release_value());
+    // NB: The UI process asks for the traverse navigate event of the page it records as hosting the traversable. The
+    //     traversable can already be another process's here, a remote navigable, and then this page runs the check for
+    //     its own documents only.
+    if (target_entry_descriptor.has_value() && m_page->has_top_level_traversable()) {
+        if (auto* local_traversable = as_if<LocalTraversableNavigable>(*m_page->top_level_traversable())) {
+            traversable = local_traversable;
+            target_entry = traversable->resolve_local_session_history_entry(target_entry_descriptor.release_value());
+        }
     }
 
     Vector<GC::Root<LocalNavigable>> navigables;
