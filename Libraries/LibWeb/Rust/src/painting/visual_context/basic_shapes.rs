@@ -811,6 +811,40 @@ fn device_path_from_local_path(path: Path, reference_box: CssPixelRect, pixel_ra
 // view-box is border-box.
 // FIXME: For SVG elements without associated CSS layout box, the used value for content-box and padding-box is
 //        fill-box and for border-box and margin-box is stroke-box.
+// https://drafts.csswg.org/css-masking-1/#the-clip-path
+// For SVG elements without associated CSS layout box, the used value for content-box and padding-box is fill-box and
+// for border-box and margin-box is stroke-box.
+/// The reference box `geometry_box` names for an SVG element laid out by SVG, in absolute coordinates, or `None` for
+/// any other box.
+fn svg_element_reference_box(
+    layout_arena: &impl PaintRead,
+    slot: NodeSlotId,
+    geometry_box: u16,
+) -> Option<CssPixelRect> {
+    use crate::css::css_enums::transform_box;
+    if !layout_arena
+        .node_kind_if_live(slot)
+        .is_some_and(crate::painting::node_painting::is_svg)
+    {
+        return None;
+    }
+    let svg_geometry = paintable_geometry::committed_svg_geometry(layout_arena, slot)?;
+    let svg_box = match geometry_box {
+        keyword::CONTENT_BOX | keyword::PADDING_BOX | keyword::FILL_BOX => transform_box::FILL_BOX,
+        keyword::VIEW_BOX => transform_box::VIEW_BOX,
+        _ => transform_box::STROKE_BOX,
+    };
+    // NB: The content box of an SVG element's box is its stroke bounding box, so that maps the element's user units
+    //     into absolute coordinates.
+    let content_box = paintable_geometry::absolute_rect(layout_arena, slot);
+    let stroke_bounding_box =
+        crate::layout::svg_formatting_context::css_pixel_rect_of(svg_geometry.stroke_bounding_box);
+    Some(svg_geometry.transform_reference_box(svg_box).translated(
+        content_box.x - stroke_bounding_box.x,
+        content_box.y - stroke_bounding_box.y,
+    ))
+}
+
 fn used_geometry_box(geometry_box: u16) -> u16 {
     match geometry_box {
         keyword::FILL_BOX => keyword::CONTENT_BOX,
@@ -961,14 +995,11 @@ pub(crate) fn compute_basic_shape_clip_path_data(
         _ => return None,
     };
     // If no reference box is specified, the border-box will be used as reference box.
-    let geometry_box = used_geometry_box(geometry_box.unwrap_or(keyword::BORDER_BOX));
-    let masking_area = crate::painting::border_shape::reference_box(
-        layout_arena,
-        slot,
-        style,
-        Some(geometry_box),
-        keyword::BORDER_BOX,
-    );
+    let specified_geometry_box = geometry_box.unwrap_or(keyword::BORDER_BOX);
+    let geometry_box = used_geometry_box(specified_geometry_box);
+    let masking_area = svg_element_reference_box(layout_arena, slot, specified_geometry_box).unwrap_or_else(|| {
+        crate::painting::border_shape::reference_box(layout_arena, slot, style, Some(geometry_box), keyword::BORDER_BOX)
+    });
     let (device_path, resolved_fill_rule) = match shape {
         Some(shape) => basic_shape_device_path(shape, masking_area, pixel_ratio),
         None => (
