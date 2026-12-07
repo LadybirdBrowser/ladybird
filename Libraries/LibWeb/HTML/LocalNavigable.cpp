@@ -4637,11 +4637,11 @@ void LocalNavigable::paste(Utf16View text)
     m_event_handler.perform_paste_action(data_store, nullptr);
 }
 
-void LocalNavigable::paste_from_clipboard(Vector<Clipboard::SystemClipboardItem> const& system_clipboard_data)
+void LocalNavigable::paste_from_clipboard(Vector<Clipboard::SystemClipboardItem> system_clipboard_data)
 {
     // The UI process hands over the system clipboard's contents with its Paste command, keeping every supported
     // clipboard representation — where a bare-text handover would keep only the text.
-    (void)m_event_handler.perform_paste_action(system_clipboard_data);
+    (void)m_event_handler.perform_paste_action(move(system_clipboard_data));
 }
 
 void LocalNavigable::undo()

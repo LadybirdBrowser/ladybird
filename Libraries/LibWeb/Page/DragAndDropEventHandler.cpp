@@ -136,9 +136,13 @@ EventResult DragAndDropEventHandler::handle_drag_start(
     //        The file's contents and name.
     for (auto& file : files) {
         auto contents = file.take_contents();
-        auto mime_type = MimeSniff::Resource::sniff(contents);
+        if (contents.is_error()) {
+            warnln("Unable to read dragged file {}: {}", file.name(), contents.error());
+            continue;
+        }
 
-        m_drag_data_store->add_file(Utf16FlyString::from_utf8(mime_type.essence()), move(contents), file.name());
+        auto mime_type = MimeSniff::Resource::sniff(contents.value());
+        m_drag_data_store->add_file(Utf16FlyString::from_utf8(mime_type.essence()), contents.release_value(), file.name());
     }
 
     // FIXME: 6. If the list of dragged nodes is not empty, then extract the microdata from those nodes into a JSON form, and
