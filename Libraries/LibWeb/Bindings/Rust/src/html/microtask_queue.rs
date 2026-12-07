@@ -15,8 +15,9 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{
-    EmbedderClass, EmbedderValue, ForeignCellSlot, FunctionObject, Gc, HeapFunction, JobCallback, Object,
-    OwnedExecutionContext, Realm, ScriptOrModule, ThrowCompletionOr, Trace, Value, Vm, call,
+    AgentRecord, EmbedderAgent, EmbedderClass, EmbedderValue, ForeignCellSlot, FunctionObject, Gc, HeapFunction,
+    JSAgent, JSGoalCondition, JSVM, JobCallback, Object, OwnedExecutionContext, Realm, ScriptOrModule,
+    ThrowCompletionOr, Trace, Value, Vm, call,
 };
 
 use crate::bindings::callback::CallbackFunction;
@@ -41,6 +42,13 @@ use crate::indexed_db::internal::algorithms::cleanup_indexed_database_transactio
 use crate::web_assembly::memory::{host_grow_shared_array_buffer, host_resize_array_buffer};
 
 unsafe extern "C" {
+    /// Spins the event loop, an HTML::EventLoop, until goal_condition(goal_context) is true.
+    fn web_html_spin_event_loop_until(
+        event_loop: *mut c_void,
+        goal_condition: JSGoalCondition,
+        goal_context: *mut c_void,
+    );
+
     /// Runs the steps of a microtask that C++ queued, a GC::Function<void()>, in the decoded SVG document if it is not
     /// null, as a task runs its steps.
     fn web_html_run_microtask_steps(steps: *mut c_void, decoded_svg_document: *mut c_void);
@@ -569,9 +577,21 @@ fn host_call_job_callback(
     result
 }
 
-/// Sets the agent up with its event loop, and has its VM call the host hooks of this module and of import_meta, for
-/// C++. With a weak reference to the event loop of the agent's thread, which the hooks then own, the VM schedules its
-/// asynchronous atomic waits on it as well.
+/// Agent::spin_event_loop_until() of the agent of the event loop, which is the data of the agent of the VM.
+unsafe extern "C" fn spin_event_loop_of_agent_until(
+    event_loop: *mut c_void,
+    _vm: *mut JSVM,
+    goal_condition: JSGoalCondition,
+    goal_context: *mut c_void,
+) {
+    // SAFETY: The agent keeps its event loop alive for as long as the VM has the agent, and the VM passes a goal
+    //         condition that takes the goal context.
+    unsafe { web_html_spin_event_loop_until(event_loop, goal_condition, goal_context) };
+}
+
+/// Sets the agent up with its event loop and [[CanBlock]], and has its VM call the host hooks of this module and of
+/// import_meta, for C++. With a weak reference to the event loop of the agent's thread, which the hooks then own, the
+/// VM schedules its asynchronous atomic waits on it as well.
 ///
 /// # Safety
 ///
@@ -581,8 +601,17 @@ pub unsafe extern "C" fn web_html_initialize_agent(
     event_loop: &LentCppCell<cpp_class::EventLoop>,
     checkpoint_state: NonNull<MicrotaskCheckpointState>,
     async_wait_event_loop: Option<NonNull<c_void>>,
+    can_block: bool,
 ) {
     let vm = event_loop.vm();
+    vm.set_agent(AgentRecord {
+        can_block,
+        embedder_agent: Some(EmbedderAgent::of(&JSAgent {
+            can_block,
+            spin_event_loop_until: Some(spin_event_loop_of_agent_until),
+            data: core::ptr::from_ref(event_loop).cast_mut().cast(),
+        })),
+    });
     set_up_agent_data(
         vm,
         EventLoopOfAgent {

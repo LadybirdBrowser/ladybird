@@ -23,10 +23,7 @@ Bindings::WrapperWorld const& Agent::main_world() const
     return const_cast<Agent&>(*this).main_world();
 }
 
-void Agent::spin_event_loop_until(GC::Root<GC::Function<bool()>> goal_condition)
-{
-    event_loop->spin_until(*goal_condition);
-}
+Agent::~Agent() = default;
 
 NonnullRefPtr<ScriptAbortHandle> Agent::script_abort_handle()
 {
@@ -50,9 +47,16 @@ Agent& surrounding_agent()
     return *s_surrounding_agent;
 }
 
-void set_surrounding_agent(Agent* agent)
+void set_surrounding_agent(NonnullOwnPtr<Agent> agent)
 {
-    s_surrounding_agent = agent;
+    VERIFY(!s_surrounding_agent);
+    s_surrounding_agent = agent.leak_ptr();
+}
+
+NonnullOwnPtr<Agent> take_surrounding_agent()
+{
+    VERIFY(s_surrounding_agent);
+    return adopt_own(*exchange(s_surrounding_agent, nullptr));
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#relevant-agent

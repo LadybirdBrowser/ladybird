@@ -26,6 +26,7 @@ pub use crate::embedding::async_wait::{AsyncWaitHostHooks, AsyncWaitQueue};
 pub use crate::embedding::compile::{EmbedderCompiledProgram, EmbedderProgram};
 pub use crate::embedding::completion::log_exception_if_enabled;
 pub use crate::embedding::function::functions_share_code;
+pub use crate::embedding::hooks::{EmbedderAgent, JSAgent, JSGoalCondition};
 pub use crate::embedding::host::hook_arguments::{
     append_to_sink_of_hook, get_cache_metadata_lent_to_hook, lookup_phase_lent_to_hook, property_descriptor_for_hook,
     property_descriptor_lent_to_hook, property_key_lent_to_hook, set_cache_metadata_lent_to_hook,
@@ -77,7 +78,7 @@ pub use crate::runtime::abstract_operations::{
     CanonicalIndexMode, call, can_be_held_weakly, canonical_numeric_index_string, construct, get_function_realm,
     length_of_array_like, new_object_environment,
 };
-pub use crate::runtime::agent::agent_can_suspend;
+pub use crate::runtime::agent::{AgentRecord, agent_can_suspend};
 pub use crate::runtime::array::Array;
 pub use crate::runtime::array_buffer::{
     ArrayBuffer, DataBlock, DataBlockStorage, ExternalPrimitiveStorage, Order as ArrayBufferOrder, OutOfMemory,
