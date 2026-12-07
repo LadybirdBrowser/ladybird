@@ -121,8 +121,9 @@ static RefPtr<Fetch::Infrastructure::Response> response_from(u64 fetch_event_id,
                 reader.value()->set_response(internal_response);
 
                 // 10.2.5.3. Let cancelAlgorithm be an action that cancels reader.
-                // NB: A fetch that is stopped stops the reader of this process, which closes the body's channel. The
-                //     service worker's process then cancels reader.
+                // AD-HOC: A body that the fetch discards or stops reading is cancelled in the service worker's
+                //         process, so that the worker does not go on producing a body that nothing reads.
+                fetch_params->set_body_transport(*reader.value());
                 auto& response_body_readers = handle_fetch_state().response_body_readers;
                 response_body_readers.remove_all_matching([](auto const&, auto const& reader) { return !reader; });
                 response_body_readers.set(fetch_event_id, reader.value()->make_weak_ptr());
