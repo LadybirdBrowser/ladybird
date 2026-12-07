@@ -362,11 +362,13 @@ fn foreign_object_inline_box_matches_layout_atomicity_and_selection() {
     let available = engine.container_query_inputs(nodes[1]).unwrap().size_queries_available;
     let mut length = crate::css::style_compute::FfiLengthResolutionContext::default();
     engine.container_unit_bases(nodes[2], false).apply_to(&mut length);
-    assert_eq!((available, length.container_width_basis), (true, 200.0));
+    // https://drafts.csswg.org/css-contain-2/#containment-types
+    // NB: Containment does not apply to the boxes SVG lays out, so container units skip the foreignObject.
+    assert_eq!((available, length.container_width_basis), (false, 500.0));
 }
 
 #[test]
-fn foreign_object_eligibility_preserves_display_and_no_box_exclusions() {
+fn eligibility_preserves_display_and_no_box_exclusions() {
     use crate::css::css_enums::keyword;
     for (display, available) in [
         (keyword::BLOCK, true),
@@ -380,7 +382,7 @@ fn foreign_object_eligibility_preserves_display_and_no_box_exclusions() {
         publish_box(
             &mut engine,
             nodes[1],
-            bridge::ElementBoxKind::SvgForeignObject,
+            bridge::ElementBoxKind::FromDisplay,
             crate::css::display::FfiDisplay::from_single_keyword(display).unwrap(),
             crate::css::css_enums::appearance::AUTO,
         );
@@ -409,6 +411,21 @@ fn foreign_object_eligibility_preserves_display_and_no_box_exclusions() {
         engine.container_unit_bases(nodes[2], false).apply_to(&mut length);
         assert_eq!(length.container_width_basis, 500.0);
     }
+    // https://drafts.csswg.org/css-contain-2/#containment-types
+    // NB: Containment does not apply to the boxes SVG lays out, so a foreignObject answers no size queries even with a
+    //     display that would otherwise allow them.
+    let (mut engine, nodes) = engine_with_containers();
+    publish_box(
+        &mut engine,
+        nodes[1],
+        bridge::ElementBoxKind::SvgForeignObject,
+        crate::css::display::FfiDisplay::block(),
+        crate::css::css_enums::appearance::AUTO,
+    );
+    assert!(!engine.container_query_inputs(nodes[1]).unwrap().size_queries_available);
+    let mut length = crate::css::style_compute::FfiLengthResolutionContext::default();
+    engine.container_unit_bases(nodes[2], false).apply_to(&mut length);
+    assert_eq!(length.container_width_basis, 500.0);
 }
 
 #[test]

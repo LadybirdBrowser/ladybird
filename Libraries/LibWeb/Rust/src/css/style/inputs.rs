@@ -1497,7 +1497,19 @@ impl RetainedState {
         // If the query container does not have a principal box, or the principal box is not a layout containment box,
         // or the query container does not support container size queries on the relevant axes,
         // then the result of evaluating the size feature is unknown.
+        // NB: Containment does not apply to the boxes SVG lays out inside an svg element, foreignObject included, so
+        //     they do not support size queries.
+        let is_svg_internal_box = matches!(
+            box_kind,
+            ElementBoxKind::SvgGraphics
+                | ElementBoxKind::SvgText
+                | ElementBoxKind::SvgTextPath
+                | ElementBoxKind::SvgForeignObject
+                | ElementBoxKind::SvgImage
+                | ElementBoxKind::SvgGeometry
+        );
         let size_queries_available = box_kind != ElementBoxKind::NoBox
+            && !is_svg_internal_box
             && !display.is_none()
             && !display.is_contents()
             && !display.is_table_inside()
