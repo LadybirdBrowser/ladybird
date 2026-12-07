@@ -313,11 +313,6 @@ HTML::WorkerGlobalScope* worker_global_scope_from_global_object(JS::Object& obje
     return Bindings::impl_from<HTML::WorkerGlobalScope>(&object);
 }
 
-HTML::WorkerGlobalScope const* worker_global_scope_from_global_object(JS::Object const& object)
-{
-    return Bindings::impl_from<HTML::WorkerGlobalScope>(&object);
-}
-
 ServiceWorker::ServiceWorkerGlobalScope* service_worker_global_scope_from_global_object(JS::Object& object)
 {
     return Bindings::impl_from<ServiceWorker::ServiceWorkerGlobalScope>(&object);

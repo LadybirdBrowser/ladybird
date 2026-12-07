@@ -34,7 +34,6 @@ class WorkerGlobalScope;
 namespace Web::Bindings {
 
 WEB_API HTML::WorkerGlobalScope* worker_global_scope_from_global_object(JS::Object&);
-WEB_API HTML::WorkerGlobalScope const* worker_global_scope_from_global_object(JS::Object const&);
 WEB_API JS::Realm& main_world_realm(HTML::WorkerGlobalScope const&);
 WEB_API void initialize_worker_web_interfaces(HTML::WorkerGlobalScope&);
 

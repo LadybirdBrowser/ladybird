@@ -136,7 +136,8 @@ public:
     JS::Realm& realm();
     JS::Realm const& realm() const;
     JS::Object& global_object();
-    JS::Object const& global_object() const { return const_cast<EnvironmentSettingsObject*>(this)->global_object(); }
+    // The object that the global object wraps, which is the same in every world.
+    Bindings::Wrappable const& global_object_impl() const;
     EventLoop& responsible_event_loop();
 
     // https://fetch.spec.whatwg.org/#concept-fetch-group
