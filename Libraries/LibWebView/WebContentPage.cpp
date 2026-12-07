@@ -3427,6 +3427,45 @@ Optional<WebContentPage::SourceOfNavigation> WebContentPage::find_source_of_navi
     return source;
 }
 
+struct HeldSourceOfNavigation {
+    Web::HTML::EnvironmentId environment_id;
+    WebContentPage::SourceOfNavigation source;
+};
+
+static HashMap<Utf16String, HeldSourceOfNavigation>& held_sources_of_navigation()
+{
+    static auto& held_sources = *new HashMap<Utf16String, HeldSourceOfNavigation>;
+    return held_sources;
+}
+
+void WebContentPage::hold_source_of_navigation(Web::HTML::PreparedNavigationDescriptor const& navigation)
+{
+    auto const& fetch_client = navigation.source_snapshot_params.fetch_client;
+    if (!fetch_client.has_value() || !navigation.source_page_id.has_value())
+        return;
+    auto source_page = page_with_id(*navigation.source_page_id);
+    if (!source_page)
+        return;
+    auto source = find_source_of_navigation(source_page->client(), *fetch_client);
+    if (!source.has_value())
+        return;
+    // NB: The browser's UI loads the navigation, which takes its held source, or lets go of the source if it never does.
+    held_sources_of_navigation().set(navigation.navigation_id, { .environment_id = fetch_client->id, .source = source.release_value() });
+}
+
+Optional<WebContentPage::SourceOfNavigation> WebContentPage::take_held_source_of_navigation(Utf16String const& navigation_id, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client)
+{
+    auto held = held_sources_of_navigation().take(navigation_id);
+    if (!held.has_value() || held->environment_id != fetch_client.id)
+        return {};
+    return move(held->source);
+}
+
+void WebContentPage::release_held_source_of_navigation(Utf16String const& navigation_id)
+{
+    held_sources_of_navigation().remove(navigation_id);
+}
+
 NonnullRefPtr<NetworkLoader> WebContentPage::create_network_loader(MayReadLocalFile may_read_local_file)
 {
     auto content_blocking = Application::the().content_blocking_enabled() ? NetworkLoader::ContentBlocking::Enabled : NetworkLoader::ContentBlocking::Disabled;

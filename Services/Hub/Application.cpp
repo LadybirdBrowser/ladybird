@@ -225,6 +225,9 @@ void Application::open_url_in_new_window(URL::URL const& url, WebView::IsPrivate
 void Application::open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescriptor navigation, Web::HTML::ActivateTab activate_tab, WebView::ViewImplementation const* source_view) const
 {
     if (auto* ui = ConnectionFromUI::the()) {
+        // NB: The UI may wait to load a navigation that opens in the background.
+        if (activate_tab == Web::HTML::ActivateTab::No)
+            WebView::WebContentPage::hold_source_of_navigation(navigation);
         auto source = new_tab_source(source_view);
         ui->async_app_open_navigation_in_new_tab(move(navigation), activate_tab, source.view_id, source.is_private);
     } else {
