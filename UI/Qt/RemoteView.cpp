@@ -144,9 +144,20 @@ void RemoteView::retry_opening_view()
             [this](Web::HTML::PreparedNavigationDescriptor& navigation) { load(move(navigation)); });
 }
 
+// NB: A navigation that never reaches the Hub lets go of the source the Hub holds for it.
+void RemoteView::release_navigation_once_opened()
+{
+    if (!m_navigation_once_opened.has_value())
+        return;
+    if (auto const* navigation = m_navigation_once_opened->get_pointer<Web::HTML::PreparedNavigationDescriptor>())
+        release_held_source_of_navigation(navigation->navigation_id);
+    m_navigation_once_opened.clear();
+}
+
 void RemoteView::load(URL::URL const& url, Web::Bindings::NavigationHistoryBehavior navigation_history_behavior)
 {
     if (m_view_id == 0) {
+        release_navigation_once_opened();
         m_navigation_once_opened = DeferredLoad { url, navigation_history_behavior };
         return;
     }
@@ -156,6 +167,7 @@ void RemoteView::load(URL::URL const& url, Web::Bindings::NavigationHistoryBehav
 void RemoteView::load(Web::HTML::PreparedNavigationDescriptor navigation)
 {
     if (m_view_id == 0) {
+        release_navigation_once_opened();
         m_navigation_once_opened = move(navigation);
         return;
     }
@@ -173,6 +185,7 @@ void RemoteView::reload(WebView::BypassCache bypass_cache)
 
 RemoteView::~RemoteView()
 {
+    release_navigation_once_opened();
     if (m_view_id != 0) {
         s_views.remove(m_view_id);
         if (auto* hub = HubConnection::the_if_connected())

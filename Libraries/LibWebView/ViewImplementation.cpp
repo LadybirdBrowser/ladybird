@@ -1063,6 +1063,10 @@ static bool process_hosting_may_read_local_files(Web::HTML::EnvironmentId const&
 // source is still that page.
 void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation)
 {
+    Optional<WebContentPage::SourceOfNavigation> held_source;
+    if (auto const& fetch_client = navigation.source_snapshot_params.fetch_client; fetch_client.has_value())
+        held_source = WebContentPage::take_held_source_of_navigation(navigation.navigation_id, *fetch_client);
+
     // NB: A page can't have the browser's UI load a file: URL that its own navigation couldn't.
     if (auto const& fetch_client = navigation.source_snapshot_params.fetch_client; navigation.url.scheme() == "file"sv && fetch_client.has_value()) {
         if (!process_hosting_may_read_local_files(fetch_client->id))
@@ -1080,7 +1084,7 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
         m_browser_ui_load = BrowserUILoad { navigation.navigation_id, navigation.url };
     }
     auto source_page = navigation.source_page_id.has_value() ? WebContentPage::page_with_id(*navigation.source_page_id) : nullptr;
-    traversable().begin_navigation(move(navigation), move(source_page));
+    traversable().begin_navigation(move(navigation), move(source_page), move(held_source));
     if (traversable().has_uncommitted_navigation())
         set_loading_state(true);
     dump_session_history("load"sv);
