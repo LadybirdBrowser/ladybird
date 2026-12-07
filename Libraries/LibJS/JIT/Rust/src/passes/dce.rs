@@ -44,20 +44,24 @@ fn remove_dead_nodes(graph: &mut Graph, work: &Zone) {
     let count = graph.nodes.len();
     let mut live = ZoneBitSet::new_in(count, work);
     let mut live_frames = ZoneBitSet::new_in(graph.frame_states.len(), work);
-    let mut pending = ZoneVec::new_in(work);
+    let mut pending = ZoneVec::with_capacity_in(count.min(256), work);
     for block in &graph.blocks {
-        pending.extend(block.nodes().filter(|node| {
-            let data = graph.node(*node);
-            data.repr.is_none() || !is_removable(&data.op)
-        }));
+        for node in block.nodes() {
+            let data = graph.node(node);
+            if (data.repr.is_none() || !is_removable(&data.op)) && !live.contains(node.index()) {
+                live.insert(node.index());
+                pending.push(node);
+            }
+        }
     }
     while let Some(node) = pending.pop() {
-        if live.contains(node.index()) {
-            continue;
-        }
-        live.insert(node.index());
         let data = graph.node(node);
-        pending.extend(data.inputs.iter().copied());
+        for &input in &data.inputs {
+            if !live.contains(input.index()) {
+                live.insert(input.index());
+                pending.push(input);
+            }
+        }
         let mut frame = data.frame_state;
         while let Some(id) = frame {
             if live_frames.contains(id.index()) {
@@ -65,19 +69,19 @@ fn remove_dead_nodes(graph: &mut Graph, work: &Zone) {
             }
             live_frames.insert(id.index());
             let state = graph.frame_state(id);
-            pending.extend(state.values.iter().map(|(_, value)| *value));
+            for &(_, value) in &state.values {
+                if !live.contains(value.index()) {
+                    live.insert(value.index());
+                    pending.push(value);
+                }
+            }
             frame = state.parent;
         }
     }
-    let mut removed = ZoneBitSet::new_in(count, work);
-    for block in &graph.blocks {
-        for node in block.nodes() {
-            if !live.contains(node.index()) {
-                removed.insert(node.index());
-            }
-        }
+    for block in &mut graph.blocks {
+        block.body.retain(|node| live.contains(node.index()));
+        block.phis.retain(|node| live.contains(node.index()));
     }
-    edit::remove_nodes(graph, &removed);
 }
 
 #[cfg(test)]
