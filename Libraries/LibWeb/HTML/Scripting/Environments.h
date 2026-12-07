@@ -250,7 +250,6 @@ WEB_API Window& current_window();
 
 WEB_API JS::Realm& relevant_realm(JS::Object const&);
 WEB_API JS::Realm& relevant_realm(DOM::Node const&);
-WEB_API JS::Realm& relevant_realm(Window const&);
 WEB_API JS::Realm& relevant_realm(WorkerGlobalScope const&);
 WEB_API JS::Realm& relevant_realm(WindowOrWorkerGlobalScopeMixin const&);
 
