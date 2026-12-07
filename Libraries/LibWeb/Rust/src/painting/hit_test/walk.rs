@@ -48,16 +48,9 @@ fn svg_box_is_hidden_by_an_empty_mask_or_clip(rows: &impl PaintRead, svg_box: No
         .has_flag(PaintableFlag::HiddenByEmptySvgMaskOrClip)
 }
 
-/// The boxes below an SVG box that its producer walks: those a stacking context of their own does not paint.
-fn svg_children_painted_with_their_parent(rows: &impl PaintRead, svg_box: NodeSlotId) -> SmallVec<[NodeSlotId; 8]> {
+fn svg_children_in_paint_order(rows: &impl PaintRead, svg_box: NodeSlotId) -> SmallVec<[NodeSlotId; 8]> {
     let mut children = SmallVec::new();
-    let mut next_child = crate::painting::paint_order::first_paint_child(rows, svg_box);
-    while let Some(child) = next_child {
-        next_child = crate::painting::paint_order::next_paint_sibling(rows, child);
-        if !rows.paintable_data(child).establishes_stacking_context {
-            children.push(child);
-        }
-    }
+    crate::painting::paint_order::for_each_paint_child(rows, svg_box, |child| children.push(child));
     children
 }
 
@@ -424,11 +417,19 @@ impl<R: PaintRead> PointWalk<'_, R> {
         if svg_box_is_hidden_by_an_empty_mask_or_clip(self.rows, svg_box) {
             return Flow::Continue;
         }
-        for child in svg_children_painted_with_their_parent(self.rows, svg_box)
-            .into_iter()
-            .rev()
-        {
-            if self.svg_box(child) == Flow::Stop {
+        for child in svg_children_in_paint_order(self.rows, svg_box).into_iter().rev() {
+            // https://svgwg.org/svg2-draft/render.html#RenderingOrder
+            // "Stacking contexts are conceptual tools used to describe the order in which elements must be painted
+            // one on top of the other when the document is rendered, and for determining which element is highest
+            // when determining the target of a pointer event."
+            // The walk of SVG content paints a child that establishes a stacking context between its siblings.
+            let flow = if self.rows.paintable_data(child).establishes_stacking_context {
+                let child_origin = paintable_geometry::absolute_rect(self.rows, child).location();
+                self.scope(PaintScope::stacking_context(child), child_origin)
+            } else {
+                self.svg_box(child)
+            };
+            if flow == Flow::Stop {
                 return Flow::Stop;
             }
         }

@@ -535,7 +535,7 @@ impl<'a, H: AssemblyHost> Assembler<'a, H> {
                 }
                 PaintOrderItem::Scope(child) => {
                     child_scope_placements.push(self.host.placement_of_row(child.owner));
-                    facts.add(self.record_whole_scope(child));
+                    facts.add(record_whole_scope(self.host, child));
                 }
             }
         }
@@ -566,32 +566,31 @@ impl<'a, H: AssemblyHost> Assembler<'a, H> {
             }
         })
     }
+}
 
-    /// Records a scope with everything below it, as part of a run.
-    fn record_whole_scope(&mut self, scope: PaintScope) -> OutputFacts {
-        let plan = self.host.plan_scope(scope);
-        let mut total = OutputFacts::default();
-        if !plan.active {
-            self.host
-                .observe(AssemblyEvent::ScopeBegin(scope, ScopeAction::Inactive));
-            self.host.observe(AssemblyEvent::ScopeEnd(scope));
-            return total;
-        }
-        self.host
-            .observe(AssemblyEvent::ScopeBegin(scope, ScopeAction::Recorded));
-        for item in plan.items {
-            match item {
-                PaintOrderItem::Producer(producer) => {
-                    for kind in producer_kinds(producer) {
-                        total.add(self.host.record_producer(scope.owner, kind).facts());
-                    }
-                }
-                PaintOrderItem::Scope(child_scope) => total.add(self.record_whole_scope(child_scope)),
-            }
-        }
-        self.host.observe(AssemblyEvent::ScopeEnd(scope));
-        total
+/// Records a scope with everything below it into the output `host` is recording into, as part of a run or of a
+/// producer.
+pub(crate) fn record_whole_scope(host: &mut impl AssemblyHost, scope: PaintScope) -> OutputFacts {
+    let plan = host.plan_scope(scope);
+    let mut total = OutputFacts::default();
+    if !plan.active {
+        host.observe(AssemblyEvent::ScopeBegin(scope, ScopeAction::Inactive));
+        host.observe(AssemblyEvent::ScopeEnd(scope));
+        return total;
     }
+    host.observe(AssemblyEvent::ScopeBegin(scope, ScopeAction::Recorded));
+    for item in plan.items {
+        match item {
+            PaintOrderItem::Producer(producer) => {
+                for kind in producer_kinds(producer) {
+                    total.add(host.record_producer(scope.owner, kind).facts());
+                }
+            }
+            PaintOrderItem::Scope(child_scope) => total.add(record_whole_scope(host, child_scope)),
+        }
+    }
+    host.observe(AssemblyEvent::ScopeEnd(scope));
+    total
 }
 
 /// The segments a walked scope had in the published recording. A plan whose cuts were kept has the same segments as

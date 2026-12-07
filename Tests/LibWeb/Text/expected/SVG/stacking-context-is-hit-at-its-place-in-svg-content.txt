@@ -1,0 +1,6 @@
+(10, 50): div-in-foreign-object, rect-before
+(40, 50): rect-after, div-in-foreign-object, rect-before
+(70, 50): rect-after, rect-before
+(110, 50): rect-after
+(25, 150): rect-in-inner-svg, inner-svg
+(75, 150): rect-after-inner-svg, rect-in-inner-svg, inner-svg
