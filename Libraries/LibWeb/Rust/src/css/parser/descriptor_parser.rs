@@ -452,6 +452,29 @@ fn parse_value_type(
                 .collect::<Option<Vec<_>>>()?;
             Some(value_list(parsed, 0, false))
         }
+        DescriptorValueType::FontWidthPair => {
+            let values = non_whitespace(values);
+            if !(1..=2).contains(&values.len()) {
+                return None;
+            }
+            let parsed = values
+                .iter()
+                .map(
+                    |value| match parse_css_value(context, property_id::FONT_WIDTH, std::slice::from_ref(value)) {
+                        ParseOutcome::Parsed(value) if !is_css_wide_keyword(&value) => {
+                            Some(StyleValueArc::unwrap_or_clone(value))
+                        }
+                        _ => None,
+                    },
+                )
+                .collect::<Option<Vec<_>>>()?;
+            // NB: One width keeps the shape of the value the descriptor had before it took ranges.
+            if parsed.len() == 1 {
+                parsed.into_iter().next()
+            } else {
+                Some(value_list(parsed, 0, false))
+            }
+        }
         DescriptorValueType::OptionalDeclarationValue => {
             if !values.is_empty() && !declaration_value_is_valid(values) {
                 return None;

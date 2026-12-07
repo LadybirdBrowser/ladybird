@@ -26,7 +26,10 @@ mod tests {
         assert_eq!(font_stretch.allow_css_wide_keywords, font_width.allow_css_wide_keywords);
         assert!(matches!(
             font_width.syntax,
-            [DescriptorSyntax::Keyword("auto"), DescriptorSyntax::Property(_)]
+            [
+                DescriptorSyntax::Keyword("auto"),
+                DescriptorSyntax::ValueType(DescriptorValueType::FontWidthPair)
+            ]
         ));
 
         let source = descriptor_metadata(0, &"src".encode_utf16().collect::<Vec<_>>()).unwrap();
