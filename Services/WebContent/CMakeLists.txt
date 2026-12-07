@@ -1,14 +1,11 @@
 set(SOURCES
     ConnectionFromClient.cpp
-    ConsoleGlobalEnvironmentExtensions.cpp
-    DevToolsConsoleClient.cpp
     DevToolsDebugger.cpp
     DevToolsIndexedDB.cpp
     PageClient.cpp
     PageHost.cpp
     TestConnection.cpp
     WebContentCompositorHost.cpp
-    WebContentConsoleClient.cpp
     WebDriverBiDi.cpp
     WebDriverConnection.cpp
     WebUIConnection.cpp
@@ -55,13 +52,11 @@ endif()
 target_sources(webcontentservice PUBLIC FILE_SET server TYPE HEADERS
     BASE_DIRS ${LADYBIRD_SOURCE_DIR}/Services
     FILES ConnectionFromClient.h
-          ConsoleGlobalEnvironmentExtensions.h
           DevToolsDebugger.h
           DevToolsIndexedDB.h
           Forward.h
           PageHost.h
           WebContentCompositorHost.h
-          WebContentConsoleClient.h
           WebDriverConnection.h
 )
 

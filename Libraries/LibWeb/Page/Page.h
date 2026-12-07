@@ -893,6 +893,14 @@ public:
     virtual bool has_focus() const { return true; }
     virtual void set_has_focus([[maybe_unused]] bool has_focus) { }
     virtual bool has_active_devtools_client() const { return false; }
+
+    // The output of the DevTools consoles of the page's documents, see HTML/Scripting/DevToolsConsole.h.
+    virtual void buffer_console_output(WebView::ConsoleOutput const&) { }
+    virtual bool devtools_takes_console_messages() const { return false; }
+    virtual bool devtools_takes_console_errors() const { return false; }
+    virtual void did_output_js_console_message(WebView::ConsoleOutput const&) { }
+    virtual void did_execute_js_console_input(WebView::DebuggerValue const&) { }
+
     virtual void request_navigation_start(HTML::LocalNavigable&, NavigationTarget, URL::URL const& url, Utf16String navigation_id, Optional<HTML::NavigationStartRequest>);
     virtual void request_navigation_of_navigable(HTML::Navigable&, HTML::Navigable&, DOM::Document const&, HTML::PreparedNavigationDescriptor) { VERIFY_NOT_REACHED(); }
     virtual void request_post_message_to_remote_navigable(HTML::RemoteNavigable&, HTML::PostedMessageDescriptor) { VERIFY_NOT_REACHED(); }

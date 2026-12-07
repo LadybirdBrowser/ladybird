@@ -330,8 +330,8 @@ static void error_reporting_steps(HTML::EnvironmentSettingsObject& settings, Str
 
 void ensure_console_steps_run_for(DOM::Document& document)
 {
-    // NB: A document that has a console client of its own runs the console steps through it.
-    if (document.console_client())
+    // NB: A document that has a DevTools console runs the console steps through its client.
+    if (document.devtools_console())
         return;
 
     web_bidi_install_console_steps_client(document.relevant_settings_object());

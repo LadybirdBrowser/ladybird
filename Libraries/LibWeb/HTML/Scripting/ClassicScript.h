@@ -36,10 +36,6 @@ public:
     // normal completion whose value is a String.
     Optional<Utf16String> run_for_string_result();
 
-    // FIXME: The console handles the value of the evaluation status of its scripts in C++, which it should leave to
-    //        the Rust bindings.
-    JS::Completion run_with_lexical_environment_override(JS::Environment&);
-
     MutedErrors muted_errors() const { return m_muted_errors; }
 
 private:

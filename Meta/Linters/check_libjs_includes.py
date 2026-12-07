@@ -37,7 +37,6 @@ ALLOWED_HEADERS = {
     "LibJS/Runtime/Date.h",
     "LibJS/Runtime/DeclarativeEnvironment.h",
     "LibJS/Runtime/Error.h",
-    "LibJS/Runtime/ErrorData.h",
     "LibJS/Runtime/ExternalMemory.h",
     "LibJS/Runtime/FunctionEnvironment.h",
     "LibJS/Runtime/FunctionObject.h",

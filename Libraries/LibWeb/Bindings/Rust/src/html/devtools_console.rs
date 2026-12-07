@@ -1,0 +1,741 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The console of a document that DevTools shows, which HTML/Scripting/DevToolsConsole.h describes for C++: the client
+//! of the console of the realm of the document's relevant settings object, which hands what the page logs to the client
+//! of the document's page, and the $0, $_, $ and $$ helpers that console input sees through a with-scope.
+
+use core::cell::Cell;
+use core::ffi::c_void;
+use core::ptr::NonNull;
+
+use ak::{Span, Utf16String};
+use libjs_rust::api::{
+    Array, ConsoleClient, ConsoleClientMethods, ConsoleLogLevel, ConsolePrinterArguments, DEFAULT_ATTRIBUTES,
+    EmbedderCell, EmbedderClass, EmbedderValue, ErrorData, ErrorKind, ErrorType, Gc, MarkedVec, NativeFunction, Object,
+    PropertyAttributes, PropertyKey, ThrowCompletionOr, Trace, Utf16StringBuilder, Utf16View, Value, Vm,
+    new_object_environment,
+};
+use libweb_rust::dom::node_class::NodeClassId;
+
+use crate::bindings::CallContext;
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use crate::bindings::dom_node::{DomNode, hook_exception, wrap_node_in_realm};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
+use crate::bindings::global_object::realm_window_associated_document;
+use crate::bindings::interface::with_temporary_execution_context;
+use crate::dom::document::CppDocument;
+use crate::html::devtools_object_table::{
+    DebuggerObjectProperties, DebuggerValue, LoggedObjects, OwnedObjectTable, PropertiesError, compact_text,
+    preview_text,
+};
+use crate::html::running_scripts::run_a_classic_script;
+use crate::webdriver::json::{ErrorSlot, Json, JsonBuilder, JsonCloneSteps, JsonObject, json_clone_steps};
+use libweb_rust::dom::bindings::HookException;
+
+/// Where a console message goes, as HTML/Scripting/DevToolsConsole.cpp names it.
+#[repr(u8)]
+#[derive(Clone, Copy)]
+enum Destination {
+    /// The page's buffer, and the DevTools client if it takes messages of the kind.
+    BufferAndClient,
+    BufferOnly,
+    ClientOnly,
+}
+
+/// A frame of a stack, as HTML/Scripting/DevToolsConsole.cpp takes it, whose strings are UTF-8 that the call borrows.
+#[repr(C)]
+struct StackFrame<'a> {
+    function: Span<'a, u8>,
+    file: Span<'a, u8>,
+    line: usize,
+    column: usize,
+    has_function: bool,
+    has_file: bool,
+    has_line: bool,
+    has_column: bool,
+}
+
+unsafe extern "C" {
+    fn web_dom_document_devtools_console(document: *mut c_void) -> *mut c_void;
+    fn web_html_devtools_console_takes_messages(document: *mut c_void) -> bool;
+    fn web_html_devtools_console_send_log(
+        document: *mut c_void,
+        level: u8,
+        destination: Destination,
+        context: *mut c_void,
+        arguments: JsonCloneSteps,
+    );
+    fn web_html_devtools_console_send_trace(
+        document: *mut c_void,
+        label: Span<'_, u8>,
+        frames: *const StackFrame<'_>,
+        frame_count: usize,
+    );
+    fn web_html_devtools_console_send_error(
+        document: *mut c_void,
+        name: Span<'_, u8>,
+        message: Span<'_, u8>,
+        frames: *const StackFrame<'_>,
+        frame_count: usize,
+        in_promise: bool,
+    );
+    fn web_html_devtools_console_send_group_end(document: *mut c_void);
+    fn web_html_devtools_console_element_summary(
+        element: *mut c_void,
+        context: *mut c_void,
+        on_text: unsafe extern "C" fn(*mut c_void, Span<'_, u8>),
+    );
+    fn web_html_devtools_console_inspected_node(document: *mut c_void) -> *mut c_void;
+    fn web_html_devtools_console_node_list_items(
+        node_list: *mut c_void,
+        context: *mut c_void,
+        append: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    );
+    fn web_dom_parent_node_query_selector(
+        exception: *mut HookException,
+        node: *mut c_void,
+        selectors: usize,
+        all: bool,
+        result: *mut *mut c_void,
+    ) -> bool;
+}
+
+/// The DevTools console of a document, which the document holds.
+#[derive(Trace)]
+pub(crate) struct DevToolsConsole {
+    document: CppDocument,
+    /// The client of the console of the realm of the document's relevant settings object.
+    client: Gc<ConsoleClient>,
+    /// The object whose properties are the helpers, which console input sees through a with-scope over it.
+    binding_object: Gc<Object>,
+    /// $_, the value of the most recent expression entered into the console.
+    most_recent_result: Cell<Value>,
+    /// The objects that the console's results hold, which DevTools may expand for as long as the document is shown.
+    object_table: OwnedObjectTable,
+    /// The objects of the messages that the page logged while a DevTools client was taking them.
+    logged_objects: LoggedObjects,
+}
+
+static DEVTOOLS_CONSOLE_CLASS: EmbedderClass<DevToolsConsole> = EmbedderClass::new("DevToolsConsole");
+
+impl EmbedderValue for DevToolsConsole {
+    const CLASS: &'static EmbedderClass<Self> = &DEVTOOLS_CONSOLE_CLASS;
+}
+
+type DevToolsConsoleRef = Gc<EmbedderCell<DevToolsConsole>>;
+
+static DEVTOOLS_CONSOLE_CLIENT_METHODS: ConsoleClientMethods = ConsoleClientMethods {
+    printer,
+    add_css_style_to_current_message: |_, _| {},
+    report_exception,
+    clear: |_| {},
+    end_group,
+};
+
+/// The DevTools console that C++ lends an export.
+///
+/// # Safety
+///
+/// `console` must be a live DevToolsConsole cell.
+unsafe fn console_from_abi(console: NonNull<c_void>) -> DevToolsConsoleRef {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { Gc::from_non_null(console.cast()) }
+}
+
+/// The DevTools console of the document, if it has one.
+fn devtools_console_of(document: *mut c_void) -> Option<DevToolsConsoleRef> {
+    // SAFETY: The document is live, and holds a live DevToolsConsole cell or none.
+    NonNull::new(unsafe { web_dom_document_devtools_console(document) })
+        .map(|console| unsafe { console_from_abi(console) })
+}
+
+/// The DevTools console that the client hands what it logs to: the one of the associated Document of the Window whose
+/// realm the console of the client belongs to.
+fn devtools_console_of_client(client: &ConsoleClient) -> Option<DevToolsConsoleRef> {
+    let document = realm_window_associated_document(client.console().realm());
+    devtools_console_of(document).filter(|console| core::ptr::eq(console.client.as_ptr(), client))
+}
+
+fn utf8_of(text: Utf16View<'_>) -> String {
+    text.to_utf8()
+}
+
+fn stack_frame<'a>(
+    function: Option<&'a str>,
+    file: Option<&'a str>,
+    line: Option<usize>,
+    column: Option<usize>,
+) -> StackFrame<'a> {
+    StackFrame {
+        function: Span::new(function.unwrap_or_default().as_bytes()),
+        file: Span::new(file.unwrap_or_default().as_bytes()),
+        line: line.unwrap_or(0),
+        column: column.unwrap_or(0),
+        has_function: function.is_some(),
+        has_file: file.is_some(),
+        has_line: line.is_some(),
+        has_column: column.is_some(),
+    }
+}
+
+impl DevToolsConsole {
+    fn send_log(&self, level: ConsoleLogLevel, destination: Destination, arguments: Vec<Json>) {
+        let mut arguments = Some(Json::Array(arguments));
+        let mut append_arguments = |builder: &JsonBuilder, _: &ErrorSlot| {
+            if let Some(arguments) = arguments.take() {
+                arguments.append_to(builder);
+            }
+            true
+        };
+        let (context, steps) = json_clone_steps(&mut append_arguments);
+        // SAFETY: The document is live, and the steps outlive the call.
+        unsafe {
+            web_html_devtools_console_send_log(self.document.as_ptr(), level as u8, destination, context, steps);
+        }
+    }
+
+    fn takes_messages(&self) -> bool {
+        // SAFETY: The document is live.
+        unsafe { web_html_devtools_console_takes_messages(self.document.as_ptr()) }
+    }
+}
+
+/// The text that a console shows for an element, such as <div id="main">, if the value is one.
+fn element_summary(value: Value) -> Option<Vec<u8>> {
+    unsafe extern "C" fn on_text(text: *mut c_void, bytes: Span<'_, u8>) {
+        // SAFETY: text is the text of the caller, and C++ lends the bytes for the call.
+        unsafe { *text.cast::<Vec<u8>>() = bytes.as_slice().to_vec() };
+    }
+
+    if !value.is_object() {
+        return None;
+    }
+    let element = DomNode::of_wrapper(&value.as_object(), NodeClassId::Element)?;
+    let mut text = Vec::new();
+    // SAFETY: The element is live, and the text outlives the call.
+    unsafe { web_html_devtools_console_element_summary(element.as_ptr(), (&raw mut text).cast(), on_text) };
+    Some(text)
+}
+
+/// The text that a console prints for a value.
+fn console_text(vm: &Vm, value: Value) -> Vec<u8> {
+    element_summary(value).unwrap_or_else(|| compact_text(vm, value))
+}
+
+fn type_json(value_type: &str) -> Json {
+    let mut serialized = JsonObject::default();
+    serialized.set("type", Json::string(value_type));
+    Json::Object(serialized)
+}
+
+// https://firefox-source-docs.mozilla.org/devtools/backend/protocol.html#grips
+/// A value as the page's buffer of console messages keeps it, without objects or their properties.
+fn serialize_value(vm: &Vm, value: Value) -> Json {
+    if value.is_undefined() {
+        return type_json("undefined");
+    }
+    if value.is_null() {
+        return type_json("null");
+    }
+    if value.is_boolean() {
+        return Json::Boolean(value.as_bool());
+    }
+    if value.is_string() {
+        return Json::String(preview_text(Utf16View::of_string(&value.as_string().utf16_string())));
+    }
+    if value.is_number() {
+        let number = value.as_f64();
+        if number.is_nan() {
+            return type_json("NaN");
+        }
+        if number.is_infinite() {
+            return type_json(if number < 0.0 { "-Infinity" } else { "Infinity" });
+        }
+        if number == 0.0 && number.is_sign_negative() {
+            return type_json("-0");
+        }
+        return Json::Number(number);
+    }
+    if value.is_bigint() {
+        let mut text = console_text(vm, value);
+        if text.last() == Some(&b'n') {
+            text.pop();
+        }
+        let mut serialized = JsonObject::default();
+        serialized.set("type", Json::string("BigInt"));
+        serialized.set("text", Json::String(text));
+        return Json::Object(serialized);
+    }
+    Json::String(console_text(vm, value))
+}
+
+// 2.3. Printer(logLevel, args[, options]), https://console.spec.whatwg.org/#printer
+fn printer<'vm>(
+    client: &ConsoleClient,
+    vm: &'vm Vm,
+    log_level: ConsoleLogLevel,
+    arguments: ConsolePrinterArguments<'vm>,
+) -> ThrowCompletionOr<Value> {
+    let console = client.console();
+    let devtools_console = devtools_console_of_client(client);
+
+    let argument_values = match arguments {
+        ConsolePrinterArguments::Trace(trace) => {
+            console.output_debug_message(log_level, Utf16View::of_string(&trace.label));
+            let Some(devtools_console) = devtools_console else {
+                return Ok(Value::UNDEFINED);
+            };
+            let strings: Vec<(String, Option<String>)> = trace
+                .stack
+                .iter()
+                .map(|frame| {
+                    (
+                        utf8_of(Utf16View::of_string(&frame.function_name)),
+                        frame
+                            .source_file
+                            .as_ref()
+                            .map(|file| utf8_of(Utf16View::of_string(file))),
+                    )
+                })
+                .collect();
+            let frames: Vec<StackFrame<'_>> = trace
+                .stack
+                .iter()
+                .zip(&strings)
+                .map(|(frame, (function, file))| stack_frame(Some(function), file.as_deref(), frame.line, frame.column))
+                .collect();
+            let label = utf8_of(Utf16View::of_string(&trace.label));
+            // SAFETY: The document is live, and the label and the frames are lent for the call.
+            unsafe {
+                web_html_devtools_console_send_trace(
+                    devtools_console.document.as_ptr(),
+                    Span::new(label.as_bytes()),
+                    frames.as_ptr(),
+                    frames.len(),
+                );
+            }
+            return Ok(Value::UNDEFINED);
+        }
+        ConsolePrinterArguments::Group(group) => {
+            console.output_debug_message(log_level, Utf16View::of_string(&group.label));
+            if let Some(devtools_console) = devtools_console {
+                let label = Utf16View::of_string(&group.label).to_wtf8();
+                devtools_console.send_log(log_level, Destination::BufferAndClient, vec![Json::String(label)]);
+            }
+            return Ok(Value::UNDEFINED);
+        }
+        ConsolePrinterArguments::Values(values) => values,
+    };
+    let values = argument_values.values();
+
+    const MAX_OUTPUT_LENGTH: usize = 8192;
+    const MAX_ARGUMENT_COUNT: usize = 100;
+
+    let mut buffered_arguments = Vec::new();
+    let mut output_builder = Utf16StringBuilder::new();
+    let argument_count = values.len().min(MAX_ARGUMENT_COUNT);
+    for (index, value) in values[..argument_count].iter().copied().enumerate() {
+        if output_builder.len() >= MAX_OUTPUT_LENGTH {
+            output_builder.append_ascii(" ...");
+            buffered_arguments.push(Json::string("..."));
+            break;
+        }
+        let serialized = serialize_value(vm, value);
+        let text = match (&serialized, value.is_object()) {
+            (Json::String(text), true) => text.clone(),
+            _ => console_text(vm, value),
+        };
+        if index > 0 {
+            output_builder.append_ascii(" ");
+        }
+        let utf16_text = Utf16String::from_utf8(&String::from_utf8_lossy(&text));
+        let remaining = MAX_OUTPUT_LENGTH - output_builder.len();
+        let utf16_view = Utf16View::of_string(&utf16_text);
+        let text_length = utf16_view.length_in_code_units();
+        output_builder.append(utf16_view.substring_view(0, text_length.min(remaining)));
+        if value.is_object() && element_summary(value).is_none() {
+            buffered_arguments.push(Json::string(value.as_object().class().class_name()));
+        } else {
+            buffered_arguments.push(serialized);
+        }
+        if text_length > remaining || (index + 1 == argument_count && argument_count < values.len()) {
+            output_builder.append_ascii(" ...");
+            buffered_arguments.push(Json::string("..."));
+            break;
+        }
+    }
+    let output = output_builder.to_utf16_string();
+    console.output_debug_message(log_level, Utf16View::of_string(&output));
+
+    let Some(devtools_console) = devtools_console else {
+        return Ok(Value::UNDEFINED);
+    };
+
+    // The console hands a table over as the one object that holds its rows and columns.
+    let is_table = log_level == ConsoleLogLevel::Table && values.first().is_some_and(|value| value.is_object());
+
+    // The history keeps primitive values and object summaries, without retaining objects or their properties.
+    devtools_console.send_log(
+        if is_table { ConsoleLogLevel::Log } else { log_level },
+        Destination::BufferOnly,
+        buffered_arguments,
+    );
+
+    // A DevTools client that takes the messages gets grips for the objects instead, which it may expand.
+    if !devtools_console.takes_messages() {
+        return Ok(Value::UNDEFINED);
+    }
+
+    let serialized_arguments = if is_table {
+        devtools_console
+            .logged_objects
+            .serialize_console_table_arguments(vm, values[0].as_object())
+    } else {
+        devtools_console.logged_objects.serialize_message_arguments(vm, &values)
+    };
+    devtools_console.send_log(log_level, Destination::ClientOnly, serialized_arguments);
+    Ok(Value::UNDEFINED)
+}
+
+fn report_exception(
+    client: &ConsoleClient,
+    name: Utf16View<'_>,
+    message: Utf16View<'_>,
+    error_data: &ErrorData,
+    in_promise: bool,
+) {
+    let Some(devtools_console) = devtools_console_of_client(client) else {
+        return;
+    };
+
+    let strings: Vec<(String, String, u32, u32)> = error_data
+        .traceback()
+        .iter()
+        .map(|frame| {
+            let (filename, line, column) = frame.source_position();
+            (
+                utf8_of(Utf16View::of_string(&frame.function_name)),
+                utf8_of(filename),
+                line,
+                column,
+            )
+        })
+        .collect();
+    let frames: Vec<StackFrame<'_>> = strings
+        .iter()
+        .filter_map(|(function, file, line, column)| {
+            let has_function = !function.is_empty();
+            let has_file = !file.is_empty() || *line != 0 || *column != 0;
+            if !has_function && !has_file {
+                return None;
+            }
+            let (file, line, column) = if has_file {
+                (Some(file.as_str()), Some(*line as usize), Some(*column as usize))
+            } else {
+                (None, None, None)
+            };
+            Some(stack_frame(
+                has_function.then_some(function.as_str()),
+                file,
+                line,
+                column,
+            ))
+        })
+        .collect();
+    let name = utf8_of(name);
+    let message = utf8_of(message);
+    // SAFETY: The document is live, and the strings and the frames are lent for the call.
+    unsafe {
+        web_html_devtools_console_send_error(
+            devtools_console.document.as_ptr(),
+            Span::new(name.as_bytes()),
+            Span::new(message.as_bytes()),
+            frames.as_ptr(),
+            frames.len(),
+            in_promise,
+        );
+    }
+}
+
+fn end_group(client: &ConsoleClient) {
+    if let Some(devtools_console) = devtools_console_of_client(client) {
+        // SAFETY: The document is live.
+        unsafe { web_html_devtools_console_send_group_end(devtools_console.document.as_ptr()) };
+    }
+}
+
+/// The console whose helpers the this value is the object of, or a TypeError.
+fn this_console(vm: &Vm, console: DevToolsConsoleRef) -> ThrowCompletionOr<DevToolsConsoleRef> {
+    let this_value = vm.this_value();
+    if this_value.is_object() && this_value.as_object() == console.binding_object {
+        return Ok(console);
+    }
+    vm.throw_completion(
+        ErrorKind::TypeError,
+        ErrorType::NotAnObjectOfType,
+        &[&"ConsoleGlobalEnvironmentExtensions"],
+    )
+}
+
+/// The node that the second argument of $ and $$ is, which they query instead of the document, if it is given.
+fn parent_node_argument(vm: &Vm, console: &DevToolsConsole) -> ThrowCompletionOr<DomNode> {
+    if vm.argument_count() <= 1 {
+        // NB: The helpers query the document that the Window has when they are called, which is another one than
+        //     the document of the console once the Window is reused for a navigation.
+        let document = realm_window_associated_document(console.binding_object.shape().realm());
+        // SAFETY: LibWeb returns the live associated Document of the Window.
+        return Ok(unsafe { DomNode::from_ptr(document) }.expect("a document is not null"));
+    }
+    let argument = vm.argument(1);
+    if argument.is_object() {
+        let object = argument.as_object();
+        for class in [
+            NodeClassId::Element,
+            NodeClassId::Document,
+            NodeClassId::DocumentFragment,
+        ] {
+            if let Some(node) = DomNode::of_wrapper(&object, class) {
+                return Ok(node);
+            }
+        }
+    }
+    vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"Node"])
+}
+
+/// What querySelector() or querySelectorAll() of the node returns, or else what it threw, thrown in the realm of the
+/// helpers.
+fn query_selector(vm: &Vm, console: &DevToolsConsole, all: bool) -> ThrowCompletionOr<*mut c_void> {
+    let selectors = vm.argument(0).to_utf16_string(vm)?;
+    let node = parent_node_argument(vm, console)?;
+    let mut exception = HookException::new();
+    let mut result = core::ptr::null_mut();
+    // SAFETY: The slot holds no exception, the node is a live parent node, and the selectors are lent for the call.
+    let completed = unsafe {
+        web_dom_parent_node_query_selector(
+            &raw mut exception,
+            node.as_ptr(),
+            selectors.raw_identity(),
+            all,
+            &raw mut result,
+        )
+    };
+    if !completed {
+        let realm = console.binding_object.shape().realm();
+        let cx = CallContext::new(vm, realm);
+        return Err(hook_exception(vm, &mut exception).throw(&cx));
+    }
+    Ok(result)
+}
+
+fn wrap_node(console: &DevToolsConsole, node: *mut c_void) -> Value {
+    // SAFETY: LibWeb returns null or a live node.
+    match unsafe { DomNode::from_ptr(node) } {
+        Some(node) => Value::from_object(wrap_node_in_realm(console.binding_object.shape().realm(), node.cell())),
+        None => Value::NULL,
+    }
+}
+
+// $0, the DOM node currently selected in the inspector
+fn inspected_node_getter(vm: &Vm, console: &DevToolsConsoleRef) -> ThrowCompletionOr<Value> {
+    let console = this_console(vm, *console)?;
+    let document = realm_window_associated_document(console.binding_object.shape().realm());
+    // SAFETY: LibWeb returns the live associated Document of the Window, and null or a live node.
+    let node = unsafe { web_html_devtools_console_inspected_node(document) };
+    if node.is_null() {
+        return Ok(Value::UNDEFINED);
+    }
+    Ok(wrap_node(&console, node))
+}
+
+// $_, the value of the most recent expression entered into the console
+fn most_recent_result_getter(vm: &Vm, console: &DevToolsConsoleRef) -> ThrowCompletionOr<Value> {
+    let console = this_console(vm, *console)?;
+    Ok(console.most_recent_result.get())
+}
+
+// $(selector, element), equivalent to `(element || document).querySelector(selector)`
+fn query_selector_function(vm: &Vm, console: &DevToolsConsoleRef) -> ThrowCompletionOr<Value> {
+    let console = this_console(vm, *console)?;
+    let element = query_selector(vm, &console, false)?;
+    Ok(wrap_node(&console, element))
+}
+
+// $$(selector, element), equivalent to `(element || document).querySelectorAll(selector)`
+fn query_selector_all_function(vm: &Vm, console: &DevToolsConsoleRef) -> ThrowCompletionOr<Value> {
+    unsafe extern "C" fn append(nodes: *mut c_void, node: *mut c_void) {
+        // SAFETY: nodes is the list of the caller, and LibWeb appends live nodes, which the node list keeps alive.
+        unsafe { (*nodes.cast::<Vec<*mut c_void>>()).push(node) };
+    }
+
+    let console = this_console(vm, *console)?;
+    let node_list = query_selector(vm, &console, true)?;
+    let mut nodes: Vec<*mut c_void> = Vec::new();
+    // SAFETY: The node list is live, and the list of nodes outlives the call.
+    unsafe { web_html_devtools_console_node_list_items(node_list, (&raw mut nodes).cast(), append) };
+    let wrapped_nodes = MarkedVec::new(vm);
+    for node in nodes {
+        wrapped_nodes.push(wrap_node(&console, node));
+    }
+    let realm = console.binding_object.shape().realm();
+    Ok(Value::from_object(Array::create_from_list(vm, realm, &wrapped_nodes)))
+}
+
+type HelperResult = ThrowCompletionOr<Value>;
+
+fn define_accessor<F>(vm: &Vm, console: DevToolsConsoleRef, name: &str, getter: F)
+where
+    F: Fn(&Vm, &DevToolsConsoleRef) -> HelperResult + 'static,
+{
+    let realm = console.binding_object.shape().realm();
+    let key = PropertyKey::from_utf8(name);
+    let getter = NativeFunction::create(vm, console, getter, 0, &key, Some(realm), Some("get"), None);
+    console
+        .binding_object
+        .define_direct_accessor(vm, &key, Some(getter.upcast()), None, PropertyAttributes::new(0));
+}
+
+fn define_function<F>(vm: &Vm, console: DevToolsConsoleRef, name: &str, behaviour: F)
+where
+    F: Fn(&Vm, &DevToolsConsoleRef) -> HelperResult + 'static,
+{
+    let realm = console.binding_object.shape().realm();
+    let key = PropertyKey::from_utf8(name);
+    let function = NativeFunction::create(vm, console, behaviour, 2, &key, Some(realm), None, None);
+    console
+        .binding_object
+        .define_direct_property(vm, &key, Value::from_object(function), DEFAULT_ATTRIBUTES);
+}
+
+/// A new DevTools console of the document, whose helpers and client belong to the realm of the settings object, the
+/// document's relevant settings object.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_devtools_console_create(
+    document: &LentCppCell<cpp_class::Document>,
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) -> *mut c_void {
+    let vm = settings.vm();
+    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
+    let console = realm.intrinsics().console_object(vm).console();
+    let client = ConsoleClient::create(vm, console, &DEVTOOLS_CONSOLE_CLIENT_METHODS);
+    let binding_object = Object::create(vm, realm, None);
+    let devtools_console = DEVTOOLS_CONSOLE_CLASS.allocate(vm, |_| DevToolsConsole {
+        document: CppDocument::from_lent(document),
+        client,
+        binding_object,
+        most_recent_result: Cell::new(Value::UNDEFINED),
+        object_table: OwnedObjectTable::default(),
+        logged_objects: LoggedObjects::default(),
+    });
+
+    define_accessor(vm, devtools_console, "$0", inspected_node_getter);
+    define_accessor(vm, devtools_console, "$_", most_recent_result_getter);
+    define_function(vm, devtools_console, "$", query_selector_function);
+    define_function(vm, devtools_console, "$$", query_selector_all_function);
+
+    devtools_console.as_ptr().cast()
+}
+
+/// Makes the client of the DevTools console the client of the console of its realm.
+///
+/// # Safety
+///
+/// `console` must be a live DevToolsConsole cell.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_devtools_console_attach(console: NonNull<c_void>) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: Guaranteed by the caller.
+    let devtools_console = unsafe { console_from_abi(console) };
+    let realm = devtools_console.binding_object.shape().realm();
+    realm
+        .intrinsics()
+        .console_object(vm)
+        .console()
+        .set_client(devtools_console.client);
+}
+
+/// Runs the HTML::ClassicScript of the console input with a with-scope over the helpers, and serializes its result into
+/// `result`. Returns whether the script completed normally.
+///
+/// # Safety
+///
+/// `console` must be a live DevToolsConsole cell.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_devtools_console_run_input(
+    console: NonNull<c_void>,
+    script: NonNull<c_void>,
+    result: &DebuggerValue,
+) -> bool {
+    let vm = Vm::of_this_thread();
+    // SAFETY: Guaranteed by the caller.
+    let devtools_console = unsafe { console_from_abi(console) };
+    let realm = devtools_console.binding_object.shape().realm();
+    let with_scope = new_object_environment(
+        vm,
+        devtools_console.binding_object,
+        true,
+        Some(realm.global_environment().upcast()),
+    );
+    let Ok(value) = run_a_classic_script(vm, script, false, Some(with_scope.upcast())) else {
+        return false;
+    };
+    devtools_console.most_recent_result.set(value);
+    with_temporary_execution_context(realm, || {
+        devtools_console.object_table.serialize_value_into(vm, value, result);
+    });
+    true
+}
+
+/// Whether DevTools may expand the object of the ID in the console.
+///
+/// # Safety
+///
+/// `console` must be a live DevToolsConsole cell.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_devtools_console_has_object(console: NonNull<c_void>, object_id: u64) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let devtools_console = unsafe { console_from_abi(console) };
+    devtools_console.object_table.contains(object_id) || devtools_console.logged_objects.contains(object_id)
+}
+
+/// Lists the prototype and the own properties of the object of the ID in the console into the result.
+///
+/// # Safety
+///
+/// `console` must be a live DevToolsConsole cell.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_devtools_console_object_properties(
+    console: NonNull<c_void>,
+    object_id: u64,
+    result: &DebuggerObjectProperties,
+) -> PropertiesError {
+    let vm = Vm::of_this_thread();
+    // SAFETY: Guaranteed by the caller.
+    let devtools_console = unsafe { console_from_abi(console) };
+    let realm = devtools_console.binding_object.shape().realm();
+    with_temporary_execution_context(realm, || {
+        if devtools_console.logged_objects.contains(object_id) {
+            return devtools_console
+                .logged_objects
+                .properties_for_object(vm, object_id, result);
+        }
+        devtools_console
+            .object_table
+            .properties_for_object(vm, object_id, result)
+    })
+    .unwrap_or(PropertiesError::UnknownObject)
+}
+
+/// Lets go of the objects of the messages that the page logged.
+///
+/// # Safety
+///
+/// `console` must be a live DevToolsConsole cell.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_devtools_console_forget_logged_objects(console: NonNull<c_void>) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { console_from_abi(console) }.logged_objects.clear();
+}

@@ -55,6 +55,7 @@
 #include <LibWeb/HTML/RemoteNavigable.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
+#include <LibWeb/HTML/Scripting/DevToolsConsole.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/SessionHistoryEntry.h>
@@ -79,7 +80,6 @@
 #include <LibWebCommon/WebView/Debugger.h>
 #include <LibWebCommon/WebView/ZoomLevel.h>
 #include <WebContent/ConnectionFromClient.h>
-#include <WebContent/DevToolsConsoleClient.h>
 #include <WebContent/DevToolsIndexedDB.h>
 #include <WebContent/PageClient.h>
 #include <WebContent/PageHost.h>
@@ -1170,33 +1170,19 @@ void PageClient::page_did_change_active_document_in_top_level_browsing_context(W
         m_web_ui.clear();
 
     // The output that DevTools gets once it asks belongs to the document that the tab shows.
-    if (!document.console_client() || document.console_client().ptr() != m_top_level_document_console_client.ptr().ptr())
+    if (m_top_level_console_document.ptr().ptr() != &document)
         m_console_output_buffer = {};
 
-    if (auto console_client = attach_js_console(document))
-        m_top_level_document_console_client = *console_client;
+    if (Web::HTML::attach_devtools_console(document))
+        m_top_level_console_document = document;
 }
 
 void PageClient::page_did_change_active_document_in_child_navigable(Web::DOM::Document& document)
 {
     // An iframe's document logs to the tab's console too.
-    (void)attach_js_console(document);
-}
-
-// NB: Only an active document has its console client read, so a document gets one when it becomes active, and the many
-//     documents that never do (such as those DOMParser creates) never incur one.
-GC::Ptr<WebContentConsoleClient> PageClient::attach_js_console(Web::DOM::Document& document)
-{
-    if (!document.console_client())
-        initialize_js_console(document);
-
-    auto console_client = document.console_client();
-    if (!console_client)
-        return {};
-
-    auto& realm = document.relevant_settings_object().realm();
-    realm.intrinsics().console_object()->console().set_client(*console_client);
-    return as<WebContentConsoleClient>(*console_client);
+    // NB: Only an active document has its console read, so a document gets one when it becomes active, and the many
+    //     documents that never do (such as those DOMParser creates) never incur one.
+    (void)Web::HTML::attach_devtools_console(document);
 }
 
 void PageClient::page_did_finish_loading(Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId document_id)
@@ -2904,7 +2890,7 @@ void PageClient::set_has_devtools_client(bool has_devtools_client)
     if (!has_devtools_client) {
         m_devtools_takes_console_messages = false;
         m_devtools_takes_console_errors = false;
-        for_each_devtools_console_client([](DevToolsConsoleClient& client) { client.forget_logged_objects(); });
+        for_each_document_with_devtools_console([](Web::DOM::Document& document) { Web::HTML::forget_devtools_console_logged_objects(document); });
     }
 }
 
@@ -2926,13 +2912,13 @@ void PageClient::start_sending_console_output(bool messages, bool errors)
     });
 }
 
-void PageClient::buffer_console_output(WebView::ConsoleOutput console_output)
+void PageClient::buffer_console_output(WebView::ConsoleOutput const& console_output)
 {
-    m_console_output_buffer.append(move(console_output));
+    m_console_output_buffer.append(console_output);
 }
 
-// The console clients of the active documents that the page shows: the top-level one's and its iframes'.
-void PageClient::for_each_devtools_console_client(Function<void(DevToolsConsoleClient&)> const& callback)
+// The active documents with a DevTools console that the page shows: the top-level one and its iframes'.
+void PageClient::for_each_document_with_devtools_console(Function<void(Web::DOM::Document&)> const& callback)
 {
     for (auto& navigable : Web::HTML::all_local_navigables()) {
         if (&navigable.page() != &page())
@@ -2940,26 +2926,14 @@ void PageClient::for_each_devtools_console_client(Function<void(DevToolsConsoleC
         auto active_document = navigable.active_document();
         if (!active_document)
             continue;
-        if (auto* console_client = as_if<DevToolsConsoleClient>(active_document->console_client().ptr()))
-            callback(*console_client);
+        if (active_document->devtools_console())
+            callback(*active_document);
     }
 }
 
 void PageClient::page_did_finish_network_request(u64 request_id, u64 body_size, Requests::RequestTimingInfo const& timing_info, Optional<Requests::NetworkError> const& network_error)
 {
     client().async_did_finish_network_request(m_id, request_id, body_size, timing_info, network_error);
-}
-
-void PageClient::initialize_js_console(Web::DOM::Document& document)
-{
-    if (document.is_temporary_document_for_fragment_parsing())
-        return;
-
-    auto& realm = document.relevant_settings_object().realm();
-    auto console_object = realm.intrinsics().console_object();
-
-    auto console_client = DevToolsConsoleClient::create(realm, console_object->console(), *this);
-    document.set_console_client(console_client);
 }
 
 void PageClient::did_execute_js_console_input(WebView::DebuggerValue const& result)
@@ -2971,28 +2945,28 @@ void PageClient::did_execute_js_console_input(WebView::DebuggerValue const& resu
 // document logged it.
 ErrorOr<WebView::DebuggerObjectProperties> PageClient::console_object_properties(u64 object_id)
 {
-    GC::Ptr<DevToolsConsoleClient> console_client;
-    for_each_devtools_console_client([&](DevToolsConsoleClient& client) {
-        if (!console_client && client.has_object(object_id))
-            console_client = client;
+    GC::Ptr<Web::DOM::Document> console_document;
+    for_each_document_with_devtools_console([&](Web::DOM::Document& document) {
+        if (!console_document && Web::HTML::devtools_console_has_object(document, object_id))
+            console_document = document;
     });
-    if (!console_client)
+    if (!console_document)
         return Error::from_string_literal("Unable to locate console object");
-    return console_client->properties_for_object(object_id);
+    return Web::HTML::devtools_console_object_properties(*console_document, object_id);
 }
 
 void PageClient::js_console_input(StringView js_source)
 {
-    if (auto console_client = m_top_level_document_console_client.ptr())
-        console_client->handle_input(js_source);
+    if (auto document = m_top_level_console_document.ptr())
+        Web::HTML::run_devtools_console_input(*document, js_source);
 }
 
 Optional<Web::HTML::ConsoleInputCompletion> PageClient::complete_js_console_input(StringView input)
 {
-    auto console_client = m_top_level_document_console_client.ptr();
-    if (!console_client)
+    auto document = m_top_level_console_document.ptr();
+    if (!document)
         return {};
-    return console_client->complete_input(input);
+    return Web::HTML::complete_console_input(document->relevant_settings_object(), input);
 }
 
 void PageClient::run_javascript(StringView js_source)
@@ -3023,9 +2997,9 @@ void PageClient::run_javascript(StringView js_source)
         dbgln("Exception :(");
 }
 
-void PageClient::did_output_js_console_message(WebView::ConsoleOutput console_output)
+void PageClient::did_output_js_console_message(WebView::ConsoleOutput const& console_output)
 {
-    client().async_did_output_js_console_message(m_id, move(console_output));
+    client().async_did_output_js_console_message(m_id, console_output);
 }
 
 static void gather_style_sheets(Vector<Web::CSS::StyleSheetIdentifier>& results, Web::CSS::StyleSheetState& sheet)

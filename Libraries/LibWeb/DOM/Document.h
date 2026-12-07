@@ -1662,8 +1662,10 @@ public:
 
     void parse_html_from_a_string(Utf16View, HTML::SanitizerConfiguration const* = nullptr);
 
-    void set_console_client(GC::Ptr<JS::ConsoleClient> console_client) { m_console_client = console_client; }
-    GC::Ptr<JS::ConsoleClient> console_client() const { return m_console_client; }
+    // The DevTools console of the document, a cell of the Rust bindings (see HTML/Scripting/DevToolsConsole.h), or
+    // null until the document is first active.
+    GC::Ptr<GC::ForeignCell> devtools_console() const { return m_devtools_console; }
+    void set_devtools_console(GC::Ref<GC::ForeignCell> devtools_console) { m_devtools_console = devtools_console; }
 
     InputEventsTarget* active_input_events_target(DOM::Node const* for_node = nullptr);
     GC::Ptr<DOM::Position> cursor_position() const;
@@ -2587,7 +2589,7 @@ private:
     // https://w3c.github.io/selection-api/#dfn-has-scheduled-selectionchange-event
     bool m_has_scheduled_selectionchange_event { false };
 
-    GC::Ptr<JS::ConsoleClient> m_console_client;
+    GC::Ptr<GC::ForeignCell> m_devtools_console;
 
     i64 m_cursor_blink_cycle_start_time_ns { 0 };
 
