@@ -157,6 +157,11 @@ impl CompiledScriptCache {
             entry.release();
         }
 
+        // NB: The JIT hints of the program outlive its entry, and a program compiled from the same text in the same
+        //     partition finds them again, however large it is.
+        let partition: Vec<u8> = key.partition.iter().flat_map(|unit| unit.to_le_bytes()).collect();
+        program.set_jit_hint_source(&partition, &fingerprint.sha256_digest);
+
         // NB: Do not pin multi-megabyte bundles in the cache; their top-level code and precompiled IIFE bytecode would
         //     otherwise stay alive even after the page finishes executing them and code flushing runs.
         if program.memory_size() > COMPILED_SCRIPT_CACHE_SIZE_LIMIT {
