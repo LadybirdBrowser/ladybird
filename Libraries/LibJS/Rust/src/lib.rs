@@ -125,6 +125,9 @@ pub mod jit;
 //     test build, which `jit` is not.
 #[cfg(feature = "jit")]
 pub mod jit_compile_pool;
+// NB: The table of JIT hints uses nothing of the runtime, so it is part of a test build, and embedders give scripts
+//     hint keys the same way in builds without the JIT.
+pub mod jit_hints;
 #[cfg(feature = "jit")]
 pub mod jit_options;
 #[cfg(not(test))]
