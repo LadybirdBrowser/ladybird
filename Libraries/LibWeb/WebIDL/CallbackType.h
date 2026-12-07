@@ -26,9 +26,6 @@ class CallbackType final : public GC::Cell {
 
 public:
     CallbackType(JS::Object& callback, HTML::EnvironmentSettingsObject& callback_context, OperationReturnsPromise = OperationReturnsPromise::No);
-    CallbackType(JS::Object& callback, JS::Realm& callback_context, OperationReturnsPromise = OperationReturnsPromise::No);
-
-    JS::Realm& associated_realm() const;
 
     GC::NonnullMember<JS::Object> callback;
 
