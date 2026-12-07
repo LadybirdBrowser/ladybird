@@ -11,7 +11,6 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibGC/Heap.h>
 #include <LibHTTP/Cache/Utilities.h>
-#include <LibJS/Runtime/Realm.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>

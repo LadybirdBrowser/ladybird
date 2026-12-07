@@ -9,7 +9,6 @@
 #include <AK/NeverDestroyed.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibURL/Origin.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
