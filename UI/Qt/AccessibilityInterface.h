@@ -147,6 +147,11 @@ public:
     virtual QVariant attributeValue(QAccessible::Attribute key) const override;
 #endif
 
+    // Whether a node has an object of its own. An unnamed generic container doesn't: Its children's objects are its
+    // parent's children. Nor does a text leaf, whose text belongs to its parent's object.
+    static bool is_exposed(WebView::AccessibilityNodeData const*);
+    static bool is_unnamed_container(WebView::AccessibilityNodeData const&);
+
 private:
     enum class TextPosition {
         Before,
@@ -161,6 +166,7 @@ private:
     QString flatten_descendant_text(i64 node_id) const;
     void collect_unignored_children(i64 node_id, QList<i64>& out) const;
     void collect_exposed_children(i64 node_id, QList<i64>& out) const;
+    QList<i64> const& exposed_children() const;
     i64 find_unignored_parent(i64 node_id) const;
     bool is_ignored(WebView::AccessibilityNodeData const* data) const;
 
@@ -169,6 +175,12 @@ private:
     WebContentView* m_view;
     QAccessible::Id m_id = 0;
     QObject* m_object = nullptr;
+
+    // The children this interface exposes, as of the tree generation they were collected at: Qt's bridge asks for
+    // children and indexes one at a time, and collecting them anew for every question makes a walk quadratic.
+    mutable QList<i64> m_exposed_children;
+    mutable QHash<i64, int> m_exposed_child_indexes;
+    mutable Optional<u64> m_exposed_children_generation;
 };
 
 }

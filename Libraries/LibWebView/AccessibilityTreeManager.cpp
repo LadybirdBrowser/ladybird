@@ -377,6 +377,12 @@ Optional<Vector<i64>> AccessibilityTreeManager::apply_delta(AccessibilityTreeDel
         }
     }
 
+    if (before_applying_delta) {
+        NodeAfterChange node_after = [&](i64 id) { return final_node(id); };
+        ParentAfterChange parent_after = [&](i64 id) { return final_parent_of(id); };
+        before_applying_delta(delta, node_after, parent_after);
+    }
+
     Vector<i64> removed_ids;
     removed_ids.ensure_capacity(removed.size());
     for (auto id : delta.removed_ids) {

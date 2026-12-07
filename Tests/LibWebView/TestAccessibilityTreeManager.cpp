@@ -369,6 +369,46 @@ TEST_CASE(delta_changes_inserts_moves_and_removes_nodes)
     EXPECT_EQ(manager.generation(), generation + 2);
 }
 
+TEST_CASE(hook_sees_the_tree_a_delta_produces_before_it_is_applied)
+{
+    WebView::AccessibilityTreeManager manager;
+    seed_base_tree(manager);
+
+    // The same change as above: Rename 3, move 4 from 1 to 2, and give 2 a new child 5.
+    WebView::AccessibilityTreeDelta delta;
+    delta.changed_nodes.append(make_node(1, 0, { 3 }));
+    delta.changed_nodes.append(make_node(2, 0, { 4, 5 }));
+    delta.changed_nodes.append(make_named_node(3, 1, "renamed"sv));
+    delta.changed_nodes.append(make_node(5, 3));
+
+    size_t calls = 0;
+    manager.before_applying_delta = [&](auto const&, auto const& node_after, auto const& parent_after) {
+        ++calls;
+        EXPECT_EQ(manager.node(4)->parent_id, 1);
+        EXPECT(manager.node(3)->name.is_empty());
+        EXPECT(!manager.node(5));
+        EXPECT_EQ(parent_after(4), 2);
+        EXPECT_EQ(parent_after(5), 2);
+        EXPECT_EQ(parent_after(3), 1);
+        EXPECT_EQ(node_after(3)->name, "renamed"sv);
+        EXPECT(node_after(5));
+        EXPECT(!node_after(99));
+    };
+    EXPECT(manager.apply_delta(delta).has_value());
+    EXPECT_EQ(calls, 1u);
+
+    WebView::AccessibilityTreeDelta removal;
+    removal.changed_nodes.append(make_node(0, -1, { 1 }));
+    removal.removed_ids = { 2, 4, 5 };
+    manager.before_applying_delta = [&](auto const&, auto const& node_after, auto const&) {
+        ++calls;
+        EXPECT(manager.node(2));
+        EXPECT(!node_after(2) && !node_after(4) && !node_after(5));
+    };
+    EXPECT(manager.apply_delta(removal).has_value());
+    EXPECT_EQ(calls, 2u);
+}
+
 TEST_CASE(delta_that_does_not_fit_changes_nothing)
 {
     struct Case {
@@ -429,6 +469,8 @@ TEST_CASE(delta_that_does_not_fit_changes_nothing)
         WebView::AccessibilityTreeManager manager;
         Vector<String> announcements;
         manager.on_live_region_changed = [&](String const& text, String const&) { announcements.append(text); };
+        bool hook_ran = false;
+        manager.before_applying_delta = [&](auto const&, auto const&, auto const&) { hook_ran = true; };
         seed_base_tree(manager);
         auto before = describe_tree(manager);
         Vector<WebView::AccessibilityNodeData> base_nodes;
@@ -453,6 +495,7 @@ TEST_CASE(delta_that_does_not_fit_changes_nothing)
         }
         EXPECT_EQ(manager.generation(), generation);
         EXPECT(announcements.is_empty());
+        EXPECT(!hook_ran);
     }
 
     // The deepest chain allowed fits: 999 new nodes under 2 end at depth 1,000.

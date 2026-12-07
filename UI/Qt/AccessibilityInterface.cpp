@@ -211,6 +211,17 @@ void AccessibilityInterface::collect_exposed_children(i64 node_id, QList<i64>& o
     }
 }
 
+QList<i64> const& AccessibilityInterface::exposed_children() const
+{
+    if (m_exposed_children_generation != m_manager->generation()) {
+        m_exposed_children.clear();
+        m_exposed_child_indexes.clear();
+        collect_exposed_children(m_node_id, m_exposed_children);
+        m_exposed_children_generation = m_manager->generation();
+    }
+    return m_exposed_children;
+}
+
 i64 AccessibilityInterface::find_unignored_parent(i64 node_id) const
 {
     auto const* data = m_manager->node(node_id);
@@ -227,6 +238,16 @@ i64 AccessibilityInterface::find_unignored_parent(i64 node_id) const
         parent_id = parent_data->parent_id;
     }
     return -1;
+}
+
+bool AccessibilityInterface::is_exposed(WebView::AccessibilityNodeData const* data)
+{
+    return data && !is_unnamed_container(*data) && data->role.view() != "text leaf"sv;
+}
+
+bool AccessibilityInterface::is_unnamed_container(WebView::AccessibilityNodeData const& data)
+{
+    return is_ignored_role(data.role.view(), data.name);
 }
 
 // QAccessibleInterface
@@ -349,8 +370,7 @@ QAccessibleInterface* AccessibilityInterface::parent() const
 
 QAccessibleInterface* AccessibilityInterface::child(int index) const
 {
-    QList<i64> children;
-    collect_exposed_children(m_node_id, children);
+    auto const& children = exposed_children();
     if (index < 0 || index >= children.size())
         return nullptr;
     return m_view->accessibility_interface_for_node(children[index]);
@@ -379,26 +399,21 @@ QAccessibleInterface* AccessibilityInterface::focusChild() const
 
 int AccessibilityInterface::childCount() const
 {
-    QList<i64> children;
-    collect_exposed_children(m_node_id, children);
-    return children.size();
+    return exposed_children().size();
 }
 
 int AccessibilityInterface::indexOfChild(QAccessibleInterface const* iface) const
 {
-    if (!iface)
+    // Qt may pass any interface here, and expects -1 for one that isn't a child of this one.
+    auto node_id = m_view->accessibility_node_id_of(iface);
+    if (!node_id.has_value())
         return -1;
-
-    // Qt may pass any interface here and expects -1 for one that's not our child — so a downcast would be undefined for
-    // anything that isn't an AccessibilityInterface. Instead compare identity against what our own children resolve to;
-    // child() hands out these same pointers.
-    QList<i64> children;
-    collect_exposed_children(m_node_id, children);
-    for (int index = 0; index < children.size(); ++index) {
-        if (m_view->accessibility_interface_for_node(children[index]) == iface)
-            return index;
+    auto const& children = exposed_children();
+    if (m_exposed_child_indexes.isEmpty()) {
+        for (int index = 0; index < children.size(); ++index)
+            m_exposed_child_indexes.insert(children[index], index);
     }
-    return -1;
+    return m_exposed_child_indexes.value(*node_id, -1);
 }
 
 QString AccessibilityInterface::text(QAccessible::Text t) const
