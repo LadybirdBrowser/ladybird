@@ -48,6 +48,13 @@ static AK::Duration lifecycle_event_deadline()
     return AK::Duration::from_seconds(5 * 60);
 }
 
+// How long a worker's pending events can hold up stopping it without clients or activating a waiting worker, once that
+// could otherwise happen.
+static AK::Duration pending_events_deadline()
+{
+    return lifecycle_event_deadline() + lifecycle_event_deadline_grace_period;
+}
+
 static AK::Duration termination_delay()
 {
     if (is_test_mode())
@@ -60,6 +67,15 @@ static AK::Duration heartbeat_interval()
     if (is_test_mode())
         return AK::Duration::from_seconds(5);
     return AK::Duration::from_seconds(60);
+}
+
+// The timer stops at once, and is released after the handler it may be running.
+static void release_timer(RefPtr<Core::Timer>& timer)
+{
+    if (!timer)
+        return;
+    timer->stop();
+    Core::deferred_invoke([timer = move(timer)] { });
 }
 
 static Vector<ServiceWorkerRegistry*>& live_registries()
@@ -2002,10 +2018,28 @@ void ServiceWorkerRegistry::try_activate(Registration& registration)
     //    - registration's active worker is null.
     //    - The result of running Service Worker Has No Pending Events with registration's active worker is true, and
     //      no service worker client is using registration or registration's waiting worker's skip waiting flag is set.
+    // AD-HOC: Pending events of the active worker hold up the activation for at most a deadline, from the first time
+    //         nothing else does, as Chromium also bounds them.
     auto const& waiting_worker = **m_service_workers.get(*registration.waiting_worker);
+    auto clients_hold_up_activation = any_service_worker_client_is_using(registration) && !waiting_worker.skip_waiting_flag;
+    auto const& deadline_timer = registration.activation_deadline_timer;
+    auto deadline_has_passed = deadline_timer && !deadline_timer->is_active();
+    auto active_worker_has_no_pending_events = deadline_has_passed || service_worker_has_no_pending_events(registration.active_worker);
     if (!registration.active_worker.has_value()
-        || (service_worker_has_no_pending_events(registration.active_worker) && (!any_service_worker_client_is_using(registration) || waiting_worker.skip_waiting_flag)))
+        || (active_worker_has_no_pending_events && !clients_hold_up_activation)) {
         activate(registration);
+        return;
+    }
+
+    if (clients_hold_up_activation || deadline_timer)
+        return;
+    registration.activation_deadline_timer = Core::Timer::create_single_shot(pending_events_deadline(), [weak_this = make_weak_ptr(), registration_id = registration.id] {
+        auto* registry = weak_this.ptr();
+        auto* registration = registry ? registry->registration_by_id(registration_id) : nullptr;
+        if (registration)
+            registry->try_activate(*registration);
+    });
+    registration.activation_deadline_timer->start();
 }
 
 // https://w3c.github.io/ServiceWorker/#activation-algorithm
@@ -2021,6 +2055,8 @@ void ServiceWorkerRegistry::activate(Registration& registration)
         auto& active_worker = **m_service_workers.get(*previous_active_worker);
 
         // 1. Terminate registration's active worker.
+        // NB: The worker's pending events end with it, without trying again what they held up.
+        active_worker.has_pending_events = false;
         terminate_service_worker(active_worker);
 
         // 2. Run the Update Worker State algorithm passing registration's active worker and "redundant" as the
@@ -2408,8 +2444,8 @@ bool ServiceWorkerRegistry::has_client_in_partition(Partition const& partition) 
     return has_client;
 }
 
-// A running worker keeps running while a client in its partition exists, and stops a while after the last one goes
-// away. A worker that has pending events keeps running until they end.
+// A running worker stops a while after the last client in its partition goes away, once it has no pending events or
+// the deadline on them has passed since the partition was found without clients.
 void ServiceWorkerRegistry::stop_workers_of_partitions_without_clients()
 {
     Vector<Partition> partitions_with_running_workers;
@@ -2432,39 +2468,46 @@ void ServiceWorkerRegistry::stop_workers_of_partitions_without_clients()
                 registry->stop_idle_workers_of_partition(partition);
         });
         timer->start();
-        m_partition_terminations.append({ partition, move(timer) });
+        m_partition_terminations.append({ partition, move(timer), MonotonicTime::now() });
     }
 }
 
 void ServiceWorkerRegistry::stop_idle_workers_of_partition(Partition const& partition)
 {
-    m_partition_terminations.remove_all_matching([&](auto& termination) {
-        if (termination.partition != partition)
-            return false;
-        Core::deferred_invoke([timer = termination.timer] { });
-        return true;
-    });
-    if (has_client_in_partition(partition))
+    auto termination = m_partition_terminations.find_if([&](auto const& termination) { return termination.partition == partition; });
+    if (termination == m_partition_terminations.end())
         return;
+    auto remove_termination = [&] {
+        Core::deferred_invoke([timer = termination->timer] { });
+        m_partition_terminations.remove(termination.index());
+    };
+    if (has_client_in_partition(partition)) {
+        remove_termination();
+        return;
+    }
 
+    auto pending_events_hold_up_the_stop = MonotonicTime::now() - termination->without_clients_since < pending_events_deadline();
     Vector<ServiceWorkerId> idle_workers;
     bool has_busy_worker = false;
     for (auto const& [id, worker] : m_service_workers) {
         if (worker->partition != partition || !worker->process)
             continue;
-        if (worker->awaited_step == AwaitedStep::None && !worker->has_pending_events)
+        if (worker->awaited_step == AwaitedStep::None && !(worker->has_pending_events && pending_events_hold_up_the_stop))
             idle_workers.append(id);
         else
             has_busy_worker = true;
     }
+
+    // A worker that was busy stops once it is idle, which the timer checks again.
+    if (has_busy_worker)
+        termination->timer->restart();
+    else
+        remove_termination();
+
     for (auto id : idle_workers) {
         if (auto worker = m_service_workers.get(id); worker.has_value())
             terminate_service_worker(**worker);
     }
-
-    // A worker that was busy stops once it is idle, which the next timer checks.
-    if (has_busy_worker)
-        stop_workers_of_partitions_without_clients();
 }
 
 // https://w3c.github.io/ServiceWorker/#navigation-preload-manager
@@ -3374,6 +3417,10 @@ void ServiceWorkerRegistry::update_registration_state(Registration& registration
         break;
     }
 
+    // The deadline on pending events that hold up the activation is for one waiting worker and one active worker.
+    if (target != ServiceWorkerRegistrationSlot::Installing)
+        release_timer(registration.activation_deadline_timer);
+
     auto descriptor = descriptor_of(source);
     for_each_process_in_partition(registration.key.partition, [&](ServiceWorkerClientConnection const& connection) {
         connection.visit_open_connection([&](auto& client) {
@@ -3469,6 +3516,7 @@ ServiceWorkerRegistry::Registration& ServiceWorkerRegistry::set_registration(Job
         .last_update_check_time = {},
         .last_write = UnixDateTime::now(),
         .is_stored = false,
+        .activation_deadline_timer = {},
     });
     auto& result = *registration;
 
@@ -3963,6 +4011,7 @@ void ServiceWorkerRegistry::load_stored_registrations(Function<bool(Partition co
                                         .last_update_check_time = stored_registration.last_update_check_time,
                                         .last_write = stored_registration.last_write,
                                         .is_stored = true,
+                                        .activation_deadline_timer = {},
                                     }));
         loaded_registrations.append(stored_registration.id);
     }

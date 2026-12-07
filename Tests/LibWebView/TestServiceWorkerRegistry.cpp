@@ -10,10 +10,12 @@
 #include <AK/IPv4Address.h>
 #include <AK/LexicalPath.h>
 #include <AK/NonnullOwnPtr.h>
+#include <AK/Time.h>
 #include <AK/Vector.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Socket.h>
 #include <LibCore/TCPServer.h>
+#include <LibCore/Timer.h>
 #include <LibDatabase/Database.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibTest/TestCase.h>
@@ -25,6 +27,8 @@
 #include <LibWebView/ServiceWorkerStore.h>
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WebContentClient.h>
+#include <LibWebView/WebWorkerClient.h>
+#include <LibWebView/WorkerAgentManager.h>
 
 using WebView::ServiceWorkerStore;
 using namespace Web::ServiceWorker;
@@ -133,6 +137,29 @@ setInterval(() => {
 }, 5);
 </script>)html"sv;
 
+// The page shows the states of the worker that its update installs.
+constexpr auto updating_page = R"html(<!DOCTYPE html><script>
+const registered = navigator.serviceWorker.register("/worker-of-versions.js");
+navigator.serviceWorker.ready.then(() => {
+    document.title = "ready";
+});
+function show_states_of(worker) {
+    worker.onstatechange = () => {
+        document.title = worker.state;
+    };
+}
+async function update() {
+    const registration = await registered;
+    registration.onupdatefound = () => show_states_of(registration.installing);
+    await registration.update();
+}
+async function unregister() {
+    const registration = await registered;
+    await registration.unregister();
+    document.title = "unregistered";
+}
+</script>)html"sv;
+
 constexpr auto worker_script = R"js(
 self.addEventListener("message", async event => {
     await clients.claim();
@@ -185,10 +212,18 @@ private:
         auto path = data.split_view("\r\n"sv)[0].split_view(' ')[1];
         auto is_script = path.starts_with("/worker"sv);
         auto body = registering_page;
-        if (is_script)
+        ByteString versioned_script;
+        if (path.starts_with("/worker-of-versions"sv)) {
+            // Only the first update finds a changed script.
+            versioned_script = ByteString::formatted("// Version {}", min(++m_versions_served, 2uz));
+            body = versioned_script;
+        } else if (is_script) {
             body = worker_script;
-        else if (path.starts_with("/plain"sv))
+        } else if (path.starts_with("/updating"sv)) {
+            body = updating_page;
+        } else if (path.starts_with("/plain"sv)) {
             body = plain_page;
+        }
         auto response = ByteString::formatted("HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n{}",
             is_script ? "text/javascript"sv : "text/html"sv, body.length(), body);
         MUST(connection.socket->write_until_depleted(response.bytes()));
@@ -198,6 +233,7 @@ private:
 
     RefPtr<Core::TCPServer> m_server;
     Vector<NonnullOwnPtr<Connection>> m_connections;
+    size_t m_versions_served { 0 };
 };
 
 struct PlainPageState {
@@ -226,6 +262,13 @@ public:
     {
         auto tab = open("/plain"sv);
         (void)state_of(*tab);
+        return tab;
+    }
+
+    Tab open_updating_page()
+    {
+        auto tab = open("/updating"sv);
+        Core::EventLoop::current().spin_until([&] { return tab->title() == "ready"sv; });
         return tab;
     }
 
@@ -258,6 +301,24 @@ public:
         auto looks = state_of(tab).looks;
         Core::EventLoop::current().spin_until([&] { return state_of(tab).looks > looks + 1; });
         return state_of(tab).is_controlled;
+    }
+
+    static void wait(AK::Duration duration)
+    {
+        bool waited = false;
+        auto timer = Core::Timer::create_single_shot(duration, [&] { waited = true; });
+        timer->start();
+        Core::EventLoop::current().spin_until([&] { return waited; });
+    }
+
+    static Optional<Web::HTML::WorkerAgentId> running_service_worker(WebView::BrowsingSession const& session)
+    {
+        Optional<Web::HTML::WorkerAgentId> agent_id;
+        WebView::WorkerAgentManager::the().for_each_agent_environment([&](WebView::WebWorkerClient& client, auto const&, WebView::BrowsingSession const* client_session, Web::HTML::AgentType agent_type) {
+            if (agent_type == Web::HTML::AgentType::ServiceWorker && client_session == &session)
+                agent_id = client.agent_id();
+        });
+        return agent_id;
     }
 
 private:
@@ -301,4 +362,107 @@ TEST_CASE(service_worker_sessions)
     Browser browser;
 
     worker_of_a_restarted_private_session_claims_only_clients_of_its_session(browser);
+}
+
+// A worker that has a client in its partition runs however long it reports pending events. Once no client remains,
+// they hold up its stop until the deadline has passed since then, which reporting none and pending ones again does not
+// restart.
+TEST_CASE(service_worker_pending_events_deadline_of_the_idle_stop)
+{
+    Test::HeadlessTestEnvironment environment { "TestServiceWorkerIdleStopDeadline"sv, 120 };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    Browser browser;
+
+    auto tab = browser.open_registering_page();
+    auto& session = tab->page().client().session();
+    auto& registry = *session.service_worker_registry;
+    auto agent_id = Browser::running_service_worker(session);
+    if (!agent_id.has_value()) {
+        FAIL("The registered worker does not run");
+        return;
+    }
+
+    // The worker gets no events, so no report of its own follows.
+    registry.service_worker_did_change_pending_events(*agent_id, true);
+
+    // Longer than the deadline in test mode.
+    Browser::wait(AK::Duration::from_seconds(15));
+    EXPECT(Browser::running_service_worker(session) == agent_id);
+
+    browser.close(move(tab));
+    auto closed_at = MonotonicTime::now();
+    auto toggle = Core::Timer::create_repeating(AK::Duration::from_milliseconds(500), [&] {
+        registry.service_worker_did_change_pending_events(*agent_id, false);
+        registry.service_worker_did_change_pending_events(*agent_id, true);
+    });
+    toggle->start();
+    Core::EventLoop::current().spin_until([&] { return !Browser::running_service_worker(session).has_value(); });
+    toggle->stop();
+    EXPECT(MonotonicTime::now() - closed_at > AK::Duration::from_seconds(5));
+}
+
+// A waiting worker takes over once the deadline on pending events has passed since it could, though the active worker
+// still reports pending events.
+TEST_CASE(service_worker_pending_events_deadline_of_activation)
+{
+    Test::HeadlessTestEnvironment environment { "TestServiceWorkerActivationDeadline"sv, 120 };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    Browser browser;
+
+    auto tab = browser.open_updating_page();
+    auto& session = tab->page().client().session();
+    auto agent_id = Browser::running_service_worker(session);
+    if (!agent_id.has_value()) {
+        FAIL("The registered worker does not run");
+        return;
+    }
+
+    // The worker gets no events, so no report of its own follows.
+    session.service_worker_registry->service_worker_did_change_pending_events(*agent_id, true);
+
+    tab->run_javascript("update();"_string);
+    Core::EventLoop::current().spin_until([&] { return tab->title() == "installed"sv; });
+    auto installed_at = MonotonicTime::now();
+    Core::EventLoop::current().spin_until([&] { return tab->title() == "activated"sv; });
+    EXPECT(MonotonicTime::now() - installed_at > AK::Duration::from_seconds(5));
+
+    browser.close(move(tab));
+}
+
+// The deadline lets only the activation go ahead without the active worker's pending events. A client that uses the
+// registration past it still holds the activation up, and when that client goes, the unregistered registration's
+// waiting worker takes over rather than the registration being cleared.
+TEST_CASE(service_worker_pending_events_deadline_lets_only_activation_go_ahead)
+{
+    Test::HeadlessTestEnvironment environment { "TestServiceWorkerActivationDeadlineHeldUp"sv, 120 };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    Browser browser;
+
+    auto tab = browser.open_updating_page();
+    auto& session = tab->page().client().session();
+    auto agent_id = Browser::running_service_worker(session);
+    if (!agent_id.has_value()) {
+        FAIL("The registered worker does not run");
+        return;
+    }
+
+    // The worker gets no events, so no report of its own follows.
+    session.service_worker_registry->service_worker_did_change_pending_events(*agent_id, true);
+
+    tab->run_javascript("update();"_string);
+    Core::EventLoop::current().spin_until([&] { return tab->title() == "installed"sv; });
+
+    // The active worker controls a page of its scope past the deadline.
+    auto controlled_tab = browser.open_plain_page();
+    EXPECT(Browser::state_of(*controlled_tab).is_controlled);
+    Browser::wait(AK::Duration::from_seconds(15));
+    EXPECT(tab->title() == "installed"sv);
+
+    tab->run_javascript("unregister();"_string);
+    Core::EventLoop::current().spin_until([&] { return tab->title() == "unregistered"sv; });
+    browser.close(move(controlled_tab));
+    Core::EventLoop::current().spin_until([&] { return tab->title() == "activated"sv || tab->title() == "redundant"sv; });
+    EXPECT(tab->title() == "activated"sv);
+
+    browser.close(move(tab));
 }

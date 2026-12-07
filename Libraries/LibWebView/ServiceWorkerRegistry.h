@@ -229,6 +229,7 @@ private:
     struct PartitionTermination {
         Partition partition;
         NonnullRefPtr<Core::Timer> timer;
+        MonotonicTime without_clients_since;
     };
 
     // https://w3c.github.io/ServiceWorker/#dfn-service-worker-registration
@@ -254,6 +255,10 @@ private:
 
         UnixDateTime last_write;
         bool is_stored { false };
+
+        // Started the first time only pending events hold up the registration's activation, which they no longer do once
+        // it has fired.
+        RefPtr<Core::Timer> activation_deadline_timer;
     };
 
     struct MatchedClient {

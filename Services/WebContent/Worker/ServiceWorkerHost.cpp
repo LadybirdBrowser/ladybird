@@ -479,7 +479,7 @@ void ServiceWorkerHost::pending_events_changed(bool has_pending_events)
 void ServiceWorkerHost::report_pending_events()
 {
     // AD-HOC: A worker that still delivers the body of a response is treated as one that has a pending event, so that
-    //         it is not stopped, or replaced by a waiting worker, before the body's reader has all of it.
+    //         the body holds up the worker's stop and its replacement by a waiting worker as an event does.
     auto has_pending_events = m_has_active_extended_events || any_of(m_fetch_events, [](auto const& fetch_event) { return fetch_event->response_body; });
     if (has_pending_events == m_reported_pending_events || !m_page)
         return;
