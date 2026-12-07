@@ -967,11 +967,13 @@ Optional<StyleProperty> CSSStyleProperties::get_direct_property(PropertyNameAndI
                 VERIFY(value);
                 return StyleValueFFI::rust_style_value_retain(value->rust_style_value_data());
             };
+            auto pseudo_element = abstract_element.pseudo_element();
             StyleValueFFI::FfiResolvedValueStyle resolved_value_style {
                 .groups = style_groups.data(),
                 .writing_mode = to_underlying(computed_values->writing_mode()),
                 .direction = to_underlying(computed_values->direction()),
                 .generates_no_box = element_generates_no_box(abstract_element, *computed_values),
+                .is_before_or_after = pseudo_element.has_value() && first_is_one_of(*pseudo_element, PseudoElement::Before, PseudoElement::After),
                 .computed_value_context = const_cast<ComputedValues*>(computed_values),
                 .computed_value = computed_value,
             };
