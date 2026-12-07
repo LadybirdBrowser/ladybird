@@ -25,9 +25,6 @@ namespace Web::WebIDL {
 
 using ReactionSteps = GC::Function<WebIDL::ExceptionOr<JS::Value>(JS::Value)>;
 
-// https://webidl.spec.whatwg.org/#es-promise
-using Promise = JS::PromiseCapability;
-
 // NB: The generated bindings create the promises of operations in the realm that they run the operation in.
 WEB_API GC::Ref<Promise> create_promise(JS::Realm&);
 WEB_API GC::Ref<Promise> create_promise_for(HTML::EnvironmentSettingsObject&);
