@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<style>
+  col {
+    animation: keyframes0 infinite alternate;
+  }
+  *:last-of-type {
+    transition-delay: 0.5s;
+  }
+  *:read-write {
+    margin-block-start: 56%;
+    inset-inline-end: 1px;
+  }
+</style>
+<script>
+  function selectAndEnableDesignMode() {
+    window.find("AAAA", false, true, true, false, true, true);
+    document.designMode = "on";
+  }
+
+  function registerAnimationHandler() {
+    window.onanimationend = selectAndEnableDesignMode;
+  }
+
+  function insertIntoSelection() {
+    document.execCommand("insertHTML", false, "BBBB");
+  }
+</script>
+<body onload="insertIntoSelection()">
+  <details open ontoggle="registerAnimationHandler()">
+    <aside contenteditable="true" onfocusout="selectAndEnableDesignMode()">
+      <table>
+        AAAA
+        <col>
+      </table>
+    </aside>
+  </details>
+</body>
+

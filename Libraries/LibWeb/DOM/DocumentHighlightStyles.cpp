@@ -53,6 +53,11 @@ Document::HighlightStyleObservability& Document::highlight_style_observability(C
     }
 }
 
+Document::HighlightStyleObservability const& Document::highlight_style_observability(CSS::PseudoElement pseudo_element) const
+{
+    return const_cast<Document&>(*this).highlight_style_observability(pseudo_element);
+}
+
 void Document::set_needs_highlight_style_update(CSS::PseudoElement pseudo_element)
 {
     highlight_style_observability(pseudo_element).needs_update = true;
@@ -73,8 +78,11 @@ void Document::mark_highlight_styles_for_dom_tree_changes()
 
 bool Document::needs_highlight_style_update() const
 {
+    // NB: An editing command's action leaves the selection's highlight style for after it, so no read in the action
+    //     waits for it.
+    auto const& selection_state = highlight_style_observability(CSS::PseudoElement::Selection);
     return m_highlight_style_observability_dom_tree_version != dom_tree_version()
-        || any_of(m_highlight_style_observability, [](auto const& state) { return state.needs_update; })
+        || any_of(m_highlight_style_observability, [&](auto const& state) { return state.needs_update && !(&state == &selection_state && m_running_editing_command_action); })
         || custom_highlight_static_ranges_may_have_changed();
 }
 
