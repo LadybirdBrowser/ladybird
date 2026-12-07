@@ -15,9 +15,7 @@ from Utils.utils import make_name_acceptable_cpp
 from Utils.utils import snake_casify
 from Utils.utils import title_case_to_snake_case
 from Utils.webidl_parser import Attribute
-from Utils.webidl_parser import Dictionary
 from Utils.webidl_parser import DictionaryMember
-from Utils.webidl_parser import Enumeration
 from Utils.webidl_parser import IDLParameterizedType
 from Utils.webidl_parser import IDLType
 from Utils.webidl_parser import IDLUnionType
@@ -77,7 +75,6 @@ ARRAY_BUFFER_VIEW_TYPES = (
 )
 
 BUFFER_SOURCE_TYPES = ("ArrayBuffer", *ARRAY_BUFFER_VIEW_TYPES)
-TYPED_ARRAY_TYPES = tuple(type_name for type_name in ARRAY_BUFFER_VIEW_TYPES if type_name != "DataView")
 
 
 def cpp_name(member: DictionaryMember) -> str:
@@ -167,10 +164,6 @@ def interface_like_type_for_idl_type(
 
 def is_buffer_source_type(idl_type: IDLType) -> bool:
     return idl_type.name in BUFFER_SOURCE_TYPES
-
-
-def is_typed_array_type(idl_type: IDLType) -> bool:
-    return idl_type.name in TYPED_ARRAY_TYPES
 
 
 def add_buffer_source_type_include(idl_type: IDLType, includes: GeneratedIncludes) -> None:
@@ -418,12 +411,6 @@ def cpp_type(member: DictionaryMemberOrAttribute, context: GenerationContext) ->
     return cpp_type_details(member, context).name
 
 
-def cpp_empty_value(member: DictionaryMember, context: GenerationContext) -> str:
-    if cpp_type_details(member, context).gc_ref_target_type and not member.type.nullable:
-        return "nullptr"
-    return "OptionalNone {}"
-
-
 def cpp_null_value(idl_type: IDLType, context: GenerationContext) -> str:
     if isinstance(idl_type, IDLUnionType):
         return "Empty {}"
@@ -545,11 +532,6 @@ def fully_qualified_name_for_interface(interface: Interface) -> str:
     parts = interface.path.parts
     namespace_name = parts[parts.index("LibWeb") + 1]
     return f"{namespace_name}::{interface.implemented_name}"
-
-
-def converter_function_name(definition: Union[IDLType, Dictionary, Enumeration]) -> str:
-    converter_name = make_name_acceptable_cpp(title_case_to_snake_case(definition.name))
-    return f"convert_to_idl_value_for_{converter_name}"
 
 
 def add_binding_include_for_type(idl_type: IDLType, includes: GeneratedIncludes, context: GenerationContext) -> None:

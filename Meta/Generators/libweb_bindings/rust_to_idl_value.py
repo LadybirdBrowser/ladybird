@@ -3,8 +3,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 
 # The Rust expressions that convert JS values to IDL values, https://webidl.spec.whatwg.org/#js-type-mapping, for the
-# Rust bindings of the interfaces implemented in Rust, as to_idl_value.py writes the C++ ones. The conversions run in
-# the order of the C++ bindings and throw their errors, so that an interface behaves the same in either language.
+# Rust bindings, which convert the JS values of every interface, whether it is implemented in Rust or in C++.
 
 from dataclasses import dataclass
 from dataclasses import field
