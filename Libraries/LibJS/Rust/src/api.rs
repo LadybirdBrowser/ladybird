@@ -12,6 +12,7 @@
 pub use libgc_api::capi::GC_PRIMITIVE_STORAGE_NULL_HANDLE;
 
 pub use crate::ast::FunctionKind;
+pub use crate::bytecode::property_access::Strict;
 pub use crate::console::{
     Console, ConsoleClient, ConsoleClientMethods, Group as ConsoleGroup, PrinterArguments as ConsolePrinterArguments,
     Trace as ConsoleTrace, TraceFrame as ConsoleTraceFrame,
@@ -69,8 +70,8 @@ pub use crate::layout_forward::{RawNativeFunctionPointer, RawNativeFunctionResul
 pub use crate::parser_error::ParserError;
 pub use crate::raw_native;
 pub use crate::runtime::abstract_operations::{
-    CanonicalIndexMode, call, canonical_numeric_index_string, construct, get_function_realm, length_of_array_like,
-    new_object_environment,
+    CanonicalIndexMode, call, can_be_held_weakly, canonical_numeric_index_string, construct, get_function_realm,
+    length_of_array_like, new_object_environment,
 };
 pub use crate::runtime::agent::agent_can_suspend;
 pub use crate::runtime::array::Array;

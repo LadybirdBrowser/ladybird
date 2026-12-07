@@ -44,7 +44,7 @@ interface Internals {
     unsigned long long discardDecodedImageFrames();
     // Clears a named environment binding and forces its current cell to be treated as garbage.
     // This does not work for values stored only in optimized locals or registers.
-    undefined markAsGarbage(DOMString variableName);
+    [ImplementedIn=Rust] undefined markAsGarbage(DOMString variableName);
     [ImplementedIn=Rust] boolean wrapperIsPreserved(object object);
     // Runs the script in the realm that the window of this document has in the world of the given name, which is a
     // world other than the main one, as that of a browser extension, made on first use. Returns the completion value

@@ -486,39 +486,6 @@ WebIDL::UnsignedLongLong Internals::discard_decoded_image_frames()
     return HTML::BitmapDecodedImageData::discard_all_discardable_frames();
 }
 
-WebIDL::ExceptionOr<void> Internals::mark_as_garbage(Utf16String const& variable_name)
-{
-    auto& vm = window().principal_realm().vm();
-    auto variable_name_fly = Utf16FlyString::from_utf16(variable_name.utf16_view());
-
-    // This helper is intentionally limited to real environment bindings. It cannot
-    // find values that the bytecode generator stored only in optimized locals.
-    // In native functions we don't have a lexical environment so get the outer via the execution stack.
-    auto outer_environment = vm.last_execution_context_matching([&](auto* execution_context) {
-        return execution_context->lexical_environment != nullptr;
-    });
-    if (!outer_environment.has_value())
-        return vm.throw_completion<JS::ReferenceError>(JS::ErrorType::UnknownIdentifier, variable_name_fly);
-
-    auto environment = TRY(vm.resolve_binding(variable_name_fly, JS::Strict::No, outer_environment.value()->lexical_environment));
-    if (!environment)
-        return vm.throw_completion<JS::ReferenceError>(JS::ErrorType::UnknownIdentifier, variable_name_fly);
-    auto value = TRY(environment->get_binding_value(vm, variable_name_fly, false));
-
-    if (!JS::can_be_held_weakly(value))
-        return vm.throw_completion<JS::TypeError>(JS::ErrorType::CannotBeHeldWeakly, value);
-
-    TRY(environment->set_mutable_binding(vm, variable_name_fly, JS::js_undefined(), false));
-    (void)TRY(environment->delete_binding(vm, variable_name_fly));
-    vm.heap().uproot_cell(&value.as_cell());
-    // A wrapper's wrappable is a cell of its own, so a stale stack word that points at it could still keep it alive.
-    if (value.is_object()) {
-        if (auto* platform_object = Bindings::as_platform_object(value.as_object()); platform_object && platform_object->wrappable())
-            vm.heap().uproot_cell(platform_object->wrappable().ptr());
-    }
-    return {};
-}
-
 bool Internals::has_completed_initial_paint() const
 {
     return window().associated_document().font_computer().has_completed_initial_paint();
