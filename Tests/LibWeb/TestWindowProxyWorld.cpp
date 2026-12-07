@@ -94,7 +94,7 @@ TEST_CASE(per_world_windowproxy_and_window_wrapper)
     auto browsing_context = GC::Ref { *document->browsing_context() };
     auto window = document->window();
 
-    auto& main_wrapper = Web::Bindings::platform_object_for_window(*window, window->principal_realm());
+    auto& main_wrapper = Web::Bindings::wrap(window->principal_realm(), *window);
     auto main_proxy = browsing_context->window_proxy();
     EXPECT(main_proxy->object().shape().prototype() == &main_wrapper);
     EXPECT(&main_proxy->object().shape().realm() == &window->principal_realm());
@@ -132,7 +132,7 @@ TEST_CASE(per_world_windowproxy_and_window_wrapper)
     EXPECT(extension_proxy->object().shape().prototype() == nullptr);
     EXPECT(&extension_proxy->realm() == &extension_realm);
 
-    auto& extension_wrapper = Web::Bindings::platform_object_for_window(*window, extension_realm);
+    auto& extension_wrapper = Web::Bindings::wrap(extension_realm, *window);
     EXPECT(&extension_wrapper != &main_wrapper);
     extension_wrapper.define_direct_property("extension-marker"_utf16_fly_string, JS::Value(true), JS::default_attributes);
     EXPECT(!MUST(main_wrapper.internal_get_own_property(JS::PropertyKey { "extension-marker"_utf16_fly_string })).has_value());

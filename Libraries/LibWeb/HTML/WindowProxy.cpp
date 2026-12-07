@@ -76,8 +76,7 @@ void WindowProxy::set_window(GC::Ref<Window> window)
 
     // The proxy's shape keeps its realm alive, so it follows the Window instead of pinning the realm it was created in.
     auto& window_realm = m_window->principal_realm();
-    auto& window_wrapper = Bindings::platform_object_for_window(*m_window, window_realm);
-    m_object->set_realm_and_prototype(window_realm, &window_wrapper);
+    m_object->set_realm_and_prototype(window_realm, Bindings::web_bindings_wrap(&window_realm, m_window.ptr()));
 }
 
 void WindowProxy::set_window(GC::Ref<RemoteWindow> window)
@@ -156,7 +155,7 @@ JSObject* web_html_window_proxy_same_origin_window_wrapper(WindowProxy* window_p
         return nullptr;
     auto& realm = window_proxy->realm();
     *is_of_main_world = Bindings::host_defined_wrapper_world(realm).is_main_world();
-    return JS::HostABI::object_to_abi(&Bindings::platform_object_for_window(*window_proxy->window(), realm));
+    return JS::HostABI::object_to_abi(Bindings::web_bindings_wrap(&realm, window_proxy->window().ptr()));
 }
 
 // IsPlatformObjectSameOrigin(W).
@@ -214,7 +213,7 @@ JSObject* web_html_window_proxy_cross_origin_window_wrapper(WindowProxy* window_
         return nullptr;
     // NB: The map holds the cross-origin property descriptors that the WindowProxy hands out, so the wrapper lives as
     //     long as W does from now on, and later accesses through the WindowProxy reuse them.
-    auto* window_wrapper = JS::HostABI::object_to_abi(&Bindings::platform_object_for_window(*window_proxy->window(), window_proxy->realm()));
+    auto* window_wrapper = JS::HostABI::object_to_abi(Bindings::web_bindings_wrap(&window_proxy->realm(), window_proxy->window().ptr()));
     Bindings::web_bindings_preserve_identity_of_platform_object(window_wrapper);
     return window_wrapper;
 }
