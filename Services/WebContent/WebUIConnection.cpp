@@ -7,9 +7,6 @@
 #include <AK/JsonObject.h>
 #include <AK/NeverDestroyed.h>
 #include <LibGC/Heap.h>
-#include <LibWeb/Bindings/PlatformObject.h>
-#include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/CustomEvent.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
@@ -21,12 +18,6 @@
 #include <WebContent/WebUIConnection.h>
 
 namespace WebContent {
-
-static JS::PropertyKey const& ladybird_property()
-{
-    static NeverDestroyed<JS::PropertyKey> property { "ladybird"_utf16_fly_string };
-    return *property;
-}
 
 static Utf16FlyString const& web_ui_loaded_event()
 {
@@ -50,9 +41,7 @@ WebUIConnection::WebUIConnection(NonnullOwnPtr<IPC::Transport> transport, Web::D
     : IPC::ConnectionFromClient<WebUIClientEndpoint, WebUIServerEndpoint>(*this, move(transport), 1)
     , m_document(document)
 {
-    auto& realm = m_document->relevant_settings_object().realm();
-    auto& window = as<Web::HTML::Window>(Web::HTML::principal_realm_settings_object(realm).global_object_impl());
-    realm.global_object().define_direct_property(ladybird_property(), &Web::Bindings::wrap(realm, *Web::Internals::WebUI::create(window)), JS::default_attributes);
+    Web::Internals::install_web_ui(*m_document);
 
     Web::HTML::queue_a_task(Web::HTML::Task::Source::Unspecified, nullptr, m_document, GC::create_function(GC::Heap::the(), GC::captures(*m_document), [](auto& document) {
         document.dispatch_event(Web::DOM::Event::create(Web::HTML::relevant_settings_object(document), web_ui_loaded_event()));
@@ -64,7 +53,7 @@ WebUIConnection::~WebUIConnection()
     if (!m_document->window())
         return;
 
-    (void)m_document->relevant_settings_object().realm().global_object().internal_delete(ladybird_property());
+    Web::Internals::uninstall_web_ui(*m_document);
 }
 
 void WebUIConnection::visit_edges(JS::Cell::Visitor& visitor)
