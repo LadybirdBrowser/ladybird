@@ -241,9 +241,7 @@ u64 ServiceWorkerCacheStorage::usage(ServiceWorkerPartition const& partition) co
     return usage;
 }
 
-// The partitions under one top-level site whose storage keys are of one site, and that all have a cross-site ancestor
-// or all have none, share a pool.
-static bool share_a_pool(ServiceWorkerPartition const& a, ServiceWorkerPartition const& b)
+bool ServiceWorkerCacheStorage::share_a_pool(ServiceWorkerPartition const& a, ServiceWorkerPartition const& b)
 {
     if (a.top_level_site != b.top_level_site || a.has_cross_site_ancestor != b.has_cross_site_ancestor)
         return false;

@@ -63,6 +63,10 @@ public:
     u64 usage(ServiceWorkerPartition const&) const;
     u64 computed_usage_for_testing(ServiceWorkerPartition const&) const;
 
+    // The partitions under one top-level site whose storage keys are of one site, and that all have a cross-site
+    // ancestor or all have none, share a pool.
+    static bool share_a_pool(ServiceWorkerPartition const&, ServiceWorkerPartition const&);
+
     // Whether the partition can be charged added_size once removed_size is released, with size_charged_twice of its
     // charge counted once. A change that does not leave it charged more than before is made even over a quota.
     [[nodiscard]] bool fits_the_quotas(ServiceWorkerPartition const&, u64 removed_size, u64 added_size, u64 size_charged_twice = 0) const;

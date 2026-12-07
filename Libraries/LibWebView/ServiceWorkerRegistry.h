@@ -142,6 +142,13 @@ public:
     void set_quotas_for_testing(ServiceWorkerCacheStorage::Quotas quotas) { m_cache_storage.set_quotas_for_testing(quotas); }
     u64 usage_for_testing(ServiceWorkerPartition const& partition) const { return m_cache_storage.usage(partition); }
 
+    // The most register and update jobs of one pool that fetch and check their scripts at once.
+    static constexpr size_t MAX_RUNNING_UPDATES_PER_POOL = 8;
+
+    // The most bytes of imported scripts that differ from the newest worker's that an update check holds.
+    static constexpr u64 MAX_SIZE_OF_CHANGED_IMPORTS = 64 * MiB;
+    void set_max_size_of_changed_imports_for_testing(u64 size) { m_max_size_of_changed_imports = size; }
+
 private:
     using Partition = ServiceWorkerPartition;
 
@@ -338,6 +345,7 @@ private:
         Vector<Web::ServiceWorker::ServiceWorkerScriptResource> updated_resource_map;
         bool has_updated_resources { false };
         Vector<Web::ServiceWorker::ServiceWorkerScriptResource> imported_scripts_to_check;
+        u64 size_of_changed_imports { 0 };
     };
 
     struct ReadyRequest {
@@ -502,6 +510,7 @@ private:
     Vector<ScheduledSoftUpdate> m_scheduled_soft_updates;
     Vector<WaitingClientsGet> m_clients_gets_waiting_for_execution_ready;
     ServiceWorkerCacheStorage m_cache_storage;
+    u64 m_max_size_of_changed_imports { MAX_SIZE_OF_CHANGED_IMPORTS };
 
     HashMap<NavigationFetchEventId, NavigationFetchEvent> m_navigation_fetch_events;
 

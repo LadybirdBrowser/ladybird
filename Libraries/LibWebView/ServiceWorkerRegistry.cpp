@@ -1127,6 +1127,26 @@ void ServiceWorkerRegistry::update(RegistrationKey const& job_queue_key, Job& jo
         return;
     }
 
+    // AD-HOC: The Hub holds the scripts that an update fetches, so the jobs of one pool run at most eight updates at
+    //         once. A job past that fails as one whose script could not be fetched, rather than wait.
+    size_t running_updates_of_pool = 0;
+    for (auto const& ongoing_update : m_ongoing_updates) {
+        if (ServiceWorkerCacheStorage::share_a_pool(ongoing_update.job_queue_key.partition, job.partition))
+            ++running_updates_of_pool;
+    }
+    if (running_updates_of_pool >= MAX_RUNNING_UPDATES_PER_POOL) {
+        // 8.1. Invoke Reject Job Promise with job and TypeError.
+        reject_job_promise(job, ServiceWorkerJobError::TypeError);
+
+        // 8.2. If newestWorker is null, then remove registration map[(registration's storage key, serialized scopeURL)].
+        if (!newest_worker.has_value())
+            remove_registration(*registration);
+
+        // 8.3. Invoke Finish Job with job and abort these steps.
+        finish_job(job_queue_key, job);
+        return;
+    }
+
     // 5. Let hasUpdatedResources be false.
     // 6. Let updatedResourceMap be an ordered map where the keys are URLs and the values are responses.
     // 7. Switching on job's worker type, run these substeps with the following options:
@@ -1417,13 +1437,26 @@ void ServiceWorkerRegistry::did_fetch_imported_script_to_check(u64 job_id, Servi
         // NOTE: Bad responses for importScripts() are ignored for the purpose of the byte-to-byte check. Only good
         //       responses for the incumbent worker and good responses for the potential update worker are considered.
         //       See issue #1374 for some rationale.
+        auto body_is_identical = script->body == stored_resource.body;
         if (!is_a_bad_import_script_response(fetched_response, job.worker_type)) {
             // 7.21.1.9. If fetchedResponse's body is not byte-for-byte identical with storedResponse's unsafe
             //           response's body, set hasUpdatedResources to true.
             // NOTE: The control does not break the loop in this step to continue with all the imported scripts to
             //       populate the cache.
-            if (script->body != stored_resource.body)
+            if (!body_is_identical)
                 ongoing_update->has_updated_resources = true;
+        }
+
+        // AD-HOC: An update check holds at most 64 MiB of imported scripts whose bodies differ from the newest
+        //         worker's, and fails past that, as the Hub holds them in its memory.
+        if (!body_is_identical) {
+            ongoing_update->size_of_changed_imports += script->body.size();
+            if (ongoing_update->size_of_changed_imports > m_max_size_of_changed_imports) {
+                auto refused_update = m_ongoing_updates.take(ongoing_update.index());
+                reject_job_promise(job, ServiceWorkerJobError::TypeError);
+                finish_job(refused_update.job_queue_key, job);
+                return;
+            }
         }
         fetched_resource.body = move(script->body);
     } else {

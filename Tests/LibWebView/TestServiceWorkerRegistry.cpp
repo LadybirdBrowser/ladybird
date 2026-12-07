@@ -11,6 +11,7 @@
 #include <AK/IPv4Address.h>
 #include <AK/LexicalPath.h>
 #include <AK/NonnullOwnPtr.h>
+#include <AK/StringBuilder.h>
 #include <AK/Vector.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
@@ -208,6 +209,24 @@ public:
         m_routes.set(path, response_of(content_type, body));
     }
 
+    // Serves the start of a body of the length at the path, and none of the rest.
+    void serve_the_start(StringView path, StringView content_type, StringView start, size_t length)
+    {
+        m_routes.set(path, response_of(content_type, start, length));
+    }
+
+    // Redirects a request for the path to the location.
+    void redirect(StringView path, StringView location)
+    {
+        m_routes.set(path, ByteString::formatted("HTTP/1.1 302 Found\r\nLocation: {}\r\nContent-Length: 0\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n", location));
+    }
+
+    // Closes the connection of a request for the path without a response.
+    void fail(StringView path)
+    {
+        m_routes.set(path, ByteString {});
+    }
+
 private:
     struct Connection {
         AK_ALLOC_WITH_KMALLOC;
@@ -216,10 +235,10 @@ private:
         ByteBuffer data {};
     };
 
-    static ByteString response_of(StringView content_type, StringView body)
+    static ByteString response_of(StringView content_type, StringView body, Optional<size_t> length = {})
     {
         return ByteString::formatted("HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n{}",
-            content_type, body.length(), body);
+            content_type, length.value_or(body.length()), body);
     }
 
     void read_from(Connection& connection)
@@ -248,9 +267,13 @@ private:
             response = response_of("text/html"sv, "<!DOCTYPE html>"sv);
         else
             response = response_of("text/html"sv, registering_page);
-        MUST(connection.socket->write_until_depleted(response.bytes()));
         connection.socket->on_ready_to_read = nullptr;
         connection.data.clear();
+        if (response.is_empty()) {
+            connection.socket->close();
+            return;
+        }
+        MUST(connection.socket->write_until_depleted(response.bytes()));
     }
 
     RefPtr<Core::TCPServer> m_server;
@@ -411,6 +434,11 @@ static void a_worker_whose_script_the_quotas_have_no_room_for_is_refused(Browser
     browser.close(move(tab));
 }
 
+static ByteString register_worker(StringView script_path)
+{
+    return ByteString::formatted("navigator.serviceWorker.register('{}').then(() => 'registered')", script_path);
+}
+
 static ByteString register_and_activate(StringView script_path)
 {
     return ByteString::formatted(R"js(navigator.serviceWorker.register('{}').then(registration => new Promise(resolve => {{
@@ -426,6 +454,60 @@ static ByteString register_and_activate(StringView script_path)
 static ByteString update(StringView scope)
 {
     return ByteString::formatted("navigator.serviceWorker.getRegistration('{}').then(registration => registration.update()).then(() => 'updated')", scope);
+}
+
+static void a_pool_that_runs_all_the_updates_it_can_leaves_other_sites_free_to_register(Browser& browser)
+{
+    auto& server = browser.server();
+    auto tab = browser.open_blank_page(WebView::IsPrivate::No);
+    auto tab_of_other_site = browser.open_blank_page(WebView::IsPrivate::No, "localhost"sv);
+    auto& registry = *tab->page().client().session().service_worker_registry;
+
+    // The script fetch of each of these jobs gets the start of its script, and waits for the rest.
+    StringBuilder registrations;
+    for (size_t i = 0; i < WebView::ServiceWorkerRegistry::MAX_RUNNING_UPDATES_PER_POOL; ++i) {
+        auto path = ByteString::formatted("/pool/{}/worker.js", i);
+        server.serve_the_start(path, "text/javascript"sv, "// The start."sv, 1 * KiB);
+        registrations.appendff("navigator.serviceWorker.register('{}');", path);
+    }
+    tab->run_javascript(registrations.to_string_without_validation());
+
+    server.serve("/pool/last/worker.js"sv, "text/javascript"sv, "// A worker."sv);
+    server.serve("/other/worker.js"sv, "text/javascript"sv, "// A worker."sv);
+    EXPECT_EQ(Browser::outcome_of(*tab, register_worker("/pool/last/worker.js"sv)), "TypeError"sv);
+    EXPECT_EQ(Browser::outcome_of(*tab_of_other_site, register_worker("/other/worker.js"sv)), "registered"sv);
+
+    // The reload ends the jobs that wait.
+    registry.reload_stored_registrations_for_testing(server.url("/"sv).origin());
+    EXPECT_EQ(Browser::outcome_of(*tab, register_worker("/pool/last/worker.js"sv)), "registered"sv);
+    browser.close(move(tab));
+    browser.close(move(tab_of_other_site));
+}
+
+static void an_update_check_holds_imported_scripts_that_changed_up_to_a_limit(Browser& browser)
+{
+    auto& server = browser.server();
+    server.serve("/imports/worker.js"sv, "text/javascript"sv, "importScripts('a.js', 'b.js');"sv);
+    server.serve("/imports/a.js"sv, "text/javascript"sv, "// a"sv);
+    server.serve("/imports/b.js"sv, "text/javascript"sv, "// b"sv);
+    auto tab = browser.open_blank_page(WebView::IsPrivate::No);
+    auto& registry = *tab->page().client().session().service_worker_registry;
+    EXPECT_EQ(Browser::outcome_of(*tab, register_and_activate("/imports/worker.js"sv)), "activated"sv);
+
+    // Neither the quotas nor the update check have room for a byte, and an update to the same bytes takes none.
+    WebView::ServiceWorkerCacheStorage::Quotas quotas;
+    quotas.of_partition = 1;
+    registry.set_quotas_for_testing(quotas);
+    registry.set_max_size_of_changed_imports_for_testing(1);
+    EXPECT_EQ(Browser::outcome_of(*tab, update("/imports/"sv)), "updated"sv);
+    registry.set_quotas_for_testing({});
+
+    server.serve("/imports/b.js"sv, "text/javascript"sv, "// b, changed"sv);
+    EXPECT_EQ(Browser::outcome_of(*tab, update("/imports/"sv)), "TypeError"sv);
+
+    registry.set_max_size_of_changed_imports_for_testing(WebView::ServiceWorkerRegistry::MAX_SIZE_OF_CHANGED_IMPORTS);
+    EXPECT_EQ(Browser::outcome_of(*tab, update("/imports/"sv)), "updated"sv);
+    browser.close(move(tab));
 }
 
 static void an_update_takes_the_room_of_the_worker_it_replaces(Browser& browser)
@@ -534,7 +616,75 @@ TEST_CASE(service_worker_quotas)
     Browser browser;
 
     a_worker_whose_script_the_quotas_have_no_room_for_is_refused(browser);
+    a_pool_that_runs_all_the_updates_it_can_leaves_other_sites_free_to_register(browser);
+    an_update_check_holds_imported_scripts_that_changed_up_to_a_limit(browser);
     an_update_takes_the_room_of_the_worker_it_replaces(browser);
+}
+
+// Waits until the store holds a worker of the registration other than the one with the id, and returns its id.
+static ServiceWorkerId stored_worker_other_than(ServiceWorkerStore& store, URL::URL const& scope_url, Optional<ServiceWorkerId> other_worker)
+{
+    Optional<ServiceWorkerId> worker_id;
+    Core::EventLoop::current().spin_until([&] {
+        for (auto const& registration : MUST(store.load_registrations()).registrations) {
+            if (registration.scope_url != scope_url)
+                continue;
+            for (auto const& worker : { registration.waiting_worker, registration.active_worker }) {
+                if (worker.has_value() && other_worker != worker->id)
+                    worker_id = worker->id;
+            }
+        }
+        return worker_id.has_value();
+    });
+    return *worker_id;
+}
+
+TEST_CASE(an_update_check_keeps_the_responses_that_it_fetched)
+{
+    Test::HeadlessTestEnvironment environment { "TestServiceWorkerUpdateCheck"sv, 120 };
+    auto app = TRY_OR_FAIL(environment.create_application());
+
+    auto database = TRY_OR_FAIL(Database::Database::create_memory_backed());
+    EXPECT_EQ(TRY_OR_FAIL(ServiceWorkerStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
+    auto& session = WebView::Application::default_session();
+    session.service_worker_store = TRY_OR_FAIL(ServiceWorkerStore::create(*database));
+    auto& store = *session.service_worker_store;
+
+    Browser browser;
+    auto& server = browser.server();
+    server.serve("/mixed/worker.js"sv, "text/javascript"sv, "importScripts('same.js', 'changed.js'); try { importScripts('failing.js'); } catch {}"sv);
+    server.serve("/mixed/same.js"sv, "text/javascript"sv, "// The same."sv);
+    server.serve("/mixed/changed.js"sv, "text/javascript"sv, "// Before."sv);
+    server.serve("/mixed/failing.js"sv, "text/javascript"sv, "// Fetched once."sv);
+    auto tab = browser.open_blank_page(WebView::IsPrivate::No);
+    EXPECT_EQ(Browser::outcome_of(*tab, register_and_activate("/mixed/worker.js"sv)), "activated"sv);
+    auto scope_url = server.url("/mixed/"sv);
+    auto first_worker = stored_worker_other_than(store, scope_url, {});
+
+    // The import with the same body comes from another URL with other headers, and the fetch of another import fails.
+    server.redirect("/mixed/same.js"sv, "/mixed/moved/same.js"sv);
+    server.serve("/mixed/moved/same.js"sv, "text/javascript; charset=utf-8"sv, "// The same."sv);
+    server.serve("/mixed/changed.js"sv, "text/javascript"sv, "// After."sv);
+    server.fail("/mixed/failing.js"sv);
+    EXPECT_EQ(Browser::outcome_of(*tab, update("/mixed/"sv)), "updated"sv);
+
+    auto scripts = TRY_OR_FAIL(store.load_script_resources(stored_worker_other_than(store, scope_url, first_worker)));
+    auto script_at = [&](StringView path) -> ServiceWorkerScriptResource const& {
+        auto script = scripts.find_if([&](auto const& candidate) { return candidate.url == server.url(path); });
+        VERIFY(script != scripts.end());
+        return *script;
+    };
+    auto content_type_of = [](ServiceWorkerScriptResource const& script) {
+        auto header = script.header_list.find_if([](auto const& candidate) { return candidate.name.equals_ignoring_ascii_case("Content-Type"sv); });
+        return header != script.header_list.end() ? header->value : ByteString {};
+    };
+
+    auto const& same = script_at("/mixed/same.js"sv);
+    EXPECT(same.response_url == server.url("/mixed/moved/same.js"sv));
+    EXPECT_EQ(content_type_of(same), "text/javascript; charset=utf-8"sv);
+    EXPECT_EQ(StringView { script_at("/mixed/changed.js"sv).body.bytes() }, "// After."sv);
+    EXPECT_EQ(script_at("/mixed/failing.js"sv).status, 0u);
+    browser.close(move(tab));
 }
 
 // Whether the page's usage is more than nothing once it stores something in its caches, and the quota beyond it.
