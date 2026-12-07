@@ -93,9 +93,9 @@ def bindings_operation_call(
     # NB: The steps of a static operation take the settings object of the principal realm of the current realm, if
     #     they need no more of it than what does not depend on the wrapper world of the call.
     settings_arguments = (
-        f"HTML::principal_realm_settings_object(call_realm), {arguments}"
+        f"*HTML::web_bindings_settings_object_of_realm(&call_realm), {arguments}"
         if arguments
-        else "HTML::principal_realm_settings_object(call_realm)"
+        else "*HTML::web_bindings_settings_object_of_realm(&call_realm)"
     )
     realm_arguments = f"call_realm, {arguments}" if arguments else "call_realm"
     settings_call = f"Web::Bindings::{method_name}({settings_arguments})"
@@ -123,7 +123,7 @@ def implementation_operation_call(
     no_realm_call = f"implementation.{method_name}({arguments})"
     # NB: The settings object of the principal realm of the realm, which the steps take for what does not depend on
     #     the wrapper world of the call, such as the global object's associated Document or the origin.
-    relevant_settings_object = f"HTML::principal_realm_settings_object({realm_argument})"
+    relevant_settings_object = f"*HTML::web_bindings_settings_object_of_realm(&{realm_argument})"
     relevant_settings_object_call = (
         f"implementation.{method_name}({relevant_settings_object}, {arguments})"
         if arguments

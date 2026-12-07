@@ -10,7 +10,6 @@
 #include <LibGC/Cell.h>
 #include <LibGC/CellAllocator.h>
 #include <LibGC/Ptr.h>
-#include <LibJS/Runtime/Realm.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 
@@ -48,13 +47,5 @@ private:
     // NB: Null for the host defined data of a principal realm.
     GC::Ptr<PrincipalHostDefined> m_principal_host_defined;
 };
-
-// LibWeb is the only producer of a realm's [[HostDefined]] field, and it always stores a HostDefined there.
-[[nodiscard]] inline HostDefined& host_defined_of(JS::Realm& realm)
-{
-    auto host_defined = realm.host_defined();
-    VERIFY(host_defined);
-    return static_cast<HostDefined&>(*host_defined);
-}
 
 }

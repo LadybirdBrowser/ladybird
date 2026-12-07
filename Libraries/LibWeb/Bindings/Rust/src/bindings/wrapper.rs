@@ -417,6 +417,19 @@ pub unsafe extern "C" fn web_bindings_main_world_wrapper_realm(wrappable: NonNul
     wrapper.shape().realm().as_ptr().cast()
 }
 
+/// The settings object of the realm of the wrapper of the wrappable in the main world, which it must have, for C++.
+///
+/// # Safety
+///
+/// `wrappable` must be the start of the cell of a live Bindings::Wrappable.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_main_world_wrapper_settings_object(wrappable: NonNull<c_void>) -> *mut c_void {
+    // SAFETY: Guaranteed by the caller.
+    let wrapper = unsafe { main_world_wrapper(wrappable) }.expect("the wrappable has a wrapper in the main world");
+    // NB: The data of the realm keeps its settings object alive.
+    crate::bindings::environment_settings_object::relevant_settings_object(wrapper).as_ptr()
+}
+
 /// Whether the cell is of the realm of the wrapper of the wrappable in the main world, which it must have, for C++:
 /// the realm itself, or an object whose shape has that realm.
 ///

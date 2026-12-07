@@ -645,7 +645,7 @@ void add_{snake_name}_exposed_interfaces(JS::Object& global)
 {{
     static constexpr u8 attr = JS::Attribute::Writable | JS::Attribute::Configurable;
 
-    [[maybe_unused]] auto& global_settings = HTML::principal_realm_settings_object(global.shape().realm());
+    [[maybe_unused]] auto& global_settings = *HTML::web_bindings_settings_object_of_realm(&global.shape().realm());
     [[maybe_unused]] bool is_secure_context = HTML::is_secure_context(global_settings);
 """
     )
