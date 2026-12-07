@@ -161,7 +161,6 @@ def write_html_constructor_steps(
     includes.add("LibWeb/HTML/CustomElements/CustomElementDefinition.h")
     includes.add("LibWeb/HTML/CustomElements/CustomElementRegistry.h")
     includes.add("LibWeb/HTML/Scripting/Environments.h")
-    includes.add("LibWeb/HTML/Scripting/SimilarOriginWindowAgent.h")
     includes.add("LibWeb/HTML/Window.h")
     includes.add("LibWeb/WebIDL/AbstractOperations.h")
 
@@ -179,13 +178,10 @@ def write_html_constructor_steps(
     GC::Ptr<HTML::CustomElementRegistry> registry;
 
     // 3. If the surrounding agent's active custom element constructor map[NewTarget] exists:
-    auto& surrounding_agent = HTML::relevant_similar_origin_window_agent(window);
-    if (auto registry_for_constructor = surrounding_agent.active_custom_element_constructor_map.get(GC::Ref {{ new_target }}); registry_for_constructor.has_value() && registry_for_constructor.value()) {{
-        // 1. Set registry to the surrounding agent's active custom element constructor map[NewTarget].
-        registry = registry_for_constructor.value();
-
-        // 2. Remove the surrounding agent's active custom element constructor map[NewTarget].
-        surrounding_agent.active_custom_element_constructor_map.remove(GC::Ref {{ new_target }});
+    //    1. Set registry to the surrounding agent's active custom element constructor map[NewTarget].
+    //    2. Remove the surrounding agent's active custom element constructor map[NewTarget].
+    if (auto* registry_for_constructor = web_rust_take_active_custom_element_constructor_registry(JS::HostABI::object_to_abi(&new_target))) {{
+        registry = registry_for_constructor;
     }}
     // 4. Otherwise, set registry to current global object's associated Document's custom element registry.
     else {{

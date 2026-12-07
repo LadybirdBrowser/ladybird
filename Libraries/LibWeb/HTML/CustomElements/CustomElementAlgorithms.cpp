@@ -5,7 +5,6 @@
  */
 
 #include <AK/TypeCasts.h>
-#include <LibJS/Runtime/FunctionObject.h>
 #include <LibWeb/DOM/Attr.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -15,7 +14,6 @@
 #include <LibWeb/HTML/CustomElements/CustomElementReactionNames.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/HTMLElement.h>
-#include <LibWeb/HTML/Scripting/SimilarOriginWindowAgent.h>
 #include <LibWeb/Namespace.h>
 
 namespace Web::Bindings {
@@ -50,8 +48,6 @@ extern "C" {
 
 WEB_API bool web_html_custom_element_upgrade_begin(DOM::Element*, CustomElementDefinition*);
 WEB_API CustomElementRegistry* web_html_element_custom_element_registry(DOM::Element*);
-WEB_API SimilarOriginWindowAgent* web_html_set_active_custom_element_constructor(DOM::Node*, JS::FunctionObject* constructor, CustomElementRegistry*);
-WEB_API void web_html_remove_active_custom_element_constructor(SimilarOriginWindowAgent*, JS::FunctionObject* constructor);
 WEB_API void web_html_set_custom_element_state_precustomized(DOM::Element*);
 WEB_API void* web_html_document_relevant_realm(DOM::Document*);
 WEB_API DOM::Document* web_html_node_document(DOM::Node*);
@@ -95,18 +91,6 @@ bool web_html_custom_element_upgrade_begin(DOM::Element* element, CustomElementD
 CustomElementRegistry* web_html_element_custom_element_registry(DOM::Element* element)
 {
     return element->custom_element_registry().ptr();
-}
-
-SimilarOriginWindowAgent* web_html_set_active_custom_element_constructor(DOM::Node* node, JS::FunctionObject* constructor, CustomElementRegistry* registry)
-{
-    auto& surrounding_agent = relevant_similar_origin_window_agent(*node);
-    surrounding_agent.active_custom_element_constructor_map.set(*constructor, registry);
-    return &surrounding_agent;
-}
-
-void web_html_remove_active_custom_element_constructor(SimilarOriginWindowAgent* surrounding_agent, JS::FunctionObject* constructor)
-{
-    surrounding_agent->active_custom_element_constructor_map.remove(*constructor);
 }
 
 void web_html_set_custom_element_state_precustomized(DOM::Element* element)
