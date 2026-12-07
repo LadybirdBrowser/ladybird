@@ -2,7 +2,8 @@ enum ImportExportKind {
     "function",
     "table",
     "memory",
-    "global"
+    "global",
+    "tag"
 };
 
 dictionary ModuleExportDescriptor {

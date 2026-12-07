@@ -1,0 +1,4 @@
+import "m" "f": function
+import "m" "t": tag
+export "t": tag
+export "f": function
