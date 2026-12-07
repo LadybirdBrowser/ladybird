@@ -574,7 +574,7 @@ void web_bindings_environment_settings_object_encoding_parse_url(HTML::Environme
 
 void web_bindings_set_has_pending_activity(HTML::EnvironmentSettingsObject* settings_object, DOM::EventTarget* event_target, bool has_pending_activity)
 {
-    HTML::relevant_window_or_worker_global_scope(settings_object->global_object()).set_has_pending_activity(*event_target, has_pending_activity);
+    HTML::global_window_or_worker_global_scope(*settings_object).set_has_pending_activity(*event_target, has_pending_activity);
 }
 
 void web_bindings_with_temporary_execution_context(HTML::EnvironmentSettingsObject* settings_object, bool callbacks_enabled, void* context, void (*steps)(void*))

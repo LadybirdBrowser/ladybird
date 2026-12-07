@@ -33,7 +33,7 @@ void web_rust_broadcast_channel_deliver_message_locally(URL::FFI::FfiOrigin cons
 
 void web_html_broadcast_channel_set_strongly_referenced(EnvironmentSettingsObject* settings_object, DOM::EventTarget* event_target, bool strongly_referenced)
 {
-    auto& global_scope = relevant_window_or_worker_global_scope(settings_object->global_object());
+    auto& global_scope = global_window_or_worker_global_scope(*settings_object);
     if (strongly_referenced)
         global_scope.add_strong_reference_to_broadcast_channel(*event_target);
     else

@@ -280,7 +280,7 @@ WebIDL::ExceptionOr<void> HTMLSelectElement::show_picker()
     }
 
     // 3. If this's relevant global object does not have transient activation, then throw a "NotAllowedError" DOMException.
-    auto* relevant_window = window_from_global_object(relevant_global_object(*this));
+    auto* relevant_window = as_if<Window>(*document().relevant_global_event_target());
     if (!relevant_window || !relevant_window->has_transient_activation()) {
         return WebIDL::NotAllowedError::create("Too long since user activation to show picker"_utf16);
     }

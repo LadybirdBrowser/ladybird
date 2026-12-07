@@ -296,7 +296,7 @@ DOM::Document* web_xhr_create_document_response(HTML::EnvironmentSettingsObject&
     // 5. If finalMIME is an HTML MIME type, then:
     Optional<Utf16String> charset;
     GC::Ptr<DOM::Document> document;
-    auto& global_scope = HTML::relevant_window_or_worker_global_scope(relevant_settings_object.global_object());
+    auto& global_scope = HTML::global_window_or_worker_global_scope(relevant_settings_object);
     auto& page = [&]() -> Page& {
         if (auto* window = as_if<HTML::Window>(&global_scope))
             return window->page();

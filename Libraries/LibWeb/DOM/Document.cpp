@@ -1661,7 +1661,7 @@ WebIDL::ExceptionOr<Document*> Document::open(Optional<Utf16String> const&, Opti
 
     // 10. If document is the associated Document of document's relevant global object, then erase all event listeners
     //     and handlers given document's relevant global object.
-    if (auto* window = HTML::window_from_global_object(HTML::relevant_global_object(*this)); window && &window->associated_document() == this)
+    if (auto* window = as_if<HTML::Window>(*m_relevant_global_event_target); window && &window->associated_document() == this)
         window->erase_all_event_listeners_and_handlers();
 
     // 11. If document has an active parser, then abort that parser.

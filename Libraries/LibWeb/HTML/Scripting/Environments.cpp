@@ -461,16 +461,6 @@ JS::Object& relevant_global_object(DOM::Node const& node)
     return relevant_realm(node).global_object();
 }
 
-JS::Object& relevant_global_object(Window const& window)
-{
-    return relevant_realm(window).global_object();
-}
-
-JS::Object& relevant_global_object(WorkerGlobalScope const& worker_global_scope)
-{
-    return relevant_realm(worker_global_scope).global_object();
-}
-
 JS::Object& relevant_global_object(WindowOrWorkerGlobalScopeMixin const& global_scope)
 {
     return relevant_realm(global_scope).global_object();
@@ -490,23 +480,20 @@ WindowOrWorkerGlobalScopeMixin* window_or_worker_global_scope_from_global_object
 
 Window& relevant_window(DOM::Node const& node)
 {
-    auto* window = window_from_global_object(relevant_global_object(node));
-    VERIFY(window);
-    return *window;
+    // NB: The relevant global object of a node is the relevant global object of its node document.
+    return as<Window>(*node.document().relevant_global_event_target());
 }
 
-WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(JS::Object const& object)
+WindowOrWorkerGlobalScopeMixin& global_window_or_worker_global_scope(EnvironmentSettingsObject& settings_object)
 {
-    auto* global_scope = window_or_worker_global_scope_from_global_object(relevant_realm(object).global_object());
+    auto* global_scope = window_or_worker_global_scope_from_global_object(settings_object.global_object());
     VERIFY(global_scope);
     return *global_scope;
 }
 
 WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(DOM::Node const& node)
 {
-    auto* global_scope = window_or_worker_global_scope_from_global_object(relevant_global_object(node));
-    VERIFY(global_scope);
-    return *global_scope;
+    return relevant_window_or_worker_global_scope(*node.document().relevant_global_event_target());
 }
 
 WindowOrWorkerGlobalScopeMixin& relevant_window_or_worker_global_scope(DOM::EventTarget const& event_target)
