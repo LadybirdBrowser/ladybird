@@ -28,4 +28,8 @@ private:
     explicit WebUI(HTML::Window&);
 };
 
+// NB: Exposes a WebUI as the ladybird property of the window of the document, in its main world, or removes it.
+WEB_API void install_web_ui(DOM::Document&);
+WEB_API void uninstall_web_ui(DOM::Document&);
+
 }

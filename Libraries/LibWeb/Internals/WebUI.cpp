@@ -7,6 +7,7 @@
 #include <AK/Utf16String.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Internals/WebUI.h>
 #include <LibWeb/Page/Page.h>
@@ -27,6 +28,22 @@ WebUI::WebUI(HTML::Window& window)
 }
 
 WebUI::~WebUI() = default;
+
+extern "C" {
+// Implemented in Bindings/Rust/src/internals/web_ui.rs.
+void web_internals_install_web_ui(HTML::EnvironmentSettingsObject&, WebUI&);
+void web_internals_uninstall_web_ui(HTML::EnvironmentSettingsObject&);
+}
+
+void install_web_ui(DOM::Document& document)
+{
+    web_internals_install_web_ui(document.relevant_settings_object(), WebUI::create(*document.window()));
+}
+
+void uninstall_web_ui(DOM::Document& document)
+{
+    web_internals_uninstall_web_ui(document.relevant_settings_object());
+}
 
 extern "C" {
 // Called by Bindings/Rust/src/internals/web_ui.rs.

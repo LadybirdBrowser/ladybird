@@ -7,11 +7,14 @@
 //! WebUI, the interface through which the pages of the browser's own UI send messages to it.
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Root, Value};
+use libjs_rust::api::{DEFAULT_ATTRIBUTES, PropertyKey, Root, Value, Vm};
 
 use crate::bindings::conversions::CppInterface;
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
+use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::webdriver::json::{ErrorSlot, JsonBuilder, JsonCloneSteps, Session, json_clone_steps};
 
@@ -50,4 +53,43 @@ pub(crate) fn send_message(
         web_internals_web_ui_send_message(web_ui.as_ptr(), name.raw_identity(), context, steps);
     }
     Ok(())
+}
+
+/// The property of the window through which a page of the browser's own UI reaches its WebUI.
+fn ladybird_property() -> PropertyKey {
+    PropertyKey::from_utf8("ladybird")
+}
+
+/// Defines the WebUI as the ladybird property of the global object of the realm of the settings object, the main world
+/// realm of the WebUI's document.
+///
+/// # Safety
+///
+/// `settings` must be a live environment settings object, and `web_ui` a live WebUI.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_internals_install_web_ui(settings: *mut c_void, web_ui: NonNull<c_void>) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: The caller passes a live settings object.
+    let realm = unsafe { CppEnvironmentSettingsObject::from_raw(settings) }.realm();
+    // SAFETY: The caller passes a live WebUI, and the realm is one of LibWeb.
+    let wrapper = unsafe { wrap_wrappable_in_realm(vm, realm, web_ui) };
+    realm.global_object().define_direct_property(
+        vm,
+        &ladybird_property(),
+        Value::from_object(wrapper),
+        DEFAULT_ATTRIBUTES,
+    );
+}
+
+/// Deletes the ladybird property of the global object of the realm of the settings object.
+///
+/// # Safety
+///
+/// `settings` must be a live environment settings object.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_internals_uninstall_web_ui(settings: *mut c_void) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: The caller passes a live settings object.
+    let realm = unsafe { CppEnvironmentSettingsObject::from_raw(settings) }.realm();
+    let _ = realm.global_object().internal_delete(vm, &ladybird_property());
 }
