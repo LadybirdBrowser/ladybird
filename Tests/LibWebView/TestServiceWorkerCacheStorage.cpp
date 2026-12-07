@@ -7,6 +7,7 @@
 #include <LibCore/File.h>
 #include <LibDatabase/Database.h>
 #include <LibFetch/ServiceWorker/FetchEventTypes.h>
+#include <LibFileSystem/FileSystem.h>
 #include <LibTest/TemporaryDirectory.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
@@ -426,6 +427,38 @@ TEST_CASE(what_a_stored_cache_is_charged_is_taken_up_with_it)
     EXPECT(delete_(storage, example, cache, request("https://example.com/b"sv)).get<bool>());
     EXPECT(storage.usage(example) < 32 * KiB);
     EXPECT(!put(storage, example, cache, request("https://example.com/c"sv), response("c"sv)).has<CacheStorageError>());
+}
+
+TEST_CASE(a_stored_item_that_cannot_be_read_is_deleted_when_its_cache_loads)
+{
+    Test::TemporaryDirectory temporary_directory { "TestServiceWorkerCacheStorage"sv };
+    auto const& directory = temporary_directory.path().string();
+    auto database = create_database();
+    auto store = TRY_OR_FAIL(ServiceWorkerCacheStore::create(*database, directory));
+    auto example = partition("https://example.com"sv);
+
+    CacheId cache = 0;
+    {
+        ServiceWorkerCacheStorage storage;
+        storage.load_stored_caches(*store);
+        cache = open(storage, example, "cache"_utf16);
+        (void)put(storage, example, cache, request("https://example.com/readable"sv), response("readable"sv));
+        (void)put(storage, example, cache, request("https://example.com/unreadable"sv), response("unreadable"sv));
+    }
+    auto statement = TRY_OR_FAIL(database->prepare_statement("UPDATE ServiceWorkerCacheItems SET request_mode = 99 WHERE id = 2;"sv));
+    database->execute_statement(statement, {});
+
+    ServiceWorkerCacheStorage storage;
+    storage.load_stored_caches(*store);
+    EXPECT_EQ(match_all(storage, example, cache).size(), 1u);
+    expect_usage_to_be_what_the_caches_and_names_are_charged(storage, example);
+    EXPECT_EQ(TRY_OR_FAIL(store->load_items(cache)).size(), 1u);
+    EXPECT_EQ(storage.usage(example), "cache"sv.length() * sizeof(char16_t) + TRY_OR_FAIL(store->charged_size_of_cache(cache)));
+    EXPECT(!FileSystem::exists(ByteString::formatted("{}/Caches/2", directory)));
+
+    EXPECT(delete_(storage, example, cache, request("https://example.com/readable"sv)).get<bool>());
+    EXPECT_EQ(storage.usage(example), "cache"sv.length() * sizeof(char16_t));
+    expect_usage_to_be_what_the_caches_and_names_are_charged(storage, example);
 }
 
 TEST_CASE(a_stored_cache_that_lost_its_name_is_not_taken_up_again)

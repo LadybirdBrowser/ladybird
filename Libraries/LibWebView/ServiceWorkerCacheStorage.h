@@ -125,7 +125,7 @@ private:
     NameToCacheMap& name_to_cache_map_of(ServiceWorkerPartition const&);
     void forget_cache(Web::ServiceWorker::CacheId);
     Cache* cache_of_partition(ServiceWorkerPartition const&, Web::ServiceWorker::CacheId);
-    RequestResponseList& request_response_list_of(Web::ServiceWorker::CacheId, Cache&);
+    RequestResponseList* request_response_list_of(Web::ServiceWorker::CacheId, Cache&);
     Vector<Web::ServiceWorker::CachedRequestResponse> copies_of(RequestResponseList const&, ReadonlySpan<size_t> indices, WithBodies);
     Vector<Web::ServiceWorker::CachedRequestResponse> copies_for_first_match(RequestResponseList const&, ReadonlySpan<size_t> indices);
     void take_up_stored_caches(Function<bool(ServiceWorkerPartition const&)> const& is_wanted);

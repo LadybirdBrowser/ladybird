@@ -291,24 +291,32 @@ ServiceWorkerCacheStorage::Cache* ServiceWorkerCacheStorage::cache_of_partition(
     return *cache;
 }
 
-ServiceWorkerCacheStorage::RequestResponseList& ServiceWorkerCacheStorage::request_response_list_of(CacheId cache_id, Cache& cache)
+ServiceWorkerCacheStorage::RequestResponseList* ServiceWorkerCacheStorage::request_response_list_of(CacheId cache_id, Cache& cache)
 {
     if (!cache.list_is_loaded) {
-        cache.list_is_loaded = true;
+        // A list that cannot be loaded keeps its stored charge, and is loaded again when it is next used.
         auto items = m_store->load_items(cache_id);
         if (items.is_error()) {
             warnln("Unable to load the stored request response list of a cache of the Cache API: {}", items.error());
-            return cache.request_response_list;
+            return nullptr;
         }
+        cache.list_is_loaded = true;
+        u64 charged_size_of_items = 0;
         for (auto const& stored_item : items.value()) {
             auto item = item_from(stored_item.request, stored_item.response);
             item.stored_item = stored_item.id;
             item.body_is_stored = stored_item.has_body;
             item.charged_size = stored_item.charged_size;
+            charged_size_of_items += item.charged_size;
             cache.request_response_list.append(move(item));
         }
+
+        // A loaded cache is charged what its items are.
+        auto& charged_size_of_partition = caches_of(cache.partition).charged_size;
+        charged_size_of_partition = charged_size_of_partition - cache.charged_size + charged_size_of_items;
+        cache.charged_size = charged_size_of_items;
     }
-    return cache.request_response_list;
+    return &cache.request_response_list;
 }
 
 Vector<CachedRequestResponse> ServiceWorkerCacheStorage::copies_of(RequestResponseList const& request_response_list, ReadonlySpan<size_t> indices, WithBodies with_bodies)
@@ -508,9 +516,11 @@ CacheStorageResult ServiceWorkerCacheStorage::match(ServiceWorkerPartition const
     auto& name_to_cache_map = name_to_cache_map_of(partition);
 
     auto first_match = [&](CacheId cache_id) -> Vector<CachedRequestResponse> {
-        auto& request_response_list = request_response_list_of(cache_id, *m_caches.get(cache_id).value());
-        auto responses = match_all(request_response_list, request.request, request.options);
-        return copies_for_first_match(request_response_list, responses);
+        auto* request_response_list = request_response_list_of(cache_id, *m_caches.get(cache_id).value());
+        if (!request_response_list)
+            return {};
+        auto responses = match_all(*request_response_list, request.request, request.options);
+        return copies_for_first_match(*request_response_list, responses);
     };
 
     // 1. If options["cacheName"] exists, then:
@@ -553,14 +563,16 @@ CacheStorageResult ServiceWorkerCacheStorage::query(ServiceWorkerPartition const
     if (!cache || (request.request.has_value() && !is_well_formed(*request.request)))
         return CacheStorageError::TypeError;
 
-    auto& request_response_list = request_response_list_of(request.cache, *cache);
-    auto items = match_all(request_response_list, request.request, request.options);
+    auto* request_response_list = request_response_list_of(request.cache, *cache);
+    if (!request_response_list)
+        return CacheStorageItems {};
+    auto items = match_all(*request_response_list, request.request, request.options);
 
     if (request.kind == CacheQueryKind::FirstMatch)
-        return CacheStorageItems { copies_for_first_match(request_response_list, items) };
+        return CacheStorageItems { copies_for_first_match(*request_response_list, items) };
 
     auto with_bodies = request.kind == CacheQueryKind::Keys ? WithBodies::No : WithBodies::Yes;
-    return CacheStorageItems { copies_of(request_response_list, items, with_bodies) };
+    return CacheStorageItems { copies_of(*request_response_list, items, with_bodies) };
 }
 
 // https://w3c.github.io/ServiceWorker/#batch-cache-operations-algorithm
@@ -570,7 +582,12 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
     auto* relevant_cache = cache_of_partition(partition, request.cache);
     if (!relevant_cache)
         return CacheStorageError::TypeError;
-    auto& cache = request_response_list_of(request.cache, *relevant_cache);
+    // AD-HOC: A write to a cache whose stored list cannot be read is refused as one that exceeds the quota, as the spec
+    //         names no other error for a cache write that fails.
+    auto* request_response_list = request_response_list_of(request.cache, *relevant_cache);
+    if (!request_response_list)
+        return CacheStorageError::QuotaExceededError;
+    auto& cache = *request_response_list;
 
     // 2. Let backupCache be a new request response list that is a copy of cache.
     // 3. Let addedItems be an empty list.
