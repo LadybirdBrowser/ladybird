@@ -15,6 +15,9 @@ endpoint CompositorWebContentClient
     // as of the frame's time.
     [RustSender] animated_content_moved_under_pointer(Web::CompositorContextId context_id, i64 frame_time_nanoseconds) =|
     [RustSender] overlay_scrollbar_visibilities_changed(Vector<Web::OverlayScrollbarVisibility> visibilities) =|
+    // The parent of a nested context draws it at another scale: how many pixels of what the parent paints into each of
+    // the context's own device pixels spreads over, which the context is rastered at.
+    [RustSender] raster_scale_of_embedding_changed(Web::CompositorContextId context_id, double raster_scale) =|
     did_complete_screenshot(Compositing::ScreenshotRequestId request_id) =|
     video_sink_is_up_to_date(u64 token) =|
     did_fail_screenshot(Compositing::ScreenshotRequestId request_id) =|

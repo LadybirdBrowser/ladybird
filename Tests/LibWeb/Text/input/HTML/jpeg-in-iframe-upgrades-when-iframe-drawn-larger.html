@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    iframe {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 256px;
+        height: 192px;
+        border: 0;
+        transform-origin: 0 0;
+    }
+</style>
+<body>
+<iframe srcdoc="<style>body { margin: 0 } img { width: 256px }</style><body>"></iframe>
+<script>
+    // A JPEG in an iframe is decoded to cover the iframe's viewport, and again at a larger size once a transform of
+    // the iframe or a pinch zoom of the page draws the iframe larger.
+    const iframe = document.querySelector("iframe");
+    const iframeLoaded = new Promise(resolve => iframe.onload = resolve);
+
+    function jpegURL() {
+        const canvas = document.createElement("canvas");
+        canvas.width = 2048;
+        canvas.height = 1536;
+        const context = canvas.getContext("2d");
+        context.fillStyle = "white";
+        context.fillRect(0, 0, 2048, 1536);
+        return canvas.toDataURL("image/jpeg", 1);
+    }
+
+    async function afterDrawsAreDecoded() {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        // NB: How large a recording draws an image is known once the recording lands.
+        internals.synchronizeCompositor();
+        while (internals.hasPendingImageLoads)
+            await new Promise(resolve => setTimeout(resolve, 10));
+    }
+
+    // NB: The scale the iframe is drawn at reaches its document once the compositor draws the page.
+    async function frameSizeOnceChangedFrom(image, size) {
+        await afterDrawsAreDecoded();
+        while (internals.decodedImageFrameSize(image) === size)
+            await afterDrawsAreDecoded();
+        return internals.decodedImageFrameSize(image);
+    }
+
+    promiseTest(async () => {
+        await iframeLoaded;
+        const image = iframe.contentDocument.createElement("img");
+        image.src = jpegURL();
+        iframe.contentDocument.body.appendChild(image);
+        await new Promise((resolve, reject) => {
+            image.onload = resolve;
+            image.onerror = () => reject(new Error("Failed to load image"));
+        });
+        await afterDrawsAreDecoded();
+        const sizeAtFirst = internals.decodedImageFrameSize(image);
+        println(`iframe drawn at its size: ${sizeAtFirst}`);
+        iframe.style.transform = "scale(4)";
+        const sizeOfTransformedIframe = await frameSizeOnceChangedFrom(image, sizeAtFirst);
+        println(`iframe drawn 4 times larger: ${sizeOfTransformedIframe}`);
+        internals.pinch(0, 0, 1.0);
+        println(`and the page pinch zoomed: ${await frameSizeOnceChangedFrom(image, sizeOfTransformedIframe)}`);
+    });
+</script>

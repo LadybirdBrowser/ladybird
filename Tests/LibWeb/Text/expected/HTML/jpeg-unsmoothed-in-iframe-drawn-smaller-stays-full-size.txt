@@ -1,0 +1,2 @@
+drawn smoothly: 512x384
+drawn without smoothing: 2048x1536

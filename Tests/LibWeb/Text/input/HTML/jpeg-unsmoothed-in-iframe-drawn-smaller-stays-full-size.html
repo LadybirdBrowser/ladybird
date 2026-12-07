@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    iframe {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 256px;
+        height: 192px;
+        border: 0;
+        transform-origin: 0 0;
+        transform: scale(0.25);
+    }
+</style>
+<body>
+<iframe srcdoc="<style>body { margin: 0 } img { position: absolute; top: 0; left: 0 } .smooth { width: 2048px } .unsmoothed { width: 256px; image-rendering: pixelated }</style><body>"></iframe>
+<script>
+    // A JPEG drawn without smoothing in an iframe that is drawn at a quarter of its size stays at its full size, while
+    // one drawn smoothly at its full size in the same iframe is decoded at a quarter of its size.
+    const iframe = document.querySelector("iframe");
+    const iframeLoaded = new Promise(resolve => iframe.onload = resolve);
+
+    function jpegURL(color) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 2048;
+        canvas.height = 1536;
+        const context = canvas.getContext("2d");
+        context.fillStyle = color;
+        context.fillRect(0, 0, 2048, 1536);
+        return canvas.toDataURL("image/jpeg", 1);
+    }
+
+    async function afterDrawsAreDecoded() {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        // NB: How large a recording draws an image is known once the recording lands.
+        internals.synchronizeCompositor();
+        while (internals.hasPendingImageLoads)
+            await new Promise(resolve => setTimeout(resolve, 10));
+    }
+
+    function loadImage(className, color) {
+        const image = iframe.contentDocument.createElement("img");
+        image.className = className;
+        image.src = jpegURL(color);
+        iframe.contentDocument.body.appendChild(image);
+        return new Promise((resolve, reject) => {
+            image.onload = () => resolve(image);
+            image.onerror = () => reject(new Error("Failed to load image"));
+        });
+    }
+
+    promiseTest(async () => {
+        await iframeLoaded;
+        internals.setDelayBeforeDecodingImagesSmaller(0);
+        const smooth = await loadImage("smooth", "rgb(60, 120, 180)");
+        const unsmoothed = await loadImage("unsmoothed", "rgb(180, 120, 60)");
+        // NB: The scale the iframe is drawn at reaches its document once the compositor draws the page.
+        await afterDrawsAreDecoded();
+        while (internals.decodedImageFrameSize(smooth) !== "512x384")
+            await afterDrawsAreDecoded();
+        println(`drawn smoothly: ${internals.decodedImageFrameSize(smooth)}`);
+        println(`drawn without smoothing: ${internals.decodedImageFrameSize(unsmoothed)}`);
+    });
+</script>

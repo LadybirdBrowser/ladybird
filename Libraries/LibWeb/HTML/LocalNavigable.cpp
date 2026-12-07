@@ -4149,12 +4149,21 @@ bool LocalNavigable::adopt_compositor_visual_viewport_scale(Optional<float> scal
     if (visual_viewport->scale() == scale_before_adoption)
         return false;
     did_store_scroll_offset({ .node_id = document->unique_id(), .kind = Web::AsyncScrollNodeKind::VisualViewport }, Painting::CompositorScrollRequest::None);
-    decode_images_at_sizes_drawn_at_visual_viewport_scale();
+    decode_images_of_shown_documents_at_sizes_drawn();
     return true;
 }
 
-// NB: Recordings leave the pinch zoom out, so the documents shown in this one decode their images again for each scale.
-void LocalNavigable::decode_images_at_sizes_drawn_at_visual_viewport_scale()
+void LocalNavigable::adopt_compositor_raster_scale_of_embedding(double raster_scale)
+{
+    if (m_raster_scale_of_embedding == raster_scale)
+        return;
+    m_raster_scale_of_embedding = raster_scale;
+    decode_images_of_shown_documents_at_sizes_drawn();
+}
+
+// NB: Recordings leave out the pinch zoom and the scale another navigable draws this one at, so the documents shown in
+//     this one decode their images again when either changes.
+void LocalNavigable::decode_images_of_shown_documents_at_sizes_drawn()
 {
     auto document = active_document();
     if (!document)
@@ -6435,7 +6444,7 @@ void LocalNavigable::reset_zoom()
         return;
     document->visual_viewport()->reset();
     did_store_scroll_offset({ .node_id = document->unique_id(), .kind = Web::AsyncScrollNodeKind::VisualViewport }, Painting::CompositorScrollRequest::ProgrammaticJump);
-    decode_images_at_sizes_drawn_at_visual_viewport_scale();
+    decode_images_of_shown_documents_at_sizes_drawn();
 }
 
 bool LocalNavigable::zoom_visual_viewport(CSSPixelPoint position, double scale_delta)
@@ -6447,7 +6456,7 @@ bool LocalNavigable::zoom_visual_viewport(CSSPixelPoint position, double scale_d
     auto offset_before_zoom = visual_viewport->offset();
     visual_viewport->zoom(position, scale_delta);
     did_store_scroll_offset({ .node_id = document->unique_id(), .kind = Web::AsyncScrollNodeKind::VisualViewport }, Painting::CompositorScrollRequest::ProgrammaticJump);
-    decode_images_at_sizes_drawn_at_visual_viewport_scale();
+    decode_images_of_shown_documents_at_sizes_drawn();
     return visual_viewport->offset() != offset_before_zoom;
 }
 

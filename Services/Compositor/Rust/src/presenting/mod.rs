@@ -646,6 +646,10 @@ impl ContextPresenting {
         self.frame_without_store_in_flight = false;
     }
 
+    pub fn raster_scale(&self) -> FloatSize {
+        self.raster_scale
+    }
+
     pub fn has_surface_drawn_by_parent(&self) -> bool {
         self.surface_drawn_by_parent.is_some()
     }

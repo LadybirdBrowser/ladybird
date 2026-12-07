@@ -370,6 +370,9 @@ public:
         return *m_compositor_context;
     }
     bool has_compositor_context() const { return m_compositor_context; }
+    // The scale the compositor rasters the navigable at where another navigable draws it, once it reported one.
+    Optional<double> raster_scale_of_embedding() const { return m_raster_scale_of_embedding; }
+    void adopt_compositor_raster_scale_of_embedding(double raster_scale);
     // The context, for the page to retire when the navigable stops hosting the tab's document.
     OwnPtr<Compositor::CompositorContextHandle> take_compositor_context();
 
@@ -524,7 +527,7 @@ private:
     PerformedScroll perform_a_scroll_of_a_scrolling_box(Web::AsyncScrollNodeStableID, ScrollOfScrollingBox const&);
     PerformedScroll perform_a_scroll_of_the_layout_viewport(CSSPixelPoint delta, Bindings::ScrollBehavior, ScrollTrigger, Optional<CSSPixelPoint> relative_displacement, Painting::ScrollKind, Compositing::ScrollAnimationKind, InstantScrollRequester);
     bool adopt_compositor_visual_viewport_scale(Optional<float> scale);
-    void decode_images_at_sizes_drawn_at_visual_viewport_scale();
+    void decode_images_of_shown_documents_at_sizes_drawn();
     Gfx::FloatPoint device_scroll_offset(CSSPixelPoint) const;
     GC::Ptr<WebIDL::Promise> continue_in_flight_user_smooth_scroll(Web::AsyncScrollNodeStableID, CSSPixelPoint position, Optional<CSSPixelPoint> relative_displacement, Compositing::ScrollAnimationKind);
     Optional<CSSPixelPoint> scroll_offset_for(Web::AsyncScrollNodeStableID) const;
@@ -673,6 +676,7 @@ private:
     NonnullOwnPtr<Compositor::NavigablePresenter> m_presenter { make<Compositor::NavigablePresenter>() };
     u64 m_committed_generation { 0 };
     OwnPtr<Compositor::CompositorContextHandle> m_compositor_context;
+    Optional<double> m_raster_scale_of_embedding;
     RefPtr<Core::Timer> m_async_scroll_hover_update_timer;
     Vector<ScrollSequence> m_scroll_sequences;
     u64 m_last_scroll_move_ordinal { 0 };
