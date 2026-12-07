@@ -9,9 +9,11 @@
 #include <AK/Utf16StringBuilder.h>
 #include <AK/Vector.h>
 #include <LibJS/ParserError.h>
-#include <LibJS/Token.h>
 
 namespace JS {
+
+static constexpr u32 LINE_SEPARATOR = 0x2028;
+static constexpr u32 PARAGRAPH_SEPARATOR = 0x2029;
 
 Utf16String ParserError::to_utf16_string() const
 {

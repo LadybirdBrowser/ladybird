@@ -12,14 +12,12 @@
 //! Tokenizing source text for syntax highlighting, and finding the positions of a source where a debugger can stop,
 //! need no VM either.
 
-use core::ffi::c_void;
 use std::rc::Rc;
 
 use crate::ast::ProgramType;
 use crate::compile::{
     CompiledProgram, ParsedProgram, compile_module, compile_parsed_program_off_thread, compile_script, parse,
 };
-use crate::embedding::abi_types::JSUtf16View;
 use crate::gc::foreign::ForeignCellSlot;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
@@ -161,81 +159,9 @@ fn parsed_program_without_errors(parsed: ParsedProgram) -> Result<ParsedProgram,
     Ok(parsed)
 }
 
-/// A token of a source text, with the trivia (whitespace and comments) before it, which JS::SyntaxHighlighter reads.
-/// token_type and category are the values of JS::TokenType and JS::TokenCategory, and the offsets and lengths count
-/// UTF-16 code units.
-#[repr(C)]
-pub struct JSToken {
-    pub token_type: u8,
-    pub category: u8,
-    pub offset: u32,
-    pub length: u32,
-    pub trivia_offset: u32,
-    pub trivia_length: u32,
-}
-
-const _: () = assert!(size_of::<JSToken>() == 20 && core::mem::offset_of!(JSToken, offset) == 4);
-
-/// Where the runtime hands the tokens of a source text, one at a time, borrowed for the call.
-#[repr(C)]
-pub struct JSTokenSink {
-    pub context: *mut c_void,
-    pub append: Option<unsafe extern "C" fn(context: *mut c_void, token: *const JSToken)>,
-}
-
-// JS::TokenCategory.
-pub const JS_TOKEN_CATEGORY_INVALID: u8 = 0;
-pub const JS_TOKEN_CATEGORY_TRIVIA: u8 = 1;
-pub const JS_TOKEN_CATEGORY_NUMBER: u8 = 2;
-pub const JS_TOKEN_CATEGORY_STRING: u8 = 3;
-pub const JS_TOKEN_CATEGORY_PUNCTUATION: u8 = 4;
-pub const JS_TOKEN_CATEGORY_OPERATOR: u8 = 5;
-pub const JS_TOKEN_CATEGORY_KEYWORD: u8 = 6;
-pub const JS_TOKEN_CATEGORY_CONTROL_KEYWORD: u8 = 7;
-pub const JS_TOKEN_CATEGORY_IDENTIFIER: u8 = 8;
-
-const _: () = {
-    use crate::token::TokenCategory;
-    assert!(JS_TOKEN_CATEGORY_INVALID == TokenCategory::Invalid as u8);
-    assert!(JS_TOKEN_CATEGORY_TRIVIA == TokenCategory::Trivia as u8);
-    assert!(JS_TOKEN_CATEGORY_NUMBER == TokenCategory::Number as u8);
-    assert!(JS_TOKEN_CATEGORY_STRING == TokenCategory::String as u8);
-    assert!(JS_TOKEN_CATEGORY_PUNCTUATION == TokenCategory::Punctuation as u8);
-    assert!(JS_TOKEN_CATEGORY_OPERATOR == TokenCategory::Operator as u8);
-    assert!(JS_TOKEN_CATEGORY_KEYWORD == TokenCategory::Keyword as u8);
-    assert!(JS_TOKEN_CATEGORY_CONTROL_KEYWORD == TokenCategory::ControlKeyword as u8);
-    assert!(JS_TOKEN_CATEGORY_IDENTIFIER == TokenCategory::Identifier as u8);
-};
-
 /// Drops every JIT hint of the process (see `jit_hints`), as when the HTTP memory cache is cleared. Any thread may call
 /// this.
 #[unsafe(no_mangle)]
 pub extern "C" fn js_jit_hints_clear() {
     crate::jit_hints::table().clear();
-}
-
-/// Tokenizes `source` without parsing it, as JS::SyntaxHighlighter does, and hands every token to `tokens` on the
-/// calling thread. The last token is the end-of-file token, whose trivia is whatever follows the token before it.
-/// Borrows the view. Any thread may call this.
-///
-/// # Safety
-///
-/// The view must be valid, and `tokens` must point to a sink with an append function.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn js_compile_tokenize(source: JSUtf16View, tokens: *const JSTokenSink) {
-    // SAFETY: The caller passes a valid view and sink.
-    let (source, tokens) = unsafe { (source.as_view(), &*tokens) };
-    let append = tokens.append.expect("a token sink has an append function");
-    for token in crate::tokenize::tokenize(source) {
-        let token = JSToken {
-            token_type: token.token_type as u8,
-            category: token.category as u8,
-            offset: token.offset,
-            length: token.length,
-            trivia_offset: token.trivia_offset,
-            trivia_length: token.trivia_length,
-        };
-        // SAFETY: The embedder's sink takes tokens with the context it came with, and borrows each for the call.
-        unsafe { append(tokens.context, &raw const token) };
-    }
 }

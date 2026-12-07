@@ -236,6 +236,8 @@ pub(crate) mod import_map;
 #[cfg(not(test))]
 pub(crate) mod import_meta;
 #[cfg(not(test))]
+pub(crate) mod javascript_tokens;
+#[cfg(not(test))]
 pub(crate) mod location;
 #[cfg(not(test))]
 pub(crate) mod location_internal_methods;

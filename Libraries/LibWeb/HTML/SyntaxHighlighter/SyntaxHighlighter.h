@@ -21,6 +21,31 @@ enum class AugmentedTokenKind : u32 {
     __Count,
 };
 
+// The category of a token of JavaScript, which the spans of JavaScriptSyntaxHighlighter hold as their data. Mirrors
+// JavaScriptTokenCategory of Libraries/LibWeb/Bindings/Rust/src/html/javascript_tokens.rs.
+enum class JavaScriptTokenCategory : u8 {
+    Invalid,
+    Trivia,
+    Number,
+    String,
+    Punctuation,
+    Operator,
+    Keyword,
+    ControlKeyword,
+    Identifier,
+    __Count,
+};
+
+// The highlighter of JavaScript, whose tokens come from the lexer of LibJS through the Rust bindings.
+class WEB_API JavaScriptSyntaxHighlighter : public Syntax::Highlighter {
+public:
+    JavaScriptSyntaxHighlighter() = default;
+    virtual ~JavaScriptSyntaxHighlighter() override = default;
+
+    virtual Syntax::Language language() const override { return Syntax::Language::JavaScript; }
+    virtual void rehighlight(Palette const&) override;
+};
+
 class WEB_API SyntaxHighlighter : public Syntax::Highlighter {
 public:
     SyntaxHighlighter() = default;
