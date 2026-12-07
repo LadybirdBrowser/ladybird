@@ -51,7 +51,7 @@ WebUIConnection::WebUIConnection(NonnullOwnPtr<IPC::Transport> transport, Web::D
     , m_document(document)
 {
     auto& realm = m_document->relevant_settings_object().realm();
-    auto& window = *Web::Bindings::window_from_global_object(realm.global_object());
+    auto& window = as<Web::HTML::Window>(Web::HTML::principal_realm_settings_object(realm).global_object_impl());
     realm.global_object().define_direct_property(ladybird_property(), &Web::Bindings::wrap(realm, *Web::Internals::WebUI::create(window)), JS::default_attributes);
 
     Web::HTML::queue_a_task(Web::HTML::Task::Source::Unspecified, nullptr, m_document, GC::create_function(GC::Heap::the(), GC::captures(*m_document), [](auto& document) {

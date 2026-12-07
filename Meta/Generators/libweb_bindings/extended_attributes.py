@@ -21,9 +21,10 @@ def wrap_with_extended_attribute_exposure_checks(
 """
 
     if extended_attributes.get("Exposed") == "Window":
+        includes.add("LibWeb/HTML/Scripting/Environments.h")
         includes.add("LibWeb/HTML/Window.h")
         text = text.replace("\n", "\n    ")
-        text = f"""    if (Bindings::window_from_global_object(realm.global_object())) {{
+        text = f"""    if (is<HTML::Window>(HTML::principal_realm_settings_object(realm).global_object_impl())) {{
     {text}    }}
 """
 

@@ -29,7 +29,7 @@ public:
 
     virtual ~DOMParser() override;
 
-    WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_from_string(JS::Realm&, TrustedTypes::TrustedHTMLOrString, Bindings::DOMParserSupportedType);
+    WebIDL::ExceptionOr<GC::Root<DOM::Document>> parse_from_string(EnvironmentSettingsObject& relevant_settings_object, TrustedTypes::TrustedHTMLOrString, Bindings::DOMParserSupportedType);
 
 private:
     DOMParser() = default;

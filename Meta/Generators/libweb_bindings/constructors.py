@@ -168,7 +168,7 @@ def write_html_constructor_steps(
     out.write(
         f"""    auto& vm = constructor.vm();
     auto& realm = *vm.current_realm();
-    auto& window = *Bindings::window_from_global_object(realm.global_object());
+    auto& window = HTML::current_window();
     {static_utf16_fly_string("interface_name", interface.namespaced_name)}
 
     // 1. If NewTarget is equal to the active function object, then throw a TypeError.

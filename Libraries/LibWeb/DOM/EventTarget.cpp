@@ -55,8 +55,7 @@ namespace Web::Bindings {
 
 HTML::Window* window_from_callback(WebIDL::CallbackType& callback)
 {
-    auto& realm = callback.associated_realm();
-    return Bindings::window_from_global_object(realm.global_object());
+    return Bindings::impl_from<HTML::Window>(&callback.associated_realm().global_object());
 }
 
 }

@@ -23,7 +23,7 @@ TEST_CASE(nested_pause_handles_keep_the_event_loop_paused)
 
     auto realm = Web::Bindings::create_a_principal_javascript_realm();
     URL::URL url;
-    auto* window = Web::Bindings::window_from_global_object(realm->global_object());
+    auto* window = as_if<Web::HTML::Window>(Web::HTML::principal_realm_settings_object(*realm).global_object_impl());
     VERIFY(window);
     auto document = Web::DOM::Document::create(Web::Bindings::principal_host_defined_page(*realm), *window, url);
     document->set_window(*window);
