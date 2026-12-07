@@ -16,7 +16,7 @@ namespace Web::HTML {
 extern "C" {
 
 // Defined in Bindings/Rust/src/html/exports.rs.
-void* web_rust_html_create_storage(void* realm, u8 type);
+void* web_rust_html_create_storage(EnvironmentSettingsObject&, u8 type);
 void web_rust_html_storage_connect(Storage*);
 void web_rust_html_storage_for_each_item(Storage*, void* ctx, void (*on_item)(void*, FlatPtr key, FlatPtr value));
 
@@ -26,8 +26,7 @@ Storage* web_html_window_storage(Window*, u8 type);
 
 GC::Ptr<Storage> Storage::create(Window& window, Type type)
 {
-    auto& realm = window.principal_realm();
-    return static_cast<Storage*>(web_rust_html_create_storage(&realm, to_underlying(type)));
+    return static_cast<Storage*>(web_rust_html_create_storage(window.relevant_settings_object(), to_underlying(type)));
 }
 
 void Storage::connect()

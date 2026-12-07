@@ -33,7 +33,6 @@ use crate::bindings::CallContext;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{InterfaceCell, allocate, cell_from_abi, cell_into_abi, wrap};
 use crate::bindings::lent_string::LentUtf16FlyString;
@@ -321,15 +320,18 @@ pub unsafe extern "C" fn web_rust_broadcast_channel_deliver_message_locally(
     BroadcastChannel::deliver_message_locally(vm, message, None);
 }
 
-/// A new Storage object of the type, 0 for "local" and 1 for "session", for the Window of the realm, whose map is a new
-/// storage proxy map over the bottle for the realm's settings object: steps 2 to 4 of the localStorage and
-/// sessionStorage getters. Null when obtaining the bottle map fails.
+/// A new Storage object of the type, 0 for "local" and 1 for "session", for the Window whose relevant settings object
+/// this is, whose map is a new storage proxy map over the bottle for that settings object: steps 2 to 4 of the
+/// localStorage and sessionStorage getters. Null when obtaining the bottle map fails.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_html_create_storage(realm: Gc<Realm>, storage_type: u8) -> *mut c_void {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
+pub extern "C" fn web_rust_html_create_storage(
+    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+    storage_type: u8,
+) -> *mut c_void {
+    let vm = settings.vm();
     let storage_type = StorageType::from_abi(storage_type);
-    let environment = relevant_settings_object(realm.global_object());
+    let environment = CppEnvironmentSettingsObject::from_lent(settings);
+    let realm = environment.realm();
     let map = match storage_type {
         StorageType::Local => obtain_a_local_storage_bottle_map(&environment, StorageEndpointType::LocalStorage),
         StorageType::Session => obtain_a_session_storage_bottle_map(&environment, StorageEndpointType::SessionStorage),

@@ -17,7 +17,7 @@ namespace Web::CSS {
 extern "C" {
 
 // Defined in Bindings/Rust/src/css/exports.rs.
-void* web_screen_create(void* realm, void* window);
+void* web_screen_create(HTML::EnvironmentSettingsObject&, void* window);
 
 // Declared in Bindings/Rust/src/css/screen.rs.
 void web_css_screen_area(void* window, bool available, i32* x, i32* y, i32* width, i32* height);
@@ -55,7 +55,7 @@ bool web_css_screen_is_extended(void* window_pointer)
 
 GC::Ref<Screen> Screen::create(HTML::Window& window)
 {
-    auto* screen = web_screen_create(&window.principal_realm(), static_cast<GC::Cell*>(&window));
+    auto* screen = web_screen_create(window.relevant_settings_object(), static_cast<GC::Cell*>(&window));
     return GC::Ref { *static_cast<Screen*>(screen) };
 }
 
