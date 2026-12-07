@@ -14,8 +14,10 @@ use ak::Utf16String;
 use libjs_rust::api::{CellRoot, EmbedderCell, Gc, Realm, Value, Vm};
 
 use crate::bindings::CallContext;
+use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::settings_object_argument;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{Inherits, realm_argument, with_temporary_execution_context_and_callbacks};
+use crate::bindings::interface::{Inherits, with_temporary_execution_context_and_callbacks};
 use crate::bindings::promise::{get_promise_for_wait_for_all, promise_realm, react_to_promise};
 use crate::dom::event::EventInit;
 use crate::service_worker::extendable_event::{
@@ -167,19 +169,19 @@ fn dispatch(
 ///
 /// # Safety
 ///
-/// The pointers must be a live realm and the realm's live global EventTarget. `on_finished` must be
-/// callable with `ctx` for as long as the process runs the worker.
+/// The settings object must be live, and the pointer must be the live global EventTarget of its realm. `on_finished`
+/// must be callable with `ctx` for as long as the process runs the worker.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_rust_service_worker_dispatch_lifecycle_event(
-    realm: *mut c_void,
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     global: *mut c_void,
     kind: u8,
     ctx: *mut c_void,
     on_finished: OnLifecycleEventFinished,
 ) {
-    // SAFETY: The caller passes a live realm and its global EventTarget.
+    // SAFETY: The caller passes a live settings object and its global EventTarget.
     let (vm, realm, global) = unsafe {
-        let (vm, realm) = realm_argument(realm);
+        let (vm, realm) = settings_object_argument(settings_object);
         (vm, realm, CppEventTarget::from_raw(global))
     };
     let kind = match kind {

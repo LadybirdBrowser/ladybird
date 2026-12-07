@@ -110,6 +110,16 @@ pub(crate) fn settings_object_of_realm(vm: &Vm, realm: Gc<Realm>) -> CppEnvironm
     settings_object
 }
 
+/// The VM and the realm of a settings object that LibWeb's C++ passes an entry point.
+pub(crate) fn settings_object_argument(
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) -> (&Vm, Gc<Realm>) {
+    (
+        settings_object.vm(),
+        CppEnvironmentSettingsObject::from_lent(settings_object).realm(),
+    )
+}
+
 /// https://html.spec.whatwg.org/multipage/webappapis.html#current-settings-object
 pub(crate) fn current_settings_object(vm: &Vm) -> CppEnvironmentSettingsObject {
     // Then, the current settings object is the environment settings object of the current realm.
