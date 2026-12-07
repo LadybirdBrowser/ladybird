@@ -10,5 +10,5 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
 
 SC for Viewport<#document> [0,0 800x600] (z-index: auto)
  SC for BlockContainer<HTML> [0,0 800x8] (z-index: auto)
- SC for BlockContainer(anonymous) [0,0 800x600] (z-index: auto)
- SC for BlockContainer<DIALOG>#dialog [196.671875,276 406.65625x48] (z-index: auto)
+ SC for BlockContainer(anonymous) [0,0 800x600] (z-index: top layer)
+ SC for BlockContainer<DIALOG>#dialog [196.671875,276 406.65625x48] (z-index: top layer)

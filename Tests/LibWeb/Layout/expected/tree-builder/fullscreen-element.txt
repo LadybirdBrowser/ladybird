@@ -18,5 +18,5 @@ Viewport <#document> at [0,0] [0+0+0 1920 0+0+0] [0+0+0 1080 0+0+0] [BFC] childr
 
 SC for Viewport<#document> [0,0 1920x1080] (z-index: auto)
  SC for BlockContainer<HTML> [0,0 1920x80] (z-index: auto)
- SC for BlockContainer(anonymous) [0,0 1920x1080] (z-index: auto)
- SC for BlockContainer<DIV>#target [0,0 1920x1080] (z-index: auto)
+ SC for BlockContainer(anonymous) [0,0 1920x1080] (z-index: top layer)
+ SC for BlockContainer<DIV>#target [0,0 1920x1080] (z-index: top layer)
