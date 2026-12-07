@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+// Script can replace the sdp of the offer that setLocalDescription() generates before it is read, as the promise of
+// the offer resolves with the description and looks up its then property. A throwing sdp rejects the promise.
+asyncTest(async done => {
+    const connection = new RTCPeerConnection();
+    connection.addTransceiver("audio");
+    Object.defineProperty(Object.prototype, "then", {
+        configurable: true,
+        get() {
+            if (typeof this.sdp === "string" && this.type === "offer") {
+                Object.defineProperty(this, "sdp", {
+                    get() {
+                        throw new Error("sdp getter threw");
+                    },
+                });
+            }
+            return undefined;
+        },
+    });
+    const outcome = await connection.setLocalDescription().then(
+        () => "fulfilled",
+        error => `rejected with ${error.message}`
+    );
+    delete Object.prototype.then;
+    println(outcome);
+    connection.close();
+    done();
+});
+</script>
