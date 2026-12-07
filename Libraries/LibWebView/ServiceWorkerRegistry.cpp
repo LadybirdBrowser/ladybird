@@ -58,7 +58,7 @@ static AK::Duration termination_delay()
 static AK::Duration heartbeat_interval()
 {
     if (is_test_mode())
-        return AK::Duration::from_seconds(1);
+        return AK::Duration::from_seconds(5);
     return AK::Duration::from_seconds(60);
 }
 
