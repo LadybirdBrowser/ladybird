@@ -1,0 +1,14 @@
+When a document replaces an initial about:blank document of the same
+origin and reuses its window, Ladybird now sets the creation URL of the
+window’s environment settings object to the new document’s creation
+URL, so that CookieStore reads and writes the cookies of that URL.
+
+Chrome 158 and Firefox 151 both find the cookie from cookieStore in a
+same-origin iframe created by script, and accept the iframe’s own URL
+as the url option, run through engine-compare.mjs. WebKit 26.5 found
+no cookies at all there, from cookieStore or document.cookie, on that
+http://127.0.0.1 page. Blink’s CookieStore takes its default URL from
+DefaultCookieURL(), which for a window is its document’s CookieURL().
+Gecko’s CookieStore resolves the url option against the document’s
+GetOriginalURI(). So both use the URL of the current document, rather
+than the URL that the window was created with.
