@@ -1,0 +1,6 @@
+textarea: not focused
+fieldset: not focused
+divInDisabledFieldset: focused
+select: not focused
+button: not focused
+Tab from start: divInDisabledFieldset, enabledSelect, end

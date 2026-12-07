@@ -1654,6 +1654,10 @@ pub enum FocusStep {
     /// Answers whether the node, an element, is focusable, as DOM::Node::is_focusable() works it out from its kind,
     /// its attributes and its rendering.
     IsFocusable,
+    /// Answers whether the node, an element, is a focusable area as a scrollable region: whether it's rendered and
+    /// its box is one the user can scroll.
+    /// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+    IsFocusableScrollContainer,
     /// Answers whether the viewport of the node, a document, is a focusable area: whether the document has a browsing
     /// context and is not inert.
     HasFocusableViewport,

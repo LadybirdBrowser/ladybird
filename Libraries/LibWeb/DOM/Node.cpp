@@ -142,6 +142,7 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
+#include <LibWeb/Painting/Scrolling.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGTitleElement.h>
@@ -4066,12 +4067,43 @@ public:
         return focused_area.document().navigable();
     }
 
+    // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+    static bool is_focusable_scroll_container(Element& element)
+    {
+        // The scrollable regions of elements that are being rendered and are not inert.
+        if (!element.meets_focusable_area_rendering_requirements())
+            return false;
+
+        // NB: An actually disabled element is no focusable area, not even as a scrollable region. Nor is a scroller in a
+        //     form control's own shadow tree, since the control takes the focus for it.
+        if (RustFFI::rust_html_is_actually_disabled(&element))
+            return false;
+        if (auto shadow_root = element.containing_shadow_root(); shadow_root && shadow_root->is_user_agent_internal())
+            return false;
+
+        // NB: Only a box whose overflow is auto or scroll can be scrolled by the user, so no other element needs layout.
+        auto reset_bits = element.style_reset_bits();
+        if (!reset_bits.has_value())
+            return false;
+        auto is_user_scrollable = [](CSS::Overflow overflow) { return overflow == CSS::Overflow::Auto || overflow == CSS::Overflow::Scroll; };
+        if (!is_user_scrollable(CSS::overflow_x_from_reset_bits(*reset_bits)) && !is_user_scrollable(CSS::overflow_y_from_reset_bits(*reset_bits)))
+            return false;
+
+        auto& document = element.document();
+        Layout::ForcedReadScope read { document };
+        document.update_layout(UpdateLayoutReason::ElementIsFocusableScrollContainer);
+        auto const* layout_node = element.layout_node(read);
+        return layout_node && Painting::has_committed_box(*layout_node) && Painting::could_be_scrolled_by_wheel_event(*layout_node);
+    }
+
     static bool focus_step(Node* node, RustFFI::FocusStep step, Node** result)
     {
         *result = nullptr;
         switch (step) {
         case RustFFI::FocusStep::IsFocusable:
             return node->is_focusable();
+        case RustFFI::FocusStep::IsFocusableScrollContainer:
+            return is_focusable_scroll_container(as<Element>(*node));
         case RustFFI::FocusStep::HasFocusableViewport: {
             auto& document = as<Document>(*node);
             return document.browsing_context() && !document.is_inert();

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<button id="start">start</button>
+<div id="host"><button id="slotted">slotted</button></div>
+<div id="emptyHost"></div>
+<div id="nestedScroller" style="overflow: auto; height: 40px; width: 100px"><div style="height: 200px"></div></div>
+<button id="end">end</button>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        const scroller = '<div style="overflow: auto; height: 40px; width: 100px"><slot></slot><div style="height: 200px"></div></div>';
+        host.attachShadow({ mode: "open" }).innerHTML = scroller;
+        emptyHost.attachShadow({ mode: "open" }).innerHTML = scroller.replace("<div style", '<div id="emptyScroller" style');
+        // Hosts nested 40 deep, each with its child assigned to its slot, and nothing focusable in them.
+        let parent = nestedScroller;
+        for (let i = 0; i < 40; i++) {
+            const nestedHost = document.createElement("div");
+            nestedHost.attachShadow({ mode: "open" }).innerHTML = "<slot></slot>";
+            parent.appendChild(nestedHost);
+            parent = nestedHost;
+        }
+        start.focus();
+        const stops = [];
+        for (let i = 0; i < 5 && document.activeElement !== end; i++) {
+            internals.sendKey(document.activeElement, "Tab");
+            const active = document.activeElement;
+            stops.push(active.id + (active.shadowRoot?.activeElement ? "/" + active.shadowRoot.activeElement.id : ""));
+        }
+        println(`Tab from start: ${stops.join(", ")}`);
+    });
+</script>

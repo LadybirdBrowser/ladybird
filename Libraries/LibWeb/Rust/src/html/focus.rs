@@ -163,6 +163,49 @@ pub(crate) fn is_focusable_area(main_thread: &mut MainThread<'_>, node: NodeRef)
     }
 
     hooks::focus_step(main_thread, node, FocusStep::IsFocusable).0
+        || hooks::focus_step(main_thread, node, FocusStep::IsFocusableScrollContainer).0
+}
+
+/// Whether the element is focusable only as a scrollable region, with no tabindex value, and holds a suitable
+/// sequentially focusable area, which keeps it out of sequential focus navigation.
+///
+/// NB: Platform conventions decide if a focusable area whose tabindex value is null is sequentially focusable. A
+///     scrollable region is, but only where nothing in it is, so the keyboard can reach and scroll it without a stop
+///     ahead of its content.
+fn is_scroll_container_skipped_by_sequential_navigation(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    if tabindex_value(main_thread, element).is_some()
+        || hooks::focus_step(main_thread, element, FocusStep::IsFocusable).0
+    {
+        return false;
+    }
+    holds_sequential_stop(main_thread, element, element)
+}
+
+/// Whether `root` or anything in it, other than `scroller`, is a suitable sequentially focusable area or a scrollable
+/// region. The nodes assigned to a slot count as the slot's contents, since that's where they're navigated, unless
+/// `root` holds them anyway.
+///
+/// NB: A scrollable region inside counts without its own check: It's a stop itself unless something in it is one.
+fn holds_sequential_stop(main_thread: &mut MainThread<'_>, root: NodeRef, scroller: NodeRef) -> bool {
+    shadow_including_inclusive_descendants_until(root, &mut |descendant| {
+        if !descendant.is_element() {
+            return false;
+        }
+        if descendant != scroller
+            && is_suitable_sequentially_focusable_area_or_scroll_container(main_thread, descendant)
+        {
+            return true;
+        }
+        descendant.class_id().is_a(NodeClassId::HTMLSlotElement)
+            && (0..slots::assigned_node_count(descendant)).any(|index| {
+                let slottable = slots::assigned_node(descendant, index);
+                slottable.is_element()
+                    && !slottable
+                        .parent()
+                        .is_some_and(|host| is_shadow_including_inclusive_descendant_of(host, root))
+                    && holds_sequential_stop(main_thread, slottable, scroller)
+            })
+    })
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#autofocus-delegate
@@ -611,6 +654,7 @@ fn is_sequentially_focusable(main_thread: &mut MainThread<'_>, node: NodeRef) ->
         return false;
     }
     tabindex_value(main_thread, node).unwrap_or(0) >= 0
+        && !is_scroll_container_skipped_by_sequential_navigation(main_thread, node)
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#tabindex-ordered-focus-navigation-scope
@@ -712,6 +756,16 @@ fn sequential_focus_navigation_order(main_thread: &mut MainThread<'_>, document:
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#suitable-sequentially-focusable-area
 fn is_suitable_sequentially_focusable_area(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    is_suitable_sequentially_focusable_area_or_scroll_container(main_thread, element)
+        && !is_scroll_container_skipped_by_sequential_navigation(main_thread, element)
+}
+
+/// Whether `element` is a suitable sequentially focusable area, or a scrollable region that sequential focus
+/// navigation passes over for what it holds.
+fn is_suitable_sequentially_focusable_area_or_scroll_container(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+) -> bool {
     // A suitable sequentially focusable area is a focusable area whose DOM anchor is not inert and is sequentially
     // focusable.
     if is_inert(element) || !is_sequential_focus_navigation_focusable_area(main_thread, element) {
@@ -1425,7 +1479,10 @@ pub(crate) fn run_focus_update_steps(
                     designate_document_viewport_as_focused_area(main_thread, entry);
                 } else if focused_area(main_thread, document) != Some(entry) {
                     transition.restore_focus_state_for_focusability_check(main_thread);
-                    if hooks::focus_step(main_thread, entry, FocusStep::IsFocusable).0 {
+                    if hooks::focus_step(main_thread, entry, FocusStep::IsFocusable).0
+                        || (entry.is_element()
+                            && hooks::focus_step(main_thread, entry, FocusStep::IsFocusableScrollContainer).0)
+                    {
                         set_focus_changed_during_ongoing_navigation(main_thread, entry, true);
 
                         // 2. Designate entry as the focused area of the document.

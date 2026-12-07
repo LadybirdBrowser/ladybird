@@ -1,0 +1,40 @@
+<!doctype html>
+<style>
+    .scroller {
+        height: 100px;
+        overflow: auto;
+        padding: 1px;
+    }
+    .tall {
+        height: 300px;
+    }
+</style>
+<button id="start">start</button>
+<div id="root"></div>
+<button id="end">end</button>
+<script src="include.js"></script>
+<script>
+    asyncTest(async done => {
+        let parent = root;
+        for (let i = 0; i < 40; i++) {
+            const scroller = document.createElement("div");
+            scroller.className = "scroller";
+            scroller.id = `scroller-${i}`;
+            parent.append(scroller);
+            parent = scroller;
+        }
+        const tall = document.createElement("div");
+        tall.className = "tall";
+        parent.append(tall);
+        await animationFrame();
+
+        start.focus();
+        const order = [];
+        for (let i = 0; i < 2; i++) {
+            internals.sendKey(document.activeElement, "Tab");
+            order.push(document.activeElement.id);
+        }
+        println(`Tab from start: ${order.join(" ")}`);
+        done();
+    });
+</script>
