@@ -96,6 +96,11 @@ static ErrorOr<void> decode_avif_header(AVIFLoadingContext& context)
         // Reason for this is that older versions of ImageMagick do not set this property, which leads to
         // broken web content if the error is not ignored.
         context.decoder->strictFlags &= ~AVIF_STRICT_PIXI_REQUIRED;
+
+        // We use no Exif or XMP metadata, since the orientation comes from the 'irot' and 'imir' properties. Ignoring
+        // it also keeps a malformed Exif item, such as one without a TIFF header, from failing the whole image.
+        context.decoder->ignoreExif = AVIF_TRUE;
+        context.decoder->ignoreXMP = AVIF_TRUE;
     }
 
     avifResult result = avifDecoderSetIOMemory(context.decoder, context.data.data(), context.data.size());
