@@ -80,15 +80,67 @@ static bool request_matches_cached_item(CachedRequest const& request_query, Cach
     return matches;
 }
 
+// Items by the URL of their request without its fragment, which is that of every request that Request Matches Cached Item
+// matches with them, and when queries can ignore the search, also by that URL without its query.
+class ItemsByURL {
+public:
+    enum class CanIgnoreSearch : u8 {
+        No,
+        Yes,
+    };
+
+    explicit ItemsByURL(CanIgnoreSearch can_ignore_search)
+        : m_can_ignore_search(can_ignore_search)
+    {
+    }
+
+    void add(CachedRequest const& request, size_t index)
+    {
+        m_items.ensure(key_of(request)).append(index);
+        if (m_can_ignore_search == CanIgnoreSearch::Yes)
+            m_items_by_url_without_query.ensure(key_without_query_of(request)).append(index);
+    }
+
+    // The items that the request can match with the options, in the order that they were added.
+    ReadonlySpan<size_t> candidates_for(CachedRequest const& request, CacheQueryParameters options) const
+    {
+        if (options.ignore_search) {
+            VERIFY(m_can_ignore_search == CanIgnoreSearch::Yes);
+            auto items = m_items_by_url_without_query.get(key_without_query_of(request));
+            return items.has_value() ? items->span() : ReadonlySpan<size_t> {};
+        }
+        auto items = m_items.get(key_of(request));
+        return items.has_value() ? items->span() : ReadonlySpan<size_t> {};
+    }
+
+private:
+    static String key_of(CachedRequest const& request)
+    {
+        return url_of(request).serialize(URL::ExcludeFragment::Yes);
+    }
+
+    static String key_without_query_of(CachedRequest const& request)
+    {
+        auto url = url_of(request);
+        url.set_query({});
+        return url.serialize(URL::ExcludeFragment::Yes);
+    }
+
+    CanIgnoreSearch m_can_ignore_search { CanIgnoreSearch::No };
+    HashMap<String, Vector<size_t>> m_items;
+    HashMap<String, Vector<size_t>> m_items_by_url_without_query;
+};
+
 // https://w3c.github.io/ServiceWorker/#query-cache-algorithm
 template<typename RequestResponseList>
-static Vector<size_t> query_cache(CachedRequest const& request_query, CacheQueryParameters options, RequestResponseList const& storage)
+static Vector<size_t> query_cache(CachedRequest const& request_query, CacheQueryParameters options, RequestResponseList const& storage, ItemsByURL const* storage_by_url = nullptr)
 {
     // 1. Let resultList be an empty list.
     Vector<size_t> result_list;
 
     // 5. For each requestResponse of storage:
-    for (size_t index = 0; index < storage.size(); ++index) {
+    // NB: With an index of storage, only the items that requestQuery can match are checked.
+    auto query_item = [&](size_t index) {
         // 1. Let cachedRequest be requestResponse's request.
         // 2. Let cachedResponse be requestResponse's response.
         auto const& cached_request = storage[index].request_response.request;
@@ -102,6 +154,14 @@ static Vector<size_t> query_cache(CachedRequest const& request_query, CacheQuery
         // NB: resultList holds the indices of the items, from which a caller copies what it needs.
         if (request_matches_cached_item(request_query, cached_request, &header_list_of_cached_response, options))
             result_list.append(index);
+    };
+
+    if (storage_by_url) {
+        for (auto index : storage_by_url->candidates_for(request_query, options))
+            query_item(index);
+    } else {
+        for (size_t index = 0; index < storage.size(); ++index)
+            query_item(index);
     }
 
     // 6. Return resultList.
@@ -677,6 +737,9 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
         Optional<ByteBuffer> const* body { nullptr };
     };
     Vector<AddedItem> added_items;
+    auto ignores_search = [](CacheBatchOperationDescriptor const& operation) { return operation.options.ignore_search; };
+    auto can_ignore_search = any_of(request.operations, ignores_search) ? ItemsByURL::CanIgnoreSearch::Yes : ItemsByURL::CanIgnoreSearch::No;
+    ItemsByURL added_items_by_url { can_ignore_search };
     for (auto const& operation : request.operations) {
         if (!is_well_formed(operation.request))
             return CacheStorageError::TypeError;
@@ -688,8 +751,9 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
 
         // 2.3. If the result of running Query Cache with operation's request, operation's options, and addedItems is
         //      not empty, throw an "InvalidStateError" DOMException.
-        for (auto const& added_item : added_items) {
-            if (request_matches_cached_item(operation.request, added_item.item.request_response.request, &added_item.item.response_header_list, operation.options))
+        for (auto index : added_items_by_url.candidates_for(operation.request, operation.options)) {
+            auto const& added_item = added_items[index].item;
+            if (request_matches_cached_item(operation.request, added_item.request_response.request, &added_item.response_header_list, operation.options))
                 return CacheStorageError::InvalidStateError;
         }
 
@@ -724,6 +788,7 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
             // 2.6.10. Append operation's request/operation's response to addedItems.
             auto item = item_from(r, response_description.value());
             item.charged_size = item.request_response.request.description.size() + charged_size_of_response(response_description.value(), item.request_response.response.description, operation.response->body);
+            added_items_by_url.add(item.request_response.request, added_items.size());
             added_items.append({
                 .request = move(r),
                 .response = response_description.release_value(),
@@ -746,6 +811,11 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
         removed_any_items |= !indices.is_empty();
     };
 
+    // NB: cache stays as it is until every operation has been queried.
+    ItemsByURL cache_by_url { can_ignore_search };
+    for (size_t index = 0; index < cache.size(); ++index)
+        cache_by_url.add(cache[index].request_response.request, index);
+
     // 2. For each operation in operations:
     size_t added_item_index = 0;
     for (auto const& operation : request.operations) {
@@ -756,7 +826,7 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
             //    options.
             // 2. For each requestResponse in requestResponses:
             //    1. Remove the item whose value matches requestResponse from cache.
-            remove_items(query_cache(operation.request, operation.options, cache));
+            remove_items(query_cache(operation.request, operation.options, cache, &cache_by_url));
         }
         // 6. Else if operation's type matches "put", then:
         else {
@@ -765,7 +835,7 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
             // 6. Set requestResponses to the result of running Query Cache with operation's request.
             // 7. For each requestResponse of requestResponses:
             //    1. Remove the item whose value matches requestResponse from cache.
-            remove_items(query_cache(added_items[added_item_index++].item.request_response.request, {}, cache));
+            remove_items(query_cache(added_items[added_item_index++].item.request_response.request, {}, cache, &cache_by_url));
 
             // 8. Append operation's request/operation's response to cache.
             // 9. If the cache write operation in the previous two steps failed due to exceeding the granted quota

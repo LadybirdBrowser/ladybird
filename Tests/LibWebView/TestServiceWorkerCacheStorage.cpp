@@ -431,6 +431,33 @@ TEST_CASE(the_name_of_a_cache_is_charged)
     EXPECT_EQ(storage.usage(example), 0u);
 }
 
+TEST_CASE(a_batch_matches_requests_that_differ_in_their_query_or_fragment_as_the_steps_say)
+{
+    ServiceWorkerCacheStorage storage;
+    auto example = partition("https://example.com"sv);
+    auto cache = open(storage, example, "cache"_utf16);
+    auto batch = [&](Vector<CacheBatchOperationDescriptor> operations) {
+        return storage.perform(example, client(), { CacheBatchRequest { .cache = cache, .operations = move(operations) } });
+    };
+    auto put_operation = [](StringView url) {
+        return CacheBatchOperationDescriptor { .type = CacheBatchOperationType::Put, .request = request(url), .response = response(url), .options = {} };
+    };
+    CacheQueryParameters ignoring_search { .ignore_search = true, .ignore_method = false, .ignore_vary = false };
+
+    EXPECT(batch({ put_operation("https://example.com/a#one"sv), put_operation("https://example.com/a#two"sv) }).get<CacheStorageError>() == CacheStorageError::InvalidStateError);
+    EXPECT(!batch({ put_operation("https://example.com/a?1"sv), put_operation("https://example.com/a?2"sv), put_operation("https://example.com/b"sv) }).has<CacheStorageError>());
+    EXPECT_EQ(match_all(storage, example, cache).size(), 3u);
+
+    auto deletion_ignoring_search = CacheBatchOperationDescriptor { .type = CacheBatchOperationType::Delete, .request = request("https://example.com/a#fragment"sv), .response = {}, .options = ignoring_search };
+    EXPECT(batch({ put_operation("https://example.com/a?2"sv), deletion_ignoring_search }).get<CacheStorageError>() == CacheStorageError::InvalidStateError);
+    EXPECT(batch({ deletion_ignoring_search, put_operation("https://example.com/c"sv) }).get<bool>());
+
+    auto all = match_all(storage, example, cache);
+    EXPECT_EQ(all.size(), 2u);
+    EXPECT_EQ(all[0].request.url_list.first(), url("https://example.com/b"sv));
+    EXPECT_EQ(all[1].request.url_list.first(), url("https://example.com/c"sv));
+}
+
 TEST_CASE(a_put_with_a_description_that_cannot_be_read_throws)
 {
     ServiceWorkerCacheStorage storage;
