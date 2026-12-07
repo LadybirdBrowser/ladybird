@@ -479,7 +479,6 @@ fn metadata_parsed(main_thread: &mut MainThread<'_>, element: NodeRef, source_is
     // 4. Update the duration attribute with the time of the last frame of the resource, if known, on the media
     //    timeline established above. If it is not known (e.g. a stream that is in principle infinite), update the
     //    duration attribute to the value positive Infinity.
-    // FIXME: Handle unbounded media resources.
     // NB: In local mode, the MediaSource spec itself dictates how the duration changes.
     if source_is_remote {
         let duration = hooks::media_position(main_thread, element, MediaPosition::PlaybackManagerDuration);

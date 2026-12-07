@@ -269,6 +269,13 @@ static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16F
     return DOM::Event::create(event_name, event_time_stamp_for_element(element));
 }
 
+static double media_duration_in_seconds(AK::Duration duration)
+{
+    if (duration == AK::Duration::max())
+        return AK::Infinity<double>;
+    return duration.to_seconds_f64();
+}
+
 HTMLMediaElement::HTMLMediaElement(DOM::RustMadePrefix prefix)
     : HTMLElement(prefix)
 {
@@ -788,7 +795,7 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         return false;
     case Step::FollowDurationChangesOfPlaybackManager:
         self.m_playback_manager->on_duration_change = GC::weak_callback(self, [](auto& self, AK::Duration duration) {
-            self.set_duration(duration.to_seconds_f64());
+            self.set_duration(media_duration_in_seconds(duration));
         });
         return false;
     case Step::SetVideoDimensionsFromSelectedVideoTrack:
@@ -861,7 +868,7 @@ double HTMLMediaElement::rust_media_position(DOM::Node* node, DOM::RustFFI::Medi
     case DOM::RustFFI::MediaPosition::PlaybackManagerEarliestPossiblePosition:
         return self.m_playback_manager->earliest_possible_position().to_seconds_f64();
     case DOM::RustFFI::MediaPosition::PlaybackManagerDuration:
-        return self.m_playback_manager->duration().to_seconds_f64();
+        return media_duration_in_seconds(self.m_playback_manager->duration());
     }
     VERIFY_NOT_REACHED();
 }
