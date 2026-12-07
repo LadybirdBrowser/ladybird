@@ -7,8 +7,6 @@
 
 #pragma once
 
-#include <LibJS/Forward.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/MutationObserver.h>
 #include <LibWeb/Export.h>

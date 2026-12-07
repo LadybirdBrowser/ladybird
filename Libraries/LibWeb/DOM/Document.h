@@ -32,7 +32,6 @@
 #include <LibGC/WeakHashSet.h>
 #include <LibGfx/Point.h>
 #include <LibHTTP/Cache/CacheMode.h>
-#include <LibJS/Forward.h>
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibUnicode/Forward.h>
