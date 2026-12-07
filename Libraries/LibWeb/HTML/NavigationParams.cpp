@@ -45,6 +45,10 @@ NavigationBodyDelivery body_delivery_of(Fetch::Infrastructure::ResponseView cons
         [](Fetch::Infrastructure::Response::NetworkTransport const& network_transport) -> NavigationBodyDelivery {
             return network_transport.handle;
         },
+        [](Fetch::Infrastructure::Response::ServiceWorkerBodyChannel) -> NavigationBodyDelivery {
+            // NB: Only the Hub's responses have this, never a document's.
+            return Empty {};
+        },
         [](Fetch::Infrastructure::Response::ServiceWorkerBodyReader const& service_worker_body_reader) -> NavigationBodyDelivery {
             if (auto reader = service_worker_body_reader.reader.strong_ref())
                 return reader.release_nonnull();

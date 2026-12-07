@@ -478,6 +478,7 @@ RefPtr<Web::Fetch::Infrastructure::Response> NavigationParamsCreation::response_
             // https://w3c.github.io/ServiceWorker/#fetch-event-respondwith
             // 10.2.5.7. Set potentialResponse's body to a new body whose stream is newStream.
             // NB: The process that creates the navigation's document has newStream. The response has no body here.
+            auto internal_response = Web::ServiceWorker::internal_response_from(descriptor);
             if (response_with_body.body.has_value()) {
                 auto body = ServiceWorkerNavigationBody::create(*response_with_body.body);
                 if (body.is_error()) {
@@ -485,9 +486,10 @@ RefPtr<Web::Fetch::Infrastructure::Response> NavigationParamsCreation::response_
                     return Web::Fetch::Infrastructure::Response::network_error("The body of the service worker's response could not be read"_string);
                 }
                 m_service_worker_response_body = body.release_value();
+                internal_response->set_body_delivery(Web::Fetch::Infrastructure::Response::ServiceWorkerBodyChannel {});
             }
             m_service_worker_response_has_a_null_body = !response_with_body.body.has_value();
-            return Web::ServiceWorker::response_of_type(descriptor.type, Web::ServiceWorker::internal_response_from(descriptor));
+            return Web::ServiceWorker::response_of_type(descriptor.type, move(internal_response));
         });
 }
 

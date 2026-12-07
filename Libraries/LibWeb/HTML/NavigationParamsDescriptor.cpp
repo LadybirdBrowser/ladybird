@@ -18,6 +18,7 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/WebDriver/BiDi/Network.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
+#include <LibWebCommon/HighResolutionTime/Clocks.h>
 
 namespace Web::HTML {
 
@@ -95,9 +96,23 @@ static ErrorOr<GC::Ref<Fetch::Infrastructure::ResponseView>> create_navigation_r
     }
 
     if (auto* stream = descriptor.body.get_pointer<NavigationResponseBodyStream>()) {
-        auto reader = TRY(ServiceWorker::ResponseBodyReader::create(stream->channel, nullptr, move(stream->bytes_read), stream->allowed_byte_count));
+        auto network_response = descriptor.webdriver_bidi_network_response.is_object() ? Optional<JsonObject>(descriptor.webdriver_bidi_network_response.as_object()) : Optional<JsonObject> {};
+        auto network_settled = GC::make_root(network_navigation_response_observer(navigable, response, timing_info, move(network_response)));
+        auto reader_or_error = ServiceWorker::ResponseBodyReader::create(stream->channel, nullptr, move(stream->bytes_read), stream->allowed_byte_count);
+        if (reader_or_error.is_error()) {
+            network_settled->function()("Unable to read the service worker's response body"sv);
+            return reader_or_error.release_error();
+        }
+        auto reader = reader_or_error.release_value();
         reader->set_response(response);
         response->set_body_delivery(Fetch::Infrastructure::Response::ServiceWorkerBodyReader { reader->make_weak_ptr<ServiceWorker::ResponseBodyReader>() });
+        reader->set_on_end([network_settled, timing_info](Optional<StringView> error) {
+            // AD-HOC: Nothing reports timing for a navigation fetch, so record the end time here for the Document's
+            //         navigation timing entry.
+            if (!error.has_value() && timing_info)
+                timing_info->set_end_time(HighResolutionTime::unsafe_shared_current_time());
+            network_settled->function()(error);
+        });
         auto channel = reader->channel();
         response->set_body(Fetch::Infrastructure::ResponseBody { Fetch::Infrastructure::ResponseBody::ReadThroughStream {}, {} });
         return Fetch::Infrastructure::ResponseView::create(response, Fetch::Fetching::create_body_from_channel(Streams::ReadableStream::create(settings_object), nullptr, move(channel)));

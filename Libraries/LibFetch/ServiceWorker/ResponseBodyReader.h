@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/ByteBuffer.h>
+#include <AK/Function.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/RefPtr.h>
 #include <LibFetch/Export.h>
@@ -37,6 +38,9 @@ public:
     // The response whose body sizes the reader records once the body completes.
     void set_response(NonnullRefPtr<Fetch::Infrastructure::Response>);
 
+    // Steps for when the body completes, fails or is stopped, which get an error for a body that did not complete.
+    void set_on_end(Function<void(Optional<StringView> error)>);
+
     // Whether the body has completed, failed or been stopped.
     [[nodiscard]] bool has_finished() const { return m_finished; }
 
@@ -53,10 +57,12 @@ private:
     void did_read_bytes(ByteBuffer);
     void did_end(bool succeeded);
     void deliver();
+    void run_end_steps(Optional<StringView> error);
     void close();
 
     NonnullRefPtr<Fetch::Fetching::NetworkBodyPump> m_pump;
     RefPtr<Connection> m_connection;
+    Function<void(Optional<StringView> error)> m_on_end;
 
     UndeliveredBytes m_undelivered_bytes;
     u64 m_allowance { 0 };

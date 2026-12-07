@@ -432,8 +432,9 @@ JsonValue FetchController::webdriver_bidi_network_response(Web::Fetch::Infrastru
     if (!bidi)
         return {};
     auto const& request = *m_fetch_params->request();
-    // NB: Fetch response handover reports the end of a navigation's response that has no network transport.
-    if (request.is_navigation_request() && !response.network_transport().has_value())
+    // NB: Fetch response handover reports the end of a navigation's response whose body is complete.
+    auto body_arrives_later = !response.body_delivery().has<Empty>();
+    if (request.is_navigation_request() && !body_arrives_later)
         return {};
     auto const& timing_info = m_fetch_params->timing_info();
     auto const& client = request.client_snapshot();

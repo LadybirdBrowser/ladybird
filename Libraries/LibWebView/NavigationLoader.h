@@ -142,7 +142,7 @@ private:
     Web::HTML::NavigationResponseBodyHandle* response_body_handle();
     void release_response_body();
     void finish_response_without_body(Requests::RequestTimingInfo const*);
-    void report_webdriver_bidi_response_end(Optional<StringView> error, Requests::RequestTimingInfo const* = nullptr);
+    void report_webdriver_bidi_response_end(Optional<StringView> error, Requests::RequestTimingInfo const* = nullptr, u64 decoded_body_size = 0);
     bool navigation_response_is_current() const;
     void process_navigation_response();
     void did_create_navigation_params(NavigationPopulationResult);

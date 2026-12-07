@@ -815,13 +815,14 @@ void fetch_response_handover(Infrastructure::FetchParams const& fetch_params, In
     auto timing_info = fetch_params.timing_info();
 
     // AD-HOC: The WebDriver BiDi fetch error steps run here for a network error, and the response started steps for any
-    //         other response.
+    //         other response, and the response completed steps for a navigation's response whose body is complete.
     if (response.is_network_error()) {
         report_fetch_error(fetch_params, response.network_error_message().value_or("Network error"_string));
     } else {
         auto internal_response = response.unsafe_response();
         report_response_started(fetch_params, internal_response);
-        if (fetch_params.request()->is_navigation_request() && !internal_response->network_transport().has_value())
+        auto body_arrives_later = !internal_response->body_delivery().has<Empty>();
+        if (fetch_params.request()->is_navigation_request() && !body_arrives_later)
             report_response_completed(fetch_params, internal_response);
     }
 

@@ -211,11 +211,11 @@ Optional<NavigationLoader::WebDriverBiDiResponseEnd> NavigationLoader::take_webd
     return end;
 }
 
-void NavigationLoader::report_webdriver_bidi_response_end(Optional<StringView> error, Requests::RequestTimingInfo const* timing_info)
+void NavigationLoader::report_webdriver_bidi_response_end(Optional<StringView> error, Requests::RequestTimingInfo const* timing_info, u64 decoded_body_size)
 {
     auto end = take_webdriver_bidi_response_end();
     if (auto* bidi = WebDriverBiDi::the(); bidi && end.has_value())
-        bidi->navigation_response_finished(end->context, end->network_response, 0, timing_info, error);
+        bidi->navigation_response_finished(end->context, end->network_response, decoded_body_size, timing_info, error);
 }
 
 bool NavigationLoader::attempt_to_populate_the_history_entrys_document(CanonicalSessionHistoryEntry& entry, CanonicalNavigable& navigable, WebContentPage& population_page, Optional<WebContentPage::SourceOfNavigation> const& source, AllowPOST allow_POST, MayReadLocalFile may_read_local_file, PopulationCompletionSteps completion_steps)
@@ -839,16 +839,42 @@ void NavigationLoader::did_designate_response_body_adopter(bool designated)
         steps(designated);
 }
 
-static Web::HTML::NavigationResponseDescriptor take_response_for_document(NavigationParams& params)
+// The body of the response for its document. A service worker's body that failed here is none.
+static Optional<Web::HTML::NavigationDocumentResponseBody> take_response_body_for_document(NavigationParams& params)
+{
+    if (auto body = move(params.service_worker_response_body))
+        return body->take_for_document();
+    return move(params.response_body).downcast<Web::HTML::NavigationDocumentResponseBody>();
+}
+
+namespace {
+
+// Where the body of a response taken for its document ends: in the process that the body still arrives in, or here.
+struct BodyArrivesInTheDocumentsProcess { };
+struct BodyEndedHere {
+    u64 byte_count { 0 };
+};
+struct BodyFailedHere { };
+using ResponseBodyEnd = Variant<BodyArrivesInTheDocumentsProcess, BodyEndedHere, BodyFailedHere>;
+
+}
+
+static ResponseBodyEnd end_of(Optional<Web::HTML::NavigationDocumentResponseBody> const& body)
+{
+    if (!body.has_value())
+        return BodyFailedHere {};
+    return body->visit(
+        [](Empty) -> ResponseBodyEnd { return BodyEndedHere {}; },
+        [](ByteBuffer const& bytes) -> ResponseBodyEnd { return BodyEndedHere { bytes.size() }; },
+        [](OneOf<Web::HTML::NavigationResponseBodyHandle, Web::HTML::NavigationResponseBodyStream> auto const&) -> ResponseBodyEnd { return BodyArrivesInTheDocumentsProcess {}; });
+}
+
+static Web::HTML::NavigationResponseDescriptor response_for_document(NavigationParams& params, Optional<Web::HTML::NavigationDocumentResponseBody> body)
 {
     auto const& response = *params.response;
 
     // A body that failed since the response was sniffed is an empty one.
-    Web::HTML::NavigationDocumentResponseBody response_body;
-    if (auto body = move(params.service_worker_response_body))
-        response_body = body->take_for_document().value_or(ByteBuffer {});
-    else
-        response_body = move(params.response_body).downcast<Web::HTML::NavigationDocumentResponseBody>();
+    auto response_body = body.has_value() ? body.release_value() : Web::HTML::NavigationDocumentResponseBody { ByteBuffer {} };
     auto holds_body = response_body.has<ByteBuffer>();
     return {
         .url_list = response.url_list(),
@@ -878,15 +904,21 @@ Web::HTML::NavigationPopulation NavigationLoader::take_population()
     Optional<Web::HTML::NavigationDocument> document;
     if (auto content = move(m_document_content); content.has_value()) {
         auto& params = m_inline_document_params.has_value() ? *m_inline_document_params : result.navigation_params.get<NavigationParams>();
+        auto body = take_response_body_for_document(params);
+
+        // The end of the fetched response is that of its body: the PDF's, which its viewer displays, or the document's.
+        auto fetched_body_end = end_of(body);
         if (auto* viewer = content->get_pointer<Web::HTML::NavigationPDFViewer>()) {
             auto& pdf = result.navigation_params.get<NavigationParams>();
-            *viewer = { take_response_for_document(pdf), timing_info_for_document(pdf) };
+            auto pdf_body = take_response_body_for_document(pdf);
+            fetched_body_end = end_of(pdf_body);
+            *viewer = { response_for_document(pdf, move(pdf_body)), timing_info_for_document(pdf) };
         }
         // NB: The error page for an empty HTTP error response stands in for the navigation's own document.
         document = Web::HTML::NavigationDocument {
             .navigation_id = m_has_reported_navigation_failed ? Optional<Utf16String> {} : m_request.navigation_id,
             .initialization = m_document_initialization.release_value(),
-            .response = take_response_for_document(params),
+            .response = response_for_document(params, move(body)),
             .fetch_timing_info = timing_info_for_document(params),
             .policy_container = params.policy_container->serialize(),
             .iframe_element_referrer_policy = params.iframe_element_referrer_policy,
@@ -895,8 +927,18 @@ Web::HTML::NavigationPopulation NavigationLoader::take_population()
         };
         if (m_response_body_request)
             m_response_body_was_handed_off = true;
-        if (!document->content.has<Web::HTML::NavigationErrorPage>())
-            m_handed_off_webdriver_bidi_response_end = take_webdriver_bidi_response_end();
+        if (!document->content.has<Web::HTML::NavigationErrorPage>()) {
+            fetched_body_end.visit(
+                [&](BodyArrivesInTheDocumentsProcess) {
+                    m_handed_off_webdriver_bidi_response_end = take_webdriver_bidi_response_end();
+                },
+                [&](BodyEndedHere const& ended) {
+                    report_webdriver_bidi_response_end({}, nullptr, ended.byte_count);
+                },
+                [&](BodyFailedHere) {
+                    report_webdriver_bidi_response_end("The service worker's response body failed before a document took it"sv);
+                });
+        }
     }
     return {
         .navigable_id = m_request.navigable_id,

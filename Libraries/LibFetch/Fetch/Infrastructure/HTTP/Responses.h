@@ -79,13 +79,16 @@ public:
         NonnullRefPtr<Engine::FetchByteChannel> body_channel;
     };
 
+    // The channel of the service worker that gave the response delivers the body to this process.
+    struct ServiceWorkerBodyChannel { };
+
     // A reader in this process delivers the body from the channel of the service worker that gave the response.
     struct ServiceWorkerBodyReader {
         WeakPtr<ServiceWorker::ResponseBodyReader> reader;
     };
 
     // What delivers the body after the response is handed over.
-    using BodyDelivery = Variant<Empty, NetworkTransport, ServiceWorkerBodyReader>;
+    using BodyDelivery = Variant<Empty, NetworkTransport, ServiceWorkerBodyChannel, ServiceWorkerBodyReader>;
 
     [[nodiscard]] static NonnullRefPtr<Response> create();
     [[nodiscard]] static NonnullRefPtr<Response> aborted_network_error();

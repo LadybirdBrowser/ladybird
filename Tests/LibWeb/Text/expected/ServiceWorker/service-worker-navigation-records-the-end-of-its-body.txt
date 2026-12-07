@@ -1,0 +1,2 @@
+The document's response has an end: true
+unregister(): true

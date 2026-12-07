@@ -99,6 +99,17 @@ void ResponseBodyReader::set_response(NonnullRefPtr<Fetch::Infrastructure::Respo
     m_pump->set_response(move(response));
 }
 
+void ResponseBodyReader::set_on_end(Function<void(Optional<StringView> error)> on_end)
+{
+    m_on_end = move(on_end);
+}
+
+void ResponseBodyReader::run_end_steps(Optional<StringView> error)
+{
+    if (auto on_end = move(m_on_end))
+        on_end(error);
+}
+
 void ResponseBodyReader::close()
 {
     auto connection = move(m_connection);
@@ -138,6 +149,7 @@ void ResponseBodyReader::stop()
         return;
     m_finished = true;
     m_undelivered_bytes.clear();
+    run_end_steps("The service worker's response body was stopped"sv);
     auto pump = m_pump;
     pump->handle_network_teardown(Requests::Request::TeardownReason::Stopped);
     close();
@@ -150,8 +162,10 @@ void ResponseBodyReader::source_misbehaved(StringView reason)
         return;
     m_finished = true;
     m_undelivered_bytes.clear();
+    auto error = "The source of the response body misbehaved"sv;
+    run_end_steps(error);
     auto pump = m_pump;
-    pump->handle_network_error("The source of the response body misbehaved"sv);
+    pump->handle_network_error(error);
     close();
 }
 
@@ -195,10 +209,15 @@ void ResponseBodyReader::deliver()
         return;
     m_finished = true;
     auto pump = m_pump;
-    if (*m_ended)
+    if (*m_ended) {
+        // The pump records the sizes of the body that the end steps report.
         pump->handle_network_complete();
-    else
-        pump->handle_network_error("The service worker's response body errored"sv);
+        run_end_steps({});
+    } else {
+        auto error = "The service worker's response body errored"sv;
+        run_end_steps(error);
+        pump->handle_network_error(error);
+    }
     close();
 }
 
