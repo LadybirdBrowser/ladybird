@@ -1,0 +1,19 @@
+main wrapper is of the main world: true
+extension wrapper is of the extension world: true
+extension wrapper is not of the main world: true
+extension wrapper is not the main one: true
+both wrap the same element: main
+extension wrapper is stable: true
+main wrapper after an extension wrap is of the main world: true
+main wrapper is stable: true
+main wrapper is not the extension one: true
+main expando is not seen in the extension world: undefined
+main expando: 1, extension expando: 2
+main wrapper with expandos is preserved: true
+extension wrapper with expandos is preserved: true
+and is the one that a listener gets again: true
+and the one that an extension listener gets again: true
+node expandos: 1, 2
+extension wrapper of a FocusEvent is preserved: true
+and is the one that a FocusEvent listener gets again: true
+main expando of the FocusEvent: 1

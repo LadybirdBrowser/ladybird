@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // Script of another world than the main one, such as that of a browser extension, gets the streams of the bodies
+    // that it creates or fetches, and their chunks, in its own realm.
+    asyncTest(async done => {
+        await internals.evaluateInWorld("extension", `
+            var results = [];
+            const check = (name, value) => results.push(name + ": " + value);
+            const isChunk = chunk => chunk.value instanceof Uint8Array;
+            check("new Response()", new Response("a").body instanceof ReadableStream);
+            check("Response.json()", Response.json({}).body instanceof ReadableStream);
+            check("new Request()", new Request("https://example.com/", { method: "POST", body: "a" }).body instanceof ReadableStream);
+            check("Blob.stream()", new Blob(["a"]).stream() instanceof ReadableStream);
+            Promise.all([
+                new Response("a").body.getReader().read().then(chunk => check("chunk of new Response()", isChunk(chunk))),
+                new Blob(["a"]).stream().getReader().read().then(chunk => check("chunk of Blob.stream()", isChunk(chunk))),
+                fetch("data:text/plain,a").then(response => {
+                    check("fetch()", response.body instanceof ReadableStream);
+                    return response.body.getReader().read();
+                }).then(chunk => check("chunk of fetch()", isChunk(chunk))),
+            ]);
+        `);
+        println(internals.evaluateInWorld("extension", "results.sort().join('\\n')"));
+        done();
+    });
+</script>

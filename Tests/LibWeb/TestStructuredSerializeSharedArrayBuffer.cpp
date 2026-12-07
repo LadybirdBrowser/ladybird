@@ -28,18 +28,14 @@
 
 static JS::Realm& source_realm()
 {
-    static auto& realm = *new GC::Root<JS::Realm>;
-    if (!realm)
-        realm = Web::Bindings::create_a_simple_javascript_realm();
-    return *realm;
+    static auto& test_window = *new TestWindow { create_test_window() };
+    return *test_window.realm;
 }
 
 static JS::Realm& target_realm()
 {
-    static auto& realm = *new GC::Root<JS::Realm>;
-    if (!realm)
-        realm = Web::Bindings::create_a_simple_javascript_realm();
-    return *realm;
+    static auto& test_window = *new TestWindow { create_test_window() };
+    return *test_window.realm;
 }
 
 static GC::Ref<JS::ArrayBuffer> make_shared_array_buffer(JS::Realm& realm, ReadonlyBytes contents)
@@ -53,7 +49,7 @@ static GC::Ref<JS::ArrayBuffer> make_shared_array_buffer(JS::Realm& realm, Reado
 // share, unlike the storage of one buffer that ArrayBuffer::create(Realm&, size_t, Shared) allocates above.
 static GC::Ref<JS::ArrayBuffer> make_array_buffer_in_shared_store(JS::Realm& realm, ReadonlyBytes contents)
 {
-    Web::HTML::TemporaryExecutionContext execution_context { realm };
+    Web::HTML::TemporaryExecutionContext execution_context { test_settings_of(realm) };
     auto& buffer = as<JS::ArrayBuffer>(*MUST(JS::construct(realm.vm(), *realm.intrinsics().shared_array_buffer_constructor(), JS::Value(contents.size()))));
     buffer.overwrite(0, contents.data(), contents.size());
     return buffer;

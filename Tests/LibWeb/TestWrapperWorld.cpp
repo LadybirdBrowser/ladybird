@@ -4,74 +4,107 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibGC/Heap.h>
+#include <LibGC/Root.h>
 #include <LibGC/Testing.h>
-#include <LibGC/Weak.h>
-#include <LibJS/Runtime/Object.h>
-#include <LibJS/Runtime/Realm.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibTest/TestCase.h>
-#include <LibWeb/Bindings/HostDefined.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
-#include <LibWeb/Bindings/PrincipalHostDefined.h>
-#include <LibWeb/Bindings/Wrappable.h>
+#include <LibWeb/Bindings/Testing.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
+#include <LibWeb/DOM/DOMEventListener.h>
+#include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/EventTarget.h>
+#include <LibWeb/DOM/IDLEventListener.h>
+#include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Window.h>
 #include <LibWeb/UIEvents/FocusEvent.h>
+#include <LibWeb/WebIDL/CallbackType.h>
+
+// NB: What script sees of the wrappers of objects that script reaches in several worlds is covered by
+//     Tests/LibWeb/Text/input/WrapperWorld/wrapper-identity.html. These cases hand script objects that only C++ keeps
+//     alive.
 
 namespace {
 
-// A realm of the main world and a realm of an extension world, both current for the lifetime of the object.
+using Type = Web::Bindings::ScriptResultForTesting::Type;
+
+// A window, whose principal realm is of the main world, and a realm of an extension world for it.
 class TwoWorlds {
 public:
     TwoWorlds()
-        : m_main_realm(Web::Bindings::create_a_principal_javascript_realm())
+        : m_window(Web::Bindings::create_a_window_for_testing())
+        , m_extension_realm_execution_context(Web::Bindings::create_a_realm_of_wrapper_world_for_window(*m_window, GC::Heap::the().allocate<Web::Bindings::WrapperWorld>(Web::Bindings::WrapperWorld::Type::Extension)))
     {
-        auto& vm = JS::VM::the();
-        m_extension_execution_context = MUST(JS::Realm::initialize_host_defined_realm(vm, nullptr, nullptr));
-        vm.pop_execution_context();
-        auto& extension_realm = *m_extension_execution_context->realm();
-        auto wrapper_world = extension_realm.heap().allocate<Web::Bindings::WrapperWorld>(Web::Bindings::WrapperWorld::Type::Extension);
-        extension_realm.set_host_defined(extension_realm.heap().allocate<Web::Bindings::HostDefined>(*wrapper_world, Web::Bindings::host_defined_of(*m_main_realm).principal_host_defined()));
-        vm.push_execution_context(*m_extension_execution_context);
+        // NB: The named properties of the window, which script looks up as it sets a global, come from a document.
+        auto& settings = principal_settings();
+        auto document = Web::DOM::Document::create(settings.page(), *m_window, settings.creation_url);
+        m_window->set_associated_document(document);
+        document->set_window(*m_window);
     }
 
-    ~TwoWorlds()
+    Web::HTML::EnvironmentSettingsObject& principal_settings() { return m_window->relevant_settings_object(); }
+
+    Web::Bindings::ScriptResultForTesting main(Utf16String const& source)
     {
-        auto& vm = JS::VM::the();
-        VERIFY(vm.pop_execution_context() == m_extension_execution_context.ptr());
-        VERIFY(vm.pop_execution_context()->realm().ptr() == m_main_realm.ptr());
+        return Web::Bindings::evaluate_script_for_testing(principal_settings(), source);
     }
 
-    JS::Realm& main_realm() { return *m_main_realm; }
-    JS::Realm& extension_realm() { return *m_extension_execution_context->realm(); }
+    Web::Bindings::ScriptResultForTesting extension(Utf16String const& source)
+    {
+        return Web::Bindings::evaluate_script_in_realm_for_testing(*m_extension_realm_execution_context, source);
+    }
+
+    bool main_is_true(Utf16String const& source)
+    {
+        auto result = main(source);
+        return result.type == Type::Boolean && result.boolean;
+    }
+
+    bool extension_is_true(Utf16String const& source)
+    {
+        auto result = extension(source);
+        return result.type == Type::Boolean && result.boolean;
+    }
+
+    void define_in_main(Utf16FlyString const& name, Web::Bindings::Wrappable& wrappable)
+    {
+        Web::Bindings::define_global_for_testing(principal_settings(), name, wrappable);
+    }
+
+    void define_in_extension(Utf16FlyString const& name, Web::Bindings::Wrappable& wrappable)
+    {
+        Web::Bindings::define_global_in_realm_for_testing(*m_extension_realm_execution_context, name, wrappable);
+    }
+
+    bool has_wrapper_in_main(Web::Bindings::Wrappable& wrappable)
+    {
+        return Web::Bindings::has_wrapper_for_testing(principal_settings(), wrappable);
+    }
+
+    bool has_wrapper_in_extension(Web::Bindings::Wrappable& wrappable)
+    {
+        return Web::Bindings::has_wrapper_in_realm_for_testing(*m_extension_realm_execution_context, wrappable);
+    }
 
 private:
-    GC::Root<JS::Realm> m_main_realm;
-    OwnPtr<JS::ExecutionContext> m_extension_execution_context;
+    GC::Root<Web::HTML::Window> m_window;
+    GC::Root<GC::Cell> m_extension_realm_execution_context;
 };
 
-JS::PropertyKey expando_key()
+// Script of each world sets an expando of the given value on the wrapper of the target if there is one, and forgets
+// the wrapper, so that nothing references it. NB: Script cannot watch the wrapper with a WeakRef, as that keeps the
+// identity of the wrapper for as long as the target lives.
+void forget_wrappers(TwoWorlds& worlds, Web::Bindings::Wrappable& target, StringView main_expando = {}, StringView extension_expando = {})
 {
-    return JS::PropertyKey { "expando"_utf16_fly_string };
-}
-
-void set_expando(JS::Object& wrapper, i32 value)
-{
-    MUST(wrapper.set(expando_key(), JS::Value(value), JS::Object::ShouldThrowExceptions::Yes));
-}
-
-JS::Value expando_of(JS::Object& wrapper)
-{
-    return MUST(wrapper.get(expando_key()));
-}
-
-// The wrapper is only weakly referenced on return, so that nothing on the stack keeps it alive.
-NEVER_INLINE GC::Weak<JS::Object> wrap_weakly(JS::Realm& realm, Web::Bindings::Wrappable& wrappable, Optional<i32> expando = {})
-{
-    auto& wrapper = Web::Bindings::wrap(realm, wrappable);
-    if (expando.has_value())
-        set_expando(wrapper, *expando);
-    return wrapper;
+    auto source = [](StringView expando) {
+        if (expando.is_empty())
+            return "delete globalThis.target"_utf16;
+        return Utf16String::formatted("target.expando = {}; delete globalThis.target", expando);
+    };
+    worlds.define_in_main("target"_utf16_fly_string, target);
+    worlds.define_in_extension("target"_utf16_fly_string, target);
+    EXPECT(worlds.main(source(main_expando)).type == Type::Boolean);
+    EXPECT(worlds.extension(source(extension_expando)).type == Type::Boolean);
 }
 
 void collect_garbage()
@@ -86,15 +119,18 @@ TEST_CASE(each_world_has_its_own_wrapper)
 {
     TwoWorlds worlds;
     auto target = GC::make_root(Web::DOM::EventTarget::create());
+    worlds.define_in_main("target"_utf16_fly_string, *target);
+    worlds.define_in_extension("target"_utf16_fly_string, *target);
 
-    auto& main_wrapper = Web::Bindings::wrap(worlds.main_realm(), *target);
-    auto& extension_wrapper = Web::Bindings::wrap(worlds.extension_realm(), *target);
+    // Both wrappers wrap the target, each in the realm of its own world.
+    EXPECT(worlds.main("target"_utf16).wrappable.ptr() == static_cast<Web::Bindings::Wrappable*>(target.ptr()));
+    EXPECT(worlds.extension("target"_utf16).wrappable.ptr() == static_cast<Web::Bindings::Wrappable*>(target.ptr()));
+    EXPECT(worlds.main_is_true("Object.getPrototypeOf(target) === EventTarget.prototype"_utf16));
+    EXPECT(worlds.extension_is_true("Object.getPrototypeOf(target) === EventTarget.prototype"_utf16));
 
-    EXPECT(&main_wrapper != &extension_wrapper);
-    EXPECT(&main_wrapper.shape().realm() == &worlds.main_realm());
-    EXPECT(&extension_wrapper.shape().realm() == &worlds.extension_realm());
-    EXPECT(Web::Bindings::impl_from<Web::DOM::EventTarget>(&main_wrapper) == target.ptr());
-    EXPECT(Web::Bindings::impl_from<Web::DOM::EventTarget>(&extension_wrapper) == target.ptr());
+    // The wrappers are distinct objects.
+    (void)worlds.main("target.mainMarker = true;"_utf16);
+    EXPECT(worlds.extension_is_true("!('mainMarker' in target)"_utf16));
 }
 
 TEST_CASE(wrapper_identity_is_stable_within_a_world)
@@ -103,28 +139,31 @@ TEST_CASE(wrapper_identity_is_stable_within_a_world)
     auto target = GC::make_root(Web::DOM::EventTarget::create());
 
     // The first wrap in the extension world must not fill the main world's slot.
-    auto& extension_wrapper = Web::Bindings::wrap(worlds.extension_realm(), *target);
-    auto& main_wrapper = Web::Bindings::wrap(worlds.main_realm(), *target);
+    worlds.define_in_extension("first"_utf16_fly_string, *target);
+    worlds.define_in_main("first"_utf16_fly_string, *target);
+    worlds.define_in_extension("second"_utf16_fly_string, *target);
+    worlds.define_in_main("second"_utf16_fly_string, *target);
 
-    EXPECT(&Web::Bindings::wrap(worlds.extension_realm(), *target) == &extension_wrapper);
-    EXPECT(&Web::Bindings::wrap(worlds.main_realm(), *target) == &main_wrapper);
-    EXPECT(&main_wrapper != &extension_wrapper);
+    EXPECT(worlds.extension_is_true("first === second"_utf16));
+    EXPECT(worlds.main_is_true("first === second"_utf16));
+    EXPECT(worlds.main_is_true("Object.getPrototypeOf(first) === EventTarget.prototype"_utf16));
+    (void)worlds.extension("first.extensionMarker = true;"_utf16);
+    EXPECT(worlds.main_is_true("!('extensionMarker' in first)"_utf16));
 }
 
 TEST_CASE(expando_properties_stay_in_their_world)
 {
     TwoWorlds worlds;
     auto target = GC::make_root(Web::DOM::EventTarget::create());
+    worlds.define_in_main("target"_utf16_fly_string, *target);
+    worlds.define_in_extension("target"_utf16_fly_string, *target);
 
-    auto& main_wrapper = Web::Bindings::wrap(worlds.main_realm(), *target);
-    auto& extension_wrapper = Web::Bindings::wrap(worlds.extension_realm(), *target);
+    (void)worlds.main("target.expando = 1;"_utf16);
+    EXPECT(worlds.extension("target.expando"_utf16).type == Type::Undefined);
 
-    set_expando(main_wrapper, 1);
-    EXPECT(expando_of(extension_wrapper).is_undefined());
-
-    set_expando(extension_wrapper, 2);
-    EXPECT_EQ(expando_of(main_wrapper), JS::Value(1));
-    EXPECT_EQ(expando_of(extension_wrapper), JS::Value(2));
+    (void)worlds.extension("target.expando = 2;"_utf16);
+    EXPECT_EQ(worlds.main("target.expando"_utf16).number, 1.0);
+    EXPECT_EQ(worlds.extension("target.expando"_utf16).number, 2.0);
 }
 
 TEST_CASE(unreferenced_wrappers_are_collected)
@@ -132,33 +171,33 @@ TEST_CASE(unreferenced_wrappers_are_collected)
     TwoWorlds worlds;
     auto target = GC::make_root(Web::DOM::EventTarget::create());
 
-    auto main_wrapper = wrap_weakly(worlds.main_realm(), *target);
-    auto extension_wrapper = wrap_weakly(worlds.extension_realm(), *target);
-    EXPECT(main_wrapper);
-    EXPECT(extension_wrapper);
-
+    forget_wrappers(worlds, *target);
+    EXPECT(worlds.has_wrapper_in_main(*target));
+    EXPECT(worlds.has_wrapper_in_extension(*target));
     collect_garbage();
 
-    EXPECT(!main_wrapper);
-    EXPECT(!extension_wrapper);
+    EXPECT(!worlds.has_wrapper_in_main(*target));
+    EXPECT(!worlds.has_wrapper_in_extension(*target));
+}
+
+static void expect_wrappers_with_expandos_are_preserved(TwoWorlds& worlds, Web::Bindings::Wrappable& target)
+{
+    forget_wrappers(worlds, target, "1"sv, "2"sv);
+    collect_garbage();
+
+    EXPECT(worlds.has_wrapper_in_main(target));
+    EXPECT(worlds.has_wrapper_in_extension(target));
+    worlds.define_in_main("target"_utf16_fly_string, target);
+    worlds.define_in_extension("target"_utf16_fly_string, target);
+    EXPECT(worlds.main_is_true("target.expando === 1"_utf16));
+    EXPECT(worlds.extension_is_true("target.expando === 2"_utf16));
 }
 
 TEST_CASE(wrappers_with_expandos_are_preserved)
 {
     TwoWorlds worlds;
     auto target = GC::make_root(Web::DOM::EventTarget::create());
-
-    auto main_wrapper = wrap_weakly(worlds.main_realm(), *target, 1);
-    auto extension_wrapper = wrap_weakly(worlds.extension_realm(), *target, 2);
-
-    collect_garbage();
-
-    EXPECT(main_wrapper);
-    EXPECT(extension_wrapper);
-    EXPECT(&Web::Bindings::wrap(worlds.main_realm(), *target) == main_wrapper.ptr().ptr());
-    EXPECT(&Web::Bindings::wrap(worlds.extension_realm(), *target) == extension_wrapper.ptr().ptr());
-    EXPECT_EQ(expando_of(*main_wrapper), JS::Value(1));
-    EXPECT_EQ(expando_of(*extension_wrapper), JS::Value(2));
+    expect_wrappers_with_expandos_are_preserved(worlds, *target);
 }
 
 TEST_CASE(wrappers_of_objects_of_rust_interfaces_with_expandos_are_preserved)
@@ -166,16 +205,26 @@ TEST_CASE(wrappers_of_objects_of_rust_interfaces_with_expandos_are_preserved)
     TwoWorlds worlds;
     // FocusEvent is implemented in Rust, and its object owns the C++ event that it wraps.
     auto event = GC::make_root(Web::UIEvents::create_focus_event("focus"_utf16_fly_string, {}, nullptr, 0));
+    expect_wrappers_with_expandos_are_preserved(worlds, *event);
+}
 
-    auto main_wrapper = wrap_weakly(worlds.main_realm(), *event, 1);
-    auto extension_wrapper = wrap_weakly(worlds.extension_realm(), *event, 2);
+// NB: What the listener gets as it is called is covered by
+//     Tests/LibWeb/Text/input/WrapperWorld/window-proxy-and-listeners.html, as a window without a fully active document
+//     runs no callbacks.
+TEST_CASE(extension_world_event_listener_has_principal_settings_object_as_callback_context)
+{
+    TwoWorlds worlds;
+    auto event_target = GC::make_root(Web::DOM::EventTarget::create());
+    worlds.define_in_extension("target"_utf16_fly_string, *event_target);
+    EXPECT(worlds.extension(R"~~~(
+        target.addEventListener("world-callback-test", function (event) {});
+    )~~~"_utf16)
+               .type
+        == Type::Undefined);
 
-    collect_garbage();
-
-    EXPECT(main_wrapper);
-    EXPECT(extension_wrapper);
-    EXPECT(&Web::Bindings::wrap(worlds.main_realm(), *event) == main_wrapper.ptr().ptr());
-    EXPECT(&Web::Bindings::wrap(worlds.extension_realm(), *event) == extension_wrapper.ptr().ptr());
-    EXPECT_EQ(expando_of(*main_wrapper), JS::Value(1));
-    EXPECT_EQ(expando_of(*extension_wrapper), JS::Value(2));
+    // The callback of a listener that script of a world other than the main one adds has the settings object of the
+    // principal realm as its callback context.
+    auto listeners = event_target->event_listener_list_matching("world-callback-test"_utf16_fly_string);
+    EXPECT_EQ(listeners.size(), 1u);
+    EXPECT(listeners[0]->callback->callback().callback_context.ptr() == &worlds.principal_settings());
 }

@@ -17,15 +17,14 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGfx/Palette.h>
 #include <LibGfx/SystemTheme.h>
-#include <LibJS/Runtime/Realm.h>
 #include <LibJS/Runtime/VM.h>
-#include <LibJS/Script.h>
 #include <LibTest/TestCase.h>
 #include <LibThreading/Thread.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Bindings/Intrinsics.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/PlatformObject.h>
+#include <LibWeb/Bindings/Testing.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
@@ -39,6 +38,7 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Scripting/WorkerEnvironmentSettingsObject.h>
+#include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WorkerLocation.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Loader/ResourceLoader.h>
@@ -381,7 +381,7 @@ private:
         m_palette_impl = Gfx::PaletteImpl::create_with_anonymous_buffer(buffer);
     }
 
-    virtual void visit_edges(JS::Cell::Visitor& visitor) override
+    virtual void visit_edges(GC::Cell::Visitor& visitor) override
     {
         Base::visit_edges(visitor);
         visitor.visit(m_page);
@@ -486,14 +486,12 @@ public:
         auto script = Web::HTML::ClassicScript::create("worker.js"sv, move(source), *m_settings, url);
         (void)script->run();
 
-        auto& global_object = Web::HTML::relevant_realm(*m_global_scope).global_object();
-        JS::PropertyKey result_key { "testResult"_utf16_fly_string };
-        Web::HTML::current_event_loop().spin_until(GC::create_function(GC::Heap::the(), GC::captures(global_object, result_key), [](JS::Object& global_object, JS::PropertyKey const& result_key) {
-            return !global_object.get_without_side_effects(result_key).is_undefined();
+        Web::HTML::current_event_loop().spin_until(GC::create_function(GC::Heap::the(), GC::captures(m_settings), [](auto& settings) {
+            return Web::Bindings::evaluate_script_for_testing(*settings, "globalThis.testResult"_utf16).type != Web::Bindings::ScriptResultForTesting::Type::Undefined;
         }));
 
-        auto result = global_object.get_without_side_effects(result_key).to_utf16_string_without_side_effects();
-        return MUST(result.utf16_view().to_utf8());
+        auto result = Web::Bindings::evaluate_script_for_testing(*m_settings, "globalThis.testResult"_utf16);
+        return MUST(result.string.utf16_view().to_utf8());
     }
 
     // What happens when a worker closes, as far as the host of the worker has a part in it.
@@ -791,15 +789,15 @@ TEST_CASE(agents_run_beside_a_window_agent)
 
     Core::EventLoop event_loop;
     Web::Bindings::initialize_agent(Web::HTML::AgentType::SimilarOriginWindow);
-    auto realm = Web::Bindings::create_a_principal_javascript_realm();
-    auto& window_vm = JS::VM::the();
+    auto& window_settings = Web::Bindings::create_a_window_for_testing().relevant_settings_object();
+    auto& window_heap = GC::Heap::the();
 
     Atomic<size_t> running_agents { 4 };
     auto agent_work = [&](size_t) {
         Core::EventLoop agent_event_loop;
         TestAgent agent;
         check_pass(agent.run_pass(), 1);
-        EXPECT_NE(&JS::VM::the(), &window_vm);
+        EXPECT_NE(&GC::Heap::the(), &window_heap);
         check_pass(agent.run_pass(), 2);
         agent.close_and_shut_down();
         running_agents.fetch_sub(1);
@@ -816,16 +814,14 @@ TEST_CASE(agents_run_beside_a_window_agent)
 
     size_t window_runs = 0;
     while (running_agents.load() > 0 || window_runs == 0) {
-        auto script = JS::Script::parse(source.utf16_view(), *realm);
-        VERIFY(!script.is_error());
-        auto result = window_vm.run(script.value());
-        VERIFY(!result.is_error());
-        EXPECT_EQ(result.value().as_double(), 41.0);
+        auto result = Web::Bindings::evaluate_script_for_testing(window_settings, source);
+        VERIFY(result.type == Web::Bindings::ScriptResultForTesting::Type::Number);
+        EXPECT_EQ(result.number, 41.0);
         ++window_runs;
     }
 
     for (auto& thread : threads)
         MUST(thread->join());
-    EXPECT_EQ(&JS::VM::the(), &window_vm);
+    EXPECT_EQ(&GC::Heap::the(), &window_heap);
     EXPECT_EQ(s_failures.load(), 0u);
 }

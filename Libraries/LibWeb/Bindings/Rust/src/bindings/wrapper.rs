@@ -82,7 +82,7 @@ unsafe extern "C" {
 
     /// The wrapper of an object of an interface implemented in Rust in the wrapper world of the realm, which the
     /// generated Rust bindings define.
-    fn web_rust_bindings_wrap(realm: *mut c_void, interface_name: u16, cell: *mut c_void) -> *mut c_void;
+    pub(crate) fn web_rust_bindings_wrap(realm: *mut c_void, interface_name: u16, cell: *mut c_void) -> *mut c_void;
 
     /// The custom element definition of the element, a HTML::CustomElementDefinition, if it is a custom element that has
     /// one, or else null.
@@ -124,6 +124,21 @@ pub(crate) unsafe fn wrap_wrappable_in_realm(vm: &Vm, realm: Gc<Realm>, wrappabl
     }
     // SAFETY: Guaranteed by the caller.
     unsafe { find_or_create_wrapper(vm, realm, wrappable, main_world_wrapper) }
+}
+
+/// Whether the wrappable has a wrapper in the wrapper world of the realm, without creating one.
+///
+/// # Safety
+///
+/// `wrappable` must be the start of the cell of a live Bindings::Wrappable.
+pub(crate) unsafe fn has_wrapper_in_realm(vm: &Vm, realm: Gc<Realm>, wrappable: NonNull<c_void>) -> bool {
+    if wrapper_world_of(vm, realm).is_main_world() {
+        // SAFETY: Guaranteed by the caller.
+        return unsafe { dom_bindings::wrappable_main_world_wrapper(wrappable) }.is_some();
+    }
+    // SAFETY: Guaranteed by the caller.
+    let cell = unsafe { cell_header(wrappable) };
+    realm_data(vm, realm).world_wrappers.wrapper_for(cell).is_some()
 }
 
 /// The wrapper of the wrappable in the wrapper world of the realm, for the C++ callers that need it: the generated C++

@@ -350,30 +350,6 @@ static void ensure_main_thread_vm_initialized()
     initialize_agent(HTML::AgentType::SimilarOriginWindow);
 }
 
-GC::Ref<JS::Realm> create_a_simple_javascript_realm()
-{
-    ensure_main_thread_vm_initialized();
-
-    static auto& principal_realm = *new GC::Root<JS::Realm>;
-    if (!principal_realm) {
-        auto depth = main_thread_vm_ptr()->execution_context_stack().size();
-        principal_realm = create_a_principal_javascript_realm();
-        while (main_thread_vm_ptr()->execution_context_stack().size() > depth)
-            main_thread_vm_ptr()->pop_execution_context();
-    }
-
-    auto execution_context = create_a_new_javascript_realm(HTML::CrossOriginIsolationMode::None, HTML::Window::create());
-
-    auto wrapper_world = GC::Heap::the().allocate<WrapperWorld>(WrapperWorld::Type::Internal);
-    set_host_defined_of_new_realm(execution_context, GC::Heap::the().allocate<HostDefined>(*wrapper_world, host_defined_of(*principal_realm).principal_host_defined()));
-
-    // Keep the test realm alive and current for the lifetime of this VM.
-    static auto& execution_contexts = *new Vector<GC::Root<GC::Cell>>;
-    execution_contexts.append(GC::make_root(execution_context));
-    push_realm_execution_context(execution_context);
-    return *main_thread_vm_ptr()->current_realm();
-}
-
 namespace {
 
 class HeadlessPageClient final : public PageClient {
@@ -431,7 +407,7 @@ GC_DEFINE_ALLOCATOR(HeadlessPageClient);
 
 }
 
-GC::Ref<JS::Realm> create_a_principal_javascript_realm()
+HTML::Window& create_a_window_for_testing()
 {
     ensure_main_thread_vm_initialized();
 
@@ -452,7 +428,7 @@ GC::Ref<JS::Realm> create_a_principal_javascript_realm()
         HTML::CrossOriginIsolationMode::None);
 
     push_realm_execution_context(execution_context);
-    return *main_thread_vm_ptr()->current_realm();
+    return as<HTML::Window>(global_of_realm_execution_context(execution_context));
 }
 
 }

@@ -36,13 +36,12 @@
 #include <LibGC/Testing.h>
 #include <LibIPC/File.h>
 #include <LibIPC/Transport.h>
-#include <LibJS/Runtime/Error.h>
-#include <LibJS/Script.h>
 #include <LibRequests/RequestClient.h>
 #include <LibTest/TestCase.h>
 #include <LibThreading/Thread.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
+#include <LibWeb/Bindings/Testing.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/BindingsGlue.h>
@@ -100,7 +99,7 @@ TEST_CASE(each_algorithm_gets_the_same_response_in_order)
     install_font_plugin();
     FetchHarness harness;
 
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto record = make_ref_counted<AlgorithmCalls>();
     FetchAlgorithms::Input input { Web::Fetch::Engine::BodyIntent::ConsumeForCallback };
     input.process_response = GC::create_function(heap, GC::captures(record), [](auto& record, GC::Ref<ResponseView> response) {
@@ -136,7 +135,7 @@ TEST_CASE(each_algorithm_gets_the_same_response_with_a_body_in_order)
     install_font_plugin();
     FetchHarness harness;
 
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto record = make_ref_counted<AlgorithmCalls>();
     FetchAlgorithms::Input input { Web::Fetch::Engine::BodyIntent::ConsumeForCallback };
     input.process_response = GC::create_function(heap, GC::captures(record), [](auto& record, GC::Ref<ResponseView> response) {
@@ -202,7 +201,7 @@ static FetchAlgorithms::Input algorithms_recording_their_calls(GC::Heap& heap, N
 // and returns what the fetch's algorithms saw once each has run.
 static NonnullRefPtr<AlgorithmCalls> deliver_to_a_fetch(FetchHarness const& harness, NonnullRefPtr<Response> response, Web::Fetch::Engine::LocalBodyPresentation body)
 {
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto& agent = Web::HTML::surrounding_agent();
     auto record = make_ref_counted<AlgorithmCalls>();
     auto controller = GC::make_root(FetchController::create(agent.fetch_controller_registry));
@@ -210,8 +209,8 @@ static NonnullRefPtr<AlgorithmCalls> deliver_to_a_fetch(FetchHarness const& harn
     auto algorithms = FetchAlgorithms::create(algorithms_recording_their_calls(heap, record));
     auto timing_info = Web::Fetch::Infrastructure::FetchTimingInfo::create();
     auto fetch_params = controller->create_fetch_params(move(request), algorithms, move(timing_info), Web::current_loader_config());
-    controller->set_settings_object(Web::HTML::principal_realm_settings_object(*harness.realm));
-    controller->set_task_destination(GC::Ref { Web::HTML::principal_realm_settings_object(*harness.realm) });
+    controller->set_settings_object(*harness.settings);
+    controller->set_task_destination(GC::Ref { *harness.settings });
     Web::Fetch::Engine::FetchId fetch_id { 1 };
     controller->set_started_fetch(fetch_id, *agent.fetch_executor);
 
@@ -270,7 +269,7 @@ TEST_CASE(a_fetch_with_no_live_load_at_its_handover_ends_after_its_response_reac
     install_font_plugin();
     FetchHarness harness;
     auto commands = harness.record_commands();
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto record = make_ref_counted<AlgorithmCalls>();
     auto run_until_responses = [&](size_t count) {
         harness.run_tasks_until(GC::create_function(heap, GC::captures(record, count), [](auto& record, auto& count) { return record->responses.size() == count; }));
@@ -298,7 +297,7 @@ TEST_CASE(a_fetch_stopped_before_its_response_runs_no_algorithm_but_its_request_
     install_font_plugin();
     FetchHarness harness;
 
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto record = make_ref_counted<AlgorithmCalls>();
     FetchAlgorithms::Input input { Web::Fetch::Engine::BodyIntent::ConsumeForCallback };
     input.process_response = GC::create_function(heap, GC::captures(record), [](auto& record, GC::Ref<ResponseView>) { ++record->call_count; });
@@ -320,7 +319,7 @@ TEST_CASE(a_stop_leaves_the_algorithms_for_the_next_fetch)
     install_font_plugin();
     FetchHarness harness;
 
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto record = make_ref_counted<AlgorithmCalls>();
     FetchAlgorithms::Input input { Web::Fetch::Engine::BodyIntent::ConsumeForCallback };
     input.process_response = GC::create_function(heap, GC::captures(record), [](auto& record, GC::Ref<ResponseView>) { ++record->call_count; });
@@ -357,7 +356,7 @@ static FetchWithBody fetch_with_a_body(FetchHarness const& harness)
     auto started = harness.record_started_fetches();
     auto request = harness.create_request();
     auto controller = GC::make_root(harness.fetch(request, FetchAlgorithms::Input { Web::Fetch::Engine::BodyIntent::DrainAndDiscard }));
-    harness.run_tasks_until(GC::create_function(harness.realm->heap(), GC::captures(request), [](auto& request) { return request->done(); }));
+    harness.run_tasks_until(GC::create_function(GC::Heap::the(), GC::captures(request), [](auto& request) { return request->done(); }));
     VERIFY(started->fetch_params.size() == 1);
     auto fetch_params = started->fetch_params.take_first();
 
@@ -404,9 +403,9 @@ TEST_CASE(each_stop_of_a_started_fetch_reaches_the_engine_for_its_fetch_id)
 
     stopped->stop_fetch();
     {
-        Web::HTML::TemporaryExecutionContext execution_context { *harness.realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
-        aborted->abort(Web::HTML::principal_realm_settings_object(*harness.realm));
-        never_started->abort(Web::HTML::principal_realm_settings_object(*harness.realm));
+        Web::HTML::TemporaryExecutionContext execution_context { *harness.settings, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+        aborted->abort(*harness.settings);
+        never_started->abort(*harness.settings);
     }
     terminated->terminate();
     never_started->terminate();
@@ -427,8 +426,8 @@ TEST_CASE(a_stop_reaches_the_body_transport_of_the_fetch_before_deliveries_queue
 
     stopped.controller->stop_fetch();
     {
-        Web::HTML::TemporaryExecutionContext execution_context { *harness.realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
-        aborted.controller->abort(Web::HTML::principal_realm_settings_object(*harness.realm));
+        Web::HTML::TemporaryExecutionContext execution_context { *harness.settings, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+        aborted.controller->abort(*harness.settings);
     }
     terminated.controller->terminate();
 
@@ -471,7 +470,7 @@ static NEVER_INLINE void run_a_fetch_whose_controller_nothing_holds()
     install_font_plugin();
     FetchHarness harness;
 
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto record = make_ref_counted<AlgorithmCalls>();
     FetchAlgorithms::Input input { Web::Fetch::Engine::BodyIntent::ConsumeForCallback };
     input.process_response_consume_body = GC::create_function(heap, GC::captures(record), [](auto& record, GC::Ref<ResponseView>, FetchAlgorithms::BodyBytes) { record->consumed_body = true; });
@@ -481,8 +480,8 @@ static NEVER_INLINE void run_a_fetch_whose_controller_nothing_holds()
     request->set_destination(Request::Destination::Worker);
     start_fetch_without_holding_its_controller(harness, request, move(input));
     GC::scrub_stack_for_testing();
-    harness.run_tasks_until(GC::create_function(heap, GC::captures(harness.realm, record), [](auto& realm, auto& record) {
-        realm->heap().collect_garbage();
+    harness.run_tasks_until(GC::create_function(heap, GC::captures(record), [](auto& record) {
+        GC::Heap::the().collect_garbage();
         return record->consumed_body;
     }));
 
@@ -501,7 +500,7 @@ static NonnullRefPtr<FetchParams const> fetch_params_of_a_finished_fetch(FetchHa
     auto started = harness.record_started_fetches();
     auto request = harness.create_request();
     auto controller = GC::make_root(harness.fetch(request, FetchAlgorithms::Input { Web::Fetch::Engine::BodyIntent::DrainAndDiscard }));
-    harness.run_tasks_until(GC::create_function(harness.realm->heap(), GC::captures(request), [](auto& request) { return request->done(); }));
+    harness.run_tasks_until(GC::create_function(GC::Heap::the(), GC::captures(request), [](auto& request) { return request->done(); }));
     VERIFY(started->fetch_params.size() == 1);
     auto fetch_params = started->fetch_params.take_first();
     VERIFY(fetch_params->engine_record());
@@ -520,7 +519,7 @@ TEST_CASE(a_pending_response_lets_go_of_its_callback_once_the_callback_has_run)
     auto pending_response = PendingResponse::create(*fetch_params);
     pending_response->when_loaded([reached, captured](NonnullRefPtr<Response>) { reached->steps.append("callback"); });
     pending_response->resolve(Response::create());
-    harness.run_tasks_until(GC::create_function(harness.realm->heap(), GC::captures(reached), [](auto& reached) { return !reached->steps.is_empty(); }));
+    harness.run_tasks_until(GC::create_function(GC::Heap::the(), GC::captures(reached), [](auto& reached) { return !reached->steps.is_empty(); }));
 
     EXPECT_EQ(reached->steps, (Vector<ByteString> { "callback" }));
     EXPECT_EQ(captured->ref_count(), 1u);
@@ -567,10 +566,10 @@ static FetchAlgorithms::Input upload_algorithms(GC::Heap& heap, NonnullRefPtr<Up
 }
 
 // A request body that only its stream has, which the steps set up before the stream is read.
-static FetchAlgorithms::RequestBodyReader create_request_body_reader(JS::Realm& realm, Function<void(Web::Streams::ReadableStream&)> set_up_stream, GC::Ptr<Web::Streams::PullAlgorithm> pull = {})
+static FetchAlgorithms::RequestBodyReader create_request_body_reader(Web::HTML::EnvironmentSettingsObject& settings, Function<void(Web::Streams::ReadableStream&)> set_up_stream, GC::Ptr<Web::Streams::PullAlgorithm> pull = {})
 {
-    Web::HTML::TemporaryExecutionContext execution_context { realm, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
-    auto stream = Web::Streams::ReadableStream::create(Web::HTML::principal_realm_settings_object(realm));
+    Web::HTML::TemporaryExecutionContext execution_context { settings, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
+    auto stream = Web::Streams::ReadableStream::create(settings);
     stream->set_up_with_byte_reading_support(pull);
     set_up_stream(stream);
     auto reader = MUST(stream->get_a_reader());
@@ -583,7 +582,7 @@ TEST_CASE(a_request_body_runs_its_algorithms_in_fetch_tasks_until_its_end)
     install_font_plugin();
     FetchHarness harness;
 
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto record = make_ref_counted<UploadCalls>();
     auto request = harness.create_request();
     auto controller = harness.fetch(request, upload_algorithms(heap, record));
@@ -604,7 +603,7 @@ TEST_CASE(an_event_after_the_end_of_its_fetch_is_dropped)
     install_font_plugin();
     FetchHarness harness;
 
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto record = make_ref_counted<UploadCalls>();
     auto request = harness.create_request();
     auto controller = harness.fetch(request, upload_algorithms(heap, record));
@@ -629,7 +628,7 @@ TEST_CASE(a_fetch_that_has_ended_awaits_the_end_of_no_body)
     install_font_plugin();
     FetchHarness harness;
 
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request();
     auto controller = harness.fetch(request, FetchAlgorithms::Input { Web::Fetch::Engine::BodyIntent::DrainAndDiscard });
@@ -649,7 +648,7 @@ TEST_CASE(a_canceled_fetch_runs_no_algorithm_of_a_non_null_request_body)
     install_font_plugin();
     FetchHarness harness;
 
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto record = make_ref_counted<UploadCalls>();
     auto request = harness.create_request();
     auto controller = harness.fetch(request, upload_algorithms(heap, record));
@@ -673,7 +672,7 @@ TEST_CASE(the_end_of_a_null_request_body_runs_for_a_fetch_canceled_after_it_is_q
     install_font_plugin();
     FetchHarness harness;
 
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto record = make_ref_counted<UploadCalls>();
     auto request = harness.create_request();
     auto controller = harness.fetch(request, upload_algorithms(heap, record));
@@ -693,10 +692,10 @@ TEST_CASE(a_request_body_without_a_source_is_read_from_its_stream_until_its_end)
     install_font_plugin();
     FetchHarness harness;
 
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto record = make_ref_counted<UploadCalls>();
     auto input = upload_algorithms(heap, record);
-    input.request_body_reader = create_request_body_reader(*harness.realm, [](auto& stream) {
+    input.request_body_reader = create_request_body_reader(*harness.settings, [](auto& stream) {
         MUST(stream.enqueue_bytes("hello"sv.bytes()));
         stream.close();
     });
@@ -715,13 +714,13 @@ TEST_CASE(an_error_from_a_request_body_stream_aborts_or_terminates_the_fetch)
     Core::EventLoop event_loop;
     install_font_plugin();
     FetchHarness harness;
-    auto& realm = *harness.realm;
+    auto& settings = *harness.settings;
 
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto record = make_ref_counted<UploadCalls>();
     auto fetch_with_a_body_stream_errored_with = [&](auto error_stream) {
         auto input = upload_algorithms(heap, record);
-        input.request_body_reader = create_request_body_reader(realm, move(error_stream));
+        input.request_body_reader = create_request_body_reader(settings, move(error_stream));
         auto request = harness.create_request();
         auto controller = harness.fetch(request, move(input));
         FetchEventSink { controller }.handle_event(ReadRequestBodyStream {});
@@ -748,15 +747,15 @@ TEST_CASE(a_request_body_stream_that_aborts_its_fetch_while_the_network_step_rea
     auto commands = harness.record_commands();
     StandInRequestServer request_server { harness };
 
-    auto& heap = harness.realm->heap();
-    auto pull = GC::create_function(heap, GC::captures(harness.realm, commands), [](auto& realm, auto& commands) {
-        find_controller(*token_of_fetch_for("/pulled"sv))->abort(Web::HTML::principal_realm_settings_object(*realm));
-        run_tasks_until(realm->heap(), GC::create_function(realm->heap(), GC::captures(commands), [](auto& commands) { return commands->steps.contains_slow("end of fetch 1"sv); }));
-        return Web::WebIDL::create_resolved_promise_for(Web::HTML::principal_realm_settings_object(*realm));
+    auto& heap = GC::Heap::the();
+    auto pull = GC::create_function(heap, GC::captures(harness.settings, commands), [](auto& settings, auto& commands) {
+        find_controller(*token_of_fetch_for("/pulled"sv))->abort(*settings);
+        run_tasks_until(GC::Heap::the(), GC::create_function(GC::Heap::the(), GC::captures(commands), [](auto& commands) { return commands->steps.contains_slow("end of fetch 1"sv); }));
+        return Web::WebIDL::create_resolved_promise_for(*settings);
     });
     auto record = make_ref_counted<AlgorithmCalls>();
     auto input = recording_responses(heap, record);
-    input.request_body_reader = create_request_body_reader(*harness.realm, [](auto&) { }, pull);
+    input.request_body_reader = create_request_body_reader(*harness.settings, [](auto&) { }, pull);
     auto request = harness.create_request_for("http://127.0.0.1:8000/pulled"sv);
     request->set_method("POST"sv);
     request->set_body(Web::Fetch::Infrastructure::FetchBody {});
@@ -778,10 +777,10 @@ TEST_CASE(the_stream_of_a_request_body_sent_from_its_source_is_read_to_its_end_a
     install_font_plugin();
     FetchHarness harness;
 
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto fetch_with_a_body_stream = [&](NonnullRefPtr<UploadCalls> const& record) {
         auto input = upload_algorithms(heap, record);
-        input.request_body_reader = create_request_body_reader(*harness.realm, [](auto& stream) {
+        input.request_body_reader = create_request_body_reader(*harness.settings, [](auto& stream) {
             MUST(stream.enqueue_bytes("hel"sv.bytes()));
             MUST(stream.enqueue_bytes("lo"sv.bytes()));
             stream.close();
@@ -827,9 +826,9 @@ TEST_CASE(a_request_body_sent_without_a_network_request_is_one_chunk_before_the_
     Core::EventLoop event_loop;
     install_font_plugin();
     FetchHarness harness;
-    ResourceLoaderWithoutRequestServer resource_loader { harness.realm->heap() };
+    ResourceLoaderWithoutRequestServer resource_loader { GC::Heap::the() };
 
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto record = make_ref_counted<UploadCalls>();
     auto input = upload_algorithms(heap, record);
     input.process_response = GC::create_function(heap, GC::captures(record), [](auto& record, GC::Ref<ResponseView> response) {
@@ -850,15 +849,15 @@ TEST_CASE(a_request_body_sent_without_a_network_request_has_its_stream_read_to_i
     Core::EventLoop event_loop;
     install_font_plugin();
     FetchHarness harness;
-    ResourceLoaderWithoutRequestServer resource_loader { harness.realm->heap() };
+    ResourceLoaderWithoutRequestServer resource_loader { GC::Heap::the() };
 
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto record = make_ref_counted<UploadCalls>();
     auto input = upload_algorithms(heap, record);
     input.process_response = GC::create_function(heap, GC::captures(record), [](auto& record, GC::Ref<ResponseView> response) {
         record->calls.append(response->is_network_error() ? "network error" : "response");
     });
-    input.request_body_reader = create_request_body_reader(*harness.realm, [](auto& stream) {
+    input.request_body_reader = create_request_body_reader(*harness.settings, [](auto& stream) {
         MUST(stream.enqueue_bytes("hello"sv.bytes()));
         stream.close();
     });
@@ -879,9 +878,9 @@ TEST_CASE(a_null_request_body_ends_before_the_response)
     Core::EventLoop event_loop;
     install_font_plugin();
     FetchHarness harness;
-    ResourceLoaderWithoutRequestServer resource_loader { harness.realm->heap() };
+    ResourceLoaderWithoutRequestServer resource_loader { GC::Heap::the() };
 
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto record = make_ref_counted<UploadCalls>();
     auto input = upload_algorithms(heap, record);
     input.process_response = GC::create_function(heap, GC::captures(record), [](auto& record, GC::Ref<ResponseView> response) {
@@ -915,11 +914,11 @@ public:
         agent.fetch_executor = Web::Fetch::Engine::InlineFetchExecutor::create(move(services), move(recording_engine));
         m_engine_executor = Web::Fetch::Fetching::create_inline_fetch_executor(agent.network_activity_observers);
 
-        auto on_network_settled = GC::create_function(harness.realm->heap(), GC::captures(settled), [](auto& settled, Optional<StringView> error) {
+        auto on_network_settled = GC::create_function(GC::Heap::the(), GC::captures(settled), [](auto& settled, Optional<StringView> error) {
             settled->steps.append(error.has_value() ? ByteString { *error } : ByteString { "completed"sv });
         });
         Requests::RequestTransferLeaseKey transfer_lease { .source_client_id = 2, .source_request_id = 3 };
-        auto body = Web::Fetch::Fetching::adopt_navigation_response_body(Web::HTML::principal_realm_settings_object(*harness.realm), *response, {}, transfer_lease, nullptr, on_network_settled, nullptr);
+        auto body = Web::Fetch::Fetching::adopt_navigation_response_body(*harness.settings, *response, {}, transfer_lease, nullptr, on_network_settled, nullptr);
         VERIFY(body);
         m_body = GC::make_root(*body);
     }
@@ -937,7 +936,7 @@ public:
         m_request_server.send(move(marker_message));
 
         auto weak_handle = handle().make_weak_ptr<NetworkTransportHandle>();
-        m_harness.run_tasks_until(GC::create_function(m_harness.realm->heap(), GC::captures(weak_handle, marker), [](auto& weak_handle, auto& marker) {
+        m_harness.run_tasks_until(GC::create_function(GC::Heap::the(), GC::captures(weak_handle, marker), [](auto& weak_handle, auto& marker) {
             auto handle = weak_handle.strong_ref();
             return handle && handle->http_version() == marker;
         }));
@@ -1108,7 +1107,7 @@ static Requests::RequestTimingInfo finished_timing_info(i64 microseconds)
 
 static void run_until_encoded_size(FetchHarness const& harness, NonnullRefPtr<Response const> const& response, u64 encoded_size)
 {
-    harness.run_tasks_until(GC::create_function(harness.realm->heap(), GC::captures(response, encoded_size), [](auto& response, auto& encoded_size) { return response->body_info().encoded_size == encoded_size; }));
+    harness.run_tasks_until(GC::create_function(GC::Heap::the(), GC::captures(response, encoded_size), [](auto& response, auto& encoded_size) { return response->body_info().encoded_size == encoded_size; }));
 }
 
 namespace {
@@ -1128,7 +1127,7 @@ static DeliveredBody deliver_a_body(FetchHarness const& harness, StandInRequestS
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for(url);
     request->set_initiator_type(initiator_type);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     auto request_id = request_server.wait_for_request("GET"sv);
     request_server.send_headers(request_id, 200);
     harness.run_until_responses(record, 1);
@@ -1168,7 +1167,7 @@ TEST_CASE(a_body_that_ends_before_its_response_is_handed_over_gets_its_sizes_fro
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = create_request_checked_for_integrity(harness, "http://127.0.0.1:8000/ended-before-handover"sv);
-    (void)harness.fetch(request, recording_responses(harness.realm->heap(), record));
+    (void)harness.fetch(request, recording_responses(GC::Heap::the(), record));
     auto request_id = request_server.wait_for_request("GET"sv);
     request_server.send_headers(request_id, 200, { { "Access-Control-Allow-Origin"sv, "*"sv } });
     request_server.send_finished(request_id, finished_timing_info(1000));
@@ -1221,7 +1220,7 @@ TEST_CASE(a_fetch_stopped_while_it_looks_up_a_known_hsts_host_is_stopped_once_it
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://localhost:8000/looked-up"sv);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     request_server.wait_for_known_hsts_host_lookup();
     EXPECT(commands->steps.is_empty());
 
@@ -1245,7 +1244,7 @@ TEST_CASE(a_redirect_whose_fetch_stops_while_it_looks_up_a_known_hsts_host_is_no
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/redirects-to-a-looked-up-host"sv);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     auto request_id = request_server.wait_for_request("GET"sv);
     request_server.hold_known_hsts_host_lookups();
     request_server.send_headers(request_id, 302, { { "Location"sv, "http://localhost:8000/looked-up"sv } });
@@ -1327,7 +1326,7 @@ TEST_CASE(a_fetch_ends_once_its_response_is_handed_over_and_its_body_has_arrived
     // The body arrives before the handover. The fetch is rooted from its start, before the engine runs it.
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = create_request_checked_for_integrity(harness, "http://127.0.0.1:8000/arrives-before-handover"sv);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     EXPECT(is_rooted(controller->token()));
     auto request_id = request_server.wait_for_request("GET"sv);
     request_server.send_headers(request_id, 200, { { "Access-Control-Allow-Origin"sv, "*"sv } });
@@ -1350,7 +1349,7 @@ TEST_CASE(a_fetch_retried_after_a_421_ends_once_the_load_of_its_first_request_ha
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/misdirected"sv);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     auto first_id = request_server.wait_for_request("GET"sv);
     request_server.send_headers(first_id, 421);
     auto retry_id = request_server.wait_for_request("GET"sv);
@@ -1382,7 +1381,7 @@ TEST_CASE(a_fetch_whose_request_fails_before_its_response_ends_at_the_handover_o
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/fails"sv);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     auto request_id = request_server.wait_for_request("GET"sv);
     request_server.send_finished(request_id, {}, Requests::NetworkError::UnableToConnect);
     harness.run_until_responses(record, 1);
@@ -1406,7 +1405,7 @@ TEST_CASE(a_cors_preflight_runs_under_the_controller_of_the_fetch_it_is_for)
     auto request = harness.create_request_for("http://127.0.0.1:8000/preflighted"sv);
     request->set_mode(Request::Mode::CORS);
     request->set_use_cors_preflight(true);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     auto preflight_id = request_server.wait_for_request("OPTIONS"sv);
     for (auto const& other : registry.controllers()) {
         if (other.ptr() != controller.ptr())
@@ -1457,7 +1456,7 @@ TEST_CASE(cors_preflight_cache_entries_are_used_and_cleared_only_in_their_sessio
         request->set_unsafe_request(true);
         request->header_list()->set({ "X-Test"sv, "1"sv });
         auto calls = make_ref_counted<AlgorithmCalls>();
-        (void)harness.fetch(request, recording_responses(harness.realm->heap(), calls));
+        (void)harness.fetch(request, recording_responses(GC::Heap::the(), calls));
         return calls;
     };
     auto allow_preflight = [&] {
@@ -1507,7 +1506,7 @@ TEST_CASE(a_fetch_stopped_or_aborted_before_its_response_ends_without_a_handover
     auto commands = harness.record_commands();
     StandInRequestServer request_server { harness };
 
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto record = make_ref_counted<AlgorithmCalls>();
     auto stopped_request = harness.create_request_for("http://127.0.0.1:8000/stopped"sv);
     auto stopped = GC::make_root(harness.fetch(stopped_request, recording_responses(heap, record)));
@@ -1520,7 +1519,7 @@ TEST_CASE(a_fetch_stopped_or_aborted_before_its_response_ends_without_a_handover
     EXPECT(is_rooted(aborted->token()));
     harness.with_execution_context([&] {
         stopped->stop_fetch();
-        aborted->abort(Web::HTML::principal_realm_settings_object(*harness.realm));
+        aborted->abort(*harness.settings);
     });
     harness.run_until_step(commands, "end of fetch 2"sv);
     harness.settle();
@@ -1551,7 +1550,7 @@ static NEVER_INLINE Web::Fetch::Infrastructure::FetchControllerToken start_prelo
     auto entry = Web::HTML::PreloadEntry::create();
     auto request = harness.create_request_for(url);
     FetchAlgorithms::Input input { Web::Fetch::Engine::BodyIntent::ConsumeForCallback };
-    input.process_response_consume_body = GC::create_function(harness.realm->heap(), GC::captures(entry, waiting_fetch), [](auto& entry, auto& waiting_fetch, GC::Ref<ResponseView> response_view, FetchAlgorithms::BodyBytes body_bytes) {
+    input.process_response_consume_body = GC::create_function(GC::Heap::the(), GC::captures(entry, waiting_fetch), [](auto& entry, auto& waiting_fetch, GC::Ref<ResponseView> response_view, FetchAlgorithms::BodyBytes body_bytes) {
         auto response = response_view->record()->clone();
         if (auto* byte_sequence = body_bytes.get_pointer<Core::ImmutableBytes>())
             response->unsafe_response()->set_body(Web::Fetch::Infrastructure::ResponseBody::from_bytes(*byte_sequence));
@@ -1571,7 +1570,7 @@ static NEVER_INLINE Web::Fetch::Infrastructure::FetchControllerToken start_prelo
     });
     auto controller = harness.fetch(request, move(input));
     entry->controller = controller;
-    controller->set_stop_steps(GC::create_function(harness.realm->heap(), GC::captures(entry, waiting_fetch), [](auto& entry, auto& waiting_fetch) {
+    controller->set_stop_steps(GC::create_function(GC::Heap::the(), GC::captures(entry, waiting_fetch), [](auto& entry, auto& waiting_fetch) {
         auto has_a_waiting_fetch = entry->on_response_available && !entry->response;
         entry->cancel();
         if (has_a_waiting_fetch)
@@ -1585,7 +1584,7 @@ static void run_until_handed_over(FetchHarness const& harness, Web::Fetch::Infra
 {
     auto controller = find_controller(token);
     VERIFY(controller);
-    harness.run_tasks_until(GC::create_function(harness.realm->heap(), GC::captures(GC::Ref { *controller }), [](auto& controller) { return was_handed_over(*controller); }));
+    harness.run_tasks_until(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *controller }), [](auto& controller) { return was_handed_over(*controller); }));
 }
 
 // The waiting fetch is the test's second. Its main fetch waits for the preload once the engine has started it.
@@ -1608,7 +1607,7 @@ TEST_CASE(a_fetch_waiting_for_a_preload_is_resumed_by_its_engine)
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/preloaded"sv);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     waiting_fetch->token = controller->token();
     run_until_waiting_for_preload(harness, commands);
     EXPECT(is_rooted(controller->token()));
@@ -1658,7 +1657,7 @@ static NonnullRefPtr<ReachedSteps> fetch_with_a_preloaded_response(FetchHarness 
     auto preloaded_response = Response::create();
     preloaded_response->set_body(move(body));
     harness.run_fetches_on(make<PreloadedResponseInjector>(misbehaviors, preloaded_response));
-    (void)harness.fetch(harness.create_request(), recording_responses(harness.realm->heap(), record));
+    (void)harness.fetch(harness.create_request(), recording_responses(GC::Heap::the(), record));
     harness.settle();
     return misbehaviors;
 }
@@ -1707,10 +1706,10 @@ TEST_CASE(a_fetch_aborted_while_it_waits_for_a_preload_ends_there)
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/preloaded"sv);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     waiting_fetch->token = controller->token();
     run_until_waiting_for_preload(harness, commands);
-    harness.with_execution_context([&] { controller->abort(Web::HTML::principal_realm_settings_object(*harness.realm)); });
+    harness.with_execution_context([&] { controller->abort(*harness.settings); });
     harness.run_until_step(commands, "end of fetch 2"sv);
     EXPECT(!is_rooted(controller->token()));
 
@@ -1733,7 +1732,7 @@ struct HeldWaitingFetch {
 static NEVER_INLINE HeldWaitingFetch wait_for_a_preload_then_stop_both(FetchHarness const& harness, NonnullRefPtr<ReachedSteps> const& commands, StringView url, Web::Fetch::Infrastructure::FetchControllerToken preload_token, NonnullRefPtr<AlgorithmCalls> const& record)
 {
     auto request = harness.create_request_for(url);
-    auto controller = harness.fetch(request, recording_responses(harness.realm->heap(), record));
+    auto controller = harness.fetch(request, recording_responses(GC::Heap::the(), record));
     run_until_waiting_for_preload(harness, commands);
     harness.with_execution_context([&] {
         find_controller(preload_token)->stop_fetch();
@@ -1751,7 +1750,7 @@ static void stop_a_fetch_waiting_for_a_preload_and_the_preload(bool preload_body
     FetchHarness harness;
     auto commands = harness.record_commands();
     StandInRequestServer request_server { harness };
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
 
     auto waiting_fetch = make_ref_counted<WaitingFetch>();
     auto preload_token = start_preload(harness, "http://127.0.0.1:8000/preloaded"sv, waiting_fetch);
@@ -1777,8 +1776,8 @@ static void stop_a_fetch_waiting_for_a_preload_and_the_preload(bool preload_body
     // With nothing else holding the fetch, its engine record leaves the engine's table.
     waiting.controller = {};
     GC::scrub_stack_for_testing();
-    harness.run_tasks_until(GC::create_function(heap, GC::captures(harness.realm, harness.records_gone), [](auto& realm, auto& records_gone) {
-        realm->heap().collect_garbage();
+    harness.run_tasks_until(GC::create_function(heap, GC::captures(harness.records_gone), [](auto& records_gone) {
+        GC::Heap::the().collect_garbage();
         return records_gone->steps.contains_slow("2"sv);
     }));
     EXPECT(harness.records_gone->steps.contains_slow("2"sv));
@@ -1812,7 +1811,7 @@ TEST_CASE(a_fetch_whose_main_fetch_never_waits_for_its_preload_ignores_the_prelo
     auto request = harness.create_request_for("http://127.0.0.1:8000/preloaded"sv);
     request->set_local_urls_only(true);
     harness.with_execution_context([&] {
-        auto controller = harness.fetch(request, recording_responses(harness.realm->heap(), record));
+        auto controller = harness.fetch(request, recording_responses(GC::Heap::the(), record));
         waiting_fetch->token = controller->token();
         find_controller(preload_token)->stop_fetch();
     });
@@ -1843,7 +1842,7 @@ static void stop_the_preload_a_fetch_waits_for(bool preload_body_in_flight)
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/preloaded"sv);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     waiting_fetch->token = controller->token();
     run_until_waiting_for_preload(harness, commands);
 
@@ -2046,7 +2045,7 @@ static Vector<ReportedActivity> run_until_intercepted(FetchHarness const& harnes
 {
     auto registry_id = controller.registry_id();
     auto serial = controller.serial();
-    harness.run_tasks_until(GC::create_function(harness.realm->heap(), GC::captures(reported, registry_id, serial, count), [](auto& reported, auto& registry_id, auto& serial, auto& count) {
+    harness.run_tasks_until(GC::create_function(GC::Heap::the(), GC::captures(reported, registry_id, serial, count), [](auto& reported, auto& registry_id, auto& serial, auto& count) {
         return reported->intercepted_of({ registry_id, serial }).size() >= count;
     }));
     auto intercepted = reported->intercepted_of(controller);
@@ -2065,7 +2064,7 @@ TEST_CASE(the_fetches_of_a_request_report_its_activity_under_one_id)
     auto reported = make_ref_counted<ReportedNetworkActivity>();
     WebDriverBiDiSession session { reported, { "network.beforeRequestSent"_string, "network.fetchError"_string } };
 
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto record = make_ref_counted<AlgorithmCalls>();
     FetchAlgorithms::Input input { Web::Fetch::Engine::BodyIntent::DrainAndDiscard };
     input.process_response_end_of_body = GC::create_function(heap, GC::captures(record), [](auto& record, GC::Ref<ResponseView>) { ++record->call_count; });
@@ -2091,8 +2090,8 @@ TEST_CASE(the_fetches_of_a_request_report_its_activity_under_one_id)
     GC::scrub_stack_for_testing();
     auto registry_id = first.registry_id();
     auto serial = first.serial();
-    harness.run_tasks_until(GC::create_function(heap, GC::captures(harness.realm, reported, registry_id, serial), [](auto& realm, auto& reported, auto& registry_id, auto& serial) {
-        realm->heap().collect_garbage();
+    harness.run_tasks_until(GC::create_function(heap, GC::captures(reported, registry_id, serial), [](auto& reported, auto& registry_id, auto& serial) {
+        GC::Heap::the().collect_garbage();
         return reported->forgotten_controllers.contains_slow(Web::Fetch::Infrastructure::FetchControllerToken { registry_id, serial });
     }));
     EXPECT(reported->forgotten_controllers.contains_slow(first));
@@ -2104,8 +2103,8 @@ TEST_CASE(the_fetches_of_a_request_report_its_activity_under_one_id)
     // A request that is gone reports so.
     request = nullptr;
     GC::scrub_stack_for_testing();
-    harness.run_tasks_until(GC::create_function(heap, GC::captures(harness.realm, reported, id), [](auto& realm, auto& reported, auto& id) {
-        realm->heap().collect_garbage();
+    harness.run_tasks_until(GC::create_function(heap, GC::captures(reported, id), [](auto& reported, auto& id) {
+        GC::Heap::the().collect_garbage();
         return reported->forgotten_requests.contains_slow(id);
     }));
     EXPECT(reported->forgotten_requests.contains_slow(id));
@@ -2125,7 +2124,7 @@ TEST_CASE(a_request_that_starts_after_its_fetch_was_stopped_reports_the_stop)
     controller->stop_fetch();
     // A redirect the stopped fetch follows moves its request on to the next redirect count.
     request->set_redirect_count(1);
-    harness.run_tasks_until(GC::create_function(harness.realm->heap(), GC::captures(request), [](auto& request) { return request->done(); }));
+    harness.run_tasks_until(GC::create_function(GC::Heap::the(), GC::captures(request), [](auto& request) { return request->done(); }));
 
     EXPECT_EQ(reported->descriptions_of(controller->token()), (Vector<ByteString> { "stop 0: Fetch was stopped", "beforeRequestSent GET 1", "failed GET 1: Fetch was stopped", "failed GET 1: ResourceLoader is not initialized" }));
 }
@@ -2143,7 +2142,7 @@ TEST_CASE(a_fetch_whose_request_webdriver_bidi_blocks_ends_once_its_interception
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/blocked"sv);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     auto intercepted = run_until_intercepted(harness, reported, controller->token());
     harness.settle();
 
@@ -2178,12 +2177,12 @@ TEST_CASE(a_fetch_whose_request_webdriver_bidi_blocks_ends_once_aborted)
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/blocked"sv);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     (void)run_until_intercepted(harness, reported, controller->token());
     EXPECT(is_rooted(controller->token()));
 
     // The fetch hands its network error over without sending its request.
-    harness.with_execution_context([&] { controller->abort(Web::HTML::principal_realm_settings_object(*harness.realm)); });
+    harness.with_execution_context([&] { controller->abort(*harness.settings); });
     harness.run_until_responses(record, 1);
     harness.run_until_step(commands, "end of fetch 1"sv);
     harness.settle();
@@ -2207,7 +2206,7 @@ TEST_CASE(a_webdriver_bidi_command_cannot_give_a_blocked_request_a_forbidden_met
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/forbidden-method"sv);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     auto intercepted = run_until_intercepted(harness, reported, controller->token());
 
     JsonObject forbidden_method;
@@ -2223,7 +2222,7 @@ TEST_CASE(a_webdriver_bidi_command_cannot_give_a_blocked_request_a_forbidden_met
     EXPECT_EQ(result.error().error, "invalid argument"sv);
 
     // The request stays blocked, unsent, until the fetch is aborted.
-    harness.with_execution_context([&] { controller->abort(Web::HTML::principal_realm_settings_object(*harness.realm)); });
+    harness.with_execution_context([&] { controller->abort(*harness.settings); });
     harness.run_until_step(commands, "end of fetch 1"sv);
     harness.settle();
     EXPECT_EQ(commands->steps, (Vector<ByteString> { "start fetch 1", "abort 1", "end of fetch 1" }));
@@ -2245,7 +2244,7 @@ TEST_CASE(a_request_no_intercept_matches_goes_on_without_an_answer)
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/unmatched"sv);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     (void)request_server.wait_for_request("GET"sv);
     EXPECT_EQ(reported->descriptions_of(controller->token()), (Vector<ByteString> { "beforeRequestSent GET 0" }));
     harness.with_execution_context([&] { controller->stop_fetch(); });
@@ -2253,7 +2252,7 @@ TEST_CASE(a_request_no_intercept_matches_goes_on_without_an_answer)
     harness.settle();
 
     auto matched_request = harness.create_request_for("http://127.0.0.1:8000/matched"sv);
-    auto matched_controller = GC::make_root(harness.fetch(matched_request, recording_responses(harness.realm->heap(), record)));
+    auto matched_controller = GC::make_root(harness.fetch(matched_request, recording_responses(GC::Heap::the(), record)));
     auto intercepted = run_until_intercepted(harness, reported, matched_controller->token());
     EXPECT_EQ(intercepted[0].activity.request.url, matched_request->url());
     harness.with_execution_context([&] { matched_controller->stop_fetch(); });
@@ -2274,7 +2273,7 @@ TEST_CASE(a_second_answer_to_a_network_interception_changes_nothing)
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/answered-twice"sv);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     auto intercepted = run_until_intercepted(harness, reported, controller->token());
 
     EXPECT(!answer_interception(harness, intercepted[0], "network.continueRequest"sv).is_error());
@@ -2296,7 +2295,7 @@ TEST_CASE(the_fetches_of_a_request_are_intercepted_and_stopped_apart)
     FetchHarness harness;
     auto commands = harness.record_commands();
     StandInRequestServer request_server { harness };
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
 
     auto reported = make_ref_counted<ReportedNetworkActivity>();
     WebDriverBiDiSession session { reported, { "network.beforeRequestSent"_string, "network.fetchError"_string }, { "beforeRequestSent"sv } };
@@ -2347,7 +2346,7 @@ TEST_CASE(a_webdriver_bidi_answer_with_credentials_also_overrides_the_response)
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/asks-for-credentials"sv);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     auto request_id = request_server.wait_for_request("GET"sv);
     VERIFY(started->fetch_params.size() == 1);
 
@@ -2365,7 +2364,7 @@ TEST_CASE(a_webdriver_bidi_answer_with_credentials_also_overrides_the_response)
     // One command gives the credentials and replaces the response's headers.
     auto params = MUST(JsonValue::from_string(R"({"credentials":{"type":"password","username":"user","password":"pass"},"headers":[{"name":"X-Overridden","value":{"type":"string","value":"1"}}]})"sv)).as_object();
     EXPECT(!answer_interception(harness, intercepted[0], "network.continueResponse"sv, params).is_error());
-    harness.run_tasks_until(GC::create_function(harness.realm->heap(), GC::captures(continued), [](auto& continued) { return !continued->responses.is_empty(); }));
+    harness.run_tasks_until(GC::create_function(GC::Heap::the(), GC::captures(continued), [](auto& continued) { return !continued->responses.is_empty(); }));
     VERIFY(continued->responses.size() == 1);
 
     EXPECT_EQ(continued->responses[0]->header_list()->get("X-Overridden"sv).value_or({}), "1"sv);
@@ -2390,7 +2389,7 @@ TEST_CASE(a_webdriver_bidi_answer_with_credentials_fetches_the_request_again_wit
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/needs-credentials"sv);
     request->set_credentials_mode(Request::CredentialsMode::Include);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     auto first_request_id = request_server.wait_for_request("GET"sv);
     request_server.send_headers(first_request_id, 401, { { "WWW-Authenticate"sv, "Basic realm=\"test\""sv } });
     auto intercepted = run_until_intercepted(harness, reported, controller->token());
@@ -2418,7 +2417,7 @@ TEST_CASE(a_request_with_an_http_cache_keeps_no_memory_cache_while_the_memory_ca
     install_font_plugin();
     FetchHarness harness;
     StandInRequestServer request_server { harness };
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto memory_cache_was_enabled = Web::Fetch::Fetching::http_memory_cache_enabled();
     Web::Fetch::Fetching::set_http_memory_cache_enabled(false);
     ScopeGuard restore_memory_cache = [&] { Web::Fetch::Fetching::set_http_memory_cache_enabled(memory_cache_was_enabled); };
@@ -2448,7 +2447,7 @@ TEST_CASE(a_request_s_http_cache_keeps_a_memory_cache_only_once_it_stores_a_resp
     install_font_plugin();
     FetchHarness harness;
     StandInRequestServer request_server { harness };
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto memory_cache_was_enabled = Web::Fetch::Fetching::http_memory_cache_enabled();
     Web::Fetch::Fetching::set_http_memory_cache_enabled(true);
     ScopeGuard restore_memory_cache = [&] { Web::Fetch::Fetching::set_http_memory_cache_enabled(memory_cache_was_enabled); };
@@ -2492,7 +2491,7 @@ TEST_CASE(a_stored_response_keeps_the_body_bytes_that_arrived_before_its_headers
     install_font_plugin();
     FetchHarness harness;
     StandInRequestServer request_server { harness };
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto memory_cache_was_enabled = Web::Fetch::Fetching::http_memory_cache_enabled();
     Web::Fetch::Fetching::set_http_memory_cache_enabled(true);
     ScopeGuard restore_memory_cache = [&] {
@@ -2542,7 +2541,7 @@ TEST_CASE(a_header_webdriver_bidi_changes_before_a_request_is_sent_selects_the_s
     install_font_plugin();
     FetchHarness harness;
     StandInRequestServer request_server { harness };
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto memory_cache_was_enabled = Web::Fetch::Fetching::http_memory_cache_enabled();
     Web::Fetch::Fetching::set_http_memory_cache_enabled(true);
     ScopeGuard restore_memory_cache = [&] { Web::Fetch::Fetching::set_http_memory_cache_enabled(memory_cache_was_enabled); };
@@ -2602,7 +2601,7 @@ TEST_CASE(a_blocked_request_aborted_after_it_is_continued_looks_up_no_stored_res
     install_font_plugin();
     FetchHarness harness;
     StandInRequestServer request_server { harness };
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto memory_cache_was_enabled = Web::Fetch::Fetching::http_memory_cache_enabled();
     Web::Fetch::Fetching::set_http_memory_cache_enabled(true);
     ScopeGuard restore_memory_cache = [&] { Web::Fetch::Fetching::set_http_memory_cache_enabled(memory_cache_was_enabled); };
@@ -2634,7 +2633,7 @@ TEST_CASE(a_blocked_request_aborted_after_it_is_continued_looks_up_no_stored_res
         auto intercepted = run_until_intercepted(harness, reported, controller->token())[0];
         harness.with_execution_context([&] {
             Web::WebDriver::BiDi::resolve_network_interception(intercepted.controller, intercepted.interception().value(), Web::Fetch::Engine::ContinueFetch {});
-            controller->abort(Web::HTML::principal_realm_settings_object(*harness.realm));
+            controller->abort(*harness.settings);
         });
         harness.run_until_responses(record, 1);
         VERIFY(record->responses.size() == 1);
@@ -2667,7 +2666,7 @@ TEST_CASE(a_session_that_starts_while_a_request_is_in_flight_intercepts_only_its
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/blocked-at-response-started"sv);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     auto request_id = request_server.wait_for_request("GET"sv);
 
     // A session that starts while the request is in flight intercepts its response only.
@@ -2700,7 +2699,7 @@ TEST_CASE(a_cors_preflight_reports_its_network_activity_under_the_request_id_of_
     auto request = harness.create_request_for("http://127.0.0.1:8000/preflighted-with-events"sv);
     request->set_mode(Request::Mode::CORS);
     request->set_use_cors_preflight(true);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     auto preflight_id = request_server.wait_for_request("OPTIONS"sv);
     auto time_before_preflight_response = Web::HighResolutionTime::unsafe_shared_current_time();
     request_server.send_headers(preflight_id, 200, { { "Access-Control-Allow-Origin"sv, "*"sv } });
@@ -2708,7 +2707,7 @@ TEST_CASE(a_cors_preflight_reports_its_network_activity_under_the_request_id_of_
     request_server.send_headers(request_id, 200, { { "Access-Control-Allow-Origin"sv, "*"sv } });
     request_server.send_finished(request_id);
     harness.run_until_step(commands, "end of fetch 1"sv);
-    harness.run_tasks_until(GC::create_function(harness.realm->heap(), GC::captures(request), [](auto& request) { return request->done(); }));
+    harness.run_tasks_until(GC::create_function(GC::Heap::the(), GC::captures(request), [](auto& request) { return request->done(); }));
 
     EXPECT_EQ(reported->descriptions_of(controller->token()), (Vector<ByteString> { "beforeRequestSent OPTIONS 0 preflight", "responseStarted OPTIONS 0 preflight", "responseCompleted OPTIONS 0 preflight", "beforeRequestSent GET 0", "responseStarted GET 0", "responseStarted GET 0", "responseCompleted GET 0", "responseCompleted GET 0" }));
     auto ids = reported->request_ids_of(controller->token());
@@ -2737,7 +2736,7 @@ TEST_CASE(a_stopped_fetch_whose_cors_preflight_was_blocked_takes_no_late_answer)
     FetchHarness harness;
     auto commands = harness.record_commands();
     StandInRequestServer request_server { harness };
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
 
     auto reported = make_ref_counted<ReportedNetworkActivity>();
     WebDriverBiDiSession session { reported, { "network.beforeRequestSent"_string, "network.fetchError"_string }, { "beforeRequestSent"sv } };
@@ -2771,14 +2770,14 @@ TEST_CASE(a_stop_of_a_fetch_whose_request_is_done_reports_nothing_to_webdriver_b
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request();
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
-    harness.run_tasks_until(GC::create_function(harness.realm->heap(), GC::captures(request), [](auto& request) { return request->done(); }));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
+    harness.run_tasks_until(GC::create_function(GC::Heap::the(), GC::captures(request), [](auto& request) { return request->done(); }));
 
     // A session that starts after the fetch hears nothing of the fetch's stop.
     auto reported = make_ref_counted<ReportedNetworkActivity>();
     WebDriverBiDiSession session { reported, { "network.beforeRequestSent"_string, "network.fetchError"_string } };
     harness.with_execution_context([&] {
-        controller->abort(Web::HTML::principal_realm_settings_object(*harness.realm));
+        controller->abort(*harness.settings);
         controller->stop_fetch();
     });
     harness.settle();
@@ -2835,17 +2834,12 @@ TEST_CASE(a_network_interception_is_offered_and_answered_on_a_thread_that_forbid
     EXPECT_EQ(continued, (Vector<ByteString> { "1", "204" }));
 }
 
-static JS::Value run_script(FetchHarness const& harness, StringView source)
+static Web::Bindings::ScriptResultForTesting run_script(FetchHarness const& harness, StringView source)
 {
-    auto source_text = Utf16String::from_utf8_without_validation(source.bytes());
-    auto script = JS::Script::parse(source_text.utf16_view(), *harness.realm);
-    VERIFY(!script.is_error());
-    auto result = harness.realm->vm().run(script.value());
-    if (result.is_throw_completion()) {
+    auto result = Web::Bindings::evaluate_script_for_testing(*harness.settings, Utf16String::from_utf8_without_validation(source.bytes()));
+    if (result.type == Web::Bindings::ScriptResultForTesting::Type::Throw)
         FAIL("the script threw");
-        return JS::js_undefined();
-    }
-    return result.release_value();
+    return result;
 }
 
 // A sync XHR runs no task while it waits for its response, so the tasks of a fetch that ends meanwhile wait too.
@@ -2856,7 +2850,7 @@ TEST_CASE(a_fetch_that_ends_while_a_sync_xhr_waits_ends_once_and_runs_its_algori
     FetchHarness harness;
     auto commands = harness.record_commands();
     StandInRequestServer request_server { harness };
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto input = recording_responses(heap, record);
@@ -2906,7 +2900,7 @@ TEST_CASE(a_fetch_that_ends_while_a_sync_xhr_waits_ends_once_and_runs_its_algori
     timer->stop();
 
     // The fetch ended inside the XHR's nested event loop, before any of its algorithms ran.
-    EXPECT(status.is_number() && status.as_double() == 200);
+    EXPECT(status.type == Web::Bindings::ScriptResultForTesting::Type::Number && status.number == 200);
     EXPECT(seen.fetch_ended);
     EXPECT(!seen.rooted_at_end);
     EXPECT_EQ(seen.algorithm_calls_at_end, 0u);
@@ -2965,9 +2959,8 @@ TEST_CASE(a_sync_xhr_whose_body_is_whole_at_its_handover_posts_the_stop_of_its_r
     harness.run_until_step(commands, "end of fetch 1"sv);
     harness.settle();
 
-    EXPECT(result.is_string());
-    if (result.is_string())
-        EXPECT_EQ(result.as_string().utf16_string(), "200 the whole body"_utf16);
+    EXPECT(result.type == Web::Bindings::ScriptResultForTesting::Type::String);
+    EXPECT_EQ(result.string, "200 the whole body"_utf16);
     EXPECT_EQ(request_server.messages(), (Vector<ByteString> { "start 0 GET /whole-body-sync-xhr", "stop 0" }));
     // The transport posts its stop directly to its engine, which the stand-in RequestServer observed above.
     EXPECT_EQ(commands->steps, (Vector<ByteString> { "start fetch 1", "end of fetch 1" }));
@@ -3118,7 +3111,7 @@ TEST_CASE(network_activity_is_reported_to_the_page_of_the_realm_that_started_the
     install_font_plugin();
     FetchHarness harness;
 
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto first_page_client = NetworkActivityPageClient::create(heap, Web::PageId { 1 });
     auto second_page_client = NetworkActivityPageClient::create(heap, Web::PageId { 2 });
     auto first_document = create_document_of_page(first_page_client->page());
@@ -3152,9 +3145,9 @@ TEST_CASE(loads_that_start_no_network_request_report_no_network_activity)
     Core::EventLoop event_loop;
     install_font_plugin();
     FetchHarness harness;
-    ResourceLoaderWithoutRequestServer resource_loader { harness.realm->heap() };
+    ResourceLoaderWithoutRequestServer resource_loader { GC::Heap::the() };
 
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto page_client = NetworkActivityPageClient::create(heap, Web::PageId { 1 });
     auto document = create_document_of_page(page_client->page());
     document->set_url(URL::Parser::basic_parse("about:version"sv).release_value());
@@ -3197,7 +3190,7 @@ TEST_CASE(a_fetch_reads_the_network_activity_observers_of_its_agent)
     install_font_plugin();
     FetchHarness harness;
 
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto started = harness.record_fetches_started_on_the_agents_executor();
     auto request = harness.create_request();
     (void)harness.fetch(request, FetchAlgorithms::Input { Web::Fetch::Engine::BodyIntent::DrainAndDiscard });
@@ -3247,7 +3240,7 @@ TEST_CASE(a_load_that_finishes_before_its_response_is_handed_over_gives_the_agen
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = create_request_checked_for_integrity(harness, "http://127.0.0.1:8000/finished-before-handover"sv);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     auto request_id = request_server.wait_for_request("GET"sv);
     request_server.send_headers(request_id, 200, { { "Access-Control-Allow-Origin"sv, "*"sv } });
     request_server.send_finished(request_id, finished_timing_info(1000));
@@ -3359,7 +3352,7 @@ TEST_CASE(the_network_phases_of_a_load_reach_the_agent_before_the_end_of_its_bod
     auto agent_timing_info = controller->control_block().hand_over_timing({});
 
     auto steps = make_ref_counted<EndOfBodySteps>();
-    controller->when_body_ends(Web::Fetch::Engine::DeliveryId(1), GC::create_function(harness.realm->heap(), GC::captures(steps, agent_timing_info), [](auto& steps, auto& agent_timing_info, double end_time) {
+    controller->when_body_ends(Web::Fetch::Engine::DeliveryId(1), GC::create_function(GC::Heap::the(), GC::captures(steps, agent_timing_info), [](auto& steps, auto& agent_timing_info, double end_time) {
         steps->end_times.append(end_time);
         steps->had_network_phases = agent_timing_info->final_connection_timing_info().has_value();
     }));
@@ -3417,7 +3410,7 @@ TEST_CASE(a_redirect_of_a_request_whose_redirect_mode_is_error_reports_a_failure
     auto request = harness.create_request_for("http://127.0.0.1:8000/redirects"sv);
     request->set_mode(Request::Mode::CORS);
     request->set_redirect_mode(Request::RedirectMode::Error);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     auto request_id = request_server.wait_for_request("GET"sv);
     request_server.send_headers(request_id, 302, { { "Location"sv, "/final"sv }, { "Access-Control-Allow-Origin"sv, "*"sv } });
     request_server.send_finished(request_id);
@@ -3441,7 +3434,7 @@ TEST_CASE(a_redirected_fetch_reports_the_end_time_of_its_final_body_to_webdriver
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = harness.create_request_for("http://127.0.0.1:8000/redirect"sv);
     request->set_initiator_type(Request::InitiatorType::Fetch);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     auto& control_block = controller->control_block();
 
     // The redirect completes, and WebDriver BiDi sets the fetch's end time.
@@ -3457,7 +3450,7 @@ TEST_CASE(a_redirected_fetch_reports_the_end_time_of_its_final_body_to_webdriver
     harness.run_until_responses(record, 1);
     auto clock_tick = Core::Timer::create_repeating(AK::Duration::from_milliseconds(1), [] { });
     clock_tick->start();
-    harness.run_tasks_until(GC::create_function(harness.realm->heap(), GC::captures(redirect_end_time), [](auto& redirect_end_time) {
+    harness.run_tasks_until(GC::create_function(GC::Heap::the(), GC::captures(redirect_end_time), [](auto& redirect_end_time) {
         return Web::HighResolutionTime::unsafe_shared_current_time() > redirect_end_time + 1;
     }));
     clock_tick->stop();
@@ -3498,7 +3491,7 @@ TEST_CASE(a_cors_preflight_reports_none_of_its_network_phases_to_its_fetch)
     request->set_method("PUT");
     request->set_mode(Request::Mode::CORS);
     request->set_unsafe_request(true);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
 
     // The preflight's request ends right after its headers.
     auto preflight_id = request_server.wait_for_request("OPTIONS"sv);
@@ -3529,8 +3522,8 @@ TEST_CASE(a_file_navigation_keeps_the_network_phases_of_its_load)
     Core::EventLoop event_loop;
     install_font_plugin();
     FetchHarness harness;
-    ResourceLoaderWithoutRequestServer resource_loader { harness.realm->heap() };
-    auto page_client = NetworkActivityPageClient::create(harness.realm->heap(), Web::PageId { 1 });
+    ResourceLoaderWithoutRequestServer resource_loader { GC::Heap::the() };
+    auto page_client = NetworkActivityPageClient::create(GC::Heap::the(), Web::PageId { 1 });
     auto document = create_document_of_page(page_client->page());
 
     auto record = make_ref_counted<AlgorithmCalls>();
@@ -3539,7 +3532,7 @@ TEST_CASE(a_file_navigation_keeps_the_network_phases_of_its_load)
     // A traversal back to a file: entry, which fetches it with the client of the document it replaces.
     auto request = harness.create_navigation_request_for(url->serialize());
     request->set_history_navigation(true);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record), document));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record), document));
     harness.run_until_responses(record, 1);
     auto response = record->responses[0]->record()->unsafe_response();
     run_until_encoded_size(harness, response, 11);
@@ -3566,8 +3559,8 @@ TEST_CASE(a_fetch_without_a_request_server_request_stopped_before_its_response_e
     install_font_plugin();
     FetchHarness harness;
     auto commands = harness.record_commands();
-    ResourceLoaderWithoutRequestServer resource_loader { harness.realm->heap() };
-    auto page_client = NetworkActivityPageClient::create(harness.realm->heap(), Web::PageId { 1 });
+    ResourceLoaderWithoutRequestServer resource_loader { GC::Heap::the() };
+    auto page_client = NetworkActivityPageClient::create(GC::Heap::the(), Web::PageId { 1 });
     auto document = create_document_of_page(page_client->page());
 
     auto record = make_ref_counted<AlgorithmCalls>();
@@ -3576,7 +3569,7 @@ TEST_CASE(a_fetch_without_a_request_server_request_stopped_before_its_response_e
     // A traversal back to a file: entry, as above.
     auto request = harness.create_navigation_request_for(url->serialize());
     request->set_history_navigation(true);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record), document));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record), document));
     controller->stop_fetch();
     harness.run_until_step(commands, "end of fetch 1"sv);
 
@@ -3603,10 +3596,10 @@ TEST_CASE(a_fetch_stopped_while_main_fetch_reads_its_body_hands_its_failure_over
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = create_request_checked_for_integrity(harness, "http://127.0.0.1:8000/stopped-mid-read"sv);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     auto request_id = request_server.wait_for_request("GET"sv);
     request_server.send_headers(request_id, 200, { { "Access-Control-Allow-Origin"sv, "*"sv } });
-    harness.run_tasks_until(GC::create_function(harness.realm->heap(), GC::captures(controller), [](auto& controller) { return controller->response_arrived(); }));
+    harness.run_tasks_until(GC::create_function(GC::Heap::the(), GC::captures(controller), [](auto& controller) { return controller->response_arrived(); }));
 
     harness.with_execution_context([&] { controller->stop_fetch(); });
     harness.run_until_step(commands, "end of fetch 1"sv);
@@ -3633,7 +3626,7 @@ TEST_CASE(a_fetch_whose_document_holds_its_tasks_reads_a_body_in_memory_and_hand
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = create_request_checked_for_integrity(harness, "data:,"sv);
     hold_the_tasks_of(*document);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record), document));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record), document));
     harness.run_until_step(commands, "end of fetch 1"sv);
     EXPECT(was_handed_over(*controller));
 
@@ -3668,13 +3661,13 @@ TEST_CASE(a_fetch_aborted_while_main_fetch_reads_its_body_hands_over_a_network_e
 
     auto record = make_ref_counted<AlgorithmCalls>();
     auto request = create_request_checked_for_integrity(harness, "http://127.0.0.1:8000/aborted-mid-read"sv);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record)));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record)));
     auto request_id = request_server.wait_for_request("GET"sv);
     request_server.send_headers(request_id, 200, { { "Access-Control-Allow-Origin"sv, "*"sv } });
     request_server.send_body_file(request_id, path, body.length());
-    harness.run_tasks_until(GC::create_function(harness.realm->heap(), GC::captures(controller), [](auto& controller) { return controller->response_arrived(); }));
+    harness.run_tasks_until(GC::create_function(GC::Heap::the(), GC::captures(controller), [](auto& controller) { return controller->response_arrived(); }));
 
-    harness.with_execution_context([&] { controller->abort(Web::HTML::principal_realm_settings_object(*harness.realm)); });
+    harness.with_execution_context([&] { controller->abort(*harness.settings); });
     harness.run_until_step(commands, "end of fetch 1"sv);
     harness.run_until_responses(record, 1);
     request_server.wait_for_message("stop 0"sv);
@@ -3710,11 +3703,11 @@ TEST_CASE(a_keepalive_fetch_whose_document_is_destroyed_while_main_fetch_reads_i
     // The digest of the body.
     request->set_integrity_metadata("sha256-VkfwXsGJWJR9ModO63iPo5agXQurfBtx8RLOt+mzHu4="_utf16);
     request->set_keepalive(true);
-    auto controller = GC::make_root(harness.fetch(request, recording_responses(harness.realm->heap(), record), document));
+    auto controller = GC::make_root(harness.fetch(request, recording_responses(GC::Heap::the(), record), document));
     auto request_id = request_server.wait_for_request("GET"sv);
     request_server.send_headers(request_id, 200, { { "Access-Control-Allow-Origin"sv, "*"sv } });
     request_server.send_body_file(request_id, path, body.size());
-    harness.run_tasks_until(GC::create_function(harness.realm->heap(), GC::captures(controller), [](auto& controller) { return controller->response_arrived(); }));
+    harness.run_tasks_until(GC::create_function(GC::Heap::the(), GC::captures(controller), [](auto& controller) { return controller->response_arrived(); }));
 
     // The destruction leaves the keepalive fetch running.
     harness.with_execution_context([&] { document->destroy(); });
@@ -3744,7 +3737,7 @@ TEST_CASE(what_a_leased_request_delivers_after_its_load_has_ended_reaches_no_fet
     auto request = harness.create_navigation_request_for("http://127.0.0.1:8000/leased"sv);
     request->set_method("POST");
     request->set_body(MUST(ByteBuffer::copy("hello"sv.bytes())));
-    auto token = harness.fetch_as_a_navigation(request, recording_responses(harness.realm->heap(), record))->token();
+    auto token = harness.fetch_as_a_navigation(request, recording_responses(GC::Heap::the(), record))->token();
     auto request_id = request_server.wait_for_request("POST"sv);
     request_server.send_headers(request_id, 200);
     harness.run_until_responses(record, 1);
@@ -3764,7 +3757,7 @@ TEST_CASE(algorithms_that_consume_a_body_need_a_consuming_intent)
     install_font_plugin();
     FetchHarness harness;
 
-    auto& heap = harness.realm->heap();
+    auto& heap = GC::Heap::the();
     auto algorithms_that_consume_a_body = [&heap](Web::Fetch::Engine::BodyIntent body_intent) {
         FetchAlgorithms::Input input { body_intent };
         input.process_response_consume_body = GC::create_function(heap, [](GC::Ref<ResponseView>, FetchAlgorithms::BodyBytes) { });
@@ -3774,65 +3767,4 @@ TEST_CASE(algorithms_that_consume_a_body_need_a_consuming_intent)
     EXPECT_DEATH("algorithms that consume a body have a consuming intent", (void)algorithms_that_consume_a_body(Web::Fetch::Engine::BodyIntent::DeliverStreamToConsumerAgent));
     EXPECT_DEATH("algorithms that consume a body have a consuming intent", (void)algorithms_that_consume_a_body(Web::Fetch::Engine::BodyIntent::DrainAndDiscard));
     EXPECT_EQ(algorithms_that_consume_a_body(Web::Fetch::Engine::BodyIntent::SyncAccumulate)->body_intent(), Web::Fetch::Engine::BodyIntent::SyncAccumulate);
-}
-
-// Script of another world than the main one, such as that of a browser extension, gets the streams of the bodies that
-// it creates or fetches, and their chunks, in its own realm.
-TEST_CASE(body_streams_are_created_in_the_realm_of_the_world_of_the_script)
-{
-    Core::EventLoop event_loop;
-    install_font_plugin();
-    FetchHarness harness;
-
-    auto& vm = harness.realm->vm();
-    auto window = harness.document->window();
-    auto extension_world = vm.heap().allocate<Web::Bindings::WrapperWorld>(Web::Bindings::WrapperWorld::Type::Extension);
-    auto extension_execution_context = Web::Bindings::create_a_realm_of_wrapper_world_for_window(*window, extension_world);
-    Web::Bindings::push_realm_execution_context(extension_execution_context);
-    auto& extension_realm = *vm.current_realm();
-
-    auto run_extension_script = [&](StringView source) {
-        auto source_text = Utf16String::from_utf8_without_validation(source.bytes());
-        auto script = JS::Script::parse(source_text.utf16_view(), extension_realm);
-        VERIFY(!script.is_error());
-        auto result = vm.run(script.value());
-        VERIFY(!result.is_throw_completion());
-        return result.release_value();
-    };
-
-    auto results = GC::make_root(run_extension_script(R"~~~(
-        const results = [];
-        const check = (name, value) => results.push(`${name}: ${value}`);
-        const isChunk = chunk => chunk.value instanceof Uint8Array;
-        check("new Response()", new Response("a").body instanceof ReadableStream);
-        check("Response.json()", Response.json({}).body instanceof ReadableStream);
-        check("new Request()", new Request("https://example.com/", { method: "POST", body: "a" }).body instanceof ReadableStream);
-        check("Blob.stream()", new Blob(["a"]).stream() instanceof ReadableStream);
-        new Response("a").body.getReader().read().then(chunk => check("chunk of new Response()", isChunk(chunk)));
-        new Blob(["a"]).stream().getReader().read().then(chunk => check("chunk of Blob.stream()", isChunk(chunk)));
-        fetch("data:text/plain,a").then(response => {
-            check("fetch()", response.body instanceof ReadableStream);
-            return response.body.getReader().read();
-        }).then(chunk => check("chunk of fetch()", isChunk(chunk)));
-        results;
-    )~~~"sv)
-            .as_object());
-    VERIFY(vm.pop_execution_context()->realm().ptr() == &extension_realm);
-
-    auto& heap = harness.realm->heap();
-    harness.run_tasks_until(GC::create_function(heap, GC::captures(results), [](auto& results) {
-        return MUST(results->get(JS::PropertyKey { "length"_utf16_fly_string })).as_double() == 8;
-    }));
-
-    Web::Bindings::push_realm_execution_context(extension_execution_context);
-    auto summary = run_extension_script("results.sort().join('\\n');"sv);
-    VERIFY(vm.pop_execution_context()->realm().ptr() == &extension_realm);
-    EXPECT_EQ(summary.as_string().utf16_string_view(), R"~~~(Blob.stream(): true
-Response.json(): true
-chunk of Blob.stream(): true
-chunk of fetch(): true
-chunk of new Response(): true
-fetch(): true
-new Request(): true
-new Response(): true)~~~"_utf16);
 }

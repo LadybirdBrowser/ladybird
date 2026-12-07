@@ -1,0 +1,8 @@
+Blob.stream(): true
+Response.json(): true
+chunk of Blob.stream(): true
+chunk of fetch(): true
+chunk of new Response(): true
+fetch(): true
+new Request(): true
+new Response(): true

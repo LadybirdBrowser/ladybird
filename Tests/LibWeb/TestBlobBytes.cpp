@@ -9,16 +9,17 @@
 #include <LibCore/AnonymousBuffer.h>
 #include <LibCore/ImmutableBytes.h>
 #include <LibGC/Root.h>
-#include <LibJS/Runtime/Realm.h>
 #include <LibTest/TestCase.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/FileAPI/Blob.h>
 
 static void ensure_vm()
 {
-    static GC::Root<JS::Realm> realm;
-    if (!realm)
-        realm = Web::Bindings::create_a_simple_javascript_realm();
+    static bool created = false;
+    if (!created) {
+        (void)Web::Bindings::create_a_window_for_testing();
+        created = true;
+    }
 }
 
 static GC::Ref<Web::FileAPI::Blob> blob_with_bytes(StringView bytes)
