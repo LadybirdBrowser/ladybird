@@ -339,6 +339,15 @@ fn megamorphic_slot_for_shape(data: &MegamorphicData, shape: Gc<Shape>, key: u64
         .or_else(|| Some(&data.secondary_entries[megamorphic_secondary_index(shape, key)]).filter(is_for_shape))
 }
 
+/// Notes for the JIT hints that `cache` learned a shape or moved to another tier (see `jit::hints`).
+#[inline(always)]
+fn note_feedback_change(cache: &PropertyLookupCache) {
+    #[cfg(feature = "jit")]
+    crate::jit::hints::note_cache_change_of_running_executable(cache);
+    #[cfg(not(feature = "jit"))]
+    let _ = cache;
+}
+
 fn insert_megamorphic_entry(data: &MegamorphicData, entry: &PropertyLookupCacheEntryData) {
     let lookup_shape = entry.shape.expect("a megamorphic entry has a shape").shape;
 
@@ -534,6 +543,7 @@ impl PropertyLookupCache {
                 if data.keyed_misses.get() > MAX_KEYED_MEGAMORPHIC_MISSES {
                     self.clear();
                     self.data.set(PROPERTY_LOOKUP_CACHE_KEYED_GENERIC_DATA);
+                    note_feedback_change(self);
                     return;
                 }
             }
@@ -549,14 +559,18 @@ impl PropertyLookupCache {
                 }),
                 0,
             );
+            note_feedback_change(self);
             return;
         }
 
         if let Some(data) = self.monomorphic_data() {
             let old_entry = data.entry.get();
-            if old_entry.entry_type == PropertyLookupCacheEntryType::Empty
-                || old_entry.has_same_cache_key_as(&new_entry)
-            {
+            if old_entry.entry_type == PropertyLookupCacheEntryType::Empty {
+                data.entry.set(new_entry);
+                note_feedback_change(self);
+                return;
+            }
+            if old_entry.has_same_cache_key_as(&new_entry) {
                 data.entry.set(new_entry);
                 return;
             }
@@ -568,6 +582,7 @@ impl PropertyLookupCache {
             new_data.entries[1].set(old_entry);
             self.clear();
             self.set_data(new_data, POLYMORPHIC_DATA_TAG);
+            note_feedback_change(self);
             return;
         }
 
@@ -584,11 +599,13 @@ impl PropertyLookupCache {
             && entries[entries.len() - 1].entry_type.get() != PropertyLookupCacheEntryType::Empty
         {
             self.move_full_polymorphic_entries_to_megamorphic_tier(&new_entry);
+            note_feedback_change(self);
             return;
         }
 
         if insertion_index == entries.len() {
             insertion_index = entries.len() - 1;
+            note_feedback_change(self);
         }
 
         for index in (1..=insertion_index).rev() {

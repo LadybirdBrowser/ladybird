@@ -81,6 +81,10 @@ pub struct Options {
     /// Print every exit from JIT code to the interpreter, and every discard of JIT code, to stderr.
     pub log_exits: bool,
 
+    /// Print what the JIT hints did (see `jit::hints::print_stats()`) to stderr, in one line each time the evictions
+    /// from the table of hints reach a power of two, when the VM goes away, and after `js` ran a script.
+    pub hint_stats: bool,
+
     /// Describe installed code in /tmp/perf-<pid>.map for perf.
     pub perf_map: bool,
 
@@ -96,6 +100,10 @@ pub struct Options {
 
     /// Where to write what compiled code contained and what it did, as one JSON file per VM.
     pub coverage: Option<String>,
+
+    /// Do not keep what the JIT learned about the functions of scripts that the embedder gives a hint key, nor use it
+    /// when they run again (see `jit::hints`).
+    pub no_hints: bool,
 }
 
 impl Default for Options {
@@ -121,11 +129,13 @@ impl Default for Options {
             stress_install: false,
             stress_invalidate: 0,
             log_exits: false,
+            hint_stats: false,
             perf_map: false,
             inline_budget: 250,
             inline_max_size: 30,
             inline_depth: 5,
             coverage: None,
+            no_hints: false,
         }
     }
 }
@@ -232,6 +242,11 @@ const DEFINITIONS: &[Definition] = &[
         description: "How deeply inlined calls may nest; 0 turns inlining off.",
     },
     Definition {
+        name: "no-hints",
+        setting: Setting::Switch(|options| &mut options.no_hints),
+        description: "Do not keep what the JIT learned about the functions of cached scripts, nor use it when they run again.",
+    },
+    Definition {
         name: "dump-ir",
         setting: Setting::Switch(|options| &mut options.dump_ir),
         description: "Print the IR of every compile.",
@@ -249,7 +264,7 @@ const DEFINITIONS: &[Definition] = &[
     Definition {
         name: "dump-feedback",
         setting: Setting::Switch(|options| &mut options.dump_feedback),
-        description: "Print the interpreter feedback of each function the first time it gets hot.",
+        description: "Print the interpreter feedback of each function the first time it gets hot, which JIT hints then neither move nor prevent.",
     },
     Definition {
         name: "verify-ir",
@@ -260,6 +275,11 @@ const DEFINITIONS: &[Definition] = &[
         name: "log-exits",
         setting: Setting::Switch(|options| &mut options.log_exits),
         description: "Print every exit from compiled code to the interpreter, and every discard of compiled code.",
+    },
+    Definition {
+        name: "hint-stats",
+        setting: Setting::Switch(|options| &mut options.hint_stats),
+        description: "Print what the JIT hints did in one line, at evictions, when a VM goes away and after js ran a script.",
     },
     Definition {
         name: "perf-map",
@@ -448,6 +468,18 @@ impl Options {
     pub fn collects_feedback(&self) -> bool {
         self.enabled || self.dump_feedback
     }
+
+    /// Whether the JIT keeps and uses hints (see `jit_hints`).
+    pub fn uses_hints(&self) -> bool {
+        self.enabled && !self.no_hints
+    }
+
+    /// Whether a hint may change when its function is compiled and whether it is refused, and not only what its first
+    /// code speculates on (see `jit::hints`): not with "dump-feedback", which prints the feedback of each function at
+    /// the tier-up check that it gets to without its hint.
+    pub fn hints_may_change_tier_up(&self) -> bool {
+        !self.dump_feedback
+    }
 }
 
 #[cfg(test)]
@@ -473,8 +505,8 @@ mod tests {
     #[test]
     fn every_option_parses() {
         let options = Options::parse(
-            "threshold=1,warmup=2,sync,compile-threads=9,callee-boost=5,inline-budget=3,inline-max-size=4,inline-depth=0,dump-ir,dump-passes,dump-asm,\
-             dump-feedback,verify-ir,log-exits,perf-map,coverage=/tmp/coverage,seed=18446744073709551615,\
+            "threshold=1,warmup=2,sync,compile-threads=9,callee-boost=5,inline-budget=3,inline-max-size=4,inline-depth=0,no-hints,dump-ir,dump-passes,dump-asm,\
+             dump-feedback,verify-ir,log-exits,hint-stats,perf-map,coverage=/tmp/coverage,seed=18446744073709551615,\
              stress-exits=6,stress-osr,stress-registers,random-thresholds,stress-install,stress-invalidate=7,help",
         )
         .unwrap();
@@ -499,15 +531,23 @@ mod tests {
             stress_install: true,
             stress_invalidate: 7,
             log_exits: true,
+            hint_stats: true,
             perf_map: true,
             inline_budget: 3,
             inline_max_size: 4,
             inline_depth: 0,
             coverage: Some("/tmp/coverage".to_string()),
+            no_hints: true,
         };
         assert_eq!(options, expected);
         // The effective value gives the same options again.
         assert_eq!(Options::parse(&options.effective_value()), Ok(expected));
+    }
+
+    #[test]
+    fn hints_leave_the_tier_up_alone_for_the_feedback_dump() {
+        assert!(Options::parse("").unwrap().hints_may_change_tier_up());
+        assert!(!Options::parse("dump-feedback").unwrap().hints_may_change_tier_up());
     }
 
     #[test]

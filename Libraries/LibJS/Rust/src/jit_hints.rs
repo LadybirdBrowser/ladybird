@@ -5,12 +5,14 @@
  */
 
 //! What the optimizing JIT learned about the functions of scripts, kept in one fixed table per process for the next
-//! run of the same script, like after a reload of a page. This module holds the table and the rules of its entries,
-//! which the tests build without the runtime.
+//! run of the same script, like after a reload of a page. `jit::hints` writes and reads the table, unless the
+//! "no-hints" option of LIBJS_JIT is given; this module holds the table and the rules of its entries, which the tests
+//! build without the runtime.
 
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
+use crate::bytecode::instruction::instruction_length_from_bytes;
 use crate::parser::FunctionRow;
 
 /// How many exit sites a hint keeps, the ones last added.
@@ -250,6 +252,13 @@ impl JitHint {
             || self.compile_floor() != 0
             || (self.compiled() && self.compile_after() < threshold)
     }
+
+    /// Whether the hint can be the one of a function where `is_site(pc, kind)` tells whether its code can exit at
+    /// `(pc, kind)`. A key finds the hint of another function that has the same tag in the same set, about once in 2^24
+    /// lookups per hint of the set.
+    pub fn fits(&self, is_site: impl Fn(u32, u8) -> bool) -> bool {
+        self.exit_sites().all(|(pc, kind)| is_site(pc, kind))
+    }
 }
 
 /// After how many invocations of `invocation_cost` code was compiled whose compile started once its function spent
@@ -277,6 +286,75 @@ pub fn discarded_early_compile_point(
     debugger_attached: bool,
 ) -> Option<u32> {
     code_early_at.filter(|_| failed_speculation && !debugger_attached)
+}
+
+/// Whether recompiles still leave out the speculation at a bad shape exit site whose property lookup cache has
+/// `cache_size` entries now (see `jit::code::speculated_cache_size()`): while it has no more than `failed_size`, the
+/// size it had when the code that exited there was compiled. A site from a hint has no such size until the first code
+/// of its executable is installed, so that first code leaves the speculation out whatever the cache learned before.
+pub fn keeps_shape_exit(failed_size: Option<u8>, cache_size: u8) -> bool {
+    failed_size.is_none_or(|failed_size| cache_size <= failed_size)
+}
+
+/// How much of its tier-up budgets an executable spent while it collected feedback: `spent_before` of earlier budgets,
+/// and of `budget`, the one it collects feedback with if it has one, what it spent of it down to `remaining`.
+pub fn spent_of_budgets(spent_before: i32, budget: Option<i32>, remaining: i32) -> i32 {
+    let spent = budget.map_or(0, |budget| budget.saturating_sub(remaining).max(0));
+    spent_before.saturating_add(spent)
+}
+
+/// Why a function is never compiled.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RefusalReason {
+    /// Its code is of a kind or a size that is never compiled.
+    NeverCompiled,
+    /// The JIT does not handle its bytecode.
+    Unsupported,
+    /// Its hint says that it was refused.
+    Hinted,
+    /// Its compile needed more room than the compiler has, which depends on what the compile inlined and speculated on.
+    CompileTooLarge,
+    /// Its code was discarded too often.
+    DiscardLimit,
+    /// The table of JIT entries of the process is full.
+    NoEntrySlot,
+    /// It is the top-level code of a script or of a module, which ran to its end.
+    TopLevelCodeFinished,
+    /// It was refused while frames still ran its discarded code, for one of the reasons above that does not persist.
+    RefusedWhileDiscarding,
+    /// A test asked for it.
+    Requested,
+}
+
+impl RefusalReason {
+    /// Whether the hint of the function keeps the refusal for its next run: only one for what its code is.
+    pub fn persists(self) -> bool {
+        // NB: Every reason is listed, so that a new one gets decided on here.
+        match self {
+            Self::NeverCompiled | Self::Unsupported | Self::Hinted => true,
+            Self::CompileTooLarge
+            | Self::DiscardLimit
+            | Self::NoEntrySlot
+            | Self::TopLevelCodeFinished
+            | Self::RefusedWhileDiscarding
+            | Self::Requested => false,
+        }
+    }
+}
+
+/// Whether an instruction of `bytecode` starts at `pc`.
+pub fn is_instruction_start(bytecode: &[u8], pc: u32) -> bool {
+    let Ok(pc) = usize::try_from(pc) else {
+        return false;
+    };
+    let mut at = 0;
+    while at < pc && at < bytecode.len() {
+        match instruction_length_from_bytes(bytecode[at], bytecode, at) {
+            Ok(length) if length > 0 => at += length,
+            _ => return false,
+        }
+    }
+    at == pc && pc < bytecode.len()
 }
 
 /// The bytes of the table of hints, once it has any.
@@ -779,6 +857,64 @@ mod tests {
     }
 
     #[test]
+    fn the_first_code_keeps_a_bad_shape_site_from_a_hint() {
+        for cache_size in [0, 1, 4, u8::MAX] {
+            assert!(
+                keeps_shape_exit(None, cache_size),
+                "whatever the cache learned before the first compile"
+            );
+        }
+        assert!(keeps_shape_exit(Some(1), 1), "later code, while the cache did not grow");
+        assert!(keeps_shape_exit(Some(1), 0));
+        assert!(!keeps_shape_exit(Some(1), 2), "nor once it grew");
+        assert!(
+            keeps_shape_exit(Some(u8::MAX), u8::MAX),
+            "a megamorphic cache grows no more"
+        );
+    }
+
+    #[test]
+    fn spending_counts_across_a_replaced_budget() {
+        const COST: i32 = 100;
+        // NB: A hint gave 30 invocations, of which 20 went before the feedback changed.
+        assert_eq!(spent_of_budgets(0, Some(30 * COST), 10 * COST), 20 * COST);
+        // NB: The budget ran out, and a budget of 400 invocations replaced it, of which 10 went.
+        let spent_before = spent_of_budgets(0, Some(30 * COST), 0);
+        assert_eq!(spent_of_budgets(spent_before, Some(400 * COST), 390 * COST), 40 * COST);
+        assert_eq!(
+            spent_of_budgets(spent_before, None, 5 * COST),
+            30 * COST,
+            "nothing counts while a compile is queued"
+        );
+        assert_eq!(
+            spent_of_budgets(0, Some(30 * COST), -2 * COST),
+            32 * COST,
+            "a budget can run past 0"
+        );
+    }
+
+    #[test]
+    fn only_refusals_for_what_the_code_is_are_kept() {
+        for reason in [
+            RefusalReason::NeverCompiled,
+            RefusalReason::Unsupported,
+            RefusalReason::Hinted,
+        ] {
+            assert!(reason.persists(), "{reason:?}");
+        }
+        for reason in [
+            RefusalReason::CompileTooLarge,
+            RefusalReason::DiscardLimit,
+            RefusalReason::NoEntrySlot,
+            RefusalReason::TopLevelCodeFinished,
+            RefusalReason::RefusedWhileDiscarding,
+            RefusalReason::Requested,
+        ] {
+            assert!(!reason.persists(), "{reason:?}");
+        }
+    }
+
+    #[test]
     fn a_hint_only_makes_the_profiling_budget_smaller() {
         const COST: i32 = 100;
         let regular = THRESHOLD as i32 * COST;
@@ -879,5 +1015,13 @@ mod tests {
         for update in updates {
             assert!(JitHintTable::new().update(5, THRESHOLD, update));
         }
+    }
+
+    #[test]
+    fn a_hint_of_another_function_does_not_fit() {
+        let mut hint = JitHint::new(1);
+        hint.add_exit_site(12, 7);
+        assert!(hint.fits(|pc, kind| (pc, kind) == (12, 7)));
+        assert!(!hint.fits(|pc, _| pc < 10), "a function without the exit site");
     }
 }
