@@ -47,6 +47,16 @@ QString qstring_from_utf16_string(Utf16View const& string)
     return QString::fromUtf16(string.utf16_span().data(), static_cast<qsizetype>(string.length_in_code_units()));
 }
 
+QString escape_ampersands(QString text)
+{
+    return text.replace(QLatin1Char('&'), QStringLiteral("&&"));
+}
+
+QString unescape_ampersands(QString text)
+{
+    return text.replace(QStringLiteral("&&"), QStringLiteral("&"));
+}
+
 QString vqformatted(StringView format, AK::TypeErasedFormatParams& parameters)
 {
     Utf16StringBuilder builder;
