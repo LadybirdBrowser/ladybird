@@ -18,6 +18,7 @@
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/AbortController.h>
+#include <LibWeb/Fetch/BodyInit.h>
 #include <LibWeb/Fetch/Fetching/BodyStreamPullSource.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
@@ -37,6 +38,7 @@
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerGlobalScope.h>
+#include <LibWeb/Streams/ReadableStream.h>
 #include <LibWeb/Streams/ReadableStreamDefaultReader.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
@@ -746,8 +748,9 @@ void ServiceWorkerHost::run_fetch_event_task(FetchEventInFlight& fetch_event)
         // NB: The request's body crossed into this process as its bytes, which requestObject reads its body from.
         GC::Ptr<Web::Fetch::Infrastructure::Body> body;
         if (auto const* fetch_body = request->body().template get_pointer<Web::Fetch::Infrastructure::FetchBody>(); fetch_body && fetch_body->source().has_value()) {
-            Web::HTML::TemporaryExecutionContext const execution_context { realm };
-            body = Web::Fetch::Infrastructure::byte_sequence_as_body(realm, fetch_body->source()->bytes());
+            auto bytes = fetch_body->source()->bytes();
+            auto stream = Web::Fetch::create_stream_of_body_to_extract(*protected_this->m_settings_object, bytes);
+            body = Web::Fetch::Infrastructure::byte_sequence_as_body(stream, bytes);
         }
         auto request_object = [&] {
             Web::HTML::TemporaryExecutionContext const execution_context { realm };
@@ -869,7 +872,7 @@ void ServiceWorkerHost::settle_navigation_preload(NavigationPreload& preload, Na
         }
         internal_response->set_body(Web::Fetch::Infrastructure::ResponseBody { reader.value()->channel(), {} });
         reader.value()->set_response(internal_response);
-        body = Web::Fetch::Fetching::create_body_from_channel(realm, nullptr, reader.value()->channel());
+        body = Web::Fetch::Fetching::create_body_from_channel(Web::Streams::ReadableStream::create(*m_settings_object), nullptr, reader.value()->channel());
     }
     auto navigation_preload_response = Web::Fetch::Infrastructure::ResponseView::create(Web::ServiceWorker::response_of_type(result.response->type, move(internal_response)), body);
 

@@ -7,14 +7,15 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Object, Realm};
+use libjs_rust::api::{Gc, Object, Realm, Vm};
 
 use crate::bindings::conversions::{BufferSource, UsvString};
-use crate::bindings::interface::{Ref, cell_into_abi};
-use crate::bindings::{Exception, WebIdlResult};
+use crate::bindings::interface::{Ref, allocate, cell_into_abi};
+use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::domurl::url_search_params::URLSearchParams;
 use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::file_api::blob::AnyBlob;
+use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm};
 use crate::streams::readable_stream::{ReadableStream, is_readable_stream_locked};
 use crate::xhr::form_data::FormData;
 
@@ -40,7 +41,7 @@ pub(crate) struct BodyInitAbi<'a> {
 
 unsafe extern "C" {
     fn web_fetch_safely_extract_body(
-        realm: *mut c_void,
+        stream: *mut c_void,
         object: *const BodyInitAbi<'_>,
         out_type: *mut usize,
     ) -> *mut c_void;
@@ -72,9 +73,31 @@ pub(crate) struct BodyWithType {
     pub(crate) r#type: Option<Utf16String>,
 }
 
+/// Steps 1 to 4 of extracting an object that is neither a ReadableStream nor a Blob, in the realm,
+/// https://fetch.spec.whatwg.org/#concept-bodyinit-extract
+pub(crate) fn new_stream_with_byte_reading_support(vm: &Vm, realm: Gc<Realm>) -> Ref<ReadableStream> {
+    // 4. Otherwise, set stream to a new ReadableStream object, and set up stream with byte reading support.
+    let stream = allocate(vm, |_| ReadableStream::new(realm));
+    ReadableStream::set_up_with_byte_reading_support(
+        stream,
+        &CallContext::new(vm, realm),
+        PullAlgorithm::WithByteReadingSupport(None),
+        CancelAlgorithm::ReturnsResolvedUndefined,
+        0.0,
+    );
+    stream
+}
+
 /// https://fetch.spec.whatwg.org/#bodyinit-safely-extract
 pub(crate) fn safely_extract_body(realm: Gc<Realm>, object: &XMLHttpRequestBodyInit) -> BodyWithType {
+    let vm = Vm::of_this_thread();
     let mut abi = empty_abi();
+    // NB: These are steps 1 to 4 of extracting the object, which create its stream in the realm. LibWeb's C++ code
+    //     runs the others.
+    let stream = match object {
+        XMLHttpRequestBodyInit::Blob(blob) => blob.get_stream(realm),
+        _ => new_stream_with_byte_reading_support(vm, realm),
+    };
     match object {
         XMLHttpRequestBodyInit::Blob(blob) => {
             abi.kind = BodyInitKind::Blob;
@@ -94,7 +117,7 @@ pub(crate) fn safely_extract_body(realm: Gc<Realm>, object: &XMLHttpRequestBodyI
             abi.string = string.as_utf16_string().raw_identity();
         }
     }
-    extract_abi(realm, &abi)
+    extract_abi(stream, &abi)
 }
 
 fn empty_abi() -> BodyInitAbi<'static> {
@@ -125,7 +148,14 @@ pub(crate) fn extract_body(realm: Gc<Realm>, object: &BodyInit, keepalive: bool)
             ));
         }
     }
-    Ok(extract_abi(realm, &body_init_to_abi(object)))
+    // NB: These are steps 1 to 4 of extracting the object, which create its stream in the realm. LibWeb's C++ code
+    //     runs the others.
+    let stream = match object {
+        BodyInit::ReadableStream(stream) => *stream,
+        BodyInit::Blob(blob) => blob.get_stream(realm),
+        _ => new_stream_with_byte_reading_support(Vm::of_this_thread(), realm),
+    };
+    Ok(extract_abi(stream, &body_init_to_abi(object)))
 }
 
 /// The object as LibWeb's C++ code takes it, which it lends for as long as the object lives.
@@ -164,13 +194,13 @@ pub(crate) fn body_init_to_abi(object: &BodyInit) -> BodyInitAbi<'_> {
     abi
 }
 
-fn extract_abi(realm: Gc<Realm>, abi: &BodyInitAbi<'_>) -> BodyWithType {
+fn extract_abi(stream: Ref<ReadableStream>, abi: &BodyInitAbi<'_>) -> BodyWithType {
     let mut r#type = 0;
-    // SAFETY: The realm and the object are live, the object is lent for the call, and LibWeb returns a live body and
+    // SAFETY: The stream and the object are live, the object is lent for the call, and LibWeb returns a live body and
     //         hands over 0 or the type.
     unsafe {
         let body = CppBody::from_raw(web_fetch_safely_extract_body(
-            realm.as_ptr().cast(),
+            cell_into_abi(stream),
             abi,
             &raw mut r#type,
         ));

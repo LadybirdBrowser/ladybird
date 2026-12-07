@@ -15,10 +15,10 @@ use libjs_rust::api::{Gc, Realm, Value, Vm};
 
 use crate::bindings::conversions::BufferSource;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::settings_object_of_realm;
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::interface::{InterfaceCell, Ref, allocate, cell_into_abi};
 use crate::bindings::pending_exception::completed_normally;
-use crate::bindings::promise::{WebIdlPromise, exception_value};
+use crate::bindings::promise::{WebIdlPromise, create_promise, exception_value};
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::bindings::{CallContext, Exception, MustNotThrow};
 use crate::streams::algorithms::{CancelAlgorithm, PullAlgorithm};
@@ -36,12 +36,32 @@ fn promise_into_abi(promise: WebIdlPromise) -> *mut c_void {
     promise.as_ptr().cast()
 }
 
+/// A new ReadableStream in the principal realm of the settings object.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_readable_stream_create(
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+) -> *mut c_void {
+    let realm = CppEnvironmentSettingsObject::from_lent(settings_object).realm();
+    cell_into_abi(allocate(Vm::of_this_thread(), |_| ReadableStream::new(realm)))
+}
+
 /// A new ReadableStream in the realm.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_readable_stream_create(realm: Gc<Realm>) -> *mut c_void {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(realm.as_ptr().cast()) };
-    cell_into_abi(allocate(vm, |_| ReadableStream::new(realm)))
+pub extern "C" fn web_rust_readable_stream_create_in_realm(realm: Gc<Realm>) -> *mut c_void {
+    cell_into_abi(allocate(Vm::of_this_thread(), |_| ReadableStream::new(realm)))
+}
+
+/// The settings object of the realm of the stream, which is that of its principal realm in every wrapper world.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_readable_stream_settings_object(stream: &InterfaceCell) -> *mut c_void {
+    settings_object_of_realm(Vm::of_this_thread(), stream.object::<ReadableStream>().realm()).as_ptr()
+}
+
+/// A new promise in the realm of the stream.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_readable_stream_create_promise(stream: &InterfaceCell) -> *mut c_void {
+    let vm = Vm::of_this_thread();
+    promise_into_abi(create_promise(vm, stream.object::<ReadableStream>().realm()))
 }
 
 /// Sets the stream up with byte reading support, https://streams.spec.whatwg.org/#readablestream-set-up-with-byte-reading-support,

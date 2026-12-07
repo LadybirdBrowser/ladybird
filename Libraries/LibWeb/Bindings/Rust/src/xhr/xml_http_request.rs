@@ -47,7 +47,7 @@ use crate::css::css_rule::wrap_cpp_cell;
 use crate::dom::event::EventInit;
 use crate::domurl::url_input;
 use crate::domurl::url_search_params::URLSearchParams;
-use crate::fetch::body_init::{XMLHttpRequestBodyInit, safely_extract_body};
+use crate::fetch::body_init::{XMLHttpRequestBodyInit, new_stream_with_byte_reading_support, safely_extract_body};
 use crate::fetch::headers::is_forbidden_request_header;
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::bodies::CppBody;
@@ -78,7 +78,7 @@ unsafe extern "C" {
         on_bytes: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
     );
     fn web_xhr_document_is_html_document(document: *mut c_void) -> bool;
-    fn web_xhr_document_as_body(realm: *mut c_void, document: *mut c_void) -> *mut c_void;
+    fn web_xhr_document_as_body(stream: *mut c_void, document: *mut c_void) -> *mut c_void;
     fn web_xhr_create_request(settings_object: *mut c_void, request: *const RequestAbi<'_>) -> *mut c_void;
     fn web_xhr_fetch(
         settings_object: *mut c_void,
@@ -1284,10 +1284,12 @@ impl XMLHttpRequest {
 
             // 2. If body is a Document, then set this’s request body to body, serialized, converted, and UTF-8 encoded.
             if let DocumentOrXMLHttpRequestBodyInit::Document(document) = &body {
-                // SAFETY: The realm and the Document are live, and LibWeb returns a live body.
+                // NB: The byte sequence is extracted into a stream of the associated realm.
+                let stream = new_stream_with_byte_reading_support(vm, associated_realm);
+                // SAFETY: The stream and the Document are live, and LibWeb returns a live body.
                 let request_body = unsafe {
                     CppBody::from_raw(web_xhr_document_as_body(
-                        associated_realm.as_ptr().cast(),
+                        cell_into_abi(stream),
                         document.cell_ptr().as_ptr(),
                     ))
                 };

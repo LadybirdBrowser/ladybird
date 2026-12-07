@@ -16,7 +16,8 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Roo
 
 use crate::bindings::CallContext;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::interface::{Ref, cell_into_abi, with_temporary_execution_context_and_callbacks, wrap};
+use crate::bindings::environment_settings_object::settings_object_of_realm;
+use crate::bindings::interface::{Ref, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks, wrap};
 use crate::bindings::promise::{
     OnceSteps, WebIdlPromise, exception_value, reject_promise, reject_promise_with_exception, resolve_promise,
 };
@@ -32,9 +33,11 @@ use crate::streams::readable_stream::{ReadableStream, readable_stream_cancel};
 
 unsafe extern "C" {
     /// Calls fetch given the request of the Request object and processResponse, which runs
-    /// web_rust_fetch_method_process_response() given the fetch() call, in the realm, and returns the controller.
+    /// web_rust_fetch_method_process_response() given the fetch() call, with the settings object of the principal
+    /// realm of the fetch() call's relevant realm, and returns the controller. The response's body streams are
+    /// created by web_rust_fetch_method_create_body_stream().
     fn web_fetch_fetch_for_fetch_method(
-        realm: *mut c_void,
+        settings_object: *mut c_void,
         request_object: *mut c_void,
         fetch_call: *mut c_void,
     ) -> *mut c_void;
@@ -111,10 +114,14 @@ pub(crate) fn fetch(vm: &Vm, realm: Gc<Realm>, promise: WebIdlPromise, request_o
     // 12. Set controller to the result of calling fetch given request and processResponse given response being these
     //     steps:
     // NB: The steps are web_rust_fetch_method_process_response().
-    // SAFETY: The realm, the Request object and the fetch() call are live, and LibWeb returns the live controller.
+    // NB: The settings object is used for the steps of fetching that are the same in every wrapper world. The body
+    //     streams of the response are created in the relevant realm itself.
+    let settings_object = settings_object_of_realm(vm, realm);
+    // SAFETY: The settings object, the Request object and the fetch() call are live, and LibWeb returns the live
+    //         controller.
     let controller = unsafe {
         CppFetchController::from_raw(web_fetch_fetch_for_fetch_method(
-            realm.as_ptr().cast(),
+            settings_object.as_ptr(),
             cell_into_abi(request_object),
             fetch_call.as_ptr().cast(),
         ))
@@ -220,6 +227,19 @@ pub unsafe extern "C" fn web_rust_fetch_method_process_response(
         let response_value = wrap(&CallContext::new(vm, relevant_realm), response_object);
         resolve_promise(vm, promise, Value::from_object(response_value));
     });
+}
+
+/// A new ReadableStream in the relevant realm of the fetch() call, for a body of its response.
+///
+/// # Safety
+///
+/// `fetch_call` must be the live state of a fetch() call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_fetch_method_create_body_stream(fetch_call: NonNull<c_void>) -> *mut c_void {
+    // SAFETY: Guaranteed by the caller.
+    let fetch_call = unsafe { Gc::<EmbedderCell<FetchCall>>::from_non_null(fetch_call.cast()) };
+    let realm = fetch_call.relevant_realm;
+    cell_into_abi(allocate(Vm::of_this_thread(), |_| ReadableStream::new(realm)))
 }
 
 /// https://fetch.spec.whatwg.org/#deserialize-a-serialized-abort-reason

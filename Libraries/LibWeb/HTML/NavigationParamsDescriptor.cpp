@@ -99,7 +99,7 @@ static ErrorOr<GC::Ref<Fetch::Infrastructure::ResponseView>> create_navigation_r
         reader->set_response(response);
         auto channel = reader->channel();
         response->set_body(Fetch::Infrastructure::ResponseBody { Fetch::Infrastructure::ResponseBody::ReadThroughStream {}, {} });
-        return Fetch::Infrastructure::ResponseView::create(response, Fetch::Fetching::create_body_from_channel(settings_object.realm(), nullptr, move(channel)));
+        return Fetch::Infrastructure::ResponseView::create(response, Fetch::Fetching::create_body_from_channel(Streams::ReadableStream::create(settings_object), nullptr, move(channel)));
     }
 
     if (descriptor.body.has<ByteBuffer>()) {

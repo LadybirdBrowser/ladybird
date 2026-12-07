@@ -9,9 +9,9 @@
 
 use core::ffi::c_void;
 
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Trace, Value, Vm};
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Trace, Value, Vm};
 
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class, vm_of_cell};
+use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::interface::{
     InterfaceCell, Ref, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks,
 };
@@ -60,21 +60,20 @@ impl CppBodyStreamPullSource {
 /// and the cancelAlgorithm of the pull source: https://fetch.spec.whatwg.org/#concept-http-network-fetch, step 13.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_fetch_set_up_body_stream(
-    realm: Gc<Realm>,
     stream: &InterfaceCell,
     pull_algorithm: &LentCppCell<cpp_class::PromiseAlgorithm>,
     pull_source: &LentCppCell<cpp_class::BodyStreamPullSource>,
 ) {
-    // SAFETY: The caller passes a live realm.
-    let vm = unsafe { vm_of_cell(realm.as_ptr().cast()) };
+    let vm = Vm::of_this_thread();
     let (stream, pull_algorithm, pull_source) = (
         stream.object::<ReadableStream>(),
         CppPromiseAlgorithm::from_lent(pull_algorithm),
         CppBodyStreamPullSource(CppCell::from_lent(pull_source)),
     );
+    // NB: The stream is set up in the realm that it was created in.
     ReadableStream::set_up_with_byte_reading_support(
         stream,
-        &CallContext::new(vm, realm),
+        &CallContext::new(vm, stream.realm()),
         PullAlgorithm::WithByteReadingSupport(Some(pull_algorithm)),
         CancelAlgorithm::BodyStreamPullSource(pull_source),
         0.0,

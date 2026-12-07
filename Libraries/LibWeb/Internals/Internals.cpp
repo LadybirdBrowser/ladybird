@@ -4119,11 +4119,11 @@ struct UnpulledBytes final : public RefCounted<UnpulledBytes> {
 
 GC::Ref<Streams::ReadableStream> Internals::create_stream_pulling_from_bytes(String const& bytes, WebIDL::UnsignedLong pull_size)
 {
-    auto& realm = window().principal_realm();
-    auto stream = Streams::ReadableStream::create(realm);
+    auto& settings_object = HTML::relevant_settings_object(window());
+    auto stream = Streams::ReadableStream::create(settings_object);
     auto unpulled = make_ref_counted<UnpulledBytes>(MUST(ByteBuffer::copy(bytes.bytes())));
 
-    auto pull_algorithm = GC::create_function(realm.heap(), GC::captures(GC::Ref { realm }, stream, unpulled, pull_size), [](auto& realm, auto& stream, auto& unpulled, auto& pull_size) {
+    auto pull_algorithm = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { settings_object }, stream, unpulled, pull_size), [](auto& settings_object, auto& stream, auto& unpulled, auto& pull_size) {
         auto& remaining = unpulled->bytes;
         auto size = min(remaining.size(), static_cast<size_t>(pull_size));
         if (auto view_byte_length = stream->current_byob_request_view_byte_length(); view_byte_length.has_value())
@@ -4135,7 +4135,7 @@ GC::Ref<Streams::ReadableStream> Internals::create_stream_pulling_from_bytes(Str
         }
         if (remaining.is_empty())
             stream->close();
-        return WebIDL::create_resolved_promise_for(HTML::principal_realm_settings_object(*realm));
+        return WebIDL::create_resolved_promise_for(*settings_object);
     });
 
     stream->set_up_with_byte_reading_support(pull_algorithm);

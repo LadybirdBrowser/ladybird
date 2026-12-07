@@ -10,6 +10,7 @@
 #include <LibFetch/Fetch/Infrastructure/FetchParams.h>
 #include <LibGC/Heap.h>
 #include <LibJS/HostClassBuilder.h>
+#include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/Task.h>
@@ -18,6 +19,7 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
+#include <LibWeb/Streams/ReadableStream.h>
 #include <LibWeb/WebDriver/BiDi/Network.h>
 
 namespace Web::Fetch::Infrastructure {
@@ -55,13 +57,13 @@ GC::Ref<FetchController> FetchController::create(FetchControllerRegistry& regist
 void FetchController::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    visitor.visit(m_realm);
+    visitor.visit(m_settings_object);
     visitor.visit(m_report_timing_steps);
     if (m_awaited_end_of_body.has_value())
         visitor.visit(m_awaited_end_of_body->steps);
     visitor.visit(m_algorithms);
     visitor.visit(m_task_destination);
-    visitor.visit(m_page);
+    visitor.visit(m_create_body_stream_steps);
     visitor.visit(m_stop_steps);
     visitor.visit(m_handle_fetch_cancel_steps);
 }
@@ -110,8 +112,14 @@ GC::Ref<FetchAlgorithms const> FetchController::algorithms() const
 
 GC::Ref<Page> FetchController::page() const
 {
-    VERIFY(m_page);
-    return *m_page;
+    return Bindings::principal_host_defined_page(settings_object().realm());
+}
+
+GC::Ref<Streams::ReadableStream> FetchController::create_body_stream() const
+{
+    if (m_create_body_stream_steps)
+        return m_create_body_stream_steps->function()();
+    return Streams::ReadableStream::create(settings_object());
 }
 
 void FetchController::set_report_timing_steps(GC::Ref<GC::Function<void(HTML::EnvironmentSettingsObject&)>> report_timing_steps)
@@ -122,7 +130,8 @@ void FetchController::set_report_timing_steps(GC::Ref<GC::Function<void(HTML::En
 // https://fetch.spec.whatwg.org/#finalize-and-report-timing
 HTML::EnvironmentSettingsObject& FetchController::settings_object() const
 {
-    return HTML::principal_realm_settings_object(realm());
+    VERIFY(m_settings_object);
+    return *m_settings_object;
 }
 
 void FetchController::report_timing(HTML::EnvironmentSettingsObject& global_settings_object) const

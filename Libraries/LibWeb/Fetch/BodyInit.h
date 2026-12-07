@@ -21,8 +21,15 @@ using XMLHttpRequestBodyInit = Variant<GC::Ref<FileAPI::Blob>, GC::Ref<XHR::Form
 using BodyInit = FlattenVariant<Variant<GC::Ref<Streams::ReadableStream>>, XMLHttpRequestBodyInit>;
 
 using BodyInitOrReadableBytes = FlattenVariant<BodyInit, Variant<ReadonlyBytes, Core::ImmutableBytes>>;
-WEB_API Infrastructure::BodyWithType safely_extract_body(JS::Realm&, BodyInitOrReadableBytes const&);
-WEB_API WebIDL::ExceptionOr<Infrastructure::BodyWithType> extract_body(JS::Realm&, BodyInitOrReadableBytes const&, bool keepalive = false);
+
+// NB: Extracting the object starts by creating a stream in the realm of the caller, which may be that of another world
+//     than the main one, so the caller runs steps 1 to 4 of extracting it and passes the stream they result in.
+WEB_API Infrastructure::BodyWithType safely_extract_body(GC::Ref<Streams::ReadableStream>, BodyInitOrReadableBytes const&);
+WEB_API WebIDL::ExceptionOr<Infrastructure::BodyWithType> extract_body(GC::Ref<Streams::ReadableStream>, BodyInitOrReadableBytes const&, bool keepalive = false);
+
+// Steps 1 to 4 of extracting the object, for a body that script does not see, in the principal realm of the settings
+// object.
+WEB_API GC::Ref<Streams::ReadableStream> create_stream_of_body_to_extract(HTML::EnvironmentSettingsObject&, BodyInitOrReadableBytes const&);
 
 // NB: A BodyInit or readable bytes as Bindings/Rust/src/fetch/body_init.rs lends it.
 struct BodyInitABI {
