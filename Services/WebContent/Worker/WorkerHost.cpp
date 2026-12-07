@@ -396,11 +396,9 @@ void WorkerHost::connect_shared_worker_impl(Web::HTML::TransferDataEncoder messa
     //         insidePort.
     Web::HTML::queue_global_task(Web::HTML::Task::Source::DOMManipulation, Web::HTML::relevant_settings_object(*m_worker_global_scope), GC::create_function(GC::Heap::the(), GC::captures(GC::Root { *m_worker_global_scope }, inside_port), [](auto& worker_global_scope, auto& inside_port) {
         auto& settings_object = Web::HTML::relevant_settings_object(*worker_global_scope);
-        auto& vm = settings_object.realm().vm();
         Web::HTML::TemporaryExecutionContext const context(settings_object);
 
         Web::HTML::MessageEventInit event_init {};
-        event_init.data = GC::Ref { vm.empty_string() };
         event_init.ports.append(inside_port);
         event_init.source = inside_port;
 
