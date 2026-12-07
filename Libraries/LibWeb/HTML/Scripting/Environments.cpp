@@ -380,12 +380,6 @@ Window& current_window()
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#concept-relevant-realm
-JS::Realm& relevant_realm(JS::Object const& object)
-{
-    // The relevant Realm for a platform object is the value of its [[Realm]] field.
-    return object.shape().realm();
-}
-
 JS::Realm& relevant_realm(DOM::Node const& node)
 {
     return relevant_settings_object(node).realm();

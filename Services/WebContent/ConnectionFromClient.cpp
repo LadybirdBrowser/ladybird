@@ -1211,7 +1211,7 @@ static bool is_held_by_script(GC::Heap::RetainingPath const& path)
         if (&cell == window.ptr() || &cell == GC::as_cell(realm))
             return true;
         auto const* object = as_object(cell);
-        return object && &Web::HTML::relevant_realm(*object) == realm;
+        return object && &object->shape().realm() == realm;
     };
 
     auto entry = path.steps.find_first_index_if([&](auto const& step) { return is_of_document_realm(*step.cell); });

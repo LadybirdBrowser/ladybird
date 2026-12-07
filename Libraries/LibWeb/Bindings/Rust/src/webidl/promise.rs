@@ -19,7 +19,7 @@ use libjs_rust::api::{
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::wrap_wrappable;
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::pending_exception::take_pending_exception;
 use crate::bindings::promise::{
     ReactionSteps, WebIdlPromise, create_promise, create_rejected_promise, create_resolved_promise,
@@ -56,6 +56,20 @@ pub extern "C" fn web_webidl_create_promise(realm: NonNull<c_void>) -> *mut c_vo
     let vm = Vm::of_this_thread();
     // SAFETY: C++ lends a live realm.
     promise_into_abi(create_promise(vm, unsafe { Gc::from_non_null(realm.cast()) }))
+}
+
+/// The settings object of the principal realm of the relevant realm of the promise's [[Promise]], which the caller
+/// lends.
+///
+/// # Safety
+///
+/// The promise must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_webidl_promise_relevant_settings_object(promise: *mut c_void) -> *mut c_void {
+    let vm = Vm::of_this_thread();
+    // SAFETY: The caller passes a live promise.
+    let promise = unsafe { promise_from_abi(promise) };
+    settings_object_of_realm(vm, promise_realm(promise)).as_ptr()
 }
 
 /// create_resolved_promise(), for C++, with undefined: https://webidl.spec.whatwg.org/#a-promise-resolved-with
