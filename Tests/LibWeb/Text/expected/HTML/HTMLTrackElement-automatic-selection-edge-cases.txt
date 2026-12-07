@@ -1,0 +1,8 @@
+load in same task: showing [load]
+unclosed fragment: showing [fragment]
+namespaced default: disabled []
+real default: showing [default]
+prepended: showing [prepended]
+appended: disabled []
+first in list is prepended: true
+adopted from a destroyed document: showing [adopted]

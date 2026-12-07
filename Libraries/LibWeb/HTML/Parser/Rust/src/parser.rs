@@ -274,7 +274,10 @@ struct StackNode {
 
 fn requires_element_popped_callback(node: &StackNode) -> bool {
     node.local_name == tag_name!("style")
-        || (node.namespace_ == RustFfiHtmlNamespace::Html && node.local_name == tag_name!("option"))
+        || (node.namespace_ == RustFfiHtmlNamespace::Html
+            && (node.local_name == tag_name!("option")
+                || node.local_name == tag_name!("video")
+                || node.local_name == tag_name!("audio")))
 }
 
 trait HtmlNameMatcher {

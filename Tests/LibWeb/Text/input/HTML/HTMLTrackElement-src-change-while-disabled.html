@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<video><track default src="data:text/vtt,WEBVTT%0A%0A00:00.000 --> 00:01.000%0Afirst"></video>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const trackElement = document.querySelector("track");
+        const track = trackElement.track;
+        const loaded = () => new Promise(resolve => trackElement.addEventListener("load", resolve, { once: true }));
+
+        if (trackElement.readyState !== HTMLTrackElement.LOADED)
+            await loaded();
+        println(`first src: ${Array.from(track.cues, cue => cue.text).join(", ")}`);
+
+        // The new src only loads once the track is shown again.
+        track.mode = "disabled";
+        trackElement.src = "data:text/vtt,WEBVTT%0A%0A00:00.000 --> 00:01.000%0Asecond";
+        const secondLoaded = loaded();
+        track.mode = "showing";
+        await secondLoaded;
+        println(`second src: ${Array.from(track.cues, cue => cue.text).join(", ")}`);
+
+        done();
+    });
+</script>

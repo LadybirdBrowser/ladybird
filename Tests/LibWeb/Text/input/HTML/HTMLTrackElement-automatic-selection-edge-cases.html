@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function vtt(text) {
+        return `data:text/vtt,WEBVTT%0A%0A00:00.000 --> 00:01.000%0A${text}`;
+    }
+
+    function makeTrack(text, isDefault = true) {
+        const track = document.createElement("track");
+        track.src = vtt(text);
+        if (isDefault)
+            track.default = true;
+        return track;
+    }
+
+    function loaded(trackElement) {
+        if (trackElement.readyState === HTMLTrackElement.LOADED)
+            return Promise.resolve();
+        return new Promise(resolve => trackElement.addEventListener("load", resolve, { once: true }));
+    }
+
+    asyncTest(async done => {
+        // A load of the media element in the same task as the track is added still selects the track.
+        const loadingVideo = document.createElement("video");
+        const loadingTrack = makeTrack("load");
+        loadingVideo.appendChild(loadingTrack);
+        loadingVideo.src = "data:,";
+        document.body.appendChild(loadingVideo);
+
+        // A fragment that ends inside a media element still releases it from the parser.
+        const container = document.createElement("div");
+        container.innerHTML = `<video><track default src="${vtt("fragment")}">`;
+        document.body.appendChild(container);
+        const fragmentTrack = container.querySelector("track");
+
+        // Only a default attribute in no namespace marks a default track.
+        const namespaceVideo = document.createElement("video");
+        const namespacedTrack = makeTrack("namespaced", false);
+        namespacedTrack.setAttributeNS("urn:x", "x:default", "");
+        const realDefaultTrack = makeTrack("default");
+        namespaceVideo.append(namespacedTrack, realDefaultTrack);
+        document.body.appendChild(namespaceVideo);
+
+        // The first default track in tree order is selected, and the list is in tree order.
+        const orderVideo = document.createElement("video");
+        const appendedTrack = makeTrack("appended");
+        const prependedTrack = makeTrack("prepended");
+        orderVideo.appendChild(appendedTrack);
+        orderVideo.prepend(prependedTrack);
+        document.body.appendChild(orderVideo);
+
+        // A track added in a document that is destroyed before selection runs is selected once its video is adopted.
+        const frame = document.createElement("iframe");
+        document.body.appendChild(frame);
+        const frameDocument = frame.contentDocument;
+        const adoptedVideo = frameDocument.createElement("video");
+        const adoptedTrack = frameDocument.createElement("track");
+        adoptedTrack.default = true;
+        adoptedTrack.src = vtt("adopted");
+        adoptedVideo.appendChild(adoptedTrack);
+        frameDocument.body.appendChild(adoptedVideo);
+        frame.remove();
+        document.body.appendChild(adoptedVideo);
+
+        await Promise.all([loaded(adoptedTrack), loaded(loadingTrack), loaded(fragmentTrack), loaded(realDefaultTrack), loaded(prependedTrack)]);
+
+        const describe = trackElement => `${trackElement.track.mode} [${Array.from(trackElement.track.cues ?? [], cue => cue.text).join(", ")}]`;
+        println(`load in same task: ${describe(loadingTrack)}`);
+        println(`unclosed fragment: ${describe(fragmentTrack)}`);
+        println(`namespaced default: ${describe(namespacedTrack)}`);
+        println(`real default: ${describe(realDefaultTrack)}`);
+        println(`prepended: ${describe(prependedTrack)}`);
+        println(`appended: ${describe(appendedTrack)}`);
+        println(`first in list is prepended: ${orderVideo.textTracks[0] === prependedTrack.track}`);
+        println(`adopted from a destroyed document: ${describe(adoptedTrack)}`);
+        done();
+    });
+</script>

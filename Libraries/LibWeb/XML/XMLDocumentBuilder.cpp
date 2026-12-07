@@ -15,6 +15,7 @@
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLLinkElement.h>
+#include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/HTMLScriptElement.h>
 #include <LibWeb/HTML/HTMLTemplateElement.h>
 #include <LibWeb/HTML/Parser/Entities.h>
@@ -160,6 +161,12 @@ void XMLDocumentBuilder::element_start(Utf16FlyString const& name, Vector<XML::L
 
     auto node = node_or_error.value();
 
+    // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
+    // When a media element is created by an HTML parser or XML parser, the user agent must set the element's
+    // blocked-on-parser flag to true.
+    if (auto* media_element = as_if<HTML::HTMLMediaElement>(*node))
+        media_element->set_blocked_on_parser();
+
     // When an XML parser with XML scripting support enabled creates a script element,
     // it must have its parser document set and its "force async" flag must be unset.
     // FIXME: If the parser was created as part of the XML fragment parsing algorithm, then the element must be marked as "already started" also.
@@ -227,6 +234,14 @@ void XMLDocumentBuilder::element_end(Utf16FlyString const& name)
     }
 
     VERIFY(current_node()->node_name().equals_ignoring_ascii_case(name));
+
+    // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
+    // When a media element is popped off the stack of open elements of an HTML parser or XML parser, the user agent
+    // must honor user preferences for automatic text track selection, populate the list of pending text tracks, and set
+    // the element's blocked-on-parser flag to false.
+    if (auto* media_element = as_if<HTML::HTMLMediaElement>(*current_node()))
+        media_element->did_pop_off_parser_stack_of_open_elements();
+
     // When an XML parser with XML scripting support enabled creates a script element, [...]
     // When the element's end tag is subsequently parsed,
     if (auto* script_element = as_if<HTML::HTMLOrSVGScriptElement>(*current_node()); script_element && m_scripting_support == XMLScriptingSupport::Enabled) {
@@ -322,7 +337,17 @@ DOM::Node* XMLDocumentBuilder::current_node() const
 void XMLDocumentBuilder::document_end()
 {
     // When an XML parser reaches the end of its input, it must stop parsing, following the same rules as the HTML parser.
-    m_open_elements.clear();
+    // NB: Stopping parsing pops every element off the stack of open elements, which includes the ones that a fatal
+    //     error left open.
+    while (!m_open_elements.is_empty()) {
+        auto node = m_open_elements.take_last();
+        // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
+        // When a media element is popped off the stack of open elements of an HTML parser or XML parser, the user
+        // agent must honor user preferences for automatic text track selection, populate the list of pending text
+        // tracks, and set the element's blocked-on-parser flag to false.
+        if (auto* media_element = as_if<HTML::HTMLMediaElement>(*node))
+            media_element->did_pop_off_parser_stack_of_open_elements();
+    }
     m_document_ended = true;
 
     HTML::HTMLParser::the_end(*m_document, nullptr);

@@ -2,6 +2,6 @@ Harness status: OK
 
 Found 2 tests
 
-2 Pass
-Pass	Removing video from the stack of open elements honors user preferences for automatic text track selection.
-Pass	Removing audio from the stack of open elements honors user preferences for automatic text track selection.
+2 Fail
+Fail	Removing video from the stack of open elements honors user preferences for automatic text track selection.
+Fail	Removing audio from the stack of open elements honors user preferences for automatic text track selection.

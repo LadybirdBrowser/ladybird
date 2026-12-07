@@ -37,6 +37,7 @@ enum class TrackElementAttribute : u8 {
     Srclang,
     Src,
     Id,
+    Default,
 };
 
 enum class TrackElementEvent : u8 {
@@ -87,20 +88,25 @@ void HTMLTrackElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
 {
     Base::attribute_changed(name, old_value, value, namespace_);
 
+    if (namespace_.has_value())
+        return;
+
     // https://html.spec.whatwg.org/multipage/media.html#sourcing-out-of-band-text-tracks
     auto attribute_changed = [&](TrackElementAttribute attribute) {
         web_rust_html_track_element_attribute_changed(m_track.ptr(), attribute, value.has_value() ? value->raw_identity() : 0);
     };
-    if (name.equals_ignoring_ascii_case(HTML::AttributeNames::kind))
+    if (name == HTML::AttributeNames::kind)
         attribute_changed(TrackElementAttribute::Kind);
-    else if (name.equals_ignoring_ascii_case(HTML::AttributeNames::label))
+    else if (name == HTML::AttributeNames::label)
         attribute_changed(TrackElementAttribute::Label);
-    else if (name.equals_ignoring_ascii_case(HTML::AttributeNames::srclang))
+    else if (name == HTML::AttributeNames::srclang)
         attribute_changed(TrackElementAttribute::Srclang);
-    else if (name.equals_ignoring_ascii_case(HTML::AttributeNames::src))
+    else if (name == HTML::AttributeNames::src)
         attribute_changed(TrackElementAttribute::Src);
-    else if (name.equals_ignoring_ascii_case(HTML::AttributeNames::id))
+    else if (name == HTML::AttributeNames::id)
         attribute_changed(TrackElementAttribute::Id);
+    else if (name == HTML::AttributeNames::default_)
+        attribute_changed(TrackElementAttribute::Default);
 }
 
 static void* text_tracks_of_media_element(DOM::Node* node)

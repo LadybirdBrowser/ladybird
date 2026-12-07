@@ -2,5 +2,5 @@ Harness status: OK
 
 Found 1 tests
 
-1 Fail
-Fail	Multiple 'metadata' tracks with 'default'
+1 Pass
+Pass	Multiple 'metadata' tracks with 'default'
