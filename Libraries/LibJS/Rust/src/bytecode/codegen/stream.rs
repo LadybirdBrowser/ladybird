@@ -1179,6 +1179,10 @@ impl Generator<'_> {
             }
         }
         match exit {
+            // A continue to an already bound loop header is also a tier-up point.
+            Exit::Jump { target, .. } if self.context.stream.labels[target.0 as usize] != UNBOUND => {
+                self.jump_back(target);
+            }
             Exit::Jump { target, .. } => self.jump(target),
             Exit::Return => self.put_return(value),
         }
