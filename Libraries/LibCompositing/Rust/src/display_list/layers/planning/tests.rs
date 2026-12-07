@@ -221,7 +221,7 @@ fn a_group_holding_content_of_several_spaces_keeps_them_around_a_spinner_inside_
     assert!(planned.placement.animations_without_layers.is_empty());
     assert!(
         whys_of_composited_effects(&planned)
-            .contains(&(wrapper.effect, WhyEffectIsComposited::ItHoldsContentOfSeveralSpaces))
+            .contains(&(wrapper.effect, WhyEffectIsComposited::ItHoldsContentInAnotherSpace))
     );
     assert_eq!(
         layer_lines_without_window_server(&planned),
@@ -230,8 +230,111 @@ fn a_group_holding_content_of_several_spaces_keeps_them_around_a_spinner_inside_
             "[L1] painted space=document inside e1",
             "[L2] painted space=animated@s2 in document inside e1",
             "[L3] painted space=viewport inside e1",
-            "composited e1 space=viewport: it holds content of several spaces"
+            "composited e1 space=viewport: it holds content in another raster space"
         ]
+    );
+}
+
+#[test]
+fn a_nested_scroller_holding_all_the_root_content_needs_no_effect_group() {
+    let (tree, _, scrollers) = tree_with_document_scroller(&[VIEWPORT]);
+    let planned = ListOfOneChunk::default()
+        .with(fill(ELEMENT, GREEN), scrollers[1])
+        .planned(&tree, &[]);
+    assert_eq!(
+        layer_lines_without_window_server(&planned),
+        ["[L0] base space=viewport", "[L1] painted space=scroller@s2 in document"]
+    );
+}
+
+#[test]
+fn an_effect_keeps_its_only_child_in_a_different_scrolling_space() {
+    let (mut tree, viewport, document) = tree_with_document_scroll();
+    let wrapper = tree.append_effect_node_under(viewport, effects(0.5, CompositingAndBlendingOperator::Normal));
+    let scrolled = ContextRef {
+        effect: wrapper.effect,
+        ..document
+    };
+    let planned = ListOfOneChunk::default()
+        .with(fill(ELEMENT, GREEN), scrolled)
+        .planned(&tree, &[]);
+    let group = planned
+        .stack
+        .groups()
+        .find(|group| group.effect == wrapper.effect)
+        .unwrap();
+    assert_eq!(group.placement.raster_space_index, RasterSpaceIndex::VIEWPORT);
+    assert_eq!(
+        planned.stack.layer(group.first_layer).placement.raster_space_index,
+        RasterSpaceIndex(1)
+    );
+}
+
+#[test]
+fn a_raster_only_filter_flattens_its_children_and_keeps_a_sibling_canvas() {
+    let (mut tree, viewport, document) = tree_with_document_scroll();
+    let filter = libgfx_rust::filter::Filter::Offset {
+        dx: 32.0,
+        dy: 0.0,
+        input: None,
+    };
+    let filtered = element_with_filter(&mut tree, viewport, Some(Arc::new(filter.serialize())));
+    let scrolled = ContextRef {
+        effect: filtered.effect,
+        ..document
+    };
+    let glass = frosted_glass(&mut tree, scrolled, ELEMENT);
+    let list = ListOfOneChunk::default()
+        .with(fill(ELEMENT, GREEN), filtered)
+        .with(canvas(ELEMENT, 1), scrolled)
+        .with(fill(ELEMENT, GREEN), glass)
+        .with(canvas(ELEMENT, 2), document);
+    let storage = list.storage();
+    let planned = list.planned(&tree, &[]);
+    assert_eq!(planned.stack.why_list_is_one_layer, None);
+    assert_eq!(media_with_layers(&planned), [LiveContent::Canvas(CanvasId(2))]);
+    assert!(planned.stack.groups().len() == 0);
+    for run in 0..3 {
+        assert_eq!(
+            planned.placement.runs[run].location.raster_space_index,
+            RasterSpaceIndex::VIEWPORT
+        );
+        assert_eq!(
+            planned.layer_of_record(storage.span_of_run(run).begin),
+            Some(planned.stack.base_layer)
+        );
+    }
+    assert_eq!(
+        planned.placement.runs[3].location.raster_space_index,
+        RasterSpaceIndex(1)
+    );
+}
+
+#[test]
+fn demoting_a_reader_preserves_an_independent_animated_space() {
+    let (mut tree, list, _, slide) = page_with_blending_element_in_slide_in_group(true);
+    let root = ContextRef {
+        effect: tree.root_isolation_effect.unwrap(),
+        ..Default::default()
+    };
+    let spinner = transformed_context(&mut tree, root, ELEMENT.to_float());
+    tree.set_visual_animations(vec![
+        slide_played_once_after_a_delay(slide.spatial),
+        spinning(spinner.spatial),
+    ]);
+    let planned = list.with(fill(ELEMENT, GREEN), spinner).planned(&tree, &[]);
+    assert_eq!(
+        planned.placement.animations_without_layers,
+        [(
+            AnimatedNode::Transform(slide.spatial),
+            WhyAnimationHasNoLayer::ItHoldsAnEffectThatReadsWhatIsBelowIt
+        )]
+    );
+    assert_eq!(planned.stack.swept_reach_in_parent_space_by_space_index[1], None);
+    assert!(planned.stack.swept_reach_in_parent_space_by_space_index[2].is_some());
+    assert_eq!(
+        planned.placement.runs.last().unwrap().location.raster_space_index,
+        RasterSpaceIndex(2)
     );
 }
 
@@ -563,7 +666,7 @@ fn a_spinner_with_its_own_opacity_is_composited_inside_it() {
         whys_of_composited_effects(&planned),
         [(
             translucent_spinner.effect,
-            WhyEffectIsComposited::ItAppliesOverATransformTheCompositorAnimates
+            WhyEffectIsComposited::ItHoldsContentInAnotherSpace
         )]
     );
 }
@@ -590,7 +693,7 @@ fn an_element_that_fades_and_spins_is_composited_through_both() {
         // The fading effect pushes a layer at every sample, so it applies over the spinner at every sample.
         [(
             fading_spinner.effect,
-            WhyEffectIsComposited::ItAppliesOverATransformTheCompositorAnimates
+            WhyEffectIsComposited::ItHoldsContentInAnotherSpace
         )]
     );
 }
@@ -611,7 +714,7 @@ fn a_spinner_in_a_translucent_group_with_siblings_gets_a_layer_inside_the_group(
             "[L0] base space=viewport",
             "[L1] painted space=viewport inside e1",
             "[L2] painted space=animated@s1 in viewport inside e1",
-            "composited e1 space=viewport: it holds content of several spaces"
+            "composited e1 space=viewport: it holds content in another raster space"
         ]
     );
 }
@@ -635,7 +738,7 @@ fn a_translucent_group_around_several_spinners_is_composited_around_their_layers
             "[L0] base space=viewport",
             "[L1] painted space=animated@s1 in viewport inside e1",
             "[L2] painted space=animated@s2 in viewport inside e1",
-            "composited e1 space=viewport: it holds content of several spaces"
+            "composited e1 space=viewport: it holds content in another raster space"
         ]
     );
 }
@@ -1540,9 +1643,9 @@ fn a_backdrop_filter_moved_by_a_transform_animation_reads_anywhere() {
     assert!(
         planned
             .placement
-            .placed_effects
+            .record_stretches
             .iter()
-            .any(|placed| placed.backdrop_read_reach == Reach::Anywhere)
+            .any(|stretch| stretch.backdrop_read_reach == Reach::Anywhere)
     );
 }
 
@@ -1601,10 +1704,7 @@ fn an_effect_reading_a_group_that_holds_only_what_a_transform_animation_moves_is
     assert!(planned.placement.animations_without_layers.is_empty());
     assert_eq!(
         whys_of_composited_effects(&planned),
-        [(
-            group.effect,
-            WhyEffectIsComposited::ItAppliesOverATransformTheCompositorAnimates
-        )]
+        [(group.effect, WhyEffectIsComposited::ItHoldsContentInAnotherSpace)]
     );
 }
 
@@ -1619,9 +1719,9 @@ fn assert_transform_animation_has_no_layer_as_it_holds_a_reader(planned: &Planne
     assert!(
         planned
             .placement
-            .run_groups
+            .runs
             .iter()
-            .all(|run_group| run_group.raster_space_index == RasterSpaceIndex::VIEWPORT)
+            .all(|run| run.location.raster_space_index == RasterSpaceIndex::VIEWPORT)
     );
 }
 
@@ -1724,9 +1824,9 @@ fn a_plane_whose_animation_turns_it_out_of_its_sorting_context_is_sorted_by_dept
             sample.roots_of_contexts_sorting_planes_by_depth()[turning_plane.0 as usize],
             Some(root)
         );
-        let run_groups = storage.run_groups(&sample);
-        assert!(!run_groups.run_is_sorted_by_depth(0));
-        assert!(run_groups.run_is_sorted_by_depth(1) && run_groups.run_is_sorted_by_depth(2));
+        let depth_sorting = storage.depth_sorting(&sample);
+        assert!(!depth_sorting.run_is_sorted_by_depth(0));
+        assert!(depth_sorting.run_is_sorted_by_depth(1) && depth_sorting.run_is_sorted_by_depth(2));
     }
     let stack = layers_planned_alike_for_every_sample(&list, &tree).stack;
     assert!(stack.layering_obstacles.sorts_planes_by_depth);
@@ -1773,15 +1873,18 @@ fn list_with_blending_element_in_plane_sorted_by_depth(
 }
 
 #[test]
-fn a_3d_sorting_context_has_layers_where_its_planes_blend_only_within_groups_of_their_own() {
-    let (tree, list) = list_with_blending_element_in_plane_sorted_by_depth(true);
-    assert_eq!(list.planned(&tree, &[]).stack.why_list_is_one_layer, None);
-
-    let (tree, list) = list_with_blending_element_in_plane_sorted_by_depth(false);
-    assert_eq!(
-        list.planned(&tree, &[]).stack.why_list_is_one_layer,
-        Some(WhyListIsOneLayer::SortingContext3D)
-    );
+fn a_depth_sorted_reader_replays_atomically_with_its_backdrop() {
+    for isolated in [false, true] {
+        let (tree, list) = list_with_blending_element_in_plane_sorted_by_depth(isolated);
+        let planned = list.planned(&tree, &[]);
+        assert_eq!(planned.stack.why_list_is_one_layer, None);
+        assert!(planned.placement.placed_effects.is_empty());
+        let storage = DisplayListStorage::of_builder(&list.builder);
+        assert_eq!(
+            planned.stack.layer(planned.stack.base_layer).record_spans,
+            &[storage.whole_span()]
+        );
+    }
 }
 
 #[test]
@@ -1937,8 +2040,8 @@ fn a_backdrop_filter_that_the_compositor_scrolls_within_a_space_is_not_placed_un
         .record_stretches
         .last()
         .expect("the run of the glass is placed");
-    let run_group_of_glass = &planned.placement.run_groups[stretch_of_glass.run_group_index.0];
-    assert_ne!(run_group_of_glass.raster_space_index.0, space_of_outer_scroller);
+    let run_of_glass = &planned.placement.runs[stretch_of_glass.first_run.0 as usize];
+    assert_ne!(run_of_glass.location.raster_space_index.0, space_of_outer_scroller);
 }
 
 #[test]
@@ -2279,7 +2382,7 @@ fn a_slide_clipped_out_of_the_viewport_that_holds_an_effect_blending_within_it_s
 }
 
 #[test]
-fn a_rotation_refused_a_space_reaches_wherever_it_takes_its_content() {
+fn a_static_blend_composites_around_the_swept_reach_of_its_rotating_child() {
     let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
     let blending_with_what_is_below =
         tree.append_effect_node_under(viewport, effects(1.0, CompositingAndBlendingOperator::Overlay));
@@ -2292,17 +2395,22 @@ fn a_rotation_refused_a_space_reaches_wherever_it_takes_its_content() {
         .with(fill(IntRect::new(0, 0, 200, 120), GREEN), viewport)
         .with(fill(IntRect::new(50, 50, 40, 40), GREEN), spinner)
         .planned(&tree, &[]);
+    assert!(planned.placement.animations_without_layers.is_empty());
     assert_eq!(
-        planned.placement.animations_without_layers,
+        whys_of_composited_effects(&planned),
         [(
-            AnimatedNode::Transform(spinner.spatial),
-            WhyAnimationHasNoLayer::ItHoldsAnEffectThatReadsWhatIsBelowIt
+            blending_with_what_is_below.effect,
+            WhyEffectIsComposited::ItHoldsContentInAnotherSpace
         )]
     );
-    // The corners of the box go around its middle.
+    assert_eq!(
+        planned.placement.runs[1].location.raster_space_index,
+        RasterSpaceIndex(1)
+    );
+    let swept = planned.stack.swept_reach_in_parent_space_by_space_index[1].unwrap();
     assert_eq!(
         planned.stack.reach_of_animated_content,
-        Some(vec![reach_in_viewport(0, IntRect::new(38, 38, 64, 64))])
+        Some(vec![reach_in_viewport(0, swept)])
     );
 }
 

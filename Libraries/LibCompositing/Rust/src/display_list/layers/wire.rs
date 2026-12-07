@@ -1174,7 +1174,7 @@ mod tests {
         );
         assert_eq!(
             lines_of(page_with_spinner_holding_the_root_group()),
-            ["composited e0 space=animated@s1 in viewport: it applies over a transform the compositor animates"]
+            ["composited e0 space=viewport: it holds content in another raster space"]
         );
         assert!(lines_of(page_with_nine_canvases()).is_empty());
         assert_eq!(

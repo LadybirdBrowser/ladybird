@@ -3,6 +3,6 @@ Layers (for a window server that shows tiles and filters what is below layers):
   [L1] painted space=document inside e1
   [L2] painted space=scroller@s2 in document inside e1 composited within [20,20 300x100] of document
   [L3] painted space=document inside e1
-  composited e1 space=document: it holds content of several spaces, can be composited by the window server
+  composited e1 space=document: it holds content in another raster space, can be composited by the window server
   no layer for vertical scroll bar: inside an effect that pushes a layer at replay
 

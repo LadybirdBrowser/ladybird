@@ -1,0 +1,615 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+use super::super::packing::{SiblingBounds, SpaceGraph, merge_target};
+use super::*;
+mod output;
+use std::ops::Range;
+
+pub(super) struct BackdropRead {
+    pub runs: Range<usize>,
+    pub effect: EffectNodeIndex,
+    pub space: RasterSpaceIndex,
+    pub reach: Reach<IntRect>,
+}
+
+pub(super) struct PlacedScene {
+    pub placement: ListPlacement,
+    pub base: RasterSpaceIndex,
+    pub moving_tiles: Vec<bool>,
+    pub swept: Vec<Option<IntRect>>,
+    pub reads: Vec<BackdropRead>,
+    pub reads_by_effect: Vec<Vec<usize>>,
+}
+
+struct Resolved {
+    slot: Option<usize>,
+    location: LayerPlacement,
+    reach: IntRect,
+    read: Reach<IntRect>,
+    group: Option<WhyEffectIsComposited>,
+    media: Option<PlacedMediaIndex>,
+    // A depth sort or a raster-only filter must replay an external backdrop in the same tiles.
+    needs_backdrop_in_tiles: bool,
+    // A paint-order prefix whose backdrop and reader must raster together.
+    flat_prefix: Option<PaintedPrefix>,
+}
+
+#[derive(Clone)]
+struct PaintedPrefix {
+    runs: Range<usize>,
+    location: LayerPlacement,
+    slot: usize,
+}
+
+struct ScenePlacement<'a, 'tree> {
+    placing: &'a ListBeingPlaced<'tree>,
+    scene: &'a Scene,
+    graph: SpaceGraph<'a>,
+    resolved: Vec<Resolved>,
+    result: PlacedScene,
+    media_of_run: Vec<Option<PlacedMediaIndex>>,
+    animated_effect: Vec<bool>,
+    // Only animated anchors need reverse indices. A rejected anchor is drained once.
+    runs_in_space: Vec<Vec<usize>>,
+    items_in_space: Vec<Vec<usize>>,
+}
+
+impl ListBeingPlaced<'_> {
+    fn common_location(&self, runs: Range<usize>, mut space: RasterSpaceIndex) -> LayerPlacement {
+        loop {
+            let mut clips = runs.clone().map(|i| self.composite_clips_of_run_in(i, space));
+            if let Some(Some(first)) = clips.next()
+                && clips.all(|other| other.as_deref() == Some(&*first))
+            {
+                return LayerPlacement {
+                    raster_space_index: space,
+                    composite_clips: smallvec::SmallVec::from_slice(&first),
+                };
+            }
+            if space == RasterSpaceIndex::VIEWPORT {
+                return LayerPlacement {
+                    raster_space_index: space,
+                    composite_clips: Default::default(),
+                };
+            }
+            space = self.tables.spaces()[space.0].parent_index;
+        }
+    }
+
+    fn placed_run(&self, index: usize, location: &LayerPlacement) -> PlacedRun {
+        let run = self.list.run(index);
+        let space = location.raster_space_index;
+        let moves_within_space = self.context_moves_within_space(run.context, space);
+        let mut reach = self.geometries[space.0].part_of_extent_reached_by(self.reach_of_content_in_space(
+            space,
+            run.ink_bounds.to_float(),
+            run.context,
+            moves_within_space,
+        ));
+        if run.ink_bounds.is_empty() {
+            reach = IntRect::default();
+        } else if let Some((enclosing, inside)) = self.filter_inputs.as_ref()
+            && let Some(&filter) = enclosing.get(run.context.effect.0 as usize)
+            && !filter.is_none()
+        {
+            let geometry = &self.geometries[space.0];
+            // Grouping is decided after the leaves. Include both the filtered output and the source
+            // that a composited filter could sample outside its output clip.
+            let source = if moves_within_space {
+                if inside
+                    .nearest_spreading_effect_at_or_above(run.context.effect)
+                    .is_none()
+                {
+                    self.swept_reach_in_space(space, run.context.spatial, run.ink_bounds.to_float())
+                        .map_or(Reach::Anywhere, Reach::Within)
+                } else {
+                    Reach::Anywhere
+                }
+            } else {
+                geometry.raster.reach_of_content_inside_composited_effect(
+                    &self.filters_and_clips,
+                    inside,
+                    run.ink_bounds.to_float(),
+                    run.context,
+                    filter,
+                    None,
+                    |_, _| None,
+                )
+            };
+            reach = reach.united(geometry.part_of_extent_reached_by(source));
+        }
+        PlacedRun {
+            location: location.clone(),
+            moves_within_space,
+            reach,
+            paints_within_root_group: self
+                .tree
+                .root_isolation_effect
+                .is_none_or(|root| self.nesting_of_live_effects.is_or_is_inside(run.context.effect, root)),
+        }
+    }
+
+    pub(super) fn place_scene(&self, scene: &Scene) -> PlacedScene {
+        let spaces = self.tables.spaces();
+        let mut placement = ListPlacement {
+            why_compositor_cannot_composite_by_effect_index: self
+                .effect_facts
+                .iter()
+                .map(|facts| facts.why_compositor_cannot_composite)
+                .collect(),
+            ..Default::default()
+        };
+        let (swept, runs_of_space) = self.animated_spaces(&mut placement.animations_without_layers);
+        for (i, run) in self.list.runs().enumerate() {
+            let mut space = self.tables.deepest_space_of(run.context.spatial);
+            if is_animated_space(&spaces[space.0]) && swept[space.0].is_none() {
+                space = spaces[space.0].parent_index;
+            }
+            placement
+                .runs
+                .push(self.placed_run(i, &self.common_location(i..i + 1, space)));
+        }
+        (placement.placed_media, placement.media_without_layers) = self.place_media(&placement.runs);
+        let mut media_of_run = vec![None; self.list.run_count()];
+        for (index, media) in placement.placed_media.iter().enumerate() {
+            media_of_run[media.run_index.0 as usize] = Some(PlacedMediaIndex(index));
+        }
+        let animated_effect = self.animated_effects_with_layers(scene, &mut placement.animations_without_layers);
+        let mut state = ScenePlacement {
+            placing: self,
+            scene,
+            graph: SpaceGraph {
+                spaces,
+                sweep_animated_rect: &|space, rect| self.sweep_animated_rect(space, rect),
+            },
+            resolved: Vec::with_capacity(scene.items.len()),
+            media_of_run,
+            animated_effect,
+            runs_in_space: runs_of_space,
+            items_in_space: vec![Vec::new(); spaces.len()],
+            result: PlacedScene {
+                placement,
+                base: RasterSpaceIndex::VIEWPORT,
+                swept,
+                moving_tiles: vec![false; spaces.len()],
+                reads: Vec::new(),
+                reads_by_effect: Vec::new(),
+            },
+        };
+        for index in 0..scene.items.len() {
+            let item = state.resolve(index);
+            let space = item.location.raster_space_index;
+            if is_animated_space(&spaces[space.0]) {
+                state.items_in_space[space.0].push(index);
+            }
+            state.resolved.push(item);
+        }
+        let mut roots = Vec::new();
+        for &index in &scene.roots {
+            match &scene.items[index].kind {
+                SceneItem::EffectScope { effect, children }
+                    if Some(*effect) == self.tree.root_isolation_effect && state.resolved[index].group.is_none() =>
+                {
+                    roots.extend(children);
+                }
+                _ => roots.push(index),
+            }
+        }
+        let prefix = state.pack_children(&roots, None);
+        state.emit(&roots, prefix);
+        self.collect_backdrop_reads(&mut state.result);
+        state.result
+    }
+}
+
+impl ScenePlacement<'_, '_> {
+    fn frame_can_use_as_base(&self, space: RasterSpaceIndex) -> bool {
+        matches!(
+            self.graph.spaces[space.0].anchor_kind,
+            RasterSpaceAnchorKind::Viewport | RasterSpaceAnchorKind::ViewportScroller
+        )
+    }
+
+    fn effect_location(&self, context: ContextRef, mut space: RasterSpaceIndex) -> LayerPlacement {
+        loop {
+            if (!is_animated_space(&self.graph.spaces[space.0]) || self.result.swept[space.0].is_some())
+                && let Some(clips) = self
+                    .placing
+                    .tables
+                    .composite_clips_in(self.placing.tree, context, space)
+            {
+                return LayerPlacement {
+                    raster_space_index: space,
+                    composite_clips: smallvec::SmallVec::from_slice(&clips),
+                };
+            }
+            space = self.graph.spaces[space.0].parent_index;
+        }
+    }
+
+    fn lca(&self, a: RasterSpaceIndex, b: RasterSpaceIndex) -> RasterSpaceIndex {
+        lowest_common_ancestor_space(self.graph.spaces, a, b)
+    }
+
+    fn reach_in(&self, index: usize, space: RasterSpaceIndex) -> IntRect {
+        let item = &self.resolved[index];
+        let mut from = item.location.raster_space_index;
+        let mut reach = Reach::Within(item.reach);
+        while from != space {
+            reach = self.graph.lift(&mut from, reach, &item.location);
+        }
+        self.placing.geometries[space.0].part_of_extent_reached_by(reach)
+    }
+
+    fn rasterize(&mut self, runs: Range<usize>, location: &LayerPlacement) -> IntRect {
+        let mut reach = IntRect::default();
+        for i in runs {
+            let run = &mut self.result.placement.runs[i];
+            if &run.location != location {
+                *run = self.placing.placed_run(i, location);
+            }
+            reach = reach.united(run.reach);
+        }
+        reach
+    }
+
+    fn resolve(&mut self, index: usize) -> Resolved {
+        let p = self.placing;
+        let item = &self.scene.items[index];
+        let runs = item.runs.clone();
+        let first = &self.result.placement.runs[runs.start];
+        let mut result = Resolved {
+            slot: None,
+            location: first.location.clone(),
+            reach: first.reach,
+            read: Reach::Nothing,
+            group: None,
+            media: None,
+            needs_backdrop_in_tiles: false,
+            flat_prefix: None,
+        };
+        match &item.kind {
+            SceneItem::DrawRun => (),
+            SceneItem::Foreign(record) => result.media = self.media_of_run[record.record.run_index as usize],
+            SceneItem::SortingContext3D { root, enclosing } => {
+                let mut space = p.tables.deepest_space_of(*root);
+                for i in runs.clone() {
+                    space = self.lca(space, self.result.placement.runs[i].location.raster_space_index);
+                }
+                result.location = p.common_location(runs.clone(), space);
+                let space = result.location.raster_space_index;
+                result.reach = self.rasterize(runs.clone(), &result.location);
+                // Only a reader of the enclosing scope needs pixels from before this atomic interval.
+                for i in runs {
+                    for effect in p
+                        .tree
+                        .effect_chain_from(p.list.run(i).context.effect)
+                        .take_while(|effect| effect != enclosing)
+                    {
+                        let Some(reader) = p.facts_of(effect).backdrop_reader else {
+                            continue;
+                        };
+                        let parent = p.tree.effect_nodes[effect.0 as usize].parent;
+                        if p.tree
+                            .nearest_layer_at_or_above(parent)
+                            .unwrap_or(EffectNodeIndex::NONE)
+                            == *enclosing
+                        {
+                            let (read, _) = p.backdrop_read_reach(i..i + 1, space, result.reach, reader);
+                            result.read = result.read.united(read);
+                            result.needs_backdrop_in_tiles = true;
+                        }
+                    }
+                }
+            }
+            SceneItem::EffectScope { effect, children } => {
+                let root = Some(*effect) == p.tree.root_isolation_effect;
+                // The plain root normally shares the frame's layers with the canvas background.
+                // Keep it explicit when an animated transform carries the whole root independently.
+                if root {
+                    let first = &self.resolved[children[0]].location;
+                    if !is_animated_space(&self.graph.spaces[first.raster_space_index.0])
+                        || children.iter().any(|&i| self.resolved[i].location != *first)
+                    {
+                        return result;
+                    }
+                }
+                result.flat_prefix = self.pack_children(children, Some(*effect));
+                let node = &p.tree.effect_nodes[effect.0 as usize];
+                let effect_context = ContextRef {
+                    spatial: node.spatial,
+                    clip: node.output_clip,
+                    effect: *effect,
+                };
+                let output_location = self.effect_location(effect_context, p.tables.deepest_space_of(node.spatial));
+                let own = output_location.raster_space_index;
+                let mut space = own;
+                let prefix_end = result.flat_prefix.as_ref().map_or(runs.start, |prefix| prefix.runs.end);
+                let mut why_child = None;
+                let mut all_in_own_space = true;
+                let mut common = None;
+                let mut same_clips = true;
+                for &child in children {
+                    let child_placement = &self.resolved[child];
+                    let location = if self.scene.items[child].runs.start < prefix_end {
+                        &result.flat_prefix.as_ref().unwrap().location
+                    } else {
+                        why_child = why_child
+                            .or_else(|| {
+                                child_placement.media.map(|i| {
+                                    WhyEffectIsComposited::ItHoldsMedia(self.result.placement.placed_media[i.0].content)
+                                })
+                            })
+                            .or_else(|| {
+                                child_placement.group.map(|why| match why {
+                                    WhyEffectIsComposited::ItHoldsMedia(_) => why,
+                                    _ => WhyEffectIsComposited::ItHoldsAnEffectTheCompositorComposites,
+                                })
+                            });
+                        &child_placement.location
+                    };
+                    all_in_own_space &= location.raster_space_index == own;
+                    space = self.lca(space, location.raster_space_index);
+                    same_clips &= common.is_none_or(|first| first == location);
+                    common.get_or_insert(location);
+                }
+                let can_composite = p
+                    .facts_of(*effect)
+                    .why_compositor_cannot_composite_it_or_effect_around
+                    .is_none();
+                if can_composite {
+                    result.group = if !all_in_own_space {
+                        Some(WhyEffectIsComposited::ItHoldsContentInAnotherSpace)
+                    } else if !same_clips {
+                        Some(WhyEffectIsComposited::ItsContentHasDifferentCompositeClips)
+                    } else if self.animated_effect[effect.0 as usize] {
+                        Some(WhyEffectIsComposited::TheCompositorAnimatesIt)
+                    } else {
+                        why_child
+                    };
+                }
+                result.location = if all_in_own_space && same_clips {
+                    common.unwrap().clone()
+                } else {
+                    LayerPlacement {
+                        raster_space_index: space,
+                        composite_clips: Default::default(),
+                    }
+                };
+                if result.group.is_some() || p.facts_of(*effect).backdrop_reader.is_some() && can_composite {
+                    let output = if space == own {
+                        output_location
+                    } else {
+                        self.effect_location(effect_context, space)
+                    };
+                    // A backdrop layer is entered inside its output clip. Clips belonging to the
+                    // source remain on the children when those differ from the clip of the reader.
+                    if result.group.is_none() && output != result.location {
+                        result.group = Some(WhyEffectIsComposited::ItsContentHasDifferentCompositeClips);
+                    }
+                    result.location = output;
+                    space = result.location.raster_space_index;
+                }
+                if !root && result.group.is_none() && (!all_in_own_space || !same_clips) {
+                    result.location = p.common_location(runs.clone(), space);
+                    result.reach = self.rasterize(runs.clone(), &result.location);
+                } else {
+                    result.reach = IntRect::default();
+                    for &child in children {
+                        if self.scene.items[child].runs.start >= prefix_end {
+                            result.reach = result.reach.united(self.reach_in(child, space));
+                        }
+                    }
+                    if let Some(prefix) = &result.flat_prefix {
+                        let location = &prefix.location;
+                        let rect = self.rasterize(prefix.runs.clone(), location);
+                        let mut from = location.raster_space_index;
+                        let mut reach = Reach::Within(rect);
+                        while from != space {
+                            reach = self.graph.lift(&mut from, reach, location);
+                        }
+                        result.reach = result
+                            .reach
+                            .united(p.geometries[space.0].part_of_extent_reached_by(reach));
+                    }
+                }
+                if let Some(reader) = p.facts_of(*effect).backdrop_reader {
+                    let (read, mirrored) =
+                        p.backdrop_read_reach(runs, result.location.raster_space_index, result.reach, reader);
+                    result.read = read;
+                    result.needs_backdrop_in_tiles = !can_composite;
+                    if can_composite && !mirrored {
+                        result.group = Some(WhyEffectIsComposited::ItsBackdropFilterReadsPastTheEdgeOfTheFrame);
+                    } else if can_composite && self.scene.occurrences[effect.0 as usize] > 1 {
+                        // Each re-entry opens a fresh group on the backdrop painted up to that occurrence.
+                        result.group = Some(WhyEffectIsComposited::ItReadsOnReentry);
+                    }
+                }
+            }
+        }
+        result
+    }
+
+    fn destination(&self, child: &Resolved, siblings: &[SiblingBounds]) -> (Option<usize>, bool) {
+        let target = merge_target(
+            &self.graph,
+            siblings,
+            &child.location,
+            Reach::Within(child.reach).united(child.read),
+        );
+        let crosses_layers = child.read != Reach::Nothing
+            && siblings.iter().enumerate().any(|(i, sibling)| {
+                Some(i) != target
+                    && self
+                        .graph
+                        .swept_overlap(&child.location, child.read, &sibling.location, sibling.backdrop)
+            });
+        (target, crosses_layers)
+    }
+
+    // A reader sees only the earlier children of its nearest isolation scope. Resolve it while those
+    // siblings are available. An animated reader that needs a composited backdrop must draw in its
+    // parent space, where the compositor can sample the backdrop at the current animation position.
+    fn pack_children(&mut self, children: &[usize], enclosing: Option<EffectNodeIndex>) -> Option<PaintedPrefix> {
+        let mut siblings: Vec<SiblingBounds> = Vec::new();
+        if enclosing.is_none() {
+            let first = children
+                .iter()
+                .map(|&i| &self.resolved[i])
+                .find(|r| !r.reach.is_empty());
+            let base = first
+                .filter(|r| r.group.is_none() && r.location.composite_clips.is_empty())
+                .map(|r| r.location.raster_space_index)
+                .filter(|&space| self.frame_can_use_as_base(space))
+                .unwrap_or(RasterSpaceIndex::VIEWPORT);
+            self.result.base = base;
+            siblings.push(SiblingBounds {
+                location: LayerPlacement {
+                    raster_space_index: base,
+                    composite_clips: Default::default(),
+                },
+                ordering: Reach::Nothing,
+                backdrop: Reach::Nothing,
+                painted: true,
+            });
+        }
+        let mut prefix: Option<PaintedPrefix> = None;
+        for &i in children {
+            let item = &self.scene.items[i];
+            let mut child = &self.resolved[i];
+            if child.reach.is_empty() {
+                continue;
+            }
+            let (mut target, mut needs_backdrop_layer) = self.destination(child, &siblings);
+            if let SceneItem::EffectScope { effect, .. } = item.kind
+                && child.read != Reach::Nothing
+            {
+                let p = self.placing;
+                let native = p
+                    .tables
+                    .deepest_space_of(p.tree.effect_nodes[effect.0 as usize].spatial);
+                if is_animated_space(&self.graph.spaces[native.0])
+                    && self.result.swept[native.0].is_some()
+                    && (enclosing.is_none()
+                        || enclosing == p.tree.root_isolation_effect
+                        || needs_backdrop_layer
+                        || child.group.is_some()
+                        || child.location.raster_space_index != native)
+                {
+                    self.demote_animated_space(native, &mut siblings);
+                    if let Some(prefix) = &mut prefix
+                        && prefix.location.raster_space_index == native
+                    {
+                        prefix.location = prefix
+                            .location
+                            .in_parent_space(self.graph.spaces[native.0].parent_index);
+                    }
+                    child = &self.resolved[i];
+                    (target, needs_backdrop_layer) = self.destination(child, &siblings);
+                }
+            }
+            if child.needs_backdrop_in_tiles && needs_backdrop_layer {
+                let runs = self.scene.items[children[0]].runs.start..item.runs.end;
+                let space = siblings
+                    .iter()
+                    .filter(|sibling| sibling.ordering != Reach::Nothing)
+                    .fold(child.location.raster_space_index, |space, sibling| {
+                        self.lca(space, sibling.location.raster_space_index)
+                    });
+                let location = self.placing.common_location(runs.clone(), space);
+                self.rasterize(runs.clone(), &location);
+                // The raster-only reader and everything it can sample are one indivisible painted prefix.
+                siblings.truncate(usize::from(enclosing.is_none()));
+                if let Some(base) = siblings.first_mut() {
+                    base.ordering = Reach::Nothing;
+                    base.backdrop = Reach::Nothing;
+                }
+                let slot = if siblings.first().is_some_and(|s| s.location == location) {
+                    siblings.clear();
+                    0
+                } else {
+                    siblings.len()
+                };
+                siblings.push(SiblingBounds {
+                    location: location.clone(),
+                    ordering: Reach::Anywhere,
+                    backdrop: Reach::Anywhere,
+                    painted: true,
+                });
+                prefix = Some(PaintedPrefix { runs, location, slot });
+                continue;
+            }
+            if needs_backdrop_layer && child.group.is_none() && !child.needs_backdrop_in_tiles {
+                self.resolved[i].group = Some(WhyEffectIsComposited::ItReadsWhatItsOwnLayerDoesNotHold);
+            }
+            let child = &self.resolved[i];
+            let ordering = Reach::Within(child.reach).united(child.read);
+            let painted = child.group.is_none() && child.media.is_none();
+            let backdrop =
+                if enclosing.is_some() || self.result.placement.runs[item.runs.start].paints_within_root_group {
+                    ordering
+                } else {
+                    Reach::Nothing
+                };
+            if painted && let Some(target) = target {
+                siblings[target].ordering = siblings[target].ordering.united(ordering);
+                siblings[target].backdrop = siblings[target].backdrop.united(backdrop);
+                self.resolved[i].slot = Some(target);
+            } else {
+                siblings.push(SiblingBounds {
+                    location: child.location.clone(),
+                    ordering,
+                    backdrop,
+                    painted,
+                });
+                self.resolved[i].slot = Some(siblings.len() - 1);
+            }
+        }
+        prefix
+    }
+
+    fn demote_animated_space(&mut self, native: RasterSpaceIndex, siblings: &mut [SiblingBounds]) {
+        let p = self.placing;
+        let space = &self.graph.spaces[native.0];
+        self.result.swept[native.0] = None;
+        self.result.placement.animations_without_layers.push((
+            AnimatedNode::Transform(space.anchor),
+            WhyAnimationHasNoLayer::ItHoldsAnEffectThatReadsWhatIsBelowIt,
+        ));
+        for i in std::mem::take(&mut self.runs_in_space[native.0]) {
+            if self.result.placement.runs[i].location.raster_space_index == native {
+                let location = p.common_location(i..i + 1, space.parent_index);
+                self.result.placement.runs[i] = p.placed_run(i, &location);
+            }
+        }
+        // Keep each already packed layer's records and paint order while lifting its coordinates.
+        // Subsequent leaves start in the parent and cannot re-enter the rejected space.
+        for i in std::mem::take(&mut self.items_in_space[native.0]) {
+            let item = &self.scene.items[i];
+            let child = &mut self.resolved[i];
+            let mut from = native;
+            let reach = self.graph.lift(&mut from, Reach::Within(child.reach), &child.location);
+            child.reach = p.geometries[from.0].part_of_extent_reached_by(reach);
+            child.location = child.location.in_parent_space(from);
+            if let SceneItem::EffectScope { effect, .. } = item.kind
+                && let Some(reader) = p.facts_of(effect).backdrop_reader
+            {
+                (child.read, _) = p.backdrop_read_reach(item.runs.clone(), from, child.reach, reader);
+            }
+        }
+        for sibling in siblings
+            .iter_mut()
+            .filter(|sibling| sibling.location.raster_space_index == native)
+        {
+            let mut from = native;
+            sibling.ordering = self.graph.lift(&mut from, sibling.ordering, &sibling.location);
+            let mut from = native;
+            sibling.backdrop = self.graph.lift(&mut from, sibling.backdrop, &sibling.location);
+            sibling.location = sibling.location.in_parent_space(from);
+        }
+    }
+}

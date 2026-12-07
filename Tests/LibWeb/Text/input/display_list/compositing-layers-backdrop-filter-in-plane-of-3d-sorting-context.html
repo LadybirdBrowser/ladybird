@@ -7,11 +7,13 @@
 </style>
 <canvas id="canvas" width="200" height="120"></canvas>
 <div id="scene"><div id="card"><div id="glass"></div></div></div>
+<canvas id="followingCanvas" style="position: relative; z-index: 1" width="60" height="40"></canvas>
 <script>
     test(() => {
         const context = canvas.getContext("2d");
         context.fillStyle = "blue";
         context.fillRect(0, 0, canvas.width, canvas.height);
+        document.getElementById("followingCanvas").getContext("2d").fillRect(0, 0, 60, 40);
         println(internals.dumpDisplayList());
     });
 </script>

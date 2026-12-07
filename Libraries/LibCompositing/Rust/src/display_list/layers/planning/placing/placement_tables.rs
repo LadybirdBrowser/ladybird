@@ -18,7 +18,6 @@ use crate::display_list::placement::{
     RasterSpaceAnchorKind, RasterSpaceIndex, space_is_ancestor_or_self, translation_if_only_translates,
 };
 use crate::display_list::reach::Reach;
-use crate::display_list::storage::DisplayListStorage;
 use crate::visual_context::{ClipNodeData, EffectNodeData, SpatialNodeTransforms, VisualContextTree};
 use libgfx_rust::IntRect;
 use std::cell::RefCell;
@@ -114,37 +113,7 @@ pub(super) fn lowest_common_ancestor_space(
     candidate
 }
 
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum SpacesOfRuns {
-    NoRun,
-    All(RasterSpaceIndex),
-    Several,
-}
-
-pub(super) fn spaces_of_runs_by_effect_index(
-    tree: &VisualContextTree,
-    list: &DisplayListStorage,
-    space_of_run: impl Fn(usize) -> RasterSpaceIndex,
-) -> Vec<SpacesOfRuns> {
-    let mut spaces_of_runs_by_effect_index = vec![SpacesOfRuns::NoRun; tree.effect_nodes.len()];
-    for run_index in 0..list.run_count() {
-        let space_of_run = space_of_run(run_index);
-        for effect in tree.effect_chain_from(list.run(run_index).context.effect) {
-            let spaces_of_runs = &mut spaces_of_runs_by_effect_index[effect.0 as usize];
-            *spaces_of_runs = match *spaces_of_runs {
-                SpacesOfRuns::NoRun => SpacesOfRuns::All(space_of_run),
-                SpacesOfRuns::All(space) if space == space_of_run => SpacesOfRuns::All(space),
-                _ => SpacesOfRuns::Several,
-            };
-        }
-    }
-    spaces_of_runs_by_effect_index
-}
-
-/// Cached placement of a context in a space: the clips left for the compositor to apply, and the ancestor effects
-/// that prevent rastering in this space unless they hold content of several spaces. `None` if the context's spatial
-/// node or clip chain prevents rastering in this space.
-type ContextInSpace = Option<(Rc<[CompositeClip]>, Vec<EffectNodeIndex>)>;
+type ContextInSpace = Option<Rc<[CompositeClip]>>;
 
 /// Where content is placed among the spaces at a set of anchors: the spaces, the clips that can be left to apply when
 /// rasters are composited, and the effects whose content reads its backdrop. Where each context is placed is worked out
@@ -156,17 +125,9 @@ pub(super) struct PlacementTables {
     /// has no transform animations.
     spatial_node_moves_with_animation_samples: Vec<bool>,
     composite_form_of_clips: Vec<Option<CompositeClip>>,
-    placement_constraint_of_effects: Vec<EffectPlacementConstraint>,
+    nearest_backdrop_to_keep_uncut: Vec<EffectNodeIndex>,
     deepest_space_and_backdrop_filter_read_rect_by_effect: Vec<Option<(RasterSpaceIndex, IntRect)>>,
-    animated_space_holding_every_run_of_effect: Vec<Option<RasterSpaceIndex>>,
     cached_contexts_in_spaces: RefCell<HashMap<(ContextRef, RasterSpaceIndex), ContextInSpace>>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum EffectPlacementConstraint {
-    ConstrainsNothing,
-    MustMoveWithSpace,
-    MustMoveWithSpaceAndKeepBackdropReadUncut,
 }
 
 impl PlacementTables {
@@ -213,28 +174,15 @@ impl PlacementTables {
                 })
             })
             .collect();
-        let placement_constraint_of_effects = tree
-            .effect_nodes
-            .iter()
-            .enumerate()
-            .map(|(index, node)| {
-                if tree.root_isolation_effect == Some(EffectNodeIndex(index as u32))
-                    || matches!(node.data, EffectNodeData::BackgroundColorAnimation)
-                {
-                    return EffectPlacementConstraint::ConstrainsNothing;
-                }
-                let reads_backdrop = match &node.data {
-                    EffectNodeData::Effects(effects) => effects.backdrop_filter.is_some(),
-                    EffectNodeData::Mask(mask) => mask.masks_backdrop,
-                    _ => false,
-                };
-                if reads_backdrop {
-                    EffectPlacementConstraint::MustMoveWithSpaceAndKeepBackdropReadUncut
-                } else {
-                    EffectPlacementConstraint::MustMoveWithSpace
-                }
-            })
-            .collect();
+        let nearest_backdrop_to_keep_uncut =
+            crate::display_list::effect_geometry::nearest_effects_at_or_above_where(tree, |effect, node| {
+                Some(effect) != tree.root_isolation_effect
+                    && match &node.data {
+                        EffectNodeData::Effects(effects) => effects.backdrop_filter.is_some(),
+                        EffectNodeData::Mask(mask) => mask.masks_backdrop,
+                        _ => false,
+                    }
+            });
         let deepest_space_and_backdrop_filter_read_rect_by_effect = tree
             .effect_nodes
             .iter()
@@ -254,46 +202,10 @@ impl PlacementTables {
             spaces,
             spatial_node_moves_with_animation_samples,
             composite_form_of_clips,
-            placement_constraint_of_effects,
+            nearest_backdrop_to_keep_uncut,
             deepest_space_and_backdrop_filter_read_rect_by_effect,
-            animated_space_holding_every_run_of_effect: Vec::new(),
             cached_contexts_in_spaces: RefCell::new(HashMap::new()),
         }
-    }
-
-    /// Notes, per effect node, the space whose anchor the compositor animates that holds every run of the list under
-    /// the effect, if one does: content of that space can be placed in it under such an effect although the effect
-    /// does not move with the space, as the compositor composites the effect around the space's rasters.
-    pub fn note_animated_spaces_holding_every_run_of_effects(
-        &mut self,
-        tree: &VisualContextTree,
-        list: &DisplayListStorage,
-    ) {
-        let spaces_of_runs_by_effect = spaces_of_runs_by_effect_index(tree, list, |run_index| {
-            self.deepest_space_of(list.run(run_index).context.spatial)
-        });
-        let spaces = self.spaces.spaces();
-        self.animated_space_holding_every_run_of_effect = spaces_of_runs_by_effect
-            .into_iter()
-            .map(|spaces_of_runs| match spaces_of_runs {
-                SpacesOfRuns::All(space)
-                    if matches!(
-                        spaces[space.0].anchor_kind,
-                        RasterSpaceAnchorKind::AnimatedTransform { .. }
-                    ) =>
-                {
-                    Some(space)
-                }
-                _ => None,
-            })
-            .collect();
-    }
-
-    pub fn animated_space_holding_every_run_of_effect(&self, effect: EffectNodeIndex) -> Option<RasterSpaceIndex> {
-        self.animated_space_holding_every_run_of_effect
-            .get(effect.0 as usize)
-            .copied()
-            .flatten()
     }
 
     pub fn spaces(&self) -> &[RasterSpace] {
@@ -308,29 +220,19 @@ impl PlacementTables {
         self.spaces.moves_with(spatial, space)
     }
 
-    /// The clips left for the compositor to apply when `context` is rastered in `space`, in clip-chain order, or
-    /// `None` if `context` cannot be rastered in `space` (because its spatial node or an ancestor effect does not move
-    /// with `space`, or a clip that does not move with `space` cannot be applied as a whole-pixel composite clip, or is
-    /// in a space that `space` isn't inside, where no compositing of `space` happens, or more of those clips are
-    /// rounded than a node keeps).
-    /// Effects marked in `effect_holds_content_of_several_spaces` do not keep a context out of `space` (an empty slice
-    /// marks none).
+    /// Clips to apply to the item's layer, or none if the space cannot represent its spatial node,
+    /// its clips, or the area an enclosing backdrop filter needs to sample.
     pub fn composite_clips_in(
         &self,
         tree: &VisualContextTree,
         context: ContextRef,
         space: RasterSpaceIndex,
-        effect_holds_content_of_several_spaces: &[bool],
-    ) -> Option<Rc<[CompositeClip]>> {
-        let mut cached = self.cached_contexts_in_spaces.borrow_mut();
-        let (composite_clips, effects_keeping_context_out) = cached
+    ) -> ContextInSpace {
+        self.cached_contexts_in_spaces
+            .borrow_mut()
             .entry((context, space))
             .or_insert_with(|| self.context_in_space(tree, context, space))
-            .as_ref()?;
-        effects_keeping_context_out
-            .iter()
-            .all(|effect| effect_holds_content_of_several_spaces.get(effect.0 as usize) == Some(&true))
-            .then(|| composite_clips.clone())
+            .clone()
     }
 
     fn context_in_space(
@@ -341,6 +243,9 @@ impl PlacementTables {
     ) -> ContextInSpace {
         if !self.moves_with(context.spatial, space) {
             return None;
+        }
+        if space == RasterSpaceIndex::VIEWPORT {
+            return Some(Rc::default());
         }
         let mut composite_clips = Vec::new();
         for clip in tree.clip_chain_from(context.clip) {
@@ -365,24 +270,22 @@ impl PlacementTables {
         if rounded_clip_count > MAXIMUM_ROUNDED_COMPOSITE_CLIP_COUNT_OF_NODE {
             return None;
         }
-        let mut effects_keeping_context_out = Vec::new();
-        for effect in tree.effect_chain_from(context.effect) {
-            let node = &tree.effect_nodes[effect.0 as usize];
-            match self.placement_constraint_of_effects[effect.0 as usize] {
-                EffectPlacementConstraint::ConstrainsNothing => {}
-                constraint => {
-                    let composited_around_animated_space = constraint == EffectPlacementConstraint::MustMoveWithSpace
-                        && self.animated_space_holding_every_run_of_effect(effect) == Some(space);
-                    if (!self.moves_with(node.spatial, space) && !composited_around_animated_space)
-                        || (constraint == EffectPlacementConstraint::MustMoveWithSpaceAndKeepBackdropReadUncut
-                            && !self.composite_clips_cut_nothing_backdrop_filter_reads(effect, space, &composite_clips))
-                    {
-                        effects_keeping_context_out.push(effect);
-                    }
+        if !composite_clips.is_empty() {
+            let nearest = |from: EffectNodeIndex| {
+                self.nearest_backdrop_to_keep_uncut
+                    .get(from.0 as usize)
+                    .copied()
+                    .unwrap_or(EffectNodeIndex::NONE)
+            };
+            let mut effect = nearest(context.effect);
+            while !effect.is_none() {
+                if !self.composite_clips_cut_nothing_backdrop_filter_reads(effect, space, &composite_clips) {
+                    return None;
                 }
+                effect = nearest(tree.effect_nodes[effect.0 as usize].parent);
             }
         }
-        Some((Rc::from(composite_clips), effects_keeping_context_out))
+        Some(composite_clips_as_a_node_keeps_them(&composite_clips).into())
     }
 
     fn composite_clips_cut_nothing_backdrop_filter_reads(
@@ -462,17 +365,26 @@ impl PlacementTables {
 
     /// Whether content of `context` rastered in `space` moves within it as an anchor of a space inside it scrolls, a
     /// sticky box sticks or the compositor animates a transform or a filter, so that where it lands holds at the
-    /// current values only. Effects that hold content of several spaces are composited outside the space's tiles, so
-    /// their spatial nodes do not move content within `space`.
+    /// current values only.
     pub fn context_moves_within_space(
         &self,
         tree: &VisualContextTree,
         context: ContextRef,
         space: RasterSpaceIndex,
-        effect_holds_content_of_several_spaces: &[bool],
+        composited_boundary: EffectNodeIndex,
     ) -> bool {
         let moves_within_space = |spatial: SpatialNodeIndex| self.spatial_moves_within_space(spatial, space);
-        if self.spaces.effect_spread_moves_on_its_own(context.effect) {
+        let rastered_effects = || {
+            tree.effect_chain_from(context.effect)
+                .take_while(|&effect| effect != composited_boundary)
+        };
+        if self.spaces.effect_spread_moves_on_its_own(context.effect)
+            && (composited_boundary.is_none()
+                || rastered_effects().any(|effect| {
+                    tree.effect_filter_is_animated(effect)
+                        && crate::display_list::effect_geometry::filter_may_spread_at_some_sample(tree, effect)
+                }))
+        {
             return true;
         }
         if moves_within_space(context.spatial) {
@@ -484,9 +396,8 @@ impl PlacementTables {
         {
             return true;
         }
-        tree.effect_chain_from(context.effect).any(|effect| {
+        rastered_effects().any(|effect| {
             tree.root_isolation_effect != Some(effect)
-                && effect_holds_content_of_several_spaces.get(effect.0 as usize) != Some(&true)
                 && moves_within_space(tree.effect_nodes[effect.0 as usize].spatial)
         })
     }

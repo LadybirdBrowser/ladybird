@@ -7,7 +7,7 @@
 //! Plans the layers of a display list. WebContent's Paint thread plans them and sends the plan to the compositor. The
 //! compositor takes a plan as it is, once the plan passes the checks of its wire form, and never plans.
 //!
-//! Placement selects a raster space and composite clips for each run group. Packing assigns whole runs to
+//! Placement selects a raster space and composite clips for each scene item. Packing assigns whole runs to
 //! painted layers in each effect group, crossing earlier siblings only when their swept reaches are disjoint.
 
 use super::{LayerStack, LayeredPlan, LayeringObstacles, StackOnWire, WhyListIsOneLayer};
@@ -28,7 +28,7 @@ mod tests;
 
 pub use list_placement::{
     AnimatedNode, ListPlacement, PlacedEffect, PlacedEffectIndex, PlacedMedia, PlacedMediaIndex, PlacedRecordStretch,
-    PlacedRunGroup, WhyAnimationHasNoLayer, WhyEffectIsComposited, WhyMediaHasNoLayer,
+    PlacedRun, WhyAnimationHasNoLayer, WhyEffectIsComposited, WhyMediaHasNoLayer,
 };
 pub use placing::MAXIMUM_ANIMATED_NODES_WITH_LAYERS;
 
@@ -216,13 +216,7 @@ fn plan_layer_stack_at_anchors(
         inputs.viewport_rect,
     );
     let spaces_of_stack = spaces.spaces().to_vec();
-    let (placement, plan) = place_list(
-        inputs,
-        spaces,
-        &geometries,
-        &nesting_of_live_effects,
-        &layering_obstacles,
-    );
+    let (placement, plan) = place_list(inputs, spaces, &geometries, &nesting_of_live_effects);
     build_layer_stack(
         inputs,
         placement,

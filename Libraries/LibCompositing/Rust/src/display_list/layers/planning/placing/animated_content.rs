@@ -57,7 +57,7 @@ fn add_transform_animations_at_or_above(
 impl ListBeingPlaced<'_> {
     /// Per visual animation and raster space, the region where pixels affected by that animation can appear (sorted by
     /// animation and space), or `None` if a spatial chain is invalid or the entry count exceeds the wire limit.
-    pub(super) fn reach_of_animated_content(&self, placed: &PlacedBeforeEffects) -> Option<Vec<AnimatedContentReach>> {
+    pub(super) fn reach_of_animated_content(&self, placed: &PlacedScene) -> Option<Vec<AnimatedContentReach>> {
         if self.tree.visual_animations().is_empty() {
             return Some(Vec::new());
         }
@@ -92,7 +92,7 @@ impl ListBeingPlaced<'_> {
     // effects). Background-color animations cover the viewport.
     fn reach_and_first_run_of_what_each_animation_changes(
         &self,
-        placed: &PlacedBeforeEffects,
+        placed: &PlacedScene,
     ) -> Option<(ReachByAnimationAndSpace, Vec<usize>)> {
         let (tree, list) = (self.tree, self.list);
         let animations = tree.visual_animations();
@@ -178,18 +178,18 @@ impl ListBeingPlaced<'_> {
     // first run (or expanded to the full viewport if any such reader has an unbounded read radius).
     fn reaches_widened_by_backdrop_readers_painted_after(
         &self,
-        placed: &PlacedBeforeEffects,
+        placed: &PlacedScene,
         reach_by_animation_and_space: ReachByAnimationAndSpace,
         first_run_index_by_animation_index: &[usize],
     ) -> ReachByAnimationAndSpace {
         // Suffix sum of per-pixel read radii across backdrop readers in paint order (`None` if any reader in the
         // suffix has an unknown radius).
-        let reads = &placed.backdrop_reads.in_paint_order;
+        let reads = &placed.reads;
         let mut summed_read_spread_of_backdrop_readers_from: Vec<Option<i32>> = vec![Some(0); reads.len() + 1];
         for (position, read) in reads.iter().enumerate().rev() {
             summed_read_spread_of_backdrop_readers_from[position] = summed_read_spread_of_backdrop_readers_from
                 [position + 1]
-                .zip(self.how_far_backdrop_reader_reads_past_each_pixel(&placed.runs, read.effect))
+                .zip(self.how_far_backdrop_reader_reads_past_each_pixel(read.space, read.effect))
                 .map(|(spread_of_later_readers, spread)| spread_of_later_readers.saturating_add(spread))
                 .filter(|&summed_spread| {
                     summed_spread <= LARGEST_SUMMED_READ_REACH_OF_COMPOSITED_FILTERS_IN_DEVICE_PIXELS
@@ -200,7 +200,7 @@ impl ListBeingPlaced<'_> {
         for ((animation_index, raster_space_index), reach) in reach_by_animation_and_space {
             let first_run_index = first_run_index_by_animation_index[animation_index as usize];
             let position_of_first_reader_painted_after =
-                reads.partition_point(|read| read.first_run_index <= first_run_index);
+                reads.partition_point(|read| read.runs.start <= first_run_index);
             let (raster_space_index, reach) =
                 match summed_read_spread_of_backdrop_readers_from[position_of_first_reader_painted_after] {
                     Some(0) => (raster_space_index, reach),
@@ -225,28 +225,36 @@ impl ListBeingPlaced<'_> {
     /// viewport.
     fn where_content_of_run_can_show(
         &self,
-        placed: &PlacedBeforeEffects,
+        placed: &PlacedScene,
         run_index: usize,
     ) -> Option<(RasterSpaceIndex, IntRect)> {
-        let runs = &placed.runs;
+        let runs = &placed.placement.runs;
         let spaces = self.tables.spaces();
         let anywhere_in_viewport = Some((
             RasterSpaceIndex::VIEWPORT,
             self.geometries[RasterSpaceIndex::VIEWPORT.0].extent,
         ));
-        let space = self.space_of_run(runs, run_index);
+        let space = runs[run_index].location.raster_space_index;
         let space_is_animated = is_animated_space(&spaces[space.0]);
-        let mut reach = runs.reach_of_run_by_run_index[run_index];
+        let mut reach = runs[run_index].reach;
         for effect in self.tree.effect_chain_from(self.list.run(run_index).context.effect) {
-            match placed.backdrop_reads.reach_of(effect) {
+            let Some(indices) = placed.reads_by_effect.get(effect.0 as usize) else {
+                continue;
+            };
+            let position = indices.partition_point(|&i| placed.reads[i].runs.end <= run_index);
+            let Some(read) = indices.get(position).map(|&i| &placed.reads[i]) else {
+                continue;
+            };
+            let reads_only_pixels_it_draws = matches!(
+                self.facts_of(effect).backdrop_reader,
+                Some(BackdropReader {
+                    effect_with_backdrop_filter: None
+                })
+            );
+            match read.reach {
                 Reach::Nothing => {}
-                Reach::Within(read_reach) if self.space_of_effect(runs, effect) == space => {
-                    let reads_only_pixels_it_draws = matches!(
-                        self.facts_of(effect).backdrop_reader,
-                        Some(BackdropReader {
-                            effect_with_backdrop_filter: None
-                        })
-                    );
+                Reach::Within(_) if reads_only_pixels_it_draws && read.space != space => {}
+                Reach::Within(read_reach) if read.space == space => {
                     if !space_is_animated {
                         reach = reach.united(read_reach);
                     } else if !reads_only_pixels_it_draws {
@@ -262,7 +270,7 @@ impl ListBeingPlaced<'_> {
         if !space_is_animated {
             return Some((space, reach));
         }
-        match runs.swept_reach_in_parent_space_by_space_index[space.0] {
+        match placed.swept[space.0] {
             Some(swept_reach) => Some((spaces[space.0].parent_index, swept_reach)),
             None => anywhere_in_viewport,
         }
@@ -272,7 +280,7 @@ impl ListBeingPlaced<'_> {
     // that only blends reads the pixel it draws.
     fn how_far_backdrop_reader_reads_past_each_pixel(
         &self,
-        runs: &RunGroupsPlaced,
+        space: RasterSpaceIndex,
         reader: EffectNodeIndex,
     ) -> Option<i32> {
         let Some(BackdropReader {
@@ -286,7 +294,6 @@ impl ListBeingPlaced<'_> {
             return None;
         };
         let backdrop_filter = effects.backdrop_filter.as_ref()?;
-        let space = runs.groups[self.run_group_of_effect(reader).0].raster_space_index;
         if is_animated_space(&self.tables.spaces()[space.0])
             || self
                 .tables
