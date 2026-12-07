@@ -75,7 +75,10 @@ pub extern "C" fn web_bindings_pending_exception_message() -> usize {
     if exception.is_object() {
         let object = exception.as_object();
         let message_key = PropertyKey::from_utf8("message");
-        if let Ok(true) = object.has_own_property(vm, &message_key) {
+        // NB: The traps of a proxy would run script, so a proxy is read as a string instead.
+        if !object.is_proxy_object()
+            && let Ok(true) = object.has_own_property(vm, &message_key)
+        {
             return object
                 .get_without_side_effects(vm, &message_key)
                 .to_utf16_string_without_side_effects()
