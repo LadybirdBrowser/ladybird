@@ -1,0 +1,17 @@
+In a Flatpak or a Snap, Ladybird hands an external URL to the desktop’s
+OpenURI portal, rather than looking up its handler with GIO, which sees
+only the sandbox’s own applications. Firefox and Chromium do the same
+when they run as Flatpaks themselves.
+
+Run in a Fedora 42 KDE Plasma Wayland VM, the Flathub builds of Firefox
+151.0 and Chromium 148.0.7778.96 both opened a mailto: link in the
+desktop’s mail handler with no prompt. Both opened a magnet: link in
+qBittorrent after a prompt of their own: Firefox offers a single choice,
+“System Handler”, and Chromium asks “Open xdg-open?”, naming the
+runtime’s xdg-open that forwards to the portal. Ladybird’s prompt names
+no application either, since a sandboxed browser can’t know which
+application the desktop will pick for it.
+
+WebKit’s GTK port hands no URL to another application itself: It leaves
+that to the browser that embeds it. That’s from reading WebKit’s source,
+not from a run of any browser that embeds it.
