@@ -82,7 +82,7 @@ enum class ScrollLogicalPosition : u8;
 struct GetHTMLOptions;
 struct SetHTMLOptions;
 struct SetHTMLUnsafeOptions;
-WEB_API void set_prototype_from_custom_element_definition_if_needed(DOM::Element&, JS::HostObject& wrapper);
+WEB_API GC::Ptr<HTML::CustomElementDefinition> custom_element_definition_of_custom_element(DOM::Element const&);
 // NB: The frozen arrays of the reflected FrozenArray<Element>? attributes are created by the Rust bindings, see
 //     Bindings/Rust/src/bindings/reflection.rs. C++ keeps them as the foreign cells they are.
 WEB_API GC::Ptr<GC::ForeignCell> cached_reflected_element_array(DOM::Element&, WrapperWorld const&, Utf16FlyString const&);
@@ -980,7 +980,7 @@ protected:
     CustomElementState custom_element_state() const { return m_custom_element_state; }
     GC::Ptr<HTML::CustomElementDefinition> custom_element_definition() const;
 
-    friend void Bindings::set_prototype_from_custom_element_definition_if_needed(Element&, JS::HostObject&);
+    friend GC::Ptr<HTML::CustomElementDefinition> Bindings::custom_element_definition_of_custom_element(Element const&);
     template<typename>
     friend class HTML::HTMLOrSVGOrMathMLElement;
 

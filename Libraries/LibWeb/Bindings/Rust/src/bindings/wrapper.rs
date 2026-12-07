@@ -49,6 +49,7 @@ use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_class::{NODE_CLASS_ID_COUNT, NodeClassId};
 
 use crate::bindings::cpp_cell::vm_of_cell;
+use crate::bindings::custom_element_prototype::custom_element_definition_prototype;
 use crate::bindings::interface::realm_argument;
 use crate::bindings::intrinsics::create_wrapper_with_shape_kept_in_realm;
 use crate::bindings::realm_data::{WrapperWorld, realm_data, wrapper_world_if_set_up, wrapper_world_of};
@@ -72,9 +73,9 @@ unsafe extern "C" {
     /// The class that the wrapper class of every interface implemented in Rust derives from.
     static web_bindings_rust_interface_wrapper_host_class: JSHostClass;
 
-    /// Gives the new wrapper of the element the prototype of the element's custom element definition, if it is a custom
-    /// element whose definition has one in the wrapper's realm.
-    fn web_bindings_set_prototype_from_custom_element_definition_if_needed(element: *mut c_void, wrapper: *mut c_void);
+    /// The custom element definition of the element, a HTML::CustomElementDefinition, if it is a custom element that has
+    /// one, or else null.
+    fn web_bindings_custom_element_definition_of_custom_element(element: NonNull<c_void>) -> *mut c_void;
 
 }
 
@@ -169,12 +170,17 @@ unsafe fn find_or_create_wrapper(
     if unsafe { dom_bindings::node_class_id_of_wrappable(wrappable) }.is_a(NodeClassId::Element)
         && unsafe { dom_bindings::element_of_wrappable_is_custom(wrappable) }
     {
-        // SAFETY: The wrappable is a live element, and the wrapper its new wrapper.
-        unsafe {
-            web_bindings_set_prototype_from_custom_element_definition_if_needed(
-                wrappable.as_ptr(),
-                wrapper.as_ptr().cast(),
-            );
+        // Give the new wrapper of a custom element the prototype that the constructor of its definition gave it in the
+        // realm of the wrapper, if there is one.
+        // SAFETY: The wrappable is a live element.
+        let definition = unsafe { web_bindings_custom_element_definition_of_custom_element(wrappable) };
+        if let Some(prototype) = NonNull::new(definition)
+            .and_then(|definition| custom_element_definition_prototype(definition, wrapper_realm))
+        {
+            let did_set_prototype = wrapper
+                .internal_set_prototype_of(vm, Some(prototype))
+                .expect("setting the prototype of a new wrapper does not throw");
+            assert!(did_set_prototype);
         }
     }
 

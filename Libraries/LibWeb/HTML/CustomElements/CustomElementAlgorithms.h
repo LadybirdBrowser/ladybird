@@ -7,7 +7,6 @@
 #pragma once
 
 #include <LibGC/Forward.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/Export.h>
 
@@ -24,15 +23,14 @@ class CustomElementRegistry;
 
 }
 
-namespace Web::Bindings {
-
-WEB_API void remember_custom_element_definition_prototype(HTML::CustomElementDefinition&, JS::Object&);
-
-}
-
 // NB: The exports of the Rust bindings that upgrade an element and construct an autonomous custom element, declared on
 //     the Rust side in Libraries/LibWeb/Bindings/Rust/src/html/custom_element_algorithms.rs.
 extern "C" {
 bool web_html_upgrade_an_element_and_report(Web::DOM::Element*, Web::HTML::CustomElementDefinition*);
 Web::DOM::Element* web_html_construct_autonomous_custom_element_and_report(Web::DOM::Document*, FlatPtr local_name, FlatPtr prefix, Web::HTML::CustomElementRegistry*, Web::HTML::CustomElementDefinition*);
 }
+
+// NB: The export of the Rust bindings that remembers the prototype that the constructor of a custom element definition
+//     gave its element, for new wrappers of its elements in the realm of the prototype, declared on the Rust side in
+//     Libraries/LibWeb/Bindings/Rust/src/bindings/custom_element_prototype.rs.
+extern "C" void web_rust_remember_custom_element_definition_prototype(Web::HTML::CustomElementDefinition*, void* prototype);

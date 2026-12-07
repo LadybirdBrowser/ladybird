@@ -4,10 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/NeverDestroyed.h>
 #include <AK/TypeCasts.h>
-#include <AK/Vector.h>
-#include <LibGC/WeakInlines.h>
 #include <LibJS/Runtime/FunctionObject.h>
 #include <LibWeb/DOM/Attr.h>
 #include <LibWeb/DOM/Document.h>
@@ -23,66 +20,11 @@
 
 namespace Web::Bindings {
 
-struct CustomElementDefinitionPrototypeCacheEntry {
-    GC::Weak<HTML::CustomElementDefinition> definition;
-    GC::Weak<JS::Object> prototype;
-};
-
-static Vector<CustomElementDefinitionPrototypeCacheEntry>& custom_element_definition_prototype_cache()
-{
-    static NeverDestroyed<Vector<CustomElementDefinitionPrototypeCacheEntry>> cache;
-    return *cache;
-}
-
-static void prune_custom_element_definition_prototype_cache()
-{
-    custom_element_definition_prototype_cache().remove_all_matching([](auto const& entry) {
-        return !entry.definition || !entry.prototype;
-    });
-}
-
-void remember_custom_element_definition_prototype(HTML::CustomElementDefinition& definition, JS::Object& prototype)
-{
-    auto& cache = custom_element_definition_prototype_cache();
-    prune_custom_element_definition_prototype_cache();
-
-    for (auto& entry : cache) {
-        if (entry.definition.ptr().ptr() == &definition && entry.prototype && &entry.prototype->shape().realm() == &prototype.shape().realm()) {
-            entry.prototype = prototype;
-            return;
-        }
-    }
-
-    cache.append({ definition, prototype });
-}
-
-static GC::Ptr<JS::Object> custom_element_definition_prototype(HTML::CustomElementDefinition& definition, JS::Realm& realm)
-{
-    prune_custom_element_definition_prototype_cache();
-
-    for (auto const& entry : custom_element_definition_prototype_cache()) {
-        if (entry.definition.ptr().ptr() == &definition && entry.prototype && &entry.prototype->shape().realm() == &realm)
-            return entry.prototype.ptr();
-    }
-
-    return nullptr;
-}
-
-void set_prototype_from_custom_element_definition_if_needed(DOM::Element& element, JS::HostObject& wrapper)
+GC::Ptr<HTML::CustomElementDefinition> custom_element_definition_of_custom_element(DOM::Element const& element)
 {
     if (!element.is_custom())
-        return;
-
-    auto definition = element.custom_element_definition();
-    if (!definition)
-        return;
-
-    auto prototype = custom_element_definition_prototype(*definition, wrapper.shape().realm());
-    if (!prototype)
-        return;
-
-    auto did_set_prototype = MUST(wrapper.internal_set_prototype_of(prototype.ptr()));
-    VERIFY(did_set_prototype);
+        return nullptr;
+    return element.custom_element_definition();
 }
 
 }

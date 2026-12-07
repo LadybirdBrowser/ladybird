@@ -275,7 +275,7 @@ def write_html_constructor_steps(
     // 14. Perform ? element.[[SetPrototypeOf]](prototype).
     GC::Ref<DOM::Element> actual_element = *last_entry.element;
     auto* wrapper = web_bindings_wrap(&realm, actual_element.ptr());
-    remember_custom_element_definition_prototype(*definition, prototype.as_object());
+    web_rust_remember_custom_element_definition_prototype(definition.ptr(), JS::HostABI::object_to_abi(&prototype.as_object()));
     TRY(wrapper->internal_set_prototype_of(&prototype.as_object()));
     TRY(JS::HostABI::completion_from_abi<void>(web_bindings_set_prototype_of_main_world_wrapper(actual_element.ptr(), JS::HostABI::object_to_abi(&prototype.as_object()))));
 
