@@ -6,7 +6,7 @@
 
 //! The lines the dump and the overlay of layers tell of a plan, and the layers the dump names for each record.
 
-use super::{AnimatedNode, PlacedEffect, PlannedLayers, WhyEffectIsComposited};
+use super::{AnimatedNode, PlannedLayers, WhyEffectIsComposited};
 use crate::display_list::layers::{
     EffectGroup, LayerContent, LayerIndex, NodeNamesFromIndices, VisualContextNodeNamer,
     WindowServerPresentationOfMedia, media_name, wire,
@@ -14,7 +14,6 @@ use crate::display_list::layers::{
 use crate::display_list::reach::Reach;
 use crate::display_list::storage::ListPosition;
 use libgfx_rust::{CornerRadii, IntRect};
-use std::collections::BTreeMap;
 
 impl PlannedLayers {
     // Each effect the stack composites, with why it is composited and what it reads of what is composited below it, as
@@ -22,19 +21,9 @@ impl PlannedLayers {
     pub(super) fn composited_effects_with_why_and_backdrop_read_reach(
         &self,
     ) -> impl Iterator<Item = (EffectGroup<'_>, WhyEffectIsComposited, Reach<IntRect>)> + '_ {
-        let occurrences: BTreeMap<_, &PlacedEffect> = self
-            .placement
-            .placed_effects
-            .iter()
-            .map(|placed| ((placed.effect, placed.first_record), placed))
-            .collect();
-        self.stack.groups().filter_map(move |composited| {
-            let effect = composited.effect;
-            let position = self.stack.layer(composited.first_layer).record_spans.first()?.begin;
-            let (_, placed_effect) = occurrences
-                .range((effect, ListPosition::default())..=(effect, position))
-                .next_back()?;
-            Some((composited, placed_effect.why, placed_effect.backdrop_read_reach))
+        self.stack.groups().map(|group| {
+            let (why, read) = self.placement.composited_effects_by_group_index[group.group_index.0].unwrap();
+            (group, why, read)
         })
     }
 
@@ -64,7 +53,6 @@ impl PlannedLayers {
                     }
                     None => String::new(),
                 };
-                let group = &stack.group(node_index);
                 let backdrop_read_text = match backdrop_read_reach {
                     Reach::Nothing => String::new(),
                     Reach::Within(rect) => format!(" reads=[{},{} {}x{}]", rect.x, rect.y, rect.width, rect.height),
@@ -73,8 +61,8 @@ impl PlannedLayers {
                 format!(
                     "composited {} space={}{backdrop_read_text}: {}{who_composites_it}",
                     node_namer.name_of_effect_node(composited.effect),
-                    stack.name_of_space(group.placement.raster_space_index, node_namer)
-                        + &stack.names_of_effects(group.parent, node_namer),
+                    stack.name_of_space(composited.placement.raster_space_index, node_namer)
+                        + &stack.names_of_effects(composited.parent, node_namer),
                     why
                 )
             })

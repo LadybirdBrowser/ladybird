@@ -9,7 +9,7 @@
 use crate::display_list::commands::{EffectNodeIndex, SpatialNodeIndex};
 use crate::display_list::layers::{LayerPlacement, WhyCompositorCannotCompositeEffect, media_name};
 use crate::display_list::reach::Reach;
-use crate::display_list::storage::{ListPosition, ListSpan, RunIndexInList};
+use crate::display_list::storage::{ListSpan, RunIndexInList};
 use crate::display_list::summary::LiveContent;
 use libgfx_rust::IntRect;
 
@@ -132,43 +132,9 @@ pub struct PlacedRun {
     pub paints_within_root_group: bool,
 }
 
-/// The index of a placed effect in `ListPlacement::placed_effects`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct PlacedEffectIndex(pub usize);
-
 /// The index of a content in `ListPlacement::placed_media`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PlacedMediaIndex(pub usize);
-
-/// A painted interval that must replay together, or a foreign layer's single run.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PlacedRecordStretch {
-    pub(super) slot: usize,
-    pub record_span: ListSpan,
-    pub first_run: RunIndexInList,
-    /// Where these records can draw in their raster space.
-    pub reach: IntRect,
-    pub backdrop_read_reach: Reach<IntRect>,
-    pub placed_media_index: Option<PlacedMediaIndex>,
-    /// The innermost effect the compositor can composite the stretch's records inside.
-    pub placed_effect_index: Option<PlacedEffectIndex>,
-}
-
-/// One paint-order occurrence of a composited effect.
-#[derive(Clone, Debug, PartialEq)]
-pub struct PlacedEffect {
-    pub(super) first_record: ListPosition,
-    pub(super) slot: usize,
-    pub effect: EffectNodeIndex,
-    /// The placed effect around it, inside which the compositor composites it.
-    pub placed_effect_around_index: Option<PlacedEffectIndex>,
-    /// Where its children can draw, in the raster coordinates of the group.
-    pub reach: IntRect,
-    /// What it reads of what is composited below it there.
-    pub backdrop_read_reach: Reach<IntRect>,
-    pub why: WhyEffectIsComposited,
-    pub location: LayerPlacement,
-}
 
 /// Live content that is a layer of its own, alone in its run.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -187,13 +153,12 @@ pub struct PlacedMedia {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ListPlacement {
     pub runs: Vec<PlacedRun>,
-    pub record_stretches: Vec<PlacedRecordStretch>,
     /// In paint order.
     pub placed_media: Vec<PlacedMedia>,
     pub media_without_layers: Vec<(LiveContent, WhyMediaHasNoLayer)>,
     pub animations_without_layers: Vec<(AnimatedNode, WhyAnimationHasNoLayer)>,
-    /// In paint order, each after the one around it.
-    pub placed_effects: Vec<PlacedEffect>,
+    /// The reason and backdrop-read bounds for each group. Group zero is the root and has no effect.
+    pub composited_effects_by_group_index: Vec<Option<(WhyEffectIsComposited, Reach<IntRect>)>>,
     /// The nodes that read the backdrop of a backdrop filter or a blend mode, in paint order.
     pub backdrop_readers_in_paint_order: Vec<EffectNodeIndex>,
     pub why_compositor_cannot_composite_by_effect_index: Vec<Option<WhyCompositorCannotCompositeEffect>>,

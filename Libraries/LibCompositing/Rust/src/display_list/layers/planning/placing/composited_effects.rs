@@ -49,7 +49,11 @@ impl ListBeingPlaced<'_> {
 
     // Tile selection needs the read region in the final raster coordinates, including for readers
     // inside an atomic depth sort. Keep separate occurrences when an effect is re-entered.
-    pub(super) fn collect_backdrop_reads(&self, placed: &mut PlacedScene) {
+    pub(super) fn collect_backdrop_reads(
+        &self,
+        placed: &mut PlacedScene,
+        composited_reader_bounds: &scene_placement::CompositedReaderBounds,
+    ) {
         placed.placement.backdrop_readers_in_paint_order = self
             .effects_in_paint_order_with_outer_before_inner
             .iter()
@@ -92,16 +96,10 @@ impl ListBeingPlaced<'_> {
                 reader = nearest_reader(self.tree.effect_nodes[effect.0 as usize].parent);
             }
         }
-        let groups: HashMap<_, _> = placed
-            .placement
-            .placed_effects
-            .iter()
-            .map(|group| ((group.first_record, group.effect), group))
-            .collect();
         for read in &mut placed.reads {
-            let reach = if let Some(group) = groups.get(&(self.list.span_of_run(read.runs.start).begin, read.effect)) {
-                read.space = group.location.raster_space_index;
-                group.reach
+            let reach = if let Some(&(space, reach)) = composited_reader_bounds.get(&(read.runs.start, read.effect)) {
+                read.space = space;
+                reach
             } else {
                 placed.placement.runs[read.runs.clone()]
                     .iter()

@@ -6,8 +6,10 @@
 
 use super::super::packing::{SiblingBounds, SpaceGraph, merge_target};
 use super::*;
-mod output;
+use crate::display_list::layers::GroupChildren;
 use std::ops::Range;
+
+mod output;
 
 pub(super) struct BackdropRead {
     pub runs: Range<usize>,
@@ -16,9 +18,11 @@ pub(super) struct BackdropRead {
     pub reach: Reach<IntRect>,
 }
 
+// The raster space and ink bounds at the first run of each composited reader occurrence.
+pub(super) type CompositedReaderBounds = HashMap<(usize, EffectNodeIndex), (RasterSpaceIndex, IntRect)>;
+
 pub(super) struct PlacedScene {
     pub placement: ListPlacement,
-    pub base: RasterSpaceIndex,
     pub moving_tiles: Vec<bool>,
     pub swept: Vec<Option<IntRect>>,
     pub reads: Vec<BackdropRead>,
@@ -38,7 +42,6 @@ struct Resolved {
     flat_prefix: Option<PaintedPrefix>,
 }
 
-#[derive(Clone)]
 struct PaintedPrefix {
     runs: Range<usize>,
     location: LayerPlacement,
@@ -50,6 +53,7 @@ struct ScenePlacement<'a, 'tree> {
     scene: &'a Scene,
     graph: SpaceGraph<'a>,
     resolved: Vec<Resolved>,
+    base: RasterSpaceIndex,
     result: PlacedScene,
     media_of_run: Vec<Option<PlacedMediaIndex>>,
     animated_effect: Vec<bool>,
@@ -133,7 +137,7 @@ impl ListBeingPlaced<'_> {
         }
     }
 
-    pub(super) fn place_scene(&self, scene: &Scene) -> PlacedScene {
+    pub(super) fn place_scene(&self, scene: &Scene) -> (PlacedScene, Result<Vec<GroupChildren>, WhyListIsOneLayer>) {
         let spaces = self.tables.spaces();
         let mut placement = ListPlacement {
             why_compositor_cannot_composite_by_effect_index: self
@@ -167,13 +171,13 @@ impl ListBeingPlaced<'_> {
                 sweep_animated_rect: &|space, rect| self.sweep_animated_rect(space, rect),
             },
             resolved: Vec::with_capacity(scene.items.len()),
+            base: RasterSpaceIndex::VIEWPORT,
             media_of_run,
             animated_effect,
             runs_in_space: runs_of_space,
             items_in_space: vec![Vec::new(); spaces.len()],
             result: PlacedScene {
                 placement,
-                base: RasterSpaceIndex::VIEWPORT,
                 swept,
                 moving_tiles: vec![false; spaces.len()],
                 reads: Vec::new(),
@@ -200,9 +204,11 @@ impl ListBeingPlaced<'_> {
             }
         }
         let prefix = state.pack_children(&roots, None);
-        state.emit(&roots, prefix);
-        self.collect_backdrop_reads(&mut state.result);
-        state.result
+        let mut composited_reader_bounds = CompositedReaderBounds::new();
+        let groups = state.emit(&roots, prefix, &mut composited_reader_bounds);
+        state.finish_placement();
+        self.collect_backdrop_reads(&mut state.result, &composited_reader_bounds);
+        (state.result, groups)
     }
 }
 
@@ -466,7 +472,7 @@ impl ScenePlacement<'_, '_> {
                 .map(|r| r.location.raster_space_index)
                 .filter(|&space| self.frame_can_use_as_base(space))
                 .unwrap_or(RasterSpaceIndex::VIEWPORT);
-            self.result.base = base;
+            self.base = base;
             siblings.push(SiblingBounds {
                 location: LayerPlacement {
                     raster_space_index: base,
@@ -482,6 +488,7 @@ impl ScenePlacement<'_, '_> {
             let item = &self.scene.items[i];
             let mut child = &self.resolved[i];
             if child.reach.is_empty() {
+                self.resolved[i].slot = None;
                 continue;
             }
             let (mut target, mut needs_backdrop_layer) = self.destination(child, &siblings);

@@ -15,6 +15,7 @@ use crate::display_list::layers::{
 };
 use crate::display_list::placement::{RasterSpaceAnchorKind, RasterSpaceIndex};
 use crate::display_list::reach::Reach;
+use crate::display_list::storage::ListSpan;
 use crate::display_list::summary::LiveContent;
 use crate::display_list::test_fixtures::{
     GREEN, ListOfOneChunk, VIEWPORT, animation_of, box_sticking_to_top_of_document, canvas, caret, effects,
@@ -1063,13 +1064,26 @@ fn the_scroll_bars_of_the_viewport_keep_their_layers_before_those_of_other_scrol
 
 #[test]
 fn a_disjoint_run_after_a_canvas_returns_to_the_base_layer() {
-    let (tree, _, document) = tree_with_document_scroll();
-    let stack = ListOfOneChunk::default()
+    let (mut tree, _, document) = tree_with_document_scroll();
+    let fade = tree.append_effect_node_under(document, effects(0.9, CompositingAndBlendingOperator::Normal));
+    let list = ListOfOneChunk::default()
         .with(fill(IntRect::new(0, 0, 800, 2600), GREEN), document)
         .with(canvas(IntRect::new(20, 20, 100, 100), 1), document)
         .with(fill(IntRect::new(20, 200, 100, 40), GREEN), document)
-        .stack(&tree, &[]);
+        .with(fill(IntRect::new(20, 250, 100, 40), GREEN), fade);
+    let stack = list.stack(&tree, &[]);
     assert_eq!(layer_kinds(&stack), ["base document", "canvas #0 document"]);
+    let storage = list.storage();
+    assert_eq!(
+        stack.layer(stack.base_layer).record_spans,
+        &[
+            storage.span_of_run(0),
+            ListSpan {
+                begin: storage.span_of_run(2).begin,
+                end: storage.span_of_run(3).end
+            }
+        ]
+    );
 }
 
 #[test]
@@ -1462,15 +1476,32 @@ fn reentering_a_reader_with_a_new_backdrop_composites_each_occurrence() {
     let (mut tree, root) = tree_with_root_isolation_effect(1.0);
     let reader = tree.append_effect_node_under(root, effects(1.0, CompositingAndBlendingOperator::Multiply));
     let rect = IntRect::new(10, 10, 100, 100);
-    let stack = ListOfOneChunk::default()
+    let planned = ListOfOneChunk::default()
         .with(fill(rect, GREEN), root)
         .with(fill(rect, GREEN), reader)
         .with(canvas(rect, 1), root)
-        .with(fill(rect, GREEN), reader)
-        .stack(&tree, &[]);
-    let readers: Vec<_> = stack.groups().filter(|group| group.effect == reader.effect).collect();
-    assert_eq!(readers.len(), 2);
-    assert_ne!(readers[0].ordinal, readers[1].ordinal);
+        .with(fill(rect.translated(30, 0), GREEN), reader)
+        .planned(&tree, &[]);
+    let readers: Vec<_> = planned
+        .composited_effects_with_why_and_backdrop_read_reach()
+        .filter(|(group, _, _)| group.effect == reader.effect)
+        .map(|(group, why, read)| (group.ordinal, why, read))
+        .collect();
+    assert_eq!(
+        readers,
+        [
+            (
+                0,
+                WhyEffectIsComposited::ItReadsOnReentry,
+                Reach::Within(planned.placement.runs[1].reach)
+            ),
+            (
+                1,
+                WhyEffectIsComposited::ItReadsOnReentry,
+                Reach::Within(planned.placement.runs[3].reach)
+            ),
+        ]
+    );
 }
 
 #[test]
@@ -1640,12 +1671,9 @@ fn a_backdrop_filter_moved_by_a_transform_animation_reads_anywhere() {
     let (tree, list, _) = page_with_animated_element(Animated::Translation, UnderAnimatedNode::BackdropFilter);
     let planned = layers_planned_alike_for_every_sample(&list, &tree);
     assert_eq!(space_names(&planned.stack), ["viewport"]);
-    assert!(
-        planned
-            .placement
-            .record_stretches
-            .iter()
-            .any(|stretch| stretch.backdrop_read_reach == Reach::Anywhere)
+    assert_eq!(
+        planned.stack.reach_of_animated_content,
+        Some(vec![reach_in_viewport(0, VIEWPORT)])
     );
 }
 
@@ -1663,7 +1691,7 @@ fn an_effect_reading_an_isolated_group_that_a_transform_animation_moves_is_drawn
                 "{animated:?} over {under_animated_node:?}"
             );
             assert!(planned.stack.swept_reach_in_parent_space_by_space_index[1].is_some());
-            assert!(planned.placement.placed_effects.is_empty());
+            assert!(planned.stack.groups().next().is_none());
         }
     }
 }
@@ -1833,9 +1861,9 @@ fn a_plane_whose_animation_turns_it_out_of_its_sorting_context_is_sorted_by_dept
     assert!(stack.why_list_is_one_layer.is_none());
 }
 
-fn list_with_blending_element_in_plane_sorted_by_depth(
+fn tree_with_blending_element_in_plane_sorted_by_depth(
     blends_within_group_of_its_own: bool,
-) -> (VisualContextTree, ListOfOneChunk) {
+) -> (VisualContextTree, ContextRef, ContextRef, ContextRef) {
     let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
     let context_root = tree.append_spatial(
         SpatialData::Transform(TransformData {
@@ -1864,27 +1892,58 @@ fn list_with_blending_element_in_plane_sorted_by_depth(
     };
     let blending_element =
         tree.append_effect_node_under(backdrop, effects(1.0, CompositingAndBlendingOperator::Overlay));
-    let list = ListOfOneChunk::default()
-        .with(fill(VIEWPORT, GREEN), viewport)
-        .with(fill(ELEMENT, GREEN), backdrop)
-        .with(fill(ELEMENT, GREEN), blending_element);
     assert!(tree.sorts_planes_by_depth());
-    (tree, list)
+    (tree, viewport, backdrop, blending_element)
 }
 
 #[test]
 fn a_depth_sorted_reader_replays_atomically_with_its_backdrop() {
     for isolated in [false, true] {
-        let (tree, list) = list_with_blending_element_in_plane_sorted_by_depth(isolated);
+        let (tree, viewport, backdrop, reader) = tree_with_blending_element_in_plane_sorted_by_depth(isolated);
+        let list = ListOfOneChunk::default()
+            .with(fill(VIEWPORT, GREEN), viewport)
+            .with(fill(ELEMENT, GREEN), backdrop)
+            .with(fill(ELEMENT, GREEN), reader);
         let planned = list.planned(&tree, &[]);
         assert_eq!(planned.stack.why_list_is_one_layer, None);
-        assert!(planned.placement.placed_effects.is_empty());
+        assert!(planned.stack.groups().next().is_none());
         let storage = DisplayListStorage::of_builder(&list.builder);
         assert_eq!(
             planned.stack.layer(planned.stack.base_layer).record_spans,
             &[storage.whole_span()]
         );
     }
+}
+
+#[test]
+fn a_canvas_replayed_with_a_backdrop_leaves_the_first_foreign_layer_at_ordinal_zero() {
+    let (tree, viewport, backdrop, reader) = tree_with_blending_element_in_plane_sorted_by_depth(false);
+    let list = ListOfOneChunk::default()
+        .with(canvas(ELEMENT, 1), viewport)
+        .with(fill(ELEMENT, GREEN), backdrop)
+        .with(fill(ELEMENT, GREEN), reader)
+        .with(canvas(ELEMENT, 1), viewport)
+        .with(canvas(ELEMENT, 1), viewport);
+    let planned = list.planned(&tree, &[]);
+    assert_eq!(
+        layer_kinds(&planned.stack),
+        ["base viewport", "canvas #0 viewport", "canvas #1 viewport"]
+    );
+    assert_eq!(
+        planned.placement.media_without_layers,
+        [(
+            LiveContent::Canvas(CanvasId(1)),
+            WhyMediaHasNoLayer::ReplayedWithBackdrop
+        )]
+    );
+    let storage = list.storage();
+    assert_eq!(
+        planned.stack.layer(planned.stack.base_layer).record_spans,
+        &[ListSpan {
+            begin: storage.span_of_run(0).begin,
+            end: storage.span_of_run(2).end,
+        }]
+    );
 }
 
 #[test]
@@ -2035,12 +2094,7 @@ fn a_backdrop_filter_that_the_compositor_scrolls_within_a_space_is_not_placed_un
     );
     // Scrolled to the end of its range, the inner scroller moves the glass far past the outer scrollport, which
     // would cut what the glass reads where it is composited in the space of the outer scroller.
-    let stretch_of_glass = planned
-        .placement
-        .record_stretches
-        .last()
-        .expect("the run of the glass is placed");
-    let run_of_glass = &planned.placement.runs[stretch_of_glass.first_run.0 as usize];
+    let run_of_glass = planned.placement.runs.last().expect("the run of the glass is placed");
     assert_ne!(run_of_glass.location.raster_space_index.0, space_of_outer_scroller);
 }
 
