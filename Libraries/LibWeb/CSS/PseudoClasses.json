@@ -90,6 +90,10 @@
     "argument": "",
     "style-engine-state": true
   },
+  "in-range": {
+    "argument": "",
+    "style-engine-state": true
+  },
   "indeterminate": {
     "argument": "",
     "style-engine-state": true
@@ -160,6 +164,10 @@
     "style-engine-state": true
   },
   "optional": {
+    "argument": "",
+    "style-engine-state": true
+  },
+  "out-of-range": {
     "argument": "",
     "style-engine-state": true
   },

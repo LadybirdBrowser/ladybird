@@ -1380,6 +1380,49 @@ pub unsafe extern "C" fn rust_html_input_minimum(input: &NodeCell) -> InputNumbe
     minimum(&main_thread, input).into()
 }
 
+/// Where `input`, an input element, is with regard to its range limitations.
+#[repr(u8)]
+pub enum InputRangeState {
+    /// The element has no range limitations.
+    NoRangeLimitations,
+    /// The element has range limitations, and is suffering from neither an underflow nor an overflow.
+    InRange,
+    /// The element has range limitations, and is suffering from an underflow or an overflow.
+    OutOfRange,
+}
+
+/// Where `input`, an input element, is with regard to its range limitations, for C++.
+/// https://html.spec.whatwg.org/multipage/input.html#have-range-limitations
+///
+/// # Safety
+///
+/// The element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_input_range_state(input: &NodeCell) -> InputRangeState {
+    use crate::html::constraint_validation::{VALIDITY_RANGE_OVERFLOW, VALIDITY_RANGE_UNDERFLOW};
+
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The element is live.
+    let input = unsafe { NodeRef::from_cell(input, &main_thread) };
+    // If an element has a minimum or a maximum, it has range limitations.
+    if !value_as_number_applies(type_state(input))
+        || (minimum(&main_thread, input).is_none() && maximum(&main_thread, input).is_none())
+    {
+        return InputRangeState::NoRangeLimitations;
+    }
+    if range_and_step_validity_flags(
+        &mut main_thread,
+        input,
+        VALIDITY_RANGE_UNDERFLOW | VALIDITY_RANGE_OVERFLOW,
+    ) != 0
+    {
+        InputRangeState::OutOfRange
+    } else {
+        InputRangeState::InRange
+    }
+}
+
 /// The maximum of `input`, an input element, for C++.
 ///
 /// # Safety

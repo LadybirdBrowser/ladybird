@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Evaluation of :in-range changes for input type change.
+Pass	Evaluation of :out-of-range changes for input type change.

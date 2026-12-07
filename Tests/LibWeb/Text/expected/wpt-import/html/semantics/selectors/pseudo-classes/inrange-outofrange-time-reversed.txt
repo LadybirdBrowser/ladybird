@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	':in-range' matches time inputs whose value is within a reversed range (>= min OR <= max)
+Pass	':out-of-range' matches time inputs whose value is in the gap of a reversed range (> max AND < min)
+Pass	Dynamic update from in-range to out-of-range in a reversed time range
+Pass	Dynamic update from out-of-range to in-range in a reversed time range
