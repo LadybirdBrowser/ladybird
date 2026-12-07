@@ -5,6 +5,7 @@
  */
 
 #include <LibGC/Heap.h>
+#include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/Document.h>
@@ -19,8 +20,8 @@ namespace Web::HTML {
 
 GC_DEFINE_ALLOCATOR(WindowEnvironmentSettingsObject);
 
-WindowEnvironmentSettingsObject::WindowEnvironmentSettingsObject(Window& window, NonnullOwnPtr<JS::ExecutionContext> execution_context)
-    : EnvironmentSettingsObject(move(execution_context))
+WindowEnvironmentSettingsObject::WindowEnvironmentSettingsObject(Window& window, GC::Ref<GC::Cell> execution_context)
+    : EnvironmentSettingsObject(execution_context)
     , m_window(window)
 {
     m_window->set_environment_settings_object({}, *this);
@@ -35,19 +36,16 @@ void WindowEnvironmentSettingsObject::visit_edges(GC::Cell::Visitor& visitor)
 }
 
 // https://html.spec.whatwg.org/multipage/window-object.html#set-up-a-window-environment-settings-object
-void WindowEnvironmentSettingsObject::setup(Page& page, URL::URL const& creation_url, NonnullOwnPtr<JS::ExecutionContext> execution_context, GC::Ptr<BrowsingContext> target_browsing_context, URL::URL top_level_creation_url, URL::Origin top_level_origin, Optional<u64> agent_cluster_id, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode, Optional<EnvironmentId> environment_id)
+void WindowEnvironmentSettingsObject::setup(Page& page, URL::URL const& creation_url, GC::Ref<GC::Cell> execution_context, GC::Ptr<BrowsingContext> target_browsing_context, URL::URL top_level_creation_url, URL::Origin top_level_origin, Optional<u64> agent_cluster_id, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode, Optional<EnvironmentId> environment_id)
 {
     // 1. Let realm be the value of execution context's Realm component.
-    auto realm = execution_context->realm();
-    VERIFY(realm);
-
     // 2. Let window be realm's global object.
-    auto* window = Bindings::window_from_global_object(realm->global_object());
+    auto* window = as_if<Window>(Bindings::global_of_realm_execution_context(execution_context));
     VERIFY(window);
 
     // 3. Let settings object be a new environment settings object whose algorithms are defined as follows:
     // NOTE: See the functions defined for this class.
-    auto settings_object = realm->create<WindowEnvironmentSettingsObject>(*window, move(execution_context));
+    auto settings_object = GC::Heap::the().allocate<WindowEnvironmentSettingsObject>(*window, execution_context);
     settings_object->m_agent_cluster_id = agent_cluster_id;
     settings_object->m_agent_cluster_cross_origin_isolation_mode = agent_cluster_cross_origin_isolation_mode;
 
@@ -72,8 +70,7 @@ void WindowEnvironmentSettingsObject::setup(Page& page, URL::URL const& creation
 
     // 7. Set realm's [[HostDefined]] field to settings object.
     // Non-Standard: We store the ESO in a custom HostDefined object
-    realm->set_host_defined(Bindings::create_principal_host_defined(settings_object, page));
-    Bindings::cache_global_object_wrapper(*realm);
+    Bindings::set_host_defined_of_new_realm(execution_context, *Bindings::create_principal_host_defined(settings_object, page));
 
     // Non-Standard: We cannot fully initialize window object until *after* the we set up
     //    the realm's [[HostDefined]] internal slot as the internal slot contains the web platform intrinsics

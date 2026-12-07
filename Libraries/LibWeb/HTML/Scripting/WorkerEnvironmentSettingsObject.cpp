@@ -7,6 +7,7 @@
 
 #include <AK/Random.h>
 #include <LibGC/Heap.h>
+#include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
@@ -20,14 +21,11 @@ namespace Web::HTML {
 GC_DEFINE_ALLOCATOR(WorkerEnvironmentSettingsObject);
 
 // https://html.spec.whatwg.org/multipage/workers.html#set-up-a-worker-environment-settings-object
-GC::Ref<WorkerEnvironmentSettingsObject> WorkerEnvironmentSettingsObject::setup(GC::Ref<Page> page, NonnullOwnPtr<JS::ExecutionContext> execution_context, SerializedEnvironmentSettingsObject const& outside_settings, HighResolutionTime::DOMHighResTimeStamp unsafe_worker_creation_time, URL::Origin origin, EnvironmentId id)
+GC::Ref<WorkerEnvironmentSettingsObject> WorkerEnvironmentSettingsObject::setup(GC::Ref<Page> page, GC::Ref<GC::Cell> execution_context, SerializedEnvironmentSettingsObject const& outside_settings, HighResolutionTime::DOMHighResTimeStamp unsafe_worker_creation_time, URL::Origin origin, EnvironmentId id)
 {
     // 1. Let realm be the value of execution context's Realm component.
-    auto realm = execution_context->realm();
-    VERIFY(realm);
-
     // 2. Let worker global scope be realm's global object.
-    auto* worker = Bindings::worker_global_scope_from_global_object(realm->global_object());
+    auto* worker = as_if<WorkerGlobalScope>(Bindings::global_of_realm_execution_context(execution_context));
     VERIFY(worker);
 
     // 3. Let origin be a unique opaque origin if worker global scope's url's scheme is "data"; otherwise outside settings's origin.
@@ -42,7 +40,7 @@ GC::Ref<WorkerEnvironmentSettingsObject> WorkerEnvironmentSettingsObject::setup(
     // 4. Let settings object be a new environment settings object whose algorithms are defined as follows:
     // NOTE: See the functions defined for this class.
     // FIXME: Is it enough to cache the has_cross_site_ancestor of outside_settings, or do we need to check the live object somehow?
-    auto settings_object = realm->create<WorkerEnvironmentSettingsObject>(move(execution_context), *worker, move(origin), outside_settings.has_cross_site_ancestor, outside_settings.is_part_of_the_browser, unsafe_worker_creation_time, agent_cluster_id, agent_cluster_cross_origin_isolation_mode);
+    auto settings_object = GC::Heap::the().allocate<WorkerEnvironmentSettingsObject>(execution_context, *worker, move(origin), outside_settings.has_cross_site_ancestor, outside_settings.is_part_of_the_browser, unsafe_worker_creation_time, agent_cluster_id, agent_cluster_cross_origin_isolation_mode);
     settings_object->target_browsing_context = nullptr;
 
     // 5. Set settings object's id to a new unique opaque string, creation URL to worker global scope's url, top-level
@@ -69,8 +67,7 @@ GC::Ref<WorkerEnvironmentSettingsObject> WorkerEnvironmentSettingsObject::setup(
     }
 
     // 8. Set realm's [[HostDefined]] field to settings object.
-    realm->set_host_defined(Bindings::create_principal_host_defined(settings_object, page));
-    Bindings::cache_global_object_wrapper(*realm);
+    Bindings::set_host_defined_of_new_realm(execution_context, *Bindings::create_principal_host_defined(settings_object, page));
 
     // Non-Standard: We cannot fully initialize worker object until *after* the we set up
     //    the realm's [[HostDefined]] internal slot as the internal slot contains the web platform intrinsics

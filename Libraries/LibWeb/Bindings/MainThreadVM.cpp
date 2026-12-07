@@ -275,17 +275,9 @@ JS::VM& main_thread_vm()
     return *vm;
 }
 
-extern "C" void web_bindings_remember_global_object_wrapper(void* realm);
-
-void cache_global_object_wrapper(JS::Realm& realm)
-{
-    web_bindings_remember_global_object_wrapper(&realm);
-}
-
 // NB: The Rust bindings create a new JavaScript realm, in Libraries/LibWeb/Bindings/Rust/src/html/environments.rs, and
-//     keep its global object wrapper alive until cache_global_object_wrapper() runs for the realm, which the caller
-//     calls after it installs HostDefined for the new realm. They ask for the WindowProxy of a browsing context with
-//     these callbacks.
+//     keep its global object wrapper alive until set_host_defined_of_new_realm() runs for the realm. They ask for the
+//     WindowProxy of a browsing context with these callbacks.
 struct NewRealmCustomizations {
     GC::Ptr<HTML::BrowsingContext> browsing_context;
     GC::Ptr<WrapperWorld> wrapper_world;
@@ -294,12 +286,17 @@ struct NewRealmCustomizations {
 using NewRealmCreateWindowProxyCallback = void (*)(void* customizations, void* realm);
 using NewRealmGlobalThisWindowProxyCallback = HTML::WindowProxy* (*)(void* customizations, void* realm);
 
-extern "C" void web_html_create_a_new_javascript_realm(void* new_context, bool cross_origin_isolation_mode_is_none, Wrappable* global, void* customizations, NewRealmCreateWindowProxyCallback, NewRealmGlobalThisWindowProxyCallback);
+extern "C" {
+GC::Cell* web_html_create_a_new_javascript_realm(bool cross_origin_isolation_mode_is_none, Wrappable* global, void* customizations, NewRealmCreateWindowProxyCallback, NewRealmGlobalThisWindowProxyCallback);
+Wrappable* web_html_global_of_realm_execution_context(GC::Cell*);
+void web_html_set_host_defined_of_new_realm(GC::Cell*, GC::Cell* host_defined);
+void* web_html_realm_of_realm_execution_context(GC::Cell*);
+void web_html_push_realm_execution_context(GC::Cell*);
+}
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-new-javascript-realm
-NonnullOwnPtr<JS::ExecutionContext> create_a_new_javascript_realm(HTML::CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode, GC::Ref<Wrappable> global, GC::Ptr<HTML::BrowsingContext> browsing_context, GC::Ptr<WrapperWorld> wrapper_world)
+GC::Ref<GC::Cell> create_a_new_javascript_realm(HTML::CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode, GC::Ref<Wrappable> global, GC::Ptr<HTML::BrowsingContext> browsing_context, GC::Ptr<WrapperWorld> wrapper_world)
 {
-    auto realm_execution_context = JS::ExecutionContext::create(0, {}, 0);
     NewRealmCustomizations customizations { browsing_context, wrapper_world };
 
     NewRealmCreateWindowProxyCallback create_window_proxy = nullptr;
@@ -321,8 +318,27 @@ NonnullOwnPtr<JS::ExecutionContext> create_a_new_javascript_realm(HTML::CrossOri
         };
     }
 
-    web_html_create_a_new_javascript_realm(realm_execution_context.ptr(), agent_cluster_cross_origin_isolation_mode == HTML::CrossOriginIsolationMode::None, global.ptr(), &customizations, create_window_proxy, global_this_window_proxy);
-    return realm_execution_context;
+    return *web_html_create_a_new_javascript_realm(agent_cluster_cross_origin_isolation_mode == HTML::CrossOriginIsolationMode::None, global.ptr(), &customizations, create_window_proxy, global_this_window_proxy);
+}
+
+Wrappable& global_of_realm_execution_context(GC::Cell& realm_execution_context)
+{
+    return *web_html_global_of_realm_execution_context(&realm_execution_context);
+}
+
+void set_host_defined_of_new_realm(GC::Cell& realm_execution_context, HostDefined& host_defined)
+{
+    web_html_set_host_defined_of_new_realm(&realm_execution_context, &host_defined);
+}
+
+void push_realm_execution_context(GC::Cell& realm_execution_context)
+{
+    web_html_push_realm_execution_context(&realm_execution_context);
+}
+
+JS::Realm& realm_of_realm_execution_context(GC::Cell& realm_execution_context)
+{
+    return *static_cast<JS::Realm*>(web_html_realm_of_realm_execution_context(&realm_execution_context));
 }
 
 // Test and tooling callers may use these helpers before the browser process has
@@ -348,17 +364,16 @@ GC::Ref<JS::Realm> create_a_simple_javascript_realm()
             main_thread_vm().pop_execution_context();
     }
 
-    auto& vm = main_thread_vm();
     auto execution_context = create_a_new_javascript_realm(HTML::CrossOriginIsolationMode::None, HTML::Window::create());
 
-    auto& realm = *execution_context->realm();
     auto wrapper_world = GC::Heap::the().allocate<WrapperWorld>(WrapperWorld::Type::Internal);
-    realm.set_host_defined(realm.heap().allocate<HostDefined>(*wrapper_world, *principal_realm));
-    cache_global_object_wrapper(realm);
+    set_host_defined_of_new_realm(execution_context, GC::Heap::the().allocate<HostDefined>(*wrapper_world, *principal_realm));
 
     // Keep the test realm alive and current for the lifetime of this VM.
-    vm.push_execution_context(*execution_context.leak_ptr());
-    return realm;
+    static auto& execution_contexts = *new Vector<GC::Root<GC::Cell>>;
+    execution_contexts.append(GC::make_root(execution_context));
+    push_realm_execution_context(execution_context);
+    return realm_of_realm_execution_context(execution_context);
 }
 
 namespace {
@@ -428,20 +443,19 @@ GC::Ref<JS::Realm> create_a_principal_javascript_realm()
 
     auto execution_context = create_a_new_javascript_realm(HTML::CrossOriginIsolationMode::None, HTML::Window::create());
 
-    auto realm = execution_context->realm();
+    auto& realm = realm_of_realm_execution_context(execution_context);
     HTML::WindowEnvironmentSettingsObject::setup(
         *page,
         URL::about_blank(),
-        move(execution_context),
+        execution_context,
         nullptr,
         URL::about_blank(),
         URL::Origin::create_opaque(),
         {},
         HTML::CrossOriginIsolationMode::None);
 
-    auto& settings = principal_host_defined_environment_settings_object(*realm);
-    main_thread_vm().push_execution_context(settings.realm_execution_context());
-    return *realm;
+    push_realm_execution_context(execution_context);
+    return realm;
 }
 
 }

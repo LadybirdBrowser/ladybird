@@ -115,9 +115,8 @@ TEST_CASE(per_world_windowproxy_and_window_wrapper)
 
     auto extension_world = vm.heap().allocate<Web::Bindings::WrapperWorld>(Web::Bindings::WrapperWorld::Type::Extension);
     auto extension_execution_context = Web::Bindings::create_a_new_javascript_realm(Web::HTML::CrossOriginIsolationMode::None, *window, browsing_context, extension_world);
-    auto& extension_realm = *extension_execution_context->realm();
-    extension_realm.set_host_defined(extension_realm.heap().allocate<Web::Bindings::HostDefined>(*extension_world, window->principal_realm()));
-    Web::Bindings::cache_global_object_wrapper(extension_realm);
+    auto& extension_realm = Web::Bindings::realm_of_realm_execution_context(extension_execution_context);
+    Web::Bindings::set_host_defined_of_new_realm(extension_execution_context, vm.heap().allocate<Web::Bindings::HostDefined>(*extension_world, window->principal_realm()));
     MUST(Web::Bindings::initialize_window_web_interfaces(*window, extension_realm));
 
     auto entries_after_extension_init = run_script(window->principal_realm(), "performance.getEntriesByType('mark').length;"_utf16);
@@ -137,7 +136,7 @@ TEST_CASE(per_world_windowproxy_and_window_wrapper)
     extension_wrapper.define_direct_property("extension-marker"_utf16_fly_string, JS::Value(true), JS::default_attributes);
     EXPECT(!MUST(main_wrapper.internal_get_own_property(JS::PropertyKey { "extension-marker"_utf16_fly_string })).has_value());
 
-    vm.push_execution_context(*extension_execution_context);
+    Web::Bindings::push_realm_execution_context(extension_execution_context);
 
     auto proxy_marker = JS::PropertyKey { "proxy-marker"_utf16_fly_string };
     auto& extension_proxy_object = extension_proxy->object();
@@ -217,7 +216,7 @@ TEST_CASE(per_world_windowproxy_and_window_wrapper)
     EXPECT(source_listener_was_called->value);
 
     auto* popped_extension_execution_context = vm.pop_execution_context();
-    EXPECT(popped_extension_execution_context == extension_execution_context.ptr());
+    EXPECT(popped_extension_execution_context->realm().ptr() == &extension_realm);
 
     auto replacement_window = Web::HTML::Window::create();
     extension_proxy->set_window(replacement_window);

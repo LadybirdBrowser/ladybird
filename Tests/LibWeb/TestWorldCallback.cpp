@@ -57,7 +57,7 @@ TEST_CASE(extension_world_callback_uses_principal_settings_object)
     auto* popped_extension_execution_context = vm.pop_execution_context();
     EXPECT(popped_extension_execution_context == extension_execution_context.ptr());
     auto* popped_principal_execution_context = vm.pop_execution_context();
-    EXPECT(popped_principal_execution_context == &principal_settings.realm_execution_context());
+    EXPECT(popped_principal_execution_context->realm().ptr() == principal_realm.ptr());
 }
 
 TEST_CASE(extension_world_event_listener_wraps_arguments_in_listener_realm)
@@ -103,5 +103,5 @@ TEST_CASE(extension_world_event_listener_wraps_arguments_in_listener_realm)
     auto* popped_extension_execution_context = vm.pop_execution_context();
     EXPECT(popped_extension_execution_context == extension_execution_context.ptr());
     auto* popped_principal_execution_context = vm.pop_execution_context();
-    EXPECT(popped_principal_execution_context == &principal_settings.realm_execution_context());
+    EXPECT(popped_principal_execution_context->realm().ptr() == principal_realm.ptr());
 }

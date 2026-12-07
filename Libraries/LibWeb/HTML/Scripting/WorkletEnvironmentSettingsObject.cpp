@@ -5,6 +5,7 @@
  */
 
 #include <LibGC/Heap.h>
+#include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/Scripting/WorkletEnvironmentSettingsObject.h>
@@ -16,7 +17,7 @@ namespace Web::HTML {
 GC_DEFINE_ALLOCATOR(WorkletEnvironmentSettingsObject);
 
 // https://html.spec.whatwg.org/multipage/worklets.html#set-up-a-worklet-environment-settings-object
-GC::Ref<WorkletEnvironmentSettingsObject> WorkletEnvironmentSettingsObject::setup(GC::Ref<Page> page, NonnullOwnPtr<JS::ExecutionContext> execution_context, GC::Ref<WorkletGlobalScope> global_scope, EnvironmentSettingsObject& outside_settings)
+GC::Ref<WorkletEnvironmentSettingsObject> WorkletEnvironmentSettingsObject::setup(GC::Ref<Page> page, GC::Ref<GC::Cell> execution_context, GC::Ref<WorkletGlobalScope> global_scope, EnvironmentSettingsObject& outside_settings)
 {
     // 1. Let inheritedAPIBaseURL be outsideSettings's API base URL.
     auto inherited_api_base_url = outside_settings.api_base_url();
@@ -25,8 +26,6 @@ GC::Ref<WorkletEnvironmentSettingsObject> WorkletEnvironmentSettingsObject::setu
     auto inherited_policy_container = outside_settings.policy_container()->clone();
 
     // 3. Let realm be the value of realmExecutionContext's Realm component.
-    auto realm = execution_context->realm();
-    VERIFY(realm);
 
     // 4. Let workletGlobalScope be realm's global object.
     // NOTE: Passed in by the caller, which just created the realm around it.
@@ -39,7 +38,7 @@ GC::Ref<WorkletEnvironmentSettingsObject> WorkletEnvironmentSettingsObject::setu
     //    - The policy container: inheritedPolicyContainer.
     //    - The cross-origin isolated capability: outsideSettings's cross-origin isolated capability.
     //    - The time origin: outsideSettings's time origin.
-    auto settings_object = realm->create<WorkletEnvironmentSettingsObject>(move(execution_context), global_scope,
+    auto settings_object = GC::Heap::the().allocate<WorkletEnvironmentSettingsObject>(execution_context, global_scope,
         move(inherited_api_base_url), outside_settings.origin(), outside_settings.has_cross_site_ancestor(),
         inherited_policy_container, outside_settings.cross_origin_isolated_capability(), outside_settings.agent_cluster_id(),
         outside_settings.agent_cluster_cross_origin_isolation_mode(), outside_settings.time_origin());
@@ -53,8 +52,7 @@ GC::Ref<WorkletEnvironmentSettingsObject> WorkletEnvironmentSettingsObject::setu
     settings_object->top_level_origin = outside_settings.top_level_origin;
 
     // 7. Set realm's [[HostDefined]] field to settings object.
-    realm->set_host_defined(Bindings::create_principal_host_defined(settings_object, page));
-    Bindings::cache_global_object_wrapper(*realm);
+    Bindings::set_host_defined_of_new_realm(execution_context, *Bindings::create_principal_host_defined(settings_object, page));
 
     global_scope->set_settings_object({}, *settings_object);
     global_scope->set_url(settings_object->m_api_base_url);
@@ -67,8 +65,8 @@ GC::Ref<WorkletEnvironmentSettingsObject> WorkletEnvironmentSettingsObject::setu
     return settings_object;
 }
 
-WorkletEnvironmentSettingsObject::WorkletEnvironmentSettingsObject(NonnullOwnPtr<JS::ExecutionContext> execution_context, GC::Ref<WorkletGlobalScope> global_scope, URL::URL api_base_url, URL::Origin origin, bool has_cross_site_ancestor, NonnullRefPtr<PolicyContainer> policy_container, CanUseCrossOriginIsolatedAPIs cross_origin_isolated_capability, Optional<u64> agent_cluster_id, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode, double time_origin)
-    : EnvironmentSettingsObject(move(execution_context))
+WorkletEnvironmentSettingsObject::WorkletEnvironmentSettingsObject(GC::Ref<GC::Cell> execution_context, GC::Ref<WorkletGlobalScope> global_scope, URL::URL api_base_url, URL::Origin origin, bool has_cross_site_ancestor, NonnullRefPtr<PolicyContainer> policy_container, CanUseCrossOriginIsolatedAPIs cross_origin_isolated_capability, Optional<u64> agent_cluster_id, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode, double time_origin)
+    : EnvironmentSettingsObject(execution_context)
     , m_global_scope(global_scope)
     , m_api_base_url(move(api_base_url))
     , m_origin(move(origin))

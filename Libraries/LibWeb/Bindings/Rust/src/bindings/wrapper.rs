@@ -231,14 +231,7 @@ unsafe fn cell_header(cell: NonNull<c_void>) -> Gc<CellHeader> {
 
 /// Makes the world of the realm remember the global object of the realm, which wraps the realm's global, as the
 /// wrapper of that global, once LibWeb set the host defined data of the realm up.
-///
-/// # Safety
-///
-/// `realm` must be a live realm of LibWeb, whose global object is a wrapper.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_remember_global_object_wrapper(realm: *mut c_void) {
-    // SAFETY: Guaranteed by the caller.
-    let (vm, realm) = unsafe { realm_argument(realm) };
+pub(crate) fn remember_global_object_wrapper(vm: &Vm, realm: Gc<Realm>) {
     let global_object = realm.global_object();
     agent_data(vm)
         .global_object_wrappers_of_realms_being_set_up

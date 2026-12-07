@@ -3790,9 +3790,8 @@ TEST_CASE(body_streams_are_created_in_the_realm_of_the_world_of_the_script)
     auto browsing_context = GC::Ref { *harness.document->browsing_context() };
     auto extension_world = vm.heap().allocate<Web::Bindings::WrapperWorld>(Web::Bindings::WrapperWorld::Type::Extension);
     auto extension_execution_context = Web::Bindings::create_a_new_javascript_realm(Web::HTML::CrossOriginIsolationMode::None, *window, browsing_context, extension_world);
-    auto& extension_realm = *extension_execution_context->realm();
-    extension_realm.set_host_defined(extension_realm.heap().allocate<Web::Bindings::HostDefined>(*extension_world, *harness.realm));
-    Web::Bindings::cache_global_object_wrapper(extension_realm);
+    auto& extension_realm = Web::Bindings::realm_of_realm_execution_context(extension_execution_context);
+    Web::Bindings::set_host_defined_of_new_realm(extension_execution_context, vm.heap().allocate<Web::Bindings::HostDefined>(*extension_world, *harness.realm));
     MUST(Web::Bindings::initialize_window_web_interfaces(*window, extension_realm));
 
     auto run_extension_script = [&](StringView source) {
@@ -3804,7 +3803,7 @@ TEST_CASE(body_streams_are_created_in_the_realm_of_the_world_of_the_script)
         return result.release_value();
     };
 
-    vm.push_execution_context(*extension_execution_context);
+    Web::Bindings::push_realm_execution_context(extension_execution_context);
     auto results = GC::make_root(run_extension_script(R"~~~(
         const results = [];
         const check = (name, value) => results.push(`${name}: ${value}`);
@@ -3822,16 +3821,16 @@ TEST_CASE(body_streams_are_created_in_the_realm_of_the_world_of_the_script)
         results;
     )~~~"sv)
             .as_object());
-    VERIFY(vm.pop_execution_context() == extension_execution_context.ptr());
+    VERIFY(vm.pop_execution_context()->realm().ptr() == &extension_realm);
 
     auto& heap = harness.realm->heap();
     harness.run_tasks_until(GC::create_function(heap, GC::captures(results), [](auto& results) {
         return MUST(results->get(JS::PropertyKey { "length"_utf16_fly_string })).as_double() == 8;
     }));
 
-    vm.push_execution_context(*extension_execution_context);
+    Web::Bindings::push_realm_execution_context(extension_execution_context);
     auto summary = run_extension_script("results.sort().join('\\n');"sv);
-    VERIFY(vm.pop_execution_context() == extension_execution_context.ptr());
+    VERIFY(vm.pop_execution_context()->realm().ptr() == &extension_realm);
     EXPECT_EQ(summary.as_string().utf16_string_view(), R"~~~(Blob.stream(): true
 Response.json(): true
 chunk of Blob.stream(): true

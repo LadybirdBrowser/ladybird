@@ -250,7 +250,6 @@ WEB_API JS::Object& wrap(JS::Realm&, Wrappable&);
 extern "C" JSCompletion web_bindings_set_prototype_of_constructed_wrapper(JSObject* wrapper, JSObject* prototype, u16 interface_name);
 extern "C" JSCompletion web_bindings_set_prototype_from_new_target(JSObject* wrapper, JSObject* new_target, u16 interface_name);
 
-WEB_API void cache_global_object_wrapper(JS::Realm&);
 WEB_API Wrappable* wrappable_impl_from(JS::Object*);
 WEB_API Wrappable const* wrappable_impl_from(JS::Object const*);
 

@@ -19,6 +19,8 @@
 
 namespace Web::Bindings {
 
+class HostDefined;
+
 // Sets up the agent of the current thread, with its VM, heap and event loop. Any thread that has none can host one,
 // but a process has one window agent at most. What belongs to the process, such as the plugins, is not set up by this.
 WEB_API void initialize_agent(HTML::AgentType);
@@ -41,7 +43,25 @@ WEB_API size_t worker_agent_count();
 // Given a browsing context, the global this binding is the browsing context's WindowProxy object for the wrapper world,
 // or for the main world without one, which is created in the new realm if the browsing context has none yet. Without
 // a browsing context, it is the global object.
-WEB_API NonnullOwnPtr<JS::ExecutionContext> create_a_new_javascript_realm(HTML::CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode, GC::Ref<Wrappable> global, GC::Ptr<HTML::BrowsingContext> = nullptr, GC::Ptr<WrapperWorld> = nullptr);
+// NB: Returns the realm execution context of the new realm, in a cell that the Rust bindings create and trace, in
+//     Libraries/LibWeb/Bindings/Rust/src/html/environments.rs. Only they read it. The caller keeps it alive: the
+//     environment settings object of the realm, or else the owner of a realm of a wrapper world.
+WEB_API GC::Ref<GC::Cell> create_a_new_javascript_realm(HTML::CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode, GC::Ref<Wrappable> global, GC::Ptr<HTML::BrowsingContext> = nullptr, GC::Ptr<WrapperWorld> = nullptr);
+
+// The object that the global object of the realm of a realm execution context from create_a_new_javascript_realm()
+// wraps.
+WEB_API Wrappable& global_of_realm_execution_context(GC::Cell& realm_execution_context);
+
+// Sets the [[HostDefined]] field of the realm of a realm execution context from create_a_new_javascript_realm(), and
+// lets the wrapper world of the realm remember its global object as the wrapper of its global.
+WEB_API void set_host_defined_of_new_realm(GC::Cell& realm_execution_context, HostDefined&);
+
+// Pushes a realm execution context from create_a_new_javascript_realm() onto the execution context stack. The caller
+// keeps it alive until it pops it off again.
+WEB_API void push_realm_execution_context(GC::Cell& realm_execution_context);
+
+// The realm of a realm execution context from create_a_new_javascript_realm().
+WEB_API JS::Realm& realm_of_realm_execution_context(GC::Cell& realm_execution_context);
 
 // Creates a bare Window-backed realm for tests and tools that do not need a full Document.
 WEB_API GC::Ref<JS::Realm> create_a_simple_javascript_realm();

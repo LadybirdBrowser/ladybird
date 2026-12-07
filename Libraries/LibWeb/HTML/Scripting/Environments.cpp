@@ -85,8 +85,8 @@ static EnvironmentSettingsObjectAddress allocate_an_address()
     return EnvironmentSettingsObjectAddress { s_next_address.fetch_add(1) };
 }
 
-EnvironmentSettingsObject::EnvironmentSettingsObject(NonnullOwnPtr<JS::ExecutionContext> realm_execution_context)
-    : m_realm_execution_context(move(realm_execution_context))
+EnvironmentSettingsObject::EnvironmentSettingsObject(GC::Ref<GC::Cell> realm_execution_context)
+    : m_realm_execution_context(realm_execution_context)
     , m_address(allocate_an_address())
     , m_keepalive_quota_accountant(Fetch::Infrastructure::KeepaliveQuotaAccountant::create())
 {
@@ -107,7 +107,7 @@ void EnvironmentSettingsObject::visit_edges(Cell::Visitor& visitor)
     Base::visit_edges(visitor);
     visitor.visit(m_responsible_event_loop);
     visitor.visit(m_module_map);
-    m_realm_execution_context->visit_edges(visitor);
+    visitor.visit(m_realm_execution_context);
     visitor.visit(m_storage_manager);
     visitor.visit(m_lock_manager);
     visitor.visit(m_service_worker_registration_object_map);
@@ -155,18 +155,6 @@ void EnvironmentSettingsObject::release_owned_worker_agents()
         worker_agent->terminate();
 }
 
-JS::ExecutionContext& EnvironmentSettingsObject::realm_execution_context()
-{
-    // NOTE: All environment settings objects are created with a realm execution context, so it's stored and returned here in the base class.
-    return *m_realm_execution_context;
-}
-
-JS::ExecutionContext const& EnvironmentSettingsObject::realm_execution_context() const
-{
-    // NOTE: All environment settings objects are created with a realm execution context, so it's stored and returned here in the base class.
-    return *m_realm_execution_context;
-}
-
 ModuleMap& EnvironmentSettingsObject::module_map()
 {
     return *m_module_map;
@@ -176,12 +164,12 @@ ModuleMap& EnvironmentSettingsObject::module_map()
 JS::Realm& EnvironmentSettingsObject::realm()
 {
     // An environment settings object's realm execution context's Realm component is the environment settings object's Realm.
-    return *realm_execution_context().realm();
+    return Bindings::realm_of_realm_execution_context(m_realm_execution_context);
 }
 
 JS::Realm const& EnvironmentSettingsObject::realm() const
 {
-    return *realm_execution_context().realm();
+    return Bindings::realm_of_realm_execution_context(m_realm_execution_context);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-global

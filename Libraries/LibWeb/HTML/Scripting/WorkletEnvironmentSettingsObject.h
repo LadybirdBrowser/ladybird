@@ -20,7 +20,7 @@ class WEB_API WorkletEnvironmentSettingsObject final
     GC_DECLARE_ALLOCATOR(WorkletEnvironmentSettingsObject);
 
 public:
-    static GC::Ref<WorkletEnvironmentSettingsObject> setup(GC::Ref<Page>, NonnullOwnPtr<JS::ExecutionContext>, GC::Ref<WorkletGlobalScope>, EnvironmentSettingsObject& outside_settings);
+    static GC::Ref<WorkletEnvironmentSettingsObject> setup(GC::Ref<Page>, GC::Ref<GC::Cell>, GC::Ref<WorkletGlobalScope>, EnvironmentSettingsObject& outside_settings);
 
     virtual ~WorkletEnvironmentSettingsObject() override = default;
 
@@ -35,7 +35,7 @@ public:
     virtual double time_origin() const override { return m_time_origin; }
 
 private:
-    WorkletEnvironmentSettingsObject(NonnullOwnPtr<JS::ExecutionContext>, GC::Ref<WorkletGlobalScope>, URL::URL api_base_url, URL::Origin, bool has_cross_site_ancestor, NonnullRefPtr<PolicyContainer>, CanUseCrossOriginIsolatedAPIs, Optional<u64> agent_cluster_id, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode, double time_origin);
+    WorkletEnvironmentSettingsObject(GC::Ref<GC::Cell>, GC::Ref<WorkletGlobalScope>, URL::URL api_base_url, URL::Origin, bool has_cross_site_ancestor, NonnullRefPtr<PolicyContainer>, CanUseCrossOriginIsolatedAPIs, Optional<u64> agent_cluster_id, CrossOriginIsolationMode agent_cluster_cross_origin_isolation_mode, double time_origin);
 
     virtual void visit_edges(GC::Cell::Visitor&) override;
 

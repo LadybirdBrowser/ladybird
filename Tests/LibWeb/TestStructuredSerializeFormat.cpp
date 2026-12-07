@@ -308,16 +308,13 @@ TEST_CASE(webassembly_module_encodes_to_frozen_ipc_bytes)
     auto& realm = principal_test_realm();
     auto& vm = realm.vm();
     auto& settings = Web::Bindings::principal_host_defined_environment_settings_object(realm);
-    auto depth = vm.execution_context_stack().size();
-    vm.push_execution_context(settings.realm_execution_context());
-
-    auto bytes = JS::ArrayBuffer::create(realm, MUST(ByteBuffer::copy(module_bytes.span())));
-    auto& module_constructor = Web::Bindings::ensure_web_constructor<Web::Bindings::ModulePrototype>(realm, "WebAssembly.Module"_utf16_fly_string);
-    auto module = MUST(JS::construct(vm, module_constructor, bytes.ptr()));
-    auto record = MUST(structured_serialize(JS::Value(module.ptr())));
-
-    while (vm.execution_context_stack().size() > depth)
-        vm.pop_execution_context();
+    auto record = [&] {
+        Web::HTML::TemporaryExecutionContext execution_context { settings };
+        auto bytes = JS::ArrayBuffer::create(realm, MUST(ByteBuffer::copy(module_bytes.span())));
+        auto& module_constructor = Web::Bindings::ensure_web_constructor<Web::Bindings::ModulePrototype>(realm, "WebAssembly.Module"_utf16_fly_string);
+        auto module = MUST(JS::construct(vm, module_constructor, bytes.ptr()));
+        return MUST(structured_serialize(JS::Value(module.ptr())));
+    }();
 
     Vector<u8> expected;
     expected.append(to_underlying(ValueTag::SerializableObject));

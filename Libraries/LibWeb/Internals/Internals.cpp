@@ -202,26 +202,22 @@ void Internals::visit_edges(GC::Cell::Visitor& visitor)
     if (m_devtools_object_table.has_value())
         m_devtools_object_table->visit_edges(visitor);
     m_devtools_logged_objects.visit_edges(visitor);
-    for (auto& it : m_world_realm_execution_contexts)
-        it.value->visit_edges(visitor);
+    visitor.visit(m_world_realm_execution_contexts);
 }
 
-JS::ExecutionContext& Internals::world_realm_execution_context(Utf16String const& world_name)
+GC::Ref<GC::Cell> Internals::world_realm_execution_context(Utf16String const& world_name)
 {
     if (auto it = m_world_realm_execution_contexts.find(world_name); it != m_world_realm_execution_contexts.end())
-        return *it->value;
+        return it->value;
 
     auto& window = this->window();
     auto& principal_realm = window.principal_realm();
     auto wrapper_world = heap().allocate<Bindings::WrapperWorld>(Bindings::WrapperWorld::Type::Extension);
     auto execution_context = Bindings::create_a_new_javascript_realm(HTML::principal_realm_settings_object(principal_realm).agent_cluster_cross_origin_isolation_mode(), window, window.browsing_context(), wrapper_world);
-    auto& realm = *execution_context->realm();
-    realm.set_host_defined(realm.heap().allocate<Bindings::HostDefined>(*wrapper_world, principal_realm));
-    Bindings::cache_global_object_wrapper(realm);
-    MUST(Bindings::initialize_window_web_interfaces(window, realm));
-    auto& realm_execution_context = *execution_context;
-    m_world_realm_execution_contexts.set(world_name, move(execution_context));
-    return realm_execution_context;
+    Bindings::set_host_defined_of_new_realm(execution_context, heap().allocate<Bindings::HostDefined>(*wrapper_world, principal_realm));
+    MUST(Bindings::initialize_window_web_interfaces(window, Bindings::realm_of_realm_execution_context(execution_context)));
+    m_world_realm_execution_contexts.set(world_name, execution_context);
+    return execution_context;
 }
 
 void Internals::signal_test_is_done(Utf16String const& text)
@@ -4416,7 +4412,7 @@ FlatPtr web_internals_devtools_grip(Internals&, JSValue);
 FlatPtr web_internals_devtools_properties(Internals&, JSValue);
 FlatPtr web_internals_devtools_log(Internals&, JSValue const* arguments, size_t count);
 FlatPtr web_internals_devtools_log_table(Internals&, JSValue table_data);
-JS::ExecutionContext* web_internals_world_realm_execution_context(Internals&, FlatPtr world_name);
+GC::Cell* web_internals_world_realm_execution_context(Internals&, FlatPtr world_name);
 bool web_internals_has_pending_activity(Bindings::Wrappable&, DOM::Document*, Bindings::Wrappable& relevant_global);
 HTML::Window* web_internals_window_of(HTML::WindowProxy*, Bindings::Wrappable*);
 bool web_internals_window_has_destroyed_document(Bindings::Wrappable&);
@@ -4424,9 +4420,9 @@ u64 web_internals_active_timer_count(Internals&, HTML::Window&);
 size_t web_internals_active_timer_ids(Internals&, HTML::Window&, i32* ids, size_t capacity);
 }
 
-JS::ExecutionContext* web_internals_world_realm_execution_context(Internals& internals, FlatPtr world_name)
+GC::Cell* web_internals_world_realm_execution_context(Internals& internals, FlatPtr world_name)
 {
-    return &internals.world_realm_execution_context(Utf16String::from_raw(world_name));
+    return internals.world_realm_execution_context(Utf16String::from_raw(world_name)).ptr();
 }
 
 bool web_internals_has_pending_activity(Bindings::Wrappable& wrappable, DOM::Document* document, Bindings::Wrappable& relevant_global)

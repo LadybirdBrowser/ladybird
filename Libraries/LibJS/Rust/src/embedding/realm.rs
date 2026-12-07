@@ -157,9 +157,8 @@ pub unsafe extern "C" fn js_realm_initialize_host_defined_realm(
 pub unsafe extern "C" fn js_realm_set_host_defined(realm: *mut JSRealm, host_defined: *mut c_void) {
     // SAFETY: The caller passes a live realm.
     let realm = unsafe { cell_from_abi(realm) };
-    realm.assert_not_empty();
     // SAFETY: The caller passes null or a live cell, which the realm keeps alive from now on.
-    unsafe { realm.host_defined.set(NonNull::new(host_defined)) };
+    unsafe { realm.set_host_defined(NonNull::new(host_defined)) };
 }
 
 /// The VM's empty realm, which has no intrinsics, global object, global environment or host-defined data, and which
