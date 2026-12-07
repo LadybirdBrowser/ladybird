@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	click on host with delegatesFocus, #aboveSlot tabindex = 2, #slot and #slotted tabindex = 1
