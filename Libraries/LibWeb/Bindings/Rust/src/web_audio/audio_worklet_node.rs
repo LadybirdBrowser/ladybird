@@ -142,7 +142,13 @@ unsafe extern "C" {
     );
     fn web_audio_worklet_clear_pending_data(scope: *mut c_void);
     fn web_audio_worklet_set_current_frame(scope: *mut c_void, current_frame: u64);
-    fn web_audio_worklet_queue_processor_error(node: *mut c_void, target: *mut c_void, global: *mut c_void, error: u64);
+    /// Queues a task to fire a processorerror event with the message at the target. Lends the message for the call.
+    fn web_audio_worklet_queue_processor_error(
+        node: *mut c_void,
+        target: *mut c_void,
+        global: *mut c_void,
+        message: usize,
+    );
 }
 
 /// The realm of the AudioWorkletGlobalScope, which is the realm of its settings object.
@@ -814,12 +820,13 @@ impl AudioWorkletNode {
         // https://webaudio.github.io/web-audio-api/#dom-audioworkletnode-onprocessorerror
         // "...the processor will queue a task to fire an event named processorerror using ErrorEvent at the
         //  associated AudioWorkletNode."
+        let message = error.to_utf16_string_without_side_effects();
         unsafe {
             web_audio_worklet_queue_processor_error(
                 cell_into_abi(self.this()),
                 self.node.event_target().as_ptr(),
                 self.node.context_value().global_event_target().as_ptr(),
-                error.to_raw(),
+                message.raw_identity(),
             );
         };
     }
