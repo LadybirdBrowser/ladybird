@@ -422,7 +422,7 @@ Optional<ServiceWorkerRegistry::NavigationFetchEventId> ServiceWorkerRegistry::h
     // 17.4. Queue a task task to run the following substeps:
     // NB: The worker's process queues the task, and runs the steps that follow it.
     auto navigation_fetch_event_id = ++m_next_navigation_fetch_event_id;
-    m_navigation_fetch_events.set(navigation_fetch_event_id, NavigationFetchEvent { .service_worker = active_worker.id, .fetch_id = 0, .reserved_client = reserved_client.id, .on_complete = move(on_complete) });
+    m_navigation_fetch_events.set(navigation_fetch_event_id, NavigationFetchEvent { .channel = channel->make_weak_ptr(), .fetch_id = 0, .reserved_client = reserved_client.id, .on_complete = move(on_complete) });
     auto fetch_id = channel->dispatch_fetch_event(
         move(descriptor),
         [weak_this = make_weak_ptr(), navigation_fetch_event_id](Web::ServiceWorker::FetchEventResult result) {
@@ -458,7 +458,7 @@ Optional<ServiceWorkerRegistry::NavigationFetchEventId> ServiceWorkerRegistry::h
                 if (auto* registry = weak_this.ptr())
                     registry->m_navigation_preloads.remove(navigation_fetch_event_id);
             });
-        m_navigation_preloads.set(navigation_fetch_event_id, NavigationPreload { .preload = move(preload), .service_worker = active_worker.id, .fetch_id = fetch_id });
+        m_navigation_preloads.set(navigation_fetch_event_id, NavigationPreload { .preload = move(preload), .service_worker = active_worker.id, .channel = channel->make_weak_ptr(), .fetch_id = fetch_id });
     }
     return navigation_fetch_event_id;
 }
@@ -496,9 +496,8 @@ void ServiceWorkerRegistry::cancel_fetch_event_of_navigation(NavigationFetchEven
 
     // 17.4.20. If fetchController state is "terminated" or "aborted", then:
     // NB: The worker's process signals abort on abortController once it is told.
-    auto worker = m_service_workers.get(fetch_event->service_worker);
-    if (worker.has_value() && (*worker)->fetch_channel_of_hub)
-        (*worker)->fetch_channel_of_hub->cancel_fetch(fetch_event->fetch_id, {});
+    if (auto channel = fetch_event->channel.strong_ref())
+        channel->cancel_fetch(fetch_event->fetch_id, {});
 }
 
 RefPtr<Web::ServiceWorker::FetchEventChannel> ServiceWorkerRegistry::fetch_channel_of_hub(ServiceWorkerRecord& worker)
@@ -521,13 +520,13 @@ RefPtr<Web::ServiceWorker::FetchEventChannel> ServiceWorkerRegistry::fetch_chann
     worker.process->async_connect_service_worker_fetch_channel(move(pair.value().first), {}, {});
     worker.fetch_channel_of_hub = channel.release_value();
 
-    worker.fetch_channel_of_hub->on_navigation_preload_unused = [weak_this = make_weak_ptr(), worker_id = worker.id](Web::ServiceWorker::FetchEventId fetch_id) {
+    worker.fetch_channel_of_hub->on_navigation_preload_unused = [weak_this = make_weak_ptr(), weak_channel = worker.fetch_channel_of_hub->make_weak_ptr()](Web::ServiceWorker::FetchEventId fetch_id) {
         auto* registry = weak_this.ptr();
         if (!registry)
             return;
         Optional<NavigationFetchEventId> unused_preload;
         for (auto const& [navigation_fetch_event_id, preload] : registry->m_navigation_preloads) {
-            if (preload.service_worker == worker_id && preload.fetch_id == fetch_id)
+            if (preload.channel.ptr() == weak_channel.ptr() && preload.fetch_id == fetch_id)
                 unused_preload = navigation_fetch_event_id;
         }
         if (unused_preload.has_value())

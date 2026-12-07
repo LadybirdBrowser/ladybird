@@ -213,7 +213,7 @@ private:
     };
 
     struct NavigationFetchEvent {
-        Web::ServiceWorker::ServiceWorkerId service_worker { 0 };
+        WeakPtr<Web::ServiceWorker::FetchEventChannel> channel;
         Web::ServiceWorker::FetchEventId fetch_id { 0 };
         Web::HTML::EnvironmentId reserved_client;
         Function<void(Web::ServiceWorker::FetchEventResult)> on_complete;
@@ -499,6 +499,7 @@ private:
     struct NavigationPreload {
         NonnullRefPtr<ServiceWorkerNavigationPreload> preload;
         Web::ServiceWorker::ServiceWorkerId service_worker { 0 };
+        WeakPtr<Web::ServiceWorker::FetchEventChannel> channel;
         Web::ServiceWorker::FetchEventId fetch_id { 0 };
     };
     HashMap<NavigationFetchEventId, NavigationPreload> m_navigation_preloads;
