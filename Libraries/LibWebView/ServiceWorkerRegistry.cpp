@@ -2880,7 +2880,8 @@ void ServiceWorkerRegistry::request_clients(Web::HTML::WorkerAgentId agent_id, S
         });
     });
 
-    // NB: A process whose event loop is stuck does not keep the worker waiting.
+    // AD-HOC: A client whose process has not described it after five seconds is left out, so that a process whose event
+    //         loop is stuck does not keep the worker waiting.
     auto clients_request_id = request.id;
     request.timeout = Core::Timer::create_single_shot(AK::Duration::from_seconds(5), [weak_this = make_weak_ptr(), clients_request_id] {
         if (auto* registry = weak_this.ptr())
@@ -2931,7 +2932,8 @@ void ServiceWorkerRegistry::finish_clients_request(u64 clients_request_id)
         Core::deferred_invoke([timer = move(request.timeout)] { });
     }
 
-    // NB: A client that its process did not describe is not one that the request matches.
+    // AD-HOC: A client that its process did not describe is left out, also when the process did not answer within the
+    //         five seconds the request waits.
     request.clients.remove_all_matching([](auto const& client) { return !client.snapshot.has_value(); });
 
     // 2.6.4. Sort clientObjects such that:

@@ -127,7 +127,8 @@ void WebContentClient::did_request_cache_storage_operation(Web::PageId page_id, 
     async_cache_storage_operation_finished(request_id, Web::ServiceWorker::CacheStorageError::InvalidStateError);
 }
 
-// The registry waits for every process it asked, so this reaches it even when the page that answers has closed.
+// The registry waits for each process it asked, for up to five seconds, so this reaches it even when the page that
+// answers has closed.
 void WebContentClient::did_provide_service_worker_client_snapshots(Web::PageId, u64 gather_id, Vector<Web::ServiceWorker::ServiceWorkerClientSnapshot> snapshots)
 {
     // A process describes only the clients that it hosts.
