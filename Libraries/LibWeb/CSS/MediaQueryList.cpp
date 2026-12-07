@@ -14,7 +14,7 @@ namespace Web::CSS {
 extern "C" {
 
 // Defined in Bindings/Rust/src/css/exports.rs.
-void* web_media_query_list_create(void* realm, void* document, Parser::ValueParserFFI::MediaList const*);
+void* web_media_query_list_create(HTML::EnvironmentSettingsObject&, void* document, Parser::ValueParserFFI::MediaList const*);
 bool web_media_query_list_has_change_listener(void* list);
 void web_media_query_list_evaluate_and_report_change(void* list);
 
@@ -44,7 +44,7 @@ bool web_css_media_query_list_update_container_layout(void* document)
 
 GC::Ref<MediaQueryList> MediaQueryList::create(DOM::Document& document, RustMediaList const& media)
 {
-    auto* list = web_media_query_list_create(&HTML::relevant_realm(document), static_cast<GC::Cell*>(&document), media.handle());
+    auto* list = web_media_query_list_create(HTML::relevant_settings_object(document), static_cast<GC::Cell*>(&document), media.handle());
     return GC::Ref { *static_cast<MediaQueryList*>(list) };
 }
 
