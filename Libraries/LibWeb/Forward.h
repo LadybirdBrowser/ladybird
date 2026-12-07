@@ -747,6 +747,7 @@ class RemoteNavigable;
 class RemoteWindow;
 class Sanitizer;
 class SanitizerConfiguration;
+class ScriptCompilation;
 class ScriptRegistry;
 class SessionHistoryEntry;
 class SharedResourceRequest;

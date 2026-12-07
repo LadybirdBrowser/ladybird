@@ -95,10 +95,10 @@
 #include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/HTML/Navigable.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
-#include <LibWeb/HTML/Scripting/CompiledScriptCache.h>
 #include <LibWeb/HTML/Scripting/ConsoleInputCompletion.h>
 #include <LibWeb/HTML/Scripting/DevToolsObjectTable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Scripting/ScriptCompilation.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/SessionHistoryEntry.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
@@ -1541,12 +1541,11 @@ bool Internals::compiled_script_cache_contains(Utf16String const& url)
     if (!partition.has_value())
         return false;
 
-    return HTML::CompiledScriptCache::the().contains({
+    HTML::ScriptCompilation::CacheKey cache_key {
         .partition = partition.release_value(),
-        .url_without_fragment = HTTP::serialize_url_for_cache_storage(*parsed_url),
-        .program_type = JS::ProgramType::Script,
-        .line_number_offset = 1,
-    });
+        .url_without_fragment = Utf16String::from_utf8(HTTP::serialize_url_for_cache_storage(*parsed_url)),
+    };
+    return HTML::ScriptCompilation::cache_contains(cache_key, HTML::ScriptCompilation::Type::ClassicScript, 1);
 }
 
 bool Internals::set_disk_cache_enabled_for_navigations(bool enabled)

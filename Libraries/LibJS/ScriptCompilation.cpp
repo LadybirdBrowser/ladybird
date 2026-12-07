@@ -27,26 +27,6 @@ static JSProgramType program_type_to_abi(ProgramType program_type)
     return to_underlying(program_type);
 }
 
-static JSParsedProgram* parsed_program_to_abi(FFI::ParsedProgram* program)
-{
-    return reinterpret_cast<JSParsedProgram*>(program);
-}
-
-static FFI::ParsedProgram* parsed_program_from_abi(JSParsedProgram* program)
-{
-    return reinterpret_cast<FFI::ParsedProgram*>(program);
-}
-
-static JSCompiledProgram* compiled_program_to_abi(FFI::CompiledProgram* program)
-{
-    return reinterpret_cast<JSCompiledProgram*>(program);
-}
-
-static FFI::CompiledProgram* compiled_program_from_abi(JSCompiledProgram* program)
-{
-    return reinterpret_cast<FFI::CompiledProgram*>(program);
-}
-
 CompiledDynamicFunction::CompiledDynamicFunction(GC::Ref<FunctionData> function_data)
     : m_function_data(function_data)
 {
@@ -90,85 +70,6 @@ Vector<Position> breakpoint_positions_for_source(SourceCode const& source_code, 
 bool functions_share_code(VM& vm, FunctionObject const& a, FunctionObject const& b)
 {
     return js_function_shares_code(vm_to_abi(vm), object_to_abi(a), object_to_abi(b));
-}
-
-ParsedProgram::ParsedProgram(FFI::ParsedProgram* program)
-    : m_program(program)
-{
-}
-
-ParsedProgram::ParsedProgram(ParsedProgram&& other)
-    : m_program(exchange(other.m_program, nullptr))
-{
-}
-
-ParsedProgram& ParsedProgram::operator=(ParsedProgram&& other)
-{
-    if (this != &other) {
-        js_compile_parsed_program_destroy(parsed_program_to_abi(m_program));
-        m_program = exchange(other.m_program, nullptr);
-    }
-    return *this;
-}
-
-ParsedProgram::~ParsedProgram()
-{
-    js_compile_parsed_program_destroy(parsed_program_to_abi(m_program));
-}
-
-ParsedProgram ParsedProgram::parse(Utf16String source_text, ProgramType program_type, size_t line_number_offset)
-{
-    return ParsedProgram { parsed_program_from_abi(js_compile_parse(owned_utf16_string_to_abi(move(source_text)), program_type_to_abi(program_type), line_number_offset)) };
-}
-
-bool ParsedProgram::has_errors() const
-{
-    return js_compile_parsed_program_has_errors(parsed_program_to_abi(m_program));
-}
-
-CompiledProgram::CompiledProgram(FFI::CompiledProgram* program)
-    : m_program(program)
-{
-}
-
-CompiledProgram::CompiledProgram(CompiledProgram&& other)
-    : m_program(exchange(other.m_program, nullptr))
-{
-}
-
-CompiledProgram& CompiledProgram::operator=(CompiledProgram&& other)
-{
-    if (this != &other) {
-        js_compile_compiled_program_destroy(compiled_program_to_abi(m_program));
-        m_program = exchange(other.m_program, nullptr);
-    }
-    return *this;
-}
-
-CompiledProgram::~CompiledProgram()
-{
-    js_compile_compiled_program_destroy(compiled_program_to_abi(m_program));
-}
-
-CompiledProgram CompiledProgram::compile(ParsedProgram parsed)
-{
-    auto* program = parsed_program_to_abi(exchange(parsed.m_program, nullptr));
-    return CompiledProgram { compiled_program_from_abi(js_compile_parsed_program(program)) };
-}
-
-CompiledProgram CompiledProgram::clone() const
-{
-    return CompiledProgram { compiled_program_from_abi(js_compile_compiled_program_clone(compiled_program_to_abi(m_program))) };
-}
-
-void CompiledProgram::set_retains_compiled_functions(bool retains_compiled_functions) const
-{
-    js_compile_compiled_program_set_retains_compiled_functions(compiled_program_to_abi(m_program), retains_compiled_functions);
-}
-
-size_t CompiledProgram::memory_size() const
-{
-    return js_compile_compiled_program_memory_size(compiled_program_to_abi(m_program));
 }
 
 }

@@ -5,12 +5,12 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibJS/SourceCode.h>
 #include <LibWeb/CSS/CSSStyleSheet.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/ModuleScript.h>
+#include <LibWeb/HTML/Scripting/ScriptCompilation.h>
 
 namespace Web::HTML {
 
@@ -20,7 +20,7 @@ void web_html_run_a_module_script(ModuleScript&, bool prevent_error_reporting);
 
 // Defined in Libraries/LibWeb/Bindings/Rust/src/html/scripts.rs.
 void web_html_create_javascript_module_script_record(ModuleScript&, EnvironmentSettingsObject&, FlatPtr display_filename, FlatPtr source, size_t source_line_number, bool is_inline_source);
-void web_html_create_javascript_module_script_record_from_program(ModuleScript&, EnvironmentSettingsObject&, FlatPtr display_filename, void* parsed, void* compiled, JS::SourceCode const&);
+void web_html_create_javascript_module_script_record_from_compilation(ModuleScript&, EnvironmentSettingsObject&, FlatPtr display_filename, ScriptCompilationState*);
 void web_html_create_css_module_script_record(ModuleScript&, EnvironmentSettingsObject&, FlatPtr display_filename, FlatPtr source);
 void web_html_create_json_module_script_record(ModuleScript&, EnvironmentSettingsObject&, FlatPtr display_filename, FlatPtr source);
 void web_html_create_text_module_script_record(ModuleScript&, EnvironmentSettingsObject&, FlatPtr display_filename, FlatPtr text);
@@ -71,19 +71,12 @@ GC::Ref<ModuleScript> ModuleScript::create_a_javascript_module_script(ByteString
     return script;
 }
 
-// NB: These create a JavaScript module script from a program that was parsed or compiled off the main thread, which
-//     the Rust bindings turn into the script's record.
-GC::Ref<ModuleScript> ModuleScript::create_from_pre_parsed(ByteString const& filename, JS::SourceCode const& source_code, EnvironmentSettingsObject& settings, URL::URL base_url, JS::ParsedProgram parsed)
+// NB: This creates a JavaScript module script from a finished compilation of its source, which the Rust bindings turn
+//     into the script's record.
+GC::Ref<ModuleScript> ModuleScript::create_from_compilation(ByteString const& filename, ScriptCompilation compilation, EnvironmentSettingsObject& settings, URL::URL base_url)
 {
     auto script = create_internal(move(base_url), filename, settings);
-    web_html_create_javascript_module_script_record_from_program(*script, settings, script->display_filename().raw_identity(), move(parsed).release_to_rust(), nullptr, source_code);
-    return script;
-}
-
-GC::Ref<ModuleScript> ModuleScript::create_from_pre_compiled(ByteString const& filename, JS::SourceCode const& source_code, EnvironmentSettingsObject& settings, URL::URL base_url, JS::CompiledProgram compiled)
-{
-    auto script = create_internal(move(base_url), filename, settings);
-    web_html_create_javascript_module_script_record_from_program(*script, settings, script->display_filename().raw_identity(), nullptr, move(compiled).release_to_rust(), source_code);
+    web_html_create_javascript_module_script_record_from_compilation(*script, settings, script->display_filename().raw_identity(), move(compilation).release_to_rust());
     return script;
 }
 

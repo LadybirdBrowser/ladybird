@@ -6,9 +6,9 @@
 
 #include <LibGC/Heap.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/SourceCode.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Scripting/ScriptCompilation.h>
 
 namespace Web::HTML {
 
@@ -20,7 +20,7 @@ JSCompletion web_html_run_a_classic_script_with_lexical_environment_override(Cla
 
 // Defined in Libraries/LibWeb/Bindings/Rust/src/html/scripts.rs.
 void web_html_create_classic_script_record(ClassicScript&, EnvironmentSettingsObject&, FlatPtr display_filename, FlatPtr source, size_t source_line_number, bool is_inline_source);
-void web_html_create_classic_script_record_from_program(ClassicScript&, EnvironmentSettingsObject&, FlatPtr display_filename, void* parsed, void* compiled, JS::SourceCode const&);
+void web_html_create_classic_script_record_from_compilation(ClassicScript&, EnvironmentSettingsObject&, FlatPtr display_filename, ScriptCompilationState*);
 }
 
 GC_DEFINE_ALLOCATOR(ClassicScript);
@@ -58,29 +58,16 @@ GC::Ref<ClassicScript> ClassicScript::create(ByteString filename, Utf16String so
     return script;
 }
 
-GC::Ref<ClassicScript> ClassicScript::allocate(ByteString filename, EnvironmentSettingsObject& settings, URL::URL base_url, MutedErrors muted_errors)
+// NB: This creates a classic script from a finished compilation of its source, which the Rust bindings turn into the
+//     script's record.
+GC::Ref<ClassicScript> ClassicScript::create_from_compilation(ByteString filename, ScriptCompilation compilation, EnvironmentSettingsObject& settings, URL::URL base_url, MutedErrors muted_errors)
 {
     if (muted_errors == MutedErrors::Yes)
         base_url = URL::about_blank();
 
     auto script = GC::Heap::the().allocate<ClassicScript>(move(base_url), move(filename), settings);
     script->m_muted_errors = muted_errors;
-    return script;
-}
-
-// NB: These create a classic script from a program that was parsed or compiled off the main thread, which the Rust
-//     bindings turn into the script's record.
-GC::Ref<ClassicScript> ClassicScript::create_from_pre_parsed(ByteString filename, JS::SourceCode const& source_code, EnvironmentSettingsObject& settings, URL::URL base_url, JS::ParsedProgram parsed, MutedErrors muted_errors)
-{
-    auto script = allocate(move(filename), settings, move(base_url), muted_errors);
-    web_html_create_classic_script_record_from_program(*script, settings, script->display_filename().raw_identity(), move(parsed).release_to_rust(), nullptr, source_code);
-    return script;
-}
-
-GC::Ref<ClassicScript> ClassicScript::create_from_pre_compiled(ByteString filename, JS::SourceCode const& source_code, EnvironmentSettingsObject& settings, URL::URL base_url, JS::CompiledProgram compiled, MutedErrors muted_errors)
-{
-    auto script = allocate(move(filename), settings, move(base_url), muted_errors);
-    web_html_create_classic_script_record_from_program(*script, settings, script->display_filename().raw_identity(), nullptr, move(compiled).release_to_rust(), source_code);
+    web_html_create_classic_script_record_from_compilation(*script, settings, script->display_filename().raw_identity(), move(compilation).release_to_rust());
     return script;
 }
 

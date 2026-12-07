@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/Utf16String.h>
-#include <LibJS/ScriptCompilation.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/Scripting/Script.h>
@@ -27,8 +26,7 @@ public:
         Yes,
     };
     static GC::Ref<ClassicScript> create(ByteString filename, Utf16String source, EnvironmentSettingsObject&, URL::URL base_url, size_t source_line_number = 1, MutedErrors = MutedErrors::No, ScriptRegistry::IsInlineSource = ScriptRegistry::IsInlineSource::No);
-    static GC::Ref<ClassicScript> create_from_pre_parsed(ByteString filename, JS::SourceCode const&, EnvironmentSettingsObject&, URL::URL base_url, JS::ParsedProgram, MutedErrors = MutedErrors::No);
-    static GC::Ref<ClassicScript> create_from_pre_compiled(ByteString filename, JS::SourceCode const&, EnvironmentSettingsObject&, URL::URL base_url, JS::CompiledProgram, MutedErrors = MutedErrors::No);
+    static GC::Ref<ClassicScript> create_from_compilation(ByteString filename, ScriptCompilation, EnvironmentSettingsObject&, URL::URL base_url, MutedErrors);
 
     // Runs the script with rethrow errors set to false, and returns whether its evaluation status is a normal
     // completion.
@@ -47,8 +45,6 @@ public:
 private:
     ClassicScript(URL::URL base_url, ByteString filename, EnvironmentSettingsObject&);
     ClassicScript(URL::URL base_url, ByteString filename, Utf16String display_filename, EnvironmentSettingsObject&);
-
-    static GC::Ref<ClassicScript> allocate(ByteString filename, EnvironmentSettingsObject&, URL::URL base_url, MutedErrors);
 
     virtual bool is_classic_script() const final { return true; }
 
