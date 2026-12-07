@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibWebCommon/SecureContexts/AbstractOperations.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/AudioServerControlClient.h>
 #include <LibWebView/BlobURLStore.h>
@@ -333,18 +334,74 @@ void WebWorkerClient::did_post_broadcast_channel_message(Web::HTML::PostedBroadc
         WorkerAgentManager::the().post_broadcast_channel_message(move(message), *settings, *this, m_is_private);
 }
 
+// The worker's environment as a fetch client, from this process's record of it. What the record does not hold, such as
+// the time origin or a service worker's creation URL, is as the worker describes it.
+static NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> client_context_of(CanonicalWorkerEnvironmentSettingsObject const& settings, Web::HTML::SerializedEnvironmentSettingsObject const& description)
+{
+    using Context = Web::Fetch::Infrastructure::ClientContext;
+    auto const& origin = settings.origin();
+
+    // The record of a service worker's environment has no creation URL.
+    auto creation_url = settings.creation_url().value_or(description.environment.creation_url);
+
+    auto is_secure_context = description.global.visit(
+        [](Web::HTML::SerializedWindow const& window) { return window.associated_document.relevant_settings_object_is_secure_context; },
+        [](Web::HTML::SerializedWorkerGlobalScope const& worker) { return worker.relevant_settings_object_is_secure_context; });
+
+    // https://w3c.github.io/webappsec-mixed-content/#categorize-settings-object
+    // 1. If settings' origin is a potentially trustworthy origin, then return "Prohibits Mixed Security Contexts".
+    // 3. Return "Does Not Restrict Mixed Security Contexts".
+    auto origin_is_potentially_trustworthy = Web::SecureContexts::is_origin_potentially_trustworthy(origin) == Web::SecureContexts::Trustworthiness::PotentiallyTrustworthy;
+    auto prohibits_mixed_security_contexts = origin_is_potentially_trustworthy
+        ? Web::MixedContent::ProhibitsMixedSecurityContexts::ProhibitsMixedSecurityContexts
+        : Web::MixedContent::ProhibitsMixedSecurityContexts::DoesNotRestrictMixedSecurityContexts;
+
+    return make_ref_counted<Web::Fetch::Infrastructure::ClientContextSnapshot>(Context {
+        .origin = origin,
+        // https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#dedicated-and-shared-requests
+        // AD-HOC: This process holds no record of the worker's Documents. The worker's site for cookies is its origin,
+        //         unless the worker has a cross-site ancestor.
+        .site_for_cookies = settings.has_cross_site_ancestor() ? URL::Origin::create_opaque() : origin,
+        .environment = {
+            .creation_url = creation_url,
+            .top_level_creation_url = {},
+            .top_level_origin = settings.top_level_origin(),
+        },
+        .global_kind = Context::GlobalKind::Worker,
+        .is_window_of_a_top_level_navigable = Context::IsWindowOfATopLevelNavigable::No,
+        .is_window_of_a_decoded_svg_image = Context::IsWindowOfADecodedSVGImage::No,
+        .is_part_of_the_browser = Context::IsPartOfTheBrowser::No,
+        .is_service_worker = Context::IsServiceWorker::No,
+        .has_cross_site_ancestor = settings.has_cross_site_ancestor() ? Web::Fetch::Infrastructure::HasCrossSiteAncestor::Yes : Web::Fetch::Infrastructure::HasCrossSiteAncestor::No,
+        .cross_origin_isolated_capability = description.cross_origin_isolated_capability,
+        .is_secure_context = is_secure_context ? Context::IsSecureContext::Yes : Context::IsSecureContext::No,
+        .prohibits_mixed_security_contexts = prohibits_mixed_security_contexts,
+        .cache_mode_while_loading = HTTP::CacheMode::Default,
+        .time_origin = description.time_origin,
+        .navigable_id = {},
+        .top_level_traversable_id = {},
+        .id = settings.id(),
+        .active_service_worker = {},
+        .referrer_source = creation_url,
+        .content_blocker_source_url = creation_url,
+        .keepalive_quota_accountant = Web::Fetch::Infrastructure::KeepaliveQuotaAccountant::create(),
+    });
+}
+
 void WebWorkerClient::did_schedule_service_worker_job(Web::ServiceWorker::ServiceWorkerJobRequest request)
 {
     auto session = m_session.strong_ref();
     auto settings = hosted_environment(request.client.id);
     if (!session || !settings.has_value())
         return;
+    auto const& worker_settings = static_cast<CanonicalWorkerEnvironmentSettingsObject const&>(*settings);
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { *this },
-        .settings = *settings,
-        .has_cross_site_ancestor = static_cast<CanonicalWorkerEnvironmentSettingsObject const&>(*settings).has_cross_site_ancestor(),
+        .settings = worker_settings,
+        .has_cross_site_ancestor = worker_settings.has_cross_site_ancestor(),
     };
-    session->service_worker_registry->schedule_job(client_environment, move(request));
+    auto client_context = client_context_of(worker_settings, request.client);
+    session->service_worker_registry->schedule_job(client_environment, move(client_context), move(request));
 }
 
 void WebWorkerClient::did_request_service_worker_registration(Web::HTML::EnvironmentId environment_id, u64 request_id, URL::URL client_url)

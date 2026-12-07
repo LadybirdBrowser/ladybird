@@ -66,8 +66,6 @@ struct ServiceWorkerClientEnvironment {
     ServiceWorkerClientConnection connection;
     CanonicalEnvironmentSettingsObject const& settings;
     bool has_cross_site_ancestor { false };
-    Optional<Web::HTML::CrossProcessId> navigable_id {};
-    Optional<Web::HTML::CrossProcessId> top_level_traversable_id {};
 };
 
 class WEBVIEW_API ServiceWorkerRegistry : public Weakable<ServiceWorkerRegistry> {
@@ -97,7 +95,7 @@ public:
     static Optional<Web::ServiceWorker::ServiceWorkerDescriptor> client_inherits_active_service_worker(Web::HTML::EnvironmentId const& client_id, Web::HTML::EnvironmentId const& creator_id);
     static void client_has_no_active_service_worker(Web::HTML::EnvironmentId const&);
 
-    void schedule_job(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerJobRequest);
+    void schedule_job(ServiceWorkerClientEnvironment const&, NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> client_context, Web::ServiceWorker::ServiceWorkerJobRequest);
     void get_registration(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRequestId, URL::URL client_url);
     void get_registrations(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRequestId);
     void get_ready_registration(ServiceWorkerClientEnvironment const&, Web::ServiceWorker::ServiceWorkerRequestId, URL::URL creation_url);
@@ -299,9 +297,8 @@ private:
         ServiceWorkerClientConnection connection;
         Web::HTML::EnvironmentId environment_id;
         Web::ServiceWorker::ServiceWorkerRequestId request_id { 0 };
+        NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> context;
         Web::HTML::SerializedEnvironmentSettingsObject settings;
-        Optional<Web::HTML::CrossProcessId> navigable_id;
-        Optional<Web::HTML::CrossProcessId> top_level_traversable_id;
         bool has_dispatched_dom_content_loaded { false };
     };
 

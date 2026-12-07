@@ -16,10 +16,10 @@
 #include <AK/Weakable.h>
 #include <LibFetch/ContentSecurityPolicy/RequestViolation.h>
 #include <LibFetch/Fetch/Engine/BodyPresentation.h>
+#include <LibFetch/Fetch/Infrastructure/ClientContextSnapshot.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/ContentSecurityPolicy/RemoteViolationDirective.h>
-#include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/HTML/Scripting/SerializedEnvironmentSettingsObject.h>
 #include <LibWebCommon/HTML/WorkerTypes.h>
 #include <LibWebCommon/ServiceWorker/ServiceWorkerTypes.h>
@@ -45,9 +45,11 @@ public:
     };
 
     struct Client {
+        NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> context;
+
+        // A description of the client, of which the fetch reads only the policy container.
         Web::HTML::SerializedEnvironmentSettingsObject settings;
-        Optional<Web::HTML::CrossProcessId> navigable_id;
-        Optional<Web::HTML::CrossProcessId> top_level_traversable_id;
+
         Function<void(Web::ContentSecurityPolicy::RemoteViolationDirective, u64 policy_index, URL::URL const& resource)> report_violation;
     };
 

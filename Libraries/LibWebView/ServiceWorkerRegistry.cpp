@@ -8,6 +8,8 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/Process.h>
 #include <LibCore/Timer.h>
+#include <LibFetch/Fetch/Fetching/RemoteClientContext.h>
+#include <LibFetch/HTML/Scripting/RemoteEnvironmentSettings.h>
 #include <LibHTTP/Header.h>
 #include <LibIPC/TransportHandle.h>
 #include <LibURL/Site.h>
@@ -786,7 +788,7 @@ static bool start_register_accepts(URL::URL const& url)
 }
 
 // https://w3c.github.io/ServiceWorker/#schedule-job-algorithm
-void ServiceWorkerRegistry::schedule_job(ServiceWorkerClientEnvironment const& client, ServiceWorkerJobRequest request)
+void ServiceWorkerRegistry::schedule_job(ServiceWorkerClientEnvironment const& client, NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> client_context, ServiceWorkerJobRequest request)
 {
     // NB: The client's process runs the steps up to the creation of its job.
     auto partition = partition_of(client.settings, client.has_cross_site_ancestor);
@@ -806,10 +808,6 @@ void ServiceWorkerRegistry::schedule_job(ServiceWorkerClientEnvironment const& c
         return;
     }
 
-    request.client.origin = client.settings.origin();
-    request.client.environment.top_level_origin = client.settings.top_level_origin();
-    request.client.has_cross_site_ancestor = client.has_cross_site_ancestor;
-
     // https://w3c.github.io/ServiceWorker/#create-job-algorithm
     // 1. Let job be a new job.
     // 2. Set job's job type to jobType.
@@ -820,8 +818,8 @@ void ServiceWorkerRegistry::schedule_job(ServiceWorkerClientEnvironment const& c
     // 7. Set job's client to client.
     // NB: The client's process holds the promise.
     // 8. If client is not null, set job's referrer to client's creation URL.
-    // AD-HOC: Register compares only the referrer's origin, so the job keeps the origin of its client as this process
-    //         knows it, rather than a creation URL that the client's process names.
+    // AD-HOC: Register compares only the referrer's origin, so the job keeps its client's origin, which this process
+    //         records for every client, unlike the client's creation URL.
     // 9. Return job.
     auto job = make<Job>(Job {
         .id = ++m_next_job_id,
@@ -835,9 +833,8 @@ void ServiceWorkerRegistry::schedule_job(ServiceWorkerClientEnvironment const& c
             .connection = client.connection,
             .environment_id = client.settings.id(),
             .request_id = request.request_id,
+            .context = move(client_context),
             .settings = move(request.client),
-            .navigable_id = client.navigable_id,
-            .top_level_traversable_id = client.top_level_traversable_id,
             .has_dispatched_dom_content_loaded = request.client_has_dispatched_dom_content_loaded,
         },
         .referrer_origin = client.settings.origin(),
@@ -1228,9 +1225,8 @@ ServiceWorkerScriptFetch::Client ServiceWorkerRegistry::script_fetch_client_of(J
 {
     if (job.client.has_value()) {
         return ServiceWorkerScriptFetch::Client {
+            .context = job.client->context,
             .settings = job.client->settings,
-            .navigable_id = job.client->navigable_id,
-            .top_level_traversable_id = job.client->top_level_traversable_id,
             .report_violation = [connection = job.client->connection, environment_id = job.client->environment_id](auto directive, u64 policy_index, URL::URL const& resource) {
                 connection.report_violation_of_environment(environment_id, policy_index, directive, resource);
             },
@@ -1245,33 +1241,35 @@ ServiceWorkerScriptFetch::Client ServiceWorkerRegistry::script_fetch_client_of(J
     if (auto newest_worker = get_newest_worker(registration); newest_worker.has_value())
         top_level_origin = (*m_service_workers.get(*newest_worker))->top_level_origin;
     Web::HTML::SerializedPolicyContainer policy_container {};
-    return ServiceWorkerScriptFetch::Client {
-        .settings = Web::HTML::SerializedEnvironmentSettingsObject {
-            .id = Web::HTML::EnvironmentId::generate(),
-            .environment = {
-                .creation_url = *job.script_url,
-                .top_level_creation_url = {},
-                .top_level_origin = move(top_level_origin),
-            },
-            .api_base_url = *job.script_url,
-            .origin = partition.storage_key.origin,
-            .has_cross_site_ancestor = partition.has_cross_site_ancestor,
-            .is_part_of_the_browser = false,
-            .policy_container = policy_container,
-            .cross_origin_isolated_capability = Web::HTML::CanUseCrossOriginIsolatedAPIs::No,
-            .prohibits_mixed_security_contexts = Web::MixedContent::ProhibitsMixedSecurityContexts::ProhibitsMixedSecurityContexts,
-            .agent_cluster_id = {},
-            .agent_cluster_cross_origin_isolation_mode = Web::HTML::CrossOriginIsolationMode::None,
-            .time_origin = 0,
-            .global = Web::HTML::SerializedWorkerGlobalScope {
-                .site_for_cookies = partition.has_cross_site_ancestor ? URL::Origin::create_opaque() : partition.storage_key.origin,
-                .relevant_settings_object_is_secure_context = true,
-                .relevant_settings_object_policy_container = policy_container,
-                .is_supported_animation_frame_provider = false,
-            },
+    Web::HTML::SerializedEnvironmentSettingsObject settings {
+        .id = Web::HTML::EnvironmentId::generate(),
+        .environment = {
+            .creation_url = *job.script_url,
+            .top_level_creation_url = {},
+            .top_level_origin = move(top_level_origin),
         },
-        .navigable_id = {},
-        .top_level_traversable_id = {},
+        .api_base_url = *job.script_url,
+        .origin = partition.storage_key.origin,
+        .has_cross_site_ancestor = partition.has_cross_site_ancestor,
+        .is_part_of_the_browser = false,
+        .policy_container = policy_container,
+        .cross_origin_isolated_capability = Web::HTML::CanUseCrossOriginIsolatedAPIs::No,
+        .prohibits_mixed_security_contexts = Web::MixedContent::ProhibitsMixedSecurityContexts::ProhibitsMixedSecurityContexts,
+        .agent_cluster_id = {},
+        .agent_cluster_cross_origin_isolation_mode = Web::HTML::CrossOriginIsolationMode::None,
+        .time_origin = 0,
+        .global = Web::HTML::SerializedWorkerGlobalScope {
+            .site_for_cookies = partition.has_cross_site_ancestor ? URL::Origin::create_opaque() : partition.storage_key.origin,
+            .relevant_settings_object_is_secure_context = true,
+            .relevant_settings_object_policy_container = policy_container,
+            .is_supported_animation_frame_provider = false,
+        },
+    };
+    auto remote_settings = Web::HTML::RemoteEnvironmentSettings::create(settings);
+    auto context = Web::Fetch::Fetching::snapshot_client_context(remote_settings);
+    return ServiceWorkerScriptFetch::Client {
+        .context = move(context),
+        .settings = move(settings),
         .report_violation = {},
     };
 }
@@ -1514,7 +1512,7 @@ void ServiceWorkerRegistry::finish_update(OngoingUpdate ongoing_update)
 
     Optional<URL::Origin> top_level_origin;
     if (job.client.has_value())
-        top_level_origin = job.client->settings.environment.top_level_origin;
+        top_level_origin = job.client->context->environment.top_level_origin;
     else if (ongoing_update.newest_worker.has_value())
         top_level_origin = (*m_service_workers.get(*ongoing_update.newest_worker))->top_level_origin;
 

@@ -22,11 +22,16 @@
 #include <LibURL/Parser.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
+#include <LibWebView/CanonicalDocument.h>
+#include <LibWebView/CanonicalEnvironmentSettingsObject.h>
+#include <LibWebView/CanonicalTraversable.h>
+#include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
 #include <LibWebView/ServiceWorkerStore.h>
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WebContentClient.h>
+#include <LibWebView/WebContentPage.h>
 #include <LibWebView/WebWorkerClient.h>
 #include <LibWebView/WorkerAgentManager.h>
 
@@ -193,6 +198,8 @@ public:
         return URL::Parser::basic_parse(ByteString::formatted("http://127.0.0.1:{}{}", *m_server->local_port(), path)).release_value();
     }
 
+    Vector<ByteString> const& requests() const { return m_requests; }
+
 private:
     struct Connection {
         AK_ALLOC_WITH_KMALLOC;
@@ -215,6 +222,7 @@ private:
         if (!data.contains("\r\n\r\n"sv))
             return;
 
+        m_requests.append(ByteString { data.split_view("\r\n\r\n"sv)[0] });
         auto path = data.split_view("\r\n"sv)[0].split_view(' ')[1];
         if (path.starts_with("/never"sv)) {
             connection.socket->on_ready_to_read = nullptr;
@@ -222,6 +230,7 @@ private:
         }
         auto is_script = path.starts_with("/worker"sv);
         auto body = registering_page;
+        auto extra_headers = ""sv;
         ByteString versioned_script;
         if (path.starts_with("/worker-of-versions"sv)) {
             // Only the first update finds a changed script.
@@ -235,9 +244,12 @@ private:
             body = plain_page;
         } else if (path.starts_with("/blocked"sv)) {
             body = page_registering_before_dom_content_loaded;
+        } else if (path.starts_with("/strict-cookie"sv)) {
+            body = plain_page;
+            extra_headers = "Set-Cookie: strict=1; SameSite=Strict\r\n"sv;
         }
-        auto response = ByteString::formatted("HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n{}",
-            is_script ? "text/javascript"sv : "text/html"sv, body.length(), body);
+        auto response = ByteString::formatted("HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n{}\r\n{}",
+            is_script ? "text/javascript"sv : "text/html"sv, body.length(), extra_headers, body);
         MUST(connection.socket->write_until_depleted(response.bytes()));
         connection.socket->on_ready_to_read = nullptr;
         connection.data.clear();
@@ -245,6 +257,7 @@ private:
 
     RefPtr<Core::TCPServer> m_server;
     Vector<NonnullOwnPtr<Connection>> m_connections;
+    Vector<ByteString> m_requests;
     size_t m_versions_served { 0 };
 };
 
@@ -282,6 +295,27 @@ public:
         auto tab = open("/updating"sv);
         Core::EventLoop::current().spin_until([&] { return tab->title() == "ready"sv; });
         return tab;
+    }
+
+    Tab open_page_setting_a_strict_cookie()
+    {
+        auto tab = open("/strict-cookie"sv);
+        (void)state_of(*tab);
+        return tab;
+    }
+
+    URL::URL url(StringView path) const { return m_server.url(path); }
+
+    ByteString request_for(StringView path) const
+    {
+        auto request_line = ByteString::formatted("GET {} ", path);
+        Optional<ByteString> found;
+        Core::EventLoop::current().spin_until([&] {
+            if (auto request = m_server.requests().first_matching([&](auto const& candidate) { return candidate.starts_with(request_line); }); request.has_value())
+                found = *request;
+            return found.has_value();
+        });
+        return found.release_value();
     }
 
     Tab open_page_registering_before_dom_content_loaded()
@@ -381,6 +415,57 @@ TEST_CASE(service_worker_sessions)
     Browser browser;
 
     worker_of_a_restarted_private_session_claims_only_clients_of_its_session(browser);
+}
+
+// The Hub fetches a job's script with the referrer and the site for cookies that its own records give the client,
+// whatever the client's process claims: here, another document URL and an opaque site for cookies.
+TEST_CASE(service_worker_script_fetch_ignores_claims_of_its_client)
+{
+    Test::HeadlessTestEnvironment environment { "TestServiceWorkerScriptFetchClient"sv, 120 };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    Browser browser;
+
+    auto tab = browser.open_page_setting_a_strict_cookie();
+    auto const& document = tab->traversable().active_document();
+    auto const& settings = document.relevant_global_object().relevant_settings_object();
+    auto claimed_url = browser.url("/claimed"sv);
+    Web::HTML::SerializedEnvironmentSettingsObject claimed_client {
+        .id = settings.id(),
+        .environment = { .creation_url = claimed_url, .top_level_creation_url = claimed_url, .top_level_origin = document.origin() },
+        .api_base_url = claimed_url,
+        .origin = document.origin(),
+        .has_cross_site_ancestor = false,
+        .is_part_of_the_browser = false,
+        .policy_container = {},
+        .cross_origin_isolated_capability = Web::HTML::CanUseCrossOriginIsolatedAPIs::No,
+        .prohibits_mixed_security_contexts = Web::MixedContent::ProhibitsMixedSecurityContexts::DoesNotRestrictMixedSecurityContexts,
+        .agent_cluster_id = {},
+        .agent_cluster_cross_origin_isolation_mode = Web::HTML::CrossOriginIsolationMode::None,
+        .time_origin = 0,
+        .global = Web::HTML::SerializedWindow {
+            .associated_document = { .url = claimed_url, .site_for_cookies = URL::Origin::create_opaque(), .relevant_settings_object_is_secure_context = false, .relevant_settings_object_policy_container = {} },
+            .navigable_is_top_level = false,
+        },
+    };
+    ServiceWorkerJobRequest request {
+        .request_id = 1,
+        .job_type = ServiceWorkerJobType::Register,
+        .client = move(claimed_client),
+        .scope_url = browser.url("/"sv),
+        .script_url = browser.url("/worker-of-claims.js"sv),
+        .worker_type = Web::HTML::WorkerType::Classic,
+        .update_via_cache = ServiceWorkerUpdateViaCache::Imports,
+        .client_has_dispatched_dom_content_loaded = true,
+        .registration_id = {},
+    };
+    auto& stub = static_cast<WebContentClientStub&>(tab->page().client());
+    stub.did_schedule_service_worker_job(tab->page().id(), move(request));
+
+    auto script_request = browser.request_for("/worker-of-claims.js"sv);
+    EXPECT(script_request.contains(ByteString::formatted("Referer: {}", browser.url("/strict-cookie"sv))));
+    EXPECT(script_request.contains("strict=1"sv));
+
+    browser.close(move(tab));
 }
 
 // A running worker that has no pending events stops once no client of its partition remains, and not before.

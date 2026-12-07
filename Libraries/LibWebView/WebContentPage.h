@@ -99,6 +99,9 @@ public:
     String dump_process_tree() const;
     Optional<CanonicalNavigable&> hosted_navigable(Web::HTML::CrossProcessId) const;
     bool hosts_active_document_of(CanonicalNavigable const&) const;
+    // What the UI process records of the environment of the navigable's active document, if the page hosts the document
+    // and the client names its environment.
+    RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> client_context_of_active_document(CanonicalNavigable const&, Web::HTML::SerializedEnvironmentSettingsObject const& client) const;
     // The navigable, if the page hosts it or populates a document for it to host.
     Optional<CanonicalNavigable&> hosted_or_populating_navigable(Web::HTML::CrossProcessId) const;
 

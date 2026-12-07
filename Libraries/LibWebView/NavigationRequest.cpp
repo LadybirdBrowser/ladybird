@@ -93,7 +93,7 @@ static Web::MixedContent::ProhibitsMixedSecurityContexts does_settings_prohibit_
     return Web::MixedContent::ProhibitsMixedSecurityContexts::DoesNotRestrictMixedSecurityContexts;
 }
 
-// NB: Values the UI process does not record come from the source snapshot params.
+// NB: Values the UI process does not record come from the fetch client's description.
 NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> navigation_source_client_context(CanonicalNavigable const& source_navigable, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client)
 {
     auto const& document = source_navigable.active_document();
@@ -128,7 +128,8 @@ NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> navigatio
         .navigable_id = source_navigable.id(),
         .top_level_traversable_id = source_navigable.top_level_traversable().id(),
         .id = settings_object.id(),
-        // A navigation request is not a subresource request, which alone reads this.
+        // Only a subresource request that service workers may handle reads this, which neither a navigation request
+        // nor a service worker job's script request is.
         .active_service_worker = {},
         .referrer_source = move(referrer_source),
         .content_blocker_source_url = source_navigable.active_document_url(),

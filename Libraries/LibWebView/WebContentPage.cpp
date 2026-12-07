@@ -400,6 +400,13 @@ bool WebContentPage::hosts_active_document_of(CanonicalNavigable const& navigabl
     return navigable.active_document().host() == this;
 }
 
+RefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> WebContentPage::client_context_of_active_document(CanonicalNavigable const& navigable, Web::HTML::SerializedEnvironmentSettingsObject const& client) const
+{
+    if (navigable.active_document().relevant_global_object().relevant_settings_object().id() != client.id || !hosts_active_document_of(navigable))
+        return {};
+    return navigation_source_client_context(navigable, client);
+}
+
 // The environments a page names are the window environments of the documents it hosts, and of those populated for it
 // to host.
 void WebContentPage::for_each_hosted_document(Function<IterationDecision(CanonicalDocument&)> const& callback) const
@@ -3395,11 +3402,12 @@ void WebContentPage::begin_navigation_unload_check(CanonicalNavigable& target_na
 
 Optional<WebContentPage::SourceOfNavigation> WebContentPage::source_of_navigation(CanonicalNavigable const& navigable, WebContentPage& page, Web::HTML::SerializedEnvironmentSettingsObject const& fetch_client)
 {
-    if (navigable.active_document().relevant_global_object().relevant_settings_object().id() != fetch_client.id || !page.hosts_active_document_of(navigable))
+    auto client_context = page.client_context_of_active_document(navigable, fetch_client);
+    if (!client_context)
         return {};
     return SourceOfNavigation {
         .page = page,
-        .client_context = navigation_source_client_context(navigable, fetch_client),
+        .client_context = client_context.release_nonnull(),
         .allows_downloading = navigable.active_document().allows_downloading(),
         .embedder_policy = navigable.active_document().embedder_policy(),
     };
@@ -4551,16 +4559,19 @@ void WebContentPage::did_schedule_service_worker_job(Web::ServiceWorker::Service
     auto settings = hosted_environment(request.client.id);
     if (!settings.has_value())
         return;
+
+    // A job's client is the active document of a navigable.
+    auto navigable = navigable_of_hosted_environment(request.client.id);
+    auto client_context = navigable.has_value() ? client_context_of_active_document(*navigable, request.client) : nullptr;
+    if (!client_context)
+        return;
+
     ServiceWorkerClientEnvironment client_environment {
         .connection = ServiceWorkerClientConnection { client() },
         .settings = *settings,
         .has_cross_site_ancestor = hosted_environment_has_cross_site_ancestor(request.client.id).value_or(true),
     };
-    if (auto navigable = navigable_of_hosted_environment(request.client.id); navigable.has_value()) {
-        client_environment.navigable_id = navigable->id();
-        client_environment.top_level_traversable_id = navigable->top_level_traversable().id();
-    }
-    client().session().service_worker_registry->schedule_job(client_environment, move(request));
+    client().session().service_worker_registry->schedule_job(client_environment, client_context.release_nonnull(), move(request));
 }
 
 void WebContentPage::did_request_service_worker_registration(Web::HTML::EnvironmentId environment_id, u64 request_id, URL::URL client_url)

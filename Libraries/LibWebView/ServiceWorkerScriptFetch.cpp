@@ -6,7 +6,6 @@
 
 #include <AK/StringBuilder.h>
 #include <LibFetch/Fetch/Engine/WholeBodyRead.h>
-#include <LibFetch/Fetch/Fetching/RemoteClientContext.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/FetchBody.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/HTML/Scripting/RemoteEnvironmentSettings.h>
@@ -141,15 +140,11 @@ void ServiceWorkerScriptFetch::start_fetching(BrowsingSession& session, NonnullR
 {
     using Request = Web::Fetch::Infrastructure::Request;
 
-    auto fetch_client = Web::HTML::RemoteEnvironmentSettings::create(m_client.settings);
     // AD-HOC: Nothing prompts the user for a request that the Hub makes for a service worker.
     //         https://github.com/w3c/ServiceWorker/issues/119
     request->set_traversable_for_user_prompts(Request::TraversableForUserPrompts::NoTraversable);
     request->set_policy_container(Web::HTML::create_a_policy_container_from_serialized_policy_container(m_client.settings.policy_container));
-    Web::Fetch::Infrastructure::ClientContext client_context { *Web::Fetch::Fetching::snapshot_client_context(fetch_client) };
-    client_context.navigable_id = m_client.navigable_id;
-    client_context.top_level_traversable_id = m_client.top_level_traversable_id;
-    request->set_client_snapshot(make_ref_counted<Web::Fetch::Infrastructure::ClientContextSnapshot>(move(client_context)));
+    request->set_client_snapshot(m_client.context);
 
     auto content_blocking = Application::the().content_blocking_enabled() ? NetworkLoader::ContentBlocking::Enabled : NetworkLoader::ContentBlocking::Disabled;
     auto network_loader = NetworkLoader::create(NetworkLoader::client_provider_for(session, {}), content_blocking, MayReadLocalFile::No);
