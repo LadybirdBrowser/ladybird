@@ -14,10 +14,11 @@
 #include <AK/Time.h>
 #include <LibCore/Forward.h>
 #include <LibFetch/HTML/Scripting/EnvironmentSettingsObjectAddress.h>
+#include <LibGC/Cell.h>
+#include <LibGC/CellAllocator.h>
 #include <LibGC/Ptr.h>
 #include <LibGC/Weak.h>
 #include <LibJS/Forward.h>
-#include <LibJS/Heap/Cell.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/EventLoop/TaskQueue.h>
 #include <LibWebCommon/HighResolutionTime/DOMHighResTimeStamp.h>
@@ -70,8 +71,8 @@ struct MicrotaskCheckpointState {
     u64 microtask_queue_size { 0 };
 };
 
-class WEB_API EventLoop : public JS::Cell {
-    GC_CELL(EventLoop, JS::Cell);
+class WEB_API EventLoop : public GC::Cell {
+    GC_CELL(EventLoop, GC::Cell);
     GC_DECLARE_ALLOCATOR(EventLoop);
 
     struct WEB_API PauseHandle {

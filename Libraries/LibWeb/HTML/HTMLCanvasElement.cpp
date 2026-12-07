@@ -427,7 +427,7 @@ JS::ThrowCompletionOr<HTMLCanvasElement::RenderingContext> HTMLCanvasElement::ge
         type = u"webgl"sv;
 
     // 1. Let settings be the result of converting rendering context options given contextId and options.
-    auto settings = TRY(convert_rendering_context_options(vm(), type, options));
+    auto settings = TRY(convert_rendering_context_options(JS::VM::the(), type, options));
 
     // 2. Run the steps in the cell of the following table whose column header matches this's context mode and whose
     //    row header matches contextId:

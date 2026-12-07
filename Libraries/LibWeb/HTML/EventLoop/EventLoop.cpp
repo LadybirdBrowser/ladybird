@@ -177,7 +177,7 @@ void EventLoop::spin_until(GC::Ref<GC::Function<bool()>> goal_condition)
 
     // 3. Let old stack be a copy of the JavaScript execution context stack.
     // 4. Empty the JavaScript execution context stack.
-    auto& vm = this->vm();
+    auto& vm = JS::VM::the();
     vm.save_execution_context_stack();
     vm.clear_execution_context_stack();
 
@@ -1771,7 +1771,7 @@ void EventLoop::take_finished_frames_in()
 
     // NB: This runs between tasks, so no end of a task takes what the style drains above queued, such as the reaction
     //     to a promise an animation resolved, and no task may follow for a long time.
-    if (!microtask_queue_empty() && vm().execution_context_stack().is_empty())
+    if (!microtask_queue_empty() && JS::VM::the().execution_context_stack().is_empty())
         perform_a_microtask_checkpoint();
 }
 

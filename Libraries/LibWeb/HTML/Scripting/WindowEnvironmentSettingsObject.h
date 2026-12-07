@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <LibJS/Heap/Cell.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 
 namespace Web::HTML {
