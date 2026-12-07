@@ -146,6 +146,7 @@ void Body::fully_read(HTML::EnvironmentSettingsObject& settings_object, Web::Fet
     auto reader = m_stream->get_a_reader();
 
     if (reader.is_exception()) {
+        WebIDL::discard_exception(reader.exception());
         error_steps->function()(Streams::StreamError::Other);
         return;
     }

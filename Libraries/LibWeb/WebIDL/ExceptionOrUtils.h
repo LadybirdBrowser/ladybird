@@ -58,6 +58,9 @@ struct ExtractExceptionOrValueType<ExceptionOr<void>> {
 
 }
 
+// Takes the pending JavaScript exception out of the Rust bindings, as a throw completion.
+WEB_API JS::Completion take_pending_javascript_exception();
+
 ALWAYS_INLINE JS::Completion exception_to_throw_completion(JS::Realm& realm, auto&& exception)
 {
     return exception.visit(
@@ -78,8 +81,8 @@ ALWAYS_INLINE JS::Completion exception_to_throw_completion(JS::Realm& realm, aut
         [&](GC::Ref<DOMException> const& exception) {
             return throw_completion(realm, exception);
         },
-        [&](JS::Completion const& completion) {
-            return completion;
+        [&](PendingJavaScriptException const&) {
+            return take_pending_javascript_exception();
         });
 }
 

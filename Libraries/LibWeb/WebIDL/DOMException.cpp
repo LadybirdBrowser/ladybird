@@ -9,6 +9,8 @@
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/WebIDL/DOMException.h>
+#include <LibWeb/WebIDL/ExceptionOr.h>
+#include <LibWeb/WebIDL/ExceptionOrUtils.h>
 
 namespace Web::WebIDL {
 
@@ -41,6 +43,33 @@ namespace Web::Bindings {
 static WebIDL::DOMException* dom_exception_from_object(JS::Object& object)
 {
     return Bindings::impl_from<WebIDL::DOMException>(&object);
+}
+
+}
+
+// The pending JavaScript exception of the Rust bindings, see Bindings/Rust/src/bindings/pending_exception.rs.
+extern "C" {
+JSValue web_bindings_take_pending_exception();
+void web_bindings_discard_pending_exception();
+FlatPtr web_bindings_pending_exception_message();
+}
+
+namespace Web::WebIDL {
+
+JS::Completion take_pending_javascript_exception()
+{
+    return JS::throw_completion(JS::HostABI::value_from_abi(web_bindings_take_pending_exception()));
+}
+
+void discard_exception(Exception const& exception)
+{
+    if (exception.has<PendingJavaScriptException>())
+        web_bindings_discard_pending_exception();
+}
+
+Utf16String pending_javascript_exception_message()
+{
+    return Utf16String::adopt_raw(web_bindings_pending_exception_message());
 }
 
 }

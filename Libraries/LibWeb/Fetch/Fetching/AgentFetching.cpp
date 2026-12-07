@@ -768,6 +768,7 @@ void finish_fetch_response_handover(GC::Ref<Infrastructure::FetchController> con
                 // NB: Getting a reader throws only a TypeError.
                 auto reader = body_view->stream()->get_a_reader();
                 if (reader.is_exception()) {
+                    WebIDL::discard_exception(reader.exception());
                     process_body_error->function()(Streams::StreamError::Other);
                 } else {
                     reader.value()->read_all_bytes(success_steps, process_body_error);

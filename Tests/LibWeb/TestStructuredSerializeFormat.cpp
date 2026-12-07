@@ -651,7 +651,10 @@ TEST_CASE(image_bitmaps_queued_on_a_transferred_message_port_keep_their_pixels)
 
     Array<GC::Ref<JS::Object>, 1> port_transfer { port_wrapper };
     auto record = MUST(Web::HTML::structured_serialize_with_transfer(realm, &port_wrapper, port_transfer));
-    EXPECT(Web::HTML::structured_serialize_with_transfer(realm, &port_wrapper, port_transfer).is_error());
+    auto second_record = Web::HTML::structured_serialize_with_transfer(realm, &port_wrapper, port_transfer);
+    EXPECT(second_record.is_error());
+    if (second_record.is_error())
+        Web::WebIDL::discard_exception(second_record.exception());
     EXPECT_EQ(record.transfer_data_holders[0].buffer().attachments().size(), 1u);
 
     TransferDataHolderReader port_holder { record.transfer_data_holders[0] };

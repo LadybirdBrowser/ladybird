@@ -65,8 +65,10 @@ void EditingHostManager::handle_insert(Utf16FlyString const& input_type, Utf16Vi
     //     form their own undo unit, even though they run the insertText command.
     auto content_versions_before = content_versions(*m_document);
     auto editing_result = m_document->exec_command_internal(Editing::CommandNames::insertText, false, value, Document::DispatchInputEvent::Yes, input_type);
-    if (editing_result.is_exception())
+    if (editing_result.is_exception()) {
         dbgln("handle_insert(): editing resulted in exception: {}", editing_result.exception());
+        WebIDL::discard_exception(editing_result.exception());
+    }
     did_run_user_edit(*m_document, editing_result, content_versions_before);
 }
 
@@ -94,8 +96,10 @@ void EditingHostManager::handle_insert_from_clipboard(Utf16FlyString const& inpu
     //     tree from the one the sanitizer inspected.
     auto content_versions_before = content_versions(*m_document);
     auto editing_result = m_document->exec_command_internal(Editing::CommandNames::insertHTML, false, {}, Document::DispatchInputEvent::Yes, input_type, nullptr, fragment.value());
-    if (editing_result.is_exception())
+    if (editing_result.is_exception()) {
         dbgln("handle_insert_from_clipboard(): editing resulted in exception: {}", editing_result.exception());
+        WebIDL::discard_exception(editing_result.exception());
+    }
     did_run_user_edit(*m_document, editing_result, content_versions_before);
 }
 
@@ -316,8 +320,10 @@ void EditingHostManager::handle_delete(Utf16FlyString const& input_type, [[maybe
     auto command = forward ? Editing::CommandNames::forwardDelete : Editing::CommandNames::delete_;
     auto content_versions_before = content_versions(*m_document);
     auto editing_result = m_document->exec_command_internal(command, false, {}, Document::DispatchInputEvent::Yes, input_type, range.ptr());
-    if (editing_result.is_exception())
+    if (editing_result.is_exception()) {
         dbgln("handle_delete(): editing resulted in exception: {}", editing_result.exception());
+        WebIDL::discard_exception(editing_result.exception());
+    }
     did_run_user_edit(*m_document, editing_result, content_versions_before);
 }
 
@@ -341,6 +347,7 @@ EventResult EditingHostManager::handle_return_key(Utf16FlyString const& ui_input
     auto editing_result = m_document->exec_command_internal(command, false, {}, Document::DispatchInputEvent::Yes);
     if (editing_result.is_exception()) {
         dbgln("handle_return_key(): editing resulted in exception: {}", editing_result.exception());
+        WebIDL::discard_exception(editing_result.exception());
         return EventResult::Dropped;
     }
     did_run_user_edit(*m_document, editing_result, content_versions_before);

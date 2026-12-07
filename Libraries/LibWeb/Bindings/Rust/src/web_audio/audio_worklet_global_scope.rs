@@ -11,13 +11,14 @@ use core::ffi::c_void;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    ErrorKind, ErrorType, Gc, IteratorHint, JSCompletion, Object, PropertyKey, ThrowCompletionOr, Value, Vm,
-    completion_into_abi, get_iterator, iterator_to_list,
+    ErrorKind, ErrorType, Gc, IteratorHint, Object, PropertyKey, ThrowCompletionOr, Value, Vm, get_iterator,
+    iterator_to_list,
 };
 
 use super::audio_param::AutomationRate;
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use crate::bindings::pending_exception::completed_without_throwing;
 
 /// What the steps append each AudioParamDescriptor with: the context, the name, whose AK::Utf16String they transfer,
 /// the default value, the minimum value, the maximum value and the automation rate.
@@ -138,7 +139,7 @@ pub unsafe extern "C" fn web_audio_read_processor_constructor(
     processor_ctor: &LentCppCell<cpp_class::CallbackType>,
     context: *mut c_void,
     append_descriptor: AppendDescriptor,
-) -> JSCompletion {
+) -> bool {
     let vm = Vm::of_this_thread();
     let processor_ctor = CallbackFunction::from_lent(processor_ctor).callback_object();
     let result = read_processor_constructor(
@@ -158,5 +159,5 @@ pub unsafe extern "C" fn web_audio_read_processor_constructor(
             };
         },
     );
-    completion_into_abi(result.map(|()| Value::UNDEFINED))
+    completed_without_throwing(result)
 }

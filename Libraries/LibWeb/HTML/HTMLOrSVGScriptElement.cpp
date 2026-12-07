@@ -170,8 +170,14 @@ bool HTMLOrSVGScriptElement::rust_script_step(DOM::Node* node, DOM::RustFFI::Scr
     case Step::SetParserDocument:
         self.m_parser_document = as_if<DOM::Document>(other);
         return false;
-    case Step::PrepareScriptText:
-        return !self.prepare_script_text().is_exception();
+    case Step::PrepareScriptText: {
+        auto result = self.prepare_script_text();
+        if (result.is_exception()) {
+            WebIDL::discard_exception(result.exception());
+            return false;
+        }
+        return true;
+    }
     case Step::ScriptTextIsEmpty:
         return self.m_script_text.is_empty();
     case Step::HasSourceAttribute:

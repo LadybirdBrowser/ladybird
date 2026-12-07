@@ -20,6 +20,7 @@ use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
+use crate::bindings::pending_exception::take_pending_exception;
 use crate::bindings::promise::{
     ReactionSteps, WebIdlPromise, create_promise, create_rejected_promise, create_resolved_promise,
     get_promise_for_wait_for_all, mark_promise_as_handled, promise_from_abi, promise_realm, react_to_promise,
@@ -106,6 +107,15 @@ pub extern "C" fn web_webidl_reject_promise(promise: *mut c_void, reason: u64) {
     // SAFETY: C++ lends a live promise and a live reason.
     let (promise, reason) = unsafe { (promise_from_abi(promise), Value::from_raw(reason)) };
     reject_promise(vm, promise, reason);
+}
+
+/// reject_promise(), for C++, with the pending exception, which it takes: https://webidl.spec.whatwg.org/#reject
+#[unsafe(no_mangle)]
+pub extern "C" fn web_webidl_reject_promise_with_pending_exception(promise: *mut c_void) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: C++ lends a live promise.
+    let promise = unsafe { promise_from_abi(promise) };
+    reject_promise(vm, promise, take_pending_exception());
 }
 
 /// resolve_promise(), for C++, with a boolean: https://webidl.spec.whatwg.org/#resolve

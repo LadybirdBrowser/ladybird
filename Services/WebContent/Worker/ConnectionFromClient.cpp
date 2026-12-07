@@ -434,6 +434,7 @@ void ConnectionFromClient::run_transform_init(u64 transform_id, Web::HTML::Seria
     // Spec step 8.1: deserialize serializedOptions in the worker realm.
     auto deserialized_or_err = Web::HTML::structured_deserialize_with_transfer(options_record, realm);
     if (deserialized_or_err.is_exception()) {
+        Web::WebIDL::discard_exception(deserialized_or_err.exception());
         dbgln("ConnectionFromClient::rtc_transform_init: failed to deserialize options for id={}", transform_id);
         return;
     }

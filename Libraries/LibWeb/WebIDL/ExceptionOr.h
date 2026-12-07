@@ -6,13 +6,11 @@
 
 #pragma once
 
-#include <AK/NeverDestroyed.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
 #include <AK/RefPtr.h>
 #include <AK/Utf16String.h>
 #include <LibGC/CaptureTraits.h>
-#include <LibJS/Runtime/Completion.h>
 #include <LibWeb/WebIDL/DOMException.h>
 
 namespace Web::WebIDL {
@@ -35,7 +33,20 @@ struct SimpleException {
     Utf16String message;
 };
 
-using Exception = Variant<SimpleException, GC::Ref<DOMException>, JS::Completion>;
+// A JavaScript exception that script threw under the steps, which stays pending in the Rust bindings until they throw it
+// again, reject a promise with it or report it, see Bindings/Rust/src/bindings/pending_exception.rs. C++ only hands it
+// up to its caller, as it would any exception, and never holds the value.
+struct PendingJavaScriptException {
+};
+
+// The message of the pending JavaScript exception, for logging it.
+WEB_API Utf16String pending_javascript_exception_message();
+
+using Exception = Variant<SimpleException, GC::Ref<DOMException>, PendingJavaScriptException>;
+
+// Lets go of an exception that the steps do not hand up to their caller. A pending JavaScript exception has to be
+// discarded this way, so that it does not stay pending past the steps that it ended.
+WEB_API void discard_exception(Exception const&);
 
 template<typename ValueType>
 class [[nodiscard]] ExceptionOr {
@@ -76,18 +87,14 @@ public:
     {
     }
 
-    ExceptionOr(JS::Completion exception)
-        : m_result_or_exception(move(exception))
+    ExceptionOr(PendingJavaScriptException exception)
+        : m_result_or_exception(exception)
     {
-        auto const& completion = m_result_or_exception.template get<JS::Completion>();
-        VERIFY(completion.is_error());
     }
 
     ExceptionOr(Exception exception)
         : m_result_or_exception(move(exception))
     {
-        if (auto* completion = m_result_or_exception.template get_pointer<JS::Completion>())
-            VERIFY(completion->is_error());
     }
 
     ExceptionOr(ExceptionOr&& other) = default;
@@ -114,7 +121,7 @@ public:
 
     Exception exception() const
     {
-        return m_result_or_exception.template downcast<SimpleException, GC::Ref<DOMException>, JS::Completion>();
+        return m_result_or_exception.template downcast<SimpleException, GC::Ref<DOMException>, PendingJavaScriptException>();
     }
 
     bool is_exception() const
@@ -137,13 +144,13 @@ public:
     {
         m_result_or_exception.visit(
             [](SimpleException const&) { },
-            [&](JS::Completion const& completion) { visitor.visit(completion.value()); },
+            [](PendingJavaScriptException const&) { },
             [&](auto const& value) { GC::visit_capture_member(visitor, value); });
     }
 
 private:
     // https://webidl.spec.whatwg.org/#idl-exceptions
-    Variant<ValueType, SimpleException, GC::Ref<DOMException>, JS::Completion> m_result_or_exception;
+    Variant<ValueType, SimpleException, GC::Ref<DOMException>, PendingJavaScriptException> m_result_or_exception;
 };
 
 template<>
@@ -175,20 +182,8 @@ struct Formatter<Web::WebIDL::Exception> : Formatter<FormatString> {
             [&](GC::Ref<Web::WebIDL::DOMException> const& dom_exception) -> ErrorOr<void> {
                 return Formatter<FormatString>::format(builder, "{}"sv, *dom_exception);
             },
-            [&](JS::Completion const& completion) -> ErrorOr<void> {
-                VERIFY(completion.is_error());
-                auto value = completion.value();
-
-                if (auto object = value.template as_if<JS::Object>()) {
-                    static NeverDestroyed<JS::PropertyKey> message_property_key { "message"_utf16_fly_string };
-                    auto has_message_or_error = object->has_own_property(*message_property_key);
-                    if (!has_message_or_error.is_error() && has_message_or_error.value()) {
-                        auto message_object = object->get_without_side_effects(*message_property_key);
-                        return Formatter<Utf16String> {}.format(builder, message_object.to_utf16_string_without_side_effects());
-                    }
-                }
-
-                return Formatter<Utf16String> {}.format(builder, value.to_utf16_string_without_side_effects());
+            [&](Web::WebIDL::PendingJavaScriptException const&) -> ErrorOr<void> {
+                return Formatter<Utf16String> {}.format(builder, Web::WebIDL::pending_javascript_exception_message());
             });
     }
 };
