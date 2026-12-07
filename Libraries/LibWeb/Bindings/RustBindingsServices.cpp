@@ -55,11 +55,6 @@ JSObject* web_bindings_create_wrapper(void* realm, Wrappable*);
 HTML::CustomElementDefinition* web_bindings_custom_element_definition_of_custom_element(DOM::Element*);
 }
 
-JS::Object& wrap(JS::Realm& realm, InterfaceName interface_name, RustInterfaceCell& cell)
-{
-    return *web_rust_bindings_wrap(&realm, to_underlying(interface_name), &cell);
-}
-
 Wrappable* web_bindings_wrappable_relevant_global_impl(Wrappable* wrappable)
 {
     return wrappable->relevant_global_impl().ptr();

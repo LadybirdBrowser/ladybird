@@ -25,7 +25,8 @@ namespace Web::Bindings {
 // C++ code that holds or receives objects of such an interface names them through a class that derives from this
 // one and uses WEB_RUST_INTERFACE. The class has the name and the header that the implementation class of an
 // interface implemented in C++ would have, so the C++ bindings of the interfaces that name the interface convert
-// its objects as they convert any other: with impl_from() and wrap(), which are overloaded for these classes below.
+// its objects to their C++ class as they convert any other: with impl_from(), which is overloaded for these classes
+// below.
 class RustInterfaceCell : public GC::ForeignCell {
 };
 
@@ -53,15 +54,6 @@ concept RustInterfaceHandle = IsBaseOf<RustInterfaceCell, T> && GC::IsForeignCel
 // The wrapper of an object of an interface implemented in Rust, whose cell and Web::Bindings::InterfaceName the C++
 // bindings name, in the wrapper world of the realm, which the Rust bindings generated for those interfaces define.
 extern "C" JS::Object* web_rust_bindings_wrap(void* realm, u16 interface_name, void* cell);
-
-// The same, for the code outside of LibWeb, which cannot call the Rust bindings directly on every platform.
-WEB_API JS::Object& wrap(JS::Realm&, InterfaceName, RustInterfaceCell&);
-
-template<RustInterfaceHandle T>
-JS::Object& wrap(JS::Realm& realm, T& object)
-{
-    return wrap(realm, T::s_interface_name, object);
-}
 
 // The word in which the C++ steps of a [RustBindings] member hand an object of an interface to the Rust bindings, which
 // wrap it in the realm of the call: the start of the cell of a Bindings::Wrappable, or of the cell of an object of an
