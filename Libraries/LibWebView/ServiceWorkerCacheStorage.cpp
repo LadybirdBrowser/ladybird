@@ -171,6 +171,42 @@ u64 ServiceWorkerCacheStorage::usage(ServiceWorkerPartition const& partition) co
     return 0;
 }
 
+// Whether the partition can be charged added_size once removed_size is released. A change that does not leave it
+// charged more than before is made even over a quota.
+// The partitions under one top-level site whose storage keys are of one site, and that all have a cross-site ancestor
+// or all have none, share a pool.
+static bool share_a_pool(ServiceWorkerPartition const& a, ServiceWorkerPartition const& b)
+{
+    if (a.top_level_site != b.top_level_site || a.has_cross_site_ancestor != b.has_cross_site_ancestor)
+        return false;
+    return a.storage_key.origin.is_same_site(b.storage_key.origin);
+}
+
+bool ServiceWorkerCacheStorage::fits_the_quotas(ServiceWorkerPartition const& partition, u64 removed_size, u64 added_size) const
+{
+    if (added_size <= removed_size)
+        return true;
+    auto growth = added_size - removed_size;
+
+    u64 usage_of_partition = 0;
+    u64 usage_of_pool = 0;
+    u64 usage_of_session = 0;
+    for (auto const& caches : m_name_to_cache_maps) {
+        usage_of_session += caches->charged_size;
+        if (share_a_pool(caches->partition, partition))
+            usage_of_pool += caches->charged_size;
+        if (caches->partition == partition)
+            usage_of_partition += caches->charged_size;
+    }
+
+    auto has_room = [&](u64 usage, u64 quota) { return usage <= quota && growth <= quota - usage; };
+    if (!has_room(usage_of_partition, m_quotas.of_partition) || !has_room(usage_of_pool, m_quotas.of_pool))
+        return false;
+
+    // A session without a store keeps the caches' bodies in the Hub's memory.
+    return m_store || has_room(usage_of_session, m_quotas.of_session_in_memory);
+}
+
 u64 ServiceWorkerCacheStorage::computed_usage_for_testing(ServiceWorkerPartition const& partition) const
 {
     u64 usage = 0;
@@ -416,7 +452,7 @@ CacheStorageResult ServiceWorkerCacheStorage::perform_name_operation(ServiceWork
         //      these steps.
         // NB: A cache is charged its name. A cache that the store cannot take is not made, as one that exceeds a limit
         //     would not be.
-        if (usage(partition) + charged_size_of_name(request.cache_name) > m_quota)
+        if (!fits_the_quotas(partition, 0, charged_size_of_name(request.cache_name)))
             return CacheStorageError::QuotaExceededError;
         auto cache_id = m_next_cache_id + 1;
         auto now = UnixDateTime::now();
@@ -707,7 +743,6 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
     if (added_items.is_empty() && !removed_any_items)
         return false;
 
-    // NB: A change that does not leave the partition charged more than before is made even over the quota.
     u64 removed_size = 0;
     for (size_t index = 0; index < cache.size(); ++index) {
         if (is_removed[index])
@@ -716,7 +751,7 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
     u64 added_size = 0;
     for (auto const& added_item : added_items)
         added_size += added_item.item.charged_size;
-    if (added_size > removed_size && usage(partition) - removed_size + added_size > m_quota)
+    if (!fits_the_quotas(partition, removed_size, added_size))
         return CacheStorageError::QuotaExceededError;
 
     // NB: The store takes the whole change before cache changes, or none of it.

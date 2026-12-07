@@ -58,8 +58,20 @@ public:
     void remove_caches_of_partitions_matching(Function<bool(ServiceWorkerPartition const&)> const& matches);
     u64 usage(ServiceWorkerPartition const&) const;
     u64 computed_usage_for_testing(ServiceWorkerPartition const&) const;
-    void set_quota_for_testing(u64 quota) { m_quota = quota; }
     void remove_caches_written_since(UnixDateTime);
+
+    // What a partition may be charged, what the partitions of a pool may be charged together, and what every partition
+    // of a session that keeps its caches in memory may be charged together.
+    static constexpr u64 QUOTA_OF_PARTITION = 1 * GiB;
+    static constexpr u64 QUOTA_OF_POOL = 1 * GiB;
+    static constexpr u64 QUOTA_OF_SESSION_IN_MEMORY = 2 * GiB;
+
+    struct Quotas {
+        u64 of_partition { QUOTA_OF_PARTITION };
+        u64 of_pool { QUOTA_OF_POOL };
+        u64 of_session_in_memory { QUOTA_OF_SESSION_IN_MEMORY };
+    };
+    void set_quotas_for_testing(Quotas quotas) { m_quotas = quotas; }
 
 private:
     // An item of a request response list.
@@ -121,6 +133,7 @@ private:
     Web::ServiceWorker::CacheStorageResult match(ServiceWorkerPartition const&, Web::ServiceWorker::CacheStorageMatchRequest const&);
     Web::ServiceWorker::CacheStorageResult query(ServiceWorkerPartition const&, Web::ServiceWorker::CacheQueryRequest const&);
     Web::ServiceWorker::CacheStorageResult batch(ServiceWorkerPartition const&, Web::ServiceWorker::CacheBatchRequest const&);
+    [[nodiscard]] bool fits_the_quotas(ServiceWorkerPartition const&, u64 removed_size, u64 added_size) const;
     PartitionCaches& caches_of(ServiceWorkerPartition const&);
     NameToCacheMap& name_to_cache_map_of(ServiceWorkerPartition const&);
     void forget_cache(Web::ServiceWorker::CacheId);
@@ -137,8 +150,7 @@ private:
     Web::ServiceWorker::CacheId m_next_cache_id { 0 };
     u64 m_next_item_id { 0 };
 
-    static constexpr u64 QUOTA = 1 * GiB;
-    u64 m_quota { QUOTA };
+    Quotas m_quotas;
 
     // Null for a session whose caches go when the browser exits. The session owns the store.
     ServiceWorkerCacheStore* m_store { nullptr };
