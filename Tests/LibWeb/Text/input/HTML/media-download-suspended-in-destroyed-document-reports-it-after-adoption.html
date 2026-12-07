@@ -22,6 +22,7 @@
             headers: {
                 "Content-Type": "audio/mpeg",
                 "Content-Length": String(mediaBytes.length),
+                "Accept-Ranges": "bytes",
                 "Cache-Control": "no-store",
             },
             body: btoa(binary),
