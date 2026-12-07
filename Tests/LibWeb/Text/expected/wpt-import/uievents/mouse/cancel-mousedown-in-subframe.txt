@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	Child frame receives mousedown/mouseup when mousedown is not-canceled
+Pass	Child frame receives mousedown/mouseup when mousedown is canceled
