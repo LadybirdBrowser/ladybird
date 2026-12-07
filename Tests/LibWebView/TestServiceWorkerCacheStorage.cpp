@@ -316,6 +316,48 @@ TEST_CASE(the_partitions_of_a_pool_share_its_quota)
     EXPECT(!is_refused(put(storage, of_the_same_site, cache_of_the_same_site, request("https://sub.a.example/1"sv), response(body))));
 }
 
+TEST_CASE(the_scripts_of_a_partition_count_against_the_quotas_of_its_caches)
+{
+    ServiceWorkerCacheStorage storage;
+    auto example = partition("https://example.com"sv, "https://top.example"_utf16);
+    auto other = partition("https://other.example.com"sv, "https://top.example"_utf16);
+    ServiceWorkerCacheStorage::Quotas quotas;
+    quotas.of_partition = 1000;
+    quotas.of_pool = 1500;
+    storage.set_quotas_for_testing(quotas);
+
+    EXPECT(storage.fits_the_quotas(example, 0, 600));
+    storage.charge_scripts(example, 600);
+    EXPECT_EQ(storage.usage(example), 600u);
+    EXPECT(!storage.fits_the_quotas(example, 0, 401));
+    EXPECT(storage.fits_the_quotas(example, 0, 400));
+    EXPECT(storage.fits_the_quotas(example, 600, 1000));
+    EXPECT(!storage.fits_the_quotas(other, 0, 901));
+    EXPECT(storage.fits_the_quotas(other, 0, 900));
+
+    // A size charged twice counts once against the quotas of the partition and of its pool.
+    EXPECT(storage.fits_the_quotas(example, 0, 500, 100));
+    EXPECT(!storage.fits_the_quotas(example, 0, 501, 100));
+    storage.charge_scripts(other, 600);
+    EXPECT(storage.fits_the_quotas(example, 0, 400, 100));
+    EXPECT(!storage.fits_the_quotas(example, 0, 401, 100));
+    storage.release_scripts(other, 600);
+
+    auto cache = open(storage, example, "cache"_utf16);
+    auto body = ByteString::repeated('a', 400);
+    EXPECT(is_refused(put(storage, example, cache, request("https://example.com/a"sv), response(body))));
+
+    storage.release_scripts(example, 600);
+    EXPECT_EQ(storage.usage(example), "cache"sv.length() * sizeof(char16_t));
+    EXPECT(!is_refused(put(storage, example, cache, request("https://example.com/a"sv), response(body))));
+
+    // The scripts' charge stays when the partition's caches go.
+    storage.charge_scripts(example, 100);
+    storage.remove_caches_of_partitions_matching([&](auto const& candidate) { return candidate == example; });
+    EXPECT_EQ(storage.usage(example), 100u);
+    expect_usage_to_be_what_the_caches_and_names_are_charged(storage, example);
+}
+
 // Each of three top-level sites puts twice. The quota of a session that keeps its caches in memory has room for five of
 // the puts, which no one site reaches.
 static Vector<bool> refusals_of_puts_by_three_sites(ServiceWorkerCacheStorage& storage)

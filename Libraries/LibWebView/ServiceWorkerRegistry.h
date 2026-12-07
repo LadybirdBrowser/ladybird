@@ -139,6 +139,8 @@ public:
 
     void clear_registrations_for_testing(URL::Origin const& top_level_origin);
     void reload_stored_registrations_for_testing(URL::Origin const& top_level_origin);
+    void set_quotas_for_testing(ServiceWorkerCacheStorage::Quotas quotas) { m_cache_storage.set_quotas_for_testing(quotas); }
+    u64 usage_for_testing(ServiceWorkerPartition const& partition) const { return m_cache_storage.usage(partition); }
 
 private:
     using Partition = ServiceWorkerPartition;
@@ -199,7 +201,10 @@ private:
         Vector<Web::ServiceWorker::ServiceWorkerScriptResource> script_resources;
         bool script_resources_are_stored { false };
 
-        // Whether the Hub refused a script that the worker imported, which fails the worker's install.
+        // What the scripts of the worker's script resource map count against the quotas of its partition.
+        u64 charged_size_of_scripts { 0 };
+
+        // Whether the Hub refused a script of the worker, for its size or for the quotas.
         bool refused_a_script { false };
 
         // https://w3c.github.io/ServiceWorker/#dfn-set-of-used-scripts
@@ -387,6 +392,7 @@ private:
     void continue_update(u64 job_id, ServiceWorkerScriptFetch::Result);
     void fail_update(ServiceWorkerRecord&, Web::ServiceWorker::ServiceWorkerJobError);
     void record_script(ServiceWorkerRecord&, Web::ServiceWorker::ServiceWorkerScriptResource);
+    void set_charged_size_of_scripts(ServiceWorkerRecord&, u64 charged_size);
     bool run_service_worker(ServiceWorkerRecord&);
     void install(ServiceWorkerRecord&);
     void finish_install(ServiceWorkerRecord&, bool install_failed);

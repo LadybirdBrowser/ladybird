@@ -85,6 +85,9 @@ public:
 
     ErrorOr<Vector<Web::ServiceWorker::ServiceWorkerScriptResource>> load_script_resources(Web::ServiceWorker::ServiceWorkerId);
 
+    // The bytes that the store keeps of a script's URL, response URL, header list and body. A worker's stored scripts
+    // take the sum of their sizes.
+    static u64 stored_size_of(Web::ServiceWorker::ServiceWorkerScriptResource const&);
     ErrorOr<u64> size_of_script_resources(Web::ServiceWorker::ServiceWorkerId);
 
     struct NewScriptResources {

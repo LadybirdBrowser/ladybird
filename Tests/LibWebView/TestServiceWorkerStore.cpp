@@ -152,6 +152,24 @@ TEST_CASE(registrations_outlive_the_store_that_wrote_them)
     EXPECT_EQ(TRY_OR_FAIL(store->load_script_resources(9)).size(), 0u);
 }
 
+TEST_CASE(the_size_of_a_workers_stored_scripts_is_the_sum_of_their_stored_sizes)
+{
+    auto database = create_database();
+    auto store = TRY_OR_FAIL(ServiceWorkerStore::create(*database));
+    auto resources = script_resources();
+    auto stored_registration = registration(1, "https://example.com/"sv);
+    stored_registration.active_worker = worker(1, ServiceWorkerState::Activated);
+    Array new_script_resources { ServiceWorkerStore::NewScriptResources { .worker_id = 1, .script_resources = resources } };
+    TRY_OR_FAIL(store->put_registration(stored_registration, new_script_resources));
+
+    u64 sum = 0;
+    for (auto const& resource : resources)
+        sum += ServiceWorkerStore::stored_size_of(resource);
+    EXPECT(sum > resources[0].body.size());
+    EXPECT_EQ(TRY_OR_FAIL(store->size_of_script_resources(1)), sum);
+    EXPECT_EQ(TRY_OR_FAIL(store->size_of_script_resources(2)), 0u);
+}
+
 TEST_CASE(a_worker_that_left_its_registration_goes_with_its_scripts)
 {
     auto database = create_database();

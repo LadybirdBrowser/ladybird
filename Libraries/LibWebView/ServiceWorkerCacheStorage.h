@@ -56,9 +56,19 @@ public:
     void client_was_discarded(Web::HTML::EnvironmentId const& client);
     void client_released_cache_objects(Web::HTML::EnvironmentId const& client, ReadonlySpan<Web::ServiceWorker::CacheId>);
     void remove_caches_of_partitions_matching(Function<bool(ServiceWorkerPartition const&)> const& matches);
+    void remove_caches_written_since(UnixDateTime);
+
+    // What the partition is charged for its caches and the scripts of its service workers.
     u64 usage(ServiceWorkerPartition const&) const;
     u64 computed_usage_for_testing(ServiceWorkerPartition const&) const;
-    void remove_caches_written_since(UnixDateTime);
+
+    // Whether the partition can be charged added_size once removed_size is released, with size_charged_twice of its
+    // charge counted once. A change that does not leave it charged more than before is made even over a quota.
+    [[nodiscard]] bool fits_the_quotas(ServiceWorkerPartition const&, u64 removed_size, u64 added_size, u64 size_charged_twice = 0) const;
+
+    // The scripts of a partition's service workers count against the same quotas as its caches.
+    void charge_scripts(ServiceWorkerPartition const&, u64 size);
+    void release_scripts(ServiceWorkerPartition const&, u64 size);
 
     // What a partition may be charged, what the partitions of a pool may be charged together, and what every partition
     // of a session that keeps its caches in memory may be charged together.
@@ -133,7 +143,6 @@ private:
     Web::ServiceWorker::CacheStorageResult match(ServiceWorkerPartition const&, Web::ServiceWorker::CacheStorageMatchRequest const&);
     Web::ServiceWorker::CacheStorageResult query(ServiceWorkerPartition const&, Web::ServiceWorker::CacheQueryRequest const&);
     Web::ServiceWorker::CacheStorageResult batch(ServiceWorkerPartition const&, Web::ServiceWorker::CacheBatchRequest const&);
-    [[nodiscard]] bool fits_the_quotas(ServiceWorkerPartition const&, u64 removed_size, u64 added_size) const;
     PartitionCaches& caches_of(ServiceWorkerPartition const&);
     NameToCacheMap& name_to_cache_map_of(ServiceWorkerPartition const&);
     void forget_cache(Web::ServiceWorker::CacheId);
@@ -145,7 +154,16 @@ private:
     void remove_cache(Web::ServiceWorker::CacheId);
     void remove_stored_request_response_list(Web::ServiceWorker::CacheId);
 
+    struct ChargeOfScripts {
+        ServiceWorkerPartition partition;
+        u64 charged_size { 0 };
+    };
+
+    template<typename Callback>
+    void for_each_charge(Callback) const;
+
     Vector<NonnullOwnPtr<PartitionCaches>> m_name_to_cache_maps;
+    Vector<ChargeOfScripts> m_charges_of_scripts;
     HashMap<Web::ServiceWorker::CacheId, NonnullOwnPtr<Cache>> m_caches;
     Web::ServiceWorker::CacheId m_next_cache_id { 0 };
     u64 m_next_item_id { 0 };

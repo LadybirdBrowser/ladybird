@@ -7,17 +7,21 @@
 #include "HeadlessTest.h"
 #include <AK/ByteBuffer.h>
 #include <AK/ByteString.h>
+#include <AK/HashMap.h>
 #include <AK/IPv4Address.h>
 #include <AK/LexicalPath.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Vector.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/File.h>
 #include <LibCore/Socket.h>
 #include <LibCore/TCPServer.h>
 #include <LibDatabase/Database.h>
 #include <LibGfx/SystemTheme.h>
+#include <LibTest/TemporaryDirectory.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
+#include <LibURL/Site.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/HeadlessWebView.h>
@@ -110,6 +114,38 @@ TEST_CASE(clearing_site_data_clears_the_registrations_that_changed_since_a_time)
     EXPECT(stored_scopes(store).is_empty());
 }
 
+TEST_CASE(stored_scripts_are_charged_when_they_load_and_released_when_their_worker_is_discarded)
+{
+    Test::HeadlessTestEnvironment environment { "TestServiceWorkerRegistryCharges"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+
+    auto database = TRY_OR_FAIL(Database::Database::create_memory_backed());
+    EXPECT_EQ(TRY_OR_FAIL(ServiceWorkerStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
+    auto owned_store = TRY_OR_FAIL(ServiceWorkerStore::create(*database));
+    store_registration(*owned_store, 1, "https://example.com/first/"sv, UnixDateTime::from_milliseconds_since_epoch(1000));
+    store_registration(*owned_store, 2, "https://example.com/second/"sv, UnixDateTime::from_milliseconds_since_epoch(1000));
+    auto charged_size_of_one = TRY_OR_FAIL(owned_store->size_of_script_resources(1));
+    EXPECT(charged_size_of_one > 0);
+
+    auto& session = WebView::Application::default_session();
+    session.service_worker_store = move(owned_store);
+    auto& registry = *session.service_worker_registry;
+    WebView::ServiceWorkerPartition partition {
+        .storage_key = { .origin = url("https://example.com"sv).origin() },
+        .top_level_site = "https://example.com"_utf16,
+        .has_cross_site_ancestor = false,
+    };
+    EXPECT_EQ(registry.usage_for_testing(partition), 0u);
+
+    registry.load_stored_registrations();
+    EXPECT_EQ(registry.usage_for_testing(partition), 2 * charged_size_of_one);
+
+    // The reload discards the workers it loaded, and loads them again.
+    registry.reload_stored_registrations_for_testing(url("https://example.com"sv).origin());
+    EXPECT_EQ(registry.usage_for_testing(partition), 2 * charged_size_of_one);
+    Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
+}
+
 namespace {
 
 constexpr auto registering_page = R"html(<!DOCTYPE html><script>
@@ -157,7 +193,18 @@ public:
 
     URL::URL url(StringView path) const
     {
-        return URL::Parser::basic_parse(ByteString::formatted("http://127.0.0.1:{}{}", *m_server->local_port(), path)).release_value();
+        return url("127.0.0.1"sv, path);
+    }
+
+    URL::URL url(StringView host, StringView path) const
+    {
+        return URL::Parser::basic_parse(ByteString::formatted("http://{}:{}{}", host, *m_server->local_port(), path)).release_value();
+    }
+
+    // Serves the body at the path, in place of the pages above.
+    void serve(StringView path, StringView content_type, StringView body)
+    {
+        m_routes.set(path, response_of(content_type, body));
     }
 
 private:
@@ -167,6 +214,12 @@ private:
         NonnullOwnPtr<Core::TCPSocket> socket;
         ByteBuffer data {};
     };
+
+    static ByteString response_of(StringView content_type, StringView body)
+    {
+        return ByteString::formatted("HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n{}",
+            content_type, body.length(), body);
+    }
 
     void read_from(Connection& connection)
     {
@@ -183,14 +236,17 @@ private:
             return;
 
         auto path = data.split_view("\r\n"sv)[0].split_view(' ')[1];
-        auto is_script = path.starts_with("/worker"sv);
-        auto body = registering_page;
-        if (is_script)
-            body = worker_script;
+        ByteString response;
+        if (auto served = m_routes.get(ByteString { path }); served.has_value())
+            response = *served;
+        else if (path.starts_with("/worker"sv))
+            response = response_of("text/javascript"sv, worker_script);
         else if (path.starts_with("/plain"sv))
-            body = plain_page;
-        auto response = ByteString::formatted("HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n{}",
-            is_script ? "text/javascript"sv : "text/html"sv, body.length(), body);
+            response = response_of("text/html"sv, plain_page);
+        else if (path.starts_with("/blank"sv))
+            response = response_of("text/html"sv, "<!DOCTYPE html>"sv);
+        else
+            response = response_of("text/html"sv, registering_page);
         MUST(connection.socket->write_until_depleted(response.bytes()));
         connection.socket->on_ready_to_read = nullptr;
         connection.data.clear();
@@ -198,6 +254,7 @@ private:
 
     RefPtr<Core::TCPServer> m_server;
     Vector<NonnullOwnPtr<Connection>> m_connections;
+    HashMap<ByteString, ByteString> m_routes;
 };
 
 struct PlainPageState {
@@ -227,6 +284,48 @@ public:
         auto tab = open("/plain"sv);
         (void)state_of(*tab);
         return tab;
+    }
+
+    Tab open_blank_page(WebView::IsPrivate is_private, StringView host = "127.0.0.1"sv)
+    {
+        auto url = m_server.url(host, "/blank"sv);
+        auto tab = WebView::HeadlessWebView::create(m_theme, { 800, 600 }, is_private);
+        bool loaded = false;
+        tab->on_load_finish = [&](URL::URL const& loaded_url) {
+            if (loaded_url == url)
+                loaded = true;
+        };
+        tab->load_from_browser_ui(url);
+        Core::EventLoop::current().spin_until([&] { return loaded; });
+        tab->on_load_finish = nullptr;
+        return tab;
+    }
+
+    PageServer& server() { return m_server; }
+
+    // Evaluates the expression in the tab's page, and returns the string that it settles with, or the name of the error
+    // that it throws.
+    static ByteString outcome_of(WebView::HeadlessWebView& tab, StringView expression)
+    {
+        static size_t s_last_evaluation = 0;
+        auto prefix = ByteString::formatted("outcome {}: ", ++s_last_evaluation);
+        tab.run_javascript(MUST(String::formatted(R"js((async () => {{
+            try {{
+                document.title = "{}" + await ({});
+            }} catch (error) {{
+                document.title = "{}" + error.name;
+            }}
+        }})();)js",
+            prefix, expression, prefix)));
+        Optional<ByteString> outcome;
+        Core::EventLoop::current().spin_until([&] {
+            auto title = tab.title().to_byte_string();
+            if (!title.starts_with(prefix))
+                return false;
+            outcome = title.substring(prefix.length());
+            return true;
+        });
+        return outcome.release_value();
     }
 
     void close(Tab tab)
@@ -261,9 +360,9 @@ public:
     }
 
 private:
-    Tab open(StringView path)
+    Tab open(StringView path, WebView::IsPrivate is_private = WebView::IsPrivate::Yes)
     {
-        auto tab = WebView::HeadlessWebView::create(m_theme, { 800, 600 }, WebView::IsPrivate::Yes);
+        auto tab = WebView::HeadlessWebView::create(m_theme, { 800, 600 }, is_private);
         tab->load_from_browser_ui(m_server.url(path));
         return tab;
     }
@@ -292,6 +391,149 @@ static void worker_of_a_restarted_private_session_claims_only_clients_of_its_ses
     browser.close(move(registering_tab));
     browser.close(move(tab_of_the_same_session));
     browser.close(move(tab_of_the_next_session));
+}
+
+static void a_worker_whose_script_the_quotas_have_no_room_for_is_refused(Browser& browser)
+{
+    browser.server().serve("/quota/worker.js"sv, "text/javascript"sv, "// A worker."sv);
+    auto tab = browser.open_blank_page(WebView::IsPrivate::No);
+    auto& registry = *tab->page().client().session().service_worker_registry;
+    auto register_worker = "navigator.serviceWorker.register('/quota/worker.js').then(() => 'registered')"sv;
+
+    WebView::ServiceWorkerCacheStorage::Quotas quotas;
+    quotas.of_partition = 4;
+    registry.set_quotas_for_testing(quotas);
+    EXPECT_EQ(Browser::outcome_of(*tab, register_worker), "TypeError"sv);
+
+    registry.set_quotas_for_testing({});
+    EXPECT_EQ(Browser::outcome_of(*tab, register_worker), "registered"sv);
+    browser.close(move(tab));
+}
+
+static ByteString register_and_activate(StringView script_path)
+{
+    return ByteString::formatted(R"js(navigator.serviceWorker.register('{}').then(registration => new Promise(resolve => {{
+        const worker = registration.installing;
+        worker.addEventListener('statechange', () => {{
+            if (worker.state === 'activated')
+                resolve(worker.state);
+        }});
+    }})))js",
+        script_path);
+}
+
+static ByteString update(StringView scope)
+{
+    return ByteString::formatted("navigator.serviceWorker.getRegistration('{}').then(registration => registration.update()).then(() => 'updated')", scope);
+}
+
+static void an_update_takes_the_room_of_the_worker_it_replaces(Browser& browser)
+{
+    auto& server = browser.server();
+    server.serve("/replaced/worker.js"sv, "text/javascript"sv, "importScripts('import.js');"sv);
+    server.serve("/replaced/import.js"sv, "text/javascript"sv, "// Version 1"sv);
+    auto tab = browser.open_blank_page(WebView::IsPrivate::No, "localhost"sv);
+    auto& registry = *tab->page().client().session().service_worker_registry;
+    EXPECT_EQ(Browser::outcome_of(*tab, register_and_activate("/replaced/worker.js"sv)), "activated"sv);
+    auto origin = server.url("localhost"sv, "/"sv).origin();
+    WebView::ServiceWorkerPartition partition {
+        .storage_key = { .origin = origin },
+        .top_level_site = URL::Site::serialize_for_partitioning(origin),
+        .has_cross_site_ancestor = false,
+    };
+    auto usage = registry.usage_for_testing(partition);
+    EXPECT(usage > 0);
+
+    // With the partition full, an update to scripts of the same sizes takes the room of the worker it replaces.
+    WebView::ServiceWorkerCacheStorage::Quotas quotas;
+    quotas.of_partition = usage;
+    registry.set_quotas_for_testing(quotas);
+    server.serve("/replaced/import.js"sv, "text/javascript"sv, "// Version 2"sv);
+    auto update_and_activate = R"js(navigator.serviceWorker.getRegistration('/replaced/').then(async registration => {
+        await registration.update();
+        const worker = registration.installing;
+        return new Promise(resolve => {
+            worker.addEventListener('statechange', () => {
+                if (worker.state === 'activated' || worker.state === 'redundant')
+                    resolve(worker.state);
+            });
+        });
+    }))js"sv;
+    EXPECT_EQ(Browser::outcome_of(*tab, update_and_activate), "activated"sv);
+
+    // The replaced worker's scripts are released once the new worker takes its place.
+    Core::EventLoop::current().spin_until([&] { return registry.usage_for_testing(partition) == usage; });
+
+    // The scripts of an update share the room of the worker it replaces, and a byte more needs room of its own.
+    server.serve("/replaced/import.js"sv, "text/javascript"sv, "// Version 33"sv);
+    EXPECT_EQ(Browser::outcome_of(*tab, update("/replaced/"sv)), "TypeError"sv);
+
+    // An update that grows its scripts needs room for the growth alone.
+    quotas.of_partition = usage + 1;
+    registry.set_quotas_for_testing(quotas);
+    EXPECT_EQ(Browser::outcome_of(*tab, update_and_activate), "activated"sv);
+
+    registry.set_quotas_for_testing({});
+    browser.close(move(tab));
+}
+
+// A worker that keeps running for its client after an unregister is charged nothing for stored scripts that it could
+// not read back before the store deleted them.
+TEST_CASE(scripts_that_cannot_be_read_back_are_not_charged_once_the_store_deletes_them)
+{
+    Test::HeadlessTestEnvironment environment { "TestServiceWorkerUnreadableScripts"sv, 120 };
+    Test::TemporaryDirectory temporary_directory { "TestServiceWorkerUnreadableScripts"sv };
+    auto const& directory = temporary_directory.path().string();
+    auto app = TRY_OR_FAIL(environment.create_application());
+
+    auto database = TRY_OR_FAIL(Database::Database::create_memory_backed());
+    EXPECT_EQ(TRY_OR_FAIL(ServiceWorkerStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
+    auto& session = WebView::Application::default_session();
+    session.service_worker_store = TRY_OR_FAIL(ServiceWorkerStore::create(*database, directory));
+    auto& store = *session.service_worker_store;
+    auto& registry = *session.service_worker_registry;
+
+    Browser browser;
+    auto tab = browser.open_blank_page(WebView::IsPrivate::No);
+    EXPECT_EQ(Browser::outcome_of(*tab, register_and_activate("/worker.js"sv)), "activated"sv);
+    auto origin = browser.server().url("/"sv).origin();
+    WebView::ServiceWorkerPartition partition {
+        .storage_key = { .origin = origin },
+        .top_level_site = URL::Site::serialize_for_partitioning(origin),
+        .has_cross_site_ancestor = false,
+    };
+    EXPECT(registry.usage_for_testing(partition) > 0);
+
+    // A client keeps the registration and its worker once the registration is unregistered.
+    auto client_tab = browser.open_blank_page(WebView::IsPrivate::No);
+    EXPECT_EQ(Browser::outcome_of(*client_tab, "navigator.serviceWorker.controller !== null"sv), "true"sv);
+
+    // The store keeps a worker's scripts in a file named after the worker.
+    Optional<ServiceWorkerId> worker_id;
+    Core::EventLoop::current().spin_until([&] {
+        auto registrations = MUST(store.load_registrations()).registrations;
+        if (registrations.size() == 1 && registrations.first().active_worker.has_value())
+            worker_id = registrations.first().active_worker->id;
+        return worker_id.has_value();
+    });
+    auto file = TRY_OR_FAIL(Core::File::open(ByteString::formatted("{}/Scripts/{}", directory, *worker_id), Core::File::OpenMode::Write | Core::File::OpenMode::Truncate));
+    file->close();
+
+    EXPECT_EQ(Browser::outcome_of(*tab, "navigator.serviceWorker.getRegistration().then(registration => registration.unregister())"sv), "true"sv);
+    EXPECT_EQ(registry.usage_for_testing(partition), 0u);
+
+    browser.close(move(client_tab));
+    browser.close(move(tab));
+}
+
+TEST_CASE(service_worker_quotas)
+{
+    Test::HeadlessTestEnvironment environment { "TestServiceWorkerQuotas"sv, 120 };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    Browser browser;
+
+    a_worker_whose_script_the_quotas_have_no_room_for_is_refused(browser);
+    an_update_takes_the_room_of_the_worker_it_replaces(browser);
 }
 
 TEST_CASE(service_worker_sessions)

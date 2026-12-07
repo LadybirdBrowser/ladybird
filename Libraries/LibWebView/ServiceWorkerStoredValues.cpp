@@ -80,6 +80,14 @@ ErrorOr<ByteBuffer> stored_header_list(ReadonlySpan<HTTP::Header> header_list)
     return bytes;
 }
 
+u64 size_of_stored_header_list(ReadonlySpan<HTTP::Header> header_list)
+{
+    u64 size = 0;
+    for (auto const& header : header_list)
+        size += 2 * sizeof(u32) + header.name.length() + header.value.length();
+    return size;
+}
+
 ErrorOr<Vector<HTTP::Header>> header_list_from_stored(ReadonlyBytes bytes)
 {
     Vector<HTTP::Header> header_list;

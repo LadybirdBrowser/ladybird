@@ -162,17 +162,25 @@ static u64 charged_size_of_name(Utf16String const& cache_name)
     return cache_name.length_in_code_units() * sizeof(char16_t);
 }
 
-u64 ServiceWorkerCacheStorage::usage(ServiceWorkerPartition const& partition) const
+template<typename Callback>
+void ServiceWorkerCacheStorage::for_each_charge(Callback callback) const
 {
-    for (auto const& caches : m_name_to_cache_maps) {
-        if (caches->partition == partition)
-            return caches->charged_size;
-    }
-    return 0;
+    for (auto const& caches : m_name_to_cache_maps)
+        callback(caches->partition, caches->charged_size);
+    for (auto const& charge : m_charges_of_scripts)
+        callback(charge.partition, charge.charged_size);
 }
 
-// Whether the partition can be charged added_size once removed_size is released. A change that does not leave it
-// charged more than before is made even over a quota.
+u64 ServiceWorkerCacheStorage::usage(ServiceWorkerPartition const& partition) const
+{
+    u64 usage = 0;
+    for_each_charge([&](ServiceWorkerPartition const& charged_partition, u64 charged_size) {
+        if (charged_partition == partition)
+            usage += charged_size;
+    });
+    return usage;
+}
+
 // The partitions under one top-level site whose storage keys are of one site, and that all have a cross-site ancestor
 // or all have none, share a pool.
 static bool share_a_pool(ServiceWorkerPartition const& a, ServiceWorkerPartition const& b)
@@ -182,7 +190,7 @@ static bool share_a_pool(ServiceWorkerPartition const& a, ServiceWorkerPartition
     return a.storage_key.origin.is_same_site(b.storage_key.origin);
 }
 
-bool ServiceWorkerCacheStorage::fits_the_quotas(ServiceWorkerPartition const& partition, u64 removed_size, u64 added_size) const
+bool ServiceWorkerCacheStorage::fits_the_quotas(ServiceWorkerPartition const& partition, u64 removed_size, u64 added_size, u64 size_charged_twice) const
 {
     if (added_size <= removed_size)
         return true;
@@ -191,20 +199,46 @@ bool ServiceWorkerCacheStorage::fits_the_quotas(ServiceWorkerPartition const& pa
     u64 usage_of_partition = 0;
     u64 usage_of_pool = 0;
     u64 usage_of_session = 0;
-    for (auto const& caches : m_name_to_cache_maps) {
-        usage_of_session += caches->charged_size;
-        if (share_a_pool(caches->partition, partition))
-            usage_of_pool += caches->charged_size;
-        if (caches->partition == partition)
-            usage_of_partition += caches->charged_size;
-    }
+    for_each_charge([&](ServiceWorkerPartition const& charged_partition, u64 charged_size) {
+        usage_of_session += charged_size;
+        if (share_a_pool(charged_partition, partition))
+            usage_of_pool += charged_size;
+        if (charged_partition == partition)
+            usage_of_partition += charged_size;
+    });
 
-    auto has_room = [&](u64 usage, u64 quota) { return usage <= quota && growth <= quota - usage; };
+    auto has_room = [&](u64 usage, u64 quota) {
+        usage -= min(usage, size_charged_twice);
+        return usage <= quota && growth <= quota - usage;
+    };
     if (!has_room(usage_of_partition, m_quotas.of_partition) || !has_room(usage_of_pool, m_quotas.of_pool))
         return false;
 
-    // A session without a store keeps the caches' bodies in the Hub's memory.
+    // A session without a store keeps the caches' bodies and the workers' scripts in the Hub's memory.
     return m_store || has_room(usage_of_session, m_quotas.of_session_in_memory);
+}
+
+void ServiceWorkerCacheStorage::charge_scripts(ServiceWorkerPartition const& partition, u64 size)
+{
+    if (size == 0)
+        return;
+    auto is_of_partition = [&](ChargeOfScripts const& candidate) { return candidate.partition == partition; };
+    auto charge = m_charges_of_scripts.find_if(is_of_partition);
+    if (charge != m_charges_of_scripts.end())
+        charge->charged_size += size;
+    else
+        m_charges_of_scripts.append({ partition, size });
+}
+
+void ServiceWorkerCacheStorage::release_scripts(ServiceWorkerPartition const& partition, u64 size)
+{
+    auto index = m_charges_of_scripts.find_first_index_if([&](ChargeOfScripts const& candidate) { return candidate.partition == partition; });
+    if (!index.has_value())
+        return;
+    auto& charge = m_charges_of_scripts[*index];
+    charge.charged_size -= min(size, charge.charged_size);
+    if (charge.charged_size == 0)
+        m_charges_of_scripts.remove(*index);
 }
 
 u64 ServiceWorkerCacheStorage::computed_usage_for_testing(ServiceWorkerPartition const& partition) const
@@ -219,6 +253,10 @@ u64 ServiceWorkerCacheStorage::computed_usage_for_testing(ServiceWorkerPartition
             continue;
         for (auto const& [cache_name, cache_id] : caches->name_to_cache_map)
             usage += charged_size_of_name(cache_name);
+    }
+    for (auto const& charge : m_charges_of_scripts) {
+        if (charge.partition == partition)
+            usage += charge.charged_size;
     }
     return usage;
 }
