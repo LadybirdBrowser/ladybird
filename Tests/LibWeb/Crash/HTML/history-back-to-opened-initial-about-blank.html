@@ -1,0 +1,34 @@
+<!doctype html>
+<html class="test-wait">
+<script>
+    (async () => {
+        if (document.readyState !== "complete")
+            await new Promise(resolve => window.addEventListener("load", resolve, { once: true }));
+
+        const iframe = document.createElement("iframe");
+        document.body.append(iframe);
+        const load = action => new Promise(resolve => {
+            iframe.addEventListener("load", resolve, { once: true });
+            action();
+        });
+
+        // Opening the initial about:blank makes the next navigation a push, which leaves the opened document's entry
+        // in session history to go back to.
+        await load(() => {
+            iframe.contentDocument.open();
+            iframe.contentDocument.write("Opened document");
+            iframe.contentDocument.close();
+        });
+        await internals.flushSessionHistoryTraversalQueue();
+
+        const length = history.length;
+        await load(() => { iframe.contentWindow.location.assign("../../Text/data/blank.html"); });
+        await internals.flushSessionHistoryTraversalQueue();
+        // Without the pushed entry, going back would leave this page, so the test is left waiting to time out.
+        if (history.length === length)
+            return;
+        await load(() => { history.back(); });
+        await internals.flushSessionHistoryTraversalQueue();
+        document.documentElement.classList.remove("test-wait");
+    })();
+</script>
