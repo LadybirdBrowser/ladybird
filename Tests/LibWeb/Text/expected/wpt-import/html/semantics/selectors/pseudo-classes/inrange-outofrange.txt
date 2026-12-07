@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	':in-range' matches all elements that are candidates for constraint validation, have range limitations, and that are neither suffering from an underflow nor suffering from an overflow
+Pass	':out-of-range' matches all elements that are candidates for constraint validation, have range limitations, and that are either suffering from an underflow or suffering from an overflow
+Pass	':in-range' update number1's value < min
+Pass	':out-of-range' update number1's value < min
+Pass	':in-range' update number3's min < value
+Pass	':out-of-range' update number3's min < value

@@ -438,6 +438,8 @@ impl SelectorSummary {
                                     | super::input_types::StateFact::Invalid
                                     | super::input_types::StateFact::UserValid
                                     | super::input_types::StateFact::UserInvalid
+                                    | super::input_types::StateFact::InRange
+                                    | super::input_types::StateFact::OutOfRange
                             );
                             self.arrival_key(in_argument, DispatchKey::State(fact));
                         }

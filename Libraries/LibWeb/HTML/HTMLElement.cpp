@@ -594,6 +594,9 @@ void HTMLElement::disabled_state_may_have_changed()
     if (auto* input = as_if<HTMLInputElement>(*this))
         Painting::push_form_control_paint_facts(*input);
     set_needs_repaint();
+    // NB: A disabled control is barred from constraint validation.
+    if (is_form_associated_element())
+        CSS::Invalidation::invalidate_style_after_validity_change(*this);
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#inert-subtrees
@@ -1180,8 +1183,15 @@ void HTMLElement::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<DOM::Node> o
     // 2. If movedNode is a form-associated element with a non-null form owner and movedNode and its form owner are no
     //    longer in the same tree, then reset the form owner of movedNode.
     // FIXME: Follow the spec here.
-    if (is_form_associated_element())
+    if (is_form_associated_element()) {
         DOM::RustFFI::rust_html_form_associated_element_was_moved(this);
+
+        // NB: A move can take the control out of a datalist or into one, which bars it from constraint validation, and
+        //     its constraints move between forms and fieldsets like on a removal and an insertion.
+        if (old_ancestor && document().has_form_or_fieldset_element())
+            CSS::Invalidation::invalidate_style_after_form_control_left(*old_ancestor);
+        CSS::Invalidation::invalidate_style_after_validity_change(*this);
+    }
 
     // AD-HOC: Update inertness
     // NB: The element's inertness follows the flat tree, where a slot can place it inside a modal dialog its DOM
