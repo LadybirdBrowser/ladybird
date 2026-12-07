@@ -256,6 +256,8 @@ pub(crate) mod mime_type_array;
 #[cfg(not(test))]
 pub(crate) mod module_loading;
 #[cfg(not(test))]
+pub(crate) mod named_items;
+#[cfg(not(test))]
 pub(crate) mod navigable;
 #[cfg(not(test))]
 pub(crate) mod navigable_container;

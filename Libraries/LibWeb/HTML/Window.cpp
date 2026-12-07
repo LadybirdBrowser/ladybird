@@ -142,15 +142,33 @@ WebIDL::ExceptionOr<void> initialize_window_web_interfaces(HTML::Window& window,
     return {};
 }
 
-JS::Value window_named_item_value(JS::Realm& realm, HTML::Window const& window, Utf16FlyString const& name)
-{
-    return window.named_item(name).visit(
-        [](Empty) -> JS::Value { return JS::js_undefined(); },
-        [](GC::Ref<HTML::WindowProxy> const& value) -> JS::Value { return &value->object(); },
-        [&realm](GC::Ref<DOM::Element> const& value) -> JS::Value { return web_bindings_wrap(&realm, value.ptr()); },
-        [&realm](GC::Ref<DOM::HTMLCollection> const& value) -> JS::Value { return web_bindings_wrap(&realm, value.ptr()); });
 }
 
+extern "C" {
+
+// Called by the Rust bindings of Window, see Bindings/Rust/src/html/named_items.rs. Writes the named item of the
+// window to `out_item`, and returns its kind.
+WEB_API u8 web_html_window_named_item(Web::HTML::Window const&, FlatPtr name, void** out_item);
+
+u8 web_html_window_named_item(Web::HTML::Window const& window, FlatPtr name, void** out_item)
+{
+    using namespace Web;
+    Bindings::LentUtf16FlyString lent_name { name };
+    auto item = window.named_item(*lent_name);
+    if (auto* window_proxy = item.get_pointer<GC::Ref<HTML::WindowProxy>>()) {
+        *out_item = window_proxy->ptr();
+        return to_underlying(HTML::NamedItemKind::WindowProxy);
+    }
+    if (auto* element = item.get_pointer<GC::Ref<DOM::Element>>()) {
+        *out_item = static_cast<Bindings::Wrappable*>(element->ptr());
+        return to_underlying(HTML::NamedItemKind::Wrappable);
+    }
+    if (auto* collection = item.get_pointer<GC::Ref<DOM::HTMLCollection>>()) {
+        *out_item = static_cast<Bindings::Wrappable*>(collection->ptr());
+        return to_underlying(HTML::NamedItemKind::Wrappable);
+    }
+    return to_underlying(HTML::NamedItemKind::None);
+}
 }
 
 namespace Web::HTML {
