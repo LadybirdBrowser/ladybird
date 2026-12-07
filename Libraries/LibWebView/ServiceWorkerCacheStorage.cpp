@@ -431,6 +431,8 @@ CacheStorageResult ServiceWorkerCacheStorage::perform_name_operation(ServiceWork
             });
             if (result.is_error()) {
                 warnln("Unable to store a cache of the Cache API: {}", result.error());
+                // AD-HOC: A write that the store fails is refused as one that exceeds the quota, as the spec names no
+                //         other error for a cache write that fails.
                 return CacheStorageError::QuotaExceededError;
             }
         }
@@ -741,6 +743,8 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
 
         if (auto result = m_store->change_items(request.cache, removed_stored_items, new_items, now); result.is_error()) {
             warnln("Unable to store a change of a cache of the Cache API: {}", result.error());
+            // AD-HOC: A write that the store fails is refused as one that exceeds the quota, as the spec names no
+            //         other error for a cache write that fails.
             return CacheStorageError::QuotaExceededError;
         }
     }
