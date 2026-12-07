@@ -5,6 +5,7 @@
  */
 
 #include <LibTest/TestCase.h>
+#include <LibURL/Parser.h>
 #include <LibWebView/UpdateCheck.h>
 
 using WebView::Architecture;
@@ -17,6 +18,7 @@ static constexpr auto RELEASES = R"~~~({
     {
       "version": "2026.47.0",
       "published": "2026-11-20T12:00:00Z",
+      "release_notes": "https://github.com/LadybirdBrowser/ladybird/releases/tag/2026.47.0",
       "downloads": [
         { "platform": "source", "name": "ladybird-2026.47.0-source.tar.xz" }
       ],
@@ -31,6 +33,7 @@ static constexpr auto RELEASES = R"~~~({
     {
       "version": "2026.46.10",
       "published": "2026-11-10T12:00:00Z",
+      "release_notes": "https://example.com/LadybirdBrowser/ladybird/releases/tag/2026.46.10",
       "downloads": [
         { "platform": "source", "name": "ladybird-2026.46.10-source.tar.xz" },
         { "platform": "macOS", "architecture": "arm64", "name": "ladybird-2026.46.10-macOS-arm64.dmg", "minimum_macos_version": "15.0" },
@@ -86,7 +89,7 @@ static constexpr auto RELEASES = R"~~~({
 
 static Optional<String> newest_for(SystemDescription const& system)
 {
-    return MUST(WebView::newest_release_for_system(RELEASES, system));
+    return MUST(WebView::newest_release_for_system(RELEASES, system)).map([](auto const& release) { return release.version; });
 }
 
 static SystemDescription linux_system(InstallMethod install_method, Architecture architecture, StringView id = {}, StringView version_id = {})
@@ -199,4 +202,41 @@ TEST_CASE(a_check_is_due_once_the_interval_has_passed)
 TEST_CASE(the_release_page_is_the_tag_on_github)
 {
     EXPECT_EQ(WebView::release_page_url("2026.46.2"sv), "https://github.com/LadybirdBrowser/ladybird/releases/tag/2026.46.2"sv);
+}
+
+static bool is_valid_release_notes_url(StringView string)
+{
+    auto url = URL::Parser::basic_parse(string);
+    return url.has_value() && WebView::is_valid_release_notes_url(*url);
+}
+
+TEST_CASE(a_release_links_to_its_release_notes_in_our_repository_alone)
+{
+    auto release = MUST(WebView::newest_release_for_system(RELEASES, linux_system(InstallMethod::Source, Architecture::Other)));
+    EXPECT_EQ(release->release_notes->serialize(), "https://github.com/LadybirdBrowser/ladybird/releases/tag/2026.47.0"sv);
+
+    release = MUST(WebView::newest_release_for_system(RELEASES, linux_system(InstallMethod::Flatpak, Architecture::X86_64)));
+    EXPECT_EQ(release->version, "2026.46.10"sv);
+    EXPECT(!release->release_notes.has_value());
+
+    release = MUST(WebView::newest_release_for_system(RELEASES, linux_system(InstallMethod::Flatpak, Architecture::AArch64)));
+    EXPECT_EQ(release->version, "2026.46.9"sv);
+    EXPECT(!release->release_notes.has_value());
+
+    EXPECT(is_valid_release_notes_url("https://github.com/LadybirdBrowser/ladybird/releases/tag/2026.47.0"sv));
+    EXPECT(!is_valid_release_notes_url("https://github.com/LadybirdBrowser/ladybird/blob/master/README.md"sv));
+    EXPECT(!is_valid_release_notes_url("https://github.com/LadybirdBrowser/ladybird/issues/1"sv));
+    EXPECT(!is_valid_release_notes_url("https://github.com/LadybirdBrowser/ladybird/releases/download/2026.47.0/Ladybird.dmg"sv));
+    EXPECT(!is_valid_release_notes_url("https://github.com/LadybirdBrowser/ladybird/releases/tag/../../issues/1"sv));
+    EXPECT(!is_valid_release_notes_url(""sv));
+    EXPECT(!is_valid_release_notes_url("http://github.com/LadybirdBrowser/ladybird/releases"sv));
+    EXPECT(!is_valid_release_notes_url("https://github.com.evil.example/LadybirdBrowser/ladybird"sv));
+    EXPECT(!is_valid_release_notes_url("https://evil.example@github.com/LadybirdBrowser/ladybird"sv));
+    EXPECT(!is_valid_release_notes_url("https://github.com:8443/LadybirdBrowser/ladybird"sv));
+    EXPECT(!is_valid_release_notes_url("https://github.com/LadybirdBrowserFork/ladybird"sv));
+    EXPECT(!is_valid_release_notes_url("https://github.com/LadybirdBrowser/ladybird-fork/releases"sv));
+    EXPECT(!is_valid_release_notes_url("https://github.com/LadybirdBrowser/ladybird/../../evil/ladybird"sv));
+    EXPECT(!is_valid_release_notes_url("https://github.com/LadybirdBrowser/ladybird/%2e%2e/%2e%2e/evil/repo"sv));
+    EXPECT(!is_valid_release_notes_url("https://github.com/LadybirdBrowser%2Fevil/ladybird"sv));
+    EXPECT(!is_valid_release_notes_url("javascript:alert(1)//github.com/LadybirdBrowser/ladybird"sv));
 }

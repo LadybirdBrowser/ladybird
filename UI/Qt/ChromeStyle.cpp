@@ -21,6 +21,7 @@
 #include <QFont>
 #include <QFontMetrics>
 #include <QImage>
+#include <QMargins>
 #include <QMenu>
 #include <QPainter>
 #include <QPainterPath>
@@ -1408,11 +1409,6 @@ QLabel#LadybirdMessagePopoverTitle {{
     font-weight: 600;
 }}
 
-QLabel#LadybirdMessagePopoverIcon {{
-    background: {9};
-    border-radius: 8px;
-}}
-
 QLabel#LadybirdMessagePopoverBody {{
     color: {3};
     font-size: 12px;
@@ -1451,8 +1447,7 @@ QPushButton#LadybirdMessagePopoverAcceptButton:pressed {{
 }}
 )",
         style_sheet_color(panel.text), style_sheet_color(panel.surface), style_sheet_color(over(panel.edge, panel.surface)), style_sheet_color(panel.muted),
-        style_sheet_color(panel.control), style_sheet_color(panel.pressed), style_sheet_color(primary), style_sheet_color(primary.darker(110)), style_sheet_color(primary.darker(122)),
-        style_sheet_color(panel.information));
+        style_sheet_color(panel.control), style_sheet_color(panel.pressed), style_sheet_color(primary), style_sheet_color(primary.darker(110)), style_sheet_color(primary.darker(122)));
 }
 
 QString bookmark_popover_style_sheet(QPalette const&)
@@ -2434,6 +2429,38 @@ QPushButton#LadybirdPageCardPrimaryButton:pressed {{
 )",
         style_sheet_color(panel.text), style_sheet_color(panel.surface), style_sheet_color(panel.muted), style_sheet_color(panel.control), style_sheet_color(panel.pressed),
         style_sheet_color(primary), style_sheet_color(primary.darker(110)), style_sheet_color(primary.darker(122)));
+}
+
+// The update button has the shape of the toolbar's icon buttons, filled in the primary color to set it apart from them.
+// Its margins keep it apart from the buttons beside it. In the window's corner, it rounds its corner to follow the window's.
+QString update_button_style_sheet(QMargins const& margins, int top_trailing_radius)
+{
+    auto primary = Theme::primary();
+    return qformatted(R"(
+QPushButton#LadybirdUpdateButton {{
+    color: #ffffff;
+    background: {0};
+    border: 0;
+    border-radius: {3}px;
+    border-top-right-radius: {5}px;
+    margin: 0 {6}px 0 {7}px;
+    min-height: {4}px;
+    max-height: {4}px;
+    padding: 0 10px;
+    font-size: 12px;
+    font-weight: 500;
+}}
+
+QPushButton#LadybirdUpdateButton:hover,
+QPushButton#LadybirdUpdateButton:checked {{
+    background: {1};
+}}
+
+QPushButton#LadybirdUpdateButton:pressed {{
+    background: {2};
+}}
+)",
+        style_sheet_color(primary), style_sheet_color(primary.darker(110)), style_sheet_color(primary.darker(122)), static_cast<int>(CONTROL_FRAME_RADIUS), UPDATE_BUTTON_HEIGHT, top_trailing_radius, margins.right(), margins.left());
 }
 
 static void paint_circular_control_frame(QPainter& painter, QRect const& rect, qreal device_pixel_ratio, QColor const& background, QColor const& border)

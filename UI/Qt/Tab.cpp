@@ -1785,10 +1785,7 @@ void Tab::show_private_session_popover()
     if (!m_private_session_popover) {
         m_private_session_popover = new MessagePopover(this, PRIVATE_SESSION_POPOVER_WIDTH, "Start a fresh private session?",
             "This closes all private windows and deletes history and other site data from the current private browsing session.",
-            "Cancel", "Start fresh session");
-        m_private_session_popover->on_accept = [] {
-            Application::the().restart_private_browsing_session();
-        };
+            MessagePopover::Action { "Cancel", {} }, { "Start fresh session", [] { Application::the().restart_private_browsing_session(); } });
     }
 
     m_private_session_popover->update_chrome_style(palette());

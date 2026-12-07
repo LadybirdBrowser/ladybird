@@ -206,7 +206,12 @@ static bool release_installs_on(JsonObject const& release, SystemDescription con
     VERIFY_NOT_REACHED();
 }
 
-ErrorOr<Optional<String>> newest_release_for_system(StringView releases_json, SystemDescription const& system)
+bool is_valid_release_notes_url(URL::URL const& url)
+{
+    return url.serialize().starts_with_bytes(release_page_url({}));
+}
+
+ErrorOr<Optional<AvailableUpdate>> newest_release_for_system(StringView releases_json, SystemDescription const& system)
 {
     auto json = TRY(JsonValue::from_string(releases_json));
     if (!json.is_object())
@@ -215,7 +220,7 @@ ErrorOr<Optional<String>> newest_release_for_system(StringView releases_json, Sy
     if (!releases.has_value())
         return Error::from_string_literal("releases.json lists no releases");
 
-    Optional<String> newest;
+    Optional<AvailableUpdate> newest;
     Vector<u64> newest_version;
     for (auto const& value : releases->values()) {
         if (!value.is_object())
@@ -228,7 +233,10 @@ ErrorOr<Optional<String>> newest_release_for_system(StringView releases_json, Sy
         if (!parsed_version.has_value() || !release_installs_on(release, system))
             continue;
         if (!newest.has_value() || compare_versions(*parsed_version, newest_version) > 0) {
-            newest = *version;
+            auto release_notes = URL::Parser::basic_parse(release.get_string("release_notes"sv).value_or({}));
+            if (release_notes.has_value() && !is_valid_release_notes_url(*release_notes))
+                release_notes.clear();
+            newest = AvailableUpdate { *version, move(release_notes), system.install_method };
             newest_version = parsed_version.release_value();
         }
     }
@@ -576,7 +584,7 @@ void UpdateChecker::finish(ErrorOr<StringView> payload)
     auto triggers = move(m_waiting_triggers);
 
     auto system = describe_current_system();
-    Optional<String> newest;
+    Optional<AvailableUpdate> newest;
     auto succeeded = false;
     if (payload.is_error()) {
         warnln("Unable to check for updates: {}", payload.error());
@@ -601,8 +609,8 @@ void UpdateChecker::finish(ErrorOr<StringView> payload)
         UpdateCheckResult result;
         if (!succeeded)
             result.kind = UpdateCheckResult::Kind::Failed;
-        else if (newest.has_value() && (trigger == UpdateCheckTrigger::Debug || is_newer_version(*newest, BROWSER_VERSION ""sv)))
-            result = { .kind = UpdateCheckResult::Kind::UpdateAvailable, .update = AvailableUpdate { *newest, system.install_method } };
+        else if (newest.has_value() && (trigger == UpdateCheckTrigger::Debug || is_newer_version(newest->version, BROWSER_VERSION ""sv)))
+            result = { .kind = UpdateCheckResult::Kind::UpdateAvailable, .update = *newest };
         else
             result.kind = UpdateCheckResult::Kind::UpToDate;
         report(result, trigger);

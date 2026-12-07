@@ -14,6 +14,7 @@
 
 class QAbstractButton;
 class QFont;
+class QMargins;
 class QMenu;
 class QPainter;
 class QPointF;
@@ -26,6 +27,7 @@ class QWidget;
 namespace Ladybird::ChromeStyle {
 
 constexpr inline int LOCATION_EDIT_CORNER_RADIUS = 7;
+constexpr inline int UPDATE_BUTTON_HEIGHT = 28;
 // One turn of the loading ring.
 constexpr inline int LOADING_RING_PERIOD_MS = 900;
 // Before the site responds, the ring turns more slowly, at half opacity.
@@ -128,6 +130,7 @@ QString primary_button_style_sheet();
 // Installs the application style, which keeps the platform's look but follows the design's timing.
 void install_application_style();
 QString page_card_style_sheet();
+QString update_button_style_sheet(QMargins const&, int top_trailing_radius);
 QString screenshot_selection_style_sheet(QPalette const&);
 QString screenshot_viewer_style_sheet();
 

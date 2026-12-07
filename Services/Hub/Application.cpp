@@ -13,6 +13,7 @@
 #include <LibCore/ArgsParser.h>
 #include <LibCore/EventLoop.h>
 #include <LibIPC/Decoder.h>
+#include <LibURL/URL.h>
 #include <LibWebView/UpdateCheck.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
@@ -301,12 +302,14 @@ void Application::display_update_check_result(WebView::UpdateCheckResult const& 
         return;
 
     Optional<String> version;
+    Optional<URL::URL> release_notes;
     auto install_method = WebView::InstallMethod::Source;
     if (result.update.has_value()) {
         version = result.update->version;
+        release_notes = result.update->release_notes;
         install_method = result.update->install_method;
     }
-    ui->async_app_display_update_check_result(result.kind, move(version), install_method, trigger);
+    ui->async_app_display_update_check_result(result.kind, move(version), move(release_notes), install_method, trigger);
 }
 #endif
 
