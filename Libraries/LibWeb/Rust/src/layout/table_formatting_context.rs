@@ -1099,6 +1099,7 @@ pub(super) struct TableFormattingContext<'pass> {
     collapsed_table_borders: Option<std::sync::Arc<OwnedCollapsedTableBorders>>,
     table_box_content_block_offset_in_wrapper: CssPixels,
     min_border_box_block_size_from_flex_item: Option<CssPixels>,
+    ignores_specified_block_size: bool,
     needs_row_measurement: bool,
     cells: Vec<TableCell>,
     /// What the table keeps of each cell while it lays the cell out, by the cell's index in `cells`, once the table
@@ -1262,6 +1263,7 @@ impl<'pass> TableFormattingContext<'pass> {
             collapsed_table_borders: None,
             table_box_content_block_offset_in_wrapper: CssPixels::default(),
             min_border_box_block_size_from_flex_item: None,
+            ignores_specified_block_size: false,
             needs_row_measurement: false,
             cells: Vec::new(),
             cell_layouts: Vec::new(),
@@ -3265,8 +3267,16 @@ impl<'pass> TableFormattingContext<'pass> {
             let minimum = table_style.min_height().to_px(block_basis) - border_box_offsets;
             specified = Some(specified.map_or(minimum, |size| size.max(minimum)));
         }
-        if let Some(specified) = specified {
+        if let Some(specified) = specified
+            && !self.ignores_specified_block_size
+        {
             self.table_block_size = self.table_block_size.max(specified - row_spacing);
+        }
+        // NB: A block size a flex container gives the table replaces its specified block size, but not its minimum.
+        if self.ignores_specified_block_size && !crate::layout::sizing_context::is_plain_auto(table_style.min_height())
+        {
+            let minimum = table_style.min_height().to_px(block_basis) - border_box_offsets;
+            self.table_block_size = self.table_block_size.max(minimum - row_spacing);
         }
         let table_percentage_basis = self.table_block_size + row_spacing;
         for row in &mut self.rows {
@@ -4023,6 +4033,7 @@ impl<'pass> TableFormattingContext<'pass> {
     fn run(&mut self, run: &FormattingContextRun<'pass>, input: LayoutInput, inline_layout: Option<TableInlineLayout>) {
         self.available_space = input.available_space;
         self.min_border_box_block_size_from_flex_item = input.sizing.forced_min_border_box_block_size.get();
+        self.ignores_specified_block_size = input.sizing.table_ignores_specified_block_size;
         self.forced_border_box_inline_size = input.sizing.forced_table_box_border_box_inline_size.get();
         self.table_box_content_block_offset_in_wrapper = input
             .sizing
