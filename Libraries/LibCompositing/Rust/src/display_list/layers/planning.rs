@@ -27,12 +27,11 @@ mod raster_spaces_for_placing;
 mod tests;
 
 pub use list_placement::{
-    AnimatedNode, ListPlacement, PlacedEffect, PlacedEffectIndex, PlacedMedia, PlacedMediaIndex, PlacedRecordStretch,
-    PlacedRun, WhyAnimationHasNoLayer, WhyEffectIsComposited, WhyMediaHasNoLayer,
+    AnimatedNode, ListPlacement, PlacedMedia, PlacedMediaIndex, PlacedRun, WhyAnimationHasNoLayer,
+    WhyEffectIsComposited, WhyMediaHasNoLayer,
 };
 pub use placing::MAXIMUM_ANIMATED_NODES_WITH_LAYERS;
 
-use packing::assemble_plan;
 use placing::place_list;
 use raster_spaces_for_placing::{RasterSpaceAnchorsOfTree, spaces_with_geometries};
 
@@ -146,8 +145,9 @@ fn one_layer(
     inputs: &LayerStackInputs<'_>,
     why_list_is_one_layer: WhyListIsOneLayer,
     layering_obstacles: LayeringObstacles,
-    placement: ListPlacement,
+    mut placement: ListPlacement,
 ) -> PlannedLayers {
+    placement.composited_effects_by_group_index = Vec::new();
     PlannedLayers {
         stack: LayerStack::one_layer_replaying_whole_list(
             inputs.viewport_rect,

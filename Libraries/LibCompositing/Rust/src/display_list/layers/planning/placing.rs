@@ -10,8 +10,8 @@
 
 use super::LayerStackInputs;
 use super::list_placement::{
-    AnimatedNode, ListPlacement, PlacedEffect, PlacedEffectIndex, PlacedMedia, PlacedMediaIndex, PlacedRecordStretch,
-    PlacedRun, WhyAnimationHasNoLayer, WhyEffectIsComposited, WhyMediaHasNoLayer,
+    AnimatedNode, ListPlacement, PlacedMedia, PlacedMediaIndex, PlacedRun, WhyAnimationHasNoLayer,
+    WhyEffectIsComposited, WhyMediaHasNoLayer,
 };
 use super::raster_spaces_for_placing::{RasterSpaceGeometryForPlacing, RasterSpacesForPlacing};
 use crate::display_list::animated_transform_spaces::{
@@ -24,10 +24,13 @@ use crate::display_list::effect_geometry::{
     FiltersOfEffects, KeyframeFiltersOfEffects, backdrop_filter_read_reach, filter_may_spread_at_some_sample,
     filter_read_reach_in_device_pixels,
 };
-use crate::display_list::layers::wire::MAXIMUM_ANIMATED_CONTENT_REACH_COUNT_OF_RECEIVED_STACK;
+use crate::display_list::layers::wire::{
+    MAXIMUM_ANIMATED_CONTENT_REACH_COUNT_OF_RECEIVED_STACK, plan_holds_more_than_compositor_decodes,
+};
 use crate::display_list::layers::{
-    AnimatedContentReach, LARGEST_SUMMED_READ_REACH_OF_COMPOSITED_FILTERS_IN_DEVICE_PIXELS,
-    MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD, WhyCompositorCannotCompositeEffect, rect_at_raster_scale,
+    AnimatedContentReach, LARGEST_SUMMED_READ_REACH_OF_COMPOSITED_FILTERS_IN_DEVICE_PIXELS, LayeredPlan,
+    MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD, WhyCompositorCannotCompositeEffect, WhyListIsOneLayer,
+    rect_at_raster_scale,
 };
 use crate::display_list::placement::{
     ANTIALIASING_MARGIN_IN_DEVICE_PIXELS, CompositeClip, DepthSorting, FiltersAndClipsOfList, RasterSpace,
@@ -60,14 +63,6 @@ use placement_tables::{PlacementTables, lowest_common_ancestor_space};
 use scene::{Scene, SceneItem};
 use scene_placement::PlacedScene;
 
-/// What placing a list works out per raster space and per animation that a plan carries beside where the parts of the
-/// list are placed, as `LayerStack` holds it.
-pub(super) struct WhatPlacingCarriesIntoPlan {
-    pub(super) swept_reach_in_parent_space_by_space_index: Vec<Option<IntRect>>,
-    pub(super) tiles_hold_content_moving_within_space_by_space_index: Vec<bool>,
-    pub(super) reach_of_animated_content: Option<Vec<AnimatedContentReach>>,
-}
-
 /// Choose raster spaces and pack the list. A reader moving with an animated transform can use that space
 /// only if its tiles replay the reader with its backdrop.
 pub(super) fn place_list(
@@ -75,7 +70,7 @@ pub(super) fn place_list(
     spaces: RasterSpacesForPlacing,
     geometries: &[RasterSpaceGeometryForPlacing],
     nesting_of_live_effects: &NestingOfLiveEffects<'_>,
-) -> (ListPlacement, Result<super::LayeredPlan, super::WhyListIsOneLayer>) {
+) -> (ListPlacement, Result<LayeredPlan, WhyListIsOneLayer>) {
     let tree = inputs.tree;
     // Placing decides for the filter that the tree holds and for each filter that an animation can give the effect.
     let filters_at_some_sample = FiltersOfEffects::of(tree, None, true);
@@ -85,16 +80,24 @@ pub(super) fn place_list(
     };
     let placing = ListBeingPlaced::new(inputs, spaces, geometries, nesting_of_live_effects, filters_and_clips);
     let scene = Scene::new(inputs.list, tree, &placing.depth_sorting, nesting_of_live_effects);
-    let mut placed = placing.place_scene(&scene);
-    let reach_of_animated_content = placing.reach_of_animated_content(&placed);
-    let carried = WhatPlacingCarriesIntoPlan {
-        swept_reach_in_parent_space_by_space_index: std::mem::take(&mut placed.swept),
-        tiles_hold_content_moving_within_space_by_space_index: placed.moving_tiles,
-        reach_of_animated_content,
+    let (placed, groups) = placing.place_scene(&scene);
+    let groups = match groups {
+        Ok(groups) => groups,
+        Err(why) => return (placed.placement, Err(why)),
     };
-    let placement = placed.placement;
-    let plan = super::assemble_plan(&placement, carried, placed.base);
-    (placement, plan)
+    let plan = LayeredPlan {
+        groups,
+        reach_of_animated_content: placing.reach_of_animated_content(&placed),
+        swept_reach_in_parent_space_by_space_index: placed.swept,
+        tiles_hold_content_moving_within_space_by_space_index: placed.moving_tiles,
+    };
+    if plan_holds_more_than_compositor_decodes(&plan) {
+        return (
+            placed.placement,
+            Err(WhyListIsOneLayer::PlanHoldsMoreThanCompositorDecodes),
+        );
+    }
+    (placed.placement, Ok(plan))
 }
 
 fn is_animated_space(space: &RasterSpace) -> bool {
