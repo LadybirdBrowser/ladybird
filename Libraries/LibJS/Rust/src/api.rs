@@ -99,7 +99,7 @@ pub use crate::runtime::data_view::{
 pub use crate::runtime::date::{Date, make_date, make_day, make_time, time_clip};
 pub use crate::runtime::environment::InitializeBindingHint;
 pub use crate::runtime::error::{Error, ErrorKind};
-pub use crate::runtime::error_data::{CompactTraceback, ErrorData, StackFrameSyntax};
+pub use crate::runtime::error_data::{CompactTraceback, ErrorData, ErrorDataCell, StackFrameSyntax};
 pub use crate::runtime::error_types::ErrorType;
 pub use crate::runtime::finalization_registry::FinalizationRegistry;
 pub use crate::runtime::function_constructor::compile_dynamic_function;

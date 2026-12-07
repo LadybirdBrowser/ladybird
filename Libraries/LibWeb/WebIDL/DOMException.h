@@ -10,8 +10,6 @@
 #include <AK/String.h>
 #include <AK/Utf16FlyString.h>
 #include <AK/Utf16String.h>
-#include <LibJS/Forward.h>
-#include <LibJS/Runtime/ErrorData.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -70,15 +68,16 @@ public:
     Utf16FlyString const& name() const { return m_name; }
     Utf16FlyString const& message() const { return m_message; }
 
-    JS::ErrorData& error_data() { return m_error_data->error_data(); }
-    JS::ErrorData const& error_data() const { return m_error_data->error_data(); }
+    // NB: The [[ErrorData]] of the wrappers of the DOMException: the call stack it was created on, which the Rust
+    //     bindings capture and read, see Bindings/Rust/src/webidl/dom_exception.rs.
+    GC::ForeignCell& error_data() const { return *m_error_data; }
 
 protected:
     DOMException(Utf16FlyString name, Utf16String const& message);
 
     virtual void visit_edges(GC::Cell::Visitor&) override;
 
-    GC::Ref<JS::ErrorDataCell> m_error_data;
+    GC::Ref<GC::ForeignCell> m_error_data;
     Utf16FlyString m_name;
     Utf16FlyString m_message;
 };
@@ -93,12 +92,6 @@ protected:
     };
 ENUMERATE_DOM_EXCEPTION_ERROR_NAMES
 #undef __ENUMERATE
-
-}
-
-namespace Web {
-
-WEB_API JS::Completion throw_completion(JS::Realm&, GC::Ref<WebIDL::DOMException> exception);
 
 }
 
