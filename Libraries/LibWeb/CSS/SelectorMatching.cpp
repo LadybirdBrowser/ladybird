@@ -136,8 +136,11 @@ static bool element_is_default(DOM::Element const& element)
 
 static bool element_is_modal(DOM::Element const& element)
 {
+    // https://drafts.csswg.org/selectors/#modal-state
+    // NB: A dialog shown as modal is modal, and so is a fullscreen element.
+    if (element.is_fullscreen_element())
+        return true;
     auto const* dialog_element = as_if<HTML::HTMLDialogElement>(element);
-    // FIXME: Fullscreen elements are also modal.
     return dialog_element && HTML::dialog_is_modal(*dialog_element);
 }
 
@@ -199,6 +202,7 @@ GC::RootVector<GC::Ref<DOM::Element>> elements_that_have_the_focus(GC::Ptr<DOM::
     X(Focus, element_has_the_focus(element))                                 \
     X(FocusVisible, element.is_focused() && element.should_indicate_focus()) \
     X(Fullscreen, element.is_fullscreen_element())                           \
+    X(Modal, element_is_modal(element))                                      \
     X(PictureInPicture, element.is_picture_in_picture_element())             \
     X(PopoverOpen, element_popover_is_open(element))                         \
     X(Target, element.is_target())
@@ -209,7 +213,6 @@ GC::RootVector<GC::Ref<DOM::Element>> elements_that_have_the_focus(GC::Ptr<DOM::
     X(Disabled, element.matches_disabled_pseudo_class())                  \
     X(Enabled, element.matches_enabled_pseudo_class())                    \
     X(Indeterminate, matches_indeterminate_pseudo_class(element))         \
-    X(Modal, element_is_modal(element))                                   \
     X(Open, matches_open_state_pseudo_class(element))                     \
     X(PlaceholderShown, element.matches_placeholder_shown_pseudo_class()) \
     X(Unchecked, element.matches_unchecked_pseudo_class())
