@@ -11,6 +11,7 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
 #include <LibGC/Heap.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/Realm.h>
 #include <LibMedia/FFmpeg/FFmpegAudioConverter.h>
 #include <LibMedia/FFmpeg/FFmpegAudioDecoder.h>
@@ -55,6 +56,15 @@ DOM::Event* web_rust_rtc_peer_connection_ice_event_create(HTML::EnvironmentSetti
 DOM::Event* web_rust_rtc_data_channel_event_create(HTML::EnvironmentSettingsObject&, RTCDataChannel*);
 DOM::Event* web_rust_rtc_track_event_create(HTML::EnvironmentSettingsObject&, RTCRtpReceiver*, MediaCapture::MediaStreamTrack*, GC::Ref<MediaCapture::MediaStream> const* streams, size_t stream_count, RTCRtpTransceiver*);
 JS::Object* web_rust_rtc_stats_report_create(HTML::EnvironmentSettingsObject&, ReadonlyBytes reports);
+// Defined in Bindings/Rust/src/bindings/pending_exception.rs.
+void web_bindings_set_pending_exception(JSValue exception);
+}
+
+// Leaves what script threw pending in the Rust bindings, for the steps to hand up.
+static WebIDL::Exception throw_pending(JS::Completion completion)
+{
+    web_bindings_set_pending_exception(JS::HostABI::value_to_abi(completion.value()));
+    return WebIDL::PendingJavaScriptException {};
 }
 
 GC_DEFINE_ALLOCATOR(RTCPeerConnection);
@@ -390,10 +400,15 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::set_local_description_impl(RTCLocalS
         return WebIDL::react_to_promise(generated, GC::create_function(heap(), GC::captures(*this, type), [](auto& self, auto& type, JS::Value value) -> WebIDL::ExceptionOr<JS::Value> {
             if (self.m_is_closed)
                 return WebIDL::InvalidStateError::create("RTCPeerConnection is closed"_utf16);
-            // NB: The offer or answer that this connection created has its sdp as an own string property.
-            auto sdp_value = MUST(value.as_object().get("sdp"_utf16_fly_string));
-            auto generated_sdp = MUST(sdp_value.to_utf16_string(self.relevant_realm().vm()));
-            return self.set_a_local_description(type, generated_sdp)->promise();
+            // NB: Script can replace the sdp of the offer or answer before the steps read it, with a getter or a value
+            //     that throws, which then rejects the promise.
+            auto sdp_value = value.as_object().get("sdp"_utf16_fly_string);
+            if (sdp_value.is_error())
+                return throw_pending(sdp_value.release_error());
+            auto generated_sdp = sdp_value.value().to_utf16_string(self.relevant_realm().vm());
+            if (generated_sdp.is_error())
+                return throw_pending(generated_sdp.release_error());
+            return self.set_a_local_description(type, generated_sdp.release_value())->promise();
         }),
             nullptr);
     }
