@@ -15,7 +15,8 @@ use core::ptr::NonNull;
 use std::collections::{HashSet, VecDeque};
 
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, ExecutionContext, Gc, GcRefCell, Realm, ScriptOrModule, Trace, Vm,
+    EmbedderCell, EmbedderClass, EmbedderValue, ExecutionContext, Gc, GcRefCell, Object, Realm, ScriptOrModule, Trace,
+    Vm,
 };
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
@@ -45,6 +46,10 @@ pub(crate) struct AgentData {
     //     room for one.
     #[gc(untraced = "the execution contexts are on the execution context stack, which the VM traces")]
     skip_when_determining_incumbent_counters: RefCell<Vec<(NonNull<ExecutionContext>, u32)>>,
+    /// The global object wrappers of the realms being set up, which nothing else keeps alive until the bindings
+    /// remember them for their realm, see wrapper.rs. The agent keeps them, so that a realm whose set up never
+    /// finishes leaves nothing behind that outlives the heap of its VM.
+    pub(crate) global_object_wrappers_of_realms_being_set_up: GcRefCell<Vec<Gc<Object>>>,
     /// The hashes of the date strings that the agent logged it could not parse, see diagnostic_hooks.rs.
     #[gc(untraced)]
     pub(crate) logged_unrecognized_date_string_hashes: RefCell<HashSet<u64>>,

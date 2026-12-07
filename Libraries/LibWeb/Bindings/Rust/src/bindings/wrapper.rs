@@ -54,6 +54,7 @@ use crate::bindings::interface::realm_argument;
 use crate::bindings::intrinsics::create_wrapper_with_shape_kept_in_realm;
 use crate::bindings::realm_data::{WrapperWorld, realm_data, wrapper_world_if_set_up, wrapper_world_of};
 use crate::bindings::services::web_bindings_relevant_global_object_of_node_document;
+use crate::html::environments::agent_data;
 
 unsafe extern "C" {
     /// The Bindings::Wrappable that the wrappable's relevant global object wraps, if the wrappable knows it.
@@ -238,9 +239,33 @@ pub unsafe extern "C" fn web_bindings_remember_global_object_wrapper(realm: *mut
     // SAFETY: Guaranteed by the caller.
     let (vm, realm) = unsafe { realm_argument(realm) };
     let global_object = realm.global_object();
+    agent_data(vm)
+        .global_object_wrappers_of_realms_being_set_up
+        .borrow_mut(vm)
+        .retain(|wrapper| wrapper.as_ptr() != global_object.as_ptr());
     let global = wrappable_of(&global_object).expect("the global object of a realm of LibWeb wraps a global");
     // SAFETY: The global object is a live wrapper of the global in the realm.
     unsafe { remember_wrapper(vm, wrapper_world_of(vm, realm), global, global_object) };
+}
+
+/// Keeps the new global object wrapper of a realm being set up alive until web_bindings_remember_global_object_wrapper()
+/// runs for the realm. Until then, the realm is reachable only through the realm execution context that creating it
+/// returned, which the GC does not see once it is off the execution context stack, and the wrapper keeps the realm
+/// alive through its shape.
+///
+/// # Safety
+///
+/// `wrapper` must be a live object.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_bindings_keep_global_object_wrapper_of_realm_being_set_up(wrapper: *mut JSObject) {
+    // SAFETY: Guaranteed by the caller.
+    let wrapper = unsafe { object_from_abi(wrapper) };
+    // SAFETY: The wrapper is a live cell.
+    let vm = unsafe { vm_of_cell(wrapper.as_ptr().cast()) };
+    agent_data(vm)
+        .global_object_wrappers_of_realms_being_set_up
+        .borrow_mut(vm)
+        .push(wrapper);
 }
 
 /// Preserves the wrapper: script gave it state of its own, so it lives as long as its wrappable does from now on, and

@@ -42,9 +42,6 @@ struct WEB_API Agent : public JS::Agent {
 
     NonnullRefPtr<Fetch::Engine::NetworkActivityObservers> network_activity_observers { Fetch::Engine::NetworkActivityObservers::create() };
 
-    // Rooted by Bindings::create_global_object_wrapper() until Bindings::cache_global_object_wrapper() runs.
-    Vector<GC::Root<JS::HostObject>> global_object_wrappers_of_realms_being_set_up;
-
     Fetch::Infrastructure::FetchControllerRegistry fetch_controller_registry;
 
     // https://w3c.github.io/web-locks/#lock-task-queue
