@@ -32,6 +32,7 @@ void web_webidl_resolve_promise_with_rust_interface_objects(Promise const&, Bind
 void web_webidl_resolve_promise_with_string(Promise const&, FlatPtr value);
 void web_webidl_reject_promise_with_string(Promise const&, FlatPtr reason);
 void web_webidl_mark_promise_as_handled(Promise const&);
+PromiseState web_webidl_promise_state(Promise const&);
 Promise* web_webidl_get_promise_for_wait_for_all(Promise const& promise_of_realm, Promise* const* promises, size_t promise_count);
 void web_webidl_wait_for_all(HTML::EnvironmentSettingsObject&, Promise* const* promises, size_t promise_count, GC::Function<void()>* success_steps, GC::Function<void()>* failure_steps);
 Promise* web_webidl_react_to_promise(Promise const&, ReactionSteps* on_fulfilled, ReactionSteps* on_rejected);
@@ -244,6 +245,11 @@ GC::Ref<Promise> upon_rejection(Promise const& promise, GC::Ref<ReactionSteps> s
 void mark_promise_as_handled(Promise const& promise)
 {
     web_webidl_mark_promise_as_handled(promise);
+}
+
+PromiseState promise_state(Promise const& promise)
+{
+    return web_webidl_promise_state(promise);
 }
 
 // https://webidl.spec.whatwg.org/#wait-for-all
