@@ -1,0 +1,2 @@
+cancelled: idle
+opacity 0.25, transitions 1
