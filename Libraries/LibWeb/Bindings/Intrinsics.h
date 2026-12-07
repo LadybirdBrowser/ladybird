@@ -67,34 +67,10 @@ template<typename T>
     return *find_intrinsic(realm, IntrinsicKind::Prototype, class_name);
 }
 
-// The table of interface prototype objects of the realm, by the value of InterfaceName, which the Rust bindings keep.
-WEB_API JS::Object* find_web_prototype_in_table(JS::Realm&, InterfaceName);
-WEB_API void add_web_prototype_to_table(JS::Realm&, InterfaceName, JS::Object& prototype);
-
-// ensure_web_prototype() by name for the interface that `interface_name` names, whose namespaced name is `class_name`.
-// OPTIMIZATION: Each new wrapper needs the interface prototype object of its interface, which the table of interfaces
-//               gives by the value of InterfaceName, without making a fly string of the name and hashing it.
-template<typename T>
-[[nodiscard]] JS::Object& ensure_web_prototype(JS::Realm& realm, InterfaceName interface_name, StringView class_name)
-{
-    if (auto* prototype = find_web_prototype_in_table(realm, interface_name))
-        return *prototype;
-
-    auto& prototype = ensure_web_prototype<T>(realm, Utf16FlyString::from_utf8_without_validation(class_name));
-    add_web_prototype_to_table(realm, interface_name, prototype);
-    return prototype;
-}
-
-// A new wrapper of `wrappable` in the realm, of the host class of the wrappers of the interface that `interface_name`
-// names, with the shape that new wrappers of the interface share in the realm, or null if the realm keeps no such
-// shape yet. Then create_wrapper_and_keep_shape() creates the wrapper with the interface prototype object, and keeps
-// the shape for the next one.
-// OPTIMIZATION: A new wrapper does not go through the transition from the empty object shape of the realm to the
-//               interface prototype object, which leads to the same shape for every wrapper of the interface.
-// NB: The objects of a host class with JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS each get a shape of their own, which
-//     no realm keeps, so their wrappers are created with JS::HostObject::create() instead.
-WEB_API JS::HostObject* create_wrapper_with_kept_shape(JS::Realm&, InterfaceName, JSHostClass const&, GC::Cell& wrappable);
-WEB_API GC::Ref<JS::HostObject> create_wrapper_and_keep_shape(JS::Realm&, InterfaceName, JSHostClass const&, JS::Object& prototype, GC::Cell& wrappable);
+// NB: The Rust bindings create the wrappers of the interfaces implemented in C++, with the interface prototype object
+//     that `ensure_prototype` ensures, which they keep in the table of interfaces of the realm, and the accessor
+//     functions of their [LegacyUnforgeable] attributes, see Libraries/LibWeb/Bindings/Rust/src/bindings/intrinsics.rs.
+extern "C" JSObject* web_bindings_create_wrapper_of_interface(void* realm, u16 interface_name, JSHostClass const& host_class, void* wrappable, bool keeps_shape, JSObject* (*ensure_prototype)(void* realm));
 
 template<typename T>
 [[nodiscard]] JS::FunctionObject& ensure_web_constructor(JS::Realm& realm, Utf16FlyString const& class_name)
@@ -105,12 +81,5 @@ template<typename T>
     create_web_prototype_and_constructor<T>(realm);
     return static_cast<JS::FunctionObject&>(*find_intrinsic(realm, IntrinsicKind::Constructor, class_name));
 }
-
-WEB_API GC::Ref<JS::NativeFunction> ensure_web_unforgeable_function(
-    JS::Realm&,
-    Utf16FlyString const& interface_name,
-    Utf16FlyString const& attribute_name,
-    JS::NativeFunctionPointer behaviour,
-    UnforgeableFunctionType);
 
 }

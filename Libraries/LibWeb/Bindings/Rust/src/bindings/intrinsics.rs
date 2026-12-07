@@ -19,8 +19,9 @@ use std::collections::HashMap;
 use ak::{FastHasher, Utf16FlyString};
 use libjs_rust::api::{
     Attribute, ErrorKind, ErrorType, Gc, GcRefCell, HostFunction, HostObject, HostObjectAllocator, JSCompletion,
-    JSHostClass, JSHostFunctionHooks, JSObject, JSVM, Object, PrimitiveString, PropertyAttributes, Realm, Shape, Trace,
-    Value, Visitor, Vm, completion_from_abi, completion_into_abi, host_class_of, object_from_abi, vm_from_abi,
+    JSHostClass, JSHostFunctionHooks, JSObject, JSVM, Object, PrimitiveString, PropertyAttributes, PropertyKey,
+    RawNativeFunction, RawNativeFunctionPointer, Realm, Shape, Trace, Value, Visitor, Vm, completion_from_abi,
+    completion_into_abi, host_class_of, object_from_abi, vm_from_abi,
 };
 
 use crate::bindings::cpp_cell::vm_of_cell;
@@ -127,6 +128,15 @@ pub(crate) fn interface_prototype_in_table(realm: Gc<Realm>, interface_name: u16
     realm
         .embedder_data::<RealmData>()
         .and_then(|data| data.intrinsics.interface_prototype(interface_name))
+}
+
+/// Adds the interface prototype object of the interface in the realm to the table of interfaces of the realm.
+pub(crate) fn add_interface_prototype_to_table(realm: Gc<Realm>, interface_name: u16, prototype: Gc<Object>) {
+    // SAFETY: The realm is a live cell.
+    let vm = unsafe { vm_of_cell(realm.as_ptr().cast()) };
+    realm_data(vm, realm)
+        .intrinsics
+        .set_interface_prototype(vm, interface_name, prototype);
 }
 
 /// A new wrapper of the interface that the Web::Bindings::InterfaceName `interface_name` names, of the host class
@@ -266,18 +276,19 @@ pub unsafe extern "C" fn web_bindings_set_intrinsic(
     data.intrinsics.objects.borrow_mut(vm).insert((kind, name), object);
 }
 
-/// The accessor function of the type of the [LegacyUnforgeable] attribute of the interface in the realm, or null if
-/// the bindings have yet to create it.
+/// The accessor function of the type of the [LegacyUnforgeable] attribute of the interface in the realm, which every
+/// wrapper in the realm shares, created with `behaviour` the first time it is asked for.
 ///
 /// # Safety
 ///
-/// `realm` must be a live realm of LibWeb, and `interface_name` and `attribute_name` the raw words of live
-/// AK::Utf16FlyStrings.
+/// `realm` must be a live realm of LibWeb, `interface_name` and `attribute_name` the raw words of live
+/// AK::Utf16FlyStrings, and `behaviour` the native function of the accessor.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_unforgeable_function(
+pub unsafe extern "C" fn web_bindings_ensure_unforgeable_function(
     realm: *mut c_void,
     interface_name: usize,
     attribute_name: usize,
+    behaviour: RawNativeFunctionPointer,
     function_type: UnforgeableFunctionType,
 ) -> *mut JSObject {
     // SAFETY: Guaranteed by the caller.
@@ -291,144 +302,81 @@ pub unsafe extern "C" fn web_bindings_unforgeable_function(
         )
     };
     let data = realm_data(vm, realm);
-    let functions = data.intrinsics.unforgeable_functions.borrow();
-    functions
-        .get(&key)
-        .map_or(core::ptr::null_mut(), |function| function.as_ptr().cast())
-}
+    if let Some(function) = data.intrinsics.unforgeable_functions.borrow().get(&key) {
+        return function.as_ptr().cast();
+    }
 
-/// Remembers the function as the accessor function of the type of the [LegacyUnforgeable] attribute of the interface
-/// in the realm.
-///
-/// # Safety
-///
-/// `realm` must be a live realm of LibWeb, `interface_name` and `attribute_name` the raw words of live
-/// AK::Utf16FlyStrings, and `function` a live function.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_set_unforgeable_function(
-    realm: *mut c_void,
-    interface_name: usize,
-    attribute_name: usize,
-    function_type: UnforgeableFunctionType,
-    function: *mut JSObject,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (vm, realm) = unsafe { realm_argument(realm) };
-    // SAFETY: Guaranteed by the caller.
-    let (key, function) = unsafe {
-        (
-            (
-                Utf16FlyString::from_raw_borrowed(interface_name),
-                Utf16FlyString::from_raw_borrowed(attribute_name),
-                function_type,
-            ),
-            object_from_abi(function),
-        )
+    let (length, prefix) = match function_type {
+        UnforgeableFunctionType::Getter => (0, "get"),
+        UnforgeableFunctionType::Setter => (1, "set"),
     };
-    let data = realm_data(vm, realm);
+    let name = PropertyKey::from(key.1.clone());
+    let function =
+        RawNativeFunction::create(vm, behaviour, length, &name, Some(realm), Some(prefix), None).upcast::<Object>();
     data.intrinsics
         .unforgeable_functions
         .borrow_mut(vm)
         .insert(key, function);
+    function.as_ptr().cast()
 }
 
-/// The interface prototype object of the interface that the Web::Bindings::InterfaceName `interface_name` names in the
-/// realm, or null if the table of interfaces of the realm does not have it yet.
+/// The generated C++ that ensures the interface prototype object of an interface in the realm, which takes the realm.
+pub type EnsureInterfacePrototypeObject = unsafe extern "C" fn(realm: *mut c_void) -> *mut JSObject;
+
+/// A new wrapper of the wrappable in the realm, of the host class of the wrappers of the interface that the
+/// Web::Bindings::InterfaceName `interface_name` names, for the generated C++ bindings. Its prototype is the interface
+/// prototype object of the interface, which the table of interfaces of the realm has, or which `ensure_prototype`
+/// ensures, and goes in the table then. If `keeps_shape`, the wrapper gets the shape that new wrappers of the
+/// interface share in the realm, which the table keeps from the first of them on.
+/// OPTIMIZATION: A new wrapper does not go through the transition from the empty object shape of the realm to the
+///               interface prototype object, which leads to the same shape for every wrapper of the interface.
+/// NB: The objects of a host class with JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS each get a shape of their own, which
+///     no realm keeps, so their wrappers do not keep a shape.
 ///
 /// # Safety
 ///
-/// `realm` must be a live realm of LibWeb.
+/// `realm` must be a live realm of LibWeb, `host_class` the host class of the wrappers of the interface, `wrappable` a
+/// live cell, and `ensure_prototype` safe to call with the realm.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_interface_prototype(realm: *mut c_void, interface_name: u16) -> *mut JSObject {
-    let realm = NonNull::new(realm.cast::<Realm>()).expect("C++ passes a realm");
-    // SAFETY: Guaranteed by the caller.
-    let realm = unsafe { Gc::from_non_null(realm) };
-    interface_prototype_in_table(realm, interface_name)
-        .map_or(core::ptr::null_mut(), |prototype| prototype.as_ptr().cast())
-}
-
-/// Adds the interface prototype object of the interface that the Web::Bindings::InterfaceName `interface_name` names
-/// in the realm to the table of interfaces of the realm.
-///
-/// # Safety
-///
-/// `realm` must be a live realm of LibWeb, and `prototype` a live object.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_set_interface_prototype(
+pub unsafe extern "C" fn web_bindings_create_wrapper_of_interface(
     realm: *mut c_void,
     interface_name: u16,
-    prototype: *mut JSObject,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (vm, realm) = unsafe { realm_argument(realm) };
-    // SAFETY: Guaranteed by the caller.
-    let prototype = unsafe { object_from_abi(prototype) };
-    realm_data(vm, realm)
-        .intrinsics
-        .set_interface_prototype(vm, interface_name, prototype);
-}
-
-/// A new wrapper of the wrappable in the realm, of the host class, with the shape that the table of interfaces of the
-/// realm keeps for the interface that the Web::Bindings::InterfaceName `interface_name` names, or null if it keeps none
-/// yet, for the generated C++ bindings, which then find the interface prototype object and call
-/// web_bindings_create_wrapper_and_keep_shape().
-///
-/// # Safety
-///
-/// `realm` must be a live realm of LibWeb, `host_class` the host class of the wrappers of the interface, and
-/// `wrappable` a live cell.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_create_wrapper_with_kept_shape(
-    realm: *mut c_void,
-    interface_name: u16,
-    host_class: *const JSHostClass,
-    wrappable: *mut c_void,
+    host_class: &'static JSHostClass,
+    wrappable: NonNull<c_void>,
+    keeps_shape: bool,
+    ensure_prototype: EnsureInterfacePrototypeObject,
 ) -> *mut JSObject {
+    let realm_pointer = realm;
     let realm = NonNull::new(realm.cast::<Realm>()).expect("C++ passes a realm");
     // SAFETY: Guaranteed by the caller.
     let realm = unsafe { Gc::from_non_null(realm) };
-    // SAFETY: Guaranteed by the caller.
-    let wrapper = unsafe {
-        create_wrapper_with_shape_kept_in_realm(
-            vm_of_cell(realm.as_ptr().cast()),
-            realm,
-            interface_name,
-            &*host_class,
-            NonNull::new(wrappable),
-        )
+    // SAFETY: The realm is a live cell.
+    let vm = unsafe { vm_of_cell(realm.as_ptr().cast()) };
+    if keeps_shape {
+        // SAFETY: Guaranteed by the caller.
+        if let Some(wrapper) =
+            unsafe { create_wrapper_with_shape_kept_in_realm(vm, realm, interface_name, host_class, Some(wrappable)) }
+        {
+            return wrapper.as_ptr().cast();
+        }
+    }
+
+    let prototype = match interface_prototype_in_table(realm, interface_name) {
+        Some(prototype) => prototype,
+        None => {
+            // SAFETY: Guaranteed by the caller, and the generated C++ returns the live interface prototype object.
+            let prototype = unsafe { object_from_abi(ensure_prototype(realm_pointer)) };
+            add_interface_prototype_to_table(realm, interface_name, prototype);
+            prototype
+        }
     };
-    wrapper.map_or(core::ptr::null_mut(), |wrapper| wrapper.as_ptr().cast())
-}
-
-/// A new wrapper of the wrappable in the realm, of the host class, with `prototype`, the interface prototype object of
-/// the interface that the Web::Bindings::InterfaceName `interface_name` names, as its prototype, whose shape the table
-/// of interfaces of the realm keeps from then on, for the generated C++ bindings.
-///
-/// # Safety
-///
-/// `realm` must be a live realm of LibWeb, `host_class` the host class of the wrappers of the interface, `prototype`
-/// the live interface prototype object of the interface in the realm, and `wrappable` a live cell.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_create_wrapper_and_keep_shape(
-    realm: *mut c_void,
-    interface_name: u16,
-    host_class: *const JSHostClass,
-    prototype: *mut JSObject,
-    wrappable: *mut c_void,
-) -> *mut JSObject {
-    // SAFETY: Guaranteed by the caller.
-    let (vm, realm) = unsafe { realm_argument(realm) };
     // SAFETY: Guaranteed by the caller.
     let wrapper = unsafe {
-        create_wrapper_with_kept_shape(
-            vm,
-            realm,
-            interface_name,
-            &*host_class,
-            object_from_abi(prototype),
-            NonNull::new(wrappable),
-            None,
-        )
+        if keeps_shape {
+            create_wrapper_with_kept_shape(vm, realm, interface_name, host_class, prototype, Some(wrappable), None)
+        } else {
+            HostObject::create(vm, realm, host_class, Some(prototype), Some(wrappable), None)
+        }
     };
     wrapper.as_ptr().cast()
 }
