@@ -1081,6 +1081,10 @@ Tab::~Tab()
 {
     if (m_deferred_tab.has_value() && m_deferred_tab->discarded_tab_state_id.has_value())
         WebContentView::forget_state_of_discarded_tab(*m_deferred_tab->discarded_tab_state_id);
+    if (m_deferred_tab.has_value()) {
+        if (auto const* navigation = m_deferred_tab->first_load.get_pointer<Web::HTML::PreparedNavigationDescriptor>())
+            WebContentView::release_held_source_of_navigation(navigation->navigation_id);
+    }
     delete m_location_edit;
 }
 
@@ -1101,6 +1105,7 @@ void Tab::ensure_loaded()
     auto deferred_url = m_deferred_tab->url;
     auto history = AK::move(m_deferred_tab->history);
     auto discarded_tab_state_id = m_deferred_tab->discarded_tab_state_id;
+    auto first_load = AK::move(m_deferred_tab->first_load);
     initialize({});
     m_deferred_tab.clear();
     m_favicon_shrunk_until_loaded = true;
@@ -1118,6 +1123,15 @@ void Tab::ensure_loaded()
     if (m_session_tab_id.has_value())
         view().set_session_tab_id(*m_session_tab_id);
     emit loaded();
+
+    if (auto* navigation = first_load.get_pointer<Web::HTML::PreparedNavigationDescriptor>()) {
+        view().load(AK::move(*navigation));
+        return;
+    }
+    if (auto* url = first_load.get_pointer<URL::URL>()) {
+        navigate(*url);
+        return;
+    }
 
     if (!history.has_value() && m_session_tab_id.has_value())
         history = m_window->session().load_tab_history(*m_session_tab_id);
