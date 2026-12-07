@@ -308,16 +308,6 @@ ContentSecurityPolicy::Directives::Directive::Result WorkerGlobalScope::run_csp_
 
 namespace Web::Bindings {
 
-HTML::WorkerGlobalScope* worker_global_scope_from_global_object(JS::Object& object)
-{
-    return Bindings::impl_from<HTML::WorkerGlobalScope>(&object);
-}
-
-JS::Realm& main_world_realm(HTML::WorkerGlobalScope const& worker_global_scope)
-{
-    return *web_bindings_main_world_wrapper_realm(&worker_global_scope);
-}
-
 void initialize_worker_web_interfaces(HTML::WorkerGlobalScope& worker_global_scope)
 {
     worker_global_scope.initialize_web_interfaces_impl();

@@ -11,7 +11,6 @@
 #include <AK/RefCounted.h>
 #include <AK/Utf16String.h>
 #include <LibCore/Socket.h>
-#include <LibJS/Forward.h>
 #include <LibURL/URL.h>
 #include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/Export.h>
@@ -33,8 +32,6 @@ class WorkerGlobalScope;
 
 namespace Web::Bindings {
 
-WEB_API HTML::WorkerGlobalScope* worker_global_scope_from_global_object(JS::Object&);
-WEB_API JS::Realm& main_world_realm(HTML::WorkerGlobalScope const&);
 WEB_API void initialize_worker_web_interfaces(HTML::WorkerGlobalScope&);
 
 }
@@ -50,7 +47,6 @@ class WEB_API WorkerGlobalScope
     WEB_WRAPPABLE(WorkerGlobalScope, DOM::EventTarget);
     GC_DECLARE_ALLOCATOR(WorkerGlobalScope);
 
-    friend JS::Realm& Bindings::main_world_realm(WorkerGlobalScope const&);
     friend void Bindings::initialize_worker_web_interfaces(WorkerGlobalScope&);
 
 public:

@@ -16,12 +16,6 @@
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/UniversalGlobalScope.h>
 
-namespace Web::Bindings {
-
-WEB_API JS::Realm& main_world_realm(HTML::WorkletGlobalScope const&);
-
-}
-
 namespace Web::HTML {
 
 // https://html.spec.whatwg.org/multipage/worklets.html#workletglobalscope
@@ -60,8 +54,6 @@ protected:
     virtual void finalize() override;
 
 private:
-    friend JS::Realm& Bindings::main_world_realm(WorkletGlobalScope const&);
-
     GC::Ptr<EnvironmentSettingsObject> m_settings_object;
     URL::URL m_url;
     IDAllocator m_timer_id_allocator;

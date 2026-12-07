@@ -258,7 +258,7 @@ namespace Web::{implementation_namespace} {{
 
 void {interface.name}::initialize_web_interfaces_impl()
 {{
-    auto& realm = Bindings::main_world_realm(*this);
+    auto& realm = *Bindings::web_bindings_main_world_wrapper_realm(this);
     auto& global_object = realm.global_object();
 
     Bindings::{add_exposed_interfaces_function}(global_object);
