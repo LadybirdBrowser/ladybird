@@ -24,7 +24,6 @@ ALLOWED_HEADERS = {
     "LibJS/Heap/Cell.h",
     "LibJS/HostClassBuilder.h",
     "LibJS/HostObjectABI.h",
-    "LibJS/Position.h",
     "LibJS/Print.h",
     "LibJS/Runtime/AbstractOperations.h",
     "LibJS/Runtime/Agent.h",

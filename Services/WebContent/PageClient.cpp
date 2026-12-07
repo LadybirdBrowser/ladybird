@@ -3072,7 +3072,7 @@ Vector<Web::HTML::ScriptRegistry::Description> PageClient::list_devtools_sources
         if (!document)
             continue;
         for (auto const& source : document->script_registry().scripts())
-            results.append(exported_devtools_source_description(*document, source.value.description));
+            results.append(exported_devtools_source_description(*document, source.value));
     }
     return results;
 }
@@ -3084,7 +3084,7 @@ Optional<Web::HTML::ScriptRegistry::Description> PageClient::devtools_source_des
         if (!document)
             continue;
         if (auto script = document->script_registry().script_for_source_code(source_code); script.has_value())
-            return exported_devtools_source_description(*document, script->description);
+            return exported_devtools_source_description(*document, *script);
     }
     return {};
 }

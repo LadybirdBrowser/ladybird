@@ -56,10 +56,6 @@ private:
     GC::Root<FunctionData> m_function_data;
 };
 
-// Every position in the source where a breakpoint can be set, including positions inside functions that have not been
-// compiled yet. This compiles a private copy of the source without touching the VM or the GC heap.
-JS_API Vector<Position> breakpoint_positions_for_source(SourceCode const&, ProgramType, size_t line_number_offset);
-
 // Whether two functions run the same compiled code, which compiles them if they did not run yet. Only for tests.
 JS_API bool functions_share_code(VM&, FunctionObject const&, FunctionObject const&);
 

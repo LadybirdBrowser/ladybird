@@ -22,8 +22,8 @@
 //!
 //! Fetched scripts are compiled by a ScriptCompilation (script_compilation.rs), which C++ hands over to the steps here.
 //!
-//! FIXME: The script registry that DevTools reads the source code of scripts from stays in C++
-//!        (HTML/Scripting/ScriptRegistry.cpp), so the steps here still hand it source code.
+//! The source code of a script's record is registered with the script registry of its responsible document
+//! (script_registry.rs), which DevTools reads it from.
 
 use core::cell::Cell;
 use core::ffi::c_void;
@@ -33,7 +33,7 @@ use ak::Utf16String;
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ForeignCellSlot, Gc, Module, Object, ParserError, Realm,
     Script, ScriptOrModule, SourceCode, SourceTextModule, Trace, Utf16View, Value, Vm, create_text_module,
-    parse_json_module, source_code_into_abi,
+    parse_json_module,
 };
 
 use crate::bindings::CallContext;
@@ -44,6 +44,7 @@ use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::{promise_from_abi, reject_promise};
 use crate::css::css_style_sheet::CSSStyleSheet;
 use crate::html::script_compilation::{ScriptCompilation, take_compilation_from_abi};
+use crate::html::script_registry::{ScriptSources, register_javascript_source as register_javascript_source_with};
 
 unsafe extern "C" {
     /// The ScriptJavaScriptState cell that the HTML::Script holds, or null if it has none yet.
@@ -52,14 +53,18 @@ unsafe extern "C" {
     /// Gives the HTML::Script the ScriptJavaScriptState cell, which it keeps alive from then on.
     fn web_html_script_set_javascript_state(script: *mut c_void, state: *mut c_void);
 
-    /// Registers the source code of the HTML::Script's record with the script registry of its responsible document,
-    /// for DevTools. Lends the source code for the call.
-    fn web_html_register_javascript_source(
+    /// The slot of the sources of the script registry of the HTML::Script's responsible document, or null if it has
+    /// none.
+    fn web_html_script_sources_of_script(script: *mut c_void) -> *mut *mut c_void;
+
+    /// Describes the script that the source code of the HTML::Script's record is registered under with the script
+    /// registry of its responsible document, for DevTools.
+    fn web_html_did_register_javascript_source(
         script: *mut c_void,
-        source_code: *const c_void,
-        is_module: bool,
+        script_id: u64,
         is_inline_source: bool,
         source_line_number: usize,
+        source_length: usize,
     );
 
     /// Steps 5 and 6 of creating a CSS module script: a new constructed CSSStyleSheet for the responsible document of
@@ -173,6 +178,8 @@ fn syntax_error_for(vm: &Vm, realm: Gc<Realm>, parser_errors: &[ParserError]) ->
     )
 }
 
+/// Registers the source code of the script's record with the script registry of its responsible document, for
+/// DevTools.
 fn register_javascript_source(
     script: NonNull<c_void>,
     source_code: &std::rc::Rc<SourceCode>,
@@ -180,14 +187,22 @@ fn register_javascript_source(
     is_inline_source: bool,
     source_line_number: usize,
 ) {
-    // SAFETY: The script is live, and the record keeps the source code alive for the call.
+    // SAFETY: The script is live.
+    let slot = unsafe { web_html_script_sources_of_script(script.as_ptr()) }.cast::<*mut ScriptSources>();
+    if slot.is_null() {
+        // FIXME: Register worker sources once DevTools can target workers.
+        return;
+    }
+    // SAFETY: The slot is that of the live registry of the script's responsible document.
+    let script_id = unsafe { register_javascript_source_with(slot, source_code, is_module, source_line_number) };
+    // SAFETY: The script is live.
     unsafe {
-        web_html_register_javascript_source(
+        web_html_did_register_javascript_source(
             script.as_ptr(),
-            source_code_into_abi(source_code).cast(),
-            is_module,
+            script_id,
             is_inline_source,
             source_line_number,
+            source_code.length_in_code_units(),
         );
     }
 }
