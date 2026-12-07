@@ -116,6 +116,7 @@ constexpr inline auto LADYBIRD_COMMIT = {json.dumps(revision)}sv;
 
 inline void append_build_information_for_process(StringBuilder& builder, ProcessType type)
 {{
+    builder.appendff("Browser: {{}}\\n", BROWSER_NAME);
     builder.appendff("Version: {{}}\\nPlatform: {{}}\\nArchitecture: {{}}\\n", BROWSER_VERSION, OS_STRING, CPU_STRING);
     builder.appendff("Build configuration: {{}}\\n", BROWSER_BUILD_CONFIGURATION);
     builder.appendff("Git commit: {{}}\\n", LADYBIRD_COMMIT);

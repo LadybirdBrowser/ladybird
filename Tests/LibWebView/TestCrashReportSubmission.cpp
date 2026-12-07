@@ -25,6 +25,7 @@ namespace {
 
 constexpr auto report_text = "Ladybird crash report, format 1\n"
                              "Process: ladybird-render\n"
+                             "Browser: Example Browser\n"
                              "Version: 1.0\n"
                              "Build configuration: Release\n"
                              "Kernel release: 6.17.0\n"
@@ -159,6 +160,7 @@ TEST_CASE(crash_report_submission)
     VERIFY(manifest_field(manifest, "signal"sv)->as_string() == "SIGSEGV"sv);
     VERIFY(!manifest_field(manifest, "exception"sv).has_value());
     VERIFY(manifest_field(manifest, "process"sv)->as_string() == "ladybird-render"sv);
+    VERIFY(manifest_field(manifest, "browser_name"sv)->as_string() == "Example Browser"sv);
     VERIFY(manifest_field(manifest, "kernel_release"sv)->as_string() == "6.17.0"sv);
     VERIFY(manifest_field(manifest, "os_version"sv)->as_string() == "26.04"sv);
     VERIFY(manifest_field(manifest, "distribution"sv)->as_string() == "ubuntu"sv);
