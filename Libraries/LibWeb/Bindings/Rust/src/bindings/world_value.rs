@@ -24,7 +24,7 @@ use libjs_rust::api::{
 use crate::bindings::CallContext;
 use crate::bindings::conversions::{window_proxy_from_object, window_proxy_to_js};
 use crate::bindings::interface::with_temporary_execution_context;
-use crate::bindings::promise::{WebIdlPromise, create_promise, promise_object, reject_promise, resolve_promise};
+use crate::bindings::promise::{WebIdlPromise, create_promise, promise_object, reject_promise};
 use crate::bindings::realm_data::{realm_data, wrapper_world_if_set_up};
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::html::structured_serialize::transfer_record::TransferRecord;
@@ -202,7 +202,9 @@ fn settle_mirror(vm: &Vm, mirror: WebIdlPromise, state: PromiseState, result: Va
         let cx = CallContext::new(vm, realm);
         let result = value_for_world_of_call(&cx, result);
         if matches!(state, PromiseState::Fulfilled) {
-            resolve_promise(vm, mirror, result);
+            // NB: The stored promise is fulfilled with the value already, so the mirror is too, without looking for a
+            //     then() of the value, which script of the world of the mirror could define.
+            promise_object(mirror).fulfill(vm, result);
         } else {
             promise_object(mirror).set_is_handled();
             reject_promise(vm, mirror, result);
