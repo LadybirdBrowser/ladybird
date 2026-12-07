@@ -328,7 +328,15 @@ TEST_CASE(webassembly_module_encodes_to_frozen_ipc_bytes)
         append_little_endian_u64(expected, *agent_cluster_id);
     append_little_endian_u64(expected, 0);
     expected.append(0);
-    EXPECT_EQ(record.data.span(), expected.span());
+
+    // NB: The record ends with the id that agents of this process share the compiled module by. It depends on which
+    //     modules the process serialized before, but is never 0.
+    EXPECT_EQ(record.data.size(), expected.size() + sizeof(u64));
+    EXPECT_EQ(record.data.span().trim(expected.size()), expected.span());
+    u64 shared_module_id = 0;
+    for (size_t i = 0; i < sizeof(u64); ++i)
+        shared_module_id |= static_cast<u64>(record.data[expected.size() + i]) << (i * 8);
+    EXPECT_NE(shared_module_id, 0u);
 }
 
 TEST_CASE(realm_helpers_share_vm_initialization)
