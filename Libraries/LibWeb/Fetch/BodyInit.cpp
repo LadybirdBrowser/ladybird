@@ -82,7 +82,7 @@ WebIDL::ExceptionOr<Infrastructure::BodyWithType> extract_body(JS::Realm& realm,
     TRY(object.visit(
         [&](GC::Ref<FileAPI::Blob> blob) -> WebIDL::ExceptionOr<void> {
             // Set source to object.
-            source = TRY_OR_THROW_OOM(realm.vm(), blob->immutable_bytes());
+            source = MUST(blob->immutable_bytes());
             // Set length to object’s size.
             length = blob->size();
             // If object’s type attribute is not the empty byte sequence, set type to its value.

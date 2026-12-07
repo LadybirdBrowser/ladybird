@@ -380,18 +380,17 @@ void Internals::send_mismatched_visual_context_tree_update_to_compositor()
 // https://web-platform-tests.org/writing-tests/reftests.html#components-of-a-reftest
 WebIDL::ExceptionOr<void> Internals::load_reference_test_metadata()
 {
-    auto& vm = window().principal_realm().vm();
     auto& page = this->page();
 
     auto local_root = local_root_of(window());
     auto document = local_root ? local_root->active_document() : nullptr;
     if (!document)
-        return vm.throw_completion<JS::InternalError>("No active document available"_utf16);
+        return WebIDL::OperationError::create("No active document available"_utf16);
 
     JsonObject metadata;
 
     // Collect all <link rel="match"> and <link rel="mismatch"> references.
-    auto collect_references = [&vm, &document](StringView type) -> WebIDL::ExceptionOr<JsonArray> {
+    auto collect_references = [&document](StringView type) -> WebIDL::ExceptionOr<JsonArray> {
         JsonArray references;
         auto reference_nodes = TRY(document->query_selector_all(Utf16String::formatted("link[rel={}]", type)));
         for (size_t i = 0; i < reference_nodes->length(); ++i) {
@@ -399,7 +398,7 @@ WebIDL::ExceptionOr<void> Internals::load_reference_test_metadata()
             auto href = as<DOM::Element>(reference_node)->get_attribute_value(HTML::AttributeNames::href);
             auto url = document->encoding_parse_url(href);
             if (!url.has_value())
-                return vm.throw_completion<JS::InternalError>(Utf16String::formatted("Failed to construct URL for '{}'", href));
+                return WebIDL::OperationError::create(Utf16String::formatted("Failed to construct URL for '{}'", href));
             references.must_append(url->to_string());
         }
         return references;
@@ -521,7 +520,7 @@ WebIDL::ExceptionOr<Utf16String> Internals::set_time_zone(Utf16String const& tim
     auto current_time_zone = Core::TimeZone::current_time_zone();
 
     if (auto result = Core::TimeZone::set_current_time_zone(time_zone); result.is_error())
-        return window().principal_realm().vm().throw_completion<JS::InternalError>(Utf16String::formatted("Could not set time zone: {}", result.error()));
+        return WebIDL::OperationError::create(Utf16String::formatted("Could not set time zone: {}", result.error()));
 
     JS::clear_system_time_zone_cache();
     return current_time_zone;
@@ -1452,10 +1451,10 @@ GC::Ref<InternalAnimationTimeline> Internals::create_internal_animation_timeline
 
 WebIDL::ExceptionOr<void> Internals::simulate_drag_start(double x, double y, Utf16String const& name, Utf16String const& contents)
 {
-    auto contents_utf8 = TRY_OR_THROW_OOM(vm(), contents.utf16_view().to_utf8());
+    auto contents_utf8 = MUST(contents.utf16_view().to_utf8());
 
     Vector<HTML::SelectedFile> files;
-    files.empend(name, TRY_OR_THROW_OOM(vm(), ByteBuffer::copy(contents_utf8.bytes())));
+    files.empend(name, MUST(ByteBuffer::copy(contents_utf8.bytes())));
 
     auto& page = this->page();
 
@@ -1595,7 +1594,7 @@ void Internals::simulate_worker_request_server_connection_loss()
 
 WebIDL::ExceptionOr<void> Internals::send_bad_ipc_message_for_testing(Utf16String const& kind)
 {
-    auto kind_utf8 = TRY_OR_THROW_OOM(window().principal_realm().vm(), kind.utf16_view().to_utf8());
+    auto kind_utf8 = MUST(kind.utf16_view().to_utf8());
     if (kind_utf8 != "cookie-request-unknown-page-id"sv)
         return WebIDL::SimpleException { .type = WebIDL::SimpleExceptionType::TypeError, .message = Utf16String::formatted("Unknown bad IPC message kind: '{}'", kind) };
 
@@ -1618,13 +1617,13 @@ WebIDL::ExceptionOr<void> Internals::set_content_blockers(Utf16String const& pat
         return IterationDecision::Continue;
     });
     auto patterns = patterns_builder.to_string();
-    auto patterns_utf8 = TRY_OR_THROW_OOM(window().principal_realm().vm(), patterns.utf16_view().to_utf8());
+    auto patterns_utf8 = MUST(patterns.utf16_view().to_utf8());
 
     auto& blocker = ContentBlocker::the();
     auto had_cosmetic_rules = blocker.has_cosmetic_rules();
     auto result = blocker.set_rules_from_bytes(patterns_utf8.bytes());
     if (result.is_error())
-        return window().principal_realm().vm().throw_completion<JS::InternalError>(Utf16String::formatted("Could not set content blockers: {}", result.error()));
+        return WebIDL::OperationError::create(Utf16String::formatted("Could not set content blockers: {}", result.error()));
 
     if (had_cosmetic_rules || blocker.has_cosmetic_rules())
         page().invalidate_user_style();
@@ -1634,14 +1633,14 @@ WebIDL::ExceptionOr<void> Internals::set_content_blockers(Utf16String const& pat
 
 WebIDL::ExceptionOr<void> Internals::set_site_compatibility_data(Utf16String const& source)
 {
-    auto source_utf8 = TRY_OR_THROW_OOM(window().principal_realm().vm(), source.utf16_view().to_utf8());
+    auto source_utf8 = MUST(source.utf16_view().to_utf8());
     auto json = JsonValue::from_string(source_utf8);
     if (json.is_error())
-        return window().principal_realm().vm().throw_completion<JS::InternalError>("Could not parse site compatibility data"_utf16);
+        return WebIDL::OperationError::create("Could not parse site compatibility data"_utf16);
 
     auto data = SiteCompatibilityData::from_json(json.value());
     if (data.is_error())
-        return window().principal_realm().vm().throw_completion<JS::InternalError>(Utf16String::formatted("Could not set site compatibility data: {}", data.error()));
+        return WebIDL::OperationError::create(Utf16String::formatted("Could not set site compatibility data: {}", data.error()));
 
     Web::set_site_compatibility_data(data.release_value());
     page().client().page_did_set_site_compatibility_data_for_testing(json.value());
@@ -2023,7 +2022,7 @@ void Internals::set_https_echo_server_port(u16 const port)
 
 WebIDL::ExceptionOr<void> Internals::set_hsts_policy(Utf16String const& domain, u64 max_age, bool include_sub_domains)
 {
-    auto domain_utf8 = TRY_OR_THROW_OOM(vm(), domain.utf16_view().to_utf8());
+    auto domain_utf8 = MUST(domain.utf16_view().to_utf8());
 
     // NB: Clamp to i64::max so AK::Duration::from_seconds cannot overflow, mirroring the HSTS header parser.
     auto clamped_seconds = AK::min<u64>(max_age, NumericLimits<i64>::max());
@@ -2036,7 +2035,7 @@ WebIDL::ExceptionOr<void> Internals::set_hsts_policy(Utf16String const& domain, 
 
 WebIDL::ExceptionOr<void> Internals::ingest_hsts_header(Utf16String const& url, Utf16String const& header_value)
 {
-    auto url_utf8 = TRY_OR_THROW_OOM(vm(), url.utf16_view().to_utf8());
+    auto url_utf8 = MUST(url.utf16_view().to_utf8());
     auto parsed_url = URL::Parser::basic_parse(url_utf8);
     if (!parsed_url.has_value())
         return {};
@@ -2048,7 +2047,7 @@ WebIDL::ExceptionOr<void> Internals::ingest_hsts_header(Utf16String const& url, 
     if (!parsed_url->host().has_value() || !parsed_url->host()->is_domain())
         return {};
 
-    auto header_value_utf8 = TRY_OR_THROW_OOM(vm(), header_value.utf16_view().to_utf8());
+    auto header_value_utf8 = MUST(header_value.utf16_view().to_utf8());
     auto parsed_policy = HTTP::HSTS::parse_header(header_value_utf8);
     if (!parsed_policy.has_value())
         return {};
@@ -4066,7 +4065,7 @@ WebIDL::ExceptionOr<JsonObject> Internals::image_animation_state_for_url(Utf16St
 {
     auto& document = window().associated_document();
     auto parsed_url = document.encoding_parse_url(url);
-    auto url_utf8 = TRY_OR_THROW_OOM(vm(), url.utf16_view().to_utf8());
+    auto url_utf8 = MUST(url.utf16_view().to_utf8());
     if (!parsed_url.has_value())
         return WebIDL::SimpleException { .type = WebIDL::SimpleExceptionType::TypeError, .message = Utf16String::formatted("Invalid URL: '{}'", url_utf8) };
 

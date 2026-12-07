@@ -234,8 +234,6 @@ static void resolve_font_face_promise(WebIDL::Promise const& promise, FontFaceSt
 // https://drafts.csswg.org/css-font-loading/#font-face-constructor
 GC::Ref<FontFace> FontFaceState::create_for_constructor(HTML::EnvironmentSettingsObject& environment, Utf16String family, FontFaceSource source, Bindings::FontFaceDescriptors const& descriptors)
 {
-    auto& vm = environment.realm().vm();
-
     // 1. Let font face be a fresh FontFace object. Set font face’s status attribute to "unloaded",
     //    Set its internal [[FontStatusPromise]] slot to a fresh pending Promise object.
     // NB: The state's GC edges are only visited through an owner, so create its FontFace before anything that the GC
@@ -290,14 +288,8 @@ GC::Ref<FontFace> FontFaceState::create_for_constructor(HTML::EnvironmentSetting
     if (source.has<Utf16String>()) {
         font_face->m_urls = loadable_sources_from_style_value(*parsed_source);
     } else {
-        auto& maybe_buffer = source.get<ErrorOr<ByteBuffer>>();
-        if (maybe_buffer.is_error()) {
-            VERIFY(maybe_buffer.error().code() == ENOMEM);
-            auto throw_completion = vm.throw_completion<JS::InternalError>(vm.error_message(JS::VM::ErrorMessage::OutOfMemory));
-            font_face->reject_status_promise(move(throw_completion));
-        } else {
-            font_face->m_binary_data = maybe_buffer.release_value();
-        }
+        // NB: Copying the passed buffer fails only when out of memory.
+        font_face->m_binary_data = MUST(move(source.get<ErrorOr<ByteBuffer>>()));
     }
 
     if (font_face->m_binary_data.is_empty() && font_face->m_urls.is_empty())
