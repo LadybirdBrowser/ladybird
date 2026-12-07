@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 6 tests
+
+1 Pass
+5 Fail
+Fail	Test touchpointer capture in same-origin frame: Pointer down at inner frame and set pointer capture.
+Fail	Test touchpointer capture in same-origin frame: Pointer down at inner frame and set pointer capture to outer frame should not capture.
+Pass	Test touchpointer capture in same-origin frame: Pointer down at outer frame body and set pointer capture.
+Fail	Test touchpointer capture in same-origin frame: Pointer down at outer frame body and set pointer capture in inner frame should not capture.
+Fail	Test touchpointer capture in same-origin frame: Pointerdown with set capture at inner frame, then release on next pointermove.
+Fail	Test touchpointer capture in same-origin frame: Pointerdown with set capture at outer frame, then release on next pointermove.
