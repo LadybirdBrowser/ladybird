@@ -43,6 +43,7 @@ private:
 
     void did_read_bytes(ByteBuffer);
     void did_end(bool succeeded);
+    void misbehaved(StringView reason);
     void run_waiting_steps();
     void close();
 
@@ -50,6 +51,7 @@ private:
     ByteBuffer m_bytes;
     Optional<bool> m_ended;
     u64 m_allowed_byte_count { 0 };
+    u64 m_byte_count_from_source { 0 };
 
     size_t m_prefix_byte_count { 0 };
     Function<void(Optional<ReadonlyBytes>)> m_prefix_steps;

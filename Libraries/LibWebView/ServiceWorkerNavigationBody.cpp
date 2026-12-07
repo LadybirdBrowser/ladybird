@@ -141,6 +141,11 @@ void ServiceWorkerNavigationBody::did_read_bytes(ByteBuffer bytes)
 {
     if (m_ended.has_value())
         return;
+    if (m_byte_count_from_source + bytes.size() > m_allowed_byte_count) {
+        misbehaved("The service worker's process delivered more of the body than it was allowed"sv);
+        return;
+    }
+    m_byte_count_from_source += bytes.size();
     if (m_on_bytes) {
         m_on_bytes(bytes);
         return;
@@ -157,6 +162,12 @@ void ServiceWorkerNavigationBody::did_end(bool succeeded)
 
     close();
     run_waiting_steps();
+}
+
+void ServiceWorkerNavigationBody::misbehaved(StringView reason)
+{
+    dbgln("A service worker's process misbehaved delivering a navigation's response body: {}", reason);
+    did_end(false);
 }
 
 void ServiceWorkerNavigationBody::run_waiting_steps()
