@@ -390,8 +390,9 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::set_local_description_impl(RTCLocalS
         return WebIDL::react_to_promise(generated, GC::create_function(heap(), GC::captures(*this, type), [](auto& self, auto& type, JS::Value value) -> WebIDL::ExceptionOr<JS::Value> {
             if (self.m_is_closed)
                 return WebIDL::InvalidStateError::create("RTCPeerConnection is closed"_utf16);
-            auto sdp_value = TRY(value.as_object().get("sdp"_utf16_fly_string));
-            auto generated_sdp = TRY(sdp_value.to_utf16_string(self.relevant_realm().vm()));
+            // NB: The offer or answer that this connection created has its sdp as an own string property.
+            auto sdp_value = MUST(value.as_object().get("sdp"_utf16_fly_string));
+            auto generated_sdp = MUST(sdp_value.to_utf16_string(self.relevant_realm().vm()));
             return self.set_a_local_description(type, generated_sdp)->promise();
         }),
             nullptr);
