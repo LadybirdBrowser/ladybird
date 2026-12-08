@@ -20,6 +20,8 @@ use crate::attachment::Attachment;
 
 pub use libipc_rust_macros::{Decode, Encode};
 
+mod time;
+
 #[derive(Debug)]
 pub enum EncodeError {
     SizeTooLarge(usize),
