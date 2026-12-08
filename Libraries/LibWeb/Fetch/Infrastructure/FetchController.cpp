@@ -9,7 +9,6 @@
 #include <LibFetch/Fetch/Engine/FetchExecutor.h>
 #include <LibFetch/Fetch/Infrastructure/FetchParams.h>
 #include <LibGC/Heap.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
@@ -37,7 +36,7 @@ bool web_fetch_controller_has_report_timing_steps(FetchController*);
 void web_fetch_controller_report_timing(FetchController*, HTML::EnvironmentSettingsObject& global_settings_object);
 
 // Defined in Bindings/Rust/src/fetch/infrastructure/fetch_controller.rs.
-void web_rust_fetch_controller_abort(FetchController&, HTML::EnvironmentSettingsObject&, JSValue const* error);
+void web_rust_fetch_controller_abort(FetchController&, HTML::EnvironmentSettingsObject&);
 }
 
 GC_DEFINE_ALLOCATOR(FetchController);
@@ -183,7 +182,7 @@ void FetchController::did_end_fetch()
 // https://fetch.spec.whatwg.org/#fetch-controller-abort
 void FetchController::abort(HTML::EnvironmentSettingsObject& settings_object)
 {
-    web_rust_fetch_controller_abort(*this, settings_object, nullptr);
+    web_rust_fetch_controller_abort(*this, settings_object);
 }
 
 // https://fetch.spec.whatwg.org/#fetch-controller-abort
