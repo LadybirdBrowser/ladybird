@@ -41,7 +41,7 @@ ScrollNode scroll_node_index=s11 parent_scroll_node_index=s10 scrollport_rect=[0
 Layers (for a window server that shows tiles and filters what is below layers):
   [L0] base space=viewport
   [L1] painted space=scroller@s11 in scroller@s10 in viewport composited within [0,160 400x300] of viewport composited within [0,170 300x200] of scroller@s10 in viewport
-  [L2] canvas #0 space=scroller@s11 in scroller@s10 in viewport region=[0,217 203x126] composited within [0,160 400x300] of viewport composited within [0,170 300x200] of scroller@s10 in viewport can be shown by the window server: clip=[0,170 300x200]
+  [L2] canvas #0 space=scroller@s11 in scroller@s10 in viewport region=[0,217 203x126] composited within [0,160 400x300] of viewport composited within [0,170 300x200] of scroller@s10 in viewport can be shown by the window server: transform=[1,0,0,1,-1,0] clip=[0,170 299x200]
 
 DisplayList:
 L0 CompositorWheelHitTestTarget@s0/e0 target_scroll_node_index=s0 rect=[0,0 800x600] owner=Viewport<#document> phase=scroll-metadata

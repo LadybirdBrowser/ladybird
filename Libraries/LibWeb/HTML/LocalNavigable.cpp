@@ -5724,6 +5724,12 @@ void LocalNavigable::request_scroll_jump(Web::AsyncScrollNodeStableID stable_nod
 
 void LocalNavigable::request_smooth_scroll(Web::AsyncScrollNodeStableID stable_node_id, Compositing::RequestedSmoothScroll smooth_scroll)
 {
+    // The compositor moves the box before the box holds another scroll offset here, which is how the render state
+    // tells that a box has been scrolled otherwise.
+    if (auto* arena = active_document()->layout_node_arena_if_created()) {
+        u8 generated_for = stable_node_id.kind == Web::AsyncScrollNodeKind::PseudoElement ? stable_node_id.pseudo_element_type + 1 : 0;
+        Layout::RustFFI::render_state_note_box_has_been_scrolled(arena->host(), stable_node_id.node_id.value(), generated_for);
+    }
     if (smooth_scroll.destination_is_relative) {
         if (auto const* scrolling_box = committed_scrolling_box_for_async_scroll_node(*active_document(), stable_node_id)) {
             smooth_scroll.relative_lower_bound = device_scroll_offset(Painting::minimum_scroll_offset(*scrolling_box));

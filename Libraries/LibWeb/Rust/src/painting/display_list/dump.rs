@@ -563,6 +563,7 @@ fn json_scroll_node(names: &mut DumpNames, table: &CompositorScrollTable, node_i
     object.insert("min_scroll_offset".into(), json_float_point(node.min_scroll_offset));
     object.insert("max_scroll_offset".into(), json_float_point(node.max_scroll_offset));
     object.insert("is_viewport".into(), json!(node.is_viewport));
+    object.insert("counts_as_scroller".into(), json!(node.counts_as_scroller()));
     if let Ok(container_index) = table
         .snap_containers
         .binary_search_by_key(&node.scroll_node_index, |container| container.scroll_node_index)
@@ -648,7 +649,11 @@ fn dump_compositor_scroll_table(
             "max_scroll_offset",
             DumpValue::FloatPoint(node.max_scroll_offset),
         );
-        writeln!(output, " is_viewport={}", node.is_viewport).unwrap();
+        write!(output, " is_viewport={}", node.is_viewport).unwrap();
+        if !node.counts_as_scroller() {
+            output.push_str(" counts_as_scroller=false");
+        }
+        output.push('\n');
         let Ok(container_index) = table
             .snap_containers
             .binary_search_by_key(&node.scroll_node_index, |container| container.scroll_node_index)

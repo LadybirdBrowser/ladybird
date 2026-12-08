@@ -116,6 +116,27 @@ pub(crate) fn compositor_scroll_node_record(
         chains_scroll_to_ancestors_vertically: scroll_boundary_behavior.chains_to_ancestors.vertical,
         shows_overscroll_effect_horizontally: scroll_boundary_behavior.shows_overscroll_effect.horizontal,
         shows_overscroll_effect_vertically: scroll_boundary_behavior.shows_overscroll_effect.vertical,
+        has_been_scrolled: false,
+    }
+}
+
+/// Names the box of a scroll node, as a tree that is built anew still names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct BoxOfScrollNode {
+    pub(crate) node_identity: i64,
+    /// Zero for a box that is not a pseudo-element's.
+    pub(crate) generated_for: u8,
+}
+
+impl BoxOfScrollNode {
+    fn of(node: &CompositorScrollNodeRecord) -> Self {
+        Self {
+            node_identity: node.scrollable_node_id.0,
+            generated_for: match node.scroll_node_kind {
+                CompositorScrollNodeKind::PseudoElement => node.pseudo_element_type + 1,
+                CompositorScrollNodeKind::Viewport | CompositorScrollNodeKind::Element => 0,
+            },
+        }
     }
 }
 
@@ -193,7 +214,7 @@ pub(crate) fn refresh_compositor_scroll_table(
             continue;
         }
         if let Some(kind) = compositor_scroll_node_kind(&source, owner, wheel_axes) {
-            let node = compositor_scroll_node_record(
+            let mut node = compositor_scroll_node_record(
                 &source,
                 owner,
                 kind,
@@ -202,6 +223,10 @@ pub(crate) fn refresh_compositor_scroll_table(
                 wheel_axes,
             );
             debug_assert_eq!(node.scroll_node_index, SpatialNodeIndex(index as u32));
+            node.has_been_scrolled = source.row_scroll_offset(owner) != CssPixelPoint::default()
+                || state
+                    .boxes_that_have_been_scrolled
+                    .contains(&BoxOfScrollNode::of(&node));
             nodes_with_owners.push((node, owner));
         }
     }
@@ -268,6 +293,10 @@ pub(crate) fn refresh_compositor_scroll_table(
     };
     let table_changed = *previous != refreshed;
     if table_changed {
+        state.boxes_that_have_been_scrolled.clear();
+        for node in refreshed.nodes.iter().filter(|node| node.has_been_scrolled) {
+            state.boxes_that_have_been_scrolled.insert(BoxOfScrollNode::of(node));
+        }
         Arc::make_mut(tree).set_compositor_scroll_table(refreshed);
     }
     let requires_display_list_recording = !damaged_subtrees.is_empty();

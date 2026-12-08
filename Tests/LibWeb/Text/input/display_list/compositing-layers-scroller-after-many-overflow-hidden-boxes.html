@@ -33,6 +33,9 @@
         const context = canvas.getContext("2d");
         context.fillStyle = "blue";
         context.fillRect(0, 0, canvas.width, canvas.height);
+        // A box that hides its overflow counts as a scroller once a script has scrolled it.
+        for (const box of document.querySelectorAll(".clipped, #clipping-wrapper"))
+            box.scrollLeft = 1;
         println(internals.dumpDisplayList());
     });
 </script>

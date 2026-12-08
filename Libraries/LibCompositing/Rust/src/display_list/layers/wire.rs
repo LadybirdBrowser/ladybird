@@ -1762,6 +1762,7 @@ mod tests {
             let node = scroll_node(&mut tree, innermost_scroller);
             let mut record = scroll_record(node, innermost_scroller, scrollport, 300.0, false);
             record.can_be_wheel_scrolled_vertically = false;
+            record.has_been_scrolled = true;
             records.push(record);
             scrollers_without_wheel.push(node);
             innermost_scroller = node;

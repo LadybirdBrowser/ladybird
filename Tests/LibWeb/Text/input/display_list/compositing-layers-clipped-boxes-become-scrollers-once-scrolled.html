@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; }
+    .clipped { width: 300px; height: 60px; overflow: hidden; }
+    .wide { width: 900px; height: 60px; background: green; }
+</style>
+<div class="clipped" id="never-scrolled"><div class="wide"></div></div>
+<div class="clipped" id="scrolled-at-once"><div class="wide"></div></div>
+<div class="clipped" id="scrolled-smoothly"><div class="wide"></div></div>
+<script>
+    // No wheel scrolls a box that hides its overflow, so until something else scrolls the box, its content is painted
+    // into the layer of what is around it. Once a script scrolls it, the box counts as a scroller, and its content
+    // gets a layer that follows the box, which it keeps when the script scrolls the box back. A scroll that the
+    // compositor runs counts from when the script asks for it, before the box holds another scroll offset.
+    function scrollNodesAndLayers() {
+        const dump = internals.dumpDisplayList();
+        return dump.substring(dump.indexOf("ScrollNodes:"), dump.indexOf("DisplayList:")).trim();
+    }
+    test(() => {
+        const scrolledAtOnce = document.getElementById("scrolled-at-once");
+        const scrolledSmoothly = document.getElementById("scrolled-smoothly");
+        // Printing changes the page, so everything is dumped first.
+        const beforeAnythingIsScrolled = scrollNodesAndLayers();
+        scrolledAtOnce.scrollLeft = 40;
+        const afterScrollingSecondBox = scrollNodesAndLayers();
+        scrolledAtOnce.scrollLeft = 0;
+        const afterScrollingSecondBoxBack = scrollNodesAndLayers();
+        scrolledSmoothly.scrollTo({ left: 40, behavior: "smooth" });
+        const scrollLeftOfThirdBox = scrolledSmoothly.scrollLeft;
+        const afterAskingForSmoothScrollOfThirdBox = scrollNodesAndLayers();
+        println("Before anything is scrolled:");
+        println(beforeAnythingIsScrolled);
+        println("\nAfter a script scrolled the second box:");
+        println(afterScrollingSecondBox);
+        println("\nAfter the script scrolled the second box back:");
+        println(afterScrollingSecondBoxBack);
+        println(`\nAfter a script asked for a smooth scroll of the third box, which is at scrollLeft ${scrollLeftOfThirdBox}:`);
+        println(afterAskingForSmoothScrollOfThirdBox);
+    });
+</script>

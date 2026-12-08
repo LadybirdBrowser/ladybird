@@ -51,6 +51,16 @@ pub struct CompositorScrollNodeRecord {
     pub chains_scroll_to_ancestors_vertically: bool,
     pub shows_overscroll_effect_horizontally: bool,
     pub shows_overscroll_effect_vertically: bool,
+    /// Whether anything has scrolled the node, or the page has asked for a scroll of it.
+    pub has_been_scrolled: bool,
+}
+
+impl CompositorScrollNodeRecord {
+    /// Whether layers are planned with the node as a scroller: a wheel scrolls it, or something has scrolled it. A node
+    /// that does not count stays at scroll offset zero until the page publishes a tree that says it has been scrolled.
+    pub fn counts_as_scroller(&self) -> bool {
+        self.can_be_wheel_scrolled_horizontally || self.can_be_wheel_scrolled_vertically || self.has_been_scrolled
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Encode, Decode)]
@@ -87,6 +97,15 @@ pub struct CompositorScrollTable {
 }
 
 impl CompositorScrollTable {
+    /// Whether the nodes that do not count as scrollers are at scroll offset zero among `device_scroll_offsets`, as
+    /// the layer plans made for the table's tree take them to be.
+    pub fn only_scrollers_are_scrolled_among(&self, device_scroll_offsets: &[FloatPoint]) -> bool {
+        self.nodes
+            .iter()
+            .filter(|node| !node.counts_as_scroller())
+            .all(|node| super::device_offset_for_index(device_scroll_offsets, node.scroll_node_index).is_zero())
+    }
+
     pub(super) fn is_valid_for_tree(&self, tree: &VisualContextTree) -> bool {
         if !self
             .nodes
