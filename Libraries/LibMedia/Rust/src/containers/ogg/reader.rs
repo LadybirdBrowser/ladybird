@@ -504,10 +504,8 @@ impl PacketAssembler {
             decoder_try_alloc!(partial_packet.try_reserve(fragment.bytes.len()));
             partial_packet.extend_from_slice(fragment.bytes);
             if fragment.ends_packet {
-                let packet = copy_bytes(partial_packet)?;
                 decoder_try_alloc!(packets.try_reserve(1));
-                packets.push(packet);
-                self.partial_packet = None;
+                packets.push(self.partial_packet.take().unwrap().into_boxed_slice());
             }
         }
         Ok(packets)
