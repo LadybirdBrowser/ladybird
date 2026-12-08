@@ -2,9 +2,9 @@
 
 ## Overview
 
-LibMedia turns demuxed media data into decoded audio and video, then feeds it to sinks that are
-driven by playback time. The pipeline is pull-based: downstream nodes ask upstream nodes whether
-data is available, then pull data when the reported status allows it.
+The media pipeline turns demuxed media data into decoded audio and video, then feeds it to sinks
+that are driven by playback time. The pipeline is pull-based: downstream nodes ask upstream nodes
+whether data is available, then pull data when the reported status allows it.
 
 The current pipeline is made of three categories of nodes:
 
@@ -124,7 +124,7 @@ methods for various functions and signals to determine when to transition to ano
 entering or exiting, a state handler will drive changes to the pipeline, like pausing/resuming or
 seeking.
 
-The media time is derived from the audio sink when audio is used, otherwise `GenericTimeProvider`
+The media time is derived from the audio sink when audio is used, otherwise `MonotonicMediaClock`
 calculates time from the monotonic clock.
 
 ## Live Playback
