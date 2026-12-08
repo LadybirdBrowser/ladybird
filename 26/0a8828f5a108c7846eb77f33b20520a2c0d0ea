@@ -1,0 +1,13 @@
+Ladybird now clamps the “wdth” value that font-width implies to the
+font-width descriptor of the @font-face face it renders, as it already
+did for “wght” and font-weight, unless font-variation-settings sets it.
+
+Blink does the same: FontCustomPlatformData clamps the requested width
+to the face’s selection capabilities with ClampAxisValue() before any
+variation settings apply. Gecko’s gfxFontEntry::GetVariationsForStyle()
+also clamps the width to the entry’s range when it isn’t auto.
+
+Measured with RobotoExtremo-VF and a 50% descriptor: Chrome 158 and
+WebKit 26.5 (Playwright) render the face like “wdth” 50, pixel for
+pixel, and differently without the descriptor. Playwright’s Firefox
+151 rendered it the same with or without the descriptor.
