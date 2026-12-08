@@ -241,10 +241,7 @@ fn verify_page_crc(header: &[u8], segment_sizes: &[u8], payload: &[u8]) -> bool 
         add(byte);
     }
 
-    let expected_crc = u32::from(header[CHECKSUM_OFFSET])
-        | (u32::from(header[CHECKSUM_OFFSET + 1]) << 8)
-        | (u32::from(header[CHECKSUM_OFFSET + 2]) << 16)
-        | (u32::from(header[CHECKSUM_OFFSET + 3]) << 24);
+    let expected_crc = load_little_endian_u32(header, CHECKSUM_OFFSET);
     crc == expected_crc
 }
 
@@ -753,9 +750,12 @@ fn identify_theora(packet: &[u8]) -> DecoderErrorOr<StreamIdentification> {
         return Err(DecoderError::corrupted("Theora identification header is invalid"));
     }
     let load24 = |offset: usize| {
-        (u32::from(packet[offset]) << 16)
-            | (u32::from(packet[offset.wrapping_add(1)]) << 8)
-            | u32::from(packet[offset.wrapping_add(2)])
+        u32::from_be_bytes([
+            0,
+            packet[offset],
+            packet[offset.wrapping_add(1)],
+            packet[offset.wrapping_add(2)],
+        ])
     };
     let mut identification = StreamIdentification {
         codec_id: CodecID::Theora,
