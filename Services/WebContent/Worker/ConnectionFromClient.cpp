@@ -10,11 +10,9 @@
 #include <LibFetch/Loader/LoaderConfig.h>
 #include <LibGC/Function.h>
 #include <LibImageDecoderClient/Client.h>
-#include <LibJS/Runtime/ArrayBuffer.h>
 #include <LibMediaClient/Client.h>
 #include <LibRequests/RequestClient.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
-#include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/Compositor/CompositorConnection.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
@@ -39,8 +37,6 @@
 #include <LibWeb/ServiceWorker/CacheStorage.h>
 #include <LibWeb/ServiceWorker/HandleFetch.h>
 #include <LibWeb/ServiceWorker/ServiceWorkerContainer.h>
-#include <LibWeb/WebRTC/RTCEncodedAudioFrame.h>
-#include <LibWeb/WebRTC/RTCEncodedVideoFrame.h>
 #include <LibWeb/WebRTC/RTCRtpScriptTransformer.h>
 #include <LibWeb/WebRTC/RTCTransformEvent.h>
 #include <WebContent/Worker/ConnectionFromClient.h>
@@ -578,39 +574,21 @@ void ConnectionFromClient::run_transform_init(u64 transform_id, Web::HTML::Seria
         dbgln("ConnectionFromClient::rtc_transform_init: no worker global scope yet (transform_id={})", transform_id);
         return;
     }
-    auto& realm = Web::HTML::relevant_realm(*global_scope);
-    Web::HTML::TemporaryExecutionContext context(Web::HTML::relevant_settings_object(*global_scope), Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
+    auto& settings_object = Web::HTML::relevant_settings_object(*global_scope);
+    Web::HTML::TemporaryExecutionContext context(settings_object, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
 
     // Spec step 8.1: deserialize serializedOptions in the worker realm.
-    auto deserialized_or_err = Web::HTML::structured_deserialize_with_transfer(options_record, realm);
-    if (deserialized_or_err.is_exception()) {
-        Web::WebIDL::discard_exception(deserialized_or_err.exception());
+    // Spec step 8.2: create an RTCRtpScriptTransformer with the deserialized options.
+    auto transformer = Web::WebRTC::RTCRtpScriptTransformer::create(settings_object, options_record);
+    if (!transformer) {
         dbgln("ConnectionFromClient::rtc_transform_init: failed to deserialize options for id={}", transform_id);
         return;
     }
-    auto options = deserialized_or_err.release_value().deserialized;
+    m_transformers.set(transform_id, GC::make_root(*transformer));
 
-    // Spec step 8.2: create an RTCRtpScriptTransformer with the deserialized options.
-    auto transformer = Web::WebRTC::RTCRtpScriptTransformer::create(Web::HTML::relevant_settings_object(*global_scope), options);
-    m_transformers.set(transform_id, GC::make_root(transformer));
-
-    auto write_encoded_data = GC::create_function(realm.heap(), GC::captures(NonnullRefPtr { *m_dedicated_worker_thread_link }, transform_id), [](auto& link, auto& transform_id, JS::Value chunk) {
-        Optional<Web::WebRTC::EncodedFrame> written;
-        if (auto* frame = chunk.is_object() ? Web::Bindings::impl_from<Web::WebRTC::RTCEncodedAudioFrame>(&chunk.as_object()) : nullptr) {
-            written = frame->to_encoded_frame().release_value_but_fixme_should_propagate_errors();
-        } else if (auto* frame = chunk.is_object() ? Web::Bindings::impl_from<Web::WebRTC::RTCEncodedVideoFrame>(&chunk.as_object()) : nullptr) {
-            auto encoded_frame = frame->to_encoded_frame();
-            if (encoded_frame.is_error()) {
-                dbgln("worker: Unable to copy the data of a written video frame for id={}: {}", transform_id, encoded_frame.error());
-                return;
-            }
-            written = encoded_frame.release_value();
-        }
-        if (!written.has_value()) {
-            dbgln_if(WEBRTC_DEBUG, "worker: write algorithm got non-frame value (chunk_is_object={}, class={}) for id={}",
-                chunk.is_object(),
-                chunk.is_object() ? chunk.as_object().class_name() : "n/a"sv,
-                transform_id);
+    auto write_encoded_data = GC::create_function(GC::Heap::the(), GC::captures(NonnullRefPtr { *m_dedicated_worker_thread_link }, transform_id), [](auto& link, auto& transform_id, ErrorOr<Web::WebRTC::EncodedFrame> written) {
+        if (written.is_error()) {
+            dbgln_if(WEBRTC_DEBUG, "worker: write algorithm got no frame for id={}: {}", transform_id, written.error());
             return;
         }
         dbgln_if(WEBRTC_DEBUG, "worker: write algorithm received frame id={}", transform_id);
@@ -623,8 +601,8 @@ void ConnectionFromClient::run_transform_init(u64 transform_id, Web::HTML::Seria
     // Spec step 8: queue a global task on the DOM manipulation task source so the
     // event fires on the worker's own event loop, after any pending script setup
     // (e.g. `self.onrtctransform = ...`) has had a chance to run.
-    Web::HTML::queue_global_task(Web::HTML::Task::Source::DOMManipulation, Web::HTML::relevant_settings_object(*global_scope),
-        GC::create_function(realm.heap(), GC::captures(global_scope, transformer), [](auto& global_scope, auto& transformer) {
+    Web::HTML::queue_global_task(Web::HTML::Task::Source::DOMManipulation, settings_object,
+        GC::create_function(GC::Heap::the(), GC::captures(global_scope, GC::Ref { *transformer }), [](auto& global_scope, auto& transformer) {
             auto& settings_object = Web::HTML::relevant_settings_object(*global_scope);
             Web::HTML::TemporaryExecutionContext context(settings_object, Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
             global_scope->dispatch_event(Web::WebRTC::create_rtc_transform_event(settings_object, transformer));
@@ -643,16 +621,9 @@ void ConnectionFromClient::rtc_transform_encoded_frame(u64 transform_id, Web::We
 
     if (!m_worker_host || !m_worker_host->global_scope())
         return;
-    auto& realm = Web::HTML::relevant_realm(*m_worker_host->global_scope());
     Web::HTML::TemporaryExecutionContext context(Web::HTML::relevant_settings_object(*m_worker_host->global_scope()), Web::HTML::TemporaryExecutionContext::CallbacksEnabled::Yes);
 
-    JS::Value wrapped_frame;
-    if (encoded_frame.video.has_value()) {
-        wrapped_frame = Web::WebRTC::RTCEncodedVideoFrame::create_from_encoded_frame(realm, move(encoded_frame));
-    } else {
-        wrapped_frame = Web::WebRTC::RTCEncodedAudioFrame::create_from_encoded_frame(realm, move(encoded_frame));
-    }
-    if (!transformer->enqueue_encoded_frame(wrapped_frame))
+    if (!transformer->enqueue_encoded_frame(encoded_frame))
         dbgln_if(WEBRTC_DEBUG, "rtc_transform_encoded_frame: enqueue failed for transform_id={}", transform_id);
 }
 

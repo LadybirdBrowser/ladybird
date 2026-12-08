@@ -45,11 +45,6 @@ ALLOWED_REALM_MENTIONS = {
         4,
         "WebRTC's C++ entry points of the Rust structured serialization with transfer take a realm",
     ),
-    "WebRTC": (
-        4,
-        6,
-        "encoded frames are constructed and deserialized in the worker's realm",
-    ),
 }
 
 

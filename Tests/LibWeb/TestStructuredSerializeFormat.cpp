@@ -28,7 +28,6 @@
 #include <LibWeb/HTML/MessagePort.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/QuotaExceededError.h>
-#include <LibWeb/WebRTC/RTCEncodedAudioFrame.h>
 
 #if !defined(AK_OS_WINDOWS)
 #    include <fcntl.h>
@@ -969,7 +968,9 @@ TEST_CASE(serializable_payload_version_bumps_require_migration_support)
 // The wrapper of a frame as it enters a script transform, with the payload and the fields of an RTP packet.
 static GC::Ref<JS::Object> rtc_encoded_audio_frame_of_packet(JS::Realm& realm, ReadonlyBytes payload)
 {
-    return Web::WebRTC::RTCEncodedAudioFrame::create_from_encoded_frame(realm, Web::WebRTC::EncodedFrame { .payload = MUST(ByteBuffer::copy(payload)), .ssrc = 1, .payload_type = 2, .rtp_timestamp = 3, .sequence_number = 4, .video = {} });
+    auto name = "frameForTesting"_utf16_fly_string;
+    Web::Bindings::define_rtc_encoded_audio_frame_global_for_testing(test_settings_of(realm), name, payload, 1, 2, 3, 4);
+    return MUST(realm.global_object().get(name)).as_object();
 }
 
 // A copy of the frame, constructed as script constructs one, with the fields of its metadata that are named

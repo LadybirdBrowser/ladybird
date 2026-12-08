@@ -4,9 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/ArrayBuffer.h>
 #include <LibWeb/WebRTC/RTCEncodedAudioFrame.h>
+#include <LibWeb/WebRTC/RTCRtpScriptTransformer.h>
 
 namespace Web::WebRTC {
 
@@ -20,28 +19,28 @@ struct RTCEncodedAudioFramePacket {
 
 extern "C" {
 // Defined in Bindings/Rust/src/web_rtc/rtc_encoded_audio_frame.rs.
-JSObject* web_rust_rtc_encoded_audio_frame_create(JS::Realm*, JSObject* data, RTCEncodedAudioFramePacket const*);
-JSObject* web_rust_rtc_encoded_audio_frame_packet(RTCEncodedAudioFrame const*, RTCEncodedAudioFramePacket*);
+bool web_rust_rtc_encoded_audio_frame_enqueue(RTCRtpScriptTransformer*, ReadonlyBytes payload, RTCEncodedAudioFramePacket const*);
+void web_rust_rtc_encoded_audio_frame_packet(RTCEncodedAudioFrame const*, RTCEncodedAudioFramePacket*, ReadonlyBytes* data);
 }
 
-GC::Ref<JS::Object> RTCEncodedAudioFrame::create_from_encoded_frame(JS::Realm& realm, EncodedFrame encoded_frame)
+bool RTCEncodedAudioFrame::enqueue_encoded_frame(RTCRtpScriptTransformer& transformer, EncodedFrame const& encoded_frame)
 {
-    auto data = JS::ArrayBuffer::create(realm, move(encoded_frame.payload));
     RTCEncodedAudioFramePacket packet {
         .ssrc = encoded_frame.ssrc,
         .payload_type = encoded_frame.payload_type,
         .rtp_timestamp = encoded_frame.rtp_timestamp,
         .sequence_number = encoded_frame.sequence_number,
     };
-    return *JS::HostABI::object_from_abi(web_rust_rtc_encoded_audio_frame_create(&realm, JS::HostABI::object_to_abi(data.ptr()), &packet));
+    return web_rust_rtc_encoded_audio_frame_enqueue(&transformer, encoded_frame.payload.bytes(), &packet);
 }
 
 ErrorOr<EncodedFrame> RTCEncodedAudioFrame::to_encoded_frame() const
 {
-    RTCEncodedAudioFramePacket packet;
-    auto& data = as<JS::ArrayBuffer>(*JS::HostABI::object_from_abi(web_rust_rtc_encoded_audio_frame_packet(this, &packet)));
+    RTCEncodedAudioFramePacket packet {};
+    ReadonlyBytes data;
+    web_rust_rtc_encoded_audio_frame_packet(this, &packet, &data);
     return EncodedFrame {
-        .payload = TRY(data.copy_to_byte_buffer(0, data.byte_length())),
+        .payload = TRY(ByteBuffer::copy(data)),
         .ssrc = packet.ssrc,
         .payload_type = packet.payload_type,
         .rtp_timestamp = packet.rtp_timestamp,

@@ -7,16 +7,17 @@
 //! RTCEncodedAudioFrame, https://w3c.github.io/webrtc-encoded-transform/#rtcencodedaudioframe
 
 use core::cell::Cell;
-use core::ffi::c_void;
-use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{ArrayBuffer, Gc, Object, Trace, Value};
+use libjs_rust::api::{ArrayBuffer, ArrayBufferShared, Gc, Object, Realm, Trace, Value, Vm};
 
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, realm_argument, wrap};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::{CallContext, Exception, WebIdlResult};
-use crate::web_rtc::rtc_encoded_video_frame::{RTCEncodedFrameMetadata, clone_frame_data, override_present_field};
+use crate::web_rtc::rtc_encoded_video_frame::{
+    RTCEncodedFrameMetadata, clone_frame_data, frame_data_bytes, override_present_field,
+};
+use crate::web_rtc::rtc_rtp_script_transformer::RTCRtpScriptTransformer;
 
 // https://w3c.github.io/webrtc-encoded-transform/#dictdef-rtcencodedaudioframemetadata
 #[derive(Clone, Default)]
@@ -217,30 +218,21 @@ impl Serializable for RTCEncodedAudioFrame {
 /// has it: the fields of an RTP packet.
 #[repr(C)]
 pub struct RTCEncodedAudioFramePacket {
-    ssrc: u32,
-    payload_type: u8,
-    rtp_timestamp: u32,
-    sequence_number: u16,
+    pub(crate) ssrc: u32,
+    pub(crate) payload_type: u8,
+    pub(crate) rtp_timestamp: u32,
+    pub(crate) sequence_number: u16,
 }
 
-/// The wrapper in the realm of a new RTCEncodedAudioFrame of the payload of an RTP packet, which the ArrayBuffer holds,
-/// as the frame enters a script transform.
-///
-/// # Safety
-///
-/// The pointers must be a live realm and a live ArrayBuffer.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_rtc_encoded_audio_frame_create(
-    realm: *mut c_void,
-    data: *mut c_void,
+/// A new RTCEncodedAudioFrame of the payload of an RTP packet, whose data is a new ArrayBuffer of the bytes in the
+/// realm, as the frame enters a script transform.
+pub(crate) fn create_frame(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    payload: ak::Span<'_, u8>,
     packet: &RTCEncodedAudioFramePacket,
-) -> *mut c_void {
-    // SAFETY: The caller passes a live realm.
-    let (vm, realm) = unsafe { realm_argument(realm) };
-    // SAFETY: The caller passes a live ArrayBuffer.
-    let data = unsafe { Gc::<Object>::from_non_null(NonNull::new(data.cast()).expect("LibWeb passes the data")) }
-        .downcast::<ArrayBuffer>()
-        .expect("LibWeb passes an ArrayBuffer");
+) -> Ref<RTCEncodedAudioFrame> {
+    let data = ArrayBuffer::create_from_bytes(vm, realm, payload.as_slice(), ArrayBufferShared::No);
     let metadata = RTCEncodedAudioFrameMetadata {
         parent: RTCEncodedFrameMetadata {
             synchronization_source: Some(packet.ssrc),
@@ -253,20 +245,34 @@ pub unsafe extern "C" fn web_rust_rtc_encoded_audio_frame_create(
         sequence_number: Some(packet.sequence_number.cast_signed()),
         ..RTCEncodedAudioFrameMetadata::default()
     };
-    let frame = allocate(vm, |_| RTCEncodedAudioFrame {
+    allocate(vm, |_| RTCEncodedAudioFrame {
         data: Cell::new(data),
         metadata,
-    });
-    wrap(&CallContext::new(vm, realm), frame).as_ptr().cast()
+    })
 }
 
-/// The data of the RTCEncodedAudioFrame as it leaves a script transform, and the fields of its RTP packet, which are
-/// zero where its metadata has none.
+/// Enqueues a new RTCEncodedAudioFrame of the payload of an RTP packet, whose data is a new ArrayBuffer of the bytes in
+/// the realm of the transformer, into the readable of the transformer, as the frame enters a script transform. Returns
+/// whether that did not throw.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_rtc_encoded_audio_frame_enqueue(
+    transformer: &InterfaceCell,
+    payload: ak::Span<'_, u8>,
+    packet: &RTCEncodedAudioFramePacket,
+) -> bool {
+    let vm = transformer.vm();
+    let transformer = transformer.implementation::<RTCRtpScriptTransformer>();
+    transformer.enqueue_encoded_frame(vm, create_frame(vm, transformer.realm(), payload, packet))
+}
+
+/// The fields of the RTP packet of the RTCEncodedAudioFrame as it leaves a script transform, which are zero where its
+/// metadata has none, and the bytes of its data, which stay valid until script runs or the garbage collector does.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_rtc_encoded_audio_frame_packet(
     frame: &InterfaceCell,
     packet: &mut RTCEncodedAudioFramePacket,
-) -> *mut c_void {
+    data: &mut ak::Span<'static, u8>,
+) {
     let frame = frame.implementation::<RTCEncodedAudioFrame>();
     let metadata = &frame.metadata;
     *packet = RTCEncodedAudioFramePacket {
@@ -275,5 +281,5 @@ pub extern "C" fn web_rust_rtc_encoded_audio_frame_packet(
         rtp_timestamp: metadata.parent.rtp_timestamp.unwrap_or(0),
         sequence_number: metadata.sequence_number.unwrap_or(0).cast_unsigned(),
     };
-    frame.data.get().upcast::<Object>().as_ptr().cast()
+    *data = frame_data_bytes(frame.data.get());
 }
