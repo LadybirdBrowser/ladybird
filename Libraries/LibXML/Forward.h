@@ -12,6 +12,5 @@ class Parser;
 class Document;
 struct Node;
 struct Attribute;
-struct Listener;
 
 }
