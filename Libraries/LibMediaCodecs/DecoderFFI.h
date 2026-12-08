@@ -168,4 +168,7 @@ namespace Media {
 MEDIACODECS_API LadybirdMediaError to_ffi_error(Error const&);
 MEDIACODECS_API DecoderError* to_ffi_decoder_error(DecoderError&&);
 
+MEDIACODECS_API ColorMetadata color_metadata_from_ffi(LadybirdMediaColorMetadata const&);
+MEDIACODECS_API LadybirdMediaColorMetadata color_metadata_to_ffi(ColorMetadata const&);
+
 }
