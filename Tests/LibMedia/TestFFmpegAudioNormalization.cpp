@@ -6,17 +6,16 @@
 
 #include <AK/ByteBuffer.h>
 #include <AK/NumericLimits.h>
+#include <AK/OwnPtr.h>
 #include <AK/StringView.h>
 #include <AK/Time.h>
-#include <LibCore/EventLoop.h>
 #include <LibMedia/Containers/WAV/WAVDemuxer.h>
 #include <LibMedia/DecoderRegistrations.h>
 #include <LibMedia/IncrementallyPopulatedStream.h>
-#include <LibMedia/PipelineStatus.h>
-#include <LibMedia/Producers/DecodedAudioProducer.h>
+#include <LibMediaCodecs/AudioDecoder.h>
+#include <LibMediaCodecs/AudioDecoderRegistry.h>
+#include <LibMediaCodecs/CodecParameters.h>
 #include <LibTest/TestCase.h>
-
-#include "TestMediaCommon.h"
 
 TEST_SETUP
 {
@@ -79,8 +78,6 @@ template<typename Sample>
 requires(IsSigned<Sample>)
 static void decode_and_expect()
 {
-    auto& loop = never_destroyed_event_loop();
-
     constexpr size_t sample_count = 2048;
     auto wav_data = make_square_wav<Sample>(sample_count);
     auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(wav_data);
@@ -88,23 +85,20 @@ static void decode_and_expect()
 
     auto tracks = TRY_OR_FAIL(demuxer->get_tracks_for_type(Media::TrackType::Audio));
     VERIFY(!tracks.is_empty());
-    auto producer = TRY_OR_FAIL(Media::DecodedAudioProducer::try_create(loop, demuxer, tracks[0]));
-
-    producer->set_error_handler([&](Media::DecoderError&&) {
-        FAIL("An error occurred while decoding generated WAV data.");
-    });
-    producer->start();
+    auto const& track = tracks[0];
+    TRY_OR_FAIL(demuxer->create_context_for_track(track));
 
     bool saw_negative_full_scale_sample = false;
     bool saw_positive_peak_sample = false;
     size_t decoded_frame_count = 0;
-    bool reached_end_of_stream = false;
 
-    MonotonicTime deadline = MonotonicTime::now_coarse() + AK::Duration::from_seconds(1);
-    while (MonotonicTime::now_coarse() < deadline) {
-        auto output = producer->peek();
-        if (output.status == Media::PipelineStatus::HaveData) {
-            auto const& block = *output.block;
+    OwnPtr<Media::AudioDecoder> decoder;
+    Media::AudioBlock block;
+    auto write_available_blocks = [&] {
+        while (true) {
+            auto result = decoder->write_next_block(block);
+            if (result.is_error())
+                return result.error().category();
             EXPECT(!block.is_empty());
             for (size_t channel = 0; channel < block.channel_count(); ++channel) {
                 for (float sample : block.channel_data(channel)) {
@@ -120,16 +114,26 @@ static void decode_and_expect()
                 }
             }
             decoded_frame_count += block.frame_count();
-            producer->consume();
-        } else if (output.status == Media::PipelineStatus::EndOfStream) {
-            reached_end_of_stream = true;
+        }
+    };
+
+    while (true) {
+        auto frame = demuxer->get_next_sample_for_track(track);
+        if (frame.is_error()) {
+            EXPECT_EQ(frame.error().category(), Media::DecoderErrorCategory::EndOfStream);
             break;
         }
-
-        loop.pump(Core::EventLoop::WaitMode::PollForEvents);
+        if (auto codec_initialization_data = frame.value().new_codec_configuration(); codec_initialization_data.has_value()) {
+            auto codec = Media::parsed_codec_for_coded_frame(frame.value(), track.parsed_codec());
+            decoder = TRY_OR_FAIL(Media::create_audio_decoder(codec, track.audio_data().sample_specification, *codec_initialization_data)).decoder;
+        }
+        VERIFY(decoder);
+        TRY_OR_FAIL(decoder->receive_coded_data(frame.value()));
+        EXPECT_EQ(write_available_blocks(), Media::DecoderErrorCategory::NeedsMoreInput);
     }
+    decoder->signal_end_of_stream();
+    EXPECT_EQ(write_available_blocks(), Media::DecoderErrorCategory::EndOfStream);
 
-    EXPECT(reached_end_of_stream);
     EXPECT_EQ(decoded_frame_count, sample_count);
     EXPECT(saw_negative_full_scale_sample);
     EXPECT(saw_positive_peak_sample);

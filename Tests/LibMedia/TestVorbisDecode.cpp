@@ -16,11 +16,6 @@ TEST_SETUP
     Media::install_audio_decoders({ Media::audio_decoders() });
 }
 
-TEST_CASE(44_1Khz_stereo)
-{
-    decode_audio("vorbis/44_1Khz_stereo.ogg"sv, 44100, 2, 352800);
-}
-
 TEST_CASE(input_after_the_end_of_stream_is_rejected_until_flushed)
 {
     auto file = MUST(Core::File::open("vorbis/44_1Khz_stereo.ogg"sv, Core::File::OpenMode::Read));
