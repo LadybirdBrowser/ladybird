@@ -137,6 +137,7 @@
 #include <LibWeb/Layout/TreeBuilderRustFFI.h>
 #include <LibWeb/MathML/MathMLElement.h>
 #include <LibWeb/Namespace.h>
+#include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
@@ -2839,9 +2840,21 @@ public:
         return children_removal;
     }
 
+    // NB: The pointer may have been over a removed node.
+    static void tell_event_handler_of_removal(Node& parent)
+    {
+        auto const* shadow_root = as_if<ShadowRoot>(parent);
+        if (!(shadow_root && shadow_root->host() ? shadow_root->host()->is_connected() : parent.is_connected()))
+            return;
+        if (auto navigable = parent.document().navigable())
+            navigable->event_handler().did_remove_nodes_from(parent);
+    }
+
     // https://dom.spec.whatwg.org/#concept-node-remove
     static void end_removing_all_children(Node* parent)
     {
+        tell_event_handler_of_removal(*parent);
+
         // 17. Run the children changed steps for parent.
         Node::ChildrenChangedMetadata metadata { Node::ChildrenChangedMetadata::Type::AllChildrenRemoved, *parent };
         parent->children_changed(metadata);
@@ -2914,6 +2927,7 @@ public:
     static void finish_removal(Node* node, Node* parent, Node* old_previous_sibling)
     {
         // NB: libweb_rust runs steps 15 and 16 before this, see Rust/src/dom/remove.rs.
+        tell_event_handler_of_removal(*parent);
 
         // 17. Run the children changed steps for parent.
         Node::ChildrenChangedMetadata metadata { Node::ChildrenChangedMetadata::Type::Removal, *node, old_previous_sibling };

@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	"mousemove" should be fired on the parent of "mouseover" target which was removed at "mouseover"
+Pass	"mousemove" should be fired on the parent of "mouseover" target which was replaced at "mouseover" (rather than new child)
+Pass	"mousemove" should be fired on the grandparent of "mouseover" target which was removed at "mouseover" with the parent
+Pass	"mousemove" should be fired on the grandparent of "mouseover" target which was replaced at "mouseover" with the parent
