@@ -12,6 +12,7 @@
 #include <AK/FixedArray.h>
 #include <AK/GenericShorthands.h>
 #include <AK/HashMap.h>
+#include <AK/Math.h>
 #include <AK/OwnPtr.h>
 #include <AK/String.h>
 #include <AK/Time.h>
@@ -41,7 +42,10 @@ public:
     {
         if (!duration_unscaled().has_value())
             return {};
-        return AK::Duration::from_nanoseconds(static_cast<i64>(static_cast<double>(timestamp_scale()) * duration_unscaled().value()));
+        auto nanoseconds = static_cast<double>(timestamp_scale()) * duration_unscaled().value();
+        if (isnan(nanoseconds))
+            return {};
+        return AK::Duration::from_nanoseconds(AK::clamp_to<i64>(trunc(nanoseconds)));
     }
 
 private:

@@ -954,7 +954,9 @@ static AK::Duration block_timestamp_to_duration(AK::Duration cluster_timestamp, 
     //     of that track. To get the timestamp in nanoseconds of the first frame in a Block or
     //     SimpleBlock, the formula becomes:
     //         `( ( Cluster\Timestamp + ( block timestamp * TrackTimestampScale ) ) * TimestampScale ) - CodecDelay`
-    auto timestamp_offset_in_cluster_offset = AK::clamp_to<i64>(static_cast<double>(timestamp_offset * AK::clamp_to<i64>(segment_timestamp_scale)) * context.timestamp_scale);
+    auto timestamp_offset_in_cluster_offset = saturating_mul(static_cast<i64>(timestamp_offset), AK::clamp_to<i64>(segment_timestamp_scale));
+    if (context.timestamp_scale != 1)
+        timestamp_offset_in_cluster_offset = AK::clamp_to<i64>(static_cast<double>(timestamp_offset_in_cluster_offset) * context.timestamp_scale);
     timestamp_offset_in_cluster_offset = saturating_sub(timestamp_offset_in_cluster_offset, AK::clamp_to<i64>(context.codec_delay));
     // This is only mentioned in the elements specification under TrackOffset.
     // https://www.matroska.org/technical/elements.html
