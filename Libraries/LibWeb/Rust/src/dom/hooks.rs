@@ -56,7 +56,6 @@ use crate::html::key_input::{
     InputEventsTargetKind, InputEventsTargetMovement, InputType, KeyInputState, KeyScroll, KeyboardActivationStep,
     SelectedContentsCopy, TargetRange,
 };
-use crate::html::media_data::MediaBufferedAhead;
 use crate::html::text_control::SelectionSource;
 use crate::stage::MainThread;
 
@@ -874,12 +873,11 @@ pub struct ElementStepHooks {
     pub source_step: unsafe extern "C" fn(element: RawNodeRef, step: SourceStep, source: RawNodeRef) -> bool,
     /// See [`media_step`].
     pub media_step: unsafe extern "C" fn(element: RawNodeRef, step: MediaStep, argument: f64) -> bool,
-    /// See [`media_position`].
-    pub media_position: unsafe extern "C" fn(element: RawNodeRef, position: MediaPosition) -> f64,
     /// See [`queue_media_element_task`].
     pub queue_media_element_task: unsafe extern "C" fn(element: RawNodeRef, task: MediaTask, argument: u64),
-    /// See [`media_buffered_ahead`].
-    pub media_buffered_ahead: unsafe extern "C" fn(element: RawNodeRef) -> MediaBufferedAhead,
+    // See media_playback_manager_error().
+    pub media_playback_manager_error:
+        unsafe extern "C" fn(element: RawNodeRef, message: usize, has_generation: bool, generation: u64),
     /// See [`set_media_error`].
     pub set_media_error: unsafe extern "C" fn(element: RawNodeRef, code: u8, message: usize),
     /// See [`image_step`].
@@ -2319,10 +2317,6 @@ pub enum SourceStep {
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MediaStep {
-    /// Whether the element has a playback manager.
-    HasPlaybackManager,
-    /// Whether the playback manager of the element, which it must have, has reached the end of the media resource.
-    PlaybackManagerHasEnded,
     /// https://html.spec.whatwg.org/multipage/media.html#allowed-to-play
     IsAllowedToPlay,
     /// Whether the node document of the element lets it autoplay: its active sandboxing flag set does not have the
@@ -2332,10 +2326,6 @@ pub enum MediaStep {
     MarkMediaSessionDirty,
     /// Asks for a rendering update where the element runs video frame callbacks.
     RequestRenderingUpdateForVideoFrameCallbacks,
-    /// Pauses the playback manager of the element, where it has one.
-    PausePlaybackManager,
-    /// Starts the playback manager of the element playing, where it has one.
-    PlayPlaybackManager,
     /// Updates whether the element counts as playing audio.
     UpdateAudioPlayState,
     /// Takes or releases the screen wake lock of the element as it now needs.
@@ -2346,14 +2336,11 @@ pub enum MediaStep {
     UpdateDownloadSuspension,
     /// Updates whether the element keeps itself alive.
     UpdatePendingActivity,
-    /// Tells the playback manager of the element, where it has one, its effective media volume.
-    UpdateVolume,
-    /// Tells the playback manager of the element, where it has one, that the playback rate is the argument.
-    SetPlaybackManagerRate,
-    /// Seeks the playback manager of the element, where it has one, to the argument, and answers whether it has one.
-    SeekPlaybackManager,
-    /// As SeekPlaybackManager, with the approximate-for-speed flag set.
-    SeekPlaybackManagerApproximatelyForSpeed,
+    // Starts the timer that updates the current playback position of the element while its playback manager plays,
+    // and stops it otherwise.
+    StartOrStopPlaybackPositionUpdateTimer,
+    // Tells the media controls of the element, if any, that its seekable ranges changed.
+    SeekableRangesChanged,
     /// Invalidates the style of the element after its paused attribute changed to the argument.
     InvalidateStyleAfterPausedChange,
     /// Invalidates the style of the element after its seeking attribute changed to the argument.
@@ -2417,9 +2404,6 @@ pub enum MediaStep {
     /// Takes the pending play promises of the element, fires an event named pause at it, and rejects the promises with
     /// an "AbortError" DOMException. Runs script.
     FirePauseAndRejectPendingPlayPromisesForEndedPlayback,
-    /// Sets the timeline offset of the element to NaN.
-    /// https://html.spec.whatwg.org/multipage/media.html#timeline-offset
-    ResetTimelineOffset,
     /// Sets the error attribute of the element to null.
     ClearError,
     /// Fires an event named change at the TextTrackList of the element. Runs script.
@@ -2445,14 +2429,6 @@ pub enum MediaStep {
     RecordProgressEventTime,
     /// Closes the stream of the remote media resource of the element.
     CloseRemoteStream,
-    /// Whether the playback manager of the element, which it must have, is beginning a seek.
-    PlaybackManagerIsBeginningSeek,
-    /// Sets the timeline offset of the element to the time and date that its playback manager reports for the zero
-    /// time on the media timeline.
-    /// https://html.spec.whatwg.org/multipage/media.html#timeline-offset
-    UpdateTimelineOffsetFromMediaData,
-    /// Sets the duration of the element whenever its playback manager reports a new duration.
-    FollowDurationChangesOfPlaybackManager,
     /// For a video element, sets its videoWidth and videoHeight attributes from its selected video track, where it has
     /// one.
     SetVideoDimensionsFromSelectedVideoTrack,
@@ -2460,8 +2436,6 @@ pub enum MediaStep {
     EnableAnAudioTrackIfNoneIsEnabled,
     /// Selects the first video track of the element, where none of its video tracks is selected. Runs script.
     SelectAVideoTrackIfNoneIsSelected,
-    /// Starts the playback manager of the element, which it must have.
-    StartPlaybackManager,
     /// Whether the node document of the element is fully active, and its observers have not yet been told otherwise.
     NodeDocumentIsFullyActiveForItsObservers,
     /// Whether the element delays the load event of its node document.
@@ -2469,9 +2443,6 @@ pub enum MediaStep {
     IsDelayingTheLoadEvent,
     /// Whether a MediaSource is attached to the element.
     HasAttachedMediaSource,
-    /// Whether the element has a playback manager whose playback state may still change from the media data it was
-    /// given.
-    PlaybackStateIsUnsettled,
 }
 
 /// Runs `step` for `element`, a media element, with `argument` where it takes one, and answers what the step asks, or
@@ -2482,29 +2453,6 @@ pub enum MediaStep {
 pub(crate) fn media_step(main_thread: &mut MainThread<'_>, element: NodeRef, step: MediaStep, argument: f64) -> bool {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).element_steps.media_step)(element, step, argument) }
-}
-
-/// A position on the media timeline of a media element, see [`media_position`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MediaPosition {
-    /// https://html.spec.whatwg.org/multipage/media.html#current-playback-position
-    CurrentPlaybackPosition,
-    /// https://html.spec.whatwg.org/multipage/media.html#earliest-possible-position
-    EarliestPossiblePosition,
-    /// The earliest possible position that the playback manager of the element, which it must have, reports.
-    PlaybackManagerEarliestPossiblePosition,
-    /// The duration that the playback manager of the element, which it must have, reports.
-    PlaybackManagerDuration,
-}
-
-/// The position `position` of `element`, a media element, in seconds.
-///
-/// Can allocate. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn media_position(main_thread: &mut MainThread<'_>, element: NodeRef, position: MediaPosition) -> f64 {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.media_position)(element, position) }
 }
 
 /// The steps of a media element task, see [`queue_media_element_task`].
@@ -2574,6 +2522,14 @@ pub enum MediaTask {
     /// implementation-defined event in the fetch that the argument names, which rust_html_media_element_task_ran()
     /// runs.
     StopDelayingTheLoadEventWhileWaitingForAnImplementationDefinedEvent,
+    // Updates the ready state of the element where it is HAVE_METADATA or more, which
+    // rust_html_media_element_task_ran() runs.
+    UpdateReadyStateIfHaveMetadata,
+    // Completes the remote fetch of the element if its media resource is now complete, and updates its ready state.
+    RemoteBufferedRangesChanged,
+    // Runs the media data processing steps list for new data of the element's attached MediaSource, and updates its
+    // ready state, which rust_html_media_element_task_ran() runs.
+    MediaSourceBufferedRangesChanged,
 }
 
 /// Queues a media element task given `element`, a media element, to run the steps of `task`, with `argument` for steps
@@ -2592,14 +2548,25 @@ pub(crate) fn queue_media_element_task(
     unsafe { (hooks(main_thread).element_steps.queue_media_element_task)(element, task, argument) }
 }
 
-/// What the playback manager of `element`, a media element that has one, has buffered at and after the current
-/// playback position.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
+// Queues the steps for a failure of the playback manager of `element`, a media element, with `message`, a borrowed
+// string, for the MediaError. `generation` is that of the playback manager the element had as it failed, if any.
+// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn media_buffered_ahead(main_thread: &mut MainThread<'_>, element: NodeRef) -> MediaBufferedAhead {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.media_buffered_ahead)(element) }
+pub(crate) fn media_playback_manager_error(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    message: usize,
+    generation: Option<u64>,
+) {
+    // SAFETY: The callback is called on the main thread with a live element, and the caller keeps the string alive.
+    unsafe {
+        (hooks(main_thread).element_steps.media_playback_manager_error)(
+            element,
+            message,
+            generation.is_some(),
+            generation.unwrap_or(0),
+        );
+    }
 }
 
 /// Sets the error attribute of `element`, a media element, to the result of creating a MediaError with `code` and

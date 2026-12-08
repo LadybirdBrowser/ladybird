@@ -64,6 +64,8 @@ class HTMLMediaElement : public HTMLElement {
         .default_playback_rate = 1.0,
         .playback_rate = 1.0,
         .volume = 1.0,
+        .timeline_offset = NAN,
+        .playback_manager = {},
         .flags = DOM::RustFFI::MEDIA_INITIAL_FLAGS,
         .source_selection_wait_count = 0,
         .source_candidate = {},
@@ -76,10 +78,9 @@ class HTMLMediaElement : public HTMLElement {
 
 public:
     static bool rust_media_step(DOM::Node*, DOM::RustFFI::MediaStep, double argument);
-    static double rust_media_position(DOM::Node*, DOM::RustFFI::MediaPosition);
     static void rust_queue_media_element_task(DOM::Node*, DOM::RustFFI::MediaTask, u64 argument);
-    static DOM::RustFFI::MediaBufferedAhead rust_media_buffered_ahead(DOM::Node*);
     static void rust_set_media_error(DOM::Node*, u8 code, size_t message);
+    static void rust_media_playback_manager_error(DOM::Node*, size_t message, bool has_generation, u64 generation);
 
     // NB: A move runs no children changed steps, so the move algorithm reports these instead.
     void child_moved_out(DOM::Node const& child, GC::Ptr<DOM::Node> old_previous_sibling);
@@ -142,7 +143,6 @@ public:
 
     double current_playback_position() const;
     void set_official_playback_position(double);
-    double earliest_possible_position() const;
 
     // FIXME: Handle unbounded media resources.
     double duration() const { return m_media_core.duration; }
@@ -214,11 +214,8 @@ public:
     void media_source_duration_changed(double duration, double playback_position_before_the_change) { set_duration(duration, playback_position_before_the_change); }
     void media_source_metadata_available() { on_metadata_parsed(SourceType::Local); }
 
-    MediaClient::RemotePlaybackManager& playback_manager()
-    {
-        VERIFY(m_playback_manager);
-        return *m_playback_manager;
-    }
+    bool has_playback_manager() const { return m_media_core.playback_manager.playback_manager() != nullptr; }
+    MediaClient::RemotePlaybackManager playback_manager() const;
 
     bool should_expose_user_interface() const;
     void update_controls();
@@ -320,7 +317,7 @@ private:
     void set_up_playback_manager_for_remote();
     void set_up_playback_manager_for_local(GC::Ref<GC::Function<void(Utf16String)>> failure_callback);
     void listen_for_playback_manager_errors();
-    void handle_playback_manager_error(MediaClient::DecoderError&&);
+    void handle_playback_manager_error(Utf16String error_description, Optional<u64> playback_manager_generation);
     void process_media_data(DOM::RustFFI::MediaFetchingStatus);
     void maybe_complete_remote_fetch();
     void queue_interrupted_fetch_steps();
@@ -342,8 +339,6 @@ private:
     void on_media_stream_active_change(bool active);
     void update_media_stream_ready_state();
     void on_metadata_parsed(SourceType);
-    void on_playback_manager_state_change();
-    void on_playback_manager_seek_decided(MediaClient::SeekDecision);
     void upon_current_playback_position_possibly_changed();
     void start_or_stop_playback_position_update_timer();
     void play_element();
@@ -421,9 +416,6 @@ private:
     // for each media resource.
     Optional<double> m_last_known_current_playback_position;
 
-    // https://html.spec.whatwg.org/multipage/media.html#timeline-offset
-    Optional<AK::UnixDateTime> m_timeline_offset;
-
     // https://html.spec.whatwg.org/multipage/media.html#list-of-pending-play-promises
     Vector<GC::Ref<WebIDL::Promise>> m_pending_play_promises;
 
@@ -456,7 +448,6 @@ private:
 
     bool m_is_showing_statistics { false };
 
-    OwnPtr<MediaClient::RemotePlaybackManager> m_playback_manager;
     OwnPtr<MediaStreamPlayback> m_media_stream_playback;
     GC::Ptr<GC::Function<void(Utf16String)>> m_playback_manager_failure_callback;
 
