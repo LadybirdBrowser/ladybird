@@ -198,8 +198,12 @@ impl ListChunk {
     }
 
     pub fn record_table(&self) -> &RecordTable {
-        self.record_table
-            .get_or_init(|| RecordTable::new(self.records(), self.runs()))
+        if let Some(table) = self.record_table.get() {
+            return table;
+        }
+        // A synchronous replay can read the chunk while a worker thread keys its tiles.
+        let table = RecordTable::new(self.records(), self.runs());
+        self.record_table.get_or_init(|| table)
     }
 
     /// The cached placement of the chunk's records whose inputs hash to `placement_inputs_hash`, or else the one
@@ -209,23 +213,32 @@ impl ListChunk {
         placement_inputs_hash: ContentHash,
         place: impl FnOnce() -> ChunkPlacedInRasterSpace,
     ) -> (Arc<ChunkPlacedInRasterSpace>, bool) {
-        let mut placements = self
-            .cached_placements_least_recently_used_first
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if let Some(index) = placements
-            .iter()
-            .position(|placement| placement.placement_inputs_hash() == placement_inputs_hash)
-        {
+        let lock_placements = || {
+            self.cached_placements_least_recently_used_first
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
+        let take_cached = |placements: &mut Vec<Arc<ChunkPlacedInRasterSpace>>| {
+            let index = placements
+                .iter()
+                .position(|placement| placement.placement_inputs_hash() == placement_inputs_hash)?;
             let placement = placements.remove(index);
             placements.push(placement.clone());
+            Some(placement)
+        };
+        if let Some(placement) = take_cached(&mut lock_placements()) {
             return (placement, false);
         }
+        // A synchronous frame can place the same chunk independently of a keying job.
         let placement = Arc::new(place());
-        if placements.len() == PLACEMENTS_CACHED_PER_CHUNK {
-            placements.remove(0);
+        let mut placements = lock_placements();
+        if let Some(placement) = take_cached(&mut placements) {
+            return (placement, false);
         }
+        let evicted = (placements.len() == PLACEMENTS_CACHED_PER_CHUNK).then(|| placements.remove(0));
         placements.push(placement.clone());
+        drop(placements);
+        drop(evicted);
         (placement, true)
     }
 
@@ -443,16 +456,17 @@ impl DisplayListStorage {
     /// Where the list declares the content of the mask `mask_effect`, if it does. A mask composites the content of
     /// its last declaration, wherever in the list that is.
     pub fn declaration_of_mask_content(&self, mask_effect: EffectNodeIndex) -> Option<ListPosition> {
-        self.declaration_of_mask_content_by_mask_effect
-            .get_or_init(|| {
-                self.summary()
-                    .mask_declarations
-                    .iter()
-                    .map(|declaration| (declaration.mask_effect, declaration.record.position))
-                    .collect()
-            })
-            .get(&mask_effect)
-            .copied()
+        let declarations = &self.declaration_of_mask_content_by_mask_effect;
+        if let Some(declarations) = declarations.get() {
+            return declarations.get(&mask_effect).copied();
+        }
+        let by_effect = self
+            .summary()
+            .mask_declarations
+            .iter()
+            .map(|declaration| (declaration.mask_effect, declaration.record.position))
+            .collect();
+        declarations.get_or_init(|| by_effect).get(&mask_effect).copied()
     }
 
     /// The records the mask `mask_effect` composites as its content, if the list declares any.
@@ -475,23 +489,24 @@ impl DisplayListStorage {
     }
 
     pub fn depth_sorting(&self, tree: &VisualContextTree) -> Arc<DepthSorting> {
-        let mut cached_depth_sorting = self.cached_depth_sorting.lock().unwrap_or_else(PoisonError::into_inner);
+        let lock_depth_sorting = || self.cached_depth_sorting.lock().unwrap_or_else(PoisonError::into_inner);
+        let cached = lock_depth_sorting().clone();
         let tree_copy_without_animation_samples = tree.copy_without_animation_samples();
-        if let Some((tree_copy, depth_sorting)) = cached_depth_sorting.as_mut()
-            && ((*tree_copy == tree_copy_without_animation_samples
-                && !tree.transform_animation_animates_plane_of_sorting_context())
-                || depth_sorting.match_depth_sorting_roots(&tree.roots_of_contexts_sorting_planes_by_depth()))
+        if let Some((tree_copy, depth_sorting)) = &cached
+            && *tree_copy == tree_copy_without_animation_samples
+            && !tree.transform_animation_animates_plane_of_sorting_context()
         {
-            *tree_copy = tree_copy_without_animation_samples;
             return depth_sorting.clone();
         }
-        cached_depth_sorting
-            .insert((
-                tree_copy_without_animation_samples,
-                Arc::new(DepthSorting::new(tree, self.runs())),
-            ))
-            .1
-            .clone()
+        let depth_sorting = cached
+            .map(|(_, depth_sorting)| depth_sorting)
+            .filter(|depth_sorting| {
+                depth_sorting.match_depth_sorting_roots(&tree.roots_of_contexts_sorting_planes_by_depth())
+            })
+            .unwrap_or_else(|| Arc::new(DepthSorting::new(tree, self.runs())));
+        let replaced = lock_depth_sorting().replace((tree_copy_without_animation_samples, depth_sorting.clone()));
+        drop(replaced);
+        depth_sorting
     }
 
     /// Visits the compositor metadata commands of the runs that hold any, with the context of their run and their
