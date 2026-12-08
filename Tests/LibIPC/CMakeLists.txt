@@ -30,6 +30,16 @@ target_link_libraries(TestLibIPC PRIVATE rust_echo_server)
 target_include_directories(TestLibIPC PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 add_dependencies(TestLibIPC generate_RustEchoServerEndpoint.h)
 
+# The crate generates its Rust for these endpoints itself; see its build script.
+compile_ipc(RustConnectionClient.ipc RustConnectionClientEndpoint.h)
+compile_ipc(RustConnectionServer.ipc RustConnectionServerEndpoint.h)
+list(APPEND TEST_SOURCES
+    TestRustConnection.cpp
+    "${CMAKE_CURRENT_BINARY_DIR}/RustConnectionClientEndpoint.cpp"
+    "${CMAKE_CURRENT_BINARY_DIR}/RustConnectionServerEndpoint.cpp"
+)
+add_dependencies(TestLibIPC generate_RustConnectionClientEndpoint.h generate_RustConnectionServerEndpoint.h)
+
 if (NOT WIN32)
     test_rust_crate(MANIFEST_PATH RustEchoServer/Cargo.toml CRATE_NAME rust_echo_server ENVIRONMENT ${rust_echo_environment})
     add_dependencies(rust_echo_server-test generate_RustEchoServerEndpoint.h)
