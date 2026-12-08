@@ -18,46 +18,27 @@ namespace Web::WebRTC {
 
 GC_DEFINE_ALLOCATOR(RTCRtpScriptTransform);
 
-// https://w3c.github.io/webrtc-encoded-transform/#dom-rtcrtpscripttransform-rtcrtpscripttransform
-WebIDL::ExceptionOr<GC::Ref<RTCRtpScriptTransform>> RTCRtpScriptTransform::construct_impl(JS::Realm& realm,
-    Variant<GC::Ref<HTML::Worker>, WorkerAndParameters> const& worker_or_parameters,
-    Optional<JS::Value> options,
-    Optional<GC::RootVector<GC::Ref<JS::Object>>> const& transfer)
+extern "C" {
+
+// Called by the Rust bindings of RTCRtpScriptTransform, see Bindings/Rust/src/web_rtc/rtc_rtp_script_transform.rs,
+// which hand over the record.
+WEB_API RTCRtpScriptTransform* web_rtc_rtp_script_transform_create_for_constructor(HTML::Worker*, bool use_sframe, HTML::SerializedTransferRecord* serialized_options);
+
+RTCRtpScriptTransform* web_rtc_rtp_script_transform_create_for_constructor(HTML::Worker* worker, bool use_sframe, HTML::SerializedTransferRecord* serialized_options)
 {
-    // 1. Let worker be undefined.
-    GC::Ptr<HTML::Worker> worker;
+    return RTCRtpScriptTransform::create_for_constructor(worker, use_sframe, move(*adopt_own(*serialized_options))).ptr();
+}
+}
 
-    // 2. Let useSFrame be undefined.
-    bool use_sframe = false;
-
-    // 3. If workerOrWorkerAndParameters is a Worker object, set worker to workerOrWorkerAndParameters
-    //    and useSFrame to false.
-    // 4. Otherwise, run the following substeps:
-    //    4.1. Set worker to workerOrWorkerAndParameters["worker"].
-    //    4.2. Set useSFrame to true if workerOrWorkerAndParameters["type"] is "sframe" and false otherwise.
-    worker_or_parameters.visit(
-        [&](GC::Ref<HTML::Worker> const& bare_worker) {
-            worker = bare_worker;
-            use_sframe = false;
-        },
-        [&](WorkerAndParameters const& wap) {
-            worker = wap.worker;
-            use_sframe = wap.type == Bindings::RTCRtpScriptTransformType::Sframe;
-        });
-
+// https://w3c.github.io/webrtc-encoded-transform/#dom-rtcrtpscripttransform-rtcrtpscripttransform
+// NB: The Rust bindings run steps 1 to 4 and 7 of the constructor, and then these.
+GC::Ref<RTCRtpScriptTransform> RTCRtpScriptTransform::create_for_constructor(GC::Ptr<HTML::Worker> worker, bool use_sframe, HTML::SerializedTransferRecord serialized_options)
+{
     auto transform = GC::Heap::the().allocate<RTCRtpScriptTransform>();
     // 5. Initialize this's internal slot as follows: [[worker]] worker
     transform->m_worker = worker;
     // 6. Initialize this.[[useSFrame]] to useSFrame.
     transform->m_use_sframe = use_sframe;
-
-    // 7. Let serializedOptions be the result of StructuredSerializeWithTransfer(options, transfer).
-    GC::RootVector<GC::Ref<JS::Object>> transfer_objects;
-    if (transfer.has_value()) {
-        for (auto const& object : *transfer)
-            transfer_objects.append(object);
-    }
-    auto serialized_options = TRY(HTML::structured_serialize_with_transfer(realm, options.value_or(JS::js_undefined()), transfer_objects));
 
     // 8. Queue a global task on the DOM manipulation task source with worker's WorkerGlobalScope to:
     //    8.1. Deserialize serializedOptions.

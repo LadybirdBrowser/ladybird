@@ -13,7 +13,7 @@ typedef (Worker or WorkerAndParameters) WorkerOrWorkerAndParameters;
 
 [Exposed=Window]
 interface RTCRtpScriptTransform {
-    constructor(WorkerOrWorkerAndParameters workerOrWorkerAndParameters, optional any options, optional sequence<object> transfer);
+    [ImplementedIn=Rust] constructor(WorkerOrWorkerAndParameters workerOrWorkerAndParameters, optional any options, optional sequence<object> transfer);
 };
 
 typedef (RTCSFrameSenderTransform or RTCRtpScriptTransform) RTCRtpSenderTransform;

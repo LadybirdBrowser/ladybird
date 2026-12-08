@@ -22,6 +22,7 @@ pub(crate) mod rtc_peer_connection;
 pub(crate) mod rtc_peer_connection_ice_error_event;
 pub(crate) mod rtc_peer_connection_ice_event;
 pub(crate) mod rtc_rtp_receiver;
+pub(crate) mod rtc_rtp_script_transform;
 pub(crate) mod rtc_rtp_script_transformer;
 pub(crate) mod rtc_rtp_sender;
 pub(crate) mod rtc_rtp_transceiver;
