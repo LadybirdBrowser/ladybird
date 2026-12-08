@@ -150,6 +150,21 @@ pub fn link_library_for_tests(environment_variable: &str, vcpkg_paths: &[&str], 
     println!("cargo::rustc-link-lib={kind}={name}");
 }
 
+// The path that the environment variable holds, unless it is unset or empty.
+pub fn non_empty_environment_path(name: &str) -> Option<PathBuf> {
+    println!("cargo::rerun-if-env-changed={name}");
+    env::var_os(name).filter(|value| !value.is_empty()).map(PathBuf::from)
+}
+
+// Whether the directory holds the shared library of Ladybird's build that is named by what follows "liblagom-".
+pub fn has_lagom_library(library_directory: &Path, library: &str) -> bool {
+    ["so", "dylib"].iter().any(|extension| {
+        library_directory
+            .join(format!("liblagom-{library}.{extension}"))
+            .exists()
+    })
+}
+
 fn place(source: &Path, destination: &Path) {
     let _ = fs::remove_file(destination);
     #[cfg(unix)]

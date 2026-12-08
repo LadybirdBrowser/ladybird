@@ -37,6 +37,14 @@ public:
     }
 
 private:
+    static constexpr void assert_layout_matches_libaudio_rust()
+    {
+        static_assert(sizeof(SampleSpecification) == 28);
+        static_assert(alignof(SampleSpecification) == 4);
+        static_assert(offsetof(SampleSpecification, m_sample_rate) == 0);
+        static_assert(offsetof(SampleSpecification, m_channel_map) == 4);
+    }
+
     u32 m_sample_rate { 0 };
     ChannelMap m_channel_map;
 };

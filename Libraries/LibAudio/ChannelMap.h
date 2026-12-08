@@ -134,8 +134,16 @@ public:
     }
 
 private:
+    static constexpr void assert_layout_matches_libaudio_rust()
+    {
+        static_assert(sizeof(ChannelMap) == 22);
+        static_assert(alignof(ChannelMap) == 1);
+        static_assert(offsetof(ChannelMap, m_channel_count) == 0);
+        static_assert(offsetof(ChannelMap, m_channels) == 1);
+    }
+
     u8 m_channel_count { 0 };
-    Channel m_channels[to_underlying(Channel::Count)];
+    Channel m_channels[to_underlying(Channel::Count)] {};
 };
 
 constexpr StringView audio_channel_to_string(Channel channel)

@@ -1,0 +1,32 @@
+# Copyright (c) 2026-present, the Ladybird developers.
+#
+# SPDX-License-Identifier: BSD-2-Clause
+
+[package]
+name = "libaudio_rust"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+ak = { path = "../../../AK/Rust" }
+libcore_rust = { path = "../../LibCore/Rust" }
+libipc_rust = { path = "../../LibIPC/Rust" }
+
+[dev-dependencies]
+libcore_rust = { path = "../../LibCore/Rust", features = ["test-support"] }
+
+[features]
+default = []
+# The bindings of the C++ AudioServer that the unit tests of this crate and of the crates that depend on it play
+# through, which only those tests link.
+test-support = []
+
+[build-dependencies]
+ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
+
+[lints]
+workspace = true
