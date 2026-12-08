@@ -158,6 +158,12 @@ protected:
     virtual void shutdown_with_error(Error const&);
     virtual OwnPtr<Message> try_parse_message(ReceivedMessageBytes const&, Queue<Attachment>&) = 0;
 
+    // Has the connection ask, before it handles each message, whether that message can be handled yet. When the check
+    // says no, the connection handles nothing more, that message or what arrived after it, until
+    // resume_handling_messages(). What arrives meanwhile queues behind, in order. Both run on the owner thread.
+    void set_message_readiness_check(Function<bool(Message const&)>);
+    void resume_handling_messages();
+
     ErrorOr<void> post_sync_request(Message const&);
     ErrorOr<void> post_sync_request(MessageBuffer&);
     OwnPtr<IPC::Message> wait_for_specific_endpoint_message_impl(u32 endpoint_magic, int message_id, MayCancel = MayCancel::No, Optional<MonotonicTime> deadline = {});
@@ -184,8 +190,11 @@ protected:
 
     Vector<OwnPtr<Message>> m_unprocessed_messages;
     Vector<Span<OwnPtr<Message>>> m_dispatching_message_batches;
+    Function<bool(Message const&)> m_is_message_ready;
 
     u32 m_local_endpoint_magic { 0 };
+    bool m_dispatch_paused { false };
+    bool m_dispatch_deferred { false };
 
     bool m_peer_owns_this_process { false };
     bool m_is_waiting_for_sync_response { false };
