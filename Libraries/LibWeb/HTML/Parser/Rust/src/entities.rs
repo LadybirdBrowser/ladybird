@@ -149,3 +149,28 @@ impl Default for NamedCharacterReferenceMatcher {
         Self::new()
     }
 }
+
+/// Finds the named character reference whose name, between the "&" and the ";", is the given one, as XML documents
+/// may refer to them. Gives its first code point, and its second one or 0 if it has only one.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_named_character_reference_code_points(
+    name: ak::Span<'_, u8>,
+    first_code_point: &mut u32,
+    second_code_point: &mut u32,
+) -> bool {
+    let mut matcher = NamedCharacterReferenceMatcher::new();
+    for &c in name.as_slice() {
+        if !matcher.try_consume_code_point(u32::from(c)) {
+            return false;
+        }
+    }
+    if !matcher.try_consume_code_point(u32::from(b';')) {
+        return false;
+    }
+    let Some((first, second)) = matcher.code_points() else {
+        return false;
+    };
+    *first_code_point = first;
+    *second_code_point = second;
+    true
+}
