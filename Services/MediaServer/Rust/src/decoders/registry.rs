@@ -44,17 +44,11 @@ pub fn install_video_decoders(sets: Vec<VideoDecoderSet>) {
 
 pub fn video_decoder_capabilities(codec: &ParsedCodec) -> Option<DecoderCapabilities> {
     let codec_query = CodecQuery::new(codec);
-    for set in installed_video_decoder_sets().iter() {
-        let capabilities = match set {
-            VideoDecoderSet::Registrations(registrations) => video_decoder_set_capabilities(registrations, &codec_query),
-            VideoDecoderSet::Delegated(delegated) => (delegated.capabilities)(codec),
-            VideoDecoderSet::Wrapping(_) => None,
-        };
-        if capabilities.is_some() {
-            return capabilities;
-        }
-    }
-    None
+    installed_video_decoder_sets().iter().find_map(|set| match set {
+        VideoDecoderSet::Registrations(registrations) => video_decoder_set_capabilities(registrations, &codec_query),
+        VideoDecoderSet::Delegated(delegated) => (delegated.capabilities)(codec),
+        VideoDecoderSet::Wrapping(_) => None,
+    })
 }
 
 // Creates the highest-priority decoder that can decode the codec, or if a selection is given, the first after it.
@@ -191,15 +185,10 @@ pub fn install_audio_decoders(sets: Vec<&'static [AudioDecoderRegistration]>) {
 
 pub fn audio_decoder_capabilities(codec: &ParsedCodec) -> Option<DecoderCapabilities> {
     let codec_query = CodecQuery::new(codec);
-    for set in installed_audio_decoder_sets().iter() {
-        for registration in *set {
-            let capabilities = registration.capabilities(&codec_query);
-            if capabilities.is_some() {
-                return capabilities;
-            }
-        }
-    }
-    None
+    installed_audio_decoder_sets()
+        .iter()
+        .flat_map(|set| set.iter())
+        .find_map(|registration| registration.capabilities(&codec_query))
 }
 
 // Creates the highest-priority decoder that can decode the codec, or if a selection is given, the first after it.

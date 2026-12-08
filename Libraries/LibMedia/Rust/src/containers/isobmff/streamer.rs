@@ -90,13 +90,7 @@ impl<'a> Streamer<'a> {
             return Err(DecoderError::corrupted("String is too large"));
         }
         let bytes = self.read_bytes(maximum_size)?;
-        let mut length = maximum_size;
-        for (i, byte) in bytes.iter().enumerate() {
-            if *byte == 0 {
-                length = i;
-                break;
-            }
-        }
+        let length = bytes.iter().position(|&byte| byte == 0).unwrap_or(maximum_size);
         // Files in the wild hold names in legacy encodings, and a name is only metadata, so it must not fail the file.
         Ok(string_from_utf8_with_replacement_character_dropping_byte_order_mark(
             &bytes[..length],
