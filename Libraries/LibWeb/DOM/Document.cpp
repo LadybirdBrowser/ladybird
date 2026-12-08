@@ -4241,11 +4241,25 @@ void Document::adopt_node_from_other_document(Node& node, Document& old_document
 
     GC::RootVector<GC::Ref<ShadowRoot>> shadow_roots_with_adopted_sheets;
 
+    // INTEROP: The adopted style sheets of a shadow root are constructed for its document, so other engines empty them
+    //          when the shadow root moves to another document. A move between a document and the document of its
+    //          template contents keeps them.
+    auto is_template_contents_document_of = [](Document& template_contents_document, Document& document) {
+        return template_contents_document.created_for_appropriate_template_contents() && !document.created_for_appropriate_template_contents()
+            && document.appropriate_template_contents_owner_document().ptr() == &template_contents_document;
+    };
+    bool keeps_adopted_style_sheets = is_template_contents_document_of(*this, old_document) || is_template_contents_document_of(old_document, *this);
+
     // A sheet adopted into a shadow root travels with it, and its identity in the style engine
     // belongs to the document it is leaving. Give it up here, while that document is still the
     // one the sheet answers to, and take a new one below.
     node.for_each_shadow_including_inclusive_descendant([&](DOM::Node& inclusive_descendant) {
         if (auto* shadow_root = as_if<ShadowRoot>(inclusive_descendant)) {
+            // NB: Removing the sheets detaches them, while the shadow root is still in the document they left.
+            if (!keeps_adopted_style_sheets) {
+                clear_adopted_style_sheets(AdoptedStyleSheetsAccess::adopted_style_sheets(*shadow_root));
+                return TraversalDecision::Continue;
+            }
             shadow_roots_with_adopted_sheets.append(*shadow_root);
             for_each_adopted_style_sheet(AdoptedStyleSheetsAccess::adopted_style_sheets(*shadow_root), [&](CSS::StyleSheetState& sheet) {
                 CSS::record_stylesheet_detached(sheet, *shadow_root);

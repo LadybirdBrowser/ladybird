@@ -40,6 +40,9 @@ unsafe extern "C" {
     /// Whether the constructor document of the CSS::CSSStyleSheet is the node document of the DOM::Node.
     fn web_dom_adopted_style_sheet_was_constructed_for(sheet: *mut c_void, node: *mut c_void) -> bool;
 
+    /// Whether the DOM::Node is one of the documents or shadow roots that own the CSS::CSSStyleSheet.
+    fn web_dom_adopted_style_sheet_is_owned_by(sheet: *mut c_void, node: *mut c_void) -> bool;
+
     /// Announces to the style engine that the DOM::Node adopts the CSS::CSSStyleSheet, before the sheet that the
     /// engine places after it, which is null if it places none.
     fn web_dom_adopted_style_sheet_attached(node: *mut c_void, sheet: *mut c_void, before: *mut c_void);
@@ -154,7 +157,8 @@ impl ObservableArrayType for AdoptedStyleSheets {
     fn delete_an_indexed_value(vm: &Vm, array: Gc<HostArray>, value: Value, index: u32) -> ThrowCompletionOr<()> {
         // NB: Object.defineProperty() bypasses the set algorithm, so script can put any value in the array, including
         //     a sheet that the list could not have adopted, such as the sheet of a style element. Its attachment is not
-        //     the list's to change.
+        //     the list's to change. A constructed sheet only gains an owner through a list that adopted it, which may
+        //     have done so in a document the shadow root has since left for that document's template contents.
         let Some(style_sheet) = css_style_sheet_from_value(value) else {
             return Ok(());
         };
@@ -162,7 +166,7 @@ impl ObservableArrayType for AdoptedStyleSheets {
         let node = document_or_shadow_root(array);
         // SAFETY: The value keeps the sheet alive, and the array its document or shadow root.
         if !unsafe { web_dom_adopted_style_sheet_is_constructed(sheet) }
-            || !unsafe { web_dom_adopted_style_sheet_was_constructed_for(sheet, node) }
+            || !unsafe { web_dom_adopted_style_sheet_is_owned_by(sheet, node) }
         {
             return Ok(());
         }
@@ -224,6 +228,15 @@ pub extern "C" fn web_dom_for_each_adopted_style_sheet(
             unsafe { callback(context, style_sheet.as_ptr().cast()) };
         }
     }
+}
+
+/// Removes every sheet from the adopted style sheets, running the algorithms of the observable array, for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_dom_clear_adopted_style_sheets(adopted_style_sheets: NonNull<c_void>) {
+    let array = adopted_style_sheets_from_abi(adopted_style_sheets);
+    // SAFETY: The array is live.
+    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(adopted_style_sheets.as_ptr()) };
+    clear::<AdoptedStyleSheets>(vm, array);
 }
 
 fn adopted_style_sheets_from_abi(adopted_style_sheets: NonNull<c_void>) -> Gc<HostArray> {
