@@ -132,6 +132,7 @@ struct FfiFileSystemRequest {
 void web_bindings_file_system_request(HTML::EnvironmentSettingsObject*, FfiFileSystemRequest const*, FfiFileSystemResponse*, void* ctx, void (*on_child_name)(void*, u8 const*, size_t));
 bool web_bindings_wrappable_is_service_worker_global_scope(Wrappable*);
 HTML::LocalNavigable* web_bindings_document_navigable(DOM::Document*);
+HTML::Window* web_bindings_document_window(DOM::Document*);
 bool web_bindings_document_is_fully_active(DOM::Document*);
 bool web_bindings_document_is_allowed_to_use_feature(DOM::Document*, u8 feature);
 u8 web_bindings_document_visibility_state(DOM::Document*);
@@ -168,6 +169,7 @@ HTML::WindowProxy* web_bindings_window_proxy_in_world(HTML::WindowProxy* window_
 bool web_bindings_a_require_trusted_types_for_directive_was_made();
 void* web_bindings_element_attribute_map(void* element);
 void* web_bindings_relevant_settings_object_of_node_document(void* node);
+void* web_bindings_node_document(void* node);
 size_t web_bindings_encoding_parse_and_serialize_url_relative_to_node_document(void* node, size_t url);
 u8 web_bindings_take_hook_exception(DOM::RustFFI::HookException* exception, u8* simple_exception_type, FlatPtr* message, WebIDL::DOMException** dom_exception);
 bool web_bindings_extract_an_origin(Wrappable* wrappable, void* ctx, void (*on_origin)(void*, URL::FFI::FfiOrigin const*));
@@ -194,6 +196,11 @@ void* web_bindings_relevant_settings_object_of_node_document(void* node)
 {
     auto& document = static_cast<DOM::Node*>(static_cast<GC::Cell*>(node))->document();
     return &document.relevant_settings_object();
+}
+
+void* web_bindings_node_document(void* node)
+{
+    return static_cast<GC::Cell*>(&static_cast<DOM::Node*>(static_cast<GC::Cell*>(node))->document());
 }
 
 size_t web_bindings_encoding_parse_and_serialize_url_relative_to_node_document(void* node, size_t url)
@@ -354,6 +361,11 @@ bool web_bindings_wrappable_is_service_worker_global_scope(Wrappable* wrappable)
 HTML::LocalNavigable* web_bindings_document_navigable(DOM::Document* document)
 {
     return document->navigable().ptr();
+}
+
+HTML::Window* web_bindings_document_window(DOM::Document* document)
+{
+    return document->window().ptr();
 }
 
 bool web_bindings_document_is_fully_active(DOM::Document* document)

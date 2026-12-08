@@ -5,7 +5,6 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
@@ -52,7 +51,7 @@ static void resolve_promise(WebIDL::Promise& promise, GC::Ptr<PictureInPictureWi
     auto& settings_object = WebIDL::promise_relevant_settings_object(promise);
     HTML::TemporaryExecutionContext execution_context { settings_object, HTML::TemporaryExecutionContext::CallbacksEnabled::Yes };
     if (window)
-        WebIDL::resolve_promise(promise, GC::Ref<Bindings::Wrappable> { *window });
+        WebIDL::resolve_promise(promise, GC::Ref { *window });
     else
         WebIDL::resolve_promise(promise);
 }
@@ -282,7 +281,7 @@ void PictureInPictureController::did_open_window(Gfx::IntSize window_size)
         fire_picture_in_picture_event(video, HTML::EventNames::enterpictureinpicture, picture_in_picture_window);
 
         // 5. Resolve p with pipWindow.
-        resolve_promise(promise, picture_in_picture_window);
+        PictureInPicture::resolve_promise(promise, picture_in_picture_window);
     }));
 
     process_pending_operations();
@@ -366,7 +365,7 @@ void PictureInPictureController::window_did_resize(Gfx::IntSize window_size)
     // event named resize at pipWindow.
     auto& video = m_open_window->video();
     HTML::queue_global_task(video.media_element_event_task_source(), HTML::relevant_settings_object(video), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *m_open_window }), [](auto& window) {
-        window->dispatch_event(DOM::Event::create(HTML::relevant_settings_object(window->video()), HTML::EventNames::resize));
+        window->fire_resize_event();
     }));
 }
 

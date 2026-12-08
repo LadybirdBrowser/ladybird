@@ -12,6 +12,7 @@ use core::ptr::NonNull;
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Gc, MarkedVec, Object, Trace};
 
+use super::document::CppDocument;
 use super::document_or_shadow_root::{NodeCollection, node_collection};
 pub(crate) use super::document_or_shadow_root::{
     assigned_slot, children, custom_element_registry, move_before, query_selector, query_selector_all,
@@ -28,11 +29,12 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::{
     DomNode, dom_exception, hook_exception, validate_and_extract_exception, wrap_wrappable,
 };
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Interface, Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::services::{
     web_bindings_a_require_trusted_types_for_directive_was_made, web_bindings_element_attribute_map,
-    web_bindings_relevant_settings_object_of_node_document,
+    web_bindings_node_document, web_bindings_relevant_settings_object_of_node_document,
 };
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::css::css::{
@@ -143,6 +145,22 @@ impl CppElement {
     pub(crate) fn attribute(&self, name: &str) -> Option<Utf16String> {
         // SAFETY: The element is live, and this runs on the main thread.
         unsafe { attributes::element_get_attribute(self.cell(), &Utf16String::from_utf8(name)) }
+    }
+
+    /// https://dom.spec.whatwg.org/#concept-node-document
+    pub(crate) fn document(&self) -> CppDocument {
+        // SAFETY: The element is live, and LibWeb returns its live node document.
+        unsafe { CppDocument::from_raw(web_bindings_node_document(self.0.as_ptr())) }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#relevant-settings-object
+    pub(crate) fn relevant_settings_object(&self) -> CppEnvironmentSettingsObject {
+        // SAFETY: The element is live, and LibWeb returns the live relevant settings object of its node document.
+        unsafe {
+            CppEnvironmentSettingsObject::from_raw(web_bindings_relevant_settings_object_of_node_document(
+                self.0.as_ptr(),
+            ))
+        }
     }
 }
 

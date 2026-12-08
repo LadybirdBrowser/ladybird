@@ -511,7 +511,7 @@ void HTMLVideoElement::request_picture_in_picture(GC::Ref<WebIDL::Promise> promi
     if (is_picture_in_picture_element()) {
         // 1. Return a promise resolved with the Picture-in-Picture window associated with doc's Picture-in-Picture
         //    element.
-        WebIDL::resolve_promise(promise, GC::Ref<Bindings::Wrappable> { *m_picture_in_picture_window });
+        WebIDL::resolve_promise(promise, GC::Ref { *m_picture_in_picture_window });
         return;
     }
 

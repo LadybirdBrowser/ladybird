@@ -50,6 +50,9 @@ unsafe extern "C" {
     /// The relevant settings object of the node document of the node, an HTML::EnvironmentSettingsObject.
     pub(crate) fn web_bindings_relevant_settings_object_of_node_document(node: *mut c_void) -> *mut c_void;
 
+    /// The node document of the node, a DOM::Document.
+    pub(crate) fn web_bindings_node_document(node: *mut c_void) -> *mut c_void;
+
     /// The raw word of the AK::Utf16String that encoding-parsing-and-serializing the URL `url`, the raw word of an
     /// AK::Utf16String, relative to the node document of the node results in, whose reference passes to the caller, or
     /// zero for failure.
