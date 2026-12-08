@@ -23,7 +23,9 @@ use crate::painting::paint_order_plan::{
 };
 use crate::painting::paint_read::{GeometryRead, PaintRead, PaintSource};
 use crate::painting::record::change_ticks::RowChanges;
-use crate::painting::record::paint::background_resolution::root_paint_covers_canvas;
+use crate::painting::record::paint::background_resolution::{
+    root_clip_path_clips_root_background, root_paint_covers_canvas,
+};
 use crate::painting::record::svg_resources::MaskLayerSet;
 use crate::painting::{node_painting, paintable_geometry};
 use libgfx_rust::Color;
@@ -103,12 +105,14 @@ impl<O: Observer> PaintRecorder<'_, O> {
                 );
                 root_group_color = canvas_color;
             }
+            let root = inputs.uncaptured.root_background_source.root_layout_node;
+            if root_clip_path_clips_root_background(this.source, root) {
+                return;
+            }
             // The root element paints its background over the canvas as well, wherever its own paint covers the canvas.
             // So there, fill with it only when it's opaque, since painting it twice changes nothing: A translucent one
             // would otherwise be applied twice.
-            if inputs.uncaptured.background_color.alpha() == 255
-                || !root_paint_covers_canvas(this.source, inputs.uncaptured.root_background_source.root_layout_node)
-            {
+            if inputs.uncaptured.background_color.alpha() == 255 || !root_paint_covers_canvas(this.source, root) {
                 this.recorder.fill_rect(
                     inputs.bitmap_rect,
                     inputs.uncaptured.background_color,
