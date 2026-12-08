@@ -7,7 +7,6 @@
 #include <AK/Function.h>
 #include <LibGC/Function.h>
 #include <LibGC/Heap.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/HTML/Scripting/Environments.h>

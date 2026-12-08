@@ -7,9 +7,7 @@
 
 #pragma once
 
-#include <LibJS/Forward.h>
 #include <LibJS/Runtime/PromiseCapability.h>
-#include <LibJS/Runtime/Value.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
