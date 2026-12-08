@@ -4,10 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/MemoryStream.h>
-#include <AK/Queue.h>
-#include <LibIPC/Decoder.h>
-#include <LibMedia/PlaybackDebugInfo.h>
 #include <LibWeb/MediaClient/RemoteLiveSource.h>
 #include <LibWeb/MediaClient/RemoteMediaStream.h>
 #include <LibWeb/MediaClient/RemotePlaybackManager.h>
@@ -175,22 +171,25 @@ void RemotePlaybackManager::set_playback_rate(float rate) const
     RustFFI::media_client_playback_manager_set_playback_rate(m_playback_manager, rate);
 }
 
-void RemotePlaybackManager::set_debug_info_reporter(Function<void(Media::PlaybackDebugInfo)> reporter) const
+NonnullRefPtr<PlaybackDebugInfo> PlaybackDebugInfo::adopt(RustFFI::PlaybackDebugInfo* info)
 {
-    using Reporter = Function<void(Media::PlaybackDebugInfo)>;
+    VERIFY(info);
+    return adopt_ref(*new PlaybackDebugInfo(info));
+}
+
+PlaybackDebugInfo::~PlaybackDebugInfo()
+{
+    RustFFI::media_client_playback_debug_info_destroy(m_info);
+}
+
+void RemotePlaybackManager::set_debug_info_reporter(Function<void(NonnullRefPtr<PlaybackDebugInfo>)> reporter) const
+{
+    using Reporter = Function<void(NonnullRefPtr<PlaybackDebugInfo>)>;
     auto* context = reporter ? new Reporter(move(reporter)) : nullptr;
     RustFFI::media_client_playback_manager_set_debug_info_reporter(
         m_playback_manager, context,
-        [](void* context, ReadonlyBytes encoded_info) {
-            FixedMemoryStream stream { encoded_info };
-            Queue<IPC::Attachment> attachments;
-            IPC::Decoder decoder { stream, attachments };
-            auto info = decoder.decode<Media::PlaybackDebugInfo>();
-            if (info.is_error()) {
-                dbgln("MediaClient: Dropping debug info that does not decode: {}", info.error());
-                return;
-            }
-            (*static_cast<Reporter*>(context))(info.release_value());
+        [](void* context, RustFFI::PlaybackDebugInfo* info) {
+            (*static_cast<Reporter*>(context))(PlaybackDebugInfo::adopt(info));
         },
         [](void* context) { delete static_cast<Reporter*>(context); });
 }

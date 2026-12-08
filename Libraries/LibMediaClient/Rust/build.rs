@@ -15,7 +15,7 @@ const ENDPOINTS: [(&str, &str); 2] = [
 ];
 
 // The files that declare the C ABI and its types: the client's, and the shared vocabulary that crosses as it is.
-const FFI_SOURCES: [&str; 11] = [
+const FFI_SOURCES: [&str; 12] = [
     "src/ffi.rs",
     "src/client.rs",
     "src/remote_live_source.rs",
@@ -23,6 +23,7 @@ const FFI_SOURCES: [&str; 11] = [
     "src/remote_playback_manager.rs",
     "../../LibMedia/Rust/src/decoder_error.rs",
     "../../LibMedia/Rust/src/media_support.rs",
+    "../../LibMedia/Rust/src/playback_debug_info.rs",
     "../../LibMedia/Rust/src/playback_mode.rs",
     "../../LibMedia/Rust/src/playback_states/playback_state.rs",
     "../../LibMedia/Rust/src/track.rs",
