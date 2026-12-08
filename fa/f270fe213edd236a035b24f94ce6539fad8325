@@ -1,0 +1,11 @@
+Ladybird now makes every select a formatting-context root, whatever
+its display, so a display: block select with a min-height centers its
+label like an inline-block one, and is placed beside a float rather
+than under it. Run headless through Playwright, Chrome 158 and Firefox
+151 render both tests exactly like their references. WebKit 26.5 places
+the select the same way (62 pixels differ, in the native control’s
+rendering), and centers an appearance: none select’s label, but gives
+a native-appearance select its own control height. All three engines
+lay out a select on its own: Blink as a LayoutFlexibleBox around its
+MenuListInnerElement, Gecko through nsComboboxControlFrame, which is a
+ButtonControlFrame, and WebKit as RenderMenuList, a RenderFlexibleBox.
