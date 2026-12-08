@@ -15,13 +15,13 @@
 #include <AK/Span.h>
 #include <AK/Time.h>
 #include <Compositor/Forward.h>
+#include <Compositor/VideoFrameView.h>
 #include <LibCompositing/DisplayList/DisplayListResourceIds.h>
 #include <LibCompositing/Forward.h>
 #include <LibGfx/Forward.h>
 #include <LibGfx/Rect.h>
 #include <LibGfx/Size.h>
 #include <LibMedia/VideoSinkHandle.h>
-#include <LibMediaCodecs/Forward.h>
 
 class SkImage;
 class SkImageFilter;
@@ -94,7 +94,7 @@ public:
     sk_sp<SkImage> image_for_image_frame(Gfx::DecodedImageFrame const&, Compositing::ImageFrameResourceId, RefPtr<Gfx::SkiaBackendContext> const&, ImageRendition = ImageRendition::Primary);
     // The image of the frame that the video sink shows. The image can be larger than the frame, whose visible size is
     // the part of it to draw.
-    sk_sp<SkImage> image_for_video_sink(Media::VideoSinkHandle, Media::VideoFrame const&, RefPtr<Gfx::SkiaBackendContext> const&, Gfx::IntSize& visible_size);
+    sk_sp<SkImage> image_for_video_sink(Media::VideoSinkHandle, RetainedVideoFrame const&, RefPtr<Gfx::SkiaBackendContext> const&, Gfx::IntSize& visible_size);
     sk_sp<SkImage> repeated_tile_raster(u64 tile_key, Gfx::IntSize, RefPtr<Gfx::SkiaBackendContext> const&);
     void add_repeated_tile_raster(u64 tile_key, Gfx::IntSize, RefPtr<Gfx::SkiaBackendContext> const&, sk_sp<SkImage>);
     // The rasters of an SVG image are made at a raster scale, a power of two of the size its records were recorded at.

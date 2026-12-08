@@ -6,7 +6,6 @@
 
 #include <AK/Time.h>
 #include <Compositor/VideoFrameHolds.h>
-#include <LibMediaCodecs/VideoFrame.h>
 
 namespace Compositor {
 
@@ -17,7 +16,7 @@ void VideoFrameHolds::add_sink(Media::VideoSinkHandle handle, NonnullRefPtr<Vide
     // WebContent may already hold generation 0.
     if (auto sink = m_sinks.get(handle); sink.has_value())
         retire_current_generation(handle, *sink, VideoFramePresentationPage::retired_generation);
-    m_sinks.set(handle, Sink { .page = move(page), .generation = 0, .frame = nullptr, .presented_frame = {} });
+    m_sinks.set(handle, Sink { .page = move(page), .generation = 0, .frame = {}, .presented_frame = {} });
 }
 
 void VideoFrameHolds::remove_sink(Media::VideoSinkHandle handle)
@@ -29,7 +28,7 @@ void VideoFrameHolds::remove_sink(Media::VideoSinkHandle handle)
     m_sinks.remove(handle);
 }
 
-void VideoFrameHolds::present_frame(Media::VideoSinkHandle handle, RefPtr<Media::VideoFrame> frame, Media::DisplayingVideoSinkFrameCounts new_frame_counts)
+void VideoFrameHolds::present_frame(Media::VideoSinkHandle handle, Optional<RetainedVideoFrame> frame, VideoSinkFrameCounts new_frame_counts)
 {
     auto sink = m_sinks.get(handle);
     if (!sink.has_value())
@@ -51,10 +50,11 @@ void VideoFrameHolds::present_frame(Media::VideoSinkHandle handle, RefPtr<Media:
     presented_frame.height = 0;
     presented_frame.presented_frame_count += new_frame_counts.presented;
     presented_frame.dropped_frame_count += new_frame_counts.dropped;
-    if (sink->frame) {
-        presented_frame.media_time = sink->frame->timestamp();
-        presented_frame.width = sink->frame->width();
-        presented_frame.height = sink->frame->height();
+    if (sink->frame.has_value()) {
+        auto const& frame = sink->frame.value().view();
+        presented_frame.media_time = timestamp_of(frame);
+        presented_frame.width = frame.width;
+        presented_frame.height = frame.height;
     }
     sink->page->publish_presented_frame(presented_frame);
 }
@@ -68,7 +68,7 @@ void VideoFrameHolds::set_frame_is_up_to_date(Media::VideoSinkHandle handle, boo
     sink->page->publish_presented_frame(sink->presented_frame);
 }
 
-void VideoFrameHolds::add_frame_counts(Media::VideoSinkHandle handle, Media::DisplayingVideoSinkFrameCounts new_frame_counts)
+void VideoFrameHolds::add_frame_counts(Media::VideoSinkHandle handle, VideoSinkFrameCounts new_frame_counts)
 {
     auto sink = m_sinks.get(handle);
     if (!sink.has_value())
@@ -90,14 +90,14 @@ void VideoFrameHolds::retire_current_generation(Media::VideoSinkHandle handle, S
     if (replaced.hold_count == 0)
         return;
     auto& retained_frames = m_retained_frames.ensure(handle);
-    if (auto previous = retained_frames.get(sink.generation); previous.has_value() && previous.value().frame)
+    if (auto previous = retained_frames.get(sink.generation); previous.has_value() && previous.value().frame.has_value())
         m_retained_frame_count--;
     auto frame = sink.frame;
-    if (frame && m_retained_frame_count >= MAX_RETAINED_FRAME_COUNT) {
+    if (frame.has_value() && m_retained_frame_count >= MAX_RETAINED_FRAME_COUNT) {
         dbgln("Compositor: Not keeping the frame of video sink {} held past its presentation, since {} already are", handle.value(), m_retained_frame_count);
-        frame = nullptr;
+        frame = {};
     }
-    if (frame)
+    if (frame.has_value())
         m_retained_frame_count++;
     retained_frames.set(sink.generation, RetainedFrame { .frame = move(frame), .hold_count = replaced.hold_count });
 }
@@ -118,7 +118,7 @@ ErrorOr<void> VideoFrameHolds::release_hold(Media::VideoSinkHandle handle, u64 g
         return Error::from_string_literal("The video frame was not retained");
     if (--retained_frame->hold_count > 0)
         return {};
-    if (retained_frame->frame)
+    if (retained_frame->frame.has_value())
         m_retained_frame_count--;
     retained_frames->remove(generation);
     if (retained_frames->is_empty())
@@ -126,16 +126,16 @@ ErrorOr<void> VideoFrameHolds::release_hold(Media::VideoSinkHandle handle, u64 g
     return {};
 }
 
-RefPtr<Media::VideoFrame> VideoFrameHolds::held_frame(Media::VideoSinkHandle handle, u64 generation) const
+Optional<RetainedVideoFrame> VideoFrameHolds::held_frame(Media::VideoSinkHandle handle, u64 generation) const
 {
     if (auto sink = m_sinks.get(handle); sink.has_value() && sink->generation == generation)
         return sink->frame;
     auto retained_frames = m_retained_frames.get(handle);
     if (!retained_frames.has_value())
-        return nullptr;
+        return {};
     auto retained_frame = retained_frames->get(generation);
     if (!retained_frame.has_value())
-        return nullptr;
+        return {};
     return retained_frame->frame;
 }
 

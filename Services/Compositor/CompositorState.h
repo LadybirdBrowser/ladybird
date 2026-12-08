@@ -23,6 +23,7 @@
 #include <Compositor/Forward.h>
 #include <Compositor/SkiaBackendContext.h>
 #include <Compositor/VSyncScheduler.h>
+#include <Compositor/VideoPresentationClient.h>
 #include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibCompositing/Forward.h>
 #include <LibCompositing/Types.h>
@@ -33,10 +34,7 @@
 #include <LibGfx/SharedImage.h>
 #include <LibGfx/Size.h>
 #include <LibIPC/RawMessage.h>
-#include <LibMedia/Forward.h>
-#include <LibMedia/Sinks/DisplayingVideoSink.h>
 #include <LibMedia/VideoSinkHandle.h>
-#include <LibMediaCodecs/VideoFramePool.h>
 
 namespace Compositor {
 
@@ -74,7 +72,9 @@ public:
     void create_video_edges(ConnectionFromWebContent&);
     void remove_video_sink(ConnectionFromWebContent&, Media::VideoSinkHandle);
     void bring_video_sink_up_to_date(ConnectionFromWebContent&, Media::VideoSinkHandle, u64 token);
-    void on_video_sink_ready(ConnectionFromWebContent&, Media::VideoSinkHandle, NonnullRefPtr<Media::DisplayingVideoSink> const&);
+    void on_video_sink_ready(ConnectionFromWebContent&, Media::VideoSinkHandle, NonnullOwnPtr<VideoPresentationSink>);
+    void apply_video_sink_effect(ConnectionFromWebContent&, Media::VideoSinkHandle, VideoSinkEffect);
+    VideoPresentationHost const& video_presentation_host() const { return m_video_presentation_host; }
     void add_animated_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId, AnimatedImage::Description);
     void remove_animated_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId);
     void start_animated_image(ConnectionFromWebContent&, Compositing::ImageFrameResourceId);
@@ -261,7 +261,7 @@ private:
     HashMap<PresentationId, ConnectionFromPresentation*> m_presentations_by_id;
 
     struct VideoSinkState {
-        RefPtr<Media::DisplayingVideoSink> sink;
+        OwnPtr<VideoPresentationSink> sink;
         bool requires_updates { false };
         bool was_ticking { false };
         bool published_frame_is_up_to_date { false };
@@ -269,6 +269,7 @@ private:
         Optional<u64> up_to_date_request_token;
     };
     VideoSinkState* video_sink_state(ConnectionFromWebContent&, Media::VideoSinkHandle);
+    void video_sink_present_needed(ConnectionFromWebContent&, Media::VideoSinkHandle);
     void video_sink_freshness_changed(ConnectionFromWebContent&, Media::VideoSinkHandle);
     void publish_video_sink_freshness(ConnectionFromWebContent&, Media::VideoSinkHandle, VideoSinkState&);
 
@@ -295,11 +296,12 @@ private:
     u64 m_next_pending_screenshot_id { 1 };
     // The frame that a video sink of the client shows now, which is null for a sink that the client does not have or
     // that shows none.
-    RefPtr<Media::VideoFrame> current_video_frame(ConnectionFromWebContent&, Media::VideoSinkHandle);
+    Optional<RetainedVideoFrame> current_video_frame(ConnectionFromWebContent&, Media::VideoSinkHandle);
     static bool video_sink_updates_are_needed(VideoSinkState const&);
     bool video_sink_is_painted_by_any_context(ConnectionFromWebContent*, Media::VideoSinkHandle) const;
     void update_unpainted_video_update_scheduling();
     HashMap<ConnectionFromWebContent*, HashMap<Media::VideoSinkHandle, VideoSinkState>> m_video_sink_states;
+    VideoPresentationHost m_video_presentation_host;
 
     AnimatedImage* animated_image_mutable(ConnectionFromWebContent&, Compositing::ImageFrameResourceId);
     AnimatedImage* animated_image_with_session(ConnectionFromWebContent&, i64 session_id);

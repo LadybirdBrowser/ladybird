@@ -39,12 +39,19 @@ void ConnectionFromWebContent::die()
 
 void ConnectionFromWebContent::install_video_presentation_channel(IPC::TransportHandle handle)
 {
-    auto transport_or_error = handle.create_transport();
-    if (transport_or_error.is_error()) {
-        dbgln("Compositor: Could not take up a video presentation channel: {}", transport_or_error.error());
+    auto connection_or_error = VideoPresentationClient::create(
+        m_compositor_state->video_presentation_host(), move(handle),
+        [this](Media::VideoSinkHandle video_sink_handle, NonnullOwnPtr<VideoPresentationSink> sink) {
+            m_compositor_state->on_video_sink_ready(*this, video_sink_handle, move(sink));
+        },
+        [this](Media::VideoSinkHandle video_sink_handle, VideoSinkEffect effect) {
+            m_compositor_state->apply_video_sink_effect(*this, video_sink_handle, effect);
+        });
+    if (connection_or_error.is_error()) {
+        dbgln("Compositor: Could not take up a video presentation channel: {}", connection_or_error.error());
         return;
     }
-    m_video_presentation_connection = adopt_ref(*new Media::VideoPresentationClientConnection(transport_or_error.release_value()));
+    m_video_presentation_connection = connection_or_error.release_value();
     m_compositor_state->create_video_edges(*this);
 
     dbgln_if(VIDEO_PRESENTATION_CHANNEL_DEBUG, "Compositor: established video presentation channel for WebContent (client_id={})", client_id());
@@ -159,12 +166,12 @@ void ConnectionFromWebContent::release_video_frame_hold(Media::VideoSinkHandle v
         did_misbehave("WebContent released a video frame hold that it did not take");
 }
 
-void ConnectionFromWebContent::video_sink_presented_frame(Media::VideoSinkHandle video_sink_handle, RefPtr<Media::VideoFrame> frame, Media::DisplayingVideoSinkFrameCounts new_frame_counts)
+void ConnectionFromWebContent::video_sink_presented_frame(Media::VideoSinkHandle video_sink_handle, Optional<RetainedVideoFrame> frame, VideoSinkFrameCounts new_frame_counts)
 {
     m_video_frame_holds.present_frame(video_sink_handle, move(frame), new_frame_counts);
 }
 
-void ConnectionFromWebContent::video_sink_counted_frames(Media::VideoSinkHandle video_sink_handle, Media::DisplayingVideoSinkFrameCounts new_frame_counts)
+void ConnectionFromWebContent::video_sink_counted_frames(Media::VideoSinkHandle video_sink_handle, VideoSinkFrameCounts new_frame_counts)
 {
     m_video_frame_holds.add_frame_counts(video_sink_handle, new_frame_counts);
 }
@@ -183,9 +190,7 @@ void ConnectionFromWebContent::create_video_edge(Media::VideoSinkHandle video_si
 {
     if (!m_video_presentation_connection)
         return;
-    auto result = m_video_presentation_connection->create_edge(video_sink_handle, [this, video_sink_handle](NonnullRefPtr<Media::DisplayingVideoSink> sink) {
-        m_compositor_state->on_video_sink_ready(*this, video_sink_handle, move(sink));
-    });
+    auto result = m_video_presentation_connection->create_edge(video_sink_handle);
     if (result.is_error())
         dbgln("Compositor: Not showing video sink {}: {}", video_sink_handle.value(), result.error());
 }

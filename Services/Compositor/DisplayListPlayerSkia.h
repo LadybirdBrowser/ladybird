@@ -14,13 +14,13 @@
 #include <AK/Vector.h>
 #include <Compositor/DrawnResources.h>
 #include <Compositor/Forward.h>
+#include <Compositor/VideoFrameView.h>
 #include <LibCompositing/DisplayList/DisplayListCommand.h>
 #include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibCompositing/RustFFI.h>
 #include <LibGfx/Forward.h>
 #include <LibGfx/Rect.h>
 #include <LibMedia/VideoSinkHandle.h>
-#include <LibMediaCodecs/VideoFrame.h>
 
 class GrDirectContext;
 class SkColorFilter;
@@ -49,7 +49,7 @@ public:
     ~DisplayListPlayerSkia();
 
     // Answers the frame that a video sink shows now, which is null for a sink that shows none.
-    using CurrentVideoFrame = Function<RefPtr<Media::VideoFrame>(Media::VideoSinkHandle)>;
+    using CurrentVideoFrame = Function<Optional<RetainedVideoFrame>(Media::VideoSinkHandle)>;
 
     // The painter paints into `surface`, with `fonts`, `image_frames` and the caches of `raster_cache`, until
     // end_painting(). It draws no image frame without `image_frames`, no canvas without `canvas_surfaces`, and no video

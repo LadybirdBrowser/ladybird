@@ -16,7 +16,7 @@ use crate::surfaces::presentable_surface::PresentableSurface;
 use crate::webgl::host::{
     ContextOptions, DefaultBuffers, ImageConversion, ImageConversionOutcome, ImageCopy, PresentOutcome, WebGLHost,
 };
-use crate::window_server::{VideoColorMetadata, VideoFrameAlpha, VideoFrameForWindowServer};
+use crate::window_server::{VideoFrameForWindowServer, frame_has_surface};
 use ak::time::MonotonicTime;
 use libcompositing_rust::display_list::commands::VideoSinkHandle;
 use libcompositing_rust::display_list::commands::{CanvasId, CompositorContextId, DisplayListCommandType};
@@ -27,10 +27,12 @@ use libcompositing_rust::host::FfiRasterPainter;
 use libcompositing_rust::ipc_types::{Core_AnonymousBuffer, Gfx_AlphaType, Web_Bindings_PredefinedColorSpace};
 use libcompositing_rust::webgl::ImageSource;
 use libgfx_rust::{Color, IntRect, IntSize};
+use libmedia_rust::video_frame::VideoFrame;
 use std::collections::HashMap;
 use std::ffi::{CStr, c_char, c_void};
 use std::ptr::NonNull;
 use std::rc::Rc;
+use std::sync::Arc;
 
 /// How a surface is drawn into another.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,18 +80,8 @@ pub struct FfiCanvasContent {
 #[repr(C)]
 pub struct FfiVideoSinkContent {
     pub handle: u64,
-    pub frame_id: u64,
-    /// Whether the frame is in a surface the window server can show as it is.
-    pub frame_has_surface: bool,
-    /// The frame, handed over, or null without a frame.
-    pub frame: FfiCppObject,
-    /// The surface of the frame that the window server reads, an IOSurface on macOS, which lives as long as the frame,
-    /// or null.
-    pub frame_surface: *mut c_void,
-    pub frame_visible_size: IntSize,
-    pub frame_color: FfiVideoColorMetadata,
-    pub frame_has_alpha: bool,
-    pub frame_alpha_is_premultiplied: bool,
+    // The frame, handed over with one reference, or null without a frame.
+    pub frame: *const VideoFrame,
 }
 
 /// SMPTE ST 2086 mastering display color volume, with chromaticities as x and y, and luminances in cd/m².
@@ -110,33 +102,6 @@ pub struct MasteringDisplayColorVolume {
 pub struct ContentLightLevelInformation {
     pub maximum_content_light_level: u16,
     pub maximum_frame_average_light_level: u16,
-}
-
-#[repr(C)]
-pub struct FfiVideoColorMetadata {
-    pub color_primaries: u8,
-    pub transfer_characteristics: u8,
-    pub matrix_coefficients: u8,
-    pub has_mastering_display_color_volume: bool,
-    pub mastering_display_color_volume: MasteringDisplayColorVolume,
-    pub has_content_light_level_information: bool,
-    pub content_light_level_information: ContentLightLevelInformation,
-}
-
-impl FfiVideoColorMetadata {
-    fn metadata(&self) -> VideoColorMetadata {
-        VideoColorMetadata {
-            color_primaries: self.color_primaries,
-            transfer_characteristics: self.transfer_characteristics,
-            matrix_coefficients: self.matrix_coefficients,
-            mastering_display_color_volume: self
-                .has_mastering_display_color_volume
-                .then_some(self.mastering_display_color_volume),
-            content_light_level_information: self
-                .has_content_light_level_information
-                .then_some(self.content_light_level_information),
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -411,12 +376,13 @@ pub struct FfiRasterHost {
         unsafe extern "C" fn(*mut c_void, u64, CanvasId, bool, IntRect, *mut u8, usize, *mut IntSize) -> bool,
     pub webgl_can_copy_images_into_textures: unsafe extern "C" fn(*mut c_void, u64, CanvasId) -> bool,
     /// Arguments: the client, the sink of the video, the generation of its frame, and where the frame and its size are
-    /// written. Answers whether the client holds that frame.
-    pub held_video_frame: unsafe extern "C" fn(*mut c_void, u64, u64, u64, *mut FfiCppObject, *mut IntSize) -> bool,
+    /// written. Answers whether the client holds that frame, which it hands over with one reference.
+    pub held_video_frame:
+        unsafe extern "C" fn(*mut c_void, u64, u64, u64, *mut *const VideoFrame, *mut IntSize) -> bool,
     /// Writes an image of the frame on the GPU, which is null where there cannot be one.
     /// Arguments: the client, and the canvas of a 2D context. Writes its content as an image, and its size.
     pub canvas_2d_image: unsafe extern "C" fn(*mut c_void, u64, CanvasId, *mut FfiCppObject, *mut IntSize) -> bool,
-    pub video_frame_image: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut FfiCppObject),
+    pub video_frame_image: unsafe extern "C" fn(*mut c_void, *const VideoFrame, *mut FfiCppObject),
     pub copy_image_into_bound_texture: unsafe extern "C" fn(*mut c_void, u64, CanvasId, *mut c_void, ImageCopy) -> bool,
     pub convert_image_source_for_webgl: unsafe extern "C" fn(
         *mut c_void,
@@ -779,29 +745,13 @@ impl RasterHost {
                 .as_slice()
                 .iter()
                 .map(|sink| {
-                    let frame = FfiCppObject {
-                        object: sink.frame.object,
-                        destroy: sink.frame.destroy,
-                    };
+                    // SAFETY: The host hands over a reference to the frame, which Arc::into_raw() made.
+                    let frame = (!sink.frame.is_null()).then(|| unsafe { Arc::from_raw(sink.frame) });
                     let content = VideoSinkContent {
                         handle: sink.handle,
-                        frame_id: sink.frame_id,
-                        frame_has_surface: sink.frame_has_surface,
-                        // SAFETY: The host hands the frame over, with the surface it is in, which lives as long as it does.
-                        frame: unsafe { CppObject::adopt(frame) }.map(|frame| unsafe {
-                            Rc::new(VideoFrameForWindowServer::new(
-                                frame,
-                                sink.frame_id,
-                                sink.frame_surface,
-                                sink.frame_visible_size,
-                                sink.frame_color.metadata(),
-                                match (sink.frame_has_alpha, sink.frame_alpha_is_premultiplied) {
-                                    (false, _) => VideoFrameAlpha::Opaque,
-                                    (true, true) => VideoFrameAlpha::Premultiplied,
-                                    (true, false) => VideoFrameAlpha::Straight,
-                                },
-                            ))
-                        }),
+                        frame_id: frame.as_ref().map_or(0, |frame| frame.id()),
+                        frame_has_surface: frame.as_ref().is_some_and(|frame| frame_has_surface(frame)),
+                        frame: frame.map(|frame| Rc::new(VideoFrameForWindowServer::new(frame))),
                     };
                     (sink.handle, content)
                 })
@@ -1095,7 +1045,7 @@ impl RasterHost {
 
 impl WebGLHost for RasterHost {
     type Pixels = ConvertedPixels;
-    type VideoFrame = CppObject;
+    type VideoFrame = Arc<VideoFrame>;
     type Image = CppObject;
 
     fn gl_proc_address(&self, name: &CStr) -> *const c_void {
@@ -1189,8 +1139,8 @@ impl WebGLHost for RasterHost {
         client: WebContentClientId,
         sink_handle: VideoSinkHandle,
         generation: u64,
-    ) -> Option<(CppObject, IntSize)> {
-        let mut frame = FfiCppObject::default();
+    ) -> Option<(Arc<VideoFrame>, IntSize)> {
+        let mut frame: *const VideoFrame = std::ptr::null();
         let mut size = IntSize::default();
         // SAFETY: The host outlives this, and writes the frame and its size where it answers true.
         let held = unsafe {
@@ -1203,11 +1153,11 @@ impl WebGLHost for RasterHost {
                 &raw mut size,
             )
         };
-        if !held {
+        if !held || frame.is_null() {
             return None;
         }
-        // SAFETY: The host handed the frame over.
-        unsafe { CppObject::adopt(frame) }.map(|frame| (frame, size))
+        // SAFETY: The host handed over a reference to the frame, which Arc::into_raw() made.
+        Some((unsafe { Arc::from_raw(frame) }, size))
     }
 
     fn canvas_2d_image(&self, client: WebContentClientId, canvas_id: CanvasId) -> Option<(CppObject, IntSize)> {
@@ -1223,10 +1173,10 @@ impl WebGLHost for RasterHost {
         unsafe { CppObject::adopt(image) }.map(|image| (image, size))
     }
 
-    fn video_frame_image(&self, frame: &CppObject) -> Option<CppObject> {
+    fn video_frame_image(&self, frame: &Arc<VideoFrame>) -> Option<CppObject> {
         let mut image = FfiCppObject::default();
-        // SAFETY: The host outlives this, the frame is one it made, and it writes an image or null.
-        unsafe { (self.0.video_frame_image)(self.host(), frame.as_ptr(), &raw mut image) };
+        // SAFETY: The host outlives this, the frame is alive for the call, and it writes an image or null.
+        unsafe { (self.0.video_frame_image)(self.host(), Arc::as_ptr(frame), &raw mut image) };
         // SAFETY: The host handed the image over, if there is one.
         unsafe { CppObject::adopt(image) }
     }

@@ -484,11 +484,11 @@ void DisplayListPlayerSkia::play_command(DrawVideoFrame const& command)
     if (!m_current_video_frame)
         return;
     auto frame = m_current_video_frame(command.video_sink_handle);
-    if (!frame)
+    if (!frame.has_value())
         return;
 
     Gfx::IntSize visible_size;
-    auto image = raster_cache().image_for_video_sink(command.video_sink_handle, *frame, m_skia_backend_context, visible_size);
+    auto image = raster_cache().image_for_video_sink(command.video_sink_handle, frame.value(), m_skia_backend_context, visible_size);
     if (!image)
         return;
 
