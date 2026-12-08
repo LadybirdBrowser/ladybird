@@ -59,12 +59,14 @@ FontComputer::FontComputer(HTML::EnvironmentSettingsObject& environment_settings
     : m_environment_settings_object(environment_settings_object)
     , m_font_cascade_memo(FontCascadeMemo::create())
 {
+    bump_environment_generation();
 }
 
 FontComputer::FontComputer(DOM::Document& document)
     : m_document(document)
     , m_font_cascade_memo(FontCascadeMemo::create())
 {
+    bump_environment_generation();
 }
 
 FontComputer::~FontComputer() = default;
@@ -541,7 +543,10 @@ void FontComputer::did_end_flown_style_drain()
 // m_environment_generation.
 void FontComputer::bump_environment_generation()
 {
-    ++m_environment_generation;
+    // NB: No two font computers ever share a generation, so a font that one of them chose never passes for a font of
+    //     another, for example after a canvas moves to another document.
+    static Atomic<u64> s_next_environment_generation { 1 };
+    m_environment_generation = s_next_environment_generation.fetch_add(1);
     m_font_face_snapshot = nullptr;
 }
 
