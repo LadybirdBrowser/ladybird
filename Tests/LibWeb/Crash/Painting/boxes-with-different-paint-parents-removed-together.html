@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html class="test-wait">
+<style>
+    #first { position: fixed; }
+    #second { position: fixed; }
+    #content { height: 3000px; }
+</style>
+<div>
+    text
+    <div id="first"></div>
+    <div id="content"></div>
+    <div id="second">second</div>
+</div>
+<script>
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            first.style.display = "none";
+            second.style.display = "none";
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => document.documentElement.classList.remove("test-wait"));
+            });
+        });
+    });
+</script>
+</html>
