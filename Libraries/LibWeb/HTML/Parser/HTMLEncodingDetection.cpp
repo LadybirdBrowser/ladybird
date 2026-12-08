@@ -23,13 +23,6 @@ static Optional<StringView> encoding_name_from_rust(Callback callback)
     return StringView { encoding_name, encoding_name_length };
 }
 
-Optional<StringView> extract_character_encoding_from_meta_element(StringView string)
-{
-    return encoding_name_from_rust([&](auto name, auto length) {
-        return Parser::rust_html_extract_character_encoding_from_meta_element(string.bytes(), name, length);
-    });
-}
-
 Optional<StringView> run_prescan_byte_stream_algorithm(ReadonlyBytes input)
 {
     return encoding_name_from_rust([&](auto name, auto length) {

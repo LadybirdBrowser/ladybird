@@ -3823,7 +3823,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     html_config.export.include = [
         "RustFfiEncodingSniffingInput",
         "rust_html_run_encoding_sniffing_algorithm",
-        "rust_html_extract_character_encoding_from_meta_element",
         "rust_html_get_an_xml_encoding",
         "rust_html_run_prescan_byte_stream_algorithm",
         "rust_html_run_bom_sniff",
