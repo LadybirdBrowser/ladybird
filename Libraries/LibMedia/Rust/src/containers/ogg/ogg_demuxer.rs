@@ -147,21 +147,15 @@ fn index_of_stream_of_type<'a>(
     r#type: TrackType,
     index_within_type: usize,
 ) -> Option<usize> {
-    let mut index: usize = 0;
-    for (i, identification) in identifications.enumerate() {
-        let Some(identification) = identification else {
-            continue;
-        };
-        if identification.r#type != r#type {
-            continue;
-        }
-        let current_index = index;
-        index = index.wrapping_add(1);
-        if current_index == index_within_type {
-            return Some(i);
-        }
-    }
-    None
+    identifications
+        .enumerate()
+        .filter(|(_, identification)| {
+            identification
+                .as_ref()
+                .is_some_and(|identification| identification.r#type == r#type)
+        })
+        .nth(index_within_type)
+        .map(|(i, _)| i)
 }
 
 // A chained file contains successive links, each containing concurrent logical streams.

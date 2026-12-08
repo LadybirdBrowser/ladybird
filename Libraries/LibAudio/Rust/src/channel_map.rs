@@ -170,15 +170,8 @@ impl Default for ChannelMap {
 
 impl PartialEq for ChannelMap {
     fn eq(&self, other: &Self) -> bool {
-        if self.channel_count() != other.channel_count() {
-            return false;
-        }
-        for i in 0..self.channel_count() {
-            if self.channel_at(i) != other.channel_at(i) {
-                return false;
-            }
-        }
-        true
+        self.channel_count() == other.channel_count()
+            && (0..self.channel_count()).all(|i| self.channel_at(i) == other.channel_at(i))
     }
 }
 

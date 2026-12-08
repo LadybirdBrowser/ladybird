@@ -563,20 +563,17 @@ impl FrameScanTimeline {
     }
 
     fn drop_ranges_whose_bytes_are_gone(state: &mut State, byte_ranges: &[ByteRange]) {
-        let mut i: usize = 0;
-        while i < state.scanned_ranges.len() {
-            let range = &mut state.scanned_ranges[i];
+        state.scanned_ranges.retain_mut(|range| {
             let byte_range = find_containing_byte_range(byte_ranges, range.byte_start);
             let Some(byte_range) = byte_range else {
-                state.scanned_ranges.remove(i);
-                continue;
+                return false;
             };
             if range.last_scanned_byte > byte_range.end {
                 range.last_scanned_byte = range.byte_start;
                 range.duration_in_ticks = 0;
             }
-            i = i.wrapping_add(1);
-        }
+            true
+        });
     }
 
     // A range that walks up to the next one takes over its frames, so that contiguous bytes are
