@@ -106,6 +106,12 @@ unsafe extern "C" {
         out_width: *mut i32,
         out_height: *mut i32,
     );
+    fn web_canvas_2d_image_natural_size(
+        source: *mut c_void,
+        source_kind: CanvasImageSourceKind,
+        out_width: *mut i32,
+        out_height: *mut i32,
+    ) -> bool;
     fn web_canvas_2d_image_is_not_origin_clean(source: *mut c_void, source_kind: CanvasImageSourceKind) -> bool;
     fn web_canvas_2d_image_source_canvas_id(
         source: *mut c_void,
@@ -642,6 +648,13 @@ impl CanvasImageSourceKind {
             );
         }
         (width, height)
+    }
+
+    /// The natural width and height of the media data of an image element, if it has both.
+    pub(crate) fn natural_size(self, source: CppInterface) -> Option<(i32, i32)> {
+        let (mut width, mut height) = (0, 0);
+        unsafe { web_canvas_2d_image_natural_size(source.cell_ptr().as_ptr(), self, &raw mut width, &raw mut height) }
+            .then_some((width, height))
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#the-image-argument-is-not-origin-clean

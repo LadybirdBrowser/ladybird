@@ -52,9 +52,6 @@ public:
     size_t active_timer_count(Badge<Internals::Internals>) const { return m_timers.size(); }
     Vector<i32> active_timer_ids(Badge<Internals::Internals>) const { return m_timers.keys(); }
 
-    void create_image_bitmap(ImageBitmapSource image, ImageBitmapOptions options, GC::Ref<WebIDL::Promise>) const;
-    void create_image_bitmap(ImageBitmapSource image, WebIDL::Long sx, WebIDL::Long sy, WebIDL::Long sw, WebIDL::Long sh, ImageBitmapOptions options, GC::Ref<WebIDL::Promise>) const;
-
     enum class CheckIfPerformanceBufferIsFull {
         No,
         Yes,
@@ -136,8 +133,6 @@ private:
     bool timers_are_throttled() const;
     Optional<i32> throttled_timer_delay(TimerThrottlingClass, double deadline) const;
     void realign_timers();
-
-    void create_image_bitmap_impl(GC::Ref<WebIDL::Promise>, ImageBitmapSource& image, Optional<WebIDL::Long> sx, Optional<WebIDL::Long> sy, Optional<WebIDL::Long> sw, Optional<WebIDL::Long> sh, ImageBitmapOptions options) const;
 
     i32 m_next_timer_id { 1 };
     HashMap<int, GC::Ref<Timer>> m_timers;

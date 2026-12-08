@@ -18,8 +18,7 @@
 namespace Web::HTML {
 
 // https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#imagedata
-// The C++ side of an ImageData, which is implemented in Rust (Libraries/LibWeb/Bindings/Rust/src/html): what
-// createImageBitmap() reads.
+// The C++ side of an ImageData, which is implemented in Rust (Libraries/LibWeb/Bindings/Rust/src/html).
 class WEB_API ImageData final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(ImageData, image_data)
 
