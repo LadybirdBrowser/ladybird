@@ -18,12 +18,15 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::flat_tree_parent;
+use crate::dom::queries::is_before;
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::slots;
+use crate::dom::top_layer;
 use crate::html::dialog;
 use crate::html::microsyntaxes::parse_integer_units;
+use crate::html::popover;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
 
@@ -367,11 +370,91 @@ pub(crate) fn run_popover_focusing_steps(main_thread: &mut MainThread<'_>, subje
 fn is_focus_navigation_scope_owner(node: NodeRef) -> bool {
     // A node is a focus navigation scope owner if it is a Document, a shadow host, a slot, or an element which is the
     // popover trigger of an element in the popover showing state.
-    // FIXME: Handle popover triggers.
     match node.node_type() {
         NodeType::DOCUMENT_NODE => true,
-        NodeType::ELEMENT_NODE => node.shadow_root().is_some() || node.class_id().is_a(NodeClassId::HTMLSlotElement),
+        NodeType::ELEMENT_NODE => {
+            node.shadow_root().is_some()
+                || node.class_id().is_a(NodeClassId::HTMLSlotElement)
+                || is_trigger_of_showing_popover(node)
+        }
         _ => false,
+    }
+}
+
+fn is_trigger_of_showing_popover(node: NodeRef) -> bool {
+    let mut found = false;
+    for_each_popover_owned_by_its_trigger(node, &mut |_| found = true);
+    found
+}
+
+/// The popover trigger that is the associated focus navigation owner of `element`, if element is in the popover showing
+/// state, and none of the steps before that one decide its owner.
+/// https://html.spec.whatwg.org/multipage/interaction.html#associated-focus-navigation-owner
+fn popover_trigger_owning(element: NodeRef) -> Option<NodeRef> {
+    let trigger = popover_trigger_owning_ignoring_cycles(element)?;
+    // INTEROP: Other engines ignore a trigger that is the popover or inside it, or inside a popover that such a trigger
+    //          opened, since the popover would then be in no focus navigation scope reachable from the document.
+    let mut current = Some(trigger);
+    for _ in 0..top_layer::top_layer_len(element.document()) {
+        let Some(node) = current else { break };
+        let mut enclosing_popover = None;
+        let mut ancestor = Some(node);
+        let mut root = node;
+        while let Some(candidate) = ancestor {
+            if let Some(enclosing_trigger) = popover_trigger_owning_ignoring_cycles(candidate) {
+                enclosing_popover = Some((candidate, enclosing_trigger));
+                break;
+            }
+            root = candidate;
+            ancestor = flat_tree_parent(candidate);
+        }
+        let Some((enclosing_popover, enclosing_trigger)) = enclosing_popover else {
+            // NB: A trigger outside the flat tree, such as an unassigned child of a shadow host, is in no focus
+            //     navigation scope reachable from the document either.
+            if root.node_type() != NodeType::DOCUMENT_NODE {
+                return None;
+            }
+            return Some(trigger);
+        };
+        if enclosing_popover == element {
+            return None;
+        }
+        current = Some(enclosing_trigger);
+    }
+    // NB: The chain of triggers runs into a cycle that doesn't contain element. The popover stays in the scope of its
+    //     tree, where it can still be reached.
+    None
+}
+
+fn popover_trigger_owning_ignoring_cycles(element: NodeRef) -> Option<NodeRef> {
+    let trigger = popover::trigger_of_showing_popover(element)?;
+    // 1. If element's parent is null, then return null.
+    let parent = element.parent()?;
+    // 2. If element's parent is a shadow host, then return element's assigned slot.
+    // 3. If element's parent is a shadow root, then return the parent's host.
+    // 4. If element's parent is the document element, then return the parent's node document.
+    if parent.shadow_root().is_some() || parent.is_shadow_root() || document_element(element.document()) == Some(parent)
+    {
+        return None;
+    }
+    // NB: A trigger in another document can't own an element of this one.
+    if trigger.document() != element.document() {
+        return None;
+    }
+    // 5. If element is in the popover showing state and has a popover trigger set, then return element's popover
+    //    trigger.
+    Some(trigger)
+}
+
+/// Calls `callback` with each element whose associated focus navigation owner is the popover trigger `trigger`, in the
+/// order of the top layer, which holds every element in the popover showing state.
+fn for_each_popover_owned_by_its_trigger(trigger: NodeRef, callback: &mut dyn FnMut(NodeRef)) {
+    let document = trigger.document();
+    for index in 0..top_layer::top_layer_len(document) {
+        let element = top_layer::top_layer_element(document, index);
+        if popover_trigger_owning(element) == Some(trigger) {
+            callback(element);
+        }
     }
 }
 
@@ -381,6 +464,11 @@ fn append_focus_navigation_scope_descendants(parent: NodeRef, scope: &mut Rooted
     while let Some(element) = child {
         child = element.next_sibling();
         if !element.is_element() {
+            continue;
+        }
+        // NB: A popover whose associated focus navigation owner is its trigger belongs to the focus navigation scope of
+        //     the trigger, with its descendants.
+        if popover_trigger_owning(element).is_some() {
             continue;
         }
         scope.push(element);
@@ -423,7 +511,6 @@ fn focus_navigation_scope(owner: NodeRef, scope: &mut RootedNodes<'_>) {
         let assigned_node_count = slots::assigned_node_count(owner);
         if assigned_node_count == 0 {
             append_focus_navigation_scope_descendants(owner, scope);
-            return;
         }
 
         for index in 0..assigned_node_count {
@@ -437,11 +524,27 @@ fn focus_navigation_scope(owner: NodeRef, scope: &mut RootedNodes<'_>) {
                 append_focus_navigation_scope_descendants(slottable, scope);
             }
         }
-        return;
+    } else if let Some(shadow_root) = owner.shadow_root() {
+        append_focus_navigation_scope_descendants(shadow_root, scope);
     }
 
-    if let Some(shadow_root) = owner.shadow_root() {
-        append_focus_navigation_scope_descendants(shadow_root, scope);
+    // NB: The popovers owner triggered are in its focus navigation scope, with their descendants. They come after the
+    //     rest of the scope, so they follow their trigger, and in tree order among themselves.
+    // NB: The top layer keeps the popovers alive, and nothing here can collect garbage.
+    let mut popovers = Vec::new();
+    for_each_popover_owned_by_its_trigger(owner, &mut |popover| popovers.push(popover));
+    for index in 1..popovers.len() {
+        let mut position = index;
+        while position > 0 && is_before(popovers[position], popovers[position - 1]) {
+            popovers.swap(position, position - 1);
+            position -= 1;
+        }
+    }
+    for popover in popovers {
+        scope.push(popover);
+        if popover.shadow_root().is_none() && !popover.class_id().is_a(NodeClassId::HTMLSlotElement) {
+            append_focus_navigation_scope_descendants(popover, scope);
+        }
     }
 }
 
