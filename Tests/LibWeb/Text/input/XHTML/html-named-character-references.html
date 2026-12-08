@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const markup = `<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"><body><p title="&eacute;&amp;&NotEqualTilde;">&nbsp;&eacute;&NotEqualTilde;&lt;&zwnj;</p></body></html>`;
+        const document = new DOMParser().parseFromString(markup, "application/xhtml+xml");
+        const p = document.querySelector("p");
+        const codePoints = string => [...string].map(c => "U+" + c.codePointAt(0).toString(16).toUpperCase().padStart(4, "0")).join(" ");
+        println(`text: ${codePoints(p.textContent)}`);
+        println(`title: ${codePoints(p.getAttribute("title"))}`);
+
+        const unknown = new DOMParser().parseFromString(markup.replace("&nbsp;", "&notareference;"), "application/xhtml+xml");
+        println(`unknown reference parses: ${unknown.querySelector("parsererror") === null}`);
+    });
+</script>
