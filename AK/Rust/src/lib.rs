@@ -367,8 +367,25 @@ impl Utf16String {
     /// Creates a string in AK's native representation and initializes its storage from UTF-16, with one byte per
     /// code unit if none is above U+00FF.
     pub fn from_utf16(string: &[u16]) -> Self {
-        let is_ascii = string.iter().all(|code_unit| *code_unit <= 0x7f);
-        if is_ascii || string.iter().all(|code_unit| *code_unit <= 0xff) {
+        let mut max_unit = 0u16;
+        let (chunks, remainder) = string.as_chunks::<8>();
+        for chunk in chunks {
+            max_unit |= chunk[0] | chunk[1] | chunk[2] | chunk[3] | chunk[4] | chunk[5] | chunk[6] | chunk[7];
+            if max_unit > 0xff {
+                break;
+            }
+        }
+        if max_unit <= 0xff {
+            for &code_unit in remainder {
+                max_unit |= code_unit;
+                if max_unit > 0xff {
+                    break;
+                }
+            }
+        }
+
+        if max_unit <= 0xff {
+            let is_ascii = max_unit <= 0x7f;
             if is_ascii && string.len() < size_of::<usize>() {
                 let mut bytes = [0; size_of::<usize>() - 1];
                 for (index, code_unit) in string.iter().enumerate() {
