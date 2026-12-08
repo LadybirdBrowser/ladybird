@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<style>
+@keyframes pulse {
+    from { --x: 0; opacity: 0.5; }
+    to { --x: 1; opacity: 1; }
+}
+.parent {
+    animation: pulse 100s linear infinite;
+}
+.child {
+    opacity: 1;
+    transition: opacity 100s;
+}
+@starting-style {
+    .child {
+        opacity: 0;
+    }
+}
+</style>
+<script>
+    const parent = document.createElement("div");
+    parent.className = "parent";
+    const child = document.createElement("div");
+    child.className = "child";
+    parent.append(child);
+    document.documentElement.append(parent);
+    document.documentElement.offsetWidth;
+</script>
