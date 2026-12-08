@@ -187,6 +187,29 @@ impl CustomElementDefinition {
         self.disable_shadow
     }
 
+    // https://html.spec.whatwg.org/multipage/custom-elements.html#concept-custom-element-definition-name
+    pub(crate) fn name(&self) -> &Utf16FlyString {
+        &self.name
+    }
+
+    // https://html.spec.whatwg.org/multipage/custom-elements.html#concept-custom-element-definition-local-name
+    pub(crate) fn local_name(&self) -> &Utf16FlyString {
+        &self.local_name
+    }
+
+    /// The last entry of the construction stack: None for an empty stack, Some(None) for an already constructed marker,
+    /// or else the element.
+    pub(crate) fn last_entry_in_construction_stack(&self) -> Option<Option<CppCell>> {
+        self.construction_stack.borrow().last().cloned()
+    }
+
+    /// Replaces the last entry of the construction stack with an already constructed marker.
+    pub(crate) fn replace_last_entry_in_construction_stack_with_already_constructed_marker(&self, vm: &Vm) {
+        if let Some(last) = self.construction_stack.borrow_mut(vm).last_mut() {
+            *last = None;
+        }
+    }
+
     /// Adds the element to the end of the construction stack.
     pub(crate) fn push_onto_construction_stack(&self, vm: &Vm, element: CppCell) {
         self.construction_stack.borrow_mut(vm).push(Some(element));
@@ -198,7 +221,7 @@ impl CustomElementDefinition {
     }
 }
 
-type DefinitionRef = Gc<EmbedderCell<CustomElementDefinition>>;
+pub(crate) type DefinitionRef = Gc<EmbedderCell<CustomElementDefinition>>;
 
 /// An entry of the when-defined promise map.
 #[derive(Trace)]
@@ -317,7 +340,7 @@ impl CustomElementRegistry {
             .copied()
     }
 
-    fn definition_with_constructor(&self, constructor: Gc<Object>) -> Option<DefinitionRef> {
+    pub(crate) fn definition_with_constructor(&self, constructor: Gc<Object>) -> Option<DefinitionRef> {
         self.custom_element_definitions
             .borrow()
             .iter()
@@ -835,22 +858,6 @@ pub extern "C" fn web_rust_custom_element_registry_definition_with_name_and_loca
         .map_or(core::ptr::null_mut(), |definition| definition.as_ptr().cast())
 }
 
-/// The definition in the custom element definition set of the registry whose constructor is the function object, or
-/// null.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_custom_element_registry_definition_with_constructor(
-    registry: &InterfaceCell,
-    constructor: *mut c_void,
-) -> *mut c_void {
-    registry
-        .implementation::<CustomElementRegistry>()
-        .custom_element_definitions
-        .borrow()
-        .iter()
-        .find(|definition| definition.constructor_object.as_ptr().cast::<c_void>() == constructor)
-        .map_or(core::ptr::null_mut(), |definition| definition.as_ptr().cast())
-}
-
 /// The names of a definition that C++ asks for, as CustomElementDefinition.cpp numbers them.
 #[repr(u8)]
 #[derive(Clone, Copy)]
@@ -943,42 +950,4 @@ pub unsafe extern "C" fn web_rust_custom_element_definition_observes_attribute(
         .observed_attributes
         .iter()
         .any(|observed| observed.raw_identity() == attribute_name)
-}
-
-/// What C++ does with the construction stack of a definition, as CustomElementDefinition.cpp numbers it.
-#[repr(u8)]
-#[derive(Clone, Copy)]
-#[expect(dead_code, reason = "C++ passes the variants")]
-pub(crate) enum ConstructionStackOperation {
-    /// Answers the last entry: 0 for an empty stack, 1 for an already constructed marker, or else the element.
-    Last = 0,
-    /// Replaces the last entry with an already constructed marker.
-    ReplaceLastWithAlreadyConstructedMarker = 1,
-}
-
-/// # Safety
-///
-/// `definition` must be the live cell of a custom element definition.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_custom_element_definition_construction_stack(
-    definition: *mut c_void,
-    operation: ConstructionStackOperation,
-) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let vm = unsafe { vm_of_cell(definition) };
-    // SAFETY: Guaranteed by the caller.
-    let definition = unsafe { definition_from_abi(definition) };
-    match operation {
-        ConstructionStackOperation::Last => match definition.construction_stack.borrow().last() {
-            None => 0,
-            Some(None) => 1,
-            Some(Some(element)) => element.as_ptr() as usize,
-        },
-        ConstructionStackOperation::ReplaceLastWithAlreadyConstructedMarker => {
-            if let Some(last) = definition.construction_stack.borrow_mut(vm).last_mut() {
-                *last = None;
-            }
-            0
-        }
-    }
 }

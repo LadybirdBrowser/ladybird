@@ -64,7 +64,6 @@ extern "C" {
 void* web_bindings_main_world_wrapper_settings_object(Wrappable const*);
 void web_bindings_invalidate_property_lookup_caches_of_main_world_wrapper(Wrappable*);
 void web_bindings_clear_cached_accessor_value_of_main_world_wrapper(Wrappable*, u8 const* name, size_t name_length);
-JSCompletion web_bindings_set_prototype_of_main_world_wrapper(Wrappable*, JSObject* prototype);
 void web_bindings_preserve_main_world_wrapper_of_node(DOM::Node*);
 // Sets up the web interfaces of a global in the realm of its wrapper in the main world, whose global object that
 // wrapper is, with the generated setup, which takes the realm.
@@ -229,13 +228,5 @@ static_assert(!IsConstructible<JS::Value, Wrappable const*>);
 static_assert(!IsConstructible<JS::Value, GC::Ptr<Wrappable>>);
 static_assert(!IsConstructible<JS::Value, GC::Ref<Wrappable>>);
 static_assert(!IsConstructible<JS::Value, GC::Root<Wrappable> const&>);
-
-// The wrapper of the wrappable in the wrapper world of the realm, which the Rust bindings find or create
-// (Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs) for the code of LibWeb that hands a wrapper to script.
-extern "C" JS::Object* web_bindings_wrap(void* realm, Wrappable* wrappable);
-
-// Give the new wrapper of an object of an interface implemented in C++ the prototype of its construction, from the new
-// target of an [HTMLConstructor]. Defined in Libraries/LibWeb/Bindings/Rust/src/bindings/interface.rs.
-extern "C" JSCompletion web_bindings_set_prototype_from_new_target(JSObject* wrapper, JSObject* new_target, u16 interface_name);
 
 }

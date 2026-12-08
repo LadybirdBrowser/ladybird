@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The HTML element constructors create an element and its wrapper in the realm of the world that constructs it, and
+    // leave the wrappers of the element in other worlds alone.
+    test(() => {
+        const inWorld = source => internals.evaluateInWorld("extension", source);
+
+        class MainElement extends HTMLElement {}
+        customElements.define("main-element", MainElement);
+        const mainElement = new MainElement();
+        println(`main element is of its class: ${mainElement instanceof MainElement}`);
+        println(`main element local name: ${mainElement.localName}`);
+        document.body.appendChild(mainElement);
+
+        inWorld(`var mainElement = document.querySelector("main-element");`);
+        println(`extension wrapper of the main element is an HTMLElement of the extension world: ${inWorld("mainElement instanceof HTMLElement")}`);
+        println(`extension wrapper of the main element is not the main one: ${inWorld("mainElement") !== mainElement}`);
+
+        println(`direct construction in the extension world throws a TypeError of the extension world: ${inWorld(`
+            (() => {
+                try {
+                    new HTMLElement();
+                    return false;
+                } catch (error) {
+                    return error instanceof TypeError;
+                }
+            })()
+        `)}`);
+
+        println(`construction without a definition in the extension world throws a TypeError of the extension world: ${inWorld(`
+            (() => {
+                try {
+                    new (class extends HTMLElement {})();
+                    return false;
+                } catch (error) {
+                    return error instanceof TypeError;
+                }
+            })()
+        `)}`);
+
+        class UpgradedElement extends HTMLElement {
+            constructor() {
+                super();
+                this.constructedInMainWorld = true;
+            }
+        }
+        const upgraded = document.createElement("upgraded-element");
+        document.body.appendChild(upgraded);
+        inWorld(`var upgraded = document.querySelector("upgraded-element");`);
+        customElements.define("upgraded-element", UpgradedElement);
+        println(`upgraded element is of its class: ${upgraded instanceof UpgradedElement && upgraded.constructedInMainWorld}`);
+        println(`extension wrapper of the upgraded element is an HTMLElement of the extension world: ${inWorld("upgraded instanceof HTMLElement")}`);
+        println(`extension wrapper does not see the expando of the main world: ${inWorld("upgraded.constructedInMainWorld === undefined")}`);
+    });
+</script>

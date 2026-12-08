@@ -46,15 +46,6 @@ public:
     bool form_associated() const;
     bool disable_internals() const;
     bool disable_shadow() const;
-
-    // https://html.spec.whatwg.org/multipage/custom-elements.html#concept-custom-element-definition-construction-stack
-    struct ConstructionStackEntry {
-        bool is_empty_stack { false };
-        // NB: Null for an already constructed marker.
-        GC::Ptr<DOM::Element> element;
-    };
-    ConstructionStackEntry last_entry_in_construction_stack() const;
-    void replace_last_entry_in_construction_stack_with_already_constructed_marker();
 };
 
 }

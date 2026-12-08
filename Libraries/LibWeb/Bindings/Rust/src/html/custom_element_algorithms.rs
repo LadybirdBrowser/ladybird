@@ -114,27 +114,15 @@ fn remove_active_custom_element_constructor(constructor: Gc<Object>) {
 
 /// Steps 3.1 and 3.2 of the HTMLConstructor steps, https://html.spec.whatwg.org/multipage/dom.html#htmlconstructor:
 /// the registry that the active custom element constructor map of the surrounding agent has for NewTarget, a function
-/// object, which this removes from it, or null if it has none, or has a null registry for it, which it keeps.
-///
-/// # Safety
-///
-/// `new_target` must be a live object.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_take_active_custom_element_constructor_registry(
-    new_target: NonNull<c_void>,
-) -> *mut c_void {
+/// object, which this removes from it, or None if it has none, or has a null registry for it, which it keeps.
+pub(crate) fn take_active_custom_element_constructor_registry(new_target: Gc<Object>) -> Option<CppCell> {
     let vm = Vm::of_this_thread();
-    // SAFETY: Guaranteed by the caller.
-    let new_target = unsafe { Gc::<Object>::from_non_null(new_target.cast()) };
     with_active_custom_element_constructor_map(vm, |map| {
         let mut map = map.borrow_mut(vm);
-        let Some(index) = map
+        let index = map
             .iter()
-            .position(|entry| entry.constructor == new_target && entry.registry.is_some())
-        else {
-            return core::ptr::null_mut();
-        };
-        map.remove(index).registry.expect("the entry has a registry").as_ptr()
+            .position(|entry| entry.constructor == new_target && entry.registry.is_some())?;
+        map.remove(index).registry
     })
 }
 

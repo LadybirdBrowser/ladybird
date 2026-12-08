@@ -42,15 +42,13 @@ thread_local! {
 ///
 /// # Safety
 ///
-/// `definition` must be a live HTML::CustomElementDefinition, and `prototype` a live object.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_remember_custom_element_definition_prototype(
+/// `definition` must be a live HTML::CustomElementDefinition.
+pub(crate) unsafe fn remember_custom_element_definition_prototype(
+    vm: &Vm,
     definition: NonNull<c_void>,
-    prototype: NonNull<c_void>,
+    prototype: Gc<Object>,
 ) {
-    let heap = Vm::of_this_thread().heap();
-    // SAFETY: Guaranteed by the caller.
-    let prototype = unsafe { Gc::<Object>::from_non_null(prototype.cast()) };
+    let heap = vm.heap();
     let realm = prototype.shape().realm();
     DEFINITION_PROTOTYPES.with(|entries| {
         let mut entries = entries.borrow_mut();

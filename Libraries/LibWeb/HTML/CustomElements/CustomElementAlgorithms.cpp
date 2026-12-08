@@ -54,6 +54,7 @@ WEB_API DOM::Document* web_html_node_document(DOM::Node*);
 WEB_API void web_html_custom_element_upgrade_failed(DOM::Element*);
 WEB_API void web_html_custom_element_upgrade_finish(DOM::Element*);
 WEB_API AutonomousCustomElementCheck web_html_finish_constructing_autonomous_custom_element(DOM::Element*, DOM::Document*, FlatPtr local_name, FlatPtr prefix, CustomElementRegistry*);
+WEB_API void web_html_finish_html_constructor(DOM::Element*, CustomElementRegistry*, CustomElementDefinition*, bool has_is_value);
 
 // Steps 1 to 5 of https://html.spec.whatwg.org/multipage/custom-elements.html#concept-upgrade-an-element
 bool web_html_custom_element_upgrade_begin(DOM::Element* element, CustomElementDefinition* custom_element_definition)
@@ -86,6 +87,19 @@ bool web_html_custom_element_upgrade_begin(DOM::Element* element, CustomElementD
         element->enqueue_a_custom_element_callback_reaction(CustomElementReactionNames::connectedCallback);
 
     return true;
+}
+
+// Steps 9.6 to 9.9 of https://html.spec.whatwg.org/multipage/dom.html#htmlconstructor
+void web_html_finish_html_constructor(DOM::Element* element, CustomElementRegistry* registry, CustomElementDefinition* definition, bool has_is_value)
+{
+    // 6. Set element's custom element registry to registry.
+    element->set_custom_element_registry(registry);
+
+    // 7. Set element's custom element state to "custom".
+    // 8. Set element's custom element definition to definition.
+    // 9. Set element's is value to isValue.
+    // NB: isValue is null or definition's name.
+    element->setup_custom_element_from_constructor(*definition, has_is_value ? Optional<Utf16FlyString> { definition->name() } : Optional<Utf16FlyString> {});
 }
 
 CustomElementRegistry* web_html_element_custom_element_registry(DOM::Element* element)

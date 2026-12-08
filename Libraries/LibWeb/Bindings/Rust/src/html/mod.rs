@@ -156,6 +156,8 @@ pub(crate) mod html_button_element;
 #[cfg(not(test))]
 pub(crate) mod html_canvas_element;
 #[cfg(not(test))]
+pub(crate) mod html_constructor;
+#[cfg(not(test))]
 pub(crate) mod html_data_list_element;
 #[cfg(not(test))]
 pub(crate) mod html_dialog_element;
