@@ -12,9 +12,12 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-struct Job<T> {
-    submitted_at: Instant,
-    run: Box<dyn FnOnce() -> T + Send>,
+enum Job<T> {
+    Ordered {
+        submitted_at: Instant,
+        run: Box<dyn FnOnce() -> T + Send>,
+    },
+    Detached(Box<dyn FnOnce() + Send>),
 }
 
 struct WorkQueue<T> {
@@ -87,12 +90,24 @@ impl<T: Send + 'static> ClientWorkQueues<T> {
     }
 
     pub fn submit(&self, client: WebContentClientId, job: impl FnOnce() -> T + Send + 'static) {
+        self.enqueue(
+            client,
+            Job::Ordered {
+                submitted_at: Instant::now(),
+                run: Box::new(job),
+            },
+        );
+    }
+
+    /// Runs in submission order for the client and delivers its own result.
+    pub fn submit_detached(&self, client: WebContentClientId, job: impl FnOnce() + Send + 'static) {
+        self.enqueue(client, Job::Detached(Box::new(job)));
+    }
+
+    fn enqueue(&self, client: WebContentClientId, job: Job<T>) {
         let mut state = self.pool.state.lock().unwrap();
         let queue = state.queues.entry(client).or_default();
-        queue.jobs.push_back(Job {
-            submitted_at: Instant::now(),
-            run: Box::new(job),
-        });
+        queue.jobs.push_back(job);
         if !queue.scheduled {
             queue.scheduled = true;
             state.ready.push_back(client);
@@ -176,12 +191,20 @@ impl<T> Pool<T> {
                     }
                 }
             };
-            let started_at = Instant::now();
-            let result = (job.run)();
-            let completed = Completed {
-                result,
-                submitted_at: job.submitted_at,
-                prepare_time: started_at.elapsed(),
+            let completion = match job {
+                Job::Ordered { submitted_at, run } => {
+                    let started_at = Instant::now();
+                    let result = run();
+                    Some(Completed {
+                        result,
+                        submitted_at,
+                        prepare_time: started_at.elapsed(),
+                    })
+                }
+                Job::Detached(run) => {
+                    run();
+                    None
+                }
             };
             collected_since_last_job = false;
 
@@ -191,8 +214,11 @@ impl<T> Pool<T> {
                     // Client IDs do not come back.
                     continue;
                 };
-                let wake = queue.completed.is_empty();
-                queue.completed.push_back(completed);
+                let wake = completion.is_some_and(|completed| {
+                    let wake = queue.completed.is_empty();
+                    queue.completed.push_back(completed);
+                    wake
+                });
                 queue.scheduled = !queue.jobs.is_empty();
                 if queue.scheduled {
                     state.ready.push_back(client);

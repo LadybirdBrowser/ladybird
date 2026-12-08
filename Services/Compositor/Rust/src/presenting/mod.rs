@@ -12,6 +12,7 @@ mod damage;
 mod layer_overlay;
 mod layers;
 pub mod pacing;
+mod tile_keying;
 mod tiles;
 mod window_server;
 
@@ -42,6 +43,8 @@ use libgfx_rust::{
 };
 use pacing::PacedTickRequest;
 use std::rc::Rc;
+pub(crate) use tile_keying::TileKeyingTask;
+use tile_keying::{PendingTileKeying, TileKeyingAttempt};
 
 const BACKING_STORE_SHRINK_DELAY: Duration = Duration::from_milliseconds(3000);
 const SURPLUS_STORE_RETIREMENT_DELAY: Duration = Duration::from_milliseconds(3000);
@@ -99,6 +102,7 @@ pub struct PreparedFrame {
 pub(crate) struct FrameToPaint<'a> {
     pub display_list: &'a Rc<DisplayList>,
     pub frame_inputs: &'a FrameInputs,
+    pub updates_layer_overlay: bool,
 }
 
 impl FrameToPaint<'_> {
@@ -279,6 +283,7 @@ pub struct ContextPresenting {
     window_resize_in_progress: bool,
 
     pending_present_frame: Option<PendingFrame>,
+    pending_tile_keying: Option<PendingTileKeying>,
     pending_present_frame_scheduled: bool,
     /// Whether the next frame painted repaints its store in full, and is presented even where it shows nothing new, as
     /// when the frames are to be shown in another way than the frame presented last was.
@@ -337,6 +342,7 @@ impl ContextPresenting {
             device_pixel_ratio: 1.0,
             window_resize_in_progress: false,
             pending_present_frame: None,
+            pending_tile_keying: None,
             pending_present_frame_scheduled: false,
             presents_next_frame_in_full: false,
             presented_frame: None,
@@ -787,6 +793,21 @@ impl ContextPresenting {
         self.pending_present_frame_scheduled
     }
 
+    pub fn is_waiting_for_tile_keying(&self) -> bool {
+        self.pending_tile_keying.as_ref().is_some_and(|job| !job.is_ready())
+    }
+
+    pub fn has_completed_tile_keying(&self) -> bool {
+        self.pending_tile_keying
+            .as_ref()
+            .is_some_and(PendingTileKeying::is_ready)
+    }
+
+    pub fn stop_presenting_to_client(&mut self) {
+        self.presents_to_client = false;
+        self.pending_tile_keying = None;
+    }
+
     pub fn can_schedule_pending_present_frame_if_unblocked(&self) -> bool {
         !self.is_present_blocked() && self.pending_present_frame.is_some() && !self.pending_present_frame_scheduled
     }
@@ -837,6 +858,7 @@ impl ContextPresenting {
         self.backing_stores.is_rendering()
             || self.frame_without_store_in_flight
             || !self.backing_stores.has_available_store()
+            || self.is_waiting_for_tile_keying()
     }
 
     fn can_render_frame(&self, display_list: Option<&Rc<DisplayList>>) -> bool {
@@ -894,6 +916,7 @@ impl ContextPresenting {
         pending_frame: PendingFrame,
         display_list: Option<&Rc<DisplayList>>,
         frame_inputs: Option<FrameInputs>,
+        submit_tile_keying: &dyn Fn(TileKeyingTask),
     ) -> Option<PreparedFrame> {
         if self.is_present_blocked() {
             self.queue_present_frame(pending_frame);
@@ -905,19 +928,22 @@ impl ContextPresenting {
         }
         let display_list = display_list.expect("a frame that can render has a display list");
         let frame_inputs = frame_inputs.expect("a context with a display list has frame inputs");
-        self.layer_overlay.switch_for_frame(
-            frame_inputs
-                .overlays
-                .compositor_layers
-                .as_ref()
-                .filter(|_| self.presents_to_client),
-        );
         let live_content = self.live_content(env, display_list);
         let frame = FrameToPaint {
             display_list,
             frame_inputs: &frame_inputs,
+            updates_layer_overlay: self.presents_to_client,
         };
-        let mut frame_damage = self.frame_damage_for(env, &pending_frame, &frame, &live_content);
+        let mut tile_keying_attempt = match self.pending_tile_keying.take() {
+            Some(pending) => TileKeyingAttempt::Completed(pending.take()),
+            None => TileKeyingAttempt::MaySubmit(submit_tile_keying),
+        };
+        let Some(mut frame_damage) =
+            self.frame_damage_for(env, &pending_frame, &frame, &live_content, &mut tile_keying_attempt)
+        else {
+            self.pending_present_frame = Some(pending_frame);
+            return None;
+        };
         let frame_was_presented_within_same_viewport_rect = self.presented_frame == Some(pending_frame.viewport_rect);
         // NB: A changed content rect must still reach the client even if the pixels are identical.
         let frame_changes_nothing_it_holds = |frame_damage: &FrameDamage| {
@@ -1070,12 +1096,22 @@ impl ContextPresenting {
                 (surface, false)
             }
         };
+        self.pending_tile_keying = None;
         let live_content = self.live_content(env, display_list);
         let frame = FrameToPaint {
             display_list,
             frame_inputs: &frame_inputs,
+            updates_layer_overlay: false,
         };
-        let mut frame_damage = self.frame_damage_for(env, &pending_frame, &frame, &live_content);
+        let mut frame_damage = self
+            .frame_damage_for(
+                env,
+                &pending_frame,
+                &frame,
+                &live_content,
+                &mut TileKeyingAttempt::Synchronous,
+            )
+            .expect("nested context frames are painted synchronously");
         let (_, rects_painted_straight) =
             self.raster_and_present_layers(env, &surface, &frame, &mut frame_damage, &live_content, false, false);
         let repaint_rect = if holds_earlier_frame {
@@ -1121,12 +1157,21 @@ impl ContextPresenting {
         let frame = FrameToPaint {
             display_list,
             frame_inputs,
+            updates_layer_overlay: false,
         };
         let target_size = target.size();
         self.with_layered_paint_state(LayeredPaintState::of_screenshot(target_size, origin), |this| {
             let live_content = this.live_content(env, frame.display_list);
             let pending_frame = PendingFrame::within(rect_of_size(target_size));
-            let mut frame_damage = this.frame_damage_for(env, &pending_frame, &frame, &live_content);
+            let mut frame_damage = this
+                .frame_damage_for(
+                    env,
+                    &pending_frame,
+                    &frame,
+                    &live_content,
+                    &mut TileKeyingAttempt::Synchronous,
+                )
+                .expect("screenshots are painted synchronously");
             let (_, rects_painted_straight) =
                 this.raster_and_present_layers(env, target, &frame, &mut frame_damage, &live_content, false, false);
             this.composite_frame_from_layers(
@@ -1205,6 +1250,7 @@ impl ContextPresenting {
                 let frame = FrameToPaint {
                     display_list: &painted_frame.display_list,
                     frame_inputs: &painted_frame.frame_inputs,
+                    updates_layer_overlay: false,
                 };
                 let snapshot_env = PresentingEnvironment {
                     nested_contexts: &NoCompositedContexts,

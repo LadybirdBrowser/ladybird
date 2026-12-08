@@ -53,6 +53,7 @@ pub struct CompositorCore {
     wheel_gesture_id_allocator: Rc<WheelGestureIdAllocator>,
     scrollbars_always_shown: bool,
     pub(crate) display_list_chunk_stores: Arc<DisplayListChunkStores>,
+    client_work_queue_host: Arc<ClientWorkQueueHost>,
     pub(crate) client_work_queues: ClientWorkQueues<Result<PreparedWebContentMessage, libipc_rust::DecodeError>>,
     remote_layers: RefCell<RemoteLayers>,
     canvas_2d_contexts: RefCell<crate::canvas_2d_contexts::Canvas2DContexts>,
@@ -122,11 +123,12 @@ impl CompositorCore {
         gpu: GpuBackend,
     ) -> Self {
         let worker_count = (std::thread::available_parallelism().map_or(1, usize::from) / 2).clamp(1, 4);
-        let worker_started = work_queue_host.worker_started;
+        let client_work_queue_host = Arc::new(work_queue_host);
+        let wake_host = client_work_queue_host.clone();
         let client_work_queues = ClientWorkQueues::new(
             worker_count,
-            move |client| work_queue_host.wake_client(client),
-            worker_started,
+            move |client| wake_host.wake_client(client),
+            client_work_queue_host.worker_started,
         );
         Self {
             host,
@@ -142,6 +144,7 @@ impl CompositorCore {
             wheel_gesture_id_allocator: Rc::new(WheelGestureIdAllocator::default()),
             scrollbars_always_shown,
             display_list_chunk_stores: Arc::default(),
+            client_work_queue_host,
             client_work_queues,
             remote_layers: RefCell::default(),
             canvas_2d_contexts: RefCell::default(),
@@ -295,7 +298,7 @@ impl CompositorCore {
         self.unbind_presentation_inner(context_id, now);
         context.borrow_mut().stop_presenting_to_client();
         if let Some(presenting) = self.presenting_of(context_id) {
-            presenting.borrow_mut().presents_to_client = false;
+            presenting.borrow_mut().stop_presenting_to_client();
         }
         self.finish_entry(now);
     }

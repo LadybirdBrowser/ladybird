@@ -70,7 +70,7 @@ use std::io::Write;
 use std::time::{Duration, Instant};
 
 // The time a display list takes to be taken in, which WebContent's time to publish it is logged next to.
-fn display_list_timing_enabled() -> bool {
+pub(crate) fn display_list_timing_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| {
         std::env::var_os("LADYBIRD_DISPLAY_LIST_TIMING").is_some_and(|value| !value.is_empty() && value != "0")

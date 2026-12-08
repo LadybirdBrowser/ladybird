@@ -9,9 +9,9 @@
 use super::CompositorCore;
 use crate::backing_stores::{StorePublication, StoreResizeOutcome};
 use crate::context_state::ContextState;
-use crate::host::{PendingFrame, PresentScheduling};
+use crate::host::{PendingFrame, PresentScheduling, WebContentClientId};
 use crate::presenting::pacing::PacedTickRequest;
-use crate::presenting::{ContextPresenting, NestedContexts, PresentingEnvironment};
+use crate::presenting::{ContextPresenting, NestedContexts, PresentingEnvironment, TileKeyingTask};
 use crate::raster_host::{FrameHandOff, RasterHost};
 use crate::remote_layers::{RemoteLayer, ResizeNotice};
 use crate::surfaces::painting_surface::PaintingSurface;
@@ -314,7 +314,7 @@ impl CompositorCore {
             self.schedule_animation_frames_if_needed(context_id, now);
             return;
         }
-        if !self.context_is_effectively_visible_inner(context_id) {
+        if !self.context_is_effectively_visible_inner(context_id) || presenting.borrow().is_waiting_for_tile_keying() {
             return;
         }
         let mut presenting = presenting.borrow_mut();
@@ -349,6 +349,34 @@ impl CompositorCore {
             return;
         }
         self.schedule_pending_present_frame(context_id, now);
+    }
+
+    pub fn tile_keying_completed(
+        &self,
+        client: WebContentClientId,
+        context_id: CompositorContextId,
+        now: MonotonicTime,
+    ) {
+        let _entered = self.enter();
+        if !self
+            .context_if_present(context_id)
+            .is_some_and(|context| context.borrow().is_owned_by(client))
+            || !self.context_is_effectively_visible_inner(context_id)
+        {
+            return;
+        }
+        let Some(presenting) = self.presenting_of(context_id) else {
+            return;
+        };
+        if !presenting.borrow().presents_to_client || !presenting.borrow().has_completed_tile_keying() {
+            return;
+        }
+        self.add_backing_store_for_pending_frame_if_needed(context_id);
+        let pending_frame = presenting.borrow_mut().take_pending_present_frame_if_unblocked();
+        if let Some(pending_frame) = pending_frame {
+            self.present_frame(context_id, pending_frame, now);
+        }
+        self.finish_entry(now);
     }
 
     pub(super) fn try_present_frame_during_resize(&self, context_id: CompositorContextId, now: MonotonicTime) -> bool {
@@ -424,12 +452,13 @@ impl CompositorCore {
         let Some(presenting) = self.presenting_of(context_id) else {
             return;
         };
-        let (display_list, frame_inputs, bound_presentation) = {
+        let (display_list, frame_inputs, bound_presentation, client) = {
             let mut context = context.borrow_mut();
             (
                 context.display_list(),
                 context.frame_inputs(now),
                 context.bound_presentation(),
+                context.web_content_client_id(),
             )
         };
         let nested_contexts = ContextsNestedIn {
@@ -439,7 +468,21 @@ impl CompositorCore {
         };
         let environment = self.environment(context_id, now, &nested_contexts);
         let mut presenting = presenting.borrow_mut();
-        let prepared_frame = presenting.prepare_frame(&environment, pending_frame, display_list.as_ref(), frame_inputs);
+        let submit_tile_keying = |task: TileKeyingTask| {
+            let host = self.client_work_queue_host.clone();
+            self.client_work_queues.submit_detached(client, move || {
+                if task() {
+                    host.tile_keying_completed(client, context_id);
+                }
+            });
+        };
+        let prepared_frame = presenting.prepare_frame(
+            &environment,
+            pending_frame,
+            display_list.as_ref(),
+            frame_inputs,
+            &submit_tile_keying,
+        );
         if let Some(presentation_id) = bound_presentation
             && let Some(layers) = presenting.take_description_of_layers_to_publish(now)
         {
