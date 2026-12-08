@@ -5091,6 +5091,11 @@ void LocalNavigable::stop_loading()
     // 2. If document's unload counter is 0, and navigable's ongoing navigation is a navigation ID, then set the ongoing navigation for navigable to null.
     if (document->unload_counter() == 0 && ongoing_navigation().has<Utf16String>())
         stop_ongoing_navigation();
+    else {
+        // INTEROP: An intercepted same-document navigation has no navigation ID, so the step above leaves its navigate
+        //          event ongoing. Other engines abort it when stopping loading too.
+        inform_the_navigation_api_about_aborting_navigation();
+    }
 
     // 3. Abort a document and its descendants given document.
     document->abort_a_document_and_its_descendants();
