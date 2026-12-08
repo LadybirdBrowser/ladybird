@@ -3375,9 +3375,9 @@ public:
         };
         auto generated_content = [&](CSS::PseudoElement pseudo_element) {
             auto const& element = as<Element>(*node);
-            // FIXME: Do we need to update layout before checking this? If so we can avoid using the unsafe layout node
-            //        getter here.
-            if (!element.pseudo_element_unsafe_layout_node(context.read, pseudo_element))
+            // NB: The generated content of a pseudo-element is only known once layout has built its box.
+            const_cast<Document&>(*context.document).update_layout(UpdateLayoutReason::NodeNameOrDescription);
+            if (!element.pseudo_element_layout_node(context.read, pseudo_element))
                 return false;
             // NB: The build that registers this box also resolves its content — and it stays put until the box is
             //     rebuilt. So, a registered box in an up-to-date layout tree always has one.
