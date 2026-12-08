@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	anchor-scope:all appearing dynamically
+Pass	anchor-scope:--a appearing dynamically
+Pass	anchor-scope:--b appearing dynamically (--b never referenced)
+Pass	anchor-scope:--a appearing dynamically scopes only --a

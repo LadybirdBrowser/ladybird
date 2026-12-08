@@ -484,7 +484,6 @@
   },
   "anchor-scope": {
     "style-group": "AnchorValues",
-    "affects-layout": false,
     "animation-type": "discrete",
     "inherited": false,
     "initial": "none",
