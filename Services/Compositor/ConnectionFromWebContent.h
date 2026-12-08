@@ -40,6 +40,7 @@ public:
     void install_render_clock_channel(IPC::TransportHandle);
 
     WebContentClientId web_content_client_id() const { return m_web_content_client_id; }
+    void resume_after_preparing_message() { resume_handling_messages(); }
     void post_message_to_render_clock(IPC::MessageBuffer&);
     void create_video_edge(Media::VideoSinkHandle);
     void release_video_edge(Media::VideoSinkHandle);
@@ -56,6 +57,7 @@ private:
     explicit ConnectionFromWebContent(NonnullOwnPtr<IPC::Transport>, NonnullRefPtr<CompositorState>, int client_id);
 
     virtual void die() override;
+    virtual void did_parse_raw_message(IPC::RawMessage&) override;
 
     virtual void connect_to_image_decoder(IPC::TransportHandle) override;
     virtual void add_animated_image(u64 frame_id, i64 session_id, Gfx::IntSize, Gfx::ColorSpace, Vector<u32> frame_durations_in_milliseconds, u32 loop_count) override;

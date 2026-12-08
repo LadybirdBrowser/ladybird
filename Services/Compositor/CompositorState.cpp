@@ -8,6 +8,7 @@
 #include <AK/Random.h>
 #include <AK/StdLibExtras.h>
 #include <AK/TemporaryChange.h>
+#include <AK/kmalloc.h>
 #include <Compositor/BackingStoreFactory.h>
 #include <Compositor/Canvas2DCommandPlayer.h>
 #include <Compositor/CanvasHost.h>
@@ -23,6 +24,7 @@
 #include <LibCompositing/RustFFI.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/Platform/ThreadQoS.h>
 #include <LibCore/StatsLog.h>
 #include <LibCore/Timer.h>
 #include <LibGfx/Bitmap.h>
@@ -56,6 +58,47 @@ static i64 now_nanoseconds()
     return MonotonicTime::now().nanoseconds();
 }
 
+// Any thread may schedule a wake, and the last reference may go on any thread. The state clears it on its way out, so a
+// wake that runs later finds nothing to resume.
+class CompositorState::ClientWorkQueueWake final : public AtomicRefCounted<ClientWorkQueueWake> {
+    AK_ALLOC_WITH_KMALLOC;
+
+public:
+    explicit ClientWorkQueueWake(CompositorState& state)
+        : m_state(&state)
+    {
+    }
+
+    void clear() { m_state = nullptr; }
+
+    RustFFI::FfiClientWorkQueueHost to_ffi_with_one_reference()
+    {
+        ref();
+        return {
+            .wake = { .object = this, .destroy = [](void* wake) { static_cast<ClientWorkQueueWake*>(wake)->unref(); } },
+            .wake_client = [](void* wake, u64 client) { static_cast<ClientWorkQueueWake*>(wake)->schedule(WebContentClientId { client }); },
+            .worker_started = [] {
+                if (auto result = Core::Platform::set_current_thread_qos(Core::Platform::ThreadQoS::UserInitiated); result.is_error())
+                    warnln("Could not set the QoS of a compositor client worker: {}", result.error()); },
+        };
+    }
+
+private:
+    void schedule(WebContentClientId client)
+    {
+        m_event_loop->deferred_invoke([wake = NonnullRefPtr { *this }, client] {
+            if (!wake->m_state)
+                return;
+            if (auto* connection = wake->m_state->web_content_client_if_present(client))
+                connection->resume_after_preparing_message();
+        });
+    }
+
+    // Only the event loop thread reads or clears this pointer.
+    CompositorState* m_state;
+    NonnullRefPtr<Core::WeakEventLoopReference> const m_event_loop { Core::EventLoop::current_weak() };
+};
+
 NonnullRefPtr<CompositorState> CompositorState::create(RefPtr<Gfx::SkiaBackendContext> skia_backend_context, bool scrollbars_always_shown)
 {
     return adopt_ref(*new CompositorState(move(skia_backend_context), scrollbars_always_shown));
@@ -63,7 +106,8 @@ NonnullRefPtr<CompositorState> CompositorState::create(RefPtr<Gfx::SkiaBackendCo
 
 CompositorState::CompositorState(RefPtr<Gfx::SkiaBackendContext> skia_backend_context, bool scrollbars_always_shown)
     : m_skia_backend_context(move(skia_backend_context))
-    , m_core(RustFFI::compositor_core_create(core_host(*this), raster_host(*this), scrollbars_always_shown, gpu_backend(m_skia_backend_context)))
+    , m_client_work_queue_wake(make_ref_counted<ClientWorkQueueWake>(*this))
+    , m_core(RustFFI::compositor_core_create(core_host(*this), raster_host(*this), m_client_work_queue_wake->to_ffi_with_one_reference(), scrollbars_always_shown, gpu_backend(m_skia_backend_context)))
 {
 #ifdef USE_DIRECTX
     if (m_skia_backend_context) {
@@ -93,11 +137,35 @@ RustFFI::GpuBackend CompositorState::gpu_backend([[maybe_unused]] RefPtr<Gfx::Sk
     return backend;
 }
 
+static bool prepares_web_content_message(i32 message_id)
+{
+    return RustFFI::compositor_core_prepares_web_content_message(message_id);
+}
+
 IPC::RawMessage::OutcomeInRust CompositorState::handle_message_from_web_content(WebContentClientId client_id, IPC::RawMessage& message)
 {
+    bool prepared = prepares_web_content_message(message.message_id());
     return message.hand_to_rust([&](IPC::FfiRawMessage raw_message) {
-        RustFFI::compositor_core_handle_web_content_message(m_core, client_id.value(), raw_message, now_nanoseconds());
+        if (prepared)
+            RustFFI::compositor_core_commit_web_content_message(m_core, client_id.value(), raw_message, now_nanoseconds());
+        else
+            RustFFI::compositor_core_handle_web_content_message(m_core, client_id.value(), raw_message, now_nanoseconds());
     });
+}
+
+void CompositorState::prepare_message_from_web_content(WebContentClientId client_id, IPC::RawMessage& message)
+{
+    if (!prepares_web_content_message(message.message_id()))
+        return;
+    message.release_payload([&](IPC::FfiReceivedMessageBytes bytes, ReadonlySpan<IPC::RawAttachment> attachments) {
+        RustFFI::compositor_core_prepare_web_content_message(m_core, client_id.value(), bytes, attachments);
+    });
+}
+
+bool CompositorState::is_web_content_message_ready(WebContentClientId client_id, i32 message_id) const
+{
+    return !prepares_web_content_message(message_id)
+        || RustFFI::compositor_core_has_prepared_web_content_message(m_core, client_id.value());
 }
 
 IPC::RawMessage::OutcomeInRust CompositorState::handle_message_from_presentation(PresentationId presentation_id, IPC::RawMessage& message)
@@ -136,6 +204,7 @@ CompositorState::~CompositorState()
         m_gpu_completion_timer->on_timeout = {};
         m_gpu_completion_timer->stop();
     }
+    m_client_work_queue_wake->clear();
     RustFFI::compositor_core_destroy(m_core);
 }
 

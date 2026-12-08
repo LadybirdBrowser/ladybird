@@ -13,14 +13,16 @@ mod remote_layers;
 mod testing;
 mod wheel;
 
+use crate::client_work_queues::ClientWorkQueues;
 use crate::context_scene::PreparedVisualContextTree;
 use crate::context_state::{ContextState, ContextUpdateResult, FirstWheelStepRoute, PreparedDisplayListInstallation};
 use crate::display_list_chunk_stores::DisplayListChunkStores;
 use crate::host::{
-    ContextTimer, DisplayTickInputs, DisplayTickResult, Host, PendingFrame, PresentRequest, PresentScheduling,
-    PresentationId, Timer, WebContentClientId,
+    ClientWorkQueueHost, ContextTimer, DisplayTickInputs, DisplayTickResult, Host, PendingFrame, PresentRequest,
+    PresentScheduling, PresentationId, Timer, WebContentClientId,
 };
 use crate::overlays::UIOverlays;
+use crate::prepared_web_content::PreparedWebContentMessage;
 use crate::presenting::ContextPresenting;
 use crate::raster_host::{FfiDrawnResources, RasterHost};
 use crate::remote_layers::RemoteLayers;
@@ -35,6 +37,7 @@ use presenting::{GpuBackend, PendingAsyncPresent, PresentationCapabilities};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
 pub struct CompositorCore {
     host: Rc<Host>,
@@ -49,7 +52,8 @@ pub struct CompositorCore {
     is_entered: Cell<bool>,
     wheel_gesture_id_allocator: Rc<WheelGestureIdAllocator>,
     scrollbars_always_shown: bool,
-    pub(crate) display_list_chunk_stores: DisplayListChunkStores,
+    pub(crate) display_list_chunk_stores: Arc<DisplayListChunkStores>,
+    pub(crate) client_work_queues: ClientWorkQueues<Result<PreparedWebContentMessage, libipc_rust::DecodeError>>,
     remote_layers: RefCell<RemoteLayers>,
     canvas_2d_contexts: RefCell<crate::canvas_2d_contexts::Canvas2DContexts>,
     webgl_contexts: RefCell<crate::webgl::WebGLContexts>,
@@ -110,7 +114,20 @@ impl Drop for Entered<'_> {
 }
 
 impl CompositorCore {
-    pub fn new(host: Rc<Host>, raster: RasterHost, scrollbars_always_shown: bool, gpu: GpuBackend) -> Self {
+    pub fn new(
+        work_queue_host: ClientWorkQueueHost,
+        host: Rc<Host>,
+        raster: RasterHost,
+        scrollbars_always_shown: bool,
+        gpu: GpuBackend,
+    ) -> Self {
+        let worker_count = (std::thread::available_parallelism().map_or(1, usize::from) / 2).clamp(1, 4);
+        let worker_started = work_queue_host.worker_started;
+        let client_work_queues = ClientWorkQueues::new(
+            worker_count,
+            move |client| work_queue_host.wake_client(client),
+            worker_started,
+        );
         Self {
             host,
             raster,
@@ -124,7 +141,8 @@ impl CompositorCore {
             is_entered: Cell::new(false),
             wheel_gesture_id_allocator: Rc::new(WheelGestureIdAllocator::default()),
             scrollbars_always_shown,
-            display_list_chunk_stores: Default::default(),
+            display_list_chunk_stores: Arc::default(),
+            client_work_queues,
             remote_layers: RefCell::default(),
             canvas_2d_contexts: RefCell::default(),
             webgl_contexts: RefCell::default(),

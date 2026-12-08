@@ -10,13 +10,14 @@
 use super::{CompositorCore, ContextOwnerCheckResult};
 use crate::async_scroll_update_outbox::FIRST_OPERATION_ID_THE_MAIN_THREAD_REQUESTS;
 use crate::canvas_2d_contexts::ContextCreation;
+use crate::client_work_queues::Completed;
 use crate::context_scene::PreparedLayerPlan;
 use crate::context_state::{ContextState, PreparedDisplayListInstallation};
 use crate::display_list_chunk_stores::DisplayListChunkStores;
 use crate::host::{PresentationId, WebContentClientId};
 use crate::prepared_web_content::{
     DisplayListReceptionFailure, ListConsistency, PreparedDisplayListUpdate, PreparedRasterization,
-    PreparedVisualContextUpdate, Rasterization, RasterizationFailure,
+    PreparedVisualContextUpdate, PreparedWebContentMessage, Rasterization, RasterizationFailure,
 };
 use crate::raster_host::SharedMemory;
 use crate::webgl::host::{ContextOptions, MappedMemory};
@@ -64,8 +65,17 @@ use libcompositing_rust::scrolling::{
 };
 use libcompositing_rust::time::MonotonicTime;
 use libgfx_rust::{FloatPoint, IntRect, IntSize};
-use libipc_rust::Misbehavior;
+use libipc_rust::{DecodeError, DispatchError, EncodedMessage, EndpointMessage, Misbehavior};
 use std::io::Write;
+use std::time::{Duration, Instant};
+
+// The time a display list takes to be taken in, which WebContent's time to publish it is logged next to.
+fn display_list_timing_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::var_os("LADYBIRD_DISPLAY_LIST_TIMING").is_some_and(|value| !value.is_empty() && value != "0")
+    })
+}
 
 const DISPLAY_LIST_WITH_UNUSABLE_SCROLLING_STATE: &str =
     "WebContent published a display list with scrolling state the compositor cannot use";
@@ -217,11 +227,34 @@ impl MessagesFromWebContent<'_> {
         }
     }
 
-    fn commit_canvas_2d_stream(&mut self, message: UpdateCanvas2dStream) -> Result<(), Misbehavior> {
-        self.core
-            .canvas_2d_contexts()
-            .play_stream(self.client_id, self.core.raster(), &message.segments)
-            .map_err(Misbehavior)
+    pub fn commit_prepared_message(
+        &mut self,
+        completed: Completed<Result<PreparedWebContentMessage, DecodeError>>,
+    ) -> Result<Option<EncodedMessage>, DispatchError> {
+        let started_at = Instant::now();
+        match completed.result? {
+            PreparedWebContentMessage::DisplayList(message) => {
+                let timing = DisplayListTiming {
+                    started_at,
+                    prepare: completed.prepare_time,
+                    queued: started_at.duration_since(completed.submitted_at),
+                };
+                commit_display_list_update(self, &self.core.display_list_chunk_stores, *message, Some(timing))?;
+            }
+            PreparedWebContentMessage::VisualContextTree(message) => self.commit_visual_context_update(*message)?,
+            PreparedWebContentMessage::RasterizeDisplayList(message) => {
+                let response = RasterizeDisplayListResponse {
+                    success: self.commit_staged_rasterization(*message)?,
+                };
+                return Ok(Some(response.encode_message()?));
+            }
+            PreparedWebContentMessage::Canvas2dStream(message) => self
+                .core
+                .canvas_2d_contexts()
+                .play_stream(self.client_id, self.core.raster(), &message.segments)
+                .map_err(Misbehavior)?,
+        }
+        Ok(None)
     }
 
     /// Rasterizes a prepared list into the bitmap staged for it, and answers whether it did.
@@ -297,6 +330,12 @@ impl MessagesFromWebContent<'_> {
     }
 }
 
+struct DisplayListTiming {
+    started_at: Instant,
+    prepare: Duration,
+    queued: Duration,
+}
+
 trait DisplayListUpdateReceiver {
     fn context_is_owned_by_sender(&self, context: CompositorContextId) -> Result<bool, Misbehavior>;
     fn forget_layer_plan(&self, context: CompositorContextId);
@@ -359,6 +398,7 @@ fn commit_display_list_update(
     receiver: &impl DisplayListUpdateReceiver,
     stores: &DisplayListChunkStores,
     prepared: PreparedDisplayListUpdate,
+    timing: Option<DisplayListTiming>,
 ) -> Result<(), Misbehavior> {
     let context_id = prepared.context_id;
     let list = match prepared.list {
@@ -434,6 +474,18 @@ fn commit_display_list_update(
         .take_layer_plan(context_id, install.layer_plan)
         .map_err(misbehavior_of_layer_plan)?;
     receiver.keep_only_drawn_resources(context_id);
+    if let Some(timing) = timing.filter(|_| display_list_timing_enabled()) {
+        let _ = writeln!(
+            std::io::stderr(),
+            "DISPLAY_LIST_RECEIVE bytes={} chunks={} sent={} prepare={} µs queued={} µs commit={} µs",
+            list.storage.byte_size(),
+            list.chunk_count,
+            list.sent_chunk_count,
+            timing.prepare.as_micros(),
+            timing.queued.as_micros(),
+            timing.started_at.elapsed().as_micros(),
+        );
+    }
     Ok(())
 }
 
@@ -506,8 +558,8 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
             .map_err(Misbehavior)
     }
 
-    fn update_canvas_2d_stream(&mut self, message: UpdateCanvas2dStream) -> Result<(), Misbehavior> {
-        self.commit_canvas_2d_stream(message)
+    fn update_canvas_2d_stream(&mut self, _: UpdateCanvas2dStream) -> Result<(), Misbehavior> {
+        unreachable!("this message is prepared on the client work queue")
     }
 
     fn destroy_canvas_2d_context(&mut self, message: DestroyCanvas2dContext) -> Result<(), Misbehavior> {
@@ -717,31 +769,16 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
         Ok(WebglReadBackDrawingBufferResponse { size })
     }
 
-    fn update_display_list(&mut self, message: UpdateDisplayList) -> Result<(), Misbehavior> {
-        let mapper = self.core.raster().shared_memory_mapper();
-        let prepared = PreparedDisplayListUpdate::new(
-            message,
-            self.client_id,
-            &self.core.display_list_chunk_stores,
-            |buffer, sizes| mapper.receive_display_list_chunks(buffer, sizes),
-        );
-        commit_display_list_update(self, &self.core.display_list_chunk_stores, prepared)
+    fn update_display_list(&mut self, _: UpdateDisplayList) -> Result<(), Misbehavior> {
+        unreachable!("this message is prepared on the client work queue")
     }
 
-    fn update_visual_context_tree(&mut self, message: UpdateVisualContextTree) -> Result<(), Misbehavior> {
-        self.commit_visual_context_update(PreparedVisualContextUpdate::new(message))
+    fn update_visual_context_tree(&mut self, _: UpdateVisualContextTree) -> Result<(), Misbehavior> {
+        unreachable!("this message is prepared on the client work queue")
     }
 
-    fn rasterize_display_list(
-        &mut self,
-        message: RasterizeDisplayList,
-    ) -> Result<RasterizeDisplayListResponse, Misbehavior> {
-        Ok(RasterizeDisplayListResponse {
-            success: self.commit_staged_rasterization(PreparedRasterization::new(
-                message,
-                self.core.raster().shared_memory_mapper(),
-            ))?,
-        })
+    fn rasterize_display_list(&mut self, _: RasterizeDisplayList) -> Result<RasterizeDisplayListResponse, Misbehavior> {
+        unreachable!("this message is prepared on the client work queue")
     }
 
     fn update_scroll_state(&mut self, message: UpdateScrollState) -> Result<(), Misbehavior> {
