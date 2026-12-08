@@ -502,7 +502,6 @@ public:
 
     // https://dom.spec.whatwg.org/#concept-tree-host-including-inclusive-ancestor
     // NB: libweb_rust runs the algorithm, see Rust/src/dom/tree.rs.
-    bool is_host_including_inclusive_ancestor_of(Node const& other) const { return RustFFI::rust_dom_is_host_including_inclusive_ancestor_of(this, &other); }
 
     bool is_scripting_enabled() const;
     bool is_scripting_disabled() const;

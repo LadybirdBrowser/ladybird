@@ -807,7 +807,7 @@ pub(super) fn create_cdata_section(
 }
 
 /// A new Comment node with the node document `document` and the data `data`.
-pub(super) fn create_comment(main_thread: &mut MainThread<'_>, document: NodeRef, data: ak::Utf16String) -> NodeRef {
+pub(crate) fn create_comment(main_thread: &mut MainThread<'_>, document: NodeRef, data: ak::Utf16String) -> NodeRef {
     let objects = node_objects();
     let words = objects.words(objects.hooks.comment_vtable);
     let document_pointer = document.pointer();
@@ -857,7 +857,7 @@ pub(super) fn create_processing_instruction(
 pub const DOM_IMPLEMENTATION_DOCUMENT_OFFSET: usize = 24;
 
 /// A new DocumentType node with the node document `document`, and the name, public ID and system ID given.
-pub(super) fn create_document_type(
+pub(crate) fn create_document_type(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     name: ak::Utf16FlyString,

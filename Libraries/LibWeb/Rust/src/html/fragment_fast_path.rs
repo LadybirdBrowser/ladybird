@@ -108,8 +108,24 @@ thread_local! {
         const { RefCell::new(NewlineThenSpacesStrings([const { None }; NEWLINE_THEN_SPACES_TABLE_SIZE])) };
 }
 
+/// The length of `text` where it is a run of a newline followed by spaces whose string newline_then_spaces_string()
+/// shares.
+pub(crate) fn newline_then_spaces_length(text: Utf16View<'_>) -> Option<usize> {
+    let length = text.len();
+    if length <= 1 || length >= NEWLINE_THEN_SPACES_TABLE_SIZE {
+        return None;
+    }
+    let is_run = match text {
+        Utf16View::Latin1(units) => units[0] == b'\n' && units[1..].iter().all(|&unit| unit == b' '),
+        Utf16View::Utf16(units) => {
+            units[0] == u16::from(b'\n') && units[1..].iter().all(|&unit| unit == u16::from(b' '))
+        }
+    };
+    is_run.then_some(length)
+}
+
 /// The string of a newline followed by spaces, `length` code units in all.
-fn newline_then_spaces_string(length: usize) -> Utf16String {
+pub(crate) fn newline_then_spaces_string(length: usize) -> Utf16String {
     assert!(length > 1 && length < NEWLINE_THEN_SPACES_TABLE_SIZE);
     NEWLINE_THEN_SPACES_STRINGS.with_borrow_mut(|strings| {
         strings.0[length]

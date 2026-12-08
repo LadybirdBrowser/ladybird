@@ -57,6 +57,10 @@ public:
     void set_string_text(Utf16View value) { m_script_text = Utf16String::from_utf16(value); }
     void set_script_text_from_parser();
 
+    // NB: What ParserChildrenChangeScope does, for the HTML parser in Rust/src/html/parser.rs.
+    bool begin_parser_children_change() { return exchange(m_parser_is_changing_children, true); }
+    void end_parser_children_change(bool was_changing_children) { m_parser_is_changing_children = was_changing_children; }
+
     class ParserChildrenChangeScope {
         AK_MAKE_NONCOPYABLE(ParserChildrenChangeScope);
         AK_MAKE_NONMOVABLE(ParserChildrenChangeScope);

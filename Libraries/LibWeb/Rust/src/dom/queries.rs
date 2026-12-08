@@ -9,7 +9,6 @@
 
 use super::attr::attr_value;
 use super::attr::same_namespace_and_local_name;
-use super::node::Node;
 use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::NodeType;
@@ -394,21 +393,6 @@ pub unsafe extern "C" fn rust_dom_is_closed_shadow_hidden_from(a: &NodeCell, b: 
     // SAFETY: The nodes are live.
     let [a, b] = [a, b].map(|cell| unsafe { NodeRef::from_cell(cell, &main_thread) });
     is_closed_shadow_hidden_from(a, b)
-}
-
-/// Whether `a` is a host-including inclusive ancestor of `b`, for DOM::Node.
-/// https://dom.spec.whatwg.org/#concept-tree-host-including-inclusive-ancestor
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_is_host_including_inclusive_ancestor_of(a: &NodeCell, b: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live, and nothing changes the DOM while the walk reads it.
-    let [a, b] = [a, b].map(|cell| unsafe { Node::from_cell(cell, &main_thread) });
-    a.is_host_including_inclusive_ancestor_of(b)
 }
 
 /// The shadow root whose tree holds the node, where it is no shadow root, or the one whose tree holds the host of the
