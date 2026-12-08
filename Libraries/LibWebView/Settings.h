@@ -288,6 +288,10 @@ public:
 
     // Called with the settings as they are, whenever they have changed.
     Function<void(JsonValue const&)> on_persist;
+    // Called with each change to the force-dark choices of private windows, which are never persisted: the host, and
+    // its choice, or none once reset.
+    Function<void(String const& host, Optional<bool> enabled)> on_private_force_dark_change;
+    Function<void()> on_private_host_settings_forgotten;
 
     JsonValue serialize_json() const;
 
@@ -330,6 +334,18 @@ public:
 
     bool force_dark_for_host(StringView host) const;
     void set_force_dark_for_host(String const& host, bool enabled);
+
+    // Private windows start from the profile's choices, and keep their own in memory only, for as long as the private
+    // session lasts.
+    bool force_dark_for_host(StringView host, IsPrivate) const;
+    void set_force_dark_for_host(String const& host, bool enabled, IsPrivate);
+    HashMap<String, bool> force_dark_per_host(IsPrivate) const;
+    bool has_private_force_dark_for_host(StringView host) const { return m_private_force_dark_per_host.contains(host); }
+    void reset_private_force_dark_for_host(StringView host);
+    double zoom_for_host(StringView host, IsPrivate) const;
+    void set_zoom_for_host(String const& host, double zoom_level, IsPrivate);
+    // Runs as the private session ends, so no private view is left to tell.
+    void forget_private_host_settings();
 
     double zoom_for_host(StringView host) const;
     void set_zoom_for_host(String const& host, double zoom_level);
@@ -430,6 +446,9 @@ private:
     ByteString m_settings_path;
     bool m_last_save_failed { false };
     bool m_dns_override_by_command_line { false };
+
+    HashMap<String, bool> m_private_force_dark_per_host;
+    HashMap<String, double> m_private_zoom_per_host;
 
     Vector<SettingsObserver&> m_observers;
 };

@@ -81,6 +81,7 @@ private:
     String m_origin;
     String m_host;
     bool m_is_private { false };
+    WebView::IsPrivate is_private() const { return m_is_private ? WebView::IsPrivate::Yes : WebView::IsPrivate::No; }
     QLabel* m_force_dark_icon { nullptr };
     PopoverSwitch* m_force_dark_switch { nullptr };
     QWidget* m_site_page { nullptr };

@@ -95,20 +95,25 @@ TEST_CASE(force_dark_switch_saves_explicit_choices_and_observes_changes)
     EXPECT(!reset_button(popover).isEnabled());
 }
 
-TEST_CASE(private_site_controls_apply_saved_choices_without_changing_them)
+TEST_CASE(private_site_controls_keep_their_own_choices_without_saving_them)
 {
     remove_settings();
     ScopeGuard cleanup { remove_settings };
     auto settings = WebView::Settings::create(settings_path());
     settings.set_force_dark_for_host("example.com"_string, true);
-    settings.add_autoplay_site_filter("https://example.com"_string, Web::HTML::AutoplayPolicy::AllowAudioAndVideo);
     Ladybird::SiteSettingsPopover popover(nullptr, settings);
     popover.set_site(site_for("example.com"_string, true));
     auto& toggle = force_dark_switch(popover);
-    EXPECT(!toggle.isEnabled());
+    EXPECT(toggle.isEnabled());
     EXPECT(toggle.isChecked());
     toggle.click();
+    EXPECT(!toggle.isChecked());
+    EXPECT(!settings.force_dark_for_host("example.com"sv, WebView::IsPrivate::Yes));
+    EXPECT_EQ(settings.content_settings().force_dark_per_host.get("example.com"sv), true);
+
+    EXPECT(reset_button(popover).isEnabled());
     reset_button(popover).click();
+    EXPECT(toggle.isChecked());
     EXPECT_EQ(settings.content_settings().force_dark_per_host.get("example.com"sv), true);
 }
 

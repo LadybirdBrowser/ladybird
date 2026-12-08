@@ -1168,6 +1168,10 @@ void Application::initialize_platform_actions(PageOptions const& options)
         if (auto* hub = HubConnection::the_if_connected())
             hub->send_settings_changes(settings);
     };
+    m_settings->on_private_force_dark_change = [](String const& host, Optional<bool> enabled) {
+        if (auto* hub = HubConnection::the_if_connected())
+            hub->async_set_private_force_dark_for_host(host, enabled);
+    };
 #if defined(LADYBIRD_HAS_SPARKLE)
     m_software_updater = SoftwareUpdater::create();
     m_software_updater->on_will_relaunch = [this] {
@@ -1821,6 +1825,8 @@ void Application::finish_private_session_restart()
     });
     m_private_session_store = nullptr;
     m_private_favicon_store = nullptr;
+    // The Hub forgets the private overrides as it resets the session, but tells this process only later.
+    settings().forget_private_host_settings();
     open_new_window(WebView::IsPrivate::Yes);
 
     for (auto const& window : windows) {
