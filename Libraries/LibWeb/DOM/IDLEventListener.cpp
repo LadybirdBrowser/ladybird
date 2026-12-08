@@ -26,7 +26,7 @@ IDLEventListener::IDLEventListener(GC::Ref<WebIDL::CallbackType> callback)
     static_assert(offsetof(IDLEventListener, m_callback) == RustFFI::IDL_EVENT_LISTENER_CALLBACK_OFFSET);
     static_assert(sizeof(GC::Ref<WebIDL::CallbackType>) == sizeof(void*));
     static_assert(offsetof(WebIDL::CallbackType, callback) == RustFFI::CALLBACK_TYPE_CALLBACK_OFFSET);
-    static_assert(sizeof(GC::NonnullMember<JS::Object>) == 4);
+    static_assert(sizeof(WebIDL::CallbackType::callback) == 4);
 
     // NB: The fields libweb_rust reads start after all of the base class, where every C++ ABI places them, and not in
     //     its tail padding, where only the Itanium ABI could.
