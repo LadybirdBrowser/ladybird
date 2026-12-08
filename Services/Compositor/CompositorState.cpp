@@ -76,7 +76,16 @@ public:
         ref();
         return {
             .wake = { .object = this, .destroy = [](void* wake) { static_cast<ClientWorkQueueWake*>(wake)->unref(); } },
-            .wake_client = [](void* wake, u64 client) { static_cast<ClientWorkQueueWake*>(wake)->schedule(WebContentClientId { client }); },
+            .wake_client = [](void* wake, u64 client) {
+                auto& object = *static_cast<ClientWorkQueueWake*>(wake);
+                object.schedule(WebContentClientId { client }, [](CompositorState&, ConnectionFromWebContent& connection) {
+                    connection.resume_after_preparing_message();
+                }); },
+            .tile_keying_completed = [](void* wake, u64 client, u64 context) {
+                auto& object = *static_cast<ClientWorkQueueWake*>(wake);
+                object.schedule(WebContentClientId { client }, [client, context](CompositorState& state, ConnectionFromWebContent&) {
+                    RustFFI::compositor_core_tile_keying_completed(state.m_core, client, context, now_nanoseconds());
+                }); },
             .worker_started = [] {
                 if (auto result = Core::Platform::set_current_thread_qos(Core::Platform::ThreadQoS::UserInitiated); result.is_error())
                     warnln("Could not set the QoS of a compositor client worker: {}", result.error()); },
@@ -84,13 +93,14 @@ public:
     }
 
 private:
-    void schedule(WebContentClientId client)
+    void schedule(WebContentClientId client, auto callback)
     {
-        m_event_loop->deferred_invoke([wake = NonnullRefPtr { *this }, client] {
-            if (!wake->m_state)
+        m_event_loop->deferred_invoke([wake = NonnullRefPtr { *this }, client, callback = move(callback)] {
+            auto* state = wake->m_state;
+            if (!state)
                 return;
-            if (auto* connection = wake->m_state->web_content_client_if_present(client))
-                connection->resume_after_preparing_message();
+            if (auto* connection = state->web_content_client_if_present(client))
+                callback(*state, *connection);
         });
     }
 

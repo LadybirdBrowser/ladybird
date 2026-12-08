@@ -843,9 +843,15 @@ mod tests {
     #[test]
     fn a_plane_the_tree_turns_out_of_its_context_is_sorted_by_depth_in_a_sample_its_planar_animation_leaves_alone() {
         use crate::animation_timing::TimeValue;
-        use crate::display_list::test_fixtures::{
-            GREEN, ListOfOneChunk, fill, transform, transform_animation_of, tree_with_root_isolation_effect,
+        use crate::display_list::layers::{LayerStack, LayeringObstacles};
+        use crate::display_list::placement::{
+            RasterSpaceGeometry, RasterSpaceIndex, RasterSpaces, WhatEverySpaceOfTreeShares,
         };
+        use crate::display_list::test_fixtures::{
+            GREEN, ListOfOneChunk, NO_FRAME_STATE, VIEWPORT, fill, transform, transform_animation_of,
+            tree_with_root_isolation_effect,
+        };
+        use crate::display_list::tile_keys::{TileKeyingOfList, TileKeyingOfRasterSpace};
         use crate::host::FfiVisualAnimationTransformOperationKind;
         use crate::visual_context::{SpatialData, TransformData};
 
@@ -893,5 +899,28 @@ mod tests {
         let before_the_slide = tree.with_visual_animation_samples(0);
         assert!(before_the_slide.sorts_planes_by_depth());
         assert!(storage.depth_sorting(&before_the_slide).run_is_sorted_by_depth(1));
+
+        let stack = LayerStack::one_layer_replaying_whole_list(
+            VIEWPORT,
+            storage.whole_span(),
+            None,
+            LayeringObstacles::default(),
+        );
+        let spaces = RasterSpaces::of_spaces(&sliding, stack.spaces.clone());
+        let geometry = RasterSpaceGeometry::new(
+            &sliding,
+            &spaces,
+            RasterSpaceIndex::VIEWPORT,
+            &[],
+            libgfx_rust::FloatMatrix4x4::identity(),
+            &WhatEverySpaceOfTreeShares::of(&sliding),
+        );
+        let list = TileKeyingOfList::new(&storage, &sliding, &stack, NO_FRAME_STATE);
+        let binding = TileKeyingOfRasterSpace::new(&list, &geometry).bind_layer(&stack, stack.base_layer);
+        assert!(!binding.binding_reads_same_depth_sorting(
+            &storage,
+            &storage.depth_sorting(&sliding),
+            &storage.depth_sorting(&before_the_slide),
+        ));
     }
 }

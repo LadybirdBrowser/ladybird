@@ -455,6 +455,20 @@ pub extern "C" fn compositor_core_forget_web_content_client(core: &CompositorCor
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn compositor_core_tile_keying_completed(
+    core: &CompositorCore,
+    web_content_client_id: u64,
+    context_id: u64,
+    now_nanoseconds: i64,
+) {
+    core.tile_keying_completed(
+        WebContentClientId(web_content_client_id),
+        CompositorContextId(context_id),
+        time(now_nanoseconds),
+    );
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn compositor_core_check_context_owner(
     core: &CompositorCore,
     context_id: u64,

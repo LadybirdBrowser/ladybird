@@ -7,6 +7,7 @@
 //! What a frame repaints of the frame painted before it, and of what each backing store holds.
 
 use super::layers::{LayerUpdate, PaintedLayers};
+use super::tile_keying::TileKeyingAttempt;
 use super::{ContextPresenting, FrameToPaint, PresentingEnvironment, rect_of_size};
 use crate::frame_inputs::FrameInputs;
 use crate::host::PendingFrame;
@@ -162,7 +163,8 @@ impl ContextPresenting {
         pending_frame: &PendingFrame,
         frame: &FrameToPaint<'_>,
         live_content: &LiveContent,
-    ) -> FrameDamage {
+        tile_keying_attempt: &mut TileKeyingAttempt<'_>,
+    ) -> Option<FrameDamage> {
         let viewport_size = IntSize {
             width: pending_frame.viewport_rect.width,
             height: pending_frame.viewport_rect.height,
@@ -171,7 +173,14 @@ impl ContextPresenting {
         let raster_rect = self.raster_rect();
         let allows_lcd_text = self.allows_lcd_text(frame.frame_inputs);
         let repaints_store_in_full = self.repaints_store_in_full(viewport_size, frame.display_list, allows_lcd_text);
-        let (layer_update, stale_rect) = self.layer_update_for(env, frame, raster_rect, live_content, allows_lcd_text);
+        let (layer_update, stale_rect) = self.layer_update_for(
+            env,
+            frame,
+            raster_rect,
+            live_content,
+            allows_lcd_text,
+            tile_keying_attempt,
+        )?;
 
         let overlay_damage_rect = self
             .painted_frame
@@ -197,13 +206,13 @@ impl ContextPresenting {
             || self.layer_overlay.repaints_everything()
             || frame_or_frame_before_maps_raster_through_transform;
         let stale_rect = stale_rect.united(damage_of_layers_moved_by_animated_transforms.unwrap_or_default());
-        FrameDamage {
+        Some(FrameDamage {
             rect_in_raster_device_pixels: if repaints_everything {
                 raster_rect
             } else {
                 layer_update.damage_grown_over_what_composited_effects_read(overlay_damage_rect.united(stale_rect))
             },
             layers: layer_update,
-        }
+        })
     }
 }
