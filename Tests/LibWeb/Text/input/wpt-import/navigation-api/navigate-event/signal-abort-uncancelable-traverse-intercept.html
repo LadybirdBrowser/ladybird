@@ -1,0 +1,128 @@
+<!doctype html>
+<script src="../../resources/testharness.js"></script>
+<script src="../../resources/testharnessreport.js"></script>
+<script src="../navigation-methods/return-value/resources/helpers.js"></script>
+<body>
+<script>
+async function createIframeWithHistory(t) {
+  const iframe = document.createElement("iframe");
+  iframe.src = "../../common/blank.html";
+  document.body.appendChild(iframe);
+  t.add_cleanup(() => iframe.remove());
+  await new Promise(resolve => iframe.addEventListener("load", () => t.step_timeout(resolve, 0), { once: true }));
+  const w = iframe.contentWindow;
+  await w.navigation.navigate("#a").finished;
+  await w.navigation.navigate("#b").finished;
+  return w;
+}
+
+for (const [name, abort] of [
+  ["window.stop()", w => w.stop()],
+  ["document.open()", w => { w.document.open(); w.document.close(); }],
+]) {
+  promise_test(async t => {
+    const w = await createIframeWithHistory(t);
+
+    let abortSignal;
+    let navigateerrorCalled = false;
+    let handlerCalled = false;
+    let popstatePromise;
+
+    w.navigation.onnavigatesuccess = t.unreached_func("navigatesuccess must not fire");
+    w.navigation.onnavigateerror = t.step_func(() => {
+      navigateerrorCalled = true;
+    });
+    w.navigation.onnavigate = t.step_func(e => {
+      assert_false(e.cancelable);
+      assert_true(e.canIntercept);
+      abortSignal = e.signal;
+      e.intercept({ handler: () => { handlerCalled = true; } });
+      abort(w);
+      // Register after abort(w) because document.open() erases existing
+      // event listeners on w.
+      popstatePromise = new Promise(resolve => w.addEventListener("popstate", resolve, { once: true }));
+    });
+
+    const result = w.navigation.back();
+    await assertBothRejectDOM(t, result, "AbortError", w);
+    await popstatePromise;
+
+    assert_true(abortSignal.aborted);
+    assert_true(navigateerrorCalled);
+    assert_false(handlerCalled, "intercept handler must not run after abort");
+    assert_equals(w.navigation.transition, null, "navigation.transition must not be created after abort");
+    assert_equals(w.location.hash, "#a", "uncancelable traversal must still proceed");
+  }, `${name} after intercept() in an uncancelable same-document traverse navigate listener does not cancel traversal or leak transition`);
+
+  promise_test(async t => {
+    const w = await createIframeWithHistory(t);
+
+    let abortSignal;
+    let navigateerrorCalled = false;
+    let handlerCalled = false;
+    let popstatePromise;
+
+    w.navigation.onnavigatesuccess = t.unreached_func("navigatesuccess must not fire");
+    w.navigation.onnavigateerror = t.step_func(() => {
+      navigateerrorCalled = true;
+    });
+    w.navigation.onnavigate = t.step_func(e => {
+      assert_false(e.cancelable);
+      assert_true(e.canIntercept);
+      abortSignal = e.signal;
+      abort(w);
+      assert_throws_dom("InvalidStateError", w.DOMException, () => {
+        e.intercept({ handler: () => { handlerCalled = true; } });
+      });
+      popstatePromise = new Promise(resolve => w.addEventListener("popstate", resolve, { once: true }));
+    });
+
+    const result = w.navigation.back();
+    await assertBothRejectDOM(t, result, "AbortError", w);
+    await popstatePromise;
+
+    assert_true(abortSignal.aborted);
+    assert_true(navigateerrorCalled);
+    assert_false(handlerCalled, "intercept handler must not run after abort");
+    assert_equals(w.navigation.transition, null, "navigation.transition must not be created after abort");
+    assert_equals(w.location.hash, "#a", "uncancelable traversal must still proceed");
+  }, `intercept() throws InvalidStateError after ${name} in an uncancelable same-document traverse navigate listener`);
+}
+
+promise_test(async t => {
+  const w = await createIframeWithHistory(t);
+
+  let first = true;
+  let reentrantSignal;
+  let reentrantHandlerCount = 0;
+
+  w.navigation.onnavigatesuccess = t.unreached_func("navigatesuccess must not fire");
+  w.navigation.onnavigate = t.step_func(e => {
+    if (first) {
+      first = false;
+      assert_false(e.cancelable);
+      w.history.pushState(null, "", "#reentrant");
+    } else {
+      reentrantSignal = e.signal;
+      e.intercept({
+        handler: () => {
+          reentrantHandlerCount++;
+          return new Promise(resolve => t.step_timeout(resolve, 20));
+        }
+      });
+    }
+  });
+
+  const popstatePromise = new Promise(resolve => w.addEventListener("popstate", resolve, { once: true }));
+  const result = w.navigation.back();
+  await assertBothRejectDOM(t, result, "AbortError", w);
+  await popstatePromise;
+  await new Promise(resolve => t.step_timeout(resolve, 30));
+
+  assert_true(reentrantSignal.aborted, "re-entrant navigation started during uncancelable traverse is aborted before traverse applies");
+  assert_equals(reentrantHandlerCount, 1, "re-entrant intercept handler must not be invoked a second time");
+  assert_equals(w.navigation.transition, null);
+  assert_equals(w.location.hash, "#a");
+}, "re-entrant intercepted pushState() in an uncancelable same-document traverse navigate listener is aborted before the traverse applies");
+</script>
+</body>

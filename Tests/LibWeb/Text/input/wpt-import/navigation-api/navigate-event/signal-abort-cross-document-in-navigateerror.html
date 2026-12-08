@@ -1,0 +1,35 @@
+<!doctype html>
+<script src="../../resources/testharness.js"></script>
+<script src="../../resources/testharnessreport.js"></script>
+<body>
+<script>
+for (const [name, abort] of [
+  ["window.stop()", w => w.stop()],
+  ["document.open()", w => { w.document.open(); w.document.close(); }],
+]) {
+  promise_test(async t => {
+    const iframe = document.createElement("iframe");
+    iframe.src = "../../common/blank.html";
+    document.body.appendChild(iframe);
+    t.add_cleanup(() => iframe.remove());
+    await new Promise(resolve => iframe.addEventListener("load", () => t.step_timeout(resolve, 0), { once: true }));
+    const w = iframe.contentWindow;
+    const doc = w.document;
+
+    w.navigation.addEventListener("navigate", e => e.intercept({ handler: () => new Promise(() => {}) }), { once: true });
+    w.history.pushState(null, "", "?pushed");
+
+    let navigateErrorCount = 0;
+    w.navigation.addEventListener("navigateerror", () => {
+      if (++navigateErrorCount === 1)
+        w.location.href = "../../common/blank.html?next";
+    });
+    abort(w);
+    assert_equals(navigateErrorCount, 2, "both navigations are reported as aborted");
+
+    await new Promise(resolve => t.step_timeout(resolve, 500));
+    assert_equals(iframe.contentDocument, doc, "the navigation to ?next must not load");
+  }, `${name} stops a cross-document navigation started in navigateerror`);
+}
+</script>
+</body>
