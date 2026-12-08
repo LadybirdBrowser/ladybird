@@ -8,6 +8,7 @@
 
 #include <AK/ConditionVariable.h>
 #include <AK/Mutex.h>
+#include <AK/MutexProtected.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
@@ -49,6 +50,7 @@ public:
     static constexpr AK::Duration DEFAULT_AUTO_SUSPEND_IDLE_TIMEOUT = AK::Duration::from_milliseconds(5'000);
 
     static DecoderErrorOr<NonnullRefPtr<DecodedAudioProducer>> try_create(Core::EventLoop& main_thread_event_loop, NonnullRefPtr<Demuxer> const& demuxer, Track const& track, AK::Duration auto_suspend_idle_timeout = DEFAULT_AUTO_SUSPEND_IDLE_TIMEOUT);
+    static DecoderErrorOr<NonnullRefPtr<DecodedAudioProducer>> try_create_with_converter(Core::EventLoop& main_thread_event_loop, NonnullRefPtr<Demuxer> const& demuxer, Track const& track, NonnullOwnPtr<Audio::AudioConverter>&&, AK::Duration auto_suspend_idle_timeout = DEFAULT_AUTO_SUSPEND_IDLE_TIMEOUT);
     DecodedAudioProducer(NonnullRefPtr<ThreadData> const&);
     ~DecodedAudioProducer();
 
@@ -176,7 +178,7 @@ private:
         Optional<Audio::SampleSpecification> m_decoded_sample_specification_for_debug_info;
         bool m_decoder_is_draining_before_unavailable_data { false };
         OwnPtr<AudioDecoder> m_decoder;
-        NonnullOwnPtr<Audio::AudioConverter> m_converter;
+        MutexProtected<NonnullOwnPtr<Audio::AudioConverter>> m_converter;
         i64 m_last_output_frame { NumericLimits<i64>::min() };
 
         size_t m_queue_max_size { 8 };
