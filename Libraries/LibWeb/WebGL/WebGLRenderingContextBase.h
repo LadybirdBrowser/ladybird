@@ -25,9 +25,6 @@ namespace Web::WebGL {
 
 using Compositing::WebGL::WebGLVersion;
 
-using CanvasOwner = Variant<GC::Ref<HTML::HTMLCanvasElement>, GC::Ref<HTML::OffscreenCanvas>>;
-HTML::CanvasHost& canvas_host_for(CanvasOwner const&);
-
 // https://registry.khronos.org/webgl/specs/latest/1.0/#WEBGLCONTEXTATTRIBUTES
 // `ContextAttributes` of Bindings/Rust/src/web_gl/exports.rs.
 struct ContextAttributes {
@@ -57,7 +54,7 @@ public:
     Optional<Gfx::DecodedImageFrame> read_back_drawing_buffer(Gfx::IntRect const&);
 
 protected:
-    static WebGLRenderingContextBase* create(CanvasOwner, ContextAttributes const&, WebGLVersion);
+    static WebGLRenderingContextBase* create(HTML::HTMLCanvasElement&, ContextAttributes const&, WebGLVersion);
 };
 
 }

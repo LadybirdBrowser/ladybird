@@ -516,10 +516,9 @@ pub unsafe extern "C" fn web_image_bitmap_rendering_context_create(
     alpha: bool,
 ) -> *mut c_void {
     let vm = Vm::of_this_thread();
-    let canvas = Canvas {
+    let canvas = Canvas::Element {
         cell: NonNull::new(canvas).expect("C++ passes the canvas"),
         host: NonNull::new(canvas_host).expect("C++ passes the canvas"),
-        is_offscreen: false,
     };
     cell_into_abi(allocate(vm, |defer_gc| {
         ImageBitmapRenderingContext::new(defer_gc, canvas, alpha)

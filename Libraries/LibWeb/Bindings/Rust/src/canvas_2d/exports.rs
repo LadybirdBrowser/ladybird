@@ -19,7 +19,7 @@ use super::context::{ContextParameters, ContextState, Offscreen, OnScreen, Rende
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{InterfaceCell, allocate, cell_into_abi};
+use crate::bindings::interface::{InterfaceCell, Ref, allocate, cell_into_abi};
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::html::canvas_draw_image::CanvasImageSource;
 use crate::html::canvas_pattern::read_back_current_video_frame;
@@ -32,7 +32,6 @@ use crate::html::predefined_color_space::PredefinedColorSpace;
 pub struct ContextCreationArguments {
     canvas: *mut c_void,
     canvas_host: *mut c_void,
-    canvas_is_offscreen: bool,
     width: i32,
     height: i32,
     alpha: bool,
@@ -51,16 +50,17 @@ fn with_context<R>(context: &InterfaceCell, function: impl FnOnce(&ContextState)
     function(&context.object::<RenderingContext2D<Offscreen>>())
 }
 
+/// Creates the CanvasRenderingContext2D of the canvas element that the arguments name, and returns its cell.
+///
 /// # Safety
 ///
 /// The pointers of the arguments are what [`ContextCreationArguments`] describes.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_canvas_2d_context_create(arguments: &ContextCreationArguments) -> *mut c_void {
     let vm = libjs_rust::api::Vm::of_this_thread();
-    let canvas = Canvas {
+    let canvas = Canvas::Element {
         cell: NonNull::new(arguments.canvas).expect("C++ passes the canvas"),
         host: NonNull::new(arguments.canvas_host).expect("C++ passes the canvas"),
-        is_offscreen: arguments.canvas_is_offscreen,
     };
     let parameters = ContextParameters {
         canvas,
@@ -76,21 +76,36 @@ pub unsafe extern "C" fn web_canvas_2d_context_create(arguments: &ContextCreatio
             height: arguments.height,
         },
     };
-    if arguments.canvas_is_offscreen {
-        cell_into_abi(allocate(vm, |defer_gc| {
-            RenderingContext2D::<Offscreen>::new(defer_gc, ContextState::new(defer_gc, parameters))
-        }))
-    } else {
-        cell_into_abi(allocate(vm, |defer_gc| {
-            RenderingContext2D::<OnScreen>::new(defer_gc, ContextState::new(defer_gc, parameters))
-        }))
-    }
+    cell_into_abi(allocate(vm, |defer_gc| {
+        RenderingContext2D::<OnScreen>::new(defer_gc, ContextState::new(defer_gc, parameters))
+    }))
+}
+
+/// Creates the OffscreenCanvasRenderingContext2D of an OffscreenCanvas, whose bitmap has the size.
+pub(crate) fn create_offscreen_context(
+    vm: &Vm,
+    canvas: Canvas,
+    context_attributes: CanvasRenderingContext2DSettings,
+    size: IntSize,
+) -> Ref<RenderingContext2D<Offscreen>> {
+    let parameters = ContextParameters {
+        canvas,
+        context_attributes,
+        size,
+    };
+    allocate(vm, |defer_gc| {
+        RenderingContext2D::<Offscreen>::new(defer_gc, ContextState::new(defer_gc, parameters))
+    })
 }
 
 /// The Web::HTML::CanvasHost of the canvas of the context.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_canvas_2d_context_canvas_host(context: &InterfaceCell) -> *mut c_void {
-    with_context(context, |context| context.canvas_handle().host.as_ptr())
+    let canvas = with_context(context, ContextState::canvas_handle);
+    let Canvas::Element { host, .. } = canvas else {
+        unreachable!("C++ only asks a CanvasRenderingContext2D for its canvas element");
+    };
+    host.as_ptr()
 }
 
 #[unsafe(no_mangle)]
@@ -169,11 +184,6 @@ pub extern "C" fn web_canvas_2d_context_read_pixels(
 ) -> *mut c_void {
     with_context(context, |context| context.read_pixels(rect, alpha_type, color_space))
         .map_or(core::ptr::null_mut(), |frame| frame.hand_over_copy())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_canvas_2d_context_replace_bitmap_with_cleared_bitmap(context: &InterfaceCell) {
-    with_context(context, ContextState::replace_bitmap_with_cleared_bitmap);
 }
 
 /// Draws the ImageBitmap at the point as drawImage() does, and returns whether that threw nothing.

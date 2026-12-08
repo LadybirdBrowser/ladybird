@@ -43,7 +43,7 @@ use crate::bindings::structured_data::{
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::html::image_bitmap::ImageBitmap;
 use crate::html::message_port::MessagePort;
-use crate::html::offscreen_canvas;
+use crate::html::offscreen_canvas::OffscreenCanvas;
 use crate::html::structured_serialize::cpp::{
     SharedPixelBuffers, current_settings_object_agent_cluster,
     current_settings_object_cross_origin_isolated_capability, data_clone_error_from_serialization_error,
@@ -170,7 +170,7 @@ enum TransferablePlatformObject {
     WritableStream(Ref<WritableStream>),
     TransformStream(Ref<TransformStream>),
     ImageBitmap(Ref<ImageBitmap>),
-    OffscreenCanvas(Gc<Object>),
+    OffscreenCanvas(Ref<OffscreenCanvas>),
 }
 
 impl TransferablePlatformObject {
@@ -191,7 +191,7 @@ impl TransferablePlatformObject {
         if let Some(image_bitmap) = implementation_if_wrapper(object) {
             return Some(Self::ImageBitmap(image_bitmap));
         }
-        offscreen_canvas::is_offscreen_canvas(object).then_some(Self::OffscreenCanvas(object))
+        implementation_if_wrapper(object).map(Self::OffscreenCanvas)
     }
 
     /// The identifier of the primary interface of the object.
@@ -214,7 +214,7 @@ impl TransferablePlatformObject {
             Self::WritableStream(stream) => stream.detached().get(),
             Self::TransformStream(stream) => stream.detached().get(),
             Self::ImageBitmap(image_bitmap) => image_bitmap.detached().get(),
-            Self::OffscreenCanvas(object) => offscreen_canvas::is_detached(object),
+            Self::OffscreenCanvas(offscreen_canvas) => offscreen_canvas.detached().get(),
         }
     }
 
@@ -225,9 +225,7 @@ impl TransferablePlatformObject {
             Self::WritableStream(stream) => stream.detached().set(true),
             Self::TransformStream(stream) => stream.detached().set(true),
             Self::ImageBitmap(image_bitmap) => image_bitmap.detached().set(true),
-            // NB: The [[Detached]] internal slot of an OffscreenCanvas is its detached context mode, which its transfer
-            //     steps set.
-            Self::OffscreenCanvas(_) => {}
+            Self::OffscreenCanvas(offscreen_canvas) => offscreen_canvas.detached().set(true),
         }
     }
 
@@ -239,7 +237,9 @@ impl TransferablePlatformObject {
             Self::WritableStream(stream) => WritableStream::transfer_steps(&stream, cx, data_holder),
             Self::TransformStream(stream) => TransformStream::transfer_steps(&stream, cx, data_holder),
             Self::ImageBitmap(image_bitmap) => ImageBitmap::transfer_steps(&image_bitmap, cx, data_holder),
-            Self::OffscreenCanvas(object) => offscreen_canvas::transfer_steps(object, data_holder),
+            Self::OffscreenCanvas(offscreen_canvas) => {
+                OffscreenCanvas::transfer_steps(&offscreen_canvas, cx, data_holder)
+            }
         }
     }
 }
@@ -252,7 +252,7 @@ fn transferable_interface_name(transfer_type: TransferType) -> Option<u16> {
         TransferType::WritableStream => WritableStream::INTERFACE_NAME,
         TransferType::TransformStream => TransformStream::INTERFACE_NAME,
         TransferType::ImageBitmap => ImageBitmap::INTERFACE_NAME,
-        TransferType::OffscreenCanvas => offscreen_canvas::interface_name(),
+        TransferType::OffscreenCanvas => OffscreenCanvas::INTERFACE_NAME,
         TransferType::ArrayBuffer | TransferType::ResizableArrayBuffer => return None,
     })
 }
@@ -2034,7 +2034,7 @@ pub(crate) fn structured_deserialize_with_transfer_internal(
             TransferType::WritableStream => receive_transferred::<WritableStream>(cx, data_holder)?,
             TransferType::TransformStream => receive_transferred::<TransformStream>(cx, data_holder)?,
             TransferType::ImageBitmap => receive_transferred::<ImageBitmap>(cx, data_holder)?,
-            TransferType::OffscreenCanvas => offscreen_canvas::create_from_transfer(data_holder)?,
+            TransferType::OffscreenCanvas => receive_transferred::<OffscreenCanvas>(cx, data_holder)?,
             TransferType::ArrayBuffer | TransferType::ResizableArrayBuffer => {
                 unreachable!("the type names an interface")
             }

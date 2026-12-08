@@ -379,7 +379,7 @@ HTMLCanvasElement::HasOrCreatedContext HTMLCanvasElement::create_webgl_context(W
     if (!m_context.has<Empty>())
         return m_context.has<GC::Ref<ContextType>>() ? HasOrCreatedContext::Yes : HasOrCreatedContext::No;
 
-    auto maybe_context = ContextType::create(WebGL::CanvasOwner { GC::Ref { *this } }, context_attributes);
+    auto maybe_context = ContextType::create(*this, context_attributes);
     if (!maybe_context)
         return HasOrCreatedContext::No;
 
@@ -406,7 +406,7 @@ struct RenderingContextSettingsFromRust {
     WebGL::ContextAttributes context_attributes;
 };
 
-RenderingContextSettings rendering_context_settings_from_rust(RenderingContextSettingsFromRust const& settings)
+static RenderingContextSettings rendering_context_settings_from_rust(RenderingContextSettingsFromRust const& settings)
 {
     switch (settings.kind) {
     case RenderingContextSettingsFromRust::Kind::Null:
@@ -629,18 +629,21 @@ WebIDL::ExceptionOr<GC::Ref<OffscreenCanvas>> HTMLCanvasElement::transfer_contro
     if (m_is_placeholder || !m_context.has<Empty>())
         return WebIDL::InvalidStateError::create("Canvas already has a rendering context"_utf16);
 
-    // 2. Let offscreenCanvas be a new OffscreenCanvas object with its width and height equal to the values of the
-    //    width and height content attributes of this canvas element.
-    auto offscreen_canvas = OffscreenCanvas::create(*document().window(), width(), height());
-
-    // 3. Set the placeholder canvas element of offscreenCanvas to a weak reference to this canvas element.
+    // NB: The placeholder canvas element of offscreenCanvas is linked to it through a canvas in the Compositor, which
+    //     is allocated first so that offscreenCanvas is created with the link.
+    Optional<Compositor::PlaceholderCanvasLink> placeholder_link;
     if (document().page().has_compositor_host()) {
-        if (auto link = document().page().compositor_host().allocate_placeholder_canvas(); link.has_value()) {
-            m_placeholder_canvas_id = link->canvas_id;
-            placeholder_canvas_elements().set(link->canvas_id, unique_id());
-            offscreen_canvas->set_placeholder_link(*link);
+        placeholder_link = document().page().compositor_host().allocate_placeholder_canvas();
+        if (placeholder_link.has_value()) {
+            m_placeholder_canvas_id = placeholder_link->canvas_id;
+            placeholder_canvas_elements().set(placeholder_link->canvas_id, unique_id());
         }
     }
+
+    // 2. Let offscreenCanvas be a new OffscreenCanvas object with its width and height equal to the values of the
+    //    width and height content attributes of this canvas element.
+    // 3. Set the placeholder canvas element of offscreenCanvas to a weak reference to this canvas element.
+    auto offscreen_canvas = OffscreenCanvas::create(width(), height(), placeholder_link);
 
     // 4. Set this canvas element's context mode to placeholder.
     m_is_placeholder = true;

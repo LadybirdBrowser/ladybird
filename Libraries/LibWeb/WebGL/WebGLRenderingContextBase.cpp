@@ -15,7 +15,6 @@
 #include <LibWeb/HTML/Canvas/CanvasHost.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
-#include <LibWeb/HTML/OffscreenCanvas.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/WebGL/WebGL2RenderingContext.h>
@@ -38,7 +37,6 @@ struct ContextCreationArguments {
 enum class TexImageSourceKind : u8 {
     HTMLImageElement,
     HTMLCanvasElement,
-    OffscreenCanvas,
 };
 
 }
@@ -68,30 +66,24 @@ static void* cell_of(WebGLRenderingContextBase const& context)
     return const_cast<WebGLRenderingContextBase*>(&context);
 }
 
-HTML::CanvasHost& canvas_host_for(CanvasOwner const& canvas)
+WebGLRenderingContextBase* WebGLRenderingContextBase::create(HTML::HTMLCanvasElement& canvas, ContextAttributes const& context_attributes, WebGLVersion webgl_version)
 {
-    return canvas.visit([](auto const& canvas) -> HTML::CanvasHost& { return *canvas; });
-}
-
-WebGLRenderingContextBase* WebGLRenderingContextBase::create(CanvasOwner canvas, ContextAttributes const& context_attributes, WebGLVersion webgl_version)
-{
-    // We should be coming here from getContext being called on a wrapped <canvas> element or OffscreenCanvas.
-    auto& canvas_host = canvas_host_for(canvas);
+    // We should be coming here from getContext being called on a wrapped <canvas> element.
     ContextCreationArguments arguments {
         .is_webgl2 = webgl_version == WebGLVersion::WebGL2,
-        .canvas = canvas.visit([](auto const& canvas) -> void* { return static_cast<GC::Cell*>(canvas.ptr()); }),
-        .canvas_host = &canvas_host,
+        .canvas = static_cast<GC::Cell*>(&canvas),
+        .canvas_host = static_cast<HTML::CanvasHost*>(&canvas),
         .context_attributes = context_attributes,
     };
     return static_cast<WebGLRenderingContextBase*>(web_webgl_context_create(&arguments));
 }
 
-GC::Ptr<WebGLRenderingContext> WebGLRenderingContext::create(CanvasOwner canvas, ContextAttributes const& context_attributes)
+GC::Ptr<WebGLRenderingContext> WebGLRenderingContext::create(HTML::HTMLCanvasElement& canvas, ContextAttributes const& context_attributes)
 {
     return static_cast<WebGLRenderingContext*>(WebGLRenderingContextBase::create(canvas, context_attributes, WebGLVersion::WebGL1));
 }
 
-GC::Ptr<WebGL2RenderingContext> WebGL2RenderingContext::create(CanvasOwner canvas, ContextAttributes const& context_attributes)
+GC::Ptr<WebGL2RenderingContext> WebGL2RenderingContext::create(HTML::HTMLCanvasElement& canvas, ContextAttributes const& context_attributes)
 {
     return static_cast<WebGL2RenderingContext*>(WebGLRenderingContextBase::create(canvas, context_attributes, WebGLVersion::WebGL2));
 }
@@ -172,9 +164,6 @@ Gfx::DecodedImageFrame* web_webgl_texture_image_frame(void* source, TexImageSour
         break;
     case TexImageSourceKind::HTMLCanvasElement:
         frame = as<HTML::HTMLCanvasElement>(cell).get_srgb_frame_from_surface();
-        break;
-    case TexImageSourceKind::OffscreenCanvas:
-        frame = as<HTML::OffscreenCanvas>(cell).get_srgb_frame_from_surface();
         break;
     }
     // FIXME: Respect unpackColorSpace

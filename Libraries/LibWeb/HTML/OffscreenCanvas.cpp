@@ -4,548 +4,107 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Tuple.h>
-#include <AK/TypeCasts.h>
-#include <LibGC/Heap.h>
-#include <LibGfx/Bitmap.h>
-#include <LibWeb/Bindings/CanvasRenderingContext2DSettings.h>
-#include <LibWeb/Bindings/ImageBitmapRenderingContextSettings.h>
-#include <LibWeb/Bindings/PrincipalHostDefined.h>
-#include <LibWeb/Bindings/WrapperWorld.h>
-#include <LibWeb/CSS/ComputedValues.h>
-#include <LibWeb/CSS/FontComputer.h>
-#include <LibWeb/CSS/StyleValues/StyleValue.h>
-#include <LibWeb/DOM/Document.h>
-#include <LibWeb/FileAPI/Blob.h>
-#include <LibWeb/HTML/BindingsGlue.h>
-#include <LibWeb/HTML/Canvas/SerializeBitmap.h>
+#include <AK/NonnullOwnPtr.h>
 #include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
-#include <LibWeb/HTML/EventLoop/Task.h>
-#include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/OffscreenCanvas.h>
-#include <LibWeb/HTML/OffscreenCanvasRenderingContext2D.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
-#include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
-#include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/Platform/EventLoopPlugin.h>
-#include <LibWeb/Platform/FontPlugin.h>
-#include <LibWeb/WebGL/WebGL2RenderingContext.h>
-#include <LibWeb/WebGL/WebGLRenderingContext.h>
-#include <LibWeb/WebIDL/DOMException.h>
-#include <LibWeb/WebIDL/Promise.h>
 
 namespace Web::HTML {
 
-GC_DEFINE_ALLOCATOR(OffscreenCanvas);
+// `PlaceholderLink` of Bindings/Rust/src/html/offscreen_canvas.rs.
+struct PlaceholderLink {
+    u64 canvas_id { 0 };
+    u64 secret { 0 };
+};
 
-// https://html.spec.whatwg.org/multipage/canvas.html#dom-offscreencanvas
-GC::Ref<OffscreenCanvas> OffscreenCanvas::create(
-    DOM::EventTarget& relevant_global_object,
-    WebIDL::UnsignedLongLong width,
-    WebIDL::UnsignedLongLong height)
-{
-    // The new OffscreenCanvas(width, height) constructor steps are:
+extern "C" {
 
-    // 1. Initialize the bitmap of this to a rectangular array of transparent black pixels of the dimensions specified by width and height.
-    // 2. Initialize the width of this to width.
-    // 3. Initialize the height of this to height.
+// Defined in Bindings/Rust/src/html/offscreen_canvas.rs.
+void* web_offscreen_canvas_create(u64 width, u64 height, bool has_placeholder_link, PlaceholderLink);
+void web_offscreen_canvas_dimensions(void const* offscreen_canvas, u64* out_width, u64* out_height);
+bool web_offscreen_canvas_is_origin_clean(void const* offscreen_canvas);
+Gfx::DecodedImageFrame* web_offscreen_canvas_frame_from_surface(void const* offscreen_canvas);
+void web_offscreen_canvas_commit_to_placeholder(void const* offscreen_canvas);
 
-    // FIXME: 4. Set this's inherited language to explicitly unknown.
-
-    // FIXME: 5. Set this's inherited direction to "ltr".
-
-    // 7. If global is a Window object:
-    if (auto* window = as_if<Window>(relevant_global_object)) {
-        // 1.Let element be the document element of global's associated Document.
-        auto* element = window->associated_document().document_element();
-        // 2. If element is not null :
-        if (element) {
-            // FIXME: 1. Set the inherited language of this to element's language.
-            // FIXME: 2. Set the inherited direction of this to element's directionality.
-        }
-    }
-
-    return GC::Heap::the().allocate<OffscreenCanvas>(relevant_global_object, width, height);
+// What Bindings/Rust/src/html/offscreen_canvas.rs asks of LibWeb.
+bool web_offscreen_canvas_enqueue_placeholder_commit(EnvironmentSettingsObject&, OffscreenCanvas&);
+void web_offscreen_canvas_commit_to_placeholder_canvas(EnvironmentSettingsObject&, PlaceholderLink, bool flush_canvas_2d_stream, bool has_source_canvas_id, u64 source_canvas_id, i32 width, i32 height, bool origin_clean);
 }
 
-// https://html.spec.whatwg.org/multipage/canvas.html#dom-offscreencanvas
-OffscreenCanvas::OffscreenCanvas(GC::Ref<DOM::EventTarget> relevant_global_object, WebIDL::UnsignedLongLong width, WebIDL::UnsignedLongLong height)
-    : EventTarget()
-    , m_width(width)
-    , m_height(height)
-    , m_global_object(relevant_global_object)
+GC::Ref<OffscreenCanvas> OffscreenCanvas::create(WebIDL::UnsignedLongLong width, WebIDL::UnsignedLongLong height, Optional<Compositor::PlaceholderCanvasLink> link)
 {
+    PlaceholderLink placeholder_link;
+    if (link.has_value())
+        placeholder_link = { link->canvas_id.value(), link->secret };
+    return *static_cast<OffscreenCanvas*>(web_offscreen_canvas_create(width, height, link.has_value(), placeholder_link));
 }
 
-OffscreenCanvas::~OffscreenCanvas() = default;
-
-EnvironmentSettingsObject& OffscreenCanvas::relevant_settings_object() const
+WebIDL::UnsignedLongLong OffscreenCanvas::width() const
 {
-    return HTML::relevant_settings_object(HTML::relevant_window_or_worker_global_scope(*m_global_object));
+    u64 width = 0;
+    u64 height = 0;
+    web_offscreen_canvas_dimensions(this, &width, &height);
+    return width;
 }
 
-// https://html.spec.whatwg.org/multipage/canvas.html#the-offscreencanvas-interface:transfer-steps
-WebIDL::ExceptionOr<OffscreenCanvas::TransferredFields> OffscreenCanvas::transfer_steps()
+WebIDL::UnsignedLongLong OffscreenCanvas::height() const
 {
-    // 1. If value's context mode is not equal to none, then throw an "InvalidStateError" DOMException.
-    if (!m_context.has<Empty>())
-        return WebIDL::InvalidStateError::create("Cannot transfer an OffscreenCanvas that has a rendering context"_utf16);
-
-    // 2. Set value's context mode to detached.
-    // NB: This context mode is the [[Detached]] internal slot, which StructuredSerializeWithTransfer sets again once
-    //     these steps return.
-    m_detached = true;
-
-    // 3. Let width and height be the dimensions of value's bitmap.
-    auto width = m_width;
-    auto height = m_height;
-
-    // FIXME: 4. Let language and direction be the values of value's inherited language and inherited direction.
-
-    // 5. Unset value's bitmap.
-    m_width = 0;
-    m_height = 0;
-
-    // 6. Set dataHolder.[[Width]] to width and dataHolder.[[Height]] to height.
-    // FIXME: 7. Set dataHolder.[[Language]] to language and dataHolder.[[Direction]] to direction.
-    // 8. Set dataHolder.[[PlaceholderCanvas]] to be a weak reference to value's placeholder canvas element, if value
-    //    has one, or null if it does not.
-    // NB: The transfer in Libraries/LibWeb/Bindings/Rust/src/html/offscreen_canvas.rs writes these fields.
-    auto placeholder_link = m_placeholder_link;
-    m_placeholder_link.clear();
-    return TransferredFields { .width = width, .height = height, .placeholder_link = placeholder_link };
+    u64 width = 0;
+    u64 height = 0;
+    web_offscreen_canvas_dimensions(this, &width, &height);
+    return height;
 }
 
-// https://html.spec.whatwg.org/multipage/canvas.html#the-offscreencanvas-interface:transfer-receiving-steps
-void OffscreenCanvas::transfer_receiving_steps(TransferredFields const& data_holder)
+bool OffscreenCanvas::is_origin_clean() const
 {
-    // 1. Initialize value's bitmap to a rectangular array of transparent black pixels with width given by
-    //    dataHolder.[[Width]] and height given by dataHolder.[[Height]].
-    m_width = data_holder.width;
-    m_height = data_holder.height;
-
-    // FIXME: 2. Set value's inherited language to dataHolder.[[Language]] and its inherited direction to
-    //           dataHolder.[[Direction]].
-
-    // 3. If dataHolder.[[PlaceholderCanvas]] is not null, set value's placeholder canvas element to
-    //    dataHolder.[[PlaceholderCanvas]] (while maintaining the weak reference semantics).
-    m_placeholder_link = data_holder.placeholder_link;
+    return web_offscreen_canvas_is_origin_clean(this);
 }
 
-void OffscreenCanvas::replace_bitmap()
+Optional<Gfx::DecodedImageFrame> OffscreenCanvas::get_frame_from_surface()
 {
-    auto size = bitmap_size_for_canvas();
-    m_context.visit(
-        [&](auto& context) {
-            context->set_size(size);
-            context->reset_to_default_state();
-            did_change_canvas_content();
-        },
-        [](Empty) {
-            // Do nothing.
-        });
-}
-
-// https://html.spec.whatwg.org/multipage/canvas.html#dom-offscreencanvas-width
-WebIDL::ExceptionOr<void> OffscreenCanvas::set_width(WebIDL::UnsignedLongLong value)
-{
-    if (is_detached())
-        return WebIDL::InvalidStateError::create("OffscreenCanvas is detached"_utf16);
-
-    m_width = value;
-    replace_bitmap();
-    return {};
-}
-
-// https://html.spec.whatwg.org/multipage/canvas.html#dom-offscreencanvas-height
-WebIDL::ExceptionOr<void> OffscreenCanvas::set_height(WebIDL::UnsignedLongLong value)
-{
-    if (is_detached())
-        return WebIDL::InvalidStateError::create("OffscreenCanvas is detached"_utf16);
-
-    m_height = value;
-    replace_bitmap();
-    return {};
-}
-
-Gfx::IntSize OffscreenCanvas::bitmap_size_for_canvas() const
-{
-    return bitmap_size_for_dimensions(m_width, m_height);
-}
-
-Canvas2DContextBase* OffscreenCanvas::canvas_2d_context() const
-{
-    if (auto const* context = m_context.get_pointer<GC::Ref<OffscreenCanvasRenderingContext2D>>())
-        return context->ptr();
-    return nullptr;
-}
-
-// https://html.spec.whatwg.org/multipage/canvas.html#dom-offscreencanvas-converttoblob
-// NB: The bindings create the promise in the realm of the call, which is that of the world of the caller.
-void OffscreenCanvas::convert_to_blob(Optional<Bindings::ImageEncodeOptions> const& options, GC::Ref<WebIDL::Promise> result_promise)
-{
-    // 1. If the value of this's [[Detached]] internal slot is true, then return a promise rejected with an "InvalidStateError" DOMException.
-    if (is_detached()) {
-        WebIDL::reject_promise(result_promise, WebIDL::InvalidStateError::create("OffscreenCanvas is detached"_utf16));
-        return;
-    }
-
-    // 2. If this's context mode is 2d and the rendering context's output bitmap's origin-clean flag is set to false, then return a promise rejected with a "SecurityError" DOMException.
-    if (!is_origin_clean()) {
-        WebIDL::reject_promise(result_promise, WebIDL::SecurityError::create("OffscreenCanvas is not origin-clean"_utf16));
-        return;
-    }
-
-    // 3. If this's bitmap has no pixels (i.e., either its horizontal dimension or its vertical dimension is zero), then return a promise rejected with an "IndexSizeError" DOMException.
-    if (width() == 0 || height() == 0) {
-        WebIDL::reject_promise(result_promise, WebIDL::IndexSizeError::create("OffscreenCanvas has invalid dimensions. The bitmap has no pixels"_utf16));
-        return;
-    }
-
-    auto image_encode_options = options.value_or({});
-
-    // 4. Let bitmap be a copy of this's bitmap.
-    auto bitmap = get_frame_for_serialization(image_encode_options.type);
-
-    // 5. Let result be a new promise object.
-
-    // 6. Let global be this's relevant global object.
-    // NB: The steps below only queue a task given global, for which its relevant settings object suffices.
-    auto& global_settings = relevant_settings_object();
-
-    // 7. Run these steps in parallel:
-    Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(global_settings, result_promise, bitmap, image_encode_options), [](auto& global_settings, auto& result_promise, auto& bitmap, auto& image_encode_options) {
-        // 1. Let file be a serialization of bitmap as a file, with options's type and quality if present.
-        Optional<SerializeBitmapResult> file_result {};
-
-        if (bitmap.has_value()) {
-            if (auto result = serialize_bitmap(*bitmap, image_encode_options.type, image_encode_options.quality); !result.is_error())
-                file_result = result.release_value();
-        }
-
-        // 2. Queue a global task on the canvas blob serialization task source given global to run these steps:
-        queue_global_task(Task::Source::CanvasBlobSerializationTask, global_settings, GC::create_function(GC::Heap::the(), GC::captures(result_promise, move(file_result)), [](auto& result_promise, auto& file_result) -> void {
-            TemporaryExecutionContext context(WebIDL::promise_relevant_settings_object(*result_promise), TemporaryExecutionContext::CallbacksEnabled::Yes);
-
-            // 1. If file is null, then reject result with an "EncodingError" DOMException.
-            if (!file_result.has_value()) {
-                auto error = WebIDL::EncodingError::create("Failed to convert OffscreenCanvas to Blob"_utf16);
-                WebIDL::reject_promise(result_promise, error);
-            }
-            // 2. Otherwise, resolve result with a new Blob object, created in global's relevant realm, representing file. [FILEAPI]
-            // NB: The blob is created in the realm of result, which is that of the call.
-            else {
-                auto blob = FileAPI::Blob::create(file_result->buffer, Utf16String::from_utf8(serialized_bitmap_mime_type_to_byte_string(file_result->mime_type)));
-                WebIDL::resolve_promise(*result_promise, blob);
-            }
-        }));
-    }));
-
-    // 8. Return result.
-}
-
-// https://html.spec.whatwg.org/multipage/canvas.html#dom-offscreencanvas-transfertoimagebitmap
-WebIDL::ExceptionOr<GC::Ref<ImageBitmap>> OffscreenCanvas::transfer_to_image_bitmap()
-{
-    // The transferToImageBitmap() method, when invoked, must run the following steps :
-
-    // 1. If the value of this OffscreenCanvas object's [[Detached]] internal slot is set to true, then throw an "InvalidStateError" DOMException.
-    if (is_detached())
-        return WebIDL::InvalidStateError::create("OffscreenCanvas is detached"_utf16);
-
-    // 2. If this OffscreenCanvas object's context mode is set to none, then throw an "InvalidStateError" DOMException.
-    if (m_context.has<Empty>()) {
-        return WebIDL::InvalidStateError::create("OffscreenCanvas has no context"_utf16);
-    }
-
-    // 3. Let image be a newly created ImageBitmap object that references the same underlying bitmap data as this OffscreenCanvas object's bitmap.
-    auto image = ImageBitmap::create(get_frame_from_surface());
-    // NB: The bitmap data that image references keeps the origin-clean flag of this OffscreenCanvas object's bitmap.
-    image->set_origin_clean(is_origin_clean());
-
-    // 4. Set this OffscreenCanvas object's bitmap to reference a newly created bitmap of the same dimensions and color space as the previous bitmap, and with its pixels initialized to transparent black, or opaque black if the rendering context' s alpha is false.
-    if (auto* context = m_context.get_pointer<GC::Ref<OffscreenCanvasRenderingContext2D>>())
-        (*context)->replace_bitmap_with_cleared_bitmap();
-    else if (auto* webgl_context = canvas_webgl_context())
-        webgl_context->clear_drawing_buffer();
-
-    // 5. Return image.
-    return image;
-}
-
-WebGL::WebGLRenderingContextBase* OffscreenCanvas::canvas_webgl_context() const
-{
-    return m_context.visit(
-        [](GC::Ref<WebGL::WebGLRenderingContext> const& context) -> WebGL::WebGLRenderingContextBase* { return context.ptr(); },
-        [](GC::Ref<WebGL::WebGL2RenderingContext> const& context) -> WebGL::WebGLRenderingContextBase* { return context.ptr(); },
-        [](auto const&) -> WebGL::WebGLRenderingContextBase* { return nullptr; });
-}
-
-Page& OffscreenCanvas::canvas_page()
-{
-    return relevant_settings_object().page();
-}
-
-// https://drafts.csswg.org/css-font-loading/#font-source
-CSS::FontComputer& OffscreenCanvas::canvas_font_computer()
-{
-    // 2. Otherwise, object's font style source object is an OffscreenCanvas object:
-
-    // 1. Let global be object's relevant global object.
-    auto& global_object = *m_global_object;
-
-    // 2. If global is a Window object, then return global's associated Document.
-    if (auto* window = as_if<Window>(global_object))
-        return window->associated_document().font_computer();
-
-    // 3. Assert: global implements WorkerGlobalScope.
-    auto* worker_global_scope = as_if<WorkerGlobalScope>(global_object);
-    VERIFY(worker_global_scope);
-
-    // 4. Return global.
-    return worker_global_scope->font_computer();
-}
-
-CSS::ColorResolutionStyle OffscreenCanvas::canvas_color_resolution_style()
-{
-    return {};
-}
-
-CSS::ComputationContext OffscreenCanvas::canvas_font_computation_context()
-{
-    // NB: The default font for a canvas is 10px sans-serif so we use a point size of 8 here.
-    CSS::Length::FontMetrics font_metrics { 10, Platform::FontPlugin::the().default_font(8)->pixel_metrics(), CSS::InitialValues::line_height() };
-
-    return CSS::ComputationContext {
-        .length_resolution_context = {
-            .viewport_rect = { 0, 0, 0, 0 },
-            .font_metrics = font_metrics,
-            .root_font_metrics = font_metrics },
-
-        // NB: We don't require an abstract element because tree counting and random() functions aren't allowed in
-        //     offscreen canvas context values
-        .abstract_element = {},
-
-        // NB: We don't require a color scheme since this is only used for resolving font values, not colors
-        .color_scheme = {}
-    };
-}
-
-void OffscreenCanvas::set_placeholder_link(Compositor::PlaceholderCanvasLink link)
-{
-    m_placeholder_link = link;
-}
-
-void OffscreenCanvas::did_change_canvas_content()
-{
-    if (!m_placeholder_link.has_value() || m_placeholder_commit_is_pending)
-        return;
-
-    // FIXME: Commit frames of OffscreenCanvases in shared and service workers.
-    auto* window = as_if<Window>(*m_global_object);
-    auto* dedicated_worker = as_if<DedicatedWorkerGlobalScope>(*m_global_object);
-    if (!window && !dedicated_worker)
-        return;
-
-    m_placeholder_commit_is_pending = true;
-    auto& page = canvas_page();
-    page.enqueue_offscreen_canvas_placeholder_commit({}, *this);
-    if (window)
-        page.client().request_frame();
-    else
-        dedicated_worker->schedule_rendering_update();
+    auto frame = adopt_own_if_nonnull(web_offscreen_canvas_frame_from_surface(this));
+    if (!frame)
+        return {};
+    return move(*frame);
 }
 
 void OffscreenCanvas::commit_to_placeholder()
 {
-    m_placeholder_commit_is_pending = false;
-    auto& page = canvas_page();
-    if (!m_placeholder_link.has_value() || !page.has_compositor_host())
+    web_offscreen_canvas_commit_to_placeholder(this);
+}
+
+bool web_offscreen_canvas_enqueue_placeholder_commit(EnvironmentSettingsObject& settings_object, OffscreenCanvas& offscreen_canvas)
+{
+    // FIXME: Commit frames of OffscreenCanvases in shared and service workers.
+    auto& global_object = global_window_or_worker_global_scope(settings_object).this_impl();
+    auto* window = as_if<Window>(global_object);
+    auto* dedicated_worker = as_if<DedicatedWorkerGlobalScope>(global_object);
+    if (!window && !dedicated_worker)
+        return false;
+
+    auto& page = settings_object.page();
+    page.enqueue_offscreen_canvas_placeholder_commit(offscreen_canvas);
+    if (window)
+        page.client().request_frame();
+    else
+        dedicated_worker->schedule_rendering_update();
+    return true;
+}
+
+void web_offscreen_canvas_commit_to_placeholder_canvas(EnvironmentSettingsObject& settings_object, PlaceholderLink link, bool flush_canvas_2d_stream, bool has_source_canvas_id, u64 source_canvas_id, i32 width, i32 height, bool origin_clean)
+{
+    auto& page = settings_object.page();
+    if (!page.has_compositor_host())
         return;
-
-    Optional<Compositing::CanvasId> source_canvas_id;
-    m_context.visit(
-        [&](GC::Ref<OffscreenCanvasRenderingContext2D>& context) {
-            context->ensure_backing_storage();
-            context->prepare_for_compositing();
-            page.compositor_host().flush_canvas_2d_stream();
-            source_canvas_id = context->canvas_id();
-        },
-        [&](OneOf<GC::Ref<WebGL::WebGLRenderingContext>, GC::Ref<WebGL::WebGL2RenderingContext>> auto& context) {
-            if (context->is_context_lost())
-                return;
-            context->prepare_for_compositing();
-            source_canvas_id = context->canvas_id();
-        },
-        [](Empty) {
-            // Do nothing.
-        });
-
-    auto clamp_dimension = [](WebIDL::UnsignedLongLong dimension) {
-        return static_cast<int>(min(dimension, static_cast<WebIDL::UnsignedLongLong>(NumericLimits<int>::max())));
-    };
-    page.compositor_host().commit_placeholder_canvas(*m_placeholder_link, source_canvas_id, { clamp_dimension(m_width), clamp_dimension(m_height) }, is_origin_clean());
+    if (flush_canvas_2d_stream)
+        page.compositor_host().flush_canvas_2d_stream();
+    Optional<Compositing::CanvasId> source;
+    if (has_source_canvas_id)
+        source = Compositing::CanvasId { source_canvas_id };
+    page.compositor_host().commit_placeholder_canvas({ Compositing::CanvasId { link.canvas_id }, link.secret }, source, { width, height }, origin_clean);
 }
 
-void OffscreenCanvas::visit_edges(Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(m_context);
-    visitor.visit(m_global_object);
-}
-
-OffscreenCanvas::HasOrCreatedContext OffscreenCanvas::create_2d_context(CanvasRenderingContext2DSettings context_attributes)
-{
-    if (!m_context.has<Empty>())
-        return m_context.has<GC::Ref<OffscreenCanvasRenderingContext2D>>() ? HasOrCreatedContext::Yes : HasOrCreatedContext::No;
-
-    VERIFY(!is_detached());
-    m_context = OffscreenCanvasRenderingContext2D::create(*this, context_attributes);
-    return HasOrCreatedContext::Yes;
-}
-
-WebIDL::ExceptionOr<void> OffscreenCanvas::throw_if_detached() const
-{
-    if (!is_detached())
-        return {};
-
-    return WebIDL::InvalidStateError::create("OffscreenCanvas is detached"_utf16);
-}
-
-template<typename ContextType>
-OffscreenCanvas::HasOrCreatedContext OffscreenCanvas::create_webgl_context(WebGL::ContextAttributes const& context_attributes)
-{
-    if (!m_context.has<Empty>())
-        return m_context.has<GC::Ref<ContextType>>() ? HasOrCreatedContext::Yes : HasOrCreatedContext::No;
-
-    auto maybe_context = ContextType::create(WebGL::CanvasOwner { GC::Ref { *this } }, context_attributes);
-    if (!maybe_context)
-        return HasOrCreatedContext::No;
-
-    VERIFY(!is_detached());
-    m_context = GC::Ref<ContextType>(*maybe_context);
-    return HasOrCreatedContext::Yes;
-}
-
-}
-
-namespace Web::Bindings {
-
-WebIDL::ExceptionOr<GC::Ref<HTML::OffscreenCanvas>> construct_offscreen_canvas(HTML::EnvironmentSettingsObject& settings_object, WebIDL::UnsignedLongLong width, WebIDL::UnsignedLongLong height)
-{
-    auto& global_scope = HTML::global_window_or_worker_global_scope(settings_object);
-    return HTML::OffscreenCanvas::create(global_scope.this_impl(), width, height);
-}
-
-// https://html.spec.whatwg.org/multipage/canvas.html#dom-offscreencanvas-getcontext
-static WebIDL::ExceptionOr<HTML::OffscreenRenderingContext> get_context(HTML::OffscreenCanvas& offscreen_canvas, OffscreenRenderingContextId context_id, HTML::RenderingContextSettings const& settings)
-{
-    // NB: The Rust bindings run step 1.
-    // 1. Let settings be the result of converting rendering context options given contextId and options.
-
-    // 2. Run the steps in the cell of the following table whose column header matches this's context mode and whose
-    //    row header matches contextId:
-    // NB: See the spec for the full table.
-    TRY(offscreen_canvas.throw_if_detached());
-
-    if (context_id == OffscreenRenderingContextId::_2d) {
-        if (offscreen_canvas.create_2d_context(settings.get<HTML::CanvasRenderingContext2DSettings>()) == HTML::OffscreenCanvas::HasOrCreatedContext::Yes)
-            return offscreen_canvas.context().get<GC::Ref<HTML::OffscreenCanvasRenderingContext2D>>();
-
-        return Empty {};
-    }
-
-    if (context_id == OffscreenRenderingContextId::Webgl) {
-        if (offscreen_canvas.create_webgl_context<WebGL::WebGLRenderingContext>(settings.get<WebGL::ContextAttributes>()) == HTML::OffscreenCanvas::HasOrCreatedContext::Yes)
-            return offscreen_canvas.context().get<GC::Ref<WebGL::WebGLRenderingContext>>();
-
-        return Empty {};
-    }
-
-    if (context_id == OffscreenRenderingContextId::Webgl2) {
-        if (offscreen_canvas.create_webgl_context<WebGL::WebGL2RenderingContext>(settings.get<WebGL::ContextAttributes>()) == HTML::OffscreenCanvas::HasOrCreatedContext::Yes)
-            return offscreen_canvas.context().get<GC::Ref<WebGL::WebGL2RenderingContext>>();
-
-        return Empty {};
-    }
-
-    return Empty {};
-}
-
-}
-
-// What the transfer steps in Libraries/LibWeb/Bindings/Rust/src/html/structured_serialize ask of OffscreenCanvas,
-// declared on the Rust side in Libraries/LibWeb/Bindings/Rust/src/html/offscreen_canvas.rs.
-extern "C" {
-
-u16 web_offscreen_canvas_interface_name();
-bool web_offscreen_canvas_is_detached(Web::HTML::OffscreenCanvas const&);
-// The fields that the transfer steps set the data holder's fields to.
-struct OffscreenCanvasTransferredFields {
-    u64 width;
-    u64 height;
-    bool has_placeholder_canvas;
-    u64 placeholder_canvas_id;
-    u64 placeholder_secret;
-};
-
-bool web_offscreen_canvas_transfer_steps(Web::DOM::RustFFI::HookException*, Web::HTML::OffscreenCanvas&, OffscreenCanvasTransferredFields*);
-Web::HTML::OffscreenCanvas* web_offscreen_canvas_create_from_transfer(Web::HTML::EnvironmentSettingsObject&, OffscreenCanvasTransferredFields const*);
-// The steps of getContext() after the conversion of its options, which the Rust bindings run. Writes the context, or
-// null for none.
-bool web_offscreen_canvas_get_context(Web::DOM::RustFFI::HookException*, Web::HTML::OffscreenCanvas&, u8 context_id, Web::HTML::RenderingContextSettingsFromRust const*, void** context);
-
-u16 web_offscreen_canvas_interface_name()
-{
-    return to_underlying(Web::Bindings::InterfaceName::OffscreenCanvas);
-}
-
-bool web_offscreen_canvas_is_detached(Web::HTML::OffscreenCanvas const& offscreen_canvas)
-{
-    return offscreen_canvas.is_detached();
-}
-
-bool web_offscreen_canvas_transfer_steps(Web::DOM::RustFFI::HookException* exception, Web::HTML::OffscreenCanvas& offscreen_canvas, OffscreenCanvasTransferredFields* fields)
-{
-    auto result = offscreen_canvas.transfer_steps();
-    if (!Web::DOM::completed_normally(*exception, result))
-        return false;
-    auto transferred = result.release_value();
-    *fields = {
-        .width = transferred.width,
-        .height = transferred.height,
-        .has_placeholder_canvas = transferred.placeholder_link.has_value(),
-        .placeholder_canvas_id = transferred.placeholder_link.has_value() ? transferred.placeholder_link->canvas_id.value() : 0,
-        .placeholder_secret = transferred.placeholder_link.has_value() ? transferred.placeholder_link->secret : 0,
-    };
-    return true;
-}
-
-// A new OffscreenCanvas of the global object of the settings object, after its transfer-receiving steps given the
-// fields of the data holder.
-Web::HTML::OffscreenCanvas* web_offscreen_canvas_create_from_transfer(Web::HTML::EnvironmentSettingsObject& settings_object, OffscreenCanvasTransferredFields const* fields)
-{
-    auto& global_scope = Web::HTML::global_window_or_worker_global_scope(settings_object);
-    auto offscreen_canvas = Web::HTML::OffscreenCanvas::create(global_scope.this_impl(), 0, 0);
-    Optional<Web::Compositor::PlaceholderCanvasLink> placeholder_link;
-    if (fields->has_placeholder_canvas)
-        placeholder_link = Web::Compositor::PlaceholderCanvasLink { Compositing::CanvasId { fields->placeholder_canvas_id }, fields->placeholder_secret };
-    offscreen_canvas->transfer_receiving_steps({ .width = fields->width, .height = fields->height, .placeholder_link = placeholder_link });
-    return offscreen_canvas.ptr();
-}
-
-bool web_offscreen_canvas_get_context(Web::DOM::RustFFI::HookException* exception, Web::HTML::OffscreenCanvas& offscreen_canvas, u8 context_id, Web::HTML::RenderingContextSettingsFromRust const* settings, void** context)
-{
-    auto result = Web::Bindings::get_context(offscreen_canvas, static_cast<Web::Bindings::OffscreenRenderingContextId>(context_id), Web::HTML::rendering_context_settings_from_rust(*settings));
-    if (!Web::DOM::completed_normally(*exception, result))
-        return false;
-    *context = result.value().visit(
-        [](Empty) -> void* { return nullptr; },
-        [](auto const& context) -> void* { return static_cast<Web::Bindings::RustInterfaceCell*>(context.ptr()); });
-    return true;
-}
 }

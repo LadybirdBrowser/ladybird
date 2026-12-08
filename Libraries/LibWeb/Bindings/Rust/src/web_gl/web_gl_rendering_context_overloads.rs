@@ -26,6 +26,7 @@ use crate::bindings::interface::Ref;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::html::image_bitmap::ImageBitmap;
 use crate::html::image_data::ImageData;
+use crate::html::offscreen_canvas::OffscreenCanvas;
 use crate::webidl::buffers::AllowSharedBufferSource;
 
 /// https://registry.khronos.org/webgl/specs/latest/1.0/#5.14.8
@@ -36,7 +37,7 @@ pub(crate) enum TexImageSource {
     HTMLImageElement(CppInterface),
     HTMLCanvasElement(CppInterface),
     HTMLVideoElement(CppInterface),
-    OffscreenCanvas(CppInterface),
+    OffscreenCanvas(Ref<OffscreenCanvas>),
 }
 
 pub(crate) enum Int32List {
