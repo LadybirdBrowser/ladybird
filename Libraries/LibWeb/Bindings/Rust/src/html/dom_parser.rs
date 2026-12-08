@@ -1,4 +1,5 @@
 /*
+ * Copyright (c) 2021, Luke Wilde <lukew@serenityos.org>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
@@ -7,40 +8,35 @@
 //! DOMParser, https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#domparser
 
 use core::ffi::c_void;
-use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libweb_rust::dom::node::NodeCell;
+use libjs_rust::api::Trace;
+use libweb_rust::dom::bindings as dom_bindings;
 
-use crate::bindings::WebIdlResult;
-use crate::bindings::conversions::CppInterface;
-use crate::bindings::dom_node::wrap_node;
+use crate::bindings::dom_node::{DomNode, check_validity};
 use crate::bindings::environment_settings_object::relevant_settings_object;
-use crate::bindings::interface::ConstructedCppCell;
+use crate::bindings::global_object::window_from_global_object;
+use crate::bindings::interface::Wrappable;
 use crate::bindings::world::BrandedCallContext;
-use crate::dom::node::node_of;
+use crate::bindings::{MustNotThrow, WebIdlResult};
+use crate::dom::document::{CppDocument, DOMStringOrElementCreationOptions, ElementCreationOptions, create_element_ns};
 use crate::trusted_types::trusted_html::TrustedHTMLOrDOMString;
 use crate::trusted_types::trusted_type_policy::{
     SCRIPT_SINK_GROUP, TrustedTypeName, TrustedTypeOrString, get_trusted_type_compliant_string,
 };
 
 unsafe extern "C" {
-    fn web_html_dom_parser_create_for_constructor() -> *mut c_void;
-    fn web_html_dom_parser_parse_from_string(
-        relevant_settings_object: *mut c_void,
-        compliant_string: usize,
-        r#type: DOMParserSupportedType,
-    ) -> NonNull<NodeCell>;
+    fn web_html_dom_parser_new_document(associated_document: *mut c_void, is_html: bool) -> *mut c_void;
+    fn web_html_dom_parser_parse_html(document: *mut c_void, string: usize);
+    fn web_html_dom_parser_parse_xml(document: *mut c_void, string: usize) -> bool;
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#domparsersupportedtype
-// NB: Bindings::DOMParserSupportedType in C++ has the values of this.
 #[allow(
     non_camel_case_types,
     reason = "The bindings name the values like the C++ bindings do"
 )]
-#[derive(Clone, Copy)]
-#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DOMParserSupportedType {
     Text_Html,
     Text_Xml,
@@ -49,44 +45,113 @@ pub(crate) enum DOMParserSupportedType {
     Image_SvgXml,
 }
 
-/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-domparser-constructor
-pub(crate) fn construct(_: &BrandedCallContext<'_>) -> WebIdlResult<ConstructedCppCell> {
-    // The new DOMParser() constructor steps are to do nothing.
-    // SAFETY: LibWeb creates a new DOMParser.
-    let parser = unsafe { web_html_dom_parser_create_for_constructor() };
-    Ok(ConstructedCppCell(
-        NonNull::new(parser).expect("LibWeb creates the parser"),
-    ))
+impl DOMParserSupportedType {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Text_Html => "text/html",
+            Self::Text_Xml => "text/xml",
+            Self::Application_Xml => "application/xml",
+            Self::Application_XhtmlXml => "application/xhtml+xml",
+            Self::Image_SvgXml => "image/svg+xml",
+        }
+    }
 }
 
-/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-domparser-parsefromstring
-pub(crate) fn parse_from_string(
-    _: &CppInterface,
-    cx: &BrandedCallContext<'_>,
-    string: TrustedHTMLOrDOMString,
-    r#type: DOMParserSupportedType,
-) -> WebIdlResult<CppInterface> {
-    // NB: This uses the settings object of the realm of the call as this's relevant settings object, and its global
-    //     object, in the principal realm, as this's relevant global object, as LibWeb always has.
-    let settings_object = relevant_settings_object(cx.realm().global_object());
-    let global = settings_object.global_object();
+// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#domparser
+#[derive(Trace)]
+pub(crate) struct DOMParser {}
 
-    // 1. Let compliantString to the result of invoking the Get Trusted Type compliant string algorithm with
-    //    TrustedHTML, this's relevant global object, string, "DOMParser parseFromString", and "script".
-    let compliant_string = get_trusted_type_compliant_string(
-        cx.vm(),
-        TrustedTypeName::TrustedHTML,
-        global,
-        &TrustedTypeOrString::from(string),
-        &Utf16String::from_utf8("DOMParser parseFromString"),
-        &Utf16String::from_utf8(SCRIPT_SINK_GROUP),
-    )?;
+impl Wrappable for DOMParser {}
 
-    // NB: C++ runs the remaining steps, see DOMParser.cpp.
-    // SAFETY: The settings object is live, and the bindings run on the main thread.
-    let document = unsafe {
-        web_html_dom_parser_parse_from_string(settings_object.as_ptr(), compliant_string.raw_identity(), r#type)
-    };
-    // SAFETY: LibWeb returns a new live Document, and the wrapper is one of a Document.
-    Ok(unsafe { CppInterface::from_wrapper(wrap_node(cx, node_of(document.as_ref()))) })
+impl DOMParser {
+    /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-domparser-constructor
+    pub(crate) fn construct(_: &BrandedCallContext<'_>) -> WebIdlResult<Self> {
+        // The new DOMParser() constructor steps are to do nothing.
+        Ok(Self {})
+    }
+
+    /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-domparser-parsefromstring
+    pub(crate) fn parse_from_string(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        string: TrustedHTMLOrDOMString,
+        r#type: DOMParserSupportedType,
+    ) -> WebIdlResult<DomNode> {
+        // NB: This uses the settings object of the realm of the call as this's relevant settings object, and its global
+        //     object, in the principal realm, as this's relevant global object, as LibWeb always has.
+        let settings_object = relevant_settings_object(cx.realm().global_object());
+        let global = settings_object.global_object();
+
+        // 1. Let compliantString be the result of invoking the Get Trusted Type compliant string algorithm with
+        //    TrustedHTML, this's relevant global object, string, "DOMParser parseFromString", and "script".
+        let compliant_string = get_trusted_type_compliant_string(
+            cx.vm(),
+            TrustedTypeName::TrustedHTML,
+            global,
+            &TrustedTypeOrString::from(string),
+            &Utf16String::from_utf8("DOMParser parseFromString"),
+            &Utf16String::from_utf8(SCRIPT_SINK_GROUP),
+        )?;
+
+        // 2. Let document be a new Document, whose content type is type and URL is this's relevant global object's associated Document's URL.
+        let associated_document = window_from_global_object(global)
+            .expect("DOMParser is exposed only to Window")
+            .associated_document();
+        let is_html = r#type == DOMParserSupportedType::Text_Html;
+        // SAFETY: The associated Document is live, and LibWeb returns a live Document.
+        let document =
+            unsafe { CppDocument::from_raw(web_html_dom_parser_new_document(associated_document.as_ptr(), is_html)) };
+        document.set_content_type(r#type.as_str());
+
+        // 3. Switch on type:
+        if is_html {
+            // -> "text/html"
+            // 1. Parse HTML from a string given document and compliantString.
+            // SAFETY: The document is live, and the string is lent for the call.
+            unsafe { web_html_dom_parser_parse_html(document.as_ptr(), compliant_string.raw_identity()) };
+        } else {
+            // -> Otherwise
+            // 1. Create an XML parser parser, associated with document, and with XML scripting support disabled.
+            // 2. Parse compliantString using parser.
+            // SAFETY: The document is live, and the string is lent for the call.
+            let is_well_formed =
+                unsafe { web_html_dom_parser_parse_xml(document.as_ptr(), compliant_string.raw_identity()) };
+
+            // 3. If the previous step resulted in an XML well-formedness or XML namespace well-formedness error, then:
+            if !is_well_formed {
+                // 1. Assert: document has no child nodes.
+                assert!(!dom_bindings::has_child_nodes(cx, document.node().cell()));
+
+                // 2. Let root be the result of creating an element given document, "parsererror", and "http://www.mozilla.org/newlayout/xml/parsererror.xml".
+                // NB: The internal createElementNS steps create the same element, as it is not a custom element.
+                let no_options = DOMStringOrElementCreationOptions::ElementCreationOptions(ElementCreationOptions {
+                    custom_element_registry: None,
+                    is: None,
+                });
+                let parse_error_namespace =
+                    Utf16String::from_utf8("http://www.mozilla.org/newlayout/xml/parsererror.xml");
+                let root = create_element_ns(
+                    &document.node(),
+                    cx,
+                    Some(parse_error_namespace),
+                    Utf16String::from_utf8("parsererror"),
+                    no_options,
+                )
+                .must();
+
+                // FIXME: 3. Optionally, add attributes or children to root to describe the nature of the parsing error.
+
+                // 4. Append root to document.
+                check_validity(dom_bindings::pre_insert(cx, document.node().cell(), root.cell(), None)).must();
+            }
+        }
+
+        // AD-HOC: Setting the origin to match that of the associated document matches the behavior of existing browsers
+        //         and avoids a crash, since we expect the origin to always be set.
+        // Spec issue: https://github.com/whatwg/html/issues/11429
+        document.set_origin(&associated_document.origin());
+
+        // 4. Return document.
+        Ok(document.node())
+    }
 }
