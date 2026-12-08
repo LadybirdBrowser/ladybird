@@ -427,6 +427,33 @@ pub(crate) fn style_insets_use_anchor_functions(style: ComputedValuesView<'_>) -
         })
 }
 
+/// Whether any of the sizes or margins of the style are made with anchor functions, which only a full layout pass
+/// resolves.
+pub(crate) fn style_sizes_use_anchor_functions(style: ComputedValuesView<'_>) -> bool {
+    [
+        style.width(),
+        style.min_width(),
+        style.max_width(),
+        style.height(),
+        style.min_height(),
+        style.max_height(),
+    ]
+    .iter()
+    .any(|size| size.contains_anchor_function())
+        || [
+            style.margin_top(),
+            style.margin_right(),
+            style.margin_bottom(),
+            style.margin_left(),
+        ]
+        .iter()
+        .any(|margin| {
+            margin
+                .length_percentage()
+                .is_some_and(|value| value.contains_anchor_function())
+        })
+}
+
 pub(crate) fn node_uses_anchor_positioning(data: &NodeData) -> bool {
     kind_is_box(data.kind.get())
         && node_style_view(data).is_some_and(|style| {
