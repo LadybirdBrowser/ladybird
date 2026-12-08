@@ -722,7 +722,10 @@ i64 FontFaceState::font_download_elapsed_time() const
 
 bool FontFaceState::has_pending_rendering() const
 {
-    return m_font_download_timer_start.has_value() && m_status == FontFaceLoadStatus::Loading && !m_font_display_failed;
+    return m_font_download_timer_start.has_value()
+        && !m_font_download_completed
+        && m_status == FontFaceLoadStatus::Loading
+        && !m_font_display_failed;
 }
 
 bool FontFaceState::is_pending_rendering_from_cache() const
