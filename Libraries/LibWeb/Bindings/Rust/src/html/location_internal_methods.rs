@@ -31,10 +31,9 @@ unsafe extern "C" {
     fn web_html_location_is_same_origin(location: *mut c_void) -> bool;
 }
 
-/// The hooks of the host class of the wrappers of Location objects, which the generated C++ bindings name.
-#[unsafe(no_mangle)]
-#[allow(non_upper_case_globals, reason = "C++ names the hooks by this symbol")]
-pub static web_html_location_wrapper_hooks: JSHostObjectHooks = JSHostObjectHooks {
+/// The hooks of the host class of the wrappers of Location objects, which the generated bindings name.
+#[allow(non_upper_case_globals, reason = "the hooks keep the name that C++ gave them")]
+pub(crate) static web_html_location_wrapper_hooks: JSHostObjectHooks = JSHostObjectHooks {
     get_prototype_of: Some(get_prototype_of),
     set_prototype_of: Some(set_prototype_of),
     is_extensible: Some(is_extensible),
@@ -338,15 +337,14 @@ unsafe extern "C" fn own_property_keys(wrapper: *mut JSObject, keys: *mut JSValu
     completion_into_abi(Ok(()))
 }
 
-/// The steps that set up a new Location object, after its wrapper has its unforgeable attributes, for the generated
-/// C++ bindings, which create the wrapper.
+/// The steps that set up a new Location object, after its wrapper has its unforgeable attributes, which the bindings
+/// run as they create the wrapper.
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-location-interface
 ///
 /// # Safety
 ///
 /// `wrapper` must be the live wrapper of a Location object that was just created.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_initialize_location_object(wrapper: *mut JSObject) {
+pub(crate) unsafe fn initialize_location_object(wrapper: *mut JSObject) {
     // SAFETY: Guaranteed by the caller.
     let (wrapper, vm) = unsafe { wrapper_and_vm(wrapper) };
     let realm = wrapper.shape().realm();

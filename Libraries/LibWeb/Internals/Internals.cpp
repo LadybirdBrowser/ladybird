@@ -37,7 +37,6 @@
 #include <LibURL/Parser.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Bindings/Internals.h>
-#include <LibWeb/Bindings/Intrinsics.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/Node.h>
 #include <LibWeb/Bindings/PlatformObject.h>

@@ -7,6 +7,7 @@
 #include <AK/Atomic.h>
 #include <AK/Mutex.h>
 #include <LibCore/EventLoop.h>
+#include <LibGC/WeakInlines.h>
 #include <LibMedia/FFmpeg/FFmpegAudioConverter.h>
 #include <LibMediaClient/RemoteLiveSource.h>
 #include <LibMediaClient/RemotePlaybackManager.h>

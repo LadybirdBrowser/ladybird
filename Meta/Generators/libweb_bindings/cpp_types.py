@@ -455,6 +455,10 @@ def add_header_includes_for_idl_type(
     if type_name == "any":
         includes.add("LibJS/Runtime/Value.h")
         return
+    if type_name in ("object", "bigint"):
+        includes.add("LibGC/Ptr.h")
+        includes.add("LibJS/Runtime/Object.h" if type_name == "object" else "LibJS/Forward.h")
+        return
     if type_name == "boolean" or type_name in ("float", "unrestricted float", "double", "unrestricted double"):
         return
     if type_name in (

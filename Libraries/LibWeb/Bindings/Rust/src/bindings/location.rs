@@ -16,15 +16,20 @@ use libjs_rust::api::{
 
 use crate::bindings::interface::{SecurityCheckType, perform_a_security_check};
 
-unsafe extern "C" {
-    /// The host class of the wrappers of Location objects, which lives for as long as the program runs.
-    static web_bindings_location_wrapper_host_class: *const JSHostClass;
+/// The host class of the wrappers of Location objects.
+#[cfg(web_idl_bindings)]
+fn location_wrapper_host_class() -> &'static JSHostClass {
+    &crate::bindings::generated::wrapper_classes::LOCATION_WRAPPER_HOST_CLASS
+}
+
+#[cfg(not(web_idl_bindings))]
+fn location_wrapper_host_class() -> &'static JSHostClass {
+    unreachable!("there are no wrappers of Location objects without their bindings")
 }
 
 /// Whether the object is a wrapper of a Location object, which is what implementing Location means for an object.
 pub(crate) fn is_location_wrapper(object: Gc<Object>) -> bool {
-    // SAFETY: LibWeb defines the host class, which lives for as long as the program runs.
-    let host_class = unsafe { &*web_bindings_location_wrapper_host_class };
+    let host_class = location_wrapper_host_class();
     is_host_instance_of(&object, host_class)
 }
 
@@ -79,8 +84,7 @@ pub(crate) fn this_location(
     }
     if this_value.is_object() {
         let object = this_value.as_object();
-        // SAFETY: LibWeb defines the host class, which lives for as long as the program runs.
-        let host_class = unsafe { &*web_bindings_location_wrapper_host_class };
+        let host_class = location_wrapper_host_class();
         if is_host_instance_of(&object, host_class) {
             // NB: Every Location object is one that the security check checks.
             let deferred_security_check = match security_check {

@@ -43,18 +43,6 @@ def wrapper_name(interface: Interface) -> str:
     return title_case_to_snake_case(f"{interface.implemented_name}Wrapper")
 
 
-def wrapper_host_class_name(interface: Interface) -> str:
-    return f"{wrapper_name(interface)}_host_class"
-
-
-def wrapper_legacy_platform_object_info_name(interface: Interface) -> str:
-    return f"{wrapper_name(interface)}_legacy_platform_object_info"
-
-
-def create_wrapper_function_name(interface: Interface) -> str:
-    return f"create_{wrapper_name(interface)}"
-
-
 def parent_interface(context: GenerationContext, interface: Interface) -> Optional[Interface]:
     if not interface.parent_name:
         return None
@@ -208,7 +196,8 @@ def wrapper_is_only_created_with_kept_shape(context: GenerationContext, interfac
 
 
 # Location's internal methods are hooks that the Rust bindings define, in
-# Libraries/LibWeb/Bindings/Rust/src/html/location_internal_methods.rs.
+# Libraries/LibWeb/Bindings/Rust/src/html/location_internal_methods.rs. The hooks of the other wrappers are in
+# Libraries/LibWeb/Bindings/Rust/src/bindings/platform_object.rs.
 LOCATION_WRAPPER_HOOKS = "web_html_location_wrapper_hooks"
 
 
