@@ -84,7 +84,7 @@ fn calendar_date_of(plain_date_time: &PlainDateTime) -> CalendarDate {
 
 impl PlainDateTimePrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<PlainDateTimePrototype> {
-        realm.create_object(vm, |_| PlainDateTimePrototype {
+        realm.create_prototype_object(vm, |_| PlainDateTimePrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,

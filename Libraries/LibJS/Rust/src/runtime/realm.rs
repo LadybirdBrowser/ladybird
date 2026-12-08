@@ -283,6 +283,25 @@ impl Realm {
         object
     }
 
+    /// create_object() for a prototype object of the builtins.
+    ///
+    /// OPTIMIZATION: The object gets its properties in a dictionary shape and then the shape of a prototype, which
+    ///               are two shapes where a transition for each property makes one for each. No other object has
+    ///               either, so the functions of its methods are made when first used (see
+    ///               Object::define_native_function()).
+    pub fn create_prototype_object<T: GcCell + Extends<Object>>(
+        &self,
+        vm: &Vm,
+        build: impl FnOnce(&DeferGc<'_>) -> T,
+    ) -> Gc<T> {
+        let object = allocate_object(vm, build);
+        let base = object.upcast::<Object>();
+        base.start_with_dictionary_shape(vm);
+        base.initialize(vm, self.as_gc());
+        base.convert_to_prototype_if_needed(vm);
+        object
+    }
+
     fn as_gc(&self) -> Gc<Realm> {
         Gc::from_ref(self)
     }

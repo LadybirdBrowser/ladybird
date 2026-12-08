@@ -40,7 +40,7 @@ fn typed_this_collator(vm: &Vm) -> ThrowCompletionOr<Gc<Collator>> {
 
 impl CollatorPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<CollatorPrototype> {
-        realm.create_object(vm, |_| CollatorPrototype {
+        realm.create_prototype_object(vm, |_| CollatorPrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,

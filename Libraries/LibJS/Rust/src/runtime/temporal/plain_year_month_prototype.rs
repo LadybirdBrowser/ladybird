@@ -76,7 +76,7 @@ fn string_value(vm: &Vm, string: &str) -> Value {
 
 impl PlainYearMonthPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<PlainYearMonthPrototype> {
-        realm.create_object(vm, |_| PlainYearMonthPrototype {
+        realm.create_prototype_object(vm, |_| PlainYearMonthPrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,

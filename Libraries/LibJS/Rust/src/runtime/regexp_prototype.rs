@@ -763,7 +763,7 @@ fn has_intrinsic_getter(
 
 impl RegExpPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<RegExpPrototype> {
-        realm.create_object(vm, |_| RegExpPrototype {
+        realm.create_prototype_object(vm, |_| RegExpPrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,

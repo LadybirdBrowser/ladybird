@@ -41,7 +41,7 @@ define_object_class!(RegExpStringIteratorPrototype, extends: [Object], methods: 
 
 impl RegExpStringIteratorPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<RegExpStringIteratorPrototype> {
-        realm.create_object(vm, |_| RegExpStringIteratorPrototype {
+        realm.create_prototype_object(vm, |_| RegExpStringIteratorPrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,

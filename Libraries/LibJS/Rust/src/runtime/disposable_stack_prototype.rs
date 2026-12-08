@@ -50,7 +50,7 @@ fn current_realm(vm: &Vm) -> Gc<Realm> {
 
 impl DisposableStackPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<DisposableStackPrototype> {
-        realm.create_object(vm, |_| DisposableStackPrototype {
+        realm.create_prototype_object(vm, |_| DisposableStackPrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,

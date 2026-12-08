@@ -61,7 +61,7 @@ fn this_bigint_value(vm: &Vm, value: Value) -> ThrowCompletionOr<Gc<BigInt>> {
 
 impl BigIntPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<BigIntPrototype> {
-        realm.create_object(vm, |_| BigIntPrototype {
+        realm.create_prototype_object(vm, |_| BigIntPrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,

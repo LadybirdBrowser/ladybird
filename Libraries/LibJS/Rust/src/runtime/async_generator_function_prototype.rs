@@ -32,7 +32,7 @@ define_object_class!(AsyncGeneratorFunctionPrototype, extends: [Object], methods
 
 impl AsyncGeneratorFunctionPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<AsyncGeneratorFunctionPrototype> {
-        realm.create_object(vm, |_| AsyncGeneratorFunctionPrototype {
+        realm.create_prototype_object(vm, |_| AsyncGeneratorFunctionPrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,

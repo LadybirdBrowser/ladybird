@@ -838,6 +838,14 @@ impl Object {
         self.ensure_named_storage_capacity(shape.property_count());
     }
 
+    /// Gives an object that is about to get its properties a dictionary shape, which no other object has and which
+    /// adding a property makes no new shape for.
+    pub fn start_with_dictionary_shape(&self, vm: &Vm) {
+        if !self.shape().is_dictionary() && !self.shape().is_prototype_shape() {
+            self.shape.set(self.shape().create_dictionary_transition(vm));
+        }
+    }
+
     pub fn invalidate_property_lookup_caches(&self, vm: &Vm) {
         self.shape.set(self.shape().create_dictionary_transition(vm));
     }
