@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    button::before { content: "" / "alt "; }
+</style>
+<button>label</button>
+<script>
+    test(() => {
+        println(internals.getComputedLabel(document.querySelector("button")));
+    });
+</script>
