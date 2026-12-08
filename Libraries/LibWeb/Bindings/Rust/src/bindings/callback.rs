@@ -12,7 +12,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, ForeignCellMember, Gc, MarkedVec, Member, Object,
+    EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, ForeignCellMember, Gc, Member, Object,
     PropertyKey, Realm, ThrowCompletionOr, Trace, Value, Vm, call, construct,
 };
 
@@ -22,7 +22,6 @@ use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject,
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::report_an_exception_to_global_object;
 use crate::bindings::promise::{WebIdlPromise, create_rejected_promise};
-use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::bindings::{CallContext, Exception};
 use crate::html::environments::{
     clean_up_after_running_a_callback, clean_up_after_running_script, incumbent_settings_object,
@@ -689,36 +688,6 @@ pub extern "C" fn web_webidl_invoke_promise_callback_without_arguments(
     let vm = Vm::of_this_thread();
     let callback = PromiseCallbackFunction::from_lent(callback);
     callback.invoke(vm, None, &[]).as_ptr().cast()
-}
-
-/// Invokes the callback function with « the wrapper of an object of an interface implemented in Rust, whose
-/// Web::Bindings::InterfaceName is `interface_name`, in the wrapper world of the associated realm of the callback, or
-/// null if there is no object » and "report", https://webidl.spec.whatwg.org/#invoke-a-callback-function, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_invoke_callback_with_rust_interface_object_and_report(
-    callback: &LentCppCell<cpp_class::CallbackType>,
-    interface_name: u16,
-    cell: Option<NonNull<c_void>>,
-) {
-    let vm = Vm::of_this_thread();
-    let callback = CallbackFunction::from_lent(callback);
-    let argument = match cell {
-        Some(cell) => {
-            // NB: The argument is converted in the associated realm of the callback, as invoking a callback function
-            //     converts its arguments there, which is the realm of the world of the callback.
-            let realm = callback.associated_realm();
-            // SAFETY: The realm is live, and C++ lends the live cell of an object of the interface.
-            let wrapper = unsafe { wrap_rust_interface_object(realm.as_ptr().cast(), interface_name, cell.as_ptr()) };
-            let wrapper =
-                NonNull::new(wrapper.cast::<Object>()).expect("the bindings return the wrapper of the object");
-            // SAFETY: The bindings return a live wrapper.
-            Value::from_object(unsafe { Gc::from_non_null(wrapper) })
-        }
-        None => Value::NULL,
-    };
-    let arguments = MarkedVec::new(vm);
-    arguments.push(argument);
-    callback.invoke_and_report(vm, &arguments.to_vec());
 }
 
 /// The Window that is the global object of the associated realm of the WebIDL::CallbackType, or null if it is not a

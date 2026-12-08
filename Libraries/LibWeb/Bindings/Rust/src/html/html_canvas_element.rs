@@ -9,8 +9,9 @@
 
 use core::ffi::c_void;
 
-use ak::Utf16String;
-use libjs_rust::api::{ThrowCompletionOr, Value, Vm};
+use ak::{Base64Alphabet, Utf16String, Utf16StringUnits, encode_base64};
+use libgfx_rust::image_frame::ImageFrameHandle;
+use libjs_rust::api::{ThrowCompletionOr, Trace, Value, Vm};
 use libweb_rust::dom::bindings::HookException;
 
 use crate::bindings::callback::CallbackFunction;
@@ -18,14 +19,17 @@ use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::FromJs;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::dom_node::{DomNode, hook_exception};
-use crate::bindings::interface::{Ref, cell_if_abi};
-use crate::bindings::{CallContext, WebIdlResult};
+use crate::bindings::interface::{Ref, allocate, cell_if_abi, wrap};
+use crate::bindings::promise::{deferred_invoke, pending_steps, run_pending_steps};
+use crate::bindings::{CallContext, Exception, WebIdlResult};
+use crate::file_api::blob::Blob;
 use crate::html::canvas_rendering_context2d::CanvasRenderingContext2D;
 #[cfg(web_idl_bindings)]
 use crate::html::canvas_rendering_context2d_settings::CanvasRenderingContext2DSettings;
 use crate::html::image_bitmap_rendering_context::ImageBitmapRenderingContext;
 #[cfg(web_idl_bindings)]
 use crate::html::image_bitmap_rendering_context_settings::ImageBitmapRenderingContextSettings;
+use crate::html::offscreen_canvas::serialize_bitmap;
 use crate::web_gl::exports::ContextAttributes;
 use crate::web_gl::web_gl_rendering_context::WebGLRenderingContext;
 #[cfg(web_idl_bindings)]
@@ -33,28 +37,22 @@ use crate::web_gl::web_gl_rendering_context_base::WebGLContextAttributes;
 use crate::web_gl::web_gl2_rendering_context::WebGL2RenderingContext;
 
 unsafe extern "C" {
-    /// The steps of toDataURL() in Libraries/LibWeb/HTML/HTMLCanvasElement.cpp, given the quality if it is a number.
-    /// Returns the AK::Utf16String of the URL, whose reference the caller takes over, or 0 with what the steps threw in
-    /// the slot of the exception.
-    fn web_html_canvas_element_to_data_url(
-        exception: *mut HookException,
+    /// A copy of the bitmap of the canvas element, as a serialization of it as a file of the type takes it, in the
+    /// Gfx::DecodedImageFrame allocated with new that it writes, or null if the bitmap has no pixels. Returns false if
+    /// the bitmap is not origin-clean, before or after it is copied.
+    fn web_html_canvas_element_frame_for_serialization(
         canvas: *mut c_void,
         r#type: usize,
-        has_quality: bool,
-        quality: f64,
-    ) -> usize;
-
-    /// The steps of toBlob() in Libraries/LibWeb/HTML/HTMLCanvasElement.cpp, given the WebIDL::CallbackType of the
-    /// callback and the quality if it is a number. Returns false with what the steps threw in the slot of the
-    /// exception.
-    fn web_html_canvas_element_to_blob(
-        exception: *mut HookException,
-        canvas: *mut c_void,
-        callback: *mut c_void,
-        r#type: usize,
-        has_quality: bool,
-        quality: f64,
+        out_frame: *mut *mut c_void,
     ) -> bool;
+
+    /// Queues an element task on the canvas blob serialization task source given the canvas element, which runs the
+    /// steps with the cell.
+    fn web_html_canvas_element_queue_blob_serialization_task(
+        canvas: *mut c_void,
+        cell: *mut c_void,
+        steps: unsafe extern "C" fn(*mut c_void),
+    );
 
     /// The steps of getContext() in Libraries/LibWeb/HTML/HTMLCanvasElement.cpp after the conversion of its options,
     /// given the settings. Writes the cell of the context, or null for none, or returns false with what the steps threw
@@ -258,39 +256,83 @@ pub(crate) fn get_context(
 /// The quality that the serialization of the bitmap as a file is passed.
 /// NB: The serialization only treats a quality that is a Number as the desired quality level,
 ///     https://html.spec.whatwg.org/multipage/canvas.html#a-serialisation-of-the-bitmap-as-a-file
-fn quality_if_number(quality: Option<Value>) -> (bool, f64) {
-    match quality {
-        Some(quality) if quality.is_number() => (true, quality.as_f64()),
-        _ => (false, 0.0),
+fn quality_if_number(quality: Option<Value>) -> Option<f64> {
+    quality
+        .filter(|quality| quality.is_number())
+        .map(|quality| quality.as_f64())
+}
+
+/// A copy of the bitmap of the canvas element for a serialization of it as a file of the type, or None if it has no
+/// pixels. Throws a "SecurityError" DOMException if the bitmap is not origin-clean.
+fn copy_of_bitmap(this: &DomNode, r#type: &Utf16String) -> WebIdlResult<Option<ImageFrameHandle>> {
+    let mut frame = core::ptr::null_mut();
+    // SAFETY: The node is a live canvas element, the call borrows the type, and the steps write a frame allocated with
+    //         new or null.
+    if !unsafe { web_html_canvas_element_frame_for_serialization(this.as_ptr(), r#type.raw_identity(), &raw mut frame) }
+    {
+        return Err(Exception::Dom(
+            "SecurityError",
+            Utf16String::from_ascii(b"Canvas is not origin-clean"),
+        ));
     }
+    // SAFETY: The steps hand over the frame.
+    Ok((!frame.is_null()).then(|| unsafe { ImageFrameHandle::adopt(frame) }))
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-todataurl
 pub(crate) fn to_data_url(
     this: &DomNode,
-    cx: &mut CallContext,
+    _: &mut CallContext,
     r#type: Utf16String,
     quality: Option<Value>,
 ) -> WebIdlResult<UsvString> {
-    let (has_quality, quality) = quality_if_number(quality);
-    let mut exception = HookException::new();
-    // SAFETY: The slot holds no exception, the node is a live canvas element, and the call borrows the type.
-    let url = unsafe {
-        web_html_canvas_element_to_data_url(
-            &raw mut exception,
-            this.as_ptr(),
-            r#type.raw_identity(),
-            has_quality,
-            quality,
-        )
+    // 1. If this canvas element's bitmap's origin-clean flag is set to false, then throw a "SecurityError"
+    //    DOMException.
+    // 2. If this canvas element's bitmap has no pixels (i.e. either its horizontal dimension or its vertical dimension
+    //    is zero), then return the string "data:,". (This is the shortest data: URL; it represents the empty string in
+    //    a text/plain resource.)
+    let Some(bitmap) = copy_of_bitmap(this, &r#type)? else {
+        return Ok(UsvString::from_ascii(b"data:,"));
     };
-    if url == 0 {
-        return Err(hook_exception(cx.vm(), &mut exception));
+
+    // 3. Let file be a serialization of this canvas element's bitmap as a file, passing type and quality if given.
+    // NB: The bytes of the file are encoded as base64 while the encoder lends them, rather than copied first.
+    let file = serialize_bitmap(&bitmap, &r#type, quality_if_number(quality), |bytes| {
+        encode_base64(bytes, Base64Alphabet::Base64, false)
+    });
+
+    // 4. If file is null, then return "data:,".
+    let Some((encoded, mime_type)) = file else {
+        return Ok(UsvString::from_ascii(b"data:,"));
+    };
+
+    // 5. Return a data: URL representing file. [RFC2397]
+    let mut url = format!("data:{mime_type};base64,").into_bytes();
+    match encoded.as_units() {
+        Utf16StringUnits::Ascii(encoded) | Utf16StringUnits::Latin1(encoded) => url.extend_from_slice(encoded),
+        Utf16StringUnits::Utf16(_) => unreachable!("base64 is ASCII"),
     }
-    // SAFETY: The steps hand over a reference to the URL.
-    Ok(UsvString::from_utf16_string(&unsafe {
-        Utf16String::from_raw_owned(url)
-    }))
+    Ok(UsvString::from_ascii(&url))
+}
+
+/// The bytes of an encoded file, and its type.
+type EncodedFile = (Vec<u8>, &'static str);
+
+/// What the steps of toBlob() in parallel and its task hold.
+#[derive(Clone, Trace)]
+struct BlobSerialization {
+    canvas: DomNode,
+    callback: CallbackFunction,
+    #[gc(untraced)]
+    result: Option<ImageFrameHandle>,
+    /// The file, until the task takes it. The task runs with a clone of what it captures, which shares the file
+    /// rather than copying its bytes.
+    #[gc(untraced)]
+    file: std::rc::Rc<core::cell::Cell<Option<EncodedFile>>>,
+    #[gc(untraced)]
+    r#type: Utf16String,
+    #[gc(untraced)]
+    quality: Option<f64>,
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-toblob
@@ -301,21 +343,51 @@ pub(crate) fn to_blob(
     r#type: Utf16String,
     quality: Option<Value>,
 ) -> WebIdlResult<()> {
-    let (has_quality, quality) = quality_if_number(quality);
-    let mut exception = HookException::new();
-    // SAFETY: The slot holds no exception, the node is a live canvas element, the callback is live, and the call
-    //         borrows the type.
-    if !unsafe {
-        web_html_canvas_element_to_blob(
-            &raw mut exception,
-            this.as_ptr(),
-            callback.as_ptr(),
-            r#type.raw_identity(),
-            has_quality,
-            quality,
-        )
-    } {
-        return Err(hook_exception(cx.vm(), &mut exception));
-    }
+    // 1. If this canvas element's bitmap's origin-clean flag is set to false, then throw a "SecurityError"
+    //    DOMException.
+    // 2. Let result be null.
+    // 3. If this canvas element's bitmap has pixels (i.e., neither its horizontal dimension nor its vertical dimension
+    //    is zero), then set result to a copy of this canvas element's bitmap.
+    let result = copy_of_bitmap(this, &r#type)?;
+
+    // 4. Run these steps in parallel:
+    let serialization = BlobSerialization {
+        canvas: *this,
+        callback,
+        result,
+        file: std::rc::Rc::default(),
+        r#type,
+        quality: quality_if_number(quality),
+    };
+    deferred_invoke(cx.vm(), serialization, |vm, mut serialization| {
+        // 1. If result is non-null, then set result to a serialization of result as a file with type and quality if
+        //    given.
+        serialization.file.set(serialization.result.take().and_then(|result| {
+            serialize_bitmap(&result, &serialization.r#type, serialization.quality, <[u8]>::to_vec)
+        }));
+
+        // 2. Queue an element task on the canvas blob serialization task source given the canvas element to run these
+        //    steps:
+        let canvas = serialization.canvas.as_ptr();
+        let cell = pending_steps(vm, serialization, |vm, serialization| {
+            // 1. If result is non-null, then set result to a new Blob object, created in the relevant realm of this
+            //    canvas element, representing result. [FILEAPI]
+            // NB: The Blob is created in the associated realm of the callback, which is that of the world of the
+            //     caller.
+            let result = match serialization.file.take() {
+                Some((bytes, mime_type)) => {
+                    let blob = allocate(vm, |_| Blob::new(bytes, Utf16String::from_utf8(mime_type)));
+                    let cx = CallContext::new(vm, serialization.callback.associated_realm());
+                    Value::from_object(wrap(&cx, blob))
+                }
+                None => Value::NULL,
+            };
+
+            // 2. Invoke callback with « result » and "report".
+            serialization.callback.invoke_and_report(vm, &[result]);
+        });
+        // SAFETY: The canvas element and the cell are live.
+        unsafe { web_html_canvas_element_queue_blob_serialization_task(canvas, cell, run_pending_steps) };
+    });
     Ok(())
 }
