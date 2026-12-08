@@ -77,7 +77,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     generate_ffi_header(&manifest_dir, &out_dir);
 
-    ladybird_build_support::generate_whole_ipc_rust_modules(ENDPOINTS.map(|(directory, endpoint)| {
+    ladybird_build_support::generate_ipc_rust_modules(ENDPOINTS.map(|(directory, endpoint)| {
         (
             source_root.join(directory).join(format!("{endpoint}.ipc")),
             out_dir.join(format!("{endpoint}Endpoint.rs")),
