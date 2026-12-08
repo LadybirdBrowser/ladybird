@@ -286,11 +286,7 @@ impl DemuxerTrackReader for TrackContext {
             ));
         }
         if read_frame_count != frame_count {
-            let read_data = &data[..read_frame_count.wrapping_mul(bytes_per_frame) as usize];
-            let mut trimmed_data = Vec::new();
-            crate::decoder_try_alloc!(trimmed_data.try_reserve_exact(read_data.len()));
-            trimmed_data.extend_from_slice(read_data);
-            data = trimmed_data;
+            data.truncate(read_frame_count.wrapping_mul(bytes_per_frame) as usize);
         }
 
         // A decoder needs no configuration beyond the frames themselves, but it does need one frame to be
