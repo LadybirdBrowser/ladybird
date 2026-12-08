@@ -4129,6 +4129,16 @@ Optional<Painting::CaretPosition> EventHandler::prepare_mouse_selection(DOM::Doc
         HTML::run_focusing_steps(&document);
     }
 
+    // https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation-starting-point
+    // The user agent may set it when the user indicates that it should be moved. For example, the user agent could set
+    // it to the position of the user's click if the user clicks on the document contents.
+    // INTEROP: Other engines move it to the node under a press that leaves the focus on the viewport, so that sequential
+    //          navigation goes on from there. When an area has the focus, sequential navigation goes on from that area.
+    // NB: The focus is checked after the focusing steps, since a blur handler may have focused another area.
+    auto focused_area = document.focused_area();
+    auto focus_is_on_viewport = !focused_area || is<DOM::Document>(*focused_area);
+    document.move_sequential_focus_navigation_starting_point_to(focus_is_on_viewport ? editable_hit_node_before_focus : nullptr);
+
     return caret_position_for_mouse_selection(read, document, visual_viewport_position, editable_hit_node_before_focus, editing_host_before_focus);
 }
 
