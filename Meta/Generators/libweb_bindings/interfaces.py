@@ -53,6 +53,7 @@ from Generators.libweb_bindings.wrappers import wrapper_host_class_hooks
 from Generators.libweb_bindings.wrappers import wrapper_host_class_name
 from Generators.libweb_bindings.wrappers import wrapper_keeps_shape
 from Generators.libweb_bindings.wrappers import wrapper_legacy_platform_object_info_name
+from Utils.utils import title_case_to_snake_case
 from Utils.webidl_parser import IDLType
 from Utils.webidl_parser import Interface
 
@@ -295,19 +296,28 @@ def write_implementation(
         }[exposure_prefix]
         implementation_namespace = fully_qualified_name_for_interface(interface).rsplit("::", 1)[0]
         out.write(
-            f"""}} // namespace Web::Bindings
+            f"""
+// Sets up the interfaces exposed to the global scope and the members of the {interface.name} interface on the global
+// object of the realm, a wrapper of the global scope, for the Rust bindings, see web_bindings_initialize_web_interfaces()
+// in Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
+static void initialize_{title_case_to_snake_case(interface.name)}_global_object(void* realm_pointer)
+{{
+    auto& realm = *static_cast<JS::Realm*>(realm_pointer);
+    auto& global_object = realm.global_object();
+
+    {add_exposed_interfaces_function}(global_object);
+
+    {interface.name}GlobalMixin global_mixin;
+    global_mixin.initialize(realm, global_object);
+}}
+
+}} // namespace Web::Bindings
 
 namespace Web::{implementation_namespace} {{
 
 void {interface.name}::initialize_web_interfaces_impl()
 {{
-    auto& realm = *Bindings::web_bindings_main_world_wrapper_realm(this);
-    auto& global_object = realm.global_object();
-
-    Bindings::{add_exposed_interfaces_function}(global_object);
-
-    Bindings::{interface.name}GlobalMixin global_mixin;
-    global_mixin.initialize(realm, global_object);
+    Bindings::web_bindings_initialize_web_interfaces(this, Bindings::initialize_{title_case_to_snake_case(interface.name)}_global_object);
 
     Base::initialize_web_interfaces_impl();
 }}
