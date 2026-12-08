@@ -2454,15 +2454,31 @@ pub(crate) struct DecimalDigits {
 
 impl DecimalDigits {
     pub(crate) fn new(mut value: u64) -> Self {
+        /// The two digits of each number below 100.
+        const DIGIT_PAIRS: [[u8; 2]; 100] = {
+            let mut pairs = [[0; 2]; 100];
+            let mut number = 0;
+            while number < 100 {
+                pairs[number] = [b'0' + (number / 10) as u8, b'0' + (number % 10) as u8];
+                number += 1;
+            }
+            pairs
+        };
+
+        // OPTIMIZATION: Two digits are made from each division.
         let mut digits = [0; 21];
         let mut start = digits.len();
-        loop {
+        while value >= 100 {
+            start -= 2;
+            digits[start..start + 2].copy_from_slice(&DIGIT_PAIRS[(value % 100) as usize]);
+            value /= 100;
+        }
+        if value >= 10 {
+            start -= 2;
+            digits[start..start + 2].copy_from_slice(&DIGIT_PAIRS[value as usize]);
+        } else {
             start -= 1;
-            digits[start] = b'0' + (value % 10) as u8;
-            value /= 10;
-            if value == 0 {
-                break;
-            }
+            digits[start] = b'0' + value as u8;
         }
         Self { digits, start }
     }

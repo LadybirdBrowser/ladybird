@@ -4758,6 +4758,21 @@ impl Object {
         self.indexed_packed_element_count()
     }
 
+    /// Calls `visit` with the elements of the packed storage from `start` on.
+    ///
+    /// # Safety
+    /// `visit` must not run code that could write the indexed storage of the object.
+    pub(crate) unsafe fn with_indexed_packed_elements_from<R>(
+        &self,
+        start: u32,
+        visit: impl FnOnce(&[Value]) -> R,
+    ) -> R {
+        let count = self.indexed_packed_elements_span_size();
+        // SAFETY: The count is within the elements buffer, which the caller does not write while it visits it.
+        let elements = unsafe { ak::slice_from_raw_parts(self.indexed_elements.get(), count as usize) };
+        visit(&elements[start.min(count) as usize..])
+    }
+
     pub fn indexed_packed_index_of(&self, value: Value, start: u32) -> Option<u32> {
         let count = self.indexed_packed_elements_span_size();
         if start >= count {
