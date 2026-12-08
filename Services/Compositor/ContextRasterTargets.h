@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include <AK/HashMap.h>
 #include <AK/HashTable.h>
 #include <AK/Noncopyable.h>
 #include <AK/Optional.h>
@@ -41,7 +40,8 @@ public:
 
     DrawnFonts& fonts() { return m_fonts; }
     DrawnImageFrames& image_frames() { return m_image_frames; }
-    void retain_only_fonts(ReadonlySpan<u64> font_ids);
+    bool describe_display_list_fonts(ReadonlySpan<Compositing::DisplayListFontDescription>, Compositing::RegisteredTypefaces const&);
+    void retain_only_fonts(ReadonlySpan<u64> font_ids, bool keep_described_fonts);
     void retain_only_image_frames(ReadonlySpan<u64> image_frame_ids);
     DisplayListRasterCache& raster_cache() { return m_raster_cache; }
     OwnedCanvasSurfaces const& canvas_surfaces() const { return m_canvas_surfaces; }
@@ -53,18 +53,21 @@ public:
     // hears nothing where no font draws the label.
     void shape_overlay_label(Optional<StringView> font_family, float font_size_in_points, double device_pixel_ratio, StringView text, void* receiver, void (*receive)(void*, RustFFI::FfiOverlayLabel const*));
 
-    // The video sinks that the display list of the context draws. Answers whether these are other sinks than before.
-    bool set_drawn_video_sinks(ReadonlySpan<u64> handles);
+    // The video sinks of the scene and of a previous list that can still be presented.
+    bool set_drawn_video_sinks(ReadonlySpan<u64> scene_handles, ReadonlySpan<u64> previous_handles);
+    HashTable<Media::VideoSinkHandle> const& scene_video_sinks() const { return m_scene_video_sinks; }
     HashTable<Media::VideoSinkHandle> const& drawn_video_sinks() const { return m_drawn_video_sinks; }
     bool draws_video_sink(Media::VideoSinkHandle handle) const { return m_drawn_video_sinks.contains(handle); }
 
 private:
     DrawnFonts m_fonts;
+    HashTable<u64> m_described_font_ids;
     DrawnImageFrames m_image_frames;
     DisplayListRasterCache m_raster_cache;
     OwnedCanvasSurfaces m_canvas_surfaces;
     DrawnFonts m_overlay_fonts;
     DisplayListRasterCache m_overlay_raster_cache;
+    HashTable<Media::VideoSinkHandle> m_scene_video_sinks;
     HashTable<Media::VideoSinkHandle> m_drawn_video_sinks;
 };
 

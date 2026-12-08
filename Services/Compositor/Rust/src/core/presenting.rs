@@ -361,14 +361,15 @@ impl CompositorCore {
         if !self
             .context_if_present(context_id)
             .is_some_and(|context| context.borrow().is_owned_by(client))
-            || !self.context_is_effectively_visible_inner(context_id)
         {
             return;
         }
         let Some(presenting) = self.presenting_of(context_id) else {
             return;
         };
-        if !presenting.borrow().presents_to_client || !presenting.borrow().has_completed_tile_keying() {
+        if !presenting.borrow_mut().queue_frame_for_completed_tile_keying()
+            || !self.context_is_effectively_visible_inner(context_id)
+        {
             return;
         }
         self.add_backing_store_for_pending_frame_if_needed(context_id);
@@ -468,6 +469,9 @@ impl CompositorCore {
         };
         let environment = self.environment(context_id, now, &nested_contexts);
         let mut presenting = presenting.borrow_mut();
+        let held_previous_list = display_list
+            .as_ref()
+            .is_some_and(|list| presenting.previous_display_list(list).is_some());
         let submit_tile_keying = |task: TileKeyingTask| {
             let host = self.client_work_queue_host.clone();
             self.client_work_queues.submit_detached(client, move || {
@@ -502,7 +506,15 @@ impl CompositorCore {
         if layer_overlay_needs_frames_until.is_some() {
             self.host.request_display_ticks(context_id);
         }
+        let switched_lists = held_previous_list
+            && display_list
+                .as_ref()
+                .is_some_and(|list| presenting.previous_display_list(list).is_none());
         let Some(prepared_frame) = prepared_frame else {
+            drop(presenting);
+            if switched_lists {
+                self.keep_only_drawn_resources_inner(context_id, true);
+            }
             return;
         };
 
@@ -538,6 +550,9 @@ impl CompositorCore {
             && !presenting.presents_from_cpu_memory
             && self.frame_hand_off(context_id) == FrameHandOff::OnceGpuWorkIsScheduled;
         drop(presenting);
+        if switched_lists {
+            self.keep_only_drawn_resources_inner(context_id, true);
+        }
         if hands_off_early {
             self.raster.hand_off_once_gpu_work_is_scheduled(token);
         }
@@ -811,7 +826,13 @@ impl CompositorCore {
         if presenting.borrow().stores_are_retired_while_hidden() {
             return StoreResizeOutcome::Unchanged;
         }
-        let bound_presentation = context.borrow().bound_presentation();
+        let (bound_presentation, display_list) = {
+            let context = context.borrow();
+            (context.bound_presentation(), context.display_list())
+        };
+        let held_previous_list = display_list
+            .as_ref()
+            .is_some_and(|list| presenting.borrow().previous_display_list(list).is_some());
         let publication = if presenting.borrow().shown_in_remote_layer {
             StorePublication::ShownInRemoteLayer
         } else if bound_presentation.is_some() {
@@ -827,6 +848,9 @@ impl CompositorCore {
             gpu_sharing_allowed,
             bound_presentation.map(|presentation| presentation.0),
         );
+        if outcome != StoreResizeOutcome::Unchanged && held_previous_list {
+            self.keep_only_drawn_resources_inner(context_id, true);
+        }
         match outcome {
             StoreResizeOutcome::Unchanged | StoreResizeOutcome::ReallocatedOffscreen => {}
             StoreResizeOutcome::ReallocatedForViewer => self.present_current_frame(context_id, now),
