@@ -22,6 +22,7 @@ members = [
     "Libraries/LibJS/Rust",
     "Libraries/LibJS/Rust/embedding_headers",
     "Libraries/LibJS/Rust/macros",
+    "Libraries/LibMedia/Rust",
     "Libraries/LibRegex/Compiler/Rust",
     "Libraries/LibRegex/Rust",
     "Libraries/LibTest/Rust",

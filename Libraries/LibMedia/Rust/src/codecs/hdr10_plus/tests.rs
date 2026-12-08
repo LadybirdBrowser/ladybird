@@ -1,0 +1,87 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+use super::*;
+
+// One processing window whose maxscl is (1294, 3641, 1064), in units of 0.00001 of 10000 cd/m².
+#[rustfmt::skip]
+const HDR10_PLUS_WITH_ONE_WINDOW: [u8; 25] = [
+    0xb5, 0x00, 0x3c, 0x00, 0x01, 0x04, 0x01, 0x40, 0x00, 0x0c, 0x80, 0x0a, 0x1c, 0x0e, 0x39, 0x02,
+    0x14, 0x01, 0x0a, 0x04, 0x08, 0x01, 0x90, 0x00, 0x00,
+];
+
+fn expect_approximate(value: f32, expected: f32, error: f32) {
+    assert!(
+        (value - expected).abs() <= error,
+        "{value} is not within {error} of {expected}"
+    );
+}
+
+#[test]
+fn hdr10_plus_gives_the_brightest_component_of_the_first_window() {
+    let luminance = hdr10_plus_maximum_scene_luminance(&HDR10_PLUS_WITH_ONE_WINDOW);
+    assert!(luminance.is_some());
+    if let Some(luminance) = luminance {
+        expect_approximate(luminance, 364.1, 0.01);
+    }
+}
+
+#[test]
+fn hdr10_plus_skips_further_windows_and_the_actual_peak_luminances() {
+    // Three windows, the later two with a maxscl of 99999, and a three by two actual peak luminance matrix.
+    #[rustfmt::skip]
+    let message: [u8; 94] = [
+        0xb5, 0x00, 0x3c, 0x00, 0x01, 0x04, 0x01, 0xc4, 0x8d, 0x04, 0x8d, 0x04, 0x8d, 0x04, 0x8d, 0x04,
+        0x8d, 0x04, 0x8d, 0x15, 0x9e, 0x26, 0x9e, 0x26, 0x9e, 0x26, 0xa2, 0x46, 0x82, 0x46, 0x82, 0x46,
+        0x82, 0x46, 0x82, 0x46, 0x82, 0x46, 0x8a, 0xcf, 0x13, 0x4f, 0x13, 0x4f, 0x13, 0x50, 0x00, 0x03,
+        0x21, 0x18, 0x80, 0x48, 0xd1, 0x40, 0xa1, 0xc0, 0xe3, 0x90, 0x21, 0x40, 0x10, 0xa0, 0x40, 0x80,
+        0x19, 0x00, 0x0c, 0x34, 0xfe, 0x1a, 0x7f, 0x0d, 0x3f, 0x86, 0x9f, 0x10, 0x20, 0x06, 0x40, 0x03,
+        0x0d, 0x3f, 0x86, 0x9f, 0xc3, 0x4f, 0xe1, 0xa7, 0xc4, 0x08, 0x01, 0x90, 0x00, 0x00,
+    ];
+
+    let luminance = hdr10_plus_maximum_scene_luminance(&message);
+    assert!(luminance.is_some());
+    if let Some(luminance) = luminance {
+        expect_approximate(luminance, 364.1, 0.01);
+    }
+}
+
+#[test]
+fn hdr10_plus_rejects_other_messages_and_unknown_versions() {
+    let mut other_provider = HDR10_PLUS_WITH_ONE_WINDOW;
+    other_provider[2] = 0x90;
+    assert!(hdr10_plus_maximum_scene_luminance(&other_provider).is_none());
+
+    let mut later_version = HDR10_PLUS_WITH_ONE_WINDOW;
+    later_version[6] = 0x02;
+    assert!(hdr10_plus_maximum_scene_luminance(&later_version).is_none());
+
+    let truncated = &HDR10_PLUS_WITH_ONE_WINDOW[..12];
+    assert!(hdr10_plus_maximum_scene_luminance(truncated).is_none());
+}
+
+#[test]
+fn hdr10_plus_maxscl_beyond_its_range_gives_nothing() {
+    // A maxscl of 120,000 fits the 17-bit field, but HDR10+ only gives meaning to values up to 100,000.
+    #[rustfmt::skip]
+    let message: [u8; 25] = [
+        0xb5, 0x00, 0x3c, 0x00, 0x01, 0x04, 0x01, 0x40, 0x00, 0x0c, 0x83, 0xa9, 0x80, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x04, 0x08, 0x01, 0x90, 0x00, 0x00,
+    ];
+
+    assert!(hdr10_plus_maximum_scene_luminance(&message).is_none());
+}
+
+#[test]
+fn hdr10_plus_with_an_unknown_peak_gives_nothing() {
+    #[rustfmt::skip]
+    let message: [u8; 25] = [
+        0xb5, 0x00, 0x3c, 0x00, 0x01, 0x04, 0x01, 0x40, 0x00, 0x0c, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x04, 0x08, 0x01, 0x90, 0x00, 0x00,
+    ];
+
+    assert!(hdr10_plus_maximum_scene_luminance(&message).is_none());
+}
