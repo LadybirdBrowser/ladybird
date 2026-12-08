@@ -1009,12 +1009,12 @@ impl Shape {
             return DescriptorArray::create_copy(vm, &descriptors, self.property_count());
         }
 
-        let descriptors = DescriptorArray::create(vm);
-        self.for_each_property_in_insertion_order(|property_key, metadata| {
-            descriptors.set(vm, property_key, metadata, descriptors.size());
-            ControlFlow::Continue(())
-        });
-        descriptors
+        DescriptorArray::create_from_properties(vm, self.property_count(), |add| {
+            self.for_each_property_in_insertion_order(|property_key, metadata| {
+                add(property_key, metadata);
+                ControlFlow::Continue(())
+            });
+        })
     }
 
     fn copy_properties_to_dictionary_shape(&self, vm: &Vm, shape: &Shape) {

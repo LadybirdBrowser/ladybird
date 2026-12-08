@@ -134,24 +134,49 @@ impl DescriptorArray {
 
     /// The first `descriptor_count` properties of `other`, in its insertion order.
     pub fn create_copy(vm: &Vm, other: &DescriptorArray, descriptor_count: u32) -> Gc<DescriptorArray> {
-        assert!(descriptor_count <= MAX_DESCRIPTOR_COUNT);
-        vm.heap().allocate(|defer_gc| {
-            let mut entries = Vec::with_capacity(descriptor_count as usize);
-            let mut entry_indices_by_enum_index = Vec::with_capacity(descriptor_count as usize);
+        Self::create_from_properties(vm, descriptor_count, |add| {
             other.for_each_in_insertion_order(
                 |property_key, metadata| {
-                    let enum_index = entries.len() as u32;
-                    set_entry(
-                        &mut entries,
-                        &mut entry_indices_by_enum_index,
-                        property_key,
-                        metadata,
-                        enum_index,
-                    );
+                    add(property_key, metadata);
                     ControlFlow::Continue(())
                 },
                 descriptor_count,
             );
+        })
+    }
+
+    /// An array of the properties that `for_each_property` calls its argument with, in insertion order, which are at
+    /// most `capacity` properties with distinct keys.
+    ///
+    /// OPTIMIZATION: The entries are sorted once, rather than each put where it belongs among those before it, which
+    /// takes time quadratic in the property count.
+    pub fn create_from_properties(
+        vm: &Vm,
+        capacity: u32,
+        for_each_property: impl FnOnce(&mut dyn FnMut(&PropertyKey, PropertyMetadata)),
+    ) -> Gc<DescriptorArray> {
+        assert!(capacity <= MAX_DESCRIPTOR_COUNT);
+        vm.heap().allocate(|defer_gc| {
+            let mut entries = Vec::with_capacity(capacity as usize);
+            for_each_property(&mut |property_key, metadata| {
+                assert!(entries.len() < MAX_DESCRIPTOR_COUNT as usize);
+                entries.push(Entry {
+                    property_key: property_key.clone(),
+                    offset: metadata.offset,
+                    attributes: u16::from(metadata.attributes.bits()),
+                    enum_index: entries.len() as u16,
+                });
+            });
+            entries.sort_unstable_by_key(|entry| entry.property_key.raw_bits());
+            debug_assert!(
+                entries
+                    .windows(2)
+                    .all(|pair| pair[0].property_key.raw_bits() != pair[1].property_key.raw_bits())
+            );
+            let mut entry_indices_by_enum_index = vec![0; entries.len()];
+            for (entry_index, entry) in entries.iter().enumerate() {
+                entry_indices_by_enum_index[usize::from(entry.enum_index)] = entry_index as u32;
+            }
             Self::from_parts(defer_gc, entries, entry_indices_by_enum_index)
         })
     }
