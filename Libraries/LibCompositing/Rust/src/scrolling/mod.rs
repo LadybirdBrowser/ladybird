@@ -60,4 +60,4 @@ pub use visual_context_tree::{
 
 use crate::animation_timing::time_value::{max, min};
 
-pub const USER_SCROLL_SETTLE_DELAY: crate::time::Duration = crate::time::Duration::from_milliseconds(500);
+pub const USER_SCROLL_SETTLE_DELAY: ak::time::Duration = ak::time::Duration::from_milliseconds(500);

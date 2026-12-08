@@ -12,8 +12,8 @@ use super::messages::display_list_timing_enabled;
 use crate::canvas_activity::LONGEST_WAIT_FOR_MORE_CANVASES_TO_COME_TO_REST;
 use crate::context_state::ContextState;
 use crate::host::{Timer, WebContentClientId};
+use ak::time::{Duration, MonotonicTime};
 use libcompositing_rust::display_list::commands::CanvasId;
-use libcompositing_rust::time::{Duration, MonotonicTime};
 use std::cell::RefCell;
 use std::io::Write;
 

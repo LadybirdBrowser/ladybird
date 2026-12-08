@@ -8,9 +8,9 @@
 //! anything, and those the pointer rests over, which a wheel would scroll next. Layers are planned with these alone
 //! as scrollers, so that what any other scroller holds is painted with what is around it.
 
+use ak::time::Duration;
 use libcompositing_rust::display_list::placement::MAXIMUM_SCROLLER_SPACE_COUNT;
 use libcompositing_rust::scrolling::AsyncScrollNodeStableID;
-use libcompositing_rust::time::Duration;
 
 /// A scroller that was not used between two checks stops being in use, so it stays in use for one to two times this
 /// after its last use. The time is long because layers are planned anew, and tiles rastered anew, both as a scroller

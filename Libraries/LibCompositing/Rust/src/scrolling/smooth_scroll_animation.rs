@@ -5,8 +5,8 @@
  */
 
 use super::{ScrollAnimationKind, min};
-use crate::time::Duration;
 use ak::math;
+use ak::time::Duration;
 use libgfx_rust::FloatPoint;
 
 // During a momentum scroll, each frame moves this fraction of the distance of the frame before it.
