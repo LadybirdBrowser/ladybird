@@ -26,6 +26,11 @@ macro_rules! impl_bit_reader_value {
 
 impl_bit_reader_value!(u8, u16, u32, u64);
 
+pub trait ReadBits {
+    fn read_bits<T: BitReaderValue>(&mut self, count: usize) -> T;
+    fn read_bit(&mut self) -> bool;
+}
+
 // Reads big-endian bit fields from a bounded in-memory bitstream. A read past the end of the data
 // consumes the remainder, yields zero, and latches the reader into an overrun state, so a parse
 // checks has_overrun() once at the end instead of testing every field it reads.
@@ -132,6 +137,15 @@ impl<'a> BitReader<'a> {
 
     fn total_bit_count(&self) -> usize {
         self.data.len().wrapping_mul(8)
+    }
+}
+impl ReadBits for BitReader<'_> {
+    fn read_bits<T: BitReaderValue>(&mut self, count: usize) -> T {
+        BitReader::read_bits(self, count)
+    }
+
+    fn read_bit(&mut self) -> bool {
+        BitReader::read_bit(self)
     }
 }
 

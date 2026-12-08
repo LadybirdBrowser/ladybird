@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::codecs::bit_reader::{BitReader, BitReaderValue};
+use crate::codecs::bit_reader::{BitReader, ReadBits};
 use crate::codecs::codec_string::next_is_any_of;
 use crate::codecs::nal_unit::{CONFIGURATION_RECORD_NAL_UNIT_LENGTH_SIZE, NALUnitIterator};
 use crate::codecs::rbsp_bit_reader::RBSPBitReader;
@@ -117,34 +117,9 @@ fn reverse_profile_compatibility_flag_bits(flags: u32) -> u32 {
     flags.reverse_bits()
 }
 
-trait ProfileTierLevelReader {
-    fn read_bits<T: BitReaderValue>(&mut self, count: usize) -> T;
-    fn read_bit(&mut self) -> bool;
-}
-
-impl ProfileTierLevelReader for BitReader<'_> {
-    fn read_bits<T: BitReaderValue>(&mut self, count: usize) -> T {
-        BitReader::read_bits(self, count)
-    }
-
-    fn read_bit(&mut self) -> bool {
-        BitReader::read_bit(self)
-    }
-}
-
-impl ProfileTierLevelReader for RBSPBitReader<'_> {
-    fn read_bits<T: BitReaderValue>(&mut self, count: usize) -> T {
-        RBSPBitReader::read_bits(self, count)
-    }
-
-    fn read_bit(&mut self) -> bool {
-        RBSPBitReader::read_bit(self)
-    }
-}
-
 // ITU-T H.265 (07/2024), 7.3.3: the general part of profile_tier_level(), which a configuration record stores the same
 // way.
-fn read_general_profile_tier_level<Reader: ProfileTierLevelReader>(reader: &mut Reader) -> Parameters {
+fn read_general_profile_tier_level<Reader: ReadBits>(reader: &mut Reader) -> Parameters {
     let mut parameters = Parameters {
         profile_space: reader.read_bits::<u8>(2),
         ..Default::default()

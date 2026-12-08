@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::codecs::bit_reader::BitReaderValue;
+use crate::codecs::bit_reader::{BitReaderValue, ReadBits};
 
 // Reads a raw byte sequence payload, the form H.264 and H.265 parameter sets take once the emulation prevention
 // bytes padding their 0x000000 through 0x000003 sequences are dropped. Overrun latches as it does in BitReader, so
@@ -124,5 +124,15 @@ impl<'a> RBSPBitReader<'a> {
             self.byte_index = self.byte_index.wrapping_add(1);
             self.preceding_zero_byte_count = 0;
         }
+    }
+}
+
+impl ReadBits for RBSPBitReader<'_> {
+    fn read_bits<T: BitReaderValue>(&mut self, count: usize) -> T {
+        RBSPBitReader::read_bits(self, count)
+    }
+
+    fn read_bit(&mut self) -> bool {
+        RBSPBitReader::read_bit(self)
     }
 }
