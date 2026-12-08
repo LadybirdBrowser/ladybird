@@ -30,6 +30,7 @@ use libweb_html_tokenizer::code_units::CodeUnits;
 use libweb_html_tokenizer::code_units::RustFfiHtmlUtf16View;
 use libweb_html_tokenizer::parser::APPEND_CHILD_OFFSET;
 use libweb_html_tokenizer::parser::RunResult;
+use libweb_html_tokenizer::parser::RustFfiHtmlAttributeNamespace;
 use libweb_html_tokenizer::parser::RustFfiHtmlNamespace;
 use libweb_html_tokenizer::parser::RustFfiHtmlParserAttribute;
 use libweb_html_tokenizer::parser::RustFfiHtmlParserContextAttribute;
@@ -56,6 +57,8 @@ use crate::dom::pre_insert::PreInsertValidity;
 use crate::dom::pre_insert::ensure_pre_insert_validity_of;
 use crate::dom::pre_insert::pre_insert;
 use crate::dom::remove::remove;
+use crate::dom::strings::FlyStringField;
+use crate::dom::strings::units_equal_ascii;
 use crate::encoding_detection::extract_character_encoding_from_meta_element;
 use crate::encoding_detection::standardized_encoding;
 use crate::html::fragment_fast_path::newline_then_spaces_length;
@@ -1395,45 +1398,123 @@ pub extern "C" fn rust_html_parser_tokenizer(parser: &HtmlParser) -> *mut RustFf
     parser.tokenizer.get()
 }
 
-/// Initializes the tree construction stage of the parser for the HTML fragment parsing algorithm.
+/// The namespace of tree construction that `namespace` is.
+fn namespace_for_tree_construction(namespace: Option<&FlyStringField>) -> RustFfiHtmlNamespace {
+    match namespace.map(FlyStringField::units) {
+        Some(units) if units_equal_ascii(units, "http://www.w3.org/1999/xhtml") => RustFfiHtmlNamespace::Html,
+        Some(units) if units_equal_ascii(units, "http://www.w3.org/1998/Math/MathML") => RustFfiHtmlNamespace::MathMl,
+        Some(units) if units_equal_ascii(units, "http://www.w3.org/2000/svg") => RustFfiHtmlNamespace::Svg,
+        _ => RustFfiHtmlNamespace::Other,
+    }
+}
+
+/// The namespace of tree construction that the attribute namespace `namespace` is.
+fn attribute_namespace_for_tree_construction(namespace: Option<&FlyStringField>) -> RustFfiHtmlAttributeNamespace {
+    match namespace.map(FlyStringField::units) {
+        None => RustFfiHtmlAttributeNamespace::None,
+        Some(units) if units_equal_ascii(units, "http://www.w3.org/1999/xlink") => RustFfiHtmlAttributeNamespace::XLink,
+        Some(units) if units_equal_ascii(units, "http://www.w3.org/XML/1998/namespace") => {
+            RustFfiHtmlAttributeNamespace::Xml
+        }
+        Some(units) if units_equal_ascii(units, "http://www.w3.org/2000/xmlns/") => {
+            RustFfiHtmlAttributeNamespace::Xmlns
+        }
+        Some(_) => RustFfiHtmlAttributeNamespace::Other,
+    }
+}
+
+/// Initializes the tree construction stage of the parser for the HTML fragment parsing algorithm, with the stack of
+/// open elements holding just `root`, whose insertions go to `root_insertion_target`, and the fragment context element
+/// `context`, of a document in the quirks mode `document_quirks_mode`.
+/// https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
 ///
 /// # Safety
 ///
-/// As for TreeConstruction::begin_fragment().
+/// The nodes must be live, and the call made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_parser_begin_fragment(
     parser: &HtmlParser,
-    root: usize,
-    root_insertion_target: usize,
-    context_element: usize,
-    context_namespace: RustFfiHtmlNamespace,
-    context_namespace_uri_ptr: *const u16,
-    context_namespace_uri_len: usize,
-    context_local_name: usize,
-    context_attributes: *const RustFfiHtmlParserContextAttribute,
-    context_attribute_count: usize,
+    root: &NodeCell,
+    root_insertion_target: &NodeCell,
+    context: &NodeCell,
     document_quirks_mode: RustFfiHtmlQuirksMode,
-    form_element: usize,
 ) {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller.
+    let (root, root_insertion_target, context) = unsafe {
+        (
+            NodeRef::from_cell(root, &main_thread),
+            NodeRef::from_cell(root_insertion_target, &main_thread),
+            NodeRef::from_cell(context, &main_thread),
+        )
+    };
+
+    // 19. Set the HTML parser's form element pointer to the nearest node to context that is a form element (going
+    //     straight up the ancestor chain, and including the element itself, if it is a form element), if any. (If
+    //     there is no such form element, the form element pointer keeps its initial value, null.)
+    let form_element = core::iter::successors(Some(context), |node| node.parent())
+        .find(|node| node.class_id() == NodeClassId::HTMLFormElement);
+
+    // 17. Create a start tag token whose name is the local name of context and whose attributes are the attributes of
+    //     context.
+    let element = context
+        .read(&main_thread)
+        .as_element()
+        .expect("the fragment context is an element");
+    let context_namespace = namespace_for_tree_construction(element.namespace());
+    let context_namespace_uri: Vec<u16> = match (context_namespace, element.namespace()) {
+        (RustFfiHtmlNamespace::Other, Some(namespace)) => code_units(namespace.units()).collect(),
+        _ => Vec::new(),
+    };
+    // NB: The code units of the prefixes and values, which the attributes point at until tree construction has copied
+    //     them.
+    let attribute_strings: Vec<(Vec<u16>, Vec<u16>)> = element
+        .attributes()
+        .iter()
+        .map(|attribute| {
+            let prefix = attribute
+                .name()
+                .parts()
+                .prefix()
+                .map_or_else(Vec::new, |prefix| code_units(prefix.units()).collect());
+            (prefix, code_units(attribute.value().units()).collect())
+        })
+        .collect();
+    let context_attributes: Vec<RustFfiHtmlParserContextAttribute> = element
+        .attributes()
+        .iter()
+        .zip(&attribute_strings)
+        .map(|(attribute, (prefix, value))| RustFfiHtmlParserContextAttribute {
+            local_name: attribute.name().local_name().raw_identity(),
+            prefix_ptr: prefix.as_ptr(),
+            prefix_len: prefix.len(),
+            namespace_: attribute_namespace_for_tree_construction(attribute.name().namespace()),
+            value_ptr: value.as_ptr(),
+            value_len: value.len(),
+        })
+        .collect();
+
     let tokenizer = parser.tokenizer();
     parser.with_tree_construction(|tree_construction| {
-        // SAFETY: Guaranteed by the caller. The tokenizer is not borrowed elsewhere, as nothing here calls into C++.
+        // SAFETY: The nodes are live, the strings live until the call returns, and the tokenizer is not borrowed
+        //         elsewhere, as nothing here calls into C++.
         unsafe {
             tree_construction.begin_fragment(
                 &mut *tokenizer,
                 parser.scripting_mode == ParserScriptingMode::Disabled,
-                root,
-                root_insertion_target,
-                context_element,
+                handle_of(Some(root)),
+                handle_of(Some(root_insertion_target)),
+                handle_of(Some(context)),
                 context_namespace,
-                context_namespace_uri_ptr,
-                context_namespace_uri_len,
-                context_local_name,
-                context_attributes,
-                context_attribute_count,
+                context_namespace_uri.as_ptr(),
+                context_namespace_uri.len(),
+                element.local_name().raw_identity(),
+                context_attributes.as_ptr(),
+                context_attributes.len(),
                 document_quirks_mode,
                 parser.allow_declarative_shadow_roots.get(),
-                form_element,
+                handle_of(form_element),
             );
         }
     });

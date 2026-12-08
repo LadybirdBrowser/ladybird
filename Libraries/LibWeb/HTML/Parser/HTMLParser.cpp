@@ -84,18 +84,6 @@ GC_DEFINE_ALLOCATOR(HTMLParser);
 
 static DOM::Node& node_from_html_parser_ffi(size_t);
 static HTMLParser& parser_from_html_parser_ffi(void*);
-static RustFfiHtmlNamespace namespace_to_html_parser_ffi(Optional<Utf16FlyString> const&);
-static RustFfiHtmlAttributeNamespace attribute_namespace_to_html_parser_ffi(Optional<Utf16FlyString> const&);
-static RustFfiHtmlQuirksMode quirks_mode_to_html_parser_ffi(DOM::QuirksMode);
-
-static Vector<u16> utf16_code_units_for_ffi(Utf16View view)
-{
-    Vector<u16> code_units;
-    code_units.ensure_capacity(view.length_in_code_units());
-    for (size_t i = 0; i < view.length_in_code_units(); ++i)
-        code_units.unchecked_append(static_cast<u16>(view.code_unit_at(i)));
-    return code_units;
-}
 
 static Utf16FlyString utf16_fly_string_from_ffi(u16 const* ptr, size_t len)
 {
@@ -146,7 +134,7 @@ HtmlParser* rust_html_parser_create(HTMLParser*, RustFfiHtmlUtf16View input, Par
 void rust_html_parser_destroy(HtmlParser*);
 void rust_html_parser_visit_edges(HtmlParser const*, GC::Cell::Visitor*);
 RustFfiTokenizerHandle* rust_html_parser_tokenizer(HtmlParser const*);
-void rust_html_parser_begin_fragment(HtmlParser const*, size_t root, size_t root_insertion_target, size_t context_element, RustFfiHtmlNamespace context_namespace, u16 const* context_namespace_uri, size_t context_namespace_uri_length, size_t context_local_name, RustFfiHtmlParserContextAttribute const* context_attributes, size_t context_attribute_count, RustFfiHtmlQuirksMode, size_t form_element);
+void rust_html_parser_begin_fragment(HtmlParser const*, DOM::Element const& root, DOM::DocumentFragment const& root_insertion_target, DOM::Element const& context, DOM::QuirksMode);
 void rust_html_parser_set_sanitizer(HtmlParser const*, bool allows_comments);
 void rust_html_parser_run(HtmlParser const*, bool stop_at_insertion_point);
 void rust_html_parser_run_until_completion(HtmlParser const*, bool stop_at_insertion_point);
@@ -233,9 +221,6 @@ void HTMLParser::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_document);
-    visitor.visit(m_form_element);
-    visitor.visit(m_context_element);
-    visitor.visit(m_root_insertion_target);
     visitor.visit(m_active_speculative_html_parser);
     visitor.visit(m_speculative_html_parser);
     visitor.visit(m_change_encoding_callback);
@@ -396,7 +381,7 @@ GC::Ref<DOM::Element> HTMLParser::create_element_for_rust_parser(Utf16FlyString 
     //     element pointed to by the form element pointer and set element's parser inserted flag.
     // NB: The Rust tree builder passes a null form element if the insertion target redirection map has an entry for
     //     the element pointed to by the form element pointer.
-    if (form_element && !parsing_template_contents && !m_context_element) {
+    if (form_element && !parsing_template_contents && !m_parsing_fragment) {
         auto* html_element = as_if<HTML::HTMLElement>(*element);
         if (html_element && html_element->is_form_associated_element() && !html_element->is_form_associated_custom_element()) {
             if ((!html_element->is_listed() || !html_element->has_attribute(HTML::AttributeNames::form))
@@ -1288,7 +1273,6 @@ WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> HTMLParser::parse_html_fragm
     //               initializing a complete Document for every fragment.
     auto parser = GC::Heap::the().allocate<HTMLParser>(*document, scripting_mode, input);
     parser->set_allow_declarative_shadow_roots(allow_declarative_shadow_roots);
-    parser->m_context_element = context;
 
     // 10. Set the state of the HTML parser's tokenization stage as follows, switching on context:
     // NB: The Rust parser does this when it begins the fragment, see below.
@@ -1310,8 +1294,7 @@ WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> HTMLParser::parse_html_fragm
     auto fragment = DOM::DocumentFragment::create(configuration ? *document : target_node->document());
 
     // 15. Set the parser's insertion target redirection map[root] to (fragment, null).
-    // NB: m_root_insertion_target represents the root entry of the insertion target redirection map.
-    parser->m_root_insertion_target = fragment;
+    // NB: The Rust parser keeps the root entry of the insertion target redirection map.
 
     // 16. If context is a template element, then push "in template" onto the stack of template insertion modes so that
     //     it is the new current template insertion mode.
@@ -1324,56 +1307,8 @@ WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> HTMLParser::parse_html_fragm
     // 19. Set the HTML parser's form element pointer to the nearest node to context that is a form element
     //     (going straight up the ancestor chain, and including the element itself, if it is a form element), if any.
     //     (If there is no such form element, the form element pointer keeps its initial value, null.)
-    parser->m_form_element = as_if<HTMLFormElement>(context);
-    if (!parser->m_form_element)
-        parser->m_form_element = context->first_ancestor_of_type<HTMLFormElement>();
-
-    auto context_namespace = context->namespace_uri();
-    auto context_namespace_ffi = namespace_to_html_parser_ffi(context_namespace);
-    Vector<u16> context_namespace_uri;
-    if (context_namespace_ffi == RustFfiHtmlNamespace::Other && context_namespace.has_value()) {
-        context_namespace_uri = utf16_code_units_for_ffi(context_namespace->view());
-    }
-    Vector<RustFfiHtmlParserContextAttribute> context_attributes;
-    Vector<Vector<u16>> attribute_prefixes;
-    Vector<Vector<u16>> attribute_values;
-    if (auto attributes = context->attributes()) {
-        context_attributes.ensure_capacity(attributes->length());
-        attribute_prefixes.ensure_capacity(attributes->length());
-        attribute_values.ensure_capacity(attributes->length());
-        for (size_t i = 0; i < attributes->length(); ++i) {
-            auto attribute = attributes->item(i);
-            auto attribute_value = attribute->value();
-            attribute_values.unchecked_append(utf16_code_units_for_ffi(attribute_value));
-            auto const& value = attribute_values.last();
-            Vector<u16> const* prefix = nullptr;
-            if (attribute->prefix().has_value()) {
-                attribute_prefixes.unchecked_append(utf16_code_units_for_ffi(attribute->prefix()->view()));
-                prefix = &attribute_prefixes.last();
-            }
-            context_attributes.unchecked_append(RustFfiHtmlParserContextAttribute {
-                attribute->local_name().raw_identity(),
-                prefix ? prefix->data() : nullptr,
-                prefix ? prefix->size() : 0,
-                attribute_namespace_to_html_parser_ffi(attribute->namespace_uri()),
-                value.data(),
-                value.size(),
-            });
-        }
-    }
-    Parser::rust_html_parser_begin_fragment(
-        parser->m_rust_parser,
-        reinterpret_cast<size_t>(root.ptr()),
-        reinterpret_cast<size_t>(fragment.ptr()),
-        reinterpret_cast<size_t>(context),
-        context_namespace_ffi,
-        context_namespace_uri.data(),
-        context_namespace_uri.size(),
-        context->local_name().raw_identity(),
-        context_attributes.data(),
-        context_attributes.size(),
-        quirks_mode_to_html_parser_ffi(context_document.mode()),
-        parser->m_form_element ? reinterpret_cast<size_t>(parser->m_form_element.ptr()) : 0);
+    // NB: The Rust parser does steps 13 to 19 as it begins the fragment.
+    Parser::rust_html_parser_begin_fragment(parser->m_rust_parser, root, fragment, *context, context_document.mode());
 
     // NB: The parser sanitizer configuration is set after the Rust parser state has been initialized for the fragment.
     if (configuration)
@@ -1693,32 +1628,6 @@ static Optional<Utf16FlyString> attribute_namespace_from_html_parser_ffi(RustFfi
     VERIFY_NOT_REACHED();
 }
 
-static RustFfiHtmlAttributeNamespace attribute_namespace_to_html_parser_ffi(Optional<Utf16FlyString> const& namespace_)
-{
-    if (namespace_ == Namespace::XLink)
-        return RustFfiHtmlAttributeNamespace::XLink;
-    if (namespace_ == Namespace::XML)
-        return RustFfiHtmlAttributeNamespace::Xml;
-    if (namespace_ == Namespace::XMLNS)
-        return RustFfiHtmlAttributeNamespace::Xmlns;
-    if (namespace_.has_value())
-        return RustFfiHtmlAttributeNamespace::Other;
-    return RustFfiHtmlAttributeNamespace::None;
-}
-
-static RustFfiHtmlNamespace namespace_to_html_parser_ffi(Optional<Utf16FlyString> const& namespace_)
-{
-    if (!namespace_.has_value())
-        return RustFfiHtmlNamespace::Other;
-    if (namespace_ == Namespace::HTML)
-        return RustFfiHtmlNamespace::Html;
-    if (namespace_ == Namespace::MathML)
-        return RustFfiHtmlNamespace::MathMl;
-    if (namespace_ == Namespace::SVG)
-        return RustFfiHtmlNamespace::Svg;
-    return RustFfiHtmlNamespace::Other;
-}
-
 static DOM::QuirksMode quirks_mode_from_html_parser_ffi(RustFfiHtmlQuirksMode mode)
 {
     switch (mode) {
@@ -1728,19 +1637,6 @@ static DOM::QuirksMode quirks_mode_from_html_parser_ffi(RustFfiHtmlQuirksMode mo
         return DOM::QuirksMode::Limited;
     case RustFfiHtmlQuirksMode::Yes:
         return DOM::QuirksMode::Yes;
-    }
-    VERIFY_NOT_REACHED();
-}
-
-static RustFfiHtmlQuirksMode quirks_mode_to_html_parser_ffi(DOM::QuirksMode mode)
-{
-    switch (mode) {
-    case DOM::QuirksMode::No:
-        return RustFfiHtmlQuirksMode::No;
-    case DOM::QuirksMode::Limited:
-        return RustFfiHtmlQuirksMode::Limited;
-    case DOM::QuirksMode::Yes:
-        return RustFfiHtmlQuirksMode::Yes;
     }
     VERIFY_NOT_REACHED();
 }
