@@ -601,6 +601,12 @@ class DOMRectReadOnly;
 
 }
 
+namespace Web::HTML::Parser {
+
+struct EndState;
+
+}
+
 namespace Web::HTML {
 
 enum class CheckIfUnloadingIsCanceledResult;
@@ -688,7 +694,6 @@ class HTMLOutputElement;
 class HTMLParagraphElement;
 class HTMLParamElement;
 class HTMLParser;
-class HTMLParserEndState;
 class SpeculativeHTMLParser;
 class HTMLPictureElement;
 class HTMLPreElement;

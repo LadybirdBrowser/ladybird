@@ -234,6 +234,7 @@
 #include <LibWeb/Painting/SvgPaintResources.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
+#include <LibWeb/Platform/Timer.h>
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/SVG/SMILTimeContainer.h>
 #include <LibWeb/SVG/SVGAnimateMotionElement.h>
@@ -1071,6 +1072,8 @@ void Document::finalize()
         m_layout_node_arena->set_document({}, nullptr);
     }
     CSS::ComputedValuesFFI::rust_custom_property_registry_destroy(m_rust_custom_property_registry);
+    if (auto* state = exchange(m_html_parser_end_state, nullptr))
+        HTML::Parser::rust_html_the_end_release(state);
     Base::finalize();
     HTML::main_thread_event_loop().unregister_document({}, *this);
 }
@@ -1143,7 +1146,8 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_appropriate_template_contents_owner_document);
     visitor.visit(m_pending_parsing_blocking_script);
     visitor.visit(m_history);
-    visitor.visit(m_html_parser_end_state);
+    if (m_html_parser_end_state)
+        HTML::Parser::rust_html_the_end_visit_edges(*m_html_parser_end_state, &visitor);
     visitor.visit(m_navigation_timing_entry);
     visitor.visit(m_style_computer);
     visitor.visit(m_font_computer);
@@ -1739,10 +1743,8 @@ WebIDL::ExceptionOr<Document*> Document::open(Optional<Utf16String> const&, Opti
     set_page_showing(false);
 
     // INTEROP: Cancel completion of the parser that document.open() is about to replace.
-    if (m_html_parser_end_state) {
-        m_html_parser_end_state->cancel();
-        m_html_parser_end_state = nullptr;
-    }
+    if (auto* state = exchange(m_html_parser_end_state, nullptr))
+        HTML::Parser::rust_html_the_end_cancel(state);
     HTML::discard_speculative_preloads(*this);
 
     // INTEROP: The HTML Standard leaves discarding pending scripts unspecified. Blink and WebKit discard their
@@ -5944,15 +5946,16 @@ void Document::decrement_number_of_pending_style_sheet_requests(Badge<DocumentLo
     page().client().request_frame_for(*this);
 }
 
-void Document::set_html_parser_end_state(GC::Ptr<HTML::HTMLParserEndState> state)
+void Document::set_html_parser_end_state(HTML::Parser::EndState const* state)
 {
-    m_html_parser_end_state = state;
+    if (auto* old_state = exchange(m_html_parser_end_state, state))
+        HTML::Parser::rust_html_the_end_release(old_state);
 }
 
 void Document::schedule_html_parser_end_check()
 {
     if (m_html_parser_end_state)
-        m_html_parser_end_state->schedule_progress_check();
+        HTML::Parser::rust_html_the_end_schedule_progress_check(*this, *m_html_parser_end_state);
     if (m_parser)
         m_parser->schedule_resume_check();
 
@@ -6457,10 +6460,8 @@ void Document::destroy()
 
     // AD-HOC: Destroying the document abandons "the end", whose remaining steps run in tasks that step 5 just
     //         removed. Cancel its state, so that its timeout doesn't report it as stuck.
-    if (m_html_parser_end_state) {
-        m_html_parser_end_state->cancel();
-        m_html_parser_end_state = nullptr;
-    }
+    if (auto* state = exchange(m_html_parser_end_state, nullptr))
+        HTML::Parser::rust_html_the_end_cancel(state);
 
     // AD-HOC: Mark this document as destroyed so we can remove tasks from the queue that will never be able to run.
     m_has_been_destroyed = true;

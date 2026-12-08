@@ -66,6 +66,8 @@ use crate::html::presentational_hints::equals_ignoring_case;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::template::set_template_contents;
 use crate::html::template::template_contents;
+use crate::html::the_end;
+use crate::html::the_end::DocumentReadyState;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -128,11 +130,6 @@ unsafe extern "C" {
     fn web_html_parser_has_active_speculative_html_parser(host: Host) -> bool;
     /// Runs rust_html_parser_run_resume_check() for the parser from a deferred invocation.
     fn web_html_parser_defer_resume_check(host: Host);
-    fn web_html_parser_discard_speculative_preloads(host: Host);
-    /// Updates the current document readiness to "complete" if `complete`, or else to "interactive".
-    fn web_html_parser_update_the_current_document_readiness(host: Host, complete: bool);
-    /// Lets the service worker jobs of the document run, which wait for it to dispatch DOMContentLoaded.
-    fn web_html_parser_release_service_worker_jobs(host: Host);
     /// Sets `*out_encoding` to the name of the encoding the document has.
     fn web_html_parser_document_encoding(host: Host, out_encoding: &mut ak::Span<'static, u8>);
     /// Changes the converter of the input stream to the encoding named `encoding_name` on the fly, and the document's
@@ -720,7 +717,41 @@ impl HtmlParser {
         callback(unsafe { &mut *self.tree_construction() })
     }
 
-    fn pop_all_open_elements(&self) {
+    /// The C++ HTMLParser that owns the parser.
+    pub(crate) fn host(&self) -> Host {
+        self.host
+    }
+
+    /// The parser's Document.
+    fn document(&self) -> &NodeCell {
+        // SAFETY: The host is live, and keeps its document alive.
+        unsafe { &*(ladybird_html_parser_document_node(self.host) as *const NodeCell) }
+    }
+
+    /// Whether the parser runs the HTML fragment parsing algorithm.
+    pub(crate) fn is_parsing_fragment(&self) -> bool {
+        self.parsing_fragment
+    }
+
+    /// https://html.spec.whatwg.org/multipage/parsing.html#active-speculative-html-parser
+    pub(crate) fn has_active_speculative_html_parser(&self) -> bool {
+        // SAFETY: The host is live.
+        unsafe { web_html_parser_has_active_speculative_html_parser(self.host) }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/parsing.html#stop-the-speculative-html-parser
+    pub(crate) fn stop_the_speculative_html_parser(&self) {
+        // SAFETY: The host is live.
+        unsafe { web_html_parser_stop_the_speculative_html_parser(self.host) };
+    }
+
+    /// Sets the insertion point of the parser to undefined, together with any old insertion point a script end tag
+    /// would restore it to.
+    pub(crate) fn discard_insertion_points(&self) {
+        self.with_tokenizer(HtmlTokenizer::discard_insertion_points);
+    }
+
+    pub(crate) fn pop_all_open_elements(&self) {
         // SAFETY: The state is live, and pop_all_open_elements() holds no reference to it across a call into C++.
         unsafe { TreeConstruction::pop_all_open_elements(self.tree_construction(), &DOCUMENT_TREE_HOST) };
     }
@@ -1100,8 +1131,7 @@ impl HtmlParser {
     // -> A start tag whose tag name is "meta"
     fn process_meta_element(&self, element: usize) {
         // If the active speculative HTML parser is null:
-        // SAFETY: The host is live.
-        if unsafe { web_html_parser_has_active_speculative_html_parser(self.host) } {
+        if self.has_active_speculative_html_parser() {
             return;
         }
 
@@ -1216,11 +1246,8 @@ impl HtmlParser {
         self.with_tokenizer(HtmlTokenizer::abort);
 
         // 4. Stop the speculative HTML parser for this HTML parser.
-        // SAFETY: The host is live.
-        unsafe {
-            web_html_parser_stop_the_speculative_html_parser(self.host);
-            web_html_parser_discard_speculative_preloads(self.host);
-        }
+        self.stop_the_speculative_html_parser();
+        the_end::discard_speculative_preloads(self.document());
 
         // FIXME: 5. Flush pending text.
 
@@ -1234,8 +1261,7 @@ impl HtmlParser {
 
         // 7. If updateReadiness is true, then update the current document readiness to "interactive".
         if update_readiness {
-            // SAFETY: The host is live.
-            unsafe { web_html_parser_update_the_current_document_readiness(self.host, false) };
+            the_end::update_the_current_document_readiness(self.document(), DocumentReadyState::Interactive);
         }
 
         // 8. Repeatedly pop the current node off the stack of open elements until it is empty.
@@ -1243,14 +1269,12 @@ impl HtmlParser {
 
         // 9. If updateReadiness is true, then update the current document readiness to "complete".
         if update_readiness {
-            // SAFETY: The host is live.
-            unsafe { web_html_parser_update_the_current_document_readiness(self.host, true) };
+            the_end::update_the_current_document_readiness(self.document(), DocumentReadyState::Complete);
         }
 
         // NB: Run Job delays the service worker jobs of a document until it has dispatched DOMContentLoaded, which the
         //     document of an aborted parser does not do.
-        // SAFETY: The host is live.
-        unsafe { web_html_parser_release_service_worker_jobs(self.host) };
+        the_end::release_service_worker_jobs(self.document());
     }
 }
 
@@ -1409,13 +1433,6 @@ pub extern "C" fn rust_html_parser_abort(parser: &HtmlParser, update_readiness: 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_parser_pop_all_open_elements(parser: &HtmlParser) {
     parser.pop_all_open_elements();
-}
-
-/// Sets the insertion point of the parser to undefined, together with any old insertion point a script end tag would
-/// restore it to.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_discard_insertion_points(parser: &HtmlParser) {
-    parser.with_tokenizer(HtmlTokenizer::discard_insertion_points);
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#insertion-point
