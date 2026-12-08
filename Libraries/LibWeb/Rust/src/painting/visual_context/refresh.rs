@@ -57,15 +57,36 @@ fn resolve_sticky_insets_in_css_pixels(
     let Some(style) = layout_arena.node_style_if_live(slot) else {
         return ResolvedStickyInsets::default();
     };
-    let resolve_side = |side: &ComputedLengthPercentageOrAuto, scrollport_extent: CssPixels| {
+    // https://drafts.csswg.org/css-anchor-position-1/#anchor-valid
+    // An anchor() function in the inset of a box that is not absolutely positioned resolves to its fallback value. One
+    // without a fallback value makes the declaration invalid at computed-value time, which makes the inset auto.
+    let resolve_side = |side: &ComputedLengthPercentageOrAuto,
+                        bare_anchor: &crate::css::computed_value_types::ComputedStyleValueHandle,
+                        scrollport_extent: CssPixels| {
+        if !bare_anchor.pointer.is_null() {
+            return crate::layout::style_values::resolve_calc_with_unresolvable_anchor_functions_if_valid(
+                bare_anchor.pointer.cast(),
+                scrollport_extent,
+            )
+            .map(CssPixels::truncated_value_for);
+        }
         (!side.is_auto()).then(|| side.to_px(scrollport_extent))
     };
-    let inset = &style.surround().inset;
+    let surround = style.surround();
+    let inset = &surround.inset;
     let mut insets = [
-        resolve_side(&inset.top, scrollport_size.height),
-        resolve_side(&inset.right, scrollport_size.width),
-        resolve_side(&inset.bottom, scrollport_size.height),
-        resolve_side(&inset.left, scrollport_size.width),
+        resolve_side(&inset.top, &surround.top_anchor_inset_wrapper, scrollport_size.height),
+        resolve_side(
+            &inset.right,
+            &surround.right_anchor_inset_wrapper,
+            scrollport_size.width,
+        ),
+        resolve_side(
+            &inset.bottom,
+            &surround.bottom_anchor_inset_wrapper,
+            scrollport_size.height,
+        ),
+        resolve_side(&inset.left, &surround.left_anchor_inset_wrapper, scrollport_size.width),
     ];
     // https://drafts.csswg.org/css-position-3/#sticky-pos
     // If this results in a sticky view rectangle size in any axis less than the size of the border box of the sticky
