@@ -53,6 +53,8 @@ public:
     };
     // Rust decodes the message and hands it to a stub of its endpoint, which `hand_over` reaches with what it is given.
     OutcomeInRust hand_to_rust(Function<void(FfiRawMessage)> const& hand_over);
+    // Hands over the bytes and each raw attachment, leaving the header for dispatch.
+    void release_payload(Function<void(FfiReceivedMessageBytes, ReadonlySpan<RawAttachment>)> const& hand_over);
 
 private:
     Header m_header;

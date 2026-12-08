@@ -48,4 +48,10 @@ RawMessage::OutcomeInRust RawMessage::hand_to_rust(Function<void(FfiRawMessage)>
     return outcome;
 }
 
+void RawMessage::release_payload(Function<void(FfiReceivedMessageBytes, ReadonlySpan<RawAttachment>)> const& hand_over)
+{
+    auto attachments = release_raw_attachments(move(m_attachments));
+    hand_over(m_bytes.release_to_ffi(), attachments);
+}
+
 }

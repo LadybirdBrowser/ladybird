@@ -12,6 +12,15 @@
 
 namespace IPC {
 
+// One reference to the bytes of a received message, as Rust is handed it, which destroy() gives back from any thread:
+// `libipc_rust::cpp_connection::FfiReceivedMessageBytes`.
+struct FfiReceivedMessageBytes {
+    ReadonlyBytes bytes;
+    void* owner;
+    void (*destroy)(void* owner);
+};
+static_assert(sizeof(FfiReceivedMessageBytes) == 4 * sizeof(void*), "FfiReceivedMessageBytes of libipc_rust is written to match this by hand");
+
 class ReceivedMessageBytes {
 public:
     ReceivedMessageBytes();
@@ -22,11 +31,13 @@ public:
     ReceivedMessageBytes& operator=(ReceivedMessageBytes const&);
     ReceivedMessageBytes& operator=(ReceivedMessageBytes&&);
 
-    // Takes over storage that something outside AK owns, such as the Rust transport, which release() gives back.
+    // Takes over immutable storage that something outside AK owns, such as the Rust transport.
+    // release() may run on any thread.
     static ReceivedMessageBytes adopt_foreign_storage(ReadonlyBytes, void* owner, void (*release)(void* owner));
 
     ReadonlyBytes bytes() const;
     bool is_empty() const { return bytes().is_empty(); }
+    FfiReceivedMessageBytes release_to_ffi();
 
 private:
     class Impl;
