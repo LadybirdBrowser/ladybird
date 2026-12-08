@@ -55,6 +55,9 @@ fn find_subslice<T: Copy + PartialEq>(
     find_first: impl Fn(&[T], T) -> Option<usize>,
 ) -> Option<usize> {
     let (&first, rest) = needle.split_first().expect("the needle is not empty");
+    if rest.is_empty() {
+        return find_first(&haystack[start_offset..], first).map(|pos| start_offset + pos);
+    }
     let last_possible_offset = haystack.len() - needle.len();
     let mut offset = start_offset;
     while offset <= last_possible_offset {
@@ -65,6 +68,46 @@ fn find_subslice<T: Copy + PartialEq>(
         offset += 1;
     }
     None
+}
+
+/// How long a needle can be for a search in a haystack of the other width to copy it to the stack in that width. A
+/// longer needle is compared as it is (see find_mixed_width_subslice()).
+const MIXED_WIDTH_NEEDLE_STACK_CAPACITY: usize = 64;
+
+/// Finds where `needle` first occurs in `haystack` at or after `start_offset` when the two have code units of different
+/// widths, without a copy of the needle: `to_haystack_unit` gives a code unit of the needle in the width of the
+/// haystack, if it fits. The needle must be non-empty and fit in the haystack after `start_offset`.
+fn find_mixed_width_subslice<H: Copy + PartialEq, N: Copy>(
+    haystack: &[H],
+    needle: &[N],
+    start_offset: usize,
+    find_first: impl Fn(&[H], H) -> Option<usize>,
+    to_haystack_unit: impl Fn(N) -> Option<H>,
+) -> Option<usize> {
+    let (&first, rest) = needle.split_first().expect("the needle is not empty");
+    let first = to_haystack_unit(first)?;
+    let last_possible_offset = haystack.len() - needle.len();
+    let mut offset = start_offset;
+    while offset <= last_possible_offset {
+        offset += find_first(&haystack[offset..=last_possible_offset], first)?;
+        if haystack[offset + 1..offset + needle.len()]
+            .iter()
+            .zip(rest)
+            .all(|(&haystack_unit, &needle_unit)| to_haystack_unit(needle_unit) == Some(haystack_unit))
+        {
+            return Some(offset);
+        }
+        offset += 1;
+    }
+    None
+}
+
+#[inline]
+fn find_byte_subslice(haystack: &[u8], needle: &[u8], start_offset: usize) -> Option<usize> {
+    if let [byte] = *needle {
+        return memchr::memchr(byte, &haystack[start_offset..]).map(|pos| start_offset + pos);
+    }
+    memchr::memmem::find(&haystack[start_offset..], needle).map(|pos| start_offset + pos)
 }
 
 /// Mirrors AK::Utf16View: a borrowed run of UTF-16 code units, stored either as Latin-1 bytes or as UTF-16.
@@ -321,20 +364,43 @@ impl<'a> Utf16View<'a> {
             return Some(start_offset);
         }
 
-        let last_possible_offset = self.length_in_code_units() - needle_length;
+        // NB: A needle as long as the rest of the haystack can only be there, which needs no search.
+        if self.length_in_code_units() - start_offset == needle_length {
+            return (self.substring_view(start_offset, needle_length) == needle).then_some(start_offset);
+        }
+
         match (self, needle) {
             (Self::Ascii(haystack) | Self::Latin1(haystack), Utf16View::Ascii(needle) | Utf16View::Latin1(needle)) => {
-                find_subslice(haystack, needle, start_offset, |candidates, first_byte| {
-                    memchr::memchr(first_byte, candidates)
-                })
+                find_byte_subslice(haystack, needle, start_offset)
             }
             (Self::Utf16(haystack), Utf16View::Utf16(needle)) => {
-                find_subslice(haystack, needle, start_offset, |candidates, first_code_unit| {
-                    candidates.iter().position(|&code_unit| code_unit == first_code_unit)
-                })
+                find_subslice(haystack, needle, start_offset, find_u16)
             }
-            _ => (start_offset..=last_possible_offset)
-                .find(|&offset| self.substring_view(offset, needle_length) == needle),
+            (Self::Utf16(haystack), Utf16View::Ascii(bytes) | Utf16View::Latin1(bytes)) => {
+                if bytes.len() > MIXED_WIDTH_NEEDLE_STACK_CAPACITY {
+                    return find_mixed_width_subslice(haystack, bytes, start_offset, find_u16, |byte| {
+                        Some(u16::from(byte))
+                    });
+                }
+                needle.with_utf16_code_units(|wide_needle| find_subslice(haystack, wide_needle, start_offset, find_u16))
+            }
+            (Self::Ascii(haystack) | Self::Latin1(haystack), Utf16View::Utf16(needle)) => {
+                if needle.len() > MIXED_WIDTH_NEEDLE_STACK_CAPACITY {
+                    return find_mixed_width_subslice(
+                        haystack,
+                        needle,
+                        start_offset,
+                        |haystack, byte| memchr::memchr(byte, haystack),
+                        |unit| u8::try_from(unit).ok(),
+                    );
+                }
+                let mut narrowed = [0u8; MIXED_WIDTH_NEEDLE_STACK_CAPACITY];
+                for (byte, &unit) in narrowed.iter_mut().zip(needle) {
+                    // NB: A haystack of bytes has no code unit above U+00FF.
+                    *byte = u8::try_from(unit).ok()?;
+                }
+                find_byte_subslice(haystack, &narrowed[..needle.len()], start_offset)
+            }
         }
     }
 
