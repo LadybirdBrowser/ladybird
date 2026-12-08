@@ -21,8 +21,10 @@ use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::FromJs;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::dom_node::DomNode;
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Ref, allocate, cell_if_abi, cell_into_abi, wrap};
 use crate::bindings::promise::{deferred_invoke, pending_steps, run_pending_steps};
+use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
 use crate::canvas_2d::canvas::Canvas as Canvas2D;
 use crate::canvas_2d::exports::create_on_screen_context;
@@ -31,7 +33,7 @@ use crate::html::canvas_rendering_context2d::CanvasRenderingContext2D;
 use crate::html::canvas_rendering_context2d_settings::{CanvasColorType, CanvasRenderingContext2DSettings};
 use crate::html::image_bitmap_rendering_context::ImageBitmapRenderingContext;
 use crate::html::image_bitmap_rendering_context_settings::ImageBitmapRenderingContextSettings;
-use crate::html::offscreen_canvas::serialize_bitmap;
+use crate::html::offscreen_canvas::{OffscreenCanvas, PlaceholderLink, serialize_bitmap};
 use crate::html::predefined_color_space::PredefinedColorSpace;
 use crate::web_gl::canvas::Canvas as WebGLCanvas;
 use crate::web_gl::exports::create_context;
@@ -70,6 +72,16 @@ unsafe extern "C" {
     /// Binds the context, which is of the canvas context mode, to the canvas element, whose canvas context mode is
     /// none.
     fn web_html_canvas_element_set_context(canvas: *mut c_void, mode: CanvasContextMode, context: *mut c_void);
+
+    /// Sets the canvas context mode of the canvas element, whose canvas context mode is none, to placeholder, and
+    /// writes the values of its width and height content attributes. Returns whether the page of the canvas element
+    /// linked it to a new canvas in the Compositor, which the link written names.
+    fn web_html_canvas_element_become_placeholder(
+        canvas: *mut c_void,
+        out_width: *mut u32,
+        out_height: *mut u32,
+        out_link: *mut PlaceholderLink,
+    ) -> bool;
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#renderingcontext
@@ -337,6 +349,73 @@ pub(crate) fn get_context(
         return Ok(None);
     };
     Ok(Some(context))
+}
+
+/// https://html.spec.whatwg.org/multipage/canvas.html#dom-canvas-transfercontroltooffscreen
+pub(crate) fn transfer_control_to_offscreen(
+    this: &DomNode,
+    cx: &mut CallContext,
+) -> WebIdlResult<Ref<OffscreenCanvas>> {
+    // 1. If this canvas element's context mode is not set to none, throw an "InvalidStateError" DOMException.
+    let mut state = CanvasElementContext {
+        mode: CanvasContextMode::None,
+        host: core::ptr::null_mut(),
+        context: core::ptr::null_mut(),
+        width: 0,
+        height: 0,
+    };
+    // SAFETY: The node is a live canvas element.
+    unsafe { web_html_canvas_element_context(this.as_ptr(), &raw mut state) };
+    if state.mode != CanvasContextMode::None {
+        return Err(Exception::Dom(
+            "InvalidStateError",
+            Utf16String::from_ascii(b"Canvas already has a rendering context"),
+        ));
+    }
+
+    // NB: The placeholder canvas element of offscreenCanvas is linked to it through a canvas in the Compositor, which
+    //     is allocated first so that offscreenCanvas is created with the link. Nothing can tell that the context mode
+    //     of this canvas element is set to placeholder at the same time.
+    let (mut width, mut height) = (0, 0);
+    let mut link = PlaceholderLink {
+        canvas_id: 0,
+        secret: 0,
+    };
+    // SAFETY: The node is a live canvas element whose canvas context mode is none.
+    let has_link = unsafe {
+        web_html_canvas_element_become_placeholder(this.as_ptr(), &raw mut width, &raw mut height, &raw mut link)
+    };
+
+    // 2. Let offscreenCanvas be a new OffscreenCanvas object with its width and height equal to the values of the
+    //    width and height content attributes of this canvas element.
+    // NB: offscreenCanvas renders with the environment of the current document of this canvas element, which finds
+    //     the page, the fonts and the task queue. Only the wrapper is created in the realm of the call.
+    // SAFETY: The node is live, and LibWeb returns the live relevant settings object of its node document.
+    let environment_realm = unsafe {
+        CppEnvironmentSettingsObject::from_raw(web_bindings_relevant_settings_object_of_node_document(this.as_ptr()))
+    }
+    .realm();
+    let offscreen_canvas = OffscreenCanvas::create(
+        cx.vm(),
+        cx.realm(),
+        environment_realm,
+        u64::from(width),
+        u64::from(height),
+    );
+
+    // 3. Set the placeholder canvas element of offscreenCanvas to a weak reference to this canvas element.
+    if has_link {
+        offscreen_canvas.set_placeholder_link(link);
+    }
+
+    // 4. Set this canvas element's context mode to placeholder.
+    // NB: See above.
+
+    // FIXME: 5. Set offscreenCanvas's inherited language and direction to the language and direction of this canvas
+    //           element.
+
+    // 6. Return offscreenCanvas.
+    Ok(offscreen_canvas)
 }
 
 /// Binds a new CanvasRenderingContext2D with the default settings to the canvas element, whose canvas context mode

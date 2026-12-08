@@ -19,13 +19,13 @@ use libgfx_rust::filter::Filter;
 use libgfx_rust::font::FrozenFontList;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{Color, IntSize};
-use libjs_rust::api::{Gc, Realm, Vm};
+use libjs_rust::api::{Gc, Realm};
 
 use super::drawing_state::{CanvasColor, DrawingState};
 use super::host::{CompositorTransport, TransportAbi, VideoFrameHold};
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::vm_of_cell;
-use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, cell_into_abi};
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
@@ -346,7 +346,7 @@ impl Canvas {
             Self::Element { host, .. } => unsafe {
                 CppEnvironmentSettingsObject::from_raw(web_canvas_2d_canvas_relevant_settings_object(host.as_ptr()))
             },
-            Self::Offscreen(canvas) => settings_object_of_realm(Vm::of_this_thread(), canvas.realm()),
+            Self::Offscreen(canvas) => canvas.environment_settings_object(),
         }
     }
 
@@ -388,7 +388,7 @@ impl Canvas {
     fn offscreen_settings_object_or_null(self) -> Option<CppEnvironmentSettingsObject> {
         match self {
             Self::Element { .. } => None,
-            Self::Offscreen(canvas) => Some(settings_object_of_realm(Vm::of_this_thread(), canvas.realm())),
+            Self::Offscreen(canvas) => Some(canvas.environment_settings_object()),
         }
     }
 

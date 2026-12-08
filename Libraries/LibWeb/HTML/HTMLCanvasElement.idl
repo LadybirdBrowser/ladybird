@@ -13,7 +13,7 @@ interface HTMLCanvasElement : HTMLElement {
 
     [ImplementedIn=Rust] USVString toDataURL(optional DOMString type = "image/png", optional any quality);
     [ImplementedIn=Rust] undefined toBlob(BlobCallback _callback, optional DOMString type = "image/png", optional any quality);
-    OffscreenCanvas transferControlToOffscreen();
+    [ImplementedIn=Rust] OffscreenCanvas transferControlToOffscreen();
 
     // https://w3c.github.io/mediacapture-fromelement/#html-canvas-element-media-capture-extensions
     MediaStream captureStream(optional double frameRequestRate);

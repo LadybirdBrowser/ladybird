@@ -11,12 +11,11 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libjs_rust::api::{Gc, Realm, Vm};
+use libjs_rust::api::{Gc, Realm};
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, cell_into_abi};
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
@@ -98,8 +97,7 @@ impl Canvas {
             Self::Element { host, .. } => unsafe {
                 CppEnvironmentSettingsObject::from_raw(web_canvas_2d_canvas_relevant_settings_object(host.as_ptr()))
             },
-            // NB: The settings object only finds the page of the realm, which every world shares.
-            Self::Offscreen(canvas) => settings_object_of_realm(Vm::of_this_thread(), canvas.realm()),
+            Self::Offscreen(canvas) => canvas.environment_settings_object(),
         }
     }
 
