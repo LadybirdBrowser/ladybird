@@ -143,6 +143,7 @@ WebContentClientId CompositorState::register_web_content_client(ConnectionFromWe
 {
     WebContentClientId client_id { m_next_web_content_client_id++ };
     m_web_content_clients.set(client_id, &client);
+    RustFFI::compositor_core_register_web_content_client(m_core, client_id.value());
     return client_id;
 }
 

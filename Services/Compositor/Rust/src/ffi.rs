@@ -251,6 +251,12 @@ pub extern "C" fn compositor_core_presented_frame_for_snapshot(
     PaintingSurface::into_ffi(source)
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn compositor_core_register_web_content_client(core: &CompositorCore, web_content_client_id: u64) {
+    core.display_list_chunk_stores
+        .register_client(WebContentClientId(web_content_client_id));
+}
+
 /// Takes a message of the CompositorWebContentServer endpoint that is marked [RustReceiver].
 ///
 /// # Safety
@@ -373,6 +379,7 @@ pub extern "C" fn compositor_core_timer_fired(core: &CompositorCore, timer_numbe
 #[unsafe(no_mangle)]
 pub extern "C" fn compositor_core_forget_web_content_client(core: &CompositorCore, web_content_client_id: u64) {
     let client = WebContentClientId(web_content_client_id);
+    core.display_list_chunk_stores.forget_client(client);
     core.canvas_2d_contexts().forget_client(client);
     core.webgl_contexts().forget_client(client);
 }

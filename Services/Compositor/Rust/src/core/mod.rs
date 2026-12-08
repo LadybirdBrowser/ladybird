@@ -49,7 +49,7 @@ pub struct CompositorCore {
     is_entered: Cell<bool>,
     wheel_gesture_id_allocator: Rc<WheelGestureIdAllocator>,
     scrollbars_always_shown: bool,
-    display_list_chunk_stores: RefCell<crate::display_list_chunk_stores::DisplayListChunkStores>,
+    pub(crate) display_list_chunk_stores: crate::display_list_chunk_stores::DisplayListChunkStores,
     remote_layers: RefCell<RemoteLayers>,
     canvas_2d_contexts: RefCell<crate::canvas_2d_contexts::Canvas2DContexts>,
     webgl_contexts: RefCell<crate::webgl::WebGLContexts>,
@@ -124,7 +124,7 @@ impl CompositorCore {
             is_entered: Cell::new(false),
             wheel_gesture_id_allocator: Rc::new(WheelGestureIdAllocator::default()),
             scrollbars_always_shown,
-            display_list_chunk_stores: RefCell::default(),
+            display_list_chunk_stores: Default::default(),
             remote_layers: RefCell::default(),
             canvas_2d_contexts: RefCell::default(),
             webgl_contexts: RefCell::default(),
@@ -142,7 +142,6 @@ impl CompositorCore {
         chunks_in_paint_order: &[libcompositing_rust::display_list::chunks::ChunkId],
     ) -> Result<Option<Vec<std::sync::Arc<libcompositing_rust::display_list::storage::ListChunk>>>, &'static str> {
         self.display_list_chunk_stores
-            .borrow_mut()
             .take_in(client, context_id, sent, chunks_in_paint_order)
     }
 
@@ -217,7 +216,7 @@ impl CompositorCore {
         self.remote_layers.borrow_mut().context_destroyed(context_id);
         self.host
             .destroy_timers(|timer| matches!(timer, Timer::Context(id, _) if *id == context_id));
-        self.display_list_chunk_stores.borrow_mut().forget_context(context_id);
+        self.display_list_chunk_stores.forget_context(context_id);
         self.update_scroll_capabilities(now);
         self.raster
             .set_maximum_display_refresh_rate(self.maximum_display_refresh_rate());
