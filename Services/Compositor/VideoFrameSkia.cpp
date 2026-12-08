@@ -13,9 +13,6 @@
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ColorSpace.h>
 #include <LibGfx/YUVData.h>
-#include <LibMediaCodecs/VideoFrame.h>
-#include <LibMediaCodecs/VideoFramePool.h>
-#include <LibMediaCodecs/VideoSurface.h>
 
 #include <core/SkCanvas.h>
 #include <core/SkColorFilter.h>
@@ -37,12 +34,12 @@
 namespace Compositor {
 
 #if !defined(AK_OS_MACOS) && !defined(USE_VULKAN_DMABUF_IMAGES) && !defined(USE_DIRECTX)
-sk_sp<SkImage> sk_image_from_video_surface(Media::VideoSurface const&, Media::CodingIndependentCodePoints, Gfx::SkiaBackendContext&, Media::VideoSurface const*)
+sk_sp<SkImage> sk_image_from_video_surface(VideoFramePixelsView const&, Media::CodingIndependentCodePoints, Gfx::SkiaBackendContext&, VideoFramePixelsView const*)
 {
     return nullptr;
 }
 
-sk_sp<SkImage> sk_image_of_video_surface_luma(Media::VideoSurface const&, Gfx::SkiaBackendContext&)
+sk_sp<SkImage> sk_image_of_video_surface_luma(VideoFramePixelsView const&, Gfx::SkiaBackendContext&)
 {
     return nullptr;
 }
@@ -211,7 +208,6 @@ SkYUVAPixmaps make_yuva_pixmaps(Gfx::YUVData const& yuv_data)
 struct VideoSurfaceImage {
     AK_ALLOC_WITH_KMALLOC;
 
-    NonnullRefPtr<Media::VideoSurface const> surface;
     NonnullRefPtr<Gfx::SkiaBackendContext> skia_backend_context;
     Media::CodingIndependentCodePoints cicp;
     sk_sp<SkImage> image;
@@ -318,16 +314,17 @@ void allow_video_surface_import()
     s_video_surface_import_is_allowed = true;
 }
 
-// The storage is the frame's own or that of its attached alpha, and holds the surface.
-static sk_sp<SkImage> image_for_video_surface(Media::VideoFrame const& frame, Media::VideoFrameStorage const& storage, VideoSurfaceImageContent content, Media::VideoSurface const* attached_alpha_surface, Gfx::SkiaBackendContext& skia_backend_context)
+// The surface is the frame's own or that of its attached alpha.
+static sk_sp<SkImage> image_for_video_surface(VideoFrameView const& frame, VideoFramePixelsView const& surface, VideoSurfaceImageContent content, VideoFramePixelsView const* attached_alpha_surface, Gfx::SkiaBackendContext& skia_backend_context)
 {
     VERIFY(content == VideoSurfaceImageContent::Color || attached_alpha_surface == nullptr);
+    VERIFY(pixels_are_in_surface(surface));
     if (!s_video_surface_import_is_allowed)
         return nullptr;
 
-    auto surface = storage.surface().release_nonnull();
-    auto sender_id = storage.sender_id();
-    VideoSurfaceImageKey key { sender_id, surface->id(), attached_alpha_surface ? attached_alpha_surface->id() : 0, content };
+    auto sender_id = frame.sender_id;
+    auto cicp = cicp_of(frame);
+    VideoSurfaceImageKey key { sender_id, surface.surface_id, attached_alpha_surface ? attached_alpha_surface->surface_id : 0, content };
 
     auto& images = video_surface_images();
     auto* cached_image = [&]() -> VideoSurfaceImage* {
@@ -335,7 +332,7 @@ static sk_sp<SkImage> image_for_video_surface(Media::VideoFrame const& frame, Me
         if (!cached.has_value())
             return nullptr;
         auto& image = *cached.value();
-        if (image.skia_backend_context.ptr() != &skia_backend_context || image.cicp != frame.cicp())
+        if (image.skia_backend_context.ptr() != &skia_backend_context || image.cicp != cicp)
             return nullptr;
         return &image;
     }();
@@ -344,13 +341,13 @@ static sk_sp<SkImage> image_for_video_surface(Media::VideoFrame const& frame, Me
         images.remove(key);
         sk_sp<SkImage> image;
         if (content == VideoSurfaceImageContent::LumaAlone)
-            image = sk_image_of_video_surface_luma(*surface, skia_backend_context);
+            image = sk_image_of_video_surface_luma(surface, skia_backend_context);
         else
-            image = sk_image_from_video_surface(*surface, frame.cicp(), skia_backend_context, attached_alpha_surface);
+            image = sk_image_from_video_surface(surface, cicp, skia_backend_context, attached_alpha_surface);
         if (!image)
             return nullptr;
         make_room_for_video_surface_image(sender_id, content);
-        auto new_image = make<VideoSurfaceImage>(surface, skia_backend_context, frame.cicp(), move(image));
+        auto new_image = make<VideoSurfaceImage>(skia_backend_context, cicp, move(image));
         cached_image = new_image.ptr();
         images.set(key, move(new_image));
     }
@@ -358,16 +355,16 @@ static sk_sp<SkImage> image_for_video_surface(Media::VideoFrame const& frame, Me
     cached_image->last_drawn_time = MonotonicTime::now();
     schedule_video_surface_image_expiry();
 
-    if (cached_image->shown_frame_id != frame.id()) {
+    if (cached_image->shown_frame_id != frame.id) {
         video_surface_image_will_show_new_frame(*cached_image->image);
-        cached_image->shown_frame_id = frame.id();
+        cached_image->shown_frame_id = frame.id;
     }
     return cached_image->image;
 }
 
-static bool frame_holds_high_dynamic_range(Media::VideoFrame const& frame)
+static bool frame_holds_high_dynamic_range(VideoFrameView const& frame)
 {
-    auto transfer_characteristics = frame.cicp().transfer_characteristics();
+    auto transfer_characteristics = cicp_of(frame).transfer_characteristics();
     return transfer_characteristics == Media::TransferCharacteristics::SMPTE2084 || transfer_characteristics == Media::TransferCharacteristics::HLG;
 }
 
@@ -463,16 +460,16 @@ static sk_sp<SkImage> tone_mapped_into_standard_dynamic_range(Media::ColorMetada
     return reinterpreted_in_color_space(surface->makeImageSnapshot(), SkColorSpace::MakeSRGB());
 }
 
-static sk_sp<SkImage> in_standard_dynamic_range(Media::VideoFrame const& frame, sk_sp<SkImage> image, GrDirectContext* gr_context)
+static sk_sp<SkImage> in_standard_dynamic_range(VideoFrameView const& frame, sk_sp<SkImage> image, GrDirectContext* gr_context)
 {
     if (!image || !frame_holds_high_dynamic_range(frame))
         return image;
-    return tone_mapped_into_standard_dynamic_range(frame.color_metadata(), move(image), gr_context);
+    return tone_mapped_into_standard_dynamic_range(color_metadata_of(frame), move(image), gr_context);
 }
 
-static Gfx::ColorSpace color_space_of(Media::VideoFrame const& frame)
+static Gfx::ColorSpace color_space_of(VideoFrameView const& frame)
 {
-    return color_space_of(frame.cicp());
+    return color_space_of(cicp_of(frame));
 }
 
 // Draws a shader over a new surface of an image's size and colour space, so that colour is worked on as the image
@@ -541,30 +538,31 @@ static sk_sp<SkImage> with_luma_image_as_alpha(sk_sp<SkImage> image, sk_sp<SkIma
     return image_drawn_by_shader(*image, builder.makeShader(), gr_context);
 }
 
-sk_sp<SkImage> sk_image_from_video_frame(Media::VideoFrame const& frame, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)
+sk_sp<SkImage> sk_image_from_video_frame(VideoFrameView const& frame, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)
 {
     sk_sp<SkImage> image;
     auto* gr_context = skia_backend_context ? skia_backend_context->sk_context() : nullptr;
-    auto surface = frame.surface();
+    auto frame_is_in_surface = pixels_are_in_surface(frame.pixels);
 
-    auto const& attached_alpha = frame.attached_alpha();
-    auto attached_alpha_surface = attached_alpha.has_value() ? attached_alpha->storage->surface() : nullptr;
-    if (surface != nullptr && skia_backend_context)
-        image = image_for_video_surface(frame, *frame.storage(), VideoSurfaceImageContent::Color, attached_alpha_surface.ptr(), *skia_backend_context);
+    VideoFramePixelsView const* attached_alpha_surface = nullptr;
+    if (frame.has_attached_alpha && pixels_are_in_surface(frame.attached_alpha_pixels))
+        attached_alpha_surface = &frame.attached_alpha_pixels;
+    if (frame_is_in_surface && skia_backend_context)
+        image = image_for_video_surface(frame, frame.pixels, VideoSurfaceImageContent::Color, attached_alpha_surface, *skia_backend_context);
 
     // The two images are drawn together where the alpha surface's luma cannot be sampled as a plane of the colour's.
     auto color_is_multiplied_by_alpha = false;
-    if (!image && surface != nullptr && attached_alpha_surface && skia_backend_context) {
-        auto color_image = image_for_video_surface(frame, *frame.storage(), VideoSurfaceImageContent::Color, nullptr, *skia_backend_context);
-        auto luma_image = image_for_video_surface(frame, *attached_alpha->storage, VideoSurfaceImageContent::LumaAlone, nullptr, *skia_backend_context);
+    if (!image && frame_is_in_surface && attached_alpha_surface && skia_backend_context) {
+        auto color_image = image_for_video_surface(frame, frame.pixels, VideoSurfaceImageContent::Color, nullptr, *skia_backend_context);
+        auto luma_image = image_for_video_surface(frame, *attached_alpha_surface, VideoSurfaceImageContent::LumaAlone, nullptr, *skia_backend_context);
         if (color_image && luma_image) {
-            image = with_luma_image_as_alpha(move(color_image), move(luma_image), frame.alpha_type().value(), gr_context);
+            image = with_luma_image_as_alpha(move(color_image), move(luma_image), alpha_type_of(frame).value(), gr_context);
             color_is_multiplied_by_alpha = image != nullptr;
         }
     }
 
-    auto yuv_data = image ? Optional<Gfx::YUVData> {} : frame.yuv_data();
-    if (!image && surface == nullptr && !frame.pixel_buffer().is_valid())
+    auto yuv_data = image ? Optional<Gfx::YUVData> {} : yuv_data_of(frame);
+    if (!image && !frame_is_in_surface && !pixels_are_in_buffer(frame.pixels))
         return nullptr;
 
     auto color_space = color_space_of(frame);
@@ -578,12 +576,12 @@ sk_sp<SkImage> sk_image_from_video_frame(Media::VideoFrame const& frame, RefPtr<
             Gfx::to_skia_color_space(color_space));
     }
 
-    if (image && !color_is_multiplied_by_alpha && frame.alpha_type() == Gfx::AlphaType::Premultiplied)
+    if (image && !color_is_multiplied_by_alpha && alpha_type_of(frame) == Gfx::AlphaType::Premultiplied)
         image = with_color_multiplied_by_alpha_only_once(move(image), gr_context);
 
     if (!image) {
         // Without a GPU to sample a surface on, its pixels have to be read back into memory to be drawn.
-        auto bitmap_or_error = frame.to_bitmap();
+        auto bitmap_or_error = bitmap_of(frame);
         if (bitmap_or_error.is_error()) {
             dbgln("Could not convert video frame to bitmap: {}", bitmap_or_error.release_error());
             return nullptr;
@@ -599,12 +597,12 @@ sk_sp<SkImage> sk_image_from_video_frame(Media::VideoFrame const& frame, RefPtr<
 }
 
 // Draws the frame's surface on the GPU into a fresh surface and reads its pixels back from there, in sRGB.
-static ErrorOr<NonnullRefPtr<Gfx::Bitmap>> read_back_video_surface_through_gpu(Media::VideoFrame const& frame, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)
+static ErrorOr<NonnullRefPtr<Gfx::Bitmap>> read_back_video_surface_through_gpu(VideoFrameView const& frame, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)
 {
     auto image = sk_image_from_video_frame(frame, skia_backend_context);
     if (!image)
         return Error::from_string_literal("Could not make an image of the video frame's surface");
-    auto size = frame.size().to_type<int>();
+    auto size = size_of(frame);
     auto surface = Gfx::PaintingSurface::create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, skia_backend_context);
     auto rect = SkRect::MakeIWH(size.width(), size.height());
     SkPaint paint;
@@ -615,15 +613,15 @@ static ErrorOr<NonnullRefPtr<Gfx::Bitmap>> read_back_video_surface_through_gpu(M
     return bitmap;
 }
 
-sk_sp<SkImage> sk_image_in_memory_from_video_frame(Media::VideoFrame const& frame, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)
+sk_sp<SkImage> sk_image_in_memory_from_video_frame(VideoFrameView const& frame, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)
 {
-    auto bitmap_or_error = frame.to_bitmap();
+    auto bitmap_or_error = bitmap_of(frame);
     if (!bitmap_or_error.is_error())
         return in_standard_dynamic_range(frame, Gfx::sk_image_adopting_bitmap(bitmap_or_error.release_value(), color_space_of(frame)), nullptr);
 
     // NB: Only macOS reads a video surface on the CPU. Elsewhere the GPU reads it, into a surface of its own: a readback
     //     of the image of the video surface could be one Skia cached for an earlier frame that the surface showed.
-    if (frame.surface() != nullptr && skia_backend_context) {
+    if (pixels_are_in_surface(frame.pixels) && skia_backend_context) {
         bitmap_or_error = read_back_video_surface_through_gpu(frame, skia_backend_context);
         if (!bitmap_or_error.is_error())
             return Gfx::sk_image_adopting_bitmap(bitmap_or_error.release_value(), {});
@@ -633,19 +631,19 @@ sk_sp<SkImage> sk_image_in_memory_from_video_frame(Media::VideoFrame const& fram
     return nullptr;
 }
 
-ErrorOr<BitmapInColorSpace> bitmap_from_video_frame(Media::VideoFrame const& frame, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)
+ErrorOr<BitmapInColorSpace> bitmap_from_video_frame(VideoFrameView const& frame, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)
 {
-    if (frame.surface() != nullptr && skia_backend_context) {
+    if (pixels_are_in_surface(frame.pixels) && skia_backend_context) {
         auto bitmap = TRY(read_back_video_surface_through_gpu(frame, skia_backend_context));
         // The pixels are read back in sRGB.
         return BitmapInColorSpace { move(bitmap), {} };
     }
 
-    auto bitmap = TRY(frame.to_bitmap());
+    auto bitmap = TRY(bitmap_of(frame));
     if (!frame_holds_high_dynamic_range(frame))
         return BitmapInColorSpace { move(bitmap), color_space_of(frame) };
 
-    auto image = tone_mapped_into_standard_dynamic_range(frame.color_metadata(), Gfx::sk_image_adopting_bitmap(bitmap, color_space_of(frame)), nullptr);
+    auto image = tone_mapped_into_standard_dynamic_range(color_metadata_of(frame), Gfx::sk_image_adopting_bitmap(bitmap, color_space_of(frame)), nullptr);
     auto tone_mapped_bitmap = TRY(Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, bitmap->size()));
     auto surface = Gfx::PaintingSurface::wrap_bitmap(*tone_mapped_bitmap);
     SkPaint paint;
