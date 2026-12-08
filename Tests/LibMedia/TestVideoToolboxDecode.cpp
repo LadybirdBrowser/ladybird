@@ -21,7 +21,7 @@ namespace {
 struct Decoding {
     NonnullOwnPtr<Media::VideoToolbox::VideoToolboxVideoDecoder> decoder;
     NonnullRefPtr<RustDemuxer> demuxer;
-    Media::Track track;
+    TestTrack track;
 
     Media::DecoderErrorOr<NonnullRefPtr<Media::VideoFrame>> next_frame() const
     {

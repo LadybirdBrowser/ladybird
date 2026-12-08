@@ -97,7 +97,7 @@ static inline u32 surface_format_of(Media::VideoSurface const& surface)
 struct HardwareDecoding {
     NonnullOwnPtr<Media::VideoDecoder> decoder;
     NonnullRefPtr<RustDemuxer> demuxer;
-    Media::Track track;
+    TestTrack track;
     mutable size_t given_sample_count { 1 };
     // The index of the sample that the decoder refused, if it refused one.
     mutable Optional<size_t> refused_sample;
@@ -143,7 +143,7 @@ struct HardwareDecoding {
 
 struct DemuxedTrack {
     NonnullRefPtr<RustDemuxer> demuxer;
-    Media::Track track;
+    TestTrack track;
 };
 
 static inline DemuxedTrack open_video_track(StringView path)

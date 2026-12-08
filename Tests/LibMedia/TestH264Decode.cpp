@@ -33,7 +33,7 @@ TEST_CASE(avc_in_matroska)
 
 struct DemuxerAndVideoTrack {
     NonnullRefPtr<RustDemuxer> demuxer;
-    Media::Track track;
+    TestTrack track;
 };
 
 static DemuxerAndVideoTrack create_demuxer_and_video_track(StringView path)
