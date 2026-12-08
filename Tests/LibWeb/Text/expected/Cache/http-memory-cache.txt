@@ -1,2 +1,2 @@
 Original response: "abcdefghijklmnabcdefghijklmnopqrstuvwxyz"
-Range response: "klmnabcdef"
+Range response: "klmnabcdefg"

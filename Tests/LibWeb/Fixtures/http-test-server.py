@@ -39,8 +39,9 @@ Endpoints:
       which read the request's body that many bytes at a time, waiting that long before each read.
       Each named token holds the response after the corresponding chunk until GET /unblock/<token>.
     - An echo response's body may contain $BODY, which the server replaces with the request's body.
-    - An echo answers a Range request with the requested part of its body, unless it was created with
-      "ignore_range": true. Then it sends the entire body, as a server that doesn't support ranges does.
+    - An echo with status 200 answers a Range request with 206 and the requested part of its body, or with 416 if the
+      range starts past its end. Its Content-Length header, if any, gives the length of the resource, even where the
+      body is shorter. With "ignore_range": true, it sends the entire body, as a server that doesn't support ranges does.
     - GET <any path> with an "Upgrade: websocket" header: Performs a WebSocket handshake and then echoes
       every text/binary frame back to the client verbatim. With a "send-binary=<size>" query parameter, the
       server first sends a binary frame of that many bytes: a 1, zeros, and then a 2. It selects the first subprotocol
@@ -725,13 +726,62 @@ class TestHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
 
         response_headers = echo.headers.copy()
 
+        if echo.reflect_headers_in_body:
+            headers = {}
+            for key in self.headers.keys():
+                headers[key] = self.headers.get_all(key)
+            headers = json.dumps(headers)
+            response_body = echo.body.replace("$HEADERS", headers) if echo.body else headers
+        else:
+            response_body = echo.body or ""
+        response_body = response_body.replace("$BODY", request_body.decode("utf-8", "replace"))
+
+        if echo.body_encoding == "base64":
+            response_body_bytes = base64.b64decode(response_body)
+        else:
+            response_body_bytes = response_body.encode("utf-8")
+
+        response_status = echo.status
+        response_reason_phrase = echo.reason_phrase
+        if (
+            "Range" in self.headers
+            and echo.status == 200
+            and not echo.ignore_range
+            and not send_not_modified
+            and not send_incomplete_response
+        ):
+            # FIXME: This only supports "Range: bytes=start-end" and "Range: bytes=start-". There are other formats to
+            #        support if needed: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Range#syntax
+            range_value = self.headers["Range"].strip()
+            assert range_value.startswith("bytes=")
+            assert range_value.count("-") == 1
+            start, end = range_value[len("bytes=") :].split("-")
+
+            content_length_header = next(
+                (header for header in response_headers if header.lower() == "content-length"), "Content-Length"
+            )
+            resource_length = int(response_headers.get(content_length_header, len(response_body_bytes)))
+            first_byte = int(start)
+            last_byte = min(int(end), resource_length - 1) if end else resource_length - 1
+            response_reason_phrase = None
+            if first_byte >= resource_length:
+                response_status = 416
+                response_headers["Content-Range"] = f"bytes */{resource_length}"
+                response_headers[content_length_header] = "0"
+                response_body_bytes = b""
+            else:
+                response_status = 206
+                response_headers["Content-Range"] = f"bytes {first_byte}-{last_byte}/{resource_length}"
+                response_headers[content_length_header] = str(last_byte - first_byte + 1)
+                response_body_bytes = response_body_bytes[first_byte : last_byte + 1]
+
         if echo.delay_ms is not None:
             time.sleep(echo.delay_ms / 1000)
 
         if send_not_modified:
             self.send_response(304)
         else:
-            self.send_response_only(echo.status, echo.reason_phrase)
+            self.send_response_only(response_status, response_reason_phrase)
 
             if is_revalidation_request:
                 # Override the Last-Modified header to prevent cURL from thinking the response is still fresh.
@@ -759,36 +809,6 @@ class TestHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             self.connection.shutdown(socket.SHUT_WR)
             self.connection.close()
             return
-
-        if echo.reflect_headers_in_body:
-            headers = {}
-            for key in self.headers.keys():
-                headers[key] = self.headers.get_all(key)
-            headers = json.dumps(headers)
-            response_body = echo.body.replace("$HEADERS", headers) if echo.body else headers
-        else:
-            response_body = echo.body or ""
-        response_body = response_body.replace("$BODY", request_body.decode("utf-8", "replace"))
-
-        # FIXME: This only supports "Range: bytes=start-end" and "Range: bytes=start-". There are other formats to
-        #        support if needed: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Range#syntax
-        if "Range" in self.headers and not echo.ignore_range:
-            range_value = self.headers["Range"].strip()
-            assert range_value.startswith("bytes=")
-            assert range_value.count("-") == 1
-
-            range_value = range_value[len("bytes=") :]
-            start, end = range_value.split("-")
-
-            if end:
-                response_body = response_body[int(start) : min(int(end), len(response_body))]
-            else:
-                response_body = response_body[int(start) :]
-
-        if echo.body_encoding == "base64":
-            response_body_bytes = base64.b64decode(response_body)
-        else:
-            response_body_bytes = response_body.encode("utf-8")
 
         chunks = query.get("chunks", [])
         chunk_delay_ms = int(query.get("chunk_delay_ms", [0])[0] or 0)
