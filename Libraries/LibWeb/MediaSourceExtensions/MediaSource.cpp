@@ -6,8 +6,6 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibMedia/MediaSourceExtensions/ISOBMFFByteStreamParser.h>
-#include <LibMedia/MediaSourceExtensions/WebMByteStreamParser.h>
 #include <LibMediaCodecs/CodecParameters.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/AudioTrackList.h>
@@ -18,6 +16,7 @@
 #include <LibWeb/HTML/TrackEvent.h>
 #include <LibWeb/HTML/VideoTrackList.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
+#include <LibWeb/MediaClient/RustFFI.h>
 #include <LibWeb/MediaSourceExtensions/MediaSource.h>
 
 namespace Web::MediaSourceExtensions {
@@ -188,10 +187,16 @@ bool MediaSource::mime_type_is_supported_in_a_byte_stream(MimeSniff::MimeType co
 
     using SupportsCodec = bool (*)(StringView, Media::CodecID);
     auto supports_codec = [&]() -> SupportsCodec {
-        if (mime_type.subtype() == "webm")
-            return Media::MediaSourceExtensions::WebMByteStreamParser::supports_codec;
-        if (mime_type.subtype() == "mp4")
-            return Media::MediaSourceExtensions::ISOBMFFByteStreamParser::supports_codec;
+        if (mime_type.subtype() == "webm") {
+            return [](StringView codec_string, Media::CodecID codec_id) {
+                return MediaClient::RustFFI::media_client_webm_byte_stream_supports_codec(codec_string.bytes(), to_underlying(codec_id));
+            };
+        }
+        if (mime_type.subtype() == "mp4") {
+            return [](StringView codec_string, Media::CodecID codec_id) {
+                return MediaClient::RustFFI::media_client_isobmff_byte_stream_supports_codec(codec_string.bytes(), to_underlying(codec_id));
+            };
+        }
         return nullptr;
     }();
     // NB: A subtype that no byte stream format handles is the media subtype half of the step above.

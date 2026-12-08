@@ -18,7 +18,6 @@ use libmedia_rust::containers::matroska::element_ids::*;
 use libmedia_rust::containers::matroska::reader::{ElementIterationDecision, IterationDecision, Reader};
 use libmedia_rust::containers::matroska::streamer::Streamer;
 use libmedia_rust::containers::matroska::track_block_context::{TrackBlockContext, TrackBlockContexts};
-use libmedia_rust::containers::matroska::utilities;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::insertion_ordered_map::InsertionOrderedMap;
@@ -79,10 +78,6 @@ fn seek_cursor_to(cursor: &mut dyn MediaStreamCursor, position: usize) -> Decode
 impl WebMByteStreamParser {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    pub fn supports_codec(_codec_string: &str, codec_id: CodecID) -> bool {
-        utilities::supports_codec_in_container(ContainerID::WebM, codec_id)
     }
 
     fn parse_initialization_segment_contents(&mut self, streamer: &mut Streamer<'_>) -> DecoderErrorOr<()> {
