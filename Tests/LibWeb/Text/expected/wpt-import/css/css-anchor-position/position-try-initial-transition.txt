@@ -2,5 +2,5 @@ Harness status: OK
 
 Found 1 tests
 
-1 Fail
-Fail	No transition for initial style with @position-try
+1 Pass
+Pass	No transition for initial style with @position-try

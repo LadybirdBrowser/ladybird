@@ -786,6 +786,19 @@ pub enum FfiAnchorSizedProperty {
     MaxHeight,
 }
 
+/// Whether the committed layout of the absolutely positioned box `slot` uses one of its position-try-fallbacks
+/// entries rather than its base styles.
+pub fn layout_script_uses_position_try_fallback(host: &DocumentHost, slot: NodeSlotId) -> bool {
+    read_rows(host, |arena| {
+        arena.paintable_row_is_populated(slot)
+            && arena.with_committed_fragment_link(slot, |link| {
+                link.and_then(|link| link.placement.abspos_layout_inputs())
+                    .and_then(|inputs| inputs.position_option)
+                    .is_some_and(|choice| choice.option != 0)
+            })
+    })
+}
+
 /// Writes the size `property` of the absolutely positioned box `slot` resolved to in the committed layout to `out`,
 /// when its anchor-size() functions resolved against an anchor box.
 pub fn layout_script_anchor_resolved_size(
