@@ -12,8 +12,8 @@ use libweb_rust::dom::bindings::{self as dom_bindings, OptionMember};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::{
-    DomNode, LegacyFactoryFunctionElement, check_validity, create_element_for_legacy_factory_function,
-    current_global_object_associated_document, set_an_attribute_value,
+    DomNode, HTMLElementLocalName, check_validity, create_an_html_element, current_global_object_associated_document,
+    set_an_attribute_value,
 };
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::node::node_of;
@@ -30,7 +30,7 @@ pub(crate) fn option(
     let document = current_global_object_associated_document(cx);
 
     // 2. Let option be the result of creating an element given document, "option", and the HTML namespace.
-    let option = create_element_for_legacy_factory_function(document, LegacyFactoryFunctionElement::Option);
+    let option = create_an_html_element(document, HTMLElementLocalName::Option);
 
     // 3. If text is not the empty string, then append to option a new Text node whose data is text.
     if !text.is_empty() {

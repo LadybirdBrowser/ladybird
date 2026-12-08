@@ -105,28 +105,40 @@ WebIDL::ExceptionOr<GC::Ref<Element>> create_element(Document& document, Utf16Fl
     return GC::Ref { static_cast<Element&>(*element) };
 }
 
-// NB: The elements that the legacy factory functions of HTML create, for Libraries/LibWeb/Bindings/Rust/src/html.
-enum class LegacyFactoryFunctionElement : u8 {
+// NB: The HTML elements that the Rust bindings create by their local name, see Bindings/Rust/src/bindings/dom_node.rs.
+enum class HTMLElementLocalName : u8 {
     Audio,
+    Body,
+    Head,
+    Html,
     Image,
     Option,
+    Title,
 };
 
-extern "C" WEB_API Element* web_dom_create_element_for_legacy_factory_function(Document&, LegacyFactoryFunctionElement);
+extern "C" WEB_API Element* web_dom_create_an_html_element(Document&, HTMLElementLocalName);
 
 // Creates an element given the document, the local name of the element, and the HTML namespace.
 // NB: Without an is value and with the synchronous custom elements flag unset, creating an element whose local name is
 //     not a valid custom element name cannot throw.
-Element* web_dom_create_element_for_legacy_factory_function(Document& document, LegacyFactoryFunctionElement element)
+Element* web_dom_create_an_html_element(Document& document, HTMLElementLocalName element)
 {
     auto local_name = [&] {
         switch (element) {
-        case LegacyFactoryFunctionElement::Audio:
+        case HTMLElementLocalName::Audio:
             return HTML::TagNames::audio;
-        case LegacyFactoryFunctionElement::Image:
+        case HTMLElementLocalName::Body:
+            return HTML::TagNames::body;
+        case HTMLElementLocalName::Head:
+            return HTML::TagNames::head;
+        case HTMLElementLocalName::Html:
+            return HTML::TagNames::html;
+        case HTMLElementLocalName::Image:
             return HTML::TagNames::img;
-        case LegacyFactoryFunctionElement::Option:
+        case HTMLElementLocalName::Option:
             return HTML::TagNames::option;
+        case HTMLElementLocalName::Title:
+            return HTML::TagNames::title;
         }
         VERIFY_NOT_REACHED();
     }();
