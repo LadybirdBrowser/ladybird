@@ -5,7 +5,6 @@
  */
 
 #include <LibGC/WeakInlines.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/Wrappable.h>
 
@@ -55,11 +54,11 @@ void GCAllocatedWrappable::visit_preserved_wrapper_edges(GC::Cell::Visitor& visi
 }
 
 // Defined in Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
-extern "C" Wrappable* web_bindings_wrappable_of_object(JSObject*);
+extern "C" Wrappable* web_bindings_wrappable_of_object(JS::Object*);
 
 Wrappable* wrappable_impl_from(JS::Object* object)
 {
-    return object ? web_bindings_wrappable_of_object(JS::HostABI::object_to_abi(object)) : nullptr;
+    return object ? web_bindings_wrappable_of_object(object) : nullptr;
 }
 
 }
