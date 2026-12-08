@@ -1,0 +1,28 @@
+Ladybird matches the letters typed into a select against its option
+labels. Repeating a letter cycles through matches, and extending a
+prefix starts at the current option. In a popup, typing highlights
+the match and pressing Enter accepts it.
+
+Blink calls TypeAhead::HandleEvent from HTMLSelectElement::
+TypeAheadFind. WebKit calls TypeAhead::handleEvent with MatchPrefix
+and CycleFirstChar. In Gecko, HTMLSelectElement::HandleKeyPress builds
+the search string. IsOptionInteractivelySelectable filters the matches.
+
+Chrome 158.0.8127.38, Firefox 151.0, and WebKit 26.5 selected Finnish
+on both fi and ff in a list containing a disabled Fiction option,
+followed by French and Finnish. Each also selected Finnish when a
+keydown listener replaced the options before the default action ran.
+
+For list boxes, Ladybird skips options without a rendered row. Firefox
+also skipped hidden and display:none options. Chrome and WebKit chose
+those options when their labels matched. All three skipped disabled
+options in both collapsed selects and list boxes.
+
+A select showing an option with an empty or blank label is now as
+tall as one showing text in Ladybird. Run headless, Chrome 158 (19px),
+Firefox 151 (22px), and WebKit 26.5 (18px) each give a select showing
+an empty option, a blank option, or a lone empty option the same height
+as the same select showing text, at both the default font size and
+24px. Blink gets there by fabricating a line height for empty form
+control content (its -internal-empty-line-height: fabricated); these
+engine details come from running them, not from tracing their code.
