@@ -1,0 +1,2 @@
+<span style="color: red"><span style="background-color: currentColor">x</span></span><span style="background-color: red;">y</span>
+x background: rgb(255, 0, 0)

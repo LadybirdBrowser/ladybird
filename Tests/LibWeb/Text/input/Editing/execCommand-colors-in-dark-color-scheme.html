@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<style>
+    :root {
+        color-scheme: dark;
+    }
+</style>
+<div id="host" contenteditable></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const color of ["Canvas", "CanvasText", "LinkText", "light-dark(red, blue)", "color-mix(in srgb, light-dark(red, blue), white)"]) {
+            for (const command of ["foreColor", "backColor"]) {
+                host.innerHTML = `<p>a<b id="target">b</b>c</p>`;
+                getSelection().selectAllChildren(document.getElementById("target"));
+                document.execCommand(command, false, color);
+                println(`${command} ${color}: ${host.innerHTML}`);
+            }
+        }
+
+        host.style.color = "black";
+        host.innerHTML = `<p>a<b id="target">b</b>c</p>`;
+        getSelection().selectAllChildren(document.getElementById("target"));
+        document.execCommand("insertHTML", false, `<span style="color: CanvasText"><div>x</div></span>`);
+        println(`insertHTML CanvasText: ${host.innerHTML}`);
+    });
+</script>

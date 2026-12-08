@@ -1,0 +1,6 @@
+<!DOCTYPE html>
+<div contenteditable><p>a<b id="target">b</b>c</p></div>
+<script>
+    getSelection().selectAllChildren(document.getElementById("target"));
+    document.execCommand("insertHTML", false, "<span style='color: lab(1 2 3)'><p>x</p></span>");
+</script>

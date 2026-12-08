@@ -8,7 +8,9 @@
 #include <LibGC/RootVector.h>
 #include <LibUnicode/CharacterTypes.h>
 #include <LibUnicode/Segmenter.h>
+#include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/PropertyID.h>
+#include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/DOM/Comment.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
@@ -37,23 +39,27 @@
 
 namespace Web::Editing {
 
+static bool is_current_color(Utf16View value)
+{
+    auto color = parse_css_value(CSS::Parser::ParsingParams {}, value, CSS::PropertyID::Color);
+    return color && color->to_keyword() == CSS::Keyword::Currentcolor;
+}
+
 // https://w3c.github.io/editing/docs/execCommand/#the-backcolor-command
 bool command_back_color_action(DOM::Document& document, Utf16View value)
 {
     // 1. If value is not a valid CSS color, prepend "#" to it.
     Utf16View resulting_value = value;
     Optional<Utf16String> prefixed_resulting_value;
-    if (!Color::from_utf16_string(resulting_value).has_value()) {
+    if (!parse_a_css_color(resulting_value).has_value()) {
         prefixed_resulting_value = Utf16String::formatted("#{}", resulting_value);
         resulting_value = prefixed_resulting_value->utf16_view();
-
-        // 2. If value is still not a valid CSS color, or if it is currentColor, return false.
-        // AD-HOC: No browser does this. They always return true.
-        if (!Color::from_utf16_string(resulting_value).has_value()) {
-            // FIXME: Also return true in case of currentColor.
-            return true;
-        }
     }
+
+    // 2. If value is still not a valid CSS color, or if it is currentColor, return false.
+    // AD-HOC: No browser does this. They always return true.
+    if (!parse_a_css_color(resulting_value).has_value() || is_current_color(resulting_value))
+        return true;
 
     // 3. Set the selection's value to value.
     set_the_selections_value(document, CommandNames::backColor, resulting_value);
@@ -829,17 +835,15 @@ bool command_fore_color_action(DOM::Document& document, Utf16View value)
     // 1. If value is not a valid CSS color, prepend "#" to it.
     Utf16View resulting_value = value;
     Optional<Utf16String> prefixed_resulting_value;
-    if (!Color::from_utf16_string(resulting_value).has_value()) {
+    if (!parse_a_css_color(resulting_value).has_value()) {
         prefixed_resulting_value = Utf16String::formatted("#{}", resulting_value);
         resulting_value = prefixed_resulting_value->utf16_view();
-
-        // 2. If value is still not a valid CSS color, or if it is currentColor, return false.
-        // AD-HOC: No browser does this. They always return true.
-        if (!Color::from_utf16_string(resulting_value).has_value()) {
-            // FIXME: Also return true in case of currentColor.
-            return true;
-        }
     }
+
+    // 2. If value is still not a valid CSS color, or if it is currentColor, return false.
+    // AD-HOC: No browser does this. They always return true.
+    if (!parse_a_css_color(resulting_value).has_value() || is_current_color(resulting_value))
+        return true;
 
     // 3. Set the selection's value to value.
     set_the_selections_value(document, CommandNames::foreColor, resulting_value);

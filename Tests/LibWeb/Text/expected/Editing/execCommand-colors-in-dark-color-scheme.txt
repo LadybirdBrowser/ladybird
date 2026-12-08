@@ -1,0 +1,11 @@
+foreColor Canvas: <p>a<span style="color: canvas;"><b id="target">b</b></span>c</p>
+backColor Canvas: <p>a<span style="background-color: canvas;"><b id="target">b</b></span>c</p>
+foreColor CanvasText: <p>a<b id="target">b</b>c</p>
+backColor CanvasText: <p>a<span style="background-color: canvastext;"><b id="target">b</b></span>c</p>
+foreColor LinkText: <p>a<span style="color: linktext;"><b id="target">b</b></span>c</p>
+backColor LinkText: <p>a<span style="background-color: linktext;"><b id="target">b</b></span>c</p>
+foreColor light-dark(red, blue): <p>a<span style="color: light-dark(red, blue);"><b id="target">b</b></span>c</p>
+backColor light-dark(red, blue): <p>a<span style="background-color: light-dark(red, blue);"><b id="target">b</b></span>c</p>
+foreColor color-mix(in srgb, light-dark(red, blue), white): <p>a<span style="color: color-mix(in srgb, light-dark(red, blue), white);"><b id="target">b</b></span>c</p>
+backColor color-mix(in srgb, light-dark(red, blue), white): <p>a<span style="background-color: color-mix(in srgb, light-dark(red, blue), white);"><b id="target">b</b></span>c</p>
+insertHTML CanvasText: <p>a</p><div><span style="color: canvastext;">x</span></div><p>c</p>

@@ -233,6 +233,7 @@ public:
     // A property value is computationally independent if it can be converted into a computed value using only the value
     // of the property on the element, and "global" information that cannot be changed by CSS.
     bool is_computationally_independent() const;
+    bool color_depends_on_context() const;
 
     bool contains_anchor_function() const;
 

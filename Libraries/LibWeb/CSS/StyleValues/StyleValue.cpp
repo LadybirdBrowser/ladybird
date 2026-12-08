@@ -309,6 +309,11 @@ bool StyleValue::is_computationally_independent() const
     return ComputedValuesFFI::rust_style_value_is_computationally_independent(m_value.operator->());
 }
 
+bool StyleValue::color_depends_on_context() const
+{
+    return ComputedValuesFFI::rust_style_value_color_depends_on_context(m_value.operator->());
+}
+
 bool StyleValue::contains_anchor_function() const
 {
     return StyleValueFFI::rust_style_value_contains_anchor_function(m_value.operator->());

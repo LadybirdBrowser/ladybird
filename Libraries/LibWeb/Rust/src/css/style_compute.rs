@@ -1459,6 +1459,13 @@ pub extern "C" fn rust_style_value_is_computationally_independent(data: &StyleVa
     value_is_computationally_independent(data).expect("computational independence requested for an unsupported value")
 }
 
+/// Whether the color a value resolves to depends on where it applies: on the element's currentcolor or its color scheme.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_style_value_color_depends_on_context(data: &StyleValueData) -> bool {
+    crate::css::style_value::value_depends_on_current_color(data)
+        || crate::css::style_value::value_depends_on_color_scheme(data)
+}
+
 // The computed value of the math-depth value is determined as follows:
 fn compute_math_depth(value: &StyleValueData, inherited_math_depth: i32, inherited_math_style_is_compact: bool) -> i32 {
     match value {
