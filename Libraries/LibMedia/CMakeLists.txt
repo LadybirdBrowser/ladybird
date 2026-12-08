@@ -36,6 +36,7 @@ set(SOURCES
     Containers/WAV/WAVDemuxer.cpp
     DecodeAudioStream.cpp
     DecoderRegistrations.cpp
+    DecoderRegistrationsFFI.cpp
     DemuxerRegistry.cpp
     DemuxerScanState.cpp
     IncrementallyPopulatedStream.cpp
@@ -109,6 +110,7 @@ endif()
 
 target_sources(LibMedia PRIVATE
         FFmpeg/FFmpegAudioConverter.cpp
+        FFmpeg/FFmpegAudioConverterFFI.cpp
         FFmpeg/FFmpegAudioDecoder.cpp
         FFmpeg/FFmpegAudioEncoder.cpp
         FFmpeg/FFmpegChannelLayout.cpp

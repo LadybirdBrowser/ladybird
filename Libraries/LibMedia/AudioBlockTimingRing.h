@@ -99,6 +99,24 @@ private:
         TearableAtomic<Record> record;
     };
 
+    static_assert(sizeof(Record) == 56);
+    static_assert(alignof(Record) == 8);
+    static_assert(offsetof(Record, sequence) == 0);
+    static_assert(offsetof(Record, timing) == 8);
+    static_assert(sizeof(Slot) == 64);
+    static_assert(alignof(Slot) == 8);
+    static_assert(offsetof(Slot, version) == 0);
+    static_assert(offsetof(Slot, record) == 8);
+
+    static constexpr void assert_layout_matches_libmedia_rust()
+    {
+        static_assert(sizeof(AudioBlockTimingRing) == 2064);
+        static_assert(alignof(AudioBlockTimingRing) == 8);
+        static_assert(offsetof(AudioBlockTimingRing, m_latest_sequence) == 0);
+        static_assert(offsetof(AudioBlockTimingRing, m_first_valid_sequence) == 8);
+        static_assert(offsetof(AudioBlockTimingRing, m_slots) == 16);
+    }
+
     Optional<Record> read_record(u64 expected_sequence) const
     {
         auto const& slot = m_slots[expected_sequence % capacity];

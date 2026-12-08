@@ -135,6 +135,16 @@ public:
     }
 
 private:
+    static constexpr void assert_layout_matches_libmedia_rust()
+    {
+        static_assert(sizeof(AudioBlock) == 88 + SAMPLE_CAPACITY * sizeof(float));
+        static_assert(alignof(AudioBlock) == 8);
+        static_assert(offsetof(AudioBlock, m_sample_specification) == 0);
+        static_assert(offsetof(AudioBlock, m_timing) == 32);
+        static_assert(offsetof(AudioBlock, m_frame_count) == 80);
+        static_assert(offsetof(AudioBlock, m_data) == 88);
+    }
+
     size_t frame_capacity() const
     {
         if (!is_empty())

@@ -48,8 +48,24 @@ struct FramePlaneLayout {
     size_t total_byte_count { 0 };
 };
 
+static_assert(sizeof(FramePlaneLayout) == 8 * sizeof(size_t));
+static_assert(alignof(FramePlaneLayout) == alignof(size_t));
+static_assert(offsetof(FramePlaneLayout, y_size) == 0);
+static_assert(offsetof(FramePlaneLayout, u_offset) == sizeof(size_t));
+static_assert(offsetof(FramePlaneLayout, u_size) == 2 * sizeof(size_t));
+static_assert(offsetof(FramePlaneLayout, v_offset) == 3 * sizeof(size_t));
+static_assert(offsetof(FramePlaneLayout, v_size) == 4 * sizeof(size_t));
+static_assert(offsetof(FramePlaneLayout, alpha_offset) == 5 * sizeof(size_t));
+static_assert(offsetof(FramePlaneLayout, alpha_size) == 6 * sizeof(size_t));
+static_assert(offsetof(FramePlaneLayout, total_byte_count) == 7 * sizeof(size_t));
+
 MEDIACODECS_API ErrorOr<FramePlaneLayout> frame_plane_layout(Gfx::IntSize, u8 bit_depth, Subsampling, bool has_alpha = false);
 
+}
+
+extern "C" {
+// Returns whether the frame has a layout, which libmedia_rust reads as its own FramePlaneLayout.
+MEDIACODECS_API bool ladybird_media_frame_plane_layout(i32 width, i32 height, u8 bit_depth, bool subsampling_x, bool subsampling_y, bool has_alpha, Media::FramePlaneLayout*);
 }
 
 namespace IPC {

@@ -19,6 +19,7 @@ set(SOURCES
     Color/ColorMetadata.cpp
     DecoderCapabilities.cpp
     DecoderError.cpp
+    DecoderFFI.cpp
     FFmpeg/FFmpegFunctions.cpp
     FFmpeg/FFmpegHelpers.cpp
     FFmpeg/FFmpegVideoDecoder.cpp
@@ -29,6 +30,7 @@ set(SOURCES
     NonReferenceFrameDetector.cpp
     PairedVideoDecoders.cpp
     RawYUVVideoDecoder.cpp
+    RustProcessState.cpp
     SeparateAlphaVideoDecoder.cpp
     VideoDecoderRegistry.cpp
     VideoDecoderServerConnection.cpp

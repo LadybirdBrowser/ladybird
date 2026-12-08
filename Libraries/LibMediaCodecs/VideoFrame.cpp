@@ -4,20 +4,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Atomic.h>
 #include <LibGfx/Bitmap.h>
+#include <LibMediaCodecs/RustProcessState.h>
 #include <LibMediaCodecs/VideoFramePool.h>
 #include <LibMediaCodecs/VideoSurface.h>
 
 #include "VideoFrame.h"
 
 namespace Media {
-
-static u64 next_frame_id()
-{
-    static Atomic<u64> s_next_id { 1 };
-    return s_next_id.fetch_add(1, AK::MemoryOrder::memory_order_relaxed);
-}
 
 VideoFrame::VideoFrame(
     AK::Duration timestamp,
@@ -28,7 +22,7 @@ VideoFrame::VideoFrame(
     ColorMetadata color_metadata,
     NonnullRefPtr<VideoFrameStorage> storage,
     Optional<Gfx::AlphaType> alpha_type)
-    : m_id(next_frame_id())
+    : m_id(ladybird_media_process_next_video_frame_id())
     , m_timestamp(timestamp)
     , m_duration(duration)
     , m_size(size)
