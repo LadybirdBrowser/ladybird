@@ -6,8 +6,6 @@
 
 #include <LibCore/MimeData.h>
 #include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/HostObject.h>
-#include <LibJS/Runtime/Realm.h>
 #include <LibURL/RustIntegration.h>
 #include <LibWeb/Bindings/Intrinsics.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
