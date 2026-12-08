@@ -10,9 +10,10 @@ use core::ptr::NonNull;
 
 use libcompositing_rust::display_list::canvas_2d_recorder::{AlphaType, ColorSpace};
 use libcompositing_rust::ipc_types::Core_AnonymousBuffer;
+use libcore_rust::anonymous_buffer::SharedMemoryHandle;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libipc_rust::cpp_connection::{CppConnection, FfiConnection, FfiThreadSafeMessagePoster, ThreadSafeMessagePoster};
-use libipc_rust::wire::{EndpointMessage, File, SyncMessage};
+use libipc_rust::wire::{EndpointMessage, SyncMessage};
 use libjs_rust::api::{NO_DESCRIPTOR, RawDescriptor};
 
 unsafe extern "C" {
@@ -144,7 +145,7 @@ impl SharedBuffer {
         if size == 0 || !unsafe { web_compositor_create_shared_buffer(size, &mut buffer) } {
             return None;
         }
-        drop(descriptor_into_file(buffer.descriptor));
+        drop(shared_memory_handle_of(buffer.descriptor));
         Some(Self {
             data: NonNull::new(buffer.data).expect("C++ maps the memory"),
             size: buffer.size,
@@ -168,7 +169,7 @@ impl SharedBuffer {
             "the descriptor of shared memory can be cloned"
         );
         Core_AnonymousBuffer {
-            shared_memory: Some((self.size as u64, descriptor_into_file(descriptor))),
+            shared_memory: Some((self.size as u64, shared_memory_handle_of(descriptor))),
         }
     }
 
@@ -195,14 +196,14 @@ impl Drop for SharedBuffer {
     }
 }
 
-fn descriptor_into_file(descriptor: RawDescriptor) -> File {
-    #[cfg(unix)]
+#[cfg(unix)]
+fn shared_memory_handle_of(descriptor: RawDescriptor) -> SharedMemoryHandle {
     // SAFETY: C++ hands over a descriptor of its own.
-    let descriptor = unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(descriptor) };
-    #[cfg(windows)]
+    unsafe { <SharedMemoryHandle as std::os::fd::FromRawFd>::from_raw_fd(descriptor) }
+}
+
+#[cfg(windows)]
+fn shared_memory_handle_of(descriptor: RawDescriptor) -> SharedMemoryHandle {
     // SAFETY: C++ hands over a descriptor of its own.
-    let descriptor = libipc_rust::transport_windows::OwnedDescriptor::from(unsafe {
-        <std::os::windows::io::OwnedHandle as std::os::windows::io::FromRawHandle>::from_raw_handle(descriptor)
-    });
-    File(descriptor)
+    unsafe { <SharedMemoryHandle as std::os::windows::io::FromRawHandle>::from_raw_handle(descriptor) }
 }

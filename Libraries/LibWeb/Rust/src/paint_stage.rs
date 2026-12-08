@@ -23,7 +23,7 @@ use libcompositing_rust::ipc_types::{
 use libgfx_rust::font::FontHandle;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libipc_rust::cpp_connection::{FfiThreadSafeMessagePoster, ThreadSafeMessagePoster};
-use libipc_rust::wire::{EndpointMessage, File};
+use libipc_rust::wire::EndpointMessage;
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::marker::PhantomData;
@@ -169,13 +169,13 @@ impl CompositorPoster {
         let descriptor = unsafe { <std::os::fd::OwnedFd as std::os::fd::FromRawFd>::from_raw_fd(buffer.descriptor) };
         #[cfg(windows)]
         // SAFETY: C++ hands over a descriptor of its own.
-        let descriptor = libipc_rust::transport_windows::OwnedDescriptor::from(unsafe {
+        let descriptor = unsafe {
             <std::os::windows::io::OwnedHandle as std::os::windows::io::FromRawHandle>::from_raw_handle(
                 buffer.descriptor,
             )
-        });
+        };
         Some(Core_AnonymousBuffer {
-            shared_memory: Some((size as u64, File(descriptor))),
+            shared_memory: Some((size as u64, descriptor)),
         })
     }
 

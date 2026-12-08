@@ -18,6 +18,7 @@ ladybird_allocator = { path = "../../../Libraries/RustAllocator", optional = tru
 libhttp_rust = { path = "../../../Libraries/LibHTTP/Rust", features = ["disk-cache"] }
 libc = "0.2"
 libdns_rust = { path = "../../../Libraries/LibDNS/Rust" }
+libcore_rust = { path = "../../../Libraries/LibCore/Rust" }
 libipc_rust = { path = "../../../Libraries/LibIPC/Rust" }
 libwebsocket_rust = { path = "../../../Libraries/LibWebSocket/Rust" }
 liburl_rust = { path = "../../../Libraries/LibURL/Rust" }

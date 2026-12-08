@@ -25,6 +25,7 @@ mod rust_demangle;
 #[path = "../../../RustPanic.rs"]
 mod rust_panic;
 
+mod anonymous_buffer;
 pub mod attachment;
 pub mod connection;
 pub mod cpp_connection;
@@ -44,6 +45,7 @@ mod shared_memory;
 #[cfg(all(unix, not(target_vendor = "apple")))]
 mod socket;
 pub mod transport;
+mod transport_handle;
 #[cfg(target_vendor = "apple")]
 mod transport_mach_port;
 #[cfg(all(unix, not(target_vendor = "apple")))]
@@ -83,6 +85,7 @@ pub use connection::{
 pub use dispatcher_slot::{ArrivedMessages, DispatcherSlot};
 #[cfg(unix)]
 pub use libcore_rust::system::create_anonymous_file;
+pub use transport_handle::TransportHandle;
 #[cfg(windows)]
 pub use windows_section::{copy_payload_from_section, copy_payload_to_section};
 pub use wire::{
