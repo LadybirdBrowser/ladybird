@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::RustFfiTokenizerHandle;
 use crate::code_units::CodeUnits;
 use crate::code_units::InputRun;
 use crate::code_units::RustFfiHtmlUtf16View;
@@ -30,15 +29,6 @@ use std::ops::Deref;
 use std::ops::DerefMut;
 use std::ptr::NonNull;
 use std::ptr::addr_of_mut;
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RustFfiHtmlParserRunResult {
-    Ok = 0,
-    Unsupported = 1,
-    ExecuteScript = 2,
-    ExecuteSvgScript = 3,
-}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -109,38 +99,41 @@ pub struct RustFfiHtmlParserContextAttribute {
     pub value_len: usize,
 }
 
-unsafe extern "C" {
-    fn ladybird_html_parser_document_node(parser: *mut c_void) -> usize;
-    fn ladybird_html_parser_document_html_element(parser: *mut c_void) -> usize;
-    fn ladybird_html_parser_set_document_quirks_mode(parser: *mut c_void, mode: RustFfiHtmlQuirksMode);
-    fn ladybird_html_parser_document_is_iframe_srcdoc_document(parser: *mut c_void) -> bool;
-    fn ladybird_html_parser_log_parse_error(parser: *mut c_void, message_ptr: *const u8, message_len: usize);
-    fn ladybird_html_parser_stop_parsing(parser: *mut c_void);
-    fn ladybird_html_parser_parse_errors_enabled() -> bool;
-    fn ladybird_html_parser_visit_node(visitor: *mut c_void, node: usize);
-    fn ladybird_html_parser_create_document_type(
+/// What the tree builder needs of the DOM it builds into, and of the HTML parser it runs for, which `parser` names.
+/// Nodes are named by handles, the addresses of live nodes, and 0 names no node.
+///
+/// Every function may only be called with the parser the tree builder runs for and handles of live nodes. Any of them
+/// that creates or inserts nodes can run script, which can run the parser again, so the tree builder holds no
+/// reference into its state across a call.
+/// NB: These are function pointers rather than a trait that the tree builder is generic over, so that the tree builder
+///     is compiled here, where the tokenizer and the state it calls into can be inlined into it, and so that they can be
+///     the C++ functions themselves.
+pub struct TreeHost {
+    pub document_node: unsafe extern "C" fn(parser: *mut c_void) -> usize,
+    pub document_html_element: unsafe extern "C" fn(parser: *mut c_void) -> usize,
+    pub set_document_quirks_mode: unsafe extern "C" fn(parser: *mut c_void, mode: RustFfiHtmlQuirksMode),
+    pub document_is_iframe_srcdoc_document: unsafe extern "C" fn(parser: *mut c_void) -> bool,
+    pub log_parse_error: unsafe extern "C" fn(parser: *mut c_void, message_ptr: *const u8, message_len: usize),
+    pub parse_errors_enabled: unsafe extern "C" fn() -> bool,
+    pub visit_node: unsafe extern "C" fn(visitor: *mut c_void, node: usize),
+    pub create_document_type: unsafe extern "C" fn(
         parser: *mut c_void,
         name: RustFfiHtmlUtf16View,
         public_id: RustFfiHtmlUtf16View,
         system_id: RustFfiHtmlUtf16View,
-    ) -> usize;
-    fn ladybird_html_parser_create_comment(parser: *mut c_void, data: RustFfiHtmlUtf16View) -> usize;
-    fn ladybird_html_parser_insert_text(parent: usize, offset: usize, text: RustFfiHtmlUtf16View, is_ascii: bool);
-    fn ladybird_html_parser_add_missing_attribute(
-        parser: *mut c_void,
-        element: usize,
-        local_name: usize,
-        value: RustFfiHtmlUtf16View,
-    );
-    fn ladybird_html_parser_remove_node(node: usize);
-    fn ladybird_html_parser_handle_element_popped(element: usize);
-    fn ladybird_html_parser_set_script_source_line(parser: *mut c_void, element: usize, source_line_number: usize);
-    fn ladybird_html_parser_mark_script_already_started(parser: *mut c_void, element: usize);
-    fn ladybird_html_parser_process_meta_element(parser: *mut c_void, element: usize);
-    fn ladybird_html_parser_parent_node(node: usize) -> usize;
-    fn ladybird_html_parser_element_cannot_be_inserted(target_parent: usize, element: usize) -> bool;
-    fn ladybird_html_parser_node_index(node: usize) -> usize;
-    fn ladybird_html_parser_create_element(
+    ) -> usize,
+    pub create_comment: unsafe extern "C" fn(parser: *mut c_void, data: RustFfiHtmlUtf16View) -> usize,
+    pub insert_text: unsafe extern "C" fn(parent: usize, offset: usize, text: RustFfiHtmlUtf16View, is_ascii: bool),
+    pub add_missing_attribute:
+        unsafe extern "C" fn(parser: *mut c_void, element: usize, local_name: usize, value: RustFfiHtmlUtf16View),
+    pub remove_node: unsafe extern "C" fn(node: usize),
+    pub handle_element_popped: unsafe extern "C" fn(element: usize),
+    pub set_script_source_line: unsafe extern "C" fn(parser: *mut c_void, element: usize, source_line_number: usize),
+    pub mark_script_already_started: unsafe extern "C" fn(parser: *mut c_void, element: usize),
+    pub parent_node: unsafe extern "C" fn(node: usize) -> usize,
+    pub element_cannot_be_inserted: unsafe extern "C" fn(target_parent: usize, element: usize) -> bool,
+    pub node_index: unsafe extern "C" fn(node: usize) -> usize,
+    pub create_element: unsafe extern "C" fn(
         parser: *mut c_void,
         intended_parent: usize,
         namespace_: RustFfiHtmlNamespace,
@@ -152,18 +145,14 @@ unsafe extern "C" {
         had_duplicate_attribute: bool,
         form_element: usize,
         parsing_template_contents: bool,
-    ) -> usize;
-    fn ladybird_html_parser_append_child(parent: usize, child: usize);
-    fn ladybird_html_parser_insert_node(
-        parent: usize,
-        offset: usize,
-        child: usize,
-        queue_custom_element_reactions: bool,
-    );
-    fn ladybird_html_parser_reinsert_last_node(parent: usize, offset: usize, last_node: usize);
-    fn ladybird_html_parser_move_all_children(from: usize, to: usize);
-    fn ladybird_html_parser_template_content(element: usize) -> usize;
-    fn ladybird_html_parser_attach_declarative_shadow_root(
+    ) -> usize,
+    pub append_child: unsafe extern "C" fn(parent: usize, child: usize),
+    pub insert_node:
+        unsafe extern "C" fn(parent: usize, offset: usize, child: usize, queue_custom_element_reactions: bool),
+    pub reinsert_last_node: unsafe extern "C" fn(parent: usize, offset: usize, last_node: usize),
+    pub move_all_children: unsafe extern "C" fn(from: usize, to: usize),
+    pub template_content: unsafe extern "C" fn(element: usize) -> usize,
+    pub attach_declarative_shadow_root: unsafe extern "C" fn(
         host: usize,
         mode: RustFfiHtmlShadowRootMode,
         slot_assignment: RustFfiHtmlSlotAssignmentMode,
@@ -171,13 +160,13 @@ unsafe extern "C" {
         serializable: bool,
         delegates_focus: bool,
         keep_custom_element_registry_null: bool,
-    ) -> usize;
-    fn ladybird_html_parser_set_template_content(element: usize, content: usize);
-    fn ladybird_html_parser_is_shadow_host(node: usize) -> bool;
-    fn ladybird_html_parser_sanitizer_action(parser: *mut c_void, element: usize) -> u8;
-    fn ladybird_html_parser_child_at_index(parent: usize, index: usize) -> usize;
-    fn ladybird_html_parser_declarative_shadow_root_attributes(element: usize) -> u32;
-    fn ladybird_html_parser_set_script_text_from_parser(element: usize);
+    ) -> usize,
+    pub set_template_content: unsafe extern "C" fn(element: usize, content: usize),
+    pub is_shadow_host: unsafe extern "C" fn(node: usize) -> bool,
+    pub sanitizer_action: unsafe extern "C" fn(parser: *mut c_void, element: usize) -> u8,
+    pub child_at_index: unsafe extern "C" fn(parent: usize, index: usize) -> usize,
+    pub declarative_shadow_root_attributes: unsafe extern "C" fn(element: usize) -> u32,
+    pub set_script_text_from_parser: unsafe extern "C" fn(element: usize),
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sanitizer-action
@@ -188,7 +177,7 @@ enum SanitizerAction {
     ReplaceWithChildren,
 }
 
-// NB: Bit flags returned by ladybird_html_parser_declarative_shadow_root_attributes().
+// NB: Bit flags returned by TreeHost::declarative_shadow_root_attributes.
 const SHADOW_ROOT_MODE_OPEN: u32 = 1;
 const SHADOW_ROOT_MODE_CLOSED: u32 = 1 << 1;
 const SHADOW_ROOT_DELEGATES_FOCUS: u32 = 1 << 2;
@@ -203,11 +192,6 @@ const SHADOW_ROOT_CUSTOM_ELEMENT_REGISTRY: u32 = 1 << 6;
 struct RedirectedInsertionLocation {
     parent: usize,
     reference_child: usize,
-}
-
-/// Opaque handle for the Rust HTML parser, passed across the FFI boundary.
-pub struct RustFfiHtmlParserHandle {
-    state: ParserState,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -418,6 +402,10 @@ struct ParserState {
     pending_table_text_contains_non_whitespace: bool,
     pending_script: Option<usize>,
     pending_svg_script: Option<usize>,
+    pending_meta_element: Option<usize>,
+    // https://html.spec.whatwg.org/multipage/parsing.html#stop-parsing
+    // NB: The parser stops parsing once this run returns, see TreeConstruction::take_stop_parsing_request().
+    stop_parsing_requested: bool,
     parser_pause_requested: bool,
     foster_parenting_enabled: bool,
     frameset_ok: bool,
@@ -454,6 +442,8 @@ impl ParserState {
             pending_table_text_contains_non_whitespace: false,
             pending_script: None,
             pending_svg_script: None,
+            pending_meta_element: None,
+            stop_parsing_requested: false,
             parser_pause_requested: false,
             foster_parenting_enabled: false,
             frameset_ok: true,
@@ -502,30 +492,31 @@ impl ParserState {
         self.original_insertion_mode = self.insertion_mode;
     }
 
-    fn visit_edges(&self, visitor: *mut c_void) {
+    fn visit_edges(&self, dom: &TreeHost, visitor: *mut c_void) {
         for node in &self.stack_of_open_elements {
-            visit_node(visitor, node.handle);
+            visit_node(dom, visitor, node.handle);
             if let Some(template_content) = node.template_content {
-                visit_node(visitor, template_content);
+                visit_node(dom, visitor, template_content);
             }
         }
 
         for element in &self.list_of_active_formatting_elements {
-            visit_node(visitor, element.handle);
+            visit_node(dom, visitor, element.handle);
         }
 
-        visit_node(visitor, self.head_element.unwrap_or(0));
-        visit_node(visitor, self.form_element.unwrap_or(0));
-        visit_node(visitor, self.root_insertion_target);
+        visit_node(dom, visitor, self.head_element.unwrap_or(0));
+        visit_node(dom, visitor, self.form_element.unwrap_or(0));
+        visit_node(dom, visitor, self.root_insertion_target);
         if let Some(context_element) = &self.context_element {
-            visit_node(visitor, context_element.handle);
+            visit_node(dom, visitor, context_element.handle);
         }
-        visit_node(visitor, self.pending_script.unwrap_or(0));
-        visit_node(visitor, self.pending_svg_script.unwrap_or(0));
+        visit_node(dom, visitor, self.pending_script.unwrap_or(0));
+        visit_node(dom, visitor, self.pending_svg_script.unwrap_or(0));
+        visit_node(dom, visitor, self.pending_meta_element.unwrap_or(0));
         for (element, location) in &self.insertion_target_redirection_map {
-            visit_node(visitor, *element);
-            visit_node(visitor, location.parent);
-            visit_node(visitor, location.reference_child);
+            visit_node(dom, visitor, *element);
+            visit_node(dom, visitor, location.parent);
+            visit_node(dom, visitor, location.reference_child);
         }
     }
 
@@ -622,13 +613,14 @@ impl ParserState {
     }
 }
 
-fn visit_node(visitor: *mut c_void, node: usize) {
+fn visit_node(dom: &TreeHost, visitor: *mut c_void, node: usize) {
     if node != 0 {
-        unsafe { ladybird_html_parser_visit_node(visitor, node) };
+        unsafe { (dom.visit_node)(visitor, node) };
     }
 }
 
 struct TreeBuilder {
+    dom: &'static TreeHost,
     tokenizer: NonNull<HtmlTokenizer>,
     host: *mut c_void,
     state: NonNull<ParserState>,
@@ -654,9 +646,15 @@ impl DerefMut for TreeBuilder {
 }
 
 impl TreeBuilder {
-    fn new(tokenizer: NonNull<HtmlTokenizer>, host: *mut c_void, state: NonNull<ParserState>) -> Self {
-        let log_parse_errors = unsafe { ladybird_html_parser_parse_errors_enabled() };
+    fn new(
+        dom: &'static TreeHost,
+        tokenizer: NonNull<HtmlTokenizer>,
+        host: *mut c_void,
+        state: NonNull<ParserState>,
+    ) -> Self {
+        let log_parse_errors = unsafe { (dom.parse_errors_enabled)() };
         Self {
+            dom,
             tokenizer,
             host,
             state,
@@ -761,7 +759,11 @@ impl TreeBuilder {
             } else {
                 self.process_using_the_rules_for_foreign_content(&mut token);
             }
-            if self.pending_script.is_some() || self.pending_svg_script.is_some() || self.parser_pause_requested {
+            if self.pending_script.is_some()
+                || self.pending_svg_script.is_some()
+                || self.pending_meta_element.is_some()
+                || self.parser_pause_requested
+            {
                 break;
             }
             if is_eof {
@@ -1058,7 +1060,8 @@ impl TreeBuilder {
 
             // FIXME: Acknowledge the token's self-closing flag, if it is set.
 
-            unsafe { ladybird_html_parser_process_meta_element(self.host, element) };
+            // NB: The parser processes the element once this run stops, see RunResult::ProcessMetaElement.
+            self.pending_meta_element = Some(element);
             return;
         }
 
@@ -1397,7 +1400,7 @@ impl TreeBuilder {
             let body = self.stack_of_open_elements[1].handle;
             if self.parent_node(body) != 0 {
                 unsafe {
-                    ladybird_html_parser_remove_node(body);
+                    (self.dom.remove_node)(body);
                 }
             }
             while self.stack_of_open_elements.len() > 1 && !self.current_node_named(tag_name!("html")) {
@@ -2766,7 +2769,7 @@ impl TreeBuilder {
                 // https://w3c.github.io/trusted-types/dist/spec/#setting-slot-values-from-parser
                 // NB: The parser does not prepare scripts in the fragment case, but their script text value still
                 //     has to be set to their child text content, so that they can run once inserted into a document.
-                unsafe { ladybird_html_parser_set_script_text_from_parser(script) };
+                unsafe { (self.dom.set_script_text_from_parser)(script) };
                 return;
             }
             self.pending_script = Some(script);
@@ -3277,11 +3280,11 @@ impl TreeBuilder {
     }
 
     fn document_node(&mut self) -> usize {
-        unsafe { ladybird_html_parser_document_node(self.host) }
+        unsafe { (self.dom.document_node)(self.host) }
     }
 
     fn document_html_element(&mut self) -> Option<usize> {
-        let element = unsafe { ladybird_html_parser_document_html_element(self.host) };
+        let element = unsafe { (self.dom.document_html_element)(self.host) };
         (element != 0).then_some(element)
     }
 
@@ -3342,7 +3345,7 @@ impl TreeBuilder {
         // NB: Creating element can run a custom element constructor, which can insert element or another element into
         //     the Document. Skip the insertion in that case, as step 2 of "insert an element at the adjusted insertion
         //     location" does.
-        let cannot_be_inserted = unsafe { ladybird_html_parser_element_cannot_be_inserted(document, element) };
+        let cannot_be_inserted = unsafe { (self.dom.element_cannot_be_inserted)(document, element) };
         // NB: When the parser's parser sanitizer configuration is not null, the element is inserted as described in
         //     "insert an element at the adjusted insertion location" with (the Document, null), so that a removed html
         //     element is not inserted.
@@ -3501,7 +3504,7 @@ impl TreeBuilder {
             .unwrap_or(0);
         let parsing_template_contents = self.parsing_template_contents();
         unsafe {
-            ladybird_html_parser_create_element(
+            (self.dom.create_element)(
                 self.host,
                 intended_parent,
                 namespace_,
@@ -3521,15 +3524,15 @@ impl TreeBuilder {
         if !self.log_parse_errors {
             return;
         }
-        unsafe { ladybird_html_parser_log_parse_error(self.host, message.as_ptr(), message.len()) }
+        unsafe { (self.dom.log_parse_error)(self.host, message.as_ptr(), message.len()) }
     }
 
-    fn stop_parsing(&self) {
-        unsafe { ladybird_html_parser_stop_parsing(self.host) };
+    fn stop_parsing(&mut self) {
+        self.stop_parsing_requested = true;
     }
 
     fn mark_script_already_started(&self, element: usize) {
-        unsafe { ladybird_html_parser_mark_script_already_started(self.host, element) };
+        unsafe { (self.dom.mark_script_already_started)(self.host, element) };
     }
 
     fn parse_error_if_stack_contains_unexpected_node_at_end_of_body(&self) {
@@ -3568,19 +3571,19 @@ impl TreeBuilder {
         public_id: Utf16View<'_>,
         system_id: Utf16View<'_>,
     ) -> usize {
-        unsafe { ladybird_html_parser_create_document_type(self.host, name.into(), public_id.into(), system_id.into()) }
+        unsafe { (self.dom.create_document_type)(self.host, name.into(), public_id.into(), system_id.into()) }
     }
 
     fn create_comment(&mut self, data: Utf16View<'_>) -> usize {
-        unsafe { ladybird_html_parser_create_comment(self.host, data.into()) }
+        unsafe { (self.dom.create_comment)(self.host, data.into()) }
     }
 
     fn append_child(&mut self, parent: usize, child: usize) {
-        unsafe { ladybird_html_parser_append_child(parent, child) }
+        unsafe { (self.dom.append_child)(parent, child) }
     }
 
     fn insert_node_at_insertion_location(&mut self, insertion_location: AdjustedInsertionLocation, child: usize) {
-        unsafe { ladybird_html_parser_insert_node(insertion_location.parent, insertion_location.offset, child, false) };
+        unsafe { (self.dom.insert_node)(insertion_location.parent, insertion_location.offset, child, false) };
     }
 
     fn reinsert_last_node_at_insertion_location(
@@ -3588,9 +3591,7 @@ impl TreeBuilder {
         insertion_location: AdjustedInsertionLocation,
         last_node: usize,
     ) {
-        unsafe {
-            ladybird_html_parser_reinsert_last_node(insertion_location.parent, insertion_location.offset, last_node)
-        };
+        unsafe { (self.dom.reinsert_last_node)(insertion_location.parent, insertion_location.offset, last_node) };
     }
 
     // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#get-the-sanitizer-action-for-an-element-name
@@ -3599,7 +3600,7 @@ impl TreeBuilder {
         if !self.sanitizing {
             return SanitizerAction::Keep;
         }
-        match unsafe { ladybird_html_parser_sanitizer_action(self.host, element) } {
+        match unsafe { (self.dom.sanitizer_action)(self.host, element) } {
             0 => SanitizerAction::Keep,
             1 => SanitizerAction::Remove,
             2 => SanitizerAction::ReplaceWithChildren,
@@ -3611,7 +3612,7 @@ impl TreeBuilder {
         let reference_child = if location.offset == APPEND_CHILD_OFFSET {
             0
         } else {
-            unsafe { ladybird_html_parser_child_at_index(location.parent, location.offset) }
+            unsafe { (self.dom.child_at_index)(location.parent, location.offset) }
         };
         self.insertion_target_redirection_map.insert(
             element,
@@ -3657,7 +3658,7 @@ impl TreeBuilder {
         //    - targetParent is a Document node that already has an element child,
         //    then return.
         // NB: Creating element can run a custom element constructor, which can move element or targetParent.
-        if unsafe { ladybird_html_parser_element_cannot_be_inserted(insertion_location.parent, element) } {
+        if unsafe { (self.dom.element_cannot_be_inserted)(insertion_location.parent, element) } {
             return;
         }
 
@@ -3676,7 +3677,7 @@ impl TreeBuilder {
             // 3. Assert: if targetParent is a Document, then action is not "Replace with children".
             debug_assert!(
                 action != SanitizerAction::ReplaceWithChildren
-                    || insertion_location.parent != unsafe { ladybird_html_parser_document_node(self.host) }
+                    || insertion_location.parent != unsafe { (self.dom.document_node)(self.host) }
             );
 
             // 4. Switch on action:
@@ -3706,7 +3707,7 @@ impl TreeBuilder {
         // NB: Steps 5 through 7 are implemented on the C++ side.
         let queue_custom_element_reactions = !self.parsing_fragment;
         unsafe {
-            ladybird_html_parser_insert_node(
+            (self.dom.insert_node)(
                 insertion_location.parent,
                 insertion_location.offset,
                 element,
@@ -3716,21 +3717,21 @@ impl TreeBuilder {
     }
 
     fn parent_node(&self, node: usize) -> usize {
-        unsafe { ladybird_html_parser_parent_node(node) }
+        unsafe { (self.dom.parent_node)(node) }
     }
 
     fn node_index(&self, node: usize) -> usize {
-        unsafe { ladybird_html_parser_node_index(node) }
+        unsafe { (self.dom.node_index)(node) }
     }
 
     fn handle_element_popped(&mut self, node: &StackNode) {
         if requires_element_popped_callback(node) {
-            unsafe { ladybird_html_parser_handle_element_popped(node.handle) }
+            unsafe { (self.dom.handle_element_popped)(node.handle) }
         }
     }
 
     fn set_script_source_line(&mut self, element: usize, source_line_number: usize) {
-        unsafe { ladybird_html_parser_set_script_source_line(self.host, element, source_line_number) }
+        unsafe { (self.dom.set_script_source_line)(self.host, element, source_line_number) }
     }
 
     fn process_svg_script(&mut self, element: usize) {
@@ -3738,16 +3739,16 @@ impl TreeBuilder {
     }
 
     fn move_all_children(&mut self, from: usize, to: usize) {
-        unsafe { ladybird_html_parser_move_all_children(from, to) }
+        unsafe { (self.dom.move_all_children)(from, to) }
     }
 
     fn template_content(&mut self, element: usize) -> usize {
-        unsafe { ladybird_html_parser_template_content(element) }
+        unsafe { (self.dom.template_content)(element) }
     }
 
     fn attach_declarative_shadow_root(&mut self, init: DeclarativeShadowRootInit) -> usize {
         unsafe {
-            ladybird_html_parser_attach_declarative_shadow_root(
+            (self.dom.attach_declarative_shadow_root)(
                 init.host,
                 init.mode,
                 init.slot_assignment,
@@ -3760,11 +3761,11 @@ impl TreeBuilder {
     }
 
     fn set_template_content(&mut self, element: usize, content: usize) {
-        unsafe { ladybird_html_parser_set_template_content(element, content) }
+        unsafe { (self.dom.set_template_content)(element, content) }
     }
 
     fn is_shadow_host(&self, node: usize) -> bool {
-        unsafe { ladybird_html_parser_is_shadow_host(node) }
+        unsafe { (self.dom.is_shadow_host)(node) }
     }
 
     // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inhead:attr-template-shadowrootmode
@@ -3828,7 +3829,7 @@ impl TreeBuilder {
 
         // NB: The shadowroot* attributes are read from template, whose attributes were sanitized when it was created
         //     from the token.
-        let shadow_root_attributes = unsafe { ladybird_html_parser_declarative_shadow_root_attributes(template) };
+        let shadow_root_attributes = unsafe { (self.dom.declarative_shadow_root_attributes)(template) };
 
         // 1. If template's shadowrootmode attribute is not in the None state:
         let mode = if shadow_root_attributes & SHADOW_ROOT_MODE_OPEN != 0 {
@@ -3976,11 +3977,11 @@ impl TreeBuilder {
 
     fn set_document_quirks_mode(&mut self, mode: RustFfiHtmlQuirksMode) {
         self.document_quirks_mode = mode;
-        unsafe { ladybird_html_parser_set_document_quirks_mode(self.host, mode) }
+        unsafe { (self.dom.set_document_quirks_mode)(self.host, mode) }
     }
 
     fn document_is_iframe_srcdoc_document(&self) -> bool {
-        unsafe { ladybird_html_parser_document_is_iframe_srcdoc_document(self.host) }
+        unsafe { (self.dom.document_is_iframe_srcdoc_document)(self.host) }
     }
 
     // https://html.spec.whatwg.org/multipage/parsing.html#insert-a-comment
@@ -4050,7 +4051,7 @@ impl TreeBuilder {
 
     fn insert_text(&mut self, insertion_location: AdjustedInsertionLocation, text: Utf16View<'_>, is_ascii: bool) {
         let AdjustedInsertionLocation { parent, offset } = insertion_location;
-        unsafe { ladybird_html_parser_insert_text(parent, offset, text.into(), is_ascii) }
+        unsafe { (self.dom.insert_text)(parent, offset, text.into(), is_ascii) }
     }
 
     fn add_missing_attributes_to_element(&mut self, element: usize, token: &Token) {
@@ -4059,7 +4060,7 @@ impl TreeBuilder {
         };
         for attribute in attributes {
             unsafe {
-                ladybird_html_parser_add_missing_attribute(
+                (self.dom.add_missing_attribute)(
                     self.host,
                     element,
                     attribute.local_name.raw_identity(),
@@ -4879,7 +4880,7 @@ impl TreeBuilder {
                     //    to null.
                     SanitizerAction::Remove => {
                         if last_node != 0 && self.parent_node(last_node) != 0 {
-                            unsafe { ladybird_html_parser_remove_node(last_node) };
+                            unsafe { (self.dom.remove_node)(last_node) };
                         }
                         last_node = 0;
                     }
@@ -5913,231 +5914,222 @@ impl Token {
     }
 }
 
-/// Create a new Rust HTML parser.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_create() -> *mut RustFfiHtmlParserHandle {
-    Box::into_raw(Box::new(RustFfiHtmlParserHandle {
-        state: ParserState::new(),
-    }))
+/// Why a run of the tree builder stopped.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RunResult {
+    /// The tokenizer ran out of input, or reached the insertion point it was told to stop at.
+    Ok,
+    /// Tree construction reached the end tag of a script, which the parser has to process before tokenization can go
+    /// on, see TreeConstruction::take_pending_script().
+    ExecuteScript,
+    /// As ExecuteScript, for the end tag of an SVG script, see TreeConstruction::take_pending_svg_script().
+    ExecuteSvgScript,
+    /// Tree construction inserted a meta element whose encoding declaration the parser has to look at before
+    /// tokenization can go on, see TreeConstruction::take_pending_meta_element().
+    ProcessMetaElement,
 }
 
-/// Initialize the Rust HTML parser for the HTML fragment parsing algorithm.
-///
-/// # Safety
-/// `handle` must be a valid pointer from `rust_html_parser_create`.
-/// `context_local_name` must be the borrowed identity of a live C++ `Utf16FlyString`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_parser_begin_fragment(
-    handle: Option<&mut RustFfiHtmlParserHandle>,
-    tokenizer: Option<&mut RustFfiTokenizerHandle>,
-    scripting_mode_is_disabled: bool,
-    root: usize,
-    root_insertion_target: usize,
-    context_element: usize,
-    context_namespace: RustFfiHtmlNamespace,
-    context_namespace_uri_ptr: *const u16,
-    context_namespace_uri_len: usize,
-    context_local_name: usize,
-    context_attributes: *const RustFfiHtmlParserContextAttribute,
-    context_attribute_count: usize,
-    document_quirks_mode: RustFfiHtmlQuirksMode,
-    allow_declarative_shadow_roots: bool,
-    form_element: usize,
-) {
-    let Some(handle) = handle else {
-        return;
-    };
-    if root == 0 {
-        return;
+/// The tree construction stage of an HTML parser, https://html.spec.whatwg.org/multipage/parsing.html#tree-construction
+pub struct TreeConstruction {
+    state: ParserState,
+}
+
+impl Default for TreeConstruction {
+    fn default() -> Self {
+        Self {
+            state: ParserState::new(),
+        }
     }
+}
 
-    let context_local_name = unsafe { HtmlName::from_borrowed_raw(context_local_name) };
+impl TreeConstruction {
+    /// Initializes the tree construction stage for the HTML fragment parsing algorithm.
+    ///
+    /// # Safety
+    ///
+    /// `context_local_name` must be the borrowed identity of a live C++ `Utf16FlyString`, the namespace URI and the
+    /// attributes must point at as many live values as their lengths say.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "these are the inputs of the fragment parsing algorithm"
+    )]
+    pub unsafe fn begin_fragment(
+        &mut self,
+        tokenizer: &mut HtmlTokenizer,
+        scripting_mode_is_disabled: bool,
+        root: usize,
+        root_insertion_target: usize,
+        context_element: usize,
+        context_namespace: RustFfiHtmlNamespace,
+        context_namespace_uri_ptr: *const u16,
+        context_namespace_uri_len: usize,
+        context_local_name: usize,
+        context_attributes: *const RustFfiHtmlParserContextAttribute,
+        context_attribute_count: usize,
+        document_quirks_mode: RustFfiHtmlQuirksMode,
+        allow_declarative_shadow_roots: bool,
+        form_element: usize,
+    ) {
+        if root == 0 {
+            return;
+        }
 
-    // 10. Set the state of the HTML parser's tokenization stage as follows, switching on context:
-    if let Some(tokenizer) = tokenizer
-        && context_namespace == RustFfiHtmlNamespace::Html
-    {
-        let tokenizer = &mut tokenizer.tokenizer;
-        // - title
-        // - textarea
-        if context_local_name.is_one_of(&[tag_name!("title"), tag_name!("textarea")]) {
-            // Switch the tokenizer to the RCDATA state.
-            tokenizer.switch_to(State::RCDATA);
-        }
-        // - style
-        // - xmp
-        // - iframe
-        // - noembed
-        // - noframes
-        else if context_local_name.is_one_of(&[
-            tag_name!("style"),
-            tag_name!("xmp"),
-            tag_name!("iframe"),
-            tag_name!("noembed"),
-            tag_name!("noframes"),
-        ]) {
-            // Switch the tokenizer to the RAWTEXT state.
-            tokenizer.switch_to(State::RAWTEXT);
-        }
-        // - script
-        else if context_local_name == tag_name!("script") {
-            // Switch the tokenizer to the script data state.
-            tokenizer.switch_to(State::ScriptData);
-        }
-        // - noscript
-        else if context_local_name == tag_name!("noscript") {
-            // If scripting mode is not Disabled, switch the tokenizer to the RAWTEXT state. Otherwise, leave the
-            // tokenizer in the data state.
-            if !scripting_mode_is_disabled {
+        let context_local_name = unsafe { HtmlName::from_borrowed_raw(context_local_name) };
+
+        // 10. Set the state of the HTML parser's tokenization stage as follows, switching on context:
+        if context_namespace == RustFfiHtmlNamespace::Html {
+            // - title
+            // - textarea
+            if context_local_name.is_one_of(&[tag_name!("title"), tag_name!("textarea")]) {
+                // Switch the tokenizer to the RCDATA state.
+                tokenizer.switch_to(State::RCDATA);
+            }
+            // - style
+            // - xmp
+            // - iframe
+            // - noembed
+            // - noframes
+            else if context_local_name.is_one_of(&[
+                tag_name!("style"),
+                tag_name!("xmp"),
+                tag_name!("iframe"),
+                tag_name!("noembed"),
+                tag_name!("noframes"),
+            ]) {
+                // Switch the tokenizer to the RAWTEXT state.
                 tokenizer.switch_to(State::RAWTEXT);
             }
+            // - script
+            else if context_local_name == tag_name!("script") {
+                // Switch the tokenizer to the script data state.
+                tokenizer.switch_to(State::ScriptData);
+            }
+            // - noscript
+            else if context_local_name == tag_name!("noscript") {
+                // If scripting mode is not Disabled, switch the tokenizer to the RAWTEXT state. Otherwise, leave the
+                // tokenizer in the data state.
+                if !scripting_mode_is_disabled {
+                    tokenizer.switch_to(State::RAWTEXT);
+                }
+            }
+            // - plaintext
+            else if context_local_name == tag_name!("plaintext") {
+                // Switch the tokenizer to the PLAINTEXT state.
+                tokenizer.switch_to(State::PLAINTEXT);
+            }
+            // Any other element
+            //     Leave the tokenizer in the data state.
         }
-        // - plaintext
-        else if context_local_name == tag_name!("plaintext") {
-            // Switch the tokenizer to the PLAINTEXT state.
-            tokenizer.switch_to(State::PLAINTEXT);
+
+        let context_namespace_uri = unsafe {
+            utf16_namespace_uri_from_ffi(context_namespace, context_namespace_uri_ptr, context_namespace_uri_len)
+        };
+        let context_attributes =
+            unsafe { owned_context_attributes_from_ffi(context_attributes, context_attribute_count) };
+
+        self.state.begin_fragment(FragmentParsingContext {
+            root,
+            root_insertion_target,
+            context_element: StackNode {
+                handle: context_element,
+                local_name: context_local_name,
+                namespace_: context_namespace,
+                namespace_uri: context_namespace_uri,
+                attributes: context_attributes.into(),
+                template_content: None,
+            },
+            document_quirks_mode,
+            allow_declarative_shadow_roots,
+            form_element,
+        });
+    }
+
+    /// Records that the parser's parser sanitizer configuration is non-null, and whether it allows comments. This must
+    /// come after begin_fragment(), which resets the state.
+    pub fn set_sanitizer(&mut self, sanitizing: bool, allows_comments: bool) {
+        self.state.sanitizing = sanitizing;
+        self.state.sanitizer_allows_comments = allows_comments;
+    }
+
+    /// Runs the tree builder on the tokens of `tokenizer`, until it runs out of input or something has to happen
+    /// before it can go on, which the result says.
+    ///
+    /// # Safety
+    ///
+    /// `this` and `tokenizer` must be live, and `host` must be the parser that the functions of `dom` take. They can run
+    /// script, which can run this again, so this holds no reference into `this` or `tokenizer` across a call into them.
+    pub unsafe fn run(
+        this: *mut Self,
+        dom: &'static TreeHost,
+        tokenizer: *mut HtmlTokenizer,
+        host: *mut c_void,
+        scripting_enabled: bool,
+        allow_declarative_shadow_roots: bool,
+        stop_at_insertion_point: bool,
+    ) -> RunResult {
+        // SAFETY: Guaranteed by the caller. The writes end before anything calls into H.
+        unsafe {
+            (*this).state.scripting_enabled = scripting_enabled;
+            (*this).state.allow_declarative_shadow_roots = allow_declarative_shadow_roots;
+            (*this).state.parser_pause_requested = false;
         }
-        // Any other element
-        //     Leave the tokenizer in the data state.
+        let tokenizer = NonNull::new(tokenizer).unwrap();
+        // SAFETY: Guaranteed by the caller.
+        let state = NonNull::new(unsafe { addr_of_mut!((*this).state) }).unwrap();
+        let mut tree_builder = TreeBuilder::new(dom, tokenizer, host, state);
+        tree_builder.run(stop_at_insertion_point);
+        // SAFETY: Guaranteed by the caller.
+        let state = unsafe { &(*this).state };
+        if state.pending_script.is_some() {
+            return RunResult::ExecuteScript;
+        }
+        if state.pending_svg_script.is_some() {
+            return RunResult::ExecuteSvgScript;
+        }
+        if state.pending_meta_element.is_some() {
+            return RunResult::ProcessMetaElement;
+        }
+        RunResult::Ok
     }
 
-    let context_namespace_uri = unsafe {
-        utf16_namespace_uri_from_ffi(context_namespace, context_namespace_uri_ptr, context_namespace_uri_len)
-    };
-    let context_attributes = unsafe { owned_context_attributes_from_ffi(context_attributes, context_attribute_count) };
-
-    handle.state.begin_fragment(FragmentParsingContext {
-        root,
-        root_insertion_target,
-        context_element: StackNode {
-            handle: context_element,
-            local_name: context_local_name,
-            namespace_: context_namespace,
-            namespace_uri: context_namespace_uri,
-            attributes: context_attributes.into(),
-            template_content: None,
-        },
-        document_quirks_mode,
-        allow_declarative_shadow_roots,
-        form_element,
-    });
-}
-
-/// Record that the parser's parser sanitizer configuration is non-null, and whether it allows comments.
-///
-/// This must be called after `rust_html_parser_begin_fragment`, which resets the parser state.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_set_sanitizer(
-    handle: Option<&mut RustFfiHtmlParserHandle>,
-    sanitizing: bool,
-    allows_comments: bool,
-) {
-    let Some(handle) = handle else {
-        return;
-    };
-    handle.state.sanitizing = sanitizing;
-    handle.state.sanitizer_allows_comments = allows_comments;
-}
-
-/// Run the Rust HTML parser.
-///
-/// Returns `ExecuteScript` when tree construction reaches a parser-blocking script
-/// and the C++ host needs to run the script before tokenization can continue.
-///
-/// # Safety
-/// `handle` must be a valid pointer from `rust_html_parser_create`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_parser_run_document(
-    handle: *mut RustFfiHtmlParserHandle,
-    tokenizer: *mut RustFfiTokenizerHandle,
-    host: *mut c_void,
-    scripting_enabled: bool,
-    allow_declarative_shadow_roots: bool,
-    stop_at_insertion_point: bool,
-) -> RustFfiHtmlParserRunResult {
-    if handle.is_null() || tokenizer.is_null() || host.is_null() {
-        return RustFfiHtmlParserRunResult::Unsupported;
-    }
-    // Do not materialize long-lived `&mut` references to the parser state or tokenizer here. C++ host callbacks can
-    // synchronously execute script, and script can re-enter this function through document.write() or document.close().
-    // TreeBuilder uses raw pointers internally so those nested parser runs do not alias an outer Rust `&mut` borrow.
-    unsafe {
-        (*handle).state.scripting_enabled = scripting_enabled;
-        (*handle).state.allow_declarative_shadow_roots = allow_declarative_shadow_roots;
-        (*handle).state.parser_pause_requested = false;
-    }
-    let tokenizer = NonNull::new(unsafe { addr_of_mut!((*tokenizer).tokenizer) }).unwrap();
-    let state = NonNull::new(unsafe { addr_of_mut!((*handle).state) }).unwrap();
-    let mut tree_builder = TreeBuilder::new(tokenizer, host, state);
-    tree_builder.run(stop_at_insertion_point);
-    if unsafe { (*handle).state.pending_script.is_some() } {
-        return RustFfiHtmlParserRunResult::ExecuteScript;
-    }
-    if unsafe { (*handle).state.pending_svg_script.is_some() } {
-        return RustFfiHtmlParserRunResult::ExecuteSvgScript;
-    }
-    RustFfiHtmlParserRunResult::Ok
-}
-
-/// Pop all open elements at the end of parsing.
-///
-/// # Safety
-/// `handle` must be a valid pointer from `rust_html_parser_create`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_parser_pop_all_open_elements(handle: *mut RustFfiHtmlParserHandle) {
-    if handle.is_null() {
-        return;
-    }
-    while let Some(node) = unsafe { (*handle).state.stack_of_open_elements.pop() } {
-        if requires_element_popped_callback(&node) {
-            unsafe { ladybird_html_parser_handle_element_popped(node.handle) };
+    /// Pops all the nodes off the stack of open elements.
+    ///
+    /// # Safety
+    ///
+    /// As for run(), with `host` being any value.
+    pub unsafe fn pop_all_open_elements(this: *mut Self, dom: &TreeHost) {
+        // SAFETY: Guaranteed by the caller. Each pop ends before the call into H.
+        while let Some(node) = unsafe { (*this).state.stack_of_open_elements.pop() } {
+            if requires_element_popped_callback(&node) {
+                // SAFETY: The node is live, as the stack kept it.
+                unsafe { (dom.handle_element_popped)(node.handle) };
+            }
         }
     }
-}
 
-/// Visit all DOM nodes that are kept alive by the Rust HTML parser state.
-///
-/// # Safety
-/// `handle` must be a valid pointer from `rust_html_parser_create`.
-/// `visitor` must be a valid `GC::Cell::Visitor`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_parser_visit_edges(handle: Option<&RustFfiHtmlParserHandle>, visitor: *mut c_void) {
-    let Some(handle) = handle else {
-        return;
-    };
-    if visitor.is_null() {
-        return;
+    /// Visits all the nodes the state keeps alive, with the GC::Cell::Visitor `visitor`.
+    pub fn visit_edges(&self, dom: &TreeHost, visitor: *mut c_void) {
+        self.state.visit_edges(dom, visitor);
     }
-    handle.state.visit_edges(visitor);
-}
 
-/// Take the script element that caused the last Rust HTML parser run to stop.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_take_pending_script(handle: Option<&mut RustFfiHtmlParserHandle>) -> usize {
-    let Some(handle) = handle else {
-        return 0;
-    };
-    handle.state.pending_script.take().unwrap_or(0)
-}
+    /// Takes the script element that made the last run stop with ExecuteScript.
+    pub fn take_pending_script(&mut self) -> Option<usize> {
+        self.state.pending_script.take()
+    }
 
-/// Take the SVG script element that caused the last Rust HTML parser run to stop.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_take_pending_svg_script(handle: Option<&mut RustFfiHtmlParserHandle>) -> usize {
-    let Some(handle) = handle else {
-        return 0;
-    };
-    handle.state.pending_svg_script.take().unwrap_or(0)
-}
+    /// Takes the SVG script element that made the last run stop with ExecuteSvgScript.
+    pub fn take_pending_svg_script(&mut self) -> Option<usize> {
+        self.state.pending_svg_script.take()
+    }
 
-/// Destroy a Rust HTML parser.
-///
-/// # Safety
-/// `handle` must be a valid pointer from `rust_html_parser_create`,
-/// and must not be used after this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_parser_destroy(handle: *mut RustFfiHtmlParserHandle) {
-    if !handle.is_null() {
-        drop(unsafe { Box::from_raw(handle) });
+    /// Whether the last run reached a point where the parser stops parsing, which this forgets.
+    pub fn take_stop_parsing_request(&mut self) -> bool {
+        core::mem::take(&mut self.state.stop_parsing_requested)
+    }
+
+    /// Takes the meta element that made the last run stop with ProcessMetaElement.
+    pub fn take_pending_meta_element(&mut self) -> Option<usize> {
+        self.state.pending_meta_element.take()
     }
 }
 

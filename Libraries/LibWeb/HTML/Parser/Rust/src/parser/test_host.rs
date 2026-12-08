@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! A fake DOM host that defines the `ladybird_html_parser_*` callbacks so the tree builder can run in Rust tests.
+//! A fake DOM host that implements TreeHost so the tree builder can run in Rust tests.
 
 use super::APPEND_CHILD_OFFSET;
 use super::RustFfiHtmlNamespace;
@@ -12,6 +12,7 @@ use super::RustFfiHtmlParserAttribute;
 use super::RustFfiHtmlQuirksMode;
 use super::RustFfiHtmlShadowRootMode;
 use super::RustFfiHtmlSlotAssignmentMode;
+use super::TreeHost;
 use crate::code_units::RustFfiHtmlUtf16View;
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -198,77 +199,6 @@ pub(super) fn kind(node: usize) -> FakeNodeKind {
     with_fake_dom(|dom| dom.node(node).kind.clone())
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_document_node(_parser: *mut c_void) -> usize {
-    DOCUMENT
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_document_html_element(_parser: *mut c_void) -> usize {
-    with_fake_dom(|dom| {
-        let document_element = dom
-            .node(DOCUMENT)
-            .children
-            .iter()
-            .copied()
-            .find(|&child| matches!(dom.node(child).kind, FakeNodeKind::Element(_)));
-        match document_element {
-            Some(element) if dom.node(element).kind == FakeNodeKind::Element(RustFfiHtmlNamespace::Html) => element,
-            _ => 0,
-        }
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_set_document_quirks_mode(_parser: *mut c_void, _mode: RustFfiHtmlQuirksMode) {}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_document_is_iframe_srcdoc_document(_parser: *mut c_void) -> bool {
-    false
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_log_parse_error(_parser: *mut c_void, _message_ptr: *const u8, _message_len: usize) {
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_stop_parsing(_parser: *mut c_void) {}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_parse_errors_enabled() -> bool {
-    false
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_visit_node(_visitor: *mut c_void, _node: usize) {}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_create_document_type(
-    _parser: *mut c_void,
-    _name: RustFfiHtmlUtf16View,
-    _public_id: RustFfiHtmlUtf16View,
-    _system_id: RustFfiHtmlUtf16View,
-) -> usize {
-    with_fake_dom(|dom| dom.create_node(FakeNodeKind::DocumentType))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_create_comment(_parser: *mut c_void, _data: RustFfiHtmlUtf16View) -> usize {
-    with_fake_dom(|dom| dom.create_node(FakeNodeKind::Comment))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_insert_text(
-    parent: usize,
-    offset: usize,
-    text: RustFfiHtmlUtf16View,
-    is_ascii: bool,
-) {
-    let text = text.to_test_string();
-    assert!(!is_ascii || text.is_ascii());
-    insert_text(parent, offset, &text);
-}
-
 fn insert_text(parent: usize, offset: usize, data: &str) {
     with_fake_dom(|dom| {
         dom.record_insertion(FakeInsertionCall::InsertText, parent, offset);
@@ -287,173 +217,234 @@ fn insert_text(parent: usize, offset: usize, data: &str) {
     })
 }
 
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_add_missing_attribute(
-    _parser: *mut c_void,
-    _element: usize,
-    _local_name: usize,
-    _value: RustFfiHtmlUtf16View,
-) {
+pub(super) struct TestHost;
+
+pub(super) static TEST_HOST: TreeHost = TreeHost {
+    document_node: TestHost::document_node,
+    document_html_element: TestHost::document_html_element,
+    set_document_quirks_mode: TestHost::set_document_quirks_mode,
+    document_is_iframe_srcdoc_document: TestHost::document_is_iframe_srcdoc_document,
+    log_parse_error: TestHost::log_parse_error,
+    parse_errors_enabled: TestHost::parse_errors_enabled,
+    visit_node: TestHost::visit_node,
+    create_document_type: TestHost::create_document_type,
+    create_comment: TestHost::create_comment,
+    insert_text: TestHost::insert_text,
+    add_missing_attribute: TestHost::add_missing_attribute,
+    remove_node: TestHost::remove_node,
+    handle_element_popped: TestHost::handle_element_popped,
+    set_script_source_line: TestHost::set_script_source_line,
+    mark_script_already_started: TestHost::mark_script_already_started,
+    parent_node: TestHost::parent_node,
+    element_cannot_be_inserted: TestHost::element_cannot_be_inserted,
+    node_index: TestHost::node_index,
+    create_element: TestHost::create_element,
+    append_child: TestHost::append_child,
+    insert_node: TestHost::insert_node,
+    reinsert_last_node: TestHost::reinsert_last_node,
+    move_all_children: TestHost::move_all_children,
+    template_content: TestHost::template_content,
+    attach_declarative_shadow_root: TestHost::attach_declarative_shadow_root,
+    set_template_content: TestHost::set_template_content,
+    is_shadow_host: TestHost::is_shadow_host,
+    sanitizer_action: TestHost::sanitizer_action,
+    child_at_index: TestHost::child_at_index,
+    declarative_shadow_root_attributes: TestHost::declarative_shadow_root_attributes,
+    set_script_text_from_parser: TestHost::set_script_text_from_parser,
+};
+
+impl TestHost {
+    unsafe extern "C" fn document_node(_parser: *mut c_void) -> usize {
+        DOCUMENT
+    }
+
+    unsafe extern "C" fn document_html_element(_parser: *mut c_void) -> usize {
+        with_fake_dom(|dom| {
+            let document_element = dom
+                .node(DOCUMENT)
+                .children
+                .iter()
+                .copied()
+                .find(|&child| matches!(dom.node(child).kind, FakeNodeKind::Element(_)));
+            match document_element {
+                Some(element) if dom.node(element).kind == FakeNodeKind::Element(RustFfiHtmlNamespace::Html) => element,
+                _ => 0,
+            }
+        })
+    }
+
+    unsafe extern "C" fn set_document_quirks_mode(_parser: *mut c_void, _mode: RustFfiHtmlQuirksMode) {}
+
+    unsafe extern "C" fn document_is_iframe_srcdoc_document(_parser: *mut c_void) -> bool {
+        false
+    }
+
+    unsafe extern "C" fn log_parse_error(_parser: *mut c_void, _message_ptr: *const u8, _message_len: usize) {}
+
+    unsafe extern "C" fn parse_errors_enabled() -> bool {
+        false
+    }
+
+    unsafe extern "C" fn visit_node(_visitor: *mut c_void, _node: usize) {}
+
+    unsafe extern "C" fn create_document_type(
+        _parser: *mut c_void,
+        _name: RustFfiHtmlUtf16View,
+        _public_id: RustFfiHtmlUtf16View,
+        _system_id: RustFfiHtmlUtf16View,
+    ) -> usize {
+        with_fake_dom(|dom| dom.create_node(FakeNodeKind::DocumentType))
+    }
+
+    unsafe extern "C" fn create_comment(_parser: *mut c_void, _data: RustFfiHtmlUtf16View) -> usize {
+        with_fake_dom(|dom| dom.create_node(FakeNodeKind::Comment))
+    }
+
+    unsafe extern "C" fn insert_text(parent: usize, offset: usize, text: RustFfiHtmlUtf16View, is_ascii: bool) {
+        let text = text.to_test_string();
+        assert!(!is_ascii || text.is_ascii());
+        insert_text(parent, offset, &text);
+    }
+
+    unsafe extern "C" fn add_missing_attribute(
+        _parser: *mut c_void,
+        _element: usize,
+        _local_name: usize,
+        _value: RustFfiHtmlUtf16View,
+    ) {
+    }
+
+    unsafe extern "C" fn remove_node(node: usize) {
+        with_fake_dom(|dom| dom.remove(node))
+    }
+
+    unsafe extern "C" fn handle_element_popped(_element: usize) {}
+
+    unsafe extern "C" fn set_script_source_line(_parser: *mut c_void, _element: usize, _source_line_number: usize) {}
+
+    unsafe extern "C" fn mark_script_already_started(_parser: *mut c_void, _element: usize) {}
+
+    unsafe extern "C" fn parent_node(node: usize) -> usize {
+        with_fake_dom(|dom| dom.node(node).parent)
+    }
+
+    unsafe extern "C" fn element_cannot_be_inserted(target_parent: usize, element: usize) -> bool {
+        with_fake_dom(|dom| {
+            dom.node(element).parent != 0
+                || dom.is_host_including_inclusive_ancestor(element, target_parent)
+                || (dom.node(target_parent).kind == FakeNodeKind::Document && dom.has_element_child(target_parent))
+        })
+    }
+
+    unsafe extern "C" fn node_index(node: usize) -> usize {
+        with_fake_dom(|dom| dom.index_in_parent(node))
+    }
+
+    unsafe extern "C" fn create_element(
+        _parser: *mut c_void,
+        _intended_parent: usize,
+        namespace_: RustFfiHtmlNamespace,
+        _namespace_uri_ptr: *const u16,
+        _namespace_uri_len: usize,
+        _local_name: usize,
+        _attributes: *const RustFfiHtmlParserAttribute,
+        _attribute_count: usize,
+        _had_duplicate_attribute: bool,
+        _form_element: usize,
+        _parsing_template_contents: bool,
+    ) -> usize {
+        with_fake_dom(|dom| dom.create_node(FakeNodeKind::Element(namespace_)))
+    }
+
+    unsafe extern "C" fn append_child(parent: usize, child: usize) {
+        with_fake_dom(|dom| dom.insert_before(parent, child, None))
+    }
+
+    unsafe extern "C" fn insert_node(
+        parent: usize,
+        offset: usize,
+        child: usize,
+        _queue_custom_element_reactions: bool,
+    ) {
+        with_fake_dom(|dom| {
+            dom.record_insertion(FakeInsertionCall::InsertNode, parent, offset);
+            let reference_child = dom.child_at_offset(parent, offset);
+            dom.insert_before(parent, child, reference_child);
+        })
+    }
+
+    unsafe extern "C" fn reinsert_last_node(parent: usize, offset: usize, last_node: usize) {
+        with_fake_dom(|dom| {
+            dom.record_insertion(FakeInsertionCall::ReinsertLastNode, parent, offset);
+            let reference_child = dom.child_at_offset(parent, offset);
+            dom.remove(last_node);
+            let can_be_inserted = !dom.is_host_including_inclusive_ancestor(last_node, parent)
+                && (dom.node(parent).kind != FakeNodeKind::Document || !dom.has_element_child(parent))
+                && reference_child.is_none_or(|reference_child| dom.node(reference_child).parent == parent);
+            if can_be_inserted {
+                dom.insert_before(parent, last_node, reference_child);
+            }
+        })
+    }
+
+    unsafe extern "C" fn move_all_children(from: usize, to: usize) {
+        with_fake_dom(|dom| {
+            for child in dom.node(from).children.clone() {
+                dom.insert_before(to, child, None);
+            }
+        })
+    }
+
+    unsafe extern "C" fn template_content(element: usize) -> usize {
+        with_fake_dom(|dom| {
+            if dom.node(element).template_content == 0 {
+                let content = dom.create_node(FakeNodeKind::DocumentFragment);
+                dom.node_mut(content).fragment_host = element;
+                dom.node_mut(element).template_content = content;
+            }
+            dom.node(element).template_content
+        })
+    }
+
+    unsafe extern "C" fn attach_declarative_shadow_root(
+        host: usize,
+        _mode: RustFfiHtmlShadowRootMode,
+        _slot_assignment: RustFfiHtmlSlotAssignmentMode,
+        _clonable: bool,
+        _serializable: bool,
+        _delegates_focus: bool,
+        _keep_custom_element_registry_null: bool,
+    ) -> usize {
+        with_fake_dom(|dom| {
+            if dom.node(host).shadow_root != 0 {
+                return 0;
+            }
+            let shadow_root = dom.create_node(FakeNodeKind::ShadowRoot);
+            dom.node_mut(shadow_root).fragment_host = host;
+            dom.node_mut(host).shadow_root = shadow_root;
+            shadow_root
+        })
+    }
+
+    unsafe extern "C" fn set_template_content(element: usize, content: usize) {
+        with_fake_dom(|dom| dom.node_mut(element).template_content = content)
+    }
+
+    unsafe extern "C" fn is_shadow_host(node: usize) -> bool {
+        with_fake_dom(|dom| dom.node(node).shadow_root != 0)
+    }
+
+    unsafe extern "C" fn sanitizer_action(_parser: *mut c_void, _element: usize) -> u8 {
+        0
+    }
+
+    unsafe extern "C" fn child_at_index(parent: usize, index: usize) -> usize {
+        with_fake_dom(|dom| dom.node(parent).children.get(index).copied().unwrap_or(0))
+    }
+
+    unsafe extern "C" fn declarative_shadow_root_attributes(_element: usize) -> u32 {
+        0
+    }
+
+    unsafe extern "C" fn set_script_text_from_parser(_element: usize) {}
 }
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_remove_node(node: usize) {
-    with_fake_dom(|dom| dom.remove(node))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_handle_element_popped(_element: usize) {}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_set_script_source_line(
-    _parser: *mut c_void,
-    _element: usize,
-    _source_line_number: usize,
-) {
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_mark_script_already_started(_parser: *mut c_void, _element: usize) {}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_process_meta_element(_parser: *mut c_void, _element: usize) {}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_parent_node(node: usize) -> usize {
-    with_fake_dom(|dom| dom.node(node).parent)
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_element_cannot_be_inserted(target_parent: usize, element: usize) -> bool {
-    with_fake_dom(|dom| {
-        dom.node(element).parent != 0
-            || dom.is_host_including_inclusive_ancestor(element, target_parent)
-            || (dom.node(target_parent).kind == FakeNodeKind::Document && dom.has_element_child(target_parent))
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_node_index(node: usize) -> usize {
-    with_fake_dom(|dom| dom.index_in_parent(node))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_create_element(
-    _parser: *mut c_void,
-    _intended_parent: usize,
-    namespace_: RustFfiHtmlNamespace,
-    _namespace_uri_ptr: *const u16,
-    _namespace_uri_len: usize,
-    _local_name: usize,
-    _attributes: *const RustFfiHtmlParserAttribute,
-    _attribute_count: usize,
-    _had_duplicate_attribute: bool,
-    _form_element: usize,
-    _parsing_template_contents: bool,
-) -> usize {
-    with_fake_dom(|dom| dom.create_node(FakeNodeKind::Element(namespace_)))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_append_child(parent: usize, child: usize) {
-    with_fake_dom(|dom| dom.insert_before(parent, child, None))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_insert_node(
-    parent: usize,
-    offset: usize,
-    child: usize,
-    _queue_custom_element_reactions: bool,
-) {
-    with_fake_dom(|dom| {
-        dom.record_insertion(FakeInsertionCall::InsertNode, parent, offset);
-        let reference_child = dom.child_at_offset(parent, offset);
-        dom.insert_before(parent, child, reference_child);
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_reinsert_last_node(parent: usize, offset: usize, last_node: usize) {
-    with_fake_dom(|dom| {
-        dom.record_insertion(FakeInsertionCall::ReinsertLastNode, parent, offset);
-        let reference_child = dom.child_at_offset(parent, offset);
-        dom.remove(last_node);
-        let can_be_inserted = !dom.is_host_including_inclusive_ancestor(last_node, parent)
-            && (dom.node(parent).kind != FakeNodeKind::Document || !dom.has_element_child(parent))
-            && reference_child.is_none_or(|reference_child| dom.node(reference_child).parent == parent);
-        if can_be_inserted {
-            dom.insert_before(parent, last_node, reference_child);
-        }
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_move_all_children(from: usize, to: usize) {
-    with_fake_dom(|dom| {
-        for child in dom.node(from).children.clone() {
-            dom.insert_before(to, child, None);
-        }
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_template_content(element: usize) -> usize {
-    with_fake_dom(|dom| {
-        if dom.node(element).template_content == 0 {
-            let content = dom.create_node(FakeNodeKind::DocumentFragment);
-            dom.node_mut(content).fragment_host = element;
-            dom.node_mut(element).template_content = content;
-        }
-        dom.node(element).template_content
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_attach_declarative_shadow_root(
-    host: usize,
-    _mode: RustFfiHtmlShadowRootMode,
-    _slot_assignment: RustFfiHtmlSlotAssignmentMode,
-    _clonable: bool,
-    _serializable: bool,
-    _delegates_focus: bool,
-    _keep_custom_element_registry_null: bool,
-) -> usize {
-    with_fake_dom(|dom| {
-        if dom.node(host).shadow_root != 0 {
-            return 0;
-        }
-        let shadow_root = dom.create_node(FakeNodeKind::ShadowRoot);
-        dom.node_mut(shadow_root).fragment_host = host;
-        dom.node_mut(host).shadow_root = shadow_root;
-        shadow_root
-    })
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_set_template_content(element: usize, content: usize) {
-    with_fake_dom(|dom| dom.node_mut(element).template_content = content)
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_is_shadow_host(node: usize) -> bool {
-    with_fake_dom(|dom| dom.node(node).shadow_root != 0)
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_sanitizer_action(_parser: *mut c_void, _element: usize) -> u8 {
-    0
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_child_at_index(parent: usize, index: usize) -> usize {
-    with_fake_dom(|dom| dom.node(parent).children.get(index).copied().unwrap_or(0))
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_declarative_shadow_root_attributes(_element: usize) -> u32 {
-    0
-}
-
-#[unsafe(no_mangle)]
-extern "C" fn ladybird_html_parser_set_script_text_from_parser(_element: usize) {}

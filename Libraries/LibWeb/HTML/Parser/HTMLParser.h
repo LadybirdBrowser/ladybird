@@ -23,13 +23,40 @@
 #include <LibWeb/Platform/Timer.h>
 #include <LibWebCommon/MimeSniff/MimeType.h>
 
-struct RustFfiHtmlParserHandle;
 struct RustFfiHtmlParserAttribute;
-struct RustFfiTokenizerHandle;
 
 namespace Web::HTML {
 
 class IncrementalDocumentParser;
+class HTMLParser;
+
+namespace Parser {
+
+struct HtmlParser;
+
+}
+
+// What the document's pending parsing-blocking script waits for, see web_html_parser_pending_parsing_blocking_script().
+enum class PendingParsingBlockingScript : u8 {
+    None,
+    NotReady,
+    Ready,
+};
+
+extern "C" {
+bool web_html_parser_has_post_parse_action(HTMLParser&);
+void web_html_parser_invoke_post_parse_action(HTMLParser&);
+void web_html_parser_invoke_parsing_complete_callback(HTMLParser&);
+void web_html_parser_invoke_ready_for_more_input_callback(HTMLParser&);
+void web_html_parser_did_run(HTMLParser&);
+PendingParsingBlockingScript web_html_parser_pending_parsing_blocking_script(HTMLParser&);
+void web_html_parser_execute_pending_parsing_blocking_script(HTMLParser&);
+void web_html_parser_start_the_speculative_html_parser(HTMLParser&);
+void web_html_parser_stop_the_speculative_html_parser(HTMLParser&);
+bool web_html_parser_has_active_speculative_html_parser(HTMLParser&);
+void web_html_parser_defer_resume_check(HTMLParser&);
+bool web_html_parser_change_the_encoding_on_the_fly(HTMLParser&, ReadonlyBytes);
+}
 
 class WEB_API HTMLParser final : public GC::Cell {
     GC_CELL(HTMLParser, GC::Cell);
@@ -97,11 +124,11 @@ public:
 
     void switch_the_tokenizer_to_the_plaintext_state();
 
-    bool streaming_body_is_exhausted() const { return m_streaming_body_is_exhausted; }
-    void did_exhaust_streaming_body(Badge<IncrementalDocumentParser>) { m_streaming_body_is_exhausted = true; }
-    void set_encoding_confidence(Badge<IncrementalDocumentParser>, EncodingConfidence confidence) { m_encoding_confidence = confidence; }
+    bool streaming_body_is_exhausted() const;
+    void did_exhaust_streaming_body(Badge<IncrementalDocumentParser>);
+    void set_encoding_confidence(Badge<IncrementalDocumentParser>, EncodingConfidence);
 
-    void set_allow_declarative_shadow_roots(AllowDeclarativeShadowRoots allow) { m_allow_declarative_shadow_roots = allow; }
+    void set_allow_declarative_shadow_roots(AllowDeclarativeShadowRoots);
 
     // https://html.spec.whatwg.org/multipage/parsing.html#parser-sanitizer-configuration
     SanitizerConfiguration const* sanitizer_configuration() const { return m_sanitizer_configuration.has_value() ? &*m_sanitizer_configuration : nullptr; }
@@ -111,10 +138,7 @@ public:
     GC::Ref<DOM::Element> create_element_for_rust_parser(Utf16FlyString const&, ReadonlySpan<RustFfiHtmlParserAttribute>, Optional<Utf16FlyString> const& namespace_, DOM::Node& intended_parent, bool had_duplicate_attribute, GC::Ptr<HTMLFormElement>, bool parsing_template_contents);
     void set_script_source_line_from_rust_parser(DOM::Element&, size_t source_line_number);
     void mark_script_already_started_from_rust_parser(HTMLScriptElement&);
-    void process_meta_element_from_rust_parser(HTMLMetaElement&);
-    void stop_parsing_from_rust_parser();
-    bool process_script_end_tag_from_rust_parser(HTMLScriptElement&);
-    bool process_svg_script_end_tag_from_rust_parser(SVG::SVGScriptElement&);
+    static void prepare_script_element(HTMLOrSVGScriptElement&);
 
     enum class UpdateReadiness {
         No,
@@ -124,22 +148,34 @@ public:
     // https://html.spec.whatwg.org/multipage/parsing.html#abort-a-parser
     void abort(UpdateReadiness = UpdateReadiness::No);
 
-    bool aborted() const { return m_aborted; }
-    bool stopped() const { return m_stop_parsing; }
-    bool is_paused() const { return m_parser_pause_flag; }
-    bool is_script_created() const { return m_script_created; }
+    bool aborted() const;
+    bool stopped() const;
+    bool is_paused() const;
+    bool is_script_created() const;
 
-    EncodingConfidence encoding_confidence() const { return m_encoding_confidence; }
+    EncodingConfidence encoding_confidence() const;
     void set_change_encoding_callback(GC::Ref<GC::Function<bool(StringView)>> callback) { m_change_encoding_callback = callback; }
     void set_ready_for_more_input_callback(GC::Ref<GC::Function<void()>> callback) { m_ready_for_more_input_callback = callback; }
     void set_parsing_complete_callback(GC::Ref<GC::Function<void()>> callback) { m_parsing_complete_callback = callback; }
 
-    size_t script_nesting_level() const { return m_script_nesting_level; }
+    size_t script_nesting_level() const;
 
     void schedule_resume_check();
     void set_post_parse_action(Function<void()> action) { m_post_parse_action = move(action); }
 
 private:
+    friend bool web_html_parser_has_post_parse_action(HTMLParser&);
+    friend void web_html_parser_invoke_post_parse_action(HTMLParser&);
+    friend void web_html_parser_invoke_parsing_complete_callback(HTMLParser&);
+    friend void web_html_parser_invoke_ready_for_more_input_callback(HTMLParser&);
+    friend void web_html_parser_did_run(HTMLParser&);
+    friend void web_html_parser_execute_pending_parsing_blocking_script(HTMLParser&);
+    friend void web_html_parser_start_the_speculative_html_parser(HTMLParser&);
+    friend void web_html_parser_stop_the_speculative_html_parser(HTMLParser&);
+    friend bool web_html_parser_has_active_speculative_html_parser(HTMLParser&);
+    friend void web_html_parser_defer_resume_check(HTMLParser&);
+    friend bool web_html_parser_change_the_encoding_on_the_fly(HTMLParser&, ReadonlyBytes);
+
     static GC::Ptr<DOM::DocumentFragment> try_parse_html_fragment_fast(DOM::Element&, Utf16View);
 
     enum class ScriptCreatedParser {
@@ -147,21 +183,15 @@ private:
         Yes,
     };
 
-    enum class FragmentParser {
-        No,
-        Yes,
-    };
-
     HTMLParser(DOM::Document&, ParserScriptingMode, StringView input, StringView encoding, EncodingConfidence);
     HTMLParser(DOM::Document&, ParserScriptingMode, Utf16String input, StringView encoding, EncodingConfidence);
     HTMLParser(DOM::Document&, ParserScriptingMode, Utf16View input, Utf16View encoding, EncodingConfidence);
-    HTMLParser(DOM::Document&, ParserScriptingMode, Utf16View input, FragmentParser);
+    // Creates a parser for the HTML fragment parsing algorithm.
+    HTMLParser(DOM::Document&, ParserScriptingMode, Utf16View input);
     HTMLParser(DOM::Document&, ParserScriptingMode, ScriptCreatedParser, EncodingConfidence);
 
     virtual void visit_edges(Cell::Visitor&) override;
     virtual void finalize() override;
-
-    void stop_parsing() { m_stop_parsing = true; }
 
     // https://html.spec.whatwg.org/multipage/parsing.html#start-the-speculative-html-parser
     void start_the_speculative_html_parser();
@@ -169,41 +199,24 @@ private:
     void stop_the_speculative_html_parser();
 
     GC::Ref<DOM::Element> create_element_for(Utf16FlyString const&, ReadonlySpan<RustFfiHtmlParserAttribute>, Optional<Utf16FlyString> const& namespace_, DOM::Node& intended_parent);
-    void increment_script_nesting_level();
-    void decrement_script_nesting_level();
-    void change_the_encoding(StringView new_encoding);
 
-    void resume_after_parser_blocking_script();
-    void invoke_post_parse_action();
+    void execute_pending_parsing_blocking_script();
+    void did_run();
     static void the_end(GC::Ref<DOM::Document>, GC::Ptr<HTMLParser>, u64 parser_generation);
 
-    bool m_streaming_body_is_exhausted { false };
     // The input the parser was created with, for the document's source.
     Utf16String m_source;
-    RustFfiTokenizerHandle* m_tokenizer { nullptr };
-    RustFfiHtmlParserHandle* m_rust_parser { nullptr };
+    // The state of the parser, its tokenizer and its tree construction stage, see Rust/src/html/parser.rs.
+    Parser::HtmlParser* m_rust_parser { nullptr };
 
     bool m_parsing_fragment { false };
 
     // https://html.spec.whatwg.org/multipage/parsing.html#scripting-mode
     ParserScriptingMode m_scripting_mode {};
 
-    // https://html.spec.whatwg.org/multipage/parsing.html#allow-declarative-shadow-roots
-    AllowDeclarativeShadowRoots m_allow_declarative_shadow_roots { AllowDeclarativeShadowRoots::No };
-
     // https://html.spec.whatwg.org/multipage/parsing.html#parser-sanitizer-configuration
     Optional<SanitizerConfiguration> m_sanitizer_configuration;
 
-    bool m_script_created { false };
-
-    bool m_aborted { false };
-    bool m_parser_pause_flag { false };
-    bool m_stop_parsing { false };
-    bool m_resume_check_pending { false };
-    size_t m_script_nesting_level { 0 };
-
-    // https://html.spec.whatwg.org/multipage/parsing.html#concept-encoding-confidence
-    EncodingConfidence m_encoding_confidence;
     GC::Ptr<GC::Function<bool(StringView)>> m_change_encoding_callback;
     GC::Ptr<GC::Function<void()>> m_ready_for_more_input_callback;
     GC::Ptr<GC::Function<void()>> m_parsing_complete_callback;
