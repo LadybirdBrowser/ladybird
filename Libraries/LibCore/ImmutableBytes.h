@@ -38,6 +38,8 @@ public:
     [[nodiscard]] bool is_valid() const { return m_impl; }
     [[nodiscard]] bool is_file_backed() const;
     [[nodiscard]] bool is_readonly_mapped() const;
+    // How many ImmutableBytes, slices included, share the storage.
+    [[nodiscard]] size_t holder_count() const;
 
     [[nodiscard]] size_t size() const { return m_length; }
     [[nodiscard]] ReadonlyBytes bytes() const LIFETIME_BOUND;

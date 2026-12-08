@@ -72,6 +72,16 @@ pub(crate) trait Wrappable {
         0
     }
 
+    /// How much of external_memory_size() was made with the object, which allocating it counts towards the next
+    /// collection. By default, all of it if COUNTS_EXTERNAL_MEMORY_WHEN_ALLOCATED is true, and none otherwise.
+    fn external_memory_size_when_allocated(&self) -> usize {
+        if Self::COUNTS_EXTERNAL_MEMORY_WHEN_ALLOCATED {
+            self.external_memory_size()
+        } else {
+            0
+        }
+    }
+
     /// Whether LibGC may only trace the object, and ask for its external_memory_size(), on the thread that owns its heap,
     /// as it does C++ objects. LibGC traces other objects on several threads at once while that thread is stopped, so
     /// this must be true for an object whose tracing reaches C++ objects, thread-local state, or state that it shares
@@ -205,8 +215,8 @@ pub(crate) fn allocate<T: Interface>(vm: &Vm, build: impl FnOnce(&DeferGc<'_>) -
     });
     // NB: The memory the object owns outside the heap counts towards the next collection too, or a page could make
     //     many objects that each own a lot of it, and keep the dead ones until its other allocations started one.
-    if T::OWNS_EXTERNAL_MEMORY && T::COUNTS_EXTERNAL_MEMORY_WHEN_ALLOCATED {
-        let size = object.external_memory_size();
+    if T::OWNS_EXTERNAL_MEMORY {
+        let size = object.external_memory_size_when_allocated();
         if size != 0 {
             vm.heap().did_allocate_external_memory(size);
         }

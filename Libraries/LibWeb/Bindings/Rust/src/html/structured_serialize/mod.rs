@@ -1931,6 +1931,15 @@ pub(crate) fn structured_deserialize_with_transfer<'vm>(
     // 4. Let transferredValues be a new empty List.
     let transferred_values = MarkedVec::new(cx.vm());
 
+    // NB: The Blobs that are deserialized take their immutable bytes over from the record, as transferred values take
+    //     their data holders, so a Blob with bytes from another process holds them alone and counts them when made.
+    let shared_bytes = serialize_with_transfer_result
+        .serialized
+        .borrow_mut(cx.vm())
+        .as_mut()
+        .map(|record| core::mem::take(&mut record.shared_bytes))
+        .unwrap_or_default();
+
     let serialized = serialize_with_transfer_result.serialized.borrow();
     let serialized = serialized
         .as_ref()
@@ -1958,7 +1967,7 @@ pub(crate) fn structured_deserialize_with_transfer<'vm>(
     }
 
     // 6. Let deserialized be ? StructuredDeserialize(serializeWithTransferResult.[[Serialized]], targetRealm, memory).
-    let serialized = StructuredSerializeReader::new_message(target_realm, serialized);
+    let serialized = StructuredSerializeReader::new_message_sharing_bytes(target_realm, serialized, shared_bytes);
     let deserialized = with_temporary_execution_context(target_realm, || {
         structured_deserialize_internal(cx, &serialized, &memory, false)
     })?;

@@ -55,6 +55,7 @@ unsafe extern "C" {
     fn web_blob_bytes_destroy(owner: *mut c_void);
     fn web_blob_bytes_to_immutable(owner: *const c_void, bytes: ak::Span<'_, u8>) -> *mut c_void;
     fn web_blob_bytes_contents(owner: *const c_void, out_length: &mut usize) -> *const u8;
+    fn web_blob_bytes_holder_count(owner: *const c_void) -> usize;
     fn web_blob_set_up_stream(stream: *mut c_void, settings_object: *mut c_void, bytes: ak::Span<'_, u8>);
 }
 
@@ -178,6 +179,12 @@ impl ForeignBytes {
         unsafe { ak::slice_from_raw_parts(self.data, self.length) }
     }
 
+    /// How many hold the storage of the bytes, this one included.
+    fn holder_count(&self) -> usize {
+        // SAFETY: The owner is live, and nothing changes what it holds.
+        unsafe { web_blob_bytes_holder_count(self.owner.as_ptr()) }.max(1)
+    }
+
     /// A new owner of the bytes as immutable bytes, which may be the same storage, or None if they cannot be allocated.
     fn to_immutable(owner: *const c_void, bytes: &[u8]) -> Option<Self> {
         // SAFETY: The owner, if there is one, is live, and the call borrows the bytes and hands over a new owner.
@@ -223,12 +230,6 @@ impl SharedBytes {
         ForeignBytes::to_immutable(core::ptr::null(), bytes).map(Self)
     }
 
-    /// Another holder of the same bytes.
-    pub(crate) fn share(&self) -> Self {
-        let bytes = ForeignBytes::to_immutable(self.0.owner.as_ptr(), self.0.as_slice());
-        Self(bytes.expect("immutable bytes are shared without a copy"))
-    }
-
     pub(crate) fn as_slice(&self) -> &[u8] {
         self.0.as_slice()
     }
@@ -264,13 +265,23 @@ pub(crate) struct Blob {
 
 impl Wrappable for Blob {
     const OWNS_EXTERNAL_MEMORY: bool = true;
-    const COUNTS_EXTERNAL_MEMORY_WHEN_ALLOCATED: bool = true;
 
+    // Each holder of bytes that several share reports its share, so that together they report the bytes once.
     fn external_memory_size(&self) -> usize {
         match &*self.byte_sequence.borrow() {
             ByteSequence::Owned(bytes) => bytes.capacity(),
-            ByteSequence::Foreign(bytes) => bytes.as_slice().len(),
+            ByteSequence::Foreign(bytes) => bytes.as_slice().len() / bytes.holder_count(),
         }
+    }
+
+    // Bytes that something else already holds were not made with the Blob, so allocating it frees none of them.
+    fn external_memory_size_when_allocated(&self) -> usize {
+        if let ByteSequence::Foreign(bytes) = &*self.byte_sequence.borrow()
+            && bytes.holder_count() > 1
+        {
+            return 0;
+        }
+        self.external_memory_size()
     }
 }
 
