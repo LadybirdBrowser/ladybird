@@ -518,17 +518,17 @@ static {constant}: InterfaceDefinition = InterfaceDefinition {{
         )
 
     def write_named_properties_object(self, interface: Interface) -> None:
+        # NB: Window is the only [Global] interface with a named property getter, see
+        #     crate::bindings::platform_object::create_window_named_properties_object().
+        if interface.name != "Window":
+            raise RuntimeError(f"{interface.name} would need a named properties object, which only Window has")
         name = snake(interface)
         self.out.write(
             f"""
 /// https://webidl.spec.whatwg.org/#named-properties-object
-fn create_{name}_named_properties_object(_vm: &Vm, realm: Gc<Realm>) -> Gc<Object> {{
-    unsafe extern "C" {{
-        fn web_bindings_create_{name}_properties(realm: *mut c_void, prototype: *mut JSObject) -> *mut JSObject;
-    }}
+fn create_{name}_named_properties_object(vm: &Vm, realm: Gc<Realm>) -> Gc<Object> {{
     let prototype = interface_prototype_object(realm, {self.value(interface.parent_name)});
-    // SAFETY: The realm and the prototype are live, and C++ returns the live new object.
-    unsafe {{ object_from_abi(web_bindings_create_{name}_properties(realm.as_ptr().cast(), prototype.as_ptr().cast())) }}
+    crate::bindings::platform_object::create_window_named_properties_object(vm, realm, prototype)
 }}
 """
         )

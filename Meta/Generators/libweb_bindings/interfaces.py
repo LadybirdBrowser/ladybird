@@ -164,5 +164,3 @@ size_t const {symbol} = {fully_qualified_name_for_interface(interface)}::{field}
     if rust_implemented_members(interface) is not None:
         write_cpp_getter_export(out, context, includes, interface)
     write_cpp_steps_export(out, context, includes, interface)
-
-    named_and_indexed_properties.write_named_properties_object_implementation(out, includes, interface)

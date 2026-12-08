@@ -21,25 +21,28 @@ use std::borrow::Cow;
 
 use ak::Utf16FlyString;
 use libjs_rust::api::{
-    ErrorKind, ErrorType, Gc, JS_HOST_CLASS_IS_PLATFORM_OBJECT,
-    JS_HOST_CLASS_NOT_ELIGIBLE_FOR_OWN_PROPERTY_ENUMERATION_FAST_PATH, JS_HOST_CLASS_REQUIRES_SLOW_ADD_OWN_PROPERTY,
-    JSCompletion, JSHostClass, JSHostObjectHooks, JSObject, JSPropertyDescriptor, JSPropertyKey, JSSetCacheMetadata,
-    JSValue, JSValueSink, Must, Object, PrimitiveString, PropertyDescriptor, PropertyKey, PropertyLookupPhase,
-    RawNativeFunctionResult, ThrowCompletionOr, Value, Vm, append_to_sink_of_hook, completion_into_abi, host_class_of,
-    object_from_abi, property_descriptor_for_hook, property_descriptor_lent_to_hook, property_key_lent_to_hook,
-    wrappable_of,
+    ErrorKind, ErrorType, Gc, HostObject, JS_HOST_CLASS_IMMUTABLE_PROTOTYPE, JS_HOST_CLASS_IS_PLATFORM_OBJECT,
+    JS_HOST_CLASS_MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS, JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE,
+    JS_HOST_CLASS_NOT_ELIGIBLE_FOR_OWN_PROPERTY_ENUMERATION_FAST_PATH, JS_HOST_CLASS_OBJECT,
+    JS_HOST_CLASS_REQUIRES_SLOW_ADD_OWN_PROPERTY, JSCompletion, JSHostClass, JSHostObjectHooks, JSObject,
+    JSPropertyDescriptor, JSPropertyKey, JSSetCacheMetadata, JSValue, JSValueSink, Must, Object, PrimitiveString,
+    PropertyDescriptor, PropertyKey, PropertyLookupPhase, RawNativeFunctionResult, Realm, ThrowCompletionOr, Value, Vm,
+    append_to_sink_of_hook, completion_into_abi, host_class_of, object_from_abi, property_descriptor_for_hook,
+    property_descriptor_lent_to_hook, property_key_lent_to_hook, wrappable_of,
 };
 use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
 use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::dom_node::throw_hook_exception;
+use crate::bindings::global_object::window_from_global_object;
+use crate::bindings::interface::define_to_string_tag;
 use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::wrapper::{
     preserve_wrapper, preserve_wrapper_after_adding_an_own_property, web_bindings_preserve_identity_of_platform_object,
     wrap_wrappable_in_realm,
 };
-use crate::html::named_items::document_named_item_value;
+use crate::html::named_items::{document_named_item_value, window_named_item_value};
 
 /// Reads the value of an indexed property of a wrapper, if the index is a supported property index. The special
 /// operations of the interfaces implemented in Rust are the entry points that the generated bindings define for them.
@@ -169,9 +172,6 @@ unsafe extern "C" {
     /// Whether the name, an AK::Utf16FlyString, is a supported property name of an implementation object of LibWeb's
     /// C++, given as its Bindings::Wrappable.
     fn web_bindings_wrappable_is_supported_property_name(wrappable: *mut c_void, name: usize) -> bool;
-
-    /// The host class of Window's named properties object, which lives for as long as the program runs.
-    static web_bindings_window_properties_host_class: *const JSHostClass;
 }
 
 /// The hooks of wrappers with the ordinary internal methods.
@@ -493,14 +493,12 @@ fn is_named_property_exposed_on_object(
     let mut prototype = wrapper.internal_get_prototype_of(vm)?;
 
     // 5. While prototype is not null:
-    // SAFETY: LibWeb defines the host class, which lives for as long as the program runs.
-    let window_properties_host_class = unsafe { web_bindings_window_properties_host_class };
     while let Some(object) = prototype {
         // 1. If prototype is not a named properties object, and prototype has an own property named P, then return
         //    false.
         // NB: Window's is the only named properties object.
-        let is_named_properties_object =
-            host_class_of(&object).is_some_and(|host_class| core::ptr::eq(host_class, window_properties_host_class));
+        let is_named_properties_object = host_class_of(&object)
+            .is_some_and(|host_class| core::ptr::eq(host_class, &raw const WINDOW_PROPERTIES_HOST_CLASS));
         if !is_named_properties_object && object.has_own_property(vm, property_key)? {
             return Ok(false);
         }
@@ -513,27 +511,116 @@ fn is_named_property_exposed_on_object(
     Ok(true)
 }
 
-/// The named property visibility algorithm for Window's named properties object, which the generated C++ bindings
-/// define, on the wrapper of the Window.
-///
-/// # Safety
-///
-/// `wrapper` must be the live wrapper of a Window, and `property_key` a key that the caller keeps alive.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_is_named_property_exposed_on_object(
-    wrapper: *mut JSObject,
+/// The hooks of Window's named properties object, https://webidl.spec.whatwg.org/#named-properties-object
+static WINDOW_PROPERTIES_HOOKS: JSHostObjectHooks = JSHostObjectHooks {
+    get_prototype_of: None,
+    set_prototype_of: None,
+    is_extensible: None,
+    prevent_extensions: Some(window_properties_prevent_extensions),
+    get_own_property: Some(window_properties_get_own_property),
+    define_own_property: Some(window_properties_define_own_property),
+    has_property: None,
+    get: None,
+    set: None,
+    delete_property: Some(window_properties_delete_property),
+    own_property_keys: None,
+    is_cacheable_for_inherited_property: None,
+    error_data: None,
+    get_indexed_value: None,
+    preserve_identity: None,
+};
+
+// https://webidl.spec.whatwg.org/#named-properties-object-setprototypeof
+// NB: Only a ShadowRealm's global prototype chain is mutable, so [[SetPrototypeOf]] is always SetImmutablePrototype, which
+//     the class flag gives the object.
+static WINDOW_PROPERTIES_HOST_CLASS: JSHostClass = JSHostClass::new(
+    JS_HOST_CLASS_OBJECT,
+    "WindowProperties",
+    None,
+    (&raw const WINDOW_PROPERTIES_HOOKS).cast(),
+    JS_HOST_CLASS_MAY_INTERFERE_WITH_INDEXED_PROPERTY_ACCESS
+        | JS_HOST_CLASS_IMMUTABLE_PROTOTYPE
+        | JS_HOST_CLASS_NOT_CACHEABLE_FOR_PROPERTY_ABSENCE
+        | JS_HOST_CLASS_NOT_ELIGIBLE_FOR_OWN_PROPERTY_ENUMERATION_FAST_PATH,
+);
+
+/// Creates Window's named properties object in the realm, https://webidl.spec.whatwg.org/#named-properties-object, with
+/// the interface prototype object of the interface Window inherits from as its prototype.
+pub(crate) fn create_window_named_properties_object(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) -> Gc<Object> {
+    // SAFETY: The class is of kind JS_HOST_CLASS_OBJECT, and the object has neither a wrappable nor host data.
+    let named_properties_object =
+        unsafe { HostObject::create(vm, realm, &WINDOW_PROPERTIES_HOST_CLASS, Some(prototype), None, None) }
+            .upcast::<Object>();
+    define_to_string_tag(vm, named_properties_object, "WindowProperties");
+    named_properties_object
+}
+
+// https://webidl.spec.whatwg.org/#named-properties-object-getownproperty
+unsafe extern "C" fn window_properties_get_own_property(
+    named_properties_object: *mut JSObject,
     property_key: JSPropertyKey,
+    out: *mut JSPropertyDescriptor,
 ) -> JSCompletion {
-    // SAFETY: Guaranteed by the caller.
-    let ((wrapper, vm), property_key) = unsafe { (wrapper_and_vm(wrapper), property_key_lent_to_hook(&property_key)) };
-    let info = legacy_platform_object_info_of(wrapper);
-    completion_into_abi(is_named_property_exposed_on_object(
-        vm,
-        info,
-        wrapper,
-        property_key,
-        NameIsSupported::No,
-    ))
+    // SAFETY: The runtime lends the hook a live object of its class and a key, and a descriptor to write to.
+    let ((named_properties_object, vm), property_key) = unsafe {
+        (
+            wrapper_and_vm(named_properties_object),
+            property_key_lent_to_hook(&property_key),
+        )
+    };
+    let descriptor = window_properties_get_own_property_steps(vm, named_properties_object, property_key);
+    if let Ok(descriptor) = &descriptor {
+        // SAFETY: The runtime passes a descriptor to write to.
+        unsafe { out.write(property_descriptor_for_hook(descriptor.as_ref())) };
+    }
+    completion_into_abi(descriptor.map(|_| ()))
+}
+
+fn window_properties_get_own_property_steps(
+    vm: &Vm,
+    named_properties_object: Gc<Object>,
+    property_key: &PropertyKey,
+) -> ThrowCompletionOr<Option<PropertyDescriptor>> {
+    let realm = named_properties_object.shape().realm();
+    let window_wrapper = realm.global_object();
+    let info = legacy_platform_object_info_of(window_wrapper);
+    if is_named_property_exposed_on_object(vm, info, window_wrapper, property_key, NameIsSupported::No)? {
+        let window = window_from_global_object(window_wrapper)
+            .expect("the global object of the realm of Window's named properties object is a Window");
+        let window = NonNull::new(window.as_ptr()).expect("a Window is a cell");
+        let value = window_named_item_value(realm, window, &property_key_to_utf16_fly_string(property_key));
+        // NB: Window is [LegacyUnenumerableNamedProperties].
+        return Ok(Some(PropertyDescriptor {
+            value: Some(value),
+            writable: Some(true),
+            enumerable: Some(false),
+            configurable: Some(true),
+            ..Default::default()
+        }));
+    }
+
+    named_properties_object.ordinary_get_own_property(vm, property_key)
+}
+
+// https://webidl.spec.whatwg.org/#named-properties-object-defineownproperty
+unsafe extern "C" fn window_properties_define_own_property(
+    _: *mut JSObject,
+    _: JSPropertyKey,
+    _: *mut JSPropertyDescriptor,
+    _: *const JSPropertyDescriptor,
+) -> JSCompletion {
+    completion_into_abi(Ok(false))
+}
+
+// https://webidl.spec.whatwg.org/#named-properties-object-delete
+unsafe extern "C" fn window_properties_delete_property(_: *mut JSObject, _: JSPropertyKey) -> JSCompletion {
+    completion_into_abi(Ok(false))
+}
+
+// https://webidl.spec.whatwg.org/#named-properties-object-preventextensions
+// NB: Failing keeps the named properties object extensible.
+unsafe extern "C" fn window_properties_prevent_extensions(_: *mut JSObject) -> JSCompletion {
+    completion_into_abi(Ok(false))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
