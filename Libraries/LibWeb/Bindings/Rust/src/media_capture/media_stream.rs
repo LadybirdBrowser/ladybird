@@ -37,7 +37,6 @@ unsafe extern "C" {
 /// The kinds of tracks that C++ asks a stream for, as MediaStream.cpp numbers them.
 #[repr(u8)]
 #[derive(Clone, Copy, Eq, PartialEq)]
-#[expect(dead_code, reason = "C++ passes the variants")]
 pub(crate) enum TrackKind {
     Any,
     Audio,

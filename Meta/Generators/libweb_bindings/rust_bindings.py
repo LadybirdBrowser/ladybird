@@ -30,11 +30,9 @@ from typing import Optional
 from typing import TextIO
 from typing import Tuple
 
-from Generators.libweb_bindings import constructors
 from Generators.libweb_bindings.context import GenerationContext
 from Generators.libweb_bindings.cpp_types import is_string_type
 from Generators.libweb_bindings.includes import GeneratedIncludes
-from Generators.libweb_bindings.intrinsic_objects import ensure_intrinsic_call
 from Generators.libweb_bindings.json_conversions import write_rust_dictionary_json_conversions
 from Generators.libweb_bindings.operations import idl_type_is_json_type
 from Generators.libweb_bindings.operations import operation_is_default_to_json
@@ -243,40 +241,13 @@ def check_interface_is_supported(interface: Interface, module: Module, context: 
 
 def write_cpp_declaration(out: TextIO, includes: GeneratedIncludes, interface: Interface) -> None:
     if interface.is_namespace:
-        includes.add("LibJS/Runtime/Object.h")
-        out.write(
-            f"""struct {interface.namespace_class} {{
-    static void initialize(JS::Realm&, JS::Object&);
-}};
-
-"""
-        )
         return
     includes.add("LibJS/HostObjectABI.h")
-    includes.add("LibJS/Runtime/NativeFunction.h")
-    includes.add("LibJS/Runtime/Object.h")
-    includes.add("LibWeb/Bindings/InterfaceObject.h")
     includes.add("LibWeb/Export.h")
-    # NB: The interface object of an interface without a constructor throws a TypeError when it is constructed.
-    construct_declaration = (
-        "    static JSCompletion construct(JSObject* constructor, JSObject* new_target);\n"
-        if interface.constructors
-        else ""
-    )
     out.write(
         f"""// The class of the wrappers of {interface.name}, whose implementation is in Rust, which code outside LibWeb names
 // as well when it asks whether an object is a wrapper of the interface.
 extern "C" WEB_API JSHostClass const {wrapper_host_class_symbol(interface)};
-
-struct {interface.constructor_class} {{
-public:
-    static void initialize(JS::Realm&, JS::NativeFunction&);
-{construct_declaration}}};
-
-struct {interface.prototype_class} {{
-public:
-    static void initialize(JS::Realm&, JS::Object&);
-}};
 
 """
     )
@@ -285,22 +256,12 @@ public:
             f"""// The class of the default iterator objects of {interface.name}, whose cells the Rust bindings create.
 extern "C" JSHostClass const {iterator_host_class_symbol(interface)};
 
-struct {interface.name}IteratorPrototype {{
-public:
-    static void initialize(JS::Realm&, JS::Object&);
-}};
-
 """
         )
     if rust_members(interface).async_iterator is not None:
         out.write(
             f"""// The class of the default asynchronous iterator objects of {interface.name}, whose cells the Rust bindings create.
 extern "C" JSHostClass const {async_iterator_host_class_symbol(interface)};
-
-struct {interface.name}AsyncIteratorPrototype {{
-public:
-    static void initialize(JS::Realm&, JS::Object&);
-}};
 
 """
         )
@@ -372,20 +333,6 @@ def write_cpp_implementation(
     out: TextIO, includes: GeneratedIncludes, context: GenerationContext, interface: Interface
 ) -> None:
     if interface.is_namespace:
-        includes.add("LibJS/HostClassBuilder.h")
-        includes.add("LibJS/Runtime/Realm.h")
-        includes.add_binding(interface.implemented_name)
-        initialize_namespace = rust_entry_point_name(interface, "initialize_namespace")
-        out.write(
-            f"""extern "C" void {initialize_namespace}(void* realm, JSObject* object);
-
-void {interface.namespace_class}::initialize(JS::Realm& realm, JS::Object& object)
-{{
-    {initialize_namespace}(&realm, JS::HostABI::object_to_abi(&object));
-}}
-
-"""
-        )
         return
     includes.add("LibJS/HostClassBuilder.h")
     includes.add("LibJS/Runtime/Error.h")
@@ -405,9 +352,6 @@ void {interface.namespace_class}::initialize(JS::Realm& realm, JS::Object& objec
     if has_cpp_ancestor:
         includes.add("LibWeb/Bindings/PlatformObject.h")
 
-    initialize_prototype = rust_entry_point_name(interface, "initialize_prototype")
-    initialize_constructor = rust_entry_point_name(interface, "initialize_constructor")
-    construct = rust_entry_point_name(interface, "construct")
     # NB: An interface that inherits indexed properties reads them through the entry point of the interface defining them.
     indexed_interface = rust_interface_with_indexed_properties(interface, context)
     supports_indexed_properties = indexed_interface is not None
@@ -427,8 +371,6 @@ void {interface.namespace_class}::initialize(JS::Realm& realm, JS::Object& objec
         f"""extern "C" {{
 
 // The entry points of the Rust bindings of {interface.name}.
-void {initialize_prototype}(void* realm, JSObject* prototype);
-void {initialize_constructor}(void* realm, JSObject* constructor);
 """
     )
     if supports_indexed_properties:
@@ -452,8 +394,6 @@ void {initialize_constructor}(void* realm, JSObject* constructor);
         )
         if named_properties.deleter is not None:
             out.write(f"JSCompletion {delete_value_entry_point(interface)}(JSObject* wrapper, FlatPtr name);\n")
-    if interface.constructors:
-        out.write(f"JSCompletion {construct}(JSObject* constructor, JSObject* new_target);\n")
     # NB: The hooks of a legacy platform object with indexed properties keep the C++ object that a wrapper owns as its
     #     wrappable alive, so an interface that inherits from one implemented in C++ can have its own indexed
     #     properties, which the wrappers of the branch below read.
@@ -544,68 +484,20 @@ constexpr JSHostClass {wrapper_host_class_symbol(interface)} = JS::make_host_cla
     platform_object_host_class_flags | JS_HOST_CLASS_NOT_CACHEABLE_FOR_INDEXED_PROPERTY_ABSENCE);
 """
         )
-    out.write(
-        f"""
-void {interface.prototype_class}::initialize(JS::Realm& realm, JS::Object& object)
-{{
-    {initialize_prototype}(&realm, JS::HostABI::object_to_abi(&object));
-}}
-
-void {interface.constructor_class}::initialize(JS::Realm& realm, JS::NativeFunction& object)
-{{
-    {initialize_constructor}(&realm, JS::HostABI::object_to_abi(&object));
-}}
-
-"""
-    )
-    if interface.constructors:
-        constructors.write_construct_through_rust(out, interface, construct)
     if rust_members(interface).pair_iterator is not None:
-        initialize_iterator_prototype = rust_entry_point_name(interface, "initialize_iterator_prototype")
         out.write(
-            f"""extern "C" void {initialize_iterator_prototype}(void* realm, JSObject* prototype);
-
+            f"""
 constexpr JSHostClass {iterator_host_class_symbol(interface)} = JS::make_host_class(JS_HOST_CLASS_OBJECT, "{interface.name}Iterator"sv,
     nullptr, nullptr, nullptr, 0);
-
-void {interface.name}IteratorPrototype::initialize(JS::Realm& realm, JS::Object& object)
-{{
-    {initialize_iterator_prototype}(&realm, JS::HostABI::object_to_abi(&object));
-}}
-
 """
         )
     if rust_members(interface).async_iterator is not None:
-        initialize_async_iterator_prototype = rust_entry_point_name(interface, "initialize_async_iterator_prototype")
         out.write(
-            f"""extern "C" void {initialize_async_iterator_prototype}(void* realm, JSObject* prototype);
-
+            f"""
 constexpr JSHostClass {async_iterator_host_class_symbol(interface)} = JS::make_host_class(JS_HOST_CLASS_OBJECT, "{interface.name}AsyncIterator"sv,
     nullptr, nullptr, nullptr, 0);
-
-void {interface.name}AsyncIteratorPrototype::initialize(JS::Realm& realm, JS::Object& object)
-{{
-    {initialize_async_iterator_prototype}(&realm, JS::HostABI::object_to_abi(&object));
-}}
-
 """
         )
-
-
-def write_ensure_web_prototype_declaration(out: TextIO) -> None:
-    out.write(
-        """
-// The interface prototype object and the interface object of an interface implemented in Rust in the realm, for the
-// Rust bindings.
-extern "C" JSObject* web_bindings_ensure_web_prototype(void* realm, u16 interface_name);
-extern "C" JSObject* web_bindings_ensure_web_constructor(void* realm, u16 interface_name);
-extern "C" JSObject* web_bindings_ensure_web_iterator_prototype(void* realm, u16 interface_name);
-
-// Defines the unforgeable attributes of an interface implemented in C++ on the wrapper of an object of an interface
-// implemented in Rust that inherits from it.
-extern "C" void web_bindings_define_unforgeable_attributes(void* realm, JSObject* wrapper, u16 interface_name);
-"""
-    )
 
 
 def has_unforgeable_attributes(interface: Interface) -> bool:
@@ -616,130 +508,6 @@ def cpp_unforgeable_attribute_interfaces(interface: Interface, context: Generati
     return [
         ancestor for ancestor in reversed(context.inheritance_stack(interface)) if has_unforgeable_attributes(ancestor)
     ]
-
-
-def has_html_constructor(interface: Interface) -> bool:
-    if is_implemented_in_rust(interface) or interface.is_namespace or interface.is_callback_interface:
-        return False
-    return any("HTMLConstructor" in constructor.extended_attributes for constructor in interface.constructors)
-
-
-def write_ensure_web_prototype_implementation(
-    out: TextIO, intrinsics: List[Interface], context: GenerationContext
-) -> None:
-    rust_interfaces = [
-        interface for interface in intrinsics if is_implemented_in_rust(interface) and not interface.is_namespace
-    ]
-    # NB: The interface prototype object and the interface object of an interface implemented in Rust have those of the
-    #     interface it inherits from as their prototype, which can be an interface implemented in C++.
-    cpp_parent_names = {
-        interface.parent_name for interface in rust_interfaces if interface.parent_name in CPP_PARENT_INTERFACES
-    }
-    # NB: The Rust bindings of the constructor, the [HTMLConstructor] or the legacy factory function of an interface
-    #     implemented in C++ find the prototype of the new object that the new target does not give.
-    prototype_interfaces = rust_interfaces + [
-        interface
-        for interface in intrinsics
-        if interface.name in cpp_parent_names
-        or cpp_constructors(interface)
-        or has_html_constructor(interface)
-        or legacy_factory_function(interface) is not None
-    ]
-
-    def write_switch(function: str, interfaces: List[Interface], object_of: Callable[[Interface], str]) -> None:
-        out.write(
-            f"""
-JSObject* {function}(void* realm, u16 interface_name)
-{{
-    switch (static_cast<InterfaceName>(interface_name)) {{
-"""
-        )
-        out.writelines(
-            f"""    case InterfaceName::{interface.name}:
-        return {object_of(interface)};
-"""
-            for interface in interfaces
-        )
-        out.write(
-            """    default:
-        VERIFY_NOT_REACHED();
-    }
-}
-"""
-        )
-
-    write_switch(
-        "web_bindings_ensure_web_prototype",
-        prototype_interfaces,
-        lambda interface: ensure_intrinsic_call(
-            "Prototype",
-            f"create_web_prototype_and_constructor<{interface.prototype_class}>",
-            interface.namespaced_name,
-            "realm",
-        ),
-    )
-    write_switch(
-        "web_bindings_ensure_web_constructor",
-        prototype_interfaces,
-        lambda interface: ensure_intrinsic_call(
-            "Constructor",
-            f"create_web_prototype_and_constructor<{interface.prototype_class}>",
-            interface.namespaced_name,
-            "realm",
-        ),
-    )
-    # NB: An interface has a pair iterator or an asynchronously iterable declaration, not both.
-    write_switch(
-        "web_bindings_ensure_web_iterator_prototype",
-        [
-            interface
-            for interface in rust_interfaces
-            if rust_members(interface).pair_iterator is not None or rust_members(interface).async_iterator is not None
-        ],
-        lambda interface: (
-            ensure_intrinsic_call(
-                "Prototype",
-                f"create_web_prototype_and_constructor<{interface.name}AsyncIteratorPrototype>",
-                f"{interface.name}AsyncIterator",
-                "realm",
-            )
-            if rust_members(interface).async_iterator is not None
-            else ensure_intrinsic_call(
-                "Prototype",
-                f"create_web_prototype_and_constructor<{interface.name}IteratorPrototype>",
-                f"{interface.name}Iterator",
-                "realm",
-            )
-        ),
-    )
-
-    out.write(
-        """
-void web_bindings_define_unforgeable_attributes(void* realm, JSObject* wrapper, u16 interface_name)
-{
-    [[maybe_unused]] auto& js_realm = *static_cast<JS::Realm*>(realm);
-    [[maybe_unused]] auto& object = *JS::HostABI::object_from_abi(wrapper);
-    switch (static_cast<InterfaceName>(interface_name)) {
-"""
-    )
-    for interface in intrinsics:
-        if interface.name not in cpp_parent_names:
-            continue
-        ancestors = cpp_unforgeable_attribute_interfaces(interface, context)
-        if ancestors:
-            out.write(f"    case InterfaceName::{interface.name}:\n")
-            out.writelines(
-                f"        {ancestor.prototype_class}::define_unforgeable_attributes(js_realm, object);\n"
-                for ancestor in ancestors
-            )
-            out.write("        return;\n")
-    out.write(
-        """    default:
-        VERIFY_NOT_REACHED();
-    }
-}
-"""
-    )
 
 
 # Rust side
@@ -1129,18 +897,8 @@ def write_rust_pair_iterator(out: TextIO, interface: Interface) -> None:
         }}
     }}
 
-    /// The steps of {interface.name}IteratorPrototype::initialize() of LibWeb's C++ bindings.
-    ///
-    /// # Safety
-    ///
-    /// The pointers must be a realm and the iterator prototype object of the realm.
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn {rust_entry_point_name(interface, "initialize_iterator_prototype")}(
-        realm: *mut c_void,
-        prototype: *mut c_void,
-    ) {{
-        // SAFETY: The caller passes live pointers.
-        let (vm, realm, prototype) = unsafe {{ entry_point_arguments(realm, prototype) }};
+    /// Defines the properties of the iterator prototype object.
+    pub(crate) fn initialize_iterator_prototype(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {{
         define_operation(vm, realm, prototype, "next", raw_native!(iterator_next::<Implementation>), 0);
         define_to_string_tag(vm, prototype, "{interface.name} Iterator");
     }}
@@ -1180,18 +938,8 @@ def write_rust_async_iterator(out: TextIO, context: GenerationContext, interface
         }}
     }}
 
-    /// The steps of {interface.name}AsyncIteratorPrototype::initialize() of LibWeb's C++ bindings.
-    ///
-    /// # Safety
-    ///
-    /// The pointers must be a realm and the asynchronous iterator prototype object of the realm.
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn {rust_entry_point_name(interface, "initialize_async_iterator_prototype")}(
-        realm: *mut c_void,
-        prototype: *mut c_void,
-    ) {{
-        // SAFETY: The caller passes live pointers.
-        let (vm, realm, prototype) = unsafe {{ entry_point_arguments(realm, prototype) }};
+    /// Defines the properties of the asynchronous iterator prototype object.
+    pub(crate) fn initialize_async_iterator_prototype(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {{
         define_to_string_tag(vm, prototype, "{interface.name} AsyncIterator");
         define_operation(vm, realm, prototype, "next", raw_native!(async_iterator_next::<Implementation>), 0);
 {define_return}    }}
@@ -1244,7 +992,7 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
     use ak::{Utf16FlyString, Utf16String};
     use libjs_rust::api::{
         ArrayBuffer, DataView, EmbedderClass, ErrorKind, ErrorType, FunctionObject, Gc, JSHostClass, MarkedVec,
-        Object, PropertyKey, RawNativeFunctionPointer, RawNativeFunctionResult, ShouldThrowExceptions, ThrowCompletionOr, TypedArrayBase, TypedArrayKind, Value, Vm,
+        Object, PropertyKey, RawNativeFunctionPointer, RawNativeFunctionResult, Realm, ShouldThrowExceptions, ThrowCompletionOr, TypedArrayBase, TypedArrayKind, Value, Vm,
         is_host_instance_of, raw_native,
     };
 
@@ -1600,18 +1348,8 @@ def write_rust_interface(
 
     out.write(
         f"""
-    /// The steps of {interface.prototype_class}::initialize() of LibWeb's C++ bindings.
-    ///
-    /// # Safety
-    ///
-    /// The pointers must be a realm and the interface prototype object of the realm.
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn {rust_entry_point_name(interface, "initialize_prototype")}(
-        realm: *mut c_void,
-        prototype: *mut c_void,
-    ) {{
-        // SAFETY: The caller passes live pointers.
-        let (vm, realm, prototype) = unsafe {{ entry_point_arguments(realm, prototype) }};
+    /// Defines the properties of the interface prototype object.
+    pub(crate) fn initialize_prototype(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {{
         set_interface_prototype_object_prototype(vm, realm, prototype, {inherited_interface_name});
 """
     )
@@ -1736,18 +1474,8 @@ def write_rust_interface(
         f"""        define_to_string_tag(vm, prototype, "{interface.namespaced_name}");
     }}
 
-    /// The steps of {interface.constructor_class}::initialize() of LibWeb's C++ bindings.
-    ///
-    /// # Safety
-    ///
-    /// The pointers must be a realm and the interface object of the realm.
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn {rust_entry_point_name(interface, "initialize_constructor")}(
-        realm: *mut c_void,
-        constructor: *mut c_void,
-    ) {{
-        // SAFETY: The caller passes live pointers.
-        let (vm, realm, constructor) = unsafe {{ entry_point_arguments(realm, constructor) }};
+    /// Defines the properties of the interface object.
+    pub(crate) fn initialize_constructor(vm: &Vm, realm: Gc<Realm>, constructor: Gc<Object>) {{
         define_interface_object_properties(vm, realm, constructor, "{interface.name}", {members.constructor_length}, INTERFACE_NAME, {inherited_interface_name});
 """
     )
@@ -1793,21 +1521,20 @@ def write_rust_interface(
         write_constructor_overload_resolution(out, context, interface, steps_functions)
     if members.constructors:
         out.write(
-            f"""
-    /// {interface.constructor_class}::construct() of LibWeb's C++ bindings.
+            """
+    /// The [[Construct]] steps of the interface object.
     ///
     /// # Safety
     ///
     /// The pointers must be the interface object and the new target of a construction.
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn {rust_entry_point_name(interface, "construct")}(
+    pub(crate) unsafe extern "C" fn interface_object_construct_steps(
         _constructor: *mut c_void,
         new_target: *mut c_void,
-    ) -> RawNativeFunctionResult {{
+    ) -> RawNativeFunctionResult {
         // SAFETY: The caller passes the new target.
-        let (vm, new_target) = unsafe {{ construct_arguments(new_target) }};
+        let (vm, new_target) = unsafe { construct_arguments(new_target) };
         RawNativeFunctionResult::from_completion(construct(vm, new_target))
-    }}
+    }
 """
         )
     out.write("}\n")
@@ -1894,18 +1621,8 @@ def write_rust_namespace(out: TextIO, context: GenerationContext, interface: Int
 
     out.write(
         f"""
-    /// The steps of {interface.namespace_class}::initialize() of LibWeb's C++ bindings.
-    ///
-    /// # Safety
-    ///
-    /// The pointers must be a realm and the namespace object of the realm.
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn {rust_entry_point_name(interface, "initialize_namespace")}(
-        realm: *mut c_void,
-        object: *mut c_void,
-    ) {{
-        // SAFETY: The caller passes live pointers.
-        let (vm, realm, object) = unsafe {{ entry_point_arguments(realm, object) }};
+    /// Defines the properties of the namespace object.
+    pub(crate) fn initialize_namespace(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) {{
         // The class string of a namespace object is the namespace's identifier.
         define_to_string_tag(vm, object, "{interface.name}");
 """
@@ -2998,8 +2715,7 @@ def write_rust_cpp_constructors(out: TextIO, context: GenerationContext, interfa
     /// # Safety
     ///
     /// The pointers must be the interface object and the new target of a construction.
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn {rust_cpp_constructor_entry_point(interface)}(
+    pub(crate) unsafe extern "C" fn {rust_cpp_constructor_entry_point(interface)}(
         _constructor: *mut c_void,
         new_target: *mut c_void,
     ) -> RawNativeFunctionResult {{
@@ -3046,8 +2762,7 @@ def write_rust_legacy_factory_function(out: TextIO, context: GenerationContext, 
     /// # Safety
     ///
     /// The pointers must be the legacy factory function and the new target of a construction.
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn {rust_legacy_factory_function_entry_point(name)}(
+    pub(crate) unsafe extern "C" fn {rust_legacy_factory_function_entry_point(name)}(
         _constructor: *mut c_void,
         new_target: *mut c_void,
     ) -> RawNativeFunctionResult {{
@@ -3569,17 +3284,7 @@ pub(crate) mod {rust_module_name(interface)} {{
         out.write(
             f"""
     /// Defines {interface.name}.{name} on the interface prototype object.
-    ///
-    /// # Safety
-    ///
-    /// The pointers must be a realm and the interface prototype object of the realm.
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn {rust_member_definition_entry_point(interface, attribute.attribute)}(
-        realm: *mut c_void,
-        prototype: *mut c_void,
-    ) {{
-        // SAFETY: The caller passes live pointers.
-        let (vm, realm, prototype) = unsafe {{ entry_point_arguments(realm, prototype) }};
+    pub(crate) fn {rust_member_definition_entry_point(interface, attribute.attribute)}(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {{
         {definition}
     }}
 """
@@ -3589,17 +3294,7 @@ pub(crate) mod {rust_module_name(interface)} {{
         out.write(
             f"""
     /// Defines {interface.name}.{operation_set.name}() on the interface prototype object.
-    ///
-    /// # Safety
-    ///
-    /// The pointers must be a realm and the interface prototype object of the realm.
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn {rust_member_definition_entry_point(interface, operation_set.overloads[0].operation)}(
-        realm: *mut c_void,
-        prototype: *mut c_void,
-    ) {{
-        // SAFETY: The caller passes live pointers.
-        let (vm, realm, prototype) = unsafe {{ entry_point_arguments(realm, prototype) }};
+    pub(crate) fn {rust_member_definition_entry_point(interface, operation_set.overloads[0].operation)}(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {{
         {"define_unforgeable_operation" if operation_is_unforgeable(operation_set) else "define_operation"}(vm, realm, prototype, "{operation_set.name}", raw_native!({operation_set.function}), {operation_set.length});
     }}
 """
@@ -3609,17 +3304,7 @@ pub(crate) mod {rust_module_name(interface)} {{
         out.write(
             f"""
     /// Defines {interface.name}.{operation_set.name}() on the interface object.
-    ///
-    /// # Safety
-    ///
-    /// The pointers must be a realm and the interface object of the realm.
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn {rust_static_operation_definition_entry_point(interface, operation_set.overloads[0].operation)}(
-        realm: *mut c_void,
-        constructor: *mut c_void,
-    ) {{
-        // SAFETY: The caller passes live pointers.
-        let (vm, realm, constructor) = unsafe {{ entry_point_arguments(realm, constructor) }};
+    pub(crate) fn {rust_static_operation_definition_entry_point(interface, operation_set.overloads[0].operation)}(vm: &Vm, realm: Gc<Realm>, constructor: Gc<Object>) {{
         define_operation(vm, realm, constructor, "{operation_set.name}", raw_native!({operation_set.function}), {operation_set.length});
     }}
 """
@@ -3636,17 +3321,7 @@ pub(crate) mod {rust_module_name(interface)} {{
         out.write(
             f"""
     /// Defines {interface.name}.toString(), the stringifier, on the interface prototype object.
-    ///
-    /// # Safety
-    ///
-    /// The pointers must be a realm and the interface prototype object of the realm.
-    #[unsafe(no_mangle)]
-    pub unsafe extern "C" fn {rust_member_definition_entry_point(interface, rust_members_of_interface.stringifier)}(
-        realm: *mut c_void,
-        prototype: *mut c_void,
-    ) {{
-        // SAFETY: The caller passes live pointers.
-        let (vm, realm, prototype) = unsafe {{ entry_point_arguments(realm, prototype) }};
+    pub(crate) fn {rust_member_definition_entry_point(interface, rust_members_of_interface.stringifier)}(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {{
         {"define_unforgeable_operation" if "LegacyUnforgeable" in stringifier_extended_attributes(rust_members_of_interface) else "define_operation"}(vm, realm, prototype, "toString", raw_native!({members.stringifier.function}), 0);
     }}
 """
@@ -3664,9 +3339,8 @@ def write_rust_attribute_functions(out: TextIO, interface: Interface, attribute:
         functions.append(("setter", attribute.setter_function))
     out.writelines(
         f"""
-    /// The {kind} of {interface.name}.{attribute.attribute.name}, with which the C++ bindings define the attribute.
-    #[unsafe(no_mangle)]
-    pub static {rust_attribute_function(interface, attribute.attribute, kind)}: RawNativeFunctionPointer = raw_native!({function});
+    /// The {kind} of {interface.name}.{attribute.attribute.name}, with which the interface objects define the attribute.
+    pub(crate) static {rust_attribute_function(interface, attribute.attribute, kind)}: RawNativeFunctionPointer = raw_native!({function});
 """
         for kind, function in functions
     )

@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include <LibGC/Cell.h>
+#include <LibGC/CellAllocator.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/Scripting/FetchClient.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>

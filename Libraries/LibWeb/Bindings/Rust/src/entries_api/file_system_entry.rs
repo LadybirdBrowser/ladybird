@@ -21,7 +21,6 @@ use crate::bindings::{CallContext, WebIdlResult};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EntryType {
     File,
-    #[cfg_attr(web_idl_bindings, expect(dead_code, reason = "nothing makes directory entries yet"))]
     Directory,
 }
 

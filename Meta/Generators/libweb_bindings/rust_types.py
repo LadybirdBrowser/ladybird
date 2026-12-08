@@ -224,11 +224,11 @@ def cpp_getter_attributes(interface: Interface) -> List:
 
 
 def rust_member_definition_entry_point(interface: Interface, member) -> str:
-    """The entry point of the Rust bindings that defines an [ImplementedIn=Rust] member of an interface implemented in
-    C++ on its interface prototype object."""
+    """The function of the Rust module of an interface implemented in C++ that defines an [ImplementedIn=Rust] member
+    of the interface on its interface prototype object."""
     # NB: A stringifier that is no attribute defines toString().
     name = getattr(member, "name", "toString")
-    return f"web_rust_{title_case_to_snake_case(interface.name)}_define_{title_case_to_snake_case(name)}"
+    return f"define_member_{title_case_to_snake_case(name)}"
 
 
 def cpp_constructors(interface: Optional[Interface]) -> List:
@@ -293,11 +293,9 @@ def rust_cpp_constructor_entry_point(interface: Interface) -> str:
 
 
 def rust_static_operation_definition_entry_point(interface: Interface, operation) -> str:
-    """The entry point of the Rust bindings that defines a [RustBindings] static operation of an interface implemented
-    in C++ on its interface object."""
-    return (
-        f"web_rust_{title_case_to_snake_case(interface.name)}_define_static_{title_case_to_snake_case(operation.name)}"
-    )
+    """The function of the Rust module of an interface implemented in C++ that defines a [RustBindings] static operation
+    of the interface on its interface object."""
+    return f"define_static_member_{title_case_to_snake_case(operation.name)}"
 
 
 def cpp_defines_rust_attribute(attribute) -> bool:
@@ -311,9 +309,9 @@ def cpp_defines_rust_attribute(attribute) -> bool:
 
 
 def rust_attribute_function(interface: Interface, attribute, kind: str) -> str:
-    """The static of the Rust bindings that holds the getter or the setter, as `kind` says, of an attribute that the C++
-    bindings define, see cpp_defines_rust_attribute()."""
-    return f"web_rust_{title_case_to_snake_case(interface.name)}_{title_case_to_snake_case(attribute.name)}_{kind}"
+    """The static of the Rust module of an interface that holds the getter or the setter, as `kind` says, of an
+    attribute that the interface objects define by it, see cpp_defines_rust_attribute()."""
+    return f"{title_case_to_snake_case(attribute.name)}_{kind}".upper()
 
 
 def named_special_operations(interface: Interface) -> List[SpecialOperation]:

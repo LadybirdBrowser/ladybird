@@ -31,10 +31,6 @@ unsafe extern "C" {
     /// The offset of the realm execution context of an HTML::EnvironmentSettingsObject, a RealmExecutionContext cell
     /// that the settings object keeps alive and holds in a pointer at that offset.
     static web_html_environment_settings_object_realm_execution_context_offset: usize;
-
-    /// Sets up the interfaces exposed to a window and the members of the Window interface on the global object of the
-    /// realm, a wrapper of the window, see the generated Window.cpp.
-    fn web_bindings_initialize_window_global_object(realm: *mut c_void);
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#realm-execution-context
@@ -503,8 +499,7 @@ pub unsafe extern "C" fn web_html_initialize_window_web_interfaces(
 ) {
     // SAFETY: Guaranteed by the caller.
     let realm = unsafe { realm_of_cell(realm_execution_context) };
-    // SAFETY: The realm is live, and its global object is a wrapper of a window.
-    unsafe { web_bindings_initialize_window_global_object(realm.as_ptr().cast()) };
+    crate::bindings::intrinsics::initialize_window_global_object(Vm::of_this_thread(), realm);
     if let Some(internals) = internals {
         // SAFETY: Guaranteed by the caller.
         unsafe { crate::internals::internals::define_internals_property(realm, internals) };

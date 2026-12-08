@@ -12,9 +12,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{
-    ErrorKind, Gc, JSCompletion, JSObject, Object, ThrowCompletionOr, Value, Vm, completion_into_abi, object_from_abi,
-};
+use libjs_rust::api::{ErrorKind, Gc, Object, RawNativeFunctionResult, ThrowCompletionOr, Value, Vm, object_from_abi};
 
 use crate::bindings::custom_element_prototype::remember_custom_element_definition_prototype;
 use crate::bindings::global_object::realm_window_associated_document;
@@ -70,14 +68,15 @@ fn throw_type_error<T>(vm: &Vm, message: &str) -> ThrowCompletionOr<T> {
 ///
 /// `new_target` must be a live constructor, and the interface must be what the generated bindings of the interface
 /// whose interface object runs the steps give.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_html_constructor(
-    new_target: *mut JSObject,
+pub(crate) unsafe fn construct_with_html_constructor(
+    new_target: *mut c_void,
     interface: &HtmlConstructorInterface,
-) -> JSCompletion {
+) -> RawNativeFunctionResult {
     // SAFETY: Guaranteed by the caller.
-    let new_target = unsafe { object_from_abi(new_target) };
-    completion_into_abi(html_constructor(Vm::of_this_thread(), new_target, interface).map(Value::from_object))
+    let new_target = unsafe { object_from_abi(new_target.cast()) };
+    RawNativeFunctionResult::from_completion(
+        html_constructor(Vm::of_this_thread(), new_target, interface).map(Value::from_object),
+    )
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#htmlconstructor

@@ -392,24 +392,19 @@ pub(crate) unsafe fn set_prototype_of_main_world_wrapper(
 }
 
 /// Sets up the web interfaces of a global, a wrappable that has a wrapper in the main world, in the realm of that
-/// wrapper, whose global object it is: runs the generated setup of the interfaces exposed to the global and of the
-/// members of its interface, which takes the realm.
+/// wrapper, whose global object it is: the interfaces exposed to the global and the members of its interface, whose
+/// Web::Bindings::InterfaceName is `interface_name`.
 ///
 /// # Safety
 ///
-/// `wrappable` must be the start of the cell of a live Bindings::Wrappable, and `initialize_global_object` a setup
-/// that the bindings generator writes.
+/// `wrappable` must be the start of the cell of a live Bindings::Wrappable of the interface.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_initialize_web_interfaces(
-    wrappable: NonNull<c_void>,
-    initialize_global_object: unsafe extern "C" fn(realm: *mut c_void),
-) {
+pub unsafe extern "C" fn web_bindings_initialize_web_interfaces(wrappable: NonNull<c_void>, interface_name: u16) {
     // SAFETY: Guaranteed by the caller.
     let wrapper = unsafe { main_world_wrapper(wrappable) }.expect("the global has a wrapper in the main world");
     // NB: Only the realm of the main world sets the web interfaces of a global up this way.
     let realm = wrapper.shape().realm();
-    // SAFETY: The realm is live, and its global object is the wrapper of the global.
-    unsafe { initialize_global_object(realm.as_ptr().cast()) };
+    crate::bindings::intrinsics::initialize_global_object(Vm::of_this_thread(), realm, interface_name);
 }
 
 /// The settings object of the realm of the wrapper of the wrappable in the main world, which it must have, for C++.

@@ -19,7 +19,7 @@ use core::ptr::NonNull;
 use core::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 
 use ak::Utf16FlyString;
-use libjs_rust::api::{JSHostClass, RawNativeFunctionPointer, ThrowCompletionOr, Value, Vm};
+use libjs_rust::api::{Gc, JSHostClass, Object, RawNativeFunctionPointer, Realm, ThrowCompletionOr, Value, Vm};
 use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::dom_event_target::{
@@ -29,7 +29,7 @@ use crate::bindings::dom_node::this_node;
 use crate::bindings::generated::event_handler_attributes::{
     EVENT_HANDLER_ATTRIBUTE_ACCESSORS, EVENT_HANDLER_ATTRIBUTES,
 };
-use crate::bindings::interface::{SecurityCheckType, define_attribute, entry_point_arguments};
+use crate::bindings::interface::{SecurityCheckType, define_attribute};
 use crate::dom::event_handlers::{UncompiledEventHandler, event_handler_idl_attribute_value};
 
 unsafe extern "C" {
@@ -258,30 +258,19 @@ pub(crate) fn event_handler_setter<const NUMBER: usize>(vm: &Vm) -> ThrowComplet
 }
 
 /// Defines the event handler IDL attribute of the number on an interface prototype object, or on the global object
-/// for Window, as the C++ bindings of its interface would define the attribute.
-///
-/// # Safety
-///
-/// The pointers must be a realm and the interface prototype object or the global object of the realm, the
-/// number that of an event handler IDL attribute of the interface, and the host class the wrapper host class of the
-/// interface, which lives for as long as the program runs, where the attribute's receiver is
+/// for Window, given the wrapper host class of the interface where the attribute's receiver is
 /// EventHandlerReceiver::Object.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_define_event_handler_attribute(
-    realm: *mut c_void,
-    object: *mut c_void,
+pub(crate) fn define_event_handler_attribute(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    object: Gc<Object>,
     number: usize,
-    host_class: *const JSHostClass,
+    host_class: Option<&'static JSHostClass>,
 ) {
-    // SAFETY: The caller passes live pointers.
-    let (vm, realm, object) = unsafe { entry_point_arguments(realm, object) };
     let attribute = &EVENT_HANDLER_ATTRIBUTES[number];
     if let EventHandlerReceiver::Object = attribute.receiver {
-        debug_assert!(
-            !host_class.is_null(),
-            "the C++ bindings pass the host class of the interface"
-        );
-        HOST_CLASSES[number].store(host_class.cast_mut(), Ordering::Relaxed);
+        let host_class = host_class.expect("the bindings pass the host class of the interface");
+        HOST_CLASSES[number].store(core::ptr::from_ref(host_class).cast_mut(), Ordering::Relaxed);
     }
     if ak::utf16_short_string_raw(attribute.event_type).is_none() {
         let interned = &INTERNED_EVENT_TYPES[number];

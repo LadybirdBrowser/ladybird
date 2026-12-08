@@ -11,11 +11,7 @@ from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interf
 from Generators.libweb_bindings.cpp_types import idl_implementation_cpp_name
 from Generators.libweb_bindings.cpp_types import implementation_header_for_interface
 from Generators.libweb_bindings.includes import GeneratedIncludes
-from Generators.libweb_bindings.intrinsic_objects import ensure_prototype
 from Generators.libweb_bindings.rust_types import is_implemented_in_rust
-from Generators.libweb_bindings.rust_types import is_member_implemented_in_rust
-from Generators.libweb_bindings.rust_types import rust_member_definition_entry_point
-from Generators.libweb_bindings.rust_types import without_rust_bindings
 from Generators.libweb_bindings.wrappers import interface_and_inherited_interfaces
 from Generators.libweb_bindings.wrappers import wrapper_name
 from Utils.utils import title_case_to_snake_case
@@ -292,23 +288,6 @@ def named_properties_object_host_class_name(interface: Interface) -> str:
     return f"{title_case_to_snake_case(named_properties_object_name(interface))}_host_class"
 
 
-def create_named_properties_object_function_name(interface: Interface) -> str:
-    return f"create_{title_case_to_snake_case(named_properties_object_name(interface))}"
-
-
-def write_named_properties_object_declaration(out: TextIO, includes: GeneratedIncludes, interface: Interface) -> None:
-    includes.add("LibGC/Ptr.h")
-    includes.add("LibJS/Forward.h")
-    includes.add("LibJS/HostObjectABI.h")
-    out.write(
-        f"""// https://webidl.spec.whatwg.org/#named-properties-object
-extern JSHostClass const {named_properties_object_host_class_name(interface)};
-GC::Ref<JS::Object> {create_named_properties_object_function_name(interface)}(JS::Realm&);
-
-"""
-    )
-
-
 def write_named_properties_object_implementation(
     out: TextIO,
     includes: GeneratedIncludes,
@@ -339,7 +318,6 @@ def write_named_properties_object_implementation(
     traits = f"{name}Traits"
     hooks = f"{title_case_to_snake_case(name)}_hooks"
     host_class = named_properties_object_host_class_name(interface)
-    parent_prototype = f"&{ensure_prototype(f'{interface.parent_name}Prototype', interface.parent_name)}"
     enumerable = "false" if "LegacyUnenumerableNamedProperties" in interface.extended_attributes else "true"
 
     out.write(
@@ -403,93 +381,16 @@ constexpr JSHostClass {host_class} = JS::make_host_class(JS_HOST_CLASS_OBJECT, "
 extern "C" JSHostClass const* const web_bindings_window_properties_host_class;
 JSHostClass const* const web_bindings_window_properties_host_class = &{host_class};
 
-GC::Ref<JS::Object> {create_named_properties_object_function_name(interface)}(JS::Realm& realm)
+// NB: The Rust bindings create the named properties object of the realm before the interface prototype object of
+//     Window, with the interface prototype object of the interface Window inherits from as its prototype.
+extern "C" JSObject* web_bindings_create_window_properties(JS::Realm* realm, JSObject* prototype);
+JSObject* web_bindings_create_window_properties(JS::Realm* realm, JSObject* prototype)
 {{
-    auto& vm = realm.vm();
-    auto named_properties_object = JS::HostObject::create(realm, {host_class}, {parent_prototype});
+    auto& vm = realm->vm();
+    auto named_properties_object = JS::HostObject::create(*realm, {host_class}, JS::HostABI::object_from_abi(prototype));
     named_properties_object->define_direct_property(vm.well_known_symbol_to_string_tag(), JS::PrimitiveString::create(vm, "{name}"_utf16), JS::Attribute::Configurable);
-    return named_properties_object;
+    return JS::HostABI::object_to_abi(named_properties_object.ptr());
 }}
 
 """
     )
-
-
-def define_named_special_operation(out: TextIO, interface: Interface, operation: SpecialOperation) -> None:
-    """Defines the regular operation of a special operation with an identifier on the interface prototype object."""
-    if is_member_implemented_in_rust(operation):
-        # NB: The Rust bindings define the native function of an operation that they implement.
-        out.write(f"    {rust_member_definition_entry_point(interface, operation)}(&realm, &object);\n")
-        return
-    raise without_rust_bindings(interface, operation.name)
-
-
-def define_the_indexed_property_getter(
-    out: TextIO,
-    includes: GeneratedIncludes,
-    interface: Interface,
-) -> None:
-    if interface.indexed_property_getter is None:
-        return
-
-    operation = interface.indexed_property_getter
-
-    if operation.name:
-        define_named_special_operation(out, interface, operation)
-
-    if interface.named_property_getter is not None and interface.named_property_getter.name:
-        define_named_special_operation(out, interface, interface.named_property_getter)
-
-    out.write(
-        """    object.define_direct_property(vm.well_known_symbol_iterator(), realm.intrinsics().array_prototype()->get_without_side_effects(vm.names.values), JS::Attribute::Configurable | JS::Attribute::Writable);
-
-"""
-    )
-
-    if interface.iterable is not None and interface.iterable.key_type is None:
-        out.write(
-            """    object.define_direct_property(vm.names.entries, realm.intrinsics().array_prototype()->get_without_side_effects(vm.names.entries), default_attributes);
-    object.define_direct_property(vm.names.keys, realm.intrinsics().array_prototype()->get_without_side_effects(vm.names.keys), default_attributes);
-    object.define_direct_property(vm.names.values, realm.intrinsics().array_prototype()->get_without_side_effects(vm.names.values), default_attributes);
-    object.define_direct_property(vm.names.forEach, realm.intrinsics().array_prototype()->get_without_side_effects(vm.names.forEach), default_attributes);
-
-"""
-        )
-
-
-def define_the_named_property_getter(out: TextIO, context: GenerationContext, interface: Interface) -> None:
-    if interface.named_property_getter is None:
-        return
-    if interface.indexed_property_getter is not None:
-        return
-
-    operation = interface.named_property_getter
-    if not operation.name:
-        return
-
-    define_named_special_operation(out, interface, operation)
-    out.write("\n")
-
-
-def define_the_named_property_setter(out: TextIO, context: GenerationContext, interface: Interface) -> None:
-    if interface.named_property_setter is None:
-        return
-
-    operation = interface.named_property_setter
-    if not operation.name:
-        return
-
-    define_named_special_operation(out, interface, operation)
-    out.write("\n")
-
-
-def define_the_named_property_deleter(out: TextIO, context: GenerationContext, interface: Interface) -> None:
-    if interface.named_property_deleter is None:
-        return
-
-    operation = interface.named_property_deleter
-    if not operation.name:
-        return
-
-    define_named_special_operation(out, interface, operation)
-    out.write("\n")
