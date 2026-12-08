@@ -271,6 +271,13 @@ impl TestChannel {
         }
         condition(self)
     }
+
+    #[cfg(cpp_media_libraries)]
+    fn sink_is_ticking(&self, handle: VideoSinkHandle) -> bool {
+        self.ready_sinks
+            .get(&handle)
+            .is_some_and(VideoPresentationSink::is_ticking)
+    }
 }
 
 // An edge asked for before its handle is registered waits for the registration, and is created when the host reports
@@ -411,3 +418,5 @@ fn video_presentation_server_closes_the_connection_of_a_peer_that_repeats_an_edg
     }
 }
 
+#[cfg(cpp_media_libraries)]
+mod with_cpp_media_libraries;
