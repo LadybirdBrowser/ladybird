@@ -1,0 +1,39 @@
+Harness status: Error
+
+Found 33 tests
+
+27 Pass
+6 Fail
+Pass	Clicking outside a popover will dismiss the popover
+Pass	Canceling pointer events should not keep clicks from light dismissing popovers
+Pass	Clicking inside a popover does not close that popover
+Pass	Popovers close on pointerup, not pointerdown
+Pass	Synthetic events can't close popovers
+Pass	Moving focus outside the popover should not dismiss the popover
+Pass	Clicking inside a child popover shouldn't close either popover
+Pass	Clicking inside a parent popover should close child popover
+Pass	Clicking on invoking element, after using it for activation, shouldn't close its popover
+Pass	Clicking on invoking element, after using it for activation, shouldn't close its popover (nested case)
+Pass	Clicking on invoking element, after using it for activation, shouldn't close its popover (nested case, not used for invocation)
+Pass	Clicking on invoking element, even if it wasn't used for activation, shouldn't close its popover
+Pass	Clicking on popovertarget element, even if it wasn't used for activation, should hide it exactly once
+Pass	Dragging from an open popover outside an open popover should leave the popover open
+Pass	A popover inside an invoking element doesn't participate in that invoker's ancestor chain
+Pass	An invoking element that was not used to invoke the popover is not part of the ancestor chain
+Pass	Clicking inside a shadow DOM popover does not close that popover
+Pass	Clicking outside a shadow DOM popover should close that popover
+Pass	Moving focus back to the invoker element should not dismiss the popover
+Pass	Ensure circular/convoluted ancestral relationships are functional
+Pass	Ensure circular/convoluted ancestral relationships are functional, with a direct showPopover()
+Pass	Hide the target popover during "hide all popovers until"
+Fail	Show a sibling popover during "hide all popovers until"
+Fail	Show an unrelated popover during "hide popover"
+Fail	Show other auto popover during "hide all popover until"
+Fail	Nested showPopover
+Pass	Pointer down in one document and pointer up in another document shouldn't dismiss popover
+Pass	Pointer down inside invoker and up outside that invoker shouldn't dismiss popover
+Pass	Invoker and DOM ancestor relationship - "latest" wins
+Fail	Test "hint stack parent" behavior
+Fail	Opening a new auto popover should hide all hint popovers, even in the nested case
+Pass	Test "hint stack parent" behavior with deep nested auto popovers - closing grandparent closes hint
+Pass	Test "hint stack parent" behavior with deep nested auto popovers - closing parent closes hint
