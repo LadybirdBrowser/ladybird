@@ -12,12 +12,6 @@
 namespace Media {
 
 class AudioDecoder;
-class Demuxer;
-class FrameScanTimeline;
-class IncrementallyPopulatedStream;
-class MediaStream;
-class MediaStreamCursor;
-class ReadonlyBytesCursor;
 class Track;
 
 struct PlaybackDebugInfo;
