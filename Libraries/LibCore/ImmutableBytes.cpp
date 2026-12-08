@@ -52,6 +52,11 @@ bool ImmutableBytes::is_readonly_mapped() const
     return m_impl && m_impl->is_readonly_mapped();
 }
 
+size_t ImmutableBytes::holder_count() const
+{
+    return m_impl ? m_impl->ref_count() : 0;
+}
+
 ReadonlyBytes ImmutableBytes::bytes() const
 {
     if (!m_impl)

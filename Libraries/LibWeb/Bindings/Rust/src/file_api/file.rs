@@ -36,10 +36,13 @@ pub(crate) struct File {
 
 impl Wrappable for File {
     const OWNS_EXTERNAL_MEMORY: bool = true;
-    const COUNTS_EXTERNAL_MEMORY_WHEN_ALLOCATED: bool = true;
 
     fn external_memory_size(&self) -> usize {
         self.blob.external_memory_size()
+    }
+
+    fn external_memory_size_when_allocated(&self) -> usize {
+        self.blob.external_memory_size_when_allocated()
     }
 }
 

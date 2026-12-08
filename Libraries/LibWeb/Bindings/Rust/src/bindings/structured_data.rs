@@ -244,10 +244,10 @@ impl<'a, 'memory> SerializationReader<'a, 'memory> {
         self.serialized().decode_utf16_string()
     }
 
-    /// Another holder of immutable bytes that the record carries.
+    /// Immutable bytes that the record carries, which the Blob being read takes over.
     pub(crate) fn read_shared_bytes(&mut self) -> WebIdlResult<SharedBytes> {
         let index = self.serialized().decode_u32()?;
-        self.serialized().shared_bytes(index).ok_or_else(|| {
+        self.serialized().take_shared_bytes(index).ok_or_else(|| {
             data_clone_error_from_serialization_error(self.serialized().realm(), "Shared bytes are out of reach")
         })
     }
