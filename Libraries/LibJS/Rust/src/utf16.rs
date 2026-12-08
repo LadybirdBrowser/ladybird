@@ -21,6 +21,30 @@ pub const MAX_SHORT_STRING_BYTE_COUNT: usize = size_of::<usize>() - 1;
 /// Mirrors AK::Detail::Utf16StringData::Flag::IsFlyString.
 const IS_FLY_STRING_FLAG: u32 = 1 << 2;
 
+/// Finds the first index in `candidates` equal to `target`, processing 8 code units at a time so LLVM emits SIMD
+/// word comparisons (`pcmpeqw` / `cmeq`).
+#[inline]
+fn find_u16(candidates: &[u16], target: u16) -> Option<usize> {
+    let (chunks, remainder) = candidates.as_chunks::<8>();
+    for (chunk_index, chunk) in chunks.iter().enumerate() {
+        let mut any = false;
+        for &unit in chunk {
+            any |= unit == target;
+        }
+        if any {
+            for (lane, &unit) in chunk.iter().enumerate() {
+                if unit == target {
+                    return Some(chunk_index * 8 + lane);
+                }
+            }
+        }
+    }
+    remainder
+        .iter()
+        .position(|&unit| unit == target)
+        .map(|pos| chunks.len() * 8 + pos)
+}
+
 /// Mirrors AK::Span::index_of(): finds where `needle` first occurs in `haystack` at or after `start_offset`, comparing
 /// the whole needle only where `find_first` finds its first element. The needle must be non-empty and fit in the
 /// haystack after `start_offset`.
@@ -61,6 +85,26 @@ impl<'a> Utf16View<'a> {
             Utf16StringUnits::Ascii(units) => Self::Ascii(units),
             Utf16StringUnits::Latin1(units) => Self::Latin1(units),
             Utf16StringUnits::Utf16(units) => Self::Utf16(units),
+        }
+    }
+
+    #[inline]
+    pub fn as_units(self) -> Utf16StringUnits<'a> {
+        match self {
+            Self::Ascii(units) => Utf16StringUnits::Ascii(units),
+            Self::Latin1(units) => Utf16StringUnits::Latin1(units),
+            Self::Utf16(units) => Utf16StringUnits::Utf16(units),
+        }
+    }
+
+    #[inline]
+    pub fn contains_code_unit(self, target: u16) -> bool {
+        match self {
+            Self::Ascii(units) => {
+                u8::try_from(target).is_ok_and(|byte| byte < 0x80 && memchr::memchr(byte, units).is_some())
+            }
+            Self::Latin1(units) => u8::try_from(target).is_ok_and(|byte| memchr::memchr(byte, units).is_some()),
+            Self::Utf16(units) => find_u16(units, target).is_some(),
         }
     }
 
@@ -863,8 +907,9 @@ impl PartialEq for Utf16View<'_> {
         match (self, other) {
             (Self::Ascii(left) | Self::Latin1(left), Self::Ascii(right) | Self::Latin1(right)) => left == right,
             (Self::Utf16(left), Self::Utf16(right)) => left == right,
-            _ => {
-                self.length_in_code_units() == other.length_in_code_units() && self.code_units().eq(other.code_units())
+            (Self::Ascii(bytes) | Self::Latin1(bytes), Self::Utf16(units))
+            | (Self::Utf16(units), Self::Ascii(bytes) | Self::Latin1(bytes)) => {
+                bytes.len() == units.len() && bytes.iter().zip(*units).all(|(&byte, &unit)| u16::from(byte) == unit)
             }
         }
     }
@@ -1012,36 +1057,9 @@ pub fn to_utf16_fly_string(string: &Utf16String) -> Utf16FlyString {
     Utf16FlyString::from_utf16_string(string)
 }
 
-/// Concatenates views into a new string, with one byte per code unit when every view has it.
+/// Concatenates views into a new string, with one byte per code unit when every code unit fits in one.
 pub fn concatenate(views: &[Utf16View<'_>]) -> Utf16String {
-    // OPTIMIZATION: The length of the result and whether it is ASCII or Latin-1 are found in one pass over the views
-    //               rather than three, which adds up for ropes of many pieces.
-    let mut length = 0;
-    let mut is_one_byte = true;
-    let mut is_ascii = true;
-    for view in views {
-        length += view.length_in_code_units();
-        match view {
-            Utf16View::Ascii(_) => {}
-            Utf16View::Latin1(units) => is_ascii = is_ascii && units.is_ascii(),
-            Utf16View::Utf16(_) => is_one_byte = false,
-        }
-    }
-    if is_one_byte {
-        return Utf16String::from_latin1_concatenation(
-            length,
-            is_ascii,
-            views.iter().map(|view| match view {
-                Utf16View::Ascii(units) | Utf16View::Latin1(units) => *units,
-                Utf16View::Utf16(_) => unreachable!("every view has one byte per code unit"),
-            }),
-        );
-    }
-    let mut code_units = Vec::with_capacity(length);
-    for view in views {
-        view.append_to(&mut code_units);
-    }
-    Utf16String::from_utf16(&code_units)
+    Utf16String::from_units_concatenation(views.iter().map(|view| view.as_units()))
 }
 
 /// Decodes UTF-8 into UTF-16 code units the way AK's Utf16String::from_utf8() accepts it: a lone surrogate encoded as
