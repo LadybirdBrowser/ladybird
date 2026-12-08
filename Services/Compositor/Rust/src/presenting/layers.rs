@@ -319,7 +319,7 @@ impl VisualContextNodeNamer for NodeNamesFromIndicesNotingNodes {
 /// The stack that frames draw with, and what they keep of it from one frame to the next while they draw with the same
 /// plan, whose trees hold the same nodes and differ only in their values.
 struct StackOfFrames {
-    /// The plan WebContent sent, or none for one layer that replays the whole list, for a frame that is not drawn as a
+    /// The compositor's plan, or none for one layer that replays the whole list, for a frame that is not drawn as a
     /// plan was made for. One plan stands for one list, one tree without the samples of the compositor's animations,
     /// one viewport, and the scroll offsets the plan reads.
     layer_plan: Option<LayerPlan>,
@@ -632,7 +632,7 @@ impl ContextLayers {
         )
     }
 
-    /// Takes the stack a frame draws with: the plan WebContent sent, or for a frame that is not drawn as a plan was
+    /// Takes the stack a frame draws with: the compositor's plan, or for a frame that is not drawn as a plan was
     /// made for, one layer that replays the whole list. Keeps what frames kept of the stack where the frame before drew
     /// with the same plan, or with the same one layer of the same list under the same raster transform, and answers
     /// whether the frame took another stack.
@@ -1170,7 +1170,7 @@ fn compositing_of_layer(
 
 impl ContextPresenting {
     /// Works out the layers of the frame within `viewport_rect`, in the device pixels of the raster: those of the plan
-    /// WebContent sent where the frame is drawn as the plan was made for, and one layer that replays the whole list
+    /// where the frame is drawn as the plan was made for, and one layer that replays the whole list
     /// otherwise. A frame drawn with a plan that shows more tiles than a frame may is drawn as one layer instead.
     ///
     /// Keys the tiles the frame shows of each layer, and answers too the rect of the viewport that the tiles to raster
@@ -2190,8 +2190,7 @@ impl ContextPresenting {
             if self.layer_overlay.hides_layer(&base_layer_compositing.identity) {
                 raster.clear(surface, frame.surface_clear_color());
             } else if self.layers.tiles.has_layer(&base_layer_compositing.identity) {
-                // The base layer replaces what is below it, and nothing is below it outside its composite clip. Plans
-                // clip no base layer, but the compositor does not trust a plan from WebContent.
+                // The base layer replaces what is below it. Clear any pixels left outside a clipped base layer.
                 if base_layer_compositing.composite_clip.is_some() {
                     raster.clear(surface, frame.surface_clear_color());
                 }

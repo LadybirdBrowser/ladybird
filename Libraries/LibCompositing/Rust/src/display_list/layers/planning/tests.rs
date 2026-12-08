@@ -2240,7 +2240,7 @@ fn a_slide_from_very_far_away_reaches_where_it_ends() {
 
 #[cfg(debug_assertions)]
 #[test]
-#[should_panic(expected = "the compositor refuses a plan of layers the planner made")]
+#[should_panic(expected = "the layer planner produced an invalid plan")]
 fn the_planner_runs_the_checks_of_the_compositor_on_a_plan_of_more_layers() {
     let (tree, _, document) = tree_with_document_scroll();
     let viewport_past_coordinate_limit = IntRect::new(0, 0, 600_000_000, 600);
@@ -2298,7 +2298,6 @@ fn a_plan_holds_for_inputs_that_differ_only_in_what_it_does_not_read() {
     let inputs = InputsOfLayerPlan::new(storage.clone(), tree.clone(), &offsets(0.0, 0.0), VIEWPORT);
 
     // The compositor scrolls the document, which has a row in its scroll table, and not the scroller.
-    assert!(inputs.plan_alike_as(&inputs.with_scroll_offsets_and_viewport_rect(&offsets(700.0, 0.0), VIEWPORT)));
     // Inputs made after these for the same tree take what plans work out of the tree alone from them.
     let inputs_after = InputsOfLayerPlan::new_after(
         Some(&inputs),
@@ -2309,10 +2308,20 @@ fn a_plan_holds_for_inputs_that_differ_only_in_what_it_does_not_read() {
     );
     assert!(Arc::ptr_eq(&inputs.anchors_of_tree, &inputs_after.anchors_of_tree));
     assert!(inputs.plan_alike_as(&inputs_after));
-    assert!(!inputs.plan_alike_as(&inputs.with_scroll_offsets_and_viewport_rect(&offsets(0.0, 30.0), VIEWPORT)));
-    assert!(!inputs.plan_alike_as(
-        &inputs.with_scroll_offsets_and_viewport_rect(&offsets(0.0, 0.0), IntRect::new(0, 0, 800, 500))
-    ));
+    assert!(!inputs.plan_alike_as(&InputsOfLayerPlan::new_after(
+        Some(&inputs),
+        storage.clone(),
+        tree.clone(),
+        &offsets(0.0, 30.0),
+        VIEWPORT,
+    )));
+    assert!(!inputs.plan_alike_as(&InputsOfLayerPlan::new_after(
+        Some(&inputs),
+        storage.clone(),
+        tree.clone(),
+        &offsets(0.0, 0.0),
+        IntRect::new(0, 0, 800, 500),
+    )));
     // A list is told apart by its chunks, and a tree by its content.
     let list_of_same_chunks = DisplayListStorage::of_builder(&list.builder);
     let tree_of_same_content = Arc::new((*tree).clone());

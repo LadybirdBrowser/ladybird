@@ -7,9 +7,7 @@
 //! A display list as the chunks it is cut into, in paint order: chunks another process sent that passed validation, or
 //! the chunks of a recording this process made, with the visual context tree it was recorded against.
 
-use super::builder::{
-    COMMAND_ALIGNMENT, HEADER_SIZE, RecordedDisplayList, for_each_command, read_command, read_header,
-};
+use super::builder::{HEADER_SIZE, RecordedDisplayList, for_each_command, read_command, read_header};
 use super::chunks::{Chunk, ChunkId, DisplayListChunk, chunk_id, chunks_of};
 use super::commands::{
     ContextRef, DeclareMaskContent, DisplayListCommandHeader, DisplayListCommandRun, DisplayListCommandType,
@@ -61,7 +59,7 @@ impl AlignedBytes {
 }
 
 /// The index of a chunk among the chunks of a list, in paint order.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Encode, Decode)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ChunkIndexInList(pub u32);
 
 /// The index of a run among the runs of a list, in paint order.
@@ -74,7 +72,7 @@ pub struct RunIndexInChunk(pub u32);
 
 /// Where a record is in a display list: the chunk that holds it and its offset in that chunk. Records are painted in
 /// the order of their positions.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Encode, Decode)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ListPosition {
     pub chunk_index: ChunkIndexInList,
     pub offset: u32,
@@ -88,7 +86,7 @@ impl ListPosition {
 
 /// The records of a display list from `begin` up to `end`, which can lie in a later chunk than `begin`. Every record of
 /// the chunks between the two is in the span.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Encode, Decode)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ListSpan {
     pub begin: ListPosition,
     pub end: ListPosition,
@@ -100,42 +98,28 @@ impl ListSpan {
     }
 }
 
-enum RecordsAndRuns {
-    Copied {
-        records: AlignedBytes,
-        runs: Vec<DisplayListCommandRun>,
-    },
-    // Only where the records start on a boundary that every command struct may start on.
-    SharedWith(Arc<Chunk>),
-}
-
 /// A chunk that display lists hold, named by what it holds: its records in memory aligned for every command struct,
 /// and its runs, which name the records by their offsets from where the chunk starts. Every list that names a chunk
 /// shares it, and what is known of the chunk alone is worked out once, for all of them.
 pub struct ListChunk {
     pub id: ChunkId,
-    records_and_runs: RecordsAndRuns,
+    records: AlignedBytes,
+    runs: Vec<DisplayListCommandRun>,
     summary: OnceLock<DisplayListSummary>,
     record_table: OnceLock<RecordTable>,
     cached_placements_least_recently_used_first: Mutex<Vec<Arc<ChunkPlacedInRasterSpace>>>,
 }
 
 impl ListChunk {
-    fn new(id: ChunkId, records_and_runs: RecordsAndRuns) -> Self {
+    fn named_copy(records: AlignedBytes, runs: Vec<DisplayListCommandRun>) -> Self {
         Self {
-            id,
-            records_and_runs,
+            id: chunk_id(records.as_slice(), &runs, 0),
+            records,
+            runs,
             summary: OnceLock::new(),
             record_table: OnceLock::new(),
             cached_placements_least_recently_used_first: Mutex::new(Vec::new()),
         }
-    }
-
-    fn named_copy(records: AlignedBytes, runs: Vec<DisplayListCommandRun>) -> Self {
-        Self::new(
-            chunk_id(records.as_slice(), &runs, 0),
-            RecordsAndRuns::Copied { records, runs },
-        )
     }
 
     /// The chunk of a copy of `records`, which `runs` name by their offsets from `chunk_start`.
@@ -151,33 +135,12 @@ impl ListChunk {
         )
     }
 
-    /// The chunk of `chunk`, which this process made, with its id. It shares the records and runs of `chunk`, or holds
-    /// a copy of them where the records do not start on a boundary that every command struct may start on.
-    pub fn of_chunk_made_in_this_process(chunk: &Arc<Chunk>) -> Self {
-        if !chunk.records.as_ptr().addr().is_multiple_of(COMMAND_ALIGNMENT) {
-            return Self::new(
-                chunk.id,
-                RecordsAndRuns::Copied {
-                    records: AlignedBytes::copied(&chunk.records),
-                    runs: chunk.runs.clone(),
-                },
-            );
-        }
-        Self::new(chunk.id, RecordsAndRuns::SharedWith(chunk.clone()))
-    }
-
     pub fn records(&self) -> &[u8] {
-        match &self.records_and_runs {
-            RecordsAndRuns::Copied { records, .. } => records.as_slice(),
-            RecordsAndRuns::SharedWith(chunk) => &chunk.records,
-        }
+        self.records.as_slice()
     }
 
     pub fn runs(&self) -> &[DisplayListCommandRun] {
-        match &self.records_and_runs {
-            RecordsAndRuns::Copied { runs, .. } => runs,
-            RecordsAndRuns::SharedWith(chunk) => &chunk.runs,
-        }
+        &self.runs
     }
 
     pub fn run_starting_at(&self, offset: u32) -> Option<&DisplayListCommandRun> {
@@ -798,25 +761,6 @@ mod tests {
         // Sizes that leave bytes over or claim more than the buffer holds are refused.
         assert!(receive_packed_chunks(&packed, &sizes[..1]).is_err());
         assert!(receive_packed_chunks(&packed[..packed.len() - 8], &sizes).is_err());
-    }
-
-    #[test]
-    fn a_chunk_made_in_this_process_keeps_its_id_and_its_records_stay_aligned() {
-        let mut builder = DisplayListBuilder::new();
-        builder.append(&fill_rect(0), &[], ContextRef::default());
-        builder.append(&fill_rect(10), &[], ContextRef::default());
-        let chunk = Arc::new(builder.take_chunk());
-        let list_chunk = ListChunk::of_chunk_made_in_this_process(&chunk);
-        let copy = ListChunk::copied(&chunk.records, &chunk.runs, 0);
-        assert_eq!(list_chunk.id, copy.id);
-        assert_eq!(list_chunk.records(), copy.records());
-        assert_eq!(list_chunk.runs(), copy.runs());
-        assert_eq!(list_chunk.summary(), copy.summary());
-        assert!(list_chunk.records().as_ptr().addr().is_multiple_of(COMMAND_ALIGNMENT));
-        // Records that start where every command struct may are shared, not copied.
-        if chunk.records.as_ptr().addr().is_multiple_of(COMMAND_ALIGNMENT) {
-            assert_eq!(list_chunk.records().as_ptr(), chunk.records.as_ptr());
-        }
     }
 
     #[test]
