@@ -42,6 +42,7 @@ members = [
     "Libraries/LibWebSocket/Rust",
     "Libraries/LibXML/Rust",
     "Libraries/RustAllocator",
+    "Meta/Fuzzers/MatroskaReader",
     "Meta/Fuzzers/WasmParser",
     "Meta/RustBuildSupport",
     "Services/Compositor/Rust",
