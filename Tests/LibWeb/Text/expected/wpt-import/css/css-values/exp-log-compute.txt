@@ -1,0 +1,64 @@
+Harness status: OK
+
+Found 59 tests
+
+59 Pass
+Pass	log(1) should be used-value-equivalent to 0
+Pass	log(10, 10) should be used-value-equivalent to 1
+Pass	exp(0) should be used-value-equivalent to 1
+Pass	calc(log(e) ) should be used-value-equivalent to 1
+Pass	calc(e - exp(1)) should be used-value-equivalent to 0
+Pass	calc(log( 1 + 1 + 2 /2 - 2) ) should be used-value-equivalent to 0
+Pass	calc(log(1) + exp(0)) should be used-value-equivalent to 1
+Pass	calc(exp(log(1) + exp(0)*2)) should be used-value-equivalent to 7.4
+Pass	calc(log(log(1) + exp(0)*10)) should be used-value-equivalent to 2.3
+Pass	calc(log(log(1) + exp(0)*20, 10)) should be used-value-equivalent to 1.3
+Pass	calc(log(e)  / log(e) + exp(0)*2 * log(e)) should be used-value-equivalent to 3
+Pass	calc(log((1 + 1) /2)  / log(e) + exp(0*1)*2 * log(e)) should be used-value-equivalent to 2
+Pass	calc(log((3 + 1) /2, 2)  / log(e) + exp(0*1)*2 * log(e)) should be used-value-equivalent to 3
+Pass	calc(log((3 + 1) /2, 2)  / log(e, e) + exp(0*1)*2 * log(e, e)) should be used-value-equivalent to 3
+Pass	calc(exp(0) + 1) should be used-value-equivalent to 2
+Pass	calc(e - exp(sibling-index())) should be used-value-equivalent to 0
+Pass	calc(log(exp(2 * sibling-index()))) should be used-value-equivalent to 2
+Pass	calc(e - exp(sign(1em - 1px))) should be used-value-equivalent to 0
+Pass	calc(log(exp(2 * sign(1em - 1px)))) should be used-value-equivalent to 2
+Pass	calc(log(exp(1))) should be used-value-equivalent to 1
+Pass	calc(log(exp(log(e)))) should be used-value-equivalent to 1
+Pass	log(2, 1) should be used-value-equivalent to calc(NaN)
+Pass	calc(-1 * log(2, 1)) should be used-value-equivalent to calc(NaN)
+Pass	log(2, -1) should be used-value-equivalent to calc(NaN)
+Pass	calc(-1 * log(2, -1)) should be used-value-equivalent to calc(NaN)
+Pass	log(2, 0) should be used-value-equivalent to calc(NaN)
+Pass	calc(-1 * log(2, 0)) should be used-value-equivalent to calc(NaN)
+Pass	log(2, -0) should be used-value-equivalent to calc(NaN)
+Pass	calc(-1 * log(2, -0)) should be used-value-equivalent to calc(NaN)
+Pass	log(5, 1) should be used-value-equivalent to calc(NaN)
+Pass	calc(-1 * log(5, 1)) should be used-value-equivalent to calc(NaN)
+Pass	log(2, 0.5) should be used-value-equivalent to -1
+Pass	log(2, 2) should be used-value-equivalent to 1
+Pass	log(-1) should be used-value-equivalent to calc(NaN)
+Pass	calc(-1 * log(-1)) should be used-value-equivalent to calc(NaN)
+Pass	log(-1, 2) should be used-value-equivalent to calc(NaN)
+Pass	calc(-1 * log(-1, 2)) should be used-value-equivalent to calc(NaN)
+Pass	log(0) should be used-value-equivalent to calc(-infinity)
+Pass	log(-0) should be used-value-equivalent to calc(-infinity)
+Pass	log(0, 2) should be used-value-equivalent to calc(-infinity)
+Pass	calc(1 / log(1)) should be used-value-equivalent to calc(infinity)
+Pass	calc(1 / log(1, 2)) should be used-value-equivalent to calc(infinity)
+Pass	calc(1 / log(1, 0.5)) should be used-value-equivalent to calc(infinity)
+Pass	log(infinity) should be used-value-equivalent to calc(infinity)
+Pass	log(infinity, 2) should be used-value-equivalent to calc(infinity)
+Pass	log(NaN) should be used-value-equivalent to calc(NaN)
+Pass	calc(-1 * log(NaN)) should be used-value-equivalent to calc(NaN)
+Pass	log(NaN, 1) should be used-value-equivalent to calc(NaN)
+Pass	calc(-1 * log(NaN, 1)) should be used-value-equivalent to calc(NaN)
+Pass	log(1, NaN) should be used-value-equivalent to calc(NaN)
+Pass	calc(-1 * log(1, NaN)) should be used-value-equivalent to calc(NaN)
+Pass	log(NaN, 2) should be used-value-equivalent to calc(NaN)
+Pass	calc(-1 * log(NaN, 2)) should be used-value-equivalent to calc(NaN)
+Pass	log(2, NaN) should be used-value-equivalent to calc(NaN)
+Pass	calc(-1 * log(2, NaN)) should be used-value-equivalent to calc(NaN)
+Pass	exp(infinity) should be used-value-equivalent to calc(infinity)
+Pass	calc(1 / exp(-infinity)) should be used-value-equivalent to calc(infinity)
+Pass	exp(NaN) should be used-value-equivalent to calc(NaN)
+Pass	calc(-1 * exp(NaN)) should be used-value-equivalent to calc(NaN)
