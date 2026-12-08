@@ -2,5 +2,5 @@ Harness status: OK
 
 Found 1 tests
 
-1 Fail
-Fail	::backdrop can use position-try-fallbacks
+1 Pass
+Pass	::backdrop can use position-try-fallbacks

@@ -740,9 +740,15 @@ impl ResolvedValueBox<'_> {
 
         // NB: The used value of a fixed length is the length itself. Taking it from the computed value keeps
         //     the precision that layout units would lose. Layout saturates lengths beyond the range of layout
-        //     units, so those are reported as saturated.
+        //     units, so those are reported as saturated. A box laid out with one of its position-try-fallbacks entries
+        //     has the insets of that position option instead.
         let value = handle_value(&side.value).filter(|_| !side.is_auto);
-        if let Some(pixels) = value.and_then(absolute_length_px) {
+        let uses_position_try_fallback =
+            || crate::layout::script_entries::layout_script_uses_position_try_fallback(self.host, self.principal_node);
+        if let Some(pixels) = value
+            .and_then(absolute_length_px)
+            .filter(|_| !uses_position_try_fallback())
+        {
             if pixels >= f64::from(MIN_INTEGER_VALUE) && pixels <= f64::from(MAX_INTEGER_VALUE) {
                 return computed_value();
             }

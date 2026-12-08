@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 39 tests
 
-38 Pass
-1 Fail
+39 Pass
 Pass	Element can be anchor positioned
 Pass	Element can use <length> fallback if present
 Pass	Element can use <length> fallback with percentage
@@ -42,4 +41,4 @@ Pass	Invalid anchor function, anchor(var())
 Pass	Invalid anchor function, anchor(unknown var()) (fallback)
 Pass	Invalid anchor function, anchor(unknown var()) (no fallback)
 Pass	Revert to invalid anchor()
-Fail	Flip to invalid anchor()
+Pass	Flip to invalid anchor()
