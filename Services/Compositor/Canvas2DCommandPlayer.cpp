@@ -218,8 +218,8 @@ Optional<SkPaint> Canvas2DCommandPlayer::paint_from(Canvas2DPaint const& style, 
         auto repeat_x = first_is_one_of(style.pattern_repetition, Canvas2DPatternRepetition::Repeat, Canvas2DPatternRepetition::RepeatX);
         auto repeat_y = first_is_one_of(style.pattern_repetition, Canvas2DPatternRepetition::Repeat, Canvas2DPatternRepetition::RepeatY);
 
-        // FIXME: Implement sampling configuration.
-        SkSamplingOptions sampling_options { SkFilterMode::kLinear };
+        // FIXME: Honor the image smoothing quality.
+        SkSamplingOptions sampling_options { style.pattern_smoothing_disabled ? SkFilterMode::kNearest : SkFilterMode::kLinear };
         Optional<SkMatrix> pattern_matrix;
         if (style.pattern_transform.has_value())
             pattern_matrix = Gfx::to_skia_matrix(*style.pattern_transform);
