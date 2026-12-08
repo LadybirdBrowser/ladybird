@@ -9,8 +9,9 @@
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::rc::Rc;
 
-use ak::Utf16String;
+use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{
     AccessorPart, Attribute, FunctionObject, Gc, NativeAccessorFunctions, NativeFunction, Object, PropertyAttributes,
     PropertyKey, Realm, ThrowCompletionOr, Trace, Value, Vm,
@@ -21,6 +22,7 @@ use super::css_style_declaration::CSSStyleDeclaration;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::interface::{Inherits, Wrappable, allocate};
 use crate::bindings::{CallContext, WebIdlResult};
+use crate::html::environments::agent_data;
 
 /// The getter or the setter of the accessors of the CSS properties.
 pub(crate) type CSSPropertyFunction = fn(&Vm, &CSSPropertyAccessor) -> ThrowCompletionOr<Value>;
@@ -29,6 +31,34 @@ thread_local! {
     /// The getter and the setter of the accessors of the CSS properties, which the bindings pass to
     /// define_property_accessors().
     static PROPERTY_FUNCTIONS: Cell<Option<(CSSPropertyFunction, CSSPropertyFunction)>> = const { Cell::new(None) };
+}
+
+/// The name of each accessor of the CSS properties with the index of its property in the property names, in the order
+/// the accessors are defined in.
+// NB: Every realm of the agent defines the same accessors, so the agent makes their names once.
+fn property_accessor_names(vm: &Vm) -> Rc<[(Utf16FlyString, u32)]> {
+    agent_data(vm)
+        .css_property_accessor_names
+        .get_or_init(|| {
+            let mut names = Vec::new();
+            for (property_index, property) in css_property_names().enumerate() {
+                let property_index = u32::try_from(property_index).expect("the CSS property count fits in u32");
+                // https://drafts.csswg.org/cssom/#dom-cssstyleproperties-camel_cased_attribute
+                let camel_cased = css_property_to_idl_attribute(property, false);
+                names.push((Utf16FlyString::from_utf8(&camel_cased), property_index));
+                // https://drafts.csswg.org/cssom/#dom-cssstyleproperties-webkit_cased_attribute
+                if property.starts_with("-webkit-") {
+                    let webkit_cased = css_property_to_idl_attribute(property, true);
+                    names.push((Utf16FlyString::from_utf8(&webkit_cased), property_index));
+                }
+                // https://drafts.csswg.org/cssom/#dom-cssstyleproperties-dashed_attribute
+                if property.contains('-') {
+                    names.push((Utf16FlyString::from_utf8(property), property_index));
+                }
+            }
+            names.into()
+        })
+        .clone()
 }
 
 /// Makes the getter or the setter of the accessor `key` of the CSS property at `property_index` of the property names.
@@ -170,30 +200,13 @@ impl CSSStyleProperties {
     ) {
         PROPERTY_FUNCTIONS.set(Some((getter, setter)));
         let attributes = PropertyAttributes::new(Attribute::CONFIGURABLE | Attribute::ENUMERABLE);
-        let define = |attribute: &str, property_index: usize| {
+        for (name, property_index) in property_accessor_names(vm).iter() {
+            let key = PropertyKey::from(name.clone());
             let functions = NativeAccessorFunctions::Made {
                 maker: make_property_function,
-                payload: u32::try_from(property_index).expect("the CSS property count fits in u32"),
+                payload: *property_index,
             };
-            prototype.define_native_accessor_with_functions(
-                vm,
-                realm,
-                &PropertyKey::from_utf8(attribute),
-                functions,
-                attributes,
-            );
-        };
-        for (property_index, property) in css_property_names().enumerate() {
-            // https://drafts.csswg.org/cssom/#dom-cssstyleproperties-camel_cased_attribute
-            define(&css_property_to_idl_attribute(property, false), property_index);
-            // https://drafts.csswg.org/cssom/#dom-cssstyleproperties-webkit_cased_attribute
-            if property.starts_with("-webkit-") {
-                define(&css_property_to_idl_attribute(property, true), property_index);
-            }
-            // https://drafts.csswg.org/cssom/#dom-cssstyleproperties-dashed_attribute
-            if property.contains('-') {
-                define(property, property_index);
-            }
+            prototype.define_native_accessor_with_functions(vm, realm, &key, functions, attributes);
         }
     }
 }

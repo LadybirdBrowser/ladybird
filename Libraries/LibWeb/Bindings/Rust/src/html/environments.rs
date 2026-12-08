@@ -9,10 +9,13 @@
 //! state of the surrounding agent that they keep. The environment settings objects themselves stay in C++, whose
 //! callers reach these algorithms through the exports at the end of the module.
 
-use core::cell::RefCell;
+use core::cell::{OnceCell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::collections::{HashSet, VecDeque};
+use std::rc::Rc;
+
+use ak::Utf16FlyString;
 
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, ExecutionContext, Gc, GcRefCell, Must, Object, OwnedExecutionContext,
@@ -94,6 +97,10 @@ pub(crate) struct AgentData {
     /// The hashes of the date strings that the agent logged it could not parse, see diagnostic_hooks.rs.
     #[gc(untraced)]
     pub(crate) logged_unrecognized_date_string_hashes: RefCell<HashSet<u64>>,
+    /// The names of the accessors of the CSS properties, which every realm of the agent defines, see
+    /// css_style_properties.rs.
+    #[gc(untraced)]
+    pub(crate) css_property_accessor_names: OnceCell<Rc<[(Utf16FlyString, u32)]>>,
 }
 
 static AGENT_DATA_CLASS: EmbedderClass<AgentData> = EmbedderClass::new("HTMLScriptingAgentData");
