@@ -132,8 +132,24 @@ impl ExecutionContext {
     /// The [[PrivateEnvironment]] of the context. One that does not keep its own has its function's.
     pub fn private_environment(&self) -> Option<Gc<PrivateEnvironment>> {
         if self.keeps_private_environment() {
-            return self.private_environment_in_frame.get();
+            let private_environment = self.private_environment_in_frame.get();
+            // NB: The trace of a frame with a function that was never entered does not visit the field (see the trace
+            //     below), so until then it may hold only what the function keeps alive: nothing, or the function's
+            //     [[PrivateEnvironment]], which compiled code stores there before it initializes the frame.
+            debug_assert!(
+                self.frame_initialized.get()
+                    || self.function.get().is_none()
+                    || private_environment.is_none()
+                    || private_environment == self.function_private_environment(),
+                "a frame that was never entered holds a private environment that its trace does not visit"
+            );
+            return private_environment;
         }
+        self.function_private_environment()
+    }
+
+    /// The [[PrivateEnvironment]] of the context's function, if it is an ECMAScript function.
+    fn function_private_environment(&self) -> Option<Gc<PrivateEnvironment>> {
         self.function
             .get()
             .and_then(|function| function.downcast::<EcmascriptFunctionObject>())
@@ -288,8 +304,9 @@ impl ExecutionContext {
         copy
     }
 
-    /// A copy of the context that runs nothing: an uninitialized frame of the same function, realm, script and
-    /// environments, with only empty reserved registers. It keeps none of the values the context's frame held alive.
+    /// A copy of the context that runs nothing: an uninitialized frame of the same function, realm, script, and lexical
+    /// and variable environments, with only empty reserved registers. It keeps none of the values the context's frame
+    /// held alive.
     pub fn copy_without_values(&self) -> OwnedExecutionContext {
         let copy = OwnedExecutionContext::create(RESERVED_REGISTER_COUNT, 0, 0);
         copy.function.set(self.function.get());
@@ -299,8 +316,9 @@ impl ExecutionContext {
         copy.lexical_environment.set(self.lexical_environment.get());
         copy.variable_environment_in_frame
             .set(self.variable_environment_in_frame.get());
-        copy.private_environment_in_frame
-            .set(self.private_environment_in_frame.get());
+        // NB: The copy holds no private environment: its trace would not visit one, as it is never entered, so the
+        //     private environment of a class whose computed key the context awaits in could be collected while the copy
+        //     still pointed to it.
         copy.program_counter.set(self.program_counter.get());
         copy.frame_id.set(self.frame_id.get());
         copy.caller_is_construct.set(self.caller_is_construct.get());
