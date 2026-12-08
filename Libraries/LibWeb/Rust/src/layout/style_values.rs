@@ -801,8 +801,17 @@ unsafe extern "C" fn resolve_unresolvable_anchor_function(context: *mut c_void, 
 /// the declaration invalid at computed-value time, which this approximates as zero.
 pub(crate) fn resolve_calc_with_unresolvable_anchor_functions(
     calculated: *const c_void,
-    mut percentage_basis: CssPixels,
+    percentage_basis: CssPixels,
 ) -> f64 {
+    resolve_calc_with_unresolvable_anchor_functions_if_valid(calculated, percentage_basis).unwrap_or(0.0)
+}
+
+/// Resolves `calculated`, whose anchor functions are unresolvable, to px, or to none where a function without a
+/// fallback value makes the declaration invalid at computed-value time.
+pub(crate) fn resolve_calc_with_unresolvable_anchor_functions_if_valid(
+    calculated: *const c_void,
+    mut percentage_basis: CssPixels,
+) -> Option<f64> {
     // SAFETY: The callback context is the percentage basis, live for this synchronous resolution.
     let resolved = unsafe {
         resolve_calc_with_external_resolutions(
@@ -812,7 +821,7 @@ pub(crate) fn resolve_calc_with_unresolvable_anchor_functions(
             Some(resolve_unresolvable_anchor_function),
         )
     };
-    if resolved.resolved { resolved.value } else { 0.0 }
+    resolved.resolved.then_some(resolved.value)
 }
 
 pub(crate) unsafe fn resolve_calc_with_external_resolutions(
