@@ -720,8 +720,7 @@ set(SOURCES
     XHR/FormData.cpp
     XHR/XMLHttpRequest.cpp
     XLink/AttributeNames.cpp
-    XML/XMLDocumentBuilder.cpp
-    XML/XMLFragmentParser.cpp
+    XML/XMLParser.cpp
 )
 
 

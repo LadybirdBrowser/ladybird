@@ -16,9 +16,8 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/SVG/SVGResourceDocument.h>
-#include <LibWeb/XML/XMLDocumentBuilder.h>
+#include <LibWeb/XML/XMLParser.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/Statuses.h>
-#include <LibXML/Parser/Parser.h>
 
 namespace Web::SVG {
 
@@ -99,10 +98,7 @@ void SVGResourceDocument::fetch(NonnullRefPtr<Fetch::Infrastructure::Request> re
             resource_document->set_origin(document.origin());
             resource_document->set_svg_resource_document_owner(document);
 
-            XML::Parser parser(StringView { data.bytes() }, { .resolve_named_html_entity = resolve_named_html_entity });
-            XMLDocumentBuilder builder { *resource_document, XMLScriptingSupport::Disabled };
-            auto result = parser.parse_with_listener(builder);
-            if (result.is_error() || builder.has_error()) {
+            if (XMLParser::parse_document(*resource_document, StringView { data.bytes() }, XMLScriptingSupport::Disabled, PreserveXMLComments::No).has_value()) {
                 dbgln("SVGResourceDocument: Failed to parse {}", url);
                 self->finish(nullptr);
                 return;

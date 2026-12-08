@@ -785,7 +785,7 @@ pub(crate) fn create_text(main_thread: &mut MainThread<'_>, document: NodeRef, d
 }
 
 /// A new CDATASection node with the node document `document` and the data `data`.
-pub(super) fn create_cdata_section(
+pub(crate) fn create_cdata_section(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     data: ak::Utf16String,
@@ -826,7 +826,7 @@ pub(crate) fn create_comment(main_thread: &mut MainThread<'_>, document: NodeRef
 }
 
 /// A new ProcessingInstruction node with the node document `document`, the data `data` and the target `target`.
-pub(super) fn create_processing_instruction(
+pub(crate) fn create_processing_instruction(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     data: ak::Utf16String,

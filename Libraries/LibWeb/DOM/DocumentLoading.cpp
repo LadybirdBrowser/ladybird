@@ -24,6 +24,7 @@
 #include <LibWeb/DOM/CustomEvent.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentLoading.h>
+#include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/IDLEventListener.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Response.h>
@@ -45,10 +46,9 @@
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/WebIDL/CallbackType.h>
-#include <LibWeb/XML/XMLDocumentBuilder.h>
+#include <LibWeb/XML/XMLParser.h>
 #include <LibWebCommon/HTML/DocumentLoading.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
-#include <LibXML/Parser/Parser.h>
 
 namespace Web {
 
@@ -119,10 +119,7 @@ bool build_xml_document(DOM::Document& document, ByteBuffer const& data, Optiona
         return false;
     }
     auto source = source_or_error.release_value();
-    XML::Parser parser(source, { .preserve_comments = true, .resolve_named_html_entity = resolve_named_html_entity });
-    XMLDocumentBuilder builder { document, scripting_support };
-    auto result = parser.parse_with_listener(builder);
-    return !result.is_error() && !builder.has_error();
+    return !XMLParser::parse_document(document, source, scripting_support, PreserveXMLComments::Yes).has_value();
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#navigate-html
@@ -230,16 +227,10 @@ static WebIDL::ExceptionOr<void> load_xml_document(GC::Ref<DOM::Document> docume
             return;
         }
         auto run_xml_parser = GC::create_function(GC::Heap::the(), GC::captures(document, url, response_header_list, source.release_value()), [](auto& document, auto& url, auto& response_header_list, auto& source_string) {
-            XML::Parser parser(source_string, { .preserve_cdata = true, .preserve_comments = true, .resolve_named_html_entity = resolve_named_html_entity });
-            XMLDocumentBuilder builder { *document };
-            auto result = parser.parse_with_listener(builder);
-            if (result.is_error()) {
+            if (auto error = XMLParser::parse_document(*document, source_string, XMLScriptingSupport::Enabled, PreserveXMLComments::Yes); error.has_value()) {
                 // FIXME: Insert error message into the document.
-                dbgln("Failed to parse XML document: {}", result.error());
-                convert_to_xml_error_document(document, Utf16String::formatted("Failed to parse XML document: {}", result.error()));
-            } else if (builder.has_error()) {
-                dbgln("Failed to parse XML document: not namespace-well-formed");
-                convert_to_xml_error_document(document, "Failed to parse XML document: not namespace-well-formed"_utf16);
+                dbgln("Failed to parse XML document: {}", *error);
+                convert_to_xml_error_document(document, Utf16String::formatted("Failed to parse XML document: {}", *error));
             }
             HTML::HTMLLinkElement::process_link_headers(document, response_header_list, url, HTML::HTMLLinkElement::LinkHeaderPhase::Media);
         });

@@ -166,7 +166,7 @@
 #include <LibWeb/WebIDL/AbstractOperations.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
-#include <LibWeb/XML/XMLFragmentParser.h>
+#include <LibWeb/XML/XMLParser.h>
 #include <LibWebCommon/Infra/CharacterTypes.h>
 #include <LibWebCommon/Infra/Strings.h>
 #include <LibWebCommon/PixelUnits.h>
@@ -3369,7 +3369,7 @@ WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> Element::parse_fragment(Vari
     // 1. If mode is Legacy and target's node document is an XML document, then return the result of invoking the
     //    XML fragment parsing algorithm given target and markup.
     if (target.visit([](auto node) { return node->document().is_xml_document(); }))
-        return XMLFragmentParser::parse_xml_fragment(target, markup);
+        return XMLParser::parse_fragment(target, markup);
 
     // 8. Return the result of the HTML fragment parsing algorithm given target, markup, allowDeclarativeShadowRoots,
     //    scriptingMode, and sanitizerConfig.

@@ -801,6 +801,11 @@ pub(crate) fn run_the_end(document: &NodeCell, parser: &HtmlParser) {
     the_end(document, Some(parser), parser_generation(document));
 }
 
+/// Runs "the end" for `document`, which a parser that is no HTML parser stopped parsing.
+pub(crate) fn run_the_end_without_an_html_parser(document: &NodeCell) {
+    the_end(document, None, parser_generation(document));
+}
+
 /// Runs "the end" for `document`, which `parser` stopped parsing, or which the user agent acts as if it had stopped
 /// parsing if `parser` is null, with the generation of the Document's parser from when that happened.
 ///

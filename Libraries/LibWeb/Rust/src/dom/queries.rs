@@ -13,6 +13,7 @@ use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
+use super::qualified_name::XML_NAMESPACE;
 use super::slots::is_slot;
 use super::slots::slot_finds_slottables;
 use super::strings::BorrowedString;
@@ -767,10 +768,9 @@ fn locate_a_namespace_prefix(mut element: NodeRef, namespace: BorrowedString) ->
     }
 }
 
-/// A namespace prefix that is in scope for a node, as get_in_scope_prefixes() hands it to C++.
-#[repr(C)]
+/// A namespace prefix that is in scope for a node.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum InScopePrefixKind {
+enum InScopePrefixKind {
     Xml,
     Xmlns,
     /// The empty string.
@@ -880,26 +880,45 @@ fn get_in_scope_prefixes(node: NodeRef) -> SmallVec<[SeenPrefix; 8]> {
     seen_prefixes
 }
 
-/// Hands each namespace prefix in scope for `node` to `append`, in the order they are first seen.
+/// Hands `declare` the namespace prefix and the namespace of each namespace prefix in scope for `element` but the empty
+/// prefix and "xmlns", then none and the default namespace in scope for it, if it is not the empty string, as the XML
+/// fragment parsing algorithm declares them in the start tag of its context element.
 /// https://html.spec.whatwg.org/multipage/xhtml.html#parsing-xhtml-fragments
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_get_in_scope_prefixes(
-    node: &NodeCell,
-    prefixes: *mut core::ffi::c_void,
-    append: unsafe extern "C" fn(prefixes: *mut core::ffi::c_void, kind: InScopePrefixKind, string: usize),
+pub(crate) fn for_each_namespace_declaration_in_scope(
+    element: NodeRef,
+    mut declare: impl FnMut(Option<Utf16StringUnits<'_>>, Utf16StringUnits<'_>),
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
-    for prefix in get_in_scope_prefixes(node) {
-        if prefix.in_scope {
-            // SAFETY: The callback only appends the prefix to the list C++ passed.
-            unsafe { append(prefixes, prefix.kind, prefix.string) };
+    // declaring all the namespace prefixes that are in scope on that element in the DOM,
+    for prefix in get_in_scope_prefixes(element) {
+        // NB: Skipping the empty prefix because it is handled specially and the "xmlns" prefix because it is illegal to
+        //     declare.
+        match prefix.kind {
+            _ if !prefix.in_scope => {}
+            InScopePrefixKind::Xml => declare(
+                Some(Utf16StringUnits::Ascii(b"xml")),
+                Utf16StringUnits::Ascii(XML_NAMESPACE.as_bytes()),
+            ),
+            InScopePrefixKind::Xmlns | InScopePrefixKind::Empty => {}
+            InScopePrefixKind::String if prefix.borrowed().units().is_empty() => {}
+            InScopePrefixKind::String => {
+                let namespace = locate_a_namespace(element, Some(prefix.borrowed()));
+                assert!(
+                    namespace.kind == LocatedNamespaceKind::String,
+                    "a prefix in scope has a namespace"
+                );
+                // SAFETY: The node keeps the namespace.
+                let namespace = unsafe { BorrowedString::from_raw(namespace.string) };
+                declare(Some(prefix.borrowed().units()), namespace.units());
+            }
+        }
+    }
+    // as well as declaring the default namespace (if any) that is in scope on that element in the DOM.
+    let default_namespace = locate_a_namespace(element, None);
+    if default_namespace.kind == LocatedNamespaceKind::String {
+        // SAFETY: The node keeps the namespace.
+        let namespace = unsafe { BorrowedString::from_raw(default_namespace.string) };
+        if !namespace.units().is_empty() {
+            declare(None, namespace.units());
         }
     }
 }

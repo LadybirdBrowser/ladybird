@@ -33,8 +33,7 @@
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/SVG/SVGForeignObjectElement.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
-#include <LibWeb/XML/XMLDocumentBuilder.h>
-#include <LibXML/Parser/Parser.h>
+#include <LibWeb/XML/XMLParser.h>
 
 namespace Web::SVG {
 
@@ -152,15 +151,8 @@ NonnullRefPtr<SVGDecodedImageData::DecodePromise> SVGDecodedImageData::decode(GC
             document->set_suppresses_attribute_style_invalidation(false);
         };
 
-        XML::Parser parser(source.value(), { .resolve_named_html_entity = resolve_named_html_entity });
-        XMLDocumentBuilder builder { document, XMLScriptingSupport::Disabled };
-        auto result = parser.parse_with_listener(builder);
-        if (result.is_error()) {
-            dbgln("SVGDecodedImageData: Failed to parse SVG: {}", result.error());
-            return true;
-        }
-        if (builder.has_error()) {
-            dbgln("SVGDecodedImageData: Failed to parse SVG: not namespace-well-formed");
+        if (auto error = XMLParser::parse_document(document, source.value(), XMLScriptingSupport::Disabled, PreserveXMLComments::No); error.has_value()) {
+            dbgln("SVGDecodedImageData: Failed to parse SVG: {}", *error);
             return true;
         }
         return false;

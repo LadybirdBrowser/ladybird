@@ -43,10 +43,10 @@ public:
     bool is_ready_to_be_parser_executed() const { return has_script_flag(DOM::RustFFI::SCRIPT_READY_TO_BE_PARSER_EXECUTED); }
     bool is_parser_inserted() const { return !!m_parser_document; }
 
-    void set_parser_document(Badge<XMLDocumentBuilder, HTMLParser>, DOM::Document& document) { m_parser_document = &document; }
-    void set_force_async(Badge<XMLDocumentBuilder, HTMLParser>, bool force_async) { set_script_flag(DOM::RustFFI::SCRIPT_FORCE_ASYNC, force_async); }
-    void set_already_started(Badge<XMLDocumentBuilder, HTMLParser>, bool already_started) { set_script_flag(DOM::RustFFI::SCRIPT_ALREADY_STARTED, already_started); }
-    void prepare_script(Badge<XMLDocumentBuilder, HTMLParser>) { prepare_script(); }
+    void set_parser_document(Badge<XMLParser, HTMLParser>, DOM::Document& document) { m_parser_document = &document; }
+    void set_force_async(Badge<XMLParser, HTMLParser>, bool force_async) { set_script_flag(DOM::RustFFI::SCRIPT_FORCE_ASYNC, force_async); }
+    void set_already_started(Badge<XMLParser, HTMLParser>, bool already_started) { set_script_flag(DOM::RustFFI::SCRIPT_ALREADY_STARTED, already_started); }
+    void prepare_script(Badge<XMLParser, HTMLParser>) { prepare_script(); }
 
     void execute_script();
 

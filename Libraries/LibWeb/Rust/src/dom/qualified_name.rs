@@ -631,9 +631,9 @@ impl ExtractedName {
 }
 
 /// https://infra.spec.whatwg.org/#xml-namespace
-pub(super) const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
+pub(crate) const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
 /// https://infra.spec.whatwg.org/#xmlns-namespace
-pub(super) const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
+pub(crate) const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
 
 /// The interned string of the code units at `range` of `units`.
 fn interned_substring(units: &Utf16StringUnits<'_>, range: core::ops::Range<usize>) -> ak::Utf16FlyString {
@@ -648,7 +648,7 @@ fn interned_substring(units: &Utf16StringUnits<'_>, range: core::ops::Range<usiz
 /// # Safety
 ///
 /// The strings must be live for the call.
-pub(super) unsafe fn validate_and_extract(
+pub(crate) unsafe fn validate_and_extract(
     main_thread: &mut MainThread<'_>,
     namespace: usize,
     qualified_name: usize,
