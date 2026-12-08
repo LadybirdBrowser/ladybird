@@ -22,7 +22,7 @@ pub enum Tier {
     High,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct OptionalFields {
     pub monochrome: bool,
     // The chroma subsampling defaults to 110, which is 4:2:0. Note that Subsampling's own default is 4:4:4.
@@ -47,7 +47,7 @@ impl Default for OptionalFields {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Parameters {
     pub profile: u8,
     pub level: u8,

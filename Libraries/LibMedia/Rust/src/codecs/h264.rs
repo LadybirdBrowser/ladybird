@@ -38,7 +38,7 @@ pub enum Profile {
     StereoHigh,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Parameters {
     pub profile_idc: u8,
     pub constraint_set_flags: u8,
