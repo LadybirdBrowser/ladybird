@@ -255,7 +255,7 @@ fn has_sync_code_at(bytes: &[u8], index: usize) -> bool {
     if index.wrapping_add(2) > bytes.len() {
         return false;
     }
-    FrameHeader::has_sync_code((u16::from(bytes[index]) << 8) | u16::from(bytes[index.wrapping_add(1)]))
+    FrameHeader::has_sync_code(u16::from_be_bytes([bytes[index], bytes[index.wrapping_add(1)]]))
 }
 
 fn find_first_frame_position<Cursor: MediaStreamCursor + ?Sized>(cursor: &mut Cursor) -> DecoderErrorOr<Option<usize>> {

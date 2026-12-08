@@ -114,11 +114,7 @@ pub fn parse_codec_parameters(lexer: &mut GenericLexer<'_, u8>) -> Option<Parame
 
 // Parameters holds the flags indexed by profile, where general_profile_compatibility_flag[i] is bit i.
 fn reverse_profile_compatibility_flag_bits(flags: u32) -> u32 {
-    let mut reversed: u32 = 0;
-    for bit in 0..32u32 {
-        reversed |= ((flags >> bit) & 1) << 31u32.wrapping_sub(bit);
-    }
-    reversed
+    flags.reverse_bits()
 }
 
 trait ProfileTierLevelReader {
