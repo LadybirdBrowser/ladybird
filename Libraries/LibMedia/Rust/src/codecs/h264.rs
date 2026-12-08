@@ -179,15 +179,12 @@ pub struct StoredParameterSet<Parameters> {
 pub type StoredSPS = StoredParameterSet<SequenceParameterSet>;
 pub type StoredPPS = StoredParameterSet<PictureParameterSet>;
 
-const ABSENT: u16 = 0xffff;
-
 // Latest definitions by ID, independently of which parameter sets are active (H.264, 7.4.1.2.1).
 #[derive(Clone, Debug)]
 pub struct ParameterSetStore {
     // ITU-T H.264 (08/2024), 7.4.2.1.1 and 7.4.2.2: 32 SPS IDs and 256 PPS IDs.
-    // u16 leaves room for an absent sentinel even when every PPS ID has a vector entry.
-    sequence_indices: [u16; 32],
-    picture_indices: [u16; 256],
+    sequence_indices: [Option<u16>; 32],
+    picture_indices: [Option<u16>; 256],
     sequence: Vec<StoredSPS>,
     picture: Vec<StoredPPS>,
 }
@@ -683,13 +680,13 @@ fn copy_bytes(bytes: &[u8]) -> ErrorOr<Vec<u8>> {
 // Append new IDs without removing or reordering entries, so indices survive vector growth.
 fn store<Parameters: Copy>(
     entries: &mut Vec<StoredParameterSet<Parameters>>,
-    indices: &mut [u16],
+    indices: &mut [Option<u16>],
     id: u8,
     parameters: &Parameters,
     nal_unit: &[u8],
 ) -> ErrorOr<bool> {
-    if indices[usize::from(id)] != ABSENT {
-        let stored_data = &mut entries[usize::from(indices[usize::from(id)])];
+    if let Some(index) = indices[usize::from(id)] {
+        let stored_data = &mut entries[usize::from(index)];
         if stored_data.nal_unit == nal_unit {
             return Ok(false);
         }
@@ -708,7 +705,7 @@ fn store<Parameters: Copy>(
         parameters: *parameters,
         nal_unit: bytes,
     });
-    indices[usize::from(id)] = index;
+    indices[usize::from(id)] = Some(index);
     Ok(true)
 }
 
@@ -721,8 +718,8 @@ impl Default for ParameterSetStore {
 impl ParameterSetStore {
     pub fn new() -> Self {
         Self {
-            sequence_indices: [ABSENT; 32],
-            picture_indices: [ABSENT; 256],
+            sequence_indices: [None; 32],
+            picture_indices: [None; 256],
             sequence: Vec::new(),
             picture: Vec::new(),
         }
@@ -738,17 +735,13 @@ impl ParameterSetStore {
     }
 
     pub fn sequence_parameter_set(&self, id: u8) -> Option<&StoredSPS> {
-        if usize::from(id) >= self.sequence_indices.len() || self.sequence_indices[usize::from(id)] == ABSENT {
-            return None;
-        }
-        Some(&self.sequence[usize::from(self.sequence_indices[usize::from(id)])])
+        let index = (*self.sequence_indices.get(usize::from(id))?)?;
+        Some(&self.sequence[usize::from(index)])
     }
 
     pub fn picture_parameter_set(&self, id: u8) -> Option<&StoredPPS> {
-        if self.picture_indices[usize::from(id)] == ABSENT {
-            return None;
-        }
-        Some(&self.picture[usize::from(self.picture_indices[usize::from(id)])])
+        let index = self.picture_indices[usize::from(id)]?;
+        Some(&self.picture[usize::from(index)])
     }
 
     // Returns true for each SPS/PPS that defines something the store did not already hold. A repeated
