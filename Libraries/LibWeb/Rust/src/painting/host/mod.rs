@@ -117,6 +117,7 @@ impl FfiPaintPreparationHostCallbacks {
                 visual_viewport_offset_x: 0.0,
                 visual_viewport_offset_y: 0.0,
                 visual_viewport_scale: 1.0,
+                force_dark: false,
             },
             device_viewport_size: libgfx_rust::IntSize::default(),
         };

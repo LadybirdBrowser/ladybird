@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-keeps-photos-blended-with-multiply-ref.html">
+<style>
+    body { margin: 0; background: #101010; }
+    body.light { background: none; }
+    .tile { background: #ffff80; width: 300px; height: 200px; }
+    img { display: block; width: 300px; height: 200px; mix-blend-mode: multiply; }
+</style>
+<div class="tile"><img src="../data/force-dark-photo-with-a-red-square.png"></div>
+<script>
+    if (window.internals)
+        internals.setForceDarkEnabled(true);
+    window.onload = () => {
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                document.body.classList.add("light");
+                requestAnimationFrame(() => {
+                    requestAnimationFrame(() => {
+                        document.documentElement.classList.remove("reftest-wait");
+                    });
+                });
+            });
+        });
+    };
+</script>
+</html>

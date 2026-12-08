@@ -140,6 +140,7 @@ fn expand_dirty_entries(
     layout_arena: &impl PaintableRowsRead,
     state: &VisualContextState,
     root_background_source: crate::painting::host::RootBackgroundSource,
+    force_dark: bool,
 ) -> Result<WorkPlan, VisualContextUpdateScope> {
     let dirty = &state.dirty_boxes;
     let mut work: HashMap<NodeSlotId, BoxDirtyBits> = HashMap::default();
@@ -214,6 +215,17 @@ fn expand_dirty_entries(
                 // has one below. That root can lie past this stacking context.
                 mark_enclosing_backdrop_root(layout_arena, &mut work, &mut visited_for_backdrop_root, parent);
                 break;
+            }
+            // A blended box that isn't a stacking context (an SVG group, e.g.) can be isolated under force-dark for
+            // the blending inside it.
+            if force_dark
+                && layout_arena.node_style_if_live(parent).is_some_and(|style| {
+                    style.effects().mix_blend_mode != crate::css::css_enums::mix_blend_mode::NORMAL
+                })
+            {
+                work.entry(parent)
+                    .or_default()
+                    .insert(VisualContextBoxDirtyKind::StyleValueChange);
             }
             ancestor = layout_arena.node_parent_if_live(parent);
         }
@@ -661,7 +673,7 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
     let mut plan = if scope.rebuilds_every_box() {
         WorkPlan::default()
     } else {
-        match expand_dirty_entries(&*layout_arena, state, root_background_source) {
+        match expand_dirty_entries(&*layout_arena, state, root_background_source, tree_inputs.force_dark) {
             Ok(plan) => plan,
             Err(reason) => return IncrementalUpdateResult::NeedsFullBuild(reason),
         }
@@ -841,6 +853,7 @@ pub(crate) fn update_visual_context_tree<Arena: PaintableRowsWrite>(
             let environment = BoxBuildEnvironment {
                 layout_arena: &*layout_arena,
                 pixel_ratio: tree_inputs.device_pixels_per_css_pixel,
+                force_dark: tree_inputs.force_dark,
                 root_background_source,
             };
             let mut assignment = build_box_visual_context_nodes(
