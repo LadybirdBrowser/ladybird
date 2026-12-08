@@ -26,7 +26,8 @@ use ak::time::Duration;
 use libaudio_rust::sample_specification::SampleSpecification;
 use libcore_rust::event_loop_handle::EventLoopHandle;
 use std::cmp::{max, min};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 // Packets hold whole sample frames up to this size, a few milliseconds of audio at common rates.
 const TARGET_PACKET_BYTE_COUNT: usize = 4096;
@@ -55,7 +56,7 @@ pub struct WAVDemuxer {
     track: Track,
     packet_byte_count: usize,
     buffered_scan_thread: Option<Arc<DemuxerScanThread>>,
-    track_context_was_created: Mutex<bool>,
+    track_context_was_created: AtomicBool,
 }
 
 impl WAVDemuxer {
@@ -99,7 +100,7 @@ impl WAVDemuxer {
             track,
             packet_byte_count,
             buffered_scan_thread: None,
-            track_context_was_created: Mutex::new(false),
+            track_context_was_created: AtomicBool::new(false),
         }
     }
 
@@ -169,9 +170,7 @@ impl Demuxer for WAVDemuxer {
         let mut cursor = self.stream.create_cursor();
         cursor.set_is_blocking(true);
 
-        let mut track_context_was_created = self.track_context_was_created.lock().unwrap();
-        assert!(!*track_context_was_created);
-        *track_context_was_created = true;
+        assert!(!self.track_context_was_created.swap(true, Ordering::SeqCst));
         let control = Arc::new(CursorTrackControl {
             cursor_control: cursor.control(),
         });
