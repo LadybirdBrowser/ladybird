@@ -3207,7 +3207,7 @@ impl<'pass> GridFormattingContext<'pass> {
             )
         };
         let content = self.block_size_contribution_with_aspect_ratio_minimum(item, axis, content);
-        self.clamp_contribution(item, axis, content, maximum)
+        self.clamp_contribution(item, axis, content, maximum, AvailableSize::MinContent)
     }
 
     fn max_content_contribution(&self, item: GridItem, axis: Axis) -> CssPixels {
@@ -3255,7 +3255,7 @@ impl<'pass> GridFormattingContext<'pass> {
             )
         };
         let content = self.block_size_contribution_with_aspect_ratio_minimum(item, axis, content);
-        self.clamp_contribution(item, axis, content, maximum)
+        self.clamp_contribution(item, axis, content, maximum, AvailableSize::MaxContent)
     }
 
     // https://drafts.csswg.org/css-sizing-3/#intrinsic-contribution
@@ -3275,9 +3275,47 @@ impl<'pass> GridFormattingContext<'pass> {
         self.add_outer_size(item, axis, inner_maximum)
     }
 
-    fn clamp_contribution(&self, item: GridItem, axis: Axis, content: CssPixels, maximum: CssPixels) -> CssPixels {
+    /// `contribution_space` is the space of the hypothetical float's containing block in the axis: min-content for the
+    /// min-content contribution, and max-content for the max-content contribution.
+    fn clamp_contribution(
+        &self,
+        item: GridItem,
+        axis: Axis,
+        content: CssPixels,
+        maximum: CssPixels,
+        contribution_space: AvailableSize,
+    ) -> CssPixels {
         let contribution = self.add_outer_size(item, axis, content).min(maximum);
-        if !self.minimum_size(item, axis).is_length_percentage() {
+        let minimum_size = self.minimum_size(item, axis);
+        // NB: An intrinsic minimum, such as min-width: max-content, is the item's own intrinsic size, so it applies to
+        //     the hypothetical float like a length does. A fit-content minimum fits the float's containing block.
+        //     A column-only subgrid's own layout doesn't use the columns it inherits, so it can't measure its row
+        //     minimum this way.
+        if minimum_size.is_intrinsic_sizing_constraint()
+            && (axis.is_column() || !self.grid_item_is_column_only_subgrid(item))
+        {
+            // https://drafts.csswg.org/css-sizing-3/#cyclic-percentage-contribution
+            // For the min size properties [...] a cyclic percentage is resolved against zero for determining intrinsic
+            // size contributions.
+            let mut available_space = self.item_available_space(item);
+            let mut constraints = self.intrinsic_contribution_constraints(item, axis);
+            if axis.is_column() {
+                available_space.inline_size = contribution_space;
+                constraints.percentage_basis_inline_size = Some(CssPixels::default());
+            } else {
+                available_space.block_size = contribution_space;
+                constraints.percentage_basis_block_size = Some(CssPixels::default());
+            }
+            let minimum = self.sizing().calculate_inner_size_for_property(
+                sizing_context::SizedBox::new(item.box_, &self.cells_of(item)),
+                axis.sizing_axis(),
+                axis.select(SizingProperty::MinWidth, SizingProperty::MinHeight),
+                available_space,
+                constraints,
+            );
+            return contribution.max(self.add_outer_size(item, axis, minimum));
+        }
+        if !minimum_size.is_length_percentage() {
             return contribution;
         }
         // https://drafts.csswg.org/css-sizing-3/#cyclic-percentage-contribution
