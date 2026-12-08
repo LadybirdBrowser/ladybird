@@ -16,11 +16,11 @@ use std::borrow::Cow;
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits, convert_valid_utf16_to_utf8, utf8_length_from_valid_utf16};
 use libjs_rust::api::{
     Array, ArrayBuffer, ArrayBufferOrder, ArrayBufferShared, DataView, ErrorKind, ErrorType, FunctionObject, Gc,
-    IntegrityLevel, MarkedVec, Must, Object, PrimitiveString, PropertyKey, Realm, ThrowCompletionOr, Trace,
-    TypedArrayBase, TypedArrayKind, Value, Vm, create_typed_array_on_buffer, get_iterator_from_method_impl,
-    get_view_byte_length, host_class_of, host_data_of, is_typed_array_out_of_bounds, is_view_out_of_bounds,
-    iterator_step_value, make_data_view_with_buffer_witness_record, make_typed_array_with_buffer_witness_record,
-    to_well_formed, typed_array_byte_length, wrappable_of,
+    IntegrityLevel, MarkedVec, Must, Object, PrimitiveString, Promise, PromiseCapability, PropertyKey, Realm,
+    ThrowCompletionOr, Trace, TypedArrayBase, TypedArrayKind, Value, Vm, create_typed_array_on_buffer,
+    get_iterator_from_method_impl, get_view_byte_length, host_class_of, host_data_of, is_typed_array_out_of_bounds,
+    is_view_out_of_bounds, iterator_step_value, make_data_view_with_buffer_witness_record,
+    make_typed_array_with_buffer_witness_record, to_well_formed, typed_array_byte_length, wrappable_of,
 };
 
 use crate::ak_format::ak_formatted;
@@ -893,8 +893,26 @@ unsafe fn borrowed_or_copied_bytes_of_buffer(buffer: &ArrayBuffer, bytes: Range<
     reason = "the bindings convert every argument with a conversion that can throw"
 )]
 pub(crate) fn to_promise(vm: &Vm, value: Value) -> ThrowCompletionOr<WebIdlPromise> {
-    // 1. Let promiseCapability be ? NewPromiseCapability(%Promise%).
     let realm = vm.current_realm().expect("a conversion runs in a realm");
+
+    // INTEROP: Web IDL resolves a new promise with V. If V is already rejected, it takes two microtasks to
+    //          propagate the rejection. The first calls V.then() and the second rejects the new promise.
+    //          Navigation API ordering tests depend on observing the rejection without those two microtasks.
+    //          Like Chrome, we reuse any promise directly. Firefox and Safari check V.constructor first,
+    //          which can run script.
+    //          See https://github.com/whatwg/webidl/issues/1656
+    // NB: The capability has no resolving functions, since script, which owns the promise, settles it: the steps that
+    //     receive a converted promise only react to it, and resolving functions created here would stop an async
+    //     function from settling its own promise directly.
+    if value.is_object()
+        && let Some(promise) = value.as_object().downcast::<Promise>()
+    {
+        return Ok(PromiseCapability::create_for_promise_without_resolving_functions(
+            vm, realm, promise,
+        ));
+    }
+
+    // 1. Let promiseCapability be ? NewPromiseCapability(%Promise%).
     let promise = crate::bindings::promise::create_promise(vm, realm);
 
     // 2. Perform ? Call(promiseCapability.[[Resolve]], undefined, « V »).
