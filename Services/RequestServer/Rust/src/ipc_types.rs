@@ -9,7 +9,7 @@
 
 #![allow(non_camel_case_types)]
 
-use ak::time::{Duration, UnixDateTime as Time};
+use ak::time::{Duration, UnixDateTime};
 use libhttp_rust::cache::CacheMode;
 use libhttp_rust::cookie::SameSite;
 use libipc_rust::Attachment;
@@ -21,42 +21,6 @@ include!(concat!(env!("OUT_DIR"), "/RequestClientEndpoint.rs"));
 include!(concat!(env!("OUT_DIR"), "/RequestServerEndpoint.rs"));
 include!(concat!(env!("OUT_DIR"), "/RequestServerControlEndpoint.rs"));
 include!(concat!(env!("OUT_DIR"), "/RequestServerControlClientEndpoint.rs"));
-
-/// `AK::Duration`, encoded as its whole seconds, rounded down, and the nanoseconds past them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct AK_Duration(pub Duration);
-
-impl Encode for AK_Duration {
-    fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
-        encoder.encode(&self.0)
-    }
-}
-
-impl Decode for AK_Duration {
-    const MIN_ENCODED_SIZE: usize = Duration::MIN_ENCODED_SIZE;
-
-    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        Ok(Self(decoder.decode()?))
-    }
-}
-
-/// `AK::UnixDateTime`, encoded as nanoseconds since the epoch.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct UnixDateTime(pub Time);
-
-impl Encode for UnixDateTime {
-    fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
-        encoder.encode(&self.0)
-    }
-}
-
-impl Decode for UnixDateTime {
-    const MIN_ENCODED_SIZE: usize = Time::MIN_ENCODED_SIZE;
-
-    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        Ok(Self(decoder.decode()?))
-    }
-}
 
 /// `Core::AnonymousBuffer`: shared memory, encoded as its size and a descriptor, or as nothing for an empty buffer.
 #[derive(Debug)]
@@ -474,7 +438,7 @@ pub struct HTTP_Cookie_ParsedCookie {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct HTTP_HSTS_ParsedHSTSPolicy {
-    pub max_age: AK_Duration,
+    pub max_age: Duration,
     pub include_sub_domains: bool,
 }
 
