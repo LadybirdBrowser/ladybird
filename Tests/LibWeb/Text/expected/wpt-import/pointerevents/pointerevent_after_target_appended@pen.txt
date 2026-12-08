@@ -1,0 +1,13 @@
+Harness status: OK
+
+Found 8 tests
+
+8 Pass
+Pass	pointer events from pen received before/after child attached at pointerdown
+Pass	pointer events from pen received before/after child attached at pointerup
+Pass	pointer events from pen received before/after child moved at pointerdown
+Pass	pointer events from pen received before/after child moved at pointerup
+Pass	mouse events from pen received before/after child attached at mousedown
+Pass	mouse events from pen received before/after child attached at mouseup
+Pass	mouse events from pen received before/after child moved at mousedown
+Pass	mouse events from pen received before/after child moved at mouseup
