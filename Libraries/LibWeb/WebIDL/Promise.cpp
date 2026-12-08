@@ -23,7 +23,6 @@ Promise* web_webidl_create_promise(HTML::EnvironmentSettingsObject&);
 HTML::EnvironmentSettingsObject* web_webidl_promise_relevant_settings_object(Promise const&);
 Promise* web_webidl_create_promise_resolved_with_undefined(HTML::EnvironmentSettingsObject&);
 Promise* web_webidl_create_promise_rejected_with_dom_exception(HTML::EnvironmentSettingsObject&, GC::Cell* exception);
-void web_webidl_resolve_promise(Promise const&, JSValue value);
 void web_webidl_resolve_promise_with_undefined(Promise const&);
 void web_webidl_resolve_promise_with_boolean(Promise const&, bool value);
 void web_webidl_resolve_promise_with_null(Promise const&);
@@ -49,7 +48,7 @@ void web_webidl_reject_promise_with_reason_of(Promise const&, Promise const& rej
 void web_webidl_reject_promise_with_pending_exception(Promise const&);
 
 // Called by Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs.
-bool web_webidl_run_reaction_steps(ReactionSteps&, JSValue value, JSValue* result, DOM::RustFFI::HookException* exception);
+bool web_webidl_run_reaction_steps(ReactionSteps&, Promise** result, DOM::RustFFI::HookException* exception);
 
 // Called by Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs.
 void web_webidl_run_fulfillment_steps(GC::Function<void()>& steps);
@@ -110,11 +109,6 @@ HTML::EnvironmentSettingsObject& promise_relevant_settings_object(Promise const&
 void resolve_promise(Promise const& promise)
 {
     web_webidl_resolve_promise_with_undefined(promise);
-}
-
-void resolve_promise(Promise const& promise, JS::Value value)
-{
-    web_webidl_resolve_promise(promise, JS::HostABI::value_to_abi(value));
 }
 
 void resolve_promise_with_boolean(Promise const& promise, bool value)
@@ -189,14 +183,14 @@ GC::Ref<Promise> react_to_promise(Promise const& promise, GC::Ptr<ReactionSteps>
     return *web_webidl_react_to_promise(promise, on_fulfilled_callback.ptr(), on_rejected_callback.ptr());
 }
 
-// Performs the reaction steps given the value, for the Rust bindings, which writes the result, or puts what the steps
-// threw into the slot of the exception and returns false.
-bool web_webidl_run_reaction_steps(ReactionSteps& steps, JSValue value, JSValue* result, DOM::RustFFI::HookException* exception)
+// Performs the reaction steps, for the Rust bindings, which writes the promise that they return, or puts what the
+// steps threw into the slot of the exception and returns false.
+bool web_webidl_run_reaction_steps(ReactionSteps& steps, Promise** result, DOM::RustFFI::HookException* exception)
 {
-    auto completion = steps.function()(JS::HostABI::value_from_abi(value));
+    auto completion = steps.function()();
     if (!DOM::completed_normally(*exception, completion))
         return false;
-    *result = JS::HostABI::value_to_abi(completion.release_value());
+    *result = completion.release_value().ptr();
     return true;
 }
 

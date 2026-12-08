@@ -11,10 +11,14 @@
 
 use core::ffi::c_void;
 
-use libjs_rust::api::wrappable_of;
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, PropertyKey, Trace, Value, Vm, wrappable_of};
+use libweb_rust::dom::hooks::HookException;
 
 use crate::bindings::conversions::CppInterface;
+use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::dom_node::hook_exception_in_realm;
 use crate::bindings::interface::{Interface, Ref, cell_from_abi};
+use crate::bindings::promise::{promise_from_abi, react_to_promise};
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::web_rtc::rtc_sctp_transport::RTCSctpTransport;
 use crate::web_rtc::rtc_session_description::RTCSessionDescription;
@@ -82,6 +86,16 @@ enum ConnectionSteps {
 
 unsafe extern "C" {
     fn web_rtc_peer_connection_steps(connection: *mut c_void, steps: ConnectionSteps) -> usize;
+
+    /// Performs the steps that setLocalDescription() takes with the SDP of the description that it generated, which
+    /// the call lends. Writes the promise that they return, or puts what they threw into the slot of the exception if
+    /// this returns false.
+    fn web_rtc_peer_connection_run_generated_sdp_steps(
+        steps: *mut c_void,
+        sdp: usize,
+        result: *mut *mut c_void,
+        exception: &mut HookException,
+    ) -> bool;
 }
 
 /// Runs the steps on the connection that the wrapper `this` wraps.
@@ -212,4 +226,66 @@ pub(crate) fn restart_ice(this: &CppInterface, _: &mut CallContext) -> WebIdlRes
 pub(crate) fn close(this: &CppInterface, _: &mut CallContext) -> WebIdlResult<()> {
     steps(this, ConnectionSteps::Close);
     Ok(())
+}
+
+/// The steps of C++ that setLocalDescription() takes with the SDP of the description that it generated.
+#[derive(Trace)]
+struct GeneratedSdpSteps(CppCell);
+
+static GENERATED_SDP_STEPS_CLASS: EmbedderClass<GeneratedSdpSteps> =
+    EmbedderClass::new("RTCPeerConnectionGeneratedSdpSteps");
+
+impl EmbedderValue for GeneratedSdpSteps {
+    const CLASS: &'static EmbedderClass<Self> = &GENERATED_SDP_STEPS_CLASS;
+}
+
+fn run_generated_sdp_steps(
+    cx: &CallContext,
+    steps: Gc<EmbedderCell<GeneratedSdpSteps>>,
+    description: Value,
+) -> WebIdlResult<Value> {
+    // NB: Script can replace the sdp of the offer or answer before the steps read it, with a getter or a value that
+    //     throws, which then rejects the promise.
+    let sdp = description
+        .as_object()
+        .get(cx.vm(), &PropertyKey::from_utf8("sdp"))?
+        .to_utf16_string(cx.vm())?;
+    let mut result = core::ptr::null_mut();
+    let mut exception = HookException::new();
+    // SAFETY: The steps are live, the call lends the SDP, and the out parameters outlive the call.
+    let completed = unsafe {
+        web_rtc_peer_connection_run_generated_sdp_steps(
+            steps.0.as_ptr(),
+            sdp.raw_identity(),
+            &raw mut result,
+            &mut exception,
+        )
+    };
+    if !completed {
+        return Err(hook_exception_in_realm(cx.realm(), &mut exception));
+    }
+    // SAFETY: C++ writes a live promise.
+    Ok(Value::from_object(unsafe { promise_from_abi(result) }.promise()))
+}
+
+/// Reacts to the fulfillment of the promise of the offer or answer that setLocalDescription() generated with the steps,
+/// a GC::Function of C++ that takes the SDP of the description and returns a promise, whose [[Promise]] the promise
+/// that this returns is resolved with.
+///
+/// # Safety
+///
+/// The pointers must be a live promise and live steps.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_rtc_peer_connection_react_to_generated_description(
+    promise: *mut c_void,
+    steps: *mut c_void,
+) -> *mut c_void {
+    let vm = Vm::of_this_thread();
+    // SAFETY: The caller passes a live promise.
+    let promise = unsafe { promise_from_abi(promise) };
+    // SAFETY: The caller passes live steps.
+    let steps = GENERATED_SDP_STEPS_CLASS.allocate(vm, |_| GeneratedSdpSteps(unsafe { CppCell::from_raw(steps) }));
+    react_to_promise(vm, promise, steps, Some(run_generated_sdp_steps), None)
+        .as_ptr()
+        .cast()
 }

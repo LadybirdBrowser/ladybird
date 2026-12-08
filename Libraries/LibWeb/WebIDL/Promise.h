@@ -23,7 +23,9 @@ class RustInterfaceCell;
 
 namespace Web::WebIDL {
 
-using ReactionSteps = GC::Function<WebIDL::ExceptionOr<JS::Value>(JS::Value)>;
+// NB: The reaction steps of C++ take neither the value nor the reason. They return a promise, whose [[Promise]] the
+//     promise that react_to_promise() returns is resolved with, or throw, which rejects that promise.
+using ReactionSteps = GC::Function<WebIDL::ExceptionOr<GC::Ref<Promise>>()>;
 
 // NB: The [[PromiseState]] of the [[Promise]] of a promise.
 enum class PromiseState : u8 {
@@ -42,7 +44,6 @@ WEB_API GC::Ref<Promise> create_rejected_promise_for(HTML::EnvironmentSettingsOb
 WEB_API GC::Ref<Promise> create_rejected_promise_for(HTML::EnvironmentSettingsObject&, SimpleException);
 WEB_API HTML::EnvironmentSettingsObject& promise_relevant_settings_object(Promise const&);
 WEB_API void resolve_promise(Promise const&);
-WEB_API void resolve_promise(Promise const&, JS::Value);
 // NB: Resolves the promise with a boolean, or with null.
 WEB_API void resolve_promise_with_boolean(Promise const&, bool);
 WEB_API void resolve_promise_with_null(Promise const&);

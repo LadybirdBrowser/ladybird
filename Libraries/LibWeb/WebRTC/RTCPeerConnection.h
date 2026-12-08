@@ -60,7 +60,6 @@ public:
 
     virtual void finalize() override;
 
-    JS::Realm& relevant_realm() const;
     HTML::EnvironmentSettingsObject& relevant_settings_object() const;
     virtual GC::Ptr<Bindings::Wrappable> relevant_global_impl() const override { return m_global_object; }
 
