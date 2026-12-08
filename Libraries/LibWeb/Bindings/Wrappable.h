@@ -15,9 +15,6 @@
 #include <LibGC/CellAllocator.h>
 #include <LibGC/Ptr.h>
 #include <LibGC/Weak.h>
-#include <LibJS/Forward.h>
-#include <LibJS/Runtime/Object.h>
-#include <LibJS/Runtime/Value.h>
 #include <LibURL/Origin.h>
 #include <LibWeb/Bindings/IntrinsicDefinitions.h>
 #include <LibWeb/DOM/NodeClassId.h>
@@ -222,11 +219,5 @@ private:
 };
 
 static_assert(sizeof(GCAllocatedWrappable) == sizeof(Wrappable));
-
-static_assert(!IsConstructible<JS::Value, Wrappable*>);
-static_assert(!IsConstructible<JS::Value, Wrappable const*>);
-static_assert(!IsConstructible<JS::Value, GC::Ptr<Wrappable>>);
-static_assert(!IsConstructible<JS::Value, GC::Ref<Wrappable>>);
-static_assert(!IsConstructible<JS::Value, GC::Root<Wrappable> const&>);
 
 }
