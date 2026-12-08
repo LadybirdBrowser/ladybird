@@ -18,5 +18,10 @@ const MIB: usize = 1024 * KIB;
 
 pub const MAX_DECODED_AUDIO_BYTE_COUNT: usize = 512 * MIB;
 
+// The most frames of a video track that one demux request returns.
+pub const MAX_DEMUXED_VIDEO_FRAME_COUNT: usize = 1000;
+
+pub const MAXIMUM_MEDIA_DATA_BYTES: u64 = 1 << 32;
+
 pub const MAX_METADATA_STRING_SIZE: usize = 16 * KIB;
 pub const MAX_CODEC_CONFIGURATION_SIZE: usize = 16 * MIB;

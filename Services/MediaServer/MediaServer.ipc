@@ -11,6 +11,8 @@ endpoint MediaServer
     [RustReceiver, RustSender] request_decoder_capabilities(u64 request_id, String codecs_parameter) =|
 
     [RustReceiver, RustSender] decode_audio_data(u64 request_id, Core::AnonymousBuffer data, u32 output_sample_rate) =|
+    // The coded frames that start the first video track of a whole media file, for a renderer's tests.
+    [RustReceiver, RustSender] demux_video_frames(u64 request_id, Core::AnonymousBuffer media) =|
 
     [RustReceiver, RustSender] create_media_stream(u64 stream_id) =|
     [RustReceiver, RustSender] destroy_media_stream(u64 stream_id) =|

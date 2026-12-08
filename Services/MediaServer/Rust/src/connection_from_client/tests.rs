@@ -484,7 +484,7 @@ fn audio_data_larger_than_any_array_buffer_fails_to_decode() {
     let (_, controller_peer) = server.connect_controller();
     let (_, mut renderer) = server.connect_renderer(&controller_peer);
 
-    let byte_count = usize::try_from(MAXIMUM_AUDIO_DATA_BYTES + 1).unwrap();
+    let byte_count = usize::try_from(MAXIMUM_MEDIA_DATA_BYTES + 1).unwrap();
     renderer.post(messages::DecodeAudioData {
         request_id: 7,
         data: AnonymousBuffer::create(byte_count).unwrap(),
@@ -496,6 +496,168 @@ fn audio_data_larger_than_any_array_buffer_fails_to_decode() {
     });
     assert_eq!(failure.request_id, 7);
     assert_eq!(failure.error.category(), DecoderErrorCategory::Memory);
+}
+
+fn demux_video_frames(
+    server: &Server,
+    renderer: &mut RendererPeer,
+    request_id: u64,
+    media: AnonymousBuffer,
+) -> client_messages::VideoFramesDemuxed {
+    renderer.post(messages::DemuxVideoFrames { request_id, media });
+    renderer.wait_for(&server.event_loop, |message| match message {
+        ClientMessage::VideoFramesDemuxed(reply) => Some(reply),
+        _ => None,
+    })
+}
+
+#[test]
+fn video_frames_are_demuxed_into_shared_memory() {
+    let server = Server::create();
+    let (_, controller_peer) = server.connect_controller();
+    let (_, mut renderer) = server.connect_renderer(&controller_peer);
+
+    let media = read_test_file("vp9_in_webm.webm");
+    let reply = demux_video_frames(&server, &mut renderer, 8, shared_buffer_holding(&media));
+    assert_eq!(reply.request_id, 8);
+    assert_eq!(reply.codec_id, CodecID::VP9);
+    assert_eq!(reply.frame_sizes.len(), 25);
+    assert_eq!(reply.frame_durations.len(), 25);
+    assert_eq!(reply.frame_keyframe_flags.len(), 25);
+    assert!(reply.frame_keyframe_flags[0]);
+
+    let stream = crate::tests::streams::load_test_file("vp9_in_webm.webm");
+    let demuxer = crate::tests::streams::create_demuxer(&stream);
+    let track = demuxer.get_preferred_track_for_type(TrackType::Video).unwrap().unwrap();
+    let mut reader = demuxer.create_context_for_track(&track).unwrap();
+    let frame_data = reply.frame_data.map_read_only().unwrap();
+    let mut offset = 0;
+    for index in 0..25 {
+        let frame = reader.get_next_sample_for_track().unwrap();
+        assert_eq!(reply.frame_sizes[index], frame.data().len() as u64);
+        assert_eq!(reply.frame_durations[index], frame.duration());
+        assert_eq!(reply.frame_keyframe_flags[index], frame.is_keyframe());
+        let mut data = vec![0; frame.data().len()];
+        frame_data.copy_to(offset, &mut data).unwrap();
+        assert_eq!(data, frame.data());
+        offset += data.len();
+    }
+}
+
+#[test]
+fn media_without_a_readable_video_track_is_demuxed_to_no_frames() {
+    let server = Server::create();
+    let (_, controller_peer) = server.connect_controller();
+    let (_, mut renderer) = server.connect_renderer(&controller_peer);
+
+    let too_large = AnonymousBuffer::create(usize::try_from(MAXIMUM_MEDIA_DATA_BYTES + 1).unwrap()).unwrap();
+    let mut truncated = read_test_file("vp9_in_webm.webm");
+    truncated.truncate(truncated.len() / 2);
+    let mut unreadable = vec![
+        shared_buffer_holding(b"This is not media."),
+        shared_buffer_holding(&read_test_file("WAV/tone_8000_stereo.wav")),
+        shared_buffer_holding(&truncated),
+        too_large,
+    ];
+    if let Ok(empty) = AnonymousBuffer::create(0) {
+        unreadable.push(empty);
+    }
+    for (request_id, media) in (20..).zip(unreadable) {
+        let reply = demux_video_frames(&server, &mut renderer, request_id, media);
+        assert_eq!(reply.request_id, request_id);
+        assert!(reply.frame_sizes.is_empty());
+        assert!(reply.frame_durations.is_empty());
+        assert!(reply.frame_keyframe_flags.is_empty());
+        assert!(reply.frame_data.shared_memory.is_none());
+    }
+    assert!(renderer.connection.is_open());
+}
+
+#[test]
+fn a_video_frame_demux_request_without_media_is_misbehavior() {
+    let server = Server::create();
+    let (_, controller_peer) = server.connect_controller();
+    let (_, mut renderer) = server.connect_renderer(&controller_peer);
+
+    renderer.post(messages::DemuxVideoFrames {
+        request_id: 9,
+        media: AnonymousBuffer::empty(),
+    });
+    renderer.wait_until_closed(&server.event_loop);
+}
+
+// An iterator that claims more values than any vector can hold.
+struct ClaimsTooManyValues;
+
+impl Iterator for ClaimsTooManyValues {
+    type Item = u64;
+
+    fn next(&mut self) -> Option<u64> {
+        None
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        (usize::MAX, Some(usize::MAX))
+    }
+}
+
+impl ExactSizeIterator for ClaimsTooManyValues {}
+
+#[test]
+fn demuxed_frame_values_that_memory_cannot_hold_fail_to_collect() {
+    let error = try_collect(ClaimsTooManyValues).unwrap_err();
+    assert_eq!(error.category(), DecoderErrorCategory::Memory);
+}
+
+#[test]
+fn requests_beyond_the_thread_pool_work_limit_fail() {
+    let server = Server::create();
+    let (_, controller_peer) = server.connect_controller();
+    let (client_id, mut renderer) = server.connect_renderer(&controller_peer);
+
+    // Work that waits for the sender to go away fills the renderer's share of the pool.
+    let (release_sender, release_receiver) = std::sync::mpsc::channel::<()>();
+    let release_receiver = Arc::new(std::sync::Mutex::new(release_receiver));
+    let connection = find_connection(client_id).unwrap();
+    for _ in 0..MAXIMUM_THREAD_POOL_WORK_PER_CLIENT {
+        let release_receiver = release_receiver.clone();
+        assert!(connection.thread_pool_work_limit.submit(Box::new(move || {
+            let _ = release_receiver.lock().unwrap().recv();
+        })));
+    }
+    drop(connection);
+
+    renderer.post(messages::DecodeAudioData {
+        request_id: 10,
+        data: shared_buffer_holding(&read_test_file("WAV/tone_8000_stereo.wav")),
+        output_sample_rate: 8000,
+    });
+    let failure = renderer.wait_for(&server.event_loop, |message| match message {
+        ClientMessage::AudioDataDecodeFailed(failure) => Some(failure),
+        _ => None,
+    });
+    assert_eq!(failure.request_id, 10);
+
+    let media = read_test_file("vp9_in_webm.webm");
+    let reply = demux_video_frames(&server, &mut renderer, 11, shared_buffer_holding(&media));
+    assert_eq!(reply.request_id, 11);
+    assert_eq!(reply.codec_id, CodecID::Unknown);
+    assert!(reply.frame_sizes.is_empty());
+    assert!(reply.frame_data.shared_memory.is_none());
+
+    drop(release_sender);
+    let time_limit = TimeLimit::start();
+    let mut request_id = 12;
+    loop {
+        let reply = demux_video_frames(&server, &mut renderer, request_id, shared_buffer_holding(&media));
+        assert_eq!(reply.request_id, request_id);
+        if reply.frame_sizes.len() == 25 {
+            break;
+        }
+        assert!(!time_limit.has_passed(), "The pool's work never finished");
+        request_id += 1;
+    }
+    assert!(renderer.connection.is_open());
 }
 
 #[test]

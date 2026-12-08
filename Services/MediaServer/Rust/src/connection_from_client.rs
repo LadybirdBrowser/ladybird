@@ -17,6 +17,7 @@ use crate::sinks::audio_output_factory::AudioOutputFactory;
 use crate::thread_pool;
 use crate::video_presentation::video_presentation_server_connection::VideoPresentationServerConnection;
 use ak::error::ErrorOr;
+use ak::time::Duration;
 use libaudio_rust::channel_map::ChannelMap;
 use libaudio_rust::output_session::OutputSession;
 use libaudio_rust::sample_specification::SampleSpecification;
@@ -29,8 +30,11 @@ use libmedia_rust::codec_id::{ALL_CODEC_IDS, CodecID, track_type_from_codec_id};
 use libmedia_rust::codec_parameters::parse_codec_parameters_string;
 use libmedia_rust::decoder_capabilities::DecoderCapabilities;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
+use libmedia_rust::demuxer_registry::create_demuxer;
 use libmedia_rust::incrementally_populated_stream::IncrementallyPopulatedStream;
-use libmedia_rust::limits::{MAX_DECODED_AUDIO_BYTE_COUNT, video_frame_exceeds_limits};
+use libmedia_rust::limits::{
+    MAX_DECODED_AUDIO_BYTE_COUNT, MAX_DEMUXED_VIDEO_FRAME_COUNT, MAXIMUM_MEDIA_DATA_BYTES, video_frame_exceeds_limits,
+};
 use libmedia_rust::media_stream::MediaStream;
 use libmedia_rust::media_support::{MediaSupportInfo, MimeTypeView};
 use libmedia_rust::track_type::TrackType;
@@ -102,8 +106,15 @@ struct DecodedAudioSamples {
     planar_samples: AnonymousBuffer,
 }
 
-// The largest ArrayBuffer that the renderer's JavaScript engine creates, which decodeAudioData() sends whole.
-const MAXIMUM_AUDIO_DATA_BYTES: u64 = 1 << 32;
+// The data of the frames is in their order in the buffer.
+struct DemuxedVideoFrames {
+    codec_id: CodecID,
+    frame_sizes: Vec<u64>,
+    frame_durations: Vec<Duration>,
+    frame_keyframe_flags: Vec<bool>,
+    frame_data: AnonymousBuffer,
+}
+
 const MAXIMUM_LIVE_AUDIO_SAMPLE_RATE: u32 = 384_000;
 const MAXIMUM_LIVE_AUDIO_BYTES_PER_MESSAGE: usize = 1024 * 1024;
 const MAXIMUM_LIVE_VIDEO_FRAME_BYTES: usize = 32 * 1024 * 1024;
@@ -265,24 +276,11 @@ fn decode_audio_data_to_shared_buffer(
     data: &SharedMemoryMapping,
     output_sample_rate: u32,
 ) -> DecoderErrorOr<DecodedAudioSamples> {
-    if data.len() as u64 > MAXIMUM_AUDIO_DATA_BYTES {
-        return Err(DecoderError::with_description(
-            DecoderErrorCategory::Memory,
-            "The audio data is too large to decode",
-        ));
-    }
-    let mut bytes = Vec::new();
-    if bytes.try_reserve_exact(data.len()).is_err() {
-        return Err(DecoderError::with_description(
-            DecoderErrorCategory::Memory,
-            "Unable to allocate storage for the audio data",
-        ));
-    }
-    // SAFETY: The vector has room for the readable bytes of the mapping, which it does not overlap.
-    unsafe {
-        std::ptr::copy_nonoverlapping(data.as_ptr(), bytes.as_mut_ptr(), data.len());
-        bytes.set_len(data.len());
-    }
+    let bytes = copy_out_of_shared_memory(
+        data,
+        "The audio data is too large to decode",
+        "Unable to allocate storage for the audio data",
+    )?;
     let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_owned_data(bytes);
     let decoded = decode_entire_audio_stream(&stream, Some(output_sample_rate), MAX_DECODED_AUDIO_BYTE_COUNT)?;
     if decoded.channels.is_empty() || decoded.channels[0].is_empty() {
@@ -325,6 +323,21 @@ fn decode_audio_data_to_shared_buffer(
     })
 }
 
+fn copy_out_of_shared_memory(
+    data: &SharedMemoryMapping,
+    too_large_description: &'static str,
+    allocation_failure_description: &'static str,
+) -> DecoderErrorOr<Vec<u8>> {
+    if data.len() as u64 > MAXIMUM_MEDIA_DATA_BYTES {
+        return Err(DecoderError::with_description(
+            DecoderErrorCategory::Memory,
+            too_large_description,
+        ));
+    }
+    data.try_to_vec()
+        .map_err(|_| DecoderError::with_description(DecoderErrorCategory::Memory, allocation_failure_description))
+}
+
 fn create_and_map_shared_buffer(
     byte_count: usize,
     allocation_failure_description: &'static str,
@@ -338,6 +351,90 @@ fn create_and_map_shared_buffer(
         ));
     };
     Ok((buffer, mapping))
+}
+
+// The coded frames of the first video track of the media, as many as a renderer is given at once.
+fn demux_video_frames_to_shared_buffer(media: &SharedMemoryMapping) -> DecoderErrorOr<DemuxedVideoFrames> {
+    let bytes = copy_out_of_shared_memory(
+        media,
+        "The media is too large to demux",
+        "Unable to allocate storage for the media",
+    )?;
+    if bytes.is_empty() {
+        return Err(DecoderError::with_description(
+            DecoderErrorCategory::Corrupted,
+            "The media is empty",
+        ));
+    }
+    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_owned_data(bytes);
+    let demuxer = create_demuxer(&stream)?;
+    let Some(track) = demuxer.get_tracks_for_type(TrackType::Video)?.into_iter().next() else {
+        return Err(DecoderError::with_description(
+            DecoderErrorCategory::Invalid,
+            "The media has no video track",
+        ));
+    };
+    let mut reader = demuxer.create_context_for_track(&track)?;
+
+    let mut frames = Vec::new();
+    while frames.len() < MAX_DEMUXED_VIDEO_FRAME_COUNT {
+        match reader.get_next_sample_for_track() {
+            Ok(frame) => {
+                libmedia_rust::decoder_try_alloc!(frames.try_reserve(1));
+                frames.push(frame);
+            }
+            Err(error) if error.category() == DecoderErrorCategory::EndOfStream => break,
+            Err(error) => return Err(error),
+        }
+    }
+    let Some(first_frame) = frames.first() else {
+        return Err(DecoderError::with_description(
+            DecoderErrorCategory::Corrupted,
+            "The video track has no frames",
+        ));
+    };
+    let codec_id = first_frame.codec_id();
+
+    let byte_count = frames
+        .iter()
+        .try_fold(0u64, |byte_count, frame| {
+            byte_count.checked_add(frame.data().len() as u64)
+        })
+        .filter(|byte_count| *byte_count <= MAXIMUM_MEDIA_DATA_BYTES)
+        .and_then(|byte_count| usize::try_from(byte_count).ok());
+    let Some(byte_count) = byte_count else {
+        return Err(DecoderError::with_description(
+            DecoderErrorCategory::Memory,
+            "The video frames are too large to share",
+        ));
+    };
+    let (frame_data, frame_data_mapping) =
+        create_and_map_shared_buffer(byte_count, "Unable to allocate shared frame storage")?;
+
+    let mut offset = 0usize;
+    for frame in &frames {
+        if frame_data_mapping.copy_from(offset, frame.data()).is_err() {
+            return Err(DecoderError::with_description(
+                DecoderErrorCategory::Memory,
+                "Unable to share the video frames",
+            ));
+        }
+        offset = offset.saturating_add(frame.data().len());
+    }
+    Ok(DemuxedVideoFrames {
+        codec_id,
+        frame_sizes: try_collect(frames.iter().map(|frame| frame.data().len() as u64))?,
+        frame_durations: try_collect(frames.iter().map(|frame| frame.duration()))?,
+        frame_keyframe_flags: try_collect(frames.iter().map(|frame| frame.is_keyframe()))?,
+        frame_data,
+    })
+}
+
+fn try_collect<T>(values: impl ExactSizeIterator<Item = T>) -> DecoderErrorOr<Vec<T>> {
+    let mut collected = Vec::new();
+    libmedia_rust::decoder_try_alloc!(collected.try_reserve_exact(values.len()));
+    collected.extend(values);
+    Ok(collected)
 }
 
 impl media_server::Handler for Rc<ConnectionFromClient> {
@@ -432,6 +529,56 @@ impl media_server::Handler for Rc<ConnectionFromClient> {
                 request_id,
                 error: DecoderError::with_description(DecoderErrorCategory::Unknown, "Unable to start decoding"),
             });
+        }
+        Ok(())
+    }
+
+    fn demux_video_frames(&mut self, message: messages::DemuxVideoFrames) -> Result<(), Misbehavior> {
+        let media = message
+            .media
+            .shared_memory
+            .is_some()
+            .then(|| message.media.map_read_only().ok())
+            .flatten();
+        let Some(media) = media else {
+            return Err(Misbehavior("Invalid video frame demux request"));
+        };
+
+        let connection = self.connection.clone();
+        let main_thread_event_loop = self.event_loop.clone();
+        let request_id = message.request_id;
+        let post_reply = move |connection: &ClientConnection, frames: Option<DemuxedVideoFrames>| {
+            let reply = match frames {
+                Some(frames) => client_messages::VideoFramesDemuxed {
+                    request_id,
+                    codec_id: frames.codec_id,
+                    frame_sizes: frames.frame_sizes,
+                    frame_durations: frames.frame_durations,
+                    frame_keyframe_flags: frames.frame_keyframe_flags,
+                    frame_data: frames.frame_data,
+                },
+                None => client_messages::VideoFramesDemuxed {
+                    request_id,
+                    codec_id: CodecID::Unknown,
+                    frame_sizes: Vec::new(),
+                    frame_durations: Vec::new(),
+                    frame_keyframe_flags: Vec::new(),
+                    frame_data: AnonymousBuffer::empty(),
+                },
+            };
+            let _ = connection.post(reply);
+        };
+        let submitted = self.thread_pool_work_limit.submit(Box::new(move || {
+            let frames = demux_video_frames_to_shared_buffer(&media).ok();
+            drop(media);
+            main_thread_event_loop.deferred_invoke(move || {
+                if connection.is_open() {
+                    post_reply(&connection, frames);
+                }
+            });
+        }));
+        if !submitted {
+            post_reply(&self.connection, None);
         }
         Ok(())
     }
