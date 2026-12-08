@@ -984,7 +984,8 @@ TEST_CASE(time_units)
 
     EXPECT_EQ(Duration::from_time_units(NumericLimits<i64>::max(), 1, 2), Duration::from_seconds(NumericLimits<i64>::max() / 2) + Duration::from_milliseconds(500));
     EXPECT_EQ(Duration::from_time_units((NumericLimits<i64>::max() / 2), 2, 1), Duration::from_seconds(NumericLimits<i64>::max() - 1));
-    EXPECT_EQ(Duration::from_time_units((NumericLimits<i64>::max() / 2) + 1, 2, 1), Duration::from_seconds(NumericLimits<i64>::max()));
+    EXPECT_EQ(Duration::from_time_units((NumericLimits<i64>::max() / 2) + 1, 2, 1), Duration::max());
+    EXPECT_EQ(Duration::from_time_units(NumericLimits<i64>::max(), 2, 1), Duration::max());
     EXPECT_EQ(Duration::from_time_units((NumericLimits<i64>::min() / 2), 2, 1), Duration::from_seconds(NumericLimits<i64>::min()));
     EXPECT_EQ(Duration::from_time_units((NumericLimits<i64>::min() / 2) - 1, 2, 1), Duration::from_seconds(NumericLimits<i64>::min()));
 
@@ -1074,10 +1075,13 @@ TEST_CASE(scaled_by)
         Duration::from_seconds(1) + Duration::from_nanoseconds(999'999'998));
 
     // Saturation on m_seconds × numerator overflow.
-    EXPECT_EQ(Duration::from_seconds(NumericLimits<i64>::max()).scaled_by(2, 1),
-        Duration::from_seconds(NumericLimits<i64>::max()));
-    EXPECT_EQ(Duration::from_seconds(NumericLimits<i64>::min()).scaled_by(2, 1),
-        Duration::from_seconds(NumericLimits<i64>::min()));
+    EXPECT_EQ(Duration::from_seconds(NumericLimits<i64>::max()).scaled_by(2, 1), Duration::max());
+    EXPECT_EQ(Duration::from_seconds(NumericLimits<i64>::min()).scaled_by(2, 1), Duration::min());
+    EXPECT_EQ(Duration::max().scaled_by(3, 2), Duration::max());
+    EXPECT_EQ(Duration::min().scaled_by(3, 2), Duration::min());
+
+    // Saturation when the scaled nanoseconds carry past the maximum second.
+    EXPECT_EQ((Duration::from_seconds(NumericLimits<i64>::max() / 3) + Duration::from_nanoseconds(999'999'999)).scaled_by(3, 1), Duration::max());
 
     // Death on zero denominator.
     EXPECT_DEATH("Scaled by with zero denominator", (void)Duration::from_seconds(1).scaled_by(1, 0));
