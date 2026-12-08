@@ -5,6 +5,7 @@
  */
 
 #include <LibGC/WeakInlines.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/PlatformObject.h>
 #include <LibWeb/Bindings/Wrappable.h>
 
@@ -53,21 +54,17 @@ void GCAllocatedWrappable::visit_preserved_wrapper_edges(GC::Cell::Visitor& visi
     }
 }
 
-// NB: A WindowProxy is a platform object without a wrappable.
+// Defined in Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
+extern "C" Wrappable* web_bindings_wrappable_of_object(JSObject*);
+
 Wrappable* wrappable_impl_from(JS::Object* object)
 {
-    auto* platform_object = object ? as_platform_object(*object) : nullptr;
-    if (!platform_object)
-        return nullptr;
-    return static_cast<Wrappable*>(platform_object->wrappable().ptr());
+    return object ? web_bindings_wrappable_of_object(JS::HostABI::object_to_abi(object)) : nullptr;
 }
 
 Wrappable const* wrappable_impl_from(JS::Object const* object)
 {
-    auto const* platform_object = object ? as_platform_object(*object) : nullptr;
-    if (!platform_object)
-        return nullptr;
-    return static_cast<Wrappable const*>(platform_object->wrappable().ptr());
+    return wrappable_impl_from(const_cast<JS::Object*>(object));
 }
 
 }

@@ -10,8 +10,6 @@
 #include <AK/Utf16FlyString.h>
 #include <AK/Weakable.h>
 #include <LibJS/HostObjectABI.h>
-#include <LibJS/Runtime/HostObject.h>
-#include <LibJS/Runtime/Object.h>
 #include <LibURL/Origin.h>
 #include <LibWeb/Bindings/IntrinsicDefinitions.h>
 #include <LibWeb/Bindings/Wrappable.h>
@@ -138,23 +136,6 @@ extern JSHostObjectHooks const web_bindings_dom_exception_wrapper_hooks;
 
 // The hooks of legacy platform objects, for wrapper host classes outside LibWeb.
 WEB_API JSHostObjectHooks const* legacy_platform_object_hooks();
-
-// https://webidl.spec.whatwg.org/#dfn-platform-object
-// Only host classes give objects the platform object flag, so every platform object is a host object: a wrapper, whose
-// wrappable slot holds its implementation object, or a WindowProxy, whose wrappable slot is null.
-[[nodiscard]] inline JS::HostObject* as_platform_object(JS::Object& object)
-{
-    if (!object.is_platform_object())
-        return nullptr;
-    return static_cast<JS::HostObject*>(&object);
-}
-
-[[nodiscard]] inline JS::HostObject const* as_platform_object(JS::Object const& object)
-{
-    if (!object.is_platform_object())
-        return nullptr;
-    return static_cast<JS::HostObject const*>(&object);
-}
 
 // https://webidl.spec.whatwg.org/#dfn-named-property-visibility
 // The wrapper must be the wrapper of a Window, and the key one that the caller keeps alive.

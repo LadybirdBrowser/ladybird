@@ -354,8 +354,7 @@ struct {traits} {{
     {{
         auto& realm = named_properties_object.shape().realm();
         auto& window_wrapper = as<JS::HostObject>(realm.global_object());
-        auto* window = Web::Bindings::impl_from<HTML::Window>(&window_wrapper);
-        VERIFY(window);
+        auto* window = &as<HTML::Window>(*static_cast<Bindings::Wrappable*>(window_wrapper.wrappable().ptr()));
 
         if (TRY(JS::HostABI::completion_from_abi<bool>(web_bindings_is_named_property_exposed_on_object(JS::HostABI::object_to_abi(&window_wrapper), JS::HostABI::property_key_to_abi(property_name))))) {{
             auto property_name_string = Utf16FlyString {{ property_name.to_utf16_string() }};
