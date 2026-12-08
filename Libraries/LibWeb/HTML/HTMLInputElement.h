@@ -341,6 +341,7 @@ private:
     void create_image_button_alt_text_shadow_tree();
     void remove_image_button_alt_text_shadow_tree();
     void update_image_button_alt_text_shadow_tree();
+    Utf16String image_button_alternative_text() const;
     void create_text_input_shadow_tree();
     void create_placeholder_element_if_needed();
     void create_color_input_shadow_tree();

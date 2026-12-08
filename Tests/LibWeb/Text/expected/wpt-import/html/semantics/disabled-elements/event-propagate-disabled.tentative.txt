@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 256 tests
 
-255 Pass
-1 Fail
+256 Pass
 Pass	Trusted click on <input>, observed from <input>
 Pass	Trusted click on <input>, observed from <body>
 Pass	Dispatch new MouseEvent() on <input>, observed from <input>
@@ -157,7 +156,7 @@ Pass	Dispatch new PointerEvent() on <input disabled="" type="file">, observed fr
 Pass	click() on <input disabled="" type="file">, observed from <input>
 Pass	click() on <input disabled="" type="file">, observed from <body>
 Pass	Trusted click on <input disabled="" type="image">, observed from <input>
-Fail	Trusted click on <input disabled="" type="image">, observed from <body>
+Pass	Trusted click on <input disabled="" type="image">, observed from <body>
 Pass	Dispatch new MouseEvent() on <input disabled="" type="image">, observed from <input>
 Pass	Dispatch new MouseEvent() on <input disabled="" type="image">, observed from <body>
 Pass	Dispatch new PointerEvent() on <input disabled="" type="image">, observed from <input>
