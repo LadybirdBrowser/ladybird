@@ -127,7 +127,7 @@ pub(crate) fn push_children(node: NodeRef, list: &mut RootedNodes<'_>) {
 /// Inserts `node`, which the HTML or XML parser has just created, into `parent` before `child`, where the style engine
 /// does not track `parent`'s tree. The callbacks leave out what InsertionKind::Parser says.
 /// https://dom.spec.whatwg.org/#concept-node-insert
-fn parser_insert(main_thread: &mut MainThread<'_>, node: NodeRef, parent: NodeRef, child: Option<NodeRef>) {
+pub(crate) fn parser_insert(main_thread: &mut MainThread<'_>, node: NodeRef, parent: NodeRef, child: Option<NodeRef>) {
     // 1. Let nodes be node’s children, if node is a DocumentFragment node; otherwise « node ».
     // NB: The parser inserts no DocumentFragment.
     debug_assert!(node.node_type() != NodeType::DOCUMENT_FRAGMENT_NODE);

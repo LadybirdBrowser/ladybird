@@ -83,8 +83,6 @@ GC_DEFINE_ALLOCATOR(HTMLParser);
 GC_DEFINE_ALLOCATOR(HTMLParserEndState);
 
 static DOM::Node& node_from_html_parser_ffi(size_t);
-struct NodeAndOffset;
-static NodeAndOffset node_and_offset_from_html_parser_ffi(size_t, size_t);
 static HTMLParser& parser_from_html_parser_ffi(void*);
 static RustFfiHtmlNamespace namespace_to_html_parser_ffi(Optional<Utf16FlyString> const&);
 static RustFfiHtmlAttributeNamespace attribute_namespace_to_html_parser_ffi(Optional<Utf16FlyString> const&);
@@ -104,103 +102,6 @@ static Utf16FlyString utf16_fly_string_from_ffi(u16 const* ptr, size_t len)
     if (!ptr || len == 0)
         return {};
     return Utf16FlyString::from_utf16({ reinterpret_cast<char16_t const*>(ptr), len });
-}
-
-static Utf16String utf16_string_from_span(ReadonlySpan<char16_t> utf16)
-{
-    if (utf16.is_empty())
-        return {};
-    return Utf16String::from_utf16(Utf16View { utf16.data(), utf16.size() });
-}
-
-enum class IsKnownToBeASCII : u8 {
-    No,
-    Yes,
-};
-
-// OPTIMIZATION: The parser knows whether text it has scanned is ASCII, which saves finding that out again here in
-//               order to store the string at one byte per code unit.
-template<typename CodeUnit>
-static Utf16String utf16_string_from_ascii_code_units(ReadonlySpan<CodeUnit> code_units)
-{
-    return Utf16String::create_uninitialized_ascii(code_units.size(), [&](Bytes buffer) {
-        // OPTIMIZATION: One byte code units are copied as they are, and the others without a bounds check for each one.
-        if constexpr (sizeof(CodeUnit) == 1) {
-            buffer.overwrite(0, code_units.data(), code_units.size());
-        } else {
-            auto const* source = code_units.data();
-            auto* destination = buffer.data();
-            for (size_t i = 0; i < code_units.size(); ++i)
-                destination[i] = static_cast<u8>(source[i]);
-        }
-    });
-}
-
-static Utf16String utf16_string_from_span(ReadonlyBytes latin1, IsKnownToBeASCII is_known_to_be_ascii)
-{
-    if (latin1.is_empty())
-        return {};
-    if (is_known_to_be_ascii == IsKnownToBeASCII::Yes)
-        return utf16_string_from_ascii_code_units(latin1);
-    return Utf16String::from_utf16(Utf16View::from_latin1(latin1, false));
-}
-
-static Utf16String utf16_string_from_span(ReadonlySpan<char16_t> utf16, IsKnownToBeASCII is_known_to_be_ascii)
-{
-    if (is_known_to_be_ascii == IsKnownToBeASCII::Yes && !utf16.is_empty())
-        return utf16_string_from_ascii_code_units(utf16);
-    return utf16_string_from_span(utf16);
-}
-
-static constexpr size_t newline_then_spaces_table_size = 64;
-
-using NewlineThenSpacesStrings = Array<Optional<Utf16String>, newline_then_spaces_table_size>;
-
-// A newline followed by spaces, the longest run whose string is shared.
-static constexpr auto newline_then_spaces_bytes = [] {
-    Array<u8, newline_then_spaces_table_size - 1> bytes {};
-    bytes[0] = '\n';
-    for (size_t i = 1; i < bytes.size(); ++i)
-        bytes[i] = ' ';
-    return bytes;
-}();
-
-template<typename CharT>
-static bool is_newline_then_spaces(ReadonlySpan<CharT> text)
-{
-    if (text.size() <= 1 || text.size() >= newline_then_spaces_table_size)
-        return false;
-    // OPTIMIZATION: Text of one byte code units is compared to the run all at once.
-    if constexpr (sizeof(CharT) == 1)
-        return text == newline_then_spaces_bytes.span().trim(text.size());
-    else
-        return text[0] == '\n' && all_of(text.slice(1), [](CharT ch) { return ch == ' '; });
-}
-
-static NewlineThenSpacesStrings& newline_then_spaces_strings()
-{
-    static thread_local NeverDestroyed<NewlineThenSpacesStrings> strings;
-    return *strings;
-}
-
-static Utf16String const& newline_then_spaces_string(NewlineThenSpacesStrings& strings, size_t length)
-{
-    VERIFY(length > 1 && length < newline_then_spaces_table_size);
-    auto& string = strings[length];
-    if (!string.has_value())
-        string = Utf16String::from_ascii_without_validation(newline_then_spaces_bytes.span().trim(length));
-    return *string;
-}
-
-// OPTIMIZATION: Markup indents tags with a newline followed by spaces, so many Text nodes hold such a run. Like Blink,
-//               share one string for each length of these runs instead of allocating one for every Text node.
-// NB: A caller that makes many Text nodes passes the strings, which are costly to find as they are thread-local.
-template<typename CharT, typename... IsKnownToBeASCIIOrNothing>
-static Utf16String text_node_data_from_span(NewlineThenSpacesStrings& strings, ReadonlySpan<CharT> text, IsKnownToBeASCIIOrNothing... is_known_to_be_ascii)
-{
-    if (is_newline_then_spaces(text))
-        return newline_then_spaces_string(strings, text.size());
-    return utf16_string_from_span(text, is_known_to_be_ascii...);
 }
 
 static Optional<Utf16FlyString> attribute_namespace_from_html_parser_ffi(RustFfiHtmlAttributeNamespace);
@@ -223,19 +124,12 @@ extern "C" size_t ladybird_html_parser_document_node(void*);
 extern "C" size_t ladybird_html_parser_document_html_element(void*);
 extern "C" void ladybird_html_parser_set_document_quirks_mode(void*, RustFfiHtmlQuirksMode);
 extern "C" bool ladybird_html_parser_document_is_iframe_srcdoc_document(void*);
-extern "C" size_t ladybird_html_parser_create_document_type(void*, RustFfiHtmlUtf16View, RustFfiHtmlUtf16View, RustFfiHtmlUtf16View);
-extern "C" size_t ladybird_html_parser_create_comment(void*, RustFfiHtmlUtf16View);
-extern "C" void ladybird_html_parser_insert_text(size_t, size_t, RustFfiHtmlUtf16View, bool);
 extern "C" void ladybird_html_parser_add_missing_attribute(void*, size_t, size_t, RustFfiHtmlUtf16View);
 extern "C" u8 ladybird_html_parser_sanitizer_action(void*, size_t);
 extern "C" void ladybird_html_parser_handle_element_popped(size_t);
 extern "C" void ladybird_html_parser_set_script_source_line(void*, size_t, size_t);
 extern "C" void ladybird_html_parser_mark_script_already_started(void*, size_t);
 extern "C" size_t ladybird_html_parser_create_element(void*, size_t, RustFfiHtmlNamespace, u16 const*, size_t, size_t, RustFfiHtmlParserAttribute const*, size_t, bool, size_t, bool);
-extern "C" void ladybird_html_parser_append_child(size_t, size_t);
-extern "C" void ladybird_html_parser_insert_node(size_t, size_t, size_t, bool);
-extern "C" void ladybird_html_parser_reinsert_last_node(size_t, size_t, size_t);
-extern "C" void ladybird_html_parser_move_all_children(size_t, size_t);
 extern "C" size_t ladybird_html_parser_attach_declarative_shadow_root(size_t, RustFfiHtmlShadowRootMode, RustFfiHtmlSlotAssignmentMode, bool, bool, bool, bool);
 
 struct FragmentFastPathBuilder;
@@ -2080,36 +1974,6 @@ static DOM::Node& node_from_html_parser_ffi(size_t node)
     return *reinterpret_cast<DOM::Node*>(node);
 }
 
-struct NodeAndOffset {
-    GC::Ref<DOM::Node> node;
-    size_t offset;
-
-    static constexpr auto append_child_offset = NumericLimits<decltype(offset)>::max();
-
-    bool should_append() const
-    {
-        return offset == append_child_offset;
-    }
-
-    DOM::Node* child_at_offset() const
-    {
-        if (should_append())
-            return nullptr;
-
-        VERIFY(offset <= node->child_count());
-        return node->child_at_index(offset);
-    }
-
-    DOM::Node* previous_child() const
-    {
-        if (should_append())
-            return node->last_child();
-        if (offset == 0)
-            return nullptr;
-        return node->child_at_index(offset - 1);
-    }
-};
-
 static void insert_node_for_parser(DOM::Node& parent, DOM::Node& node, DOM::Node* child)
 {
     HTMLOrSVGScriptElement::ParserChildrenChangeScope script_children_change { parent };
@@ -2122,13 +1986,6 @@ static void insert_node_for_parser(DOM::Node& parent, DOM::Node& node, DOM::Node
     } else {
         MUST(parent.append_child(node));
     }
-}
-
-static NodeAndOffset node_and_offset_from_html_parser_ffi(size_t node, size_t offset)
-{
-    auto& dom_node = node_from_html_parser_ffi(node);
-    VERIFY(offset == NodeAndOffset::append_child_offset || offset <= dom_node.child_count());
-    return { dom_node, offset };
 }
 
 extern "C" size_t ladybird_html_parser_document_node(void* parser)
@@ -2159,54 +2016,6 @@ extern "C" bool ladybird_html_parser_document_is_iframe_srcdoc_document(void* pa
     // FIXME: The document stays an iframe srcdoc document for good, but document.open() gives it the URL of the
     //        document that opened it, after which it is no longer recognized here.
     return url_matches_about_srcdoc(parser_from_html_parser_ffi(parser).document().url());
-}
-
-extern "C" size_t ladybird_html_parser_create_document_type(void* parser, RustFfiHtmlUtf16View name, RustFfiHtmlUtf16View public_id, RustFfiHtmlUtf16View system_id)
-{
-    auto& html_parser = parser_from_html_parser_ffi(parser);
-    auto document_type = DOM::DocumentType::create(html_parser.document());
-    document_type->set_name(Utf16FlyString::from_utf16(utf16_view_from_ffi(name)));
-    document_type->set_public_id(utf16_view_from_ffi(public_id));
-    document_type->set_system_id(utf16_view_from_ffi(system_id));
-    return reinterpret_cast<size_t>(document_type.ptr());
-}
-
-extern "C" size_t ladybird_html_parser_create_comment(void* parser, RustFfiHtmlUtf16View data)
-{
-    auto& html_parser = parser_from_html_parser_ffi(parser);
-    auto comment = DOM::Comment::create(html_parser.document(), Utf16String::from_utf16(utf16_view_from_ffi(data)));
-    return reinterpret_cast<size_t>(comment.ptr());
-}
-
-// https://html.spec.whatwg.org/multipage/parsing.html#insert-a-character
-template<typename CharT>
-static void insert_text_for_rust_parser(size_t parent, size_t offset, ReadonlySpan<CharT> text, bool is_ascii)
-{
-    auto insertion_location = node_and_offset_from_html_parser_ffi(parent, offset);
-    auto& parent_node = *insertion_location.node;
-
-    // 3. If targetParent is a Document node, then return.
-    // NOTE: The DOM will not let Document nodes have Text node children, so they are dropped on the floor.
-    if (parent_node.is_document())
-        return;
-
-    auto data = text_node_data_from_span(newline_then_spaces_strings(), text, is_ascii ? IsKnownToBeASCII::Yes : IsKnownToBeASCII::No);
-    if (auto* previous_text = as_if<DOM::Text>(insertion_location.previous_child())) {
-        HTMLOrSVGScriptElement::ParserChildrenChangeScope script_children_change { parent_node };
-        (void)previous_text->append_data(data);
-        return;
-    }
-
-    auto text_node = DOM::Text::create(parent_node.document(), data);
-    insert_node_for_parser(parent_node, *text_node, insertion_location.child_at_offset());
-}
-
-extern "C" void ladybird_html_parser_insert_text(size_t parent, size_t offset, RustFfiHtmlUtf16View text, bool is_ascii)
-{
-    if (text.latin1)
-        insert_text_for_rust_parser(parent, offset, ReadonlyBytes { text.latin1, text.length }, is_ascii);
-    else
-        insert_text_for_rust_parser(parent, offset, ReadonlySpan<char16_t> { reinterpret_cast<char16_t const*>(text.utf16), text.length }, is_ascii);
 }
 
 // https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inbody
@@ -2291,67 +2100,17 @@ extern "C" size_t ladybird_html_parser_create_element(void* parser, size_t inten
     return reinterpret_cast<size_t>(element.ptr());
 }
 
-extern "C" void ladybird_html_parser_append_child(size_t parent, size_t child)
+extern "C" bool web_html_script_begin_parser_children_change(DOM::Node& script);
+extern "C" void web_html_script_end_parser_children_change(DOM::Node& script, bool was_changing_children);
+
+extern "C" bool web_html_script_begin_parser_children_change(DOM::Node& script)
 {
-    insert_node_for_parser(node_from_html_parser_ffi(parent), node_from_html_parser_ffi(child), nullptr);
+    return as<HTMLOrSVGScriptElement>(script).begin_parser_children_change();
 }
 
-extern "C" void ladybird_html_parser_insert_node(size_t parent, size_t offset, size_t child, bool queue_custom_element_reactions)
+extern "C" void web_html_script_end_parser_children_change(DOM::Node& script, bool was_changing_children)
 {
-    auto insertion_location = node_and_offset_from_html_parser_ffi(parent, offset);
-    auto& parent_node = *insertion_location.node;
-    auto& child_node = node_from_html_parser_ffi(child);
-    auto* child_element = as_if<DOM::Element>(child_node);
-    if (queue_custom_element_reactions && child_element)
-        relevant_similar_origin_window_agent(*child_element).custom_element_reactions_stack.element_queue_stack.append({});
-
-    insert_node_for_parser(parent_node, child_node, insertion_location.child_at_offset());
-
-    if (queue_custom_element_reactions && child_element) {
-        auto queue = relevant_similar_origin_window_agent(*child_element).custom_element_reactions_stack.element_queue_stack.take_last();
-        invoke_custom_element_reactions(queue);
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/parsing.html#adoptionAgency
-// NB: Steps 20 and 21 of the outer loop, given the (target, refNode) pair computed by step 18.
-//     This callback implements the unsanitized case, in which lastNode is non-null.
-extern "C" void ladybird_html_parser_reinsert_last_node(size_t parent, size_t offset, size_t last_node)
-{
-    auto insertion_location = node_and_offset_from_html_parser_ffi(parent, offset);
-    auto& target = *insertion_location.node;
-    GC::Ptr<DOM::Node> ref_node = insertion_location.child_at_offset();
-    auto& last_node_to_insert = node_from_html_parser_ffi(last_node);
-
-    // 20. If lastNode is non-null and lastNode's parent is non-null, then remove lastNode.
-    if (last_node_to_insert.parent())
-        last_node_to_insert.remove();
-
-    // 21. If all of the following are true:
-    //     - lastNode is non-null;
-    //     - lastNode's parent is null;
-    //     - lastNode is not a host-including inclusive ancestor of target;
-    //     - target is not a Document node, or it does not have an element child; and
-    //     - refNode is null or its parent is target,
-    if (!last_node_to_insert.parent()
-        && !last_node_to_insert.is_host_including_inclusive_ancestor_of(target)
-        && (!is<DOM::Document>(target) || !target.first_child_of_type<DOM::Element>())
-        && (!ref_node || ref_node->parent() == &target)) {
-        // then:
-        // 1. Assert: ensure pre-insert validity given lastNode, target, refNode, and « » does not throw.
-        ASSERT(!target.ensure_pre_insertion_validity(last_node_to_insert, ref_node).is_error());
-
-        // 2. Insert lastNode into target before refNode.
-        insert_node_for_parser(target, last_node_to_insert, ref_node.ptr());
-    }
-}
-
-extern "C" void ladybird_html_parser_move_all_children(size_t from, size_t to)
-{
-    auto& from_node = node_from_html_parser_ffi(from);
-    auto& to_node = node_from_html_parser_ffi(to);
-    for (auto& child : from_node.children_as_vector())
-        MUST(to_node.append_child(from_node.remove_child(*child).release_value()));
+    as<HTMLOrSVGScriptElement>(script).end_parser_children_change(was_changing_children);
 }
 
 extern "C" size_t ladybird_html_parser_attach_declarative_shadow_root(size_t host, RustFfiHtmlShadowRootMode mode, RustFfiHtmlSlotAssignmentMode slot_assignment, bool clonable, bool serializable, bool delegates_focus, bool keep_custom_element_registry_null)

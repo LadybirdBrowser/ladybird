@@ -419,6 +419,13 @@ impl NodeRef {
         &unsafe { prefix_of::<DocumentPrefix, _>(document.pinned_cell()) }.core
     }
 
+    /// Whether the style engine tracks the node, which it does for every connected node of a document whose tree it
+    /// tracks, as DOM::Node::is_tracked_by_style_engine() says.
+    #[inline(always)]
+    pub(crate) fn is_tracked_by_style_engine(self) -> bool {
+        self.is_connected() && self.document_core().style_engine_host().is_some()
+    }
+
     /// The Window of a document, which DOM::Document keeps in its core, or none.
     #[inline(always)]
     pub fn window(self) -> Option<EventTargetRef> {

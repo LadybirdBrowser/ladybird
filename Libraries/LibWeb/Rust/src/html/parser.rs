@@ -28,6 +28,7 @@ use libgc_api::capi::GCVisitor;
 use libweb_html_tokenizer::RustFfiTokenizerHandle;
 use libweb_html_tokenizer::code_units::CodeUnits;
 use libweb_html_tokenizer::code_units::RustFfiHtmlUtf16View;
+use libweb_html_tokenizer::parser::APPEND_CHILD_OFFSET;
 use libweb_html_tokenizer::parser::RunResult;
 use libweb_html_tokenizer::parser::RustFfiHtmlNamespace;
 use libweb_html_tokenizer::parser::RustFfiHtmlParserAttribute;
@@ -40,13 +41,25 @@ use libweb_html_tokenizer::parser::TreeHost;
 use libweb_html_tokenizer::tokenizer::HtmlTokenizer;
 use libweb_html_tokenizer::tokenizer::State;
 
+use crate::dom::character_data::replace_data;
+use crate::dom::insert::insert;
+use crate::dom::insert::parser_insert;
 use crate::dom::node::Node;
 use crate::dom::node::NodeCell;
+use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
+use crate::dom::node_objects;
+use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::pre_insert::ChildrenToExclude;
+use crate::dom::pre_insert::PreInsertValidity;
+use crate::dom::pre_insert::ensure_pre_insert_validity_of;
+use crate::dom::pre_insert::pre_insert;
 use crate::dom::remove::remove;
 use crate::encoding_detection::extract_character_encoding_from_meta_element;
 use crate::encoding_detection::standardized_encoding;
+use crate::html::fragment_fast_path::newline_then_spaces_length;
+use crate::html::fragment_fast_path::newline_then_spaces_string;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::equals_ignoring_case;
@@ -133,14 +146,6 @@ unsafe extern "C" {
     fn ladybird_html_parser_document_is_iframe_srcdoc_document(parser: Host) -> bool;
     fn ladybird_html_parser_log_parse_error(parser: Host, message_ptr: *const u8, message_len: usize);
     fn ladybird_html_parser_parse_errors_enabled() -> bool;
-    fn ladybird_html_parser_create_document_type(
-        parser: Host,
-        name: RustFfiHtmlUtf16View,
-        public_id: RustFfiHtmlUtf16View,
-        system_id: RustFfiHtmlUtf16View,
-    ) -> usize;
-    fn ladybird_html_parser_create_comment(parser: Host, data: RustFfiHtmlUtf16View) -> usize;
-    fn ladybird_html_parser_insert_text(parent: usize, offset: usize, text: RustFfiHtmlUtf16View, is_ascii: bool);
     fn ladybird_html_parser_add_missing_attribute(
         parser: Host,
         element: usize,
@@ -163,15 +168,6 @@ unsafe extern "C" {
         form_element: usize,
         parsing_template_contents: bool,
     ) -> usize;
-    fn ladybird_html_parser_append_child(parent: usize, child: usize);
-    fn ladybird_html_parser_insert_node(
-        parent: usize,
-        offset: usize,
-        child: usize,
-        queue_custom_element_reactions: bool,
-    );
-    fn ladybird_html_parser_reinsert_last_node(parent: usize, offset: usize, last_node: usize);
-    fn ladybird_html_parser_move_all_children(from: usize, to: usize);
     fn ladybird_html_parser_attach_declarative_shadow_root(
         host: usize,
         mode: RustFfiHtmlShadowRootMode,
@@ -182,6 +178,17 @@ unsafe extern "C" {
         keep_custom_element_registry_null: bool,
     ) -> usize;
     fn ladybird_html_parser_sanitizer_action(parser: Host, element: usize) -> u8;
+
+    /// Sets the flag of the script element `script` that says the parser changes its children, and gives what the flag
+    /// was before, see HTMLOrSVGScriptElement::ParserChildrenChangeScope.
+    fn web_html_script_begin_parser_children_change(script: &NodeCell) -> bool;
+    /// Sets the flag of the script element `script` that says the parser changes its children back to what it was.
+    fn web_html_script_end_parser_children_change(script: &NodeCell, was_changing_children: bool);
+    /// Pushes a new element queue onto the custom element reactions stack of the agent of the main thread.
+    fn web_bindings_push_element_queue() -> *mut c_void;
+    /// Pops the element queue that web_bindings_push_element_queue() pushed, and invokes the custom element reactions
+    /// in it.
+    fn web_bindings_pop_element_queue_and_invoke_reactions(reactions_stack: *mut c_void);
 }
 
 /// The node whose handle tree construction has, `handle`.
@@ -197,6 +204,253 @@ unsafe fn node_from_handle(handle: usize, main_thread: &MainThread<'_>) -> NodeR
 /// The handle of `node`, for tree construction, or 0 for none.
 fn handle_of(node: Option<NodeRef>) -> usize {
     node.map_or(0, |node| core::ptr::from_ref(node.cell()).expose_provenance())
+}
+
+/// Runs `steps`, which change the children of `parent`, telling `parent` that the parser changes them where it is a
+/// script element, whose children changed steps then know the change is not one that script made.
+fn with_parser_changing_children<R>(parent: NodeRef, steps: impl FnOnce() -> R) -> R {
+    let class_id = parent.class_id();
+    if class_id != NodeClassId::HTMLScriptElement && class_id != NodeClassId::SVGScriptElement {
+        return steps();
+    }
+    // SAFETY: The script element is live.
+    let was_changing_children = unsafe { web_html_script_begin_parser_children_change(parent.cell()) };
+    let result = steps();
+    // SAFETY: The script element is live.
+    unsafe { web_html_script_end_parser_children_change(parent.cell(), was_changing_children) };
+    result
+}
+
+/// Inserts `node`, which the parser has just created or moves, into `parent` before `child`.
+/// https://dom.spec.whatwg.org/#concept-node-insert
+fn insert_node_for_parser(main_thread: &mut MainThread<'_>, parent: NodeRef, node: NodeRef, child: Option<NodeRef>) {
+    with_parser_changing_children(parent, || {
+        // OPTIMIZATION: A tree that the style engine does not track has no style to update as the node joins it.
+        if !parent.is_tracked_by_style_engine() {
+            parser_insert(main_thread, node, parent, child);
+            return;
+        }
+        let nodes = [node];
+        if child.is_some() {
+            insert(main_thread, node, &nodes, parent, child, false);
+            return;
+        }
+        let validity = pre_insert(main_thread, node, parent, None, &nodes);
+        assert!(validity == PreInsertValidity::Valid, "the parser appends a valid child");
+    });
+}
+
+/// The child of `parent` at `offset`, before which tree construction inserts, or none to append.
+fn child_at_offset(parent: NodeRef, offset: usize) -> Option<NodeRef> {
+    if offset == APPEND_CHILD_OFFSET {
+        return None;
+    }
+    let mut child = parent.first_child();
+    for _ in 0..offset {
+        child = Some(child.expect("an insertion location is within the children of its parent"))
+            .and_then(NodeRef::next_sibling);
+    }
+    child
+}
+
+/// The child of `parent` before the one at `offset`, after which tree construction inserts.
+fn child_before_offset(parent: NodeRef, offset: usize) -> Option<NodeRef> {
+    match offset {
+        APPEND_CHILD_OFFSET => parent.last_child(),
+        0 => None,
+        _ => child_at_offset(parent, offset - 1),
+    }
+}
+
+/// The string of the data of a Text node with the code units of `text`, which are all ASCII if `is_ascii` says so.
+fn text_node_data(text: Utf16View<'_>, is_ascii: bool) -> ak::Utf16String {
+    if let Some(length) = newline_then_spaces_length(text) {
+        return newline_then_spaces_string(length);
+    }
+    match text {
+        // SAFETY: Tree construction marks text ASCII only when each of its code units is.
+        Utf16View::Latin1(units) if is_ascii => unsafe { ak::Utf16String::from_ascii_unchecked(units) },
+        Utf16View::Latin1(units) => ak::Utf16String::from_latin1(units),
+        Utf16View::Utf16(units) => ak::Utf16String::from_utf16(units),
+    }
+}
+
+// https://html.spec.whatwg.org/multipage/parsing.html#insert-a-character
+// NB: Steps 3 to 5, given the adjusted insertion location and the characters of the token and those buffered with it.
+unsafe extern "C" fn insert_text(parent: usize, offset: usize, text: RustFfiHtmlUtf16View, is_ascii: bool) {
+    // SAFETY: Tree construction calls this on the main thread, and holds no borrow of DOM state across the call.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: Tree construction passes live nodes.
+    let parent = unsafe { node_from_handle(parent, &main_thread) };
+
+    // 3. If the adjusted insertion location is in a Document node, then return.
+    // NOTE: The DOM will not let Document nodes have Text node children, so they are dropped on the floor.
+    if parent.node_type() == NodeType::DOCUMENT_NODE {
+        return;
+    }
+
+    // SAFETY: Tree construction lends the text for the call.
+    let data = text_node_data(unsafe { utf16_view_from_ffi(text) }, is_ascii);
+
+    // 4. If there is a Text node immediately before the adjusted insertion location, then append data to that Text
+    //    node's data.
+    if let Some(previous_text) =
+        child_before_offset(parent, offset).filter(|child| child.class_id().is_a(NodeClassId::Text))
+    {
+        with_parser_changing_children(parent, || {
+            let length = previous_text.read(&main_thread).data().units().len();
+            replace_data(&mut main_thread, previous_text, length, 0, data.as_units(), None);
+        });
+        return;
+    }
+
+    // 5. Otherwise, create a new Text node whose data is data and whose node document is the same as that of the
+    //    element in which the adjusted insertion location finds itself, and insert the newly created node at the
+    //    adjusted insertion location.
+    let text = create_text(&mut main_thread, parent.document(), data);
+    let child = child_at_offset(parent, offset);
+    insert_node_for_parser(&mut main_thread, parent, text, child);
+}
+
+unsafe extern "C" fn create_document_type(
+    parser: Host,
+    name: RustFfiHtmlUtf16View,
+    public_id: RustFfiHtmlUtf16View,
+    system_id: RustFfiHtmlUtf16View,
+) -> usize {
+    // SAFETY: Tree construction calls this on the main thread with the C++ HTMLParser.
+    let document = unsafe { ladybird_html_parser_document_node(parser) };
+    // SAFETY: Tree construction calls this on the main thread.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The parser's document is live, and tree construction lends the strings for the call.
+    let (document, name, public_id, system_id) = unsafe {
+        (
+            node_from_handle(document, &main_thread),
+            string_from_ffi(name),
+            string_from_ffi(public_id),
+            string_from_ffi(system_id),
+        )
+    };
+    let name = ak::Utf16FlyString::from_utf16_string(&name);
+    handle_of(Some(node_objects::create_document_type(
+        &mut main_thread,
+        document,
+        name,
+        public_id,
+        system_id,
+    )))
+}
+
+unsafe extern "C" fn create_comment(parser: Host, data: RustFfiHtmlUtf16View) -> usize {
+    // SAFETY: Tree construction calls this on the main thread with the C++ HTMLParser.
+    let document = unsafe { ladybird_html_parser_document_node(parser) };
+    // SAFETY: Tree construction calls this on the main thread.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: The parser's document is live, and tree construction lends the data for the call.
+    let (document, data) = unsafe { (node_from_handle(document, &main_thread), string_from_ffi(data)) };
+    handle_of(Some(node_objects::create_comment(&mut main_thread, document, data)))
+}
+
+unsafe extern "C" fn append_child(parent: usize, child: usize) {
+    // SAFETY: Tree construction calls this on the main thread, and holds no borrow of DOM state across the call.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: Tree construction passes live nodes.
+    let (parent, child) = unsafe {
+        (
+            node_from_handle(parent, &main_thread),
+            node_from_handle(child, &main_thread),
+        )
+    };
+    insert_node_for_parser(&mut main_thread, parent, child, None);
+}
+
+// https://html.spec.whatwg.org/multipage/parsing.html#insert-an-element-at-the-adjusted-insertion-location
+// NB: Steps 5 to 7, which push and pop an element queue where `queue_custom_element_reactions` says the parser's
+//     fragment context element is null, and step 6, which inserts the node at the adjusted insertion location.
+unsafe extern "C" fn insert_node(parent: usize, offset: usize, child: usize, queue_custom_element_reactions: bool) {
+    // SAFETY: Tree construction calls this on the main thread, and holds no borrow of DOM state across the call.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: Tree construction passes live nodes.
+    let (parent, child) = unsafe {
+        (
+            node_from_handle(parent, &main_thread),
+            node_from_handle(child, &main_thread),
+        )
+    };
+    // NB: The relevant agent of every node is the agent of the main thread.
+    let reactions_stack = (queue_custom_element_reactions && child.is_element())
+        // SAFETY: Called on the main thread.
+        .then(|| unsafe { web_bindings_push_element_queue() });
+    let reference_child = child_at_offset(parent, offset);
+    insert_node_for_parser(&mut main_thread, parent, child, reference_child);
+    if let Some(reactions_stack) = reactions_stack {
+        // NB: This can run script, which tree construction is ready for.
+        // SAFETY: The stack is the one the queue was pushed onto.
+        unsafe { web_bindings_pop_element_queue_and_invoke_reactions(reactions_stack) };
+    }
+}
+
+// https://html.spec.whatwg.org/multipage/parsing.html#adoptionAgency
+// NB: Steps 20 and 21 of the outer loop, given the (target, refNode) pair computed by step 18, in the unsanitized case,
+//     in which lastNode is non-null.
+unsafe extern "C" fn reinsert_last_node(parent: usize, offset: usize, last_node: usize) {
+    // SAFETY: Tree construction calls this on the main thread, and holds no borrow of DOM state across the call.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: Tree construction passes live nodes.
+    let (target, last_node) = unsafe {
+        (
+            node_from_handle(parent, &main_thread),
+            node_from_handle(last_node, &main_thread),
+        )
+    };
+    let ref_node = child_at_offset(target, offset);
+
+    // 20. If lastNode is non-null and lastNode's parent is non-null, then remove lastNode.
+    if last_node.parent().is_some() {
+        remove(&mut main_thread, last_node, false);
+    }
+
+    // 21. If all of the following are true:
+    //     - lastNode is non-null;
+    //     - lastNode's parent is null;
+    //     - lastNode is not a host-including inclusive ancestor of target;
+    //     - target is not a Document node, or it does not have an element child; and
+    //     - refNode is null or its parent is target,
+    let can_insert = {
+        let (target_node, last_node_node) = (target.read(&main_thread), last_node.read(&main_thread));
+        last_node.parent().is_none()
+            && !last_node_node.is_host_including_inclusive_ancestor_of(target_node)
+            && (target.node_type() != NodeType::DOCUMENT_NODE || !target_node.children().any(Node::is_element))
+            && ref_node.is_none_or(|ref_node| ref_node.parent() == Some(target))
+    };
+    if can_insert {
+        // then:
+        // 1. Assert: ensure pre-insert validity given lastNode, target, refNode, and « » does not throw.
+        assert!(
+            ensure_pre_insert_validity_of(&main_thread, last_node, target, ref_node, ChildrenToExclude::Nothing)
+                == PreInsertValidity::Valid
+        );
+
+        // 2. Insert lastNode into target before refNode.
+        insert_node_for_parser(&mut main_thread, target, last_node, ref_node);
+    }
+}
+
+// NB: Appends each child of `from` to `to`, as tree construction does for the children of the furthest block in the
+//     adoption agency algorithm.
+unsafe extern "C" fn move_all_children(from: usize, to: usize) {
+    // SAFETY: Tree construction calls this on the main thread, and holds no borrow of DOM state across the call.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: Tree construction passes live nodes.
+    let (from, to) = unsafe { (node_from_handle(from, &main_thread), node_from_handle(to, &main_thread)) };
+    // NB: The children of `from` as the call starts, each of which is its first child as its turn comes.
+    let child_count = core::iter::successors(from.first_child(), |child| child.next_sibling()).count();
+    for _ in 0..child_count {
+        let child = from.first_child().expect("the children of from stay until they move");
+        remove(&mut main_thread, child, false);
+        let validity = pre_insert(&mut main_thread, child, to, None, &[child]);
+        assert!(validity == PreInsertValidity::Valid, "a moved child is a valid child");
+    }
 }
 
 unsafe extern "C" fn visit_node(visitor: *mut c_void, node: usize) {
@@ -338,9 +592,9 @@ static DOCUMENT_TREE_HOST: TreeHost = TreeHost {
     log_parse_error: ladybird_html_parser_log_parse_error,
     parse_errors_enabled: ladybird_html_parser_parse_errors_enabled,
     visit_node,
-    create_document_type: ladybird_html_parser_create_document_type,
-    create_comment: ladybird_html_parser_create_comment,
-    insert_text: ladybird_html_parser_insert_text,
+    create_document_type,
+    create_comment,
+    insert_text,
     add_missing_attribute: ladybird_html_parser_add_missing_attribute,
     remove_node,
     handle_element_popped: ladybird_html_parser_handle_element_popped,
@@ -350,10 +604,10 @@ static DOCUMENT_TREE_HOST: TreeHost = TreeHost {
     element_cannot_be_inserted,
     node_index,
     create_element: ladybird_html_parser_create_element,
-    append_child: ladybird_html_parser_append_child,
-    insert_node: ladybird_html_parser_insert_node,
-    reinsert_last_node: ladybird_html_parser_reinsert_last_node,
-    move_all_children: ladybird_html_parser_move_all_children,
+    append_child,
+    insert_node,
+    reinsert_last_node,
+    move_all_children,
     template_content,
     attach_declarative_shadow_root: ladybird_html_parser_attach_declarative_shadow_root,
     set_template_content,
@@ -412,6 +666,19 @@ unsafe fn utf16_view_from_ffi<'a>(view: RustFfiHtmlUtf16View) -> Utf16View<'a> {
     } else {
         // SAFETY: Guaranteed by the caller.
         Utf16View::Utf16(unsafe { ak::slice_from_raw_parts(view.utf16, view.length) })
+    }
+}
+
+/// A string with the code units of `view`, which C++ lends for the duration of the call it is passed to.
+///
+/// # Safety
+///
+/// The view must name as many live code units as its length says.
+unsafe fn string_from_ffi(view: RustFfiHtmlUtf16View) -> ak::Utf16String {
+    // SAFETY: Guaranteed by the caller.
+    match unsafe { utf16_view_from_ffi(view) } {
+        Utf16View::Latin1(units) => ak::Utf16String::from_latin1(units),
+        Utf16View::Utf16(units) => ak::Utf16String::from_utf16(units),
     }
 }
 

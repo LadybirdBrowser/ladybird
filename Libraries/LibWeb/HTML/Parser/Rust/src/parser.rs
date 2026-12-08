@@ -304,7 +304,8 @@ struct AdjustedInsertionLocation {
     offset: usize,
 }
 
-const APPEND_CHILD_OFFSET: usize = usize::MAX;
+/// The offset of an insertion location that appends to the children of its parent.
+pub const APPEND_CHILD_OFFSET: usize = usize::MAX;
 
 struct FragmentParsingContext {
     root: usize,
