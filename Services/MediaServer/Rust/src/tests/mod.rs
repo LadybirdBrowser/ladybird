@@ -13,6 +13,8 @@ pub use libcore_rust::event_loop_handle::EventLoopHandle;
 pub use libcore_rust::test_support::ManuallyPumpedEventLoop;
 pub use libmedia_rust::test_support::*;
 
+#[cfg(cpp_media_libraries)]
+mod demuxed_media_decoding;
 // The helpers that decode test media.
 pub mod streams;
 #[cfg(not(cpp_media_libraries))]

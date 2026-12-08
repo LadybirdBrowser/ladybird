@@ -8,8 +8,16 @@ use super::*;
 use crate::decoders::ffi::ffmpeg_video_decoders;
 use crate::decoders::ffi::load_bundled_ffmpeg;
 use crate::decoders::ffi::tests::read_vp9_frames;
+use crate::producers::decoded_video_producer::DecodedVideoProducer;
+use crate::tests::read_test_file;
 use libipc_rust::TransportHandle;
 use libipc_rust::transport_handle_ffi::{FfiTransportHandle, with_transport_handle_for_cpp};
+use libmedia_rust::containers::matroska::matroska_demuxer::MatroskaDemuxer;
+use libmedia_rust::incrementally_populated_stream::IncrementallyPopulatedStream;
+use libmedia_rust::invalidate_held_data::InvalidateHeldData;
+use libmedia_rust::media_stream::MediaStream;
+use libmedia_rust::pipeline_status::PipelineStatus;
+use libmedia_rust::producers::video_producer::VideoProducer;
 
 // The functions of Tests/LibMedia/VideoDecoderServerTestHook.cpp, which hosts the C++ VideoDecoderServerConnection
 // with FFmpeg's decoders.
@@ -239,4 +247,60 @@ fn superseded_submissions_to_the_cpp_server_are_not_waited_for_after_a_flush() {
             Err(_) => panic!("The frames submitted before the flush were waited for"),
         }
     });
+}
+
+fn create_started_producer(event_loop: &Arc<ManuallyPumpedEventLoop>, path: &str) -> Arc<DecodedVideoProducer> {
+    let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_buffer(&read_test_file(path));
+    let demuxer = MatroskaDemuxer::from_stream(&stream).unwrap();
+    let track = demuxer.get_preferred_track_for_type(TrackType::Video).unwrap().unwrap();
+    let producer = DecodedVideoProducer::try_create(
+        event_loop.handle(),
+        &demuxer,
+        &track,
+        DecodedVideoProducer::DEFAULT_AUTO_SUSPEND_IDLE_TIMEOUT,
+    )
+    .unwrap();
+    producer.set_error_handler(Some(Box::new(|error| {
+        panic!("An error occurred while decoding: {}", error.description());
+    })));
+    producer.start();
+    producer
+}
+
+fn take_produced_frame(producer: &DecodedVideoProducer, event_loop: &ManuallyPumpedEventLoop) -> Option<FrameDigest> {
+    let time_limit = TimeLimit::start_with_limit(Duration::from_seconds(5));
+    loop {
+        assert!(!time_limit.has_passed(), "Timed out waiting for a frame");
+        let output = producer.peek();
+        if output.status == PipelineStatus::HaveData {
+            let digest = digest_frame(output.frame.as_ref().unwrap());
+            drop(output);
+            producer.consume();
+            return Some(digest);
+        }
+        if output.status == PipelineStatus::EndOfStream || output.status == PipelineStatus::Error {
+            return None;
+        }
+        event_loop.pump();
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn a_seek_discards_the_frames_the_cpp_server_has_in_flight() {
+    let _guard = set_up_with_the_cpp_server();
+    let expected = decode_every_frame_locally_with_ffmpeg(&vp9_stream());
+    assert!(expected.len() > 20);
+
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let producer = create_started_producer(&event_loop, "./vp9_in_webm.webm");
+    for expected_digest in &expected[..3] {
+        assert_eq!(take_produced_frame(&producer, &event_loop), Some(*expected_digest));
+    }
+
+    // Seeking backward leaves the frames already submitted for later timestamps in flight.
+    let target = expected[1];
+    producer.seek(target.timestamp, InvalidateHeldData::Yes);
+    assert_eq!(take_produced_frame(&producer, &event_loop), Some(target));
+    assert_eq!(take_produced_frame(&producer, &event_loop), Some(expected[2]));
 }
