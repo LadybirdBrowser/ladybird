@@ -36,11 +36,6 @@ use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::ThreadId;
 
-pub struct QueuedFrame {
-    pub frame: Arc<VideoFrame>,
-}
-pub type FrameQueue = VecDeque<QueuedFrame>;
-
 pub type ErrorHandler = Box<dyn FnMut(DecoderError) + Send>;
 
 // Retrieves coded data from a demuxer and decodes it asynchronously into video frames ready for display.
@@ -222,7 +217,7 @@ struct State {
     decoding_debug_info: TrackDecodingDebugInfo,
     last_frame_debug_info: Option<VideoFrameDebugInfo>,
 
-    queue: FrameQueue,
+    queue: VecDeque<Arc<VideoFrame>>,
     last_queued_frame: Option<Arc<VideoFrame>>,
     current_halting_status: PipelineStatus,
     decoder_has_decode_in_progress: bool,
@@ -399,7 +394,7 @@ impl ThreadData {
         }
         if let Some(head) = state.queue.front() {
             return VideoProducerOutput {
-                frame: Some(head.frame.clone()),
+                frame: Some(head.clone()),
                 status: PipelineStatus::HaveData,
                 checkpoint,
             };
@@ -424,11 +419,11 @@ impl ThreadData {
             let mut locker = self.take_lock();
             assert!(!locker.decode_thread_is_current_thread());
             Self::note_consumer_activity_while_locked(&mut locker);
-            let Some(queued_frame) = locker.queue.pop_front() else {
+            let Some(frame) = locker.queue.pop_front() else {
                 return;
             };
             self.wake();
-            queued_frame.frame
+            frame
         };
         drop(frame);
     }
@@ -494,7 +489,7 @@ impl ThreadData {
                     codec_configuration_needed_for_debug_info: false,
                     decoding_debug_info: TrackDecodingDebugInfo::default(),
                     last_frame_debug_info: None,
-                    queue: FrameQueue::new(),
+                    queue: VecDeque::new(),
                     last_queued_frame: None,
                     current_halting_status: PipelineStatus::Pending,
                     decoder_has_decode_in_progress: false,
@@ -1032,7 +1027,7 @@ impl ThreadData {
     }
 
     fn queue_frame(self: &Arc<Self>, state: &mut State, frame: &Arc<VideoFrame>) {
-        state.queue.push_back(QueuedFrame { frame: frame.clone() });
+        state.queue.push_back(frame.clone());
         state.last_queued_frame = Some(frame.clone());
         if self.reports_debug_info.load(Ordering::Relaxed) {
             state.last_frame_debug_info = Some(debug_info_of_frame(frame));
@@ -1053,10 +1048,10 @@ impl ThreadData {
                     .as_ref()
                     .is_some_and(|last_queued_frame| timestamp >= last_queued_frame.timestamp());
         };
-        if timestamp < head.frame.timestamp() {
+        if timestamp < head.timestamp() {
             return false;
         }
-        is_at_end_of_stream || timestamp < tail.frame.end()
+        is_at_end_of_stream || timestamp < tail.end()
     }
 
     fn re_emit_last_frame_if_at_end_of_stream_while_locked(self: &Arc<Self>, state: &mut State) {

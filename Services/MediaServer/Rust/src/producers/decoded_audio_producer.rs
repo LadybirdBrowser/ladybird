@@ -35,12 +35,6 @@ use std::thread::ThreadId;
 
 pub const QUEUE_CAPACITY: usize = 16;
 
-pub struct QueuedBlock {
-    pub block: AudioBlock,
-}
-
-pub type AudioQueue = VecDeque<QueuedBlock>;
-
 pub type ErrorHandler = Box<dyn FnMut(DecoderError) + Send>;
 
 pub const DEFAULT_AUTO_SUSPEND_IDLE_TIMEOUT: Duration = Duration::from_milliseconds(5_000);
@@ -73,7 +67,7 @@ struct State {
     decoding_debug_info: TrackDecodingDebugInfo,
     decoded_sample_specification_for_debug_info: Option<SampleSpecification>,
 
-    queue: AudioQueue,
+    queue: VecDeque<AudioBlock>,
     consumed_media_time_end: Duration,
     current_halting_status: PipelineStatus,
 
@@ -308,7 +302,7 @@ impl ThreadData {
                 requested_state: RequestedState::None,
                 decoding_debug_info: TrackDecodingDebugInfo::default(),
                 decoded_sample_specification_for_debug_info: None,
-                queue: AudioQueue::new(),
+                queue: VecDeque::new(),
                 consumed_media_time_end: Duration::zero(),
                 current_halting_status: PipelineStatus::Pending,
                 seek_timestamp: Duration::zero(),
@@ -673,7 +667,7 @@ impl ThreadData {
         }
         if let Some(head) = state.queue.front() {
             return AudioProducerOutput {
-                block: Some(&head.block),
+                block: Some(head),
                 status: PipelineStatus::HaveData,
                 checkpoint,
             };
@@ -699,7 +693,7 @@ impl ThreadData {
         let Some(head) = state.queue.front() else {
             return;
         };
-        let head_media_time_end = head.block.media_time_end();
+        let head_media_time_end = head.media_time_end();
         state.consumed_media_time_end = state.consumed_media_time_end.max(head_media_time_end);
         state.queue.pop_front();
         self.wake();
@@ -772,7 +766,7 @@ impl ThreadData {
             return false;
         }
 
-        state.queue = AudioQueue::new();
+        state.queue = VecDeque::new();
         decode_thread.decoder = None;
         decode_thread.frame_awaiting_decoder_replacement = None;
         decode_thread.replacement_decoder = None;
@@ -822,8 +816,8 @@ impl ThreadData {
         if state.queue.capacity() < QUEUE_CAPACITY {
             state.queue.reserve_exact(QUEUE_CAPACITY);
         }
-        state.queue.push_back(QueuedBlock { block: block.clone() });
-        assert!(!state.queue.back().unwrap().block.is_empty());
+        state.queue.push_back(block.clone());
+        assert!(!state.queue.back().unwrap().is_empty());
         self.dispatch_wake_if_needed_while_locked(state);
     }
 
@@ -954,7 +948,7 @@ impl ThreadData {
                 if seek_reason == SeekReason::DecoderResetNeeded && !seek_was_externally_requested {
                     timestamp = state.consumed_media_time_end;
                     if let Some(tail) = state.queue.back() {
-                        timestamp = tail.block.media_time_end();
+                        timestamp = tail.media_time_end();
                     }
                 } else {
                     state.queue.clear();

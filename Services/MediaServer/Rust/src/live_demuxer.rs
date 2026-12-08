@@ -34,6 +34,7 @@ use libmedia_rust::time_ranges::{TimeRanges, TrackBufferedRanges};
 use libmedia_rust::track::{AudioData, Kind, Track, VideoData};
 use libmedia_rust::track_type::TrackType;
 use std::cmp::{max, min};
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 
@@ -82,11 +83,11 @@ struct State {
 
     clock_anchor: Option<ClockAnchor>,
 
-    pending_audio: Vec<PendingAudio>,
+    pending_audio: VecDeque<PendingAudio>,
     // Where the audio read last ended, so that the next audio follows on from it.
     next_audio_frame_index: Option<i64>,
 
-    video_frames: Vec<PendingVideoFrame>,
+    video_frames: VecDeque<PendingVideoFrame>,
     waiting_for_keyframe: bool,
     // Like a file's headers, a video track's first keyframe tells what the track holds, and the track isn't reported
     // until one has arrived or the track has ended.
@@ -224,9 +225,9 @@ impl LiveDemuxer {
                 read_blocked_change_handler: None,
                 read_is_blocked: false,
                 clock_anchor: None,
-                pending_audio: Vec::new(),
+                pending_audio: VecDeque::new(),
                 next_audio_frame_index: None,
-                video_frames: Vec::new(),
+                video_frames: VecDeque::new(),
                 waiting_for_keyframe: true,
                 video_track_is_known: false,
                 keyframe_request_is_pending: false,
@@ -321,7 +322,7 @@ impl LiveDemuxer {
         let live_position = MonotonicTime::now() - Self::PLAYBACK_DELAY;
         if self.track_type == TrackType::Audio {
             while state.pending_audio.len() >= 2 && state.pending_audio[1].captured_at <= live_position {
-                state.pending_audio.remove(0);
+                state.pending_audio.pop_front();
             }
             return;
         }
@@ -390,7 +391,7 @@ impl LiveDemuxer {
         {
             *sample = f32::from_ne_bytes(*bytes);
         }
-        state.pending_audio.push(pending);
+        state.pending_audio.push_back(pending);
         self.drop_media_before_the_live_position_while_locked(&mut state);
         Self::set_read_is_blocked_while_locked(&mut state, false);
         self.data_changed.notify_all();
@@ -542,7 +543,7 @@ impl LiveDemuxer {
             }
         }
 
-        state.video_frames.push(frame);
+        state.video_frames.push_back(frame);
         self.drop_media_before_the_live_position_while_locked(state);
         Self::set_read_is_blocked_while_locked(state, false);
         self.data_changed.notify_all();
@@ -735,7 +736,7 @@ impl LiveDemuxer {
                     .collect();
                 pending.frames_taken = pending.frames_taken.wrapping_add(frame_count);
                 if pending.frames_taken.wrapping_mul(channel_count) == pending.samples.len() {
-                    state.pending_audio.remove(0);
+                    state.pending_audio.pop_front();
                 }
 
                 // PCM needs no configuration data, but the first frame must still start a decode sequence.
@@ -780,8 +781,7 @@ impl LiveDemuxer {
                     "Read aborted",
                 ));
             }
-            if !state.video_frames.is_empty() {
-                let pending = state.video_frames.remove(0);
+            if let Some(pending) = state.video_frames.pop_front() {
                 let mut timestamp = Self::timestamp_of_while_locked(&mut state, pending.captured_at);
                 // Frames are decoded in the order that they arrive, so their timestamps have to say the same.
                 if let Some(last_video_timestamp) = state.last_video_timestamp
