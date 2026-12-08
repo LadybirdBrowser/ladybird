@@ -11,8 +11,6 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
 #include <LibGC/Heap.h>
-#include <LibJS/HostClassBuilder.h>
-#include <LibJS/Runtime/Realm.h>
 #include <LibMedia/FFmpeg/FFmpegAudioConverter.h>
 #include <LibMedia/FFmpeg/FFmpegAudioDecoder.h>
 #include <LibMedia/FFmpeg/FFmpegAudioEncoder.h>
@@ -55,16 +53,24 @@ extern "C" {
 DOM::Event* web_rust_rtc_peer_connection_ice_event_create(HTML::EnvironmentSettingsObject&, FlatPtr candidate, FlatPtr sdp_mid, i32 sdp_m_line_index);
 DOM::Event* web_rust_rtc_data_channel_event_create(HTML::EnvironmentSettingsObject&, RTCDataChannel*);
 DOM::Event* web_rust_rtc_track_event_create(HTML::EnvironmentSettingsObject&, RTCRtpReceiver*, MediaCapture::MediaStreamTrack*, GC::Ref<MediaCapture::MediaStream> const* streams, size_t stream_count, RTCRtpTransceiver*);
-JS::Object* web_rust_rtc_stats_report_create(HTML::EnvironmentSettingsObject&, ReadonlyBytes reports);
-// Defined in Bindings/Rust/src/bindings/pending_exception.rs.
-void web_bindings_set_pending_exception(JSValue exception);
+bool web_rust_rtc_stats_report_resolve_promise(WebIDL::Promise const&, ReadonlyBytes reports);
+void web_rust_rtc_resolve_promise_with_session_description_init(WebIDL::Promise const&, Bindings::RTCSdpType, FlatPtr sdp);
+WebIDL::Promise* web_rust_rtc_peer_connection_react_to_generated_description(WebIDL::Promise const&, GC::Function<WebIDL::ExceptionOr<GC::Ref<WebIDL::Promise>>(Utf16String)>*);
+
+// Called by Bindings/Rust/src/web_rtc/rtc_peer_connection.rs.
+bool web_rtc_peer_connection_run_generated_sdp_steps(GC::Function<WebIDL::ExceptionOr<GC::Ref<WebIDL::Promise>>(Utf16String)>&, FlatPtr sdp, WebIDL::Promise** result, DOM::RustFFI::HookException*);
 }
 
-// Leaves what script threw pending in the Rust bindings, for the steps to hand up.
-static WebIDL::Exception throw_pending(JS::Completion completion)
+// Performs the steps that setLocalDescription() takes with the SDP of the description that it generated, for the Rust
+// bindings, which writes the promise that they return, or puts what they threw into the slot of the exception and
+// returns false.
+bool web_rtc_peer_connection_run_generated_sdp_steps(GC::Function<WebIDL::ExceptionOr<GC::Ref<WebIDL::Promise>>(Utf16String)>& steps, FlatPtr sdp, WebIDL::Promise** result, DOM::RustFFI::HookException* exception)
 {
-    web_bindings_set_pending_exception(JS::HostABI::value_to_abi(completion.value()));
-    return WebIDL::PendingJavaScriptException {};
+    auto completion = steps.function()(Utf16String::from_raw(sdp));
+    if (!DOM::completed_normally(*exception, completion))
+        return false;
+    *result = completion.release_value().ptr();
+    return true;
 }
 
 GC_DEFINE_ALLOCATOR(RTCPeerConnection);
@@ -219,11 +225,6 @@ void RTCPeerConnection::finalize()
     Base::finalize();
 }
 
-JS::Realm& RTCPeerConnection::relevant_realm() const
-{
-    return HTML::relevant_realm(HTML::relevant_window_or_worker_global_scope(*m_global_object));
-}
-
 HTML::EnvironmentSettingsObject& RTCPeerConnection::relevant_settings_object() const
 {
     return HTML::relevant_settings_object(HTML::relevant_window_or_worker_global_scope(*m_global_object));
@@ -353,8 +354,8 @@ void RTCPeerConnection::close_the_connection_algorithm(bool disappear)
 // https://www.w3.org/TR/webrtc/#dom-rtcpeerconnection-createoffer
 GC::Ref<WebIDL::Promise> RTCPeerConnection::create_offer(RTCOfferOptions const& options)
 {
-    return chain_operation(GC::create_function(heap(), GC::captures(*this, options), [](auto& self, auto& options, JS::Value) -> WebIDL::ExceptionOr<JS::Value> {
-        return self.create_offer_impl(options)->promise();
+    return chain_operation(GC::create_function(heap(), GC::captures(*this, options), [](auto& self, auto& options) -> WebIDL::ExceptionOr<GC::Ref<WebIDL::Promise>> {
+        return self.create_offer_impl(options);
     }));
 }
 
@@ -400,8 +401,8 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::create_an_offer()
 // https://www.w3.org/TR/webrtc/#dom-rtcpeerconnection-createanswer
 GC::Ref<WebIDL::Promise> RTCPeerConnection::create_answer(RTCAnswerOptions const& options)
 {
-    return chain_operation(GC::create_function(heap(), GC::captures(*this, options), [](auto& self, auto& options, JS::Value) -> WebIDL::ExceptionOr<JS::Value> {
-        return self.create_answer_impl(options)->promise();
+    return chain_operation(GC::create_function(heap(), GC::captures(*this, options), [](auto& self, auto& options) -> WebIDL::ExceptionOr<GC::Ref<WebIDL::Promise>> {
+        return self.create_answer_impl(options);
     }));
 }
 
@@ -447,8 +448,8 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::create_an_answer()
 GC::Ref<WebIDL::Promise> RTCPeerConnection::set_local_description(RTCLocalSessionDescriptionInit const& description)
 {
     m_set_local_description_was_called = true;
-    return chain_operation(GC::create_function(heap(), GC::captures(*this, description), [](auto& self, auto& description, JS::Value) -> WebIDL::ExceptionOr<JS::Value> {
-        return self.set_local_description_impl(description)->promise();
+    return chain_operation(GC::create_function(heap(), GC::captures(*this, description), [](auto& self, auto& description) -> WebIDL::ExceptionOr<GC::Ref<WebIDL::Promise>> {
+        return self.set_local_description_impl(description);
     }));
 }
 
@@ -480,20 +481,12 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::set_local_description_impl(RTCLocalS
     //        description that it created.
     if (sdp.is_empty() && type != Bindings::RTCSdpType::Rollback) {
         auto generated = type == Bindings::RTCSdpType::Offer ? create_an_offer() : create_an_answer();
-        return WebIDL::react_to_promise(generated, GC::create_function(heap(), GC::captures(*this, type), [](auto& self, auto& type, JS::Value value) -> WebIDL::ExceptionOr<JS::Value> {
+        // NB: Rust reads the sdp of the generated offer or answer for the steps.
+        return *web_rust_rtc_peer_connection_react_to_generated_description(generated, GC::create_function(heap(), GC::captures(*this, type), [](auto& self, auto& type, Utf16String generated_sdp) -> WebIDL::ExceptionOr<GC::Ref<WebIDL::Promise>> {
             if (self.m_is_closed)
                 return WebIDL::InvalidStateError::create("RTCPeerConnection is closed"_utf16);
-            // NB: Script can replace the sdp of the offer or answer before the steps read it, with a getter or a value
-            //     that throws, which then rejects the promise.
-            auto sdp_value = value.as_object().get("sdp"_utf16_fly_string);
-            if (sdp_value.is_error())
-                return throw_pending(sdp_value.release_error());
-            auto generated_sdp = sdp_value.value().to_utf16_string(self.relevant_realm().vm());
-            if (generated_sdp.is_error())
-                return throw_pending(generated_sdp.release_error());
-            return self.set_a_local_description(type, generated_sdp.release_value())->promise();
-        }),
-            nullptr);
+            return self.set_a_local_description(type, generated_sdp);
+        }).ptr());
     }
     // 4.6. Return the result of setting the local session description indicated by {type, sdp}.
     return set_a_local_description(type, sdp);
@@ -568,8 +561,8 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::set_a_local_description(Bindings::RT
 // https://www.w3.org/TR/webrtc/#dom-rtcpeerconnection-setremotedescription
 GC::Ref<WebIDL::Promise> RTCPeerConnection::set_remote_description(RTCSessionDescriptionInit const& description)
 {
-    return chain_operation(GC::create_function(heap(), GC::captures(*this, description), [](auto& self, auto& description, JS::Value) -> WebIDL::ExceptionOr<JS::Value> {
-        return self.set_remote_description_impl(description)->promise();
+    return chain_operation(GC::create_function(heap(), GC::captures(*this, description), [](auto& self, auto& description) -> WebIDL::ExceptionOr<GC::Ref<WebIDL::Promise>> {
+        return self.set_remote_description_impl(description);
     }));
 }
 
@@ -639,8 +632,8 @@ GC::RootVector<GC::Ref<RTCRtpReceiver>> RTCPeerConnection::get_receivers() const
 // https://www.w3.org/TR/webrtc/#dom-rtcpeerconnection-addicecandidate
 GC::Ref<WebIDL::Promise> RTCPeerConnection::add_ice_candidate(RTCIceCandidateInit const& candidate)
 {
-    return chain_operation(GC::create_function(heap(), GC::captures(*this, candidate), [](auto& self, auto& candidate, JS::Value) -> WebIDL::ExceptionOr<JS::Value> {
-        return self.add_ice_candidate_impl(candidate)->promise();
+    return chain_operation(GC::create_function(heap(), GC::captures(*this, candidate), [](auto& self, auto& candidate) -> WebIDL::ExceptionOr<GC::Ref<WebIDL::Promise>> {
+        return self.add_ice_candidate_impl(candidate);
     }));
 }
 
@@ -976,8 +969,8 @@ GC::Ref<WebIDL::Promise> RTCPeerConnection::get_stats(GC::Ptr<MediaCapture::Medi
     }
     auto* client = WebRTCAgent::the().existing_client();
     if (!client || m_is_closed) {
-        auto* report = web_rust_rtc_stats_report_create(relevant_settings_object(), "{}"sv.bytes());
-        WebIDL::resolve_promise(promise, report);
+        [[maybe_unused]] auto resolved = web_rust_rtc_stats_report_resolve_promise(promise, "{}"sv.bytes());
+        VERIFY(resolved);
         return promise;
     }
     auto request_id = WebRTCAgent::the().next_request_id();
@@ -997,12 +990,8 @@ void RTCPeerConnection::on_stats_received(u64 request_id, String reports, String
         WebIDL::reject_promise(relevant_settings_object(), **pending, WebIDL::OperationError::create(Utf16String::from_utf8(error)));
         return;
     }
-    auto* report = web_rust_rtc_stats_report_create(settings_object, reports.bytes());
-    if (!report) {
+    if (!web_rust_rtc_stats_report_resolve_promise(**pending, reports.bytes()))
         WebIDL::reject_promise(relevant_settings_object(), **pending, WebIDL::OperationError::create("Invalid RTC statistics report"_utf16));
-        return;
-    }
-    WebIDL::resolve_promise(**pending, report);
 }
 
 static Optional<Bindings::RTCSignalingState> parse_signaling_state(StringView s)
@@ -2305,7 +2294,6 @@ void RTCPeerConnection::on_create_offer_result_received(u64 request_id, bool ok,
     auto promise = m_pending_description_requests.take(request_id);
     if (!promise.has_value())
         return;
-    auto& realm = relevant_realm();
     auto& promise_ref = **promise;
     HTML::TemporaryExecutionContext context(relevant_settings_object());
     if (!ok) {
@@ -2313,10 +2301,7 @@ void RTCPeerConnection::on_create_offer_result_received(u64 request_id, bool ok,
         return;
     }
     m_last_created_offer = Utf16String::from_utf8(sdp);
-    auto init = JS::Object::create(realm, realm.intrinsics().object_prototype());
-    MUST(init->create_data_property("type"_utf16_fly_string, JS::PrimitiveString::create(realm.vm(), idl_enum_to_string(parse_sdp_type(sdp_type)))));
-    MUST(init->create_data_property("sdp"_utf16_fly_string, JS::PrimitiveString::create(realm.vm(), Utf16String::from_utf8(sdp))));
-    WebIDL::resolve_promise(promise_ref, init);
+    web_rust_rtc_resolve_promise_with_session_description_init(promise_ref, parse_sdp_type(sdp_type), Utf16String { m_last_created_offer }.into_raw());
 }
 
 void RTCPeerConnection::on_create_answer_result_received(u64 request_id, bool ok, String sdp_type, String sdp, String, String error_message)
@@ -2324,7 +2309,6 @@ void RTCPeerConnection::on_create_answer_result_received(u64 request_id, bool ok
     auto promise = m_pending_description_requests.take(request_id);
     if (!promise.has_value())
         return;
-    auto& realm = relevant_realm();
     auto& promise_ref = **promise;
     HTML::TemporaryExecutionContext context(relevant_settings_object());
     if (!ok) {
@@ -2332,10 +2316,7 @@ void RTCPeerConnection::on_create_answer_result_received(u64 request_id, bool ok
         return;
     }
     m_last_created_answer = Utf16String::from_utf8(sdp);
-    auto init = JS::Object::create(realm, realm.intrinsics().object_prototype());
-    MUST(init->create_data_property("type"_utf16_fly_string, JS::PrimitiveString::create(realm.vm(), idl_enum_to_string(parse_sdp_type(sdp_type)))));
-    MUST(init->create_data_property("sdp"_utf16_fly_string, JS::PrimitiveString::create(realm.vm(), Utf16String::from_utf8(sdp))));
-    WebIDL::resolve_promise(promise_ref, init);
+    web_rust_rtc_resolve_promise_with_session_description_init(promise_ref, parse_sdp_type(sdp_type), Utf16String { m_last_created_answer }.into_raw());
 }
 
 bool RTCPeerConnection::is_setting_local_description() const

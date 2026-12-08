@@ -16,10 +16,9 @@ use libjs_rust::api::{
 
 use crate::bindings::CallContext;
 use crate::bindings::conversions::{ToJs, to_dom_string};
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{SecurityCheckType, Wrappable, allocate, this_implementation, wrap};
 use crate::bindings::maplike::Maplike;
+use crate::bindings::promise::{promise_from_abi, promise_realm, resolve_promise};
 
 // https://w3c.github.io/webrtc-stats/#dom-rtcstats
 #[cfg_attr(
@@ -79,22 +78,31 @@ impl Maplike for RTCStatsReport {
     }
 }
 
-/// The wrapper in the realm of the settings object of a new RTCStatsReport of the statistics that the WebRTC helper
-/// reported, as the UTF-8 JSON text of an object whose properties are the statistics, or null where the text is not
-/// such an object.
+/// Resolves the promise with the wrapper, in the realm of the promise, of a new RTCStatsReport of the statistics that
+/// the WebRTC helper reported, as the UTF-8 JSON text of an object whose properties are the statistics. Returns false,
+/// and leaves the promise alone, where the text is not such an object.
+///
+/// # Safety
+///
+/// The promise must be live.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_rtc_stats_report_create(
-    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+pub unsafe extern "C" fn web_rust_rtc_stats_report_resolve_promise(
+    promise: *mut c_void,
     reports: ak::Span<'_, u8>,
-) -> *mut c_void {
+) -> bool {
     let vm = Vm::of_this_thread();
-    let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
-    let reports = Utf16String::from_utf8(&String::from_utf8_lossy(reports.as_slice()));
+    // SAFETY: The caller passes a live promise.
+    let promise = unsafe { promise_from_abi(promise) };
+    let realm = promise_realm(promise);
+    let Ok(reports) = core::str::from_utf8(reports.as_slice()) else {
+        return false;
+    };
+    let reports = Utf16String::from_utf8(reports);
     let Ok(parsed) = JSONObject::parse_json(vm, Utf16View::of_string(&reports), None) else {
-        return core::ptr::null_mut();
+        return false;
     };
     if !parsed.is_object() {
-        return core::ptr::null_mut();
+        return false;
     }
     let object = parsed.as_object();
     let keys = object.enumerable_own_property_names(vm, PropertyKind::Key).must();
@@ -109,5 +117,7 @@ pub extern "C" fn web_rust_rtc_stats_report_create(
     let report = allocate(vm, |_| RTCStatsReport {
         entries: entries.to_vec(),
     });
-    wrap(&CallContext::new(vm, realm), report).as_ptr().cast()
+    let wrapper = wrap(&CallContext::new(vm, realm), report);
+    resolve_promise(vm, promise, Value::from_object(wrapper));
+    true
 }
