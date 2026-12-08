@@ -392,7 +392,6 @@ static WebIDL::ExceptionOr<void> load_media_document(GC::Ref<DOM::Document> docu
         element.set_inline_style(style);
     };
     set_host_element_style(*document->document_element(), u"background-color: #222;"sv);
-    auto host_element_style = u"position: absolute; inset: 0; max-width: 100vw; max-height: 100vh; margin: auto;"sv;
 
     auto url_string = document->url().to_string();
     auto url_utf16 = utf16_string_from_url_ascii(url_string);
@@ -410,9 +409,15 @@ static WebIDL::ExceptionOr<void> load_media_document(GC::Ref<DOM::Document> docu
     } else {
         VERIFY(type.is_audio_or_video());
         // An application/ogg resource may contain video as well as audio.
-        auto& tag_name = type.type() == "audio"sv ? HTML::TagNames::audio : HTML::TagNames::video;
-        auto media_element = TRY(DOM::create_element(document, tag_name, Namespace::HTML));
-        set_host_element_style(media_element, host_element_style);
+        auto is_audio = type.type() == "audio"sv;
+        auto media_element = TRY(DOM::create_element(document, is_audio ? HTML::TagNames::audio : HTML::TagNames::video, Namespace::HTML));
+        if (is_audio) {
+            // NB: An audio element has no natural height, so insets would stretch it to the height of the viewport.
+            set_host_element_style(*document->body(), u"display: flex; min-height: 100vh; margin: 0;"sv);
+            set_host_element_style(media_element, u"flex: none; max-width: 100vw; margin: auto;"sv);
+        } else {
+            set_host_element_style(media_element, u"position: absolute; inset: 0; max-width: 100vw; max-height: 100vh; margin: auto;"sv);
+        }
         media_element->set_attribute_value(HTML::AttributeNames::src, url_utf16);
         media_element->set_attribute_value(HTML::AttributeNames::autoplay, Utf16String {});
         media_element->set_attribute_value(HTML::AttributeNames::controls, Utf16String {});
