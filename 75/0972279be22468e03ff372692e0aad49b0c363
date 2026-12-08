@@ -1,0 +1,10 @@
+When a target with a “nearest” alignment is exactly as large as the
+scrollport along that axis, Ladybird aligns its leading edge with the
+scrollport’s. Blink’s GetScrollOffsetToExpose() and WebKit’s
+ScrollableArea::getRectToExposeForScrollIntoView() keep the left (or
+top) edge for a closest-edge alignment, unless the target is strictly
+smaller and past the right (or bottom) edge, or strictly larger. And
+Gecko’s ComputeWhereToScroll() clamps the scroll position between the
+two edge alignments, which coincide for such a target. Run in Chrome
+158.0.8127.108, Firefox 151.0, and WebKit 26.5, the new test comes out
+the same in all three as in Ladybird.
