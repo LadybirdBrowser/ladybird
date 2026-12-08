@@ -42,6 +42,17 @@ public:
     void cancel();
     bool is_cancelled() const { return m_cancelled.load(AK::MemoryOrder::memory_order_acquire); }
 
+    enum class WaitStart : u8 {
+        NoCancellerInstalled,
+        MayWait,
+        AlreadyCancelled,
+    };
+    // For a sync request of the current thread that waits on something other than a Transport. While the wait is
+    // registered, cancel() calls interrupt(context) on the cancelling thread. Only MayWait registers the wait, and
+    // must be followed by end_wait_on_this_thread() once the wait is over.
+    static WaitStart begin_wait_on_this_thread(void* context, void (*interrupt)(void* context));
+    static void end_wait_on_this_thread();
+
 private:
     friend class ConnectionBase;
 
@@ -52,6 +63,8 @@ private:
     Atomic<bool> m_cancelled { false };
     Mutex m_mutex;
     Transport* m_transport_waited_on { nullptr };
+    void* m_wait_interrupt_context { nullptr };
+    void (*m_interrupt_wait)(void* context) { nullptr };
 };
 
 class ConnectionBase : public Core::EventReceiver {

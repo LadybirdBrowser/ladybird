@@ -450,6 +450,53 @@ TEST_CASE(cancelled_thread_does_not_take_a_late_response)
     TRY_OR_FAIL(thread->join());
 }
 
+TEST_CASE(a_wait_without_a_canceller_is_not_registered)
+{
+    auto thread = Threading::Thread::construct("Uncancellable"sv, [] -> intptr_t {
+        auto start = IPC::SyncRequestCanceller::begin_wait_on_this_thread(nullptr, [](void*) { VERIFY_NOT_REACHED(); });
+        EXPECT_EQ(start, IPC::SyncRequestCanceller::WaitStart::NoCancellerInstalled);
+        return 0;
+    });
+    thread->start();
+    TRY_OR_FAIL(thread->join());
+}
+
+TEST_CASE(canceller_interrupts_a_registered_wait_from_another_thread)
+{
+    // A canceller stays on its thread until that thread ends.
+    auto thread = Threading::Thread::construct("Cancelled"sv, [] -> intptr_t {
+        auto canceller = IPC::SyncRequestCanceller::create();
+        canceller->install_on_this_thread();
+
+        Atomic<size_t> interrupt_count { 0 };
+        auto interrupt = [](void* context) {
+            (*static_cast<Atomic<size_t>*>(context))++;
+        };
+
+        // A wait that is over is not interrupted.
+        EXPECT_EQ(IPC::SyncRequestCanceller::begin_wait_on_this_thread(&interrupt_count, interrupt), IPC::SyncRequestCanceller::WaitStart::MayWait);
+        IPC::SyncRequestCanceller::end_wait_on_this_thread();
+
+        EXPECT_EQ(IPC::SyncRequestCanceller::begin_wait_on_this_thread(&interrupt_count, interrupt), IPC::SyncRequestCanceller::WaitStart::MayWait);
+        auto cancelling_thread = Threading::Thread::construct("Canceller"sv, [canceller] -> intptr_t {
+            canceller->cancel();
+            return 0;
+        });
+        cancelling_thread->start();
+        MUST(cancelling_thread->join());
+        EXPECT_EQ(interrupt_count.load(), 1u);
+        IPC::SyncRequestCanceller::end_wait_on_this_thread();
+
+        // The canceller stays cancelled, so no later wait is registered, and none is interrupted.
+        EXPECT_EQ(IPC::SyncRequestCanceller::begin_wait_on_this_thread(&interrupt_count, interrupt), IPC::SyncRequestCanceller::WaitStart::AlreadyCancelled);
+        canceller->cancel();
+        EXPECT_EQ(interrupt_count.load(), 1u);
+        return 0;
+    });
+    thread->start();
+    TRY_OR_FAIL(thread->join());
+}
+
 TEST_CASE(async_posts_from_many_threads_all_arrive)
 {
     Core::EventLoop loop;
