@@ -14,20 +14,9 @@
 
 namespace MediaClient {
 
-AK::Duration duration_from_ffi(RustFFI::FfiDuration duration)
+AK::Duration duration_from_ffi(AK::SharedMemoryCodec<AK::Duration>::Representation duration)
 {
-    return AK::Duration::maybe_from_seconds_and_nanoseconds(duration.seconds, duration.nanoseconds).value_or(AK::Duration::zero());
-}
-
-RustFFI::FfiDuration duration_to_ffi(AK::Duration duration)
-{
-    auto seconds = duration.to_seconds();
-    auto nanoseconds = (duration - AK::Duration::from_seconds(seconds)).to_nanoseconds();
-    if (nanoseconds < 0) {
-        seconds--;
-        nanoseconds += 1'000'000'000;
-    }
-    return { .seconds = seconds, .nanoseconds = static_cast<u32>(nanoseconds) };
+    return AK::SharedMemoryCodec<AK::Duration>::decode(duration).value_or(AK::Duration::zero());
 }
 
 static Vector<Track> tracks_from_list(RustFFI::TrackList const& list)
@@ -67,7 +56,9 @@ OwnedRemotePlaybackManager::~OwnedRemotePlaybackManager()
 
 AK::Duration RemotePlaybackManager::current_time() const
 {
-    return duration_from_ffi(RustFFI::media_client_playback_manager_current_time(m_playback_manager));
+    AK::SharedMemoryCodec<AK::Duration>::Representation current_time;
+    RustFFI::media_client_playback_manager_current_time(m_playback_manager, &current_time);
+    return duration_from_ffi(current_time);
 }
 
 Vector<Track> RemotePlaybackManager::video_tracks() const
@@ -168,7 +159,7 @@ PlaybackState RemotePlaybackManager::state() const
 BufferedRanges RemotePlaybackManager::buffered_time_ranges() const
 {
     BufferedRanges buffered;
-    buffered.resource_is_complete = RustFFI::media_client_playback_manager_buffered_time_ranges(m_playback_manager, &buffered.time_ranges, [](void* ranges, RustFFI::FfiDuration start, RustFFI::FfiDuration end) {
+    buffered.resource_is_complete = RustFFI::media_client_playback_manager_buffered_time_ranges(m_playback_manager, &buffered.time_ranges, [](void* ranges, AK::SharedMemoryCodec<AK::Duration>::Representation start, AK::SharedMemoryCodec<AK::Duration>::Representation end) {
         static_cast<TimeRanges*>(ranges)->append({ duration_from_ffi(start), duration_from_ffi(end) });
     });
     return buffered;
