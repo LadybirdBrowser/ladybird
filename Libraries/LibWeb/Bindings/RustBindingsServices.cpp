@@ -51,7 +51,6 @@ namespace Web::Bindings {
 extern "C" {
 Wrappable* web_bindings_wrappable_relevant_global_impl(Wrappable*);
 RustInterfaceCell* web_bindings_wrappable_rust_interface_owner(Wrappable*, u16* interface_name);
-JSObject* web_bindings_create_wrapper(void* realm, Wrappable*);
 HTML::CustomElementDefinition* web_bindings_custom_element_definition_of_custom_element(DOM::Element*);
 }
 
@@ -66,11 +65,6 @@ RustInterfaceCell* web_bindings_wrappable_rust_interface_owner(Wrappable* wrappa
     auto* owner = wrappable->rust_interface_owner(name);
     *interface_name = to_underlying(name);
     return owner;
-}
-
-JSObject* web_bindings_create_wrapper(void* realm, Wrappable* wrappable)
-{
-    return JS::HostABI::object_to_abi(create_wrapper_for_wrappable(*static_cast<JS::Realm*>(realm), *wrappable).ptr());
 }
 
 HTML::CustomElementDefinition* web_bindings_custom_element_definition_of_custom_element(DOM::Element* element)

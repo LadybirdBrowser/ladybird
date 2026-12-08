@@ -775,6 +775,7 @@ def write_wrapper_factory_implementation(
     ]
     out.write(
         """#include <AK/Assertions.h>
+#include <LibJS/HostClassBuilder.h>
 #include <LibJS/Runtime/Realm.h>
 #include <LibWeb/DOM/BindingsGlue.h>
 #include <LibWeb/HTML/BindingsGlue.h>
@@ -796,7 +797,7 @@ using NodeWrapperCreators = Array<CreateWrapperFunction, DOM::node_class_id_coun
 
 // Makes the function that creates the wrapper of a node of the class Implementation the one for its class id, if
 // Implementation is a class of nodes whose interface_name() is `interface_name`, so that the function is the one that
-// the switch in create_wrapper_for_wrappable() would pick for such a node.
+// the switch in create_wrapper_of_wrappable() would pick for such a node.
 template<typename Implementation, InterfaceName interface_name, auto create_wrapper>
 static constexpr void add_node_wrapper_creator(NodeWrapperCreators& creators)
 {
@@ -810,7 +811,7 @@ static constexpr void add_node_wrapper_creator(NodeWrapperCreators& creators)
 }
 
 // The function that creates the wrapper of a node, by the id of the node's class, or null for a class whose nodes the
-// switch in create_wrapper_for_wrappable() handles.
+// switch in create_wrapper_of_wrappable() handles.
 static constexpr NodeWrapperCreators node_wrapper_creators = [] {
     NodeWrapperCreators creators {};
 """
@@ -871,7 +872,7 @@ static constexpr NodeWrapperClasses node_wrapper_classes = [] {
 constinit Array<u16, DOM::node_class_id_count> const web_bindings_node_wrapper_interface_names = node_wrapper_classes.interface_names;
 constinit Array<JSHostClass const*, DOM::node_class_id_count> const web_bindings_node_wrapper_host_classes = node_wrapper_classes.host_classes;
 
-GC::Ref<JS::HostObject> create_wrapper_for_wrappable(JS::Realm& realm, GC::Ref<Wrappable> wrappable)
+static GC::Ref<JS::HostObject> create_wrapper_of_wrappable(JS::Realm& realm, GC::Ref<Wrappable> wrappable)
 {
     // OPTIMIZATION: The id of a node's class gives the function that creates its wrapper without a virtual call.
     // NB: An object that is no node can keep an id of its own where a node keeps its class id, as a range does, which
@@ -896,6 +897,14 @@ GC::Ref<JS::HostObject> create_wrapper_for_wrappable(JS::Realm& realm, GC::Ref<W
         """    default:
         VERIFY_NOT_REACHED();
     }
+}
+
+// A new wrapper of the wrappable in the realm, for the Rust bindings, which find the wrapper of a wrappable in the
+// wrapper world of the realm, or create it here, see Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
+extern "C" JSObject* web_bindings_create_wrapper(void* realm, Wrappable* wrappable);
+JSObject* web_bindings_create_wrapper(void* realm, Wrappable* wrappable)
+{
+    return JS::HostABI::object_to_abi(create_wrapper_of_wrappable(*static_cast<JS::Realm*>(realm), *wrappable).ptr());
 }
 
 }
