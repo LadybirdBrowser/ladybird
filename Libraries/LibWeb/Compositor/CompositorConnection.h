@@ -23,7 +23,6 @@
 #include <LibGfx/Size.h>
 #include <LibIPC/ConnectionToServer.h>
 #include <LibIPC/ThreadSafeMessagePoster.h>
-#include <LibMedia/Forward.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/Export.h>
 #include <LibWebCommon/Page/InputEvent.h>
@@ -76,11 +75,11 @@ public:
     void start_animated_image(u64 frame_id);
     void stop_animated_image(u64 frame_id);
     AnimatedImageState animated_image_state_for_testing(u64 frame_id);
-    void add_video_sink(Media::VideoSinkHandle, NonnullRefPtr<Compositing::VideoFramePresentationPage>);
-    void remove_video_sink(Media::VideoSinkHandle);
-    void release_video_frame_hold(Media::VideoSinkHandle, u64 generation);
+    void add_video_sink(Compositing::VideoSinkHandle, NonnullRefPtr<Compositing::VideoFramePresentationPage>);
+    void remove_video_sink(Compositing::VideoSinkHandle);
+    void release_video_frame_hold(Compositing::VideoSinkHandle, u64 generation);
     // Waits for the compositor to say that the sink's frame follows its clock, until the deadline if there is one.
-    void bring_video_sink_up_to_date(Media::VideoSinkHandle, Optional<MonotonicTime> deadline);
+    void bring_video_sink_up_to_date(Compositing::VideoSinkHandle, Optional<MonotonicTime> deadline);
     RefPtr<IPC::ThreadSafeMessagePoster> poster_while_compositor_is_reachable();
     bool post_canvas_2d_stream_batch_fonts_and_image_frames(ReadonlySpan<Gfx::Font const*>, ReadonlySpan<Gfx::DecodedImageFrame const*>);
     void did_fail_to_post_canvas_2d_message();

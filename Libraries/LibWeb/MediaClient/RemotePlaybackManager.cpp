@@ -153,22 +153,22 @@ Optional<Track> RemotePlaybackManager::preferred_audio_track() const
     return adopt_optional_track(RustFFI::media_client_playback_manager_preferred_audio_track(m_playback_manager));
 }
 
-Media::VideoSinkHandle RemotePlaybackManager::reserve_video_sink_handle(Track const& track)
+Compositing::VideoSinkHandle RemotePlaybackManager::reserve_video_sink_handle(Track const& track)
 {
-    return Media::VideoSinkHandle { RustFFI::media_client_playback_manager_reserve_video_sink_handle(m_playback_manager, &track.rust_track()) };
+    return Compositing::VideoSinkHandle { RustFFI::media_client_playback_manager_reserve_video_sink_handle(m_playback_manager, &track.rust_track()) };
 }
 
-void RemotePlaybackManager::disable_video_sink_by_handle(Media::VideoSinkHandle handle)
+void RemotePlaybackManager::disable_video_sink_by_handle(Compositing::VideoSinkHandle handle)
 {
     RustFFI::media_client_playback_manager_disable_video_sink_by_handle(m_playback_manager, handle.value());
 }
 
-void RemotePlaybackManager::set_video_sink_ticking(Media::VideoSinkHandle handle, bool ticking)
+void RemotePlaybackManager::set_video_sink_ticking(Compositing::VideoSinkHandle handle, bool ticking)
 {
     RustFFI::media_client_playback_manager_set_video_sink_ticking(m_playback_manager, handle.value(), ticking);
 }
 
-void RemotePlaybackManager::set_video_resize_handler(Media::VideoSinkHandle handle, Function<void(Gfx::Size<u32>)> handler)
+void RemotePlaybackManager::set_video_resize_handler(Compositing::VideoSinkHandle handle, Function<void(Gfx::Size<u32>)> handler)
 {
     using Handler = Function<void(Gfx::Size<u32>)>;
     auto* context = handler ? new Handler(move(handler)) : nullptr;

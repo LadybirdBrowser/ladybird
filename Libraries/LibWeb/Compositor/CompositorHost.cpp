@@ -300,7 +300,7 @@ void CompositorHost::register_animated_images_with_new_compositor()
     }
 }
 
-bool CompositorHost::add_video_sink(Media::VideoSinkHandle video_sink_handle, NonnullRefPtr<Compositing::VideoFramePresentationPage> presentation_page)
+bool CompositorHost::add_video_sink(Compositing::VideoSinkHandle video_sink_handle, NonnullRefPtr<Compositing::VideoFramePresentationPage> presentation_page)
 {
     auto* connection = compositor_connection();
     if (!connection)
@@ -309,13 +309,13 @@ bool CompositorHost::add_video_sink(Media::VideoSinkHandle video_sink_handle, No
     return true;
 }
 
-void CompositorHost::remove_video_sink(Media::VideoSinkHandle video_sink_handle)
+void CompositorHost::remove_video_sink(Compositing::VideoSinkHandle video_sink_handle)
 {
     if (auto* connection = compositor_connection())
         connection->remove_video_sink(video_sink_handle);
 }
 
-void CompositorHost::bring_video_sink_up_to_date(Media::VideoSinkHandle video_sink_handle, Optional<MonotonicTime> deadline)
+void CompositorHost::bring_video_sink_up_to_date(Compositing::VideoSinkHandle video_sink_handle, Optional<MonotonicTime> deadline)
 {
     if (auto* connection = compositor_connection())
         connection->bring_video_sink_up_to_date(video_sink_handle, deadline);
@@ -326,7 +326,7 @@ Compositing::VideoFrameHold::ReleaseThroughCompositor CompositorHost::video_fram
     auto* connection = compositor_connection();
     if (!connection)
         return {};
-    return [weak_connection = connection->make_weak_ptr<CompositorConnection>()](Media::VideoSinkHandle video_sink_handle, u64 generation) {
+    return [weak_connection = connection->make_weak_ptr<CompositorConnection>()](Compositing::VideoSinkHandle video_sink_handle, u64 generation) {
         if (auto connection = weak_connection.strong_ref())
             connection->release_video_frame_hold(video_sink_handle, generation);
     };

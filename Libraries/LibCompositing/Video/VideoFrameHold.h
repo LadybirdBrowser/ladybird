@@ -12,7 +12,7 @@
 #include <AK/Weakable.h>
 #include <LibCompositing/Export.h>
 #include <LibCompositing/Video/VideoFramePresentationPage.h>
-#include <LibMedia/VideoSinkHandle.h>
+#include <LibCompositing/Video/VideoSinkHandle.h>
 
 namespace Compositing {
 
@@ -20,29 +20,29 @@ class COMPOSITING_API VideoFrameHold final
     : public RefCounted<VideoFrameHold>
     , public Weakable<VideoFrameHold> {
 public:
-    using ReleaseThroughCompositor = Function<void(Media::VideoSinkHandle, u64 generation)>;
+    using ReleaseThroughCompositor = Function<void(Compositing::VideoSinkHandle, u64 generation)>;
 
-    static RefPtr<VideoFrameHold> hold_current_frame(NonnullRefPtr<VideoFramePresentationPage>, Media::VideoSinkHandle, ReleaseThroughCompositor);
-    static RefPtr<VideoFrameHold> hold_frame_of_generation(NonnullRefPtr<VideoFramePresentationPage>, Media::VideoSinkHandle, u64 generation, ReleaseThroughCompositor);
+    static RefPtr<VideoFrameHold> hold_current_frame(NonnullRefPtr<VideoFramePresentationPage>, Compositing::VideoSinkHandle, ReleaseThroughCompositor);
+    static RefPtr<VideoFrameHold> hold_frame_of_generation(NonnullRefPtr<VideoFramePresentationPage>, Compositing::VideoSinkHandle, u64 generation, ReleaseThroughCompositor);
     ~VideoFrameHold();
 
-    Media::VideoSinkHandle sink_handle() const { return m_sink_handle; }
+    Compositing::VideoSinkHandle sink_handle() const { return m_sink_handle; }
     u64 generation() const { return m_generation; }
 
     void note_sent_to_compositor() { m_was_sent_to_compositor = true; }
 
 private:
-    VideoFrameHold(NonnullRefPtr<VideoFramePresentationPage>, Media::VideoSinkHandle, u64 generation, ReleaseThroughCompositor);
+    VideoFrameHold(NonnullRefPtr<VideoFramePresentationPage>, Compositing::VideoSinkHandle, u64 generation, ReleaseThroughCompositor);
 
     NonnullRefPtr<VideoFramePresentationPage> m_page;
-    Media::VideoSinkHandle m_sink_handle;
+    Compositing::VideoSinkHandle m_sink_handle;
     u64 m_generation { 0 };
     ReleaseThroughCompositor m_release_through_compositor;
     bool m_was_sent_to_compositor { false };
 };
 
 struct COMPOSITING_API CapturedVideoFrame {
-    Media::VideoSinkHandle sink_handle;
+    Compositing::VideoSinkHandle sink_handle;
     u64 generation { 0 };
     RefPtr<VideoFrameHold> hold;
 };

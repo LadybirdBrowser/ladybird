@@ -6,14 +6,12 @@
 
 #pragma once
 
-#include <AK/DistinctNumeric.h>
-#include <AK/Types.h>
+#include <LibCompositing/Video/VideoSinkHandle.h>
 #include <LibMediaCodecs/RustProcessState.h>
 
 namespace Media {
 
-// Opaque, process-unique reference to a registered video producer, resolved to a DisplayingVideoSink later.
-AK_TYPEDEF_DISTINCT_ORDERED_ID(u64, VideoSinkHandle);
+using VideoSinkHandle = Compositing::VideoSinkHandle;
 
 inline VideoSinkHandle allocate_video_sink_handle()
 {
