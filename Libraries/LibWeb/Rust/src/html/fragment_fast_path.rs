@@ -14,11 +14,11 @@ use ak::Utf16String;
 use ak::Utf16StringUnits;
 use ak::Utf16View;
 use libweb_html_tokenizer::code_units::RustFfiHtmlUtf16View;
-use libweb_html_tokenizer::fragment::RustFfiHtmlFragmentAttribute;
 use libweb_html_tokenizer::fragment::RustFfiHtmlFragmentOperationKind;
 use libweb_html_tokenizer::fragment::ScannedFragment;
 
 use crate::dom::attributes::append_attributes_to_new_element;
+use crate::dom::attributes::release_qualified_name;
 use crate::dom::element_core::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY;
 use crate::dom::element_objects::create_uncustomized_element_without_cxx_payload;
 use crate::dom::links::append_new_child_for_parser;
@@ -27,6 +27,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::qualified_name;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::html::form_controls::is_resettable;
 use crate::html::form_controls::run_reset_algorithm_of_new_element;
@@ -59,13 +60,6 @@ unsafe extern "C" {
         class_id: &mut NodeClassId,
     ) -> Option<NonNull<QualifiedNameImpl>>;
     fn web_html_fragment_fast_path_create_element(builder: Builder, tag_slot: u8, local_name: usize) -> *mut NodeCell;
-    fn web_html_fragment_fast_path_attribute_name(
-        builder: Builder,
-        known_name: usize,
-        name: RustFfiHtmlUtf16View,
-        is_cached: bool,
-    ) -> *mut QualifiedNameImpl;
-    fn web_html_fragment_fast_path_release_uncached_attribute_names(builder: Builder);
     fn web_html_fragment_fast_path_append_top_level_node(builder: Builder, node: &NodeCell);
     fn web_html_fragment_fast_path_set_parser_is_appending_attributes(input: &NodeCell, is_appending: bool);
 }
@@ -78,11 +72,15 @@ enum Input<'a> {
 }
 
 impl Input<'_> {
-    fn range(self, start: u32, length: u32) -> RustFfiHtmlUtf16View {
-        let (start, length) = (start as usize, length as usize);
+    /// The interned string with the code units in `start..start + length`, which are lowercase ASCII letters, digits
+    /// and hyphens.
+    fn name(self, start: u32, length: u32) -> ak::Utf16FlyString {
+        let range = start as usize..(start + length) as usize;
         match self {
-            Input::Latin1(units) => Utf16View::Latin1(&units[start..start + length]).into(),
-            Input::Utf16(units) => Utf16View::Utf16(&units[start..start + length]).into(),
+            Input::Latin1(units) => ak::Utf16FlyString::from_utf8(
+                core::str::from_utf8(&units[range]).expect("the scanner only takes ASCII names"),
+            ),
+            Input::Utf16(units) => ak::Utf16FlyString::from_utf16(&units[range]),
         }
     }
 
@@ -216,7 +214,7 @@ enum TagElements {
 struct KnownAttributeName {
     known_name: usize,
     name: (u32, u32),
-    qualified_name: *mut QualifiedNameImpl,
+    qualified_name: NonNull<QualifiedNameImpl>,
 }
 
 // NB: Markup with more names than this is rare, and its other names are found for each attribute.
@@ -260,41 +258,10 @@ unsafe fn build(
     };
 
     // OPTIMIZATION: Markup repeats a few attribute names, so the qualified name of each one is found once.
+    // NB: A name that is found once is held until the nodes are built, and another until the element whose attribute
+    //     it names has taken it.
     let mut known_attribute_names: Vec<KnownAttributeName> = Vec::new();
-    let mut qualified_attribute_name = |attribute: &RustFfiHtmlFragmentAttribute,
-                                        element_has_uncached_names: &mut bool| {
-        let name = (attribute.name_start, attribute.name_length);
-        let known = known_attribute_names.iter().find(|known| match attribute.known_name {
-            0 => known.known_name == 0 && input.names_are_equal(known.name, name),
-            known_name => known.known_name == known_name,
-        });
-        if let Some(known) = known {
-            return known.qualified_name;
-        }
-        // NB: The builder keeps a name that is found once until the nodes are built, and another until the element whose
-        //     attribute it names has taken it.
-        let is_cached = known_attribute_names.len() < MAX_KNOWN_ATTRIBUTE_NAMES;
-        // SAFETY: The builder is live.
-        let qualified_name = unsafe {
-            web_html_fragment_fast_path_attribute_name(
-                builder,
-                attribute.known_name,
-                input.range(attribute.name_start, attribute.name_length),
-                is_cached,
-            )
-        };
-        if !is_cached {
-            *element_has_uncached_names = true;
-        }
-        if is_cached {
-            known_attribute_names.push(KnownAttributeName {
-                known_name: attribute.known_name,
-                name,
-                qualified_name,
-            });
-        }
-        qualified_name
-    };
+    let mut uncached_attribute_names: Vec<NonNull<QualifiedNameImpl>> = Vec::new();
     let mut attribute_names: Vec<*mut QualifiedNameImpl> = Vec::new();
     let mut attribute_values: Vec<usize> = Vec::new();
 
@@ -367,7 +334,6 @@ unsafe fn build(
                     }
                     attribute_names.clear();
                     attribute_values.clear();
-                    let mut element_has_uncached_names = false;
                     let start = operation.start as usize;
                     for attribute in &attributes[start..start + operation.length as usize] {
                         let value = find_or_make_string(
@@ -375,14 +341,45 @@ unsafe fn build(
                             attribute.value_length,
                             attribute.value_is_ascii,
                         );
-                        attribute_names.push(qualified_attribute_name(attribute, &mut element_has_uncached_names));
+                        let name = (attribute.name_start, attribute.name_length);
+                        let known = known_attribute_names
+                            .iter()
+                            .find(|known| match attribute.known_name {
+                                0 => known.known_name == 0 && input.names_are_equal(known.name, name),
+                                known_name => known.known_name == known_name,
+                            })
+                            .map(|known| known.qualified_name);
+                        let qualified_name = match known {
+                            Some(qualified_name) => qualified_name,
+                            None => {
+                                let local_name = match attribute.known_name {
+                                    0 => input.name(attribute.name_start, attribute.name_length),
+                                    // SAFETY: The scanner gives the raw word of a live interned string.
+                                    known_name => unsafe { ak::Utf16FlyString::from_raw_borrowed(known_name) },
+                                };
+                                // SAFETY: The interned string is live for the call.
+                                let qualified_name =
+                                    unsafe { qualified_name::ensure(main_thread, local_name.raw_identity(), 0, 0) };
+                                if known_attribute_names.len() < MAX_KNOWN_ATTRIBUTE_NAMES {
+                                    known_attribute_names.push(KnownAttributeName {
+                                        known_name: attribute.known_name,
+                                        name,
+                                        qualified_name,
+                                    });
+                                } else {
+                                    uncached_attribute_names.push(qualified_name);
+                                }
+                                qualified_name
+                            }
+                        };
+                        attribute_names.push(qualified_name.as_ptr());
                         attribute_values.push(value.into_raw());
                     }
                     // OPTIMIZATION: The element is new and has no parent yet, and no script runs until it is inserted,
                     //               so the steps for the change that can do nothing for it are left out. All of its
                     //               attributes are appended in one call, which makes its list with room for them at
                     //               once.
-                    // SAFETY: The element is new, the builder keeps the names alive for the call, and each value is a reference
+                    // SAFETY: The element is new, the names are held for the call, and each value is a reference
                     //         that passes to the call. Guaranteed by the caller for the lists.
                     unsafe {
                         append_attributes_to_new_element(
@@ -393,9 +390,9 @@ unsafe fn build(
                             shared_lists,
                         );
                     }
-                    if element_has_uncached_names {
-                        // SAFETY: The builder is live, and the element holds references of its own to the names.
-                        unsafe { web_html_fragment_fast_path_release_uncached_attribute_names(builder) };
+                    // NB: The element holds references of its own to the names.
+                    for name in uncached_attribute_names.drain(..) {
+                        release_qualified_name(main_thread, name);
                     }
                     if is_input {
                         // SAFETY: The element is live.
@@ -437,6 +434,9 @@ unsafe fn build(
                 }
             }
         }
+    }
+    for known in known_attribute_names {
+        release_qualified_name(main_thread, known.qualified_name);
     }
 }
 

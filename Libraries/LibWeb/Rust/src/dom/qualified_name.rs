@@ -344,7 +344,7 @@ mod names {
 /// # Safety
 ///
 /// The strings must be live for the call.
-pub(super) unsafe fn ensure(
+pub(crate) unsafe fn ensure(
     main_thread: &mut MainThread<'_>,
     local_name: usize,
     prefix: usize,
