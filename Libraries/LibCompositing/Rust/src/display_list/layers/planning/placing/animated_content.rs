@@ -56,7 +56,7 @@ fn add_transform_animations_at_or_above(
 
 impl ListBeingPlaced<'_> {
     /// Per visual animation and raster space, the region where pixels affected by that animation can appear (sorted by
-    /// animation and space), or `None` if a spatial chain is invalid or the entry count exceeds the wire limit.
+    /// animation and space), or `None` if a spatial chain is invalid or the entry count exceeds the plan limit.
     pub(super) fn reach_of_animated_content(&self, placed: &PlacedScene) -> Option<Vec<AnimatedContentReach>> {
         if self.tree.visual_animations().is_empty() {
             return Some(Vec::new());

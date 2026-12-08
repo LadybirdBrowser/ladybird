@@ -95,7 +95,7 @@ impl PlannedLayers {
             .map(|(content, why_no_layer)| format!("no layer for {}: {why_no_layer}", media_name(*content)))
     }
 
-    /// The lines the overlay of layers shows of the stack past its layers, which WebContent sends with the plan: those
+    /// The lines the overlay of layers shows of the stack past its layers: those
     /// of the effects the compositor composites, of the live content without layers, and of the effects that read only
     /// their own layer, with nodes named by their indices, as many and as long as a plan holds.
     /// A stack of one layer that replays the whole list has none.

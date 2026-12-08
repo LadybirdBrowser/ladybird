@@ -1019,8 +1019,8 @@ fn coords_to_key(
     if cells_looked_at.holds_every_cell_of(shown_cells) {
         return Vec::new();
     }
-    // The layer of the base layer is in a space that an offset maps to the frame, so it shows about the cells of the
-    // viewport. The budget holds a received stack that says otherwise.
+    // The base layer's space maps to the frame by an offset, so it shows about as many cells as the viewport.
+    // The frame's tile budget bounds stacks that show more.
     let mut ranges_of_content: Vec<CellRange> =
         if holds_base_layer || bound_layer.items_replayed_in_every_tile.is_some() {
             vec![shown_cells]

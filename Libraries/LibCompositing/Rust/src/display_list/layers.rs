@@ -12,8 +12,7 @@ use crate::display_list::effect_geometry::{
 };
 pub use crate::display_list::placement::{CompositeClip, RasterSpace, RasterSpaceAnchorKind, RasterSpaceIndex};
 use crate::display_list::placement::{
-    EXTENT_LIMIT_IN_DEVICE_PIXELS, MAXIMUM_COMPOSITE_CLIP_COUNT_OF_NODE, MAXIMUM_RASTER_SPACE_COUNT,
-    enclosing_int_rect_within_extent_limit, space_and_ancestors_below_viewport,
+    EXTENT_LIMIT_IN_DEVICE_PIXELS, enclosing_int_rect_within_extent_limit, space_and_ancestors_below_viewport,
 };
 use crate::display_list::reach::Reach;
 use crate::display_list::storage::{DisplayListStorage, ListSpan};
@@ -28,17 +27,16 @@ use crate::visual_context::{
     EntriesWorkedOutAsRead, VisualContextTree, WorldTransformsWorkedOutAsRead, device_offset_for_index,
 };
 use libgfx_rust::{AffineTransform, CornerRadii, FloatMatrix4x4, FloatPoint, IntPoint, IntRect};
-use libipc_rust::wire::{Decode, Encode};
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hash, Hasher};
 
 pub mod planning;
 mod wire;
 
-pub use wire::{LayerPlan, StackOnWire, UnvalidatedLayerPlan, ValidatedLayerPlan, compositor_takes_plans_within};
+pub use wire::compositor_takes_plans_within;
 
 // Twice the extent limit of a plan, which leaves room for the margins that planning adds past the extent of a space.
-// The rects of a stack from another process are within it, and so are the offsets a frame composites spaces at, so that
+// The rects of a stack are within it, and so are the offsets a frame composites spaces at, so that
 // a rect offset by such an offset still fits in an `IntRect`.
 const COORDINATE_LIMIT_IN_DEVICE_PIXELS: i32 = 2 * EXTENT_LIMIT_IN_DEVICE_PIXELS as i32;
 
@@ -87,7 +85,7 @@ impl std::fmt::Display for WhyCompositorCannotCompositeEffect {
 }
 
 /// Why a list is painted in a single layer that replays all of it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WhyListIsOneLayer {
     EmptyViewport,
     EmptyDisplayList,
@@ -102,7 +100,7 @@ pub enum WhyListIsOneLayer {
     FrameIsNotDrawnAsPlanned,
     /// A frame drawn as the plan was made for shows more tiles than the compositor holds for a frame.
     PlanShowsTooManyTiles,
-    /// The plan the planner made fails the checks the compositor runs on a plan it receives.
+    /// The plan fails the checks the planner runs on its output.
     PlanFailsChecksOfCompositor,
 }
 
@@ -119,7 +117,7 @@ impl std::fmt::Display for WhyListIsOneLayer {
                 );
             }
             WhyListIsOneLayer::PlanHoldsMoreThanCompositorDecodes => {
-                "plan holds more nodes or run spans than the compositor decodes"
+                "plan exceeds the limit on compositing nodes or run spans"
             }
             WhyListIsOneLayer::EffectIsEnteredTwice => "an effect is entered twice",
             WhyListIsOneLayer::FrameIsNotDrawnAsPlanned => "frame is not drawn as the plan was made for",
@@ -239,7 +237,7 @@ fn transform_and_inverse_that_show_space(transform: AffineTransform) -> Option<(
     (is_finite(transform) && is_finite(inverse)).then_some((transform, inverse))
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Encode, Decode)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct GroupIndex(pub usize);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -251,15 +249,14 @@ pub struct LayerPlacement {
     pub composite_clips: smallvec::SmallVec<[CompositeClip; 2]>,
 }
 
-#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PaintedLayer {
     pub placement: LayerPlacement,
     pub reach: IntRect,
-    #[ipc(max_size = wire::MAXIMUM_SPAN_COUNT_OF_RECEIVED_LAYER)]
     pub runs: Vec<ListSpan>,
 }
 
-#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ForeignLayer {
     pub placement: LayerPlacement,
     pub reach: IntRect,
@@ -268,8 +265,8 @@ pub struct ForeignLayer {
     pub record_span: ListSpan,
 }
 
-/// Child lists are indexed so the wire decoder never recurses on a depth supplied by the sender.
-#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+/// Child lists are indexed in the compositing tree arena.
+#[derive(Clone, Debug, PartialEq)]
 pub enum CompositingNode {
     Painted(PaintedLayer),
     Foreign(ForeignLayer),
@@ -291,7 +288,7 @@ impl CompositingNode {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Encode)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct GroupChildren(pub(super) Vec<CompositingNode>);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -300,7 +297,7 @@ pub enum CompositeChild {
     Group(GroupIndex),
 }
 
-// A leaf or effect group's position in the received tree. Group zero holds the roots.
+// A leaf or effect group's position in the compositing tree. Group zero holds the roots.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 struct NodeAddress {
     group: GroupIndex,
@@ -357,7 +354,7 @@ pub struct Layer<'a> {
 /// Where content whose pixels an animation of the tree changes can show, in the raster coordinates of a space. Content
 /// of a space whose anchor the compositor animates is told in the space that space is in, wherever the animation takes
 /// it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AnimatedContentReach {
     /// The index of the animation among the visual animations of the tree.
     pub animation_index: u32,
@@ -626,15 +623,11 @@ fn identity_of_node_inside_composited_node(
 }
 
 /// Child list zero is the root group. Every other child list belongs to one effect group.
-#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct LayeredPlan {
-    #[ipc(max_size = wire::MAXIMUM_NODE_COUNT_OF_RECEIVED_STACK)]
     groups: Vec<GroupChildren>,
-    #[ipc(max_size = MAXIMUM_RASTER_SPACE_COUNT)]
     tiles_hold_content_moving_within_space_by_space_index: Vec<bool>,
-    #[ipc(max_size = MAXIMUM_RASTER_SPACE_COUNT)]
     swept_reach_in_parent_space_by_space_index: Vec<Option<IntRect>>,
-    #[ipc(max_size = wire::MAXIMUM_ANIMATED_CONTENT_REACH_COUNT_OF_RECEIVED_STACK)]
     reach_of_animated_content: Option<Vec<AnimatedContentReach>>,
 }
 

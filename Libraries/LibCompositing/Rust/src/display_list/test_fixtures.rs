@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! What the unit tests of the layer planner, of the wire form of its plans and of tile keying build their pages from.
+//! What the unit tests of the layer planner and tile keying build their pages from.
 
 use crate::display_list::builder::DisplayListBuilder;
 use crate::display_list::commands::{

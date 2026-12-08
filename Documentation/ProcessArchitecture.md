@@ -57,7 +57,7 @@ This process launches and connects all the others, and it is not sandboxed yet. 
 
 ### Process: Compositor
 
-This process turns what renderers record into pixels. Renderers send it display lists, which it rasterizes and presents, along with their canvases, WebGL contexts and video frames. It does the GPU work of rendering, so renderers need no access to the GPU.
+This process turns what renderers record into pixels. Renderers send it display lists, visual context trees and scroll state. It plans the layers from those inputs, then rasterizes and presents them with the renderers' canvases, WebGL contexts and video frames. It does the GPU work of rendering, so renderers need no access to the GPU.
 
 It also runs animated images and scrolling, which keeps them moving while a renderer's main thread is busy. For animated images, it gets a connection of its own to the renderer's **ImageDecoder**.
 

@@ -1296,7 +1296,7 @@ mod tests {
         }
     }
 
-    // A plan from another process can have many more layers than the window lists.
+    // A plan can have many more layers than the window lists.
     #[test]
     fn only_the_layers_the_window_lists_show_their_names() {
         let layer_count = MAXIMUM_LISTED_LAYER_COUNT + 100;

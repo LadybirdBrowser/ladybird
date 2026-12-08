@@ -4,13 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Plans the layers of a display list. WebContent's Paint thread plans them and sends the plan to the compositor. The
-//! compositor takes a plan as it is, once the plan passes the checks of its wire form, and never plans.
+//! Plans the layers of a display list for compositor frames and WebContent's display list dumps.
 //!
 //! Placement selects a raster space and composite clips for each scene item. Packing assigns whole runs to
 //! painted layers in each effect group, crossing earlier siblings only when their swept reaches are disjoint.
 
-use super::{LayerStack, LayeredPlan, LayeringObstacles, StackOnWire, WhyListIsOneLayer};
+use super::{LayerStack, LayeredPlan, LayeringObstacles, WhyListIsOneLayer};
 use crate::display_list::placement::RasterSpace;
 use crate::display_list::storage::DisplayListStorage;
 use crate::visual_context::queries::NestingOfLiveEffects;
@@ -35,13 +34,11 @@ pub use placing::MAXIMUM_ANIMATED_NODES_WITH_LAYERS;
 use placing::place_list;
 use raster_spaces_for_placing::{RasterSpaceAnchorsOfTree, spaces_with_geometries};
 
-/// A plan of the layers of a list: the stack the compositor composites frames from, what of the stack a plan carries
-/// to the compositor, and where the parts of the list are placed among the spaces of the stack, which only the dump,
-/// the overlay of layers and the tests read.
+/// The stack the compositor composites frames from and where the list's contents are placed among its spaces,
+/// which the dump and layers overlay read.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlannedLayers {
     pub stack: LayerStack,
-    pub stack_on_wire: StackOnWire,
     pub placement: ListPlacement,
 }
 
@@ -93,13 +90,13 @@ fn why_list_cannot_be_layered(inputs: &LayerStackInputs<'_>) -> Option<WhyListIs
 /// Works out the layers of a list from where `place_list` placed its parts among `spaces`, whose extents are not filled
 /// in.
 ///
-/// A plan of more nodes or run spans than the compositor decodes, or of composited effects nested deeper than
+/// A plan with too many compositing nodes or run spans, or effects nested deeper than
 /// `MAXIMUM_NESTING_OF_COMPOSITED_EFFECTS`, gives the list one layer. Within those limits no layer that an effect the
 /// compositor composites or a canvas, video or nested context needs is given up, as that would draw the list wrong,
 /// and a layer holds tiles only where its content reaches, which the pool of tiles gives back.
 ///
-/// A plan of more layers that fails the checks the compositor runs on a plan it receives is a bug of the planner. A
-/// build with debug assertions panics on it, and other builds give the list one layer.
+/// A plan that fails its checks is a planner bug. Builds with debug assertions panic, and other builds give the
+/// list one layer.
 fn build_layer_stack(
     inputs: &LayerStackInputs<'_>,
     placement: ListPlacement,
@@ -109,7 +106,6 @@ fn build_layer_stack(
     nesting_of_live_effects: &NestingOfLiveEffects<'_>,
 ) -> PlannedLayers {
     let stack_of_plan = plan.and_then(|plan| {
-        let stack_on_wire = StackOnWire::Layered(plan.clone());
         LayerStack::of_plan_passing_checks(
             plan,
             spaces,
@@ -119,24 +115,17 @@ fn build_layer_stack(
             layering_obstacles,
             nesting_of_live_effects,
         )
-        .map(|stack| (stack, stack_on_wire))
         .map_err(|why_plan_fails_checks| {
             debug_assert!(
                 false,
-                "the compositor refuses a plan of layers the planner made: {why_plan_fails_checks}"
+                "the layer planner produced an invalid plan: {why_plan_fails_checks}"
             );
-            ak::warnln!(
-                "WebContent: Sending one layer, as the compositor refuses the plan of layers: {why_plan_fails_checks}"
-            );
+            ak::warnln!("Layer planner: Using one layer after a plan failed its checks: {why_plan_fails_checks}");
             WhyListIsOneLayer::PlanFailsChecksOfCompositor
         })
     });
     match stack_of_plan {
-        Ok((stack, stack_on_wire)) => PlannedLayers {
-            stack,
-            stack_on_wire,
-            placement,
-        },
+        Ok(stack) => PlannedLayers { stack, placement },
         Err(why_list_is_one_layer) => one_layer(inputs, why_list_is_one_layer, layering_obstacles, placement),
     }
 }
@@ -155,7 +144,6 @@ fn one_layer(
             Some(why_list_is_one_layer),
             layering_obstacles,
         ),
-        stack_on_wire: StackOnWire::OneLayer(why_list_is_one_layer),
         placement,
     }
 }
@@ -271,17 +259,6 @@ impl InputsOfLayerPlan {
             viewport_rect,
             anchors_of_tree,
         }
-    }
-
-    /// The inputs of the same list and tree under other scroll offsets and another viewport rect.
-    pub fn with_scroll_offsets_and_viewport_rect(&self, scroll_offsets: &[FloatPoint], viewport_rect: IntRect) -> Self {
-        Self::new_after(
-            Some(self),
-            self.list.clone(),
-            self.tree.clone(),
-            scroll_offsets,
-            viewport_rect,
-        )
     }
 
     pub fn viewport_rect(&self) -> IntRect {

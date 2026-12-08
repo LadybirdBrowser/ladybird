@@ -4,17 +4,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! A plan of the layers of a list as it goes from WebContent to the compositor: what of its stack the compositor cannot
-//! work out of the list and the tree, the notes the overlay of layers shows, and the checks that a plan from another
-//! process passes before anything reads it.
+//! Checks on the planner's output before building a layer stack, and limits on what a plan holds.
 
 use super::{
     COORDINATE_LIMIT_IN_DEVICE_PIXELS, CompositingNode, LayerPlacement, LayerStack, LayeredPlan, LayeringObstacles,
-    MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD, MAXIMUM_NESTING_OF_COMPOSITED_EFFECTS, WhyListIsOneLayer,
+    MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD, MAXIMUM_NESTING_OF_COMPOSITED_EFFECTS,
 };
 use crate::display_list::commands::EffectNodeIndex;
 use crate::display_list::effect_geometry::nearest_effects_at_or_above_where;
-use crate::display_list::placement::{RasterSpace, RasterSpaceAnchorKind, RasterSpaces, raster_space_anchors};
+use crate::display_list::placement::{RasterSpace, RasterSpaceAnchorKind};
 use crate::display_list::reach::Reach;
 use crate::display_list::storage::{DisplayListStorage, ListPosition, ListSpan};
 use crate::display_list::summary::{LiveContent, live_content_of};
@@ -22,55 +20,16 @@ use crate::display_list::tape::DisplayListCommandRun;
 use crate::visual_context::VisualContextTree;
 use crate::visual_context::queries::NestingOfLiveEffects;
 use libgfx_rust::IntRect;
-use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
 use std::collections::HashMap;
 
-impl Encode for LayerPlacement {
-    fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
-        self.raster_space_index.encode(encoder)?;
-        self.composite_clips.as_slice().encode(encoder)
-    }
-}
-
-impl Decode for LayerPlacement {
-    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        let raster_space_index = decoder.decode()?;
-        let clips = decoder.decode_with_max_size(super::MAXIMUM_COMPOSITE_CLIP_COUNT_OF_NODE)?;
-        Ok(Self {
-            raster_space_index,
-            composite_clips: smallvec::SmallVec::from_vec(clips),
-        })
-    }
-}
-
-// The whole arena shares one node budget. Check the remaining budget before decoding each sibling list.
-impl Decode for super::GroupChildren {
-    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        decoder
-            .decode_with_max_size(MAXIMUM_NODE_COUNT_OF_RECEIVED_STACK)
-            .map(Self)
-    }
-
-    fn decode_vec(decoder: &mut Decoder<'_>, count: usize) -> Result<Vec<Self>, DecodeError> {
-        let mut remaining = MAXIMUM_NODE_COUNT_OF_RECEIVED_STACK;
-        let mut groups = Vec::new();
-        for _ in 0..count {
-            let nodes: Vec<CompositingNode> = decoder.decode_with_max_size(remaining)?;
-            remaining -= nodes.len();
-            groups.push(Self(nodes));
-        }
-        Ok(groups)
-    }
-}
-
-// Bound the decoded arena and the run spans owned by each painted layer.
+// Bound the planner's compositing arena and the run spans owned by each painted layer.
 pub(super) const MAXIMUM_NODE_COUNT_OF_RECEIVED_STACK: usize = 1 << 16;
 pub(super) const MAXIMUM_SPAN_COUNT_OF_RECEIVED_LAYER: usize = 1 << 20;
-/// The most reaches of animated content a plan carries, one per animation and space. A plan carries none past it, and
+/// The most reaches of animated content a plan holds, one per animation and space. A plan holds none past it, and
 /// the compositor then makes a frame for every animation.
 pub(super) const MAXIMUM_ANIMATED_CONTENT_REACH_COUNT_OF_RECEIVED_STACK: usize = 1 << 14;
 // The most note lines a plan holds, and the most bytes a line holds. A plan holds only the first lines, each cut to that
-// length, so that no plan exceeds the caps.
+// length, to bound the overlay description the compositor keeps.
 const MAXIMUM_NOTE_LINE_COUNT_OF_PLAN: usize = 1 << 10;
 const MAXIMUM_NOTE_LINE_LENGTH_OF_PLAN: usize = 1 << 10;
 
@@ -84,80 +43,6 @@ pub(super) fn note_lines_a_plan_holds(lines: impl Iterator<Item = String>) -> Ve
             line
         })
         .collect()
-}
-
-/// What a plan carries of its stack to the compositor, which works out the rest: why the stack is one layer that
-/// replays the whole list, or the plan of a stack of more layers. Nothing reads one decoded from another process until
-/// `validated_stack` checks it and works out the stack.
-#[derive(Clone, Debug, PartialEq, Encode, Decode)]
-#[ipc(validate = Self::names_only_reasons_a_planner_gives)]
-pub enum StackOnWire {
-    OneLayer(WhyListIsOneLayer),
-    Layered(LayeredPlan),
-}
-
-impl StackOnWire {
-    // Only the compositor finds that a frame is not drawn as planned, or that a plan shows more tiles than a frame holds.
-    fn names_only_reasons_a_planner_gives(&self) -> Result<(), &'static str> {
-        match self {
-            StackOnWire::OneLayer(
-                WhyListIsOneLayer::FrameIsNotDrawnAsPlanned | WhyListIsOneLayer::PlanShowsTooManyTiles,
-            ) => Err("a plan gives a list one layer for a reason only the compositor finds"),
-            StackOnWire::OneLayer(_) | StackOnWire::Layered(_) => Ok(()),
-        }
-    }
-}
-
-/// A plan of the layers of a list as WebContent sends it to the compositor: what the compositor needs of the stack to
-/// work it out, the display list it was planned for, the viewport, in device pixels, it was planned within, and what
-/// the overlay of layers tells of the stack past its layers.
-#[derive(Clone, Debug, Encode)]
-pub struct LayerPlan {
-    pub display_list_id: u64,
-    pub viewport_rect: IntRect,
-    pub stack: StackOnWire,
-    pub note_lines: Vec<String>,
-}
-
-/// A note line of a plan decoded from another process, which goes as a `String` does.
-#[derive(Debug, Decode)]
-struct ReceivedNoteLine(#[ipc(max_size = MAXIMUM_NOTE_LINE_LENGTH_OF_PLAN)] String);
-
-/// A `LayerPlan` decoded from another process, whose stack nothing reads until it is checked.
-#[derive(Debug, Decode)]
-pub struct UnvalidatedLayerPlan {
-    pub display_list_id: u64,
-    pub viewport_rect: IntRect,
-    stack: StackOnWire,
-    #[ipc(max_size = MAXIMUM_NOTE_LINE_COUNT_OF_PLAN)]
-    note_lines: Vec<ReceivedNoteLine>,
-}
-
-/// A plan of layers from another process that passed the checks, with the stack worked out of what it carried.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ValidatedLayerPlan {
-    pub display_list_id: u64,
-    pub viewport_rect: IntRect,
-    pub stack: LayerStack,
-    pub note_lines: Vec<String>,
-}
-
-impl UnvalidatedLayerPlan {
-    /// The plan, once its stack passes `validated_stack` for `list` under `tree` within the viewport the plan
-    /// names. The receiver makes sure that `list` is the list that `display_list_id` names. The note lines go unchecked:
-    /// decoding bounds their count and length, and only the overlay of layers shows them.
-    pub fn validated(
-        self,
-        list: &DisplayListStorage,
-        tree: &VisualContextTree,
-    ) -> Result<ValidatedLayerPlan, &'static str> {
-        Ok(ValidatedLayerPlan {
-            display_list_id: self.display_list_id,
-            viewport_rect: self.viewport_rect,
-            stack: validated_stack(self.stack, list, tree, self.viewport_rect)?,
-            note_lines: self.note_lines.into_iter().map(|ReceivedNoteLine(line)| line).collect(),
-        })
-    }
 }
 
 fn rect_is_within_coordinate_limit(rect: IntRect) -> bool {
@@ -476,41 +361,8 @@ fn check_ordinals_of_media(mut media_of_layers: Vec<(ListPosition, LiveContent, 
     Ok(())
 }
 
-/// Validate all indices and run boundaries before building the compositor's layer and effect lookups.
-fn validated_stack(
-    stack: StackOnWire,
-    list: &DisplayListStorage,
-    tree: &VisualContextTree,
-    viewport_rect: IntRect,
-) -> Result<LayerStack, &'static str> {
-    let nesting_of_live_effects = NestingOfLiveEffects::of(tree);
-    let layering_obstacles = LayeringObstacles::of(tree);
-    match stack {
-        StackOnWire::OneLayer(why_list_is_one_layer) => {
-            check_viewport_rect(viewport_rect)?;
-            Ok(LayerStack::one_layer_replaying_whole_list(
-                viewport_rect,
-                list.whole_span(),
-                Some(why_list_is_one_layer),
-                layering_obstacles,
-            ))
-        }
-        StackOnWire::Layered(plan) => LayerStack::of_plan_passing_checks(
-            plan,
-            RasterSpaces::spaces_at_anchors(tree, &raster_space_anchors(tree), viewport_rect),
-            list,
-            tree,
-            viewport_rect,
-            layering_obstacles,
-            &nesting_of_live_effects,
-        ),
-    }
-}
-
 impl LayerStack {
-    /// The stack of `plan`, a plan of more layers for `list` under `tree` within `viewport_rect` at `spaces`, once the
-    /// plan passes the checks of `validated_stack`. The planner runs them on a plan before it goes to the compositor, so the
-    /// compositor never refuses a plan the planner makes.
+    /// Checks the planner's output before building the compositor's layer and effect lookups.
     pub(super) fn of_plan_passing_checks(
         plan: LayeredPlan,
         spaces: Vec<RasterSpace>,
@@ -546,23 +398,19 @@ mod tests {
     use crate::display_list::layers::{
         AnimatedContentReach, ForeignLayer, GroupChildren, GroupIndex,
         LARGEST_SUMMED_READ_REACH_OF_COMPOSITED_FILTERS_IN_DEVICE_PIXELS, LayerContent, LayerIdentity, LayerIndex,
-        MAXIMUM_NESTING_OF_COMPOSITED_EFFECTS, NodeNamesFromIndices, PaintedLayer, WhatWindowServerShowsOfFrame,
-        WindowServerCompositing, WindowServerPresentationOfMedia,
+        PaintedLayer, WhatWindowServerShowsOfFrame, WhyListIsOneLayer, WindowServerCompositing,
     };
-    use crate::display_list::placement::RasterSpaceIndex;
     use crate::display_list::placement::{
-        CompositeClip, MAXIMUM_RASTER_SPACE_COUNT, RasterSpace, RasterSpaceGeometry, WhatEverySpaceOfTreeShares,
+        CompositeClip, MAXIMUM_RASTER_SPACE_COUNT, RasterSpaceIndex, RasterSpaces, raster_space_anchors,
     };
     use crate::display_list::storage::ChunkIndexInList;
     use crate::display_list::test_fixtures::{
-        GREEN, ListOfOneChunk, NO_FRAME_STATE, VIEWPORT, box_sticking_to_top_of_document, canvas, caret, chunk_of,
-        effects, fill, frosted_glass, opacity_animation_of, raster_settings_hash_by_layer, scroll_bar, scroll_node,
-        scroll_record, spinner_in, spinning, transform, tree_with_document_scroller, tree_with_root_isolation_effect,
+        GREEN, ListOfOneChunk, VIEWPORT, box_sticking_to_top_of_document, canvas, caret, chunk_of, effects, fill,
+        frosted_glass, opacity_animation_of, scroll_bar, scroll_node, scroll_record, spinner_in, spinning, transform,
+        tree_with_document_scroller, tree_with_root_isolation_effect,
     };
-    use crate::display_list::tile_keys::{TileKeyingOfList, TileKeyingOfRasterSpace};
     use crate::visual_context::{CompositorScrollTable, SpatialData};
-    use libgfx_rust::{Color, CompositingAndBlendingOperator, FloatMatrix4x4, FloatPoint, FloatRect};
-    use libipc_rust::wire::{DecodeError, Decoder, Encoder};
+    use libgfx_rust::{CompositingAndBlendingOperator, FloatPoint, FloatRect};
     use std::sync::Arc;
 
     struct Page {
@@ -587,19 +435,28 @@ mod tests {
             })
         }
 
-        fn validated(&self, stack_on_wire: StackOnWire) -> Result<LayerStack, &'static str> {
-            validated_stack(stack_on_wire, &self.list, &self.tree, VIEWPORT)
-        }
-
         fn planned_plan(&self) -> LayeredPlan {
-            let StackOnWire::Layered(plan) = self.planned().stack_on_wire else {
-                panic!("the page is planned in more than one layer");
-            };
-            plan
+            let stack = self.planned().stack;
+            assert!(stack.why_list_is_one_layer.is_none());
+            LayeredPlan {
+                groups: stack.tree,
+                tiles_hold_content_moving_within_space_by_space_index: stack
+                    .tiles_hold_content_moving_within_space_by_space_index,
+                swept_reach_in_parent_space_by_space_index: stack.swept_reach_in_parent_space_by_space_index,
+                reach_of_animated_content: stack.reach_of_animated_content,
+            }
         }
 
         fn validated_plan(&self, plan: LayeredPlan) -> Result<LayerStack, &'static str> {
-            self.validated(StackOnWire::Layered(plan))
+            LayerStack::of_plan_passing_checks(
+                plan,
+                RasterSpaces::spaces_at_anchors(&self.tree, &raster_space_anchors(&self.tree), VIEWPORT),
+                &self.list,
+                &self.tree,
+                VIEWPORT,
+                LayeringObstacles::of(&self.tree),
+                &NestingOfLiveEffects::of(&self.tree),
+            )
         }
     }
 
@@ -874,62 +731,6 @@ mod tests {
         Page::of(tree, &list)
     }
 
-    fn every_page() -> Vec<(&'static str, Page)> {
-        vec![
-            ("plain page", plain_page()),
-            ("two canvases", page_with_two_canvases()),
-            ("canvas in nested scroller", page_with_canvas_in_nested_scroller()),
-            ("sticky header", page_with_sticky_header()),
-            ("nested composited effects", page_with_nested_composited_effects()),
-            ("spinner", page_with_spinner()),
-            (
-                "spinner holding the root group",
-                page_with_spinner_holding_the_root_group(),
-            ),
-            ("translucent root", page_under_translucent_root()),
-            ("no records", page_without_records()),
-            ("records that draw nothing", page_whose_records_draw_nothing()),
-            ("frosted glass", page_with_frosted_glass()),
-            ("carets", page_with_carets()),
-            ("scroll bar", page_with_scroll_bar()),
-        ]
-    }
-
-    // The plan WebContent sends of what it planned.
-    fn plan_sent_of(planned: &PlannedLayers) -> LayerPlan {
-        LayerPlan {
-            display_list_id: 42,
-            viewport_rect: VIEWPORT,
-            stack: planned.stack_on_wire.clone(),
-            note_lines: planned.note_lines_for_layers_overlay(),
-        }
-    }
-
-    // The plan the compositor takes of what WebContent planned.
-    fn plan_validated_of(planned: &PlannedLayers) -> ValidatedLayerPlan {
-        ValidatedLayerPlan {
-            display_list_id: 42,
-            viewport_rect: VIEWPORT,
-            stack: planned.stack.clone(),
-            note_lines: planned.note_lines_for_layers_overlay(),
-        }
-    }
-
-    fn encoded(plan: &LayerPlan) -> Vec<u8> {
-        let mut encoder = Encoder::new();
-        encoder.encode(plan).expect("a planned stack encodes");
-        encoder.finish().0
-    }
-
-    fn decoded_and_validated_plan(page: &Page, bytes: &[u8]) -> Result<ValidatedLayerPlan, &'static str> {
-        let mut decoder = Decoder::new(bytes, []);
-        let plan: UnvalidatedLayerPlan = decoder.decode().map_err(|_| "the plan does not decode")?;
-        if !decoder.is_at_end() {
-            return Err("bytes follow the plan");
-        }
-        plan.validated(&page.list, &page.tree)
-    }
-
     fn kinds_of_anchors(stack: &LayerStack) -> Vec<&'static str> {
         stack
             .spaces
@@ -1058,23 +859,6 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn a_planned_stack_round_trips_through_its_wire_form_and_its_checks() {
-        let pages = every_page()
-            .into_iter()
-            .chain([("spinner in large scale", page_with_spinner_in_large_scale())]);
-        for (name, page) in pages {
-            let planned = page.planned();
-            let plan = decoded_and_validated_plan(&page, &encoded(&plan_sent_of(&planned)))
-                .unwrap_or_else(|why| panic!("the plan of the {name} is rejected: {why}"));
-            assert_eq!(
-                plan,
-                plan_validated_of(&planned),
-                "the plan of the {name} comes back otherwise"
-            );
-        }
-    }
-
     // Boxes of the document, each 1 px, alternating with boxes fixed to the viewport that overlap them, so that each fixed
     // pair needs two distinct painted layers.
     fn page_of_document_boxes_alternating_with_fixed_boxes(pair_count: usize) -> Page {
@@ -1101,20 +885,12 @@ mod tests {
             planned_at_limit.stack.layers().len(),
             MAXIMUM_NODE_COUNT_OF_RECEIVED_STACK
         );
-        assert_eq!(
-            decoded_and_validated_plan(&page_at_limit, &encoded(&plan_sent_of(&planned_at_limit))),
-            Ok(plan_validated_of(&planned_at_limit))
-        );
 
         let page = page_of_document_boxes_alternating_with_fixed_boxes((MAXIMUM_NODE_COUNT_OF_RECEIVED_STACK / 2) + 1);
         let planned = page.planned();
         assert_eq!(
             planned.stack.why_list_is_one_layer,
             Some(WhyListIsOneLayer::PlanHoldsMoreThanCompositorDecodes)
-        );
-        assert_eq!(
-            decoded_and_validated_plan(&page, &encoded(&plan_sent_of(&planned))),
-            Ok(plan_validated_of(&planned))
         );
     }
 
@@ -1143,10 +919,6 @@ mod tests {
         assert_eq!(
             stack.groups_around_layer(LayerIndex(canvas_layer_index)).count(),
             deepest
-        );
-        assert_eq!(
-            decoded_and_validated_plan(&page_at_limit, &encoded(&plan_sent_of(&planned))),
-            Ok(plan_validated_of(&planned))
         );
 
         let page_past_limit = page_with_canvas_in_nested_groups(deepest + 1, deepest + 1);
@@ -1209,14 +981,10 @@ mod tests {
     #[test]
     fn a_plan_for_a_viewport_past_the_coordinate_limit_is_refused() {
         let viewport_past_limit = IntRect::new(0, 0, COORDINATE_LIMIT_IN_DEVICE_PIXELS + 1, 600);
-        for page in [plain_page(), page_under_translucent_root()] {
-            let stack_on_wire = page.planned().stack_on_wire;
-            assert!(validated_stack(stack_on_wire.clone(), &page.list, &page.tree, VIEWPORT).is_ok());
-            assert!(validated_stack(stack_on_wire, &page.list, &page.tree, viewport_past_limit).is_err());
-        }
+        assert!(compositor_takes_plans_within(VIEWPORT));
+        assert!(!compositor_takes_plans_within(viewport_past_limit));
     }
 
-    // The overlay of layers showed these lines of the plans of these pages before the plan carried them as text.
     #[test]
     fn the_note_lines_of_a_plan_are_the_lines_the_overlay_of_layers_showed() {
         let lines_of = |page: Page| page.planned().note_lines_for_layers_overlay();
@@ -1265,116 +1033,6 @@ mod tests {
                 .iter()
                 .all(|line| line.len() == MAXIMUM_NOTE_LINE_LENGTH_OF_PLAN - 1)
         );
-        let page = plain_page();
-        let planned = page.planned();
-        let sent = LayerPlan {
-            note_lines: lines.clone(),
-            ..plan_sent_of(&planned)
-        };
-        assert_eq!(
-            decoded_and_validated_plan(&page, &encoded(&sent)),
-            Ok(ValidatedLayerPlan {
-                note_lines: lines,
-                ..plan_validated_of(&planned)
-            })
-        );
-    }
-
-    #[test]
-    fn a_stack_of_one_layer_goes_only_for_a_reason_a_planner_gives() {
-        let stack_of_one_layer_decoded_for = |why: WhyListIsOneLayer| {
-            let variant_index_of_one_layer = 0u8;
-            let mut encoder = Encoder::new();
-            encoder.encode(&variant_index_of_one_layer).unwrap();
-            encoder.encode(&why).unwrap();
-            Decoder::new(&encoder.finish().0, []).decode::<StackOnWire>()
-        };
-        let plain_group = WhyListIsOneLayer::RootIsolationEffectIsNotPlainGroup;
-        assert_eq!(
-            stack_of_one_layer_decoded_for(plain_group),
-            Ok(StackOnWire::OneLayer(plain_group))
-        );
-        for why_only_the_compositor_finds in [
-            WhyListIsOneLayer::FrameIsNotDrawnAsPlanned,
-            WhyListIsOneLayer::PlanShowsTooManyTiles,
-        ] {
-            assert!(
-                Encoder::new()
-                    .encode(&StackOnWire::OneLayer(why_only_the_compositor_finds))
-                    .is_err()
-            );
-            assert!(stack_of_one_layer_decoded_for(why_only_the_compositor_finds).is_err());
-        }
-    }
-
-    #[test]
-    fn a_count_or_a_length_past_its_maximum_is_refused_before_anything_is_allocated() {
-        let page = page_with_two_canvases();
-        let mut plan_with_too_many_nodes = page.planned_plan();
-        plan_with_too_many_nodes.groups[0].0 =
-            vec![plan_with_too_many_nodes.groups[0].0[0].clone(); MAXIMUM_NODE_COUNT_OF_RECEIVED_STACK + 1];
-        let mut encoder = Encoder::new();
-        encoder.encode(&StackOnWire::Layered(plan_with_too_many_nodes)).unwrap();
-        let bytes = encoder.finish().0;
-        assert!(matches!(
-            Decoder::new(&bytes, []).decode::<StackOnWire>(),
-            Err(DecodeError::SizeTooLarge(_))
-        ));
-        // Two individually admissible child lists cannot exceed the node budget between them.
-        let mut plan = page.planned_plan();
-        let node = plan.groups[0].0[0].clone();
-        let half = MAXIMUM_NODE_COUNT_OF_RECEIVED_STACK / 2;
-        plan.groups = vec![
-            GroupChildren(vec![node.clone(); half]),
-            GroupChildren(vec![node; half + 1]),
-        ];
-        let mut encoder = Encoder::new();
-        encoder.encode(&StackOnWire::Layered(plan)).unwrap();
-        assert!(matches!(
-            Decoder::new(&encoder.finish().0, []).decode::<StackOnWire>(),
-            Err(DecodeError::SizeTooLarge(_))
-        ));
-
-        let too_many_reaches_of_animated_content = MAXIMUM_ANIMATED_CONTENT_REACH_COUNT_OF_RECEIVED_STACK + 1;
-        let mut plan_with_too_many_reaches_of_animated_content = page.planned_plan();
-        plan_with_too_many_reaches_of_animated_content.reach_of_animated_content = Some(vec![
-            AnimatedContentReach {
-                animation_index: 0,
-                raster_space_index: RasterSpaceIndex::VIEWPORT,
-                reach: IntRect::new(0, 0, 1, 1),
-            };
-            too_many_reaches_of_animated_content
-        ]);
-        let mut encoder = Encoder::new();
-        encoder
-            .encode(&StackOnWire::Layered(plan_with_too_many_reaches_of_animated_content))
-            .unwrap();
-        let bytes = encoder.finish().0;
-        assert!(matches!(
-            Decoder::new(&bytes, []).decode::<StackOnWire>(),
-            Err(DecodeError::SizeTooLarge(_))
-        ));
-        let plan_with_note_lines = |note_lines: Vec<String>| {
-            encoded(&LayerPlan {
-                note_lines,
-                ..plan_sent_of(&page.planned())
-            })
-        };
-        let too_many_lines = vec![String::new(); MAXIMUM_NOTE_LINE_COUNT_OF_PLAN + 1];
-        let too_long_line = vec!["x".repeat(MAXIMUM_NOTE_LINE_LENGTH_OF_PLAN + 1)];
-        for bytes in [
-            plan_with_note_lines(too_many_lines),
-            plan_with_note_lines(too_long_line),
-        ] {
-            assert!(matches!(
-                Decoder::new(&bytes, []).decode::<UnvalidatedLayerPlan>(),
-                Err(DecodeError::SizeTooLarge(_))
-            ));
-        }
-        // A count of many spans that the bytes cannot hold is refused too.
-        let mut bytes = encoded(&plan_sent_of(&page.planned()));
-        bytes.truncate(bytes.len() / 2);
-        assert!(decoded_and_validated_plan(&page, &bytes).is_err());
     }
 
     fn first_painted(plan: &mut LayeredPlan) -> &mut PaintedLayer {
@@ -1568,187 +1226,6 @@ mod tests {
         }
     }
 
-    fn read_as_consumers_do(page: &Page, frame_tree: &VisualContextTree, planned: &PlannedLayers, stack: &LayerStack) {
-        let list = &page.list;
-        let scroll_offsets = [FloatPoint { x: 0.0, y: 300.0 }; 4];
-        let composite_offsets = stack.composite_offsets(&scroll_offsets);
-        let spaces_to_frame = stack.spaces_to_frame(&composite_offsets, |_| {
-            libgfx_rust::affine_to_matrix(libgfx_rust::AffineTransform::new(0.5, 0.5, -0.5, 0.5, 10.0, 20.0))
-        });
-        for layer_index in (0..stack.layers().len()).map(LayerIndex) {
-            stack.groups_around_layer(layer_index).count();
-            stack.composite_clip_of_layer_in_viewport(layer_index, &composite_offsets);
-            stack.rounded_composite_clips_of_node_in_viewport(stack.layer(layer_index).placement, &composite_offsets);
-            stack.name_of_layer(layer_index, &NodeNamesFromIndices);
-            let space_to_frame = spaces_to_frame[stack.space_of_layer(layer_index).0];
-            space_to_frame.rect_in_frame(stack.layer(layer_index).reach);
-            space_to_frame.rect_in_space(VIEWPORT);
-        }
-        stack.running_animations_can_show_within(|_| true, &composite_offsets, VIEWPORT);
-        let window_server_compositing = WindowServerCompositing {
-            shows_tiles_of_painted_layers: true,
-            shows_extended_range_tiles: false,
-            filters_what_is_below_layers: true,
-        };
-        for window_server_composites_effects in [true, false] {
-            stack.presentation_of_layers(
-                &composite_offsets,
-                &WhatWindowServerShowsOfFrame {
-                    compositing: window_server_compositing,
-                    can_show_media_of_layer: &|_| true,
-                    can_composite_effect_of_node: &|_| window_server_composites_effects,
-                    can_precomposite_effect_of_node: &|_| true,
-                },
-            );
-        }
-        let presentation = stack.window_server_presentation_of_media(list, frame_tree, &scroll_offsets, VIEWPORT);
-        let planned_with_stack = PlannedLayers {
-            stack: stack.clone(),
-            stack_on_wire: planned.stack_on_wire.clone(),
-            placement: planned.placement.clone(),
-        };
-        planned_with_stack.layer_lines(&presentation, &NodeNamesFromIndices, |layer| {
-            Some(format!("{}", layer.0))
-        });
-        planned_with_stack.layer_lines(
-            &WindowServerPresentationOfMedia::default(),
-            &NodeNamesFromIndices,
-            |_| None,
-        );
-        for run_index in 0..list.run_count() {
-            planned_with_stack.layer_of_record(list.span_of_run(run_index).begin);
-        }
-        planned_with_stack.note_lines_for_layers_overlay();
-        for layer_index in 0..stack.layers().len() {
-            stack.space_holds_content_that_moves_within_it(stack.space_of_layer(LayerIndex(layer_index)));
-        }
-
-        let tile_keying_of_list = TileKeyingOfList::new(list, frame_tree, stack, NO_FRAME_STATE);
-        let raster_spaces = RasterSpaces::of_spaces(frame_tree, stack.spaces.clone());
-        let what_every_space_of_tree_shares = WhatEverySpaceOfTreeShares::of(frame_tree);
-        let geometries: Vec<RasterSpaceGeometry> = (0..stack.spaces.len())
-            .map(|space_index| {
-                RasterSpaceGeometry::new(
-                    frame_tree,
-                    &raster_spaces,
-                    RasterSpaceIndex(space_index),
-                    &scroll_offsets,
-                    FloatMatrix4x4::identity(),
-                    &what_every_space_of_tree_shares,
-                )
-            })
-            .collect();
-        let tile_keying_by_space: Vec<TileKeyingOfRasterSpace<'_>> = geometries
-            .iter()
-            .map(|geometry| TileKeyingOfRasterSpace::new(&tile_keying_of_list, geometry))
-            .collect();
-        let raster_settings_hash_by_layer = raster_settings_hash_by_layer(stack);
-        for (position, layer) in stack.layers().enumerate() {
-            let layer_index = LayerIndex(position);
-            if !matches!(layer.content, LayerContent::Painted) {
-                continue;
-            }
-            let space_index = layer.placement.raster_space_index;
-            let tile_keying = &tile_keying_by_space[space_index.0];
-            let shown_in_viewport = stack
-                .composite_clip_of_layer_in_viewport(layer_index, &composite_offsets)
-                .map_or(VIEWPORT, |clip| VIEWPORT.intersected(clip));
-            let shown_rect = spaces_to_frame[space_index.0].rect_in_space(shown_in_viewport);
-            let mut tile_keys = tile_keying.bind_layer(stack, layer_index);
-            for _ in 0..2 {
-                tile_keying.key_shown_tiles(
-                    &mut tile_keys,
-                    stack,
-                    raster_settings_hash_by_layer[layer_index.0],
-                    shown_rect,
-                    shown_rect,
-                    Some(VIEWPORT),
-                );
-            }
-            for tile in tile_keys.tiles_within(shown_rect) {
-                assert!(tile.layer_index.0 < stack.layers().len());
-                tile_keying.coverage_of_tile(&tile_keys, tile, tile.coord.cell_rect(), Color::TRANSPARENT);
-                tile_keys.record_spans_of_tiles([tile]);
-            }
-        }
-        for composited in stack.groups() {
-            let space_index = composited.placement.raster_space_index;
-            tile_keying_by_space[space_index.0].content_hash_of_composited_effect(composited.effect);
-            crate::display_list::effect_geometry::backdrop_filter_read_reach(
-                frame_tree,
-                &geometries[space_index.0],
-                composited.effect,
-            );
-        }
-        for (layer_index, layer) in stack.layers().enumerate() {
-            if let LayerContent::Media { record_span, .. } = layer.content {
-                tile_keying_by_space[stack.space_of_layer(LayerIndex(layer_index)).0]
-                    .content_hash_of_records_within(record_span);
-            }
-        }
-    }
-
-    // A small generator of numbers that are far from random but alike from one run to the next.
-    struct Xorshift(u64);
-
-    impl Xorshift {
-        fn next(&mut self) -> u64 {
-            self.0 ^= self.0 << 13;
-            self.0 ^= self.0 >> 7;
-            self.0 ^= self.0 << 17;
-            self.0
-        }
-
-        fn below(&mut self, bound: usize) -> usize {
-            (self.next() % bound as u64) as usize
-        }
-    }
-
-    const BOUNDARY_VALUES: [u32; 12] = [
-        0,
-        1,
-        2,
-        3,
-        u32::MAX,
-        i32::MIN as u32,
-        i32::MAX as u32,
-        0x7fc0_0000,
-        0x7f80_0000,
-        0xff80_0000,
-        0x7149_f2ca,
-        0x0080_0000,
-    ];
-
-    fn mutated(bytes: &[u8], generator: &mut Xorshift) -> Vec<u8> {
-        let mut bytes = bytes.to_vec();
-        for _ in 0..=generator.below(3) {
-            if bytes.is_empty() {
-                break;
-            }
-            match generator.below(5) {
-                0 => {
-                    let position = generator.below(bytes.len());
-                    bytes[position] ^= 1 << generator.below(8);
-                }
-                1 if bytes.len() >= 4 => {
-                    let position = generator.below(bytes.len() - 3);
-                    let value = BOUNDARY_VALUES[generator.below(BOUNDARY_VALUES.len())];
-                    bytes[position..position + 4].copy_from_slice(&value.to_ne_bytes());
-                }
-                2 => {
-                    let (first, second) = (generator.below(bytes.len()), generator.below(bytes.len()));
-                    bytes.swap(first, second);
-                }
-                3 => {
-                    let position = generator.below(bytes.len());
-                    bytes[position] = generator.next() as u8;
-                }
-                _ => bytes.truncate(generator.below(bytes.len())),
-            }
-        }
-        bytes
-    }
-
     // A candidate turned away takes no space, so candidates after it still get one, however many are turned away.
     #[test]
     fn anchors_are_chosen_past_candidates_that_are_turned_away() {
@@ -1820,29 +1297,5 @@ mod tests {
             .map(|space| space.parent_index.0)
             .collect();
         assert_eq!(parent_indices, [0, 1, 1, 2, 4, 5, 6, 1, 1, 1]);
-    }
-
-    #[test]
-    fn a_mutated_plan_that_passes_its_checks_is_read_without_a_panic() {
-        let mut generator = Xorshift(0x9e37_79b9_7f4a_7c15);
-        let mut validated_count = 0;
-        for (name, page) in every_page() {
-            let planned = page.planned();
-            let frame_tree = page.tree.with_visual_animation_samples(250_000_000);
-            read_as_consumers_do(&page, &frame_tree, &planned, &planned.stack);
-            let bytes = encoded(&plan_sent_of(&planned));
-            for trial in 0..3000 {
-                let mutated_bytes = mutated(&bytes, &mut generator);
-                let Ok(plan) = decoded_and_validated_plan(&page, &mutated_bytes) else {
-                    continue;
-                };
-                validated_count += 1;
-                let reading = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    read_as_consumers_do(&page, &frame_tree, &planned, &plan.stack);
-                }));
-                assert!(reading.is_ok(), "trial {trial} of the {name} panics: {:?}", plan.stack);
-            }
-        }
-        assert!(validated_count > 0, "some mutated plans pass their checks");
     }
 }
