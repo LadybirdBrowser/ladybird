@@ -173,7 +173,7 @@ pub(crate) struct ContextState {
     context_ref: Cell<Option<ContextRef>>,
     realm: Gc<Realm>,
     canvas_cell: ForeignCellSlot,
-    #[gc(untraced)]
+    #[gc(untraced = "canvas_cell keeps the canvas alive")]
     canvas: Canvas,
 
     /// https://www.khronos.org/registry/webgl/specs/latest/1.0/#context-creation-parameters
@@ -274,7 +274,7 @@ impl ContextState {
     pub(crate) fn new(defer_gc: &DeferGc<'_>, parameters: ContextParameters) -> Self {
         let canvas_cell = ForeignCellSlot::empty();
         // SAFETY: The canvas is a live cell of the heap that the runtime allocates from.
-        unsafe { canvas_cell.set(Some(parameters.canvas.cell)) };
+        unsafe { canvas_cell.set(Some(parameters.canvas.cell())) };
         Self {
             proxy: parameters.proxy,
             version: parameters.version,
@@ -612,7 +612,7 @@ impl ContextState {
                 .then(|| texture_image_frame(object, TexImageSourceKind::HTMLCanvasElement).map(Frame::Image))
                 .flatten(),
             TexImageSource::OffscreenCanvas(object) => format_and_type_upload_images
-                .then(|| texture_image_frame(object, TexImageSourceKind::OffscreenCanvas).map(Frame::Image))
+                .then(|| object.get_srgb_frame_from_surface().map(Frame::Image))
                 .flatten(),
             TexImageSource::HTMLVideoElement(object) => format_and_type_upload_images
                 .then(|| capture_video_frame(object).map(Frame::Video))
@@ -904,6 +904,6 @@ fn tex_image_source_is_not_origin_clean(source: &TexImageSource) -> bool {
             CanvasImageSourceKind::HTMLCanvasElement.is_not_origin_clean(object)
         }
         TexImageSource::HTMLVideoElement(object) => CanvasImageSourceKind::HTMLVideoElement.is_not_origin_clean(object),
-        TexImageSource::OffscreenCanvas(object) => CanvasImageSourceKind::OffscreenCanvas.is_not_origin_clean(object),
+        TexImageSource::OffscreenCanvas(object) => !object.is_origin_clean(),
     }
 }

@@ -20,11 +20,6 @@ namespace Web::HTML {
 // https://html.spec.whatwg.org/multipage/canvas.html#convert-rendering-context-options
 using RenderingContextSettings = Variant<CanvasRenderingContext2DSettings, Bindings::ImageBitmapRenderingContextSettings, WebGL::ContextAttributes, Empty>;
 
-// NB: The settings that the Rust bindings convert the options of getContext() to, in
-//     Libraries/LibWeb/Bindings/Rust/src/html/html_canvas_element.rs.
-struct RenderingContextSettingsFromRust;
-RenderingContextSettings rendering_context_settings_from_rust(RenderingContextSettingsFromRust const&);
-
 class HTMLCanvasElement final
     : public HTMLElement
     , public CanvasHost {

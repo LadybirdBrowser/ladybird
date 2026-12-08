@@ -6,6 +6,7 @@
 
 #include <AK/Assertions.h>
 #include <AK/MemoryStream.h>
+#include <AK/Utf16String.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ColorSpace.h>
 #include <LibGfx/DecodedImageFrame.h>
@@ -92,6 +93,23 @@ ErrorOr<SerializeBitmapResult> serialize_bitmap(Gfx::DecodedImageFrame const& fr
     // User agents must support PNG ("image/png"). User agents may support other types.
     // If the user agent does not support the requested type, then it must create the file using the PNG format. [PNG]
     return SerializeBitmapResult { TRY(Gfx::PNGWriter::encode(*bitmap, { .icc_data = icc_data, .cicp = cicp })), SerializedBitmapMimeType::PNG };
+}
+
+extern "C" {
+
+// What Bindings/Rust/src/html/offscreen_canvas.rs asks of LibWeb.
+bool web_canvas_serialize_bitmap(Gfx::DecodedImageFrame const* frame, FlatPtr type, bool has_quality, double quality, void* bytes, void (*append)(void*, u8 const*, size_t), bool* out_is_jpeg);
+}
+
+bool web_canvas_serialize_bitmap(Gfx::DecodedImageFrame const* frame, FlatPtr type, bool has_quality, double quality, void* bytes, void (*append)(void*, u8 const*, size_t), bool* out_is_jpeg)
+{
+    auto type_string = Utf16String::from_raw(type);
+    auto result = serialize_bitmap(*frame, type_string.utf16_view(), has_quality ? Optional<double> { quality } : Optional<double> {});
+    if (result.is_error())
+        return false;
+    append(bytes, result.value().buffer.data(), result.value().buffer.size());
+    *out_is_jpeg = result.value().mime_type == SerializedBitmapMimeType::JPEG;
+    return true;
 }
 
 }

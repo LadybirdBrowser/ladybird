@@ -101,6 +101,26 @@ pub(crate) struct RenderingContextSettings {
 }
 
 impl RenderingContextSettings {
+    /// The settings, which are a CanvasRenderingContext2DSettings.
+    pub(crate) fn canvas_2d_settings(
+        &self,
+    ) -> crate::html::canvas_rendering_context2d_settings::CanvasRenderingContext2DSettings {
+        use crate::html::canvas_rendering_context2d_settings::{CanvasColorType, CanvasRenderingContext2DSettings};
+        use crate::html::predefined_color_space::PredefinedColorSpace;
+        CanvasRenderingContext2DSettings {
+            alpha: self.alpha,
+            desynchronized: self.desynchronized,
+            color_space: PredefinedColorSpace::from_u8(self.color_space).expect("the conversion writes a color space"),
+            color_type: CanvasColorType::from_u8(self.color_type).expect("the conversion writes a color type"),
+            will_read_frequently: self.will_read_frequently,
+        }
+    }
+
+    /// The settings, which are a WebGLContextAttributes.
+    pub(crate) fn webgl_attributes(&self) -> crate::web_gl::web_gl_rendering_context_base::WebGLContextAttributes {
+        self.context_attributes.into()
+    }
+
     fn null() -> Self {
         Self {
             kind: 0,

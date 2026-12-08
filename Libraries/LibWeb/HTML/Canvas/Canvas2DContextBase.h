@@ -56,7 +56,7 @@ public:
     bool draw_image(ImageBitmap&, float x, float y);
 
 protected:
-    static Canvas2DContextBase& create(CanvasHost&, GC::Cell& canvas, bool canvas_is_offscreen, CanvasRenderingContext2DSettings const&);
+    static Canvas2DContextBase& create(CanvasHost&, GC::Cell& canvas, CanvasRenderingContext2DSettings const&);
 };
 
 }

@@ -82,6 +82,7 @@ pub(crate) enum TaskSource {
     FileReading = 13,
     IntersectionObserver = 14,
     PerformanceTimeline = 15,
+    CanvasBlobSerializationTask = 16,
     Clipboard = 17,
     Permissions = 18,
     FontLoading = 19,

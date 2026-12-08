@@ -144,7 +144,7 @@ pub(crate) struct ContextParameters {
 #[derive(Trace)]
 pub(crate) struct ContextState {
     canvas_cell: ForeignCellSlot,
-    #[gc(untraced)]
+    #[gc(untraced = "canvas_cell keeps the canvas alive")]
     canvas: Canvas,
     #[gc(untraced)]
     pub(crate) context_attributes: CanvasRenderingContext2DSettings,
@@ -208,7 +208,7 @@ impl ContextState {
     pub(crate) fn new(_: &DeferGc<'_>, parameters: ContextParameters) -> Self {
         let canvas_cell = ForeignCellSlot::empty();
         // SAFETY: The canvas is a live cell of the heap that the runtime allocates from.
-        unsafe { canvas_cell.set(Some(parameters.canvas.cell)) };
+        unsafe { canvas_cell.set(Some(parameters.canvas.cell())) };
         Self {
             canvas_cell,
             canvas: parameters.canvas,

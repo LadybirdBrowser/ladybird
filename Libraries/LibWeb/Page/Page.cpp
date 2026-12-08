@@ -2240,7 +2240,7 @@ void Page::for_each_canvas_element(Callback&& callback)
     }
 }
 
-void Page::enqueue_offscreen_canvas_placeholder_commit(Badge<HTML::OffscreenCanvas>, HTML::OffscreenCanvas& offscreen_canvas)
+void Page::enqueue_offscreen_canvas_placeholder_commit(HTML::OffscreenCanvas& offscreen_canvas)
 {
     m_offscreen_canvases_pending_placeholder_commit.append(offscreen_canvas);
 }

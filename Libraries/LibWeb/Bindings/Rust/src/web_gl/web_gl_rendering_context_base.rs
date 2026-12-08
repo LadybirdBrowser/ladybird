@@ -43,6 +43,13 @@ use super::web_gl_uniform_location::WebGLUniformLocation;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::interface::Ref;
 use crate::bindings::{CallContext, WebIdlResult};
+use crate::html::offscreen_canvas::OffscreenCanvas;
+
+/// The union (HTMLCanvasElement or OffscreenCanvas) of the canvas attributes of the contexts of a canvas.
+pub(crate) enum HTMLCanvasElementOrOffscreenCanvas {
+    HTMLCanvasElement(CppInterface),
+    OffscreenCanvas(Ref<OffscreenCanvas>),
+}
 
 /// https://www.khronos.org/registry/webgl/specs/latest/1.0/#WEBGLCONTEXTATTRIBUTES
 #[derive(Clone, Copy, Debug)]
@@ -128,7 +135,7 @@ pub(super) fn gl_size_of_buffer(buffer: &[u8]) -> i32 {
 impl<V: Version> RenderingContext<V> {
     // NB: The state has a `canvas()` and an `is_context_lost()` of its own, which a method call on a context does not
     //     reach past the operations of the same names.
-    pub(crate) fn canvas(&self, cx: &mut CallContext) -> WebIdlResult<CppInterface> {
+    pub(crate) fn canvas(&self, cx: &mut CallContext) -> WebIdlResult<HTMLCanvasElementOrOffscreenCanvas> {
         Ok(ContextState::canvas(self).wrapper(cx.realm()))
     }
 

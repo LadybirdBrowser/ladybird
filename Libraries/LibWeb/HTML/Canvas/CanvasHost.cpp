@@ -123,4 +123,21 @@ bool CanvasHost::is_origin_clean() const
     return true;
 }
 
+extern "C" {
+
+// What Bindings/Rust/src/html/offscreen_canvas.rs asks of LibWeb.
+Gfx::DecodedImageFrame* web_canvas_transparent_frame(i32 width, i32 height);
+}
+
+// A frame of transparent black pixels of the size, in sRGB, allocated with new for the caller to take over, or null if
+// a bitmap cannot have the size.
+Gfx::DecodedImageFrame* web_canvas_transparent_frame(i32 width, i32 height)
+{
+    // NB: The pixels of a new shareable bitmap are zero, which is transparent black, so nothing writes them.
+    auto frame = transparent_canvas_frame({ width, height });
+    if (!frame.has_value())
+        return nullptr;
+    return new Gfx::DecodedImageFrame { frame.release_value() };
+}
+
 }

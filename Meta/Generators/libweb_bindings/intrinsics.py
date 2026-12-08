@@ -432,7 +432,6 @@ def write_wrapper_factory_implementation(
     out.write(
         """#include <AK/Array.h>
 #include <LibWeb/DOM/BindingsGlue.h>
-#include <LibWeb/HTML/BindingsGlue.h>
 #include <LibWeb/Bindings/Wrappable.h>
 """
     )

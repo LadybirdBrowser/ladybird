@@ -53,8 +53,10 @@
 #include <LibWeb/HTML/ImageBitmap.h>
 #include <LibWeb/HTML/ImageBitmapRenderingContext.h>
 #include <LibWeb/HTML/ImageRequest.h>
-#include <LibWeb/HTML/OffscreenCanvas.h>
-#include <LibWeb/HTML/OffscreenCanvasRenderingContext2D.h>
+#include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/Window.h>
+#include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
+#include <LibWeb/HTML/WorkerGlobalScope.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/SvgPaintResources.h>
 #include <LibWeb/Platform/FontPlugin.h>
@@ -74,7 +76,6 @@ namespace {
 struct ContextCreationArguments {
     void* canvas { nullptr };
     void* canvas_host { nullptr };
-    bool canvas_is_offscreen { false };
     i32 width { 0 };
     i32 height { 0 };
     bool alpha { true };
@@ -117,7 +118,6 @@ enum class CanvasImageSourceKind : u8 {
     SVGImageElement,
     HTMLVideoElement,
     HTMLCanvasElement,
-    OffscreenCanvas,
 };
 
 // `CapturedVideoFrameAbi` of Bindings/Rust/src/canvas_2d/canvas.rs.
@@ -164,13 +164,13 @@ bool web_canvas_2d_context_draw_image_bitmap(void* context, void* image_bitmap, 
 // What the Rust implementation asks of LibWeb, declared in Bindings/Rust/src/canvas_2d/canvas.rs.
 void web_canvas_2d_canvas_did_change_content(void* canvas_host);
 void web_canvas_2d_canvas_did_create_backing_storage(void* canvas_host);
-bool web_canvas_2d_canvas_create_transport(void* canvas_host, Compositor::CompositorHost::Canvas2DTransport* out_transport);
+bool web_canvas_2d_create_transport(EnvironmentSettingsObject&, Compositor::CompositorHost::Canvas2DTransport* out_transport);
 EnvironmentSettingsObject* web_canvas_2d_canvas_relevant_settings_object(void* canvas_host);
-u64 web_canvas_2d_canvas_font_environment_generation(void* canvas_host);
-void web_canvas_2d_canvas_update_style_for_font(void* canvas, bool canvas_is_offscreen);
-bool web_canvas_2d_canvas_directionality_is_rtl(void* canvas, bool canvas_is_offscreen);
+u64 web_canvas_2d_canvas_font_environment_generation(void* canvas_host, EnvironmentSettingsObject* offscreen_settings_object);
+void web_canvas_2d_canvas_update_style_for_font(void* canvas);
+bool web_canvas_2d_canvas_directionality_is_rtl(void* canvas);
 CSS::StyleValue const* web_canvas_2d_parse_font(FlatPtr font, bool canvas_is_offscreen);
-void web_canvas_2d_canvas_resolve_font(void* canvas, bool canvas_is_offscreen, CSS::StyleValue const* font, CanvasFontSelection, ResolvedFont* out_font);
+void web_canvas_2d_canvas_resolve_font(void* canvas, EnvironmentSettingsObject* offscreen_settings_object, CSS::StyleValue const* font, CanvasFontSelection, ResolvedFont* out_font);
 void web_canvas_2d_canvas_resolve_color(void* canvas_host, CSS::StyleValue const* color, FontMetricsSource, u8 color_space, Gfx::Color* out_color, Gfx::Color* out_color_in_color_space);
 float web_canvas_2d_canvas_resolve_length(void* canvas_host, CSS::StyleValue const* length, FontMetricsSource);
 bool web_canvas_2d_canvas_parse_filter(void* canvas_host, FlatPtr filter, FontMetricsSource, void* functions, void (*append_function)(void*, Compositing::RustFFI::FfiFilterFunction const*), void (*append_reference)(void*, CSS::StyleValue const*));
@@ -198,13 +198,12 @@ static void* cell_of(Canvas2DContextBase const& context)
     return const_cast<Canvas2DContextBase*>(&context);
 }
 
-Canvas2DContextBase& Canvas2DContextBase::create(CanvasHost& canvas_host, GC::Cell& canvas, bool canvas_is_offscreen, CanvasRenderingContext2DSettings const& context_attributes)
+Canvas2DContextBase& Canvas2DContextBase::create(CanvasHost& canvas_host, GC::Cell& canvas, CanvasRenderingContext2DSettings const& context_attributes)
 {
     auto size = canvas_host.bitmap_size_for_canvas();
     ContextCreationArguments arguments {
         .canvas = &canvas,
         .canvas_host = &canvas_host,
-        .canvas_is_offscreen = canvas_is_offscreen,
         .width = size.width(),
         .height = size.height(),
         .alpha = context_attributes.alpha,
@@ -354,9 +353,9 @@ static bool transport_for(Page& page, Compositor::CompositorHost::Canvas2DTransp
     return true;
 }
 
-bool web_canvas_2d_canvas_create_transport(void* canvas_host, Compositor::CompositorHost::Canvas2DTransport* out_transport)
+bool web_canvas_2d_create_transport(EnvironmentSettingsObject& settings_object, Compositor::CompositorHost::Canvas2DTransport* out_transport)
 {
-    return transport_for(host_from(canvas_host).canvas_page(), out_transport);
+    return transport_for(settings_object.page(), out_transport);
 }
 
 EnvironmentSettingsObject* web_canvas_2d_canvas_relevant_settings_object(void* canvas_host)
@@ -364,18 +363,64 @@ EnvironmentSettingsObject* web_canvas_2d_canvas_relevant_settings_object(void* c
     return &host_from(canvas_host).canvas_relevant_settings_object();
 }
 
-u64 web_canvas_2d_canvas_font_environment_generation(void* canvas_host)
+// What an OffscreenCanvas resolves its font against, given the relevant settings object of the OffscreenCanvas.
+// NB: The settings object only finds the global object and the fonts of the realm, which every world shares.
+class OffscreenCanvasFontSource {
+public:
+    explicit OffscreenCanvasFontSource(EnvironmentSettingsObject& settings_object)
+        : m_settings_object(settings_object)
+    {
+    }
+
+    // https://drafts.csswg.org/css-font-loading/#font-source
+    CSS::FontComputer& canvas_font_computer()
+    {
+        // 2. Otherwise, object's font style source object is an OffscreenCanvas object:
+        // 1. Let global be object's relevant global object.
+        auto& global_object = global_window_or_worker_global_scope(*m_settings_object).this_impl();
+
+        // 2. If global is a Window object, then return global's associated Document.
+        if (auto* window = as_if<Window>(global_object))
+            return window->associated_document().font_computer();
+
+        // 3. Assert: global implements WorkerGlobalScope.
+        // 4. Return global.
+        return as<WorkerGlobalScope>(global_object).font_computer();
+    }
+
+    CSS::ComputationContext canvas_font_computation_context()
+    {
+        // NB: The default font for a canvas is 10px sans-serif so we use a point size of 8 here.
+        CSS::Length::FontMetrics font_metrics { 10, Platform::FontPlugin::the().default_font(8)->pixel_metrics(), CSS::InitialValues::line_height() };
+        return CSS::ComputationContext {
+            .length_resolution_context = {
+                .viewport_rect = { 0, 0, 0, 0 },
+                .font_metrics = font_metrics,
+                .root_font_metrics = font_metrics },
+            // NB: We don't require an abstract element because tree counting and random() functions aren't allowed in
+            //     offscreen canvas context values
+            .abstract_element = {},
+            // NB: We don't require a color scheme since this is only used for resolving font values, not colors
+            .color_scheme = {}
+        };
+    }
+
+private:
+    GC::Ref<EnvironmentSettingsObject> m_settings_object;
+};
+
+u64 web_canvas_2d_canvas_font_environment_generation(void* canvas_host, EnvironmentSettingsObject* offscreen_settings_object)
 {
+    if (!canvas_host)
+        return OffscreenCanvasFontSource { *offscreen_settings_object }.canvas_font_computer().environment_generation();
     return host_from(canvas_host).canvas_font_computer().environment_generation();
 }
 
 // NB: A style sheet loads and unloads its fonts when it is added, removed, enabled or disabled, but a change of what
 //     its media queries match waits for the next style update. An @font-face rule inside an @media rule can come or go
 //     there, so the font environment generation of a canvas element is current only after that update.
-void web_canvas_2d_canvas_update_style_for_font(void* canvas, bool canvas_is_offscreen)
+void web_canvas_2d_canvas_update_style_for_font(void* canvas)
 {
-    if (canvas_is_offscreen)
-        return;
     auto& canvas_element = *static_cast<HTMLCanvasElement*>(static_cast<GC::Cell*>(canvas));
     auto& document = canvas_element.document();
     if (!document.needs_media_rule_evaluation())
@@ -384,12 +429,8 @@ void web_canvas_2d_canvas_update_style_for_font(void* canvas, bool canvas_is_off
     document.update_style_for_element(DOM::AbstractElement { canvas_element }, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
 }
 
-bool web_canvas_2d_canvas_directionality_is_rtl(void* canvas, bool canvas_is_offscreen)
+bool web_canvas_2d_canvas_directionality_is_rtl(void* canvas)
 {
-    // FIXME: Return the inherited direction of an OffscreenCanvas, which OffscreenCanvas does not keep yet. It is
-    //        'ltr' unless transferControlToOffscreen() or a transfer set it.
-    if (canvas_is_offscreen)
-        return false;
     auto& canvas_element = *static_cast<HTMLCanvasElement*>(static_cast<GC::Cell*>(canvas));
     return canvas_element.directionality() == DOM::Element::Directionality::Rtl;
 }
@@ -562,18 +603,21 @@ static void resolve_font(CanvasType& canvas_element, CSS::ShorthandStyleValue co
     };
 }
 
-void web_canvas_2d_canvas_resolve_font(void* canvas, bool canvas_is_offscreen, CSS::StyleValue const* font, CanvasFontSelection font_selection, ResolvedFont* out_font)
+// NB: The canvas is null for an OffscreenCanvas, which passes its relevant settings object instead.
+void web_canvas_2d_canvas_resolve_font(void* canvas, EnvironmentSettingsObject* offscreen_settings_object, CSS::StyleValue const* font, CanvasFontSelection font_selection, ResolvedFont* out_font)
 {
     auto const& font_style_value = font->as_shorthand();
-    auto* cell = static_cast<GC::Cell*>(canvas);
-    if (canvas_is_offscreen)
-        resolve_font(*static_cast<OffscreenCanvas*>(cell), font_style_value, font_selection, *out_font);
-    else
-        resolve_font(*static_cast<HTMLCanvasElement*>(cell), font_style_value, font_selection, *out_font);
+    if (!canvas) {
+        OffscreenCanvasFontSource font_source { *offscreen_settings_object };
+        resolve_font(font_source, font_style_value, font_selection, *out_font);
+        return;
+    }
+    resolve_font(*static_cast<HTMLCanvasElement*>(static_cast<GC::Cell*>(canvas)), font_style_value, font_selection, *out_font);
 }
 
-// What the CSS values of a context are resolved with: the viewport of the canvas, and the font of the context.
-static CSS::ComputationContext computation_context_for(CanvasHost& canvas_host, FontMetricsSource font)
+// What the CSS values of a context are resolved with: the viewport of the canvas, and the font of the context. The
+// canvas host is null for an OffscreenCanvas, which has no viewport.
+static CSS::ComputationContext computation_context_for(CanvasHost* canvas_host, FontMetricsSource font)
 {
     auto font_metrics = [&]() {
         // https://html.spec.whatwg.org/multipage/canvas.html#text-styles
@@ -589,7 +633,7 @@ static CSS::ComputationContext computation_context_for(CanvasHost& canvas_host, 
 
     return {
         .length_resolution_context = {
-            .viewport_rect = canvas_host.canvas_viewport_rect(),
+            .viewport_rect = canvas_host ? canvas_host->canvas_viewport_rect() : CSSPixelRect {},
             .font_metrics = font_metrics,
             .root_font_metrics = font_metrics },
 
@@ -622,26 +666,34 @@ static Gfx::Color used_color_in_predefined_color_space(CSS::StyleValue const& co
     return Gfx::Color(quantize(resolved.components[0]), quantize(resolved.components[1]), quantize(resolved.components[2]), quantize(resolved.components[3]));
 }
 
+// NB: The canvas host of each function below is null for an OffscreenCanvas, whose colors resolve against no element.
+static CSS::ColorResolutionStyle color_resolution_style_for(CanvasHost* canvas_host)
+{
+    if (!canvas_host)
+        return {};
+    return canvas_host->canvas_color_resolution_style();
+}
+
 void web_canvas_2d_canvas_resolve_color(void* canvas_host, CSS::StyleValue const* color, FontMetricsSource font, u8 color_space, Gfx::Color* out_color, Gfx::Color* out_color_in_color_space)
 {
-    auto& host = host_from(canvas_host);
+    auto* host = static_cast<CanvasHost*>(canvas_host);
     auto computation_context = computation_context_for(host, font);
     auto absolutized_color = color->absolutized(computation_context);
-    auto style = host.canvas_color_resolution_style();
+    auto style = color_resolution_style_for(host);
     *out_color = absolutized_color->to_color(style).value();
     *out_color_in_color_space = used_color_in_predefined_color_space(*absolutized_color, style, predefined_color_space_from_underlying(color_space), *out_color);
 }
 
 float web_canvas_2d_canvas_resolve_length(void* canvas_host, CSS::StyleValue const* length, FontMetricsSource font)
 {
-    auto absolutized_length = CSS::Length::from_style_value(length->absolutized(computation_context_for(host_from(canvas_host), font)), {});
+    auto absolutized_length = CSS::Length::from_style_value(length->absolutized(computation_context_for(static_cast<CanvasHost*>(canvas_host), font)), {});
     return static_cast<float>(absolutized_length.absolute_length_to_px().to_double());
 }
 
 // https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-filter
 bool web_canvas_2d_canvas_parse_filter(void* canvas_host, FlatPtr filter, FontMetricsSource font, void* functions, void (*append_function)(void*, Compositing::RustFFI::FfiFilterFunction const*), void (*append_reference)(void*, CSS::StyleValue const*))
 {
-    auto& host = host_from(canvas_host);
+    auto* host = static_cast<CanvasHost*>(canvas_host);
     auto filter_string = Utf16String::from_raw(filter);
     CSS::Parser::Parser parser { CSS::Parser::ParsingParams { CSS::Parser::SpecialContext::CanvasContextGenericValue } };
 
@@ -688,7 +740,7 @@ bool web_canvas_2d_canvas_parse_filter(void* canvas_host, FlatPtr filter, FontMe
             function.offset_y = static_cast<float>(CSS::Length::from_style_value(drop_shadow.offset_y(), {}).absolute_length_to_px());
             if (drop_shadow.radius())
                 function.amount = static_cast<float>(CSS::Length::from_style_value(*drop_shadow.radius(), {}).absolute_length_to_px());
-            function.color = drop_shadow.color() ? drop_shadow.color()->to_color(host.canvas_color_resolution_style()).value_or(Gfx::Color::Black) : Gfx::Color::Black;
+            function.color = drop_shadow.color() ? drop_shadow.color()->to_color(color_resolution_style_for(host)).value_or(Gfx::Color::Black) : Gfx::Color::Black;
             break;
         }
         }
@@ -807,8 +859,6 @@ static CanvasImageSource image_source_from(void* source, CanvasImageSourceKind k
         return GC::Ref { as<HTMLVideoElement>(cell) };
     case CanvasImageSourceKind::HTMLCanvasElement:
         return GC::Ref { as<HTMLCanvasElement>(cell) };
-    case CanvasImageSourceKind::OffscreenCanvas:
-        return GC::Ref { as<OffscreenCanvas>(cell) };
     }
     VERIFY_NOT_REACHED();
 }
@@ -846,7 +896,7 @@ void web_canvas_2d_image_source_size(void* source, CanvasImageSourceKind kind, i
             // NB: A valid output bitmap of an ImageBitmapRenderingContext has the dimensions of its bitmap data.
             if (auto const* bitmap_renderer = source->canvas_bitmap_renderer_context(); bitmap_renderer && !bitmap_renderer->is_blank())
                 return source->bitmap_size_for_canvas();
-            return { source->width(), source->height() }; }, [](GC::Ref<OffscreenCanvas> source) -> Gfx::IntSize { return source->bitmap_size_for_canvas(); }, [](GC::Ref<HTMLVideoElement> source) -> Gfx::IntSize { return { source->video_width(), source->video_height() }; }, [](GC::Ref<ImageBitmap>) -> Gfx::IntSize { VERIFY_NOT_REACHED(); });
+            return { source->width(), source->height() }; }, [](GC::Ref<HTMLVideoElement> source) -> Gfx::IntSize { return { source->video_width(), source->video_height() }; }, [](OneOf<GC::Ref<ImageBitmap>, GC::Ref<OffscreenCanvas>> auto const&) -> Gfx::IntSize { VERIFY_NOT_REACHED(); });
     *out_width = size.width();
     *out_height = size.height();
 }
@@ -857,30 +907,19 @@ bool web_canvas_2d_image_is_not_origin_clean(void* source, CanvasImageSourceKind
     return image_is_not_origin_clean(image_source_from(source, kind));
 }
 
-// The id of the canvas that a canvas or an OffscreenCanvas draws into, readied to be drawn, if it is drawn by its id.
+// The id of the canvas that a canvas draws into, readied to be drawn, if it is drawn by its id.
 bool web_canvas_2d_image_source_canvas_id(void* source, CanvasImageSourceKind kind, u64* out_canvas_id, bool* out_source_is_2d)
 {
-    auto& cell = *static_cast<GC::Cell*>(source);
-    Optional<Compositing::CanvasId> source_canvas_id;
-    if (kind == CanvasImageSourceKind::HTMLCanvasElement) {
-        auto& source_canvas = as<HTMLCanvasElement>(cell);
-        if (source_canvas.is_placeholder())
-            return false;
-        bool const source_is_2d = source_canvas.canvas_rendering_context_2d() != nullptr;
-        source_canvas.ensure_backing_storage();
-        if (!source_is_2d)
-            source_canvas.prepare_for_compositing();
-        source_canvas_id = source_canvas.canvas_id();
-        *out_source_is_2d = source_is_2d;
-    } else if (kind == CanvasImageSourceKind::OffscreenCanvas) {
-        auto& source_canvas = as<OffscreenCanvas>(cell);
-        auto const* source_context = source_canvas.context().get_pointer<GC::Ref<OffscreenCanvasRenderingContext2D>>();
-        if (!source_context)
-            return false;
-        (*source_context)->ensure_backing_storage();
-        source_canvas_id = (*source_context)->canvas_id();
-        *out_source_is_2d = true;
-    }
+    VERIFY(kind == CanvasImageSourceKind::HTMLCanvasElement);
+    auto& source_canvas = as<HTMLCanvasElement>(*static_cast<GC::Cell*>(source));
+    if (source_canvas.is_placeholder())
+        return false;
+    bool const source_is_2d = source_canvas.canvas_rendering_context_2d() != nullptr;
+    source_canvas.ensure_backing_storage();
+    if (!source_is_2d)
+        source_canvas.prepare_for_compositing();
+    auto source_canvas_id = source_canvas.canvas_id();
+    *out_source_is_2d = source_is_2d;
     if (!source_canvas_id.has_value())
         return false;
     *out_canvas_id = source_canvas_id->value();
@@ -913,7 +952,7 @@ Gfx::DecodedImageFrame* web_canvas_2d_image_source_frame(void* source, CanvasIma
 
             return image_data->default_frame(size); }, [](GC::Ref<HTMLCanvasElement> const& canvas) -> Optional<Gfx::DecodedImageFrame> {
             canvas->prepare_for_compositing();
-            return canvas->get_frame_from_surface(); }, [](GC::Ref<OffscreenCanvas> const& source) -> Optional<Gfx::DecodedImageFrame> { return source->get_frame_from_surface(); }, [](OneOf<GC::Ref<HTMLVideoElement>, GC::Ref<ImageBitmap>> auto const&) -> Optional<Gfx::DecodedImageFrame> { VERIFY_NOT_REACHED(); });
+            return canvas->get_frame_from_surface(); }, [](OneOf<GC::Ref<HTMLVideoElement>, GC::Ref<ImageBitmap>, GC::Ref<OffscreenCanvas>> auto const&) -> Optional<Gfx::DecodedImageFrame> { VERIFY_NOT_REACHED(); });
     if (!frame.has_value())
         return nullptr;
     return new Gfx::DecodedImageFrame { frame.release_value() };

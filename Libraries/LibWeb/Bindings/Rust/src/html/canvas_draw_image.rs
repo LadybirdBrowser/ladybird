@@ -12,6 +12,7 @@ use libgfx_rust::image_frame::ImageFrameHandle;
 use libgfx_rust::{AffineTransform, FloatRect, IntSize, ScalingMode};
 
 use super::image_bitmap::ImageBitmap;
+use super::offscreen_canvas::OffscreenCanvas;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::interface::Ref;
 use crate::bindings::{CallContext, Exception, WebIdlResult};
@@ -27,7 +28,7 @@ pub(crate) enum CanvasImageSource {
     HTMLVideoElement(CppInterface),
     HTMLCanvasElement(CppInterface),
     ImageBitmap(Ref<ImageBitmap>),
-    OffscreenCanvas(CppInterface),
+    OffscreenCanvas(Ref<OffscreenCanvas>),
 }
 
 impl CanvasImageSource {
@@ -38,26 +39,36 @@ impl CanvasImageSource {
             Self::SVGImageElement(source) => Some((source, CanvasImageSourceKind::SVGImageElement)),
             Self::HTMLVideoElement(source) => Some((source, CanvasImageSourceKind::HTMLVideoElement)),
             Self::HTMLCanvasElement(source) => Some((source, CanvasImageSourceKind::HTMLCanvasElement)),
-            Self::OffscreenCanvas(source) => Some((source, CanvasImageSourceKind::OffscreenCanvas)),
-            Self::ImageBitmap(_) => None,
+            Self::ImageBitmap(_) | Self::OffscreenCanvas(_) => None,
         }
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#check-the-usability-of-the-image-argument
     /// Whether the image is good, or an exception.
     pub(crate) fn check_usability(self) -> WebIdlResult<bool> {
-        let usability = match self.cpp_source() {
-            Some((source, kind)) => kind.check_usability(source),
-            None => {
-                let Self::ImageBitmap(image_bitmap) = self else {
-                    unreachable!("an image source that is not implemented in C++ is an ImageBitmap");
-                };
-                // FIXME: VideoFrame
+        let usability = match self {
+            // OffscreenCanvas
+            Self::OffscreenCanvas(offscreen_canvas) => {
+                // If image has either a horizontal dimension or a vertical dimension equal to zero, then throw an
+                // "InvalidStateError" DOMException.
+                if offscreen_canvas.has_zero_dimension() {
+                    Usability::InvalidState(Utf16String::from_ascii(b"OffscreenCanvas width or height is zero"))
+                } else {
+                    Usability::Good
+                }
+            }
+            // ImageBitmap
+            // FIXME: VideoFrame
+            Self::ImageBitmap(image_bitmap) => {
                 if image_bitmap.is_detached() {
                     Usability::InvalidState(Utf16String::from_ascii(b"Image bitmap is detached"))
                 } else {
                     Usability::Good
                 }
+            }
+            _ => {
+                let (source, kind) = self.cpp_source().expect("the image source is implemented in C++");
+                kind.check_usability(source)
             }
         };
         match usability {
@@ -70,33 +81,37 @@ impl CanvasImageSource {
     /// The width and the height of the image, as the operations that do not take its size use them. An image without a
     /// natural size is sized against the default object size, the size of the canvas it is drawn into.
     pub(crate) fn size(self, default_object_size: IntSize) -> (i32, i32) {
-        match self.cpp_source() {
-            Some((source, kind)) => kind.size(source, default_object_size),
-            None => {
-                let Self::ImageBitmap(image_bitmap) = self else {
-                    unreachable!("an image source that is not implemented in C++ is an ImageBitmap");
-                };
-                match image_bitmap.frame() {
-                    Some(frame) => (frame.width(), frame.height()),
-                    None => (
-                        i32::try_from(image_bitmap.width_of_bitmap()).unwrap_or(i32::MAX),
-                        i32::try_from(image_bitmap.height_of_bitmap()).unwrap_or(i32::MAX),
-                    ),
-                }
+        match self {
+            Self::OffscreenCanvas(offscreen_canvas) => {
+                let size = offscreen_canvas.bitmap_size();
+                (size.width, size.height)
+            }
+            Self::ImageBitmap(image_bitmap) => match image_bitmap.frame() {
+                Some(frame) => (frame.width(), frame.height()),
+                None => (
+                    i32::try_from(image_bitmap.width_of_bitmap()).unwrap_or(i32::MAX),
+                    i32::try_from(image_bitmap.height_of_bitmap()).unwrap_or(i32::MAX),
+                ),
+            },
+            _ => {
+                let (source, kind) = self.cpp_source().expect("the image source is implemented in C++");
+                kind.size(source, default_object_size)
             }
         }
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#the-image-argument-is-not-origin-clean
     pub(crate) fn is_not_origin_clean(self) -> bool {
-        match self.cpp_source() {
-            Some((source, kind)) => kind.is_not_origin_clean(source),
-            None => {
-                let Self::ImageBitmap(image_bitmap) = self else {
-                    unreachable!("an image source that is not implemented in C++ is an ImageBitmap");
-                };
-                // image's bitmap's origin-clean flag is false.
-                !image_bitmap.origin_clean()
+        match self {
+            // OffscreenCanvas
+            // image's bitmap's origin-clean flag is false.
+            Self::OffscreenCanvas(offscreen_canvas) => !offscreen_canvas.is_origin_clean(),
+            // ImageBitmap
+            // image's bitmap's origin-clean flag is false.
+            Self::ImageBitmap(image_bitmap) => !image_bitmap.origin_clean(),
+            _ => {
+                let (source, kind) = self.cpp_source().expect("the image source is implemented in C++");
+                kind.is_not_origin_clean(source)
             }
         }
     }
@@ -106,6 +121,7 @@ impl CanvasImageSource {
     pub(crate) fn frame(self) -> Option<ImageFrameHandle> {
         match self {
             Self::ImageBitmap(image_bitmap) => image_bitmap.frame(),
+            Self::OffscreenCanvas(offscreen_canvas) => offscreen_canvas.get_frame_from_surface(),
             Self::HTMLVideoElement(_) => unreachable!("a video is drawn by its frames, which it holds"),
             _ => {
                 let (source, kind) = self.cpp_source().expect("the image source is implemented in C++");
@@ -266,9 +282,13 @@ impl ContextState {
         // by a separate message and the source's registry surface is its live drawing buffer, so the source is
         // presented now and the DrawCanvas is flushed right after it, before a later WebGL frame can overtake the
         // reference.
-        if let CanvasImageSource::HTMLCanvasElement(source) | CanvasImageSource::OffscreenCanvas(source) = image {
-            let kind = image.cpp_source().expect("a canvas is implemented in C++").1;
-            if let Some((source_canvas_id, source_is_2d)) = kind.canvas_id(source) {
+        let source_canvas_id = match image {
+            CanvasImageSource::HTMLCanvasElement(source) => CanvasImageSourceKind::HTMLCanvasElement.canvas_id(source),
+            CanvasImageSource::OffscreenCanvas(source) => source.canvas_id_of_2d_context().map(|id| (id, true)),
+            _ => None,
+        };
+        {
+            if let Some((source_canvas_id, source_is_2d)) = source_canvas_id {
                 if self.recorder_is_ready() {
                     let state = self.drawing_state();
                     self.record_draw(&state, |recorder, compositing| {

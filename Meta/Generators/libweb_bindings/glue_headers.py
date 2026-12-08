@@ -28,9 +28,6 @@ def bindings_glue_header_for_interface(interface: Interface, wrapper_interface_n
     ):
         return "LibWeb/DOM/BindingsGlue.h"
 
-    if name == "OffscreenCanvas":
-        return "LibWeb/HTML/BindingsGlue.h"
-
     direct_headers = {
         "Element": "LibWeb/DOM/Element.h",
         "Window": "LibWeb/HTML/Window.h",

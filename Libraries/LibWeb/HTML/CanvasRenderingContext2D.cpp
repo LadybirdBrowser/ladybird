@@ -16,7 +16,7 @@ namespace Web::HTML {
 
 GC::Ref<CanvasRenderingContext2D> CanvasRenderingContext2D::create(HTMLCanvasElement& element, CanvasRenderingContext2DSettings const& context_attributes)
 {
-    return static_cast<CanvasRenderingContext2D&>(Canvas2DContextBase::create(element, element, false, context_attributes));
+    return static_cast<CanvasRenderingContext2D&>(Canvas2DContextBase::create(element, element, context_attributes));
 }
 
 }
