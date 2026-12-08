@@ -13,7 +13,6 @@
 #include <AK/Utf16FlyString.h>
 #include <AK/Utf16String.h>
 #include <AK/Utf16StringBuilder.h>
-#include <LibAudio/OutputSession.h>
 #include <LibAudio/RecordStream.h>
 #include <LibCamera/CaptureStream.h>
 #include <LibCore/Process.h>
@@ -27,7 +26,6 @@
 #include <LibIPC/TransportHandle.h>
 #include <LibJS/Console.h>
 #include <LibJS/Runtime/ConsoleObject.h>
-#include <LibMedia/Sinks/AudioOutputFactory.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleSheetIdentifier.h>
@@ -2651,9 +2649,9 @@ static Audio::PlaybackGroupId audio_playback_group(Web::PageId page_id)
     return Audio::PlaybackGroupId { page_id.value() };
 }
 
-NonnullRefPtr<Media::AudioOutputFactory> PageClient::create_audio_output_factory()
+Audio::PlaybackGroupId PageClient::audio_context_playback_group()
 {
-    return Media::AudioOutputFactory::create(Audio::OutputSession::create(audio_playback_group(m_id)));
+    return audio_playback_group(m_id);
 }
 
 MediaClient::OwnedRemotePlaybackManager PageClient::create_media_playback_manager(MediaClient::PlaybackMode mode)

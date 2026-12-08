@@ -6,6 +6,7 @@
  */
 
 pub mod audio_param_timeline;
+pub mod audio_server_connection;
 pub mod control_message;
 pub mod control_message_queue;
 pub mod control_thread;
