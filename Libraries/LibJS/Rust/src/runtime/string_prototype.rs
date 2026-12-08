@@ -1045,37 +1045,26 @@ impl StringPrototype {
 
         // 5. Let functionalReplace be IsCallable(replaceValue).
         // 6. If functionalReplace is false, then
-        let mut replace_string = None;
-        if !replace_value.is_function() {
+        let replace_primitive_string = if replace_value.is_function() {
+            None
+        } else {
             // a. Set replaceValue to ? ToString(replaceValue).
-            replace_string = Some(replace_value.to_utf16_string(vm)?);
-        }
+            Some(replace_value.to_primitive_string(vm)?)
+        };
 
         // 7. Let searchLength be the length of searchString.
         let search_length = search_string.length_in_utf16_code_units();
 
         // 8. Let position be StringIndexOf(string, searchString, 0).
-        let string_data = string.utf16_string();
-        let string_view = Utf16View::of_string(&string_data);
-        let search_string_data = search_string.utf16_string();
-        let search_string_view = Utf16View::of_string(&search_string_data);
-        let position = string_index_of(string_view, search_string_view, 0);
+        let position = string_index_of(string.utf16_string_view(), search_string.utf16_string_view(), 0);
 
         // 9. If position = -1, return string.
         let Some(position) = position else {
             return Ok(Value::from_string(string));
         };
 
-        // 10. Let preceding be the substring of string from 0 to position.
-        let preceding = string_view.substring_view(0, position);
-
-        // 11. Let following be the substring of string from position + searchLength.
-        let following_start = position + search_length;
-        let following =
-            string_view.substring_view(following_start, string_view.length_in_code_units() - following_start);
-
         // 12. If functionalReplace is true, then
-        let replacement = if replace_value.is_function() {
+        if replace_value.is_function() {
             // a. Let replacement be ? ToString(? Call(replaceValue, undefined, « searchString, 𝔽(position), string »)).
             let result = call(
                 vm,
@@ -1087,34 +1076,87 @@ impl StringPrototype {
                     Value::from_string(string),
                 ],
             )?;
-            result.to_utf16_string(vm)?
-        }
-        // 13. Else,
-        else {
-            // a. Assert: replaceValue is a String.
-            let replace_string =
-                replace_string.expect("a replacement that is not a function was converted to a string");
+            let replacement = result.to_primitive_string(vm)?;
 
-            // b. Let captures be a new empty List.
-            // c. Let replacement be ! GetSubstitution(searchString, string, position, captures, undefined, replaceValue).
-            get_substitution(
+            // 10. Let preceding be the substring of string from 0 to position.
+            let string_view = string.utf16_string_view();
+            let preceding = string_view.substring_view(0, position);
+
+            // 11. Let following be the substring of string from position + searchLength.
+            let following_start = position + search_length;
+            let following =
+                string_view.substring_view(following_start, string_view.length_in_code_units() - following_start);
+            let replacement_view = replacement.utf16_string_view();
+            checked_js_string_length_sum(
                 vm,
-                search_string_view,
-                string_view,
-                position,
-                &[],
-                Value::UNDEFINED,
-                Utf16View::of_string(&replace_string),
-            )?
-        };
+                preceding.length_in_code_units() + following.length_in_code_units(),
+                replacement_view.length_in_code_units(),
+                ErrorType::StringSizeMustNotOverflow,
+            )?;
+
+            // 14. Return the string-concatenation of preceding, replacement, and following.
+            return Ok(Value::from_string(PrimitiveString::create_from_views(
+                vm,
+                &[preceding, replacement_view, following],
+            )));
+        }
+
+        // 13. Else,
+        // a. Assert: replaceValue is a String.
+        let replace_primitive_string =
+            replace_primitive_string.expect("a replacement that is not a function was converted to a string");
+
+        // 10. Let preceding be the substring of string from 0 to position.
+        let string_view = string.utf16_string_view();
+        let preceding = string_view.substring_view(0, position);
+
+        // 11. Let following be the substring of string from position + searchLength.
+        let following_start = position + search_length;
+        let following =
+            string_view.substring_view(following_start, string_view.length_in_code_units() - following_start);
+        let replace_view = replace_primitive_string.utf16_string_view();
+
+        // OPTIMIZATION: GetSubstitution returns replaceValue unchanged whenever it contains no '$'.
+        if !replace_view.contains_code_unit(u16::from(b'$')) {
+            if search_length == 0 && replace_view.is_empty() {
+                return Ok(Value::from_string(string));
+            }
+            checked_js_string_length_sum(
+                vm,
+                preceding.length_in_code_units() + following.length_in_code_units(),
+                replace_view.length_in_code_units(),
+                ErrorType::StringSizeMustNotOverflow,
+            )?;
+            return Ok(Value::from_string(PrimitiveString::create_from_views(
+                vm,
+                &[preceding, replace_view, following],
+            )));
+        }
+
+        // b. Let captures be a new empty List.
+        // c. Let replacement be ! GetSubstitution(searchString, string, position, captures, undefined, replaceValue).
+        let replacement = get_substitution(
+            vm,
+            search_string.utf16_string_view(),
+            string_view,
+            position,
+            &[],
+            Value::UNDEFINED,
+            replace_view,
+        )?;
+        let replacement_view = Utf16View::of_string(&replacement);
+        checked_js_string_length_sum(
+            vm,
+            preceding.length_in_code_units() + following.length_in_code_units(),
+            replacement_view.length_in_code_units(),
+            ErrorType::StringSizeMustNotOverflow,
+        )?;
 
         // 14. Return the string-concatenation of preceding, replacement, and following.
-        let mut builder = Utf16StringBuilder::new();
-        builder.append(preceding);
-        builder.append(Utf16View::of_string(&replacement));
-        builder.append(following);
-
-        Ok(string_value(vm, builder.to_utf16_string()))
+        Ok(Value::from_string(PrimitiveString::create_from_views(
+            vm,
+            &[preceding, replacement_view, following],
+        )))
     }
 
     // 22.1.3.20 String.prototype.replaceAll ( searchValue, replaceValue ), https://tc39.es/ecma262/#sec-string.prototype.replaceall
@@ -1178,11 +1220,12 @@ impl StringPrototype {
 
         // 5. Let functionalReplace be IsCallable(replaceValue).
         // 6. If functionalReplace is false, then
-        let mut replace_string = None;
-        if !replace_value.is_function() {
+        let replace_primitive_string = if replace_value.is_function() {
+            None
+        } else {
             // a. Set replaceValue to ? ToString(replaceValue).
-            replace_string = Some(replace_value.to_utf16_string(vm)?);
-        }
+            Some(replace_value.to_primitive_string(vm)?)
+        };
 
         // 7. Let searchLength be the length of searchString.
         let search_length = search_string.length_in_utf16_code_units();
@@ -1194,11 +1237,16 @@ impl StringPrototype {
         let mut match_positions = Vec::new();
 
         // 10. Let position be StringIndexOf(string, searchString, 0).
-        let string_data = string.utf16_string();
-        let string_view = Utf16View::of_string(&string_data);
-        let search_string_data = search_string.utf16_string();
-        let search_string_view = Utf16View::of_string(&search_string_data);
-        let mut position = string_index_of(string_view, search_string_view, 0);
+        let mut position = string_index_of(string.utf16_string_view(), search_string.utf16_string_view(), 0);
+        let Some(first_position) = position else {
+            return Ok(Value::from_string(string));
+        };
+        match_positions.push(first_position);
+        position = string_index_of(
+            string.utf16_string_view(),
+            search_string.utf16_string_view(),
+            first_position + advance_by,
+        );
 
         // 11. Repeat, while position ≠ -1,
         while let Some(match_position) = position {
@@ -1206,8 +1254,70 @@ impl StringPrototype {
             match_positions.push(match_position);
 
             // b. Set position to StringIndexOf(string, searchString, position + advanceBy).
-            position = string_index_of(string_view, search_string_view, match_position + advance_by);
+            position = string_index_of(
+                string.utf16_string_view(),
+                search_string.utf16_string_view(),
+                match_position + advance_by,
+            );
         }
+
+        if let Some(replace_primitive_string) = replace_primitive_string {
+            let string_view = string.utf16_string_view();
+            let replace_view = replace_primitive_string.utf16_string_view();
+            if !replace_view.contains_code_unit(u16::from(b'$')) {
+                let string_length = string_view.length_in_code_units();
+                let preserved_length = string_length - match_positions.len() * search_length;
+                let added_length = checked_js_string_length_product(
+                    vm,
+                    replace_view.length_in_code_units(),
+                    match_positions.len(),
+                    ErrorType::StringSizeMustNotOverflow,
+                )?;
+                checked_js_string_length_sum(vm, preserved_length, added_length, ErrorType::StringSizeMustNotOverflow)?;
+                if match_positions.len() == 1 {
+                    let pos = match_positions[0];
+                    let preceding = string_view.substring_view(0, pos);
+                    let following_start = pos + search_length;
+                    let following = string_view.substring_view(following_start, string_length - following_start);
+                    return Ok(Value::from_string(PrimitiveString::create_from_views(
+                        vm,
+                        &[preceding, replace_view, following],
+                    )));
+                }
+                if preserved_length + added_length == 0 {
+                    return Ok(Value::from_string(vm.empty_string()));
+                }
+                // NB: The pieces are made from the match positions as they are needed, since a list of them would take
+                //     far more memory than the string when there are many matches.
+                let end_of_last_match = match_positions[match_positions.len() - 1] + search_length;
+                let pieces = match_positions
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(index, &pos)| {
+                        let end_of_previous_match = match index {
+                            0 => 0,
+                            _ => match_positions[index - 1] + search_length,
+                        };
+                        let preserved = string_view.substring_view(end_of_previous_match, pos - end_of_previous_match);
+                        [preserved.as_units(), replace_view.as_units()]
+                    })
+                    .chain(core::iter::once(
+                        string_view
+                            .substring_view(end_of_last_match, string_length - end_of_last_match)
+                            .as_units(),
+                    ));
+                return Ok(Value::from_string(PrimitiveString::create(
+                    vm,
+                    Utf16String::from_units_concatenation(pieces),
+                )));
+            }
+        }
+
+        let string_data = string.utf16_string();
+        let string_view = Utf16View::of_string(&string_data);
+        let search_string_data = search_string.utf16_string();
+        let search_string_view = Utf16View::of_string(&search_string_data);
+        let replace_string = replace_primitive_string.map(|s| s.utf16_string());
 
         // 12. Let endOfLastMatch be 0.
         let mut end_of_last_match = 0;
