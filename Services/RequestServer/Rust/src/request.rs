@@ -12,7 +12,7 @@ use std::net::IpAddr;
 use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
-use ak::time::{Duration as HttpDuration, UnixDateTime as HttpTime};
+use ak::time::UnixDateTime;
 use libhttp_rust::cache::{
     CacheMode, RevalidationAttributes, TEST_CACHE_REVALIDATION_STATUS_HEADER, TEST_CACHE_STATUS_HEADER,
     can_freshen_stored_response, compute_current_time_offset_for_testing,
@@ -43,11 +43,11 @@ use crate::curl_sys::*;
 use crate::debug::{CURL_DEBUG, REQUESTSERVER_DEBUG, REQUESTSERVER_WIRE_DEBUG};
 use crate::dns::Resolver;
 use crate::ipc_types::{
-    AK_Duration, HTTP_Cookie_IncludeCredentials, HTTP_Cookie_ParsedCookie, HTTP_Cookie_PartitionContext,
-    HTTP_Cookie_SameSite, HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus, HTTP_HSTS_ParsedHSTSPolicy,
-    HTTP_Header, HTTP_NetworkIsolationKey, RequestServer_CacheLevel, Requests_ALPNHttpVersion, Requests_CacheState,
+    HTTP_Cookie_IncludeCredentials, HTTP_Cookie_ParsedCookie, HTTP_Cookie_PartitionContext, HTTP_Cookie_SameSite,
+    HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus, HTTP_HSTS_ParsedHSTSPolicy, HTTP_Header,
+    HTTP_NetworkIsolationKey, RequestServer_CacheLevel, Requests_ALPNHttpVersion, Requests_CacheState,
     Requests_ExportedRequest, Requests_ExportedRequestBody, Requests_NetworkError, Requests_RequestTimingInfo, URL_URL,
-    UnixDateTime, file_to_send, request_client, request_server_control_client,
+    file_to_send, request_client, request_server_control_client,
 };
 use crate::pipe::{self, PipeEnd, Received, UnwatchedPipeEnd};
 use crate::server::{Server, Transfer};
@@ -432,7 +432,7 @@ pub struct Request {
     started_waiting_for_cache_at: Option<Instant>,
     /// The file holding the body of a cached response, which the client reads directly.
     transferred_body_file: Option<CacheEntryBodyFile>,
-    request_start_time: HttpTime,
+    request_start_time: UnixDateTime,
 
     export: Option<Export>,
     import: Option<Import>,
@@ -768,8 +768,8 @@ pub fn to_wire_cookie(cookie: ParsedCookie) -> HTTP_Cookie_ParsedCookie {
     HTTP_Cookie_ParsedCookie {
         name: Utf8String::from(cookie.name),
         value: Utf8String::from(cookie.value),
-        expiry_time_from_expires_attribute: cookie.expiry_time_from_expires_attribute.map(UnixDateTime),
-        expiry_time_from_max_age_attribute: cookie.expiry_time_from_max_age_attribute.map(UnixDateTime),
+        expiry_time_from_expires_attribute: cookie.expiry_time_from_expires_attribute,
+        expiry_time_from_max_age_attribute: cookie.expiry_time_from_max_age_attribute,
         domain: cookie.domain.map(Utf8String::from),
         path: cookie.path.map(Utf8String::from),
         secure_attribute_present: cookie.secure_attribute_present,
@@ -993,7 +993,7 @@ impl Request {
                 wait_for_cache_timer: None,
                 started_waiting_for_cache_at: None,
                 transferred_body_file: None,
-                request_start_time: HttpTime::now(),
+                request_start_time: UnixDateTime::now(),
                 export: None,
                 import: None,
                 performance_origin: parameters.originating_page_id.map(|page_id| (client.id, page_id)),
@@ -1091,7 +1091,7 @@ impl Request {
         let request = Self::new(server, client, RequestType::Imported, parameters);
         {
             let mut request = request.borrow_mut();
-            request.request_start_time = exported.request_start_time.0;
+            request.request_start_time = exported.request_start_time;
             request.status_code = exported.status_code;
             request.reason_phrase = exported
                 .reason_phrase
@@ -1158,7 +1158,7 @@ impl Request {
             url: self.wire_url.clone(),
             method: ByteString(self.method.clone()),
             request_headers: to_wire_headers(&self.request_headers),
-            request_start_time: UnixDateTime(self.request_start_time),
+            request_start_time: self.request_start_time,
             status_code: self.status_code,
             reason_phrase: self.reason_phrase.clone().map(Utf8String::from),
             response_headers: to_wire_headers(self.client_response_headers()),
@@ -1748,7 +1748,7 @@ impl Request {
                 .find(|header| header.name.eq_ignore_ascii_case(b"Strict-Transport-Security"))
                 .and_then(|header| hsts::parse_header(&header.value))
                 .map(|policy| HTTP_HSTS_ParsedHSTSPolicy {
-                    max_age: AK_Duration(policy.max_age),
+                    max_age: policy.max_age,
                     include_sub_domains: policy.include_sub_domains,
                 });
         }
@@ -2008,7 +2008,7 @@ impl Request {
                 cache_entry_reader.revalidation_succeeded(
                     &self.response_headers,
                     self.request_start_time + current_time_offset_for_testing,
-                    HttpTime::now() + current_time_offset_for_testing,
+                    UnixDateTime::now() + current_time_offset_for_testing,
                 );
             }
             self.cache_entry_was_revalidated = true;
@@ -2083,8 +2083,8 @@ impl Request {
             .response_headers
             .get(b"Age")
             .and_then(|value| std::str::from_utf8(&value).ok()?.parse::<u32>().ok())
-            .map_or(HttpDuration::zero(), |seconds| {
-                HttpDuration::from_seconds(i64::from(seconds))
+            .map_or(ak::time::Duration::zero(), |seconds| {
+                ak::time::Duration::from_seconds(i64::from(seconds))
             });
 
         self.server.alternative_services.borrow_mut().update(
@@ -2092,7 +2092,7 @@ impl Request {
             host,
             port_or_default(&self.url),
             &alt_svc,
-            HttpTime::now(),
+            UnixDateTime::now(),
             age,
         );
     }
@@ -3101,7 +3101,7 @@ impl Request {
                 self.client.is_private,
                 self.url.serialized_host().unwrap_or_default(),
                 port_or_default(&self.url),
-                HttpTime::now(),
+                UnixDateTime::now(),
             );
             if self.alternative_service.is_some() && !can_pin_host_in_curl_resolve_list(self.connect_host()) {
                 self.alternative_service = None;
@@ -3173,7 +3173,7 @@ impl Request {
                 host,
                 port_or_default(&self.url),
                 &alternative_service,
-                HttpTime::now(),
+                UnixDateTime::now(),
             );
         }
         self.alternative_services_disabled = true;

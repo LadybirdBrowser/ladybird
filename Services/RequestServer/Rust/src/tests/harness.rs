@@ -26,8 +26,8 @@ use crate::curl_sys::{CURL_GLOBAL_DEFAULT, CURLE_OK, curl_global_init};
 use crate::ipc_types::{
     HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, HTTP_Cookie_SameSiteContext, HTTP_Cookie_SameSiteStatus,
     HTTP_Header, HTTP_NetworkIsolationKey, RequestServer_IsPrivate, RequestServer_SiteBinding,
-    Requests_CertificateError, Requests_NetworkError, URL_URL, UnixDateTime, request_client, request_server,
-    request_server_control, request_server_control_client,
+    Requests_CertificateError, Requests_NetworkError, URL_URL, request_client, request_server, request_server_control,
+    request_server_control_client,
 };
 use crate::request::{MAXIMUM_WAIT_FOR_CACHE, REVALIDATION_STALL_TIMEOUT, WAIT_FOR_CACHE_TIMEOUT};
 use crate::server::{self, Options};
@@ -316,7 +316,7 @@ impl TestService {
         let cache_size_estimation_id = NEXT_CACHE_SIZE_ESTIMATION_ID.fetch_add(1, Ordering::Relaxed);
         self.post(request_server_control::messages::EstimateCacheSizeAccessedSince {
             cache_size_estimation_id,
-            since: UnixDateTime(ak::time::UnixDateTime::epoch()),
+            since: ak::time::UnixDateTime::epoch(),
         });
         self.wait_for(|message| match message {
             request_server_control_client::Message::EstimatedCacheSize(estimated)
