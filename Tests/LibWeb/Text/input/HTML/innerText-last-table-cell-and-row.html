@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<table id="cells"><tr><td>a</td><td>b</td>
+</tr><tr><td>c</td><td style="display: none">hidden</td></tr><tr><td>d</td><!-- comment --></tr></table>
+<table id="rows"><tr><td>a</td></tr><tr><td>b</td></tr> <tr style="display: none"><td>hidden</td></tr><!-- comment --></table>
+<table id="short-row"><tr><td>a</td><td>b</td></tr><tr><td>c</td></tr></table>
+<div id="row-and-row-group" style="display: table"><div style="display: table-row">a</div><div style="display: table-row-group"><div style="display: table-row">b</div></div></div>
+<script>
+    test(() => {
+        for (const id of ["cells", "rows", "short-row", "row-and-row-group"])
+            println(`${id}: ${JSON.stringify(document.getElementById(id).innerText)}`);
+    });
+</script>

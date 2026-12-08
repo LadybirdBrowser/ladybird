@@ -4072,6 +4072,8 @@ pub const RENDERED_TEXT_BOX_ATOMIC_INLINE: u16 = 1 << 5;
 pub const RENDERED_TEXT_BOX_TABLE_CELL: u16 = 1 << 6;
 pub const RENDERED_TEXT_BOX_TABLE_ROW: u16 = 1 << 7;
 pub const RENDERED_TEXT_BOX_BLOCK_LEVEL_OR_TABLE_CAPTION: u16 = 1 << 8;
+pub const RENDERED_TEXT_BOX_NOT_LAST_TABLE_CELL: u16 = 1 << 9;
+pub const RENDERED_TEXT_BOX_NOT_LAST_TABLE_ROW: u16 = 1 << 10;
 
 /// What the rendered text collection steps read from the layout node of a node, which C++ fills in.
 /// https://html.spec.whatwg.org/multipage/dom.html#rendered-text-collection-steps
@@ -4081,7 +4083,9 @@ pub struct RenderedTextBox {
     /// The RENDERED_TEXT_BOX_* flags. HAS_STYLE says whether the layout node or one of its ancestors has style, and only
     /// then are the others set, from the layout node with style that is the node's or its parent: VISIBLE for a
     /// 'visibility' of 'visible', CONTENT_VISIBILITY_HIDDEN for a 'content-visibility' of 'hidden', and the 'display'
-    /// flags. TEXT says the layout node is a text node.
+    /// flags. TEXT says the layout node is a text node. NOT_LAST_TABLE_CELL and NOT_LAST_TABLE_ROW say that a later
+    /// 'table-cell' box of the enclosing 'table-row' box, or a later 'table-row' box of the nearest ancestor 'table'
+    /// box, follows the box.
     pub flags: u16,
     /// The 'white-space-collapse' of a text node, as css_enums::white_space_collapse has it.
     pub white_space_collapse: u8,

@@ -24,6 +24,8 @@ use crate::dom::hooks::RENDERED_TEXT_BOX_BLOCK_LEVEL_OR_TABLE_CAPTION;
 use crate::dom::hooks::RENDERED_TEXT_BOX_CONTENT_VISIBILITY_HIDDEN;
 use crate::dom::hooks::RENDERED_TEXT_BOX_HAS_LAYOUT_NODE;
 use crate::dom::hooks::RENDERED_TEXT_BOX_HAS_STYLE;
+use crate::dom::hooks::RENDERED_TEXT_BOX_NOT_LAST_TABLE_CELL;
+use crate::dom::hooks::RENDERED_TEXT_BOX_NOT_LAST_TABLE_ROW;
 use crate::dom::hooks::RENDERED_TEXT_BOX_TABLE_CELL;
 use crate::dom::hooks::RENDERED_TEXT_BOX_TABLE_ROW;
 use crate::dom::hooks::RENDERED_TEXT_BOX_TEXT;
@@ -647,13 +649,13 @@ fn rendered_text_collection_steps(
 
     // 6. If node's computed value of 'display' is 'table-cell', and node's CSS box is not the last 'table-cell' box of
     //    its enclosing 'table-row' box, then append a string containing a single U+0009 TAB code point to items.
-    if has(RENDERED_TEXT_BOX_TABLE_CELL) && node.next_sibling().is_some() {
+    if has(RENDERED_TEXT_BOX_TABLE_CELL) && has(RENDERED_TEXT_BOX_NOT_LAST_TABLE_CELL) {
         items.push(RenderedTextItem::String(vec![u16::from(b'\t')]));
     }
 
     // 7. If node's computed value of 'display' is 'table-row', and node's CSS box is not the last 'table-row' box of
     //    the nearest ancestor 'table' box, then append a string containing a single U+000A LF code point to items.
-    if has(RENDERED_TEXT_BOX_TABLE_ROW) && node.next_sibling().is_some() {
+    if has(RENDERED_TEXT_BOX_TABLE_ROW) && has(RENDERED_TEXT_BOX_NOT_LAST_TABLE_ROW) {
         items.push(RenderedTextItem::String(vec![u16::from(b'\n')]));
     }
 
