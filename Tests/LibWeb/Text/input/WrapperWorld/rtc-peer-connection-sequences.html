@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The arrays that RTCPeerConnection returns, and the wrappers in them, are of the realm of the world whose script
+    // calls it.
+    asyncTest(async done => {
+        const describe = `(() => {
+            const connection = new RTCPeerConnection();
+            connection.addTransceiver("audio");
+            const lines = [];
+            const senders = connection.getSenders();
+            lines.push("senders: array of the realm: " + (senders instanceof Array) + ", length: " + senders.length + ", sender of the realm: " + (senders[0] instanceof RTCRtpSender));
+            const receivers = connection.getReceivers();
+            lines.push("receivers: array of the realm: " + (receivers instanceof Array) + ", length: " + receivers.length + ", receiver of the realm: " + (receivers[0] instanceof RTCRtpReceiver));
+            const transceivers = connection.getTransceivers();
+            lines.push("transceivers: array of the realm: " + (transceivers instanceof Array) + ", length: " + transceivers.length + ", transceiver of the realm: " + (transceivers[0] instanceof RTCRtpTransceiver));
+            lines.push("same sender: " + (transceivers[0].sender === senders[0]) + ", same receiver: " + (transceivers[0].receiver === receivers[0]));
+            const configuration = connection.getConfiguration();
+            lines.push("configuration: object of the realm: " + (configuration instanceof Object) + ", certificates: array of the realm: " + (configuration.certificates instanceof Array) + ", length: " + configuration.certificates.length);
+            lines.push("bundle policy: " + configuration.bundlePolicy + ", ice servers: array of the realm: " + (configuration.iceServers instanceof Array));
+            connection.close();
+            return lines.join("\\n");
+        })()`;
+        println("main world:");
+        println(eval(describe));
+        println("extension world:");
+        println(await internals.evaluateInWorld("extension", describe));
+        done();
+    });
+</script>

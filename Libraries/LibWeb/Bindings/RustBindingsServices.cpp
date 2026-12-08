@@ -687,6 +687,29 @@ bool web_bindings_is_settings_object_of_inactive_window(HTML::EnvironmentSetting
 }
 }
 
+// NB: The Rust bindings read and destroy the sequences of objects that the C++ steps of a [RustBindings] member return,
+//     in Libraries/LibWeb/Bindings/Rust/src/bindings/cpp_steps.rs.
+extern "C" {
+
+size_t web_bindings_cpp_steps_object_sequence_length(CppStepsObjectSequence const*);
+size_t web_bindings_cpp_steps_object_sequence_length(CppStepsObjectSequence const* sequence)
+{
+    return sequence->words.size();
+}
+
+u64 web_bindings_cpp_steps_object_sequence_word(CppStepsObjectSequence const*, size_t index);
+u64 web_bindings_cpp_steps_object_sequence_word(CppStepsObjectSequence const* sequence, size_t index)
+{
+    return sequence->words[index];
+}
+
+void web_bindings_destroy_cpp_steps_object_sequence(CppStepsObjectSequence*);
+void web_bindings_destroy_cpp_steps_object_sequence(CppStepsObjectSequence* sequence)
+{
+    delete sequence;
+}
+}
+
 // Defined in Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
 extern "C" GC::Cell* web_bindings_rust_interface_cell_of_object(JS::Object const*, JSHostClass const*);
 

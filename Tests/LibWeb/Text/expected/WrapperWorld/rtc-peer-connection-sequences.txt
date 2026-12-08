@@ -1,0 +1,14 @@
+main world:
+senders: array of the realm: true, length: 1, sender of the realm: true
+receivers: array of the realm: true, length: 1, receiver of the realm: true
+transceivers: array of the realm: true, length: 1, transceiver of the realm: true
+same sender: true, same receiver: true
+configuration: object of the realm: true, certificates: array of the realm: true, length: 0
+bundle policy: balanced, ice servers: array of the realm: true
+extension world:
+senders: array of the realm: true, length: 1, sender of the realm: true
+receivers: array of the realm: true, length: 1, receiver of the realm: true
+transceivers: array of the realm: true, length: 1, transceiver of the realm: true
+same sender: true, same receiver: true
+configuration: object of the realm: true, certificates: array of the realm: true, length: 0
+bundle policy: balanced, ice servers: array of the realm: true

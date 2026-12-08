@@ -1164,9 +1164,11 @@ u64 {export}(void* receiver, void* this_realm, u16 member, u64 const* slots, DOM
 # object, a sequence of the index of the member type of its value and the word of that value (see
 # Bindings::cpp_steps_union_word(), or 0 for null), or, for a nullable boolean, number, enumeration value or dictionary,
 # which leaves no word over for null, a sequence of the word of its value (see Bindings::cpp_steps_nullable_word(), or 0
-# for null), or, for a dictionary whose members are each such words but point to no cell, a sequence of two words for
-# each of its members in the order of their conversion, whether the member is present and the word of its value. The
-# steps convert a result of any other type to a JS value themselves, and return that.
+# for null), or, for a dictionary whose members are each such words but point to no cell, or sequences of objects, a
+# sequence of two words for each of its members in the order of their conversion, whether the member is present and the
+# word of its value. An object of the object type is the start of its cell. A sequence of objects is a
+# Bindings::CppStepsObjectSequence, which keeps them rooted while the Rust bindings wrap them one after another (see
+# Bindings::cpp_steps_object_sequence_word(), or 0 for null).
 
 
 # The kinds of the results that the C++ steps hand up as words that point to no cell, see cpp_steps_result_kind(), which
@@ -1202,6 +1204,9 @@ def is_cell_free_result(idl_type: IDLType, context: GenerationContext) -> bool:
 # its value, which the Rust bindings read out of their buffer before they allocate anything, so that an object among
 # them stays where the garbage collector sees it.
 UNION_MEMBER_RESULT_KINDS = CELL_FREE_RESULT_KINDS | {"cpp object", "rust object"}
+
+# The kinds of the elements of a sequence that the C++ steps hand up as a Bindings::CppStepsObjectSequence.
+OBJECT_SEQUENCE_ELEMENT_KINDS = {"object", "cpp object", "rust object"}
 
 # The kinds of the inner types of nullable types that the C++ steps hand up as a sequence of the word of their value, or
 # no sequence for null, as no word is left over for null.
@@ -1268,6 +1273,11 @@ def cpp_steps_result_kind(idl_type: IDLType, extended_attributes: Dict[str, str]
             return "value" if idl_type.nullable else "promise"
         if name == "sequence" and is_cell_free_result(core_type.parameters[0], context):
             return "sequence"
+        if (
+            name == "sequence"
+            and cpp_steps_result_kind(core_type.parameters[0], {}, context) in OBJECT_SEQUENCE_ELEMENT_KINDS
+        ):
+            return "object sequence"
         return "value"
     if idl_type.nullable and cpp_steps_result_kind(core_type, {}, context) in NULLABLE_RESULT_KINDS:
         return "nullable"
@@ -1284,6 +1294,8 @@ def cpp_steps_result_kind(idl_type: IDLType, extended_attributes: Dict[str, str]
             return "enumeration"
     if name in STRING_TYPES:
         return "string"
+    if not idl_type.nullable and name == "object":
+        return "object"
     if is_window_proxy(core_type) or name == "EventTarget":
         # NB: Only the Rust bindings find the exotic object of a WindowProxy, which C++ does not convert to.
         return "value"
@@ -1297,6 +1309,7 @@ def cpp_steps_result_kind(idl_type: IDLType, extended_attributes: Dict[str, str]
         and dictionary is not None
         and all(
             is_cell_free_result(member_type, context)
+            or cpp_steps_result_kind(member_type, {}, context) == "object sequence"
             for _, _, _, member_type in dictionary_result_members(dictionary, "value", context)
         )
     ):
@@ -1367,6 +1380,16 @@ def cpp_steps_result_word(
         element_word = cpp_steps_result_word(element_type, {}, "element", includes, context, realm)
         includes.add("LibWeb/Bindings/RustInterface.h")
         return f"Bindings::cpp_steps_sequence_word({value}, [&](auto& element) -> u64 {{ return {element_word}; }})"
+    if kind == "object":
+        return f"static_cast<u64>(reinterpret_cast<FlatPtr>(&*{value}))"
+    if kind == "object sequence":
+        sequence_type = idl_type.without_nullable()
+        assert isinstance(sequence_type, IDLParameterizedType)
+        element_word = cpp_steps_result_word(sequence_type.parameters[0], {}, "element", includes, context, realm)
+        includes.add("LibWeb/Bindings/RustInterface.h")
+        return (
+            f"Bindings::cpp_steps_object_sequence_word({value}, [&](auto& element) -> u64 {{ return {element_word}; }})"
+        )
     if kind == "dictionary":
         dictionary = context.dictionary(idl_type)
         assert dictionary is not None
@@ -1532,6 +1555,43 @@ def rust_cpp_steps_result(
         let sequence = {result} as *mut c_void;
         {array}
     }}"""
+    if kind == "object":
+        # SAFETY: The C++ steps return a live object.
+        return f"Ok(Value::from_object(unsafe {{ libjs_rust::api::object_from_abi({result} as *mut libjs_rust::api::JSObject) }}))"
+    if kind == "object sequence":
+        sequence_type = idl_type.without_nullable()
+        assert isinstance(sequence_type, IDLParameterizedType)
+        element_value = rust_cpp_steps_result(
+            sequence_type.parameters[0], {}, "word", context, caller_realm, in_dictionary=in_dictionary
+        )
+        array_realm = (
+            "// NB: The array is created in the realm of the dictionary, as the C++ steps would have converted the sequence.\n"
+            "            let array_realm = dictionary_realm;"
+            if in_dictionary
+            else "// NB: The array is created in the realm of the call, as the C++ steps would have converted the sequence.\n"
+            f"            let array_realm = {realm};"
+        )
+        array = f"""{{
+            {array_realm}
+            // SAFETY: The C++ steps hand over a sequence that they created to return, which keeps its objects rooted
+            //         until it is dropped, as wrapping them allocates.
+            let objects = unsafe {{ crate::bindings::cpp_steps::CppStepsObjectSequence::take(sequence) }};
+            let values = libjs_rust::api::MarkedVec::new(cx.vm());
+            for index in 0..objects.length() {{
+                let word = objects.word(index);
+                values.push({element_value}?);
+            }}
+            drop(objects);
+            Ok(Value::from_object(
+                libjs_rust::api::Array::create_from_list(cx.vm(), array_realm, &values).upcast::<libjs_rust::api::Object>(),
+            ))
+        }}"""
+        if idl_type.nullable:
+            array = f"if sequence.is_null() {{ Ok(Value::NULL) }} else {array}"
+        return f"""{{
+        let sequence = {result} as *mut c_void;
+        {array}
+    }}"""
     if kind == "dictionary":
         dictionary = context.dictionary(idl_type)
         assert dictionary is not None
@@ -1546,7 +1606,7 @@ def rust_cpp_steps_result(
             }}"""
         return f"""{{
         // SAFETY: The C++ steps hand over a sequence of whether each member of the dictionary is present and the word
-        //         of its value, none of which is a cell.
+        //         of its value, none of which is a cell: a sequence of objects keeps them rooted.
         let words = unsafe {{ crate::bindings::cpp_steps::CppStepsSequence::take({result} as *mut c_void) }};
         // 1. Let O be OrdinaryObjectCreate(%Object.prototype%).
         let dictionary_realm = {realm};
