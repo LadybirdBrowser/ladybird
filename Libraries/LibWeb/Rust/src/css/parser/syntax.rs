@@ -369,10 +369,11 @@ fn parse_node(context: &ParseContext, syntax: &SyntaxNode, tokens: &mut TokenStr
                     _ => break,
                 }
             }
+            // NB: Every item of a multiplied value is significant, so a list of equal items isn't collapsed into one.
             Some(value_list(
                 values,
                 u8::from(*multiplier == SyntaxMultiplier::CommaSeparated),
-                true,
+                false,
             ))
         }
         SyntaxNode::Alternatives(alternatives) => {
