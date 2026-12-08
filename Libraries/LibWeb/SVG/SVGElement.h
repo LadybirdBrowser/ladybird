@@ -7,6 +7,7 @@
 #pragma once
 
 #include <LibGC/Weak.h>
+#include <LibWeb/CSS/PresentationalHint.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/HTML/GlobalEventHandlers.h>
@@ -61,6 +62,7 @@ public:
     virtual bool is_presentational_hint(Utf16FlyString const&) const final override;
     virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const final override;
     virtual bool publishes_presentational_hints_on_arrival() const final override { return true; }
+    virtual Vector<CSS::PresentationalHint>* own_published_presentational_hint_properties() const final override { return &m_published_presentational_hint_properties; }
     Vector<CSS::StyleProperty> const& presentation_attribute_style() const;
     void publish_presentation_attribute_style();
 
@@ -105,6 +107,7 @@ private:
     GC::Ptr<SVGAnimatedString> m_class_name_animated_string;
 
     mutable Optional<Vector<CSS::StyleProperty>> m_presentation_attribute_style;
+    mutable Vector<CSS::PresentationalHint> m_published_presentational_hint_properties;
 
     // Many reflecting attributes are marked as SameObject so we cache the objects we create here.
     HashMap<Utf16FlyString, GC::Ref<SVGAnimatedLength>> m_reflected_attribute_cache;

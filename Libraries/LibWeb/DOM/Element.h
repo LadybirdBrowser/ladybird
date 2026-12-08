@@ -350,6 +350,8 @@ public:
     // Appends the hints the element's attributes map to, as its class maps them, in order.
     void append_presentational_hints(Vector<CSS::PresentationalHint>&) const;
     virtual bool publishes_presentational_hints_on_arrival() const { return false; }
+    // The hints last published for an element that keeps them itself rather than in its rare data.
+    virtual Vector<CSS::PresentationalHint>* own_published_presentational_hint_properties() const { return nullptr; }
     bool presentational_hint_properties_need_publication(ReadonlySpan<CSS::PresentationalHint>) const;
     void did_publish_presentational_hint_properties(ReadonlySpan<CSS::PresentationalHint>);
 
