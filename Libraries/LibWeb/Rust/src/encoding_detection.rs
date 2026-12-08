@@ -606,19 +606,6 @@ pub fn run_bom_sniff(input: &[u8]) -> Option<&'static str> {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_html_extract_character_encoding_from_meta_element(
-    input: ak::Span<'_, u8>,
-    out_encoding_name: &mut *const u8,
-    out_encoding_name_len: &mut usize,
-) -> bool {
-    write_encoding_name(
-        extract_character_encoding_from_meta_element(input.as_slice()),
-        out_encoding_name,
-        out_encoding_name_len,
-    )
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn rust_html_get_an_xml_encoding(
     input: ak::Span<'_, u8>,
     out_encoding_name: &mut *const u8,

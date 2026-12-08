@@ -28,7 +28,6 @@ struct EncodingSniffingResult {
     EncodingConfidence confidence;
 };
 
-Optional<StringView> extract_character_encoding_from_meta_element(StringView);
 Optional<StringView> run_prescan_byte_stream_algorithm(ReadonlyBytes input);
 Optional<StringView> run_bom_sniff(ReadonlyBytes input);
 Optional<StringView> get_an_xml_encoding(ReadonlyBytes input);
