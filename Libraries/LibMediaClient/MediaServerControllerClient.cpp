@@ -9,7 +9,7 @@
 namespace MediaClient {
 
 MediaServerControllerClient::MediaServerControllerClient(NonnullOwnPtr<IPC::Transport> transport)
-    : IPC::ConnectionToServer<MediaClientEndpoint, MediaServerEndpoint>(*this, move(transport))
+    : IPC::ConnectionToServer<MediaServerControlClientEndpoint, MediaServerControlEndpoint>(*this, move(transport))
 {
 }
 
@@ -52,13 +52,6 @@ void MediaServerControllerClient::video_decoder_server_unresponsive()
 {
     if (on_video_decoder_server_unresponsive)
         on_video_decoder_server_unresponsive();
-}
-
-// The server tells only its renderers of their media, which they receive in Rust.
-ErrorOr<OwnPtr<IPC::MessageBuffer>> MediaServerControllerClient::handle_raw(IPC::RawMessage& message)
-{
-    dbgln("A MediaServer sent its controller a renderer's message: {}", message.message_name());
-    return nullptr;
 }
 
 }
