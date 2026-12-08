@@ -17,7 +17,7 @@
 
 namespace Web::HTML::Parser {
 
-struct RustEncodingDeclarationPrescan;
+struct EncodingDeclarationPrescan;
 
 }
 
@@ -38,11 +38,6 @@ Optional<StringView> extract_character_encoding_from_meta_element(StringView);
 Optional<StringView> run_prescan_byte_stream_algorithm(ReadonlyBytes input);
 Optional<StringView> run_bom_sniff(ReadonlyBytes input);
 Optional<StringView> get_an_xml_encoding(ReadonlyBytes input);
-
-// Extracts the rightmost DNS label from a URL's host as a TLD hint for chardetng.
-// Returns an empty string if the host is absent or is an IP address. chardetng treats
-// an absent/empty TLD as equivalent to ".com".
-ByteString extract_tld_hint(URL::URL const&);
 
 // Finds a document's encoding declaration by tokenizing its bytes as the HTML parser will: the prescan proposed in
 // https://github.com/whatwg/html/issues/6962. It looks through the first 1024 bytes, and past them for as long as the
@@ -69,7 +64,7 @@ public:
     StringView encoding() const { return m_encoding.value(); }
 
 private:
-    Parser::RustEncodingDeclarationPrescan* m_prescan { nullptr };
+    Parser::EncodingDeclarationPrescan* m_prescan { nullptr };
     Optional<StringView> m_encoding;
 };
 

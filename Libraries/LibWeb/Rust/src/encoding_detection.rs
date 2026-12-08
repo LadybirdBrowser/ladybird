@@ -9,28 +9,15 @@ use chardetng::Iso2022JpDetection;
 use chardetng::Utf8Detection;
 use encoding_rs::Encoding;
 
-/// Attempts to detect the character encoding of a byte stream using frequency analysis.
+/// Attempts to detect the character encoding of a byte stream using frequency analysis, and gives the name of the
+/// encoding it detects (e.g. `"windows-1252"`, `"Shift_JIS"`).
 ///
 /// This implements step 8 of the WHATWG encoding sniffing algorithm:
 /// https://html.spec.whatwg.org/multipage/parsing.html#determining-the-character-encoding
 ///
-/// `tld` is empty, or the rightmost DNS label of the resource's host, with no dots, no uppercase, and only ASCII
+/// `tld` is None, or the rightmost DNS label of the resource's host, with no dots, no uppercase, and only ASCII
 /// characters, as chardetng requires and the caller must check.
-///
-/// Sets `*out_encoding_name` to a pointer into a static ASCII string naming the detected encoding (e.g.
-/// `"windows-1252"`, `"Shift_JIS"`), valid for the lifetime of the process, and `*out_encoding_name_len` to its byte
-/// length.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_detect_encoding(
-    input: ak::Span<'_, u8>,
-    tld: ak::Span<'_, u8>,
-    allow_utf8: bool,
-    out_encoding_name: &mut *const u8,
-    out_encoding_name_len: &mut usize,
-) {
-    let input_slice = input.as_slice();
-    let tld_slice = Some(tld.as_slice()).filter(|tld| !tld.is_empty());
-
+pub fn detect_encoding(input: &[u8], tld: Option<&[u8]>, allow_utf8: bool) -> &'static str {
     // Web browsers must use `Iso2022JpDetection::Deny` and `Utf8Detection::Deny` to
     // prevent charset confusion attacks. See the chardetng documentation for details.
     // Japanese pages using ISO-2022-JP will have declared it in a <meta> tag, which
@@ -43,20 +30,17 @@ pub extern "C" fn rust_detect_encoding(
     // Pass last=false because the caller may only be providing a sniff-bytes prefix
     // of a longer stream. chardetng docs: "If you want to perform detection on just
     // the prefix of a longer stream, do not pass last=true."
-    detector.feed(input_slice, false);
+    detector.feed(input, false);
 
     let utf8_detection = if allow_utf8 {
         Utf8Detection::Allow
     } else {
         Utf8Detection::Deny
     };
-    let encoding = detector.guess(tld_slice, utf8_detection);
-    let name = encoding.name().as_bytes();
-    *out_encoding_name = name.as_ptr();
-    *out_encoding_name_len = name.len();
+    detector.guess(tld, utf8_detection).name()
 }
 
-pub(crate) fn standardized_encoding(label: &[u8]) -> Option<&'static str> {
+pub fn standardized_encoding(label: &[u8]) -> Option<&'static str> {
     Encoding::for_label(label).map(Encoding::name)
 }
 
@@ -642,19 +626,6 @@ pub extern "C" fn rust_html_get_an_xml_encoding(
 ) -> bool {
     write_encoding_name(
         get_an_xml_encoding(input.as_slice()),
-        out_encoding_name,
-        out_encoding_name_len,
-    )
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_prescan_for_utf16_xml_declaration(
-    input: ak::Span<'_, u8>,
-    out_encoding_name: &mut *const u8,
-    out_encoding_name_len: &mut usize,
-) -> bool {
-    write_encoding_name(
-        prescan_for_utf16_xml_declaration(input.as_slice()),
         out_encoding_name,
         out_encoding_name_len,
     )

@@ -6,8 +6,6 @@
  */
 
 #include <AK/StringView.h>
-#include <LibFetch/Fetch/Infrastructure/HTTP/MIME.h>
-#include <LibTextCodec/Decoder.h>
 #include <LibURL/URL.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/Parser/HTMLEncodingDetection.h>
@@ -53,23 +51,6 @@ Optional<StringView> get_an_xml_encoding(ReadonlyBytes input)
     });
 }
 
-ByteString extract_tld_hint(URL::URL const& url)
-{
-    // Extract the rightmost DNS label from the URL's host as a TLD hint for chardetng.
-    // chardetng uses this to improve detection accuracy for country-code TLDs (.jp, .ru, .cn, …).
-    // Skip IP addresses — only domain names have meaningful TLDs.
-    auto const& maybe_host = url.host();
-    if (!maybe_host.has_value() || !maybe_host->is_domain())
-        return {};
-    auto host_string = maybe_host->serialize();
-    StringView host_view = host_string;
-    auto last_dot = host_view.find_last('.');
-    StringView tld_label = last_dot.has_value()
-        ? host_view.substring_view(*last_dot + 1)
-        : host_view;
-    return tld_label.is_empty() ? ByteString {} : ByteString { tld_label };
-}
-
 EncodingDeclarationPrescan::EncodingDeclarationPrescan(bool scripting_enabled)
     : m_prescan(Parser::rust_html_encoding_declaration_prescan_create(scripting_enabled))
 {
@@ -96,104 +77,70 @@ EncodingDeclarationPrescan::Result EncodingDeclarationPrescan::scan(ReadonlyByte
     VERIFY_NOT_REACHED();
 }
 
-Optional<EncodingSniffingResult> sniff_encoding_before_prescan(ReadonlyBytes input, Optional<MimeSniff::MimeType> const& maybe_mime_type)
-{
-    // 1. If the result of BOM sniffing is an encoding, return that encoding with confidence certain.
-    auto bom = run_bom_sniff(input);
-    if (bom.has_value())
-        return EncodingSniffingResult { *bom, EncodingConfidence::Certain };
-    // 2. FIXME: If the user has explicitly instructed the user agent to override the document's character encoding with a specific encoding,
-    //    optionally return that encoding with the confidence certain.
-
-    // 3. FIXME: The user agent may wait for more bytes of the resource to be available, either in this step or at any later step in this algorithm.
-    //    For instance, a user agent might wait 500ms or 1024 bytes, whichever came first. In general preparsing the source to find the encoding improves performance,
-    //    as it reduces the need to throw away the data structures used when parsing upon finding the encoding information. However, if the user agent delays too long
-    //    to obtain data to determine the encoding, then the cost of the delay could outweigh any performance improvements from the preparse.
-
-    // 4. If the transport layer specifies a character encoding, and it is supported, return that encoding with the confidence certain.
-    if (maybe_mime_type.has_value()) {
-        // FIXME: This is awkward because lecacy_extract_an_encoding can not fail
-        auto maybe_transport_encoding = Fetch::Infrastructure::legacy_extract_an_encoding(maybe_mime_type, "invalid"sv);
-        if (maybe_transport_encoding != "invalid"sv)
-            return EncodingSniffingResult { maybe_transport_encoding, EncodingConfidence::Certain };
+// The facts of the document that the encoding sniffing algorithm needs, for the Rust code that runs it.
+class EncodingSniffingInput {
+public:
+    EncodingSniffingInput(ReadonlyBytes input, Optional<MimeSniff::MimeType> const& maybe_mime_type, DOM::Document* document, GC::Ptr<DOM::Document> loading_container_document)
+    {
+        m_input.input = input;
+        if (maybe_mime_type.has_value()) {
+            if (auto charset = maybe_mime_type->parameters().get("charset"sv); charset.has_value()) {
+                m_charset = charset->to_byte_string();
+                m_input.transport_layer_charset = m_charset.bytes();
+            }
+        }
+        if (!document)
+            return;
+        m_input.scripting_enabled = document->is_scripting_enabled();
+        auto container_document = loading_container_document ? loading_container_document : document->container_document();
+        if (container_document && container_document->origin().is_same_origin(document->origin())) {
+            m_container_document_encoding = container_document->character_set().to_byte_string();
+            m_input.same_origin_container_document_encoding = m_container_document_encoding.bytes();
+        }
+        if (auto const& host = document->url().host(); host.has_value() && host->is_domain()) {
+            m_domain = host->serialize().to_byte_string();
+            m_input.domain = m_domain.bytes();
+        }
+        m_input.is_file_url = document->url().scheme() == "file"sv;
     }
 
-    // 5. Optionally, prescan the byte stream to determine its encoding, ...
-    //    AD-HOC: Of the prescan algorithm, only its check for a UTF-16 XML declaration runs here. See
-    //            EncodingDeclarationPrescan for the rest.
-    auto utf16_xml_declaration_encoding = encoding_name_from_rust([&](auto name, auto length) {
-        return Parser::rust_html_prescan_for_utf16_xml_declaration(input, name, length);
-    });
-    if (utf16_xml_declaration_encoding.has_value())
-        return EncodingSniffingResult { *utf16_xml_declaration_encoding, EncodingConfidence::Tentative };
+    Parser::RustFfiEncodingSniffingInput const* operator->() const { return &m_input; }
+    Parser::RustFfiEncodingSniffingInput const& operator*() const { return m_input; }
 
-    return {};
+private:
+    Parser::RustFfiEncodingSniffingInput m_input {};
+    ByteString m_charset;
+    ByteString m_container_document_encoding;
+    ByteString m_domain;
+};
+
+Optional<EncodingSniffingResult> sniff_encoding_before_prescan(ReadonlyBytes input, Optional<MimeSniff::MimeType> const& maybe_mime_type)
+{
+    EncodingSniffingInput sniffing_input { input, maybe_mime_type, nullptr, nullptr };
+    u8 const* encoding_name = nullptr;
+    size_t encoding_name_length = 0;
+    bool certain = false;
+    if (!Parser::rust_html_sniff_encoding_before_prescan(&*sniffing_input, &encoding_name, &encoding_name_length, &certain))
+        return {};
+    return EncodingSniffingResult { StringView { encoding_name, encoding_name_length }, certain ? EncodingConfidence::Certain : EncodingConfidence::Tentative };
 }
 
-// https://html.spec.whatwg.org/multipage/parsing.html#determining-the-character-encoding
 EncodingSniffingResult run_encoding_sniffing_algorithm(DOM::Document& document, ReadonlyBytes input, Optional<MimeSniff::MimeType> maybe_mime_type, GC::Ptr<DOM::Document> loading_container_document)
 {
-    if (auto result = sniff_encoding_before_prescan(input, maybe_mime_type); result.has_value())
-        return result.release_value();
-
-    // 5. Optionally, prescan the byte stream to determine its encoding, with the end condition being when the user agent decides that scanning further bytes would not
-    //    be efficient. User agents are encouraged to only prescan the first 1024 bytes. User agents may decide that scanning any bytes is not efficient, in which case
-    //    these substeps are entirely skipped.
-    //    The aforementioned algorithm returns either a character encoding or failure. If it returns a character encoding, then return the same encoding, with confidence tentative.
-    //    AD-HOC: Find the declaration by tokenizing the bytes as the HTML parser will, as proposed in
-    //            https://github.com/whatwg/html/issues/6962, rather than with the prescan algorithm.
-    EncodingDeclarationPrescan prescan { document.is_scripting_enabled() };
-    if (prescan.scan(input, true) == EncodingDeclarationPrescan::Result::Found)
-        return { ByteString { prescan.encoding() }, EncodingConfidence::Tentative };
-
-    return sniff_encoding_after_prescan(document, input, loading_container_document);
+    EncodingSniffingInput sniffing_input { input, maybe_mime_type, &document, loading_container_document };
+    u8 const* encoding_name = nullptr;
+    size_t encoding_name_length = 0;
+    bool certain = Parser::rust_html_run_encoding_sniffing_algorithm(&*sniffing_input, &encoding_name, &encoding_name_length);
+    return { StringView { encoding_name, encoding_name_length }, certain ? EncodingConfidence::Certain : EncodingConfidence::Tentative };
 }
 
 EncodingSniffingResult sniff_encoding_after_prescan(DOM::Document& document, ReadonlyBytes input, GC::Ptr<DOM::Document> loading_container_document)
 {
-    // AD-HOC: The prescan algorithm gets an XML encoding when it finds no declaration, so do that here.
-    if (auto xml_encoding = get_an_xml_encoding(input); xml_encoding.has_value())
-        return { *xml_encoding, EncodingConfidence::Tentative };
-
-    // 6. If the HTML parser for which this algorithm is being run is associated with a Document d whose container document is non-null, then:
-    auto parent_document = loading_container_document ? loading_container_document : document.container_document();
-    if (parent_document) {
-        // 1. Let parentDocument be d's container document.
-        // 2. If parentDocument's origin is same origin with d's origin and parentDocument's character encoding is not UTF-16BE/LE, then return parentDocument's character
-        //    encoding, with the confidence tentative.
-        if (parent_document->origin().is_same_origin(document.origin())) {
-            auto parent_encoding = parent_document->character_set().to_byte_string();
-            if (!parent_encoding.is_one_of_ignoring_ascii_case("UTF-16BE"sv, "UTF-16LE"sv))
-                return { move(parent_encoding), EncodingConfidence::Tentative };
-        }
-    }
-
-    // 7. Otherwise, if the user agent has information on the likely encoding for this page, e.g. based on the encoding of the page when it was last visited, then return
-    //    that encoding, with the confidence tentative.
-
-    // 8. The user agent may attempt to autodetect the character encoding from applying frequency analysis
-    //    or other algorithms to the data stream. Such algorithms may use information about the resource
-    //    other than the resource's contents, including the address of the resource.
-    //    If autodetection succeeds in determining a character encoding, and that encoding is a supported encoding,
-    //    then return that encoding, with the confidence tentative. [UNIVCHARDET]
-
-    auto tld_hint = extract_tld_hint(document.url());
-
-    u8 const* encoding_name_ptr = nullptr;
-    size_t encoding_name_len = 0;
-
-    bool allow_utf8_detection = document.url().scheme() == "file"sv;
-
-    Parser::rust_detect_encoding(input, tld_hint.bytes(), allow_utf8_detection, &encoding_name_ptr, &encoding_name_len);
-    auto detected = StringView { reinterpret_cast<char const*>(encoding_name_ptr), encoding_name_len };
-    auto standardized = TextCodec::get_standardized_encoding(detected);
-    if (standardized.has_value())
-        return { ByteString { standardized.value() }, EncodingConfidence::Tentative };
-
-    // 9. Otherwise, return an implementation-defined or user-specified default character encoding, with the confidence tentative.
-    //    In controlled environments or in environments where the encoding of documents can be prescribed (for example, for user agents intended for dedicated use in new
-    //    networks), the comprehensive UTF-8 encoding is suggested.
-    return { "UTF-8", EncodingConfidence::Tentative };
+    EncodingSniffingInput sniffing_input { input, {}, &document, loading_container_document };
+    u8 const* encoding_name = nullptr;
+    size_t encoding_name_length = 0;
+    Parser::rust_html_sniff_encoding_after_prescan(&*sniffing_input, &encoding_name, &encoding_name_length);
+    return { StringView { encoding_name, encoding_name_length }, EncodingConfidence::Tentative };
 }
 
 }

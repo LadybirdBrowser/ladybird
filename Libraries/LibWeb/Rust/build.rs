@@ -3821,10 +3821,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut html_config = base_config.clone();
     html_config.namespaces = Some(vec!["Web".to_string(), "HTML".to_string(), "Parser".to_string()]);
     html_config.export.include = [
-        "rust_detect_encoding",
+        "RustFfiEncodingSniffingInput",
+        "rust_html_run_encoding_sniffing_algorithm",
+        "rust_html_sniff_encoding_before_prescan",
+        "rust_html_sniff_encoding_after_prescan",
         "rust_html_extract_character_encoding_from_meta_element",
         "rust_html_get_an_xml_encoding",
-        "rust_html_prescan_for_utf16_xml_declaration",
         "rust_html_run_prescan_byte_stream_algorithm",
         "rust_html_run_bom_sniff",
         "rust_html_encoding_declaration_prescan_create",
@@ -3839,6 +3841,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         &[
             manifest_dir.join("src/encoding_detection.rs"),
             manifest_dir.join("src/encoding_declaration_prescan.rs"),
+            manifest_dir.join("src/encoding_sniffing.rs"),
         ],
         &out_dir,
         Path::new("HTML/Parser/RustFFI.h"),
