@@ -702,10 +702,7 @@ impl IncrementallyPopulatedStream {
 }
 
 fn adjust_request_position(position: u64) -> u64 {
-    if position > PRECEDING_DATA_SIZE {
-        return position.wrapping_sub(PRECEDING_DATA_SIZE);
-    }
-    0
+    position.saturating_sub(PRECEDING_DATA_SIZE)
 }
 
 impl MediaStream for IncrementallyPopulatedStream {

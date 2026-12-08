@@ -225,11 +225,7 @@ pub fn optimal_index(search_block: &AudioBuffer, target_block: &AudioBuffer, exc
         &energy_candidate_blocks,
     );
 
-    let low_limit = if coarse_index < SEARCH_DECIMATION {
-        0
-    } else {
-        coarse_index.wrapping_sub(SEARCH_DECIMATION)
-    };
+    let low_limit = coarse_index.saturating_sub(SEARCH_DECIMATION);
     let high_limit = num_candidate_blocks
         .wrapping_sub(1)
         .min(coarse_index.wrapping_add(SEARCH_DECIMATION));

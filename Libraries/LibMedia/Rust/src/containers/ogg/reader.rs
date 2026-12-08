@@ -391,11 +391,7 @@ impl<Cursor: BorrowMut<dyn MediaStreamCursor>> PageIterator<Cursor> {
         let mut chunk = [0u8; SCAN_CHUNK_SIZE + CAPTURE_PATTERN_OVERLAP];
         let mut chunk_end = bound;
         while chunk_end > lower_bound {
-            let chunk_start = lower_bound.max(if chunk_end > SCAN_CHUNK_SIZE {
-                chunk_end.wrapping_sub(SCAN_CHUNK_SIZE)
-            } else {
-                0
-            });
+            let chunk_start = lower_bound.max(chunk_end.saturating_sub(SCAN_CHUNK_SIZE));
             let chunk_size = chunk_end
                 .wrapping_add(CAPTURE_PATTERN_OVERLAP)
                 .min(bound)
