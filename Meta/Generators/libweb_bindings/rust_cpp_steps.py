@@ -1160,7 +1160,8 @@ u64 {export}(void* receiver, void* this_realm, u16 member, u64 const* slots, DOM
 # promise, a sequence of the words of its elements (which the Rust bindings create for the steps to fill and take back,
 # see Bindings::cpp_steps_sequence_word(), or 0 for null), or, for a union whose member types are each one such word or
 # an object, a sequence of the index of the member type of its value and the word of that value (see
-# Bindings::cpp_steps_union_word(), or 0 for null). The steps convert a result of any other type to a JS value themselves, and return
+# Bindings::cpp_steps_union_word(), or 0 for null), or, for a nullable boolean, number or enumeration value, which leaves
+# no word over for null, a sequence of the word of its value (see Bindings::cpp_steps_nullable_word(), or 0 for null). The steps convert a result of any other type to a JS value themselves, and return
 # that.
 
 
@@ -1173,6 +1174,10 @@ WORD_RESULT_KINDS = {"boolean", "integer", "floating point", "enumeration", "str
 # its value, which the Rust bindings read out of their buffer before they allocate anything, so that an object among
 # them stays where the garbage collector sees it.
 UNION_MEMBER_RESULT_KINDS = WORD_RESULT_KINDS | {"cpp object", "rust object"}
+
+# The kinds of the inner types of nullable types that the C++ steps hand up as a sequence of the word of their value, or
+# no sequence for null, as no word is left over for null.
+NULLABLE_RESULT_KINDS = {"boolean", "integer", "floating point", "enumeration"}
 
 
 def is_nullable_union(idl_type: IDLType) -> bool:
@@ -1203,6 +1208,8 @@ def cpp_steps_result_kind(idl_type: IDLType, extended_attributes: Dict[str, str]
         if name == "sequence" and cpp_steps_result_kind(core_type.parameters[0], {}, context) in WORD_RESULT_KINDS:
             return "sequence"
         return "value"
+    if idl_type.nullable and cpp_steps_result_kind(core_type, {}, context) in NULLABLE_RESULT_KINDS:
+        return "nullable"
     if not idl_type.nullable:
         if name == "undefined":
             return "undefined"
@@ -1262,6 +1269,10 @@ def cpp_steps_result_word(
         includes.add("LibWeb/Bindings/RustInterface.h")
         includes.add("LibWeb/Bindings/Wrappable.h")
         return f"Bindings::cpp_steps_object_word({value})"
+    if kind == "nullable":
+        inner_word = cpp_steps_result_word(idl_type.without_nullable(), {}, "inner_value", includes, context, realm)
+        includes.add("LibWeb/Bindings/RustInterface.h")
+        return f"Bindings::cpp_steps_nullable_word({value}, [&](auto& inner_value) -> u64 {{ return {inner_word}; }})"
     if kind == "union":
         union_type = idl_type.without_nullable()
         assert isinstance(union_type, IDLUnionType)
@@ -1358,6 +1369,18 @@ def rust_cpp_steps_result(
                 {wrapper_context}{choices.lstrip()}                unreachable!("the C++ steps return an object of the interface or of one that inherits from it")
             }})),
         }}"""
+    if kind == "nullable":
+        inner_value = rust_cpp_steps_result(idl_type.without_nullable(), {}, "word", context, caller_realm)
+        return f"""{{
+        let words_of_value = {result} as *mut c_void;
+        if words_of_value.is_null() {{
+            Ok(Value::NULL)
+        }} else {{
+            // SAFETY: The C++ steps hand over a sequence of the word of the value that they created to return.
+            let word = unsafe {{ crate::bindings::cpp_steps::CppStepsSequence::take(words_of_value) }}[0];
+            {inner_value}
+        }}
+    }}"""
     if kind == "union":
         union_type = idl_type.without_nullable()
         assert isinstance(union_type, IDLUnionType)
