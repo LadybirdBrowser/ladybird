@@ -6402,7 +6402,7 @@ impl<'pass> GridFormattingContext<'pass> {
             },
             inline_placement: self.abspos_item_placement(node, Axis::Column),
             block_placement: self.abspos_item_placement(node, Axis::Row),
-            is_position_area: false,
+            position_area_original_rect: None,
         }
     }
 }

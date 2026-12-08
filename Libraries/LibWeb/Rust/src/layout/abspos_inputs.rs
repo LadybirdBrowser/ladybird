@@ -149,8 +149,8 @@ pub(crate) struct AbsposContainingBlockInfo {
     pub(crate) rect: geometry::LogicalRect,
     pub(crate) inline_placement: AxisPlacement,
     pub(crate) block_placement: AxisPlacement,
-    /// Whether a position area made this the box's containing block.
-    pub(crate) is_position_area: bool,
+    /// The original containing block of the box, if a position area made `rect` its containing block.
+    pub(crate) position_area_original_rect: Option<geometry::LogicalRect>,
 }
 
 impl AbsposContainingBlockInfo {
@@ -160,7 +160,7 @@ impl AbsposContainingBlockInfo {
             rect,
             inline_placement: AxisPlacement::of_own_insets(style.inset_left(), style.inset_right()),
             block_placement: AxisPlacement::of_own_insets(style.inset_top(), style.inset_bottom()),
-            is_position_area: false,
+            position_area_original_rect: None,
         }
     }
 
@@ -183,8 +183,8 @@ impl AbsposContainingBlockInfo {
     /// https://drafts.csswg.org/css-anchor-position-1/#anchor-center
     pub(crate) fn anchor_aligned_axes(&self) -> (bool, bool) {
         (
-            self.is_position_area || self.inline_placement.is_anchor_centered(),
-            self.is_position_area || self.block_placement.is_anchor_centered(),
+            self.position_area_original_rect.is_some() || self.inline_placement.is_anchor_centered(),
+            self.position_area_original_rect.is_some() || self.block_placement.is_anchor_centered(),
         )
     }
 }
