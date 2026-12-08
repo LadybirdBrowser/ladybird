@@ -125,21 +125,14 @@ impl CppFetchController {
     }
 }
 
-/// Aborts the fetch controller with the error, or without one if it is null, creating the fallback error in the realm
-/// of the settings object, https://fetch.spec.whatwg.org/#fetch-controller-abort
-///
-/// # Safety
-///
-/// `error` must be null or a live value.
+/// Aborts the fetch controller without an error, creating the fallback error in the realm of the settings object,
+/// https://fetch.spec.whatwg.org/#fetch-controller-abort
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_fetch_controller_abort(
+pub extern "C" fn web_rust_fetch_controller_abort(
     controller: &LentCppCell<cpp_class::FetchController>,
     settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    error: *const Value,
 ) {
     let vm = Vm::of_this_thread();
     let realm = CppEnvironmentSettingsObject::from_lent(settings).realm();
-    // SAFETY: Guaranteed by the caller.
-    let error = unsafe { error.as_ref().copied() };
-    CppFetchController::from_lent(controller).abort_with_error(vm, realm, error);
+    CppFetchController::from_lent(controller).abort_with_error(vm, realm, None);
 }
