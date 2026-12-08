@@ -34,6 +34,7 @@ use libcompositing_rust::scrolling::{CompositorContextId, KeyboardScrollState, S
 use libcompositing_rust::time::MonotonicTime;
 use libgfx_rust::{FloatPoint, IntPoint, IntSize};
 use presenting::{GpuBackend, PendingAsyncPresent, PresentationCapabilities};
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -99,6 +100,43 @@ struct FirstWheelStepInNestedContexts<'a> {
 }
 
 struct Entered<'a>(&'a Cell<bool>);
+
+fn union_of_drawn_ids<'a>(scene: &'a [u64], previous: &'a [u64]) -> Cow<'a, [u64]> {
+    if previous.is_empty() || scene == previous {
+        return Cow::Borrowed(scene);
+    }
+    if scene.is_empty() {
+        return Cow::Borrowed(previous);
+    }
+    // The host retains by membership, so duplicates do not need to be removed here.
+    Cow::Owned([scene, previous].concat())
+}
+
+pub(crate) fn with_drawn_resources(
+    summary: Option<&DisplayListSummary>,
+    previous_summary: Option<&DisplayListSummary>,
+    mut image_frame_ids: Vec<u64>,
+    clip_path_identities: &[u64],
+    layer_filter_cache_keys: &[u64],
+    keep_described_fonts: bool,
+    retain: impl FnOnce(FfiDrawnResources<'_>),
+) {
+    let ids = |ids_of: fn(&DisplayListSummary) -> &[u64]| summary.map_or(&[][..], ids_of);
+    let previous_ids = |ids_of: fn(&DisplayListSummary) -> &[u64]| previous_summary.map_or(&[][..], ids_of);
+    let font_ids = union_of_drawn_ids(ids(|s| &s.font_ids), previous_ids(|s| &s.font_ids));
+    let vector_image_ids = union_of_drawn_ids(ids(|s| &s.vector_image_ids), previous_ids(|s| &s.vector_image_ids));
+    image_frame_ids.extend_from_slice(previous_ids(|s| &s.image_frame_ids));
+    retain(FfiDrawnResources {
+        keep_described_fonts,
+        font_ids: ak::Span::new(&font_ids),
+        image_frame_ids: ak::Span::new(&image_frame_ids),
+        video_sink_handles: ak::Span::new(ids(|s| &s.video_sink_handles)),
+        previous_video_sink_handles: ak::Span::new(previous_ids(|s| &s.video_sink_handles)),
+        vector_image_ids: ak::Span::new(&vector_image_ids),
+        clip_path_identities: ak::Span::new(clip_path_identities),
+        layer_filter_cache_keys: ak::Span::new(layer_filter_cache_keys),
+    });
+}
 
 impl<'a> Entered<'a> {
     fn new(is_entered: &'a Cell<bool>) -> Self {
@@ -300,6 +338,7 @@ impl CompositorCore {
         if let Some(presenting) = self.presenting_of(context_id) {
             presenting.borrow_mut().stop_presenting_to_client();
         }
+        self.keep_only_drawn_resources_inner(context_id, true);
         self.finish_entry(now);
     }
 
@@ -738,7 +777,10 @@ impl CompositorCore {
     /// others.
     pub fn keep_only_drawn_resources(&self, context_id: CompositorContextId) {
         let _entered = self.enter();
+        self.keep_only_drawn_resources_inner(context_id, false);
+    }
 
+    fn keep_only_drawn_resources_inner(&self, context_id: CompositorContextId, keep_described_fonts: bool) {
         let Some(context) = self.context_if_present(context_id) else {
             return;
         };
@@ -747,20 +789,21 @@ impl CompositorCore {
         let summary = display_list
             .as_ref()
             .map(|display_list| display_list.storage().summary());
-        let drawn_by_list = |ids_of: fn(&DisplayListSummary) -> &[u64]| summary.map_or(&[][..], ids_of);
-        let image_frame_ids = context.image_frame_ids_drawn();
-        let clip_path_identities = context.clip_path_identities_drawn();
-        let layer_filter_cache_keys = context.layer_filter_cache_keys_drawn();
-        self.raster.set_drawn_resources(
-            context_id,
-            &FfiDrawnResources {
-                font_ids: ak::Span::new(drawn_by_list(|summary| &summary.font_ids)),
-                image_frame_ids: ak::Span::new(&image_frame_ids),
-                video_sink_handles: ak::Span::new(drawn_by_list(|summary| &summary.video_sink_handles)),
-                vector_image_ids: ak::Span::new(drawn_by_list(|summary| &summary.vector_image_ids)),
-                clip_path_identities: ak::Span::new(&clip_path_identities),
-                layer_filter_cache_keys: ak::Span::new(&layer_filter_cache_keys),
-            },
+        let previous_list = display_list.as_ref().and_then(|list| {
+            self.presenting_of(context_id)?
+                .borrow()
+                .previous_display_list(list)
+                .cloned()
+        });
+        let previous_summary = previous_list.as_ref().map(|list| list.storage().summary());
+        with_drawn_resources(
+            summary,
+            previous_summary,
+            context.image_frame_ids_drawn(),
+            &context.clip_path_identities_drawn(),
+            &context.layer_filter_cache_keys_drawn(),
+            keep_described_fonts,
+            |resources| self.raster.set_drawn_resources(context_id, &resources),
         );
     }
 

@@ -190,9 +190,11 @@ pub struct LiveContent {
 /// backdrop filter, whose clip paths and layer filters the host keeps. Lent for the call it is handed to.
 #[repr(C)]
 pub struct FfiDrawnResources<'a> {
+    pub keep_described_fonts: bool,
     pub font_ids: ak::Span<'a, u64>,
     pub image_frame_ids: ak::Span<'a, u64>,
     pub video_sink_handles: ak::Span<'a, u64>,
+    pub previous_video_sink_handles: ak::Span<'a, u64>,
     pub vector_image_ids: ak::Span<'a, u64>,
     pub clip_path_identities: ak::Span<'a, u64>,
     pub layer_filter_cache_keys: ak::Span<'a, u64>,
@@ -284,6 +286,7 @@ pub struct FfiRasterHost {
     pub live_content: unsafe extern "C" fn(
         *mut c_void,
         u64,
+        ak::Span<'_, u64>,
         ak::Span<'_, u64>,
         *mut c_void,
         unsafe extern "C" fn(*mut c_void, *const FfiLiveContent<'_>),
@@ -735,7 +738,12 @@ impl RasterHost {
         let _ = (surface, headroom);
     }
 
-    pub fn live_content(&self, context_id: CompositorContextId, canvas_ids: &[u64]) -> LiveContent {
+    pub fn live_content(
+        &self,
+        context_id: CompositorContextId,
+        canvas_ids: &[u64],
+        video_sink_handles: &[u64],
+    ) -> LiveContent {
         unsafe extern "C" fn receive(receiver: *mut c_void, content: *const FfiLiveContent<'_>) {
             // SAFETY: The receiver is the content below, and the host lends what it found for the call.
             let (receiver, content) = unsafe { (&mut *receiver.cast::<LiveContent>(), &*content) };
@@ -800,6 +808,7 @@ impl RasterHost {
                 self.host(),
                 context_id.0,
                 ak::Span::new(canvas_ids),
+                ak::Span::new(video_sink_handles),
                 (&raw mut content).cast(),
                 receive,
             );

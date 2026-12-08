@@ -166,6 +166,7 @@ struct TileKeyingTiming {
     submitted_at: Instant,
     job: Duration,
     waited: Duration,
+    frames_meanwhile: u64,
 }
 
 pub(super) struct PreparedTileKeying {
@@ -209,13 +210,14 @@ impl PreparedTileKeying {
             let adopted = self.layers.len();
             let _ = writeln!(
                 std::io::stderr(),
-                "TILE_KEYING layers={} adopted={} dropped={} cells={} job={} µs waited={} µs",
+                "TILE_KEYING layers={} adopted={} dropped={} cells={} job={} µs waited={} µs frames_meanwhile={}",
                 layers,
                 adopted,
                 layers - adopted,
                 cells,
                 timing.job.as_micros(),
                 timing.waited.as_micros(),
+                timing.frames_meanwhile,
             );
         }
         let chunks_placed = if self.layers.is_empty() { 0 } else { self.chunks_placed };
@@ -287,7 +289,11 @@ impl TileKeyingJob {
 }
 
 /// A result slot owned by the context. A destroyed context can neither retain a result nor receive a wake for it.
-pub(super) struct PendingTileKeying(Arc<Mutex<Option<PreparedTileKeying>>>);
+pub(super) struct PendingTileKeying {
+    result: Arc<Mutex<Option<PreparedTileKeying>>>,
+    pub(super) live_frame_wait: Option<&'static str>,
+    pub(super) frames_meanwhile: u64,
+}
 
 impl PendingTileKeying {
     pub(super) fn new(job: TileKeyingJob) -> (Self, TileKeyingTask) {
@@ -304,6 +310,7 @@ impl PendingTileKeying {
                 submitted_at,
                 job: started_at.elapsed(),
                 waited: Duration::ZERO,
+                frames_meanwhile: 0,
             });
             let Some(result) = pending.upgrade() else {
                 return false;
@@ -311,17 +318,25 @@ impl PendingTileKeying {
             *result.lock().unwrap() = Some(prepared);
             true
         });
-        (Self(result), task)
+        (
+            Self {
+                result,
+                live_frame_wait: Some("no-painted-frame"),
+                frames_meanwhile: 0,
+            },
+            task,
+        )
     }
 
     pub(super) fn is_ready(&self) -> bool {
-        self.0.lock().unwrap().is_some()
+        self.result.lock().unwrap().is_some()
     }
 
     pub(super) fn take(self) -> PreparedTileKeying {
-        let mut result = self.0.lock().unwrap().take().expect("tile keying has completed");
+        let mut result = self.result.lock().unwrap().take().expect("tile keying has completed");
         if let Some(timing) = &mut result.timing {
             timing.waited = timing.submitted_at.elapsed();
+            timing.frames_meanwhile = self.frames_meanwhile;
         }
         result
     }
@@ -329,6 +344,8 @@ impl PendingTileKeying {
 
 pub(super) enum TileKeyingAttempt<'a> {
     Synchronous,
+    /// Continue drawing with the live stack while the pending stack's keys are worked out.
+    LiveStack,
     MaySubmit(&'a dyn Fn(TileKeyingTask)),
     Completed(PreparedTileKeying),
 }

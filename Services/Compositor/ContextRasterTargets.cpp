@@ -19,9 +19,29 @@ ContextRasterTargets::ContextRasterTargets(OwnedCanvasSurfaces canvas_surfaces)
 {
 }
 
-void ContextRasterTargets::retain_only_fonts(ReadonlySpan<u64> font_ids)
+bool ContextRasterTargets::describe_display_list_fonts(ReadonlySpan<Compositing::DisplayListFontDescription> descriptions, Compositing::RegisteredTypefaces const& registered_typefaces)
 {
-    m_raster_cache.forget_fonts(m_fonts.retain_only(font_ids));
+    if (!m_fonts.add_described_fonts_made_of_registered_typefaces(descriptions, registered_typefaces))
+        return false;
+    for (auto const& description : descriptions)
+        m_described_font_ids.set(description.id.value());
+    return true;
+}
+
+void ContextRasterTargets::retain_only_fonts(ReadonlySpan<u64> font_ids, bool keep_described_fonts)
+{
+    if (!keep_described_fonts)
+        m_described_font_ids.clear();
+    if (m_described_font_ids.is_empty()) {
+        m_raster_cache.forget_fonts(m_fonts.retain_only(font_ids));
+        return;
+    }
+
+    // A tile-keying completion can present a frame between a font description and the list that uses it.
+    Vector<u64> retained_ids { font_ids };
+    for (auto id : m_described_font_ids)
+        retained_ids.append(id);
+    m_raster_cache.forget_fonts(m_fonts.retain_only(retained_ids.span()));
 }
 
 void ContextRasterTargets::retain_only_image_frames(ReadonlySpan<u64> image_frame_ids)
@@ -80,10 +100,13 @@ void ContextRasterTargets::shape_overlay_label(Optional<StringView> font_family,
     receive(receiver, &label);
 }
 
-bool ContextRasterTargets::set_drawn_video_sinks(ReadonlySpan<u64> handles)
+bool ContextRasterTargets::set_drawn_video_sinks(ReadonlySpan<u64> scene_handles, ReadonlySpan<u64> previous_handles)
 {
-    HashTable<Media::VideoSinkHandle> drawn_video_sinks;
-    for (auto handle : handles)
+    m_scene_video_sinks.clear();
+    for (auto handle : scene_handles)
+        m_scene_video_sinks.set(Media::VideoSinkHandle { handle });
+    auto drawn_video_sinks = m_scene_video_sinks;
+    for (auto handle : previous_handles)
         drawn_video_sinks.set(Media::VideoSinkHandle { handle });
     bool changed = drawn_video_sinks.size() != m_drawn_video_sinks.size();
     for (auto handle : m_drawn_video_sinks) {

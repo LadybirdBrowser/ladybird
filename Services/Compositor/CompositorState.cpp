@@ -381,7 +381,7 @@ void CompositorState::destroy_context(Web::CompositorContextId context_id)
 
 bool CompositorState::describe_display_list_fonts(Web::CompositorContextId context_id, ReadonlySpan<Compositing::DisplayListFontDescription> fonts, Compositing::RegisteredTypefaces const& registered_typefaces)
 {
-    return presented_context(context_id).raster_targets.fonts().add_described_fonts_made_of_registered_typefaces(fonts, registered_typefaces);
+    return presented_context(context_id).raster_targets.describe_display_list_fonts(fonts, registered_typefaces);
 }
 
 CompositorState::VideoSinkState* CompositorState::video_sink_state(ConnectionFromWebContent& client, Media::VideoSinkHandle handle)
@@ -812,7 +812,7 @@ void CompositorState::catch_up_newly_drawn_screenshot_sinks(PendingScreenshot& s
         auto* context = presented_context_if_present(id);
         if (!context)
             continue;
-        for (auto handle : context->raster_targets.drawn_video_sinks()) {
+        for (auto handle : context->raster_targets.scene_video_sinks()) {
             auto client_id = context->web_content_client.web_content_client_id();
             auto* sink_state = video_sink_state(context->web_content_client, handle);
             if (!sink_state)
@@ -1117,9 +1117,9 @@ bool CompositorState::take_registered_image_frames(Web::CompositorContextId cont
 void CompositorState::set_drawn_resources(Web::CompositorContextId context_id, RustFFI::FfiDrawnResources const& resources)
 {
     auto& raster_targets = presented_context(context_id).raster_targets;
-    raster_targets.retain_only_fonts(resources.font_ids);
+    raster_targets.retain_only_fonts(resources.font_ids, resources.keep_described_fonts);
     raster_targets.retain_only_image_frames(resources.image_frame_ids);
-    if (raster_targets.set_drawn_video_sinks(resources.video_sink_handles))
+    if (raster_targets.set_drawn_video_sinks(resources.video_sink_handles, resources.previous_video_sink_handles))
         update_unpainted_video_update_scheduling();
     raster_targets.raster_cache().forget_vector_images_other_than(resources.vector_image_ids);
     raster_targets.raster_cache().keep_only_clip_paths(resources.clip_path_identities);
@@ -1292,7 +1292,7 @@ static RustFFI::FfiVideoColorMetadata ffi_video_color_metadata_of(Media::ColorMe
     return metadata;
 }
 
-void CompositorState::report_live_content(Web::CompositorContextId context_id, ReadonlySpan<u64> canvas_ids, void* receiver, void (*receive)(void*, RustFFI::FfiLiveContent const*))
+void CompositorState::report_live_content(Web::CompositorContextId context_id, ReadonlySpan<u64> canvas_ids, ReadonlySpan<u64> video_sink_handles, void* receiver, void (*receive)(void*, RustFFI::FfiLiveContent const*))
 {
     auto& context = presented_context(context_id);
     auto& raster_targets = context.raster_targets;
@@ -1312,8 +1312,9 @@ void CompositorState::report_live_content(Web::CompositorContextId context_id, R
         });
     }
     Vector<RustFFI::FfiVideoSinkContent> video_sinks;
-    video_sinks.ensure_capacity(raster_targets.drawn_video_sinks().size());
-    for (auto handle : raster_targets.drawn_video_sinks()) {
+    video_sinks.ensure_capacity(video_sink_handles.size());
+    for (auto id : video_sink_handles) {
+        Media::VideoSinkHandle handle { id };
         auto frame = current_video_frame(context.web_content_client, handle);
         RustFFI::FfiCppObject frame_object {};
         void* frame_surface = nullptr;
@@ -1689,7 +1690,7 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             Core::IOSurfaceHandle::from_ref(iosurface).set_content_headroom(headroom);
 #endif
         },
-        .live_content = [](void* host, u64 context_id, ReadonlySpan<u64> canvas_ids, void* receiver, void (*receive)(void*, RustFFI::FfiLiveContent const*)) { state_of(host).report_live_content(Context { context_id }, canvas_ids, receiver, receive); },
+        .live_content = [](void* host, u64 context_id, ReadonlySpan<u64> canvas_ids, ReadonlySpan<u64> video_sink_handles, void* receiver, void (*receive)(void*, RustFFI::FfiLiveContent const*)) { state_of(host).report_live_content(Context { context_id }, canvas_ids, video_sink_handles, receiver, receive); },
         .submit_frame = [](void* host, u64, Gfx::PaintingSurface const* surface) { return state_of(host).submit_frame(const_cast<Gfx::PaintingSurface*>(surface)); },
         .hand_off_once_gpu_work_is_scheduled = [](void* host, u64 token) { state_of(host).hand_off_once_gpu_work_is_scheduled(token); },
         .window_server_gpu_device = [](void* host, RustFFI::FfiWindowServerGpuDevice* device) { return state_of(host).window_server_gpu_device(*device); },

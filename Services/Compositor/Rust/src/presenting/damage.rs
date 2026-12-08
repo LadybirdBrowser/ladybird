@@ -22,6 +22,7 @@ pub struct PaintedFrame {
     pub frame_inputs: FrameInputs,
     pub layers: PaintedLayers,
     pub viewport_size: IntSize,
+    pub raster_size: IntSize,
     allows_lcd_text: bool,
 }
 
@@ -109,9 +110,10 @@ pub struct FrameDamage {
 
 impl ContextPresenting {
     /// The live content of the context as it is now, with the canvases that the list draws.
-    pub(super) fn live_content(&self, env: &PresentingEnvironment<'_>, display_list: &DisplayList) -> LiveContent {
+    pub(super) fn live_content(&self, env: &PresentingEnvironment<'_>, frame: &FrameToPaint<'_>) -> LiveContent {
+        let summary = frame.display_list.storage().summary();
         env.raster
-            .live_content(env.context_id, &display_list.storage().summary().canvas_ids)
+            .live_content(env.context_id, &summary.canvas_ids, &summary.video_sink_handles)
     }
 
     /// Remembers a frame that is painted, or that shows nothing new: what it draws, and what it did with its layers.
@@ -129,10 +131,8 @@ impl ContextPresenting {
             display_list: display_list.clone(),
             frame_inputs,
             layers,
-            viewport_size: IntSize {
-                width: viewport_rect.width,
-                height: viewport_rect.height,
-            },
+            viewport_size: super::size_of(viewport_rect),
+            raster_size: self.raster_size(),
             allows_lcd_text,
         });
     }
