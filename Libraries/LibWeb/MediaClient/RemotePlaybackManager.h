@@ -9,6 +9,7 @@
 #include <AK/Function.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
+#include <AK/SharedMemoryValue.h>
 #include <AK/Time.h>
 #include <AK/Vector.h>
 #include <LibAudio/PlaybackGroupId.h>
@@ -125,7 +126,6 @@ private:
     RustFFI::RemotePlaybackManager const* m_playback_manager { nullptr };
 };
 
-AK::Duration duration_from_ffi(RustFFI::FfiDuration);
-RustFFI::FfiDuration duration_to_ffi(AK::Duration);
+AK::Duration duration_from_ffi(AK::SharedMemoryCodec<AK::Duration>::Representation);
 
 }

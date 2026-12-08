@@ -42,12 +42,23 @@ fn generate_ffi_header(manifest_dir: &Path, out_dir: &Path) {
         tab_width: 4,
         no_includes: true,
         sys_includes: vec!["stdint.h".to_string(), "stddef.h".to_string()],
-        includes: vec!["AK/Span.h".to_string(), "LibIPC/RawMessage.h".to_string()],
+        includes: vec![
+            "AK/SharedMemoryValue.h".to_string(),
+            "AK/Span.h".to_string(),
+            "LibIPC/RawMessage.h".to_string(),
+        ],
         usize_is_size_t: true,
         namespaces: Some(vec!["MediaClient".to_string(), "RustFFI".to_string()]),
         ..cbindgen::Config::default()
     };
-    for (rust_name, cpp_name) in [("Span", "AK::ReadonlySpan"), ("RawMessage", "IPC::FfiRawMessage")] {
+    for (rust_name, cpp_name) in [
+        ("Span", "AK::ReadonlySpan"),
+        ("RawMessage", "IPC::FfiRawMessage"),
+        (
+            "DurationRepresentation",
+            "AK::SharedMemoryCodec<AK::Duration>::Representation",
+        ),
+    ] {
         config.export.rename.insert(rust_name.to_string(), cpp_name.to_string());
     }
     let sources: Vec<PathBuf> = FFI_SOURCES.iter().map(|source| manifest_dir.join(source)).collect();
