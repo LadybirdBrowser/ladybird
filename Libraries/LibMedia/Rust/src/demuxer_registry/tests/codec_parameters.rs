@@ -121,7 +121,7 @@ fn check_in_band_sequence_parameter_set(
     };
     let append_frame_nal_units = |data: &mut Vec<u8>| {
         let mut iterator = NALUnitIterator::new(frame.data(), parameter_sets.nal_unit_length_size);
-        while let Some(nal_unit) = iterator.next() {
+        for nal_unit in iterator.by_ref() {
             append_nal_unit(data, nal_unit);
         }
         assert!(!iterator.has_error());
