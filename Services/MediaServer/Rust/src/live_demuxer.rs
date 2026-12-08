@@ -374,19 +374,15 @@ impl LiveDemuxer {
                     self.audio_data().sample_specification.sample_rate(),
                 ),
         );
-        let mut pending = PendingAudio {
+        let pending = PendingAudio {
             captured_at,
-            samples: Vec::new(),
+            samples: interleaved_samples.as_chunks::<{ size_of::<f32>() }>().0
+                [..frame_count.wrapping_mul(channel_count)]
+                .iter()
+                .map(|bytes| f32::from_ne_bytes(*bytes))
+                .collect(),
             frames_taken: 0,
         };
-        pending.samples.resize(frame_count.wrapping_mul(channel_count), 0.0);
-        for (sample, bytes) in pending
-            .samples
-            .iter_mut()
-            .zip(interleaved_samples.as_chunks::<{ size_of::<f32>() }>().0)
-        {
-            *sample = f32::from_ne_bytes(*bytes);
-        }
         state.pending_audio.push_back(pending);
         self.drop_media_before_the_live_position_while_locked(&mut state);
         Self::set_read_is_blocked_while_locked(&mut state, false);

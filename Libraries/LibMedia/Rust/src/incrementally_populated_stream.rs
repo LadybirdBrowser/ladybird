@@ -520,27 +520,31 @@ impl IncrementallyPopulatedStream {
         data_is_available
     }
 
-    fn read_from_chunks_while_locked(state: &State, position: u64, bytes: &mut [u8]) -> usize {
+    fn bytes_in_chunk_while_locked(state: &State, position: u64, maximum_size: usize) -> &[u8] {
         let Some(chunk) = find_largest_not_above(&state.chunks, position) else {
-            return 0;
+            return &[];
         };
 
         if position >= chunk.end() {
-            return 0;
+            return &[];
         }
 
         assert!(position >= chunk.offset());
-        let mut end = position.saturating_add(bytes.len() as u64);
-        let mut copy_size = bytes.len();
+        let mut end = position.saturating_add(maximum_size as u64);
+        let mut copy_size = maximum_size;
         if end > chunk.end() {
             end = chunk.end();
             copy_size = end.wrapping_sub(position) as usize;
         }
 
         let offset_in_chunk = position.wrapping_sub(chunk.offset()) as usize;
-        let source = &chunk.data[offset_in_chunk..][..copy_size];
-        bytes[..copy_size].copy_from_slice(source);
-        copy_size
+        &chunk.data[offset_in_chunk..][..copy_size]
+    }
+
+    fn read_from_chunks_while_locked(state: &State, position: u64, bytes: &mut [u8]) -> usize {
+        let source = Self::bytes_in_chunk_while_locked(state, position, bytes.len());
+        bytes[..source.len()].copy_from_slice(source);
+        source.len()
     }
 
     fn wait_for_data_while_locked<'a>(
@@ -682,9 +686,9 @@ impl IncrementallyPopulatedStream {
 
         let mut buffer = Vec::new();
         crate::decoder_try_alloc!(buffer.try_reserve_exact(length));
-        buffer.resize(length, 0);
-        let read_count = Self::read_from_chunks_while_locked(&state, position as u64, &mut buffer);
-        assert!(read_count == length);
+        let source = Self::bytes_in_chunk_while_locked(&state, position as u64, length);
+        assert!(source.len() == length);
+        buffer.extend_from_slice(source);
         Ok(buffer.into_boxed_slice())
     }
 

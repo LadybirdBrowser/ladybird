@@ -113,10 +113,7 @@ impl PacketDurationParser {
 
         // Fields are packed from the least significant bit, so reading the reversed bytes from their most significant
         // bit reads each field backwards from its end.
-        let mut reversed_setup_header: Vec<u8> = vec![0; setup_header.len()];
-        for i in 0..setup_header.len() {
-            reversed_setup_header[i] = setup_header[setup_header.len().wrapping_sub(1).wrapping_sub(i)];
-        }
+        let reversed_setup_header: Vec<u8> = setup_header.iter().rev().copied().collect();
 
         // The mode fields, plus a mode count and the setup header's packet type and signature before them.
         const MINIMUM_BITS_BEFORE_A_MODE: usize = 97;
