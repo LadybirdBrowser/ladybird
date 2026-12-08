@@ -787,8 +787,8 @@ pub(crate) fn paint_border(
     let color = border_color(edge, borders_data);
     let border_style = border_data.line_style;
 
-    // Edges sharing a color are collected into one path and only filled once the color changes or
-    // the last edge is reached.
+    // Edges sharing a color are collected into one path and only filled once the color changes, the next edge has no
+    // width, or the last edge is reached.
     let flush_queued_edges = |painter: &mut DisplayListRecorder, path: &mut Path| {
         if path.is_empty() {
             return;
@@ -1009,8 +1009,11 @@ pub(crate) fn paint_border(
 
     region.append_to(path);
 
-    // If joined borders have the same color, combine them to draw together.
-    if last || color != border_color(frame.opposite_joined_edge, borders_data) {
+    // If the joined border has a width and the same color, combine them to draw together.
+    if last
+        || borders_data.for_edge(frame.opposite_joined_edge).width <= 0
+        || color != border_color(frame.opposite_joined_edge, borders_data)
+    {
         flush_queued_edges(painter, path);
     }
 }
