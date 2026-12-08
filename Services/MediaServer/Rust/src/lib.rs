@@ -22,7 +22,9 @@ pub mod decode_audio_stream;
 pub mod decoder_registrations;
 pub mod decoders;
 pub mod ipc_types;
+pub mod processors;
 pub mod producers;
 pub mod remote_video_decoder;
+pub mod sinks;
 #[cfg(test)]
 pub mod tests;

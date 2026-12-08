@@ -31,6 +31,8 @@ LICENSE_HEADER_CHECK_EXCLUDES = {
     "Libraries/LibMedia/Audio/WSOLAAlgorithm.h",
     "Libraries/LibMedia/Audio/WSOLAInternals.cpp",
     "Libraries/LibMedia/Audio/WSOLAInternals.h",
+    "Services/MediaServer/Rust/src/audio/wsola_algorithm.rs",
+    "Services/MediaServer/Rust/src/audio/wsola_internals.rs",
 }
 
 # We check that "#pragma once" is present
