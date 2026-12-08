@@ -40,6 +40,39 @@ void SyncRequestCanceller::cancel()
     MutexLocker locker(m_mutex);
     if (m_transport_waited_on)
         m_transport_waited_on->interrupt_wait_until_readable();
+    if (m_interrupt_wait)
+        m_interrupt_wait(m_wait_interrupt_context);
+}
+
+SyncRequestCanceller::WaitStart SyncRequestCanceller::begin_wait_on_this_thread(void* context, void (*interrupt)(void* context))
+{
+    VERIFY(interrupt);
+    auto canceller = s_sync_request_canceller;
+    if (!canceller)
+        return WaitStart::NoCancellerInstalled;
+
+    // The canceller knows the wait before this thread looks at its flag, so it cannot slip in between that look and
+    // the wait: if it does not find the wait, this thread sees the flag.
+    {
+        MutexLocker locker(canceller->m_mutex);
+        VERIFY(!canceller->m_interrupt_wait);
+        canceller->m_wait_interrupt_context = context;
+        canceller->m_interrupt_wait = interrupt;
+    }
+    if (canceller->is_cancelled()) {
+        end_wait_on_this_thread();
+        return WaitStart::AlreadyCancelled;
+    }
+    return WaitStart::MayWait;
+}
+
+void SyncRequestCanceller::end_wait_on_this_thread()
+{
+    auto canceller = s_sync_request_canceller;
+    VERIFY(canceller);
+    MutexLocker locker(canceller->m_mutex);
+    canceller->m_wait_interrupt_context = nullptr;
+    canceller->m_interrupt_wait = nullptr;
 }
 
 void SyncRequestCanceller::set_transport_waited_on(Transport* transport)
