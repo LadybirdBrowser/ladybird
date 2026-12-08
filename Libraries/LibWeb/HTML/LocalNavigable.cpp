@@ -1596,6 +1596,10 @@ void PendingDocument::initialize_document()
     auto type = m_algorithm == DocumentLoadingAlgorithm::XML ? DOM::Document::Type::XML : DOM::Document::Type::HTML;
     auto const& transport = m_response_to_load->network_transport();
     m_document = DOM::Document::create_and_initialize(type, m_content_type, *m_navigation_params, transport.has_value() ? transport->handle : nullptr).release_value_but_fixme_should_propagate_errors();
+
+    // Let the body arrive while the displayed document unloads, rather than after.
+    if (transport.has_value())
+        m_response_to_load->resume_body_delivery();
 }
 
 GC::Ref<DOM::Document> PendingDocument::take_document_for_activation()
@@ -1605,8 +1609,6 @@ GC::Ref<DOM::Document> PendingDocument::take_document_for_activation()
     GC::Ref document = *m_document;
     m_document = nullptr;
     m_load_steps->function()(document, *m_navigation_params);
-    if (m_response_to_load->network_transport().has_value())
-        m_response_to_load->resume_body_delivery();
     m_navigation_params = nullptr;
     m_load_steps = nullptr;
     m_response_to_load = nullptr;
