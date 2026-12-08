@@ -2579,7 +2579,7 @@ impl LayoutNodeArena {
         };
         if previous_offset.unwrap_or_default() != offset {
             self.note_scroll_offsets_moved();
-            self.mark_position_option_boxes_scrolled();
+            self.mark_boxes_with_position_options_for_layout();
         }
         let bound_row = self.bound_row(element);
         let mut cursor = (!bound_row.is_invalid()).then_some(bound_row);
@@ -2613,7 +2613,7 @@ impl LayoutNodeArena {
         };
         if previous_offset != offset {
             self.note_scroll_offsets_moved();
-            self.mark_position_option_boxes_scrolled();
+            self.mark_boxes_with_position_options_for_layout();
         }
         let bound_row = self.bound_pseudo_element_row(generator, generated_for);
         if !bound_row.is_invalid() {
@@ -2625,16 +2625,17 @@ impl LayoutNodeArena {
     pub(crate) fn set_viewport_scroll_offset(&mut self, offset: CssPixelPoint) {
         if std::mem::replace(&mut self.viewport_scroll_offset, offset) != offset {
             self.note_scroll_offsets_moved();
-            self.mark_position_option_boxes_scrolled();
+            self.mark_boxes_with_position_options_for_layout();
         }
     }
 
     /// https://drafts.csswg.org/css-anchor-position-1/#determine-position-fallback-styles
     /// Marks the boxes laid out with position options for relayout, as whether an option fits depends on where its
-    /// anchors are scrolled to.
+    /// anchors are scrolled to, and which option a name refers to can depend on the cascade layer order. Their boxes stay,
+    /// so each keeps its last successful position option.
     /// NB: Each option can read other anchors, through anchor() or a position-anchor of its own, so any scroll may change
     ///     which of them fits.
-    fn mark_position_option_boxes_scrolled(&mut self) {
+    pub(crate) fn mark_boxes_with_position_options_for_layout(&mut self) {
         if self.position_options_in_use.is_empty() {
             return;
         }

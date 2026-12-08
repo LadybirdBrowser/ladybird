@@ -591,7 +591,7 @@ pub(crate) fn note_attr_names_read_by_change(host: &DocumentHost, change: &Arena
                 }
             }
             Engine::PositionTryRules { row, .. } => {
-                for rule in row.values() {
+                for rule in row.values().flatten() {
                     note_attr_names_read_by_block(host, rule.declarations());
                 }
             }

@@ -41,6 +41,8 @@ pub(crate) enum LayoutChange {
     RelayoutUsersOfFontLists {
         font_lists: Box<[u64]>,
     },
+    /// See [`LayoutNodeArena::mark_boxes_with_position_options_for_layout`].
+    RelayoutBoxesWithPositionOptions,
     /// The box takes `marks`.
     MarkBox {
         target: super::tree_update_marks::MarkedBox,
@@ -203,6 +205,7 @@ impl LayoutChange {
             | Self::RelayoutElementAfterStyleChange { .. }
             | Self::SetNeedsFullLayoutTreeUpdate
             | Self::RelayoutUsersOfFontLists { .. }
+            | Self::RelayoutBoxesWithPositionOptions
             | Self::MarkBox { .. }
             | Self::ApplyLayoutTreeUpdateMark { .. }
             | Self::RecordPartialRelayoutEscape
@@ -278,6 +281,7 @@ impl LayoutChange {
             Self::ForceParallelLayout => arena.force_parallel_layout(),
             Self::VerifyReusedLayouts => arena.verify_reused_layouts(),
             Self::RelayoutUsersOfFontLists { font_lists } => arena.relayout_users_of_font_lists(&font_lists),
+            Self::RelayoutBoxesWithPositionOptions => arena.mark_boxes_with_position_options_for_layout(),
             Self::MarkBox { target, marks } => marks.apply(arena, target),
             Self::ApplyLayoutTreeUpdateMark { node, mark } => arena.apply_layout_tree_update_mark(node, mark),
             Self::RecordPartialRelayoutEscape => arena.record_partial_relayout_escape(),

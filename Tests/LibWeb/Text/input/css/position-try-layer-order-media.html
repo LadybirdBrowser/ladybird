@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+@media (prefers-color-scheme: dark) {
+  @layer late, early;
+}
+@layer early, late;
+#cb { position: relative; width: 400px; height: 400px; }
+#target { position: absolute; width: 10px; height: 10px; left: 999999px; position-try-fallbacks: --f; }
+@layer late { @position-try --f { left: 20px; } }
+@layer early { @position-try --f { left: 10px; } }
+</style>
+<div id=cb><div id=target></div></div>
+<script>
+test(() => {
+  internals.setPreferredColorScheme("light");
+  println(`Light: ${target.offsetLeft}`);
+  internals.setPreferredColorScheme("dark");
+  println(`Dark: ${target.offsetLeft}`);
+  internals.setPreferredColorScheme("light");
+  println(`Light again: ${target.offsetLeft}`);
+});
+</script>

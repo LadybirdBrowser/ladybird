@@ -1,0 +1,3 @@
+Light: 20
+Dark: 10
+Light again: 20
