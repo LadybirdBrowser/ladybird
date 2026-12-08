@@ -18,6 +18,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use ak::time::MonotonicTime;
+
 use crate::MAX_MESSAGE_ATTACHMENT_COUNT;
 use crate::attachment::Attachment;
 use crate::mach::{
@@ -26,8 +28,8 @@ use crate::mach::{
 pub use crate::receive_queue::ReceivedMessage;
 use crate::transport::{
     ArrivalListener, AtomicIoThreadState, AttentionList, IDLE_MEMORY_RELEASE_DELAY_IN_MILLISECONDS, Inbox,
-    IncomingMessageObserver, IoThreadMembership, IoThreadState, MonotonicDeadline, OutgoingPayload, OwnedPayload,
-    SharesIoThread, is_shared_io_thread, lock, release_unused_allocator_memory, start_shared_io_thread, wait_for,
+    IncomingMessageObserver, IoThreadMembership, IoThreadState, OutgoingPayload, OwnedPayload, SharesIoThread,
+    is_shared_io_thread, lock, release_unused_allocator_memory, start_shared_io_thread, wait_for,
 };
 
 /// The receive right and send right that make up one end of a connection, as `IPC::TransportHandle` holds them.
@@ -974,7 +976,7 @@ impl TransportMachPort {
     }
 
     /// Waits until there is a message to take, the peer is gone, the wait is interrupted, or the deadline passes.
-    pub fn wait_until_readable(&self, deadline: Option<MonotonicDeadline>) {
+    pub fn wait_until_readable(&self, deadline: Option<MonotonicTime>) {
         self.shared.inbox.wait_until_readable(deadline);
     }
 

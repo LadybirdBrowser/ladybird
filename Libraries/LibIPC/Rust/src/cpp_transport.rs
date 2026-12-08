@@ -23,7 +23,8 @@ use crate::mach::{MachPort, PortRight};
 use crate::receive_queue::PayloadBytes;
 #[cfg(all(not(windows), not(target_vendor = "apple")))]
 use crate::transport::SocketHandle;
-use crate::transport::{IncomingMessageObserver, MonotonicDeadline, OutgoingPayload, OwnedPayload, Transport};
+use crate::transport::{IncomingMessageObserver, OutgoingPayload, OwnedPayload, Transport};
+use ak::time::MonotonicTime;
 
 /// A transport, which C++ owns from its creation to `ipc_transport_destroy()`.
 pub struct RustTransport(Transport);
@@ -260,9 +261,9 @@ pub extern "C" fn ipc_transport_wait_until_readable(
     has_deadline: bool,
     deadline_in_monotonic_nanoseconds: i64,
 ) {
-    transport.0.wait_until_readable(
-        has_deadline.then(|| MonotonicDeadline::from_nanoseconds(deadline_in_monotonic_nanoseconds)),
-    );
+    transport
+        .0
+        .wait_until_readable(has_deadline.then(|| MonotonicTime::from_nanoseconds(deadline_in_monotonic_nanoseconds)));
 }
 
 #[unsafe(no_mangle)]
