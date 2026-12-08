@@ -25,9 +25,7 @@ namespace Web::Bindings {
 //
 // C++ code that holds or receives objects of such an interface names them through a class that derives from this
 // one and uses WEB_RUST_INTERFACE. The class has the name and the header that the implementation class of an
-// interface implemented in C++ would have, so the C++ bindings of the interfaces that name the interface convert
-// its objects to their C++ class as they convert any other: with impl_from(), which is overloaded for these classes
-// below.
+// interface implemented in C++ would have, so C++ code names its objects as it names those of any other interface.
 class RustInterfaceCell : public GC::ForeignCell {
 };
 
@@ -166,23 +164,6 @@ template<typename Value, typename InnerWord>
     auto* words_of_value = web_bindings_create_cpp_steps_sequence(1, &words);
     words[0] = inner_word(value.value());
     return reinterpret_cast<FlatPtr>(words_of_value);
-}
-
-// The cell of the object of an interface implemented in Rust that the object wraps if it is a wrapper of the host class
-// or of one that derives from it, or null.
-WEB_API GC::Cell* rust_interface_cell_of_object(JS::Object const*, JSHostClass const*);
-
-// The object that a wrapper of the interface wraps. The cell of an object of an interface implemented in Rust that
-// others inherit from can be that of an object of any of them, which the C ABI of the interface accepts.
-template<RustInterfaceHandle Impl, typename Object>
-[[nodiscard]] CopyConst<Object, Impl>* impl_from(Object* object)
-{
-    if (!object)
-        return nullptr;
-    auto* cell = rust_interface_cell_of_object(object, &Impl::wrapper_host_class());
-    if (!cell)
-        return nullptr;
-    return GC::static_cell_cast<Impl>(cell);
 }
 
 }

@@ -238,27 +238,4 @@ extern "C" JS::Object* web_bindings_wrap(void* realm, Wrappable* wrappable);
 // target of an [HTMLConstructor]. Defined in Libraries/LibWeb/Bindings/Rust/src/bindings/interface.rs.
 extern "C" JSCompletion web_bindings_set_prototype_from_new_target(JSObject* wrapper, JSObject* new_target, u16 interface_name);
 
-WEB_API Wrappable* wrappable_impl_from(JS::Object*);
-
-template<typename Impl, typename Object>
-requires(IsBaseOf<Wrappable, Impl>)
-[[nodiscard]] CopyConst<Object, Impl>* impl_from(Object* object)
-{
-    if (!object)
-        return nullptr;
-
-    if (auto* wrappable = wrappable_impl_from(object))
-        return as_if<Impl>(wrappable);
-
-    return nullptr;
-}
-
-template<typename Impl, typename Object>
-[[nodiscard]] CopyConst<Object, Impl>& impl_from(Object& object)
-{
-    auto* impl = impl_from<Impl>(&object);
-    VERIFY(impl);
-    return *impl;
-}
-
 }

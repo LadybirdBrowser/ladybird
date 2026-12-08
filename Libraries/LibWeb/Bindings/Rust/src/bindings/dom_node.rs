@@ -5,8 +5,8 @@
  */
 
 //! DOM nodes as the bindings of the members of the node interfaces that are implemented in Rust hold them: the C++
-//! object behind a wrapper, found and checked without calling into C++, as the C++ bindings find it with impl_from(),
-//! and handed to libweb_rust's entry points for the bindings, libweb_rust::dom::bindings.
+//! object behind a wrapper, found and checked without calling into C++, and handed to libweb_rust's entry points for
+//! the bindings, libweb_rust::dom::bindings.
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
