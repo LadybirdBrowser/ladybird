@@ -573,14 +573,8 @@ impl ObjectConstructor {
         //               string keys of the shape, which the shape keeps as strings.
         if object.own_property_keys_are_those_of_its_shape() {
             let array = Array::create(vm, realm, 0, None).must();
-            object.shape().with_own_string_keys(vm, |keys, enumerable| {
-                let count = enumerable.iter().filter(|enumerable| **enumerable).count();
-                array
-                    .set_indexed_property_elements_to_undefined(u32::try_from(count).expect("a key count fits in u32"));
-                let enumerable_keys = keys.iter().zip(enumerable).filter(|(_, enumerable)| **enumerable);
-                for (index, (key, _)) in enumerable_keys.enumerate() {
-                    array.set_packed_indexed_element(index as u32, *key);
-                }
+            object.shape().with_own_string_keys(vm, |_, enumerable_keys| {
+                array.set_indexed_property_elements(enumerable_keys);
             });
             return Ok(Value::from_object(array));
         }
