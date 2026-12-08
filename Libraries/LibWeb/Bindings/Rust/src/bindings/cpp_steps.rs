@@ -10,6 +10,18 @@
 
 use core::ffi::c_void;
 use core::ops::{Deref, DerefMut};
+use core::ptr::NonNull;
+
+unsafe extern "C" {
+    /// How many objects a Bindings::CppStepsObjectSequence holds.
+    fn web_bindings_cpp_steps_object_sequence_length(sequence: NonNull<c_void>) -> usize;
+
+    /// The word of the object at the index in a Bindings::CppStepsObjectSequence, which is less than its length.
+    fn web_bindings_cpp_steps_object_sequence_word(sequence: NonNull<c_void>, index: usize) -> u64;
+
+    /// Destroys a Bindings::CppStepsObjectSequence, which roots its objects no longer.
+    fn web_bindings_destroy_cpp_steps_object_sequence(sequence: NonNull<c_void>);
+}
 
 /// How many slots a SlotBuffer holds before it moves them to the heap.
 const INLINE_SLOTS: usize = 64;
@@ -116,5 +128,42 @@ impl CppStepsSequence {
     pub(crate) unsafe fn take(sequence: *mut c_void) -> Vec<u64> {
         // SAFETY: Guaranteed by the caller.
         unsafe { Box::from_raw(sequence.cast::<CppStepsSequence>()) }.0
+    }
+}
+
+/// The objects of a sequence that the C++ steps of a [RustBindings] member return, which a
+/// Bindings::CppStepsObjectSequence keeps rooted while the bindings wrap them one after another, as wrapping allocates,
+/// with the word of each, see Bindings::cpp_steps_object_sequence_word() in LibWeb/Bindings/RustInterface.h. Dropping
+/// it destroys the sequence.
+pub(crate) struct CppStepsObjectSequence(NonNull<c_void>);
+
+impl CppStepsObjectSequence {
+    /// Takes the sequence that the C++ steps handed over as the word of their result.
+    ///
+    /// # Safety
+    ///
+    /// `sequence` must be a live Bindings::CppStepsObjectSequence, whose ownership the caller takes.
+    pub(crate) unsafe fn take(sequence: *mut c_void) -> Self {
+        Self(NonNull::new(sequence).expect("the C++ steps hand over a sequence"))
+    }
+
+    /// How many objects the sequence holds.
+    pub(crate) fn length(&self) -> usize {
+        // SAFETY: The sequence is live until it is dropped.
+        unsafe { web_bindings_cpp_steps_object_sequence_length(self.0) }
+    }
+
+    /// The word of the object at the index, which the sequence keeps alive while it is live.
+    pub(crate) fn word(&self, index: usize) -> u64 {
+        assert!(index < self.length(), "the index is in the sequence");
+        // SAFETY: The sequence is live until it is dropped, and the index is in it.
+        unsafe { web_bindings_cpp_steps_object_sequence_word(self.0, index) }
+    }
+}
+
+impl Drop for CppStepsObjectSequence {
+    fn drop(&mut self) {
+        // SAFETY: The sequence is live, and nothing uses it after this.
+        unsafe { web_bindings_destroy_cpp_steps_object_sequence(self.0) };
     }
 }
