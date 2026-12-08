@@ -1,0 +1,13 @@
+Ladybird now generates no ::before or ::after for an input whose type
+has selectable text (text, search, email, url, tel, password, number),
+whatever its appearance. Run headless, Chrome 158, Firefox 151 and
+WebKit 26.5 each render the test (all seven types, with
+“appearance: none”, and one native text field) the same as its
+reference without the pseudo-elements. In WebKit, that comes from
+RenderTextControl::canHaveGeneratedChildren(), which returns false for
+every text control renderer. The Blink and Gecko results come from the
+runs alone. Other input types split the engines: with
+“appearance: none”, Chrome and WebKit generate the pseudo-elements
+for date, time and range inputs, while Firefox and the WPT test
+css-pseudo/pseudo-replaced-elements.html don’t, so those stay as they
+were.
