@@ -220,6 +220,8 @@ impl AsyncGeneratorPrototype {
         if state == AsyncGeneratorState::SuspendedStart || state == AsyncGeneratorState::Completed {
             // a. Set gen.[[AsyncGeneratorState]] to draining-queue.
             generator.set_async_generator_state(AsyncGeneratorState::DrainingQueue);
+            // NB: The body can no longer be started, so its context is never resumed.
+            generator.discard_execution_context();
 
             // b. Perform AsyncGeneratorAwaitReturn(gen).
             generator.await_return(vm);
@@ -267,6 +269,8 @@ impl AsyncGeneratorPrototype {
         if state == AsyncGeneratorState::SuspendedStart {
             // a. Set generator.[[AsyncGeneratorState]] to completed.
             generator.set_async_generator_state(AsyncGeneratorState::Completed);
+            // NB: The body can no longer be started, so its context is never resumed.
+            generator.discard_execution_context();
 
             // b. Set state to completed.
             state = AsyncGeneratorState::Completed;
