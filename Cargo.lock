@@ -1296,6 +1296,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "fuzz_matroska_reader"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "ladybird_allocator",
+ "libmedia_rust",
+ "rustc-demangle",
+]
+
+[[package]]
 name = "fuzz_wasm_parser"
 version = "0.1.0"
 dependencies = [
