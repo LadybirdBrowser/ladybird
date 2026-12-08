@@ -8,7 +8,7 @@ use crate::codecs::flac::{self, StreamInfo};
 use crate::containers::id3;
 use crate::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 use crate::decoder_try_alloc;
-use crate::media_stream::{Endianness, MediaStreamCursor, MediaStreamCursorExtensions, SharedCursor};
+use crate::media_stream::{MediaStreamCursor, MediaStreamCursorExtensions, SharedCursor};
 use ak::time::Duration;
 use std::borrow::BorrowMut;
 
@@ -352,7 +352,7 @@ fn header_at(
     if cursor.seek_to_position(candidate).is_err() {
         return Ok(None);
     }
-    let sync_code_or_error = cursor.read_value::<u16>(Endianness::Big);
+    let sync_code_or_error = cursor.read_array().map(u16::from_be_bytes);
     let sync_code = match sync_code_or_error {
         Ok(sync_code) if flac::is_sync_code(sync_code) => sync_code,
         _ => return Ok(None),
@@ -460,7 +460,7 @@ impl Reader {
         let mut seek_points: Vec<SeekPoint> = Vec::new();
         loop {
             cursor.seek_to_position(position)?;
-            let block_header = cursor.read_value::<u32>(Endianness::Big)?;
+            let block_header = cursor.read_array().map(u32::from_be_bytes)?;
             let is_last_block = (block_header >> 31) != 0;
             let block_type = MetadataBlockType(((block_header >> 24) & 0x7F) as u8);
             let block_size = (block_header & 0xFFFFFF) as usize;
@@ -484,9 +484,9 @@ impl Reader {
                 }
                 let seek_point_count = (block_size / SEEK_POINT_SIZE).min(MAXIMUM_SEEK_POINT_COUNT);
                 for _ in 0..seek_point_count {
-                    let sample_number = cursor.read_value::<u64>(Endianness::Big)?;
-                    let byte_offset = cursor.read_value::<u64>(Endianness::Big)?;
-                    cursor.read_value::<u16>(Endianness::Big)?; // The samples in the frame, which the frame itself tells.
+                    let sample_number = cursor.read_array().map(u64::from_be_bytes)?;
+                    let byte_offset = cursor.read_array().map(u64::from_be_bytes)?;
+                    cursor.read_array().map(u16::from_be_bytes)?; // The samples in the frame, which the frame itself tells.
                     if sample_number != PLACEHOLDER_SEEK_POINT_SAMPLE_NUMBER {
                         decoder_try_alloc!(seek_points.try_reserve(1));
                         seek_points.push(SeekPoint {

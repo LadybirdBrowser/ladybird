@@ -24,45 +24,6 @@ pub enum StreamSeekMode {
     FromEndPosition,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Endianness {
-    Host,
-    Big,
-    Little,
-}
-
-pub trait StreamInteger: Copy {
-    const SIZE: usize;
-
-    fn from_host_bytes(bytes: &[u8]) -> Self;
-    fn from_big_endian_bytes(bytes: &[u8]) -> Self;
-    fn from_little_endian_bytes(bytes: &[u8]) -> Self;
-}
-
-macro_rules! impl_stream_integer {
-    ($($type:ty),*) => {
-        $(
-            impl StreamInteger for $type {
-                const SIZE: usize = size_of::<$type>();
-
-                fn from_host_bytes(bytes: &[u8]) -> Self {
-                    <$type>::from_ne_bytes(bytes.try_into().unwrap())
-                }
-
-                fn from_big_endian_bytes(bytes: &[u8]) -> Self {
-                    <$type>::from_be_bytes(bytes.try_into().unwrap())
-                }
-
-                fn from_little_endian_bytes(bytes: &[u8]) -> Self {
-                    <$type>::from_le_bytes(bytes.try_into().unwrap())
-                }
-            }
-        )*
-    };
-}
-
-impl_stream_integer!(u8, u16, u32, u64, i8, i16, i32, i64);
-
 // What other threads may do to a cursor while the thread that owns it reads from it.
 pub trait MediaStreamCursorControl: Send + Sync {
     fn abort(&self) {}
@@ -118,15 +79,10 @@ pub trait MediaStreamCursor: Send {
 pub type SharedCursor<'a> = &'a mut (dyn MediaStreamCursor + 'static);
 
 pub trait MediaStreamCursorExtensions: MediaStreamCursor {
-    fn read_value<T: StreamInteger>(&mut self, endianness: Endianness) -> DecoderErrorOr<T> {
-        let mut value = [0u8; 8];
-        let value = &mut value[..T::SIZE];
-        self.read_until_filled(value)?;
-        Ok(match endianness {
-            Endianness::Host => T::from_host_bytes(value),
-            Endianness::Big => T::from_big_endian_bytes(value),
-            Endianness::Little => T::from_little_endian_bytes(value),
-        })
+    fn read_array<const N: usize>(&mut self) -> DecoderErrorOr<[u8; N]> {
+        let mut bytes = [0u8; N];
+        self.read_until_filled(&mut bytes)?;
+        Ok(bytes)
     }
 }
 

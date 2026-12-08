@@ -7,7 +7,7 @@
 use crate::containers::isobmff::box_types::FourCC;
 use crate::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 use crate::limits::MAX_METADATA_STRING_SIZE;
-use crate::media_stream::{MediaStreamCursor, StreamInteger};
+use crate::media_stream::MediaStreamCursor;
 
 fn string_from_utf8_with_replacement_character_dropping_byte_order_mark(bytes: &[u8]) -> String {
     let bytes = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
@@ -23,15 +23,14 @@ impl<'a> Streamer<'a> {
         Self { stream_cursor }
     }
 
-    pub fn read<T: StreamInteger>(&mut self) -> DecoderErrorOr<T> {
-        let mut value = [0u8; 8];
-        let value = &mut value[..T::SIZE];
+    fn read_array<const N: usize>(&mut self) -> DecoderErrorOr<[u8; N]> {
+        let mut value = [0u8; N];
         let start = self.stream_cursor.position();
-        let count = self.stream_cursor.read_into(value)?;
-        if count != T::SIZE {
+        let count = self.stream_cursor.read_into(&mut value)?;
+        if count != N {
             let size = self.stream_cursor.size();
             if let Some(size) = size
-                && (start as u64 > size || T::SIZE as u64 > size.wrapping_sub(start as u64))
+                && (start as u64 > size || N as u64 > size.wrapping_sub(start as u64))
             {
                 return Err(DecoderError::with_description(
                     DecoderErrorCategory::EndOfStream,
@@ -44,15 +43,43 @@ impl<'a> Streamer<'a> {
                 "ISO BMFF data is not available yet",
             ));
         }
-        Ok(T::from_big_endian_bytes(value))
+        Ok(value)
+    }
+
+    pub fn read_u8(&mut self) -> DecoderErrorOr<u8> {
+        self.read_array().map(u8::from_be_bytes)
+    }
+
+    pub fn read_u16(&mut self) -> DecoderErrorOr<u16> {
+        self.read_array().map(u16::from_be_bytes)
+    }
+
+    pub fn read_u32(&mut self) -> DecoderErrorOr<u32> {
+        self.read_array().map(u32::from_be_bytes)
+    }
+
+    pub fn read_u64(&mut self) -> DecoderErrorOr<u64> {
+        self.read_array().map(u64::from_be_bytes)
+    }
+
+    pub fn read_i16(&mut self) -> DecoderErrorOr<i16> {
+        self.read_array().map(i16::from_be_bytes)
+    }
+
+    pub fn read_i32(&mut self) -> DecoderErrorOr<i32> {
+        self.read_array().map(i32::from_be_bytes)
+    }
+
+    pub fn read_i64(&mut self) -> DecoderErrorOr<i64> {
+        self.read_array().map(i64::from_be_bytes)
     }
 
     pub fn read_four_cc(&mut self) -> DecoderErrorOr<FourCC> {
-        Ok(FourCC::from_value(self.read::<u32>()?))
+        Ok(FourCC::from_value(self.read_u32()?))
     }
 
     pub fn read_fixed_point_16_16(&mut self) -> DecoderErrorOr<f64> {
-        Ok(f64::from(self.read::<u32>()?) / 65536.0)
+        Ok(f64::from(self.read_u32()?) / 65536.0)
     }
 
     pub fn read_null_terminated_string(&mut self, maximum_size: usize) -> DecoderErrorOr<String> {

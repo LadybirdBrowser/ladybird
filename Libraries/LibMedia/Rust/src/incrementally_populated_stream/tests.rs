@@ -8,7 +8,7 @@
 use super::*;
 use crate::demuxer_scan_state::DemuxerScanState;
 use crate::demuxer_scan_thread::DemuxerScanThread;
-use crate::media_stream::{Endianness, MediaStreamCursorExtensions};
+use crate::media_stream::MediaStreamCursorExtensions;
 use libcore_rust::test_support::ManuallyPumpedEventLoop;
 use std::sync::atomic::{AtomicU32, AtomicU64};
 use std::thread::JoinHandle;
@@ -328,7 +328,7 @@ fn cursor_read_operations() {
     assert_eq!(bytes_read, 0);
     assert_eq!(cursor.position(), 0);
 
-    assert_eq!(cursor.read_value::<u32>(Endianness::Big).unwrap(), 0x0001_0203);
+    assert_eq!(cursor.read_array().map(u32::from_be_bytes).unwrap(), 0x0001_0203);
 }
 
 #[test]
