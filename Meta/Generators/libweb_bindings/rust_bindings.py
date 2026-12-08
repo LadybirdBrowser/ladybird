@@ -257,6 +257,12 @@ def write_cpp_declaration(out: TextIO, includes: GeneratedIncludes, interface: I
     includes.add("LibJS/Runtime/Object.h")
     includes.add("LibWeb/Bindings/InterfaceObject.h")
     includes.add("LibWeb/Export.h")
+    # NB: The interface object of an interface without a constructor throws a TypeError when it is constructed.
+    construct_declaration = (
+        "    static JSCompletion construct(JSObject* constructor, JSObject* new_target);\n"
+        if interface.constructors
+        else ""
+    )
     out.write(
         f"""// The class of the wrappers of {interface.name}, whose implementation is in Rust, which code outside LibWeb names
 // as well when it asks whether an object is a wrapper of the interface.
@@ -265,8 +271,7 @@ extern "C" WEB_API JSHostClass const {wrapper_host_class_symbol(interface)};
 struct {interface.constructor_class} {{
 public:
     static void initialize(JS::Realm&, JS::NativeFunction&);
-    static JSCompletion construct(JSObject* constructor, JSObject* new_target);
-}};
+{construct_declaration}}};
 
 struct {interface.prototype_class} {{
 public:
@@ -555,10 +560,6 @@ void {interface.constructor_class}::initialize(JS::Realm& realm, JS::NativeFunct
     )
     if interface.constructors:
         constructors.write_construct_through_rust(out, interface, construct)
-    else:
-        constructors.write_construct_steps_start(out, interface)
-        constructors.write_not_a_constructor_steps(out, interface)
-        constructors.write_construct_steps_end(out, interface)
     if rust_members(interface).pair_iterator is not None:
         initialize_iterator_prototype = rust_entry_point_name(interface, "initialize_iterator_prototype")
         out.write(
