@@ -165,11 +165,7 @@ pub enum PageReadFailure {
     Invalid,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PageHeaderReadResult {
-    PageHeader(PageHeader),
-    PageReadFailure(PageReadFailure),
-}
+pub type PageHeaderReadResult = Result<PageHeader, PageReadFailure>;
 
 fn copy_bytes(bytes: &[u8]) -> DecoderErrorOr<Box<[u8]>> {
     let mut copy = Vec::new();
@@ -299,17 +295,17 @@ impl<Cursor: BorrowMut<dyn MediaStreamCursor>> PageIterator<Cursor> {
     ) -> DecoderErrorOr<PageHeaderReadResult> {
         let mut header = [0u8; PAGE_HEADER_SIZE];
         if !try_read_exactly_at(self.cursor(), position, &mut header)? {
-            return Ok(PageHeaderReadResult::PageReadFailure(PageReadFailure::Incomplete));
+            return Ok(Err(PageReadFailure::Incomplete));
         }
         if !header.starts_with(CAPTURE_PATTERN) || header[4] != 0 {
-            return Ok(PageHeaderReadResult::PageReadFailure(PageReadFailure::Invalid));
+            return Ok(Err(PageReadFailure::Invalid));
         }
 
         let segment_count = header[26];
         let mut segment_table = [0u8; 255];
         let segments = &mut segment_table[..usize::from(segment_count)];
         if !try_read_exactly_at(self.cursor(), position.wrapping_add(PAGE_HEADER_SIZE), segments)? {
-            return Ok(PageHeaderReadResult::PageReadFailure(PageReadFailure::Incomplete));
+            return Ok(Err(PageReadFailure::Incomplete));
         }
 
         let mut payload_size: usize = 0;
@@ -321,7 +317,7 @@ impl<Cursor: BorrowMut<dyn MediaStreamCursor>> PageIterator<Cursor> {
             *segment_sizes = copy_bytes(segments)?;
         }
 
-        Ok(PageHeaderReadResult::PageHeader(PageHeader {
+        Ok(Ok(PageHeader {
             position,
             byte_size: PAGE_HEADER_SIZE
                 .wrapping_add(usize::from(segment_count))
@@ -336,7 +332,7 @@ impl<Cursor: BorrowMut<dyn MediaStreamCursor>> PageIterator<Cursor> {
     pub fn read_page_at(&mut self, position: usize) -> DecoderErrorOr<Option<Page>> {
         let mut segment_sizes: Box<[u8]> = Box::default();
         let result = self.read_header_at(position, Some(&mut segment_sizes))?;
-        let PageHeaderReadResult::PageHeader(header) = result else {
+        let Ok(header) = result else {
             return Ok(None);
         };
 
@@ -467,7 +463,7 @@ impl<Cursor: BorrowMut<dyn MediaStreamCursor>> PageIterator<Cursor> {
     // Header-only reads do not validate the payload or CRC.
     pub fn read_next_page_header(&mut self) -> DecoderErrorOr<PageHeaderReadResult> {
         let result = self.read_header_at(self.position, None)?;
-        if let PageHeaderReadResult::PageHeader(header) = &result {
+        if let Ok(header) = &result {
             self.position = header.end_position();
         }
         Ok(result)
