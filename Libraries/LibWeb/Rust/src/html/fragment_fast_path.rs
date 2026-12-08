@@ -8,6 +8,7 @@
 
 use core::cell::RefCell;
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
 use ak::Utf16String;
 use ak::Utf16StringUnits;
@@ -18,6 +19,8 @@ use libweb_html_tokenizer::fragment::RustFfiHtmlFragmentOperationKind;
 use libweb_html_tokenizer::fragment::ScannedFragment;
 
 use crate::dom::attributes::append_attributes_to_new_element;
+use crate::dom::element_core::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY;
+use crate::dom::element_objects::create_uncustomized_element_without_cxx_payload;
 use crate::dom::links::append_new_child_for_parser;
 use crate::dom::links::append_new_text_for_parser;
 use crate::dom::node::NodeCell;
@@ -36,8 +39,25 @@ crate::stage::main_thread_ffi_entries!(without_host);
 /// top-level nodes.
 type Builder = *mut c_void;
 
+/// The registry that the elements of the fragment fast path get.
+/// NB: Laid out as C++'s FragmentFastPathRegistry.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[allow(dead_code, reason = "C++ passes them")]
+enum Registry {
+    None,
+    GlobalRegistryOfDocument,
+    Other,
+}
+
 unsafe extern "C" {
-    fn web_html_fragment_fast_path_did_accept(builder: Builder) -> *mut c_void;
+    fn web_html_fragment_fast_path_did_accept(builder: Builder, registry: &mut Registry) -> *mut c_void;
+    fn web_html_fragment_fast_path_tag_interface(
+        builder: Builder,
+        tag_slot: u8,
+        local_name: usize,
+        class_id: &mut NodeClassId,
+    ) -> Option<NonNull<QualifiedNameImpl>>;
     fn web_html_fragment_fast_path_create_element(builder: Builder, tag_slot: u8, local_name: usize) -> *mut NodeCell;
     fn web_html_fragment_fast_path_attribute_name(
         builder: Builder,
@@ -166,6 +186,16 @@ fn make_string(input: Input<'_>, start: u32, length: u32, is_ascii: bool) -> Utf
     }
 }
 
+/// Who makes the elements of a tag name of the fragment.
+#[derive(Clone, Copy)]
+enum TagElements {
+    NotLookedUp,
+    /// Rust makes them, of the class with this id and the qualified name the builder keeps.
+    Rust(NodeClassId, NonNull<QualifiedNameImpl>),
+    /// The builder makes them.
+    Builder,
+}
+
 /// An attribute name that is found once for the markup.
 struct KnownAttributeName {
     known_name: usize,
@@ -181,14 +211,15 @@ const MAX_KNOWN_ATTRIBUTE_NAMES: usize = 16;
 ///
 /// # Safety
 ///
-/// `builder` must be a live FragmentFastPathBuilder that makes elements for `document`, and `shared_lists` null or the
-/// document's shared element data cache, which no one else borrows.
+/// `builder` must be a live FragmentFastPathBuilder that makes elements for `document` with `registry`, and
+/// `shared_lists` null or the document's shared element data cache, which no one else borrows.
 unsafe fn build(
     main_thread: &mut MainThread<'_>,
     fragment: &ScannedFragment,
     input: Input<'_>,
     document: NodeRef,
     builder: Builder,
+    registry: Registry,
     shared_lists: *mut c_void,
 ) {
     // OPTIMIZATION: Each parent is an element made here, which takes any child and is not connected, and each node is
@@ -252,18 +283,61 @@ unsafe fn build(
     let mut attribute_values: Vec<usize> = Vec::new();
 
     let tag_names = fragment.tag_names();
+    // OPTIMIZATION: Rust makes the elements of a class that has no C++ payload itself, as the builder would, with the
+    //               state "uncustomized" and the flag for the document's global registry where that is their registry.
+    //               The builder finds the element interface of each tag name once.
+    let element_flags = match registry {
+        Registry::None => Some(0),
+        Registry::GlobalRegistryOfDocument => Some(ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY),
+        Registry::Other => None,
+    };
+    let mut tag_elements = vec![TagElements::NotLookedUp; tag_names.len()];
     let attributes = fragment.attributes();
     for operation in fragment.operations() {
         match operation.kind {
             RustFfiHtmlFragmentOperationKind::OpenElement | RustFfiHtmlFragmentOperationKind::AppendVoidElement => {
-                // SAFETY: The builder is live, and makes a live element.
-                let element = unsafe {
-                    let element = web_html_fragment_fast_path_create_element(
-                        builder,
-                        operation.tag_slot,
-                        tag_names[usize::from(operation.tag_slot)],
-                    );
-                    NodeRef::from_cell(&*element, main_thread)
+                let tag_slot = usize::from(operation.tag_slot);
+                let local_name = tag_names[tag_slot];
+                if let (TagElements::NotLookedUp, Some(_)) = (tag_elements[tag_slot], element_flags) {
+                    let mut class_id = NodeClassId::NotANode;
+                    // SAFETY: The builder is live.
+                    let name = unsafe {
+                        web_html_fragment_fast_path_tag_interface(
+                            builder,
+                            operation.tag_slot,
+                            local_name,
+                            &mut class_id,
+                        )
+                    };
+                    tag_elements[tag_slot] = match name {
+                        Some(name) => TagElements::Rust(class_id, name),
+                        None => TagElements::Builder,
+                    };
+                }
+                let rust_element = match (tag_elements[tag_slot], element_flags) {
+                    // SAFETY: The builder keeps the name alive until the nodes are built.
+                    (TagElements::Rust(class_id, name), Some(flags)) => {
+                        create_uncustomized_element_without_cxx_payload(
+                            main_thread,
+                            document,
+                            class_id,
+                            unsafe { name.as_ref() },
+                            flags,
+                        )
+                    }
+                    _ => None,
+                };
+                let element = match rust_element {
+                    Some(element) => element,
+                    None => {
+                        tag_elements[tag_slot] = TagElements::Builder;
+                        // SAFETY: The builder is live, and makes a live element.
+                        unsafe {
+                            let element =
+                                web_html_fragment_fast_path_create_element(builder, operation.tag_slot, local_name);
+                            NodeRef::from_cell(&*element, main_thread)
+                        }
+                    }
                 };
                 if operation.length > 0 {
                     // OPTIMIZATION: An input element leaves the steps for its checked and value attributes to the reset
@@ -380,13 +454,24 @@ pub unsafe extern "C" fn rust_html_parse_fragment_fast(
     };
     // NB: The builder gives the document's shared element data cache once it has done what it does for the input, which
     //     can change the document in ways that drop the cache.
+    let mut registry = Registry::Other;
     // SAFETY: The builder is live.
-    let shared_lists = unsafe { web_html_fragment_fast_path_did_accept(builder) };
+    let shared_lists = unsafe { web_html_fragment_fast_path_did_accept(builder, &mut registry) };
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
     // SAFETY: The document is live.
     let document = unsafe { NodeRef::from_cell(document, &main_thread) };
     // SAFETY: Guaranteed by the caller.
-    unsafe { build(&mut main_thread, &fragment, input, document, builder, shared_lists) };
+    unsafe {
+        build(
+            &mut main_thread,
+            &fragment,
+            input,
+            document,
+            builder,
+            registry,
+            shared_lists,
+        );
+    }
     true
 }
