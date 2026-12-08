@@ -1,0 +1,29 @@
+# Copyright (c) 2026-present, the Ladybird developers.
+#
+# SPDX-License-Identifier: BSD-2-Clause
+
+[package]
+name = "libmediaclient_rust"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+ak = { path = "../../../AK/Rust" }
+libaudio_rust = { path = "../../LibAudio/Rust" }
+libcore_rust = { path = "../../LibCore/Rust" }
+libipc_rust = { path = "../../LibIPC/Rust" }
+libmedia_rust = { path = "../../LibMedia/Rust" }
+
+[dev-dependencies]
+libmedia_rust = { path = "../../LibMedia/Rust", features = ["test-support"] }
+
+[build-dependencies]
+cbindgen = "0.29"
+ladybird_build_support = { path = "../../../Meta/RustBuildSupport" }
+
+[lints]
+workspace = true

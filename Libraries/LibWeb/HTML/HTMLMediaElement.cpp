@@ -14,13 +14,8 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
 #include <LibGC/RootVector.h>
-#include <LibMedia/MediaSupport.h>
 #include <LibMedia/PlaybackDebugInfo.h>
 #include <LibMedia/Sinks/AudioOutputFactory.h>
-#include <LibMedia/Track.h>
-#include <LibMediaClient/Client.h>
-#include <LibMediaClient/RemoteMediaStream.h>
-#include <LibMediaClient/RemotePlaybackManager.h>
 #include <LibMediaCodecs/VideoFrame.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Bindings/HTMLMediaElement.h>
@@ -63,6 +58,9 @@
 #include <LibWeb/InvalidateDisplayList.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/MediaCapture/MediaStream.h>
+#include <LibWeb/MediaClient/Client.h>
+#include <LibWeb/MediaClient/RemoteMediaStream.h>
+#include <LibWeb/MediaClient/RemotePlaybackManager.h>
 #include <LibWeb/MediaSession/ActiveMediaSessionTracker.h>
 #include <LibWeb/MediaSourceExtensions/MediaSource.h>
 #include <LibWeb/Page/Page.h>
@@ -108,6 +106,9 @@ void web_html_media_element_queue_time_update_event_if_due(HTMLMediaElement&);
 void web_html_media_element_text_track_mode_changed(HTMLMediaElement&);
 void web_html_media_element_queue_text_track_event_task(HTMLMediaElement&, TextTrackEventTask, GC::Cell* target, void* other);
 void web_html_media_element_queue_task(HTMLMediaElement&, GC::Cell*, void (*steps)(void*));
+
+// Declared in Bindings/Rust/src/media_source_extensions/.
+MediaClient::RustFFI::RemotePlaybackManager const* web_html_media_element_playback_manager(HTMLMediaElement&);
 }
 
 class HTMLMediaElement::ActiveVideoSink {
@@ -595,7 +596,7 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         return self.m_playback_manager != nullptr;
     case Step::PlaybackManagerHasEnded:
         VERIFY(self.m_playback_manager != nullptr);
-        return self.m_playback_manager->state() == Media::PlaybackState::Ended;
+        return self.m_playback_manager->state() == MediaClient::PlaybackState::Ended;
     case Step::IsAllowedToPlay:
         return self.is_allowed_to_play();
     case Step::NodeDocumentAllowsAutoplay:
@@ -642,9 +643,9 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         if (!self.m_playback_manager)
             return false;
         auto timestamp = AK::Duration::from_seconds_f64(argument);
-        auto manager_seek_mode = Media::SeekMode::Accurate;
+        auto manager_seek_mode = MediaClient::SeekMode::Accurate;
         if (step == Step::SeekPlaybackManagerApproximatelyForSpeed)
-            manager_seek_mode = Media::SeekMode::ApproximateForSpeed;
+            manager_seek_mode = MediaClient::SeekMode::ApproximateForSpeed;
         self.m_playback_manager->seek(timestamp, manager_seek_mode);
         return true;
     }
@@ -787,7 +788,7 @@ bool HTMLMediaElement::rust_media_step(DOM::Node* node, DOM::RustFFI::MediaStep 
         self.m_remote_fetch_data->stream->close();
         return false;
     case Step::PlaybackManagerIsBeginningSeek:
-        return self.m_playback_manager->state() == Media::PlaybackState::BeginningSeek;
+        return self.m_playback_manager->state() == MediaClient::PlaybackState::BeginningSeek;
     case Step::UpdateTimelineOffsetFromMediaData:
         self.m_timeline_offset = self.m_playback_manager->start_time_realtime();
         return false;
@@ -829,16 +830,16 @@ DOM::RustFFI::MediaBufferedAhead HTMLMediaElement::rust_media_buffered_ahead(DOM
 {
     auto& self = as<HTMLMediaElement>(*node);
     auto current_time = self.m_playback_manager->current_time();
-    auto current_range = self.m_playback_manager->buffered_time_ranges().time_ranges.range_at_or_after(current_time);
+    auto current_range = self.m_playback_manager->buffered_range_at_or_after(current_time);
     auto current_range_end = current_range.has_value() ? current_range->end : AK::Duration::zero();
     u8 available_data = DOM::RustFFI::MEDIA_AVAILABLE_DATA_NONE;
     switch (self.m_playback_manager->available_data()) {
-    case Media::AvailableData::None:
+    case MediaClient::AvailableData::None:
         break;
-    case Media::AvailableData::Current:
+    case MediaClient::AvailableData::Current:
         available_data = DOM::RustFFI::MEDIA_AVAILABLE_DATA_CURRENT;
         break;
-    case Media::AvailableData::Future:
+    case MediaClient::AvailableData::Future:
         available_data = DOM::RustFFI::MEDIA_AVAILABLE_DATA_FUTURE;
         break;
     }
@@ -1089,13 +1090,16 @@ Bindings::CanPlayTypeResult HTMLMediaElement::can_play_type(Utf16View type) cons
     auto media_client = MediaClient::Client::acquire();
     if (media_client.is_error())
         return Bindings::CanPlayTypeResult::Empty;
-    auto support = media_client.value()->query_file_media_support(mime_type->type(), mime_type->subtype(), mime_type->parameters().get("codecs"sv).copy());
-    switch (support.support) {
-    case Media::MediaSupport::NotSupported:
+    Optional<StringView> codecs_parameter;
+    if (auto codecs = mime_type.value().parameters().get("codecs"sv); codecs.has_value())
+        codecs_parameter = codecs.value().bytes_as_string_view();
+    auto support = media_client.value()->query_file_media_support(mime_type.value().type(), mime_type.value().subtype(), codecs_parameter);
+    switch (support) {
+    case MediaClient::MediaSupport::NotSupported:
         return Bindings::CanPlayTypeResult::Empty;
-    case Media::MediaSupport::Maybe:
+    case MediaClient::MediaSupport::Maybe:
         return Bindings::CanPlayTypeResult::Maybe;
-    case Media::MediaSupport::Probably:
+    case MediaClient::MediaSupport::Probably:
         return Bindings::CanPlayTypeResult::Probably;
     }
     VERIFY_NOT_REACHED();
@@ -1806,7 +1810,7 @@ void HTMLMediaElement::load_local_resource(MediaProvider const& media_provider, 
             // https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
             // NB: The stream's tracks play through the playback manager like any other media, so that it keeps them in
             //     sync and the element's controls apply to them.
-            m_playback_manager = document().page().client().create_media_playback_manager(Media::PlaybackMode::Live);
+            m_playback_manager = document().page().client().create_media_playback_manager(MediaClient::PlaybackMode::Live);
             install_playback_debug_info_reporter();
             set_media_flag(DOM::RustFFI::MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK, false);
             set_media_flag(DOM::RustFFI::MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK, false);
@@ -1818,7 +1822,7 @@ void HTMLMediaElement::load_local_resource(MediaProvider const& media_provider, 
             m_playback_manager->on_playback_state_change = GC::weak_callback(*this, [](auto& self) {
                 self.on_playback_manager_state_change();
             });
-            m_playback_manager->on_seek_decided = GC::weak_callback(*this, [](auto& self, Media::SeekDecision decision) {
+            m_playback_manager->on_seek_decided = GC::weak_callback(*this, [](auto& self, MediaClient::SeekDecision decision) {
                 self.on_playback_manager_seek_decided(decision);
             });
             m_playback_manager->on_playback_state_settled_change = GC::weak_callback(*this, [](auto& self) {
@@ -1829,7 +1833,7 @@ void HTMLMediaElement::load_local_resource(MediaProvider const& media_provider, 
             auto activity_of = is<HTMLAudioElement>(*this) ? MediaStreamPlayback::ActivityOf::AudioTracks : MediaStreamPlayback::ActivityOf::AnyTrack;
             m_media_stream_playback = MediaStreamPlayback::create(*m_playback_manager, stream, activity_of);
             set_media_flag(DOM::RustFFI::MEDIA_PLAYS_MEDIA_STREAM, true);
-            m_media_stream_playback->on_track_added = GC::weak_callback(*this, [](auto& self, Media::Track const& track, Utf16String const& media_stream_track_id) {
+            m_media_stream_playback->on_track_added = GC::weak_callback(*this, [](auto& self, MediaClient::Track const& track, Utf16String const& media_stream_track_id) {
                 self.on_media_stream_track_added(track, media_stream_track_id);
             });
             m_media_stream_playback->on_track_removed = GC::weak_callback(*this, [](auto& self, u64 track_identifier) {
@@ -2081,7 +2085,7 @@ void HTMLMediaElement::release_presented_video_frame_held_for_callbacks()
         m_active_video_sink->release_frame_held_for_video_frame_callbacks();
 }
 
-void HTMLMediaElement::attach_selected_video_track_sink(Media::Track const& track)
+void HTMLMediaElement::attach_selected_video_track_sink(MediaClient::Track const& track)
 {
     if (video_sink_handle().has_value())
         release_active_video_sink();
@@ -2247,7 +2251,7 @@ void HTMLMediaElement::start_or_stop_playback_position_update_timer()
         m_playback_position_update_timer->start();
 }
 
-void HTMLMediaElement::on_audio_track_added(Media::Track const& track)
+void HTMLMediaElement::on_audio_track_added(MediaClient::Track const& track)
 {
     // 1. Create an AudioTrack object to represent the audio track.
     auto audio_track = AudioTrack::create(*this, track);
@@ -2284,7 +2288,7 @@ void HTMLMediaElement::on_audio_track_added(Media::Track const& track)
     m_audio_tracks->event_target()->dispatch_event(event);
 }
 
-void HTMLMediaElement::on_video_track_added(Media::Track const& track)
+void HTMLMediaElement::on_video_track_added(MediaClient::Track const& track)
 {
     // 1. Create a VideoTrack object to represent the video track.
     auto video_track = VideoTrack::create(*this, track);
@@ -2323,7 +2327,7 @@ void HTMLMediaElement::on_video_track_added(Media::Track const& track)
 }
 
 // https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
-void HTMLMediaElement::on_media_stream_track_added(Media::Track const& track, Utf16String const& media_stream_track_id)
+void HTMLMediaElement::on_media_stream_track_added(MediaClient::Track const& track, Utf16String const& media_stream_track_id)
 {
     if (!m_playback_manager || !m_media_stream_playback)
         return;
@@ -2332,7 +2336,7 @@ void HTMLMediaElement::on_media_stream_track_added(Media::Track const& track, Ut
     // corresponding attributes of the MediaStreamTrack, the kind attribute must be initialized to "main" and the
     // language attribute to the empty string.
     // NB: The label and kind are the playback's track's already.
-    if (track.type() == Media::TrackType::Video) {
+    if (track.type() == MediaClient::TrackType::Video) {
         auto video_track = VideoTrack::create(*this, track);
         video_track->set_id(media_stream_track_id);
         m_video_tracks->add_track(video_track);
@@ -2369,7 +2373,7 @@ void HTMLMediaElement::on_media_stream_active_change(bool active)
 
     // NB: A stream that has stopped being active ends playback once the media it gave has played out, at which point
     //     the playback manager has ended. See has_ended_playback().
-    if (active && m_playback_manager->state() == Media::PlaybackState::Ended && has_attribute(HTML::AttributeNames::autoplay)) {
+    if (active && m_playback_manager->state() == MediaClient::PlaybackState::Ended && has_attribute(HTML::AttributeNames::autoplay)) {
         // Once playback has ended, it won't resume if new MediaStreamTracks are added to the MediaStream unless
         // autoplay is true or the element is restarted, e.g., by the web application calling play().
         // NB: Resuming by itself is autoplaying, which the user agent has to allow as it would at first.
@@ -2514,14 +2518,14 @@ void HTMLMediaElement::set_up_playback_manager_for_remote()
                 self.maybe_complete_remote_fetch();
             }));
         }))
-        .when_rejected(GC::weak_callback(*this, [](auto& self, Media::DecoderError& error) {
+        .when_rejected(GC::weak_callback(*this, [](auto& self, MediaClient::DecoderError& error) {
             self.handle_playback_manager_error(move(error));
         }));
 
     m_playback_manager->on_playback_state_change = GC::weak_callback(*this, [](auto& self) {
         self.on_playback_manager_state_change();
     });
-    m_playback_manager->on_seek_decided = GC::weak_callback(*this, [](auto& self, Media::SeekDecision decision) {
+    m_playback_manager->on_seek_decided = GC::weak_callback(*this, [](auto& self, MediaClient::SeekDecision decision) {
         self.on_playback_manager_seek_decided(decision);
     });
     m_playback_manager->on_playback_state_settled_change = GC::weak_callback(*this, [](auto& self) {
@@ -2544,13 +2548,13 @@ void HTMLMediaElement::set_up_playback_manager_for_remote()
 // https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
 void HTMLMediaElement::listen_for_playback_manager_errors()
 {
-    m_playback_manager->on_error = GC::weak_callback(*this, [](auto& self, Media::DecoderError&& error) {
+    m_playback_manager->on_error = GC::weak_callback(*this, [](auto& self, MediaClient::DecoderError&& error) {
         self.handle_playback_manager_error(move(error));
     });
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
-void HTMLMediaElement::handle_playback_manager_error(Media::DecoderError&& error)
+void HTMLMediaElement::handle_playback_manager_error(MediaClient::DecoderError&& error)
 {
     auto weak_playback_manager = m_playback_manager ? m_playback_manager->make_weak_ptr() : WeakPtr<MediaClient::RemotePlaybackManager> {};
 
@@ -2611,7 +2615,7 @@ void HTMLMediaElement::set_up_playback_manager_for_local(GC::Ref<GC::Function<vo
     m_playback_manager->on_playback_state_change = GC::weak_callback(*this, [](auto& self) {
         self.on_playback_manager_state_change();
     });
-    m_playback_manager->on_seek_decided = GC::weak_callback(*this, [](auto& self, Media::SeekDecision decision) {
+    m_playback_manager->on_seek_decided = GC::weak_callback(*this, [](auto& self, MediaClient::SeekDecision decision) {
         self.on_playback_manager_seek_decided(decision);
     });
     m_playback_manager->on_playback_state_settled_change = GC::weak_callback(*this, [](auto& self) {
@@ -2806,12 +2810,12 @@ void HTMLMediaElement::on_playback_manager_state_change()
 
     VERIFY(m_playback_manager);
     auto state = m_playback_manager->state();
-    if (seeking() && !first_is_one_of(state, Media::PlaybackState::BeginningSeek, Media::PlaybackState::Seeking))
+    if (seeking() && !first_is_one_of(state, MediaClient::PlaybackState::BeginningSeek, MediaClient::PlaybackState::Seeking))
         finish_seeking_element();
 
     start_or_stop_playback_position_update_timer();
 
-    if (state == Media::PlaybackState::Ended && !m_error) {
+    if (state == MediaClient::PlaybackState::Ended && !m_error) {
         upon_current_playback_position_possibly_changed();
         reached_end_of_media_playback();
     }
@@ -2839,9 +2843,9 @@ void HTMLMediaElement::seek_element(double playback_position)
     DOM::RustFFI::rust_html_media_seek_element(this, playback_position);
 }
 
-void HTMLMediaElement::on_playback_manager_seek_decided(Media::SeekDecision decision)
+void HTMLMediaElement::on_playback_manager_seek_decided(MediaClient::SeekDecision decision)
 {
-    DOM::RustFFI::rust_html_media_seek_decided(this, decision == Media::SeekDecision::Seek);
+    DOM::RustFFI::rust_html_media_seek_decided(this, decision == MediaClient::SeekDecision::Seek);
 }
 
 void HTMLMediaElement::finish_seeking_element()
@@ -2970,6 +2974,12 @@ void HTMLMediaElement::did_pop_off_parser_stack_of_open_elements()
 void HTMLMediaElement::time_marches_on(TimeMarchesOnReason reason)
 {
     web_rust_text_track_list_time_marches_on(m_text_tracks.ptr(), reason);
+}
+
+// The element lends the playback manager, which it has while a media source is attached to it.
+MediaClient::RustFFI::RemotePlaybackManager const* web_html_media_element_playback_manager(HTMLMediaElement& element)
+{
+    return &element.playback_manager().rust_playback_manager();
 }
 
 double web_html_media_element_current_playback_position(HTMLMediaElement& element)

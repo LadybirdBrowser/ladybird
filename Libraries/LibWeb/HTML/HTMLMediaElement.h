@@ -21,9 +21,7 @@
 #include <LibGC/RootVector.h>
 #include <LibGfx/Rect.h>
 #include <LibMedia/Forward.h>
-#include <LibMedia/SeekMode.h>
 #include <LibMedia/VideoSinkHandle.h>
-#include <LibMediaClient/Forward.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentLoadEventDelayer.h>
 #include <LibWeb/FileAPI/Blob.h>
@@ -32,6 +30,7 @@
 #include <LibWeb/HTML/HTMLElement.h>
 #include <LibWeb/HTML/MediaControls.h>
 #include <LibWeb/HTML/TextTrack.h>
+#include <LibWeb/MediaClient/Forward.h>
 #include <LibWeb/Page/ScreenWakeLockHandle.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWebCommon/PixelUnits.h>
@@ -322,7 +321,7 @@ private:
     void set_up_playback_manager_for_remote();
     void set_up_playback_manager_for_local(GC::Ref<GC::Function<void(Utf16String)>> failure_callback);
     void listen_for_playback_manager_errors();
-    void handle_playback_manager_error(Media::DecoderError&&);
+    void handle_playback_manager_error(MediaClient::DecoderError&&);
     void process_media_data(DOM::RustFFI::MediaFetchingStatus);
     void maybe_complete_remote_fetch();
     void queue_interrupted_fetch_steps();
@@ -337,15 +336,15 @@ private:
     void detach_attached_media_source();
     void set_ready_state(ReadyState);
 
-    void on_audio_track_added(Media::Track const&);
-    void on_video_track_added(Media::Track const&);
-    void on_media_stream_track_added(Media::Track const&, Utf16String const& media_stream_track_id);
+    void on_audio_track_added(MediaClient::Track const&);
+    void on_video_track_added(MediaClient::Track const&);
+    void on_media_stream_track_added(MediaClient::Track const&, Utf16String const& media_stream_track_id);
     void on_media_stream_track_removed(u64 track_identifier);
     void on_media_stream_active_change(bool active);
     void update_media_stream_ready_state();
     void on_metadata_parsed(SourceType);
     void on_playback_manager_state_change();
-    void on_playback_manager_seek_decided(Media::SeekDecision);
+    void on_playback_manager_seek_decided(MediaClient::SeekDecision);
     void upon_current_playback_position_possibly_changed();
     void start_or_stop_playback_position_update_timer();
     void play_element();
@@ -360,7 +359,7 @@ private:
     void update_ended_attribute();
 
     void update_volume();
-    void attach_selected_video_track_sink(Media::Track const&);
+    void attach_selected_video_track_sink(MediaClient::Track const&);
     void update_playback_of_audio_track(AudioTrack const&, bool enabled);
     void select_video_track(GC::Ptr<VideoTrack>);
 

@@ -83,6 +83,11 @@ IN_ONE_LIBRARY = {
         {"libweb_bindings_rust"},
         "a dependency of libweb_bindings_rust alone, whose archive LibWeb's library links",
     ),
+    "libmediaclient_rust": (
+        {"libweb_bindings_rust"},
+        "a dependency of libweb_bindings_rust alone, whose archive LibWeb's library links, and which WebContent's "
+        "processes reach the media server through",
+    ),
     "mediaserver_service": (
         set(),
         "the crate of the MediaServer process alone, whose archive only that program links; a crate that comes to "

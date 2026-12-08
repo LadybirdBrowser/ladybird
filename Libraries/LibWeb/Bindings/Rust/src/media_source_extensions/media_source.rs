@@ -14,9 +14,15 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::ops::Deref;
 use core::ptr::NonNull;
+use std::rc::Rc;
 
 use ak::Utf16String;
+use ak::time::Duration;
 use libjs_rust::api::{Gc, GcRefCell, Realm, ThrowCompletionOr, Trace, Value, Vm};
+use libmedia_rust::time_ranges::Range;
+use libmediaclient_rust::client::Client;
+use libmediaclient_rust::ffi::playback_manager_from_facade;
+use libmediaclient_rust::remote_playback_manager::RemotePlaybackManager;
 
 use crate::bindings::conversions::ToJs;
 use crate::bindings::cpp_cell::CppCell;
@@ -45,14 +51,19 @@ pub(crate) enum TrackListKind {
 }
 
 unsafe extern "C" {
-    fn web_media_source_is_type_supported(r#type: usize) -> bool;
+    fn web_media_source_type_is_supported_in_a_byte_stream(r#type: usize, codecs: *mut usize) -> bool;
+    fn web_html_media_element_playback_manager(media_element: *mut c_void) -> *const c_void;
+    fn web_html_media_element_current_playback_position(element: *mut c_void) -> f64;
+    fn web_media_source_media_element_duration_changed(
+        media_element: *mut c_void,
+        new_duration: f64,
+        playback_position_before_the_change: f64,
+    );
     fn web_media_source_queue_a_media_source_task(
         media_element: *mut c_void,
         cell: *mut c_void,
         steps: unsafe extern "C" fn(*mut c_void),
     );
-    fn web_media_source_set_live_seekable_range(media_element: *mut c_void, has_range: bool, start: f64, end: f64);
-    fn web_media_source_run_media_element_duration_change(media_element: *mut c_void, new_duration: f64);
     pub(crate) fn web_media_source_media_element_has_error(media_element: *mut c_void) -> bool;
     pub(crate) fn web_media_source_media_element_update_ready_state(media_element: *mut c_void);
     pub(crate) fn web_media_source_media_element_metadata_available(media_element: *mut c_void);
@@ -161,8 +172,41 @@ pub(crate) fn attached_media_source(media_element: *mut c_void) -> Option<AnyMed
 
 /// Whether the user agent supports the type, https://w3c.github.io/media-source/#dom-mediasource-istypesupported
 pub(crate) fn type_is_supported(r#type: &Utf16String) -> bool {
-    // SAFETY: The call borrows the string.
-    unsafe { web_media_source_is_type_supported(r#type.raw_identity()) }
+    // NB: C++ runs steps 1 to 5 and hands back the codecs of the type, whose decoding the media server answers for.
+    let mut codecs = 0;
+    // SAFETY: The call borrows the string, and hands back a string that the caller owns if the type is supported.
+    if !unsafe { web_media_source_type_is_supported_in_a_byte_stream(r#type.raw_identity(), &raw mut codecs) } {
+        return false;
+    }
+    // SAFETY: C++ handed over the string.
+    let codecs = unsafe { Utf16String::from_raw_owned(codecs) };
+
+    let Ok(media_client) = Client::acquire() else {
+        return false;
+    };
+    if media_client
+        .query_decoder_capabilities(&String::from_utf16_lossy(&codecs.to_utf16()))
+        .is_none()
+    {
+        return false;
+    }
+
+    // 6. Return true.
+    true
+}
+
+/// The playback manager of the media element, which has one while a media source is attached to it.
+pub(crate) fn playback_manager_of(media_element: *mut c_void) -> Rc<RemotePlaybackManager> {
+    // SAFETY: The media element is live, and lends its playback manager.
+    unsafe { playback_manager_from_facade(web_html_media_element_playback_manager(media_element).cast()) }
+}
+
+fn set_live_seekable_range_of_media_element(media_element: *mut c_void, range: Option<(f64, f64)>) {
+    let range = range.map(|(start, end)| Range {
+        start: Duration::from_seconds_f64(start),
+        end: Duration::from_seconds_f64(end),
+    });
+    playback_manager_of(media_element).set_live_seekable_range(range);
 }
 
 /// The list of tracks of the kind of the media element.
@@ -354,8 +398,7 @@ impl MediaSource {
         if let Some((start, end)) = self.live_seekable_range.get()
             && !media_element.is_null()
         {
-            // SAFETY: The media element is live.
-            unsafe { web_media_source_set_live_seekable_range(media_element, true, start, end) };
+            set_live_seekable_range_of_media_element(media_element, Some((start, end)));
         }
 
         // AD-HOC: Notify all demuxers that we have new data coming in and cannot consider the end of the buffer to be
@@ -986,8 +1029,21 @@ impl MediaSource {
         // FIXME: Mirror to the Window when workers are supported.
         //        Update the media element's duration to new duration.
         //        Run the HTMLMediaElement duration change algorithm.
+        // NB: The element seeks if its playback position is past the new duration, and that seek reads the seekable
+        //     ranges, which the playback manager computes from the duration. So the playback manager gets the new
+        //     duration first, but the element compares the position from before the change: The playback manager caps
+        //     a pending seek's target at its duration. An infinite duration, a live stream's, is unbounded for the
+        //     playback manager.
+        let media_element = self.media_element();
         // SAFETY: The media element is live.
-        unsafe { web_media_source_run_media_element_duration_change(self.media_element(), new_duration) };
+        let playback_position = unsafe { web_html_media_element_current_playback_position(media_element) };
+        let mut duration = Duration::max();
+        if !new_duration.is_infinite() {
+            duration = Duration::from_seconds_f64(new_duration);
+        }
+        playback_manager_of(media_element).set_duration(duration);
+        // SAFETY: The media element is live.
+        unsafe { web_media_source_media_element_duration_changed(media_element, new_duration, playback_position) };
     }
 
     // https://w3c.github.io/media-source/#dom-mediasource-setliveseekablerange
@@ -1007,8 +1063,7 @@ impl MediaSource {
         // 3. Set [[live seekable range]] to be a new normalized TimeRanges object containing a single range whose start
         //    position is start and end position is end.
         self.live_seekable_range.set(Some((start, end)));
-        // SAFETY: The media element is live.
-        unsafe { web_media_source_set_live_seekable_range(self.media_element(), true, start, end) };
+        set_live_seekable_range_of_media_element(self.media_element(), Some((start, end)));
         Ok(())
     }
 
@@ -1022,8 +1077,7 @@ impl MediaSource {
         // 2. If [[live seekable range]] contains a range, then set [[live seekable range]] to be a new empty TimeRanges
         //    object.
         self.live_seekable_range.set(None);
-        // SAFETY: The media element is live.
-        unsafe { web_media_source_set_live_seekable_range(self.media_element(), false, 0.0, 0.0) };
+        set_live_seekable_range_of_media_element(self.media_element(), None);
         Ok(())
     }
 

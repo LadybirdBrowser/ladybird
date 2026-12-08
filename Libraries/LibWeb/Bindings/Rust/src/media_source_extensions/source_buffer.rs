@@ -9,16 +9,21 @@
 //! SourceBuffer, https://w3c.github.io/media-source/#sourcebuffer
 //!
 //! The coded frame processing runs in the media server, which a SourceBuffer talks to through the RemoteSourceBuffer
-//! that its engine (MediaSourceExtensions/SourceBuffer.cpp) owns. The engine reports what the media server did through
-//! the web_rust_source_buffer_* entry points.
+//! that its engine owns. The engine reports what the media server did to the SourceBuffer.
 
-use core::cell::{Cell, OnceCell};
+use core::cell::{Cell, OnceCell, RefCell};
 use core::ffi::c_void;
 use core::ops::Deref;
 use core::ptr::NonNull;
+use std::rc::Rc;
 
 use ak::Utf16String;
+use ak::time::Duration;
 use libjs_rust::api::{Gc, Realm, Throw, Trace, Value, Vm};
+use libmedia_rust::media_source_extensions::source_buffer_processor as processor;
+use libmedia_rust::track::Track;
+use libmediaclient_rust::remote_source_buffer::RemoteSourceBuffer;
+use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::bindings::conversions::BufferSource;
 use crate::bindings::dom_node::dom_exception;
@@ -26,27 +31,26 @@ use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
+use crate::clipboard::clipboard::string_to_code_points;
 use crate::html::audio_track::AudioTrack;
 use crate::html::audio_track_list::AudioTrackList;
 use crate::html::text_track::TextTrackKind;
 use crate::html::text_track_list::TextTrackList;
-use crate::html::time_ranges::TimeRanges;
+use crate::html::time_ranges::{TimeRange, TimeRanges};
 use crate::html::track_event::VideoTrackOrAudioTrackOrTextTrack;
 use crate::html::video_track::VideoTrack;
 use crate::html::video_track_list::VideoTrackList;
 use crate::media_source_extensions::managed_source_buffer::ManagedSourceBuffer;
 use crate::media_source_extensions::media_source::{
     AnyMediaSource, EndOfStreamError, ReadyState, TrackListKind, create_text_track, media_element_track_list,
-    type_is_supported, web_media_source_media_element_add_track, web_media_source_media_element_has_error,
-    web_media_source_media_element_metadata_available, web_media_source_media_element_update_ready_state,
-    web_media_source_queue_media_element_track_event,
+    playback_manager_of, type_is_supported, web_media_source_media_element_add_track,
+    web_media_source_media_element_has_error, web_media_source_media_element_metadata_available,
+    web_media_source_media_element_update_ready_state, web_media_source_queue_media_element_track_event,
 };
 use crate::webidl::dom_exception::DOMExceptionFields;
 use crate::webidl::quota_exceeded_error::{self, QuotaExceededErrorFields};
 
-/// The parts of the state that the media server publishes for a SourceBuffer which it reads, as
-/// MediaSourceExtensions/SourceBuffer.cpp declares them.
-#[repr(C)]
+/// The parts of the state that the media server publishes for a SourceBuffer which it reads.
 #[derive(Clone, Copy)]
 struct PublishedState {
     mode: AppendMode,
@@ -58,43 +62,11 @@ struct PublishedState {
 }
 
 unsafe extern "C" {
-    fn web_source_buffer_engine_create(media_element: *mut c_void, source_buffer: *mut c_void) -> NonNull<c_void>;
-    fn web_source_buffer_engine_destroy(engine: NonNull<c_void>);
-    fn web_source_buffer_engine_clear_callbacks(engine: NonNull<c_void>);
-    fn web_source_buffer_engine_destroy_resources(engine: NonNull<c_void>);
-    fn web_source_buffer_engine_published_state(engine: NonNull<c_void>) -> PublishedState;
-    fn web_source_buffer_engine_timestamp_offset(
-        engine: NonNull<c_void>,
-        timestamp_offset_assigned_by_script: f64,
-    ) -> f64;
-    fn web_source_buffer_engine_set_timestamp_offset(engine: NonNull<c_void>, timestamp_offset: f64);
-    fn web_source_buffer_engine_set_append_window(engine: NonNull<c_void>, start: f64, end: f64);
-    fn web_source_buffer_engine_set_mode(engine: NonNull<c_void>, mode: AppendMode);
-    fn web_source_buffer_engine_set_content_type(engine: NonNull<c_void>, r#type: usize);
-    fn web_source_buffer_engine_set_generate_timestamps_flag(engine: NonNull<c_void>, flag: bool);
-    fn web_source_buffer_engine_set_pending_initialization_segment_for_change_type_flag(
-        engine: NonNull<c_void>,
-        flag: bool,
-    );
-    fn web_source_buffer_engine_set_reached_end_of_stream(engine: NonNull<c_void>, reached_end_of_stream: bool);
-    fn web_source_buffer_engine_buffered(engine: NonNull<c_void>) -> *mut c_void;
-    fn web_source_buffer_engine_run_coded_frame_eviction(engine: NonNull<c_void>, new_data_size: usize);
-    fn web_source_buffer_engine_enqueue_append(engine: NonNull<c_void>, bytes: ak::Span<'_, u8>);
-    fn web_source_buffer_engine_abandon_append(engine: NonNull<c_void>);
-    fn web_source_buffer_engine_send_pending_append(engine: NonNull<c_void>, append_generation: u64);
-    fn web_source_buffer_engine_reset_parser_state(engine: NonNull<c_void>);
-    fn web_source_buffer_engine_remove_coded_frames(engine: NonNull<c_void>, start: f64, end: f64);
-
-    fn web_initialization_segment_track_count(tracks: NonNull<c_void>, kind: TrackListKind) -> usize;
-    fn web_initialization_segment_create_media_track(
-        tracks: NonNull<c_void>,
-        kind: TrackListKind,
-        index: usize,
+    fn web_html_media_element_create_media_track(
         media_element: *mut c_void,
+        kind: TrackListKind,
+        track: *const c_void,
     ) -> *mut c_void;
-    fn web_initialization_segment_track_kind(tracks: NonNull<c_void>, kind: TrackListKind, index: usize) -> u8;
-    fn web_initialization_segment_track_label(tracks: NonNull<c_void>, index: usize) -> usize;
-    fn web_initialization_segment_track_language(tracks: NonNull<c_void>, index: usize) -> usize;
 }
 
 // https://w3c.github.io/media-source/#dom-appendmode
@@ -105,13 +77,276 @@ pub(crate) enum AppendMode {
     Sequence,
 }
 
-/// The engine of a SourceBuffer, which the SourceBuffer owns.
-struct SourceBufferEngine(NonNull<c_void>);
+/// The tracks of a first initialization segment.
+struct InitializationSegmentTracks {
+    audio_tracks: Vec<Track>,
+    video_tracks: Vec<Track>,
+    text_tracks: Vec<Track>,
+}
+
+impl InitializationSegmentTracks {
+    fn tracks(&self, kind: TrackListKind) -> &[Track] {
+        match kind {
+            TrackListKind::Audio => &self.audio_tracks,
+            TrackListKind::Video => &self.video_tracks,
+            TrackListKind::Text => &self.text_tracks,
+        }
+    }
+}
+
+/// The part of a SourceBuffer that talks to the media server: the RemoteSourceBuffer that runs the coded frame
+/// processing.
+struct SourceBufferEngine {
+    // None once the SourceBuffer is removed from its parent media source.
+    remote_source_buffer: RefCell<Option<Rc<RemoteSourceBuffer>>>,
+    published_state_after_destruction: RefCell<processor::PublishedState>,
+}
+
+fn clear_callbacks(remote_source_buffer: &RemoteSourceBuffer) {
+    remote_source_buffer.set_on_duration_received(None);
+    remote_source_buffer.set_on_first_initialization_segment_received(None);
+    remote_source_buffer.set_on_append_failed(None);
+    remote_source_buffer.set_on_coded_frames_processed(None);
+    remote_source_buffer.set_on_append_completed(None);
+    remote_source_buffer.set_on_removal_completed(None);
+}
+
+/// The SourceBuffer of a cell that the engine's callbacks refer to.
+///
+/// # Safety
+///
+/// The cell must be live, which it is for as long as the callbacks are set.
+unsafe fn source_buffer_cell<'a>(source_buffer: *mut c_void) -> &'a InterfaceCell {
+    // SAFETY: The caller passes the live cell of a SourceBuffer.
+    unsafe { &*source_buffer.cast::<InterfaceCell>() }
+}
+
+impl SourceBufferEngine {
+    // NB: The callbacks name the SourceBuffer by its cell, which stays live for as long as they are set: the
+    //     SourceBuffer clears them when it destroys its resources, or when it is finalized.
+    fn create(media_element: *mut c_void, source_buffer: *mut c_void) -> Self {
+        let remote_source_buffer = RemoteSourceBuffer::create(&playback_manager_of(media_element));
+
+        remote_source_buffer.set_on_duration_received(Some(Rc::new(move |new_duration| {
+            // SAFETY: The callbacks are set only while the SourceBuffer is live.
+            source_buffer_duration_received(unsafe { source_buffer_cell(source_buffer) }, new_duration);
+        })));
+        remote_source_buffer.set_on_first_initialization_segment_received(Some(Rc::new(
+            move |audio_tracks, video_tracks, text_tracks| {
+                let tracks = InitializationSegmentTracks {
+                    audio_tracks,
+                    video_tracks,
+                    text_tracks,
+                };
+                // SAFETY: The callbacks are set only while the SourceBuffer is live.
+                source_buffer_first_initialization_segment_received(
+                    unsafe { source_buffer_cell(source_buffer) },
+                    &tracks,
+                );
+            },
+        )));
+        remote_source_buffer.set_on_append_failed(Some(Rc::new(move |append_generation| {
+            // SAFETY: The callbacks are set only while the SourceBuffer is live.
+            source_buffer_append_failed(unsafe { source_buffer_cell(source_buffer) }, append_generation);
+        })));
+        remote_source_buffer.set_on_coded_frames_processed(Some(Rc::new(move |group_end_timestamp: Duration| {
+            source_buffer_coded_frames_processed(
+                // SAFETY: The callbacks are set only while the SourceBuffer is live.
+                unsafe { source_buffer_cell(source_buffer) },
+                group_end_timestamp.to_seconds_f64(),
+            );
+        })));
+        remote_source_buffer.set_on_append_completed(Some(Rc::new(move |append_generation| {
+            // SAFETY: The callbacks are set only while the SourceBuffer is live.
+            source_buffer_append_completed(unsafe { source_buffer_cell(source_buffer) }, append_generation);
+        })));
+        remote_source_buffer.set_on_removal_completed(Some(Rc::new(move || {
+            // SAFETY: The callbacks are set only while the SourceBuffer is live.
+            source_buffer_removal_completed(unsafe { source_buffer_cell(source_buffer) });
+        })));
+
+        Self {
+            remote_source_buffer: RefCell::new(Some(remote_source_buffer)),
+            published_state_after_destruction: RefCell::new(processor::PublishedState::default()),
+        }
+    }
+
+    fn remote_source_buffer(&self) -> Rc<RemoteSourceBuffer> {
+        Rc::clone(
+            self.remote_source_buffer
+                .borrow()
+                .as_ref()
+                .expect("a SourceBuffer has its RemoteSourceBuffer until its resources are destroyed"),
+        )
+    }
+
+    fn with_published_state<R>(&self, read: impl FnOnce(&processor::PublishedState) -> R) -> R {
+        match self.remote_source_buffer.borrow().as_ref() {
+            Some(remote_source_buffer) => remote_source_buffer.with_published_state(read),
+            None => read(&self.published_state_after_destruction.borrow()),
+        }
+    }
+
+    fn clear_callbacks(&self) {
+        if let Some(remote_source_buffer) = self.remote_source_buffer.borrow().as_ref() {
+            clear_callbacks(remote_source_buffer);
+        }
+    }
+
+    fn destroy_resources(&self) {
+        let remote_source_buffer = self.remote_source_buffer();
+        if let Some(playback_manager) = remote_source_buffer.playback_manager() {
+            playback_manager.remove_source_buffer(&remote_source_buffer);
+        }
+        clear_callbacks(&remote_source_buffer);
+        *self.published_state_after_destruction.borrow_mut() = remote_source_buffer.published_state();
+        let destroyed_source_buffer = self.remote_source_buffer.borrow_mut().take();
+        drop(destroyed_source_buffer);
+    }
+
+    fn published_state(&self) -> PublishedState {
+        self.with_published_state(|state| PublishedState {
+            mode: match state.mode {
+                processor::AppendMode::Segments => AppendMode::Segments,
+                processor::AppendMode::Sequence => AppendMode::Sequence,
+            },
+            generate_timestamps_flag: state.generate_timestamps_flag,
+            parsing_media_segment: state.append_state == processor::AppendState::ParsingMediaSegment,
+            buffer_full: state.buffer_full,
+            highest_presentation_timestamp: state.highest_presentation_timestamp.to_seconds_f64(),
+            highest_end_time: state.highest_end_time.to_seconds_f64(),
+        })
+    }
+
+    fn timestamp_offset(&self, timestamp_offset_assigned_by_script: f64) -> f64 {
+        // NB: The media server keeps the offset in nanoseconds, so reading it back would round the value that was
+        //     assigned. Scripts compare the two to decide whether to assign it again, so hand back the assigned value
+        //     until coded frame processing moves the offset elsewhere.
+        let published_timestamp_offset = self.with_published_state(|state| state.timestamp_offset);
+        if published_timestamp_offset == Duration::from_seconds_f64(timestamp_offset_assigned_by_script) {
+            return timestamp_offset_assigned_by_script;
+        }
+        published_timestamp_offset.to_seconds_f64()
+    }
+
+    fn set_timestamp_offset(&self, timestamp_offset: f64) {
+        self.remote_source_buffer()
+            .set_timestamp_offset(Duration::from_seconds_f64(timestamp_offset));
+    }
+
+    fn set_append_window(&self, start: f64, end: f64) {
+        let mut end_duration = Duration::max();
+        if !end.is_infinite() {
+            end_duration = Duration::from_seconds_f64(end);
+        }
+        self.remote_source_buffer()
+            .set_append_window(Duration::from_seconds_f64(start), end_duration);
+    }
+
+    fn set_mode(&self, mode: AppendMode) {
+        let mode = match mode {
+            AppendMode::Segments => processor::AppendMode::Segments,
+            AppendMode::Sequence => processor::AppendMode::Sequence,
+        };
+        self.remote_source_buffer().set_mode(mode);
+    }
+
+    fn set_content_type(&self, r#type: &Utf16String) {
+        let mime_type = MimeType::parse(&string_to_code_points(r#type)).expect("a SourceBuffer's type is a MIME type");
+        self.remote_source_buffer()
+            .set_content_type_subtype(mime_type.subtype());
+    }
+
+    fn set_generate_timestamps_flag(&self, flag: bool) {
+        self.remote_source_buffer().set_generate_timestamps_flag(flag);
+    }
+
+    fn set_pending_initialization_segment_for_change_type_flag(&self, flag: bool) {
+        self.remote_source_buffer()
+            .set_pending_initialization_segment_for_change_type_flag(flag);
+    }
+
+    fn set_reached_end_of_stream(&self, reached_end_of_stream: bool) {
+        self.remote_source_buffer()
+            .set_reached_end_of_stream(reached_end_of_stream);
+    }
+
+    fn buffered(&self, vm: &Vm) -> Ref<TimeRanges> {
+        // NB: The steps that compute the buffered ranges are implemented by DemuxerScanState::buffered_ranges(), which
+        //     the media server also uses to limit playback. The track buffer ranges are published after each command,
+        //     so this read never observes a partial append, and the end of the stream is tracked here, so readyState
+        //     changes take effect at once.
+        let ranges = self.remote_source_buffer().scan_state().buffered_ranges();
+        let time_ranges = ranges
+            .iter()
+            .map(|range| TimeRange {
+                start: range.start.to_seconds_f64(),
+                end: range.end.to_seconds_f64(),
+            })
+            .collect();
+        TimeRanges::create(vm, time_ranges)
+    }
+
+    // https://w3c.github.io/media-source/#sourcebuffer-prepare-append
+    fn run_coded_frame_eviction(&self, new_data_size: usize) {
+        // AD-HOC: Decide whether to run the eviction synchronously. The estimate here errs on the side of synchronous
+        //         eviction, so that the [[buffer full flag]], which we opt to set proactively during an eviction that
+        //         cannot free enough space, will be updated before we decide whether to throw the QuotaExceededError.
+        //         An eviction that is estimated to make room will clear the flag, so it can run asynchronously even
+        //         while the flag is set.
+        let remote_source_buffer = self.remote_source_buffer();
+        let state = remote_source_buffer.published_state();
+        let must_wait_for_eviction = || {
+            // NB: Before the first initialization segment, there are no track buffers to fill or evict from.
+            if state.capacity_bytes == 0 {
+                return false;
+            }
+            state
+                .buffered_bytes
+                .wrapping_sub(remote_source_buffer.evictable_bytes_lower_bound())
+                .wrapping_add(new_data_size as u64)
+                > state.capacity_bytes
+        };
+        if must_wait_for_eviction() {
+            ak::dbgln!(
+                "SourceBuffer: Waiting for coded frame eviction (buffer full: {}, buffered: {}, evictable: {}, new: {}, capacity: {})",
+                state.buffer_full,
+                state.buffered_bytes,
+                remote_source_buffer.evictable_bytes_lower_bound(),
+                new_data_size,
+                state.capacity_bytes
+            );
+            remote_source_buffer.run_coded_frame_eviction_synchronously(new_data_size);
+        } else {
+            remote_source_buffer.run_coded_frame_eviction_known_to_make_room(new_data_size);
+        }
+    }
+
+    fn enqueue_append(&self, bytes: &[u8]) {
+        self.remote_source_buffer().enqueue_append(bytes.to_vec());
+    }
+
+    fn abandon_append(&self) {
+        self.remote_source_buffer().abandon_append();
+    }
+
+    fn send_pending_append(&self, append_generation: u64) {
+        self.remote_source_buffer().send_pending_append(append_generation);
+    }
+
+    fn reset_parser_state(&self) {
+        self.remote_source_buffer().reset_parser_state();
+    }
+
+    fn remove_coded_frames(&self, start: f64, end: f64) {
+        self.remote_source_buffer()
+            .remove_coded_frames(Duration::from_seconds_f64(start), Duration::from_seconds_f64(end));
+    }
+}
 
 impl Drop for SourceBufferEngine {
     fn drop(&mut self) {
-        // SAFETY: The SourceBuffer owns the engine, which nothing else frees.
-        unsafe { web_source_buffer_engine_destroy(self.0) };
+        self.clear_callbacks();
     }
 }
 
@@ -246,11 +481,9 @@ impl SourceBuffer {
         });
         source_buffer.event_target.set_owner(source_buffer);
         source_buffer.this.set(Some(source_buffer));
-        // SAFETY: The media element and the SourceBuffer are live, and the SourceBuffer clears the engine's callbacks,
-        //         which name it, before it dies.
-        let engine =
-            unsafe { web_source_buffer_engine_create(media_source.media_element(), cell_into_abi(source_buffer)) };
-        let _ = source_buffer.engine.set(SourceBufferEngine(engine));
+        // The SourceBuffer clears the engine's callbacks, which refer to it, before it dies.
+        let engine = SourceBufferEngine::create(media_source.media_element(), cell_into_abi(source_buffer));
+        let _ = source_buffer.engine.set(engine);
         source_buffer
     }
 
@@ -262,18 +495,17 @@ impl SourceBuffer {
     /// LibGC may destroy the SourceBuffer, and the engine with it, only later in an incremental sweep.
     pub(crate) fn finalize_engine(&self) {
         if let Some(engine) = self.engine.get() {
-            // SAFETY: The engine is live; clearing its callbacks neither runs script nor allocates a cell.
-            unsafe { web_source_buffer_engine_clear_callbacks(engine.0) };
+            // Clearing the callbacks neither runs script nor allocates a cell.
+            engine.clear_callbacks();
         }
     }
 
-    fn engine(&self) -> NonNull<c_void> {
-        self.engine.get().expect("a SourceBuffer has its engine once created").0
+    fn engine(&self) -> &SourceBufferEngine {
+        self.engine.get().expect("a SourceBuffer has its engine once created")
     }
 
     fn published_state(&self) -> PublishedState {
-        // SAFETY: The engine is live.
-        unsafe { web_source_buffer_engine_published_state(self.engine()) }
+        self.engine().published_state()
     }
 
     pub(crate) fn media_source(&self) -> AnyMediaSource {
@@ -314,13 +546,11 @@ impl SourceBuffer {
     }
 
     pub(crate) fn set_content_type(&self, r#type: &Utf16String) {
-        // SAFETY: The engine is live, and the call borrows the string.
-        unsafe { web_source_buffer_engine_set_content_type(self.engine(), r#type.raw_identity()) };
+        self.engine().set_content_type(r#type);
     }
 
     pub(crate) fn set_reached_end_of_stream(&self, reached_end_of_stream: bool) {
-        // SAFETY: The engine is live.
-        unsafe { web_source_buffer_engine_set_reached_end_of_stream(self.engine(), reached_end_of_stream) };
+        self.engine().set_reached_end_of_stream(reached_end_of_stream);
     }
 
     /// Queues a task to fire an event named the name at this SourceBuffer object.
@@ -383,8 +613,7 @@ impl SourceBuffer {
 
         // 6. If the new value equals "sequence", then set the [[group start timestamp]] to the [[group end timestamp]].
         // 7. Update the attribute to the new value.
-        // SAFETY: The engine is live.
-        unsafe { web_source_buffer_engine_set_mode(self.engine(), mode) };
+        self.engine().set_mode(mode);
 
         Ok(())
     }
@@ -395,7 +624,7 @@ impl SourceBuffer {
     }
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-buffered
-    pub(crate) fn buffered(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<TimeRanges>> {
+    pub(crate) fn buffered(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<TimeRanges>> {
         // 1. If this object has been removed from the sourceBuffers attribute of the parent media source then throw an
         //    InvalidStateError exception and abort these steps.
         if self.is_removed() {
@@ -403,16 +632,14 @@ impl SourceBuffer {
         }
 
         // NB: The engine implements the remaining steps.
-        // SAFETY: The engine is live, and it returns the live cell of a new TimeRanges object.
-        Ok(unsafe { cell_from_abi::<TimeRanges>(web_source_buffer_engine_buffered(self.engine())) })
+        Ok(self.engine().buffered(cx.vm()))
     }
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-timestampoffset
     pub(crate) fn timestamp_offset(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
-        // SAFETY: The engine is live.
-        Ok(unsafe {
-            web_source_buffer_engine_timestamp_offset(self.engine(), self.timestamp_offset_assigned_by_script.get())
-        })
+        Ok(self
+            .engine()
+            .timestamp_offset(self.timestamp_offset_assigned_by_script.get()))
     }
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-timestampoffset
@@ -450,8 +677,7 @@ impl SourceBuffer {
         // 6. If the mode attribute equals "sequence", then set the [[group start timestamp]] to new timestamp offset.
         // 7. Update the attribute to new timestamp offset.
         self.timestamp_offset_assigned_by_script.set(timestamp_offset);
-        // SAFETY: The engine is live.
-        unsafe { web_source_buffer_engine_set_timestamp_offset(self.engine(), timestamp_offset) };
+        self.engine().set_timestamp_offset(timestamp_offset);
 
         Ok(())
     }
@@ -547,14 +773,8 @@ impl SourceBuffer {
     }
 
     fn send_append_window(&self) {
-        // SAFETY: The engine is live.
-        unsafe {
-            web_source_buffer_engine_set_append_window(
-                self.engine(),
-                self.append_window_start.get(),
-                self.append_window_end.get(),
-            );
-        }
+        self.engine()
+            .set_append_window(self.append_window_start.get(), self.append_window_end.get());
     }
 
     // https://w3c.github.io/media-source/#sourcebuffer-prepare-append
@@ -604,8 +824,7 @@ impl SourceBuffer {
         }
 
         // 6. Run the coded frame eviction algorithm.
-        // SAFETY: The engine is live.
-        unsafe { web_source_buffer_engine_run_coded_frame_eviction(self.engine(), new_data_size) };
+        self.engine().run_coded_frame_eviction(new_data_size);
 
         // 7. If the [[buffer full flag]] equals true, then throw a QuotaExceededError exception and abort these steps.
         if self.published_state().buffer_full {
@@ -632,10 +851,8 @@ impl SourceBuffer {
         // 2. Add data to the end of the [[input buffer]].
         // NB: The engine copies the bytes once into the append it queues, because the array buffer may be detached
         //     before the buffer append algorithm runs; the copy reaches the [[input buffer]] as part of that algorithm.
-        // SAFETY: The engine is live, and queuing the append neither runs script nor allocates a cell.
-        unsafe {
-            data.with_bytes(|bytes| web_source_buffer_engine_enqueue_append(self.engine(), ak::Span::new(bytes)));
-        }
+        // SAFETY: Queuing the append neither runs script nor allocates a cell.
+        unsafe { data.with_bytes(|bytes| self.engine().enqueue_append(bytes)) };
 
         // 3. Set the updating attribute to true.
         self.set_updating(true);
@@ -663,8 +880,7 @@ impl SourceBuffer {
         //     server, and the outcome of one it already ran is ignored, since abort() and the append error algorithm fire
         //     their own events instead.
         self.append_generation.set(self.append_generation.get() + 1);
-        // SAFETY: The engine is live.
-        unsafe { web_source_buffer_engine_abandon_append(self.engine()) };
+        self.engine().abandon_append();
     }
 
     // https://w3c.github.io/media-source/#dom-mediasource-removesourcebuffer
@@ -689,8 +905,7 @@ impl SourceBuffer {
     }
 
     pub(crate) fn destroy_resources(&self) {
-        // SAFETY: The engine is live, and has its resources until now.
-        unsafe { web_source_buffer_engine_destroy_resources(self.engine()) };
+        self.engine().destroy_resources();
     }
 
     // https://w3c.github.io/media-source/#dom-sourcebuffer-abort
@@ -730,8 +945,7 @@ impl SourceBuffer {
         }
 
         // 5. Run the reset parser state algorithm.
-        // SAFETY: The engine is live.
-        unsafe { web_source_buffer_engine_reset_parser_state(self.engine()) };
+        self.engine().reset_parser_state();
 
         // 6. Set appendWindowStart to the presentation start time.
         self.append_window_start.set(0.0);
@@ -777,8 +991,7 @@ impl SourceBuffer {
         }
 
         // 6. Run the reset parser state algorithm.
-        // SAFETY: The engine is live.
-        unsafe { web_source_buffer_engine_reset_parser_state(self.engine()) };
+        self.engine().reset_parser_state();
 
         // AD-HOC: Recreate the byte stream parser for the new type.
         self.set_content_type(&r#type);
@@ -787,8 +1000,7 @@ impl SourceBuffer {
         //    "Generate Timestamps Flag" column of the byte stream format registry entry that is associated with type.
         // FIXME: Look up the generate timestamps flag from the registry
         // For now, assume false for most formats
-        // SAFETY: The engine is live.
-        unsafe { web_source_buffer_engine_set_generate_timestamps_flag(self.engine(), false) };
+        self.engine().set_generate_timestamps_flag(false);
 
         // 8. If the [[generate timestamps flag]] equals true:
         //       Set the mode attribute on this SourceBuffer object to "sequence", including running the
@@ -801,10 +1013,8 @@ impl SourceBuffer {
         }
 
         // 9. Set the [[pending initialization segment for changeType flag]] on this SourceBuffer object to true.
-        // SAFETY: The engine is live.
-        unsafe {
-            web_source_buffer_engine_set_pending_initialization_segment_for_change_type_flag(self.engine(), true);
-        }
+        self.engine()
+            .set_pending_initialization_segment_for_change_type_flag(true);
 
         Ok(())
     }
@@ -871,8 +1081,7 @@ impl SourceBuffer {
         // 2. If the segment parser loop algorithm in the previous step was aborted, then abort this algorithm.
         // NB: The media server runs the loop and reports its outcome, which runs finish_buffer_append() for the remaining
         //     steps only when it wasn't aborted.
-        // SAFETY: The engine is live.
-        unsafe { web_source_buffer_engine_send_pending_append(self.engine(), append_generation) };
+        self.engine().send_pending_append(append_generation);
     }
 
     // https://w3c.github.io/media-source/#sourcebuffer-range-removal
@@ -902,8 +1111,7 @@ impl SourceBuffer {
 
                 // 6. Run the coded frame removal algorithm with start and end as the start and end of the removal range.
                 // NB: The media server reports its completion, which runs finish_range_removal() for the remaining steps.
-                // SAFETY: The engine is live.
-                unsafe { web_source_buffer_engine_remove_coded_frames(source_buffer.engine(), start, end) };
+                source_buffer.engine().remove_coded_frames(start, end);
             });
     }
 
@@ -933,8 +1141,7 @@ impl SourceBuffer {
     // https://w3c.github.io/media-source/#sourcebuffer-append-error
     fn run_append_error_algorithm(&self, vm: &Vm) {
         // 1. Run the reset parser state algorithm.
-        // SAFETY: The engine is live.
-        unsafe { web_source_buffer_engine_reset_parser_state(self.engine()) };
+        self.engine().reset_parser_state();
 
         // 2. Set the updating attribute to false.
         self.set_updating(false);
@@ -951,16 +1158,10 @@ impl SourceBuffer {
     }
 
     // https://w3c.github.io/media-source/#sourcebuffer-init-segment-received
-    fn on_first_initialization_segment_processed(&self, vm: &Vm, tracks: NonNull<c_void>) {
+    fn on_first_initialization_segment_processed(&self, vm: &Vm, tracks: &InitializationSegmentTracks) {
         let media_source = self.media_source;
-        let track_count = |kind| {
-            // SAFETY: The engine lends the tracks for the call.
-            unsafe { web_initialization_segment_track_count(tracks, kind) }
-        };
-        let track_kind = |kind, index| {
-            // SAFETY: The engine lends the tracks for the call, which has a track at the index.
-            unsafe { web_initialization_segment_track_kind(tracks, kind, index) }
-        };
+        let track_count = |kind| tracks.tracks(kind).len();
+        let track_kind = |kind, index: usize| tracks.tracks(kind)[index].kind() as u8;
 
         // 4. Let active track flag equal false.
         let mut active_track_flag = false;
@@ -1011,14 +1212,12 @@ impl SourceBuffer {
                     // FIXME: Post an internal `create track` message to [[port to main]] instead if the parent media source
                     //        was constructed in a DedicatedWorkerGlobalScope.
                     //        1. Let new audio track be a new AudioTrack object.
-                    // SAFETY: The engine lends the tracks for the call, the media element is live, and the engine
-                    //         returns the live cell of a new AudioTrack.
+                    // SAFETY: The media element is live, and C++ returns the live cell of a new AudioTrack.
                     let new_audio_track = unsafe {
-                        cell_from_abi::<AudioTrack>(web_initialization_segment_create_media_track(
-                            tracks,
-                            TrackListKind::Audio,
-                            index,
+                        cell_from_abi::<AudioTrack>(web_html_media_element_create_media_track(
                             media_source.media_element(),
+                            TrackListKind::Audio,
+                            core::ptr::from_ref(&tracks.tracks(TrackListKind::Audio)[index]).cast(),
                         ))
                     };
 
@@ -1118,14 +1317,12 @@ impl SourceBuffer {
                     // FIXME: Post an internal `create track` message to [[port to main]] instead if the parent media source
                     //        was constructed in a DedicatedWorkerGlobalScope.
                     //        1. Let new video track be a new VideoTrack object.
-                    // SAFETY: The engine lends the tracks for the call, the media element is live, and the engine
-                    //         returns the live cell of a new VideoTrack.
+                    // SAFETY: The media element is live, and C++ returns the live cell of a new VideoTrack.
                     let new_video_track = unsafe {
-                        cell_from_abi::<VideoTrack>(web_initialization_segment_create_media_track(
-                            tracks,
-                            TrackListKind::Video,
-                            index,
+                        cell_from_abi::<VideoTrack>(web_html_media_element_create_media_track(
                             media_source.media_element(),
+                            TrackListKind::Video,
+                            core::ptr::from_ref(&tracks.tracks(TrackListKind::Video)[index]).cast(),
                         ))
                     };
 
@@ -1191,9 +1388,7 @@ impl SourceBuffer {
 
                 // 2. Let text language be a BCP 47 language tag for the language specified in the initialization
                 //    segment for this track or an empty string if no language info is present.
-                // SAFETY: The engine lends the tracks for the call, and returns a string that the caller owns.
-                let mut text_language =
-                    unsafe { Utf16String::from_raw_owned(web_initialization_segment_track_language(tracks, index)) };
+                let mut text_language = Utf16String::from_utf16(&tracks.text_tracks[index].language().0);
                 // 3. If text language equals the 'und' BCP 47 value, then assign an empty string to text language.
                 if text_language == Utf16String::from_ascii(b"und") {
                     text_language = Utf16String::from_ascii(b"");
@@ -1201,9 +1396,7 @@ impl SourceBuffer {
 
                 // 4. Let text label be a label specified in the initialization segment for this track or an empty
                 //    string if no label info is present.
-                // SAFETY: The engine lends the tracks for the call, and returns a string that the caller owns.
-                let text_label =
-                    unsafe { Utf16String::from_raw_owned(web_initialization_segment_track_label(tracks, index)) };
+                let text_label = Utf16String::from_utf16(&tracks.text_tracks[index].label().0);
 
                 // 5. Let text kinds be a sequence of kind strings specified in the initialization segment for this
                 //    track or a sequence with a single empty string element in it if no kind information is provided.
@@ -1368,8 +1561,7 @@ impl SourceBuffer {
 // NB: The engine calls these only while the callbacks of its RemoteSourceBuffer are set, which the SourceBuffer
 //     clears before it dies.
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_source_buffer_duration_received(source_buffer: &InterfaceCell, new_duration: f64) {
+fn source_buffer_duration_received(source_buffer: &InterfaceCell, new_duration: f64) {
     let source_buffer = source_buffer.implementation::<SourceBuffer>();
     // https://w3c.github.io/media-source/#sourcebuffer-init-segment-received
     // 1. Update the duration attribute if it currently equals NaN:
@@ -1378,10 +1570,9 @@ pub extern "C" fn web_rust_source_buffer_duration_received(source_buffer: &Inter
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_source_buffer_first_initialization_segment_received(
+fn source_buffer_first_initialization_segment_received(
     source_buffer: &InterfaceCell,
-    tracks: NonNull<c_void>,
+    tracks: &InitializationSegmentTracks,
 ) {
     let vm = source_buffer.vm();
     source_buffer
@@ -1391,8 +1582,7 @@ pub extern "C" fn web_rust_source_buffer_first_initialization_segment_received(
 
 // NB: An append that abort_buffer_append_algorithm() abandoned after the media server ran it still reports back; its
 //     outcome is ignored, since abort() and the append error algorithm fire their own events.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_source_buffer_append_failed(source_buffer: &InterfaceCell, append_generation: u64) {
+fn source_buffer_append_failed(source_buffer: &InterfaceCell, append_generation: u64) {
     let vm = source_buffer.vm();
     let source_buffer = source_buffer.implementation::<SourceBuffer>();
     if append_generation != source_buffer.append_generation.get() {
@@ -1401,18 +1591,13 @@ pub extern "C" fn web_rust_source_buffer_append_failed(source_buffer: &Interface
     source_buffer.run_append_error_algorithm(vm);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_source_buffer_coded_frames_processed(
-    source_buffer: &InterfaceCell,
-    group_end_timestamp: f64,
-) {
+fn source_buffer_coded_frames_processed(source_buffer: &InterfaceCell, group_end_timestamp: f64) {
     source_buffer
         .implementation::<SourceBuffer>()
         .update_ready_state_and_duration_after_coded_frame_processing(group_end_timestamp);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_source_buffer_append_completed(source_buffer: &InterfaceCell, append_generation: u64) {
+fn source_buffer_append_completed(source_buffer: &InterfaceCell, append_generation: u64) {
     let vm = source_buffer.vm();
     let source_buffer = source_buffer.implementation::<SourceBuffer>();
     if append_generation != source_buffer.append_generation.get() {
@@ -1421,8 +1606,7 @@ pub extern "C" fn web_rust_source_buffer_append_completed(source_buffer: &Interf
     source_buffer.finish_buffer_append(vm);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_source_buffer_removal_completed(source_buffer: &InterfaceCell) {
+fn source_buffer_removal_completed(source_buffer: &InterfaceCell) {
     let vm = source_buffer.vm();
     source_buffer.implementation::<SourceBuffer>().finish_range_removal(vm);
 }
