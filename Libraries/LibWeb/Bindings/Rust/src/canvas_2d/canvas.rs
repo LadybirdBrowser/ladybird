@@ -38,14 +38,16 @@ unsafe extern "C" {
     fn web_canvas_2d_canvas_create_transport(canvas_host: *mut c_void, out_transport: *mut TransportAbi) -> bool;
     fn web_canvas_2d_canvas_relevant_settings_object(canvas_host: *mut c_void) -> *mut c_void;
     fn web_canvas_2d_canvas_font_environment_generation(canvas_host: *mut c_void) -> u64;
+    fn web_canvas_2d_canvas_update_style_for_font(canvas: *mut c_void, canvas_is_offscreen: bool);
     fn web_canvas_2d_canvas_directionality_is_rtl(canvas: *mut c_void, canvas_is_offscreen: bool) -> bool;
+    fn web_canvas_2d_parse_font(font: usize, canvas_is_offscreen: bool) -> *const c_void;
     fn web_canvas_2d_canvas_resolve_font(
         canvas: *mut c_void,
         canvas_is_offscreen: bool,
-        font: usize,
+        font: *const c_void,
         font_selection: FontSelection,
         out_font: *mut ResolvedFontAbi,
-    ) -> bool;
+    );
     fn web_canvas_2d_canvas_resolve_color(
         canvas_host: *mut c_void,
         color: *const c_void,
@@ -152,12 +154,13 @@ struct ResolvedFontAbi {
     font_size: f64,
     /// An AK::Utf16String that the caller takes over.
     serialized: usize,
+    is_context_independent: bool,
 }
 
 /// `CanvasFontSelection` of Canvas2DContextBase.cpp: the text drawing styles of a context that select the fonts of
 /// its text beside its font, by the values of their enumerations.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct FontSelection {
     font_kerning: CanvasFontKerning,
     font_stretch: CanvasFontStretch,
@@ -185,6 +188,8 @@ pub(crate) struct ResolvedFont {
     /// The computed size of the font in pixels, unrounded, which lengths relative to it scale.
     pub(crate) font_size: f64,
     pub(crate) serialized: Utf16String,
+    /// Whether the value of the font attribute resolves to this font whatever the style of the canvas is.
+    pub(crate) is_context_independent: bool,
 }
 
 /// A filter-list entry, with CSS function lengths resolved at assignment time.
@@ -315,40 +320,52 @@ impl Canvas {
         unsafe { web_canvas_2d_canvas_font_environment_generation(self.host.as_ptr()) }
     }
 
+    /// Updates the style of a canvas element when its document has media rules to evaluate, which can change the
+    /// fonts that the canvas can use. The font environment generation is current after it.
+    pub(crate) fn update_style_for_font(self) {
+        // SAFETY: The cell is the live canvas.
+        unsafe { web_canvas_2d_canvas_update_style_for_font(self.cell.as_ptr(), self.is_offscreen) }
+    }
+
     /// Whether the directionality of a canvas element, or the inherited direction of an OffscreenCanvas, is 'rtl'.
     pub(crate) fn directionality_is_rtl(self) -> bool {
         unsafe { web_canvas_2d_canvas_directionality_is_rtl(self.cell.as_ptr(), self.is_offscreen) }
     }
 
-    /// The font that a value of the font attribute describes, resolved against the canvas, unless the value is not a
-    /// CSS font.
-    pub(crate) fn resolve_font(self, font: &Utf16String, font_selection: FontSelection) -> Option<ResolvedFont> {
+    /// A value of the font attribute, parsed as a CSS font for the canvas, unless the value is not one.
+    pub(crate) fn parse_font(self, font: &Utf16String) -> Option<StyleValue> {
+        // SAFETY: The string is lent for the call, and LibWeb hands over a reference to the style value, or null.
+        unsafe { StyleValue::adopt(web_canvas_2d_parse_font(font.raw_identity(), self.is_offscreen)) }
+    }
+
+    /// The font that a parsed value of the font attribute describes, resolved against the canvas.
+    pub(crate) fn resolve_font(self, font: &StyleValue, font_selection: FontSelection) -> ResolvedFont {
         let mut resolved = ResolvedFontAbi {
             cascade: core::ptr::null(),
             environment_generation: 0,
             font_size: 0.0,
             serialized: 0,
+            is_context_independent: false,
         };
-        let is_font = unsafe {
+        // SAFETY: The cell is the live canvas, and the style value is a parsed font that parse_font() returned.
+        unsafe {
             web_canvas_2d_canvas_resolve_font(
                 self.cell.as_ptr(),
                 self.is_offscreen,
-                font.raw_identity(),
+                font.0.as_ptr(),
                 font_selection,
                 &raw mut resolved,
-            )
-        };
-        if !is_font {
-            return None;
+            );
         }
-        Some(ResolvedFont {
+        ResolvedFont {
             // SAFETY: LibWeb hands over a reference to the cascade.
             cascade: unsafe { Arc::from_raw(resolved.cascade.cast()) },
             environment_generation: resolved.environment_generation,
             font_size: resolved.font_size,
             // SAFETY: LibWeb hands over the string.
             serialized: unsafe { Utf16String::from_raw_owned(resolved.serialized) },
-        })
+            is_context_independent: resolved.is_context_independent,
+        }
     }
 
     /// The used color of a parsed CSS color, resolved against the canvas, in sRGB and in the color space.
