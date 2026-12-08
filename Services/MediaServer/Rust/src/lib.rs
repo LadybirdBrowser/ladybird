@@ -18,9 +18,11 @@ mod rust_panic;
 pub mod audio;
 #[cfg(all(test, cpp_media_libraries))]
 mod core_event_loop_tests;
+pub mod decode_audio_stream;
 pub mod decoder_registrations;
 pub mod decoders;
 pub mod ipc_types;
+pub mod producers;
 pub mod remote_video_decoder;
 #[cfg(test)]
 pub mod tests;
