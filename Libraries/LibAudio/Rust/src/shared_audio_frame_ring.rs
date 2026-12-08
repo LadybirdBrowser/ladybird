@@ -79,8 +79,7 @@ struct Header {
     capture_time: CacheAligned<SeqLock<CaptureTimeAnchors>>,
 }
 
-const SAMPLES_OFFSET: usize =
-    (size_of::<Header>() + SYSTEM_CACHE_ALIGNMENT_SIZE - 1) & !(SYSTEM_CACHE_ALIGNMENT_SIZE - 1);
+const SAMPLES_OFFSET: usize = size_of::<Header>().next_multiple_of(SYSTEM_CACHE_ALIGNMENT_SIZE);
 
 const _: () = assert!(size_of::<PlaybackStreamConsumptionAnchor>() == 24);
 const _: () = assert!(align_of::<PlaybackStreamConsumptionAnchor>() == 8);
@@ -426,7 +425,7 @@ impl SharedAudioFrameRingWriter {
     // Monotonic and never past what was written; extrapolates from the anchor while the consumer was playing. Any
     // thread.
     pub fn estimate_frames_played(&self, monotonic_ns: i64) -> u64 {
-        let mut previous_estimate = self.last_estimated_frames_played.load(Ordering::Relaxed);
+        let previous_estimate = self.last_estimated_frames_played.load(Ordering::Relaxed);
         let Some(anchor) = self.header().consumption.0.read() else {
             return previous_estimate;
         };
@@ -436,11 +435,7 @@ impl SharedAudioFrameRingWriter {
             // The device still holds the tail of what it consumed.
             let pending_frames =
                 frames_in_nanoseconds(anchor.played_at_ns.saturating_sub(monotonic_ns), self.sample_rate());
-            estimate = if pending_frames >= estimate {
-                0
-            } else {
-                estimate.wrapping_sub(pending_frames)
-            };
+            estimate = estimate.saturating_sub(pending_frames);
         } else if anchor.playing != 0 {
             estimate = estimate.wrapping_add(frames_in_nanoseconds(
                 monotonic_ns.saturating_sub(anchor.played_at_ns),
@@ -450,18 +445,9 @@ impl SharedAudioFrameRingWriter {
         estimate = estimate.min(self.frames_written());
 
         // Only ever raise the published estimate, whichever thread gets there first.
-        while estimate > previous_estimate {
-            match self.last_estimated_frames_played.compare_exchange(
-                previous_estimate,
-                estimate,
-                Ordering::Relaxed,
-                Ordering::Relaxed,
-            ) {
-                Ok(_) => return estimate,
-                Err(actual) => previous_estimate = actual,
-            }
-        }
-        previous_estimate
+        self.last_estimated_frames_played
+            .fetch_max(estimate, Ordering::Relaxed)
+            .max(estimate)
     }
 
     // `played_at_ns` is when the device will have played everything consumed so far.
