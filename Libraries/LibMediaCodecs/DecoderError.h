@@ -52,6 +52,8 @@ inline bool is_stream_control_flow(DecoderErrorCategory category)
 
 class DecoderError {
 public:
+    AK_ALLOC_WITH_KMALLOC;
+
     template<OneOf<StringView, ByteString> T>
     static DecoderError with_description(DecoderErrorCategory category, T description)
     {

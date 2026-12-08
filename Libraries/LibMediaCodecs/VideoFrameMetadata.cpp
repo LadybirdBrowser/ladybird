@@ -51,6 +51,19 @@ ErrorOr<FramePlaneLayout> frame_plane_layout(Gfx::IntSize size, u8 bit_depth, Su
     };
 }
 
+}
+
+bool ladybird_media_frame_plane_layout(i32 width, i32 height, u8 bit_depth, bool subsampling_x, bool subsampling_y, bool has_alpha, Media::FramePlaneLayout* layout)
+{
+    auto layout_or_error = Media::frame_plane_layout({ width, height }, bit_depth, { subsampling_x, subsampling_y }, has_alpha);
+    if (layout_or_error.is_error())
+        return false;
+    *layout = layout_or_error.release_value();
+    return true;
+}
+
+namespace Media {
+
 bool VideoFrameMetadata::is_valid() const
 {
     if (duration.is_negative())

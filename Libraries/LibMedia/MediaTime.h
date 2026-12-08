@@ -43,6 +43,18 @@ struct MediaTimeRecord {
 };
 
 static_assert(IsTriviallyCopyable<MediaTimeRecord>);
+static_assert(sizeof(MediaTimeRecord) == 48);
+static_assert(alignof(MediaTimeRecord) == 8);
+static_assert(offsetof(MediaTimeRecord, epoch) == 0);
+static_assert(offsetof(MediaTimeRecord, mode) == 8);
+static_assert(offsetof(MediaTimeRecord, progression) == 9);
+static_assert(offsetof(MediaTimeRecord, anchor_monotonic_nanoseconds) == 16);
+static_assert(offsetof(MediaTimeRecord, anchor_media_time_nanoseconds) == 24);
+static_assert(offsetof(MediaTimeRecord, anchor_output_frame_index) == 32);
+static_assert(offsetof(MediaTimeRecord, sample_rate) == 40);
+static_assert(offsetof(MediaTimeRecord, playback_rate) == 44);
+static_assert(sizeof(SeqLock<MediaTimeRecord>) == 56);
+static_assert(alignof(SeqLock<MediaTimeRecord>) == 8);
 
 // The shared-memory state of one playback session's clock. Written by a single writer through
 // MediaTimeWriter; read lock-free through MediaTimeReader, possibly from other
@@ -57,6 +69,11 @@ public:
     SeqLock<MediaTimeRecord> record;
     AudioBlockTimingRing timing_ring;
 };
+
+static_assert(sizeof(MediaTimeData) == 2120);
+static_assert(alignof(MediaTimeData) == 8);
+static_assert(offsetof(MediaTimeData, record) == 0);
+static_assert(offsetof(MediaTimeData, timing_ring) == 56);
 
 class MediaTimeWriter {
     AK_MAKE_NONCOPYABLE(MediaTimeWriter);

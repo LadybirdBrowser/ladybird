@@ -15,6 +15,7 @@ set(TEST_SOURCES
     TestCICP.cpp
     TestCodecConfigurations.cpp
     TestCodecParameters.cpp
+    TestCodedFrame.cpp
     TestContainerID.cpp
     TestDecodedAudioProducer.cpp
     TestDecodedVideoProducer.cpp
@@ -89,6 +90,14 @@ if (LINUX)
 endif()
 
 target_sources(TestLibMedia PRIVATE ${TEST_SOURCES})
+
+if (NOT WIN32)
+    # The decoder server that the unit tests of the MediaServer crate decode through. Cargo links it into their binary,
+    # so it is a library.
+    add_library(LibMediaTestSupport SHARED VideoDecoderServerTestHook.cpp)
+    set_target_properties(LibMediaTestSupport PROPERTIES OUTPUT_NAME lagom-mediatestsupport)
+    target_link_libraries(LibMediaTestSupport PRIVATE AK LibCore LibGfx LibIPC LibMedia LibMediaCodecs LibThreading)
+endif()
 target_link_libraries(TestLibMedia PRIVATE LibAudio LibFileSystem LibGfx LibIPC LibMedia LibMediaCodecs LibThreading)
 # The header of FFmpegChannelLayout includes FFmpeg's headers.
 if (LINUX AND NOT ANDROID)

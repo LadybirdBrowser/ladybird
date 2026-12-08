@@ -90,6 +90,16 @@ public:
     }
 
 private:
+    static constexpr void assert_layout_matches_libmedia_rust()
+    {
+        static_assert(sizeof(AudioBlockTiming) == 48);
+        static_assert(alignof(AudioBlockTiming) == 8);
+        static_assert(offsetof(AudioBlockTiming, m_media_time_start) == 0);
+        static_assert(offsetof(AudioBlockTiming, m_media_time_duration) == 16);
+        static_assert(offsetof(AudioBlockTiming, m_first_frame_index) == 32);
+        static_assert(offsetof(AudioBlockTiming, m_frame_count) == 40);
+    }
+
     void recalculate_media_duration_from_frame_count(u32 sample_rate)
     {
         m_media_time_duration = AK::Duration::from_time_units(m_frame_count, 1, sample_rate);
