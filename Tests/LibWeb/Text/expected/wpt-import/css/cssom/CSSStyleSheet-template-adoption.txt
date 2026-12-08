@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	adoptedStyleSheets won't be cleared when adopting into/from <template>s
+Pass	Mutating constructed sheet while shadow root is connected in template document does not dirty original document
+Pass	Adopting shadow root through detached document clears constructed sheet references

@@ -1,0 +1,142 @@
+<!doctype html>
+<title>adoptedStyleSheets should stay when adopting to/from template document</title>
+<link rel="author" title="Rakina Zata Amni" href="mailto:rakina@chromium.org">
+<link rel="help" href="https://wicg.github.io/construct-stylesheets/">
+<script src = '../../resources/testharness.js'></script>
+<script src = '../../resources/testharnessreport.js'></script>
+<body>
+<div id="host"></div>
+<template id='template'>
+  <template id='nested_template'></template>
+</template>
+</body>
+<script>
+test(function() {
+  let sheet = new CSSStyleSheet();
+  sheet.replaceSync("div { color: blue }");
+
+  let host = document.getElementById("host");
+  let root = host.attachShadow({ mode: "open" });
+  root.innerHTML = `<div></div>`;
+  root.adoptedStyleSheets = [sheet];
+  let adoptedStyleSheets = root.adoptedStyleSheets;
+
+  function assertAdoptedStyleSheet() {
+    assert_equals(host.ownerDocument, root.firstChild.ownerDocument, "Shadow root was not adopted?");
+    assert_equals(root.adoptedStyleSheets.length, 1);
+    assert_equals(root.adoptedStyleSheets[0], sheet);
+    if (root.ownerDocument == document) {
+      assert_equals(getComputedStyle(root.firstChild).color, "rgb(0, 0, 255)", "Sheet should apply");
+    }
+    assert_equals(adoptedStyleSheets, root.adoptedStyleSheets, "adoptedStyleSheets should be the same array");
+  }
+
+  assertAdoptedStyleSheet();
+
+  // adoptedStyleSheets is not cleared when adopted into a <template>.
+  const template = document.getElementById("template");
+  template.content.appendChild(host);
+
+  assert_not_equals(host.ownerDocument, document, "Should've been adopted");
+  assertAdoptedStyleSheet();
+
+  // adoptedStyleSheets is not cleared when adopted back in the main document.
+  document.body.appendChild(host);
+  assert_equals(host.ownerDocument, document, "Should've been re-adopted");
+  assertAdoptedStyleSheet();
+
+  // adoptedStyleSheets is not cleared when adopted into a nested <template>.
+  const nested_template = template.content.firstElementChild;
+  nested_template.content.appendChild(host);
+  assert_not_equals(host.ownerDocument, document, "Should've been adopted");
+  assertAdoptedStyleSheet();
+
+  // adoptedStyleSheets is cleared when adopted into an <iframe>.
+  const iframe = document.createElement("iframe");
+  document.body.appendChild(iframe);
+  iframe.contentDocument.body.appendChild(host);
+  assert_equals(root.adoptedStyleSheets.length, 0);
+  assert_equals(adoptedStyleSheets, root.adoptedStyleSheets, "adoptedStyleSheets should be the same array");
+  iframe.remove();
+}, "adoptedStyleSheets won't be cleared when adopting into/from <template>s");
+
+test(function(t) {
+  const iframe = document.createElement("iframe");
+  document.body.appendChild(iframe);
+  t.add_cleanup(() => iframe.remove());
+
+  const frameDoc = iframe.contentDocument;
+  const inertDoc = frameDoc.createElement("template").content.ownerDocument;
+  const host = frameDoc.createElement("div");
+  const root = host.attachShadow({ mode: "open" });
+  root.innerHTML = "<style>#target { color: rgb(0, 128, 0); }</style><div id='target'>text</div>";
+  const target = root.getElementById("target");
+
+  const frameSheet = new iframe.contentWindow.CSSStyleSheet();
+  const mainSheet = new CSSStyleSheet();
+  mainSheet.replaceSync("#target { --x: 1; }");
+
+  // Access the frame's style sheets for the disconnected shadow root.
+  root.styleSheets.length;
+  t.add_cleanup(() => host.remove());
+
+  // The first pass populates the frame's stale collection with [mainSheet];
+  // the second pass transitions it to [], testing shadow root dirtying behavior.
+  let n = 0;
+  for (const sheets of [[mainSheet], []]) {
+    frameDoc.adoptNode(host);
+    root.adoptedStyleSheets = [frameSheet];
+    inertDoc.appendChild(host);
+    frameSheet.replaceSync(`div { top: ${++n}px; }`);
+
+    document.body.appendChild(host);
+    root.adoptedStyleSheets = sheets;
+    assert_equals(getComputedStyle(target).color, "rgb(0, 128, 0)");
+
+    frameDoc.body.offsetTop;
+  }
+
+  target.style.top = "0px";
+  assert_equals(getComputedStyle(target).color, "rgb(0, 128, 0)");
+}, "Mutating constructed sheet while shadow root is connected in template document does not dirty original document");
+
+test(function(t) {
+  const iframe = document.createElement("iframe");
+  const deadIframe = document.createElement("iframe");
+  document.body.append(iframe, deadIframe);
+  t.add_cleanup(() => iframe.remove());
+
+  const frameDoc = iframe.contentDocument;
+  const deadDoc = deadIframe.contentDocument;
+  deadIframe.remove();
+
+  const host = frameDoc.createElement("div");
+  const root = host.attachShadow({ mode: "open" });
+  root.innerHTML = "<style>#target { color: rgb(0, 128, 0); }</style><div id='target'>text</div>";
+  const target = root.getElementById("target");
+
+  const frameSheet = new iframe.contentWindow.CSSStyleSheet();
+  const mainSheet = new CSSStyleSheet();
+  mainSheet.replaceSync("#target { --x: 1; }");
+
+  root.styleSheets.length;
+  t.add_cleanup(() => host.remove());
+
+  let n = 0;
+  for (const sheets of [[mainSheet], []]) {
+    frameDoc.adoptNode(host);
+    root.adoptedStyleSheets = [frameSheet];
+    deadDoc.adoptNode(host);
+
+    document.body.appendChild(host);
+    root.adoptedStyleSheets = sheets;
+    frameSheet.replaceSync(`div { top: ${++n}px; }`);
+    assert_equals(getComputedStyle(target).color, "rgb(0, 128, 0)");
+
+    frameDoc.body.offsetTop;
+  }
+
+  target.style.top = "0px";
+  assert_equals(getComputedStyle(target).color, "rgb(0, 128, 0)");
+}, "Adopting shadow root through detached document clears constructed sheet references");
+</script>

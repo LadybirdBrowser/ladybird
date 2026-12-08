@@ -25,5 +25,6 @@ struct AdoptedStyleSheetsAccess {
 
 WEB_API GC::Ref<GC::ForeignCell> create_adopted_style_sheets_list(Node& document_or_shadow_root);
 WEB_API void for_each_adopted_style_sheet(GC::ForeignCell&, Function<void(CSS::StyleSheetState&)> const&);
+WEB_API void clear_adopted_style_sheets(GC::ForeignCell&);
 
 }
