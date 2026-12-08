@@ -31,6 +31,7 @@ pub mod host;
 pub mod input_event;
 pub mod keyboard_scroll_controller;
 pub mod overlays;
+pub mod prepared_web_content;
 pub mod presenting;
 pub mod raster_host;
 pub mod remote_layers;

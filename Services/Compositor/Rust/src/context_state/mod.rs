@@ -16,7 +16,7 @@ mod wheel;
 use crate::async_scroll_update_outbox::{
     AsyncScrollUpdateOutbox, FIRST_OPERATION_ID_THE_MAIN_THREAD_REQUESTS, UserScrollGestureState,
 };
-use crate::context_scene::ContextScene;
+use crate::context_scene::{ContextScene, PreparedLayerPlan, PreparedVisualContextTree};
 use crate::display_list_coverage_watch::{DisplayListCoverageWatch, ShownOfDisplayList};
 use crate::elastic_overscroll_controller::ElasticOverscrollController;
 use crate::frame_inputs::FrameInputs;
@@ -49,7 +49,64 @@ use libgfx_rust::{FloatPoint, FloatSize, IntRect, IntSize, Orientation};
 use scroller_moves::{ScrollerMoveCause, VisualViewportMoveCause};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::Arc;
+
+pub struct PreparedDisplayListInstallation {
+    display_list: DisplayList,
+    tree: PreparedVisualContextTree,
+    scroll_state_snapshot: ScrollStateSnapshot,
+    keyboard_scroll_state: KeyboardScrollState,
+    async_scrolling_state: Option<AsyncScrollingState>,
+    caret_blink_cycle_start_time_ns: Option<i64>,
+}
+
+impl PreparedDisplayListInstallation {
+    pub fn new(
+        display_list: DisplayList,
+        tree: PreparedVisualContextTree,
+        mut scroll_state_snapshot: ScrollStateSnapshot,
+        keyboard_scroll_state: KeyboardScrollState,
+    ) -> Self {
+        assert_eq!(
+            display_list.compatible_visual_context_tree_structural_epoch(),
+            tree.published.structural_epoch
+        );
+        let async_scrolling_state = async_scrolling_state_from(&display_list, &tree.published);
+        let async_scrolling_state = (scroll_state_snapshot.has_only_finite_offsets()
+            && async_scrolling_state.has_only_numbers_scrolls_can_be_calculated_with())
+        .then_some(async_scrolling_state);
+        let mut caret_blink_cycle_start_time_ns = None;
+        if async_scrolling_state.is_some() {
+            scroll_state_snapshot.set_node_count(tree.published.spatial_nodes.len());
+            // These transforms can be used for wheel hit testing if the compositor keeps this tree and its offsets.
+            let _ = scroll_state_snapshot.world_transforms(&tree.published);
+            display_list.for_each_caret(|caret| {
+                if caret.should_blink {
+                    caret_blink_cycle_start_time_ns = Some(caret.blink_cycle_start_time_ns);
+                }
+            });
+        }
+        Self {
+            display_list,
+            tree,
+            scroll_state_snapshot,
+            keyboard_scroll_state,
+            async_scrolling_state,
+            caret_blink_cycle_start_time_ns,
+        }
+    }
+
+    pub fn display_list(&self) -> &DisplayList {
+        &self.display_list
+    }
+
+    pub fn tree_for_layer_plans(&self) -> &VisualContextTree {
+        &self.tree.for_layer_plans
+    }
+
+    pub fn has_usable_scrolling_state(&self) -> bool {
+        self.async_scrolling_state.is_some()
+    }
+}
 
 /// A wheel step that goes to a context nested in this one: the first step of a gesture over the content of the
 /// nested context, or a step of a gesture latched to a context nested here.
@@ -794,32 +851,15 @@ impl ContextState {
     }
 
     /// Returns false, leaving everything as it was, for scrolling state with numbers no scroll can be calculated with.
-    pub fn install_display_list_update(
-        &mut self,
-        display_list: Rc<DisplayList>,
-        visual_context_tree: Arc<VisualContextTree>,
-        scroll_state_snapshot: ScrollStateSnapshot,
-        keyboard_scroll_state: KeyboardScrollState,
-        now: MonotonicTime,
-    ) -> bool {
-        assert_eq!(
-            display_list.compatible_visual_context_tree_structural_epoch(),
-            visual_context_tree.structural_epoch
-        );
-        let async_scrolling_state = async_scrolling_state_from(&display_list, &visual_context_tree);
-        if !scroll_state_snapshot.has_only_finite_offsets()
-            || !async_scrolling_state.has_only_numbers_scrolls_can_be_calculated_with()
-        {
+    pub fn install_display_list_update(&mut self, update: PreparedDisplayListInstallation, now: MonotonicTime) -> bool {
+        let Some(async_scrolling_state) = update.async_scrolling_state else {
             return false;
-        }
+        };
         let scroll_offsets_of_known_nodes = self.scroll_offsets_by_stable_id();
-        self.scene.install(display_list, visual_context_tree, now);
+        self.scene.install(Rc::new(update.display_list), update.tree, now);
         self.keyboard_scroll_controller.forget_target();
-        self.scroll_state_snapshot = scroll_state_snapshot;
-        self.scroll_state_snapshot
-            .set_node_count(self.scene.visual_context_tree().as_ref().unwrap().spatial_nodes.len());
-        let display_list = self.scene.display_list().as_ref().unwrap().clone();
-        self.restart_caret_blink_for(&display_list, now);
+        let previous_scroll_state = std::mem::replace(&mut self.scroll_state_snapshot, update.scroll_state_snapshot);
+        self.restart_caret_blink(update.caret_blink_cycle_start_time_ns, now);
         // The visual viewport of another document is where that document's visual context tree has it.
         if self.scene.has_async_visual_viewport_transform()
             && async_scrolling_state.document_id != self.visual_viewport_document_id
@@ -831,8 +871,12 @@ impl ContextState {
         if async_scrolling_state.document_id != self.async_scroll_tree.document_id() {
             self.pinch_gesture_was_let_through = false;
         }
-        self.adopt_scrolling_state(async_scrolling_state, &scroll_offsets_of_known_nodes);
-        self.adopt_keyboard_scroll_state(keyboard_scroll_state);
+        self.adopt_scrolling_state(
+            async_scrolling_state,
+            &scroll_offsets_of_known_nodes,
+            Some(previous_scroll_state),
+        );
+        self.adopt_keyboard_scroll_state(update.keyboard_scroll_state);
         true
     }
 
@@ -840,6 +884,7 @@ impl ContextState {
         &mut self,
         async_scrolling_state: AsyncScrollingState,
         scroll_offsets_of_known_nodes: &HashMap<AsyncScrollNodeStableID, FloatPoint>,
+        previous_scroll_state: Option<ScrollStateSnapshot>,
     ) {
         let mut async_scrolling_viewport_rect = async_scrolling_state.viewport_rect;
         self.wheel_gesture_routing
@@ -883,18 +928,18 @@ impl ContextState {
             async_scrolling_viewport_rect.x = offset.x as i32;
             async_scrolling_viewport_rect.y = offset.y as i32;
         }
+        if let Some(previous_scroll_state) = previous_scroll_state {
+            // The scene can keep its previous tree. Reuse its transforms if the retained scroll offsets also agree.
+            let tree = self.scene.visual_context_tree_for_compositing();
+            self.scroll_state_snapshot
+                .reuse_world_transforms_from(previous_scroll_state, tree);
+        }
         self.rebuild_wheel_hit_test_targets();
         self.async_scrolling_viewport_rect = async_scrolling_viewport_rect;
         self.has_async_scrolling_state = true;
     }
 
-    fn restart_caret_blink_for(&mut self, display_list: &DisplayList, now: MonotonicTime) {
-        let mut blink_cycle_start_time_ns = None;
-        display_list.for_each_caret(|caret| {
-            if caret.should_blink {
-                blink_cycle_start_time_ns = Some(caret.blink_cycle_start_time_ns);
-            }
-        });
+    fn restart_caret_blink(&mut self, blink_cycle_start_time_ns: Option<i64>, now: MonotonicTime) {
         if blink_cycle_start_time_ns == self.caret_blink_cycle_start_time_ns {
             return;
         }
@@ -931,6 +976,13 @@ impl ContextState {
         self.scene.take_layer_plan_of_installed_update(layer_plan)
     }
 
+    pub fn take_prepared_layer_plan_of_installed_update(
+        &mut self,
+        layer_plan: Result<Option<PreparedLayerPlan>, &'static str>,
+    ) -> Result<(), &'static str> {
+        self.scene.take_prepared_layer_plan_of_installed_update(layer_plan)
+    }
+
     pub fn take_layer_plan_of_scroll_state(
         &mut self,
         layer_plan: Option<UnvalidatedLayerPlan>,
@@ -942,7 +994,7 @@ impl ContextState {
     /// scroll state that pairs with it.
     pub fn update_visual_context_tree(
         &mut self,
-        visual_context_tree: Arc<VisualContextTree>,
+        visual_context_tree: PreparedVisualContextTree,
         scroll_state_snapshot: ScrollStateSnapshot,
         keyboard_scroll_state: KeyboardScrollState,
         now: MonotonicTime,
@@ -1019,7 +1071,7 @@ impl ContextState {
                 self.scene.display_list().as_ref().unwrap(),
                 self.scene.visual_context_tree().as_ref().unwrap(),
             );
-            self.adopt_scrolling_state(async_scrolling_state, scroll_offsets_of_known_nodes);
+            self.adopt_scrolling_state(async_scrolling_state, scroll_offsets_of_known_nodes, None);
         } else {
             let kept_viewport_scroll_offset = self.keep_scroll_offsets_of_known_nodes(scroll_offsets_of_known_nodes);
             self.rebuild_wheel_hit_test_targets();
