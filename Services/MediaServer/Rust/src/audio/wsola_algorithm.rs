@@ -287,9 +287,15 @@ impl WSOLAAlgorithm {
             for channel_index in 0..usize::from(self.sample_specification.channel_count()) {
                 let optimal_channel = self.optimal_block.channel_data_mut(channel_index);
                 let target_channel = self.target_block.channel_data(channel_index);
-                for n in 0..self.ola_window_size {
-                    optimal_channel[n] = (optimal_channel[n] * self.transition_window[n])
-                        + (target_channel[n] * self.transition_window[self.ola_window_size.wrapping_add(n)]);
+                let (optimal_window, target_window) = self.transition_window.split_at(self.ola_window_size);
+                for (((optimal_sample, target_sample), optimal_weight), target_weight) in optimal_channel
+                    [..self.ola_window_size]
+                    .iter_mut()
+                    .zip(&target_channel[..self.ola_window_size])
+                    .zip(optimal_window)
+                    .zip(&target_window[..self.ola_window_size])
+                {
+                    *optimal_sample = (*optimal_sample * optimal_weight) + (target_sample * target_weight);
                 }
             }
         }
@@ -308,14 +314,20 @@ impl WSOLAAlgorithm {
             let optimal_channel = self.optimal_block.channel_data(channel_index);
             let output_channel = &mut self.wsola_output.channel_data_mut(channel_index)[self.num_complete_frames..];
 
-            for n in 0..self.ola_hop_size {
-                output_channel[n] *= self.ola_window[self.ola_hop_size.wrapping_add(n)];
-                output_channel[n] += optimal_channel[n] * self.ola_window[n];
+            let (rising_window, falling_window) = self.ola_window.split_at(self.ola_hop_size);
+            let (overlapped_output, new_output) = output_channel.split_at_mut(self.ola_hop_size);
+            let (overlapped_optimal, new_optimal) = optimal_channel.split_at(self.ola_hop_size);
+            for (((output_sample, optimal_sample), rising_weight), falling_weight) in overlapped_output
+                .iter_mut()
+                .zip(overlapped_optimal)
+                .zip(rising_window)
+                .zip(&falling_window[..self.ola_hop_size])
+            {
+                *output_sample *= falling_weight;
+                *output_sample += optimal_sample * rising_weight;
             }
 
-            for n in 0..self.ola_hop_size {
-                output_channel[self.ola_hop_size.wrapping_add(n)] = optimal_channel[self.ola_hop_size.wrapping_add(n)];
-            }
+            new_output[..self.ola_hop_size].copy_from_slice(&new_optimal[..self.ola_hop_size]);
         }
 
         self.num_complete_frames = self.num_complete_frames.wrapping_add(self.ola_hop_size);
@@ -358,9 +370,7 @@ impl WSOLAAlgorithm {
         let frames_to_move = self.wsola_output.frame_count().wrapping_sub(rendered_frames);
         for channel_index in 0..usize::from(self.sample_specification.channel_count()) {
             let channel_data = self.wsola_output.channel_data_mut(channel_index);
-            for i in 0..frames_to_move {
-                channel_data[i] = channel_data[i.wrapping_add(rendered_frames)];
-            }
+            channel_data.copy_within(rendered_frames..rendered_frames.wrapping_add(frames_to_move), 0);
         }
         self.num_complete_frames = self.num_complete_frames.wrapping_sub(rendered_frames);
         rendered_frames

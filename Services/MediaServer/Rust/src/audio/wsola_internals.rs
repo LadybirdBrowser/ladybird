@@ -24,8 +24,8 @@ fn multi_channel_similarity_measure(dot_prod_a_b: &[f32], energy_a: &[f32], ener
     assert!(energy_a.len() == energy_b.len());
     const EPSILON: f32 = 1e-12f32;
     let mut similarity_measure = 0.0f32;
-    for n in 0..dot_prod_a_b.len() {
-        similarity_measure += dot_prod_a_b[n] / ((energy_a[n] * energy_b[n]) + EPSILON).sqrt();
+    for ((dot_product, energy_a), energy_b) in dot_prod_a_b.iter().zip(energy_a).zip(energy_b) {
+        similarity_measure += dot_product / ((energy_a * energy_b) + EPSILON).sqrt();
     }
     similarity_measure
 }
@@ -49,8 +49,8 @@ pub fn multi_channel_dot_product(
         let channel_a = &a.channel_data(channel_index)[frame_offset_a..frame_offset_a.wrapping_add(num_frames)];
         let channel_b = &b.channel_data(channel_index)[frame_offset_b..frame_offset_b.wrapping_add(num_frames)];
         let mut sum = 0.0f32;
-        for i in 0..num_frames {
-            sum += channel_a[i] * channel_b[i];
+        for (sample_a, sample_b) in channel_a.iter().zip(channel_b) {
+            sum += sample_a * sample_b;
         }
         *channel_dot_product = sum;
     }

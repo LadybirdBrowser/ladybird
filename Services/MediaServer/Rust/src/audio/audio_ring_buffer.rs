@@ -164,15 +164,11 @@ impl AudioRingBuffer {
         let first_chunk_size = frame_count.min(self.frame_capacity.wrapping_sub(write_offset));
         let channel_range = self.channel_data_range(channel);
         let channel_data = &mut self.data[channel_range];
-        for sample in &mut channel_data[write_offset..write_offset.wrapping_add(first_chunk_size)] {
-            *sample = 0.0f32;
-        }
+        channel_data[write_offset..write_offset.wrapping_add(first_chunk_size)].fill(0.0f32);
 
         let second_chunk_size = frame_count.wrapping_sub(first_chunk_size);
         if second_chunk_size > 0 {
-            for sample in &mut channel_data[..second_chunk_size] {
-                *sample = 0.0f32;
-            }
+            channel_data[..second_chunk_size].fill(0.0f32);
         }
     }
 

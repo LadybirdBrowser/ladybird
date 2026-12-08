@@ -107,10 +107,7 @@ impl TimeStretcher for WSOLATimeStretcher {
                     chunk_frame_count,
                 );
                 for channel_index in 0..usize::from(silence.channel_count()) {
-                    let channel = silence.channel_data_mut(channel_index);
-                    for sample in channel {
-                        *sample = 0.0f32;
-                    }
+                    silence.channel_data_mut(channel_index).fill(0.0f32);
                 }
                 self.algorithm.enqueue_buffer(&silence);
                 self.expected_next_input_media_frame =
