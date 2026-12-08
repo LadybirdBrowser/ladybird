@@ -7,7 +7,9 @@
 
 #pragma once
 
-#include <LibJS/Runtime/PromiseCapability.h>
+#include <LibGC/Cell.h>
+#include <LibGC/Function.h>
+#include <LibGC/Ptr.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
@@ -20,6 +22,13 @@ class RustInterfaceCell;
 }
 
 namespace Web::WebIDL {
+
+// https://webidl.spec.whatwg.org/#idl-promise
+// NB: A promise is a PromiseCapability record of the JavaScript engine, which the Rust bindings create, settle and react
+//     to, see Libraries/LibWeb/Bindings/Rust/src/bindings/promise.rs. C++ names it through this type, and hands it to
+//     the functions below.
+class Promise final : public GC::ForeignCell {
+};
 
 // NB: The reaction steps of C++ take neither the value nor the reason. They return a promise, whose [[Promise]] the
 //     promise that react_to_promise() returns is resolved with, or throw, which rejects that promise.

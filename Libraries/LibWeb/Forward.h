@@ -1129,7 +1129,7 @@ class DOMException;
 template<typename ValueType>
 class ExceptionOr;
 
-using Promise = JS::PromiseCapability;
+class Promise;
 
 }
 
