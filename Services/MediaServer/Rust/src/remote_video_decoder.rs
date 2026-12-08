@@ -117,7 +117,7 @@ struct State {
     caller_is_waiting_for_output: bool,
 
     // Set once before any frame is submitted, and called after the mutex is released.
-    storage_freed_callback: Option<Arc<StorageFreedCallback>>,
+    storage_freed_callback: Option<Arc<dyn Fn() + Send + Sync>>,
     // Set while the server waits for a frame to be released, which our caller is then answered TryAgain for. The server
     // reports nothing else while it waits, so anything it reports for the generation it waited in ends the wait too.
     server_is_waiting_for_storage: bool,
@@ -1135,7 +1135,7 @@ impl Drop for RemoteVideoDecoder {
 impl VideoDecoder for RemoteVideoDecoder {
     fn set_storage_freed_callback(&mut self, callback: Option<StorageFreedCallback>) {
         let mut state = self.state.mutex.lock().unwrap();
-        state.storage_freed_callback = callback.map(Arc::new);
+        state.storage_freed_callback = callback.map(Arc::from);
     }
 
     fn set_decode_completed_callback(&mut self, callback: Option<DecodeCompletedCallback>) {
