@@ -25,6 +25,8 @@ use libipc_rust::transport_windows::OwnedDescriptor;
 // NB: The generated code names the types RustEchoServer.ipc declares as crate::ipc_types::Namespace_Name.
 mod ipc_types {
     include!(env!("RUST_ECHO_SERVER_ENDPOINT"));
+    include!(concat!(env!("OUT_DIR"), "/RustConnectionClientEndpoint.rs"));
+    include!(concat!(env!("OUT_DIR"), "/RustConnectionServerEndpoint.rs"));
 }
 
 use ipc_types::rust_echo_server;
@@ -33,6 +35,11 @@ use rust_echo_server::{
     messages::{EchoFilesResponse, EchoResponse, EchoUtf8Response, EchoValueResponse, WriteToFileResponse},
 };
 
+mod connection_peer;
+#[cfg(all(test, unix))]
+mod connection_peer_tests;
+#[cfg(all(test, unix))]
+mod dispatcher_slot_tests;
 #[cfg(all(test, unix))]
 mod tests;
 

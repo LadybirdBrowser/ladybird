@@ -1,0 +1,7 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+endpoint RustConnectionClient
+{
+    double_number(u32 number) => (u32 doubled)
+    did_double_through_client(u32 number, u32 doubled) =|
+}
