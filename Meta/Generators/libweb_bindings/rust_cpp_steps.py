@@ -83,7 +83,6 @@ from Generators.libweb_bindings.rust_types import rust_union_path
 from Generators.libweb_bindings.rust_types import rust_union_variant
 from Generators.libweb_bindings.rust_types import special_operation_as_operation
 from Generators.libweb_bindings.rust_types import union_member_types
-from Generators.libweb_bindings.to_js_value import to_javascript_value
 from Utils.utils import title_case_to_snake_case
 from Utils.webidl_parser import Attribute
 from Utils.webidl_parser import Constructor
@@ -1225,7 +1224,7 @@ def dictionary_result_members(
 ) -> List[Tuple[DictionaryMember, str, str, IDLType]]:
     """The members of a dictionary that the C++ steps return, in the order of their conversion to a JS value: each with
     the C++ expression of whether it is present (empty if it always is), of its value, and the type of that value, see
-    to_js_value.dictionary_member_to_javascript_conversion(). https://webidl.spec.whatwg.org/#js-dictionary"""
+    https://webidl.spec.whatwg.org/#js-dictionary"""
     members = []
     # 2. Let dictionaries be a list consisting of D and all of D's inherited dictionaries, in order from least to most
     #    derived.
@@ -1410,7 +1409,7 @@ def cpp_steps_result_word(
         lines.append("return static_cast<u64>(reinterpret_cast<FlatPtr>(words_of_dictionary));")
         body = " ".join(lines)
         return f"[&](auto& dictionary) -> u64 {{ {body} }}({value})"
-    return f"JS::HostABI::value_to_abi({to_javascript_value(idl_type, value, includes, context, realm)})"
+    raise RuntimeError(f"The C++ steps cannot hand up a result of the type '{idl_type}'")
 
 
 def rust_cpp_steps_result(

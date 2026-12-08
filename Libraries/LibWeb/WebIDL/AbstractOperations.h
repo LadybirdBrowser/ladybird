@@ -13,7 +13,6 @@
 #include <AK/Utf16String.h>
 #include <LibGC/Ptr.h>
 #include <LibGC/RootVector.h>
-#include <LibJS/Runtime/PrimitiveString.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 
@@ -21,16 +20,6 @@ namespace Web::WebIDL {
 
 // NB: The buffer source is an ArrayBuffer, a DataView or a typed array, which the Rust bindings lend.
 WEB_API ErrorOr<ByteBuffer> get_buffer_source_copy(void* buffer_source);
-
-template<typename T>
-GC::Ref<JS::PrimitiveString> primitive_string_from_string(JS::VM& vm, T&& value)
-{
-    using ValueType = RemoveCVReference<T>;
-    if constexpr (IsSame<ValueType, String> || IsSame<ValueType, StringView> || IsSame<ValueType, ByteString>)
-        return JS::PrimitiveString::create(vm, Utf16String::from_utf8(value));
-    else
-        return JS::PrimitiveString::create(vm, forward<T>(value));
-}
 
 // NB: The Rust bindings invoke callback functions, in Libraries/LibWeb/Bindings/Rust/src/bindings/callback.rs.
 extern "C" {
