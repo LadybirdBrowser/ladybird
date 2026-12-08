@@ -467,8 +467,11 @@ void HTMLLinkElement::default_fetch_and_process_linked_resource(u64 fetch_genera
     // https://html.spec.whatwg.org/multipage/semantics.html#the-link-element:attr-link-href-4
     // If both the href and imagesrcset attributes are absent, then the element does not define a link.
     // FIXME: Support imagesrcset attribute
-    if (!has_attribute(AttributeNames::href) || href().is_empty())
+    if (!has_attribute(AttributeNames::href) || href().is_empty()) {
+        // AD-HOC: The style sheet of an earlier fetch no longer applies.
+        remove_associated_css_style_sheet();
         return;
+    }
 
     // 1. Let options be the result of creating link options from el.
     auto options = create_link_options();
@@ -478,6 +481,8 @@ void HTMLLinkElement::default_fetch_and_process_linked_resource(u64 fetch_genera
 
     // 3. If request is null, then return.
     if (request == nullptr) {
+        // AD-HOC: The style sheet of an earlier fetch no longer applies.
+        remove_associated_css_style_sheet();
         return;
     }
 
@@ -795,10 +800,7 @@ bool HTMLLinkElement::stylesheet_linked_resource_fetch_setup_steps(Fetch::Infras
     // type for the given link relationship, then the UA should not fetch and process the linked resource
     if (!is_supported_style_sheet_type_attribute(get_attribute_ns({}, AttributeNames::type))) {
         // AD-HOC: The style sheet of an earlier fetch no longer applies.
-        if (m_loaded_style_sheet) {
-            document_or_shadow_root_style_scope().remove_a_css_style_sheet(*m_loaded_style_sheet);
-            m_loaded_style_sheet = nullptr;
-        }
+        remove_associated_css_style_sheet();
         return false;
     }
 
@@ -1402,10 +1404,7 @@ void HTMLLinkElement::process_stylesheet_resource(bool success, Fetch::Infrastru
     //     default_fetch_and_process_linked_resource().
 
     // 3. If el has an associated CSS style sheet, remove the CSS style sheet.
-    if (m_loaded_style_sheet) {
-        document_or_shadow_root_style_scope().remove_a_css_style_sheet(*m_loaded_style_sheet);
-        m_loaded_style_sheet = nullptr;
-    }
+    remove_associated_css_style_sheet();
 
     // 4. If success is true, then:
     if (success) {
@@ -1508,6 +1507,14 @@ void HTMLLinkElement::process_stylesheet_resource(bool success, Fetch::Infrastru
     }
 
     finish_processing_stylesheet_resource(fetch_generation);
+}
+
+void HTMLLinkElement::remove_associated_css_style_sheet()
+{
+    if (!m_loaded_style_sheet)
+        return;
+    document_or_shadow_root_style_scope().remove_a_css_style_sheet(*m_loaded_style_sheet);
+    m_loaded_style_sheet = nullptr;
 }
 
 void HTMLLinkElement::associate_style_sheet(CSS::StyleSheetState& sheet, CSS::StyleScope::OriginClean origin_clean)
