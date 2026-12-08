@@ -814,6 +814,8 @@ static bool update_style_for_element(Layout::BegunRead const& read, DOM::Documen
         && !is<DOM::ShadowRoot>(abstract_element.element().root())) {
         auto& style_computer = document.style_computer();
         auto& style_engine = style_computer.style_engine();
+        // A form or fieldset with deferred validity states holds no unpublished write yet for the check below to see.
+        style_engine.record_deferred_validity_states();
         if (!document.has_dirty_style_attributes_to_report()
             && !document.has_unreported_style_attributes_to_report()
             && !document.has_assigned_slot_change_notes()

@@ -67,21 +67,17 @@ void invalidate_style_after_form_control_left(DOM::Node& old_ancestor)
 {
     for (GC::Ptr<DOM::Element> ancestor = as_if<DOM::Element>(old_ancestor); ancestor; ancestor = ancestor->parent_element()) {
         if (is<HTML::HTMLFormElement>(*ancestor) || is<HTML::HTMLFieldSetElement>(*ancestor))
-            record_validity_states(*ancestor);
+            defer_validity_states(*ancestor);
     }
 }
 
 void invalidate_style_after_validity_change(DOM::Element& element)
 {
-    auto visit = [&](DOM::Element& element_to_invalidate) {
-        record_validity_states(element_to_invalidate);
-    };
-
-    visit(element);
+    record_validity_states(element);
 
     if (auto* html_element = as_if<HTML::HTMLElement>(element)) {
         if (auto form = html_element->form())
-            visit(*form);
+            defer_validity_states(*form);
     }
 
     // OPTIMIZATION: The ancestors of an element that is not connected are not connected either, and so none of them
@@ -99,11 +95,11 @@ void invalidate_style_after_validity_change(DOM::Element& element)
     for (auto ancestor = element.parent_element(); ancestor; ancestor = ancestor->parent_element()) {
         if (subtree_insertion_scope && ancestor.ptr() == &subtree_insertion_scope->parent()) {
             for (auto const& fieldset : subtree_insertion_scope->inclusive_fieldset_ancestors_of_parent())
-                visit(fieldset);
+                defer_validity_states(fieldset);
             return;
         }
         if (is<HTML::HTMLFieldSetElement>(*ancestor))
-            visit(*ancestor);
+            defer_validity_states(*ancestor);
     }
 }
 

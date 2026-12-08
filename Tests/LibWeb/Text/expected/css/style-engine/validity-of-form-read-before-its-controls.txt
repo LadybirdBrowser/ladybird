@@ -1,0 +1,5 @@
+valid: form rgb(0, 128, 0), fieldset rgb(0, 128, 0)
+value emptied: form rgb(255, 0, 0), fieldset rgb(255, 0, 0)
+value restored: form rgb(0, 128, 0), fieldset rgb(0, 128, 0)
+invalid control inserted: form rgb(255, 0, 0), fieldset rgb(255, 0, 0)
+invalid control removed: form rgb(0, 128, 0), fieldset rgb(0, 128, 0)
