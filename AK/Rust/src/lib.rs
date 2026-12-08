@@ -8,6 +8,7 @@
 
 pub mod character_types;
 mod column;
+pub mod error;
 mod fast_hash;
 pub mod float_format;
 pub mod format;
@@ -27,10 +28,12 @@ mod scope_guard;
     all(windows, target_arch = "x86_64", not(miri))
 ))]
 pub mod secondary_stack;
+pub mod seq_lock;
 pub mod shared_memory_value;
 mod slice;
 pub mod stack;
 mod string_conversions;
+pub mod tearable_atomic;
 pub mod time;
 pub mod unicode_utils;
 mod utf16_view;

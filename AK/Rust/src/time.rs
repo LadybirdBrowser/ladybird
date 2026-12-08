@@ -614,6 +614,12 @@ impl MonotonicTime {
         }
     }
 
+    pub fn now_coarse() -> Self {
+        Self {
+            offset: clock::monotonic_coarse(),
+        }
+    }
+
     pub const fn from_nanoseconds(nanoseconds: i64) -> Self {
         Self {
             offset: Duration::from_nanoseconds(nanoseconds),
@@ -827,6 +833,16 @@ mod clock {
         read(libc::CLOCK_MONOTONIC)
     }
 
+    #[cfg(any(target_os = "linux", target_os = "android", target_os = "freebsd"))]
+    pub(super) fn monotonic_coarse() -> Duration {
+        read(libc::CLOCK_MONOTONIC_COARSE)
+    }
+
+    #[cfg(not(any(target_os = "linux", target_os = "android", target_os = "freebsd")))]
+    pub(super) fn monotonic_coarse() -> Duration {
+        monotonic()
+    }
+
     pub(super) fn realtime() -> Duration {
         read(libc::CLOCK_REALTIME)
     }
@@ -856,6 +872,10 @@ mod clock {
         // SAFETY: now is a local that the call writes to.
         unsafe { QueryPerformanceCounter(&raw mut now) };
         Duration::from_nanoseconds((now as f64 / *TICKS_PER_NANOSECOND) as i64)
+    }
+
+    pub(super) fn monotonic_coarse() -> Duration {
+        monotonic()
     }
 
     pub(super) fn realtime() -> Duration {
