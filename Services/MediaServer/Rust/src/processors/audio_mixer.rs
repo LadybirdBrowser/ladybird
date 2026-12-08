@@ -15,9 +15,9 @@ use libmedia_rust::pipeline_status::{
 };
 use libmedia_rust::processors::audio_processor::AudioProcessor;
 use libmedia_rust::producers::audio_producer::{AudioProducer, AudioProducerOutput};
+use libmedia_rust::same_object::same_object;
 use libmedia_rust::sinks::audio_sink::AudioSink;
 use libmedia_rust::synchronized_wake_handler::SynchronizedWakeHandler;
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
 
 struct InputMixingData {
@@ -43,15 +43,15 @@ struct Input {
     input_data: InputMixingData,
 }
 
-type InputKey = usize;
-
-fn input_key(input: &Arc<dyn AudioProducer>) -> InputKey {
-    Arc::as_ptr(input).cast::<()>().addr()
+fn input_index(inputs: &[Input], input: &Arc<dyn AudioProducer>) -> Option<usize> {
+    inputs
+        .iter()
+        .position(|existing_input| same_object(&existing_input.producer, input))
 }
 
 struct State {
     sample_specification: SampleSpecification,
-    inputs: HashMap<InputKey, Input>,
+    inputs: Vec<Input>,
     next_frame_to_write: i64,
     playback_rate: f32,
     started: bool,
@@ -73,7 +73,7 @@ impl AudioMixer {
             event_loop,
             state: Mutex::new(State {
                 sample_specification: SampleSpecification::default(),
-                inputs: HashMap::new(),
+                inputs: Vec::new(),
                 next_frame_to_write: 0,
                 playback_rate: 1.0f32,
                 started: false,
@@ -90,14 +90,11 @@ impl AudioMixer {
         })));
 
         let mut state = self.state.lock().unwrap();
-        assert!(!state.inputs.contains_key(&input_key(input)));
-        state.inputs.insert(
-            input_key(input),
-            Input {
-                producer: input.clone(),
-                input_data: InputMixingData::default(),
-            },
-        );
+        assert!(input_index(&state.inputs, input).is_none());
+        state.inputs.push(Input {
+            producer: input.clone(),
+            input_data: InputMixingData::default(),
+        });
         if state.sample_specification.is_valid() {
             if let Err(error) = input.set_output_sample_specification(state.sample_specification) {
                 self.remove_input_while_locked(&mut state, input);
@@ -117,14 +114,16 @@ impl AudioMixer {
     pub fn disconnect_input(&self, input: &Arc<dyn AudioProducer>) {
         {
             let mut state = self.state.lock().unwrap();
-            assert!(state.inputs.contains_key(&input_key(input)));
+            assert!(input_index(&state.inputs, input).is_some());
             self.remove_input_while_locked(&mut state, input);
         }
         input.set_wake_handler(None);
     }
 
     fn remove_input_while_locked(&self, state: &mut State, input: &Arc<dyn AudioProducer>) {
-        state.inputs.remove(&input_key(input));
+        if let Some(index) = input_index(&state.inputs, input) {
+            state.inputs.remove(index);
+        }
         // Removing an input can change what we can mix; wake downstream so it re-pulls.
         if let Some(this) = self.weak_self.upgrade() {
             self.event_loop.deferred_invoke(move || {
@@ -144,7 +143,7 @@ impl AudioMixer {
             state.sample_specification = sample_specification;
 
             let timestamp = Self::mix_head_timestamp(&state);
-            for input in state.inputs.values() {
+            for input in &state.inputs {
                 if let Err(result_error) = input
                     .producer
                     .set_output_sample_specification(state.sample_specification)
@@ -174,7 +173,7 @@ impl AudioMixer {
     pub fn start(&self) {
         let mut state = self.state.lock().unwrap();
         state.started = true;
-        for input in state.inputs.values() {
+        for input in &state.inputs {
             input.producer.start();
         }
     }
@@ -188,7 +187,7 @@ impl AudioMixer {
         if state.playback_rate == rate {
             return;
         }
-        for input in state.inputs.values() {
+        for input in &state.inputs {
             input.producer.set_playback_rate(rate);
         }
         state.playback_rate = rate;
@@ -210,13 +209,13 @@ impl AudioMixer {
             state.output_block.clear();
 
             let next_frame_to_write = state.next_frame_to_write;
-            for input in state.inputs.values_mut() {
+            for input in &mut state.inputs {
                 input.input_data.current_block.clear();
                 input.input_data.next_frame = next_frame_to_write;
                 input.input_data.last_status = PipelineStatus::Pending;
             }
 
-            inputs = state.inputs.values().map(|input| input.producer.clone()).collect();
+            inputs = state.inputs.iter().map(|input| input.producer.clone()).collect();
         }
 
         if inputs.is_empty() {
@@ -273,7 +272,7 @@ impl AudioMixer {
     }
 
     fn any_input_is_suspended_while_locked(state: &mut State) -> bool {
-        for input in state.inputs.values_mut() {
+        for input in &mut state.inputs {
             let mut output_status = PipelineStatus::Pending;
             let mut output_checkpoint: PipelineCheckpoint = 0;
             input.producer.peek(&mut |output| {
@@ -295,7 +294,7 @@ impl AudioMixer {
 
     fn oldest_input_checkpoint_while_locked(state: &State) -> PipelineCheckpoint {
         let mut checkpoint: Option<PipelineCheckpoint> = None;
-        for input in state.inputs.values() {
+        for input in &state.inputs {
             checkpoint = Some(
                 checkpoint
                     .unwrap_or(input.input_data.last_checkpoint)
@@ -307,7 +306,7 @@ impl AudioMixer {
 
     fn drop_buffered_data_while_locked(state: &mut State) {
         state.output_block.clear();
-        for input in state.inputs.values_mut() {
+        for input in &mut state.inputs {
             input.input_data.current_block.clear();
         }
     }
@@ -328,7 +327,7 @@ impl AudioMixer {
         let mut latest_mixed_frame = frames_end_cap;
         let mut latest_frame_containing_data = buffer_start_frame;
 
-        for input in state.inputs.values_mut() {
+        for input in &mut state.inputs {
             input.input_data.next_frame = buffer_start_frame;
         }
 
@@ -342,24 +341,24 @@ impl AudioMixer {
 
         loop {
             let mix_target = {
-                let mut result: Option<(InputKey, i64)> = None;
-                for (key, input) in &state.inputs {
+                let mut result: Option<(usize, i64)> = None;
+                for (index, input) in state.inputs.iter().enumerate() {
                     if input.input_data.next_frame >= frames_end_cap {
                         continue;
                     }
                     if result.is_none_or(|(_, next_frame)| input.input_data.next_frame < next_frame) {
-                        result = Some((*key, input.input_data.next_frame));
+                        result = Some((index, input.input_data.next_frame));
                     }
                 }
                 result
             };
-            let Some((mix_target_key, _)) = mix_target else {
+            let Some((mix_target_index, _)) = mix_target else {
                 break;
             };
             let State {
                 inputs, output_block, ..
             } = &mut *state;
-            let Input { producer, input_data } = inputs.get_mut(&mix_target_key).unwrap();
+            let Input { producer, input_data } = &mut inputs[mix_target_index];
 
             let current_block = &mut input_data.current_block;
 
@@ -441,7 +440,7 @@ impl AudioMixer {
             latest_frame_containing_data = latest_frame_containing_data.max(input_data.next_frame);
         }
 
-        for input in state.inputs.values() {
+        for input in &state.inputs {
             latest_mixed_frame = latest_mixed_frame.min(input.input_data.next_frame);
             combined_status_after_mix =
                 select_combined_pipeline_status(combined_status_after_mix, input.input_data.last_status);
@@ -479,7 +478,7 @@ impl AudioMixer {
 impl Drop for AudioMixer {
     fn drop(&mut self) {
         let state = self.state.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner);
-        for input in state.inputs.values() {
+        for input in &state.inputs {
             input.producer.set_wake_handler(None);
         }
     }
