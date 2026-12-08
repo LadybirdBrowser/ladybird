@@ -200,7 +200,6 @@ def write_header_file(out: TextIO, properties: dict) -> None:
 #include <AK/Utf16FlyString.h>
 #include <AK/Utf16View.h>
 #include <AK/Variant.h>
-#include <LibJS/Forward.h>
 #include <LibWeb/CSS/NumericRange.h>
 #include <LibWeb/CSS/ValueType.h>
 #include <LibWeb/Export.h>

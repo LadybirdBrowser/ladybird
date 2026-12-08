@@ -831,6 +831,7 @@ def cpp_core_slot_value(
                 return builder.to_string_without_validation();
             }}()"""
     if name == "object":
+        includes.add("LibJS/HostClassBuilder.h")
         return f"GC::Ref {{ *JS::HostABI::object_from_abi(reinterpret_cast<JSObject*>({slot})) }}"
     if is_callback_function(idl_type, context):
         includes.add("LibWeb/WebIDL/CallbackType.h")
@@ -1016,7 +1017,6 @@ def write_cpp_steps_export(
     members = cpp_steps_members(interface)
     if not members:
         return
-    includes.add("LibJS/HostClassBuilder.h")
     includes.add("LibWeb/DOM/Node.h")
     includes.add("LibWeb/HTML/Scripting/Environments.h")
     includes.add("LibWeb/WebIDL/ExceptionOr.h")
