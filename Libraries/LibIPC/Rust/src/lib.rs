@@ -44,6 +44,7 @@ mod response_router;
 mod shared_memory;
 #[cfg(all(unix, not(target_vendor = "apple")))]
 mod socket;
+pub mod startup_transport;
 pub mod transport;
 mod transport_handle;
 pub mod transport_handle_ffi;

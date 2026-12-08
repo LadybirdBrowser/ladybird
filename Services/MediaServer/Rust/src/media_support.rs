@@ -14,7 +14,7 @@ use libmedia_rust::media_support::{
     MediaSupport, MediaSupportInfo, MimeTypeView, codec_implied_by_file_container, wave_codec_from_codec_parameter,
 };
 
-fn trim_whitespace(string: &str) -> &str {
+pub(crate) fn trim_whitespace(string: &str) -> &str {
     string.trim_matches(|character: char| is_ascii_space(character))
 }
 
