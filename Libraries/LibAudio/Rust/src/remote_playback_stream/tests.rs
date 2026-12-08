@@ -529,8 +529,218 @@ fn losing_the_connection_reports_output_lost_and_settles_requests() {
     assert_eq!(source.requests.load(Ordering::SeqCst), requests_at_loss);
 }
 
+// A data callback that parks on entry until it is released, and tells of its invocations and of its destruction.
+struct ParkingSource {
+    state: Mutex<ParkingSourceState>,
+    changed: std::sync::Condvar,
+    callback_was_destroyed: AtomicBool,
+    callback_was_destroyed_on: Mutex<Option<std::thread::ThreadId>>,
+}
+
+#[derive(Default)]
+struct ParkingSourceState {
+    invocation_count: usize,
+    is_parked: bool,
+    is_released: bool,
+}
+
+struct TellsOfDestruction(Arc<ParkingSource>);
+
+impl Drop for TellsOfDestruction {
+    fn drop(&mut self) {
+        *self.0.callback_was_destroyed_on.lock().unwrap() = Some(std::thread::current().id());
+        self.0.callback_was_destroyed.store(true, Ordering::SeqCst);
+    }
+}
+
+impl ParkingSource {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::default(),
+            changed: std::sync::Condvar::new(),
+            callback_was_destroyed: AtomicBool::new(false),
+            callback_was_destroyed_on: Mutex::new(None),
+        })
+    }
+
+    fn callback(self: &Arc<Self>) -> AudioDataRequestCallback {
+        let source = self.clone();
+        let tells_of_destruction = TellsOfDestruction(self.clone());
+        Box::new(move |buffer, _| {
+            let _tells_of_destruction = &tells_of_destruction;
+            let mut state = source.state.lock().unwrap();
+            state.invocation_count += 1;
+            state.is_parked = true;
+            source.changed.notify_all();
+            while !state.is_released {
+                state = source.changed.wait(state).unwrap();
+            }
+            state.is_parked = false;
+            buffer.fill(0.0);
+            buffer.len()
+        })
+    }
+
+    fn wait_until_parked(&self) {
+        let mut state = self.state.lock().unwrap();
+        while !state.is_parked {
+            state = self.changed.wait(state).unwrap();
+        }
+    }
+
+    fn release(&self) {
+        self.state.lock().unwrap().is_released = true;
+        self.changed.notify_all();
+    }
+
+    fn invocation_count(&self) -> usize {
+        self.state.lock().unwrap().invocation_count
+    }
+}
+
+// What a stream's owner hears of its loss: how often, on which thread, and whether the data callback was gone by then.
+struct LossReport {
+    count: AtomicUsize,
+    was_on: Mutex<Option<std::thread::ThreadId>>,
+    callback_was_destroyed_by_then: AtomicBool,
+}
+
+impl LossReport {
+    fn of(stream: &RemotePlaybackStream, source: Option<&Arc<ParkingSource>>) -> Arc<Self> {
+        let report = Arc::new(Self {
+            count: AtomicUsize::new(0),
+            was_on: Mutex::new(None),
+            callback_was_destroyed_by_then: AtomicBool::new(false),
+        });
+        stream.set_on_output_lost(Some(Box::new({
+            let report = report.clone();
+            let source = source.cloned();
+            move || {
+                report.count.fetch_add(1, Ordering::SeqCst);
+                *report.was_on.lock().unwrap() = Some(std::thread::current().id());
+                if let Some(source) = source {
+                    report
+                        .callback_was_destroyed_by_then
+                        .store(is_set(&source.callback_was_destroyed), Ordering::SeqCst);
+                }
+            }
+        })));
+        report
+    }
+
+    fn count(&self) -> usize {
+        self.count.load(Ordering::SeqCst)
+    }
+}
+
+impl RemoteFixture {
+    fn create_stream_with_callback(&self, callback: AudioDataRequestCallback) -> Arc<RemotePlaybackStream> {
+        let created = Arc::new(Mutex::new(None));
+        self.client().create_stream(
+            OutputState::Suspended,
+            Self::TARGET_LATENCY_MS,
+            self.session.clone(),
+            callback,
+            Box::new({
+                let created = created.clone();
+                move |stream| *created.lock().unwrap() = Some(stream)
+            }),
+        );
+        assert!(self.pump_until(|| created.lock().unwrap().is_some()));
+        let stream = created.lock().unwrap().take().unwrap();
+        stream.unwrap()
+    }
+}
+
 #[test]
-fn shutting_down_the_connection_reports_output_lost_at_once_and_closes_it() {
+fn a_loss_is_reported_once_the_running_data_callback_has_returned() {
+    let source = ParkingSource::new();
+    let fixture = RemoteFixture::create();
+    let stream = fixture.create_stream_with_callback(source.callback());
+    let loss = LossReport::of(&stream, Some(&source));
+    stream.resume(ignore_completion());
+    source.wait_until_parked();
+
+    fixture.client().shutdown();
+    assert_eq!(loss.count(), 0);
+    // A request to a lost stream completes at once, before its owner hears of the loss.
+    let (resumed, completion) = completion_flag();
+    stream.resume(completion);
+    assert!(is_set(&resumed));
+    fixture.pump_until_with_timeout(|| false, Duration::from_milliseconds(50));
+    assert_eq!(loss.count(), 0);
+    assert!(!is_set(&source.callback_was_destroyed));
+
+    source.release();
+    assert!(fixture.pump_until(|| loss.count() > 0));
+    let control_thread = std::thread::current().id();
+    assert_eq!(*loss.was_on.lock().unwrap(), Some(control_thread));
+    assert!(is_set(&loss.callback_was_destroyed_by_then));
+    assert_eq!(*source.callback_was_destroyed_on.lock().unwrap(), Some(control_thread));
+    fixture.pump_until_with_timeout(|| false, Duration::from_milliseconds(50));
+    assert_eq!(loss.count(), 1);
+    assert_eq!(source.invocation_count(), 1);
+}
+
+#[test]
+fn each_stream_hears_of_a_loss_as_soon_as_its_data_callback_is_not_running() {
+    let suspended_source = Source::new();
+    let starved_source = Source::new();
+    starved_source.starved.store(true, Ordering::SeqCst);
+    let parking_source = ParkingSource::new();
+    let fixture = RemoteFixture::create();
+    let suspended_stream = fixture.create_stream(OutputState::Suspended, &suspended_source);
+    let starved_stream = fixture.create_stream(OutputState::Suspended, &starved_source);
+    let parking_stream = fixture.create_stream_with_callback(parking_source.callback());
+    let suspended_loss = LossReport::of(&suspended_stream, None);
+    let starved_loss = LossReport::of(&starved_stream, None);
+    let parking_loss = LossReport::of(&parking_stream, Some(&parking_source));
+
+    // The starved stream stops asking for data before the pump gets stuck in the callback that parks.
+    starved_stream.resume(ignore_completion());
+    assert!(fixture.pump_until(|| starved_source.requests.load(Ordering::SeqCst) > 0));
+    let starved_requests = starved_source.requests.load(Ordering::SeqCst);
+    parking_stream.resume(ignore_completion());
+    parking_source.wait_until_parked();
+
+    fixture.client().shutdown();
+    assert_eq!(suspended_loss.count(), 1);
+    assert_eq!(starved_loss.count(), 1);
+    assert_eq!(parking_loss.count(), 0);
+
+    parking_source.release();
+    assert!(fixture.pump_until(|| parking_loss.count() > 0));
+    assert!(is_set(&parking_loss.callback_was_destroyed_by_then));
+    fixture.pump_until_with_timeout(|| false, Duration::from_milliseconds(50));
+    assert_eq!(
+        (suspended_loss.count(), starved_loss.count(), parking_loss.count()),
+        (1, 1, 1)
+    );
+    assert_eq!(parking_source.invocation_count(), 1);
+    assert_eq!(starved_source.requests.load(Ordering::SeqCst), starved_requests);
+}
+
+#[test]
+fn a_stream_let_go_of_on_the_pump_thread_destroys_its_callbacks_on_the_control_thread() {
+    let source = ParkingSource::new();
+    let fixture = RemoteFixture::create();
+    let stream = fixture.create_stream_with_callback(source.callback());
+    stream.resume(ignore_completion());
+    source.wait_until_parked();
+
+    // The pump thread holds the last reference while it runs the callback.
+    drop(stream);
+    assert!(!is_set(&source.callback_was_destroyed));
+    source.release();
+    assert!(fixture.pump_until(|| is_set(&source.callback_was_destroyed)));
+    assert_eq!(
+        *source.callback_was_destroyed_on.lock().unwrap(),
+        Some(std::thread::current().id())
+    );
+}
+
+#[test]
+fn shutting_down_the_connection_reports_output_lost_at_once_when_no_data_callback_runs_and_closes_it() {
     let source = Source::new();
     let fixture = RemoteFixture::create();
     let stream = fixture.create_stream(OutputState::Suspended, &source);
