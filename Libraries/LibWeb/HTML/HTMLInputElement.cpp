@@ -236,7 +236,7 @@ CSS::ElementBoxKind HTMLInputElement::box_kind() const
     // NOTE: Image inputs are `appearance: none` per the default UA style, but they still need an image box, or no
     //       image will get loaded.
     case TypeAttributeState::ImageButton:
-        if (image_button_renders_as_alt_text() && !get_attribute_value(HTML::AttributeNames::alt).is_empty())
+        if (image_button_renders_as_alt_text() && !image_button_alternative_text().is_empty())
             return CSS::ElementBoxKind::FromDisplay;
         return CSS::ElementBoxKind::Image;
     case TypeAttributeState::SubmitButton:
@@ -1116,7 +1116,7 @@ void HTMLInputElement::create_shadow_tree_if_needed()
         create_button_input_shadow_tree();
         break;
     case TypeAttributeState::ImageButton:
-        if (image_button_renders_as_alt_text() && !get_attribute_value(HTML::AttributeNames::alt).is_empty())
+        if (image_button_renders_as_alt_text() && !image_button_alternative_text().is_empty())
             create_image_button_alt_text_shadow_tree();
         break;
     case TypeAttributeState::Color:
@@ -1187,9 +1187,22 @@ void HTMLInputElement::create_image_button_alt_text_shadow_tree()
     // ordinary phrasing content.
     wrapper->set_attribute_value(HTML::AttributeNames::style, "display: inline; unicode-bidi: normal;"_utf16);
     auto& state = ensure_type_specific_state();
-    state.image_button_alt_text_node = DOM::Text::create(document(), get_attribute_value(HTML::AttributeNames::alt));
+    state.image_button_alt_text_node = DOM::Text::create(document(), image_button_alternative_text());
     MUST(wrapper->append_child(*state.image_button_alt_text_node));
     MUST(shadow_root->append_child(*wrapper));
+}
+
+// https://html.spec.whatwg.org/multipage/rendering.html#images-3
+// [...] a button whose content is the element's alternative text.
+// INTEROP: Without an alt attribute, other engines fall back to the value attribute, most of them to the title attribute
+//          before it, and then to a "Submit" label, so that an image button without an image still renders as a button.
+Utf16String HTMLInputElement::image_button_alternative_text() const
+{
+    for (auto const& name : { HTML::AttributeNames::alt, HTML::AttributeNames::title, HTML::AttributeNames::value }) {
+        if (auto value = attribute(name); value.has_value())
+            return *value;
+    }
+    return "Submit"_utf16;
 }
 
 void HTMLInputElement::remove_image_button_alt_text_shadow_tree()
@@ -1210,7 +1223,7 @@ void HTMLInputElement::update_image_button_alt_text_shadow_tree()
     if (!shadow_root() && !installed_style_needs_shadow_tree())
         return;
 
-    auto alt_text = get_attribute_value(HTML::AttributeNames::alt);
+    auto alt_text = image_button_alternative_text();
     if (type_state() != TypeAttributeState::ImageButton || !image_button_renders_as_alt_text() || alt_text.is_empty()) {
         remove_image_button_alt_text_shadow_tree();
         return;
@@ -1923,6 +1936,8 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
     } else if (name == HTML::AttributeNames::value) {
         may_change_validity = true;
         value_attribute_changed(value);
+        if (type_state() == TypeAttributeState::ImageButton)
+            update_image_button_alt_text_shadow_tree();
     } else if (name == HTML::AttributeNames::list) {
         suggestions_source_element_did_change();
     } else if (name == HTML::AttributeNames::alpha || name == HTML::AttributeNames::colorspace) {
@@ -1948,7 +1963,7 @@ void HTMLInputElement::attribute_changed(Utf16FlyString const& name, Optional<Ut
         }
     } else if (name == HTML::AttributeNames::src) {
         handle_src_attribute(value.has_value() ? value->utf16_view() : u""sv).release_value_but_fixme_should_propagate_errors();
-    } else if (name == HTML::AttributeNames::alt) {
+    } else if (name == HTML::AttributeNames::alt || name == HTML::AttributeNames::title) {
         if (type_state() == TypeAttributeState::ImageButton)
             update_image_button_alt_text_shadow_tree();
     } else if (name == HTML::AttributeNames::maxlength) {
