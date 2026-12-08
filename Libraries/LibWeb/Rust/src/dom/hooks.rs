@@ -3418,8 +3418,9 @@ pub(crate) fn begin_removing_all_children(main_thread: &mut MainThread<'_>, pare
 /// Can run script, allocate and change the tree.
 #[inline]
 pub(crate) fn end_removing_all_children(main_thread: &mut MainThread<'_>, parent: NodeRef) {
-    // OPTIMIZATION: The children changed steps can have nothing to do, see children_changed_steps_do_nothing().
-    if children_changed_steps_do_nothing(parent) {
+    // OPTIMIZATION: The children changed steps can have nothing to do, see children_changed_steps_do_nothing(). Nor
+    //               can the steps for the targets of pointers, see DOCUMENT_STYLE_HAS_HAD_POINTER_BOUNDARY_TARGET.
+    if children_changed_steps_do_nothing(parent) && !parent.document_core().has_had_pointer_boundary_target() {
         return;
     }
     // SAFETY: The callback is called on the main thread with a live node.
@@ -3495,8 +3496,9 @@ pub(crate) fn finish_removal(
     parent: NodeRef,
     old_previous_sibling: Option<NodeRef>,
 ) {
-    // OPTIMIZATION: The children changed steps can have nothing to do, see children_changed_steps_do_nothing().
-    if children_changed_steps_do_nothing(parent) {
+    // OPTIMIZATION: The children changed steps can have nothing to do, see children_changed_steps_do_nothing(). Nor
+    //               can the steps for the targets of pointers, see DOCUMENT_STYLE_HAS_HAD_POINTER_BOUNDARY_TARGET.
+    if children_changed_steps_do_nothing(parent) && !parent.document_core().has_had_pointer_boundary_target() {
         return;
     }
     // SAFETY: The callback is called on the main thread with live nodes.

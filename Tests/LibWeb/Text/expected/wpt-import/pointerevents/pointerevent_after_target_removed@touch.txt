@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	pointer events from touch received before/after child removal at pointerdown
+Pass	pointer events from touch received before/after child removal at pointerup
+Pass	mouse events from touch received before/after child removal at mousedown
+Pass	mouse events from touch received before/after child removal at mouseup
