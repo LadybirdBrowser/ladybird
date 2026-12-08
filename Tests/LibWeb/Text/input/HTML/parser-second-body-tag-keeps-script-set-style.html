@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+    document.body.style.color = "red";
+</script>
+<body style="color: blue">
+<script>
+    test(() => {
+        println(document.body.style.color);
+    });
+</script>

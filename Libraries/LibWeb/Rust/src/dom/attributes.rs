@@ -168,7 +168,7 @@ pub(super) fn lowercases_qualified_names(element: NodeRef) -> bool {
 /// Writes the declarations of the element's inline style to its style attribute, where script changed them since,
 /// before the attribute named `is_style_attribute` says is read.
 #[inline(always)]
-pub(super) fn synchronize_attribute(
+pub(crate) fn synchronize_attribute(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     is_style_attribute: impl FnOnce() -> bool,
@@ -299,6 +299,33 @@ fn append_an_attribute(
     let raw = |string: &Option<ak::Utf16FlyString>| string.as_ref().map_or(0, ak::Utf16FlyString::raw_identity);
     // SAFETY: The interned strings are live for the call.
     let name = unsafe { qualified_name::ensure(main_thread, raw(&local_name), raw(&prefix), raw(&namespace_uri)) };
+    append_an_attribute_named(main_thread, element, name, value);
+    release_qualified_name(main_thread, name);
+}
+
+/// Makes room in the attribute list of `element` for `count` more attributes than it holds.
+pub(crate) fn reserve_attributes(element: NodeRef, count: usize) {
+    element
+        .element_core()
+        .expect("only an element has attributes")
+        .data()
+        .reserve(count);
+}
+
+/// "Append an attribute" for an attribute whose local name, prefix and namespace are `local_name`, `prefix` and
+/// `namespace`, and whose value is `value`, and `element`.
+/// https://dom.spec.whatwg.org/#concept-element-attributes-append
+pub(crate) fn append_an_attribute_with_interned_name(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    local_name: &ak::Utf16FlyString,
+    prefix: Option<&ak::Utf16FlyString>,
+    namespace: Option<&ak::Utf16FlyString>,
+    value: ak::Utf16String,
+) {
+    let raw = |string: Option<&ak::Utf16FlyString>| string.map_or(0, ak::Utf16FlyString::raw_identity);
+    // SAFETY: The interned strings are live for the call.
+    let name = unsafe { qualified_name::ensure(main_thread, local_name.raw_identity(), raw(prefix), raw(namespace)) };
     append_an_attribute_named(main_thread, element, name, value);
     release_qualified_name(main_thread, name);
 }

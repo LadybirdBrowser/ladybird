@@ -92,7 +92,7 @@ static Utf16FlyString utf16_fly_string_from_ffi(u16 const* ptr, size_t len)
     return Utf16FlyString::from_utf16({ reinterpret_cast<char16_t const*>(ptr), len });
 }
 
-static Optional<Utf16FlyString> attribute_namespace_from_html_parser_ffi(RustFfiHtmlAttributeNamespace);
+static Optional<Utf16FlyString> namespace_from_html_parser_ffi(RustFfiHtmlNamespace, u16 const* namespace_uri_ptr, size_t namespace_uri_len);
 
 static Utf16String utf16_string_from_standardized_encoding_label(StringView label)
 {
@@ -109,17 +109,11 @@ static Utf16String decode_html_parser_input(StringView input, StringView encodin
 extern "C" void ladybird_html_parser_log_parse_error(void*, u8 const*, size_t);
 extern "C" bool ladybird_html_parser_parse_errors_enabled();
 extern "C" size_t ladybird_html_parser_document_node(void*);
-extern "C" size_t ladybird_html_parser_document_html_element(void*);
 // NB: Rust passes and takes its RustFfiHtmlQuirksMode, which has the values of DOM::QuirksMode.
 static_assert(to_underlying(DOM::QuirksMode::No) == 0 && to_underlying(DOM::QuirksMode::Limited) == 1 && to_underlying(DOM::QuirksMode::Yes) == 2);
-extern "C" void ladybird_html_parser_set_document_quirks_mode(void*, DOM::QuirksMode);
-extern "C" bool ladybird_html_parser_document_is_iframe_srcdoc_document(void*);
-extern "C" void ladybird_html_parser_add_missing_attribute(void*, size_t, size_t, RustFfiHtmlUtf16View);
-extern "C" u8 ladybird_html_parser_sanitizer_action(void*, size_t);
+extern "C" void ladybird_html_parser_set_document_quirks_mode(DOM::Document&, DOM::QuirksMode);
+extern "C" bool ladybird_html_parser_document_is_iframe_srcdoc_document(DOM::Document&);
 extern "C" void ladybird_html_parser_handle_element_popped(size_t);
-extern "C" void ladybird_html_parser_set_script_source_line(void*, size_t, size_t);
-extern "C" void ladybird_html_parser_mark_script_already_started(void*, size_t);
-extern "C" DOM::Element* web_html_parser_create_element_for_the_token(void*, size_t, RustFfiHtmlNamespace, u16 const*, size_t, size_t, RustFfiHtmlParserAttribute const*, size_t, RustFfiHtmlUtf16View const*, bool, bool);
 extern "C" size_t ladybird_html_parser_attach_declarative_shadow_root(size_t, RustFfiHtmlShadowRootMode, RustFfiHtmlSlotAssignmentMode, bool, bool, bool, bool);
 
 struct FragmentFastPathBuilder;
@@ -194,7 +188,6 @@ HTMLParser::HTMLParser(DOM::Document& document, ParserScriptingMode scripting_mo
 HTMLParser::HTMLParser(DOM::Document& document, ParserScriptingMode scripting_mode, Utf16View input)
     : m_source(Utf16String::from_utf16(input))
     , m_rust_parser(Parser::rust_html_parser_create(this, utf16_view_to_ffi(input), scripting_mode, true, false, false, EncodingConfidence::Irrelevant))
-    , m_parsing_fragment(true)
     , m_scripting_mode(scripting_mode)
     , m_document(document)
 {
@@ -338,17 +331,6 @@ void HTMLParser::prepare_script_element(HTMLOrSVGScriptElement& script)
 void HTMLParser::execute_pending_parsing_blocking_script()
 {
     document().take_pending_parsing_blocking_script({}).execute_script();
-}
-
-void HTMLParser::set_script_source_line_from_rust_parser(DOM::Element& element, size_t source_line_number)
-{
-    if (auto* script_element = as_if<HTMLOrSVGScriptElement>(element))
-        script_element->set_source_line_number({}, source_line_number);
-}
-
-void HTMLParser::mark_script_already_started_from_rust_parser(HTMLScriptElement& script)
-{
-    script.set_already_started(Badge<HTMLParser> {}, true);
 }
 
 void HTMLParser::did_run()
@@ -742,148 +724,83 @@ void web_html_the_end_stop_timeout(Platform::Timer& timer)
     timer.stop();
 }
 
-// https://html.spec.whatwg.org/multipage/parsing.html#create-an-element-for-the-token
-// NB: Rust/src/html/parser.rs runs step 8, whose result is_attribute gives, and steps 21 to 23.
-GC::Ref<DOM::Element> HTMLParser::create_element_for(Utf16FlyString const& local_name, ReadonlySpan<RustFfiHtmlParserAttribute> attributes, Optional<Utf16FlyString> const& namespace_, DOM::Node& intended_parent, Optional<Utf16View> is_attribute, bool has_disabled_attribute, bool had_duplicate_attribute)
+// The steps of "create an element for the token" and of the "in body" insertion mode in Rust/src/html/parser.rs reach
+// the parser sanitizer configuration, custom element registries and definitions, and the C++ state of elements through
+// these, and those that HTMLParser.h declares.
+extern "C" {
+SanitizerAction web_html_parser_sanitizer_action_for_element_name(HTMLParser&, size_t local_name, size_t namespace_);
+bool web_html_parser_sanitizer_config_allows_attribute(HTMLParser&, size_t local_name, size_t namespace_, size_t value, size_t element_local_name, size_t element_namespace);
+bool web_html_parser_has_custom_element_definition(DOM::Node& intended_parent, size_t local_name, size_t is, CustomElementRegistry*& registry);
+}
+
+static Optional<Utf16FlyString> optional_fly_string_from_raw(size_t raw)
 {
-    // 1. If the active speculative HTML parser is not null, then return the result of creating a speculative mock element given namespace, token's tag name, and token's attributes.
-    // The active speculative HTML parser runs synchronously to completion, so it is null whenever the real parser
-    // invokes this algorithm. It emits speculative fetch candidates directly instead of producing mock elements.
+    if (!raw)
+        return {};
+    return Utf16FlyString::from_raw(raw);
+}
 
-    // 2. Otherwise, if the parser's parser sanitizer configuration is null, optionally create a speculative mock
-    //    element given namespace, token's tag name, and token's attributes.
-    // We deliberately skip step 2, the active speculative parser already issues these fetches, so doing it again here
-    // would be redundant.
+SanitizerAction web_html_parser_sanitizer_action_for_element_name(HTMLParser& parser, size_t local_name, size_t namespace_)
+{
+    return sanitizer_action_for_element_name(Utf16FlyString::from_raw(local_name), optional_fly_string_from_raw(namespace_), *parser.sanitizer_configuration());
+}
 
-    // 3. Let document be intendedParent's node document.
-    GC::Ref<DOM::Document> document = intended_parent.document();
+bool web_html_parser_sanitizer_config_allows_attribute(HTMLParser& parser, size_t local_name, size_t namespace_, size_t value, size_t element_local_name, size_t element_namespace)
+{
+    auto value_string = Utf16String::from_raw(value);
+    return sanitizer_config_allows_attribute(Utf16FlyString::from_raw(local_name), optional_fly_string_from_raw(namespace_), value_string.utf16_view(),
+        Utf16FlyString::from_raw(element_local_name), optional_fly_string_from_raw(element_namespace), *parser.sanitizer_configuration());
+}
 
-    // 4. Let localName be token's tag name.
+bool web_html_parser_has_custom_element_definition(DOM::Node& intended_parent, size_t local_name, size_t is, CustomElementRegistry*& registry)
+{
+    auto custom_element_registry = look_up_a_custom_element_registry(intended_parent);
+    registry = custom_element_registry.ptr();
+    return look_up_a_custom_element_definition(custom_element_registry, Namespace::HTML, Utf16FlyString::from_raw(local_name), optional_fly_string_from_raw(is)) != nullptr;
+}
 
-    // 5. Let sanitizerConfig be the parser's parser sanitizer configuration.
-    auto const* sanitizer_config = sanitizer_configuration();
+void web_html_parser_change_throw_on_dynamic_markup_insertion_counter(DOM::Document& document, bool increment)
+{
+    if (increment)
+        document.increment_throw_on_dynamic_markup_insertion_counter(HTMLParser::badge());
+    else
+        document.decrement_throw_on_dynamic_markup_insertion_counter(HTMLParser::badge());
+}
 
-    // 6. Let sanitizerAction be "Keep".
-    auto sanitizer_action = SanitizerAction::Keep;
-
-    // 7. If sanitizerConfig is not null, then set sanitizerAction to the result of getting the sanitizer action for an
-    //    element name given localName, namespace, and sanitizerConfig.
-    if (sanitizer_config)
-        sanitizer_action = sanitizer_action_for_element_name(local_name, namespace_, *sanitizer_config);
-
-    // 8. Let is be the value of the "is" attribute in token, if such an attribute exists; otherwise null.
-    Optional<Utf16FlyString> is_value;
-    if (is_attribute.has_value())
-        is_value = Utf16FlyString::from_utf16(*is_attribute);
-
-    // 9. If is is non-null, sanitizerConfig is non-null, and the result of checking if a sanitizer config allows an
-    //    attribute given "is", null, is, localName, namespace, and sanitizerConfig is false, then set is to null.
-    if (is_value.has_value() && sanitizer_config
-        && !sanitizer_config_allows_attribute(AttributeNames::is, {}, is_value->view(), local_name, namespace_, *sanitizer_config)) {
-        is_value = {};
-    }
+DOM::Element* web_html_parser_create_element(DOM::Document& document, DOM::Node* intended_parent, CustomElementRegistry* looked_up_registry, size_t local_name_raw, RustFfiHtmlNamespace namespace_ffi, u16 const* namespace_uri_ptr, size_t namespace_uri_len, size_t is, bool will_execute_script, SanitizerAction sanitizer_action, bool parsing_fragment, bool has_disabled_attribute)
+{
+    auto local_name = Utf16FlyString::from_raw(local_name_raw);
+    auto namespace_ = namespace_from_html_parser_ffi(namespace_ffi, namespace_uri_ptr, namespace_uri_len);
 
     // 10. Let registry be the result of looking up a custom element registry given intendedParent.
-    auto registry = look_up_a_custom_element_registry(intended_parent);
+    // NB: Rust gives the registry it looked up before any script could run, or intendedParent if it looked up none, in
+    //     which case no script ran since step 10 and the lookup here gives the same registry.
+    auto registry = intended_parent ? look_up_a_custom_element_registry(*intended_parent) : GC::Ptr<CustomElementRegistry> { looked_up_registry };
 
     // 11. Let creationRegistry be registry if sanitizerAction is "Keep"; otherwise null.
-    // NOTE: Elements that the sanitizer will remove or replace with their children are created with a null custom
-    //       element registry, so creating an element finds no custom element definition and no custom element
-    //       constructor runs for them. Removed elements keep the null registry, so their descendants, which look up
-    //       their registry from them, don't run constructors either. Replaced elements have their registry set to
-    //       registry after creation so that their children inherit it. Likewise, an is attribute that the sanitizer
-    //       will remove does not create a customized built-in element.
     GC::Ptr<CustomElementRegistry> creation_registry = sanitizer_action == SanitizerAction::Keep ? registry : nullptr;
-
-    // 12. Let definition be null if sanitizerAction is not "Keep"; otherwise the result of looking up a custom element
-    //     definition given registry, namespace, localName, and is.
-    GC::Ptr<CustomElementDefinition> definition;
-    if (sanitizer_action == SanitizerAction::Keep)
-        definition = look_up_a_custom_element_definition(registry, namespace_, local_name, is_value);
-
-    // 13. Let willExecuteScript be true if definition is non-null and the parser's fragment context element is null;
-    //     otherwise false.
-    bool will_execute_script = definition && !m_parsing_fragment;
-
-    // 14. Let parserDocument be the parser's Document.
-    GC::Ref<DOM::Document> parser_document = this->document();
-
-    // 15. If willExecuteScript is true:
-    if (will_execute_script) {
-        // 1. Increment document's throw-on-dynamic-markup-insertion counter.
-        document->increment_throw_on_dynamic_markup_insertion_counter({});
-
-        // 2. If parserDocument is not document, then increment parserDocument's throw-on-dynamic-markup-insertion
-        //    counter.
-        if (parser_document != document)
-            parser_document->increment_throw_on_dynamic_markup_insertion_counter({});
-
-        // 3. If the JavaScript execution context stack is empty, then perform a microtask checkpoint.
-        if (javascript_execution_context_stack_is_empty())
-            perform_a_microtask_checkpoint();
-
-        // 4. Push a new element queue onto document's relevant agent's custom element reactions stack.
-        relevant_similar_origin_window_agent(document).custom_element_reactions_stack.element_queue_stack.append({});
-    }
 
     // 16. Let element be the result of creating an element given document, localName, namespace, prefix, is,
     //     willExecuteScript, and creationRegistry.
     // NB: This helper currently implements only the default null prefix.
-    auto element = DOM::create_element(*document, local_name, namespace_, {}, is_value, will_execute_script, creation_registry).release_value_but_fixme_should_propagate_errors();
+    auto element = DOM::create_element(document, local_name, namespace_, {}, optional_fly_string_from_raw(is), will_execute_script, creation_registry).release_value_but_fixme_should_propagate_errors();
 
     // AD-HOC: Let <link> elements know which document they were originally parsed for.
     //         This is used for the render-blocking logic.
-    if (!m_parsing_fragment && local_name == HTML::TagNames::link && namespace_ == Namespace::HTML) {
+    if (!parsing_fragment && local_name == HTML::TagNames::link && namespace_ == Namespace::HTML) {
         auto& link_element = as<HTMLLinkElement>(*element);
-        link_element.set_parser_document(Badge<HTMLParser> {}, document);
-        link_element.set_was_enabled_when_created_by_parser(Badge<HTMLParser> {}, !has_disabled_attribute);
+        link_element.set_parser_document(HTMLParser::badge(), document);
+        link_element.set_was_enabled_when_created_by_parser(HTMLParser::badge(), !has_disabled_attribute);
     }
 
     // AD-HOC: Let style elements know which document they were originally parsed for.
     //         This is used for the render-blocking logic.
     if (auto* style_element = as_if<DOM::StyleElementBase>(*element))
-        style_element->set_parser_document({}, document);
+        style_element->set_parser_document(HTMLParser::badge(), document);
 
     // 17. If sanitizerAction is "Replace with children", then set element's custom element registry to registry.
     if (sanitizer_action == SanitizerAction::ReplaceWithChildren)
         element->set_custom_element_registry(registry);
-
-    // 18. For each attribute of token's attributes:
-    element->ensure_attribute_capacity(attributes.size());
-    for (auto const& attribute : attributes) {
-        auto attribute_local_name = Utf16FlyString::from_raw(attribute.local_name);
-        auto attribute_namespace = attribute_namespace_from_html_parser_ffi(attribute.namespace_);
-        auto value = Utf16String::from_utf16(utf16_view_from_ffi(attribute.value));
-
-        // 1. If sanitizerConfig is not null:
-        if (sanitizer_config) {
-            // 1. Let attrLocalName be attribute's local name if attribute is a namespaced attribute; otherwise
-            //    attribute's name.
-            // 2. Let attrNamespace be attribute's namespace if attribute is a namespaced attribute; otherwise null.
-            // 3. If the result of checking if a sanitizer config allows an attribute given attrLocalName,
-            //    attrNamespace, attribute's value, localName, namespace, and sanitizerConfig is false, then continue.
-            if (!sanitizer_config_allows_attribute(attribute_local_name, attribute_namespace, value.utf16_view(), local_name, namespace_, *sanitizer_config))
-                continue;
-        }
-
-        Optional<Utf16FlyString> prefix;
-        if (attribute.prefix.length != 0)
-            prefix = Utf16FlyString::from_utf16(utf16_view_from_ffi(attribute.prefix));
-        DOM::QualifiedName qualified_name { move(attribute_local_name), move(prefix), move(attribute_namespace) };
-        // 2. Append attribute to element.
-        element->append_attribute(move(qualified_name), move(value));
-    }
-
-    // AD-HOC: The muted attribute on media elements is only set if the muted content attribute is present when the element is first created.
-    if (element->is_html_media_element() && namespace_ == Namespace::HTML) {
-        // https://html.spec.whatwg.org/multipage/media.html#user-interface:attr-media-muted
-        // When a media element is created, if the element has a muted content attribute specified, then the muted IDL
-        // attribute should be set to true; otherwise, the user agents may set the value to the user's preferred value.
-        if (element->has_attribute(HTML::AttributeNames::muted)) {
-            auto& media_element = as<HTMLMediaElement>(*element);
-            media_element.set_muted(true);
-        }
-    }
 
     // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
     // When a media element is created by an HTML parser or XML parser, the user agent must set the element's
@@ -891,42 +808,24 @@ GC::Ref<DOM::Element> HTMLParser::create_element_for(Utf16FlyString const& local
     if (auto* media_element = as_if<HTMLMediaElement>(*element))
         media_element->set_blocked_on_parser();
 
-    // 19. If willExecuteScript is true:
-    if (will_execute_script) {
-        // 1. Let queue be the result of popping from document's relevant agent's custom element reactions stack.
-        //    (This will be the same element queue as was pushed above.)
-        auto queue = relevant_similar_origin_window_agent(document).custom_element_reactions_stack.element_queue_stack.take_last();
+    return element.ptr();
+}
 
-        // 2. Invoke custom element reactions in queue.
-        invoke_custom_element_reactions(queue);
-
-        // 3. If parserDocument is not document, then decrement parserDocument's throw-on-dynamic-markup-insertion
-        //    counter.
-        if (parser_document != document)
-            parser_document->decrement_throw_on_dynamic_markup_insertion_counter({});
-
-        // 4. Decrement document's throw-on-dynamic-markup-insertion counter.
-        document->decrement_throw_on_dynamic_markup_insertion_counter({});
-    }
-
-    // FIXME: 20. If element has an xmlns attribute in the XMLNS namespace whose value is not exactly the same as the element's namespace, that is a parse error.
-    //            Similarly, if element has an xmlns:xlink attribute in the XMLNS namespace whose value is not the XLink Namespace, that is a parse error.
-
+void web_html_parser_finish_creating_element(DOM::Element& element, DOM::Document& document, ParserScriptingMode scripting_mode, bool parsing_fragment, bool had_duplicate_attribute)
+{
     // AD-HOC: The parser sets up SVG script elements like HTML script elements, matching other engines.
-    if (auto* script_element = as_if<HTMLOrSVGScriptElement>(*element)) {
-        if (!m_parsing_fragment && m_scripting_mode != ParserScriptingMode::Fragment)
-            script_element->set_parser_document(Badge<HTMLParser> {}, parser_document);
-        if (m_scripting_mode != ParserScriptingMode::Fragment)
-            script_element->set_force_async(Badge<HTMLParser> {}, false);
-        if (m_parsing_fragment && m_scripting_mode != ParserScriptingMode::Fragment)
-            script_element->set_already_started(Badge<HTMLParser> {}, true);
+    if (auto* script_element = as_if<HTMLOrSVGScriptElement>(element)) {
+        if (!parsing_fragment && scripting_mode != ParserScriptingMode::Fragment)
+            script_element->set_parser_document(HTMLParser::badge(), document);
+        if (scripting_mode != ParserScriptingMode::Fragment)
+            script_element->set_force_async(HTMLParser::badge(), false);
+        if (parsing_fragment && scripting_mode != ParserScriptingMode::Fragment)
+            script_element->set_already_started(HTMLParser::badge(), true);
     }
 
     // AD-HOC: See AD-HOC comment on Element.m_had_duplicate_attribute_during_tokenization about why this is done.
     if (had_duplicate_attribute)
-        element->set_had_duplicate_attribute_during_tokenization({});
-
-    return element;
+        element.set_had_duplicate_attribute_during_tokenization(HTMLParser::badge());
 }
 
 DOM::Document& HTMLParser::document()
@@ -1489,9 +1388,8 @@ extern "C" void web_html_parser_document_encoding(HTMLParser& parser, ReadonlyBy
     out_encoding = encoding->bytes();
 }
 
-extern "C" void ladybird_html_parser_log_parse_error(void* parser, u8 const* message_ptr, size_t message_len)
+extern "C" void ladybird_html_parser_log_parse_error(void*, u8 const* message_ptr, size_t message_len)
 {
-    (void)parser_from_html_parser_ffi(parser);
     dbgln_if(HTML_PARSER_DEBUG, "Rust parser parse error: {}", ffi_string_view(message_ptr, message_len));
 }
 
@@ -1513,25 +1411,6 @@ static Optional<Utf16FlyString> namespace_from_html_parser_ffi(RustFfiHtmlNamesp
         if (namespace_uri_len == 0)
             return {};
         return utf16_fly_string_from_ffi(namespace_uri_ptr, namespace_uri_len);
-    }
-    VERIFY_NOT_REACHED();
-}
-
-static Optional<Utf16FlyString> attribute_namespace_from_html_parser_ffi(RustFfiHtmlAttributeNamespace namespace_)
-{
-    switch (namespace_) {
-    case RustFfiHtmlAttributeNamespace::None:
-        return {};
-    case RustFfiHtmlAttributeNamespace::XLink:
-        return Namespace::XLink;
-    case RustFfiHtmlAttributeNamespace::Xml:
-        return Namespace::XML;
-    case RustFfiHtmlAttributeNamespace::Xmlns:
-        return Namespace::XMLNS;
-    case RustFfiHtmlAttributeNamespace::Other:
-        // Only fragment context attributes use this sentinel; parser-created attributes do not cross this path with
-        // arbitrary namespace URIs.
-        VERIFY_NOT_REACHED();
     }
     VERIFY_NOT_REACHED();
 }
@@ -1567,63 +1446,20 @@ extern "C" size_t ladybird_html_parser_document_node(void* parser)
     return reinterpret_cast<size_t>(&parser_from_html_parser_ffi(parser).document());
 }
 
-extern "C" size_t ladybird_html_parser_document_html_element(void* parser)
+extern "C" void ladybird_html_parser_set_document_quirks_mode(DOM::Document& document, DOM::QuirksMode mode)
 {
-    auto* html_element = parser_from_html_parser_ffi(parser).document().document_element();
-    if (!html_element || !is<HTMLHtmlElement>(*html_element))
-        return 0;
-    return reinterpret_cast<size_t>(html_element);
-}
-
-extern "C" void ladybird_html_parser_set_document_quirks_mode(void* parser, DOM::QuirksMode mode)
-{
-    auto& document = parser_from_html_parser_ffi(parser).document();
     if (!document.parser_cannot_change_the_mode())
         document.set_quirks_mode(mode);
     CSS::prepare_non_author_stylesheets(document);
 }
 
-extern "C" bool ladybird_html_parser_document_is_iframe_srcdoc_document(void* parser)
+extern "C" bool ladybird_html_parser_document_is_iframe_srcdoc_document(DOM::Document& document)
 {
     // NB: Only an iframe's srcdoc resource is loaded from about:srcdoc, so a document with that URL is the iframe
     //     srcdoc document made from it.
     // FIXME: The document stays an iframe srcdoc document for good, but document.open() gives it the URL of the
     //        document that opened it, after which it is no longer recognized here.
-    return url_matches_about_srcdoc(parser_from_html_parser_ffi(parser).document().url());
-}
-
-// https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inbody
-// NB: The steps for each attribute of an "html" or "body" start tag token in the "in body" insertion mode.
-extern "C" void ladybird_html_parser_add_missing_attribute(void* parser, size_t element, size_t local_name_raw, RustFfiHtmlUtf16View value_view)
-{
-    auto& dom_element = as<DOM::Element>(node_from_html_parser_ffi(element));
-    auto local_name = Utf16FlyString::from_raw(local_name_raw);
-    auto value = Utf16String::from_utf16(utf16_view_from_ffi(value_view));
-
-    // 1. If the parser's parser sanitizer configuration is not null and the result of checking if a sanitizer config
-    //    allows an attribute given attribute's name, null, attribute's value, element's local name, element's
-    //    namespace, and the parser's parser sanitizer configuration is false, then continue.
-    if (auto const* sanitizer_config = parser_from_html_parser_ffi(parser).sanitizer_configuration();
-        sanitizer_config && !sanitizer_config_allows_attribute(local_name, {}, value.utf16_view(), dom_element.local_name(), dom_element.namespace_uri(), *sanitizer_config)) {
-        return;
-    }
-
-    // 2. If element does not have an attribute whose name is attribute's name, then add attribute's name and its
-    //    corresponding value to element.
-    if (dom_element.has_attribute(local_name))
-        return;
-    dom_element.append_attribute(DOM::QualifiedName { move(local_name), {}, {} }, move(value));
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#get-the-sanitizer-action-for-an-element-name
-// NB: Returns the sanitizer action for element's local name and namespace, given the parser's parser sanitizer
-//     configuration, which must not be null.
-extern "C" u8 ladybird_html_parser_sanitizer_action(void* parser, size_t element)
-{
-    auto const* sanitizer_config = parser_from_html_parser_ffi(parser).sanitizer_configuration();
-    VERIFY(sanitizer_config);
-    auto& dom_element = as<DOM::Element>(node_from_html_parser_ffi(element));
-    return to_underlying(sanitizer_action_for_element_name(dom_element.local_name(), dom_element.namespace_uri(), *sanitizer_config));
+    return url_matches_about_srcdoc(document.url());
 }
 
 extern "C" void ladybird_html_parser_handle_element_popped(size_t element)
@@ -1650,24 +1486,16 @@ extern "C" void ladybird_html_parser_handle_element_popped(size_t element)
         media_element->did_pop_off_parser_stack_of_open_elements();
 }
 
-extern "C" void ladybird_html_parser_set_script_source_line(void* parser, size_t element, size_t source_line_number)
+extern "C" void ladybird_html_parser_set_script_source_line(void*, size_t element, size_t source_line_number)
 {
-    parser_from_html_parser_ffi(parser).set_script_source_line_from_rust_parser(as<DOM::Element>(node_from_html_parser_ffi(element)), source_line_number);
+    if (auto* script_element = as_if<HTMLOrSVGScriptElement>(node_from_html_parser_ffi(element)))
+        script_element->set_source_line_number(HTMLParser::badge(), source_line_number);
 }
 
-extern "C" void ladybird_html_parser_mark_script_already_started(void* parser, size_t element)
+extern "C" void ladybird_html_parser_mark_script_already_started(void*, size_t element)
 {
     if (auto* script = as_if<HTMLScriptElement>(node_from_html_parser_ffi(element)))
-        parser_from_html_parser_ffi(parser).mark_script_already_started_from_rust_parser(*script);
-}
-
-extern "C" DOM::Element* web_html_parser_create_element_for_the_token(void* parser, size_t intended_parent, RustFfiHtmlNamespace namespace_, u16 const* namespace_uri_ptr, size_t namespace_uri_len, size_t local_name_raw, RustFfiHtmlParserAttribute const* attributes, size_t attribute_count, RustFfiHtmlUtf16View const* is_attribute, bool has_disabled_attribute, bool had_duplicate_attribute)
-{
-    auto namespace_uri = namespace_from_html_parser_ffi(namespace_, namespace_uri_ptr, namespace_uri_len);
-    Optional<Utf16View> is_value;
-    if (is_attribute)
-        is_value = utf16_view_from_ffi(*is_attribute);
-    return parser_from_html_parser_ffi(parser).create_element_for(Utf16FlyString::from_raw(local_name_raw), { attributes, attribute_count }, namespace_uri, node_from_html_parser_ffi(intended_parent), is_value, has_disabled_attribute, had_duplicate_attribute).ptr();
+        script->set_already_started(HTMLParser::badge(), true);
 }
 
 extern "C" bool web_html_script_begin_parser_children_change(DOM::Node& script);

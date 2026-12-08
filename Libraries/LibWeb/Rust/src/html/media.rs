@@ -990,7 +990,7 @@ fn set_volume(main_thread: &mut MainThread<'_>, element: NodeRef, volume: f64) -
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-muted
-fn set_muted(main_thread: &mut MainThread<'_>, element: NodeRef, muted: bool) {
+pub(crate) fn set_muted(main_thread: &mut MainThread<'_>, element: NodeRef, muted: bool) {
     let core = media_core(&element);
     if core.has(MEDIA_MUTED) == muted {
         return;
