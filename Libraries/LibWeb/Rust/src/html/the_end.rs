@@ -597,7 +597,10 @@ impl EndState {
         }
 
         if !query(document, Query::ForceLoadAtTop) {
-            run(document, Operation::ScrollToTheElementFragmentAgainIfNothingScrolledSince);
+            run(
+                document,
+                Operation::ScrollToTheElementFragmentAgainIfNothingScrolledSince,
+            );
         }
 
         // 6. Invoke WebDriver BiDi load complete with the Document's browsing context, and a new WebDriver BiDi
@@ -732,6 +735,11 @@ fn the_end(document: &NodeCell, parser: Option<&HtmlParser>, parser_generation: 
     // SAFETY: The document is live, and takes over a reference to the state.
     unsafe { web_html_the_end_set_document_state(document, Rc::into_raw(Rc::clone(&state)).cast()) };
     state.schedule_progress_check(document);
+}
+
+/// Runs "the end" for `document`, which `parser` stopped parsing.
+pub(crate) fn run_the_end(document: &NodeCell, parser: &HtmlParser) {
+    the_end(document, Some(parser), parser_generation(document));
 }
 
 /// Runs "the end" for `document`, which `parser` stopped parsing, or which the user agent acts as if it had stopped

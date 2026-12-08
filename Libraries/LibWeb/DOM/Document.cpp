@@ -1811,13 +1811,9 @@ WebIDL::ExceptionOr<void> Document::close()
     // 4. Insert an explicit "EOF" character at the end of the parser's input stream.
     parser->insert_eof();
 
-    auto finish_script_created_parser = [parser] {
-        HTML::HTMLParser::the_end(parser->document(), parser);
-    };
-
     // 5. If there is a pending parsing-blocking script, then return.
     if (has_pending_parsing_blocking_script()) {
-        parser->set_post_parse_action(move(finish_script_created_parser));
+        parser->run_the_end_when_parsing_stops();
         return {};
     }
 
@@ -1834,11 +1830,11 @@ WebIDL::ExceptionOr<void> Document::close()
     // NB: An SVG script that the parser is executing keeps the parser paused, so run() did not tokenize anything. The
     //     outermost invocation of the parser reaches the explicit "EOF" character once that script is done.
     if (has_pending_parsing_blocking_script() || parser->is_paused()) {
-        parser->set_post_parse_action(move(finish_script_created_parser));
+        parser->run_the_end_when_parsing_stops();
         return {};
     }
 
-    finish_script_created_parser();
+    HTML::HTMLParser::the_end(parser->document(), parser);
 
     return {};
 }

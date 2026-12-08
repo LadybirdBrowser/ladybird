@@ -17,6 +17,7 @@
 use core::cell::Cell;
 use core::cell::RefCell;
 use core::ffi::c_void;
+use core::ptr::NonNull;
 use std::time::Duration;
 use std::time::Instant;
 
@@ -34,35 +35,28 @@ use crate::encoding_sniffing::RustFfiEncodingSniffingInput;
 use crate::encoding_sniffing::SniffedEncoding;
 use crate::encoding_sniffing::sniff_encoding_after_prescan;
 use crate::encoding_sniffing::sniff_encoding_before_prescan;
+use crate::html::parser::EncodingConfidence as ParserEncodingConfidence;
+use crate::html::parser::HtmlParser;
 
 /// The C++ IncrementalDocumentParser that owns a parser.
 type Host = *mut c_void;
 
 unsafe extern "C" {
-    fn web_html_incremental_document_parser_create_html_parser(host: Host);
+    /// Creates the HTML parser of the document, which the C++ IncrementalDocumentParser keeps alive, and gives its state.
+    fn web_html_incremental_document_parser_create_html_parser(host: Host) -> NonNull<c_void>;
     /// Sets `*out_encoding` to the name of the document's encoding, if it has one, or else to nothing.
     fn web_html_incremental_document_parser_document_encoding(host: Host, out_encoding: &mut ak::Span<'static, u8>);
     fn web_html_incremental_document_parser_document_facts(
         host: Host,
         out_facts: &mut core::mem::MaybeUninit<RustFfiEncodingSniffingInput<'static>>,
     );
-    fn web_html_incremental_document_parser_set_encoding(
+    fn web_html_incremental_document_parser_set_document_encoding(
         host: Host,
         encoding_name: *const u8,
         encoding_name_len: usize,
-        certain: bool,
     );
     fn web_html_incremental_document_parser_start_incremental_read(host: Host);
-    fn web_html_incremental_document_parser_parser_is_active(host: Host) -> bool;
-    fn web_html_incremental_document_parser_encoding_is_tentative(host: Host) -> bool;
     fn web_html_incremental_document_parser_ready_to_run_scripts(host: Host) -> bool;
-    fn web_html_incremental_document_parser_parser_is_paused(host: Host) -> bool;
-    fn web_html_incremental_document_parser_parser_is_stopped(host: Host) -> bool;
-    fn web_html_incremental_document_parser_input_stream_is_closed(host: Host) -> bool;
-    fn web_html_incremental_document_parser_append_to_input_stream(host: Host, input: RustFfiHtmlUtf16View);
-    fn web_html_incremental_document_parser_close_input_stream(host: Host);
-    fn web_html_incremental_document_parser_run_parser(host: Host);
-    fn web_html_incremental_document_parser_run_parser_until_completion(host: Host);
     fn web_html_incremental_document_parser_set_document_source(host: Host, source: RustFfiHtmlUtf16View);
     fn web_html_incremental_document_parser_queue_task_to_feed_parser(host: Host);
     fn web_html_incremental_document_parser_register_deferred_start(host: Host);
@@ -80,6 +74,8 @@ const NUMBER_OF_FIRST_SLICES: u32 = 6;
 
 pub struct IncrementalDocumentParser {
     host: Host,
+    /// The state of the HTML parser of the document, once there is one, which the host keeps alive.
+    parser: Cell<Option<NonNull<HtmlParser>>>,
 
     decoder: RefCell<Option<StreamingDecoder>>,
 
@@ -120,6 +116,7 @@ impl IncrementalDocumentParser {
     fn new(host: Host) -> Self {
         Self {
             host,
+            parser: Cell::new(None),
             decoder: RefCell::new(None),
             input_bytes: RefCell::new(Vec::new()),
             decoded_byte_count: Cell::new(0),
@@ -135,8 +132,23 @@ impl IncrementalDocumentParser {
         }
     }
 
+    /// The HTML parser of the document, once there is one.
+    fn parser(&self) -> Option<&HtmlParser> {
+        // SAFETY: The host keeps the parser alive for as long as it keeps this.
+        self.parser.get().map(|parser| unsafe { parser.as_ref() })
+    }
+
+    /// The HTML parser of the document, which the caller knows there is.
+    fn html_parser(&self) -> &HtmlParser {
+        self.parser().expect("the HTML parser is created first")
+    }
+
     fn should_continue(&self) -> bool {
-        unsafe { web_html_incremental_document_parser_parser_is_active(self.host) }
+        self.parser().is_some_and(|parser| !parser.is_aborted())
+    }
+
+    fn encoding_is_tentative(&self) -> bool {
+        self.html_parser().encoding_confidence() == ParserEncodingConfidence::Tentative
     }
 
     fn ready_to_run_scripts(&self) -> bool {
@@ -163,7 +175,8 @@ impl IncrementalDocumentParser {
     fn initialize_parser(&self, sniff_bytes: &[u8]) {
         // The parser exists while the prescan runs, so that aborting the document aborts it. Its encoding confidence
         // is set along with its encoding.
-        unsafe { web_html_incremental_document_parser_create_html_parser(self.host) };
+        let parser = unsafe { web_html_incremental_document_parser_create_html_parser(self.host) };
+        self.parser.set(Some(parser.cast()));
 
         // https://html.spec.whatwg.org/multipage/parsing.html#parsing-with-a-known-character-encoding
         // https://html.spec.whatwg.org/multipage/parsing.html#determining-the-character-encoding
@@ -234,25 +247,23 @@ impl IncrementalDocumentParser {
         // The document's character encoding must immediately be set to the value returned from this algorithm, at the
         // same time as the user agent uses the returned value to select the decoder to use for the input byte stream.
         let name = encoding.name();
-        unsafe {
-            web_html_incremental_document_parser_set_encoding(
-                self.host,
-                name.as_ptr(),
-                name.len(),
-                sniffed.confidence == EncodingConfidence::Certain,
-            );
-        }
+        unsafe { web_html_incremental_document_parser_set_document_encoding(self.host, name.as_ptr(), name.len()) };
+        self.html_parser().set_encoding_confidence(match sniffed.confidence {
+            EncodingConfidence::Certain => ParserEncodingConfidence::Certain,
+            EncodingConfidence::Tentative => ParserEncodingConfidence::Tentative,
+        });
     }
 
     // pump() runs the tokenizer to the end of its input, so the only reasons decoded characters can be left unconsumed
     // are the parser waiting for scripts to be allowed to run and the parser being paused on a parser-blocking script.
     fn tokenizer_will_consume_input_immediately(&self) -> bool {
-        self.ready_to_run_scripts() && !unsafe { web_html_incremental_document_parser_parser_is_paused(self.host) }
+        self.ready_to_run_scripts() && !self.html_parser().is_paused()
     }
 
     fn append_decoded(&self, decoded: Utf16View<'_>) {
         self.source.borrow_mut().push_slice(decoded);
-        unsafe { web_html_incremental_document_parser_append_to_input_stream(self.host, decoded.into()) };
+        // NB: Appending runs no script.
+        self.html_parser().append_to_input_stream(decoded);
     }
 
     /// Converts decoded UTF-16 to the one-byte form when every code unit fits, as the tokenizer then keeps it.
@@ -329,7 +340,7 @@ impl IncrementalDocumentParser {
 
             let mut length_to_decode = self.undecoded_input_length();
 
-            if unsafe { web_html_incremental_document_parser_encoding_is_tentative(self.host) } {
+            if self.encoding_is_tentative() {
                 let current_encoding = self
                     .decoder
                     .borrow()
@@ -377,8 +388,7 @@ impl IncrementalDocumentParser {
             }
         }
 
-        if !self.should_continue() || !unsafe { web_html_incremental_document_parser_encoding_is_tentative(self.host) }
-        {
+        if !self.should_continue() || !self.encoding_is_tentative() {
             self.release_encoding_change_buffers();
         }
 
@@ -393,6 +403,9 @@ impl IncrementalDocumentParser {
         // keeping the previous document alive until the new one has finished loading. Other browsers do this too.
         self.body_is_exhausted.set(true);
         unsafe { web_html_incremental_document_parser_did_exhaust_body(self.host) };
+        if let Some(parser) = self.parser() {
+            parser.did_exhaust_streaming_body();
+        }
 
         if !self.should_continue() {
             self.discard_input_bytes();
@@ -432,7 +445,7 @@ impl IncrementalDocumentParser {
             web_html_incremental_document_parser_set_document_source(self.host, self.source.borrow().as_slice().into());
         }
         self.processed_implied_eof.set(true);
-        unsafe { web_html_incremental_document_parser_close_input_stream(self.host) };
+        self.html_parser().close_input_stream();
         self.pump();
 
         if !self.should_continue() {
@@ -537,20 +550,23 @@ impl IncrementalDocumentParser {
             return;
         }
 
-        if unsafe { web_html_incremental_document_parser_parser_is_stopped(self.host) } {
+        // NB: Running the parser runs script, which can call back into this, so no borrow of the state is live across
+        //     it.
+        let parser = self.html_parser();
+        if parser.is_stopped() {
             return;
         }
 
-        if unsafe { web_html_incremental_document_parser_input_stream_is_closed(self.host) } {
-            unsafe { web_html_incremental_document_parser_run_parser_until_completion(self.host) };
+        if parser.is_input_stream_closed() {
+            parser.run_until_completion(false);
             return;
         }
 
-        if unsafe { web_html_incremental_document_parser_parser_is_paused(self.host) } {
+        if parser.is_paused() {
             return;
         }
 
-        unsafe { web_html_incremental_document_parser_run_parser(self.host) };
+        parser.run(false);
     }
 }
 

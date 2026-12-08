@@ -164,15 +164,13 @@ bool rust_html_parser_is_input_stream_closed(HtmlParser const*);
 void rust_html_parser_insert_eof(HtmlParser const*);
 void rust_html_parser_switch_the_tokenizer_to_the_plaintext_state(HtmlParser const*);
 void rust_html_parser_set_allow_declarative_shadow_roots(HtmlParser const*, bool);
+void rust_html_parser_run_the_end_when_parsing_stops(HtmlParser const*);
 bool rust_html_parser_aborted(HtmlParser const*);
 bool rust_html_parser_stopped(HtmlParser const*);
 bool rust_html_parser_is_paused(HtmlParser const*);
 bool rust_html_parser_is_script_created(HtmlParser const*);
 size_t rust_html_parser_script_nesting_level(HtmlParser const*);
-EncodingConfidence rust_html_parser_encoding_confidence(HtmlParser const*);
-void rust_html_parser_set_encoding_confidence(HtmlParser const*, EncodingConfidence);
 bool rust_html_parser_streaming_body_is_exhausted(HtmlParser const*);
-void rust_html_parser_did_exhaust_streaming_body(HtmlParser const*);
 }
 
 }
@@ -261,7 +259,6 @@ void HTMLParser::run(URL::URL const& url, StopAtInsertionPoint stop_at_insertion
 
 void HTMLParser::run_until_completion(StopAtInsertionPoint stop_at_insertion_point)
 {
-    m_post_parse_action = [this] { the_end(*m_document, this); };
     Parser::rust_html_parser_run_until_completion(m_rust_parser, stop_at_insertion_point == StopAtInsertionPoint::Yes);
 }
 
@@ -315,14 +312,9 @@ bool HTMLParser::streaming_body_is_exhausted() const
     return Parser::rust_html_parser_streaming_body_is_exhausted(m_rust_parser);
 }
 
-void HTMLParser::did_exhaust_streaming_body(Badge<IncrementalDocumentParser>)
+void HTMLParser::run_the_end_when_parsing_stops()
 {
-    Parser::rust_html_parser_did_exhaust_streaming_body(m_rust_parser);
-}
-
-void HTMLParser::set_encoding_confidence(Badge<IncrementalDocumentParser>, EncodingConfidence confidence)
-{
-    Parser::rust_html_parser_set_encoding_confidence(m_rust_parser, confidence);
+    Parser::rust_html_parser_run_the_end_when_parsing_stops(m_rust_parser);
 }
 
 void HTMLParser::set_allow_declarative_shadow_roots(AllowDeclarativeShadowRoots allow)
@@ -348,11 +340,6 @@ bool HTMLParser::is_paused() const
 bool HTMLParser::is_script_created() const
 {
     return Parser::rust_html_parser_is_script_created(m_rust_parser);
-}
-
-EncodingConfidence HTMLParser::encoding_confidence() const
-{
-    return Parser::rust_html_parser_encoding_confidence(m_rust_parser);
 }
 
 size_t HTMLParser::script_nesting_level() const
@@ -1546,17 +1533,6 @@ void web_html_parser_set_script_text_from_parser(size_t element);
 void web_html_parser_prepare_script(size_t element);
 bool web_html_parser_has_pending_parsing_blocking_script(HTMLParser&);
 void web_html_parser_document_encoding(HTMLParser&, ReadonlyBytes& out_encoding);
-}
-
-extern "C" bool web_html_parser_has_post_parse_action(HTMLParser& parser)
-{
-    return static_cast<bool>(parser.m_post_parse_action);
-}
-
-extern "C" void web_html_parser_invoke_post_parse_action(HTMLParser& parser)
-{
-    if (auto action = exchange(parser.m_post_parse_action, nullptr))
-        action();
 }
 
 extern "C" void web_html_parser_invoke_parsing_complete_callback(HTMLParser& parser)

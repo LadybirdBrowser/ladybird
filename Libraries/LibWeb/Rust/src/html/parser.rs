@@ -109,8 +109,6 @@ pub enum PendingParsingBlockingScript {
 }
 
 unsafe extern "C" {
-    fn web_html_parser_has_post_parse_action(host: Host) -> bool;
-    fn web_html_parser_invoke_post_parse_action(host: Host);
     fn web_html_parser_invoke_parsing_complete_callback(host: Host);
     fn web_html_parser_invoke_ready_for_more_input_callback(host: Host);
     /// Lets the document know the parser made progress, if it is still the document's parser.
@@ -647,6 +645,8 @@ pub struct HtmlParser {
     script_nesting_level: Cell<usize>,
     /// https://html.spec.whatwg.org/multipage/parsing.html#concept-encoding-confidence
     encoding_confidence: Cell<EncodingConfidence>,
+    /// Whether "the end" runs for the parser once it stops parsing.
+    run_the_end_when_parsing_stops: Cell<bool>,
 }
 
 /// The code units of `view`, which C++ lends for the duration of the call it is passed to.
@@ -707,10 +707,6 @@ impl HtmlParser {
         self.tree_construction.get()
     }
 
-    fn is_input_stream_closed(&self) -> bool {
-        self.with_tokenizer(|tokenizer| tokenizer.is_input_stream_closed())
-    }
-
     /// The tree construction stage of the parser, which runs `callback` without calling into C++.
     fn with_tree_construction<R>(&self, callback: impl FnOnce(&mut TreeConstruction) -> R) -> R {
         // SAFETY: As for with_tokenizer(). Tree construction holds no reference to its state between its runs.
@@ -751,12 +747,61 @@ impl HtmlParser {
         self.with_tokenizer(HtmlTokenizer::discard_insertion_points);
     }
 
+    /// https://html.spec.whatwg.org/multipage/parsing.html#abort-a-parser
+    #[cfg(not(test))]
+    pub(crate) fn is_aborted(&self) -> bool {
+        self.aborted.get()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/parsing.html#stop-parsing
+    #[cfg(not(test))]
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.stop_parsing.get()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/parsing.html#parser-pause-flag
+    #[cfg(not(test))]
+    pub(crate) fn is_paused(&self) -> bool {
+        self.parser_pause_flag.get()
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn encoding_confidence(&self) -> EncodingConfidence {
+        self.encoding_confidence.get()
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn set_encoding_confidence(&self, confidence: EncodingConfidence) {
+        self.encoding_confidence.set(confidence);
+    }
+
+    /// Records that the owner of the parser has appended all of the response body to its input stream.
+    #[cfg(not(test))]
+    pub(crate) fn did_exhaust_streaming_body(&self) {
+        self.streaming_body_is_exhausted.set(true);
+    }
+
+    pub(crate) fn is_input_stream_closed(&self) -> bool {
+        self.with_tokenizer(|tokenizer| tokenizer.is_input_stream_closed())
+    }
+
+    pub(crate) fn append_to_input_stream(&self, input: Utf16View<'_>) {
+        if input.is_empty() {
+            return;
+        }
+        self.with_tokenizer(|tokenizer| tokenizer.append_input(input));
+    }
+
+    pub(crate) fn close_input_stream(&self) {
+        self.with_tokenizer(|tokenizer| tokenizer.set_input_stream_closed(true));
+    }
+
     pub(crate) fn pop_all_open_elements(&self) {
         // SAFETY: The state is live, and pop_all_open_elements() holds no reference to it across a call into C++.
         unsafe { TreeConstruction::pop_all_open_elements(self.tree_construction(), &DOCUMENT_TREE_HOST) };
     }
 
-    fn run(&self, mut stop_at_insertion_point: bool) {
+    pub(crate) fn run(&self, mut stop_at_insertion_point: bool) {
         self.stop_parsing.set(false);
 
         // NB: document.close() leaves the explicit "EOF" character to us when a script that we are executing has
@@ -769,12 +814,11 @@ impl HtmlParser {
                 break;
             }
 
-            // SAFETY: The host is live.
             if self.script_created
                 && self.script_nesting_level.get() == 0
                 && stop_at_insertion_point
                 && self.is_input_stream_closed()
-                && unsafe { web_html_parser_has_post_parse_action(self.host) }
+                && self.run_the_end_when_parsing_stops.get()
             {
                 stop_at_insertion_point = false;
                 finish_script_created_parser = true;
@@ -830,7 +874,8 @@ impl HtmlParser {
         unsafe { web_html_parser_did_run(self.host) };
     }
 
-    fn run_until_completion(&self, stop_at_insertion_point: bool) {
+    pub(crate) fn run_until_completion(&self, stop_at_insertion_point: bool) {
+        self.run_the_end_when_parsing_stops.set(true);
         self.run(stop_at_insertion_point);
         if !self.parser_pause_flag.get() {
             self.invoke_post_parse_action();
@@ -845,8 +890,10 @@ impl HtmlParser {
             // SAFETY: The host is live.
             unsafe { web_html_parser_invoke_parsing_complete_callback(self.host) };
         }
-        // SAFETY: The host is live.
-        unsafe { web_html_parser_invoke_post_parse_action(self.host) };
+        if self.run_the_end_when_parsing_stops.replace(false) {
+            // NB: Runs script.
+            the_end::run_the_end(self.document(), self);
+        }
     }
 
     fn increment_script_nesting_level(&self) {
@@ -1319,6 +1366,7 @@ pub unsafe extern "C" fn rust_html_parser_create(
         streaming_body_is_exhausted: Cell::new(false),
         script_nesting_level: Cell::new(0),
         encoding_confidence: Cell::new(encoding_confidence),
+        run_the_end_when_parsing_stops: Cell::new(false),
     }))
 }
 
@@ -1470,16 +1518,12 @@ pub unsafe extern "C" fn rust_html_parser_insert_input_at_insertion_point(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_parser_append_to_input_stream(parser: &HtmlParser, input: RustFfiHtmlUtf16View) {
     // SAFETY: Guaranteed by the caller.
-    let input = unsafe { utf16_view_from_ffi(input) };
-    if input.is_empty() {
-        return;
-    }
-    parser.with_tokenizer(|tokenizer| tokenizer.append_input(input));
+    parser.append_to_input_stream(unsafe { utf16_view_from_ffi(input) });
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_parser_close_input_stream(parser: &HtmlParser) {
-    parser.with_tokenizer(|tokenizer| tokenizer.set_input_stream_closed(true));
+    parser.close_input_stream();
 }
 
 #[unsafe(no_mangle)]
@@ -1496,6 +1540,13 @@ pub extern "C" fn rust_html_parser_insert_eof(parser: &HtmlParser) {
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_parser_switch_the_tokenizer_to_the_plaintext_state(parser: &HtmlParser) {
     parser.with_tokenizer(|tokenizer| tokenizer.switch_to(State::PLAINTEXT));
+}
+
+/// Has "the end" run for the parser once it stops parsing, which is once it reaches the explicit "EOF" character if the
+/// parser is script-created.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_parser_run_the_end_when_parsing_stops(parser: &HtmlParser) {
+    parser.run_the_end_when_parsing_stops.set(true);
 }
 
 #[unsafe(no_mangle)]
@@ -1529,21 +1580,6 @@ pub extern "C" fn rust_html_parser_script_nesting_level(parser: &HtmlParser) -> 
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_encoding_confidence(parser: &HtmlParser) -> EncodingConfidence {
-    parser.encoding_confidence.get()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_set_encoding_confidence(parser: &HtmlParser, confidence: EncodingConfidence) {
-    parser.encoding_confidence.set(confidence);
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn rust_html_parser_streaming_body_is_exhausted(parser: &HtmlParser) -> bool {
     parser.streaming_body_is_exhausted.get()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_did_exhaust_streaming_body(parser: &HtmlParser) {
-    parser.streaming_body_is_exhausted.set(true);
 }
