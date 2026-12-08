@@ -123,6 +123,19 @@ template<typename Sequence, typename ElementWord>
     return reinterpret_cast<FlatPtr>(words_of_union);
 }
 
+// The word in which the C++ steps of a [RustBindings] member hand a nullable value whose own word leaves none over for
+// null to the Rust bindings: a sequence of the word of its value, as the steps would hand it on its own, or 0 for null.
+template<typename Value, typename InnerWord>
+[[nodiscard]] u64 cpp_steps_nullable_word(Optional<Value>& value, InnerWord inner_word)
+{
+    if (!value.has_value())
+        return 0;
+    u64* words = nullptr;
+    auto* words_of_value = web_bindings_create_cpp_steps_sequence(1, &words);
+    words[0] = inner_word(value.value());
+    return reinterpret_cast<FlatPtr>(words_of_value);
+}
+
 // The object that a wrapper of the interface wraps. The cell of an object of an interface implemented in Rust that
 // others inherit from can be that of an object of any of them, which the C ABI of the interface accepts.
 template<RustInterfaceHandle Impl, typename Object>
