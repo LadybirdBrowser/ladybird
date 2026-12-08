@@ -12,7 +12,6 @@
 #include <LibCore/EventLoop.h>
 #include <LibIPC/Transport.h>
 #include <LibIPC/TransportHandle.h>
-#include <LibJS/Runtime/VM.h>
 #include <LibThreading/Thread.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
@@ -98,7 +97,7 @@ static ErrorOr<void> start_thread(IPC::TransportHandle worker_handle, Web::HTML:
     auto thread = TRY(Threading::Thread::try_create("WebWorker"sv, [worker_handle = move(worker_handle), agent_type, dedicated_worker_thread_link = move(dedicated_worker_thread_link)] {
         return run_worker_thread(worker_handle, agent_type, dedicated_worker_thread_link);
     }));
-    thread->set_stack_size(JS::VM::MINIMUM_THREAD_STACK_SIZE);
+    thread->set_stack_size(Web::Bindings::agent_thread_stack_size());
 
     ++s_worker_thread_count;
     if (auto result = thread->try_start(); result.is_error()) {

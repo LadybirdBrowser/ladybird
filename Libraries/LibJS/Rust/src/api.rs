@@ -56,8 +56,8 @@ pub use crate::gc::shared_memory::{
 pub use crate::gc::weak::GcWeak;
 pub use crate::interpreter::execution_context::OwnedExecutionContext;
 pub use crate::interpreter::vm::{
-    CompilationType, HandledByHost, TypeErrorRealmScope, Vm, default_host_grow_shared_array_buffer,
-    default_host_resize_array_buffer,
+    CompilationType, HandledByHost, MINIMUM_THREAD_STACK_SIZE, TypeErrorRealmScope, Vm,
+    default_host_grow_shared_array_buffer, default_host_resize_array_buffer,
 };
 pub use crate::layout::cell::{CellHeader, CellKind, Gc};
 pub use crate::layout::environment::{DeclarativeEnvironment, Environment, GlobalEnvironment};

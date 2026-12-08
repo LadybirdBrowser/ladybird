@@ -110,6 +110,14 @@ void set_collect_garbage_on_every_allocation_in_new_agents(bool enabled)
     s_collect_garbage_on_every_allocation = enabled;
 }
 
+// Defined in Libraries/LibWeb/Bindings/Rust/src/html/exports.rs.
+extern "C" size_t web_rust_agent_thread_stack_size();
+
+size_t agent_thread_stack_size()
+{
+    return web_rust_agent_thread_stack_size();
+}
+
 // NB: The Rust bindings install the host hooks of asynchronous atomic waits, in
 //     Libraries/LibWeb/Bindings/Rust/src/html/async_wait_hooks.rs, which schedule their jobs with these.
 struct AsyncWaitEventLoop {
