@@ -23,6 +23,7 @@
 #include <LibWebCommon/MimeSniff/MimeType.h>
 
 enum class RustFfiHtmlNamespace;
+struct RustFfiHtmlUtf16View;
 
 namespace Web::HTML {
 
@@ -61,6 +62,7 @@ DOM::Element* web_html_parser_create_element(DOM::Document&, DOM::Node* intended
 void web_html_parser_finish_creating_element(DOM::Element&, DOM::Document&, ParserScriptingMode, bool parsing_fragment, bool had_duplicate_attribute);
 void ladybird_html_parser_set_script_source_line(void*, size_t element, size_t source_line_number);
 void ladybird_html_parser_mark_script_already_started(void*, size_t element);
+HTMLParser* web_html_parser_create_for_fragment_parsing(DOM::Document&, ParserScriptingMode, RustFfiHtmlUtf16View input, SanitizerConfiguration const*, Parser::HtmlParser const*& rust_parser, bool& sanitizer_allows_comments);
 }
 
 class WEB_API HTMLParser final : public GC::Cell {
@@ -167,11 +169,10 @@ private:
     friend void web_html_parser_finish_creating_element(DOM::Element&, DOM::Document&, ParserScriptingMode, bool, bool);
     friend void ladybird_html_parser_set_script_source_line(void*, size_t, size_t);
     friend void ladybird_html_parser_mark_script_already_started(void*, size_t);
+    friend HTMLParser* web_html_parser_create_for_fragment_parsing(DOM::Document&, ParserScriptingMode, RustFfiHtmlUtf16View, SanitizerConfiguration const*, Parser::HtmlParser const*&, bool&);
 
     // The badge that the functions above that set up the C++ state of nodes for the parser show.
     static Badge<HTMLParser> badge() { return {}; }
-
-    static GC::Ptr<DOM::DocumentFragment> try_parse_html_fragment_fast(DOM::Element&, Utf16View);
 
     enum class ScriptCreatedParser {
         No,

@@ -128,7 +128,7 @@ bool rust_html_parse_fragment_fast(RustFfiHtmlUtf16View input, DOM::Document con
 HtmlParser* rust_html_parser_create(HTMLParser*, RustFfiHtmlUtf16View input, ParserScriptingMode, bool parsing_fragment, bool script_created, bool input_stream_is_open, EncodingConfidence);
 void rust_html_parser_destroy(HtmlParser*);
 void rust_html_parser_visit_edges(HtmlParser const*, GC::Cell::Visitor*);
-void rust_html_parser_begin_fragment(HtmlParser const*, DOM::Element const& root, DOM::DocumentFragment const& root_insertion_target, DOM::Element const& context, DOM::QuirksMode);
+DOM::DocumentFragment* rust_html_parse_html_fragment(DOM::Node& target, RustFfiHtmlUtf16View input, bool allow_declarative_shadow_roots, ParserScriptingMode, bool allow_fast_path, SanitizerConfiguration const*);
 void rust_html_parser_set_sanitizer(HtmlParser const*, bool allows_comments);
 void rust_html_parser_run(HtmlParser const*, bool stop_at_insertion_point);
 void rust_html_parser_run_until_completion(HtmlParser const*, bool stop_at_insertion_point);
@@ -1005,123 +1005,60 @@ bool HTMLParser::try_parse_document_fast(DOM::Document& document, Utf16View inpu
     return true;
 }
 
-GC::Ptr<DOM::DocumentFragment> HTMLParser::try_parse_html_fragment_fast(DOM::Element& context, Utf16View input)
+// https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
+// NB: Rust/src/html/parser.rs runs the algorithm.
+WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> HTMLParser::parse_html_fragment(Variant<GC::Ref<DOM::Element>, GC::Ref<DOM::DocumentFragment>> target, Utf16View input, AllowDeclarativeShadowRoots allow_declarative_shadow_roots, ParserScriptingMode scripting_mode, FragmentFastPath fast_path, SanitizerConfiguration const* configuration)
+{
+    auto target_node = target.visit([](auto node) -> GC::Ref<DOM::Node> { return node; });
+    return GC::Ref { *Parser::rust_html_parse_html_fragment(target_node, utf16_view_to_ffi(input), allow_declarative_shadow_roots == AllowDeclarativeShadowRoots::Yes, scripting_mode, fast_path == FragmentFastPath::Allow, configuration) };
+}
+
+// The steps of the HTML fragment parsing algorithm in Rust/src/html/parser.rs make the objects C++ defines through these.
+extern "C" {
+DOM::DocumentFragment* web_html_parser_try_parse_html_fragment_fast(DOM::Element& context, RustFfiHtmlUtf16View input);
+DOM::Document* web_html_parser_create_document_for_fragment_parsing(DOM::Document& context_document);
+DOM::QuirksMode web_html_parser_document_mode_for_fragment_parsing(DOM::Document&, bool& scripting_is_disabled);
+HTMLParser* web_html_parser_create_for_fragment_parsing(DOM::Document&, ParserScriptingMode, RustFfiHtmlUtf16View input, SanitizerConfiguration const*, Parser::HtmlParser const*& rust_parser, bool& sanitizer_allows_comments);
+}
+
+DOM::DocumentFragment* web_html_parser_try_parse_html_fragment_fast(DOM::Element& context, RustFfiHtmlUtf16View input)
 {
     GC::RootVector<GC::Ref<DOM::Node>> top_level_nodes;
-    if (!try_parse_html_fragment_fast_into_detached_nodes(context, input, top_level_nodes))
+    if (!HTMLParser::try_parse_html_fragment_fast_into_detached_nodes(context, utf16_view_from_ffi(input), top_level_nodes))
         return nullptr;
     auto fragment = DOM::DocumentFragment::create(context.document());
     for (auto node : top_level_nodes)
         fragment->parser_append_child(node);
-    return fragment;
+    return fragment.ptr();
 }
 
-// https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
-WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> HTMLParser::parse_html_fragment(Variant<GC::Ref<DOM::Element>, GC::Ref<DOM::DocumentFragment>> target, Utf16View input, AllowDeclarativeShadowRoots allow_declarative_shadow_roots, ParserScriptingMode scripting_mode, FragmentFastPath fast_path, SanitizerConfiguration const* configuration)
+DOM::Document* web_html_parser_create_document_for_fragment_parsing(DOM::Document& context_document)
 {
-    // 1. Assert: scriptingMode is either Inert or Fragment.
-    VERIFY(scripting_mode == HTML::ParserScriptingMode::Inert || scripting_mode == HTML::ParserScriptingMode::Fragment);
-
-    // 2. Let context be target if target is an Element; otherwise target's host.
-    DOM::Element* context = target.has<GC::Ref<DOM::Element>>()
-        ? target.get<GC::Ref<DOM::Element>>().ptr()
-        : target.get<GC::Ref<DOM::DocumentFragment>>()->host();
-
-    // 3. Assert: context is non-null.
-    VERIFY(context);
-
-    // OPTIMIZATION: A validated subset of in-body fragments can be constructed directly from input spans.
-    // NB: The fast path does not sanitize, so it is never used with a sanitizer configuration.
-    if (fast_path == FragmentFastPath::Allow && !configuration && target.has<GC::Ref<DOM::Element>>()) {
-        if (auto fragment = try_parse_html_fragment_fast(*context, input))
-            return GC::Ref { *fragment };
-    }
-
     // 4. Let document be a Document node whose type is "html".
-    // 5. Let contextDocument be context's node document.
-    auto& context_document = context->document();
+    auto document = DOM::Document::create_for_fragment_parsing(context_document.page(), context_document.relevant_global_event_target());
+    document->set_document_type(DOM::Document::Type::HTML);
 
-    // OPTIMIZATION: Without a sanitizer configuration, the parser uses the context document directly, see below.
-    //               When sanitizing, the nodes are created in a new document instead, so that elements that the
-    //               sanitizer removes are never created in the context document, where their creation could have
-    //               side effects.
-    GC::Ref<DOM::Document> document = context_document;
+    // 6. If contextDocument is in quirks mode, then set document's mode to "quirks".
+    // 7. Otherwise, if contextDocument is in limited-quirks mode, then set document's mode to "limited-quirks".
+    document->set_quirks_mode(context_document.mode());
+    return document.ptr();
+}
+
+DOM::QuirksMode web_html_parser_document_mode_for_fragment_parsing(DOM::Document& document, bool& scripting_is_disabled)
+{
+    scripting_is_disabled = document.is_scripting_disabled();
+    return document.mode();
+}
+
+HTMLParser* web_html_parser_create_for_fragment_parsing(DOM::Document& document, ParserScriptingMode scripting_mode, RustFfiHtmlUtf16View input, SanitizerConfiguration const* configuration, Parser::HtmlParser const*& rust_parser, bool& sanitizer_allows_comments)
+{
+    auto parser = GC::Heap::the().allocate<HTMLParser>(document, scripting_mode, utf16_view_from_ffi(input));
     if (configuration) {
-        document = DOM::Document::create_for_fragment_parsing(context_document.page(), context_document.relevant_global_event_target());
-        document->set_document_type(DOM::Document::Type::HTML);
-
-        // 6. If contextDocument is in quirks mode, then set document's mode to "quirks".
-        // 7. Otherwise, if contextDocument is in limited-quirks mode, then set document's mode to "limited-quirks".
-        document->set_quirks_mode(context_document.mode());
+        parser->m_sanitizer_configuration = *configuration;
+        sanitizer_allows_comments = sanitizer_config_allows_comments(*configuration);
     }
-
-    // 8. If contextDocument's scripting is disabled, then set scriptingMode to Disabled.
-    if (context_document.is_scripting_disabled())
-        scripting_mode = HTML::ParserScriptingMode::Disabled;
-
-    // 9. Create a new HTML parser whose parser sanitizer configuration is configuration, allow declarative shadow
-    //    roots is allowDeclarativeShadowRoots, scripting mode is scriptingMode, and fragment context element is
-    //    context, and associate it with document.
-    // NB: The parser sanitizer configuration is set below, once the Rust parser state has been initialized.
-    // OPTIMIZATION: Without a sanitizer configuration, use the context document directly while keeping the parser
-    //               detached from its document parser state. The detached root below supplies the temporary
-    //               tree-builder state, while all output nodes are created for their final document. This avoids
-    //               initializing a complete Document for every fragment.
-    auto parser = GC::Heap::the().allocate<HTMLParser>(*document, scripting_mode, input);
-    parser->set_allow_declarative_shadow_roots(allow_declarative_shadow_roots);
-
-    // 10. Set the state of the HTML parser's tokenization stage as follows, switching on context:
-    // NB: The Rust parser does this when it begins the fragment, see below.
-
-    auto target_node = target.visit([](auto node) -> GC::Ref<DOM::Node> { return node; });
-
-    // 11. Let root be the result of creating an element given document, "html", the HTML namespace, null, null, false,
-    //     and the result of looking up a custom element registry given target.
-    auto root_registry = look_up_a_custom_element_registry(target_node);
-    auto root = MUST(DOM::create_element(*document, HTML::TagNames::html, Namespace::HTML, {}, {}, false, root_registry));
-
-    // 12. Append root to document.
-    // OPTIMIZATION: Keep the root detached. It is only a sentinel for the tree builder, whose root insertions are
-    //               redirected to the output fragment.
-
-    // 13. Set up the HTML parser's stack of open elements so that it contains just the single element root.
-    // 14. Let fragment be the result of creating a document fragment given document if configuration is non-null;
-    //     otherwise target's node document.
-    auto fragment = DOM::DocumentFragment::create(configuration ? *document : target_node->document());
-
-    // 15. Set the parser's insertion target redirection map[root] to (fragment, null).
-    // NB: The Rust parser keeps the root entry of the insertion target redirection map.
-
-    // 16. If context is a template element, then push "in template" onto the stack of template insertion modes so that
-    //     it is the new current template insertion mode.
-    // 17. Create a start tag token whose name is the local name of context and whose attributes are the attributes of context.
-    //     Let this start tag token be the start tag token of context; e.g. for the purposes of determining if it is an
-    //     HTML integration point.
-    // 18. Reset the parser's insertion mode appropriately.
-    // NB: The parser will reference its fragment context element as part of that algorithm.
-
-    // 19. Set the HTML parser's form element pointer to the nearest node to context that is a form element
-    //     (going straight up the ancestor chain, and including the element itself, if it is a form element), if any.
-    //     (If there is no such form element, the form element pointer keeps its initial value, null.)
-    // NB: The Rust parser does steps 13 to 19 as it begins the fragment.
-    Parser::rust_html_parser_begin_fragment(parser->m_rust_parser, root, fragment, *context, context_document.mode());
-
-    // NB: The parser sanitizer configuration is set after the Rust parser state has been initialized for the fragment.
-    if (configuration)
-        parser->set_sanitizer_configuration(*configuration);
-
-    // 20. Place the input into the input stream for the HTML parser just created. The encoding confidence is irrelevant.
-    // NB: The input was supplied when constructing the parser above.
-    // 21. Start the HTML parser and let it run until it has consumed all the characters just inserted into the input stream.
-    parser->run_until_completion();
-
-    // 22. Adopt fragment into target's node document.
-    // NB: Without a sanitizer configuration, the fragment is already in the target's node document.
-    if (configuration)
-        target_node->document().adopt_node_steps(fragment);
-
-    // 23. Return fragment.
-    return fragment;
+    rust_parser = parser->m_rust_parser;
+    return parser.ptr();
 }
 
 GC::Ref<HTMLParser> HTMLParser::create_for_scripting(DOM::Document& document)

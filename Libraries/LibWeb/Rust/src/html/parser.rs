@@ -42,6 +42,7 @@ use libweb_html_tokenizer::parser::TreeHost;
 use libweb_html_tokenizer::tokenizer::HtmlTokenizer;
 use libweb_html_tokenizer::tokenizer::State;
 
+use crate::dom::adopt::adopt;
 use crate::dom::attributes::append_an_attribute_with_interned_name;
 use crate::dom::attributes::reserve_attributes;
 use crate::dom::attributes::synchronize_attribute;
@@ -53,6 +54,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_objects;
+use crate::dom::node_objects::create_document_fragment;
 use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::pre_insert::ChildrenToExclude;
@@ -2100,8 +2102,7 @@ fn attribute_namespace_for_tree_construction(namespace: Option<&FlyStringField>)
 /// # Safety
 ///
 /// The nodes must be live, and the call made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_parser_begin_fragment(
+unsafe fn begin_fragment(
     parser: &HtmlParser,
     root: &NodeCell,
     root_insertion_target: &NodeCell,
@@ -2190,11 +2191,223 @@ pub unsafe extern "C" fn rust_html_parser_begin_fragment(
 }
 
 /// Records that the parser's parser sanitizer configuration is non-null, and whether it allows comments. For a
-/// fragment parser, this must come after rust_html_parser_begin_fragment(), which resets the state.
+/// fragment parser, this must come after begin_fragment(), which resets the state.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_parser_set_sanitizer(parser: &HtmlParser, allows_comments: bool) {
     parser.has_sanitizer_config.set(true);
     parser.with_tree_construction(|tree_construction| tree_construction.set_sanitizer(true, allows_comments));
+}
+
+unsafe extern "C" {
+    /// The DocumentFragment with the nodes that the fragment fast path makes from `input` in `context`, if it takes the
+    /// input, or null.
+    fn web_html_parser_try_parse_html_fragment_fast(context: &NodeCell, input: RustFfiHtmlUtf16View) -> *mut NodeCell;
+    /// Runs steps 4, 6 and 7 of the HTML fragment parsing algorithm given `context_document`, and gives the document.
+    fn web_html_parser_create_document_for_fragment_parsing(context_document: &NodeCell) -> NonNull<NodeCell>;
+    /// The mode of `document`, and whether its scripting is disabled.
+    fn web_html_parser_document_mode_for_fragment_parsing(
+        document: &NodeCell,
+        scripting_is_disabled: &mut bool,
+    ) -> RustFfiHtmlQuirksMode;
+    /// Creates a C++ HTMLParser for the HTML fragment parsing algorithm, associated with `document`, whose input stream
+    /// holds `input`, with the scripting mode `scripting_mode` and the parser sanitizer configuration `configuration`
+    /// (null for none). Gives the parser, sets `rust_parser` to its state, and `sanitizer_allows_comments` to whether a
+    /// non-null configuration allows comments.
+    fn web_html_parser_create_for_fragment_parsing(
+        document: &NodeCell,
+        scripting_mode: ParserScriptingMode,
+        input: RustFfiHtmlUtf16View,
+        configuration: *const c_void,
+        rust_parser: &mut *const c_void,
+        sanitizer_allows_comments: &mut bool,
+    ) -> NonNull<c_void>;
+}
+
+/// https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
+/// NB: `target` is an Element or a DocumentFragment, `configuration` the C++ SanitizerConfiguration or null, and
+///     `allow_fast_path` whether the fragment fast path may make the nodes.
+///
+/// # Safety
+///
+/// `target` must be live, `input` must name as many live code units as its length says, and the call must be made on
+/// the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_parse_html_fragment(
+    target: &NodeCell,
+    input: RustFfiHtmlUtf16View,
+    allow_declarative_shadow_roots: bool,
+    mut scripting_mode: ParserScriptingMode,
+    allow_fast_path: bool,
+    configuration: *const c_void,
+) -> NonNull<NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let mut main_thread = unsafe { main_thread() };
+    // SAFETY: Guaranteed by the caller.
+    let target = unsafe { NodeRef::from_cell(target, &main_thread) };
+
+    // 1. Assert: scriptingMode is either Inert or Fragment.
+    assert!(matches!(
+        scripting_mode,
+        ParserScriptingMode::Inert | ParserScriptingMode::Fragment
+    ));
+
+    // 2. Let context be target if target is an Element; otherwise target's host.
+    // 3. Assert: context is non-null.
+    let context = match target.is_element() {
+        true => target,
+        false => target.host().expect("the target has a host"),
+    };
+
+    // OPTIMIZATION: A validated subset of in-body fragments can be constructed directly from input spans.
+    // NB: The fast path does not sanitize, so it is never used with a sanitizer configuration.
+    if allow_fast_path && configuration.is_null() && target.is_element() {
+        // SAFETY: The context is live, and the input lives for the call.
+        if let Some(fragment) =
+            NonNull::new(unsafe { web_html_parser_try_parse_html_fragment_fast(context.cell(), input) })
+        {
+            return fragment;
+        }
+    }
+
+    // 4. Let document be a Document node whose type is "html".
+    // 5. Let contextDocument be context's node document.
+    let context_document = context.document();
+
+    // OPTIMIZATION: Without a sanitizer configuration, the parser uses the context document directly, see below. When
+    //               sanitizing, the nodes are created in a new document instead, so that elements that the sanitizer
+    //               removes are never created in the context document, where their creation could have side effects.
+    // 6. If contextDocument is in quirks mode, then set document's mode to "quirks".
+    // 7. Otherwise, if contextDocument is in limited-quirks mode, then set document's mode to "limited-quirks".
+    let document = match configuration.is_null() {
+        true => context_document,
+        // SAFETY: The context document is live, and C++ gives a live document.
+        false => unsafe {
+            NodeRef::from_cell(
+                web_html_parser_create_document_for_fragment_parsing(context_document.cell()).as_ref(),
+                &main_thread,
+            )
+        },
+    };
+
+    // 8. If contextDocument's scripting is disabled, then set scriptingMode to Disabled.
+    let mut scripting_is_disabled = false;
+    // SAFETY: The context document is live.
+    let context_document_mode = unsafe {
+        web_html_parser_document_mode_for_fragment_parsing(context_document.cell(), &mut scripting_is_disabled)
+    };
+    if scripting_is_disabled {
+        scripting_mode = ParserScriptingMode::Disabled;
+    }
+
+    // 9. Create a new HTML parser whose parser sanitizer configuration is configuration, allow declarative shadow roots
+    //    is allowDeclarativeShadowRoots, scripting mode is scriptingMode, and fragment context element is context, and
+    //    associate it with document.
+    // OPTIMIZATION: Without a sanitizer configuration, use the context document directly while keeping the parser
+    //               detached from its document parser state. The detached root below supplies the temporary
+    //               tree-builder state, while all output nodes are created for their final document. This avoids
+    //               initializing a complete Document for every fragment.
+    // NB: The parser takes its fragment context element as it begins the fragment, below.
+    let mut parser: *const c_void = core::ptr::null();
+    let mut sanitizer_allows_comments = false;
+    // SAFETY: The document is live, and the input and the configuration live for the call.
+    let host = unsafe {
+        web_html_parser_create_for_fragment_parsing(
+            document.cell(),
+            scripting_mode,
+            input,
+            configuration,
+            &mut parser,
+            &mut sanitizer_allows_comments,
+        )
+    };
+    // NB: Nothing else keeps the C++ parser alive, which keeps its state, while the algorithm runs.
+    // SAFETY: The parser is a live cell of the heap of the main thread, and the root is dropped before this returns.
+    let _parser_root = unsafe { libgc_api::ForeignCellRoot::new(host) };
+    // SAFETY: The C++ parser keeps its state alive, and the root keeps the C++ parser alive.
+    let parser = unsafe { &*parser.cast::<HtmlParser>() };
+    parser
+        .allow_declarative_shadow_roots
+        .set(allow_declarative_shadow_roots);
+
+    // 10. Set the state of the HTML parser's tokenization stage as follows, switching on context:
+    // NB: The parser does this when it begins the fragment, see below.
+
+    // 11. Let root be the result of creating an element given document, "html", the HTML namespace, null, null, false,
+    //     and the result of looking up a custom element registry given target.
+    let html = ak::Utf16FlyString::from_utf8("html");
+    // SAFETY: The nodes and the string are live.
+    let root = unsafe {
+        web_html_parser_create_element(
+            document.cell(),
+            Some(target.cell()),
+            core::ptr::null_mut(),
+            html.raw_identity(),
+            RustFfiHtmlNamespace::Html,
+            core::ptr::null(),
+            0,
+            0,
+            false,
+            SanitizerAction::Keep,
+            true,
+            false,
+        )
+    };
+
+    // 12. Append root to document.
+    // OPTIMIZATION: Keep the root detached. It is only a sentinel for the tree builder, whose root insertions are
+    //               redirected to the output fragment.
+
+    // 13. Set up the HTML parser's stack of open elements so that it contains just the single element root.
+    // 14. Let fragment be the result of creating a document fragment given document if configuration is non-null;
+    //     otherwise target's node document.
+    let fragment_document = match configuration.is_null() {
+        true => target.document(),
+        false => document,
+    };
+    let fragment = create_document_fragment(&mut main_thread, fragment_document);
+
+    // 15. Set the parser's insertion target redirection map[root] to (fragment, null).
+    // 16. If context is a template element, then push "in template" onto the stack of template insertion modes so that
+    //     it is the new current template insertion mode.
+    // 17. Create a start tag token whose name is the local name of context and whose attributes are the attributes of
+    //     context. Let this start tag token be the start tag token of context; e.g. for the purposes of determining if
+    //     it is an HTML integration point.
+    // 18. Reset the parser's insertion mode appropriately.
+    // NOTE: The parser will reference its fragment context element as part of that algorithm.
+    // 19. Set the HTML parser's form element pointer to the nearest node to context that is a form element (going
+    //     straight up the ancestor chain, and including the element itself, if it is a form element), if any. (If there
+    //     is no such form element, the form element pointer keeps its initial value, null.)
+    // NB: The parser does steps 13 and 15 to 19 as it begins the fragment.
+    // SAFETY: The nodes are live, on the main thread.
+    unsafe {
+        begin_fragment(
+            parser,
+            root.as_ref(),
+            fragment.cell(),
+            context.cell(),
+            context_document_mode,
+        );
+    }
+
+    // NB: The parser takes its parser sanitizer configuration once its state has been initialized for the fragment.
+    if !configuration.is_null() {
+        rust_html_parser_set_sanitizer(parser, sanitizer_allows_comments);
+    }
+
+    // 20. Place the input into the input stream for the HTML parser just created. The encoding confidence is irrelevant.
+    // NB: The input was supplied when creating the parser above.
+    // 21. Start the HTML parser and let it run until it has consumed all the characters just inserted into the input
+    //     stream.
+    parser.run_until_completion(false);
+
+    // 22. Adopt fragment into target's node document.
+    // NB: Without a sanitizer configuration, the fragment is already in the target's node document.
+    if !configuration.is_null() {
+        adopt(&mut main_thread, fragment, target.document());
+    }
+
+    // 23. Return fragment.
+    NonNull::from(fragment.cell())
 }
 
 /// Runs the parser until it runs out of input, reaches the insertion point if `stop_at_insertion_point`, or pauses.
