@@ -171,6 +171,21 @@ static int compute_width(StyleValue const& value)
     return 100;
 }
 
+// NB: The single width a font-width descriptor declares, if it declares one. A range of widths leaves wdth unclamped.
+static Optional<float> width_descriptor_value(StyleValue const& value)
+{
+    auto const* single_value = &value;
+    if (value.is_value_list()) {
+        auto const& width_values = value.as_value_list().values();
+        if (width_values.size() != 1)
+            return {};
+        single_value = width_values[0].ptr();
+    }
+    if (single_value->to_keyword() == Keyword::Auto)
+        return {};
+    return StyleComputer::compute_font_width(*single_value)->as_percentage().raw_value();
+}
+
 static NonnullRefPtr<Core::Promise<NonnullRefPtr<Gfx::Typeface const>>> load_vector_font(ByteBuffer data)
 {
     auto promise = Core::Promise<NonnullRefPtr<Gfx::Typeface const>>::construct();
@@ -811,7 +826,7 @@ void FontFaceState::apply_descriptor(DescriptorID descriptor, StyleValue const& 
         break;
     case DescriptorID::FontWidth:
         m_cached_width = compute_width(*absolutized());
-        m_width_descriptor = value.to_keyword() == Keyword::Auto ? Optional<float> {} : StyleComputer::compute_font_width(*absolutized())->as_percentage().raw_value();
+        m_width_descriptor = width_descriptor_value(*absolutized());
         break;
     case DescriptorID::UnicodeRange: {
         text = serialize_style_value_to_utf16(value);
