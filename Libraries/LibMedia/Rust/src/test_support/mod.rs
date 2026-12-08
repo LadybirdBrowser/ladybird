@@ -1,5 +1,6 @@
 /*
  * Copyright (c) 2026-present, the Ladybird developers.
+ * Copyright (c) 2022-2025, Gregory Bertilson <gregory@ladybird.org>
  *
  * SPDX-License-Identifier: BSD-2-Clause
  */
@@ -17,11 +18,33 @@ use crate::video_frame_metadata::frame_plane_layout;
 use crate::video_frame_pool::{VideoFrameReleaseCallback, VideoFrameStorage};
 use ak::time::{Duration, MonotonicTime};
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
+use libcore_rust::test_support::ManuallyPumpedEventLoop;
 pub use libcore_rust::test_support::{TEST_TIME_LIMIT, TimeLimit};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 #[cfg(target_os = "macos")]
 pub mod io_surface;
+// The helpers that load test media into a stream and create its demuxer.
+pub mod streams;
+
+pub fn test_media_directory() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../Tests/LibMedia")
+}
+
+// The path of a test media file named relative to the test media directory.
+pub fn test_media_path(path: &str) -> PathBuf {
+    test_media_directory().join(path.strip_prefix("./").unwrap_or(path))
+}
+
+pub fn read_test_file(path: &str) -> Vec<u8> {
+    let path = test_media_path(path);
+    std::fs::read(&path).unwrap_or_else(|error| panic!("Reading {}: {error}", path.display()))
+}
+
+pub fn hexadecimal(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
 
 pub fn milliseconds(count: i64) -> Duration {
     Duration::from_milliseconds(count)
@@ -232,4 +255,10 @@ pub fn sleep_past_the_idle_timeout() {
 // A stalled test thread can leave the producer idle long enough to suspend before it is ever seen with data.
 pub fn has_data_or_already_suspended(status: PipelineStatus) -> bool {
     status == PipelineStatus::HaveData || status == PipelineStatus::Suspended
+}
+
+#[test]
+fn test_media_is_found_by_relative_paths() {
+    assert!(test_media_path("./vp9_in_webm.webm").is_file());
+    assert_eq!(&read_test_file("vp9_in_webm.webm")[..4], [0x1a, 0x45, 0xdf, 0xa3]);
 }
