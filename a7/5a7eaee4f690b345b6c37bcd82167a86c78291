@@ -1,0 +1,6 @@
+In Ladybird, Tab now moves through a text field, a number input, a
+file input, a search field and another text field with one stop each.
+Run headless, Chrome 158, Firefox 151, and WebKit 26.5 all stop exactly
+there (number, file, search, then the last field), never on a spin
+button, a file input’s button, or a search field’s clear button; this
+comes from running them, not from reading their source.
