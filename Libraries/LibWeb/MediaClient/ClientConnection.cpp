@@ -5,6 +5,7 @@
  */
 
 #include <AK/NeverDestroyed.h>
+#include <AK/SharedMemoryValue.h>
 #include <LibIPC/RawMessage.h>
 #include <LibIPC/Transport.h>
 #include <LibWeb/MediaClient/ClientConnection.h>
@@ -70,9 +71,12 @@ bool ClientConnection::post(ReadonlyBytes bytes, ReadonlySpan<IPC::RawAttachment
     return !post_message(message).is_error();
 }
 
-bool ClientConnection::wait_for_message(i32 message_id, Function<void(IPC::FfiRawMessage)> const& hand_over)
+bool ClientConnection::wait_for_message(i32 message_id, Optional<AK::Duration> timeout, Function<void(IPC::FfiRawMessage)> const& hand_over)
 {
-    auto message = wait_for_specific_endpoint_message_impl(MediaClientEndpoint::static_magic(), message_id);
+    Optional<MonotonicTime> deadline;
+    if (timeout.has_value())
+        deadline = MonotonicTime::now() + timeout.value();
+    auto message = wait_for_specific_endpoint_message_impl(MediaClientEndpoint::static_magic(), message_id, MayCancel::No, deadline);
     if (!message)
         return false;
     auto outcome = static_cast<IPC::RawMessage&>(*message).hand_to_rust(hand_over);
@@ -97,7 +101,7 @@ bool media_client_connection_is_open(ClientConnection*);
 void media_client_connection_shutdown(ClientConnection*);
 bool media_client_connection_post(ClientConnection*, ReadonlyBytes, ReadonlySpan<IPC::RawAttachment>);
 IPC::FfiConnection media_client_connection_to_ffi(ClientConnection*);
-bool media_client_connection_wait_for_message(ClientConnection*, i32 message_id, void* message_sink, void (*take_message)(void*, IPC::FfiRawMessage));
+bool media_client_connection_wait_for_message(ClientConnection*, i32 message_id, bool has_timeout, AK::SharedMemoryCodec<AK::Duration>::Representation timeout, void* message_sink, void (*take_message)(void*, IPC::FfiRawMessage));
 }
 
 // Hands Rust one reference to a new connection, or null with the reason.
@@ -146,9 +150,12 @@ IPC::FfiConnection media_client_connection_to_ffi(ClientConnection* connection)
     return connection->to_ffi_with_one_reference();
 }
 
-bool media_client_connection_wait_for_message(ClientConnection* connection, i32 message_id, void* message_sink, void (*take_message)(void*, IPC::FfiRawMessage))
+bool media_client_connection_wait_for_message(ClientConnection* connection, i32 message_id, bool has_timeout, AK::SharedMemoryCodec<AK::Duration>::Representation timeout, void* message_sink, void (*take_message)(void*, IPC::FfiRawMessage))
 {
-    return connection->wait_for_message(message_id, [&](IPC::FfiRawMessage message) {
+    Optional<AK::Duration> optional_timeout;
+    if (has_timeout)
+        optional_timeout = AK::SharedMemoryCodec<AK::Duration>::decode(timeout).value();
+    return connection->wait_for_message(message_id, optional_timeout, [&](IPC::FfiRawMessage message) {
         take_message(message_sink, message);
     });
 }

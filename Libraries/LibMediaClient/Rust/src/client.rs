@@ -11,16 +11,19 @@ use crate::promise::Promise;
 use crate::remote_media_stream::RemoteMediaStream;
 use crate::remote_playback_manager::RemotePlaybackManager;
 use ak::error::Error;
-use ak::time::Duration;
+use ak::time::{Duration, MonotonicTime};
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libcore_rust::event_loop_handle::{EventLoopHandle, Timer};
 use libipc_rust::wire::{EndpointMessage, Misbehavior, SyncMessage};
+use libmedia_rust::codec_id::{CodecID, track_type_from_codec_id};
 use libmedia_rust::decoder_capabilities::DecoderCapabilities;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 use libmedia_rust::gfx::Size;
+use libmedia_rust::limits::{MAX_DEMUXED_VIDEO_FRAME_COUNT, MAXIMUM_MEDIA_DATA_BYTES};
 use libmedia_rust::media_support::MediaSupportInfo;
 use libmedia_rust::playback_states::available_data::AvailableData;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
+use libmedia_rust::track_type::TrackType;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::mem::ManuallyDrop;
@@ -33,6 +36,7 @@ pub fn media_server_gone_error() -> DecoderError {
 }
 
 const IDLE_EXIT_DELAY_MS: i64 = 30_000;
+const DEMUX_VIDEO_FRAMES_TIMEOUT: Duration = Duration::from_seconds(10);
 
 // A connection serves the thread that made it, so each agent has one of its own. The client of a thread is not
 // destroyed as the thread exits, when what its connection needs may be gone.
@@ -77,6 +81,60 @@ impl DecodedAudioData {
 
 pub type DecodeAudioDataCallback = Box<dyn FnOnce(DecoderErrorOr<DecodedAudioData>)>;
 
+pub struct DemuxedVideoFrame {
+    pub is_keyframe: bool,
+    pub duration: Duration,
+    pub data: Vec<u8>,
+}
+
+pub struct DemuxedVideoFrames {
+    pub codec_id: CodecID,
+    pub frames: Vec<DemuxedVideoFrame>,
+}
+
+// A reply whose contents are inconsistent or over the limits yields no frames.
+fn demuxed_video_frames_from_reply(reply: media_client::messages::VideoFramesDemuxed) -> Option<DemuxedVideoFrames> {
+    let frame_count = reply.frame_sizes.len();
+    if frame_count == 0
+        || frame_count > MAX_DEMUXED_VIDEO_FRAME_COUNT
+        || reply.frame_durations.len() != frame_count
+        || reply.frame_keyframe_flags.len() != frame_count
+        || track_type_from_codec_id(reply.codec_id) != TrackType::Video
+    {
+        return None;
+    }
+    let byte_count = reply
+        .frame_sizes
+        .iter()
+        .try_fold(0u64, |byte_count, size| byte_count.checked_add(*size))?;
+    if byte_count > reply.frame_data.size() || byte_count > MAXIMUM_MEDIA_DATA_BYTES {
+        return None;
+    }
+    let byte_count = usize::try_from(byte_count).ok()?;
+    let mapping = reply.frame_data.map_read_only().ok()?;
+    let mut data = Vec::new();
+    data.try_reserve_exact(byte_count).ok()?;
+    data.resize(byte_count, 0);
+    mapping.copy_to(0, &mut data).ok()?;
+
+    let mut frames = Vec::new();
+    frames.try_reserve_exact(frame_count).ok()?;
+    let mut remaining_data = data.as_slice();
+    for (index, size) in reply.frame_sizes.iter().enumerate() {
+        let (frame_data, rest) = remaining_data.split_at(usize::try_from(*size).ok()?);
+        remaining_data = rest;
+        frames.push(DemuxedVideoFrame {
+            is_keyframe: reply.frame_keyframe_flags[index],
+            duration: reply.frame_durations[index],
+            data: frame_data.to_vec(),
+        });
+    }
+    Some(DemuxedVideoFrames {
+        codec_id: reply.codec_id,
+        frames,
+    })
+}
+
 pub struct Client {
     connection: ClientConnection,
     creation_event_loop: EventLoopHandle,
@@ -102,6 +160,12 @@ impl ReplyToRequest for media_client::messages::FileMediaSupportReported {
 }
 
 impl ReplyToRequest for media_client::messages::DecoderCapabilitiesReported {
+    fn request_id(&self) -> u64 {
+        self.request_id
+    }
+}
+
+impl ReplyToRequest for media_client::messages::VideoFramesDemuxed {
     fn request_id(&self) -> u64 {
         self.request_id
     }
@@ -210,10 +274,13 @@ impl Client {
     fn wait_for_reply_to<Reply: ReplyToRequest>(
         self: &Rc<Self>,
         request_id: u64,
+        timeout: Option<Duration>,
         handle_other_reply: fn(&Rc<Client>, Reply),
     ) -> Option<Reply> {
+        let deadline = timeout.map(|timeout| MonotonicTime::now() + timeout);
         loop {
-            let reply = self.connection.wait_for_specific_endpoint_message::<Reply>();
+            let remaining = deadline.map(|deadline| deadline - MonotonicTime::now());
+            let reply = self.connection.wait_for_specific_endpoint_message::<Reply>(remaining);
             match reply {
                 None => return None,
                 Some(reply) if reply.request_id() == request_id => return Some(reply),
@@ -246,6 +313,7 @@ impl Client {
         });
         let reply = self.wait_for_reply_to::<media_client::messages::FileMediaSupportReported>(
             request_id,
+            None,
             |client, other_reply| client.file_media_support_reported(other_reply.request_id, other_reply.info),
         );
         match reply {
@@ -265,11 +333,35 @@ impl Client {
         });
         let reply = self.wait_for_reply_to::<media_client::messages::DecoderCapabilitiesReported>(
             request_id,
+            None,
             |client, other_reply| {
                 client.decoder_capabilities_reported(other_reply.request_id, other_reply.capabilities);
             },
         );
         reply?.capabilities
+    }
+
+    // The coded frames that start the first video track of a whole media file, as the server demuxes them. None if the
+    // media has no video track that can be read.
+    pub fn demux_video_frames(self: &Rc<Self>, media: &[u8]) -> Option<DemuxedVideoFrames> {
+        if !self.is_open() {
+            return None;
+        }
+        let shared_media = AnonymousBuffer::create(media.len()).ok()?;
+        shared_media.map_read_write().ok()?.copy_from(0, media).ok()?;
+
+        let request_id = self.allocate_id();
+        self.post(media_server::messages::DemuxVideoFrames {
+            request_id,
+            media: shared_media,
+        });
+        // Another reply is left over from a demux that stopped waiting for it, and belongs to no request.
+        let reply = self.wait_for_reply_to::<media_client::messages::VideoFramesDemuxed>(
+            request_id,
+            Some(DEMUX_VIDEO_FRAMES_TIMEOUT),
+            |_, _| {},
+        )?;
+        demuxed_video_frames_from_reply(reply)
     }
 
     pub fn request_file_media_support(
@@ -540,6 +632,14 @@ impl media_client::Stub for MessagesFromServer<'_> {
         message: media_client::messages::AudioDataDecodeFailed,
     ) -> Result<(), Misbehavior> {
         self.client.audio_data_decode_failed(message.request_id, message.error);
+        Ok(())
+    }
+
+    // The client waits for each of these in turn, so one that reaches the event loop belongs to no request.
+    fn video_frames_demuxed(
+        &mut self,
+        _message: media_client::messages::VideoFramesDemuxed,
+    ) -> Result<(), Misbehavior> {
         Ok(())
     }
 

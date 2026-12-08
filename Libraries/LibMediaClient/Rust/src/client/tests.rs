@@ -222,3 +222,89 @@ fn messages_reach_the_playback_manager_of_their_session() {
         },
     );
 }
+
+fn shared_buffer_holding(data: &[u8]) -> AnonymousBuffer {
+    let buffer = AnonymousBuffer::create(data.len()).unwrap();
+    buffer.map_read_write().unwrap().copy_from(0, data).unwrap();
+    buffer
+}
+
+fn demux_reply(frame_sizes: Vec<u64>, frame_data: &[u8]) -> media_client::messages::VideoFramesDemuxed {
+    let frame_count = frame_sizes.len();
+    media_client::messages::VideoFramesDemuxed {
+        request_id: 1,
+        codec_id: CodecID::VP9,
+        frame_sizes,
+        frame_durations: vec![Duration::from_milliseconds(40); frame_count],
+        frame_keyframe_flags: (0..frame_count).map(|index| index == 0).collect(),
+        frame_data: shared_buffer_holding(frame_data),
+    }
+}
+
+#[test]
+fn demuxed_video_frames_are_cut_from_the_shared_data_in_order() {
+    let demuxed = demuxed_video_frames_from_reply(demux_reply(vec![2, 3], b"abcde")).unwrap();
+    assert_eq!(demuxed.codec_id, CodecID::VP9);
+    assert_eq!(demuxed.frames.len(), 2);
+    assert_eq!(demuxed.frames[0].data, b"ab");
+    assert!(demuxed.frames[0].is_keyframe);
+    assert_eq!(demuxed.frames[1].data, b"cde");
+    assert!(!demuxed.frames[1].is_keyframe);
+    assert_eq!(demuxed.frames[1].duration, Duration::from_milliseconds(40));
+}
+
+#[test]
+fn a_demux_reply_that_does_not_add_up_gives_no_frames() {
+    assert!(demuxed_video_frames_from_reply(demux_reply(vec![], b"")).is_none());
+    assert!(demuxed_video_frames_from_reply(demux_reply(vec![2, 4], b"abcde")).is_none());
+    assert!(demuxed_video_frames_from_reply(demux_reply(vec![u64::MAX, 2], b"abcde")).is_none());
+    assert!(
+        demuxed_video_frames_from_reply(demux_reply(vec![1; MAX_DEMUXED_VIDEO_FRAME_COUNT + 1], &[0; 2000])).is_none()
+    );
+
+    let mut audio = demux_reply(vec![2, 3], b"abcde");
+    audio.codec_id = CodecID::Opus;
+    assert!(demuxed_video_frames_from_reply(audio).is_none());
+
+    let mut missing_durations = demux_reply(vec![2, 3], b"abcde");
+    missing_durations.frame_durations.pop();
+    assert!(demuxed_video_frames_from_reply(missing_durations).is_none());
+
+    let mut missing_keyframe_flags = demux_reply(vec![2, 3], b"abcde");
+    missing_keyframe_flags.frame_keyframe_flags.push(false);
+    assert!(demuxed_video_frames_from_reply(missing_keyframe_flags).is_none());
+
+    let mut missing_data = demux_reply(vec![2, 3], b"abcde");
+    missing_data.frame_data = AnonymousBuffer::empty();
+    assert!(demuxed_video_frames_from_reply(missing_data).is_none());
+
+    let mut too_large = demux_reply(vec![MAXIMUM_MEDIA_DATA_BYTES, 1], b"");
+    too_large.frame_data = AnonymousBuffer::create(usize::try_from(MAXIMUM_MEDIA_DATA_BYTES + 1).unwrap()).unwrap();
+    assert!(demuxed_video_frames_from_reply(too_large).is_none());
+}
+
+#[test]
+fn a_demux_sends_the_media_and_waits_for_the_reply_to_its_request() {
+    let client = Client::acquire().unwrap();
+    let request_id = client.allocate_id().wrapping_add(1);
+    let reply_without_frames = |request_id| media_client::messages::VideoFramesDemuxed {
+        request_id,
+        codec_id: CodecID::Unknown,
+        frame_sizes: Vec::new(),
+        frame_durations: Vec::new(),
+        frame_keyframe_flags: Vec::new(),
+        frame_data: AnonymousBuffer::empty(),
+    };
+    with_peer(|peer| {
+        peer.unprocessed_messages
+            .push_back(encode(reply_without_frames(request_id.wrapping_add(1))));
+        peer.unprocessed_messages
+            .push_back(encode(reply_without_frames(request_id)));
+    });
+    assert!(client.demux_video_frames(b"media").is_none());
+    assert!(with_peer(|peer| peer.unprocessed_messages.is_empty()));
+    let requests = take_posted::<media_server::messages::DemuxVideoFrames>();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].request_id, request_id);
+    assert_eq!(requests[0].media.size(), 5);
+}
