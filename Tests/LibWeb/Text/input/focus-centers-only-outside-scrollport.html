@@ -48,6 +48,7 @@
             ["below-right", 3000, 2000, 0],
             ["partially-visible", 100, innerHeight - 20, 0],
             ["input-partially-visible", 100, innerHeight - 10, 0],
+            ["partially-visible-right", innerWidth - 20, 100, 0],
             ["preventScroll", 3000, 2000, 0, { preventScroll: true }],
         ]) {
             const element = target(document.body, name.startsWith("input-") ? "input" : "div");
@@ -56,9 +57,10 @@
             scrollTo(0, startY);
             element.focus(options);
             await frame();
-            const [cx, cy] = center(element.getBoundingClientRect());
+            const rect = element.getBoundingClientRect();
+            const [cx, cy] = center(rect);
             println(
-                `${name}: x=${near(cx, x + 50) ? "unchanged" : near(cx, innerWidth / 2) ? "centered" : cx}, y=${near(cy, y + 20 - startY) ? "unchanged" : near(cy, innerHeight / 2) ? "centered" : cy}`
+                `${name}: x=${near(cx, x + 50) ? "unchanged" : near(cx, innerWidth / 2) ? "centered" : near(rect.right, innerWidth) ? "right-aligned" : cx}, y=${near(cy, y + 20 - startY) ? "unchanged" : near(cy, innerHeight / 2) ? "centered" : near(rect.bottom, innerHeight) ? "bottom-aligned" : cy}`
             );
             element.remove();
         }
@@ -70,6 +72,7 @@
             ["vertical-lr-both", 20, 900, 900, "vertical-lr", false],
             ["vertical-rl-block-only", 20, 900, 20, "vertical-rl", false],
             ["vertical-lr-inline-only", 20, 20, 900, "vertical-lr", false],
+            ["vertical-rl-inline-partly-visible", 20, 20, 220, "vertical-rl", false],
             ["nested-preventScroll", 2000, 900, 900, "horizontal-tb", true],
         ]) {
             const scroller = document.createElement("div");
@@ -158,6 +161,7 @@
             ["covers-x-end-edge", 0, 100, 800, 40, 400, 0],
             ["covers-x", 0, 100, 800, 40, 100, 0],
             ["covers-both", 0, 0, 800, 500, 100, 100],
+            ["partly-visible-y", 100, 200, 100, 500, 0, 0],
             ["covers-y-offscreen-x", 900, 0, 100, 500, 0, 100],
             ["covers-x-offscreen-y", 0, 900, 800, 40, 100, 0],
             ["offscreen-y", 100, 900, 100, 500, 0, 0],
@@ -175,10 +179,12 @@
             scrollTo(0, 0);
             element.focus();
             await frame();
-            const point = center(element.getBoundingClientRect());
-            const port = center(scroller.getBoundingClientRect());
+            const rect = element.getBoundingClientRect();
+            const portRect = scroller.getBoundingClientRect();
+            const point = center(rect);
+            const port = center(portRect);
             const x = scroller.scrollLeft === initialX ? "unchanged" : near(point[0], port[0]) ? "centered" : point[0];
-            const y = scroller.scrollTop === initialY ? "unchanged" : near(point[1], port[1]) ? "centered" : point[1];
+            const y = scroller.scrollTop === initialY ? "unchanged" : near(point[1], port[1]) ? "centered" : near(rect.top, portRect.top) ? "top-aligned" : point[1];
             println(`oversized-${name}: x=${x}, y=${y}`);
             scroller.remove();
         }
