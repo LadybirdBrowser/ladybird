@@ -34,7 +34,7 @@ pub enum Profile {
     Main444_12,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Parameters {
     pub constraint_indicator_flags: [u8; 6],
     pub profile_compatibility_flags: u32,

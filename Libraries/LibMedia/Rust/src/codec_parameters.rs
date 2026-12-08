@@ -14,36 +14,9 @@ use crate::subsampling::Subsampling;
 use ak::GenericLexer;
 use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
 use std::fmt::Write;
-use std::hash::{Hash, Hasher};
-
-// MurmurHash3 32-bit finalizer (fmix32).
-const fn u32_hash(key: u32) -> u32 {
-    let mut key = key;
-    key ^= key >> 16;
-    key = key.wrapping_mul(0x85ebca6b);
-    key ^= key >> 13;
-    key = key.wrapping_mul(0xc2b2ae35);
-    key ^= key >> 16;
-    key
-}
-
-// MurmurHash3 64-bit finalizer (fmix64).
-const fn u64_hash(key: u64) -> u32 {
-    let mut key = key;
-    key ^= key >> 33;
-    key = key.wrapping_mul(0xff51afd7ed558ccd);
-    key ^= key >> 33;
-    key = key.wrapping_mul(0xc4ceb9fe1a85ec53);
-    key ^= key >> 33;
-    key as u32
-}
-
-const fn pair_int_hash(key1: u32, key2: u32) -> u32 {
-    u64_hash(((key1 as u64) << 32) | key2 as u64)
-}
 
 #[allow(clippy::upper_case_acronyms)]
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Parameters {
     AAC(aac::Parameters),
     AV1(av1::Parameters),
@@ -103,7 +76,7 @@ impl Parameters {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ParsedCodec {
     codec_id: CodecID,
     parameters: Option<Parameters>,
@@ -158,131 +131,6 @@ impl ParsedCodec {
 
     pub const fn has_parameters(&self) -> bool {
         self.parameters.is_some()
-    }
-
-    pub fn hash(&self) -> u32 {
-        let combine_hashes = |hash: u32, values: &[u32]| {
-            let mut hash = hash;
-            for &value in values {
-                hash = pair_int_hash(hash, value);
-            }
-            hash
-        };
-        let combine_cicp_hash = |hash: u32, cicp: &CodingIndependentCodePoints| {
-            let hash = combine_hashes(
-                hash,
-                &[
-                    u32::from(cicp.color_primaries() as u8),
-                    u32::from(cicp.transfer_characteristics() as u8),
-                ],
-            );
-            combine_hashes(
-                hash,
-                &[
-                    u32::from(cicp.matrix_coefficients() as u8),
-                    u32::from(cicp.video_full_range_flag() as u8),
-                ],
-            )
-        };
-
-        let mut hash = u32_hash(u32::from(self.codec_id as u8));
-        let Some(stored_parameters) = &self.parameters else {
-            return hash;
-        };
-
-        match self.codec_id {
-            CodecID::AAC => {
-                let parameters = stored_parameters.aac();
-                hash = combine_hashes(
-                    hash,
-                    &[
-                        u32::from(parameters.object_type_indication),
-                        u32::from(parameters.audio_object_type.is_some()),
-                    ],
-                );
-                combine_hashes(hash, &[parameters.audio_object_type.unwrap_or(0)])
-            }
-            CodecID::AV1 => {
-                let parameters = stored_parameters.av1();
-                hash = combine_hashes(
-                    hash,
-                    &[
-                        u32::from(parameters.profile),
-                        u32::from(parameters.level),
-                        u32::from(parameters.tier as u8),
-                        u32::from(parameters.bit_depth),
-                    ],
-                );
-                let optional_fields = &parameters.optional_fields;
-                hash = combine_hashes(
-                    hash,
-                    &[
-                        u32::from(optional_fields.monochrome),
-                        u32::from(optional_fields.chroma_sample_position),
-                    ],
-                );
-                hash = combine_hashes(
-                    hash,
-                    &[
-                        u32::from(optional_fields.subsampling.x()),
-                        u32::from(optional_fields.subsampling.y()),
-                    ],
-                );
-                combine_cicp_hash(hash, &optional_fields.cicp)
-            }
-            CodecID::H264 => {
-                let parameters = stored_parameters.h264();
-                combine_hashes(
-                    hash,
-                    &[
-                        u32::from(parameters.profile_idc),
-                        u32::from(parameters.constraint_set_flags),
-                        u32::from(parameters.level_idc),
-                    ],
-                )
-            }
-            CodecID::H265 => {
-                let parameters = stored_parameters.h265();
-                hash = combine_hashes(
-                    hash,
-                    &[
-                        u32::from(parameters.profile_space),
-                        u32::from(parameters.profile_idc),
-                        parameters.profile_compatibility_flags,
-                    ],
-                );
-                hash = combine_hashes(
-                    hash,
-                    &[u32::from(parameters.level_idc), u32::from(parameters.tier_flag)],
-                );
-                for flags in parameters.constraint_indicator_flags {
-                    hash = combine_hashes(hash, &[u32::from(flags)]);
-                }
-                hash
-            }
-            CodecID::VP9 => {
-                let parameters = stored_parameters.vp9();
-                hash = combine_hashes(
-                    hash,
-                    &[
-                        u32::from(parameters.profile),
-                        u32::from(parameters.level.is_some()),
-                        u32::from(parameters.level.unwrap_or(0)),
-                        u32::from(parameters.bit_depth),
-                    ],
-                );
-                let color_parameters = &parameters.color_parameters;
-                hash = combine_hashes(
-                    hash,
-                    &[
-                        u32::from(color_parameters.subsampling.x()),
-                        u32::from(color_parameters.subsampling.y()),
-                    ],
-                );
-                combine_cicp_hash(hash, &color_parameters.cicp)
-            }
-            _ => hash,
-        }
     }
 
     // Takes the values that the other description of the same codec specifies, such as one read from a bitstream that
@@ -388,34 +236,6 @@ impl ParsedCodec {
     pub fn vp9_parameters(&self) -> Option<&vp9::Parameters> {
         assert!(self.codec_id == CodecID::VP9);
         Some(self.parameters.as_ref()?.vp9())
-    }
-}
-
-impl PartialEq for ParsedCodec {
-    fn eq(&self, other: &ParsedCodec) -> bool {
-        if self.codec_id != other.codec_id || self.parameters.is_some() != other.parameters.is_some() {
-            return false;
-        }
-        let (Some(parameters), Some(other_parameters)) = (&self.parameters, &other.parameters) else {
-            return true;
-        };
-
-        match self.codec_id {
-            CodecID::AAC => parameters.aac() == other_parameters.aac(),
-            CodecID::AV1 => parameters.av1() == other_parameters.av1(),
-            CodecID::H264 => parameters.h264() == other_parameters.h264(),
-            CodecID::H265 => parameters.h265() == other_parameters.h265(),
-            CodecID::VP9 => parameters.vp9() == other_parameters.vp9(),
-            _ => true,
-        }
-    }
-}
-
-impl Eq for ParsedCodec {}
-
-impl Hash for ParsedCodec {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        state.write_u32(ParsedCodec::hash(self));
     }
 }
 
