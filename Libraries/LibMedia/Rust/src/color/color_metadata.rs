@@ -79,7 +79,7 @@ fn trim_fractional_zeroes(text: &str) -> &str {
     text.trim_end_matches('0').trim_end_matches('.')
 }
 
-fn format_f32_with_precision(value: f32, precision: usize) -> String {
+pub fn format_f32_with_precision(value: f32, precision: usize) -> String {
     let mut builder = String::new();
     if value < 0.0 {
         builder.push('-');

@@ -14,7 +14,6 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
 #include <LibGC/RootVector.h>
-#include <LibMedia/PlaybackDebugInfo.h>
 #include <LibMediaCodecs/VideoFrame.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Bindings/HTMLMediaElement.h>
@@ -3010,7 +3009,7 @@ void HTMLMediaElement::install_playback_debug_info_reporter()
         playback_manager().set_debug_info_reporter(nullptr);
         return;
     }
-    playback_manager().set_debug_info_reporter([weak_element = GC::Weak { *this }](Media::PlaybackDebugInfo info) {
+    playback_manager().set_debug_info_reporter([weak_element = GC::Weak { *this }](NonnullRefPtr<MediaClient::PlaybackDebugInfo> info) {
         if (!weak_element)
             return;
         // A listener may stop listening in response.

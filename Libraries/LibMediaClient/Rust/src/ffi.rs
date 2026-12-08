@@ -12,6 +12,9 @@
 
 use crate::client::{Client, MessagesFromServer};
 use crate::ipc_types::media_client;
+use crate::media_statistics::{
+    MediaElementError, MediaElementState, NetworkState, ReadyState, VideoFrameCounts, describe_media_statistics,
+};
 use crate::remote_live_source::RemoteLiveSource;
 use crate::remote_media_stream::RemoteMediaStream;
 use crate::remote_playback_manager::RemotePlaybackManager;
@@ -20,7 +23,7 @@ use ak::time::MonotonicTime;
 use core::ffi::c_void;
 use libaudio_rust::playback_group_id::PlaybackGroupId;
 use libipc_rust::cpp_connection::RawMessage;
-use libipc_rust::wire::{Decoder, Encoder, Utf16String};
+use libipc_rust::wire::{Decoder, Utf16String};
 use libmedia_rust::codec_id::CodecID;
 use libmedia_rust::container_id::{ContainerMimeType, container_mime_type_from_mime_type};
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory};
@@ -556,27 +559,119 @@ pub extern "C" fn media_client_playback_manager_set_playback_rate(playback_manag
     playback_manager.set_playback_rate(rate);
 }
 
-// The reporter is handed each report as the C++ IPC encoding of a Media::PlaybackDebugInfo. A null context clears it.
+// The reporter is handed each report, which it owns. A null context clears it.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn media_client_playback_manager_set_debug_info_reporter(
     playback_manager: &RemotePlaybackManager,
     context: *mut c_void,
-    invoke: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
+    invoke: unsafe extern "C" fn(*mut c_void, *mut PlaybackDebugInfo),
     destroy: unsafe extern "C" fn(*mut c_void),
 ) {
     let reporter = (!context.is_null()).then(|| {
         let context = CppCallbackContext { context, destroy };
         Rc::new(move |info: PlaybackDebugInfo| {
-            let mut encoder = Encoder::new();
-            if encoder.encode(&info).is_err() {
-                return;
-            }
-            let (bytes, _) = encoder.finish();
-            // SAFETY: The context lives until the reporter is dropped, and the bytes outlive the call.
-            unsafe { invoke(context.get(), ak::Span::new(&bytes)) };
+            // SAFETY: The context lives until the reporter is dropped, and the callee takes the report over.
+            unsafe { invoke(context.get(), Box::into_raw(Box::new(info))) };
         }) as Rc<dyn Fn(PlaybackDebugInfo)>
     });
     playback_manager.set_debug_info_reporter(reporter);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn media_client_playback_debug_info_destroy(info: *mut PlaybackDebugInfo) {
+    // SAFETY: The caller hands over a report that a reporter was handed.
+    drop(unsafe { Box::from_raw(info) });
+}
+
+// The state of a media element that its statistics read, lent for a call. The states are the values of the IDL
+// constants of HTMLMediaElement.
+#[repr(C)]
+pub struct FfiMediaElementState<'a> {
+    pub ready_state: u8,
+    pub network_state: u8,
+    pub has_error: bool,
+    pub error_code: u16,
+    pub error_message: ak::Span<'a, u8>,
+    pub playback_rate: f64,
+    pub is_video: bool,
+    pub presented_video_frame_count: u64,
+    pub dropped_video_frame_count: u64,
+}
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FfiMediaStatisticsEntry {
+    // The title of a section, whose rows and groups follow it.
+    Section,
+    // The title of a group of the latest section, whose rows follow it.
+    Group,
+    // A label and its value, in the latest group, or in the latest section if it has no group yet.
+    Row,
+}
+
+// Hands C++ the statistics of a media element, an entry at a time, in order. The report is null while there is none.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn media_client_describe_media_statistics(
+    media_element: &FfiMediaElementState<'_>,
+    info: *const PlaybackDebugInfo,
+    context: *mut c_void,
+    receive: unsafe extern "C" fn(*mut c_void, FfiMediaStatisticsEntry, ak::Span<'_, u8>, ak::Span<'_, u8>),
+) {
+    let ready_state = match media_element.ready_state {
+        0 => ReadyState::HaveNothing,
+        1 => ReadyState::HaveMetadata,
+        2 => ReadyState::HaveCurrentData,
+        3 => ReadyState::HaveFutureData,
+        4 => ReadyState::HaveEnoughData,
+        _ => unreachable!(),
+    };
+    let network_state = match media_element.network_state {
+        0 => NetworkState::Empty,
+        1 => NetworkState::Idle,
+        2 => NetworkState::Loading,
+        3 => NetworkState::NoSource,
+        _ => unreachable!(),
+    };
+    let element = MediaElementState {
+        ready_state,
+        network_state,
+        error: media_element.has_error.then(|| MediaElementError {
+            code: media_element.error_code,
+            message: String::from_utf8_lossy(media_element.error_message.as_slice()).into_owned(),
+        }),
+        playback_rate: media_element.playback_rate,
+        video_frame_counts: media_element.is_video.then_some(VideoFrameCounts {
+            presented: media_element.presented_video_frame_count,
+            dropped: media_element.dropped_video_frame_count,
+        }),
+    };
+    let no_report = PlaybackDebugInfo::default();
+    // SAFETY: A report that is not null is one that a reporter was handed, which the caller keeps alive for the call.
+    let info = unsafe { info.as_ref() }.unwrap_or(&no_report);
+
+    let hand_over = |entry: FfiMediaStatisticsEntry, first: &str, second: &str| {
+        // SAFETY: The caller keeps the context alive for the call, and the strings outlive each call of the receiver.
+        unsafe {
+            receive(
+                context,
+                entry,
+                ak::Span::new(first.as_bytes()),
+                ak::Span::new(second.as_bytes()),
+            );
+        }
+    };
+    for section in describe_media_statistics(&element, info) {
+        hand_over(FfiMediaStatisticsEntry::Section, &section.title, "");
+        for row in &section.rows {
+            hand_over(FfiMediaStatisticsEntry::Row, &row.label, &row.value);
+        }
+        for group in &section.groups {
+            hand_over(FfiMediaStatisticsEntry::Group, &group.title, "");
+            for row in &group.rows {
+                hand_over(FfiMediaStatisticsEntry::Row, &row.label, &row.value);
+            }
+        }
+    }
 }
 
 #[unsafe(no_mangle)]
