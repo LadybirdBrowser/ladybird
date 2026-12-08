@@ -22,6 +22,8 @@ pub mod decode_audio_stream;
 pub mod decoder_registrations;
 pub mod decoders;
 pub mod ipc_types;
+pub mod live_demuxer;
+pub mod media_source_extensions;
 pub mod processors;
 pub mod producers;
 pub mod remote_video_decoder;
