@@ -9,7 +9,7 @@ use super::document::{
     Block, TrackEntry, TrackType as MatroskaTrackType, codec_id_from_matroska_track_entry, track_from_track_entry,
     track_has_alpha_in_block_additions,
 };
-use super::reader::{IterationDecision, Reader};
+use super::reader::Reader;
 use super::sample_iterator::{Frames, SampleIterator};
 use super::utilities;
 use crate::codec_id::CodecID;
@@ -31,6 +31,7 @@ use crate::track_type::TrackType;
 use ak::time::Duration;
 use libcore_rust::event_loop_handle::EventLoopHandle;
 use std::collections::HashSet;
+use std::ops::ControlFlow;
 use std::sync::{Arc, Mutex};
 
 pub struct MatroskaDemuxer {
@@ -156,7 +157,7 @@ impl Demuxer for MatroskaDemuxer {
                 crate::decoder_try_alloc!(tracks.try_reserve(1));
                 tracks.push(track_from_track_entry(track_entry, is_first));
                 is_first = false;
-                Ok(IterationDecision::Continue)
+                Ok(ControlFlow::Continue(()))
             })?;
         Ok(tracks)
     }
@@ -168,7 +169,7 @@ impl Demuxer for MatroskaDemuxer {
             .for_each_track_of_type(matroska_track_type, &mut |track_entry: &TrackEntry| {
                 assert!(track_entry.track_type() == matroska_track_type);
                 result = Some(track_from_track_entry(track_entry, true));
-                Ok(IterationDecision::Break)
+                Ok(ControlFlow::Break(()))
             })?;
         Ok(result)
     }

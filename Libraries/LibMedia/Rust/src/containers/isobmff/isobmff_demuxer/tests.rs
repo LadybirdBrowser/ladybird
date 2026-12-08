@@ -16,7 +16,7 @@ use crate::containers::isobmff::boxes::{
     track_from_track_entry,
 };
 use crate::containers::isobmff::fragment_sample_iterator::FragmentSampleIterator;
-use crate::containers::isobmff::reader::{IsTopLevel, IterationDecision, Reader};
+use crate::containers::isobmff::reader::{IsTopLevel, Reader};
 use crate::containers::isobmff::sample_iterator::{SampleIterator, SampleTableIterator};
 use crate::containers::isobmff::streamer::Streamer;
 use crate::decoder_error::{DecoderErrorCategory, DecoderErrorOr};
@@ -31,6 +31,7 @@ use crate::track::Track;
 use crate::track_type::TrackType;
 use ak::time::{Duration, MonotonicTime};
 use libcore_rust::test_support::{ManuallyPumpedEventLoop, TEST_TIME_LIMIT};
+use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -1798,7 +1799,7 @@ fn leaves_the_streamer_at_the_parent_end_after_trailing_bytes_too_short_for_a_bo
     let mut child_count = 0usize;
     Reader::parse_child_boxes(&mut streamer, &header, IsTopLevel::No, |_, _| {
         child_count += 1;
-        Ok(IterationDecision::Continue)
+        Ok(ControlFlow::Continue(()))
     })
     .unwrap();
     assert_eq!(child_count, 1);

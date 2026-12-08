@@ -34,6 +34,7 @@ use ak::time::Duration;
 use ak::{dbgln, warnln};
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 const MATROSKA_DEBUG: bool = false;
@@ -48,13 +49,7 @@ pub enum ElementIterationDecision {
     EndOfElement,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum IterationDecision {
-    Continue,
-    Break,
-}
-
-pub type TrackEntryCallback<'a> = &'a mut dyn FnMut(&TrackEntry) -> DecoderErrorOr<IterationDecision>;
+pub type TrackEntryCallback<'a> = &'a mut dyn FnMut(&TrackEntry) -> DecoderErrorOr<ControlFlow<()>>;
 
 pub type ElementConsumer<'a> = &'a mut dyn FnMut(&mut Streamer<'_>, u64) -> DecoderErrorOr<ElementIterationDecision>;
 
@@ -969,7 +964,7 @@ impl Reader {
     pub fn for_each_track(&self, callback: TrackEntryCallback<'_>) -> DecoderErrorOr<()> {
         for (_, track_entry) in self.tracks.iter() {
             let decision = callback(track_entry)?;
-            if decision == IterationDecision::Break {
+            if decision == ControlFlow::Break(()) {
                 break;
             }
         }
@@ -979,7 +974,7 @@ impl Reader {
     pub fn for_each_track_of_type(&self, r#type: TrackType, callback: TrackEntryCallback<'_>) -> DecoderErrorOr<()> {
         self.for_each_track(&mut |track_entry| {
             if track_entry.track_type() != r#type {
-                return Ok(IterationDecision::Continue);
+                return Ok(ControlFlow::Continue(()));
             }
             callback(track_entry)
         })
