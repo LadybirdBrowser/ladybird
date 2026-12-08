@@ -11,6 +11,7 @@ use core::ffi::c_void;
 
 use libjs_rust::api::{NativeFunction, PropertyKey, Value};
 
+use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_event::DomEvent;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
@@ -18,14 +19,6 @@ use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 unsafe extern "C" {
     /// Runs the WebIDL::NativeCallbackSteps with the DOM::Event, or with null.
     fn web_webidl_run_native_callback_steps(steps: *mut c_void, event: *mut c_void);
-
-    /// A new WebIDL::CallbackType of the object, whose callback context is the settings object, of an operation that
-    /// returns a promise or not.
-    pub(crate) fn web_bindings_create_callback_with_context(
-        callable: *mut c_void,
-        callback_context: *mut c_void,
-        returns_promise: bool,
-    ) -> *mut c_void;
 }
 
 /// A new WebIDL::CallbackType, for C++, whose object is CreateBuiltinFunction(behaviour, 0, "", « », realm) in the realm
@@ -53,6 +46,5 @@ pub extern "C" fn web_webidl_create_native_callback(
         None,
         None,
     );
-    // SAFETY: The function and the settings object are live, and LibWeb returns a live callback.
-    unsafe { web_bindings_create_callback_with_context(function.as_ptr().cast(), settings_object.as_ptr(), false) }
+    CallbackFunction::create(vm, function.upcast(), &settings_object).as_ptr()
 }

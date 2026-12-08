@@ -16,13 +16,12 @@ use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{FunctionObject, Gc, Realm, Trace, Value, Vm};
 
 use crate::bindings::CallContext;
-use crate::bindings::callback::CallbackInterface;
+use crate::bindings::callback::{CallbackInterface, event_handler_value};
 use crate::bindings::conversions::{CppInterface, window_proxy_cell};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{relevant_settings_object, settings_object_of_realm};
 use crate::bindings::interface::{Interface, InterfaceCell, Ref, Wrappable, cell_from_abi, cell_into_abi};
 use crate::dom::event_handlers::{UncompiledEventHandler, event_handler_idl_attribute_value};
-use crate::webidl::callback_type::web_bindings_create_callback_with_context;
 
 unsafe extern "C" {
     fn web_bindings_create_event_target() -> *mut c_void;
@@ -43,7 +42,11 @@ unsafe extern "C" {
         name: ak::Span<'_, u8>,
         uncompiled_handler: *mut UncompiledEventHandler,
     ) -> *mut c_void;
-    fn web_bindings_set_event_handler_attribute(event_target: *mut c_void, name: ak::Span<'_, u8>, value: *mut c_void);
+    fn web_bindings_set_event_handler_attribute(
+        event_target: *mut c_void,
+        name: ak::Span<'_, u8>,
+        callback: *mut c_void,
+    );
     fn web_bindings_add_event_listener_without_options(
         event_target: *mut c_void,
         r#type: ak::Span<'_, u8>,
@@ -219,15 +222,7 @@ impl CppEventTarget {
         let settings_object = settings_object_of_realm(cx.vm(), cx.realm());
         // NB: The IDL callback interface type value of the function, with the settings object of the realm as its
         //     callback context.
-        // SAFETY: The function and the settings object are live, and LibWeb returns a live callback, which the cell
-        //         keeps alive while the listener is added.
-        let callback = unsafe {
-            CppCell::from_raw(web_bindings_create_callback_with_context(
-                callback.as_ptr().cast(),
-                settings_object.as_ptr(),
-                false,
-            ))
-        };
+        let callback = CallbackInterface::create(cx.vm(), callback.upcast(), &settings_object);
         // SAFETY: The EventTarget and the callback are live, and the type is lent for the call.
         unsafe {
             web_bindings_add_event_listener_without_options(
@@ -555,13 +550,8 @@ pub(crate) fn event_handler_attribute(vm: &Vm, object: &impl Wrappable, event_ty
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-idl-attributes
-pub(crate) fn set_event_handler_attribute(object: &impl Wrappable, event_type: &str, value: Value) {
-    // NB: EventHandler is [LegacyTreatNonObjectAsNull], so a value that is not an object sets the handler to null.
-    let value = if value.is_object() {
-        value.as_object().as_ptr().cast()
-    } else {
-        core::ptr::null_mut()
-    };
+pub(crate) fn set_event_handler_attribute(vm: &Vm, object: &impl Wrappable, event_type: &str, value: Value) {
+    let value = event_handler_value(vm, value);
     // SAFETY: The EventTarget and the value are live, and the name is lent for the call.
     unsafe {
         web_bindings_set_event_handler_attribute(event_target_of(object), ak::Span::new(event_type.as_bytes()), value);

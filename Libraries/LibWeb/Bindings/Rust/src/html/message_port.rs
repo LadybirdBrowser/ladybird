@@ -662,7 +662,7 @@ impl MessagePort {
     // https://html.spec.whatwg.org/multipage/web-messaging.html#handler-messageeventtarget-onmessage
     pub(crate) fn set_onmessage(this: &Ref<Self>, cx: &mut CallContext, value: Value) {
         let port: &Self = this;
-        set_event_handler_attribute(port, "message", value);
+        set_event_handler_attribute(cx.vm(), port, "message", value);
 
         // https://html.spec.whatwg.org/multipage/web-messaging.html#message-ports:handler-messageeventtarget-onmessage
         // The first time a MessagePort object's onmessage IDL attribute is set, the port's port message queue must be enabled,

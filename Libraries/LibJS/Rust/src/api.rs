@@ -45,7 +45,7 @@ pub use crate::embedding::source_code::{shared_source_code_from_abi, source_code
 pub use crate::gc::class::ExternalMemorySize;
 pub use crate::gc::defer_gc::DeferGc;
 pub use crate::gc::embedder_cell::{EmbedderCell, EmbedderClass, EmbedderValue};
-pub use crate::gc::foreign::ForeignCellSlot;
+pub use crate::gc::foreign::{ForeignCellMember, ForeignCellSlot};
 pub use crate::gc::gc_ref_cell::{GcRefCell, GcRefMut, ref_cell_for_trace};
 pub use crate::gc::heap_function::HeapFunction;
 pub use crate::gc::root::{CellRoot, MarkedVec, Root};
@@ -76,6 +76,7 @@ pub use crate::layout::host_class::{
     JSSetCacheMetadata, JSStringSink, JSVM, JSValue, JSValueSink,
 };
 pub use crate::layout::host_object::JS_HOST_OBJECT_WRAPPABLE_OFFSET;
+pub use crate::layout::member::Member;
 pub use crate::layout::value::Value;
 pub use crate::layout_forward::{RawNativeFunctionPointer, RawNativeFunctionResult};
 pub use crate::parser_error::ParserError;

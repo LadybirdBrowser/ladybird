@@ -2204,7 +2204,7 @@ def write_rust_event_handler_attribute(out: TextIO, attribute: RustAttribute) ->
         let value = vm.argument(0);
         let (implementation, _) = this_implementation(vm, "{attribute.attribute.name}", SecurityCheckType::Setter)?;
         let object: &Implementation = &implementation;
-        set_event_handler_attribute(object, "{attribute.event_type}", value);
+        set_event_handler_attribute(vm, object, "{attribute.event_type}", value);
         Ok(Value::UNDEFINED)
     }}
 """

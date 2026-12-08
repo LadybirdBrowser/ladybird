@@ -4,32 +4,20 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
-#include <LibJS/Runtime/Object.h>
+#include <LibGC/CompressedPointer.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 
 namespace Web::WebIDL {
 
-GC_DEFINE_ALLOCATOR(CallbackType);
+// NB: The Rust bindings keep the callback context of a callback in a compressed pointer at this offset of its cell,
+//     which Bindings/Rust/src/bindings/callback.rs asserts.
+static constexpr size_t callback_context_offset = 12;
 
-// NB: The Rust bindings read the callback object and the callback context of a callback at these offsets, see
-//     Bindings/Rust/src/bindings/callback.rs.
-static_assert(offsetof(CallbackType, callback) == 16);
-static_assert(offsetof(CallbackType, callback_context) == 20);
-
-CallbackType::CallbackType(JS::Object& callback, HTML::EnvironmentSettingsObject& callback_context, OperationReturnsPromise operation_returns_promise)
-    : callback(callback)
-    , callback_context(callback_context)
+HTML::EnvironmentSettingsObject& CallbackType::callback_context() const
 {
-    set_embedder_flags(to_underlying(operation_returns_promise));
-}
-
-void CallbackType::visit_edges(Cell::Visitor& visitor)
-{
-    Base::visit_edges(visitor);
-    visitor.visit(callback);
-    visitor.visit(callback_context);
+    auto compressed = *reinterpret_cast<u32 const*>(reinterpret_cast<u8 const*>(this) + callback_context_offset);
+    return *reinterpret_cast<HTML::EnvironmentSettingsObject*>(GC::decompress_nonnull(compressed));
 }
 
 }
