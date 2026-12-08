@@ -34,7 +34,7 @@ QAction* add_menu_action(QMenu&, StringView text, Function<void()> = {});
 QAction* add_checkable_menu_action(QMenu&, StringView text, Function<void(bool)>, QActionGroup* = nullptr);
 void set_shortcut_hint(QAction&, QAction const& shortcut_owner);
 
-void add_history_navigation_actions(QMenu&, QAction& back, QAction& forward);
+void add_history_navigation_actions(QMenu&, QAction& back, QAction& forward, QAction& home);
 void update_history_menu(QMenu& menu, WebContentView*);
 
 using HistoryMenuNavigator = std::function<void(URL::URL const&)>;
