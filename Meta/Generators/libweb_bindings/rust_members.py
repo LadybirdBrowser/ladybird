@@ -494,8 +494,9 @@ def rust_members(interface: Interface) -> RustMembers:
 
     def check_extended_attributes(member_name: str, extended_attributes: dict, supported: set) -> None:
         if "RustBindings" in extended_attributes:
-            # NB: The C++ steps of a [RustBindings] member call the function of the bindings glue that implements it.
-            supported = supported | {"ImplementedInBindings"}
+            # NB: The C++ steps of a [RustBindings] member call the function of the bindings glue that implements it,
+            #     with the settings object of the realm of the call if it takes that.
+            supported = supported | {"ImplementedInBindings", "NeedsSettingsObject"}
         unsupported = set(extended_attributes) - supported
         if unsupported:
             fail(f"the Rust bindings do not handle the extended attributes {sorted(unsupported)} of {member_name}")

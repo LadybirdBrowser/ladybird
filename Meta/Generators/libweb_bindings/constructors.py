@@ -7,7 +7,7 @@ from typing import List
 from typing import Optional
 from typing import TextIO
 
-from Generators.libweb_bindings.context import GenerationContext
+from Generators.libweb_bindings.attributes import leading_arguments
 from Generators.libweb_bindings.cpp_types import fully_qualified_name_for_interface
 from Generators.libweb_bindings.cpp_types import idl_identifier_cpp_name
 from Generators.libweb_bindings.glue_headers import bindings_glue_header_for_interface
@@ -17,16 +17,11 @@ from Utils.webidl_parser import Constructor
 from Utils.webidl_parser import Interface
 
 
-def bindings_constructor_call(interface: Interface, arguments: str, needs_realm: bool) -> str:
-    arguments_with_leading_comma = f", {arguments}" if arguments else ""
-    if needs_realm:
-        # NB: The steps receive the settings object of the realm of the constructor, that of its principal realm.
-        return f"Web::Bindings::construct_{idl_identifier_cpp_name(interface)}(*HTML::web_bindings_settings_object_of_realm(&realm){arguments_with_leading_comma})"
-    return f"Web::Bindings::construct_{idl_identifier_cpp_name(interface)}({arguments})"
+def bindings_constructor_call(interface: Interface, arguments: str, settings_object: Optional[str]) -> str:
+    return f"Web::Bindings::construct_{idl_identifier_cpp_name(interface)}({leading_arguments(settings_object, arguments)})"
 
 
 def cpp_construction_steps(
-    context: GenerationContext,
     includes: GeneratedIncludes,
     interface: Interface,
     constructor: Constructor,
@@ -35,79 +30,32 @@ def cpp_construction_steps(
     """The C++ steps of a constructor of an interface implemented in C++, which the Rust bindings run through the export
     of the interface once they have the prototype of the new object and the IDL values of the arguments, in the
     variables named after the parameters, which `arguments` passes. They create the object and return it, and the Rust
-    bindings create its wrapper, see rust_cpp_steps.write_cpp_steps_export()."""
-    includes.add("AK/Concepts.h")
+    bindings create its wrapper, see rust_cpp_steps.write_cpp_steps_export(). The steps of a constructor that is
+    [NeedsSettingsObject] hand its implementation the settings object of the current realm, see
+    realms.cpp_steps_settings_object_realm()."""
     includes.add("LibWeb/Bindings/Wrappable.h")
     lines = []
-    arguments_with_leading_comma = f", {arguments}" if arguments else ""
-    arguments_with_vm = f"vm{arguments_with_leading_comma}"
-    event_constructor_timestamp_argument = ""
-    is_event_interface = any(parent.name == "Event" for parent in context.inheritance_stack(interface))
-    if is_event_interface:
-        includes.add("LibWeb/HTML/Scripting/Environments.h")
-        includes.add("LibWeb/HighResolutionTime/TimeOrigin.h")
-        time_stamp_argument = (
-            "HighResolutionTime::current_high_resolution_time(*HTML::web_bindings_settings_object_of_realm(&realm))"
-        )
-        event_constructor_timestamp_argument = (
-            f"{arguments}, {time_stamp_argument}" if arguments else time_stamp_argument
-        )
+    settings_object = "*settings_object" if "NeedsSettingsObject" in constructor.extended_attributes else None
+    implementation_arguments = leading_arguments(settings_object, arguments)
+
+    def candidate(function: str, function_arguments: str) -> str:
+        call = f"StaticImplementation::{function}({function_arguments})"
+        return f"[&]<typename StaticImplementation>() -> decltype({call}) {{ return {call}; }}"
+
     constructor_calls = []
-    event_create_for_constructor_call: Optional[str] = None
-    event_create_call: Optional[str] = None
-    if event_constructor_timestamp_argument:
-        event_create_for_constructor_call = f"""[&]<typename StaticImplementation>() requires (
-                requires {{ {{ StaticImplementation::create_for_constructor({event_constructor_timestamp_argument}) }} -> SameAs<GC::Ref<StaticImplementation>>; }}
-                || requires {{ {{ StaticImplementation::create_for_constructor({event_constructor_timestamp_argument}) }} -> SameAs<WebIDL::ExceptionOr<GC::Ref<StaticImplementation>>>; }})
-            {{ return StaticImplementation::create_for_constructor({event_constructor_timestamp_argument}); }}"""
-        event_create_call = f"""[&]<typename StaticImplementation>() requires (
-                requires {{ {{ StaticImplementation::create({event_constructor_timestamp_argument}) }} -> SameAs<GC::Ref<StaticImplementation>>; }}
-                || requires {{ {{ StaticImplementation::create({event_constructor_timestamp_argument}) }} -> SameAs<WebIDL::ExceptionOr<GC::Ref<StaticImplementation>>>; }})
-            {{ return StaticImplementation::create({event_constructor_timestamp_argument}); }}"""
     if "ImplementedAs" in constructor.extended_attributes:
-        constructor_method_name = constructor.extended_attributes["ImplementedAs"]
-        constructor_calls.extend(
-            [
-                f"[&]<typename StaticImplementation>() -> decltype(StaticImplementation::{constructor_method_name}(realm{arguments_with_leading_comma})) {{ return StaticImplementation::{constructor_method_name}(realm{arguments_with_leading_comma}); }}",
-                f"[&]<typename StaticImplementation>() -> decltype(StaticImplementation::{constructor_method_name}({arguments_with_vm})) {{ return StaticImplementation::{constructor_method_name}({arguments_with_vm}); }}",
-                f"[&]<typename StaticImplementation>() -> decltype(StaticImplementation::{constructor_method_name}({arguments})) {{ return StaticImplementation::{constructor_method_name}({arguments}); }}",
-            ]
-        )
-    constructor_calls.extend(
-        [
-            f"[&]<typename StaticImplementation>() -> decltype(StaticImplementation::construct_impl(realm{arguments_with_leading_comma})) {{ return StaticImplementation::construct_impl(realm{arguments_with_leading_comma}); }}",
-            f"[&]<typename StaticImplementation>() -> decltype(StaticImplementation::construct_impl({arguments_with_vm})) {{ return StaticImplementation::construct_impl({arguments_with_vm}); }}",
-            f"[&]<typename StaticImplementation>() -> decltype(StaticImplementation::construct_impl({arguments})) {{ return StaticImplementation::construct_impl({arguments}); }}",
-            f"[&]<typename StaticImplementation>() -> decltype(StaticImplementation::create_for_constructor(*HTML::web_bindings_settings_object_of_realm(&realm){arguments_with_leading_comma})) {{ return StaticImplementation::create_for_constructor(*HTML::web_bindings_settings_object_of_realm(&realm){arguments_with_leading_comma}); }}",
-            f"[&]<typename StaticImplementation>() -> decltype(StaticImplementation::create_for_constructor(realm{arguments_with_leading_comma})) {{ return StaticImplementation::create_for_constructor(realm{arguments_with_leading_comma}); }}",
-            f"[&]<typename StaticImplementation>() -> decltype(StaticImplementation::create_for_constructor({arguments_with_vm})) {{ return StaticImplementation::create_for_constructor({arguments_with_vm}); }}",
-            f"[&]<typename StaticImplementation>() -> decltype(StaticImplementation::create_for_constructor({arguments})) {{ return StaticImplementation::create_for_constructor({arguments}); }}",
-        ]
-    )
-    if event_create_for_constructor_call:
-        constructor_calls.append(event_create_for_constructor_call)
-    constructor_calls.extend(
-        [
-            f"[&]<typename StaticImplementation>() -> decltype(StaticImplementation::create_from_numberish({arguments})) {{ return StaticImplementation::create_from_numberish({arguments}); }}",
-            f"[&]<typename StaticImplementation>() -> decltype(StaticImplementation::create(realm{arguments_with_leading_comma})) {{ return StaticImplementation::create(realm{arguments_with_leading_comma}); }}",
-            f"[&]<typename StaticImplementation>() -> decltype(StaticImplementation::create({arguments_with_vm})) {{ return StaticImplementation::create({arguments_with_vm}); }}",
-        ]
-    )
-    if event_create_call:
-        constructor_calls.append(event_create_call)
+        constructor_calls.append(candidate(constructor.extended_attributes["ImplementedAs"], implementation_arguments))
+    constructor_calls.append(candidate("construct_impl", implementation_arguments))
+    constructor_calls.append(candidate("create_for_constructor", implementation_arguments))
+    constructor_calls.append(candidate("create_from_numberish", implementation_arguments))
     constructor_calls.append(
-        f"[&]<typename StaticImplementation>() {{ return StaticImplementation::create({arguments}); }}"
+        f"[&]<typename StaticImplementation>() {{ return StaticImplementation::create({implementation_arguments}); }}"
     )
     constructor_call_list = ",\n".join(f"                    {call}" for call in constructor_calls)
     implementation_type = fully_qualified_name_for_interface(interface)
     if "ImplementedInBindings" in constructor.extended_attributes:
         includes.add(bindings_glue_header_for_interface(interface))
-        includes.add("LibWeb/HTML/Scripting/Environments.h")
-        construct_impl_call = bindings_constructor_call(
-            interface,
-            arguments,
-            "RealmFreeConstructor" not in constructor.extended_attributes,
-        )
+        construct_impl_call = bindings_constructor_call(interface, arguments, settings_object)
         lines.append(f"auto impl = TRY(WebIDL::exception_or_of([&] {{ return {construct_impl_call}; }}));")
     else:
         lines.append(
@@ -116,14 +64,6 @@ def cpp_construction_steps(
 {constructor_call_list});
             }};
             auto impl = TRY(WebIDL::exception_or_of([&] {{ return construct_impl(); }}));"""
-        )
-    if is_event_interface:
-        lines.extend(
-            [
-                "// https://dom.spec.whatwg.org/#dom-event-istrusted",
-                "// When an event is created the attribute must be initialized to false.",
-                "impl->set_is_trusted(false);",
-            ]
         )
     lines.extend(
         [

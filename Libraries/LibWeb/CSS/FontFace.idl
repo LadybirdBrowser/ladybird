@@ -19,7 +19,7 @@ enum FontFaceLoadStatus { "unloaded", "loading", "loaded", "error" };
 [Exposed=(Window,Worker)]
 interface FontFace {
     // FIXME: BufferSource usage needs https://github.com/w3c/csswg-drafts/pull/10309
-    constructor(CSSOMString family, (CSSOMString or BufferSource) source, optional FontFaceDescriptors descriptors = {});
+    [NeedsSettingsObject] constructor(CSSOMString family, (CSSOMString or BufferSource) source, optional FontFaceDescriptors descriptors = {});
     [ImplementedIn=Rust] attribute CSSOMString family;
     [ImplementedIn=Rust] attribute CSSOMString style;
     [ImplementedIn=Rust] attribute CSSOMString weight;
