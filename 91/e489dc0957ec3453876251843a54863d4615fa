@@ -1,0 +1,14 @@
+Ladybird now renders the fonts of an @font-face face with the axis
+values of its font-variation-settings descriptor, over the values that
+font-weight, font-width, and font-optical-sizing imply, and under those
+of the element’s font-variation-settings property.
+
+Gecko does the same in gfxFontEntry::GetVariationsForStyle(): It adds
+the font entry’s mVariationSettings over the axes of the high-level
+properties, then the style’s variationSettings over them, and applies
+the automatic optical size only where no setting gave “opsz”. Blink’s
+FontCustomPlatformData builds the weight, width, slant, and automatic
+“opsz” axes first, and lets the variation settings it’s given replace
+any of them. Both put a descriptor’s “opsz” over the automatic optical
+size, which css-fonts-4’s precedence applies in a later step (9, after
+6); WPT’s font-variation-settings-descriptor-03 and -04 expect that.
