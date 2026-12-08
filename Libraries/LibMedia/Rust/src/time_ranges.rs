@@ -25,32 +25,8 @@ pub struct TimeRanges {
     ranges: Vec<Range>,
 }
 
-fn binary_search(haystack: &[Range], needle: Duration) -> usize {
-    if haystack.is_empty() {
-        return 0;
-    }
-
-    let mut low: usize = 0;
-    let mut high: usize = haystack.len().wrapping_sub(1);
-    while low <= high {
-        let middle = low.wrapping_add(high.wrapping_sub(low) / 2);
-
-        let comparison = needle.cmp(&haystack[middle].start);
-
-        if comparison.is_lt() {
-            if middle != 0 {
-                high = middle.wrapping_sub(1);
-            } else {
-                break;
-            }
-        } else if comparison.is_gt() {
-            low = middle.wrapping_add(1);
-        } else {
-            return middle;
-        }
-    }
-
-    min(low, high)
+fn index_of_last_range_starting_at_or_before(ranges: &[Range], point: Duration) -> usize {
+    ranges.partition_point(|range| range.start <= point).saturating_sub(1)
 }
 
 impl TimeRanges {
@@ -77,7 +53,7 @@ impl TimeRanges {
 
         // Find the index we should insert at. This index would point to either the range overlapping the start of the
         // new range, or the range following it if there is no overlap.
-        let mut insert_index = binary_search(&self.ranges, start);
+        let mut insert_index = index_of_last_range_starting_at_or_before(&self.ranges, start);
         if self.ranges[insert_index].end + maximum_gap_to_bridge < start {
             insert_index = insert_index.wrapping_add(1);
         }
@@ -249,7 +225,7 @@ impl TimeRanges {
 
     // Returns the range containing the given point, or the nearest range after it.
     pub fn range_at_or_after(&self, point: Duration) -> Option<Range> {
-        let mut index = binary_search(&self.ranges, point);
+        let mut index = index_of_last_range_starting_at_or_before(&self.ranges, point);
         if index >= self.ranges.len() {
             return None;
         }
