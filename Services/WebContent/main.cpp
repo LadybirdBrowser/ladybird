@@ -336,8 +336,8 @@ NEVER_INLINE static ErrorOr<ProcessState> initialize_process(Main::Arguments arg
         return webcontent_client->request_media_server_transport();
     });
     // WebAudio's output plays through the AudioServer; this process never reaches a device itself.
-    Audio::ClientConnection::set_transport_factory([webcontent_client] {
-        return webcontent_client->request_audio_server_transport();
+    Audio::ClientConnection::set_transport_factory([webcontent_client](auto callback) {
+        callback(webcontent_client->request_audio_server_transport());
     });
     // Likewise for cameras, which the CameraServer opens.
     Camera::ClientConnection::set_transport_factory([webcontent_client] {

@@ -41,16 +41,17 @@ NonnullRefPtr<PlaybackStream::CreatePromise> PlaybackStream::create(OutputState 
         return promise;
     }
 
-    auto connection = ClientConnection::acquire();
-    if (connection.is_error()) {
-        fall_back_to_null(connection.error());
-        return promise;
-    }
-    auto remote_promise = connection.value()->create_stream(initial_output_state, target_latency_ms, move(session), make_data_request_callback());
-    remote_promise->when_resolved([promise](NonnullRefPtr<PlaybackStream>& stream) {
-        promise->resolve(stream);
+    ClientConnection::acquire_asynchronously([promise, initial_output_state, target_latency_ms, session = move(session), make_data_request_callback, fall_back_to_null = move(fall_back_to_null)](ErrorOr<NonnullRefPtr<ClientConnection>> connection) mutable {
+        if (connection.is_error()) {
+            fall_back_to_null(connection.error());
+            return;
+        }
+        auto remote_promise = connection.value()->create_stream(initial_output_state, target_latency_ms, move(session), make_data_request_callback());
+        remote_promise->when_resolved([promise](NonnullRefPtr<PlaybackStream>& stream) {
+            promise->resolve(stream);
+        });
+        remote_promise->when_rejected(move(fall_back_to_null));
     });
-    remote_promise->when_rejected(move(fall_back_to_null));
     return promise;
 }
 
