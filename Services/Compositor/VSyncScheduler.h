@@ -22,6 +22,7 @@ public:
 
     virtual void schedule(double refresh_rate) = 0;
     virtual Optional<MonotonicTime> most_recent_tick_time(MonotonicTime now, double refresh_rate) = 0;
+    virtual void did_receive_input_that_next_frame_shows() { }
 
 protected:
     VSyncScheduler() = default;
