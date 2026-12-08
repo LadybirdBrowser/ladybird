@@ -28,3 +28,4 @@ pub mod remote_video_decoder;
 pub mod sinks;
 #[cfg(test)]
 pub mod tests;
+pub mod video_presentation;

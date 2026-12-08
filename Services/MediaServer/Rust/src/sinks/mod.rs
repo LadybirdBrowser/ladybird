@@ -7,3 +7,4 @@
 pub mod audio_output_factory;
 pub mod audio_playback_sink;
 pub mod live_audio_sink;
+pub mod remote_video_sink;
