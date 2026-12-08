@@ -5,7 +5,7 @@
  */
 
 use crate::codecs::bit_reader::BitReader;
-use crate::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
+use crate::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr, try_copy_bytes};
 use libaudio_rust::limits::audio_sample_rate_is_outside_limits;
 
 // https://mp4ra.org/registered-types/object-types
@@ -336,10 +336,7 @@ pub fn create_configuration_record(
     }
 
     let size = writer.offset;
-    let mut record = Vec::new();
-    crate::decoder_try_alloc!(record.try_reserve_exact(size));
-    record.extend_from_slice(&buffer[..size]);
-    Ok(record.into_boxed_slice())
+    try_copy_bytes(&buffer[..size])
 }
 
 #[cfg(test)]

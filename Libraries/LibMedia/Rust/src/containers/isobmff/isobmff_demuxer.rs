@@ -13,7 +13,7 @@ use crate::containers::isobmff::fragment_sample_iterator::Sample;
 use crate::containers::isobmff::reader::Reader;
 use crate::containers::isobmff::sample_iterator::SampleIterator;
 use crate::containers::isobmff::streamer::Streamer;
-use crate::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
+use crate::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr, try_copy_bytes};
 use crate::decoder_try_alloc;
 use crate::demuxer::{
     CursorTrackControl, Demuxer, DemuxerSeekOptions, DemuxerSeekResult, DemuxerTrackControl, DemuxerTrackReader,
@@ -364,10 +364,7 @@ impl DemuxerTrackReader for ISOBMFFTrackReader {
         };
         let mut configuration: Option<Box<[u8]>> = None;
         if self.description_index != Some(sample.sample_description_index) {
-            let mut copy = Vec::new();
-            decoder_try_alloc!(copy.try_reserve_exact(entry.codec_initialization_data.len()));
-            copy.extend_from_slice(&entry.codec_initialization_data);
-            configuration = Some(copy.into_boxed_slice());
+            configuration = Some(try_copy_bytes(&entry.codec_initialization_data)?);
         }
         self.description_index = Some(sample.sample_description_index);
         // Treat the first frame as a random access point, since the file must begin with one to decode.

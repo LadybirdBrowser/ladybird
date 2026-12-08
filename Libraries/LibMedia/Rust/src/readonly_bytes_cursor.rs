@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
+use crate::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr, try_copy_bytes};
 use crate::media_stream::{MediaStreamCursor, MediaStreamCursorControl, NoMediaStreamCursorControl, StreamSeekMode};
 use std::sync::{Arc, LazyLock};
 
@@ -68,11 +68,9 @@ impl MediaStreamCursor for ReadonlyBytesCursor<'_> {
             ));
         }
 
-        let mut buffer = Vec::new();
-        crate::decoder_try_alloc!(buffer.try_reserve_exact(size));
-        buffer.extend_from_slice(&self.data[self.position..self.position.wrapping_add(size)]);
+        let buffer = try_copy_bytes(&self.data[self.position..self.position.wrapping_add(size)])?;
         self.position = self.position.wrapping_add(size);
-        Ok(buffer.into_boxed_slice())
+        Ok(buffer)
     }
 
     fn read_and_discard(&mut self, size: usize) -> DecoderErrorOr<()> {

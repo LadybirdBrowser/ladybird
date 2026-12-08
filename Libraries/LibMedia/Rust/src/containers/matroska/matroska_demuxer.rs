@@ -15,7 +15,7 @@ use super::utilities;
 use crate::codec_id::CodecID;
 use crate::coded_frame::CodedFrame;
 use crate::container_id::{ContainerID, ContainerMediaType, ContainerMimeType};
-use crate::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
+use crate::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr, try_copy_bytes};
 use crate::demuxer::{
     CursorTrackControl, Demuxer, DemuxerSeekOptions, DemuxerSeekResult, DemuxerTrackControl, DemuxerTrackReader,
     ScanStateChangeHandler, has_flag,
@@ -330,11 +330,7 @@ impl DemuxerTrackReader for MatroskaTrackReader {
         let mut codec_configuration: Option<Box<[u8]>> = None;
         if status.needs_codec_configuration {
             status.needs_codec_configuration = false;
-            let codec_private_data = track_entry.codec_private_data();
-            let mut configuration = Vec::new();
-            crate::decoder_try_alloc!(configuration.try_reserve_exact(codec_private_data.len()));
-            configuration.extend_from_slice(codec_private_data);
-            codec_configuration = Some(configuration.into_boxed_slice());
+            codec_configuration = Some(try_copy_bytes(track_entry.codec_private_data())?);
         }
 
         let timestamp = block.timestamp().unwrap();
