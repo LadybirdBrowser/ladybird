@@ -109,7 +109,7 @@ pub enum State {
 }
 
 impl State {
-    pub(crate) fn from_ffi(value: u8) -> Option<Self> {
+    pub(crate) fn from_u8(value: u8) -> Option<Self> {
         Some(match value {
             value if value == Self::Data as u8 => Self::Data,
             value if value == Self::RCDATA as u8 => Self::RCDATA,
@@ -690,6 +690,10 @@ impl HtmlTokenizer {
 
     pub fn insert_eof(&mut self) {
         self.input_stream_closed = true;
+    }
+
+    pub fn is_input_stream_closed(&self) -> bool {
+        self.input_stream_closed
     }
 
     pub fn set_input_stream_closed(&mut self, closed: bool) {

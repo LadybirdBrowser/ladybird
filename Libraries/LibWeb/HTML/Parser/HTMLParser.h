@@ -18,7 +18,6 @@
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/Parser/HTMLEncodingDetection.h>
-#include <LibWeb/HTML/Parser/HTMLTokenizer.h>
 #include <LibWeb/HTML/Parser/ParserScriptingMode.h>
 #include <LibWeb/HTML/SanitizerConfiguration.h>
 #include <LibWeb/Platform/Timer.h>
@@ -26,6 +25,7 @@
 
 struct RustFfiHtmlParserHandle;
 struct RustFfiHtmlParserAttribute;
+struct RustFfiTokenizerHandle;
 
 namespace Web::HTML {
 
@@ -44,9 +44,13 @@ public:
     static GC::Ref<HTMLParser> create_from_byte_string(DOM::Document&, StringView input, ParserScriptingMode, StringView encoding);
     static GC::Ref<HTMLParser> create_for_decoded_string(DOM::Document&, Utf16View input, ParserScriptingMode, Utf16View encoding);
 
-    void run(HTMLTokenizer::StopAtInsertionPoint = HTMLTokenizer::StopAtInsertionPoint::No);
-    void run(URL::URL const&, HTMLTokenizer::StopAtInsertionPoint = HTMLTokenizer::StopAtInsertionPoint::No);
-    void run_until_completion(HTMLTokenizer::StopAtInsertionPoint = HTMLTokenizer::StopAtInsertionPoint::No);
+    enum class StopAtInsertionPoint {
+        No,
+        Yes,
+    };
+    void run(StopAtInsertionPoint = StopAtInsertionPoint::No);
+    void run(URL::URL const&, StopAtInsertionPoint = StopAtInsertionPoint::No);
+    void run_until_completion(StopAtInsertionPoint = StopAtInsertionPoint::No);
     void pop_all_open_elements();
 
     struct ParserlessCompletionToken {
@@ -80,7 +84,19 @@ public:
     };
     static Utf16String serialize_html_fragment(DOM::Node const&, SerializableShadowRoots, ReadonlySpan<GC::Ref<DOM::ShadowRoot>>, DOM::FragmentSerializationMode = DOM::FragmentSerializationMode::Inner);
 
-    HTMLTokenizer& tokenizer() { return m_tokenizer; }
+    // https://html.spec.whatwg.org/multipage/parsing.html#insertion-point
+    bool is_insertion_point_defined() const;
+    void update_insertion_point();
+    void insert_input_at_insertion_point(Utf16View);
+
+    void append_to_input_stream(Utf16View);
+    void close_input_stream();
+    bool is_input_stream_closed() const;
+    // Inserts an explicit "EOF" character at the end of the input stream.
+    void insert_eof();
+
+    void switch_the_tokenizer_to_the_plaintext_state();
+
     bool streaming_body_is_exhausted() const { return m_streaming_body_is_exhausted; }
     void did_exhaust_streaming_body(Badge<IncrementalDocumentParser>) { m_streaming_body_is_exhausted = true; }
     void set_encoding_confidence(Badge<IncrementalDocumentParser>, EncodingConfidence confidence) { m_encoding_confidence = confidence; }
@@ -137,6 +153,7 @@ private:
     };
 
     HTMLParser(DOM::Document&, ParserScriptingMode, StringView input, StringView encoding, EncodingConfidence);
+    HTMLParser(DOM::Document&, ParserScriptingMode, Utf16String input, StringView encoding, EncodingConfidence);
     HTMLParser(DOM::Document&, ParserScriptingMode, Utf16View input, Utf16View encoding, EncodingConfidence);
     HTMLParser(DOM::Document&, ParserScriptingMode, Utf16View input, FragmentParser);
     HTMLParser(DOM::Document&, ParserScriptingMode, ScriptCreatedParser, EncodingConfidence);
@@ -161,7 +178,9 @@ private:
     static void the_end(GC::Ref<DOM::Document>, GC::Ptr<HTMLParser>, u64 parser_generation);
 
     bool m_streaming_body_is_exhausted { false };
-    HTMLTokenizer m_tokenizer;
+    // The input the parser was created with, for the document's source.
+    Utf16String m_source;
+    RustFfiTokenizerHandle* m_tokenizer { nullptr };
     RustFfiHtmlParserHandle* m_rust_parser { nullptr };
 
     bool m_parsing_fragment { false };

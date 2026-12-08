@@ -193,7 +193,7 @@ bool IncrementalDocumentParser::tokenizer_will_consume_input_immediately() const
 void IncrementalDocumentParser::append_decoded(Utf16View decoded)
 {
     m_source.append(decoded);
-    m_parser->tokenizer().append_to_input_stream(decoded);
+    m_parser->append_to_input_stream(decoded);
 }
 
 void IncrementalDocumentParser::process_body_chunk(ByteBuffer bytes)
@@ -369,7 +369,7 @@ void IncrementalDocumentParser::finish_body()
     // When no more bytes are available, have the parser process the implied EOF character.
     m_document->set_source(m_source.to_string());
     m_processed_implied_eof = true;
-    m_parser->tokenizer().close_input_stream();
+    m_parser->close_input_stream();
     pump();
 
     if (!should_continue())
@@ -478,7 +478,7 @@ void IncrementalDocumentParser::pump()
     if (m_parser->stopped())
         return;
 
-    if (m_parser->tokenizer().is_input_stream_closed()) {
+    if (m_parser->is_input_stream_closed()) {
         m_parser->run_until_completion();
         return;
     }

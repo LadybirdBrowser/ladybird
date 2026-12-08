@@ -1607,7 +1607,7 @@ WebIDL::ExceptionOr<void> Document::run_the_document_write_steps(Utf16View text,
     };
 
     // 9. If the insertion point is undefined, then:
-    if (!(m_parser && m_parser->tokenizer().is_insertion_point_defined())) {
+    if (!(m_parser && m_parser->is_insertion_point_defined())) {
         // 1. If document's unload counter is greater than 0 or document's ignore-destructive-writes counter is greater than 0, then return.
         if (m_unload_counter > 0 || m_ignore_destructive_writes_counter > 0)
             return {};
@@ -1617,14 +1617,14 @@ WebIDL::ExceptionOr<void> Document::run_the_document_write_steps(Utf16View text,
     }
 
     // 10. Insert string into the input stream just before the insertion point.
-    m_parser->tokenizer().insert_input_at_insertion_point(string.view());
+    m_parser->insert_input_at_insertion_point(string.view());
 
     // 11. If document's pending parsing-blocking script is null, then have the HTML parser process string, one code
     //     point at a time, processing resulting tokens as they are emitted, and stopping when the tokenizer reaches
     //     the insertion point or when the processing of the tokenizer is aborted by the tree construction stage (this
     //     can happen if a script end tag token is emitted by the tokenizer).
     if (!has_pending_parsing_blocking_script())
-        m_parser->run(HTML::HTMLTokenizer::StopAtInsertionPoint::Yes);
+        m_parser->run(HTML::HTMLParser::StopAtInsertionPoint::Yes);
 
     return {};
 }
@@ -1764,7 +1764,7 @@ WebIDL::ExceptionOr<Document*> Document::open(Optional<Utf16String> const&, Opti
     m_parser->set_allow_declarative_shadow_roots(allow_declarative_shadow_roots());
 
     // 18. Set the insertion point to point at just before the end of the input stream (which at this point will be empty).
-    m_parser->tokenizer().update_insertion_point();
+    m_parser->update_insertion_point();
 
     // 19. Update the current document readiness of document to "loading".
     update_readiness(HTML::DocumentReadyState::Loading);
@@ -1801,13 +1801,13 @@ WebIDL::ExceptionOr<void> Document::close()
         return WebIDL::InvalidStateError::create("throw-on-dynamic-markup-insertion-counter greater than zero."_utf16);
 
     // 3. If there is no script-created parser associated with the document, then return.
-    if (!m_parser || !m_parser->is_script_created() || m_parser->tokenizer().is_input_stream_closed())
+    if (!m_parser || !m_parser->is_script_created() || m_parser->is_input_stream_closed())
         return {};
 
     auto parser = m_parser;
 
     // 4. Insert an explicit "EOF" character at the end of the parser's input stream.
-    parser->tokenizer().insert_eof();
+    parser->insert_eof();
 
     auto finish_script_created_parser = [parser] {
         HTML::HTMLParser::the_end(parser->document(), parser);

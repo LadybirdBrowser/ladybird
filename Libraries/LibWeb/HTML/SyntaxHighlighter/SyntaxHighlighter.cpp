@@ -10,7 +10,7 @@
 #include <AK/Utf16String.h>
 #include <LibGfx/Palette.h>
 #include <LibWeb/CSS/SyntaxHighlighter/SyntaxHighlighter.h>
-#include <LibWeb/HTML/Parser/HTMLTokenizer.h>
+#include <LibWeb/HTML/Parser/RustUtf16View.h>
 #include <LibWeb/HTML/SyntaxHighlighter/SyntaxHighlighter.h>
 
 namespace Web::HTML {
@@ -126,19 +126,45 @@ void JavaScriptSyntaxHighlighter::rehighlight(Palette const& palette)
     m_client->do_set_spans(move(spans));
 }
 
-void SyntaxHighlighter::rehighlight(Palette const& palette)
-{
-    dbgln_if(SYNTAX_HIGHLIGHTING_DEBUG, "(HTML::SyntaxHighlighter) starting rehighlight");
-    auto text = m_client->get_text();
+struct MarkupHighlightState {
+    Gfx::Palette const& palette;
+    Vector<Syntax::TextDocumentSpan>& spans;
+};
 
-    Vector<Syntax::TextDocumentSpan> spans;
-    auto highlight = [&](auto start_line, auto start_column, auto end_line, auto end_column, Gfx::TextAttributes attributes, AugmentedTokenKind kind) {
+template<typename Highlighter>
+static void highlight_embedded_text(MarkupHighlightState& state, RustFfiHtmlHighlightRegion const& region, u64 token_start_value)
+{
+    Syntax::ProxyHighlighterClient proxy_client {
+        { region.start_line, region.start_column },
+        token_start_value,
+        StringView { region.text, region.text_length }
+    };
+    {
+        Highlighter highlighter;
+        highlighter.attach(proxy_client);
+        highlighter.rehighlight(state.palette);
+        highlighter.detach();
+    }
+
+    state.spans.extend(proxy_client.corrected_spans());
+}
+
+static void append_markup_region(void* context, RustFfiHtmlHighlightRegion const* region)
+{
+    auto& state = *static_cast<MarkupHighlightState*>(context);
+    auto const& palette = state.palette;
+
+    auto highlight = [&](Gfx::TextAttributes attributes, AugmentedTokenKind kind) {
+        auto start_line = region->start_line;
+        auto start_column = region->start_column;
+        auto end_line = region->end_line;
+        auto end_column = region->end_column;
         if (start_line > end_line || (start_line == end_line && start_column >= end_column)) {
             dbgln_if(SYNTAX_HIGHLIGHTING_DEBUG, "(HTML::SyntaxHighlighter) discarding ({}-{}) to ({}-{}) because it has zero or negative length", start_line, start_column, end_line, end_column);
             return;
         }
         dbgln_if(SYNTAX_HIGHLIGHTING_DEBUG, "(HTML::SyntaxHighlighter) highlighting ({}-{}) to ({}-{}) with color {}", start_line, start_column, end_line, end_column, attributes.color);
-        spans.empend(
+        state.spans.empend(
             Syntax::TextRange {
                 { start_line, start_column },
                 { end_line, end_column },
@@ -148,127 +174,47 @@ void SyntaxHighlighter::rehighlight(Palette const& palette)
             false);
     };
 
-    HTMLTokenizer tokenizer { Utf16String::from_utf8_without_validation(text) };
-    [[maybe_unused]] enum class State {
-        HTML,
-        Javascript,
-        CSS,
-    } state { State::HTML };
-    StringBuilder substring_builder;
-    Syntax::TextPosition substring_start_position;
-
-    for (;;) {
-        auto token = tokenizer.next_token();
-        if (!token.has_value() || token.value().is_end_of_file())
-            break;
-        dbgln_if(SYNTAX_HIGHLIGHTING_DEBUG, "(HTML::SyntaxHighlighter) got token of type {}", token->to_string());
-
-        if (token->is_start_tag()) {
-            if (token->tag_name() == u"script"sv) {
-                tokenizer.switch_to(HTMLTokenizer::State::ScriptData);
-                state = State::Javascript;
-                // The end position points to the '>' character, but we need the position after it
-                substring_start_position = { token->end_position().line, token->end_position().column + 1 };
-            } else if (token->tag_name() == u"style"sv) {
-                tokenizer.switch_to(HTMLTokenizer::State::RAWTEXT);
-                state = State::CSS;
-                // The end position points to the '>' character, but we need the position after it
-                substring_start_position = { token->end_position().line, token->end_position().column + 1 };
-            } else if (token->tag_name().is_one_of(u"textarea"sv, u"title"sv)) {
-                // NB: Like the tree builder, treat the contents of these elements as text, not markup.
-                tokenizer.switch_to(HTMLTokenizer::State::RCDATA);
-            } else if (token->tag_name().is_one_of(u"iframe"sv, u"noembed"sv, u"noframes"sv, u"xmp"sv)) {
-                tokenizer.switch_to(HTMLTokenizer::State::RAWTEXT);
-            } else if (token->tag_name() == u"plaintext"sv) {
-                tokenizer.switch_to(HTMLTokenizer::State::PLAINTEXT);
-            }
-        } else if (token->is_end_tag()) {
-            if (token->tag_name().is_one_of(u"script"sv, u"style"sv)) {
-                if (state == State::Javascript) {
-                    VERIFY(static_cast<u64>(AugmentedTokenKind::__Count) < JS_TOKEN_START_VALUE);
-                    Syntax::ProxyHighlighterClient proxy_client {
-                        substring_start_position,
-                        JS_TOKEN_START_VALUE,
-                        substring_builder.string_view()
-                    };
-                    {
-                        JavaScriptSyntaxHighlighter highlighter;
-                        highlighter.attach(proxy_client);
-                        highlighter.rehighlight(palette);
-                        highlighter.detach();
-                    }
-
-                    spans.extend(proxy_client.corrected_spans());
-                    substring_builder.clear();
-                } else if (state == State::CSS) {
-                    VERIFY(static_cast<u64>(AugmentedTokenKind::__Count) + static_cast<u64>(JavaScriptTokenCategory::__Count) < CSS_TOKEN_START_VALUE);
-                    Syntax::ProxyHighlighterClient proxy_client {
-                        substring_start_position,
-                        CSS_TOKEN_START_VALUE,
-                        substring_builder.string_view()
-                    };
-                    {
-                        CSS::SyntaxHighlighter highlighter;
-                        highlighter.attach(proxy_client);
-                        highlighter.rehighlight(palette);
-                        highlighter.detach();
-                    }
-
-                    spans.extend(proxy_client.corrected_spans());
-                    substring_builder.clear();
-                }
-                state = State::HTML;
-            }
-        } else if (state != State::HTML) {
-            VERIFY(token->is_character());
-            substring_builder.append_code_point(token->code_point());
-            continue;
-        }
-
-        if (token->is_comment()) {
-            highlight(
-                token->start_position().line,
-                token->start_position().column,
-                token->end_position().line,
-                token->end_position().column,
-                { palette.syntax_comment(), {} },
-                AugmentedTokenKind::Comment);
-        } else if (token->is_start_tag() || token->is_end_tag()) {
-            highlight(
-                token->start_position().line,
-                token->start_position().column,
-                token->start_position().line,
-                token->start_position().column + token->tag_name().length_in_code_units(),
-                { palette.syntax_keyword(), {}, true },
-                token->is_start_tag() ? AugmentedTokenKind::OpenTag : AugmentedTokenKind::CloseTag);
-
-            token->for_each_attribute([&](auto& attribute) {
-                highlight(
-                    attribute.name_start_position.line,
-                    attribute.name_start_position.column,
-                    attribute.name_end_position.line,
-                    attribute.name_end_position.column,
-                    { palette.syntax_identifier(), {} },
-                    AugmentedTokenKind::AttributeName);
-                highlight(
-                    attribute.value_start_position.line,
-                    attribute.value_start_position.column,
-                    attribute.value_end_position.line,
-                    attribute.value_end_position.column,
-                    { palette.syntax_string(), {} },
-                    AugmentedTokenKind::AttributeValue);
-                return IterationDecision::Continue;
-            });
-        } else if (token->is_doctype()) {
-            highlight(
-                token->start_position().line,
-                token->start_position().column,
-                token->start_position().line,
-                token->start_position().column,
-                { palette.syntax_preprocessor_statement(), {} },
-                AugmentedTokenKind::Doctype);
-        }
+    switch (region->kind) {
+    case RustFfiHtmlHighlightKind::Script:
+        VERIFY(static_cast<u64>(AugmentedTokenKind::__Count) < SyntaxHighlighter::JS_TOKEN_START_VALUE);
+        highlight_embedded_text<JavaScriptSyntaxHighlighter>(state, *region, SyntaxHighlighter::JS_TOKEN_START_VALUE);
+        break;
+    case RustFfiHtmlHighlightKind::Style:
+        VERIFY(static_cast<u64>(AugmentedTokenKind::__Count) + static_cast<u64>(JavaScriptTokenCategory::__Count) < SyntaxHighlighter::CSS_TOKEN_START_VALUE);
+        highlight_embedded_text<CSS::SyntaxHighlighter>(state, *region, SyntaxHighlighter::CSS_TOKEN_START_VALUE);
+        break;
+    case RustFfiHtmlHighlightKind::Comment:
+        highlight({ palette.syntax_comment(), {} }, AugmentedTokenKind::Comment);
+        break;
+    case RustFfiHtmlHighlightKind::OpenTag:
+        highlight({ palette.syntax_keyword(), {}, true }, AugmentedTokenKind::OpenTag);
+        break;
+    case RustFfiHtmlHighlightKind::CloseTag:
+        highlight({ palette.syntax_keyword(), {}, true }, AugmentedTokenKind::CloseTag);
+        break;
+    case RustFfiHtmlHighlightKind::AttributeName:
+        highlight({ palette.syntax_identifier(), {} }, AugmentedTokenKind::AttributeName);
+        break;
+    case RustFfiHtmlHighlightKind::AttributeValue:
+        highlight({ palette.syntax_string(), {} }, AugmentedTokenKind::AttributeValue);
+        break;
+    case RustFfiHtmlHighlightKind::Doctype:
+        highlight({ palette.syntax_preprocessor_statement(), {} }, AugmentedTokenKind::Doctype);
+        break;
     }
+}
+
+void SyntaxHighlighter::rehighlight(Palette const& palette)
+{
+    dbgln_if(SYNTAX_HIGHLIGHTING_DEBUG, "(HTML::SyntaxHighlighter) starting rehighlight");
+    auto text = Utf16String::from_utf8_without_validation(m_client->get_text());
+
+    Vector<Syntax::TextDocumentSpan> spans;
+    MarkupHighlightState state {
+        .palette = palette,
+        .spans = spans,
+    };
+    rust_html_highlight_markup(utf16_view_to_ffi(text), &state, append_markup_region);
 
     if constexpr (SYNTAX_HIGHLIGHTING_DEBUG) {
         dbgln("(HTML::SyntaxHighlighter) list of all spans:");

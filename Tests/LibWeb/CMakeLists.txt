@@ -27,7 +27,6 @@ set(TEST_SOURCES
     TestFetchTaskDestination.cpp
     TestFetchURL.cpp
     TestHighResolutionTime.cpp
-    TestHTMLTokenizer.cpp
     TestImageData.cpp
     TestInlineStyle.cpp
     TestLoaderConfig.cpp

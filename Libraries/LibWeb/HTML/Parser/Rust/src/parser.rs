@@ -5929,6 +5929,8 @@ pub extern "C" fn rust_html_parser_create() -> *mut RustFfiHtmlParserHandle {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_parser_begin_fragment(
     handle: Option<&mut RustFfiHtmlParserHandle>,
+    tokenizer: Option<&mut RustFfiTokenizerHandle>,
+    scripting_mode_is_disabled: bool,
     root: usize,
     root_insertion_target: usize,
     context_element: usize,
@@ -5950,6 +5952,55 @@ pub unsafe extern "C" fn rust_html_parser_begin_fragment(
     }
 
     let context_local_name = unsafe { HtmlName::from_borrowed_raw(context_local_name) };
+
+    // 10. Set the state of the HTML parser's tokenization stage as follows, switching on context:
+    if let Some(tokenizer) = tokenizer
+        && context_namespace == RustFfiHtmlNamespace::Html
+    {
+        let tokenizer = &mut tokenizer.tokenizer;
+        // - title
+        // - textarea
+        if context_local_name.is_one_of(&[tag_name!("title"), tag_name!("textarea")]) {
+            // Switch the tokenizer to the RCDATA state.
+            tokenizer.switch_to(State::RCDATA);
+        }
+        // - style
+        // - xmp
+        // - iframe
+        // - noembed
+        // - noframes
+        else if context_local_name.is_one_of(&[
+            tag_name!("style"),
+            tag_name!("xmp"),
+            tag_name!("iframe"),
+            tag_name!("noembed"),
+            tag_name!("noframes"),
+        ]) {
+            // Switch the tokenizer to the RAWTEXT state.
+            tokenizer.switch_to(State::RAWTEXT);
+        }
+        // - script
+        else if context_local_name == tag_name!("script") {
+            // Switch the tokenizer to the script data state.
+            tokenizer.switch_to(State::ScriptData);
+        }
+        // - noscript
+        else if context_local_name == tag_name!("noscript") {
+            // If scripting mode is not Disabled, switch the tokenizer to the RAWTEXT state. Otherwise, leave the
+            // tokenizer in the data state.
+            if !scripting_mode_is_disabled {
+                tokenizer.switch_to(State::RAWTEXT);
+            }
+        }
+        // - plaintext
+        else if context_local_name == tag_name!("plaintext") {
+            // Switch the tokenizer to the PLAINTEXT state.
+            tokenizer.switch_to(State::PLAINTEXT);
+        }
+        // Any other element
+        //     Leave the tokenizer in the data state.
+    }
+
     let context_namespace_uri = unsafe {
         utf16_namespace_uri_from_ffi(context_namespace, context_namespace_uri_ptr, context_namespace_uri_len)
     };
