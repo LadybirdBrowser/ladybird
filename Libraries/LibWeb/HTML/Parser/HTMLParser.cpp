@@ -93,9 +93,12 @@ static Utf16FlyString utf16_fly_string_from_ffi(u16 const* ptr, size_t len)
 
 static Optional<Utf16FlyString> namespace_from_html_parser_ffi(RustFfiHtmlNamespace, u16 const* namespace_uri_ptr, size_t namespace_uri_len);
 
-static Utf16String utf16_string_from_standardized_encoding_label(StringView label)
+template<typename Label>
+static void set_document_encoding(DOM::Document& document, Label label)
 {
-    return Utf16String::from_ascii_without_validation(label.bytes());
+    auto standardized_encoding = TextCodec::get_standardized_encoding(label);
+    VERIFY(standardized_encoding.has_value());
+    document.set_encoding(Utf16String::from_ascii_without_validation(standardized_encoding->bytes()));
 }
 
 static Utf16String decode_html_parser_input(StringView input, StringView encoding)
@@ -154,45 +157,13 @@ bool rust_html_parser_streaming_body_is_exhausted(HtmlParser const*);
 
 }
 
-HTMLParser::HTMLParser(DOM::Document& document, ParserScriptingMode scripting_mode, StringView input, StringView encoding, EncodingConfidence encoding_confidence)
-    : HTMLParser(document, scripting_mode, decode_html_parser_input(input, encoding), encoding, encoding_confidence)
-{
-}
-
-HTMLParser::HTMLParser(DOM::Document& document, ParserScriptingMode scripting_mode, Utf16String input, StringView encoding, EncodingConfidence encoding_confidence)
+HTMLParser::HTMLParser(DOM::Document& document, ParserScriptingMode scripting_mode, Kind kind, Utf16String input, EncodingConfidence encoding_confidence)
     : m_source(move(input))
-    , m_rust_parser(Parser::rust_html_parser_create(this, utf16_view_to_ffi(m_source), scripting_mode, false, false, false, encoding_confidence))
+    , m_rust_parser(Parser::rust_html_parser_create(this, kind == Kind::WithInput || kind == Kind::Fragment ? utf16_view_to_ffi(m_source) : RustFfiHtmlUtf16View {}, scripting_mode, kind == Kind::Fragment, kind == Kind::ScriptCreated, kind == Kind::WithOpenInputStream || kind == Kind::ScriptCreated, encoding_confidence))
     , m_document(document)
 {
-    m_document->set_parser({}, *this);
-    auto standardized_encoding = TextCodec::get_standardized_encoding(encoding);
-    VERIFY(standardized_encoding.has_value());
-    m_document->set_encoding(utf16_string_from_standardized_encoding_label(standardized_encoding.value()));
-}
-
-HTMLParser::HTMLParser(DOM::Document& document, ParserScriptingMode scripting_mode, Utf16View input, Utf16View encoding, EncodingConfidence encoding_confidence)
-    : m_source(Utf16String::from_utf16(input))
-    , m_rust_parser(Parser::rust_html_parser_create(this, utf16_view_to_ffi(input), scripting_mode, false, false, false, encoding_confidence))
-    , m_document(document)
-{
-    m_document->set_parser({}, *this);
-    auto standardized_encoding = TextCodec::get_standardized_encoding(encoding);
-    VERIFY(standardized_encoding.has_value());
-    m_document->set_encoding(utf16_string_from_standardized_encoding_label(standardized_encoding.value()));
-}
-
-HTMLParser::HTMLParser(DOM::Document& document, ParserScriptingMode scripting_mode, Utf16View input)
-    : m_source(Utf16String::from_utf16(input))
-    , m_rust_parser(Parser::rust_html_parser_create(this, utf16_view_to_ffi(input), scripting_mode, true, false, false, EncodingConfidence::Irrelevant))
-    , m_document(document)
-{
-}
-
-HTMLParser::HTMLParser(DOM::Document& document, ParserScriptingMode scripting_mode, ScriptCreatedParser script_created, EncodingConfidence encoding_confidence)
-    : m_rust_parser(Parser::rust_html_parser_create(this, {}, scripting_mode, false, script_created == ScriptCreatedParser::Yes, true, encoding_confidence))
-    , m_document(document)
-{
-    m_document->set_parser({}, *this);
+    if (kind != Kind::Fragment)
+        m_document->set_parser({}, *this);
 }
 
 HTMLParser::~HTMLParser() = default;
@@ -1010,7 +981,7 @@ DOM::QuirksMode web_html_parser_document_mode_for_fragment_parsing(DOM::Document
 
 HTMLParser* web_html_parser_create_for_fragment_parsing(DOM::Document& document, ParserScriptingMode scripting_mode, RustFfiHtmlUtf16View input, SanitizerConfiguration const* configuration, Parser::HtmlParser const*& rust_parser, bool& sanitizer_allows_comments)
 {
-    auto parser = GC::Heap::the().allocate<HTMLParser>(document, scripting_mode, utf16_view_from_ffi(input));
+    auto parser = GC::Heap::the().allocate<HTMLParser>(document, scripting_mode, HTMLParser::Kind::Fragment, Utf16String::from_utf16(utf16_view_from_ffi(input)), EncodingConfidence::Irrelevant);
     if (configuration) {
         parser->m_sanitizer_configuration = *configuration;
         sanitizer_allows_comments = sanitizer_config_allows_comments(*configuration);
@@ -1022,13 +993,13 @@ HTMLParser* web_html_parser_create_for_fragment_parsing(DOM::Document& document,
 GC::Ref<HTMLParser> HTMLParser::create_for_scripting(DOM::Document& document)
 {
     auto scripting_mode = document.is_scripting_enabled() ? ParserScriptingMode::Normal : ParserScriptingMode::Disabled;
-    return GC::Heap::the().allocate<HTMLParser>(document, scripting_mode, ScriptCreatedParser::Yes, EncodingConfidence::Irrelevant);
+    return GC::Heap::the().allocate<HTMLParser>(document, scripting_mode, Kind::ScriptCreated, Utf16String {}, EncodingConfidence::Irrelevant);
 }
 
 GC::Ref<HTMLParser> HTMLParser::create_with_open_input_stream(DOM::Document& document, EncodingConfidence encoding_confidence)
 {
     auto scripting_mode = document.is_scripting_enabled() ? ParserScriptingMode::Normal : ParserScriptingMode::Disabled;
-    return GC::Heap::the().allocate<HTMLParser>(document, scripting_mode, ScriptCreatedParser::No, encoding_confidence);
+    return GC::Heap::the().allocate<HTMLParser>(document, scripting_mode, Kind::WithOpenInputStream, Utf16String {}, encoding_confidence);
 }
 
 GC::Ref<HTMLParser> HTMLParser::create_with_uncertain_encoding(DOM::Document& document, ReadonlyBytes input, Optional<MimeSniff::MimeType> maybe_mime_type)
@@ -1036,21 +1007,25 @@ GC::Ref<HTMLParser> HTMLParser::create_with_uncertain_encoding(DOM::Document& do
     auto scripting_mode = document.is_scripting_enabled() ? ParserScriptingMode::Normal : ParserScriptingMode::Disabled;
 
     if (document.has_encoding())
-        return GC::Heap::the().allocate<HTMLParser>(document, scripting_mode, input, document.encoding().value().to_byte_string(), EncodingConfidence::Certain);
+        return create_from_byte_string(document, input, scripting_mode, document.encoding().value().to_byte_string(), EncodingConfidence::Certain);
 
     auto [encoding, confidence] = run_encoding_sniffing_algorithm(document, input, maybe_mime_type);
     dbgln_if(HTML_PARSER_DEBUG, "The encoding sniffing algorithm returned encoding '{}'", encoding);
-    return GC::Heap::the().allocate<HTMLParser>(document, scripting_mode, input, encoding, confidence);
+    return create_from_byte_string(document, input, scripting_mode, encoding, confidence);
 }
 
-GC::Ref<HTMLParser> HTMLParser::create_from_byte_string(DOM::Document& document, StringView input, ParserScriptingMode scripting_mode, StringView encoding)
+GC::Ref<HTMLParser> HTMLParser::create_from_byte_string(DOM::Document& document, StringView input, ParserScriptingMode scripting_mode, StringView encoding, EncodingConfidence encoding_confidence)
 {
-    return GC::Heap::the().allocate<HTMLParser>(document, scripting_mode, input, encoding, EncodingConfidence::Certain);
+    auto parser = GC::Heap::the().allocate<HTMLParser>(document, scripting_mode, Kind::WithInput, decode_html_parser_input(input, encoding), encoding_confidence);
+    set_document_encoding(document, encoding);
+    return parser;
 }
 
 GC::Ref<HTMLParser> HTMLParser::create_for_decoded_string(DOM::Document& document, Utf16View input, ParserScriptingMode scripting_mode, Utf16View encoding)
 {
-    return GC::Heap::the().allocate<HTMLParser>(document, scripting_mode, input, encoding, EncodingConfidence::Irrelevant);
+    auto parser = GC::Heap::the().allocate<HTMLParser>(document, scripting_mode, Kind::WithInput, Utf16String::from_utf16(input), EncodingConfidence::Irrelevant);
+    set_document_encoding(document, encoding);
+    return parser;
 }
 
 // https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-serialisation-algorithm
