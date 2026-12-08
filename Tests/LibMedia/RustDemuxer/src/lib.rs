@@ -21,7 +21,8 @@ mod rust_panic;
 use ak::shared_memory_value::{DurationRepresentation, SharedMemoryCodec};
 use ak::time::Duration;
 use core::ffi::c_void;
-use libipc_rust::wire::Encoder;
+use libaudio_rust::sample_specification::SampleSpecification;
+use libmedia_rust::color::color_metadata::FfiColorMetadata;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 use libmedia_rust::demuxer::{Demuxer, DemuxerSeekOptions, DemuxerSeekResult, DemuxerTrackReader};
 use libmedia_rust::incrementally_populated_stream::IncrementallyPopulatedStream;
@@ -29,6 +30,7 @@ use libmedia_rust::media_stream::MediaStream;
 use libmedia_rust::track::Track;
 use libmedia_rust::track_type::TrackType;
 use mediaserver_service::decoders::ffi::{FfiCodedFrame, coded_frame_to_ffi};
+use std::mem::offset_of;
 use std::sync::Arc;
 
 struct TestDemuxer {
@@ -37,7 +39,7 @@ struct TestDemuxer {
 }
 
 type WriteError = unsafe extern "C" fn(context: *mut c_void, category: u8, description: *const u8, size: usize);
-type ReceiveBytes = unsafe extern "C" fn(context: *mut c_void, data: *const u8, size: usize);
+type ReceiveTrack = unsafe extern "C" fn(context: *mut c_void, track: *const FfiTestTrack);
 type ReceiveFrame = unsafe extern "C" fn(context: *mut c_void, frame: *const FfiCodedFrame<'_>);
 
 struct ErrorSink {
@@ -79,14 +81,39 @@ fn track_type_from_ffi(track_type: u8) -> DecoderErrorOr<TrackType> {
     }
 }
 
-// The track as IPC encodes it, followed by its codec.
-fn send_track(track: &Track, context: *mut c_void, receive_track: ReceiveBytes) {
-    let mut encoder = Encoder::new();
-    encoder.encode(track).unwrap();
-    encoder.encode(track.parsed_codec()).unwrap();
-    let bytes = encoder.finish().0;
-    // SAFETY: C++ decodes the bytes during the call.
-    unsafe { receive_track(context, bytes.as_ptr(), bytes.len()) };
+// What the tests of the decoders read of a track, as RustDemuxer.h declares it. Only a video track has color metadata,
+// and only an audio track has a sample specification.
+#[repr(C)]
+struct FfiTestTrack {
+    track_type: u8,
+    identifier: usize,
+    color_metadata: FfiColorMetadata,
+    sample_specification: SampleSpecification,
+}
+
+const _: () = assert!(size_of::<FfiTestTrack>() == 104);
+const _: () = assert!(align_of::<FfiTestTrack>() == 8);
+const _: () = assert!(offset_of!(FfiTestTrack, track_type) == 0);
+const _: () = assert!(offset_of!(FfiTestTrack, identifier) == 8);
+const _: () = assert!(offset_of!(FfiTestTrack, color_metadata) == 16);
+const _: () = assert!(offset_of!(FfiTestTrack, sample_specification) == 72);
+
+fn send_track(track: &Track, context: *mut c_void, receive_track: ReceiveTrack) {
+    let mut ffi_track = FfiTestTrack {
+        track_type: track.r#type() as u8,
+        identifier: track.identifier(),
+        color_metadata: FfiColorMetadata::default(),
+        sample_specification: SampleSpecification::default(),
+    };
+    match track.r#type() {
+        TrackType::Video => {
+            ffi_track.color_metadata = FfiColorMetadata::from_color_metadata(&track.video_data().color_metadata);
+        }
+        TrackType::Audio => ffi_track.sample_specification = track.audio_data().sample_specification,
+        TrackType::Subtitles | TrackType::Unknown => {}
+    }
+    // SAFETY: C++ copies the track during the call.
+    unsafe { receive_track(context, &raw const ffi_track) };
 }
 
 impl TestDemuxer {
@@ -150,7 +177,7 @@ unsafe extern "C" fn ladybird_media_test_demuxer_get_tracks_for_type(
     demuxer: &TestDemuxer,
     track_type: u8,
     track_context: *mut c_void,
-    receive_track: ReceiveBytes,
+    receive_track: ReceiveTrack,
     error_context: *mut c_void,
     write_error: WriteError,
 ) -> bool {
@@ -174,7 +201,7 @@ unsafe extern "C" fn ladybird_media_test_demuxer_get_preferred_track_for_type(
     demuxer: &TestDemuxer,
     track_type: u8,
     track_context: *mut c_void,
-    receive_track: ReceiveBytes,
+    receive_track: ReceiveTrack,
     error_context: *mut c_void,
     write_error: WriteError,
 ) -> bool {

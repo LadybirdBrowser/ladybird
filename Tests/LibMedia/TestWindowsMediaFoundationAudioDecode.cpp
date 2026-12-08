@@ -6,7 +6,6 @@
 
 #include <AK/Vector.h>
 #include <LibCore/File.h>
-#include <LibMedia/Track.h>
 #include <LibMediaCodecs/AudioBlock.h>
 #include <LibMediaCodecs/CodedFrame.h>
 #include <LibMediaCodecs/WindowsMediaFoundation/WindowsMediaFoundationAudioDecoder.h>
@@ -19,7 +18,7 @@ namespace {
 constexpr auto TIMESTAMP_TOLERANCE = AK::Duration::from_milliseconds(1);
 
 struct CodedStream {
-    Media::Track track;
+    TestTrack track;
     Vector<Media::CodedFrame> samples;
 };
 
@@ -49,7 +48,7 @@ CodedStream read_coded_stream(StringView path)
     return { track.release_value(), move(samples) };
 }
 
-NonnullOwnPtr<Media::WindowsMediaFoundation::WindowsMediaFoundationAudioDecoder> create_decoder(Media::Track const& track)
+NonnullOwnPtr<Media::WindowsMediaFoundation::WindowsMediaFoundationAudioDecoder> create_decoder(TestTrack const& track)
 {
     return MUST(Media::WindowsMediaFoundation::WindowsMediaFoundationAudioDecoder::try_create(Media::CodecID::AAC, track.audio_data().sample_specification, {}));
 }

@@ -13,7 +13,7 @@ namespace {
 
 struct DemuxerAndVideoTrack {
     NonnullRefPtr<RustDemuxer> demuxer;
-    Media::Track track;
+    TestTrack track;
 };
 
 DemuxerAndVideoTrack create_demuxer_and_video_track(StringView path)
