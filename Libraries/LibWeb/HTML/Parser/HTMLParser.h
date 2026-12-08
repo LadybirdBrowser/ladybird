@@ -52,8 +52,6 @@ enum class PendingParsingBlockingScript : u8 {
 };
 
 extern "C" {
-bool web_html_parser_has_post_parse_action(HTMLParser&);
-void web_html_parser_invoke_post_parse_action(HTMLParser&);
 void web_html_parser_invoke_parsing_complete_callback(HTMLParser&);
 void web_html_parser_invoke_ready_for_more_input_callback(HTMLParser&);
 void web_html_parser_did_run(HTMLParser&);
@@ -133,8 +131,6 @@ public:
     void switch_the_tokenizer_to_the_plaintext_state();
 
     bool streaming_body_is_exhausted() const;
-    void did_exhaust_streaming_body(Badge<IncrementalDocumentParser>);
-    void set_encoding_confidence(Badge<IncrementalDocumentParser>, EncodingConfidence);
 
     void set_allow_declarative_shadow_roots(AllowDeclarativeShadowRoots);
 
@@ -161,7 +157,6 @@ public:
     bool is_paused() const;
     bool is_script_created() const;
 
-    EncodingConfidence encoding_confidence() const;
     void set_change_encoding_callback(GC::Ref<GC::Function<bool(StringView)>> callback) { m_change_encoding_callback = callback; }
     void set_ready_for_more_input_callback(GC::Ref<GC::Function<void()>> callback) { m_ready_for_more_input_callback = callback; }
     void set_parsing_complete_callback(GC::Ref<GC::Function<void()>> callback) { m_parsing_complete_callback = callback; }
@@ -169,11 +164,13 @@ public:
     size_t script_nesting_level() const;
 
     void schedule_resume_check();
-    void set_post_parse_action(Function<void()> action) { m_post_parse_action = move(action); }
+    // The state of the parser, see Rust/src/html/parser.rs.
+    Parser::HtmlParser const* rust_parser() const { return m_rust_parser; }
+
+    // Has "the end" run once the parser stops parsing.
+    void run_the_end_when_parsing_stops();
 
 private:
-    friend bool web_html_parser_has_post_parse_action(HTMLParser&);
-    friend void web_html_parser_invoke_post_parse_action(HTMLParser&);
     friend void web_html_parser_invoke_parsing_complete_callback(HTMLParser&);
     friend void web_html_parser_invoke_ready_for_more_input_callback(HTMLParser&);
     friend void web_html_parser_did_run(HTMLParser&);
@@ -227,8 +224,6 @@ private:
     GC::Ptr<GC::Function<bool(StringView)>> m_change_encoding_callback;
     GC::Ptr<GC::Function<void()>> m_ready_for_more_input_callback;
     GC::Ptr<GC::Function<void()>> m_parsing_complete_callback;
-
-    Function<void()> m_post_parse_action;
 
     GC::Ptr<DOM::Document> m_document;
     GC::Ptr<HTMLFormElement> m_form_element;

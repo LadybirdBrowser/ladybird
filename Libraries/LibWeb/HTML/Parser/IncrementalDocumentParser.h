@@ -37,11 +37,10 @@ public:
     void set_allow_declarative_shadow_roots(HTMLParser::AllowDeclarativeShadowRoots);
 
     // For the Rust code.
-    void create_html_parser();
+    Parser::HtmlParser const* create_html_parser();
     DOM::Document& document() { return m_document; }
     GC::Ptr<HTMLParser> parser() { return m_parser; }
     Parser::RustFfiEncodingSniffingInput document_facts();
-    void set_encoding(StringView, EncodingConfidence);
     void start_incremental_read();
     void queue_task_to_feed_parser();
     void register_deferred_start();
