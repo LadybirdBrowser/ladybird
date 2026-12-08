@@ -53,7 +53,7 @@ struct FfiDecoderCapabilities {
 }
 
 #[repr(C)]
-struct FfiCodedFrame<'a> {
+pub struct FfiCodedFrame<'a> {
     presentation_timestamp: DurationRepresentation,
     decode_timestamp: DurationRepresentation,
     duration: DurationRepresentation,
@@ -384,7 +384,7 @@ fn capabilities_from_ffi(has_capabilities: bool, capabilities: &FfiDecoderCapabi
     })
 }
 
-fn coded_frame_to_ffi(coded_frame: &CodedFrame) -> FfiCodedFrame<'_> {
+pub fn coded_frame_to_ffi(coded_frame: &CodedFrame) -> FfiCodedFrame<'_> {
     FfiCodedFrame {
         presentation_timestamp: coded_frame.presentation_timestamp().to_shared_memory_representation(),
         decode_timestamp: coded_frame.decode_timestamp().to_shared_memory_representation(),

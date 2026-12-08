@@ -75,6 +75,15 @@ endif()
 
 target_sources(TestLibMedia PRIVATE ${TEST_SOURCES})
 
+# The demuxers of MediaServer, through which the tests of the decoders read their media. See RustDemuxer.h.
+import_rust_crate(MANIFEST_PATH RustDemuxer/Cargo.toml CRATE_NAME libmedia_test_demuxer FEATURES allocator)
+target_link_libraries(libmedia_test_demuxer INTERFACE LibAudio LibCore LibIPC LibMediaCodecs)
+if (LINUX OR BSD)
+    # A test that links another crate's archive links a second copy of the Rust standard library.
+    target_link_options(libmedia_test_demuxer INTERFACE LINKER:--allow-multiple-definition)
+endif()
+target_link_libraries(TestLibMedia PRIVATE libmedia_test_demuxer)
+
 if (NOT WIN32)
     # The decoder server that the unit tests of the MediaServer crate decode through. Cargo links it into their binary,
     # so it is a library.
