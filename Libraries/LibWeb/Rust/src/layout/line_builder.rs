@@ -1702,7 +1702,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
     /// Shows a hyphen at the end of a line that breaks after a soft hyphen. The hyphen joins the soft hyphen's own
     /// fragment, in its place, so that it takes the soft hyphen's style.
     fn hyphenate_end_of_line(&mut self, line_index: usize) {
-        let (fragment_index, hyphen, font, text_type, is_upright, soft_hyphen_offset) = {
+        let (fragment_index, hyphen, font, language, text_type, is_upright, soft_hyphen_offset) = {
             let line = self.line(line_index);
             // NB: Only the empty edges of inline boxes that end after the soft hyphen can follow its fragment. An atomic
             //     inline after it means the line broke after that instead.
@@ -1736,11 +1736,13 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                 text_type,
                 style.letter_spacing().to_double() as f32,
                 style.word_spacing().to_double() as f32,
+                glyphs.language,
             );
             (
                 fragment_index,
                 hyphen,
                 glyphs.font.clone(),
+                glyphs.language,
                 text_type,
                 glyphs.is_upright,
                 fragment.length_in_code_units - 1,
@@ -1761,6 +1763,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             &line_box_fragment::ItemGlyphRun {
                 glyphs: std::borrow::Cow::Borrowed(&hyphen.glyphs),
                 font: &font,
+                language,
                 text_type,
                 width: hyphen.width,
                 is_upright,

@@ -6,7 +6,7 @@
 
 use crate::font::{FontFacts, FontHandle};
 use crate::geometry::FloatRect;
-use crate::{glyph_ink, text_shaping};
+use crate::{glyph_ink, harfbuzz, text_shaping};
 use hashbrown::hash_map::EntryRef;
 use std::sync::Arc;
 
@@ -42,6 +42,46 @@ impl TryFrom<u8> for TextType {
 pub struct JoiningContext {
     pub joins_before: bool,
     pub joins_after: bool,
+}
+
+/// The language text is shaped in, which selects the OpenType language system that a font applies to it: an
+/// `hb_language_t`, which HarfBuzz interns for the life of the process, or none for its default.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ShapingLanguage(usize);
+
+impl ShapingLanguage {
+    /// The language of a BCP 47 tag, such as the value of a lang attribute, or none for an empty tag.
+    #[must_use]
+    pub fn from_tag(tag: &[u16]) -> Self {
+        if tag.is_empty() || tag.iter().any(|&unit| unit > 0x7F) {
+            return Self::default();
+        }
+        let language_of = |bytes: &[u8]| {
+            // SAFETY: The text is as long as the length given with it.
+            Self(unsafe { harfbuzz::hb_language_from_string(bytes.as_ptr(), bytes.len() as std::ffi::c_int) } as usize)
+        };
+        let mut buffer = [0u8; 64];
+        match buffer.get_mut(..tag.len()) {
+            Some(bytes) => {
+                for (byte, &unit) in bytes.iter_mut().zip(tag) {
+                    *byte = unit as u8;
+                }
+                language_of(bytes)
+            }
+            None => language_of(&tag.iter().map(|&unit| unit as u8).collect::<Vec<_>>()),
+        }
+    }
+
+    /// The language that an OpenType language system tag, such as "TRK", stands for.
+    #[must_use]
+    pub fn from_opentype_tag(tag: [u8; 4]) -> Self {
+        // SAFETY: Any tag maps to a language.
+        Self(unsafe { harfbuzz::hb_ot_tag_to_language(u32::from_be_bytes(tag)) } as usize)
+    }
+
+    pub(crate) fn as_raw(self) -> *const std::ffi::c_void {
+        self.0 as *const std::ffi::c_void
+    }
 }
 
 /// A glyph as shaping makes it.
@@ -995,9 +1035,17 @@ fn median_tick(ticks: impl Iterator<Item = u32>) -> Option<u32> {
     Some(*median_tick)
 }
 
+/// A font, shaping in a language. A language selects which of a font's substitutions and positionings apply, so the
+/// cache keeps the shapes of each language of a font apart, as though they were the shapes of separate fonts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct FontShapeCacheKey {
+    font_id: u64,
+    language: ShapingLanguage,
+}
+
 #[derive(Default)]
 struct ShapingCache {
-    caches_by_font_id: FastMap<u64, FontShapeCache>,
+    caches_by_font: FastMap<FontShapeCacheKey, FontShapeCache>,
     /// Counts the shapes asked for. Starts over, with an empty cache, when it runs out.
     tick: u32,
     /// What the texts of all fonts hold, see `FontShapeCache::bytes`.
@@ -1007,7 +1055,7 @@ struct ShapingCache {
 impl ShapingCache {
     fn shape_for(
         &mut self,
-        font_id: u64,
+        font: FontShapeCacheKey,
         text: &[u16],
         params: ShapeParams,
         shape_uncached: impl FnOnce() -> CachedShape,
@@ -1016,10 +1064,10 @@ impl ShapingCache {
             *self = Self::default();
         }
         self.tick += 1;
-        if self.caches_by_font_id.len() > MAX_SHAPE_CACHE_FONTS {
+        if self.caches_by_font.len() > MAX_SHAPE_CACHE_FONTS {
             self.evict_least_recently_used_font();
         }
-        let font_cache = self.caches_by_font_id.entry(font_id).or_default();
+        let font_cache = self.caches_by_font.entry(font).or_default();
         font_cache.last_used_tick = self.tick;
         let shape = Arc::clone(font_cache.shape_for(self.tick, text, params, &mut self.bytes, shape_uncached));
         // NB: This keeps the text just used, as it is the most recently used one, unless it alone is over the budget.
@@ -1028,13 +1076,13 @@ impl ShapingCache {
     }
 
     fn evict_least_recently_used_font(&mut self) {
-        let least_recently_used_font_id = self
-            .caches_by_font_id
+        let least_recently_used_font = self
+            .caches_by_font
             .iter()
             .min_by_key(|(_, font_cache)| font_cache.last_used_tick)
-            .map(|(font_id, _)| *font_id);
-        if let Some(font_id) = least_recently_used_font_id
-            && let Some(font_cache) = self.caches_by_font_id.remove(&font_id)
+            .map(|(font, _)| *font);
+        if let Some(font) = least_recently_used_font
+            && let Some(font_cache) = self.caches_by_font.remove(&font)
         {
             self.bytes -= font_cache.bytes;
         }
@@ -1044,13 +1092,13 @@ impl ShapingCache {
     /// whether there were texts to evict.
     fn evict_least_recently_used_half_of_texts(&mut self) -> bool {
         let Some(threshold) = median_tick(
-            self.caches_by_font_id
+            self.caches_by_font
                 .values()
                 .flat_map(|font_cache| font_cache.shapes_by_text.values().map(|entry| entry.last_used_tick)),
         ) else {
             return false;
         };
-        self.caches_by_font_id.retain(|_, font_cache| {
+        self.caches_by_font.retain(|_, font_cache| {
             self.bytes -= font_cache.evict_texts_used_at_or_before(threshold);
             let keep = !font_cache.shapes_by_text.is_empty() || font_cache.last_used_tick > threshold;
             if !keep {
@@ -1076,7 +1124,7 @@ pub fn clear_shaping_cache() {
     });
 }
 
-fn shape_text_uncached(font: &FontHandle, text: &[u16], params: ShapeParams) -> CachedShape {
+fn shape_text_uncached(font: &FontHandle, language: ShapingLanguage, text: &[u16], params: ShapeParams) -> CachedShape {
     let shape = text_shaping::shape_text(
         font,
         text,
@@ -1085,6 +1133,7 @@ fn shape_text_uncached(font: &FontHandle, text: &[u16], params: ShapeParams) -> 
         params.word_spacing,
         params.joining_context,
         params.vertical_forms,
+        language,
     );
     CachedShape {
         glyphs: GlyphBuffer::from_shaped(&shape.glyphs),
@@ -1112,15 +1161,21 @@ fn shaped_text_with_baseline_start(shape: &CachedShape, baseline_start_x: f32) -
 
 fn with_cached_shape<R>(
     font: &FontHandle,
+    language: ShapingLanguage,
     text: &[u16],
     params: ShapeParams,
     use_shape: impl FnOnce(&Arc<CachedShape>) -> R,
 ) -> R {
+    let key = FontShapeCacheKey {
+        font_id: font.id().0,
+        language,
+    };
     SHAPING_CACHE.with_borrow_mut(|cache| {
-        use_shape(&cache.shape_for(font.id().0, text, params, || shape_text_uncached(font, text, params)))
+        use_shape(&cache.shape_for(key, text, params, || shape_text_uncached(font, language, text, params)))
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn shape_text_shared(
     font: &FontHandle,
     text: &[u16],
@@ -1129,6 +1184,7 @@ pub fn shape_text_shared(
     word_spacing: f32,
     joining_context: JoiningContext,
     vertical_forms: bool,
+    language: ShapingLanguage,
 ) -> SharedShape {
     let params = ShapeParams {
         text_type,
@@ -1137,9 +1193,10 @@ pub fn shape_text_shared(
         joining_context,
         vertical_forms,
     };
-    with_cached_shape(font, text, params, |shape| SharedShape(shape.clone()))
+    with_cached_shape(font, language, text, params, |shape| SharedShape(shape.clone()))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn shaped_text_width(
     font: &FontHandle,
     text: &[u16],
@@ -1148,6 +1205,7 @@ pub fn shaped_text_width(
     word_spacing: f32,
     joining_context: JoiningContext,
     vertical_forms: bool,
+    language: ShapingLanguage,
 ) -> f32 {
     let params = ShapeParams {
         text_type,
@@ -1156,7 +1214,7 @@ pub fn shaped_text_width(
         joining_context,
         vertical_forms,
     };
-    with_cached_shape(font, text, params, |shape| shape.width)
+    with_cached_shape(font, language, text, params, |shape| shape.width)
 }
 
 pub fn shape_text(
@@ -1166,6 +1224,7 @@ pub fn shape_text(
     baseline_start_x: f32,
     letter_spacing: f32,
     word_spacing: f32,
+    language: ShapingLanguage,
 ) -> ShapedText {
     let params = ShapeParams {
         text_type,
@@ -1174,7 +1233,7 @@ pub fn shape_text(
         joining_context: JoiningContext::default(),
         vertical_forms: false,
     };
-    with_cached_shape(font, text, params, |shape| {
+    with_cached_shape(font, language, text, params, |shape| {
         shaped_text_with_baseline_start(shape, baseline_start_x)
     })
 }
@@ -1448,6 +1507,13 @@ mod shaping_cache_tests {
         }
     }
 
+    fn key(font_id: u64) -> FontShapeCacheKey {
+        FontShapeCacheKey {
+            font_id,
+            language: ShapingLanguage::default(),
+        }
+    }
+
     fn params_with_letter_spacing(letter_spacing: f32) -> ShapeParams {
         ShapeParams {
             text_type: TextType::Common,
@@ -1464,7 +1530,7 @@ mod shaping_cache_tests {
         let text: Vec<u16> = "word".encode_utf16().collect();
         let mut shape_calls = 0;
         for _ in 0..3 {
-            let shape = cache.shape_for(1, &text, params_with_letter_spacing(0.0), || {
+            let shape = cache.shape_for(key(1), &text, params_with_letter_spacing(0.0), || {
                 shape_calls += 1;
                 shape_with_glyph_count(4)
             });
@@ -1477,28 +1543,57 @@ mod shaping_cache_tests {
     fn distinct_params_for_the_same_text_shape_separately() {
         let mut cache = ShapingCache::default();
         let text: Vec<u16> = "word".encode_utf16().collect();
-        cache.shape_for(1, &text, params_with_letter_spacing(0.0), || shape_with_glyph_count(1));
+        cache.shape_for(key(1), &text, params_with_letter_spacing(0.0), || {
+            shape_with_glyph_count(1)
+        });
         let mut second_params_shaped = false;
-        cache.shape_for(1, &text, params_with_letter_spacing(2.0), || {
+        cache.shape_for(key(1), &text, params_with_letter_spacing(2.0), || {
             second_params_shaped = true;
             shape_with_glyph_count(2)
         });
         assert!(second_params_shaped);
-        let shape = cache.shape_for(1, &text, params_with_letter_spacing(0.0), || unreachable!());
+        let shape = cache.shape_for(key(1), &text, params_with_letter_spacing(0.0), || unreachable!());
         assert_eq!(shape.glyphs.len(), 1);
+    }
+
+    #[test]
+    fn languages_of_the_same_font_shape_separately() {
+        let mut cache = ShapingCache::default();
+        let text: Vec<u16> = "fi".encode_utf16().collect();
+        let turkish = FontShapeCacheKey {
+            font_id: 1,
+            language: ShapingLanguage(0x10),
+        };
+        cache.shape_for(key(1), &text, params_with_letter_spacing(0.0), || {
+            shape_with_glyph_count(1)
+        });
+        let mut turkish_shaped = false;
+        cache.shape_for(turkish, &text, params_with_letter_spacing(0.0), || {
+            turkish_shaped = true;
+            shape_with_glyph_count(2)
+        });
+        assert!(turkish_shaped);
+        let shape = cache.shape_for(key(1), &text, params_with_letter_spacing(0.0), || unreachable!());
+        assert_eq!(shape.glyphs.len(), 1);
+        let shape = cache.shape_for(turkish, &text, params_with_letter_spacing(0.0), || unreachable!());
+        assert_eq!(shape.glyphs.len(), 2);
     }
 
     #[test]
     fn single_ascii_fast_path_requires_common_text_without_spacing() {
         let mut cache = ShapingCache::default();
         let text = [b'a' as u16];
-        cache.shape_for(1, &text, params_with_letter_spacing(0.0), || shape_with_glyph_count(1));
-        let font_cache = &cache.caches_by_font_id[&1];
+        cache.shape_for(key(1), &text, params_with_letter_spacing(0.0), || {
+            shape_with_glyph_count(1)
+        });
+        let font_cache = &cache.caches_by_font[&key(1)];
         assert!(font_cache.single_ascii_common_shapes[b'a' as usize].is_some());
         assert!(font_cache.shapes_by_text.is_empty());
 
-        cache.shape_for(1, &text, params_with_letter_spacing(2.0), || shape_with_glyph_count(1));
-        let font_cache = &cache.caches_by_font_id[&1];
+        cache.shape_for(key(1), &text, params_with_letter_spacing(2.0), || {
+            shape_with_glyph_count(1)
+        });
+        let font_cache = &cache.caches_by_font[&key(1)];
         assert_eq!(font_cache.shapes_by_text.len(), 1);
     }
 
@@ -1507,26 +1602,29 @@ mod shaping_cache_tests {
         let mut cache = ShapingCache::default();
         let text = [b'a' as u16];
         for font_id in 0..MAX_SHAPE_CACHE_FONTS as u64 {
-            cache.shape_for(font_id, &text, params_with_letter_spacing(0.0), || {
+            cache.shape_for(key(font_id), &text, params_with_letter_spacing(0.0), || {
                 shape_with_glyph_count(1)
             });
         }
-        cache.shape_for(0, &text, params_with_letter_spacing(0.0), || unreachable!());
+        cache.shape_for(key(0), &text, params_with_letter_spacing(0.0), || unreachable!());
 
         let one_font_over_capacity = MAX_SHAPE_CACHE_FONTS as u64;
-        cache.shape_for(one_font_over_capacity, &text, params_with_letter_spacing(0.0), || {
-            shape_with_glyph_count(1)
-        });
-        cache.shape_for(0, &text, params_with_letter_spacing(0.0), || unreachable!());
-        assert_eq!(cache.caches_by_font_id.len(), MAX_SHAPE_CACHE_FONTS);
-        assert!(cache.caches_by_font_id.contains_key(&0));
-        assert!(!cache.caches_by_font_id.contains_key(&1));
-        assert!(cache.caches_by_font_id.contains_key(&one_font_over_capacity));
+        cache.shape_for(
+            key(one_font_over_capacity),
+            &text,
+            params_with_letter_spacing(0.0),
+            || shape_with_glyph_count(1),
+        );
+        cache.shape_for(key(0), &text, params_with_letter_spacing(0.0), || unreachable!());
+        assert_eq!(cache.caches_by_font.len(), MAX_SHAPE_CACHE_FONTS);
+        assert!(cache.caches_by_font.contains_key(&key(0)));
+        assert!(!cache.caches_by_font.contains_key(&key(1)));
+        assert!(cache.caches_by_font.contains_key(&key(one_font_over_capacity)));
     }
 
     fn counted_bytes(cache: &ShapingCache) -> usize {
         cache
-            .caches_by_font_id
+            .caches_by_font
             .values()
             .flat_map(|font_cache| font_cache.shapes_by_text.iter())
             .map(|(text, entry)| entry.size_in_bytes(text))
@@ -1548,7 +1646,7 @@ mod shaping_cache_tests {
         let text_bytes = {
             let mut probe = ShapingCache::default();
             let probe_text: Vec<u16> = "text-000000".encode_utf16().collect();
-            probe.shape_for(1, &probe_text, params_with_letter_spacing(0.0), || {
+            probe.shape_for(key(1), &probe_text, params_with_letter_spacing(0.0), || {
                 shape_with_glyph_count(glyph_count)
             });
             probe.bytes
@@ -1559,7 +1657,7 @@ mod shaping_cache_tests {
             .collect();
         for (text_index, text) in texts.iter().enumerate() {
             let font_id = (text_index % 2) as u64;
-            cache.shape_for(font_id, text, params_with_letter_spacing(0.0), || {
+            cache.shape_for(key(font_id), text, params_with_letter_spacing(0.0), || {
                 shape_with_glyph_count(glyph_count)
             });
         }
@@ -1568,12 +1666,13 @@ mod shaping_cache_tests {
         assert_eq!(cache.bytes, counted_bytes(&cache));
 
         let overflowing_text: Vec<u16> = "one-more".encode_utf16().collect();
-        cache.shape_for(0, &overflowing_text, params_with_letter_spacing(0.0), || {
+        cache.shape_for(key(0), &overflowing_text, params_with_letter_spacing(0.0), || {
             shape_with_glyph_count(glyph_count)
         });
         assert!(cache.bytes <= MAX_SHAPE_CACHE_BYTES / 2 + text_bytes);
         assert_eq!(cache.bytes, counted_bytes(&cache));
-        let has_text = |font_id: u64, text: &[u16]| cache.caches_by_font_id[&font_id].shapes_by_text.contains_key(text);
+        let has_text =
+            |font_id: u64, text: &[u16]| cache.caches_by_font[&key(font_id)].shapes_by_text.contains_key(text);
         assert!(!has_text(0, &texts[0]));
         assert!(!has_text(1, &texts[1]));
         assert!(has_text(((text_count - 1) % 2) as u64, &texts[text_count - 1]));
@@ -1585,7 +1684,7 @@ mod shaping_cache_tests {
         let mut cache = ShapingCache::default();
         let glyph_count = MAX_SHAPE_CACHE_BYTES / size_of::<DrawGlyph>() + 1;
         let text: Vec<u16> = "huge".encode_utf16().collect();
-        let shape = cache.shape_for(1, &text, params_with_letter_spacing(0.0), || {
+        let shape = cache.shape_for(key(1), &text, params_with_letter_spacing(0.0), || {
             shape_with_glyph_count(glyph_count)
         });
         assert_eq!(shape.glyphs.len(), glyph_count);
@@ -1597,12 +1696,12 @@ mod shaping_cache_tests {
     fn a_text_over_the_byte_budget_by_itself_is_not_kept_after_older_texts() {
         let mut cache = ShapingCache::default();
         let older_text: Vec<u16> = "older".encode_utf16().collect();
-        cache.shape_for(1, &older_text, params_with_letter_spacing(0.0), || {
+        cache.shape_for(key(1), &older_text, params_with_letter_spacing(0.0), || {
             shape_with_glyph_count(1)
         });
         let glyph_count = MAX_SHAPE_CACHE_BYTES / size_of::<DrawGlyph>() + 1;
         let text: Vec<u16> = "huge".encode_utf16().collect();
-        let shape = cache.shape_for(1, &text, params_with_letter_spacing(0.0), || {
+        let shape = cache.shape_for(key(1), &text, params_with_letter_spacing(0.0), || {
             shape_with_glyph_count(glyph_count)
         });
         assert_eq!(shape.glyphs.len(), glyph_count);
@@ -1617,20 +1716,22 @@ mod shaping_cache_tests {
             .map(|text_index| format!("text-{text_index}").encode_utf16().collect())
             .collect();
         for text in &texts {
-            cache.shape_for(1, text, params_with_letter_spacing(0.0), || shape_with_glyph_count(1));
+            cache.shape_for(key(1), text, params_with_letter_spacing(0.0), || {
+                shape_with_glyph_count(1)
+            });
         }
-        cache.shape_for(1, &texts[0], params_with_letter_spacing(0.0), || unreachable!());
+        cache.shape_for(key(1), &texts[0], params_with_letter_spacing(0.0), || unreachable!());
         let other_font_text: Vec<u16> = "other".encode_utf16().collect();
-        cache.shape_for(2, &other_font_text, params_with_letter_spacing(0.0), || {
+        cache.shape_for(key(2), &other_font_text, params_with_letter_spacing(0.0), || {
             shape_with_glyph_count(1)
         });
 
         let overflowing_text: Vec<u16> = "one-more".encode_utf16().collect();
-        cache.shape_for(1, &overflowing_text, params_with_letter_spacing(0.0), || {
+        cache.shape_for(key(1), &overflowing_text, params_with_letter_spacing(0.0), || {
             shape_with_glyph_count(1)
         });
-        cache.shape_for(1, &texts[0], params_with_letter_spacing(0.0), || unreachable!());
-        let font_cache = &cache.caches_by_font_id[&1];
+        cache.shape_for(key(1), &texts[0], params_with_letter_spacing(0.0), || unreachable!());
+        let font_cache = &cache.caches_by_font[&key(1)];
         assert_eq!(font_cache.shapes_by_text.len(), MAX_SHAPE_CACHE_TEXTS_PER_FONT / 2);
         assert!(font_cache.shapes_by_text.capacity() <= 4 * font_cache.shapes_by_text.len());
         assert!(font_cache.shapes_by_text.contains_key(texts[0].as_slice()));
@@ -1641,9 +1742,14 @@ mod shaping_cache_tests {
                 .contains_key(texts[texts.len() - 1].as_slice())
         );
         assert!(font_cache.shapes_by_text.contains_key(overflowing_text.as_slice()));
-        assert_eq!(cache.caches_by_font_id[&2].shapes_by_text.len(), 1);
+        assert_eq!(cache.caches_by_font[&key(2)].shapes_by_text.len(), 1);
         assert_eq!(cache.bytes, counted_bytes(&cache));
 
-        cache.shape_for(1, &overflowing_text, params_with_letter_spacing(0.0), || unreachable!());
+        cache.shape_for(
+            key(1),
+            &overflowing_text,
+            params_with_letter_spacing(0.0),
+            || unreachable!(),
+        );
     }
 }

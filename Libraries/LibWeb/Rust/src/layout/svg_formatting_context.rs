@@ -2484,6 +2484,7 @@ impl<'pass> SvgFormattingContext<'pass> {
         text: &[u16],
         baseline_start: FfiFloatPoint,
         text_length_spacing: f32,
+        language: libgfx_rust::text_layout::ShapingLanguage,
     ) -> ShapedSvgText {
         let mut shaped_text = ShapedSvgText {
             runs: Vec::new(),
@@ -2504,6 +2505,7 @@ impl<'pass> SvgFormattingContext<'pass> {
                 run_start_x,
                 letter_spacing,
                 word_spacing,
+                language,
             );
             // https://svgwg.org/svg2-draft/coords.html#BoundingBoxes
             // The full glyph cell must have width equal to the horizontal advance and height equal to the EM box for
@@ -2563,7 +2565,9 @@ impl<'pass> SvgFormattingContext<'pass> {
         } else {
             spacing
         };
-        self.shape_svg_text(self.style(self.parent(node)), text, baseline_start, spacing)
+        let style = self.style(self.parent(node));
+        let language = super::text_chunker::shaping_language(&self.run.pass, node, &style);
+        self.shape_svg_text(style, text, baseline_start, spacing, language)
     }
 
     /// Measures every chunk once, using the same character boundaries and adjustments as glyph placement.

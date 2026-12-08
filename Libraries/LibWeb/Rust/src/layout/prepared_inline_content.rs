@@ -8,7 +8,7 @@ use super::fc_run_cache::{FcRunCacheValidity, run_root_validity};
 use super::inline_level_iterator::ItemType;
 use super::*;
 use libgfx_rust::font::FontHandle;
-use libgfx_rust::text_layout::SharedShape;
+use libgfx_rust::text_layout::{ShapingLanguage, SharedShape};
 use std::sync::Arc;
 
 pub(crate) struct PreparedInlineContent {
@@ -16,6 +16,9 @@ pub(crate) struct PreparedInlineContent {
     pub(super) items: Box<[PreparedItem]>,
     pub(super) box_events: Box<[InlineBoxEvent]>,
     pub(super) fonts: Box<[FontHandle]>,
+    /// The language the text is shaped in, other than in the text nodes of [`Self::other_languages`].
+    pub(super) language: ShapingLanguage,
+    pub(super) other_languages: Option<Box<HashMap<Node, ShapingLanguage>>>,
     pub(super) tab_stops: Box<[PreparedTabStop]>,
     /// The prepared item index of each tab stop, in the same order.
     pub(super) tab_stop_items: Box<[u32]>,
@@ -223,6 +226,8 @@ pub(crate) struct InlineContentPreparationBuffers {
     pub(super) items: Vec<PreparedItem>,
     pub(super) box_events: Vec<InlineBoxEvent>,
     pub(super) fonts: Vec<FontHandle>,
+    /// Each text node's language, once per run of items from that node.
+    pub(super) languages: Vec<(Node, ShapingLanguage)>,
     pub(super) tab_stops: Vec<PreparedTabStop>,
     pub(super) tab_stop_items: Vec<u32>,
     pub(super) soft_wraps: Vec<(u32, u32)>,
@@ -242,13 +247,27 @@ impl InlineContentPreparationBuffers {
         u16::try_from(index).expect("inline content is set in fewer than 65536 fonts")
     }
 
+    pub(super) fn note_language(&mut self, text_node: Node, language: ShapingLanguage) {
+        if self.languages.last().is_none_or(|&(node, _)| node != text_node) {
+            self.languages.push((text_node, language));
+        }
+    }
+
     pub(super) fn take_prepared_inline_content(&mut self, validity: FcRunCacheValidity) -> PreparedInlineContent {
         self.box_stack.clear();
+        let language = self
+            .languages
+            .first()
+            .map_or_else(ShapingLanguage::default, |&(_, language)| language);
+        let other_languages: HashMap<_, _> = self.languages.drain(..).filter(|&(_, kept)| kept != language).collect();
+        let other_languages = (!other_languages.is_empty()).then(|| Box::new(other_languages));
         PreparedInlineContent {
             validity,
             items: self.items.drain(..).collect(),
             box_events: self.box_events.drain(..).collect(),
             fonts: self.fonts.drain(..).collect(),
+            language,
+            other_languages,
             tab_stops: self.tab_stops.drain(..).collect(),
             tab_stop_items: self.tab_stop_items.drain(..).collect(),
             soft_wraps: self.soft_wraps.drain(..).collect(),
@@ -281,6 +300,14 @@ impl PreparedInlineContent {
     /// The font the text of `item`, one of this content's text items, is set in.
     pub(super) fn font_of(&self, item: &PreparedItem) -> &FontHandle {
         &self.fonts[usize::from(item.font_index)]
+    }
+
+    /// The language the text of `item`, one of this content's text items, is shaped in.
+    pub(super) fn language_of(&self, item: &PreparedItem) -> ShapingLanguage {
+        self.other_languages
+            .as_ref()
+            .and_then(|languages| languages.get(&item.node()).copied())
+            .unwrap_or(self.language)
     }
 
     pub(crate) fn for_block_container(

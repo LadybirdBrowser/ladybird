@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<style>
+@font-face {
+    font-family: Libertine;
+    src: url(../wpt-import/css/css-fonts/support/fonts/LinLibertine_Re-4.7.5.woff);
+}
+div {
+    font: 32px Libertine;
+}
+.unligated {
+    font-feature-settings: "liga" 0;
+}
+</style>
+<div class="unligated">fi</div>
+<div class="unligated">fi</div>
+<div class="unligated">fi</div>
+<div>fi</div>
+<div>fi</div>
+<div>fi <span class="unligated">fi</span> fi</div>
+<div><span>fi</span> <span class="unligated">fi</span></div>

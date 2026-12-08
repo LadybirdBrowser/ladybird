@@ -1641,12 +1641,32 @@ impl<'text> TextChunker<'text> {
     }
 }
 
+/// The language that text of `node`, a text node or a box, is shaped in: the OpenType language system that the
+/// font-language-override of `style`, the style the text is set in, names, or else the language of the node.
+pub(crate) fn shaping_language(
+    pass: &LayoutPass<'_>,
+    node: Node,
+    style: &StyleValues<'_>,
+) -> libgfx_rust::text_layout::ShapingLanguage {
+    if let Some(crate::css::style_value::StyleValueData::String { string, .. }) =
+        style.font().font_language_override.style_value()
+    {
+        let mut tag = [b' '; 4];
+        for (byte, &unit) in tag.iter_mut().zip(string.units()) {
+            *byte = unit as u8;
+        }
+        return libgfx_rust::text_layout::ShapingLanguage::from_opentype_tag(tag);
+    }
+    pass.arena().shaping_language(node)
+}
+
 pub(crate) fn text_chunks(
     pass: &LayoutPass<'_>,
     node: Node,
     should_wrap_lines: bool,
     should_respect_linebreaks: bool,
     bidi_levels: Option<&[u8]>,
+    shaping_language: libgfx_rust::text_layout::ShapingLanguage,
 ) -> std::sync::Arc<super::rendered_text::CachedTextChunks> {
     let parent_style = StyleValues::for_node(pass, pass.parent(node));
     let frozen_font_list = parent_style.frozen_font_list();
@@ -1675,6 +1695,7 @@ pub(crate) fn text_chunks(
             parent_style.writing_mode(),
             writing_mode::VERTICAL_RL | writing_mode::VERTICAL_LR
         ) && parent_style.text_orientation() == text_orientation::MIXED,
+        shaping_language,
     };
     let text = &pass.text_content(node).text;
     let make_chunks = || ChunkedText {

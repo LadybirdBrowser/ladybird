@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<link rel="match" href="../../expected/css/lang-selects-opentype-language-system-ref.html">
+<style>
+@font-face {
+    font-family: Libertine;
+    src: url(../wpt-import/css/css-fonts/support/fonts/LinLibertine_Re-4.7.5.woff);
+}
+div {
+    font: 32px Libertine;
+}
+</style>
+<div lang="tr">fi</div>
+<div lang="tr-TR">fi</div>
+<div lang="az">fi</div>
+<div>fi</div>
+<div lang="de">fi</div>
+<div>fi <span lang="tr">fi</span> fi</div>
+<div lang="tr"><span lang="en">fi</span> fi</div>

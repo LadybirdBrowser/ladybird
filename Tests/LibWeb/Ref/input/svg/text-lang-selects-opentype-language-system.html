@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<link rel="match" href="../../expected/svg/text-lang-selects-opentype-language-system-ref.html">
+<style>
+@font-face {
+    font-family: Libertine;
+    src: url(../wpt-import/css/css-fonts/support/fonts/LinLibertine_Re-4.7.5.woff);
+}
+text {
+    font: 32px Libertine;
+}
+</style>
+<svg width="200" height="200">
+    <text x="10" y="40" lang="tr">fi</text>
+    <text x="10" y="80">fi</text>
+    <g lang="tr"><text x="10" y="120">fi</text></g>
+    <text x="10" y="150" style="font-language-override: 'TRK'">fi</text>
+    <text x="10" y="190" xml:lang="tr">fi</text>
+</svg>
