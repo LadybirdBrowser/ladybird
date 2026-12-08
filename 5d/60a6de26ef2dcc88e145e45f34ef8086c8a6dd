@@ -1,0 +1,10 @@
+Ladybird counts a relevant mutation for a picture’s img when a source
+is inserted only if that source wasn’t already in the picture, so
+reinserting an ancestor of the picture doesn’t reload its image. Blink
+does the same: HTMLSourceElement::InsertedInto() calls SourceChanged()
+only when the parent is the insertion point. So does WebKit: its
+HTMLSourceElement::insertedIntoAncestor() checks for a parent that’s the
+parentOfInsertedTree. And Gecko notifies the img siblings only from
+HTMLPictureElement::InsertChildBefore(), for a direct child. The test
+page, run in Chrome 158, Firefox 151, and WebKit 26.5, fires a single
+load event in each of them.
