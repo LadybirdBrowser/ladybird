@@ -2212,17 +2212,27 @@ void Heap::mark_cell_allocated_during_incremental_sweep(Cell& cell)
 
 void Heap::finalize_unmarked_cells()
 {
-    for_each_block([&](auto& block) {
-        auto* finalize = block.type_info().finalize;
+    auto const cells_offset = HeapBlock::cells_offset();
+    for (auto& allocator : m_all_cell_allocators) {
+        auto* finalize = allocator.type_info().finalize;
         if (!finalize)
+            continue;
+        allocator.for_each_block([&](auto& block) {
+            auto const& descriptor = block_descriptor_for(&block);
+            auto const first_cell = bit_cast<FlatPtr>(&block) + cells_offset;
+            auto const cell_size = static_cast<size_t>(descriptor.cell_size);
+            auto const first_index = static_cast<size_t>(descriptor.first_cell_index);
+            for (size_t word = 0; word < FFI::CELL_BITMAP_WORDS; ++word) {
+                u64 unmarked = descriptor.allocated[word] & ~__atomic_load_n(&descriptor.marked[word], __ATOMIC_RELAXED);
+                while (unmarked != 0) {
+                    size_t index = word * 64 + count_trailing_zeroes(unmarked);
+                    unmarked &= unmarked - 1;
+                    finalize(bit_cast<Cell*>(first_cell + (index - first_index) * cell_size));
+                }
+            }
             return IterationDecision::Continue;
-        auto& descriptor = block_descriptor_for(&block);
-        for_each_allocated_cell(block, [&](Cell* cell) {
-            if (!is_marked(descriptor, cell))
-                finalize(cell);
         });
-        return IterationDecision::Continue;
-    });
+    }
 }
 
 void Heap::sweep_weak_blocks()
