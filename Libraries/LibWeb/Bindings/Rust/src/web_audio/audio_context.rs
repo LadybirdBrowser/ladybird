@@ -12,9 +12,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use ak::Utf16String;
+use libaudio_rust::playback_group_id::PlaybackGroupId;
 use libjs_rust::api::{CellRoot, EmbedderCell, GcRefCell, Trace, Vm};
-use libweb_rust::web_audio::control_message::FfiSharedCppObject;
-use libweb_rust::web_audio::rendering::node_message::SharedCppObject;
 use libweb_rust::web_audio::rendering::realtime_audio_renderer::{RealtimeAudioRenderer, RealtimeAudioRendererClient};
 
 use super::audio_destination_node::AudioDestinationNode;
@@ -104,7 +103,7 @@ impl GetTheParent for AudioContext {
 
 unsafe extern "C" {
     fn web_audio_context_is_allowed_to_start(global: *mut c_void) -> bool;
-    fn web_audio_output_factory_create(global: *mut c_void) -> FfiSharedCppObject;
+    fn web_audio_context_playback_group(global: *mut c_void) -> u64;
     fn web_audio_realtime_context_performance_now(global: *mut c_void) -> f64;
 }
 
@@ -605,17 +604,14 @@ impl AudioContext {
             return true;
         }
 
-        let factory = unsafe { web_audio_output_factory_create(self.context.global_event_target().as_ptr()) };
+        // SAFETY: The context's global event target is a live Window.
+        let playback_group = unsafe { web_audio_context_playback_group(self.context.global_event_target().as_ptr()) };
         let renderer = RealtimeAudioRenderer::new(
             Arc::clone(self.context.control_message_queue()),
             self.context.destination_value().parent().node_id(),
             self.context.sample_rate_value(),
             BaseAudioContext::RENDER_QUANTUM_SIZE as usize,
-            SharedCppObject {
-                pointer: factory.pointer,
-                retain: factory.retain,
-                release: factory.release,
-            },
+            PlaybackGroupId::new(playback_group),
         );
         self.set_renderer_client(vm, &renderer);
         *self.renderer.borrow_mut() = Some(Arc::clone(&renderer));

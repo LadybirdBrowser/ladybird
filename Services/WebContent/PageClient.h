@@ -447,7 +447,7 @@ private:
     virtual void page_did_complete_paste_action() override;
     virtual void page_did_change_input_method_context() override;
     virtual void page_did_update_primary_selection(Utf16String const&) override;
-    virtual NonnullRefPtr<Media::AudioOutputFactory> create_audio_output_factory() override;
+    virtual Audio::PlaybackGroupId audio_context_playback_group() override;
     virtual MediaClient::OwnedRemotePlaybackManager create_media_playback_manager(MediaClient::PlaybackMode) override;
     virtual void rebind_media_playback_manager(MediaClient::RemotePlaybackManager const&) override;
     virtual NonnullRefPtr<Core::Promise<NonnullRefPtr<Camera::CaptureStream>>> create_camera_capture_stream(StringView device_id, Camera::StreamRequest, Function<void(Camera::Frame const&)>) override;

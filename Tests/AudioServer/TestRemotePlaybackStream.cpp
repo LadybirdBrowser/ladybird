@@ -19,7 +19,6 @@
 #include <LibAudio/RemotePlaybackStream.h>
 #include <LibCore/EventLoop.h>
 #include <LibIPC/Transport.h>
-#include <LibMedia/Sinks/AudioOutputFactory.h>
 #include <LibTest/TestCase.h>
 #include <Tests/LibAudio/FakeDeviceStream.h>
 #include <math.h>
@@ -696,11 +695,10 @@ TEST_CASE(a_session_rebound_while_playing_keeps_its_new_group_through_output_los
     RemoteSinkFixture fixture;
     fixture.mixer->set_group_authorization(OTHER_GROUP, Audio::PlaybackGroupAuthorization::Authorized);
     auto session = Audio::OutputSession::create(OTHER_GROUP);
-    // Outputs open the way a sink opens them, again after losing one.
-    auto output_factory = Media::AudioOutputFactory::create(session);
+    // Outputs open in the session, again after losing one.
     auto open_stream = [&] {
         RefPtr<Audio::PlaybackStream> stream;
-        output_factory->open_output(Audio::OutputState::Playing, RemoteFixture::TARGET_LATENCY_MS, source.callback())->when_resolved([&](NonnullRefPtr<Audio::PlaybackStream>& created) { stream = created; });
+        Audio::PlaybackStream::create(Audio::OutputState::Playing, RemoteFixture::TARGET_LATENCY_MS, session, source.callback())->when_resolved([&](NonnullRefPtr<Audio::PlaybackStream>& created) { stream = created; });
         EXPECT(fixture.pump_until([&] { return stream; }));
         return stream;
     };

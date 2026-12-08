@@ -688,7 +688,7 @@ interface Internals {
     undefined setMediaElementSeeking(HTMLMediaElement element, boolean seeking);
     // Closes this process's connection to its media server, which is what a media server crash looks like from here.
     undefined disconnectMediaServer();
-    // Closes this process's connection to its AudioServer, which is what an AudioServer crash looks like from here.
+    // Closes this process's connections to its AudioServer, which is what an AudioServer crash looks like from here.
     undefined disconnectAudioServer();
 
     DOMString viewportOverflowX();

@@ -3289,7 +3289,7 @@ void PageClient::changing_navigable_history_job_reached_population(HTML::CrossPr
     VERIFY_NOT_REACHED();
 }
 
-NonnullRefPtr<Media::AudioOutputFactory> PageClient::create_audio_output_factory()
+Audio::PlaybackGroupId PageClient::audio_context_playback_group()
 {
     VERIFY_NOT_REACHED();
 }

@@ -7,7 +7,6 @@
  */
 
 use std::ffi::c_void;
-use std::sync::Arc;
 
 use super::rendering::node_message::{NodeMessage, SharedCppObject};
 use super::rendering::render_node::{
@@ -48,13 +47,6 @@ pub enum ControlMessage {
     ReplaceConnections(ReplaceConnections),
     SetChannelConfig(SetChannelConfig),
     NodeMessage(NodeMessage),
-}
-
-pub(crate) unsafe fn clone_arc<T>(pointer: *const T) -> Arc<T> {
-    unsafe {
-        Arc::increment_strong_count(pointer);
-        Arc::from_raw(pointer)
-    }
 }
 
 #[repr(C)]

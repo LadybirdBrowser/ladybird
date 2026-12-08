@@ -15,7 +15,6 @@
 #include <LibGC/Heap.h>
 #include <LibGC/RootVector.h>
 #include <LibMedia/PlaybackDebugInfo.h>
-#include <LibMedia/Sinks/AudioOutputFactory.h>
 #include <LibMediaCodecs/VideoFrame.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Bindings/HTMLMediaElement.h>

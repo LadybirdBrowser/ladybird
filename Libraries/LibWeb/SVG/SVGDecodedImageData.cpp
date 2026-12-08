@@ -13,7 +13,6 @@
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibJS/Runtime/ExternalMemory.h>
-#include <LibMedia/Sinks/AudioOutputFactory.h>
 #include <LibTextCodec/Decoder.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/Compositor/CompositorHost.h>
@@ -495,9 +494,9 @@ void SVGPageClient::request_frame_for(DOM::Document const& document)
         image_data_of_document->did_request_frame();
 }
 
-NonnullRefPtr<Media::AudioOutputFactory> SVGPageClient::create_audio_output_factory()
+Audio::PlaybackGroupId SVGPageClient::audio_context_playback_group()
 {
-    return m_host_page->client().create_audio_output_factory();
+    return m_host_page->client().audio_context_playback_group();
 }
 
 MediaClient::OwnedRemotePlaybackManager SVGPageClient::create_media_playback_manager(MediaClient::PlaybackMode mode)
