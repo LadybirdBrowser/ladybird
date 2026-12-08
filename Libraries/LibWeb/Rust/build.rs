@@ -3055,6 +3055,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "LibWeb/DOM/NodeClassId.h".to_string(),
         "LibWeb/DOM/OpaqueCxx.h".to_string(),
         "LibWeb/DOM/QualifiedName.h".to_string(),
+        "LibWeb/MediaClient/PlaybackManagerField.h".to_string(),
         "LibWebCommon/DOM/NodeType.h".to_string(),
     ];
     dom_config.export.include = vec![
@@ -3191,6 +3192,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("ElementDataField", "Web::DOM::ElementData"),
         ("StringField", "AK::Utf16String"),
         ("FlyStringField", "AK::Utf16FlyString"),
+        ("PlaybackManagerField", "MediaClient::PlaybackManagerField"),
         ("MoveScope", "Web::DOM::MoveScope"),
         // NB: Rust hands the registry back to C++, which alone names it.
         ("RawCustomElementDefinition", "Web::HTML::CustomElementDefinition*"),

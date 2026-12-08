@@ -12,13 +12,19 @@
 //! the ready state that the buffered media data gives, and whether an element keeps itself alive.
 //! https://html.spec.whatwg.org/multipage/media.html#concept-media-load-resource
 //!
-//! C++ keeps the fetch and the playback manager that decodes the media data, which the steps here reach through
-//! hooks::media_step(), hooks::media_position(), hooks::media_buffered_ahead() and hooks::set_media_error().
+//! C++ keeps the fetch, which the steps here reach through hooks::media_step() and hooks::set_media_error(), and the
+//! playback manager that decodes the media data, which it lends through hooks::media_playback_manager().
+
+use core::ptr::NonNull;
+use std::rc::Rc;
 
 use ak::Utf16StringUnits;
+use ak::time::Duration;
+use libgc_api::WeakImpl;
+use libmedia_rust::playback_states::available_data::AvailableData;
+use libmedia_rust::playback_states::playback_state::PlaybackState;
 
 use crate::dom::hooks;
-use crate::dom::hooks::MediaPosition;
 use crate::dom::hooks::MediaStep;
 use crate::dom::hooks::MediaTask;
 use crate::dom::node::NodeCell;
@@ -42,7 +48,9 @@ use crate::html::media::NETWORK_LOADING;
 use crate::html::media::NETWORK_NO_SOURCE;
 use crate::html::media::is_eligible_for_autoplay;
 use crate::html::media::media_core;
+use crate::html::media::media_duration_in_seconds;
 use crate::html::media::media_element;
+use crate::html::media::playback_manager;
 use crate::html::media::queue_task;
 use crate::html::media::seek_element_accurately;
 use crate::html::media::set_delaying_the_load_event;
@@ -52,6 +60,7 @@ use crate::html::media::set_official_playback_position;
 use crate::html::media::set_ready_state;
 use crate::html::media::set_show_poster;
 use crate::html::media::step;
+use crate::html::media::with_live_element;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
 
@@ -61,27 +70,6 @@ const MEDIA_ERR_NETWORK: u8 = 2;
 const MEDIA_ERR_DECODE: u8 = 3;
 /// https://html.spec.whatwg.org/multipage/media.html#dom-mediaerror-media_err_src_not_supported
 const MEDIA_ERR_SRC_NOT_SUPPORTED: u8 = 4;
-
-/// What the playback manager of a media element has of the media data, see [`MediaBufferedAhead`].
-pub const MEDIA_AVAILABLE_DATA_NONE: u8 = 0;
-pub const MEDIA_AVAILABLE_DATA_CURRENT: u8 = 1;
-pub const MEDIA_AVAILABLE_DATA_FUTURE: u8 = 2;
-
-/// What the playback manager of a media element has buffered at and after the current playback position, which
-/// hooks::media_buffered_ahead() answers.
-#[repr(C)]
-pub struct MediaBufferedAhead {
-    /// What the playback manager has of the media data at the current playback position, one of the
-    /// MEDIA_AVAILABLE_DATA_* values.
-    pub available_data: u8,
-    /// Whether the buffered ranges have a range that includes the current playback position, or that starts after it.
-    pub has_current_range: bool,
-    /// The end of that range in seconds, or zero where there is none.
-    pub current_range_end: f64,
-    /// The time from the current playback position to the end of that range in nanoseconds, or zero where there is no
-    /// such range, or it ends before the current playback position.
-    pub playable_duration_in_nanoseconds: i64,
-}
 
 /// How far the fetch of a media resource got, for the media data processing steps list.
 #[repr(u8)]
@@ -365,9 +353,9 @@ pub(crate) fn update_ready_state(main_thread: &mut MainThread<'_>, element: Node
     //         We intentionally share this logic between local and remote playback, since it's the most specified
     //         algorithm regarding ready states during playback.
 
-    if !step(main_thread, element, MediaStep::HasPlaybackManager) {
+    let Some(playback_manager) = playback_manager(main_thread, element) else {
         return;
-    }
+    };
 
     // https://w3c.github.io/mediacapture-main/#mediastreams-in-media-elements
     // The User Agent MUST always play the current data from the MediaStream and MUST NOT buffer.
@@ -380,7 +368,7 @@ pub(crate) fn update_ready_state(main_thread: &mut MainThread<'_>, element: Node
     // AD-HOC: The playback manager reports a seek's target as the current position before the seek has been decided,
     //         but the seek only sets the current playback position, which informs the ready state after queuing the
     //         seeking event.
-    if step(main_thread, element, MediaStep::PlaybackManagerIsBeginningSeek) {
+    if playback_manager.state() == PlaybackState::BeginningSeek {
         return;
     }
 
@@ -391,10 +379,15 @@ pub(crate) fn update_ready_state(main_thread: &mut MainThread<'_>, element: Node
     }
 
     // -> If HTMLMediaElement's buffered does not contain a TimeRanges for the current playback position:
-    let buffered = hooks::media_buffered_ahead(main_thread, element);
-    if buffered.available_data == MEDIA_AVAILABLE_DATA_NONE
-        || (buffered.available_data == MEDIA_AVAILABLE_DATA_CURRENT && !buffered.has_current_range)
-    {
+    let current_time = playback_manager.current_time();
+    let current_range = playback_manager
+        .buffered_time_ranges()
+        .time_ranges
+        .range_at_or_after(current_time);
+    let current_range_end = current_range.map_or(Duration::zero(), |range| range.end);
+    let available_data = playback_manager.available_data();
+    drop(playback_manager);
+    if available_data == AvailableData::None || (available_data == AvailableData::Current && current_range.is_none()) {
         // 1. Set the HTMLMediaElement's readyState attribute to HAVE_METADATA.
         set_ready_state(main_thread, element, HAVE_METADATA);
         // 2. Abort these steps.
@@ -405,12 +398,12 @@ pub(crate) fn update_ready_state(main_thread: &mut MainThread<'_>, element: Node
     //        the buffered head.
     const HAVE_ENOUGH_DATA_DURATION_IN_NANOSECONDS: i64 = 5_000_000_000;
 
-    let playable_duration = buffered.playable_duration_in_nanoseconds;
-    let is_buffered_to_end_of_media = buffered.current_range_end >= media_core(&element).duration.get();
+    let playable_duration = Duration::zero().max(current_range_end - current_time).to_nanoseconds();
+    let is_buffered_to_end_of_media = current_range_end.to_seconds_f64() >= media_core(&element).duration.get();
 
     // -> If HTMLMediaElement's buffered contains a TimeRanges that includes the current playback position and
     //    enough data to ensure uninterrupted playback:
-    if buffered.available_data == MEDIA_AVAILABLE_DATA_FUTURE
+    if available_data == AvailableData::Future
         && (playable_duration >= HAVE_ENOUGH_DATA_DURATION_IN_NANOSECONDS || is_buffered_to_end_of_media)
     {
         // 1. Set the HTMLMediaElement's readyState attribute to HAVE_ENOUGH_DATA.
@@ -425,7 +418,7 @@ pub(crate) fn update_ready_state(main_thread: &mut MainThread<'_>, element: Node
 
     // -> If HTMLMediaElement's buffered contains a TimeRanges that includes the current playback position and
     //    some time beyond the current playback position:
-    if buffered.available_data == MEDIA_AVAILABLE_DATA_FUTURE && playable_duration > 0 {
+    if available_data == AvailableData::Future && playable_duration > 0 {
         // 1. Set the HTMLMediaElement's readyState attribute to HAVE_FUTURE_DATA.
         set_ready_state(main_thread, element, HAVE_FUTURE_DATA);
 
@@ -464,16 +457,20 @@ fn metadata_parsed(main_thread: &mut MainThread<'_>, element: NodeRef, source_is
     // 2. Update the timeline offset to the date and time that corresponds to the zero time in the media timeline
     //    established in the previous step, if any. If no explicit time and date is given by the media resource, the
     //    timeline offset must be set to Not-a-Number (NaN).
-    step(main_thread, element, MediaStep::UpdateTimelineOffsetFromMediaData);
+    let timeline_offset = playback_manager(main_thread, element)
+        .expect("the element has a playback manager")
+        .start_time_realtime();
+    #[allow(clippy::cast_precision_loss)]
+    let timeline_offset = timeline_offset.map_or(f64::NAN, |time| time.milliseconds_since_epoch() as f64);
+    media_core(&element).timeline_offset.set(timeline_offset);
 
     // 3. Set the current playback position and the official playback position to the earliest possible position.
     // NB: The current playback position is read live from the freshly-created playback manager, which starts at the
     //     earliest possible position.
-    let earliest_possible_position = hooks::media_position(
-        main_thread,
-        element,
-        MediaPosition::PlaybackManagerEarliestPossiblePosition,
-    );
+    let earliest_possible_position = playback_manager(main_thread, element)
+        .expect("the element has a playback manager")
+        .earliest_possible_position()
+        .to_seconds_f64();
     set_official_playback_position(main_thread, element, earliest_possible_position);
 
     // 4. Update the duration attribute with the time of the last frame of the resource, if known, on the media
@@ -481,12 +478,16 @@ fn metadata_parsed(main_thread: &mut MainThread<'_>, element: NodeRef, source_is
     //    duration attribute to the value positive Infinity.
     // NB: In local mode, the MediaSource spec itself dictates how the duration changes.
     if source_is_remote {
-        let duration = hooks::media_position(main_thread, element, MediaPosition::PlaybackManagerDuration);
+        let duration = media_duration_in_seconds(
+            playback_manager(main_thread, element)
+                .expect("the element has a playback manager")
+                .duration(),
+        );
         set_duration(main_thread, element, duration, None);
 
         // NB: Register the duration change handler here so that we don't set the duration when the playback manager
         //     updates the duration after parsing.
-        step(main_thread, element, MediaStep::FollowDurationChangesOfPlaybackManager);
+        follow_duration_changes_of_playback_manager(main_thread, element);
     }
 
     // 5. For video elements, set the videoWidth and videoHeight attributes, and queue a media element task given the
@@ -527,8 +528,21 @@ fn metadata_parsed(main_thread: &mut MainThread<'_>, element: NodeRef, source_is
 
     // AD-HOC: Now that we've enabled one of each available track type, the playback manager can be started. If this
     //         causes the playback manager to exit the initial state, the ready state should change.
-    step(main_thread, element, MediaStep::StartPlaybackManager);
+    playback_manager(main_thread, element)
+        .expect("the element has a playback manager")
+        .start();
     update_ready_state(main_thread, element);
+}
+
+fn follow_duration_changes_of_playback_manager(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let playback_manager = playback_manager(main_thread, element).expect("the element has a playback manager");
+    // SAFETY: The element is a live cell, and this runs on the main thread, which owns its heap.
+    let weak_element = unsafe { WeakImpl::for_cell(NonNull::from(element.cell()).cast()) };
+    playback_manager.set_on_duration_change(Some(Rc::new(move |duration| {
+        with_live_element(&weak_element, |main_thread, element| {
+            set_duration(main_thread, element, media_duration_in_seconds(duration), None);
+        });
+    })));
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dedicated-media-source-failure-steps
@@ -606,7 +620,9 @@ fn should_be_kept_alive(main_thread: &mut MainThread<'_>, element: NodeRef) -> b
     }
 
     // NB: Data that has not yet made its way through the pipeline may still raise the readyState.
-    if step(main_thread, element, MediaStep::PlaybackStateIsUnsettled) {
+    if playback_manager(main_thread, element)
+        .is_some_and(|playback_manager| !playback_manager.playback_state_is_settled())
+    {
         return true;
     }
 
@@ -650,6 +666,10 @@ pub(crate) fn media_data_task_ran(
             if still_waits_for_an_implementation_defined_event(main_thread, element, argument) {
                 fire_event(main_thread, element, MediaTask::FireSuspend);
             }
+        }
+        MediaTask::MediaSourceBufferedRangesChanged => {
+            process_media_data(main_thread, element, MediaFetchingStatus::Ongoing);
+            update_ready_state(main_thread, element);
         }
         MediaTask::StopDelayingTheLoadEventWhileWaitingForAnImplementationDefinedEvent => {
             if still_waits_for_an_implementation_defined_event(main_thread, element, argument) {

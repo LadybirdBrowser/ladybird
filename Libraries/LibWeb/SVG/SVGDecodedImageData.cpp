@@ -500,12 +500,12 @@ NonnullRefPtr<Media::AudioOutputFactory> SVGPageClient::create_audio_output_fact
     return m_host_page->client().create_audio_output_factory();
 }
 
-NonnullOwnPtr<MediaClient::RemotePlaybackManager> SVGPageClient::create_media_playback_manager(MediaClient::PlaybackMode mode)
+MediaClient::OwnedRemotePlaybackManager SVGPageClient::create_media_playback_manager(MediaClient::PlaybackMode mode)
 {
     return m_host_page->client().create_media_playback_manager(mode);
 }
 
-void SVGPageClient::rebind_media_playback_manager(MediaClient::RemotePlaybackManager& playback_manager)
+void SVGPageClient::rebind_media_playback_manager(MediaClient::RemotePlaybackManager const& playback_manager)
 {
     m_host_page->client().rebind_media_playback_manager(playback_manager);
 }

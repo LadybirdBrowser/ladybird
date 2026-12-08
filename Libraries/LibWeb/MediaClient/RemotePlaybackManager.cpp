@@ -54,83 +54,20 @@ static Optional<Track> adopt_optional_track(RustFFI::Track* track)
     return Track::adopt(track);
 }
 
-static RemotePlaybackManager& owner_of(void* self)
+OwnedRemotePlaybackManager OwnedRemotePlaybackManager::create(Audio::PlaybackGroupId audio_group, PlaybackMode mode)
 {
-    return *static_cast<RemotePlaybackManager*>(self);
+    return OwnedRemotePlaybackManager(RustFFI::media_client_playback_manager_create(audio_group.value(), mode));
 }
 
-NonnullOwnPtr<RemotePlaybackManager> RemotePlaybackManager::create(Audio::PlaybackGroupId audio_group, PlaybackMode mode)
+OwnedRemotePlaybackManager::~OwnedRemotePlaybackManager()
 {
-    return adopt_own(*new RemotePlaybackManager(RustFFI::media_client_playback_manager_create(audio_group.value(), mode)));
-}
-
-NonnullOwnPtr<RemotePlaybackManager> RemotePlaybackManager::create_without_media_server()
-{
-    return adopt_own(*new RemotePlaybackManager(RustFFI::media_client_playback_manager_create_without_media_server()));
-}
-
-RemotePlaybackManager::RemotePlaybackManager(RustFFI::RemotePlaybackManager const* playback_manager)
-    : m_playback_manager(playback_manager)
-{
-    m_owner_of_callbacks = RustFFI::media_client_playback_manager_set_callbacks(m_playback_manager,
-        {
-            .owner = this,
-            .playback_state_changed = [](void* self) {
-                if (auto& callback = owner_of(self).on_playback_state_change)
-                    callback(); },
-            .playback_state_settled_changed = [](void* self) {
-                if (auto& callback = owner_of(self).on_playback_state_settled_change)
-                    callback(); },
-            .duration_changed = [](void* self, RustFFI::FfiDuration duration) {
-                if (auto& callback = owner_of(self).on_duration_change)
-                    callback(duration_from_ffi(duration)); },
-            .buffered_ranges_changed = [](void* self) {
-                if (auto& callback = owner_of(self).on_buffered_ranges_change)
-                    callback(); },
-            .seek_decided = [](void* self, SeekDecision decision) {
-                if (auto& callback = owner_of(self).on_seek_decided)
-                    callback(decision); },
-            .seekable_ranges_changed = [](void* self) {
-                if (auto& callback = owner_of(self).on_seekable_ranges_change)
-                    callback(); },
-            .error = [](void* self, RustFFI::FfiDecoderError error) {
-                if (auto& callback = owner_of(self).on_error)
-                    callback(DecoderError::from_ffi(error)); },
-        });
-}
-
-RemotePlaybackManager::~RemotePlaybackManager()
-{
-    RustFFI::media_client_forget_owner(m_owner_of_callbacks);
-    RustFFI::media_client_playback_manager_destroy(m_playback_manager);
-}
-
-AK::Duration RemotePlaybackManager::duration() const
-{
-    return duration_from_ffi(RustFFI::media_client_playback_manager_duration(m_playback_manager));
-}
-
-void RemotePlaybackManager::set_duration(AK::Duration duration)
-{
-    RustFFI::media_client_playback_manager_set_duration(m_playback_manager, duration_to_ffi(duration));
+    if (m_playback_manager)
+        RustFFI::media_client_playback_manager_destroy(m_playback_manager);
 }
 
 AK::Duration RemotePlaybackManager::current_time() const
 {
     return duration_from_ffi(RustFFI::media_client_playback_manager_current_time(m_playback_manager));
-}
-
-Optional<AK::UnixDateTime> RemotePlaybackManager::start_time_realtime() const
-{
-    i64 nanoseconds_since_epoch = 0;
-    if (!RustFFI::media_client_playback_manager_start_time_realtime(m_playback_manager, &nanoseconds_since_epoch))
-        return {};
-    return AK::UnixDateTime::from_nanoseconds_since_epoch(nanoseconds_since_epoch);
-}
-
-AK::Duration RemotePlaybackManager::earliest_possible_position() const
-{
-    return duration_from_ffi(RustFFI::media_client_playback_manager_earliest_possible_position(m_playback_manager));
 }
 
 Vector<Track> RemotePlaybackManager::video_tracks() const
@@ -153,22 +90,22 @@ Optional<Track> RemotePlaybackManager::preferred_audio_track() const
     return adopt_optional_track(RustFFI::media_client_playback_manager_preferred_audio_track(m_playback_manager));
 }
 
-Compositing::VideoSinkHandle RemotePlaybackManager::reserve_video_sink_handle(Track const& track)
+Compositing::VideoSinkHandle RemotePlaybackManager::reserve_video_sink_handle(Track const& track) const
 {
     return Compositing::VideoSinkHandle { RustFFI::media_client_playback_manager_reserve_video_sink_handle(m_playback_manager, &track.rust_track()) };
 }
 
-void RemotePlaybackManager::disable_video_sink_by_handle(Compositing::VideoSinkHandle handle)
+void RemotePlaybackManager::disable_video_sink_by_handle(Compositing::VideoSinkHandle handle) const
 {
     RustFFI::media_client_playback_manager_disable_video_sink_by_handle(m_playback_manager, handle.value());
 }
 
-void RemotePlaybackManager::set_video_sink_ticking(Compositing::VideoSinkHandle handle, bool ticking)
+void RemotePlaybackManager::set_video_sink_ticking(Compositing::VideoSinkHandle handle, bool ticking) const
 {
     RustFFI::media_client_playback_manager_set_video_sink_ticking(m_playback_manager, handle.value(), ticking);
 }
 
-void RemotePlaybackManager::set_video_resize_handler(Compositing::VideoSinkHandle handle, Function<void(Gfx::Size<u32>)> handler)
+void RemotePlaybackManager::set_video_resize_handler(Compositing::VideoSinkHandle handle, Function<void(Gfx::Size<u32>)> handler) const
 {
     using Handler = Function<void(Gfx::Size<u32>)>;
     auto* context = handler ? new Handler(move(handler)) : nullptr;
@@ -178,17 +115,17 @@ void RemotePlaybackManager::set_video_resize_handler(Compositing::VideoSinkHandl
         [](void* context) { delete static_cast<Handler*>(context); });
 }
 
-void RemotePlaybackManager::enable_an_audio_track(Track const& track)
+void RemotePlaybackManager::enable_an_audio_track(Track const& track) const
 {
     RustFFI::media_client_playback_manager_enable_an_audio_track(m_playback_manager, &track.rust_track());
 }
 
-void RemotePlaybackManager::disable_an_audio_track(Track const& track)
+void RemotePlaybackManager::disable_an_audio_track(Track const& track) const
 {
     RustFFI::media_client_playback_manager_disable_an_audio_track(m_playback_manager, &track.rust_track());
 }
 
-NonnullRefPtr<RemotePlaybackManager::AddMediaSourcePromise> RemotePlaybackManager::add_media_source(RemoteMediaStream& stream)
+NonnullRefPtr<RemotePlaybackManager::AddMediaSourcePromise> RemotePlaybackManager::add_media_source(RemoteMediaStream& stream) const
 {
     auto promise = AddMediaSourcePromise::construct();
     struct Context {
@@ -208,29 +145,14 @@ NonnullRefPtr<RemotePlaybackManager::AddMediaSourcePromise> RemotePlaybackManage
     return promise;
 }
 
-void RemotePlaybackManager::remove_media_source(RemoteLiveSource const& source)
+void RemotePlaybackManager::remove_media_source(RemoteLiveSource const& source) const
 {
     RustFFI::media_client_playback_manager_remove_live_source(m_playback_manager, &source.rust_live_source());
 }
 
-void RemotePlaybackManager::start()
+void RemotePlaybackManager::start() const
 {
     RustFFI::media_client_playback_manager_start(m_playback_manager);
-}
-
-void RemotePlaybackManager::play()
-{
-    RustFFI::media_client_playback_manager_play(m_playback_manager);
-}
-
-void RemotePlaybackManager::pause()
-{
-    RustFFI::media_client_playback_manager_pause(m_playback_manager);
-}
-
-void RemotePlaybackManager::seek(AK::Duration timestamp, SeekMode mode)
-{
-    RustFFI::media_client_playback_manager_seek(m_playback_manager, duration_to_ffi(timestamp), mode);
 }
 
 bool RemotePlaybackManager::is_playing() const
@@ -243,21 +165,6 @@ PlaybackState RemotePlaybackManager::state() const
     return RustFFI::media_client_playback_manager_state(m_playback_manager);
 }
 
-AvailableData RemotePlaybackManager::available_data() const
-{
-    return RustFFI::media_client_playback_manager_available_data(m_playback_manager);
-}
-
-bool RemotePlaybackManager::knows_where_latest_seek_landed() const
-{
-    return RustFFI::media_client_playback_manager_knows_where_latest_seek_landed(m_playback_manager);
-}
-
-bool RemotePlaybackManager::playback_state_is_settled() const
-{
-    return RustFFI::media_client_playback_manager_playback_state_is_settled(m_playback_manager);
-}
-
 BufferedRanges RemotePlaybackManager::buffered_time_ranges() const
 {
     BufferedRanges buffered;
@@ -267,35 +174,17 @@ BufferedRanges RemotePlaybackManager::buffered_time_ranges() const
     return buffered;
 }
 
-Optional<TimeRange> RemotePlaybackManager::buffered_range_at_or_after(AK::Duration point) const
-{
-    RustFFI::FfiDuration start {};
-    RustFFI::FfiDuration end {};
-    if (!RustFFI::media_client_playback_manager_buffered_range_at_or_after(m_playback_manager, duration_to_ffi(point), &start, &end))
-        return {};
-    return TimeRange { duration_from_ffi(start), duration_from_ffi(end) };
-}
-
-Optional<TimeRange> RemotePlaybackManager::seekable_time_ranges() const
-{
-    RustFFI::FfiDuration start {};
-    RustFFI::FfiDuration end {};
-    if (!RustFFI::media_client_playback_manager_seekable_time_ranges(m_playback_manager, &start, &end))
-        return {};
-    return TimeRange { duration_from_ffi(start), duration_from_ffi(end) };
-}
-
-void RemotePlaybackManager::set_volume(double volume)
+void RemotePlaybackManager::set_volume(double volume) const
 {
     RustFFI::media_client_playback_manager_set_volume(m_playback_manager, volume);
 }
 
-void RemotePlaybackManager::set_playback_rate(float rate)
+void RemotePlaybackManager::set_playback_rate(float rate) const
 {
     RustFFI::media_client_playback_manager_set_playback_rate(m_playback_manager, rate);
 }
 
-void RemotePlaybackManager::set_debug_info_reporter(Function<void(Media::PlaybackDebugInfo)> reporter)
+void RemotePlaybackManager::set_debug_info_reporter(Function<void(Media::PlaybackDebugInfo)> reporter) const
 {
     using Reporter = Function<void(Media::PlaybackDebugInfo)>;
     auto* context = reporter ? new Reporter(move(reporter)) : nullptr;
@@ -315,7 +204,7 @@ void RemotePlaybackManager::set_debug_info_reporter(Function<void(Media::Playbac
         [](void* context) { delete static_cast<Reporter*>(context); });
 }
 
-void RemotePlaybackManager::set_audio_group(Audio::PlaybackGroupId audio_group)
+void RemotePlaybackManager::set_audio_group(Audio::PlaybackGroupId audio_group) const
 {
     RustFFI::media_client_playback_manager_set_audio_group(m_playback_manager, audio_group.value());
 }

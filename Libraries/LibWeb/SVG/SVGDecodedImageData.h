@@ -68,8 +68,8 @@ public:
 
     virtual bool is_headless() const override { return m_host_page->client().is_headless(); }
     virtual NonnullRefPtr<Media::AudioOutputFactory> create_audio_output_factory() override;
-    virtual NonnullOwnPtr<MediaClient::RemotePlaybackManager> create_media_playback_manager(MediaClient::PlaybackMode) override;
-    virtual void rebind_media_playback_manager(MediaClient::RemotePlaybackManager&) override;
+    virtual MediaClient::OwnedRemotePlaybackManager create_media_playback_manager(MediaClient::PlaybackMode) override;
+    virtual void rebind_media_playback_manager(MediaClient::RemotePlaybackManager const&) override;
     virtual NonnullRefPtr<Core::Promise<NonnullRefPtr<Audio::RecordStream>>> create_audio_record_stream(StringView device_id, Function<void(ReadonlyBytes, Audio::SampleSpecification const&, MonotonicTime captured_at)>) override;
 
     void register_svg_image_data(HTML::DecodedImageData&);

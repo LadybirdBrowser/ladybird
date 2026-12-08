@@ -18,6 +18,7 @@
 #include <LibWeb/MediaCapture/MediaStream.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
 #include <LibWeb/MediaClient/Forward.h>
+#include <LibWeb/MediaClient/RemotePlaybackManager.h>
 #include <LibWeb/MediaClient/Track.h>
 
 namespace Web::HTML {
@@ -40,7 +41,7 @@ public:
     };
 
     // The playback manager must outlive this.
-    static NonnullOwnPtr<MediaStreamPlayback> create(MediaClient::RemotePlaybackManager&, MediaCapture::MediaStream&, ActivityOf);
+    static NonnullOwnPtr<MediaStreamPlayback> create(MediaClient::RemotePlaybackManager, MediaCapture::MediaStream&, ActivityOf);
     virtual ~MediaStreamPlayback() override;
 
     // Called when playback adds a track, with its playback track and MediaStreamTrack ID.
@@ -65,7 +66,7 @@ public:
     struct AudioInput;
 
 private:
-    MediaStreamPlayback(MediaClient::RemotePlaybackManager&, MediaCapture::MediaStream&, ActivityOf);
+    MediaStreamPlayback(MediaClient::RemotePlaybackManager, MediaCapture::MediaStream&, ActivityOf);
     bool stream_has_active_tracks() const;
 
     virtual void media_stream_tracks_changed() override;
@@ -94,7 +95,7 @@ private:
     void watch_addition_of_live_source(MediaClient::RemoteLiveSource&, Utf16String media_stream_track_id);
     Subscription* find_subscription_for_live_source(MediaClient::RemoteLiveSource const&);
 
-    MediaClient::RemotePlaybackManager& m_playback_manager;
+    MediaClient::RemotePlaybackManager m_playback_manager;
     GC::Weak<MediaCapture::MediaStream> m_stream;
     Vector<Subscription> m_subscriptions;
     ActivityOf m_activity_of { ActivityOf::AnyTrack };

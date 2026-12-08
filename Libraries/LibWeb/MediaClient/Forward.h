@@ -14,16 +14,14 @@ class Client;
 class DecoderError;
 class RemoteLiveSource;
 class RemoteMediaStream;
+class OwnedRemotePlaybackManager;
 class RemotePlaybackManager;
 class Track;
 
-using AvailableData = RustFFI::AvailableData;
 using DecoderErrorCategory = RustFFI::DecoderErrorCategory;
 using MediaSupport = RustFFI::MediaSupport;
 using PlaybackMode = RustFFI::PlaybackMode;
 using PlaybackState = RustFFI::PlaybackState;
-using SeekDecision = RustFFI::SeekDecision;
-using SeekMode = RustFFI::SeekMode;
 using TrackType = RustFFI::TrackType;
 
 }

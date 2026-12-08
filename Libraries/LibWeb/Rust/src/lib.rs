@@ -76,6 +76,7 @@ pub use css::canvas_values;
 pub use css::image_resource_key;
 pub use css::serialize::TextSink;
 pub use css::typed_om;
+pub use html::media::media_element_playback_manager;
 pub use painting::svg_filter::build_canvas_filter;
 pub use svg::animation as svg_animation;
 pub use svg::{
