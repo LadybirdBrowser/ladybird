@@ -18,6 +18,7 @@ use std::time::Duration;
 use ak::time::MonotonicTime;
 
 pub use crate::receive_queue::ReceivedMessage;
+use crate::response_router::{ResponseRouter, WaitError};
 #[cfg(target_vendor = "apple")]
 pub use crate::transport_mach_port::{MachPortPair, TransportMachPort};
 #[cfg(all(unix, not(target_vendor = "apple")))]
@@ -45,7 +46,7 @@ pub type ArrivalListener = Box<dyn Fn(usize, bool) + Send>;
 /// The bytes of a message that waits to be sent, which it owns, wherever they are.
 pub type OwnedPayload = Box<dyn AsRef<[u8]> + Send>;
 
-fn time_remaining_until(deadline: MonotonicTime) -> Option<Duration> {
+pub(crate) fn time_remaining_until(deadline: MonotonicTime) -> Option<Duration> {
     let remaining = deadline - MonotonicTime::now();
     (remaining > ak::time::Duration::zero()).then(|| remaining.to_std_duration())
 }
@@ -154,9 +155,28 @@ pub(crate) struct Incoming<Barrier> {
     read_notification_pending: bool,
     read_notification_pipe: Option<File>,
     arrival_listener: Option<ArrivalListener>,
+    response_router: Option<Arc<ResponseRouter>>,
     // NB: The owner mostly hears of messages through the pipe, so a change wakes the condition variable only when
     //     something waits on it.
     waiter_count: usize,
+}
+
+impl<Barrier> Incoming<Barrier> {
+    fn take_in(&mut self, messages: impl IntoIterator<Item = ReceivedMessage>) {
+        let Some(response_router) = &self.response_router else {
+            self.messages.extend(messages);
+            return;
+        };
+        for message in messages {
+            self.messages.extend(response_router.claim(message));
+        }
+    }
+
+    fn fail_pending_responses(&self) {
+        if let Some(response_router) = &self.response_router {
+            response_router.fail_all();
+        }
+    }
 }
 
 /// The messages a transport's IO thread has taken in for the owner, and how the owner waits for them, which is the
@@ -229,9 +249,12 @@ impl<Barrier> Inbox<Barrier> {
         self.peer_eof.load(Ordering::Acquire)
     }
 
-    #[cfg(all(test, unix, not(target_vendor = "apple")))]
     pub(crate) fn has_waiters(&self) -> bool {
         self.lock().waiter_count > 0
+    }
+
+    pub(crate) fn has_messages(&self) -> bool {
+        !self.lock().messages.is_empty()
     }
 
     pub(crate) fn notify_incoming_message_observer<'a>(&self, messages: impl IntoIterator<Item = &'a [u8]>) {
@@ -262,6 +285,15 @@ impl<Barrier> Inbox<Barrier> {
         );
     }
 
+    /// Sets what takes the responses to synchronous requests out of what arrives from now on.
+    pub(crate) fn set_response_router(&self, response_router: Arc<ResponseRouter>) {
+        let mut incoming = self.lock();
+        incoming.response_router = Some(response_router);
+        if self.peer_eof() || incoming.local_io_is_over {
+            incoming.fail_pending_responses();
+        }
+    }
+
     fn schedule_read_notification(incoming: &mut Incoming<Barrier>) {
         if incoming.read_notification_pending {
             return;
@@ -283,7 +315,7 @@ impl<Barrier> Inbox<Barrier> {
     ) {
         self.update(|incoming| {
             let message_count_before = incoming.messages.len();
-            incoming.messages.extend(messages);
+            incoming.take_in(messages);
             change(incoming);
             if message_count_before == 0 && !incoming.messages.is_empty() {
                 Self::schedule_read_notification(incoming);
@@ -302,7 +334,8 @@ impl<Barrier> Inbox<Barrier> {
         self.notify_incoming_message_observer([&[][..]]);
         self.update(|incoming| {
             let message_count_before = incoming.messages.len();
-            incoming.messages.extend(messages);
+            incoming.take_in(messages);
+            incoming.fail_pending_responses();
             change(incoming);
             self.peer_eof.store(true, Ordering::Release);
             Self::schedule_read_notification(incoming);
@@ -319,6 +352,7 @@ impl<Barrier> Inbox<Barrier> {
     pub(crate) fn end_local_io(&self) {
         self.update(|incoming| {
             incoming.local_io_is_over = true;
+            incoming.fail_pending_responses();
             Self::tell_of_arrival(incoming, 0, true);
         });
     }
@@ -343,6 +377,33 @@ impl<Barrier> Inbox<Barrier> {
         let mut incoming = self.lock();
         let messages = std::mem::take(&mut incoming.messages).into();
         (messages, self.peer_eof())
+    }
+
+    /// Takes the first message whose bytes `matches` picks out, of those there to take or arriving before the deadline,
+    /// and leaves the others in order. Fails once the peer is gone or this end's IO is over with no such message left.
+    pub(crate) fn take_first_matching(
+        &self,
+        mut matches: impl FnMut(&[u8]) -> bool,
+        deadline: Option<MonotonicTime>,
+    ) -> Result<ReceivedMessage, WaitError> {
+        let mut incoming = self.lock();
+        loop {
+            if let Some(index) = incoming.messages.iter().position(|message| matches(message.bytes())) {
+                return Ok(incoming.messages.remove(index).expect("the message is in the queue"));
+            }
+            if self.peer_eof() || incoming.local_io_is_over {
+                return Err(WaitError::Disconnected);
+            }
+            match deadline {
+                None => incoming = self.wait(incoming),
+                Some(deadline) => {
+                    let Some(remaining) = time_remaining_until(deadline) else {
+                        return Err(WaitError::TimedOut);
+                    };
+                    incoming = self.wait_for(incoming, remaining);
+                }
+            }
+        }
     }
 
     /// Waits until there is a message to take, the peer is gone, the wait is interrupted, or the deadline passes.

@@ -1103,6 +1103,22 @@ impl TransportSocket {
         self.shared.inbox.wait_until_readable(deadline);
     }
 
+    pub(crate) fn take_first_incoming_matching(
+        &self,
+        matches: impl FnMut(&[u8]) -> bool,
+        deadline: Option<MonotonicTime>,
+    ) -> Result<ReceivedMessage, crate::response_router::WaitError> {
+        self.shared.inbox.take_first_matching(matches, deadline)
+    }
+
+    pub(crate) fn has_incoming_messages(&self) -> bool {
+        self.shared.inbox.has_messages()
+    }
+
+    pub(crate) fn has_incoming_waiters(&self) -> bool {
+        self.shared.inbox.has_waiters()
+    }
+
     /// Makes `wait_until_readable()` return, even with nothing to read, now or if none is under way, the next time.
     /// Any thread may call this.
     pub fn interrupt_wait_until_readable(&self) {
@@ -1149,6 +1165,10 @@ impl TransportSocket {
     /// runs while the IO thread holds a lock, so it should only pass on what it hears.
     pub fn set_arrival_listener(&self, listener: ArrivalListener) {
         self.shared.inbox.set_arrival_listener(listener);
+    }
+
+    pub(crate) fn set_response_router(&self, response_router: Arc<crate::response_router::ResponseRouter>) {
+        self.shared.inbox.set_response_router(response_router);
     }
 
     /// Sets what the IO thread shows every message that arrives, before the owner gets to see it, and empty bytes once
