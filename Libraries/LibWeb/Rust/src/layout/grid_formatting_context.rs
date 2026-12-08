@@ -5151,7 +5151,10 @@ impl<'pass> GridFormattingContext<'pass> {
     }
 
     fn used_container_block_size_for_second_row_layout(&self) -> CssPixels {
-        let mut block_size = self.automatic_content_block_size;
+        // NB: The rows of a container with size containment fill the size it takes as if it had no content.
+        let mut block_size =
+            formatting_context::size_containment_content_block_size(&NodeFacts::new(&self.run.pass, self.run.box_))
+                .unwrap_or(self.automatic_content_block_size);
         let available = self.container_available_space();
         let constraints = self.layout_input.as_ref().unwrap().containing_block_constraints;
         let style = self.container_style;

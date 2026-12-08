@@ -2608,6 +2608,30 @@ fn sizes_and_box_sides(cells: used_values::RootInputCells) -> used_values::RootI
     }
 }
 
+/// The size of the contents of a box with size containment in its block axis, which it takes as if it had no content.
+/// https://drafts.csswg.org/css-contain-2/#containment-size
+pub(crate) fn size_containment_content_block_size(facts: &NodeFacts<'_>) -> Option<CssPixels> {
+    if !facts.node_has_size_containment() {
+        return None;
+    }
+    let style = facts.style();
+    // Giving an element size containment makes its principal box a size containment box and has the following effects:
+    // 1. The intrinsic sizes of the size containment box are determined as if the element had no content, following the
+    //    same logic as when sizing as if empty.
+    // https://drafts.csswg.org/css-sizing-4/#intrinsic-size-override
+    // If an element has an explicit intrinsic inner size in an axis, then after laying out the element as normal for
+    // size containment, the size of the contents in that axis are instead treated as being the explicit intrinsic inner
+    // size instead of what was calculated in layout, and layout is performed again if necessary.
+    Some(if style.contain_intrinsic_height_has_length() {
+        CssPixels::nearest_value_for(style.contain_intrinsic_height_px())
+    } else if facts.is_select_box() {
+        // NB: A select with no options still shows its empty label, which is one line high.
+        style.line_height()
+    } else {
+        CssPixels::default()
+    })
+}
+
 fn lay_out_run_root_and_contents<'pass>(
     state: &'pass RunState,
     pass: LayoutPass<'pass>,
@@ -2741,21 +2765,8 @@ fn lay_out_run_root_and_contents<'pass>(
     // rather than one context's root-height path.
     let containment_facts = NodeFacts::new(&body_run.pass, run.box_);
     let lays_out_own_content = run.fragmentainer.is_none();
-    if lays_out_own_content && containment_facts.node_has_size_containment() {
-        let style = containment_facts.style();
-        // https://drafts.csswg.org/css-contain-2/#containment-size
-        // Giving an element size containment makes its principal box a size containment box and has the following
-        // effects:
-        // 1. The intrinsic sizes of the size containment box are determined as if the element had no content, following
-        //    the same logic as when sizing as if empty.
-        result.automatic_content_block_size = if style.contain_intrinsic_height_has_length() {
-            CssPixels::nearest_value_for(style.contain_intrinsic_height_px())
-        } else if containment_facts.is_select_box() {
-            // NB: A select with no options still shows its empty label, which is one line high.
-            style.line_height()
-        } else {
-            CssPixels::default()
-        };
+    if lays_out_own_content && let Some(block_size) = size_containment_content_block_size(&containment_facts) {
+        result.automatic_content_block_size = block_size;
     }
 
     // NB: Intrinsic size overrides use the box's own writing mode, before its sizes are projected into the
