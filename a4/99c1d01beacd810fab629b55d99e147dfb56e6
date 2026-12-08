@@ -1,0 +1,12 @@
+Ladybird gives a scroll container scrollable overflow on a side only
+when that overflow survives rounding the scroll size and the scrollport
+size to whole pixels, as Blink does in PaintLayerScrollableArea::
+ComputeScrollableSize(), which subtracts the rounded overflow clip size
+from PixelSnappedContentsSize(). WebKit’s RenderLayerScrollableArea::
+computeScrollDimensions() rounds the overflow rect’s size with
+roundToInt(). Gecko snaps the scrolled rect in ScrollContainerFrame::
+ComputeScrolledRect(). Run in Chrome 158.0.8127.108, Firefox 151.0, and
+WebKit 26.5, at device pixel ratios 1, 2, and 1.667, the new test’s
+eight cases come out the same in Firefox and WebKit as in Ladybird.
+Chrome differs only for an RTL box with 0.7px of overflow, which it
+doesn’t scroll horizontally.
