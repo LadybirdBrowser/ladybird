@@ -3330,6 +3330,8 @@ handler GetById(
         let accessor: Accessor = unbox_object(accessor_value);
         let getter = accessor.getter;
         guard getter != 0 else {
+            # A native accessor makes its getter when something first asks for it.
+            guard accessor.flags lacks ACCESSOR_FLAG_LAZY_GETTER else invoke_accessor_slow;
             let produced: Value = Value<Undefined>;
             record_cache_value_feedback(cache, produced);
             store(dst, produced);

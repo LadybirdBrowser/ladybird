@@ -190,6 +190,7 @@ impl Class {
                 | ClassId::DictionaryPropertyTable
                 | ClassId::BigInt
                 | ClassId::Accessor
+                | ClassId::NativeAccessor
                 | ClassId::BoundFunction
                 | ClassId::ArgumentsObject
                 | ClassId::RegExpObject

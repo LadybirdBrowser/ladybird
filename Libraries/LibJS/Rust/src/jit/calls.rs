@@ -1563,7 +1563,7 @@ pub fn get_by_id_from_jit(
     }
     let Some(function) = value
         .as_accessor()
-        .getter()
+        .getter(vm)
         .and_then(as_ecmascript_function_object)
         .filter(|function| function.can_inline_call() && vm.is_in_current_realm(function.as_function_object_gc()))
     else {

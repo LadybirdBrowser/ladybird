@@ -62,6 +62,7 @@ use crate::layout_forward::RawNativeFunctionPointer;
 use crate::lexical_path;
 use crate::runtime::abstract_operations::function_with_frame_as_this_environment;
 use crate::runtime::abstract_operations::get_this_environment;
+use crate::runtime::accessor::NativeAccessorRecords;
 use crate::runtime::agent::AgentRecord;
 use crate::runtime::array_buffer::{ArrayBuffer, ZeroFillNewBytes};
 use crate::runtime::big_int::SignedBigInteger;
@@ -774,6 +775,8 @@ pub struct Vm {
     /// The properties defined with Object::define_intrinsic_accessor that have not been read yet, by the address of
     /// their object. The objects are weak: the sweep callback forgets the ones that die.
     intrinsic_accessors: RefCell<IntrinsicAccessorMap>,
+    /// What the native accessors of the VM make their functions from (see NativeAccessor).
+    native_accessor_records: NativeAccessorRecords,
     /// The debugger, which the head points to while it is attached.
     debugger: RefCell<Option<Box<Debugger>>>,
     /// The last exception thrown, and where. A thrown value that is not an Error carries no location of its own, and
@@ -951,6 +954,7 @@ impl Vm {
             module_execution_depth: Cell::new(0),
             module_async_evaluation_count: Cell::new(0),
             intrinsic_accessors: RefCell::new(HashMap::default()),
+            native_accessor_records: NativeAccessorRecords::default(),
             debugger: RefCell::new(None),
             last_throw: RefCell::new(None),
             unimplemented_properties: RefCell::new(HashMap::default()),
@@ -1485,6 +1489,7 @@ impl Vm {
             saved_stack.type_error_realm_override.trace(visitor);
         }
         self.roots.trace(visitor);
+        self.native_accessor_records.trace(visitor);
         self.empty_string.trace(visitor);
         self.empty_realm.trace(visitor);
         self.single_ascii_character_strings.trace(visitor);
@@ -1630,6 +1635,10 @@ impl Vm {
 
     pub fn intrinsic_accessors(&self) -> &RefCell<IntrinsicAccessorMap> {
         &self.intrinsic_accessors
+    }
+
+    pub fn native_accessor_records(&self) -> &NativeAccessorRecords {
+        &self.native_accessor_records
     }
 
     pub fn unimplemented_properties(&self) -> &RefCell<UnimplementedPropertyMap> {
