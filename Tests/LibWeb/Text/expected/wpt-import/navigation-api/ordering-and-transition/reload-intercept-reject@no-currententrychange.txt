@@ -2,5 +2,5 @@ Harness status: OK
 
 Found 1 tests
 
-1 Fail
-Fail	event and promise ordering for navigation.reload() intercepted by intercept()
+1 Pass
+Pass	event and promise ordering for navigation.reload() intercepted by intercept()
