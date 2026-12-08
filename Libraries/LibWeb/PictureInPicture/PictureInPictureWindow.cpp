@@ -4,72 +4,57 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
-#include <LibWeb/DOM/Document.h>
-#include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
-#include <LibWeb/HTML/Window.h>
 #include <LibWeb/PictureInPicture/PictureInPictureWindow.h>
 
 namespace Web::PictureInPicture {
 
-GC_DEFINE_ALLOCATOR(PictureInPictureWindow);
+extern "C" {
+// Defined in Bindings/Rust/src/picture_in_picture/picture_in_picture_window.rs.
+void* web_rust_picture_in_picture_window_create(void* video, i32 width, i32 height, void* traversable);
+void* web_rust_picture_in_picture_window_video(PictureInPictureWindow const*);
+void* web_rust_picture_in_picture_window_traversable(PictureInPictureWindow const*);
+bool web_rust_picture_in_picture_window_is_open(PictureInPictureWindow const*);
+void web_rust_picture_in_picture_window_set_size(PictureInPictureWindow*, i32 width, i32 height);
+void web_rust_picture_in_picture_window_close(PictureInPictureWindow*);
+void web_rust_picture_in_picture_window_fire_resize_event(PictureInPictureWindow*);
+}
 
 GC::Ref<PictureInPictureWindow> PictureInPictureWindow::create(HTML::HTMLVideoElement& video, Gfx::IntSize size, HTML::LocalTraversableNavigable& traversable)
 {
-    return GC::Heap::the().allocate<PictureInPictureWindow>(video, size, traversable);
+    auto* window = web_rust_picture_in_picture_window_create(static_cast<GC::Cell*>(&video), size.width(), size.height(), static_cast<GC::Cell*>(&traversable));
+    return GC::Ref { *static_cast<PictureInPictureWindow*>(window) };
 }
 
-// When instantiated, an instance of PictureInPictureWindow has its state set to opened.
-PictureInPictureWindow::PictureInPictureWindow(HTML::HTMLVideoElement& video, Gfx::IntSize size, HTML::LocalTraversableNavigable& traversable)
-    : m_video(video)
-    , m_traversable(traversable)
-    , m_size(size)
+HTML::HTMLVideoElement& PictureInPictureWindow::video() const
 {
+    return *static_cast<HTML::HTMLVideoElement*>(static_cast<GC::Cell*>(web_rust_picture_in_picture_window_video(this)));
 }
 
-PictureInPictureWindow::~PictureInPictureWindow() = default;
-
-void PictureInPictureWindow::visit_edges(Cell::Visitor& visitor)
+HTML::LocalTraversableNavigable& PictureInPictureWindow::traversable() const
 {
-    Base::visit_edges(visitor);
-    visitor.visit(m_video);
-    visitor.visit(m_traversable);
+    return *static_cast<HTML::LocalTraversableNavigable*>(static_cast<GC::Cell*>(web_rust_picture_in_picture_window_traversable(this)));
 }
 
-GC::Ptr<Bindings::Wrappable> PictureInPictureWindow::relevant_global_impl() const
+bool PictureInPictureWindow::is_open() const
 {
-    return m_video->document().window();
+    return web_rust_picture_in_picture_window_is_open(this);
 }
 
-// https://w3c.github.io/picture-in-picture/#close-window-algorithm
+void PictureInPictureWindow::set_size(Gfx::IntSize size)
+{
+    web_rust_picture_in_picture_window_set_size(this, size.width(), size.height());
+}
+
 void PictureInPictureWindow::close()
 {
-    // When the close window algorithm with an instance of PictureInPictureWindow is invoked, its state is set to
-    // closed.
-    m_state = State::Closed;
+    web_rust_picture_in_picture_window_close(this);
 }
 
-// The state and the size of a Picture-in-Picture window, as Bindings/Rust/src/picture_in_picture/picture_in_picture_window.rs
-// reads them.
-struct PictureInPictureWindowSize {
-    bool is_open;
-    i32 width;
-    i32 height;
-};
-static_assert(sizeof(PictureInPictureWindowSize) == 12);
-static_assert(offsetof(PictureInPictureWindowSize, width) == 4);
-static_assert(offsetof(PictureInPictureWindowSize, height) == 8);
-
-extern "C" {
-
-WEB_API PictureInPictureWindowSize web_picture_in_picture_window_size(PictureInPictureWindow const*);
-
-PictureInPictureWindowSize web_picture_in_picture_window_size(PictureInPictureWindow const* window)
+void PictureInPictureWindow::fire_resize_event()
 {
-    return { window->is_open(), window->size().width(), window->size().height() };
-}
+    web_rust_picture_in_picture_window_fire_resize_event(this);
 }
 
 }

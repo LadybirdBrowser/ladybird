@@ -40,7 +40,7 @@ use crate::bindings::dom_node::{
     wrapped_cpp_object,
 };
 use crate::bindings::dom_range::DomRange;
-use crate::bindings::global_object::window_from_global_object;
+use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::{CallContext, WebIdlResult};
@@ -63,6 +63,7 @@ unsafe extern "C" {
         original_host: *const FfiUrlHost,
     ) -> bool;
     fn web_bindings_document_navigable(document: *mut c_void) -> *mut c_void;
+    fn web_bindings_document_window(document: *mut c_void) -> *mut c_void;
     fn web_bindings_document_is_fully_active(document: *mut c_void) -> bool;
     fn web_bindings_document_is_allowed_to_use_feature(document: *mut c_void, feature: u8) -> bool;
     fn web_bindings_document_visibility_state(document: *mut c_void) -> u8;
@@ -148,6 +149,14 @@ impl CppDocument {
     }
 
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#fully-active
+    /// The Window of the document, if it has one.
+    pub(crate) fn window(&self) -> Option<CppWindow> {
+        // SAFETY: The document is live, and LibWeb returns its live Window, or null.
+        let window = unsafe { web_bindings_document_window(self.0.as_ptr()) };
+        // SAFETY: The window is live.
+        NonNull::new(window).map(|window| unsafe { CppWindow::from_raw(window.as_ptr()) })
+    }
+
     pub(crate) fn is_fully_active(&self) -> bool {
         // SAFETY: The Document is live.
         unsafe { web_bindings_document_is_fully_active(self.0.as_ptr()) }
