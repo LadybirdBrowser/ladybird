@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 29 tests
 
-28 Pass
-1 Fail
+29 Pass
 Pass	Initial value for <length> correctly computed [calc(10px + 15px)]
 Pass	Initial value for <length> correctly computed [1in]
 Pass	Initial value for <length> correctly computed [2.54cm]
@@ -18,7 +17,7 @@ Pass	Initial value for <transform-function> correctly computed [rotate(42deg)]
 Pass	Initial value for <transform-list> correctly computed [scale(calc(2 + 2))]
 Pass	Initial value for <transform-list> correctly computed [scale(calc(2 + 1)) translateX(calc(3px + 1px))]
 Pass	Initial value for <url> correctly computed [url(a)]
-Fail	Initial value for <url>+ correctly computed [url(a) url(a)]
+Pass	Initial value for <url>+ correctly computed [url(a) url(a)]
 Pass	Initial inherited value can be substituted [purple, color]
 Pass	Initial non-inherited value can be substituted [pink, background-color]
 Pass	Initial non-inherited value can be substituted [	foo	, --x]
