@@ -2,7 +2,6 @@ Harness status: OK
 
 Found 2 tests
 
-1 Pass
-1 Fail
-Fail	acquire pointer lock and scroll when the cursor is not on locked element
+2 Pass
+Pass	acquire pointer lock and scroll when the cursor is not on locked element
 Pass	wheel event is dispatched but scroll is prevented when locked element calls preventDefault

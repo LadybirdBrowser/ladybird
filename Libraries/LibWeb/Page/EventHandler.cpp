@@ -1462,7 +1462,10 @@ EventResult EventHandler::handle_mousewheel(CSSPixelPoint visual_viewport_positi
     document->update_layout(DOM::UpdateLayoutReason::EventHandlerHandleMouseWheel);
     Layout::Node* scroll_chain_start = nullptr;
     if (has_committed_root_box()) {
-        scroll_chain_start = validated_latched_wheel_event_target_layout_node(read, *document);
+        if (auto pointer_lock_target = this->pointer_lock_target())
+            scroll_chain_start = pointer_lock_target->layout_node(read);
+        if (!scroll_chain_start)
+            scroll_chain_start = validated_latched_wheel_event_target_layout_node(read, *document);
         if (!scroll_chain_start) {
             if (auto fresh_hit_test_target = target_for_mouse_position(visual_viewport_position); fresh_hit_test_target.has_value()) {
                 scroll_chain_start = fresh_hit_test_target->layout_node(read);
