@@ -55,7 +55,7 @@ fn optional_string_value(vm: &Vm, string: Option<Utf16String>) -> Value {
 
 impl LocalePrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<LocalePrototype> {
-        realm.create_object(vm, |_| LocalePrototype {
+        realm.create_prototype_object(vm, |_| LocalePrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,

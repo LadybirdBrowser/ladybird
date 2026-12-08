@@ -32,7 +32,7 @@ define_object_class!(GeneratorFunctionPrototype, extends: [Object], methods: {
 
 impl GeneratorFunctionPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<GeneratorFunctionPrototype> {
-        realm.create_object(vm, |_| GeneratorFunctionPrototype {
+        realm.create_prototype_object(vm, |_| GeneratorFunctionPrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,

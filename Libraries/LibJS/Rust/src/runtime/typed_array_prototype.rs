@@ -551,7 +551,7 @@ pub(crate) static LENGTH_GETTER: RawNativeFunctionPointer = raw_native!(TypedArr
 
 impl TypedArrayPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<TypedArrayPrototype> {
-        realm.create_object(vm, |_| TypedArrayPrototype {
+        realm.create_prototype_object(vm, |_| TypedArrayPrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,

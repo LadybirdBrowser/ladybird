@@ -77,7 +77,7 @@ fn return_undefined() -> HelperIterationResult {
 impl IteratorPrototype {
     // 27.1.3.3 Properties of the Iterator Prototype Object, https://tc39.es/ecma262/#sec-%iteratorprototype%-object
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<IteratorPrototype> {
-        realm.create_object(vm, |_| IteratorPrototype {
+        realm.create_prototype_object(vm, |_| IteratorPrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,

@@ -35,7 +35,7 @@ define_object_class!(WeakRefPrototype, extends: [Object], methods: {
 
 impl WeakRefPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<WeakRefPrototype> {
-        realm.create_object(vm, |_| WeakRefPrototype {
+        realm.create_prototype_object(vm, |_| WeakRefPrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,

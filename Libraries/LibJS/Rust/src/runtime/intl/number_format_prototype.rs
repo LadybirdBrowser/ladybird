@@ -83,7 +83,7 @@ fn unwrapped_this_number_format(vm: &Vm) -> ThrowCompletionOr<Gc<NumberFormat>> 
 
 impl NumberFormatPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<NumberFormatPrototype> {
-        realm.create_object(vm, |_| NumberFormatPrototype {
+        realm.create_prototype_object(vm, |_| NumberFormatPrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,

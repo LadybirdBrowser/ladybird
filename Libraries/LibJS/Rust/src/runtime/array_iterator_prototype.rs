@@ -38,7 +38,7 @@ define_object_class!(ArrayIteratorPrototype, extends: [Object], methods: {
 
 impl ArrayIteratorPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ArrayIteratorPrototype> {
-        realm.create_object(vm, |_| ArrayIteratorPrototype {
+        realm.create_prototype_object(vm, |_| ArrayIteratorPrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,

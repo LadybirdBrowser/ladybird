@@ -46,7 +46,7 @@ fn then_native_function() -> RawNativeFunctionPointer {
 
 impl PromisePrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<PromisePrototype> {
-        realm.create_object(vm, |_| PromisePrototype {
+        realm.create_prototype_object(vm, |_| PromisePrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,

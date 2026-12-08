@@ -41,7 +41,7 @@ fn typed_this_display_names(vm: &Vm) -> ThrowCompletionOr<Gc<DisplayNames>> {
 
 impl DisplayNamesPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<DisplayNamesPrototype> {
-        realm.create_object(vm, |_| DisplayNamesPrototype {
+        realm.create_prototype_object(vm, |_| DisplayNamesPrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,

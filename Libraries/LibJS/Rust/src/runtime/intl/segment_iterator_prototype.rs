@@ -38,7 +38,7 @@ define_object_class!(SegmentIteratorPrototype, extends: [Object], methods: {
 
 impl SegmentIteratorPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<SegmentIteratorPrototype> {
-        realm.create_object(vm, |_| SegmentIteratorPrototype {
+        realm.create_prototype_object(vm, |_| SegmentIteratorPrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,

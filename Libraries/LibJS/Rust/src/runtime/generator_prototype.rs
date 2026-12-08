@@ -39,7 +39,7 @@ const DISPLAY_NAME: &str = "Generator";
 
 impl GeneratorPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<GeneratorPrototype> {
-        realm.create_object(vm, |_| GeneratorPrototype {
+        realm.create_prototype_object(vm, |_| GeneratorPrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,

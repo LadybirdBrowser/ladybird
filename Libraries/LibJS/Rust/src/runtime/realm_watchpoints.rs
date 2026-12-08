@@ -106,8 +106,9 @@ pub fn array_iterators_have_no_return(vm: &Vm, realm: Gc<Realm>) -> bool {
 /// The set that stays valid while %ArrayIteratorPrototype% has its own `next`, the builtin of the realm, if it has.
 fn watch_array_iterator_next(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointSet>> {
     let array_iterator_prototype = realm.array_iterator_prototype();
-    let metadata = array_iterator_prototype.shape().lookup(&vm.names.next)?;
-    let next = array_iterator_prototype.get_direct(metadata.offset);
+    // NB: storage_get() makes the function of a method that nothing has looked up yet.
+    let property = array_iterator_prototype.storage_get(vm, &vm.names.next)?;
+    let next = property.value;
     if next.is_accessor() || !next.is_function() {
         return None;
     }
@@ -119,7 +120,7 @@ fn watch_array_iterator_next(vm: &Vm, realm: Gc<Realm>) -> Option<Gc<WatchpointS
     //     that the runtime wrote to before, so the realm stops watching once the property is written.
     let replacement_watchpoint_set = array_iterator_prototype
         .shape()
-        .watch_slot_for_replacements(vm, metadata.offset)?;
+        .watch_slot_for_replacements(vm, property.property_offset?)?;
     let set = WatchpointSet::create(vm);
     replacement_watchpoint_set.add_dependent_set(vm, set);
     Some(set)
@@ -214,8 +215,10 @@ fn watch_intrinsics(vm: &Vm, objects: &[Gc<Object>], slots: &[(Gc<Object>, Prope
         validity.add_dependent_set(vm, set);
     }
     for (object, key) in slots {
-        let metadata = object.shape().lookup(key)?;
-        let replacement_watchpoint_set = object.shape().watch_slot_for_replacements(vm, metadata.offset)?;
+        // NB: storage_get() makes the function of a method that nothing has looked up yet, which would be a
+        //     replacement of the value of its slot later.
+        let offset = object.storage_get(vm, key)?.property_offset?;
+        let replacement_watchpoint_set = object.shape().watch_slot_for_replacements(vm, offset)?;
         replacement_watchpoint_set.add_dependent_set(vm, set);
     }
     Some(set)
@@ -379,10 +382,7 @@ fn watch_string_objects_convert_to_their_string_data(vm: &Vm, realm: Gc<Realm>) 
     let object_prototype = realm.object_prototype();
     let to_primitive_key = PropertyKey::from(vm.well_known_symbols().to_primitive);
     // NB: An accessor property holds an accessor, which is not a function.
-    let own_property_value = |key: &PropertyKey| {
-        let metadata = string_prototype.shape().lookup(key)?;
-        Some(string_prototype.get_direct(metadata.offset))
-    };
+    let own_property_value = |key: &PropertyKey| Some(string_prototype.storage_get(vm, key)?.value);
     // NB: %Object.prototype% has an immutable prototype.
     if string_prototype.shape().prototype() != Some(object_prototype)
         || string_prototype.shape().lookup(&to_primitive_key).is_some()

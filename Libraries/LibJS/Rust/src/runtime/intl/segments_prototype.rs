@@ -41,7 +41,7 @@ fn typed_this_segments(vm: &Vm) -> ThrowCompletionOr<Gc<Segments>> {
 
 impl SegmentsPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<SegmentsPrototype> {
-        realm.create_object(vm, |_| SegmentsPrototype {
+        realm.create_prototype_object(vm, |_| SegmentsPrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,

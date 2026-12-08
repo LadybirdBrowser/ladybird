@@ -315,7 +315,12 @@ impl Preview<'_> {
                 self.string(Utf16View::of_string(&key.to_utf16_string()), true);
             }
             self.append(": ");
-            self.value(object.get_direct(*offset), depth + 1, false);
+            // NB: storage_get() makes the function of a method that nothing has looked up yet.
+            let value = match object.storage_get(self.vm, key) {
+                Some(property) => property.value,
+                None => object.get_direct(*offset),
+            };
+            self.value(value, depth + 1, false);
             count += 1;
         }
         if object.shape().property_count() as usize > property_count + usize::from(message_shown)

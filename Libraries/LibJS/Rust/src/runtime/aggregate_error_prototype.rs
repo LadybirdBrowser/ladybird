@@ -30,7 +30,7 @@ define_object_class!(AggregateErrorPrototype, extends: [Object], methods: {
 
 impl AggregateErrorPrototype {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<AggregateErrorPrototype> {
-        realm.create_object(vm, |_| AggregateErrorPrototype {
+        realm.create_prototype_object(vm, |_| AggregateErrorPrototype {
             base: Object::new_with_prototype(
                 vm,
                 Self::CLASS,
