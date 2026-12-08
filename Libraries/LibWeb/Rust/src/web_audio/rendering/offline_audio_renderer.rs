@@ -193,6 +193,7 @@ impl OfflineAudioRenderer {
                 sample_rate: f64::from(self.sample_rate),
                 quantum_size: self.quantum_size,
                 quantum_start_frame: current_frame,
+                may_wait_for_control_thread: true,
             };
             graph.render_quantum(&context);
 
