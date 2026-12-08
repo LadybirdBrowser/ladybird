@@ -1,0 +1,71 @@
+<!doctype html>
+<canvas id="canvas"></canvas>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const ctx = canvas.getContext("2d");
+        const measure = () => ctx.measureText("Hello friends").width;
+
+        // The same absolute fonts, assigned in turns.
+        for (let i = 0; i < 3; ++i) {
+            ctx.font = "400 20px serif";
+            println(ctx.font);
+            ctx.font = "700 20px serif";
+            println(ctx.font);
+        }
+
+        // A value that is not a font leaves the font as it is, every time.
+        for (let i = 0; i < 2; ++i) {
+            ctx.font = "20px";
+            println(ctx.font);
+        }
+
+        // An absolute font does not follow the style of the canvas.
+        canvas.style.font = "900 40px monospace";
+        ctx.font = "400 20px serif";
+        println(ctx.font);
+
+        // A font that is relative to the style of the canvas follows it on every assignment.
+        for (const fontSize of ["10px", "30px"]) {
+            canvas.style.fontSize = fontSize;
+            ctx.font = "2em serif";
+            println(ctx.font);
+            ctx.font = "150% serif";
+            println(ctx.font);
+            ctx.font = "larger serif";
+            println(ctx.font);
+        }
+        for (const fontWeight of ["400", "700"]) {
+            canvas.style.fontWeight = fontWeight;
+            ctx.font = "bolder 20px serif";
+            println(ctx.font);
+            ctx.font = "lighter 20px serif";
+            println(ctx.font);
+        }
+
+        // The text drawing styles that select fonts apply to a font that is assigned again.
+        ctx.font = "20px serif";
+        const normalWidth = measure();
+        ctx.fontStretch = "ultra-condensed";
+        ctx.font = "20px serif";
+        ctx.fontStretch = "normal";
+        ctx.font = "20px serif";
+        println(`Same width after fontStretch returns to normal: ${measure() === normalWidth}`);
+
+        // A saved drawing state keeps its font.
+        ctx.font = "20px serif";
+        ctx.save();
+        ctx.font = "40px serif";
+        println(ctx.font);
+        ctx.restore();
+        println(ctx.font);
+        println(`Same width after restore: ${measure() === normalWidth}`);
+
+        // More fonts than a context remembers.
+        for (let size = 1; size <= 40; ++size)
+            ctx.font = `${size}px serif`;
+        println(ctx.font);
+        ctx.font = "1px serif";
+        println(ctx.font);
+    });
+</script>
