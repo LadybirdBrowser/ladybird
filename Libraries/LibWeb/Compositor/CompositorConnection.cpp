@@ -333,7 +333,7 @@ AnimatedImageState CompositorConnection::animated_image_state_for_testing(u64 fr
     return { .is_animating = response->is_animating(), .frame_index = response->frame_index(), .shown_frame_index = response->shown_frame_index(), .loops_completed = response->loops_completed() };
 }
 
-void CompositorConnection::add_video_sink(Media::VideoSinkHandle video_sink_handle, NonnullRefPtr<Compositing::VideoFramePresentationPage> presentation_page)
+void CompositorConnection::add_video_sink(Compositing::VideoSinkHandle video_sink_handle, NonnullRefPtr<Compositing::VideoFramePresentationPage> presentation_page)
 {
     if (!can_send_message_to_compositor())
         return;
@@ -341,14 +341,14 @@ void CompositorConnection::add_video_sink(Media::VideoSinkHandle video_sink_hand
     async_add_video_sink(video_sink_handle, move(presentation_page));
 }
 
-void CompositorConnection::remove_video_sink(Media::VideoSinkHandle video_sink_handle)
+void CompositorConnection::remove_video_sink(Compositing::VideoSinkHandle video_sink_handle)
 {
     if (!can_send_message_to_compositor())
         return;
     async_remove_video_sink(video_sink_handle);
 }
 
-void CompositorConnection::release_video_frame_hold(Media::VideoSinkHandle video_sink_handle, u64 generation)
+void CompositorConnection::release_video_frame_hold(Compositing::VideoSinkHandle video_sink_handle, u64 generation)
 {
     if (!can_send_message_to_compositor())
         return;
@@ -476,7 +476,7 @@ bool CompositorConnection::did_rasterize(Layout::RustFFI::RasterizationOutcome o
     VERIFY_NOT_REACHED();
 }
 
-void CompositorConnection::bring_video_sink_up_to_date(Media::VideoSinkHandle video_sink_handle, Optional<MonotonicTime> deadline)
+void CompositorConnection::bring_video_sink_up_to_date(Compositing::VideoSinkHandle video_sink_handle, Optional<MonotonicTime> deadline)
 {
     if (!can_send_message_to_compositor())
         return;

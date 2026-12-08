@@ -67,7 +67,7 @@ TEST_CASE(an_unsent_hold_is_released_in_place)
     pages.compositor->replace_generation(1);
     Vector<u64> released_through_compositor;
     {
-        auto hold = VideoFrameHold::hold_current_frame(pages.web_content, Media::VideoSinkHandle { 1 }, [&](auto, u64 generation) {
+        auto hold = VideoFrameHold::hold_current_frame(pages.web_content, Compositing::VideoSinkHandle { 1 }, [&](auto, u64 generation) {
             released_through_compositor.append(generation);
         });
         EXPECT(hold);
@@ -83,7 +83,7 @@ TEST_CASE(a_sent_hold_is_released_through_the_compositor)
     pages.compositor->replace_generation(1);
     Vector<u64> released_through_compositor;
     {
-        auto hold = VideoFrameHold::hold_current_frame(pages.web_content, Media::VideoSinkHandle { 1 }, [&](auto, u64 generation) {
+        auto hold = VideoFrameHold::hold_current_frame(pages.web_content, Compositing::VideoSinkHandle { 1 }, [&](auto, u64 generation) {
             released_through_compositor.append(generation);
         });
         hold->note_sent_to_compositor();
@@ -98,7 +98,7 @@ TEST_CASE(an_unsent_hold_on_a_replaced_generation_is_released_through_the_compos
     pages.compositor->replace_generation(1);
     Vector<u64> released_through_compositor;
     {
-        auto hold = VideoFrameHold::hold_current_frame(pages.web_content, Media::VideoSinkHandle { 1 }, [&](auto, u64 generation) {
+        auto hold = VideoFrameHold::hold_current_frame(pages.web_content, Compositing::VideoSinkHandle { 1 }, [&](auto, u64 generation) {
             released_through_compositor.append(generation);
         });
         EXPECT_EQ(pages.compositor->replace_generation(2).hold_count, 1u);
