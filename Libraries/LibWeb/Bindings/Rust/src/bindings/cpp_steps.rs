@@ -5,7 +5,8 @@
  */
 
 //! The slots through which the generated Rust bindings of a [RustBindings] member hand the IDL values of its arguments
-//! to its C++ steps, and the sequences that those steps return, see Meta/Generators/libweb_bindings/rust_cpp_steps.py.
+//! to its C++ steps, and the sequences and unions that those steps return, see
+//! Meta/Generators/libweb_bindings/rust_cpp_steps.py.
 
 use core::ffi::c_void;
 use core::ops::{Deref, DerefMut};
@@ -85,9 +86,10 @@ impl DerefMut for SlotBuffer {
     }
 }
 
-/// The words of the elements of a sequence that the C++ steps of a [RustBindings] member return, which they write into
-/// a buffer that these bindings create, see web_bindings_create_cpp_steps_sequence(), and whose ownership they hand back
-/// as the word of the result.
+/// The words of the elements of a sequence that the C++ steps of a [RustBindings] member return, or the index of the
+/// member type and the word of the value of a union that they return, which they write into a buffer that these
+/// bindings create, see web_bindings_create_cpp_steps_sequence(), and whose ownership they hand back as the word of the
+/// result.
 pub(crate) struct CppStepsSequence(Vec<u64>);
 
 /// Creates the sequence of `length` zero words that the C++ steps of a member fill with the words of the elements of the

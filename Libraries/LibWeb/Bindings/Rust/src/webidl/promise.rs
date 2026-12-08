@@ -27,6 +27,7 @@ use crate::bindings::promise::{
     get_promise_for_wait_for_all, mark_promise_as_handled, promise_from_abi, promise_object, promise_realm,
     react_to_promise, reject_promise, resolve_promise, upon_fulfillment, wait_for_all_with_cpp_steps,
 };
+use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::bindings::{CallContext, WebIdlResult};
 
 unsafe extern "C" {
@@ -38,10 +39,6 @@ unsafe extern "C" {
         result: *mut u64,
         exception: &mut HookException,
     ) -> bool;
-
-    /// The wrapper of an object of an interface implemented in Rust in the wrapper world of the realm, see the
-    /// generated bindings.
-    fn web_rust_bindings_wrap(realm: *mut c_void, interface_name: u16, cell: *mut c_void) -> *mut c_void;
 
     /// Performs the steps upon fulfillment of a promise, a GC::Function<void()>.
     fn web_webidl_run_fulfillment_steps(steps: *mut c_void);
@@ -217,7 +214,7 @@ pub extern "C" fn web_webidl_resolve_promise_with_rust_interface_object(
     let promise = unsafe { promise_from_abi(promise) };
     let realm = promise_realm(promise);
     // SAFETY: The realm of the promise is live, and C++ lends the live cell of an object of the interface.
-    let wrapper = unsafe { web_rust_bindings_wrap(realm.as_ptr().cast(), interface_name, cell.as_ptr()) };
+    let wrapper = unsafe { wrap_rust_interface_object(realm.as_ptr().cast(), interface_name, cell.as_ptr()) };
     let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("the bindings return the wrapper of the object");
     // SAFETY: The bindings return a live wrapper.
     let wrapper = unsafe { Gc::from_non_null(wrapper) };
@@ -246,7 +243,7 @@ pub unsafe extern "C" fn web_webidl_resolve_promise_with_rust_interface_objects(
     for index in 0..count {
         // SAFETY: Guaranteed by the caller, and the realm of the promise is live.
         let wrapper =
-            unsafe { web_rust_bindings_wrap(realm.as_ptr().cast(), interface_name, (*cells.add(index)).as_ptr()) };
+            unsafe { wrap_rust_interface_object(realm.as_ptr().cast(), interface_name, (*cells.add(index)).as_ptr()) };
         let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("the bindings return the wrapper of the object");
         // SAFETY: The bindings return a live wrapper.
         wrappers.push(Value::from_object(unsafe { Gc::from_non_null(wrapper) }));

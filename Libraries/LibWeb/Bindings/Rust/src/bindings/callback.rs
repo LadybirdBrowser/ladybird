@@ -24,6 +24,7 @@ use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject,
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::report_an_exception_to_global_object;
 use crate::bindings::promise::{WebIdlPromise, create_rejected_promise, create_resolved_promise};
+use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::bindings::{CallContext, Exception};
 use crate::html::environments::{
     clean_up_after_running_a_callback, clean_up_after_running_script, incumbent_settings_object,
@@ -32,10 +33,6 @@ use crate::html::environments::{
 use crate::webidl::callback_type::web_bindings_create_callback_with_context;
 
 unsafe extern "C" {
-    /// The wrapper of an object of an interface implemented in Rust in the wrapper world of the realm, see the
-    /// generated bindings.
-    fn web_rust_bindings_wrap(realm: *mut c_void, interface_name: u16, cell: *mut c_void) -> *mut c_void;
-
     /// Whether the origins of the settings objects are same origin-domain.
     fn web_bindings_settings_objects_are_same_origin_domain(
         settings_object: *mut c_void,
@@ -674,7 +671,7 @@ pub extern "C" fn web_webidl_invoke_callback_with_rust_interface_object_and_repo
             //     converts its arguments there, which is the realm of the world of the callback.
             let realm = callback.associated_realm();
             // SAFETY: The realm is live, and C++ lends the live cell of an object of the interface.
-            let wrapper = unsafe { web_rust_bindings_wrap(realm.as_ptr().cast(), interface_name, cell.as_ptr()) };
+            let wrapper = unsafe { wrap_rust_interface_object(realm.as_ptr().cast(), interface_name, cell.as_ptr()) };
             let wrapper =
                 NonNull::new(wrapper.cast::<Object>()).expect("the bindings return the wrapper of the object");
             // SAFETY: The bindings return a live wrapper.

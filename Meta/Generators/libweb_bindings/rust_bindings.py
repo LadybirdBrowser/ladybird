@@ -3712,16 +3712,15 @@ def write_rust_cross_origin_functions(out: TextIO, interface: Interface, members
 
 
 def write_rust_wrap_for_cpp(out: TextIO, context: GenerationContext, usage: DefinitionUsage) -> None:
-    """The entry point through which the C++ bindings of the interfaces that name an interface implemented in Rust
-    wrap an object of it, which C++ code holds as the cell of the object."""
+    """The function through which the Rust bindings wrap an object of an interface implemented in Rust that C++ code
+    names, and hands to them as the cell of the object."""
     documentation = """
-/// The wrapper of an object of an interface implemented in Rust in the wrapper world of the realm, for the C++
-/// bindings of the interfaces that name the interface.
+/// The wrapper of an object of an interface implemented in Rust that C++ code names in the wrapper world of the realm,
+/// for the Rust bindings that receive the object from C++ as its cell.
 ///
 /// # Safety
 ///
 /// The pointers must be a live realm and the live cell of an object of the interface.
-#[unsafe(no_mangle)]
 """
     # NB: The C++ object that such an object owns is wrapped by the object's interface too.
     wrapped_interfaces = dict(usage.rust_interfaces_named_by_cpp)
@@ -3731,12 +3730,12 @@ def write_rust_wrap_for_cpp(out: TextIO, context: GenerationContext, usage: Defi
 
     if not wrapped_interfaces:
         out.write(
-            f"""{documentation}pub unsafe extern "C" fn web_rust_bindings_wrap(
+            f"""{documentation}pub(crate) unsafe fn wrap_rust_interface_object(
     _realm: *mut core::ffi::c_void,
     _interface_name: u16,
     _cell: *mut core::ffi::c_void,
 ) -> *mut core::ffi::c_void {{
-    unreachable!("LibWeb's C++ bindings name no interface that is implemented in Rust")
+    unreachable!("LibWeb's C++ code names no interface that is implemented in Rust")
 }}
 """
         )
@@ -3767,7 +3766,7 @@ def write_rust_wrap_for_cpp(out: TextIO, context: GenerationContext, usage: Defi
 
     arms = "".join(arm(interface) for _, interface in sorted(wrapped_interfaces.items()))
     out.write(
-        f"""{documentation}pub unsafe extern "C" fn web_rust_bindings_wrap(
+        f"""{documentation}pub(crate) unsafe fn wrap_rust_interface_object(
     realm: *mut core::ffi::c_void,
     interface_name: u16,
     cell: *mut core::ffi::c_void,
@@ -3780,7 +3779,7 @@ def write_rust_wrap_for_cpp(out: TextIO, context: GenerationContext, usage: Defi
     let (vm, realm) = unsafe {{ realm_argument(realm) }};
     let cx = CallContext::new(vm, realm);
     let wrapper = match interface_name {{
-{arms}        _ => unreachable!("LibWeb's C++ bindings name no other interface that is implemented in Rust"),
+{arms}        _ => unreachable!("LibWeb's C++ code names no other interface that is implemented in Rust"),
     }};
     wrapper.as_ptr().cast()
 }}

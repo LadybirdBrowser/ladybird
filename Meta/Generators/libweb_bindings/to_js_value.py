@@ -272,15 +272,11 @@ def interface_to_javascript_value(
 
 def wrap_object_expression(object_expression: str, realm: str) -> str:
     """The wrapper, a JS::Object*, of the non-null object that `object_expression` names in the wrapper world of the
-    realm: the Rust bindings find or create the wrapper of an implementation object of a C++ interface, a
-    Bindings::Wrappable, and the Rust bindings generated for the interfaces implemented in Rust that of their objects."""
+    realm, an implementation object of a C++ interface, a Bindings::Wrappable, whose wrapper the Rust bindings find or
+    create."""
     return f"""[&](auto const& object_to_wrap) -> JS::Object* {{
             using ObjectType = RemoveCVReference<decltype(*object_to_wrap)>;
-            auto* object_pointer = const_cast<ObjectType*>(&*object_to_wrap);
-            if constexpr (IsBaseOf<RustInterfaceCell, ObjectType>)
-                return web_rust_bindings_wrap(&{realm}, to_underlying(ObjectType::s_interface_name), object_pointer);
-            else
-                return web_bindings_wrap(&{realm}, object_pointer);
+            return web_bindings_wrap(&{realm}, const_cast<ObjectType*>(&*object_to_wrap));
         }}({object_expression})"""
 
 

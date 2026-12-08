@@ -20,9 +20,9 @@ use libjs_rust::api::{
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::lent_string::{LentUtf16FlyString, LentUtf16String};
+use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::bindings::wrapper::{
-    has_wrapper_in_realm, web_bindings_rust_interface_wrapper_host_class, web_rust_bindings_wrap,
-    wrap_wrappable_in_realm,
+    has_wrapper_in_realm, web_bindings_rust_interface_wrapper_host_class, wrap_wrappable_in_realm,
 };
 use crate::html::environments::{
     clean_up_after_running_script, prepare_to_run_script, realm_execution_context_of_cell,
@@ -238,7 +238,7 @@ pub unsafe extern "C" fn web_bindings_define_rust_interface_global_for_testing(
     // SAFETY: The realm is live, the caller passes the live cell of an object of the interface, and the generated
     //         bindings return its live wrapper.
     let wrapper = unsafe {
-        let wrapper = web_rust_bindings_wrap(realm.as_ptr().cast(), interface_name, cell.as_ptr());
+        let wrapper = wrap_rust_interface_object(realm.as_ptr().cast(), interface_name, cell.as_ptr());
         Gc::<Object>::from_non_null(NonNull::new(wrapper.cast::<Object>()).expect("a wrapper of the object is created"))
     };
     define_global(vm, realm, &name, wrapper);

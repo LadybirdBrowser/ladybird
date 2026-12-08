@@ -51,10 +51,6 @@ concept RustInterfaceHandle = IsBaseOf<RustInterfaceCell, T> && GC::IsForeignCel
     { T::wrapper_host_class() } -> SameAs<JSHostClass const&>;
 };
 
-// The wrapper of an object of an interface implemented in Rust, whose cell and Web::Bindings::InterfaceName the C++
-// bindings name, in the wrapper world of the realm, which the Rust bindings generated for those interfaces define.
-extern "C" JS::Object* web_rust_bindings_wrap(void* realm, u16 interface_name, void* cell);
-
 // The word in which the C++ steps of a [RustBindings] member hand an object of an interface to the Rust bindings, which
 // wrap it in the realm of the call: the start of the cell of a Bindings::Wrappable, or of the cell of an object of an
 // interface implemented in Rust, or 0 for none. See Meta/Generators/libweb_bindings/rust_cpp_steps.py.
@@ -114,6 +110,17 @@ template<typename Sequence, typename ElementWord>
             words[index] = element_word(sequence[index]);
         return reinterpret_cast<FlatPtr>(words_of_sequence);
     }
+}
+
+// The word in which the C++ steps of a [RustBindings] member hand a union to the Rust bindings: a sequence of two words,
+// the index of the member type of its value and the word of that value, as the steps would hand it on its own.
+[[nodiscard]] inline u64 cpp_steps_union_word(u64 member_type_index, u64 member_word)
+{
+    u64* words = nullptr;
+    auto* words_of_union = web_bindings_create_cpp_steps_sequence(2, &words);
+    words[0] = member_type_index;
+    words[1] = member_word;
+    return reinterpret_cast<FlatPtr>(words_of_union);
 }
 
 // The object that a wrapper of the interface wraps. The cell of an object of an interface implemented in Rust that

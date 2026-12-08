@@ -28,6 +28,7 @@ use crate::bindings::environment_settings_object::{
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::promise::{pending_steps, run_pending_steps};
+use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::bindings::{CallContext, WebIdlResult};
 use crate::fetch::request::{RequestInfo, RequestInit, fetch_steps};
 use crate::html::exception_reporting::{OmitError, report_an_exception};
@@ -179,9 +180,6 @@ unsafe extern "C" {
         which: GlobalScopeObject,
         result: *mut ObjectToWrap,
     ) -> bool;
-    /// The wrapper of an object of an interface implemented in Rust in the wrapper world of the realm, see the
-    /// generated bindings.
-    fn web_rust_bindings_wrap(realm: *mut c_void, interface_name: u16, cell: *mut c_void) -> *mut c_void;
     fn web_html_global_scope_string(global_scope: *mut c_void, is_window: bool, which: GlobalScopeString) -> usize;
     fn web_html_global_scope_boolean(global_scope: *mut c_void, is_window: bool, which: GlobalScopeBoolean) -> bool;
     fn web_html_global_scope_request_animation_frame(
@@ -284,7 +282,8 @@ pub(crate) fn global_scope_object(
         return Ok(Value::from_object(unsafe { wrap_wrappable(cx, cell) }));
     }
     // SAFETY: The realm is live, and LibWeb returns the live cell of an object of the interface.
-    let wrapper = unsafe { web_rust_bindings_wrap(cx.realm().as_ptr().cast(), object.interface_name, cell.as_ptr()) };
+    let wrapper =
+        unsafe { wrap_rust_interface_object(cx.realm().as_ptr().cast(), object.interface_name, cell.as_ptr()) };
     let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("the bindings return the wrapper of the object");
     // SAFETY: The bindings return a live wrapper.
     Ok(Value::from_object(unsafe { Gc::from_non_null(wrapper) }))

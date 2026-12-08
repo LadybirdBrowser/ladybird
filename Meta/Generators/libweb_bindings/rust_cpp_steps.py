@@ -1158,14 +1158,28 @@ u64 {export}(void* receiver, void* this_realm, u16 member, u64 const* slots, DOM
 # whose reference the Rust bindings take over, or 0 for null), an object of an interface (the start of its cell, or 0
 # for null), the WebIDL::Promise of a promise type, or, for a sequence of elements that are each one such word but a
 # promise, a sequence of the words of its elements (which the Rust bindings create for the steps to fill and take back,
-# see Bindings::cpp_steps_sequence_word(), or 0 for null). The steps convert a result of any other type to a JS value
-# themselves, and return that.
+# see Bindings::cpp_steps_sequence_word(), or 0 for null), or, for a union whose member types are each one such word or
+# an object, a sequence of the index of the member type of its value and the word of that value (see
+# Bindings::cpp_steps_union_word(), or 0 for null). The steps convert a result of any other type to a JS value themselves, and return
+# that.
 
 
 # The kinds of the results that the C++ steps hand up as one word of their own, see cpp_steps_result_kind(), which the
 # words of the elements of a sequence can be. An object is not among them: the words of a sequence live on the heap,
 # where the garbage collector would not see the cells that they point to.
 WORD_RESULT_KINDS = {"boolean", "integer", "floating point", "enumeration", "string"}
+
+# The kinds of the member types of a union that the C++ steps hand up as the index of its member type and the word of
+# its value, which the Rust bindings read out of their buffer before they allocate anything, so that an object among
+# them stays where the garbage collector sees it.
+UNION_MEMBER_RESULT_KINDS = WORD_RESULT_KINDS | {"cpp object", "rust object"}
+
+
+def is_nullable_union(idl_type: IDLType) -> bool:
+    """Whether a union type, whose C++ value is a Variant, can be null, which the Variant holds as Empty."""
+    union_type = idl_type.without_nullable()
+    assert isinstance(union_type, IDLUnionType)
+    return idl_type.nullable or union_type.includes_nullable_type()
 
 
 def cpp_steps_result_kind(idl_type: IDLType, extended_attributes: Dict[str, str], context: GenerationContext) -> str:
@@ -1175,6 +1189,13 @@ def cpp_steps_result_kind(idl_type: IDLType, extended_attributes: Dict[str, str]
     core_type = idl_type.without_nullable()
     name = core_type.name
     if isinstance(core_type, IDLUnionType):
+        if core_type.includes_undefined():
+            return "value"
+        if all(
+            cpp_steps_result_kind(member_type.clone_with_nullable(False), {}, context) in UNION_MEMBER_RESULT_KINDS
+            for member_type in core_type.flattened_member_types()
+        ):
+            return "union"
         return "value"
     if isinstance(core_type, IDLParameterizedType):
         if name == "Promise":
@@ -1241,6 +1262,22 @@ def cpp_steps_result_word(
         includes.add("LibWeb/Bindings/RustInterface.h")
         includes.add("LibWeb/Bindings/Wrappable.h")
         return f"Bindings::cpp_steps_object_word({value})"
+    if kind == "union":
+        union_type = idl_type.without_nullable()
+        assert isinstance(union_type, IDLUnionType)
+        includes.add("AK/Variant.h")
+        includes.add("LibWeb/Bindings/RustInterface.h")
+        visitors = []
+        for index, member_type in enumerate(union_type.flattened_member_types()):
+            member_type = member_type.clone_with_nullable(False)
+            member_word = cpp_steps_result_word(member_type, {}, "member", includes, context, realm)
+            visitors.append(
+                f"[&]({cpp_type_for_idl_type(member_type, context)}& member) -> u64 {{ "
+                f"return Bindings::cpp_steps_union_word({index}, {member_word}); }}"
+            )
+        if is_nullable_union(idl_type):
+            visitors.append("[](Empty) -> u64 { return 0; }")
+        return f"{value}.visit({', '.join(visitors)})"
     if kind == "sequence":
         sequence_type = idl_type.without_nullable()
         assert isinstance(sequence_type, IDLParameterizedType)
@@ -1321,6 +1358,31 @@ def rust_cpp_steps_result(
                 {wrapper_context}{choices.lstrip()}                unreachable!("the C++ steps return an object of the interface or of one that inherits from it")
             }})),
         }}"""
+    if kind == "union":
+        union_type = idl_type.without_nullable()
+        assert isinstance(union_type, IDLUnionType)
+        arms = "".join(
+            f"            {index} => {rust_cpp_steps_result(member_type.clone_with_nullable(False), {}, 'word', context, caller_realm)},\n"
+            for index, member_type in enumerate(union_type.flattened_member_types())
+        )
+        nullable = is_nullable_union(idl_type)
+        label = "'union_value: " if nullable else ""
+        null_check = (
+            "\n        if words_of_union.is_null() {\n            break 'union_value Ok(Value::NULL);\n        }"
+            if nullable
+            else ""
+        )
+        return f"""{label}{{
+        let words_of_union = {result} as *mut c_void;{null_check}
+        // SAFETY: The C++ steps hand over the index of the member type of the union and the word of its value, which
+        //         are read out of their buffer before anything is allocated.
+        let words = unsafe {{ crate::bindings::cpp_steps::CppStepsSequence::take(words_of_union) }};
+        let (index, word) = (words[0], words[1]);
+        drop(words);
+        match index {{
+{arms}            _ => unreachable!("the C++ steps return a value of a member type of the union"),
+        }}
+    }}"""
     if kind == "sequence":
         sequence_type = idl_type.without_nullable()
         assert isinstance(sequence_type, IDLParameterizedType)
