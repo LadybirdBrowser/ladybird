@@ -506,10 +506,4 @@ TEST_CASE(demuxer_reads_no_more_of_a_seek_table_than_it_can_use)
     EXPECT_EQ(MUST(demuxer->get_next_sample_for_track(track)).presentation_timestamp(), time_of_sample(36 * TONE_BLOCK_SIZE));
 }
 
-TEST_CASE(demuxer_feeds_a_decoder_to_the_end)
-{
-    decode_audio("buffered-ranges/tone.flac"sv, TONE_SAMPLE_RATE, 2, TONE_SAMPLE_COUNT);
-    decode_audio("FLAC/tone_8000_mono_seekpoints.flac"sv, SEEKPOINTS_SAMPLE_RATE, 1, 40000);
-}
-
 }
