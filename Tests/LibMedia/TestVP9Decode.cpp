@@ -6,7 +6,6 @@
 
 #include <AK/ScopeGuard.h>
 #include <LibGfx/Bitmap.h>
-#include <LibMedia/DemuxerRegistry.h>
 #include <LibMediaCodecs/AlphaVideoDecoders.h>
 #include <LibMediaCodecs/DecoderRegistrations.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegVideoDecoder.h>
@@ -15,9 +14,9 @@
 
 #include "TestMediaCommon.h"
 
-static NonnullOwnPtr<Media::VideoDecoder> make_decoder(Media::Matroska::TrackEntry const& track)
+static NonnullOwnPtr<Media::VideoDecoder> make_decoder(ReadonlyBytes codec_initialization_data)
 {
-    return MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(Media::CodecID::VP9, track.codec_private_data()));
+    return MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(Media::CodecID::VP9, codec_initialization_data));
 }
 
 TEST_CASE(webm_in_vp9)
@@ -32,9 +31,7 @@ TEST_CASE(vp9_oob_blocks)
 
 TEST_CASE(input_after_the_end_of_stream_is_rejected_until_flushed)
 {
-    auto file = MUST(Core::File::open("./vp9_in_webm.webm"sv, Core::File::OpenMode::Read));
-    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
-    auto demuxer = MUST(Media::create_demuxer(stream));
+    auto demuxer = MUST(RustDemuxer::create_from_file("./vp9_in_webm.webm"sv));
     auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video));
     VERIFY(track.has_value());
     MUST(demuxer->create_context_for_track(*track));
@@ -58,9 +55,7 @@ TEST_CASE(input_after_the_end_of_stream_is_rejected_until_flushed)
 TEST_CASE(frames_carry_their_own_hdr10_plus_scene_peaks_from_block_additions)
 {
     ScenePeakChecker scene_peaks { hevc_hdr10_plus_in_sei_scene_peaks };
-    auto file = MUST(Core::File::open("./vp9_hdr10_plus_in_block_additions.webm"sv, Core::File::OpenMode::Read));
-    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
-    auto demuxer = MUST(Media::create_demuxer(stream));
+    auto demuxer = MUST(RustDemuxer::create_from_file("./vp9_hdr10_plus_in_block_additions.webm"sv));
     auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video));
     VERIFY(track.has_value());
     MUST(demuxer->create_context_for_track(*track));
@@ -107,9 +102,7 @@ struct OutputDelay {
 
 static OutputDelay measure_output_delay(StringView path)
 {
-    auto file = MUST(Core::File::open(path, Core::File::OpenMode::Read));
-    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
-    auto demuxer = MUST(Media::create_demuxer(stream));
+    auto demuxer = MUST(RustDemuxer::create_from_file(path));
     auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video));
     VERIFY(track.has_value());
     MUST(demuxer->create_context_for_track(*track));
@@ -147,9 +140,7 @@ TEST_CASE(the_decoder_gives_each_frame_before_it_takes_the_next)
 
 static NonnullRefPtr<Media::VideoFrame> decode_first_frame_through_registry(StringView path, Optional<Media::VideoStreamTraits> traits_to_use = {})
 {
-    auto file = MUST(Core::File::open(path, Core::File::OpenMode::Read));
-    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
-    auto demuxer = MUST(Media::create_demuxer(stream));
+    auto demuxer = MUST(RustDemuxer::create_from_file(path));
     auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video)).release_value();
     MUST(demuxer->create_context_for_track(track));
 

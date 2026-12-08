@@ -6,14 +6,12 @@
 
 #include <AK/FixedArray.h>
 #include <LibCore/File.h>
-#include <LibMedia/Demuxer.h>
-#include <LibMedia/DemuxerRegistry.h>
-#include <LibMedia/IncrementallyPopulatedStream.h>
 #include <LibMediaCodecs/CodecParameters.h>
 #include <LibMediaCodecs/Codecs/NALUnit.h>
 #include <LibMediaCodecs/Codecs/StreamFormatTracker.h>
 #include <LibMediaCodecs/CodedFrame.h>
 #include <LibTest/TestCase.h>
+#include <Tests/LibMedia/RustDemuxer.h>
 
 namespace {
 
@@ -389,9 +387,7 @@ TEST_CASE(the_container_describes_a_stream_that_carries_no_record)
 
 TEST_CASE(a_stream_neither_the_frame_nor_the_container_describes_is_read_from_its_bitstream)
 {
-    auto file = MUST(Core::File::open("./vp9_in_webm.webm"sv, Core::File::OpenMode::Read));
-    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
-    auto demuxer = MUST(Media::create_demuxer(stream));
+    auto demuxer = MUST(RustDemuxer::create_from_file("./vp9_in_webm.webm"sv));
     auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video));
     VERIFY(track.has_value());
     MUST(demuxer->create_context_for_track(*track));
@@ -451,9 +447,7 @@ TEST_CASE(optional_codec_parameters_are_left_out_when_they_are_their_defaults)
 
 static Media::CodedFrame first_video_frame_of(StringView path)
 {
-    auto file = MUST(Core::File::open(path, Core::File::OpenMode::Read));
-    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
-    auto demuxer = MUST(Media::create_demuxer(stream));
+    auto demuxer = MUST(RustDemuxer::create_from_file(path));
     auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video)).release_value();
     MUST(demuxer->create_context_for_track(track));
     return MUST(demuxer->get_next_sample_for_track(track));

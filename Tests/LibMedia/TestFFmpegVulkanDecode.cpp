@@ -5,7 +5,6 @@
  */
 
 #include <LibGfx/VulkanContext.h>
-#include <LibMedia/DemuxerRegistry.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegVulkanVideoDecoder.h>
 #include <LibMediaCodecs/FFmpeg/SystemFFmpeg.h>
 #include <LibMediaCodecs/VideoFrame.h>
