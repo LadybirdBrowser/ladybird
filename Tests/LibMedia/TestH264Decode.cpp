@@ -4,10 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibMedia/Containers/ISOBMFF/ISOBMFFDemuxer.h>
-#include <LibMedia/Demuxer.h>
-#include <LibMedia/DemuxerRegistry.h>
-#include <LibMedia/IncrementallyPopulatedStream.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegVideoDecoder.h>
 #include <LibMediaCodecs/FFmpeg/SystemFFmpeg.h>
 
@@ -30,21 +26,19 @@ TEST_CASE(avc_in_matroska)
     auto const* library = h264_library();
     if (library == nullptr)
         return;
-    decode_video("./avc_in_matroska.mkv"sv, 50, [&](Media::Matroska::TrackEntry const& track) -> NonnullOwnPtr<Media::VideoDecoder> {
-        return MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(library->functions(), Media::CodecID::H264, track.codec_private_data()));
+    decode_video("./avc_in_matroska.mkv"sv, 50, [&](ReadonlyBytes codec_initialization_data) -> NonnullOwnPtr<Media::VideoDecoder> {
+        return MUST(Media::FFmpeg::FFmpegVideoDecoder::try_create(library->functions(), Media::CodecID::H264, codec_initialization_data));
     });
 }
 
 struct DemuxerAndVideoTrack {
-    NonnullRefPtr<Media::Demuxer> demuxer;
+    NonnullRefPtr<RustDemuxer> demuxer;
     Media::Track track;
 };
 
 static DemuxerAndVideoTrack create_demuxer_and_video_track(StringView path)
 {
-    auto file = MUST(Core::File::open(path, Core::File::OpenMode::Read));
-    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
-    auto demuxer = MUST(Media::create_demuxer(stream));
+    auto demuxer = MUST(RustDemuxer::create_from_file(path));
     auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video));
     VERIFY(track.has_value());
     MUST(demuxer->create_context_for_track(*track));
@@ -86,9 +80,7 @@ TEST_CASE(avc_in_mp4_with_reordered_frames)
     if (library == nullptr)
         return;
 
-    auto file = MUST(Core::File::open("./avc.mp4"sv, Core::File::OpenMode::Read));
-    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
-    auto demuxer = MUST(Media::ISOBMFF::ISOBMFFDemuxer::from_stream(stream));
+    auto demuxer = MUST(RustDemuxer::create_from_file("./avc.mp4"sv));
     auto optional_track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video));
     VERIFY(optional_track.has_value());
     auto track = optional_track.release_value();

@@ -9,9 +9,6 @@
 #include <LibCore/File.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/VulkanContext.h>
-#include <LibMedia/Demuxer.h>
-#include <LibMedia/DemuxerRegistry.h>
-#include <LibMedia/IncrementallyPopulatedStream.h>
 #include <LibMediaCodecs/CodedFrame.h>
 #include <LibMediaCodecs/DecoderFFI.h>
 #include <LibMediaCodecs/FFmpeg/BundledFFmpeg.h>
@@ -22,6 +19,7 @@
 #include <LibMediaCodecs/Vulkan/VulkanVideoDevice.h>
 #include <LibPlatformFeatures/ProcessFeatures.h>
 #include <LibTest/TestCase.h>
+#include <Tests/LibMedia/RustDemuxer.h>
 
 namespace {
 
@@ -71,9 +69,7 @@ using VideoDecoderFactory = Function<Media::DecoderErrorOr<NonnullOwnPtr<Media::
 // Decodes the first frame of a file with the decoder the factory creates for it.
 Media::DecoderErrorOr<NonnullRefPtr<Media::VideoFrame>> decode_first_frame(StringView path, VideoDecoderFactory const& create_decoder)
 {
-    auto file = MUST(Core::File::open(path, Core::File::OpenMode::Read));
-    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
-    auto demuxer = MUST(Media::create_demuxer(stream));
+    auto demuxer = MUST(RustDemuxer::create_from_file(path));
     auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video)).release_value();
     MUST(demuxer->create_context_for_track(track));
 

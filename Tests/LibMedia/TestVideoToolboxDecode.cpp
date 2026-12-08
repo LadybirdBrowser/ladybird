@@ -6,7 +6,6 @@
 
 #include <AK/HashTable.h>
 #include <LibGfx/Bitmap.h>
-#include <LibMedia/DemuxerRegistry.h>
 #include <LibMediaCodecs/CodecParameters.h>
 #include <LibMediaCodecs/Codecs/AV1.h>
 #include <LibMediaCodecs/Codecs/H264.h>
@@ -21,7 +20,7 @@ namespace {
 
 struct Decoding {
     NonnullOwnPtr<Media::VideoToolbox::VideoToolboxVideoDecoder> decoder;
-    NonnullRefPtr<Media::Demuxer> demuxer;
+    NonnullRefPtr<RustDemuxer> demuxer;
     Media::Track track;
 
     Media::DecoderErrorOr<NonnullRefPtr<Media::VideoFrame>> next_frame() const
@@ -43,9 +42,7 @@ struct Decoding {
 
 Decoding open_decoding(StringView path, Media::CodecID codec_id)
 {
-    auto file = MUST(Core::File::open(path, Core::File::OpenMode::Read));
-    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
-    auto demuxer = MUST(Media::create_demuxer(stream));
+    auto demuxer = MUST(RustDemuxer::create_from_file(path));
     auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video));
     VERIFY(track.has_value());
     MUST(demuxer->create_context_for_track(*track));
@@ -362,7 +359,7 @@ TEST_CASE(decoding_restarted_at_an_open_gop_drops_its_leading_pictures)
 
     // A seek leaves the decoder without the pictures that precede the random access point it resumes at.
     auto seek_target = AK::Duration::from_milliseconds(1000);
-    EXPECT_EQ(MUST(decoding.demuxer->seek_to_most_recent_keyframe(decoding.track, seek_target)), Media::DemuxerSeekResult::MovedPosition);
+    EXPECT_EQ(MUST(decoding.demuxer->seek_to_most_recent_keyframe(decoding.track, seek_target)), RustDemuxer::SeekResult::MovedPosition);
     decoding.decoder->flush();
 
     auto last_timestamp = AK::Duration::min();

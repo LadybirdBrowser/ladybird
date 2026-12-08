@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibMedia/DemuxerRegistry.h>
 #include <LibMediaCodecs/VideoFrame.h>
 #include <LibMediaCodecs/WindowsMediaFoundation/WindowsMediaFoundationVideoDecoder.h>
 
@@ -13,15 +12,13 @@
 namespace {
 
 struct DemuxerAndVideoTrack {
-    NonnullRefPtr<Media::Demuxer> demuxer;
+    NonnullRefPtr<RustDemuxer> demuxer;
     Media::Track track;
 };
 
 DemuxerAndVideoTrack create_demuxer_and_video_track(StringView path)
 {
-    auto file = MUST(Core::File::open(path, Core::File::OpenMode::Read));
-    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
-    auto demuxer = MUST(Media::create_demuxer(stream));
+    auto demuxer = MUST(RustDemuxer::create_from_file(path));
     auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video));
     VERIFY(track.has_value());
     MUST(demuxer->create_context_for_track(*track));

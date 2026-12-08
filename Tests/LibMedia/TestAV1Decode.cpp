@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibMedia/DemuxerRegistry.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegVideoDecoder.h>
 
 #include "TestMediaCommon.h"
@@ -12,9 +11,7 @@
 // The file's mastering display and content light levels are only in metadata OBUs, not in its Matroska Colour element.
 TEST_CASE(frames_carry_the_high_dynamic_range_metadata_in_their_bitstream)
 {
-    auto file = MUST(Core::File::open("./av1_hdr_metadata_in_webm.webm"sv, Core::File::OpenMode::Read));
-    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
-    auto demuxer = MUST(Media::create_demuxer(stream));
+    auto demuxer = MUST(RustDemuxer::create_from_file("./av1_hdr_metadata_in_webm.webm"sv));
     auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video));
     VERIFY(track.has_value());
     EXPECT(!track->video_data().color_metadata.mastering_display_color_volume.has_value());
@@ -81,9 +78,7 @@ TEST_CASE(a_flush_forgets_the_high_dynamic_range_metadata_of_earlier_frames)
 
 static NonnullRefPtr<Media::VideoFrame> first_frame_of(StringView path)
 {
-    auto file = MUST(Core::File::open(path, Core::File::OpenMode::Read));
-    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
-    auto demuxer = MUST(Media::create_demuxer(stream));
+    auto demuxer = MUST(RustDemuxer::create_from_file(path));
     auto track = MUST(demuxer->get_preferred_track_for_type(Media::TrackType::Video));
     VERIFY(track.has_value());
     MUST(demuxer->create_context_for_track(*track));

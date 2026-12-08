@@ -12,15 +12,13 @@
 #include <AK/Optional.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
-#include <LibMedia/Containers/Matroska/MatroskaDemuxer.h>
-#include <LibMedia/Containers/Matroska/Reader.h>
-#include <LibMedia/Containers/Matroska/Utilities.h>
 #include <LibMedia/Demuxer.h>
 #include <LibMedia/DemuxerRegistry.h>
 #include <LibMediaCodecs/CodedFrame.h>
 #include <LibMediaCodecs/VideoDecoder.h>
 #include <LibMediaCodecs/VideoFrame.h>
 #include <LibTest/TestCase.h>
+#include <Tests/LibMedia/RustDemuxer.h>
 
 static inline Core::EventLoop& never_destroyed_event_loop()
 {
@@ -31,53 +29,41 @@ static inline Core::EventLoop& never_destroyed_event_loop()
 template<typename T>
 static inline void decode_video(StringView path, size_t expected_frame_count, T create_decoder)
 {
-    auto file = MUST(Core::File::open(path, Core::File::OpenMode::Read));
-    auto stream = Media::IncrementallyPopulatedStream::create_from_buffer(MUST(file->read_until_eof()));
-    auto matroska_reader = MUST(Media::Matroska::Reader::from_stream(stream->create_cursor()));
-    RefPtr<Media::Matroska::TrackEntry const> video_track_entry;
-    MUST(matroska_reader.for_each_track_of_type(Media::Matroska::TrackEntry::TrackType::Video, [&](Media::Matroska::TrackEntry const& track_entry) -> Media::DecoderErrorOr<IterationDecision> {
-        video_track_entry = track_entry;
-        return IterationDecision::Break;
-    }));
-    EXPECT(video_track_entry);
+    auto demuxer = MUST(RustDemuxer::create_from_file(path));
+    auto video_tracks = MUST(demuxer->get_tracks_for_type(Media::TrackType::Video));
+    EXPECT(!video_tracks.is_empty());
+    auto const& video_track = video_tracks.first();
+    MUST(demuxer->create_context_for_track(video_track));
 
-    auto codec_id = Media::Matroska::codec_id_from_matroska_track_entry(*video_track_entry);
-    auto iterator = MUST(matroska_reader.create_sample_iterator(stream->create_cursor(), video_track_entry->track_number()));
     size_t frame_count = 0;
-    NonnullOwnPtr<Media::VideoDecoder> decoder = create_decoder(*video_track_entry);
+    OwnPtr<Media::VideoDecoder> decoder;
 
     auto last_timestamp = AK::Duration::min();
 
     while (frame_count <= expected_frame_count) {
-        auto block_result = iterator.next_block();
-        if (block_result.is_error() && block_result.error().category() == Media::DecoderErrorCategory::EndOfStream) {
+        auto frame_result = demuxer->get_next_sample_for_track(video_track);
+        if (frame_result.is_error() && frame_result.error().category() == Media::DecoderErrorCategory::EndOfStream) {
             EXPECT_EQ(frame_count, expected_frame_count);
             return;
         }
 
-        auto block = block_result.release_value();
-        EXPECT(block.timestamp().has_value());
-        auto frames = MUST(iterator.get_frames(block));
-        for (auto& frame : frames) {
-            auto timestamp = block.timestamp().value();
-            Media::CodedFrame coded_frame { codec_id, timestamp, timestamp, block.duration().value_or(AK::Duration::zero()),
-                block.only_keyframes() ? Media::FrameFlags::Keyframe : Media::FrameFlags::None,
-                move(frame) };
-            MUST(decoder->receive_coded_data(coded_frame, Media::DecodeIntent::Output));
-            while (true) {
-                auto decoded_frame_result = decoder->take_next_output({});
-                if (decoded_frame_result.is_error()) {
-                    if (decoded_frame_result.error().category() == Media::DecoderErrorCategory::NeedsMoreInput)
-                        break;
-                    VERIFY_NOT_REACHED();
-                }
-                auto decoded_frame = decoded_frame_result.release_value();
-
-                EXPECT(last_timestamp <= decoded_frame->timestamp());
-                last_timestamp = decoded_frame->timestamp();
+        auto coded_frame = frame_result.release_value();
+        if (!decoder)
+            decoder = create_decoder(coded_frame.new_codec_configuration().value());
+        MUST(decoder->receive_coded_data(coded_frame, Media::DecodeIntent::Output));
+        while (true) {
+            auto decoded_frame_result = decoder->take_next_output({});
+            if (decoded_frame_result.is_error()) {
+                if (decoded_frame_result.error().category() == Media::DecoderErrorCategory::NeedsMoreInput)
+                    break;
+                VERIFY_NOT_REACHED();
             }
-            frame_count++;
+            auto decoded_frame = decoded_frame_result.release_value();
+
+            EXPECT(last_timestamp <= decoded_frame->timestamp());
+            last_timestamp = decoded_frame->timestamp();
         }
+        frame_count++;
     }
 
     VERIFY_NOT_REACHED();
