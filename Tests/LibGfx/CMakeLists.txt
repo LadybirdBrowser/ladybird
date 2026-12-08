@@ -44,4 +44,5 @@ set_property(SOURCE TestSharedFontProvider.cpp APPEND PROPERTY COMPILE_DEFINITIO
 if (HAS_FONTCONFIG)
     ladybird_test(TestFontconfigFallback.cpp LibGfx LIBS LibGfx Fontconfig::Fontconfig)
     ladybird_test(TestFontconfigFamilies.cpp LibGfx LIBS LibGfx Fontconfig::Fontconfig)
+    ladybird_test(TestFontconfigMonospacedDefault.cpp LibGfx LIBS LibGfx Fontconfig::Fontconfig)
 endif()
