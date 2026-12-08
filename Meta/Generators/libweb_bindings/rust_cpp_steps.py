@@ -1156,8 +1156,16 @@ u64 {export}(void* receiver, void* this_realm, u16 member, u64 const* slots, DOM
 # to a JS value in the realm of the call: nothing for undefined, a boolean, an integer (sign-extended for a signed type),
 # the bits of a double for a floating point type, the index of an enumeration value, a string (its AK::Utf16String,
 # whose reference the Rust bindings take over, or 0 for null), an object of an interface (the start of its cell, or 0
-# for null), or the WebIDL::Promise of a promise type. The steps convert a result of any other type to a JS value
+# for null), the WebIDL::Promise of a promise type, or, for a sequence of elements that are each one such word but a
+# promise, a sequence of the words of its elements (which the Rust bindings create for the steps to fill and take back,
+# see Bindings::cpp_steps_sequence_word(), or 0 for null). The steps convert a result of any other type to a JS value
 # themselves, and return that.
+
+
+# The kinds of the results that the C++ steps hand up as one word of their own, see cpp_steps_result_kind(), which the
+# words of the elements of a sequence can be. An object is not among them: the words of a sequence live on the heap,
+# where the garbage collector would not see the cells that they point to.
+WORD_RESULT_KINDS = {"boolean", "integer", "floating point", "enumeration", "string"}
 
 
 def cpp_steps_result_kind(idl_type: IDLType, extended_attributes: Dict[str, str], context: GenerationContext) -> str:
@@ -1169,7 +1177,11 @@ def cpp_steps_result_kind(idl_type: IDLType, extended_attributes: Dict[str, str]
     if isinstance(core_type, IDLUnionType):
         return "value"
     if isinstance(core_type, IDLParameterizedType):
-        return "promise" if name == "Promise" and not idl_type.nullable else "value"
+        if name == "Promise":
+            return "value" if idl_type.nullable else "promise"
+        if name == "sequence" and cpp_steps_result_kind(core_type.parameters[0], {}, context) in WORD_RESULT_KINDS:
+            return "sequence"
+        return "value"
     if not idl_type.nullable:
         if name == "undefined":
             return "undefined"
@@ -1229,6 +1241,13 @@ def cpp_steps_result_word(
         includes.add("LibWeb/Bindings/RustInterface.h")
         includes.add("LibWeb/Bindings/Wrappable.h")
         return f"Bindings::cpp_steps_object_word({value})"
+    if kind == "sequence":
+        sequence_type = idl_type.without_nullable()
+        assert isinstance(sequence_type, IDLParameterizedType)
+        element_type = sequence_type.parameters[0]
+        element_word = cpp_steps_result_word(element_type, {}, "element", includes, context, realm)
+        includes.add("LibWeb/Bindings/RustInterface.h")
+        return f"Bindings::cpp_steps_sequence_word({value}, [&](auto& element) -> u64 {{ return {element_word}; }})"
     return f"JS::HostABI::value_to_abi({to_javascript_value(idl_type, value, includes, context, realm)})"
 
 
@@ -1302,6 +1321,29 @@ def rust_cpp_steps_result(
                 {wrapper_context}{choices.lstrip()}                unreachable!("the C++ steps return an object of the interface or of one that inherits from it")
             }})),
         }}"""
+    if kind == "sequence":
+        sequence_type = idl_type.without_nullable()
+        assert isinstance(sequence_type, IDLParameterizedType)
+        element_value = rust_cpp_steps_result(sequence_type.parameters[0], {}, "word", context, caller_realm)
+        array = f"""{{
+            // NB: The array is created in the realm of the call, as the C++ steps would have converted the sequence.
+            let array_realm = {realm};
+            // SAFETY: The C++ steps hand over a sequence that they created to return.
+            let words = unsafe {{ crate::bindings::cpp_steps::CppStepsSequence::take(sequence) }};
+            let values = libjs_rust::api::MarkedVec::new(cx.vm());
+            for word in words {{
+                values.push({element_value}?);
+            }}
+            Ok(Value::from_object(
+                libjs_rust::api::Array::create_from_list(cx.vm(), array_realm, &values).upcast::<libjs_rust::api::Object>(),
+            ))
+        }}"""
+        if idl_type.nullable:
+            array = f"if sequence.is_null() {{ Ok(Value::NULL) }} else {array}"
+        return f"""{{
+        let sequence = {result} as *mut c_void;
+        {array}
+    }}"""
     # SAFETY: The C++ steps return a live value.
     return f"Ok(unsafe {{ Value::from_raw({result}) }})"
 

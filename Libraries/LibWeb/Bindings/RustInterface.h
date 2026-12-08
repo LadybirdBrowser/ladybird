@@ -93,6 +93,29 @@ template<typename Value>
     }
 }
 
+// The sequence of words that the C++ steps of a [RustBindings] member fill with the words of the elements of a sequence
+// that they return, which the Rust bindings create, see Libraries/LibWeb/Bindings/Rust/src/bindings/cpp_steps.rs.
+extern "C" void* web_bindings_create_cpp_steps_sequence(size_t length, u64** words);
+
+// The word in which the C++ steps of a [RustBindings] member hand a sequence to the Rust bindings: the sequence of the
+// words of its elements, as the steps would hand each element on its own, whose ownership the Rust bindings take back,
+// or 0 for null.
+template<typename Sequence, typename ElementWord>
+[[nodiscard]] u64 cpp_steps_sequence_word(Sequence& sequence, ElementWord element_word)
+{
+    if constexpr (IsSpecializationOf<RemoveCV<Sequence>, Optional>) {
+        if (!sequence.has_value())
+            return 0;
+        return cpp_steps_sequence_word(sequence.value(), element_word);
+    } else {
+        u64* words = nullptr;
+        auto* words_of_sequence = web_bindings_create_cpp_steps_sequence(sequence.size(), &words);
+        for (size_t index = 0; index < sequence.size(); ++index)
+            words[index] = element_word(sequence[index]);
+        return reinterpret_cast<FlatPtr>(words_of_sequence);
+    }
+}
+
 // The object that a wrapper of the interface wraps. The cell of an object of an interface implemented in Rust that
 // others inherit from can be that of an object of any of them, which the C ABI of the interface accepts.
 template<RustInterfaceHandle Impl, typename Object>
