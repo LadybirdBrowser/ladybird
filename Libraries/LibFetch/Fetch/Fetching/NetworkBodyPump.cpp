@@ -27,13 +27,12 @@ u32 NetworkBodyPump::live_count()
 
 // https://fetch.spec.whatwg.org/#concept-http-network-fetch
 // NB: Step 9 of HTTP-network fetch. Steps 10 to 13 run in create_body_from_channel(), when the body's view is made.
-NonnullRefPtr<NetworkBodyPump> NetworkBodyPump::create(RefPtr<Infrastructure::FetchParams const> fetch_params, Engine::FetchBodyDeliveryGate::NavigationHold navigation_hold)
+NonnullRefPtr<NetworkBodyPump> NetworkBodyPump::create(RefPtr<Infrastructure::FetchParams const> fetch_params, Engine::FetchBodyDeliveryGate::NavigationHold navigation_hold, Engine::FetchByteChannel::Watermarks watermarks)
 {
     // 9. Let buffer be an empty byte sequence.
     // NB: The buffer is the FetchByteChannel; its watermarks are the user-agent-chosen lower and upper limits.
-    static constexpr Engine::FetchByteChannel::Watermarks network_body_watermarks { .low = 256 * KiB, .high = 1 * MiB };
     auto delivery_gate = Engine::FetchBodyDeliveryGate::create(navigation_hold);
-    auto channel = Engine::FetchByteChannel::create(network_body_watermarks, delivery_gate->create_channel_sink());
+    auto channel = Engine::FetchByteChannel::create(watermarks, delivery_gate->create_channel_sink());
     delivery_gate->grant_credit(channel->initial_credit());
 
     return adopt_ref(*new NetworkBodyPump(move(fetch_params), move(channel), move(delivery_gate)));
