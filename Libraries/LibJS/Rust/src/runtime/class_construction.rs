@@ -322,10 +322,10 @@ pub fn construct_class(
                                 assert!(existing.kind == PrivateElementKind::Accessor);
                                 assert!(private_element.kind == PrivateElementKind::Accessor);
                                 let accessor = private_element.value.as_accessor();
-                                if accessor.getter().is_none() {
-                                    existing.value.as_accessor().set_setter(accessor.setter());
+                                if accessor.getter(vm).is_none() {
+                                    existing.value.as_accessor().set_setter(accessor.setter(vm));
                                 } else {
-                                    existing.value.as_accessor().set_getter(accessor.getter());
+                                    existing.value.as_accessor().set_getter(accessor.getter(vm));
                                 }
                                 added_to_existing = true;
                             }

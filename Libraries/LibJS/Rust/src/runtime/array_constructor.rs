@@ -520,7 +520,7 @@ impl ArrayConstructor {
         if !species.value.is_accessor() {
             return false;
         }
-        let Some(getter) = species.value.as_accessor().getter() else {
+        let Some(getter) = species.value.as_accessor().getter(vm) else {
             return false;
         };
         is_raw_native_function_running(vm, getter, SYMBOL_SPECIES_GETTER)

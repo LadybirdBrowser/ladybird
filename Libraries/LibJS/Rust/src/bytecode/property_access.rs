@@ -52,7 +52,7 @@ pub fn get_cached_property_value(vm: &Vm, value: Value, this_value: Value) -> Th
 
     // https://tc39.es/ecma262/#sec-ordinaryget
     // If _getter_ is *undefined*, return *undefined*.
-    let Some(getter) = value.as_accessor().getter() else {
+    let Some(getter) = value.as_accessor().getter(vm) else {
         return Ok(Value::UNDEFINED);
     };
     call_function_object(vm, getter, accessor_this_value(&getter, this_value), &[])
@@ -595,7 +595,7 @@ pub fn put_by_property_key(
                             if can_use_cache {
                                 let value_in_prototype = cached_prototype.get_direct(cache.property_offset);
                                 if value_in_prototype.is_accessor() {
-                                    let Some(setter) = value_in_prototype.as_accessor().setter() else {
+                                    let Some(setter) = value_in_prototype.as_accessor().setter(vm) else {
                                         continue;
                                     };
                                     cached_put = Some(CachedPut::CallSetter(setter));
@@ -610,7 +610,7 @@ pub fn put_by_property_key(
 
                             let value_in_object = object.get_direct(cache.property_offset);
                             if value_in_object.is_accessor() {
-                                let Some(setter) = value_in_object.as_accessor().setter() else {
+                                let Some(setter) = value_in_object.as_accessor().setter(vm) else {
                                     continue;
                                 };
                                 cached_put = Some(CachedPut::CallSetter(setter));

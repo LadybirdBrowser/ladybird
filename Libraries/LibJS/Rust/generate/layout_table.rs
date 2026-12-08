@@ -183,6 +183,8 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
 
     w.section("Accessor layout");
     field!(w, "ACCESSOR_GETTER", "Accessor.getter", "FunctionObject", Accessor, getter, 4, "nullable", "compressed");
+    field!(w, "ACCESSOR_FLAGS", "Accessor.flags", "u8", Accessor, flags, 1, "nullable", "scalar");
+    w.constant("ACCESSOR_FLAG_LAZY_GETTER", accessor_flag::LAZY_GETTER);
 
     w.section("Object flags");
     field!(w, "OBJECT_FLAGS", "Object.flags", "u16", Object, flags, 2, "nullable", "scalar");

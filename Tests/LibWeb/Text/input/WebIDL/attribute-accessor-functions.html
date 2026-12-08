@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe id="frame"></iframe>
+<script>
+    test(() => {
+        // The functions of an attribute are the same objects each time a script looks at them.
+        const first = Object.getOwnPropertyDescriptor(Node.prototype, "textContent");
+        const second = Object.getOwnPropertyDescriptor(Node.prototype, "textContent");
+        println(`same getter: ${first.get === second.get}, same setter: ${first.set === second.set}`);
+        println(`names: ${first.get.name}, ${first.set.name}; lengths: ${first.get.length}, ${first.set.length}`);
+        println(`enumerable: ${first.enumerable}, configurable: ${first.configurable}`);
+        println(`same getter by __lookupGetter__: ${Node.prototype.__lookupGetter__("textContent") === first.get}`);
+
+        // A read-only attribute has no setter.
+        const readOnly = Object.getOwnPropertyDescriptor(Node.prototype, "nodeName");
+        println(`read-only: ${typeof readOnly.get}, ${readOnly.set}`);
+
+        // An attribute that was called first has the same functions too.
+        const div = document.createElement("div");
+        div.id = "called-first";
+        const id = Object.getOwnPropertyDescriptor(Element.prototype, "id");
+        println(`called first: ${id.get.call(div)}, ${id.get === Object.getOwnPropertyDescriptor(Element.prototype, "id").get}`);
+        id.set.call(div, "set-by-function");
+        println(`set by the function: ${div.id}`);
+
+        // A get with a receiver calls the getter on the receiver.
+        div.className = "receiver";
+        println(`Reflect.get: ${Reflect.get(Element.prototype, "className", div)}`);
+        println(`Reflect.set: ${Reflect.set(Element.prototype, "className", "changed", div)}, ${div.className}`);
+        try {
+            Element.prototype.className;
+        } catch (error) {
+            println(`wrong this: ${error.name}`);
+        }
+
+        // The functions belong to the realm of their prototype.
+        const frameWindow = document.getElementById("frame").contentWindow;
+        const frameDescriptor = Object.getOwnPropertyDescriptor(frameWindow.Node.prototype, "textContent");
+        println(`other realm, other functions: ${frameDescriptor.get !== first.get}`);
+        println(`function of the frame: ${frameDescriptor.get instanceof frameWindow.Function}`);
+        println(`function of this window: ${first.get instanceof Function}`);
+        println(`frame getter on a node of this window: ${frameDescriptor.get.call(document.createTextNode("text"))}`);
+
+        // Deleting an attribute that nothing used removes it, and leaves its neighbors alone.
+        println(`delete: ${delete Element.prototype.slot}, ${"slot" in Element.prototype}, ${div.slot}`);
+        println(`neighbor after delete: ${div.className}, ${div.id}`);
+        div.setAttribute("slot", "content-attribute");
+        println(`content attribute after delete: ${div.getAttribute("slot")}, ${div.slot}`);
+
+        // Redefining only the getter of an attribute that nothing used keeps its setter.
+        const frameElement = frameWindow.document.createElement("div");
+        Object.defineProperty(frameWindow.HTMLElement.prototype, "lang", { get: () => "replaced" });
+        const lang = Object.getOwnPropertyDescriptor(frameWindow.HTMLElement.prototype, "lang");
+        frameElement.lang = "sv";
+        println(`redefined getter: ${frameElement.lang}, setter kept: ${lang.set.name}, ${frameElement.getAttribute("lang")}`);
+
+        // The accessors of the CSS properties.
+        const style = div.style;
+        const colorFirst = Object.getOwnPropertyDescriptor(CSSStyleProperties.prototype, "color");
+        const colorSecond = Object.getOwnPropertyDescriptor(CSSStyleProperties.prototype, "color");
+        println(`CSS same functions: ${colorFirst.get === colorSecond.get}, ${colorFirst.set === colorSecond.set}`);
+        const dashed = Object.getOwnPropertyDescriptor(CSSStyleProperties.prototype, "background-color");
+        const camel = Object.getOwnPropertyDescriptor(CSSStyleProperties.prototype, "backgroundColor");
+        println(`CSS names: ${dashed.get.name}, ${camel.set.name}; distinct: ${dashed.get !== camel.get}`);
+        dashed.set.call(style, "blue");
+        println(`CSS set by the function: ${camel.get.call(style)}`);
+        style.marginLeft = "3px";
+        println(`CSS called first: ${Object.getOwnPropertyDescriptor(CSSStyleProperties.prototype, "marginLeft").get.call(style)}`);
+        println(`CSS delete: ${delete CSSStyleProperties.prototype.paddingTop}, ${"paddingTop" in style}, ${style.paddingTop}`);
+        style.paddingBottom = "4px";
+        println(`CSS neighbor after delete: ${style.paddingBottom}, ${style["padding-top"]}`);
+
+        let enumerated = 0;
+        let sawZIndex = false;
+        for (const key in style) {
+            enumerated++;
+            sawZIndex ||= key === "zIndex";
+        }
+        println(`for-in: ${enumerated > 500}, ${sawZIndex}`);
+        const all = Object.getOwnPropertyDescriptors(CSSStyleProperties.prototype);
+        println(`all accessors have functions: ${Object.values(all).filter(d => "get" in d).every(d => typeof d.get === "function" && typeof d.set === "function")}`);
+    });
+</script>

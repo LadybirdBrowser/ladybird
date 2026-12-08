@@ -30,6 +30,7 @@ define_class_ids! {
     Symbol,
     BigInt,
     Accessor,
+    NativeAccessor,
     Shape,
     WatchpointSet,
     SpecialPropertyCache,

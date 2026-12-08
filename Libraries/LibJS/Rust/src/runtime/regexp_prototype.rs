@@ -757,7 +757,7 @@ fn has_intrinsic_getter(
     let Some(accessor) = own_property_value(object, name).filter(|value| value.is_accessor()) else {
         return false;
     };
-    let Some(getter) = accessor.as_accessor().getter() else {
+    let Some(getter) = accessor.as_accessor().getter(vm) else {
         return false;
     };
     is_raw_native_function_running(vm, getter, intrinsic_getter)

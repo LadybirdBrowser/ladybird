@@ -1,0 +1,26 @@
+same getter: true, same setter: true
+names: get textContent, set textContent; lengths: 0, 1
+enumerable: true, configurable: true
+same getter by __lookupGetter__: true
+read-only: function, undefined
+called first: called-first, true
+set by the function: set-by-function
+Reflect.get: receiver
+Reflect.set: true, changed
+wrong this: TypeError
+other realm, other functions: true
+function of the frame: true
+function of this window: true
+frame getter on a node of this window: text
+delete: true, false, undefined
+neighbor after delete: changed, set-by-function
+content attribute after delete: content-attribute, undefined
+redefined getter: replaced, setter kept: set lang, sv
+CSS same functions: true, true
+CSS names: get background-color, set backgroundColor; distinct: true
+CSS set by the function: blue
+CSS called first: 3px
+CSS delete: true, false, undefined
+CSS neighbor after delete: 4px, 
+for-in: true, true
+all accessors have functions: true

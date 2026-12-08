@@ -33,7 +33,7 @@ use crate::runtime::abstract_operations::{
     call, call_function_object, function_object_as_object, get_prototype_from_constructor,
     validate_and_apply_property_descriptor,
 };
-use crate::runtime::accessor::Accessor;
+use crate::runtime::accessor::{Accessor, AccessorPart, NativeAccessor, NativeAccessorFunctions};
 use crate::runtime::array::{ARRAY_OBJECT_METHODS, Array};
 use crate::runtime::class_field_definition::{ClassElementName, ClassFieldDefinition, ClassFieldInitializer};
 use crate::runtime::completion::{Must, ThrowCompletionOr};
@@ -1833,7 +1833,7 @@ impl Object {
         // Assert: entry.[[Kind]] is accessor.
 
         // 6. Let getter be entry.[[Get]].
-        let getter = entry.value.as_accessor().getter();
+        let getter = entry.value.as_accessor().getter(vm);
 
         // 5. If entry.[[Get]] is undefined, throw a TypeError exception.
         let Some(getter) = getter else {
@@ -1884,7 +1884,7 @@ impl Object {
         // a. Assert: entry.[[Kind]] is accessor.
 
         // c. Let setter be entry.[[Set]].
-        let setter = entry.value.as_accessor().setter();
+        let setter = entry.value.as_accessor().setter(vm);
 
         // b. If entry.[[Set]] is undefined, throw a TypeError exception.
         let Some(setter) = setter else {
@@ -2288,10 +2288,10 @@ impl Object {
             // a. Assert: X is an accessor property.
 
             // b. Set D.[[Get]] to the value of X's [[Get]] attribute.
-            descriptor.get = Some(value.as_accessor().getter());
+            descriptor.get = Some(value.as_accessor().getter(vm));
 
             // c. Set D.[[Set]] to the value of X's [[Set]] attribute.
-            descriptor.set = Some(value.as_accessor().setter());
+            descriptor.set = Some(value.as_accessor().setter(vm));
         }
 
         // 6. Set D.[[Enumerable]] to the value of X's [[Enumerable]] attribute.
@@ -3317,13 +3317,52 @@ impl Object {
         setter: RawNativeFunctionPointer,
         attribute: PropertyAttributes,
     ) {
-        let getter_function = getter
-            .is_some()
-            .then(|| RawNativeFunction::create(vm, getter, 0, property_key, Some(realm), Some("get"), None).upcast());
-        let setter_function = setter
-            .is_some()
-            .then(|| RawNativeFunction::create(vm, setter, 1, property_key, Some(realm), Some("set"), None).upcast());
-        self.define_direct_accessor(vm, property_key, getter_function, setter_function, attribute);
+        self.define_native_accessor_with_functions(
+            vm,
+            realm,
+            property_key,
+            NativeAccessorFunctions::Raw { getter, setter },
+            attribute,
+        );
+    }
+
+    /// Defines an accessor property whose getter and setter are made from `functions` in `realm` when something first
+    /// asks for them (see NativeAccessor).
+    pub fn define_native_accessor_with_functions(
+        &self,
+        vm: &Vm,
+        realm: Gc<Realm>,
+        property_key: &PropertyKey,
+        functions: NativeAccessorFunctions,
+        attribute: PropertyAttributes,
+    ) {
+        // NB: A record keeps a string key alive by itself, and nothing keeps a symbol alive for it. An accessor that
+        //     is there already keeps the part that this does not define.
+        if property_key.is_string()
+            && !self
+                .storage_get(vm, property_key)
+                .is_some_and(|property| property.value.is_accessor())
+        {
+            let record = vm.native_accessor_records().index_of(property_key, functions);
+            let accessor = NativeAccessor::create(vm, realm, record, self.has_global_object_flag());
+            self.define_direct_property(vm, property_key, Value::from_accessor(accessor.upcast()), attribute);
+            return;
+        }
+        let (getter, setter) = match functions {
+            NativeAccessorFunctions::Raw { getter, setter } => (
+                getter.is_some().then(|| {
+                    RawNativeFunction::create(vm, getter, 0, property_key, Some(realm), Some("get"), None).upcast()
+                }),
+                setter.is_some().then(|| {
+                    RawNativeFunction::create(vm, setter, 1, property_key, Some(realm), Some("set"), None).upcast()
+                }),
+            ),
+            NativeAccessorFunctions::Made { maker, payload } => (
+                Some(maker(vm, realm, property_key, payload, AccessorPart::Getter)),
+                Some(maker(vm, realm, property_key, payload, AccessorPart::Setter)),
+            ),
+        };
+        self.define_direct_accessor(vm, property_key, getter, setter, attribute);
     }
 
     pub fn define_direct_accessor(

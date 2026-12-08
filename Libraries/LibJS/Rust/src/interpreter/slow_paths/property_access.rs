@@ -164,7 +164,7 @@ pub fn get_by_id_cached_accessor(
     let holder = entry.prototype.unwrap_or(object);
     let value = holder.get_direct(entry.property_offset);
     assert!(value.is_accessor());
-    let getter = value.as_accessor().getter();
+    let getter = value.as_accessor().getter(vm);
     let result = asm_try!(vm, pc, get_cached_property_value(vm, value, Value::from_object(object)));
     if let Some(getter) = getter
         && function_object_as_object(getter).is_direct_getter_function()
@@ -174,7 +174,7 @@ pub fn get_by_id_cached_accessor(
         if completed.shape == Some(ShapeKey::of(object.shape())) {
             let completed_holder = completed.prototype.unwrap_or(object);
             let completed_value = completed_holder.get_direct(completed.property_offset);
-            if completed_value.is_accessor() && completed_value.as_accessor().getter() == Some(getter) {
+            if completed_value.is_accessor() && completed_value.as_accessor().getter(vm) == Some(getter) {
                 completed_entry.getter.set(Some(getter));
             }
         }
@@ -1493,7 +1493,7 @@ pub fn try_inline_get_by_id_accessor(vm: &Vm, pc: u32, instruction: &op::GetById
     let holder = entry.prototype.unwrap_or(object);
     let value = holder.get_direct(entry.property_offset);
     assert!(value.is_accessor());
-    let Some(getter) = value.as_accessor().getter() else {
+    let Some(getter) = value.as_accessor().getter(vm) else {
         return false;
     };
     if entry.prototype.is_none()

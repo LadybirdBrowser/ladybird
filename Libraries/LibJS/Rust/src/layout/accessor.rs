@@ -15,10 +15,41 @@ use crate::layout_forward::Symbol;
 pub struct Accessor {
     pub header: CellHeader,
     /// NB: The fields the interpreter does not read come first, in the bytes after the header.
-    pub cache_on_receiver: Cell<bool>,
+    /// What the accessor is, and the functions of a NativeAccessor that were not made yet (see `accessor_flag`). The
+    /// getter or setter field of a part that was not made yet is null.
+    pub flags: Cell<u8>,
     pub cached_value_key: NullableMember<Symbol>,
     pub getter: NullableMember<FunctionObject>,
     pub setter: NullableMember<FunctionObject>,
 }
 
 const _: () = assert!(size_of::<Accessor>() == 24);
+
+/// The bits of Accessor::flags.
+pub mod accessor_flag {
+    /// The getter of a NativeAccessor was not made yet.
+    pub const LAZY_GETTER: u8 = 1 << 0;
+    /// The setter of a NativeAccessor was not made yet.
+    pub const LAZY_SETTER: u8 = 1 << 1;
+    /// The functions of a NativeAccessor are accessors of a global object (see IS_GLOBAL_OBJECT_ACCESSOR).
+    pub const OF_GLOBAL_OBJECT: u8 = 1 << 2;
+    /// The value of a cached accessor is kept on the receiver, not on the holder of the accessor.
+    pub const CACHE_ON_RECEIVER: u8 = 1 << 3;
+}
+
+/// The getter or the setter of an accessor.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AccessorPart {
+    Getter,
+    Setter,
+}
+
+impl AccessorPart {
+    /// The flag of a NativeAccessor whose part was not made yet.
+    pub const fn lazy_flag(self) -> u8 {
+        match self {
+            Self::Getter => accessor_flag::LAZY_GETTER,
+            Self::Setter => accessor_flag::LAZY_SETTER,
+        }
+    }
+}

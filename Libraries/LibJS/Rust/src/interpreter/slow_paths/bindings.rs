@@ -973,7 +973,7 @@ pub fn set_global(vm: &Vm, pc: u32, instruction: &op::SetGlobal, values: &mut op
                 // 4. Let setter be ownDesc.[[Set]].
                 // 5. If setter is undefined, return false.
                 // NB: The path with no cache does that.
-                if let Some(setter) = value.as_accessor().setter() {
+                if let Some(setter) = value.as_accessor().setter(vm) {
                     let this_value = accessor_this_value(&setter, Value::from_object(binding_object));
                     let setter = Value::from_object(setter);
 
