@@ -7,10 +7,10 @@
 use crate::audio::audio_buffer::AudioBuffer;
 use libaudio_rust::sample_specification::SampleSpecification;
 use libmedia_rust::audio_block::AudioBlock;
+use std::collections::VecDeque;
 
 trait CopyDestination {
     fn sample_specification(&self) -> &SampleSpecification;
-    fn channel_count(&self) -> u8;
     fn frame_count(&self) -> usize;
     fn channel_data_mut(&mut self, channel: usize) -> &mut [f32];
 }
@@ -18,10 +18,6 @@ trait CopyDestination {
 impl CopyDestination for AudioBlock {
     fn sample_specification(&self) -> &SampleSpecification {
         AudioBlock::sample_specification(self)
-    }
-
-    fn channel_count(&self) -> u8 {
-        AudioBlock::channel_count(self)
     }
 
     fn frame_count(&self) -> usize {
@@ -38,10 +34,6 @@ impl CopyDestination for AudioBuffer {
         AudioBuffer::sample_specification(self)
     }
 
-    fn channel_count(&self) -> u8 {
-        AudioBuffer::channel_count(self)
-    }
-
     fn frame_count(&self) -> usize {
         AudioBuffer::frame_count(self)
     }
@@ -53,20 +45,16 @@ impl CopyDestination for AudioBuffer {
 
 pub struct AudioRingBuffer {
     sample_specification: SampleSpecification,
-    data: Box<[f32]>,
-    frame_capacity: usize,
+    channels: Vec<VecDeque<f32>>,
     frame_count: usize,
-    start_offset: usize,
 }
 
 impl AudioRingBuffer {
     pub fn new(sample_specification: SampleSpecification) -> Self {
         Self {
             sample_specification,
-            data: Box::default(),
-            frame_capacity: 0,
+            channels: vec![VecDeque::new(); usize::from(sample_specification.channel_count())],
             frame_count: 0,
-            start_offset: 0,
         }
     }
 
@@ -75,147 +63,33 @@ impl AudioRingBuffer {
     }
 
     pub fn clear(&mut self) {
+        for channel in &mut self.channels {
+            channel.clear();
+        }
         self.frame_count = 0;
-        self.start_offset = 0;
-    }
-
-    fn ensure_capacity(&mut self, required_frame_capacity: usize) {
-        if self.frame_capacity >= required_frame_capacity {
-            return;
-        }
-
-        let new_frame_capacity = required_frame_capacity.max(self.frame_capacity.wrapping_mul(2).max(1));
-        let mut new_data =
-            vec![0.0f32; new_frame_capacity.wrapping_mul(usize::from(self.sample_specification.channel_count()))]
-                .into_boxed_slice();
-        for channel in 0..usize::from(self.sample_specification.channel_count()) {
-            let new_channel_start = channel.wrapping_mul(new_frame_capacity);
-            let new_channel = &mut new_data[new_channel_start..new_channel_start.wrapping_add(self.frame_count)];
-            self.copy_channel_from_buffer(channel, 0, new_channel);
-        }
-
-        self.data = new_data;
-        self.frame_capacity = new_frame_capacity;
-        self.start_offset = 0;
-    }
-
-    fn channel_data_range(&self, channel: usize) -> std::ops::Range<usize> {
-        let start = channel.wrapping_mul(self.frame_capacity);
-        start..start.wrapping_add(self.frame_capacity)
-    }
-
-    fn copy_channel_to_buffer(&mut self, source: &[f32], channel: usize, destination_offset: usize) {
-        assert!(channel < usize::from(self.sample_specification.channel_count()));
-        assert!(destination_offset <= self.frame_capacity);
-        assert!(source.len() <= self.frame_capacity.wrapping_sub(destination_offset));
-
-        let write_offset = self
-            .start_offset
-            .wrapping_add(destination_offset)
-            .checked_rem(self.frame_capacity)
-            .unwrap();
-        let first_chunk_size = source.len().min(self.frame_capacity.wrapping_sub(write_offset));
-        let channel_range = self.channel_data_range(channel);
-        let channel_data = &mut self.data[channel_range];
-        channel_data[write_offset..write_offset.wrapping_add(first_chunk_size)]
-            .copy_from_slice(&source[..first_chunk_size]);
-
-        let second_chunk_size = source.len().wrapping_sub(first_chunk_size);
-        if second_chunk_size > 0 {
-            channel_data[..second_chunk_size].copy_from_slice(&source[first_chunk_size..]);
-        }
-    }
-
-    fn copy_channel_from_buffer(&self, channel: usize, source_offset: usize, destination: &mut [f32]) {
-        assert!(channel < usize::from(self.sample_specification.channel_count()));
-        assert!(source_offset <= self.frame_count);
-        assert!(destination.len() <= self.frame_count.wrapping_sub(source_offset));
-
-        if destination.is_empty() {
-            return;
-        }
-
-        let read_offset = self
-            .start_offset
-            .wrapping_add(source_offset)
-            .checked_rem(self.frame_capacity)
-            .unwrap();
-        let first_chunk_size = destination.len().min(self.frame_capacity.wrapping_sub(read_offset));
-        let channel_data = &self.data[self.channel_data_range(channel)];
-        destination[..first_chunk_size]
-            .copy_from_slice(&channel_data[read_offset..read_offset.wrapping_add(first_chunk_size)]);
-
-        let second_chunk_size = destination.len().wrapping_sub(first_chunk_size);
-        if second_chunk_size > 0 {
-            destination[first_chunk_size..].copy_from_slice(&channel_data[..second_chunk_size]);
-        }
-    }
-
-    fn zero_channel(&mut self, channel: usize, destination_offset: usize, frame_count: usize) {
-        assert!(channel < usize::from(self.sample_specification.channel_count()));
-        assert!(destination_offset <= self.frame_capacity);
-        assert!(frame_count <= self.frame_capacity.wrapping_sub(destination_offset));
-
-        let write_offset = self
-            .start_offset
-            .wrapping_add(destination_offset)
-            .checked_rem(self.frame_capacity)
-            .unwrap();
-        let first_chunk_size = frame_count.min(self.frame_capacity.wrapping_sub(write_offset));
-        let channel_range = self.channel_data_range(channel);
-        let channel_data = &mut self.data[channel_range];
-        channel_data[write_offset..write_offset.wrapping_add(first_chunk_size)].fill(0.0f32);
-
-        let second_chunk_size = frame_count.wrapping_sub(first_chunk_size);
-        if second_chunk_size > 0 {
-            channel_data[..second_chunk_size].fill(0.0f32);
-        }
     }
 
     pub fn append(&mut self, block: &AudioBlock) {
         assert!(*block.sample_specification() == self.sample_specification);
-        if block.frame_count() == 0 {
-            return;
-        }
-
-        let old_frame_count = self.frame_count;
-        self.ensure_capacity(self.frame_count.wrapping_add(block.frame_count()));
-        for channel in 0..usize::from(block.channel_count()) {
-            self.copy_channel_to_buffer(block.channel_data(channel), channel, old_frame_count);
+        for (channel_index, channel) in self.channels.iter_mut().enumerate() {
+            channel.extend(block.channel_data(channel_index));
         }
         self.frame_count = self.frame_count.wrapping_add(block.frame_count());
     }
 
     pub fn append_silence(&mut self, frame_count: usize) {
-        if frame_count == 0 {
-            return;
-        }
-
-        let old_frame_count = self.frame_count;
-        self.ensure_capacity(self.frame_count.wrapping_add(frame_count));
-        for channel in 0..usize::from(self.sample_specification.channel_count()) {
-            self.zero_channel(channel, old_frame_count, frame_count);
-        }
         self.frame_count = self.frame_count.wrapping_add(frame_count);
+        for channel in &mut self.channels {
+            channel.resize(self.frame_count, 0.0f32);
+        }
     }
 
     pub fn drop_front(&mut self, frame_count: usize) {
         assert!(frame_count <= self.frame_count);
-        if frame_count == 0 {
-            return;
+        for channel in &mut self.channels {
+            channel.drain(..frame_count);
         }
-
         self.frame_count = self.frame_count.wrapping_sub(frame_count);
-        if self.frame_count == 0 {
-            self.start_offset = 0;
-            return;
-        }
-
-        self.start_offset = self
-            .start_offset
-            .wrapping_add(frame_count)
-            .checked_rem(self.frame_capacity)
-            .unwrap();
     }
 
     fn copy_frames_to_impl<Destination: CopyDestination>(
@@ -231,10 +105,17 @@ impl AudioRingBuffer {
         assert!(destination_offset <= destination.frame_count());
         assert!(frame_count <= destination.frame_count().wrapping_sub(destination_offset));
 
-        for channel in 0..usize::from(destination.channel_count()) {
-            let destination_channel = &mut destination.channel_data_mut(channel)
+        for (channel_index, channel) in self.channels.iter().enumerate() {
+            let destination_channel = &mut destination.channel_data_mut(channel_index)
                 [destination_offset..destination_offset.wrapping_add(frame_count)];
-            self.copy_channel_from_buffer(channel, source_offset, destination_channel);
+            let (front, back) = channel.as_slices();
+            let front_start = source_offset.min(front.len());
+            let front_end = source_offset.wrapping_add(frame_count).min(front.len());
+            let back_start = source_offset.saturating_sub(front.len());
+            let front = &front[front_start..front_end];
+            let back = &back[back_start..back_start.wrapping_add(frame_count.wrapping_sub(front.len()))];
+            destination_channel[..front.len()].copy_from_slice(front);
+            destination_channel[front.len()..].copy_from_slice(back);
         }
     }
 
@@ -256,5 +137,114 @@ impl AudioRingBuffer {
         destination: &mut AudioBuffer,
     ) {
         self.copy_frames_to_impl(source_offset, frame_count, destination_offset, destination);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use libaudio_rust::channel_map::ChannelMap;
+
+    fn specification() -> SampleSpecification {
+        SampleSpecification::new(48_000, ChannelMap::stereo())
+    }
+
+    fn block(first_value: f32, frame_count: usize) -> AudioBlock {
+        let mut block = AudioBlock::default();
+        block.initialize_at_frame_index(specification(), 0, frame_count);
+        for channel in 0..2 {
+            for (index, sample) in block.channel_data_mut(channel).iter_mut().enumerate() {
+                *sample = first_value + index as f32 + 1000.0 * channel as f32;
+            }
+        }
+        block
+    }
+
+    fn frames(buffer: &AudioRingBuffer, source_offset: usize, frame_count: usize) -> [Vec<f32>; 2] {
+        let mut destination = AudioBlock::default();
+        destination.initialize_at_frame_index(specification(), 0, frame_count + 1);
+        destination.channel_data_mut(0).fill(-1.0);
+        destination.channel_data_mut(1).fill(-1.0);
+        buffer.copy_frames_to_block(source_offset, frame_count, 1, &mut destination);
+        assert_eq!(destination.channel_data(0)[0], -1.0);
+        [
+            destination.channel_data(0)[1..].to_vec(),
+            destination.channel_data(1)[1..].to_vec(),
+        ]
+    }
+
+    #[test]
+    fn appended_frames_are_copied_out_in_order_for_each_channel() {
+        let mut buffer = AudioRingBuffer::new(specification());
+        assert_eq!(buffer.frame_count(), 0);
+        buffer.append(&block(0.0, 4));
+        buffer.append(&block(0.0, 0));
+        buffer.append_silence(2);
+        buffer.append_silence(0);
+        assert_eq!(buffer.frame_count(), 6);
+        assert_eq!(
+            frames(&buffer, 0, 6),
+            [
+                vec![0.0, 1.0, 2.0, 3.0, 0.0, 0.0],
+                vec![1000.0, 1001.0, 1002.0, 1003.0, 0.0, 0.0]
+            ]
+        );
+        assert_eq!(frames(&buffer, 3, 2), [vec![3.0, 0.0], vec![1003.0, 0.0]]);
+        assert_eq!(frames(&buffer, 6, 0), [vec![], vec![]]);
+    }
+
+    #[test]
+    fn frames_are_copied_out_across_the_wrap_of_the_storage() {
+        let mut buffer = AudioRingBuffer::new(specification());
+        buffer.append(&block(0.0, 8));
+        // Dropping and appending again and again moves the held frames around the storage, across its end.
+        let mut next_value = 8.0;
+        for _ in 0..20 {
+            buffer.drop_front(3);
+            buffer.drop_front(0);
+            buffer.append(&block(next_value, 3));
+            next_value += 3.0;
+            assert_eq!(buffer.frame_count(), 8);
+            let first_held = next_value - 8.0;
+            for source_offset in 0..=8 {
+                for frame_count in 0..=8 - source_offset {
+                    let expected: Vec<f32> = (0..frame_count)
+                        .map(|index| first_held + (source_offset + index) as f32)
+                        .collect();
+                    let expected_second: Vec<f32> = expected.iter().map(|sample| sample + 1000.0).collect();
+                    assert_eq!(frames(&buffer, source_offset, frame_count), [expected, expected_second]);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn clearing_and_dropping_everything_leave_nothing_held() {
+        let mut buffer = AudioRingBuffer::new(specification());
+        buffer.append(&block(0.0, 5));
+        buffer.drop_front(5);
+        assert_eq!(buffer.frame_count(), 0);
+        buffer.append(&block(7.0, 2));
+        assert_eq!(frames(&buffer, 0, 2), [vec![7.0, 8.0], vec![1007.0, 1008.0]]);
+        buffer.clear();
+        assert_eq!(buffer.frame_count(), 0);
+        buffer.append_silence(1);
+        assert_eq!(frames(&buffer, 0, 1), [vec![0.0], vec![0.0]]);
+    }
+
+    #[test]
+    #[should_panic]
+    fn dropping_more_than_is_held_panics() {
+        let mut buffer = AudioRingBuffer::new(specification());
+        buffer.append(&block(0.0, 2));
+        buffer.drop_front(3);
+    }
+
+    #[test]
+    #[should_panic]
+    fn copying_out_more_than_is_held_panics() {
+        let mut buffer = AudioRingBuffer::new(specification());
+        buffer.append(&block(0.0, 2));
+        frames(&buffer, 1, 2);
     }
 }
