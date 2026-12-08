@@ -1,0 +1,54 @@
+Harness status: OK
+
+Found 49 tests
+
+49 Pass
+Pass	idl_test setup
+Pass	idl_test validation
+Pass	Partial interface Element: original interface defined
+Pass	Partial interface Element: member names are unique
+Pass	Partial interface Document: original interface defined
+Pass	Partial interface Document: member names are unique
+Pass	Partial interface mixin DocumentOrShadowRoot: original interface mixin defined
+Pass	Partial interface mixin DocumentOrShadowRoot: member names are unique
+Pass	Partial interface MouseEvent: original interface defined
+Pass	Partial interface MouseEvent: member names are unique
+Pass	Partial dictionary MouseEventInit: original dictionary defined
+Pass	Partial dictionary MouseEventInit: member names are unique
+Pass	Partial interface Element[2]: member names are unique
+Pass	Partial interface MouseEvent[2]: member names are unique
+Pass	Partial interface UIEvent: member names are unique
+Pass	Partial interface UIEvent[2]: member names are unique
+Pass	Partial dictionary UIEventInit: member names are unique
+Pass	Partial interface Document[2]: member names are unique
+Pass	Partial interface mixin DocumentOrShadowRoot[2]: member names are unique
+Pass	Partial interface Element[3]: member names are unique
+Pass	Partial interface Document[3]: member names are unique
+Pass	Document includes GlobalEventHandlers: member names are unique
+Pass	Document includes NonElementParentNode: member names are unique
+Pass	DocumentFragment includes NonElementParentNode: member names are unique
+Pass	Document includes DocumentOrShadowRoot: member names are unique
+Pass	ShadowRoot includes DocumentOrShadowRoot: member names are unique
+Pass	Document includes ParentNode: member names are unique
+Pass	DocumentFragment includes ParentNode: member names are unique
+Pass	Element includes ParentNode: member names are unique
+Pass	Element includes NonDocumentTypeChildNode: member names are unique
+Pass	Element includes ChildNode: member names are unique
+Pass	Element includes Slottable: member names are unique
+Pass	Document includes XPathEvaluatorBase: member names are unique
+Pass	MouseEvent interface: attribute movementX
+Pass	MouseEvent interface: attribute movementY
+Pass	MouseEvent interface: new MouseEvent('foo') must inherit property "movementX" with the proper type
+Pass	MouseEvent interface: new MouseEvent('foo') must inherit property "movementY" with the proper type
+Pass	Document interface: attribute onpointerlockchange
+Pass	Document interface: attribute onpointerlockerror
+Pass	Document interface: operation exitPointerLock()
+Pass	Document interface: attribute pointerLockElement
+Pass	Document interface: window.document must inherit property "onpointerlockchange" with the proper type
+Pass	Document interface: window.document must inherit property "onpointerlockerror" with the proper type
+Pass	Document interface: window.document must inherit property "exitPointerLock()" with the proper type
+Pass	Document interface: window.document must inherit property "pointerLockElement" with the proper type
+Pass	ShadowRoot interface: attribute pointerLockElement
+Pass	Element interface: operation requestPointerLock(optional PointerLockOptions)
+Pass	Element interface: window.document.documentElement must inherit property "requestPointerLock(optional PointerLockOptions)" with the proper type
+Pass	Element interface: calling requestPointerLock(optional PointerLockOptions) on window.document.documentElement with too few arguments must throw TypeError
