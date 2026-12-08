@@ -7,10 +7,6 @@
 #pragma once
 
 #include <LibGC/Forward.h>
-#include <LibJS/Forward.h>
-#include <LibJS/Runtime/Completion.h>
-#include <LibJS/Runtime/Realm.h>
-#include <LibJS/Runtime/Value.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/TrustedTypes/TrustedHTML.h>
