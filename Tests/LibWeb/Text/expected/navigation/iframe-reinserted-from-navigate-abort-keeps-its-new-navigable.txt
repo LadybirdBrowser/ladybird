@@ -1,0 +1,3 @@
+abort signaled
+connected=true hasContentWindow=true
+loaded blank.html

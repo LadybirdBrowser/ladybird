@@ -321,7 +321,6 @@ void NavigableContainer::destroy_the_child_navigable()
 
     if (navigable->has_been_destroyed())
         return;
-    navigable->set_has_been_destroyed();
 
     // 3. Set container's content navigable to null.
     m_content_navigable = nullptr;
@@ -342,8 +341,19 @@ void NavigableContainer::destroy_the_child_navigable()
         local_navigable->set_delaying_load_events(false);
 
         // 4. Inform the navigation API about child navigable destruction given navigable.
+        // INTEROP: Step 3 leaves navigable without a container, so its document is no longer fully active and the
+        //          listeners of the navigate event's abort signal, and of navigateerror, are skipped. Other engines run
+        //          them, so navigable is only marked destroyed, which is what makes its document not fully active
+        //          here, after this.
         local_navigable->inform_the_navigation_api_about_child_navigable_destruction();
 
+        // NB: The abort ran script, which may have destroyed the navigable already.
+        if (navigable->has_been_destroyed())
+            return;
+    }
+    navigable->set_has_been_destroyed();
+
+    if (auto* local_navigable = as_if<LocalNavigable>(*navigable)) {
         // AD-HOC: The spec assumes the active document is non-null in step 5, but during an ancestor
         //         unload the child documents are unloaded (and destroyed) before the ancestor's
         //         pagehide fires. If that pagehide handler then removes a subtree containing this
