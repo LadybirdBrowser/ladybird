@@ -1,0 +1,11 @@
+structuredClone: 0123456789 digits.txt text/plain 42
+worker: 0123 digits.txt text/plain 0123
+worker: 4567 digits.txt text/plain 4567
+worker: 89 digits.txt text/plain 89
+window.postMessage: 0123456789
+frame: in another process
+frame: 0123456789, echo: 0123456789! text/x-echo
+port: waiting, echo: waiting
+port: 0123456789, echo: 0123456789
+port: socket
+BroadcastChannel: 0123456789

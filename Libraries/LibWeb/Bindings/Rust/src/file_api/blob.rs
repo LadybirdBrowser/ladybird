@@ -53,6 +53,8 @@ fn array_buffer_of(value: Value) -> Gc<ArrayBuffer> {
 
 unsafe extern "C" {
     fn web_blob_bytes_destroy(owner: *mut c_void);
+    fn web_blob_bytes_to_immutable(owner: *const c_void, bytes: ak::Span<'_, u8>) -> *mut c_void;
+    fn web_blob_bytes_contents(owner: *const c_void, out_length: &mut usize) -> *const u8;
     fn web_blob_set_up_stream(stream: *mut c_void, settings_object: *mut c_void, bytes: ak::Span<'_, u8>);
 }
 
@@ -161,9 +163,27 @@ impl ForeignBytes {
         }
     }
 
+    /// # Safety
+    ///
+    /// `owner` must be an owner that C++ hands over, which nothing else destroys.
+    unsafe fn from_owner(owner: NonNull<c_void>) -> Self {
+        let mut length = 0;
+        // SAFETY: The caller hands over a live owner.
+        let data = unsafe { web_blob_bytes_contents(owner.as_ptr(), &mut length) };
+        Self { owner, data, length }
+    }
+
     fn as_slice(&self) -> &[u8] {
         // SAFETY: The owner keeps the bytes alive and unchanged for as long as it lives.
         unsafe { ak::slice_from_raw_parts(self.data, self.length) }
+    }
+
+    /// A new owner of the bytes as immutable bytes, which may be the same storage, or None if they cannot be allocated.
+    fn to_immutable(owner: *const c_void, bytes: &[u8]) -> Option<Self> {
+        // SAFETY: The owner, if there is one, is live, and the call borrows the bytes and hands over a new owner.
+        let owner = NonNull::new(unsafe { web_blob_bytes_to_immutable(owner, ak::Span::new(bytes)) })?;
+        // SAFETY: C++ hands the owner over.
+        Some(unsafe { Self::from_owner(owner) })
     }
 }
 
@@ -186,6 +206,47 @@ impl ByteSequence {
             Self::Owned(bytes) => bytes,
             Self::Foreign(bytes) => bytes.as_slice(),
         }
+    }
+}
+
+/// Immutable bytes of a Blob that a message carries to the Blobs it creates, which any thread can own.
+pub(crate) struct SharedBytes(ForeignBytes);
+
+// SAFETY: The owner holds a Core::ImmutableBytes, whose storage nothing writes and whose holders are counted atomically,
+//         so any thread can read and destroy it.
+unsafe impl Send for SharedBytes {}
+
+impl SharedBytes {
+    /// Immutable bytes with a copy of the bytes, as a message from another process brings them, or None if they cannot
+    /// be allocated.
+    pub(crate) fn copy_of(bytes: &[u8]) -> Option<Self> {
+        ForeignBytes::to_immutable(core::ptr::null(), bytes).map(Self)
+    }
+
+    /// Another holder of the same bytes.
+    pub(crate) fn share(&self) -> Self {
+        let bytes = ForeignBytes::to_immutable(self.0.owner.as_ptr(), self.0.as_slice());
+        Self(bytes.expect("immutable bytes are shared without a copy"))
+    }
+
+    pub(crate) fn as_slice(&self) -> &[u8] {
+        self.0.as_slice()
+    }
+
+    /// The owner of the bytes, which the caller hands over to C++.
+    pub(crate) fn into_owner(self) -> *mut c_void {
+        let owner = self.0.owner.as_ptr();
+        core::mem::forget(self);
+        owner
+    }
+
+    /// # Safety
+    ///
+    /// `owner` must be the owner of immutable bytes that C++ hands over, which nothing else destroys.
+    pub(crate) unsafe fn from_owner(owner: *mut c_void) -> Self {
+        let owner = NonNull::new(owner).expect("C++ hands over the owner of the bytes");
+        // SAFETY: The caller hands the owner over.
+        Self(unsafe { ForeignBytes::from_owner(owner) })
     }
 }
 
@@ -621,6 +682,16 @@ impl Blob {
         serialized.write_utf16_string(&self.r#type);
 
         // 2. Set serialized.[[ByteSequence]] to value’s underlying byte sequence.
+        // NB: A message hands the Blobs it creates in this process the same immutable bytes. Its routes out of the
+        //     process copy them.
+        if !serialized.is_for_storage() {
+            let shared_bytes = serialized.shares_bytes().then(|| self.share_bytes()).flatten();
+            serialized.write_bool(shared_bytes.is_some());
+            if let Some(shared_bytes) = shared_bytes {
+                serialized.write_shared_bytes(shared_bytes);
+                return;
+            }
+        }
         serialized.write_bytes(&self.raw_bytes());
     }
 
@@ -632,7 +703,31 @@ impl Blob {
         let r#type = serialized.read_utf16_string()?;
 
         // 2. Set value’s underlying byte sequence to serialized.[[ByteSequence]].
+        if !serialized.is_for_storage() && serialized.read_bool()? {
+            let shared_bytes = serialized.read_shared_bytes()?;
+            return Ok(Self {
+                byte_sequence: RefCell::new(ByteSequence::Foreign(shared_bytes.0)),
+                r#type,
+            });
+        }
         Ok(Self::new(serialized.read_bytes()?, r#type))
+    }
+
+    /// Immutable bytes with the contents of the Blob, which it refers to from then on, for a message to share. None if
+    /// they cannot be allocated.
+    fn share_bytes(&self) -> Option<SharedBytes> {
+        let mut byte_sequence = self.byte_sequence.borrow_mut();
+        let owner = match &*byte_sequence {
+            ByteSequence::Owned(_) => core::ptr::null(),
+            ByteSequence::Foreign(bytes) => bytes.owner.as_ptr().cast_const(),
+        };
+        let immutable_bytes = ForeignBytes::to_immutable(owner, byte_sequence.as_slice())?;
+        let shared_bytes = SharedBytes(ForeignBytes::to_immutable(
+            immutable_bytes.owner.as_ptr(),
+            immutable_bytes.as_slice(),
+        )?);
+        *byte_sequence = ByteSequence::Foreign(immutable_bytes);
+        Some(shared_bytes)
     }
 }
 

@@ -25,6 +25,7 @@ use libjs_rust::api::{
 use libwebcommon_rust::html::serialization_records::{DecodeError, DecodedString, RecordDecoder, SerializationType};
 
 use crate::bindings::WebIdlResult;
+use crate::file_api::blob::SharedBytes;
 use crate::html::structured_serialize::cpp::{
     ReceivedIPCSerializationRecord, data_clone_error_from_serialization_error,
 };
@@ -218,6 +219,14 @@ impl<'a> StructuredSerializeReader<'a> {
         buffer_of_shared_memory(vm, self.realm, id, fixed_byte_length)
             .map(Value::from_object)
             .ok_or_else(|| data_clone_error_from_serialization_error(self.realm, "SharedArrayBuffer is out of reach"))
+    }
+
+    /// Another holder of the immutable bytes at the index of those that the record carries, if it carries them.
+    pub(crate) fn shared_bytes(&self, index: u32) -> Option<SharedBytes> {
+        match self.shared_array_buffers {
+            SharedArrayBuffers::None | SharedArrayBuffers::Lent(_) => None,
+            SharedArrayBuffers::Message(record) => record.shared_bytes.get(index as usize).map(SharedBytes::share),
+        }
     }
 
     /// A new SharedArrayBuffer that shares the storage of the buffer at the index of the record's same-agent side

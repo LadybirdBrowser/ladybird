@@ -5,14 +5,16 @@
  */
 
 //! The record of a message that may reach agents in other processes, which Rust owns: the bytes of the values, the
-//! SharedArrayBuffers that agents in this agent's realms share, the pin of the stores that the bytes name, and the
-//! shared memory that hands the pixels of ImageBitmaps over.
+//! SharedArrayBuffers that agents in this agent's realms share, the pin of the stores that the bytes name, the shared
+//! memory that hands the pixels of ImageBitmaps over, and the immutable bytes of Blobs.
 //! C++ sees the record only when it is sent to or received from other processes.
 
 use libjs_rust::api::{
     ArrayBuffer, DeferGc, Gc, NO_DESCRIPTOR, OwnedSharedMemory, RawDescriptor, SharedStorePin, Trace,
     borrowed_from_raw_descriptor, duplicate_lifeline_from_raw_descriptor, lifeline_into_raw_descriptor,
 };
+
+use crate::file_api::blob::SharedBytes;
 
 pub(crate) struct SharedMemory {
     pub(crate) descriptor: OwnedSharedMemory,
@@ -43,6 +45,9 @@ pub(crate) struct MessageRecord {
     /// The shared memory of ImageBitmap pixels, by index from the data holders.
     #[gc(untraced)]
     pub(crate) shared_memory: Vec<SharedMemory>,
+    /// The immutable bytes of Blobs, by index from the bytes.
+    #[gc(untraced)]
+    pub(crate) shared_bytes: Vec<SharedBytes>,
     #[gc(untraced)]
     pub(crate) shared_store_pin: Option<SharedStorePin>,
 }
@@ -71,6 +76,7 @@ impl MessageRecord {
             bytes: bytes.to_vec(),
             shared_array_buffers: Vec::new(),
             shared_memory,
+            shared_bytes: Vec::new(),
             // SAFETY: The caller keeps the descriptor open.
             shared_store_pin: (shared_store_lifeline != NO_DESCRIPTOR)
                 .then(|| unsafe { duplicate_lifeline_from_raw_descriptor(shared_store_lifeline) }.ok())

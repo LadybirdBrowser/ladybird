@@ -51,7 +51,22 @@ bool web_blob_is_file(void* blob);
 
 // Called by Bindings/Rust/src/file_api/blob.rs.
 void web_blob_bytes_destroy(BlobBytes*);
+BlobBytes* web_blob_bytes_to_immutable(BlobBytes const*, ReadonlyBytes);
+u8 const* web_blob_bytes_contents(BlobBytes const*, size_t* out_length);
 void web_blob_set_up_stream(Streams::ReadableStream&, HTML::EnvironmentSettingsObject&, ReadonlyBytes);
+}
+
+// The bytes that the owner holds, or the lent bytes if there is no owner, as immutable bytes. They share the owner's
+// storage unless it is a ByteBuffer.
+static ErrorOr<Core::ImmutableBytes> immutable_bytes_of(BlobBytes const* owner, ReadonlyBytes bytes)
+{
+    if (owner) {
+        if (auto const* immutable_bytes = owner->bytes.get_pointer<Core::ImmutableBytes>())
+            return *immutable_bytes;
+        if (auto const* buffer = owner->bytes.get_pointer<Core::AnonymousBuffer>())
+            return Core::ImmutableBytes::adopt_anonymous_buffer(*buffer);
+    }
+    return Core::ImmutableBytes::copy(bytes);
 }
 
 GC::Ref<Blob> Blob::create(ByteBuffer bytes, Utf16String type)
@@ -93,16 +108,24 @@ ErrorOr<Core::AnonymousBuffer> Blob::shared_bytes()
 
 ErrorOr<Core::ImmutableBytes> Blob::immutable_bytes()
 {
-    if (auto* owner = web_blob_foreign_bytes_owner(this)) {
-        if (auto const* bytes = owner->bytes.get_pointer<Core::ImmutableBytes>())
-            return *bytes;
-        if (auto const* buffer = owner->bytes.get_pointer<Core::AnonymousBuffer>())
-            return Core::ImmutableBytes::adopt_anonymous_buffer(*buffer);
-    }
-
-    auto bytes = TRY(Core::ImmutableBytes::copy(raw_bytes()));
-    web_blob_set_foreign_bytes(this, hand_over(bytes));
+    auto* owner = web_blob_foreign_bytes_owner(this);
+    auto bytes = TRY(immutable_bytes_of(owner, raw_bytes()));
+    if (!owner || owner->bytes.has<ByteBuffer>())
+        web_blob_set_foreign_bytes(this, hand_over(bytes));
     return bytes;
+}
+
+Core::ImmutableBytes take_shared_blob_bytes(void* owner)
+{
+    auto* blob_bytes = static_cast<BlobBytes*>(owner);
+    auto bytes = move(blob_bytes->bytes.get<Core::ImmutableBytes>());
+    delete blob_bytes;
+    return bytes;
+}
+
+void* hand_over_shared_blob_bytes(Core::ImmutableBytes bytes)
+{
+    return new BlobBytes { move(bytes) };
 }
 
 GC::Ref<Blob> Blob::slice_blob(Optional<i64> start, Optional<i64> end, Optional<Utf16String> content_type) const
@@ -176,6 +199,22 @@ void web_blob_set_up_stream(Streams::ReadableStream& stream, HTML::EnvironmentSe
 void web_blob_bytes_destroy(BlobBytes* bytes)
 {
     delete bytes;
+}
+
+// A new owner of the bytes as immutable bytes, or null if they cannot be allocated.
+BlobBytes* web_blob_bytes_to_immutable(BlobBytes const* owner, ReadonlyBytes bytes)
+{
+    auto immutable_bytes = immutable_bytes_of(owner, bytes);
+    if (immutable_bytes.is_error())
+        return nullptr;
+    return new BlobBytes { immutable_bytes.release_value() };
+}
+
+u8 const* web_blob_bytes_contents(BlobBytes const* owner, size_t* out_length)
+{
+    auto bytes = owner->bytes.visit([](auto const& bytes) { return bytes.bytes(); });
+    *out_length = bytes.size();
+    return bytes.data();
 }
 
 }

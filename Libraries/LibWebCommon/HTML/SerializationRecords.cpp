@@ -136,6 +136,13 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::SerializedTransferRecord const
     TRY(encoder.encode(record.serialized));
     TRY(encoder.encode(record.transfer_data_holders));
     TRY(encoder.encode(record.shared_buffers));
+
+    TRY(encoder.encode_size(record.shared_blob_bytes.size()));
+    for (auto const& bytes : record.shared_blob_bytes) {
+        TRY(encoder.encode_size(bytes.size()));
+        TRY(encoder.append(bytes.bytes().data(), bytes.size()));
+    }
+
     TRY(encoder.encode(record.shared_store_lifeline));
     return {};
 }
@@ -146,9 +153,15 @@ ErrorOr<Web::HTML::SerializedTransferRecord> decode(Decoder& decoder)
     auto serialized = TRY(decoder.decode<Web::HTML::IPCSerializationRecord>());
     auto transfer_data_holders = TRY(decoder.decode<Vector<Web::HTML::TransferDataEncoder>>());
     auto shared_buffers = TRY(decoder.decode<Vector<Core::AnonymousBuffer>>());
+
+    auto shared_blob_bytes_count = TRY(decoder.decode_size());
+    Vector<Core::ImmutableBytes> shared_blob_bytes;
+    for (size_t i = 0; i < shared_blob_bytes_count; ++i)
+        TRY(shared_blob_bytes.try_append(Core::ImmutableBytes::adopt(TRY(decoder.decode<ByteBuffer>()))));
+
     auto shared_store_lifeline = TRY(decoder.decode<Web::HTML::SharedStoreLifeline>());
 
-    return Web::HTML::SerializedTransferRecord { move(serialized), move(transfer_data_holders), move(shared_buffers), move(shared_store_lifeline) };
+    return Web::HTML::SerializedTransferRecord { move(serialized), move(transfer_data_holders), move(shared_buffers), move(shared_blob_bytes), move(shared_store_lifeline) };
 }
 
 template<>

@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    const WORKER = `
+        onmessage = async ({ data: [file, start, end] }) => {
+            const piece = file.slice(start, end);
+            postMessage([await piece.text(), file.name, file.type, piece]);
+        };
+    `;
+
+    const FRAME = `<!DOCTYPE html><script>
+        addEventListener("message", async ({ data }) => {
+            if (data.blob) {
+                const text = await data.blob.text();
+                parent.postMessage({ text, echo: new Blob([text + "!"], { type: "text/x-echo" }) }, "*");
+                return;
+            }
+            const port = data.port;
+            port.onmessage = async ({ data: blob }) => port.postMessage({ text: await blob.text(), echo: blob });
+        });
+        parent.postMessage("ready", "*");
+    <\/script>`;
+
+    const nextWindowMessage = () =>
+        new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+    const nextPortMessage = port => new Promise(resolve => (port.onmessage = event => resolve(event.data)));
+
+    promiseTest(async () => {
+        const file = new File(["0123456789"], "digits.txt", { type: "text/plain", lastModified: 42 });
+
+        // In the same agent.
+        const clone = structuredClone(file);
+        println(`structuredClone: ${await clone.text()} ${clone.name} ${clone.type} ${clone.lastModified}`);
+
+        // To a dedicated worker in this process, which reads pieces of the same File and posts one back.
+        const worker = new Worker(URL.createObjectURL(new Blob([WORKER], { type: "text/javascript" })));
+        for (const [start, end] of [[0, 4], [4, 8], [8, 10]]) {
+            const reply = nextPortMessage(worker);
+            worker.postMessage([file, start, end]);
+            const [text, name, type, piece] = await reply;
+            println(`worker: ${text} ${name} ${type} ${await piece.text()}`);
+        }
+        worker.terminate();
+
+        // To this window, through the record that C++ keeps.
+        const ownMessage = nextWindowMessage();
+        postMessage(file, "*");
+        println(`window.postMessage: ${await (await ownMessage).text()}`);
+
+        // To a cross-site frame in another process, and back.
+        const httpServer = httpTestServer();
+        const frameUrl = new URL(
+            await httpServer.createEcho("GET", `/blob-in-a-message-${crypto.randomUUID()}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: FRAME,
+            })
+        );
+        frameUrl.hostname = uniqueLocalhostHostname("blob-in-a-message");
+        const ready = nextWindowMessage();
+        const iframe = document.createElement("iframe");
+        iframe.src = frameUrl;
+        document.body.appendChild(iframe);
+        await ready;
+        println(`frame: ${internals.dumpSiteIsolationProcessTree().includes("remote") ? "in another process" : "in this process"}`);
+
+        const frameReply = nextWindowMessage();
+        iframe.contentWindow.postMessage({ blob: file }, "*");
+        const { text, echo } = await frameReply;
+        println(`frame: ${text}, echo: ${await echo.text()} ${echo.type}`);
+
+        // Over a port whose peer goes to the frame with a message already waiting for it.
+        const channel = new MessageChannel();
+        channel.port1.postMessage(new Blob(["waiting"]));
+        iframe.contentWindow.postMessage({ port: channel.port2 }, "*", [channel.port2]);
+        const waiting = await nextPortMessage(channel.port1);
+        println(`port: ${waiting.text}, echo: ${await waiting.echo.text()}`);
+        channel.port1.postMessage(file);
+        const sent = await nextPortMessage(channel.port1);
+        println(`port: ${sent.text}, echo: ${await sent.echo.text()}`);
+        println(`port: ${internals.messagePortEntanglementKind(channel.port1)}`);
+
+        // Through a BroadcastChannel, which carries the bytes in the message.
+        const sender = new BroadcastChannel("blob-in-a-message");
+        const receiver = new BroadcastChannel("blob-in-a-message");
+        const broadcast = new Promise(resolve => (receiver.onmessage = event => resolve(event.data)));
+        sender.postMessage(file);
+        println(`BroadcastChannel: ${await (await broadcast).text()}`);
+        sender.close();
+        receiver.close();
+    });
+</script>
