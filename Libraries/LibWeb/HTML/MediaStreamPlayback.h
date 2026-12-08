@@ -14,11 +14,11 @@
 #include <AK/Vector.h>
 #include <LibGC/Ptr.h>
 #include <LibGC/Weak.h>
-#include <LibMedia/Track.h>
-#include <LibMediaClient/Forward.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/MediaCapture/MediaStream.h>
 #include <LibWeb/MediaCapture/MediaStreamTrack.h>
+#include <LibWeb/MediaClient/Forward.h>
+#include <LibWeb/MediaClient/Track.h>
 
 namespace Web::HTML {
 
@@ -44,7 +44,7 @@ public:
     virtual ~MediaStreamPlayback() override;
 
     // Called when playback adds a track, with its playback track and MediaStreamTrack ID.
-    Function<void(Media::Track const&, Utf16String const& media_stream_track_id)> on_track_added;
+    Function<void(MediaClient::Track const&, Utf16String const& media_stream_track_id)> on_track_added;
     // Called with the playback track ID when its MediaStreamTrack leaves the stream, or has ended while the stream is
     // active.
     Function<void(u64 track_identifier)> on_track_removed;

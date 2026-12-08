@@ -30,6 +30,8 @@ libhttp_rust = { path = "../../../LibHTTP/Rust" }
 libcore_rust = { path = "../../../LibCore/Rust" }
 libipc_rust = { path = "../../../LibIPC/Rust" }
 libjs_rust = { path = "../../../LibJS/Rust", default-features = false }
+libmedia_rust = { path = "../../../LibMedia/Rust" }
+libmediaclient_rust = { path = "../../../LibMediaClient/Rust" }
 libtextcodec_rust = { path = "../../../LibTextCodec/Rust" }
 libunicode_rust = { path = "../../../LibUnicode/Rust", default-features = false }
 liburl_rust = { path = "../../../LibURL/Rust", default-features = false }

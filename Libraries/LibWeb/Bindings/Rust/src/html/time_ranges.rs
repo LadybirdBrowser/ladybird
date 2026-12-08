@@ -12,7 +12,7 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
-use crate::bindings::interface::{InterfaceCell, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
@@ -32,6 +32,12 @@ pub(crate) struct TimeRanges {
 }
 
 impl Wrappable for TimeRanges {}
+
+impl TimeRanges {
+    pub(crate) fn create(vm: &Vm, ranges: Box<[TimeRange]>) -> Ref<Self> {
+        allocate(vm, |_| Self { ranges })
+    }
+}
 
 fn index_size_error() -> Exception {
     Exception::Dom(
@@ -79,7 +85,7 @@ pub unsafe extern "C" fn web_rust_time_ranges_create(ranges: *const TimeRange, c
     let vm = Vm::of_this_thread();
     // SAFETY: The caller passes `count` ranges at `ranges`.
     let ranges: Box<[TimeRange]> = unsafe { ak::slice_from_raw_parts(ranges, count) }.into();
-    cell_into_abi(allocate(vm, |_| TimeRanges { ranges }))
+    cell_into_abi(TimeRanges::create(vm, ranges))
 }
 
 #[unsafe(no_mangle)]

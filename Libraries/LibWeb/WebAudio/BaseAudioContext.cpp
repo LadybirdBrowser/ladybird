@@ -9,7 +9,6 @@
 
 #include <LibCore/EventLoop.h>
 #include <LibGC/Heap.h>
-#include <LibMediaClient/Client.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
@@ -27,7 +26,6 @@ namespace Web::WebAudio {
 extern "C" float web_rust_audio_context_sample_rate(void const*);
 extern "C" DOM::EventTarget* web_rust_audio_context_global(void const*);
 extern "C" void web_rust_audio_context_document_inactive(void*);
-extern "C" void web_rust_audio_context_decoded(void*, MediaClient::Client::DecodedAudioData*);
 float BaseAudioContext::sample_rate() const { return web_rust_audio_context_sample_rate(this); }
 GC::Ref<DOM::EventTarget> BaseAudioContext::relevant_global_event_target() const { return *web_rust_audio_context_global(this); }
 extern "C" HTML::UniqueTaskSource* web_audio_context_create_task_source();
@@ -39,10 +37,6 @@ extern "C" bool web_audio_context_document_is_fully_active(DOM::EventTarget*);
 extern "C" bool web_audio_context_responsible_document_is_fully_active(DOM::EventTarget*);
 extern "C" bool web_audio_context_navigable_is_destroyed(DOM::EventTarget*);
 extern "C" AudioWorklet* web_audio_context_get_worklet(BaseAudioContext*);
-extern "C" void web_audio_context_decode(ReadonlyBytes, u32, GC::Cell*);
-extern "C" void web_audio_context_decoded_destroy(MediaClient::Client::DecodedAudioData*);
-extern "C" void web_audio_context_decoded_metadata(MediaClient::Client::DecodedAudioData*, u32*, u64*, u32*);
-extern "C" void web_audio_context_decoded_channel(MediaClient::Client::DecodedAudioData*, u32, ReadonlySpan<float>*);
 void* RustFFI::web_audio_current_event_loop() { return &Core::EventLoop::current(); }
 void RustFFI::web_audio_deferred_invoke(void* event_loop, void* task, void (*invoke)(void*))
 {
@@ -81,28 +75,5 @@ bool web_audio_context_navigable_is_destroyed(DOM::EventTarget* global)
     return navigable && navigable->has_been_destroyed();
 }
 AudioWorklet* web_audio_context_get_worklet(BaseAudioContext* context) { return AudioWorklet::create(*context).ptr(); }
-void web_audio_context_decode(ReadonlyBytes data, u32 sample_rate, GC::Cell* operation)
-{
-    auto media_client = MediaClient::Client::acquire();
-    if (media_client.is_error()) {
-        web_rust_audio_context_decoded(operation, nullptr);
-        return;
-    }
-    media_client.value()->decode_audio_data(data, sample_rate, [operation = GC::make_root(*operation)](Media::DecoderErrorOr<MediaClient::Client::DecodedAudioData> result) {
-        auto* decoded = result.is_error() ? nullptr : new MediaClient::Client::DecodedAudioData(result.release_value());
-        web_rust_audio_context_decoded(operation.ptr(), decoded);
-    });
-}
-void web_audio_context_decoded_destroy(MediaClient::Client::DecodedAudioData* decoded) { delete decoded; }
-void web_audio_context_decoded_metadata(MediaClient::Client::DecodedAudioData* decoded, u32* channels, u64* frames, u32* sample_rate)
-{
-    *channels = decoded->channel_count;
-    *frames = decoded->frame_count;
-    *sample_rate = decoded->sample_rate;
-}
-void web_audio_context_decoded_channel(MediaClient::Client::DecodedAudioData* decoded, u32 channel, ReadonlySpan<float>* samples)
-{
-    *samples = decoded->channel(channel);
-}
 
 }

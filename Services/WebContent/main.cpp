@@ -28,7 +28,6 @@
 #include <LibIPC/ConnectionFromClient.h>
 #include <LibIPC/TransportHandle.h>
 #include <LibMain/Main.h>
-#include <LibMediaClient/Client.h>
 #include <LibMediaCodecs/FFmpeg/BundledFFmpeg.h>
 #include <LibRequests/RequestClient.h>
 #include <LibURL/Parser.h>
@@ -42,6 +41,7 @@
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/Internals/Internals.h>
 #include <LibWeb/Loader/ResourceLoader.h>
+#include <LibWeb/MediaClient/Client.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/RemoteImageCodecPlugin.h>

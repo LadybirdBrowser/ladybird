@@ -8,44 +8,247 @@
 
 //! MediaCapabilities, https://w3c.github.io/media-capabilities/#media-capabilities-interface
 //!
-//! What the user agent can decode is a question for LibMedia and the media process, which C++ asks in
-//! MediaCapabilitiesAPI/MediaCapabilities.cpp: it checks the content types and answers each decodingInfo() call
-//! through web_rust_media_capabilities_decoding_capabilities_answered().
+//! What the user agent can decode is a question for the media process, which the media client asks. C++ checks
+//! whether content types are valid (MediaCapabilitiesAPI/MediaCapabilities.cpp).
 
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use std::rc::Rc;
 
 use ak::Utf16String;
-use libjs_rust::api::{GcRefCell, ThrowCompletionOr, Trace, Value, Vm};
+use libjs_rust::api::{GcRefCell, GcWeak, ThrowCompletionOr, Trace, Value, Vm};
+use libmedia_rust::codec_id::track_type_from_codec_id;
+use libmedia_rust::codec_parameters::parse_codec_parameters_string;
+use libmedia_rust::media_support::MediaSupport;
+use libmedia_rust::track_type::TrackType;
+use libmediaclient_rust::client::Client;
+use libmediaclient_rust::promise::Promise;
+use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 #[cfg(web_idl_bindings)]
 use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::{
-    InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks,
+    Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks,
 };
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::world::with_call_context;
 use crate::bindings::{Exception, WebIdlResult};
+use crate::clipboard::clipboard::string_to_code_points;
 use crate::encrypted_media_extensions::media_key_system_access::{MediaKeySystemAccess, MediaKeysRequirement};
 
 unsafe extern "C" {
     /// Whether the content type is a valid audio MIME type, or a valid video MIME type if `is_video` is set. The
     /// content type is the raw word of a string that the call borrows.
     fn web_media_capabilities_is_valid_mime_type(content_type: usize, is_video: bool) -> bool;
-    /// Asks what the user agent can decode for the content types, which are the raw words of strings that the call
-    /// borrows, or 0 where the configuration has none, and the decoding type. LibWeb answers through
-    /// web_rust_media_capabilities_decoding_capabilities_answered() with the request, unless the MediaCapabilities
-    /// is gone by then.
-    fn web_media_capabilities_request_decoding_capabilities(
-        media_capabilities: *mut c_void,
-        request: u64,
-        video_content_type: usize,
-        audio_content_type: usize,
-        decoding_type: MediaDecodingType,
-    );
+    /// Whether MediaSource.isTypeSupported() accepts the type before it asks whether the codecs can be decoded. The
+    /// type is the raw word of a string that the call borrows.
+    fn web_media_source_mime_type_is_supported_in_a_byte_stream(r#type: usize) -> bool;
+}
+
+type DecoderCapabilitiesPromise = Promise<Option<DecoderCapabilities>, ak::error::Error>;
+
+fn unsupported() -> Rc<DecoderCapabilitiesPromise> {
+    DecoderCapabilitiesPromise::resolved(None)
+}
+
+fn parse_a_mime_type(content_type: &Utf16String) -> Option<MimeType> {
+    MimeType::parse(&string_to_code_points(content_type))
+}
+
+fn codecs_parameter_of(mime_type: &MimeType) -> Option<&str> {
+    mime_type
+        .parameters()
+        .find(|(name, _)| *name == "codecs")
+        .map(|(_, value)| value)
+}
+
+fn decoder_capabilities_of(
+    capabilities: libmedia_rust::decoder_capabilities::DecoderCapabilities,
+) -> DecoderCapabilities {
+    DecoderCapabilities {
+        smooth: capabilities.smooth,
+        power_efficient: capabilities.power_efficient,
+    }
+}
+
+fn request_file_decoding_capabilities(mime_type: &MimeType) -> Rc<DecoderCapabilitiesPromise> {
+    let Ok(media_client) = Client::acquire() else {
+        return unsupported();
+    };
+    media_client
+        .request_file_media_support(mime_type.type_(), mime_type.subtype(), codecs_parameter_of(mime_type))
+        .map(|support| {
+            // AD-HOC: An inexact answer is treated as unsupported, as Chromium does.
+            if support.support != MediaSupport::Probably {
+                return None;
+            }
+            Some(decoder_capabilities_of(support.capabilities))
+        })
+}
+
+fn request_media_source_decoding_capabilities(
+    content_type: &Utf16String,
+    mime_type: &MimeType,
+) -> Rc<DecoderCapabilitiesPromise> {
+    // SAFETY: The call borrows the string.
+    if !unsafe { web_media_source_mime_type_is_supported_in_a_byte_stream(content_type.raw_identity()) } {
+        return unsupported();
+    }
+
+    let Ok(media_client) = Client::acquire() else {
+        return unsupported();
+    };
+    media_client
+        .request_decoder_capabilities(codecs_parameter_of(mime_type).unwrap_or_default())
+        .map(|capabilities| capabilities.map(decoder_capabilities_of))
+}
+
+// https://w3c.github.io/media-capabilities/#check-mime-type-support
+// AD-HOC: The spec answers only supported or unsupported, leaving steps 6 and 7 of "Create a
+//         MediaCapabilitiesDecodingInfo" to determine smoothness and power efficiency by unspecified means.
+//         LibMedia answers all three from one query, so the capabilities are returned here instead.
+fn check_mime_type_support(
+    content_type: &Utf16String,
+    media: TrackType,
+    decoding_type: MediaDecodingType,
+) -> Rc<DecoderCapabilitiesPromise> {
+    // 1. If encodingOrDecodingType is webrtc and mimeType is not one that is used with RTP [...], return
+    //    unsupported.
+    // FIXME: No RTP payload formats are supported, so every webrtc configuration is rejected here.
+    if decoding_type == MediaDecodingType::Webrtc {
+        return unsupported();
+    }
+
+    // FIXME: 2. If colorGamut is present and is not valid for mimeType, return unsupported.
+    // FIXME: 3. If transferFunction is present and is not valid for mimeType, return unsupported.
+
+    // 4. If mimeType is not supported by the user agent, return unsupported.
+    // AD-HOC: A media-source content type is supported exactly when MediaSource.isTypeSupported() accepts it,
+    //         and a file content type when canPlayType() answers "probably" for it.
+    // 5. Return supported.
+    let Some(mime_type) = parse_a_mime_type(content_type) else {
+        return unsupported();
+    };
+
+    // AD-HOC: The algorithm takes media but consults it only in step 1, so nothing rejects a codec of the
+    //         wrong kind. See https://github.com/w3c/media-capabilities/issues/261.
+    if let Some(codecs) = codecs_parameter_of(&mime_type) {
+        let Some(codec) =
+            parse_codec_parameters_string(codecs.trim_matches(|character: char| character.is_ascii_whitespace()))
+        else {
+            return unsupported();
+        };
+        if track_type_from_codec_id(codec.codec_id()) != media {
+            return unsupported();
+        }
+    }
+
+    if decoding_type == MediaDecodingType::MediaSource {
+        return request_media_source_decoding_capabilities(content_type, &mime_type);
+    }
+    request_file_decoding_capabilities(&mime_type)
+}
+
+fn combine_capability_answers(
+    video_capabilities: &Rc<DecoderCapabilitiesPromise>,
+    audio_capabilities: &Rc<DecoderCapabilitiesPromise>,
+) -> Rc<DecoderCapabilitiesPromise> {
+    #[derive(Default)]
+    struct Answers {
+        video: Option<Option<DecoderCapabilities>>,
+        audio: Option<Option<DecoderCapabilities>>,
+    }
+    let answers = Rc::new(RefCell::new(Answers::default()));
+    let result = DecoderCapabilitiesPromise::construct();
+
+    let resolve_if_complete = {
+        let answers = Rc::clone(&answers);
+        let result = Rc::clone(&result);
+        Rc::new(move || {
+            let (video, audio) = {
+                let answers = answers.borrow();
+                let (Some(video), Some(audio)) = (answers.video, answers.audio) else {
+                    return;
+                };
+                (video, audio)
+            };
+            let (Some(video), Some(audio)) = (video, audio) else {
+                result.resolve(None);
+                return;
+            };
+            result.resolve(Some(DecoderCapabilities {
+                smooth: video.smooth && audio.smooth,
+                power_efficient: video.power_efficient && audio.power_efficient,
+            }));
+        })
+    };
+    let record = |promise: &Rc<DecoderCapabilitiesPromise>, set: fn(&mut Answers, Option<DecoderCapabilities>)| {
+        let (resolved_answers, resolved_resolve_if_complete) = (Rc::clone(&answers), Rc::clone(&resolve_if_complete));
+        let (rejected_answers, rejected_resolve_if_complete) = (Rc::clone(&answers), Rc::clone(&resolve_if_complete));
+        promise
+            .when_resolved(move |capabilities| {
+                set(&mut resolved_answers.borrow_mut(), *capabilities);
+                resolved_resolve_if_complete();
+            })
+            .when_rejected(move |_| {
+                set(&mut rejected_answers.borrow_mut(), None);
+                rejected_resolve_if_complete();
+            });
+    };
+    record(video_capabilities, |answers, capabilities| {
+        answers.video = Some(capabilities);
+    });
+    record(audio_capabilities, |answers, capabilities| {
+        answers.audio = Some(capabilities);
+    });
+    result
+}
+
+// https://w3c.github.io/media-capabilities/#create-a-mediacapabilitiesdecodinginfo
+fn request_media_decoding_capabilities(
+    video_content_type: Option<&Utf16String>,
+    audio_content_type: Option<&Utf16String>,
+    decoding_type: MediaDecodingType,
+) -> Rc<DecoderCapabilitiesPromise> {
+    // FIXME: 3. If configuration.keySystemConfiguration exists:
+    //            1. Set keySystemAccess to the result of running the Check Encrypted Decoding Support algorithm with
+    //               configuration.
+    //            2. If keySystemAccess is null, set supported to false, smooth to false, powerEfficient to false, and
+    //               return info.
+    //            3. Otherwise, set supported to true and continue with step 6.
+    // Otherwise, run the following steps:
+
+    // NB: An absent content type places no constraint, which the all-true capabilities stand for below.
+    let unconstrained = || {
+        DecoderCapabilitiesPromise::resolved(Some(DecoderCapabilities {
+            smooth: true,
+            power_efficient: true,
+        }))
+    };
+
+    // 2. Let videoSupported be unknown.
+    let mut video_capabilities = unconstrained();
+
+    // 3. If video is present in configuration, [...] set videoSupported to the result of running check MIME
+    //   type support with videoMimeType, configuration's type, colorGamut, and transferFunction.
+    if let Some(video_content_type) = video_content_type {
+        video_capabilities = check_mime_type_support(video_content_type, TrackType::Video, decoding_type);
+    }
+
+    // 4. Let audioSupported be unknown.
+    let mut audio_capabilities = unconstrained();
+
+    // 5. If audio is present in configuration, [...] set audioSupported to the result of running check MIME type
+    //    support with audioMimeType and configuration's type.
+    if let Some(audio_content_type) = audio_content_type {
+        audio_capabilities = check_mime_type_support(audio_content_type, TrackType::Audio, decoding_type);
+    }
+
+    // 6. If videoSupported or audioSupported is unsupported, set supported to false, smooth to false,
+    //    powerEfficient to false, and return info.
+    combine_capability_answers(&video_capabilities, &audio_capabilities)
 }
 
 // https://w3c.github.io/media-capabilities/#enumdef-mediadecodingtype
@@ -373,22 +576,20 @@ impl MediaCapabilities {
                 promise,
                 configuration: Rc::new(configuration),
             });
-        // SAFETY: The cell of this MediaCapabilities is live, and the content types outlive the call.
-        unsafe {
-            web_media_capabilities_request_decoding_capabilities(
-                self.cell_ptr(),
-                request,
-                video_content_type.as_ref().map_or(0, Utf16String::raw_identity),
-                audio_content_type.as_ref().map_or(0, Utf16String::raw_identity),
-                decoding_type,
-            );
-        }
+        let media_capabilities = GcWeak::new(
+            vm.heap(),
+            self.this.get().expect("a MediaCapabilities knows itself once created"),
+        );
+        let answer = Rc::new(move |capabilities: Option<DecoderCapabilities>| {
+            if let Some(media_capabilities) = media_capabilities.get() {
+                media_capabilities.decoding_capabilities_answered(Vm::of_this_thread(), request, capabilities);
+            }
+        });
+        let rejected_answer = Rc::clone(&answer);
+        request_media_decoding_capabilities(video_content_type.as_ref(), audio_content_type.as_ref(), decoding_type)
+            .when_resolved(move |capabilities| answer(*capabilities))
+            .when_rejected(move |_| rejected_answer(None));
         Ok(())
-    }
-
-    /// The cell of this MediaCapabilities, which C++ keeps weakly while it waits for an answer.
-    fn cell_ptr(&self) -> *mut c_void {
-        cell_into_abi(self.this.get().expect("a MediaCapabilities knows itself once created"))
     }
 
     fn decoding_capabilities_answered(&self, vm: &Vm, request: u64, capabilities: Option<DecoderCapabilities>) {
@@ -445,24 +646,4 @@ pub(crate) fn create(vm: &Vm) -> Ref<MediaCapabilities> {
     });
     media_capabilities.this.set(Some(media_capabilities));
     media_capabilities
-}
-
-/// The answer to a request of decodingInfo(): whether the user agent can decode the configuration, and if so, whether
-/// smoothly and power efficiently.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_capabilities_decoding_capabilities_answered(
-    media_capabilities: &InterfaceCell,
-    request: u64,
-    supported: bool,
-    smooth: bool,
-    power_efficient: bool,
-) {
-    let vm = media_capabilities.vm();
-    let capabilities = supported.then_some(DecoderCapabilities {
-        smooth,
-        power_efficient,
-    });
-    media_capabilities
-        .implementation::<MediaCapabilities>()
-        .decoding_capabilities_answered(vm, request, capabilities);
 }

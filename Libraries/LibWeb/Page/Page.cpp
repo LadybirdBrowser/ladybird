@@ -3275,7 +3275,7 @@ NonnullRefPtr<Media::AudioOutputFactory> PageClient::create_audio_output_factory
     VERIFY_NOT_REACHED();
 }
 
-NonnullOwnPtr<MediaClient::RemotePlaybackManager> PageClient::create_media_playback_manager(Media::PlaybackMode)
+NonnullOwnPtr<MediaClient::RemotePlaybackManager> PageClient::create_media_playback_manager(MediaClient::PlaybackMode)
 {
     VERIFY_NOT_REACHED();
 }

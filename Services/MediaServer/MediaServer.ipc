@@ -21,65 +21,65 @@ endpoint MediaServer
     video_decoder_server_connection_ready(u64 request_id, Optional<IPC::TransportHandle> handle) =|
     connect_video_presentation_channel(int client_id, IPC::TransportHandle handle) =|
 
-    request_file_media_support(u64 request_id, String type, String subtype, Optional<String> codecs_parameter) =|
-    request_decoder_capabilities(u64 request_id, String codecs_parameter) =|
+    [RustSender] request_file_media_support(u64 request_id, String type, String subtype, Optional<String> codecs_parameter) =|
+    [RustSender] request_decoder_capabilities(u64 request_id, String codecs_parameter) =|
 
-    decode_audio_data(u64 request_id, Core::AnonymousBuffer data, u32 output_sample_rate) =|
+    [RustSender] decode_audio_data(u64 request_id, Core::AnonymousBuffer data, u32 output_sample_rate) =|
 
-    create_media_stream(u64 stream_id) =|
-    destroy_media_stream(u64 stream_id) =|
-    add_media_stream_chunk(u64 stream_id, u64 offset, ByteBuffer data) =|
-    set_media_stream_expected_size(u64 stream_id, u64 size) =|
-    close_media_stream(u64 stream_id) =|
-    set_media_stream_may_idle(u64 stream_id, bool may_idle) =|
+    [RustSender] create_media_stream(u64 stream_id) =|
+    [RustSender] destroy_media_stream(u64 stream_id) =|
+    [RustSender] add_media_stream_chunk(u64 stream_id, u64 offset, ByteBuffer data) =|
+    [RustSender] set_media_stream_expected_size(u64 stream_id, u64 size) =|
+    [RustSender] close_media_stream(u64 stream_id) =|
+    [RustSender] set_media_stream_may_idle(u64 stream_id, bool may_idle) =|
 
-    create_playback_session(u64 session_id, Audio::PlaybackGroupId audio_group, Media::PlaybackMode mode) =|
-    destroy_playback_session(u64 session_id) =|
-    add_media_stream_source(u64 session_id, u64 stream_id) =|
-    start_playback(u64 session_id, u64 seek_request_id) =|
-    play(u64 session_id) =|
-    pause(u64 session_id) =|
-    seek(u64 session_id, u64 seek_request_id, AK::Duration timestamp, Media::SeekMode mode) =|
-    set_volume(u64 session_id, double volume) =|
-    set_playback_rate(u64 session_id, float rate) =|
+    [RustSender] create_playback_session(u64 session_id, Audio::PlaybackGroupId audio_group, Media::PlaybackMode mode) =|
+    [RustSender] destroy_playback_session(u64 session_id) =|
+    [RustSender] add_media_stream_source(u64 session_id, u64 stream_id) =|
+    [RustSender] start_playback(u64 session_id, u64 seek_request_id) =|
+    [RustSender] play(u64 session_id) =|
+    [RustSender] pause(u64 session_id) =|
+    [RustSender] seek(u64 session_id, u64 seek_request_id, AK::Duration timestamp, Media::SeekMode mode) =|
+    [RustSender] set_volume(u64 session_id, double volume) =|
+    [RustSender] set_playback_rate(u64 session_id, float rate) =|
     // While reporting, the session sends playback_session_debug_info_reported at an interval.
-    set_playback_session_reports_debug_info(u64 session_id, bool reports) =|
-    set_audio_group(u64 session_id, Audio::PlaybackGroupId audio_group) =|
-    set_duration(u64 session_id, AK::Duration duration) =|
-    set_live_seekable_range(u64 session_id, Optional<Media::TimeRanges::Range> range) =|
-    set_audio_track_enabled(u64 session_id, u64 seek_request_id, Media::Track track, bool enabled, bool resume_ended_playback) =|
-    reserve_video_sink(u64 session_id, u64 seek_request_id, Media::Track track, Media::VideoSinkHandle handle, bool resume_ended_playback) =|
-    disable_video_sink(u64 session_id, u64 seek_request_id, Media::VideoSinkHandle handle) =|
-    set_video_sink_ticking(u64 session_id, Media::VideoSinkHandle handle, bool ticking) =|
+    [RustSender] set_playback_session_reports_debug_info(u64 session_id, bool reports) =|
+    [RustSender] set_audio_group(u64 session_id, Audio::PlaybackGroupId audio_group) =|
+    [RustSender] set_duration(u64 session_id, AK::Duration duration) =|
+    [RustSender] set_live_seekable_range(u64 session_id, Optional<Media::TimeRanges::Range> range) =|
+    [RustSender] set_audio_track_enabled(u64 session_id, u64 seek_request_id, Media::Track track, bool enabled, bool resume_ended_playback) =|
+    [RustSender] reserve_video_sink(u64 session_id, u64 seek_request_id, Media::Track track, Media::VideoSinkHandle handle, bool resume_ended_playback) =|
+    [RustSender] disable_video_sink(u64 session_id, u64 seek_request_id, Media::VideoSinkHandle handle) =|
+    [RustSender] set_video_sink_ticking(u64 session_id, Media::VideoSinkHandle handle, bool ticking) =|
 
     // A live source is one track of media that the renderer provides as it is produced. Its audio is interleaved
     // 32-bit float PCM.
-    add_live_audio_source(u64 session_id, u64 source_id, u32 sample_rate, u8 channel_count, Utf16String label) =|
-    add_live_video_source(u64 session_id, u64 source_id, Utf16String label) =|
+    [RustSender] add_live_audio_source(u64 session_id, u64 source_id, u32 sample_rate, u8 channel_count, Utf16String label) =|
+    [RustSender] add_live_video_source(u64 session_id, u64 source_id, Utf16String label) =|
     // Media plays at a fixed delay after it was captured. Audio's capture time is that of its first frame.
-    add_to_live_audio_source(u64 session_id, u64 source_id, MonotonicTime captured_at, ByteBuffer interleaved_samples) =|
-    add_to_live_video_source(u64 session_id, u64 source_id, Media::CodecID codec_id, bool is_keyframe, MonotonicTime captured_at, ByteBuffer data) =|
+    [RustSender] add_to_live_audio_source(u64 session_id, u64 source_id, MonotonicTime captured_at, ByteBuffer interleaved_samples) =|
+    [RustSender] add_to_live_video_source(u64 session_id, u64 source_id, Media::CodecID codec_id, bool is_keyframe, MonotonicTime captured_at, ByteBuffer data) =|
     // The source's track plays out what it has been given, and then has reached its end.
-    end_live_source(u64 session_id, u64 source_id) =|
+    [RustSender] end_live_source(u64 session_id, u64 source_id) =|
     // A disabled video source shows black instead of what it is given.
-    set_live_source_enabled(u64 session_id, u64 source_id, bool enabled, Optional<Gfx::IntSize> picture_size) =|
+    [RustSender] set_live_source_enabled(u64 session_id, u64 source_id, bool enabled, Optional<Gfx::IntSize> picture_size) =|
     // Takes the source's track out of playback, and forgets the source.
-    remove_live_source(u64 session_id, u64 seek_request_id, u64 source_id) =|
+    [RustSender] remove_live_source(u64 session_id, u64 seek_request_id, u64 source_id) =|
 
-    create_source_buffer(u64 session_id, u64 source_buffer_id) =|
-    destroy_source_buffer(u64 session_id, u64 source_buffer_id) =|
-    remove_source_buffer_media_source(u64 session_id, u64 seek_request_id, u64 source_buffer_id) =|
-    set_source_buffer_content_type(u64 session_id, u64 source_buffer_id, String subtype) =|
-    add_to_source_buffer_input(u64 session_id, u64 source_buffer_id, ByteBuffer data) =|
-    run_source_buffer_append(u64 session_id, u64 source_buffer_id, u64 append_generation) =|
-    reset_source_buffer_parser(u64 session_id, u64 source_buffer_id) =|
-    remove_source_buffer_coded_frames(u64 session_id, u64 source_buffer_id, AK::Duration start, AK::Duration end) =|
-    run_source_buffer_coded_frame_eviction(u64 session_id, u64 source_buffer_id, u64 new_data_size) =|
-    run_source_buffer_coded_frame_eviction_synchronously(u64 session_id, u64 source_buffer_id, u64 new_data_size) => (Optional<Media::MediaSourceExtensions::PublishedState> state)
-    set_source_buffer_mode(u64 session_id, u64 source_buffer_id, Media::MediaSourceExtensions::AppendMode mode) =|
-    set_source_buffer_timestamp_offset(u64 session_id, u64 source_buffer_id, AK::Duration timestamp_offset) =|
-    set_source_buffer_append_window(u64 session_id, u64 source_buffer_id, AK::Duration start, AK::Duration end) =|
-    set_source_buffer_generate_timestamps_flag(u64 session_id, u64 source_buffer_id, bool flag) =|
-    set_source_buffer_pending_initialization_segment_for_change_type_flag(u64 session_id, u64 source_buffer_id, bool flag) =|
-    set_source_buffer_reached_end_of_stream(u64 session_id, u64 source_buffer_id, bool reached) =|
+    [RustSender] create_source_buffer(u64 session_id, u64 source_buffer_id) =|
+    [RustSender] destroy_source_buffer(u64 session_id, u64 source_buffer_id) =|
+    [RustSender] remove_source_buffer_media_source(u64 session_id, u64 seek_request_id, u64 source_buffer_id) =|
+    [RustSender] set_source_buffer_content_type(u64 session_id, u64 source_buffer_id, String subtype) =|
+    [RustSender] add_to_source_buffer_input(u64 session_id, u64 source_buffer_id, ByteBuffer data) =|
+    [RustSender] run_source_buffer_append(u64 session_id, u64 source_buffer_id, u64 append_generation) =|
+    [RustSender] reset_source_buffer_parser(u64 session_id, u64 source_buffer_id) =|
+    [RustSender] remove_source_buffer_coded_frames(u64 session_id, u64 source_buffer_id, AK::Duration start, AK::Duration end) =|
+    [RustSender] run_source_buffer_coded_frame_eviction(u64 session_id, u64 source_buffer_id, u64 new_data_size) =|
+    [RustSender] run_source_buffer_coded_frame_eviction_synchronously(u64 session_id, u64 source_buffer_id, u64 new_data_size) => (Optional<Media::MediaSourceExtensions::PublishedState> state)
+    [RustSender] set_source_buffer_mode(u64 session_id, u64 source_buffer_id, Media::MediaSourceExtensions::AppendMode mode) =|
+    [RustSender] set_source_buffer_timestamp_offset(u64 session_id, u64 source_buffer_id, AK::Duration timestamp_offset) =|
+    [RustSender] set_source_buffer_append_window(u64 session_id, u64 source_buffer_id, AK::Duration start, AK::Duration end) =|
+    [RustSender] set_source_buffer_generate_timestamps_flag(u64 session_id, u64 source_buffer_id, bool flag) =|
+    [RustSender] set_source_buffer_pending_initialization_segment_for_change_type_flag(u64 session_id, u64 source_buffer_id, bool flag) =|
+    [RustSender] set_source_buffer_reached_end_of_stream(u64 session_id, u64 source_buffer_id, bool reached) =|
 }

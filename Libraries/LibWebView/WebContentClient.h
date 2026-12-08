@@ -27,7 +27,7 @@
 #include <LibHTTP/Header.h>
 #include <LibIPC/ConnectionToServer.h>
 #include <LibIPC/Transport.h>
-#include <LibMediaClient/Client.h>
+#include <LibMediaClient/MediaServerControllerClient.h>
 #include <LibRequests/CacheState.h>
 #include <LibRequests/NetworkError.h>
 #include <LibRequests/RequestTimingInfo.h>
@@ -409,7 +409,7 @@ private:
 
     // The controller connections to the MediaServer and AudioServer spawned for this process, from its first media use
     // until it exits. The AudioServer mixes for this process alone, so a compromised one hears only its own site.
-    RefPtr<MediaClient::Client> m_media_server_client;
+    RefPtr<MediaClient::MediaServerControllerClient> m_media_server_client;
     Optional<int> m_media_server_client_id;
     RefPtr<AudioServerControlClient> m_audio_server_client;
     u64 m_audio_tab_id { 0 };
