@@ -23,6 +23,7 @@ use crate::test_support::streams::wait_for_buffered_ranges;
 use crate::track_type::TrackType as MediaTrackType;
 use ak::time::Duration;
 use libcore_rust::test_support::ManuallyPumpedEventLoop;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 fn with_streamer_from_bytes<T>(bytes: &[u8], read: impl FnOnce(&mut Streamer<'_>) -> T) -> T {
@@ -503,7 +504,7 @@ fn first_track_number_of_type(reader: &Reader, r#type: TrackType) -> u64 {
     reader
         .for_each_track_of_type(r#type, &mut |track_entry| {
             track_number = track_entry.track_number();
-            Ok(IterationDecision::Break)
+            Ok(ControlFlow::Break(()))
         })
         .unwrap();
     track_number

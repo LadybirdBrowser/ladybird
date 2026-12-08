@@ -13,11 +13,12 @@ use libmedia_rust::color::color_metadata::ColorMetadata;
 use libmedia_rust::containers::matroska::document::{
     TrackEntry, TrackType as TrackEntryType, codec_id_from_matroska_track_entry,
 };
-use libmedia_rust::containers::matroska::reader::{IterationDecision, Reader as MatroskaReader};
+use libmedia_rust::containers::matroska::reader::Reader as MatroskaReader;
 use libmedia_rust::decoder_error::DecoderErrorCategory;
 use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::media_stream::MediaStream;
 use libmedia_rust::video_decoder::{DecodeIntent, VideoDecoder};
+use std::ops::ControlFlow;
 
 pub fn decode_video(
     path: &str,
@@ -30,7 +31,7 @@ pub fn decode_video(
     matroska_reader
         .for_each_track_of_type(TrackEntryType::Video, &mut |track_entry| {
             video_track_entry = Some(track_entry.clone());
-            Ok(IterationDecision::Break)
+            Ok(ControlFlow::Break(()))
         })
         .unwrap();
     assert!(video_track_entry.is_some());
