@@ -6,12 +6,12 @@
 
 #include <AK/Vector.h>
 #include <LibCore/File.h>
-#include <LibMedia/AudioToolbox/AudioToolboxAudioDecoder.h>
 #include <LibMedia/Demuxer.h>
 #include <LibMedia/DemuxerRegistry.h>
 #include <LibMedia/IncrementallyPopulatedStream.h>
 #include <LibMedia/Track.h>
 #include <LibMediaCodecs/AudioBlock.h>
+#include <LibMediaCodecs/AudioToolbox/AudioToolboxAudioDecoder.h>
 #include <LibMediaCodecs/CodedFrame.h>
 #include <LibTest/TestCase.h>
 

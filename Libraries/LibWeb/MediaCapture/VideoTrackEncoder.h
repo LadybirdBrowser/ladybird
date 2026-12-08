@@ -16,8 +16,8 @@
 #include <AK/Span.h>
 #include <AK/Time.h>
 #include <LibCore/Forward.h>
-#include <LibMedia/I420Picture.h>
 #include <LibMediaCodecs/CodecID.h>
+#include <LibMediaCodecs/I420Picture.h>
 #include <LibThreading/Forward.h>
 
 namespace Web::MediaCapture {

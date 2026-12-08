@@ -9,16 +9,16 @@
 #include <AK/ByteBuffer.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Time.h>
-#include <LibMedia/Export.h>
 #include <LibMediaCodecs/AudioBlock.h>
 #include <LibMediaCodecs/CodecID.h>
 #include <LibMediaCodecs/DecoderError.h>
+#include <LibMediaCodecs/Export.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegForward.h>
 
 namespace Media::FFmpeg {
 
 // Feed PCM via receive_pcm_data, then drain encoded packets via write_next_packet until it reports NeedsMoreInput.
-class MEDIA_API FFmpegAudioEncoder final {
+class MEDIACODECS_API FFmpegAudioEncoder final {
     AK_ALLOC_WITH_KMALLOC;
 
 public:

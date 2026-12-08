@@ -6,17 +6,17 @@
 
 #pragma once
 
-#include <LibMedia/AudioDiscardIntervals.h>
-#include <LibMedia/Export.h>
 #include <LibMediaCodecs/AudioDecoder.h>
+#include <LibMediaCodecs/AudioDiscardIntervals.h>
 #include <LibMediaCodecs/CodecID.h>
 #include <LibMediaCodecs/CodecParameters.h>
 #include <LibMediaCodecs/DecoderCapabilities.h>
+#include <LibMediaCodecs/Export.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegForward.h>
 
 namespace Media::FFmpeg {
 
-class MEDIA_API FFmpegAudioDecoder final : public AudioDecoder {
+class MEDIACODECS_API FFmpegAudioDecoder final : public AudioDecoder {
 public:
     AK_ALLOC_WITH_KMALLOC;
 

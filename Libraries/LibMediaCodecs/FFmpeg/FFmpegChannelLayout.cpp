@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibMedia/FFmpeg/FFmpegChannelLayout.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegChannelLayout.h>
 
 namespace Media::FFmpeg {
 

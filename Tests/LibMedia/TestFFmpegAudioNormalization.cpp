@@ -10,11 +10,11 @@
 #include <AK/StringView.h>
 #include <AK/Time.h>
 #include <LibMedia/Containers/WAV/WAVDemuxer.h>
-#include <LibMedia/DecoderRegistrations.h>
 #include <LibMedia/IncrementallyPopulatedStream.h>
 #include <LibMediaCodecs/AudioDecoder.h>
 #include <LibMediaCodecs/AudioDecoderRegistry.h>
 #include <LibMediaCodecs/CodecParameters.h>
+#include <LibMediaCodecs/DecoderRegistrations.h>
 #include <LibTest/TestCase.h>
 
 TEST_SETUP

@@ -8,8 +8,8 @@
 #include <AK/NumericLimits.h>
 #include <AK/Vector.h>
 #include <LibAudio/CoreAudioChannelLayout.h>
-#include <LibMedia/AudioToolbox/AudioToolboxAudioDecoder.h>
 #include <LibMediaCodecs/AudioBlock.h>
+#include <LibMediaCodecs/AudioToolbox/AudioToolboxAudioDecoder.h>
 #include <LibMediaCodecs/Codecs/AAC.h>
 #include <LibMediaCodecs/CodedFrame.h>
 

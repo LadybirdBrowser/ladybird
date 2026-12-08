@@ -10,9 +10,9 @@
 #include <LibCore/Timer.h>
 #include <LibMedia/Containers/Ogg/OggDemuxer.h>
 #include <LibMedia/Containers/Ogg/Reader.h>
-#include <LibMedia/DecoderRegistrations.h>
 #include <LibMedia/IncrementallyPopulatedStream.h>
 #include <LibMediaCodecs/CodedFrame.h>
+#include <LibMediaCodecs/DecoderRegistrations.h>
 #include <LibMediaCodecs/Limits.h>
 #include <LibMediaCodecs/VideoFrame.h>
 #include <LibTest/TestCase.h>

@@ -24,8 +24,8 @@
 #include <LibGC/Function.h>
 #include <LibGC/Weak.h>
 #include <LibGfx/Size.h>
-#include <LibMedia/I420Picture.h>
 #include <LibMediaCodecs/CodecID.h>
+#include <LibMediaCodecs/I420Picture.h>
 #include <LibWeb/Bindings/MediaStreamConstraints.h>
 #include <LibWeb/Bindings/MediaStreamTrack.h>
 #include <LibWeb/DOM/EventTarget.h>

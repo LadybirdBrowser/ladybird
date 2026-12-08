@@ -6,9 +6,9 @@
 
 #include <AK/ScopeGuard.h>
 #include <LibGfx/Bitmap.h>
-#include <LibMedia/DecoderRegistrations.h>
 #include <LibMedia/DemuxerRegistry.h>
 #include <LibMediaCodecs/AlphaVideoDecoders.h>
+#include <LibMediaCodecs/DecoderRegistrations.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegVideoDecoder.h>
 #include <LibMediaCodecs/HardwareVideoDecoders.h>
 #include <LibMediaCodecs/VideoDecoderRegistry.h>

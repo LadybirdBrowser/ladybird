@@ -5,17 +5,17 @@
  */
 
 #include <AK/Array.h>
-#include <LibMedia/DecoderRegistrations.h>
-#include <LibMedia/FFmpeg/FFmpegAudioDecoder.h>
+#include <LibMediaCodecs/DecoderRegistrations.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegAudioDecoder.h>
 #include <LibMediaCodecs/FFmpeg/FFmpegVideoDecoder.h>
 #ifdef AK_OS_MACOS
-#    include <LibMedia/AudioToolbox/AudioToolboxAudioDecoder.h>
+#    include <LibMediaCodecs/AudioToolbox/AudioToolboxAudioDecoder.h>
 #endif
 #ifdef AK_OS_LINUX
-#    include <LibMedia/FFmpeg/SystemFFmpegDecoders.h>
+#    include <LibMediaCodecs/FFmpeg/SystemFFmpegDecoders.h>
 #endif
 #ifdef AK_OS_WINDOWS
-#    include <LibMedia/WindowsMediaFoundation/WindowsMediaFoundationAudioDecoder.h>
+#    include <LibMediaCodecs/WindowsMediaFoundation/WindowsMediaFoundationAudioDecoder.h>
 #    include <LibMediaCodecs/WindowsMediaFoundation/WindowsMediaFoundationVideoDecoder.h>
 #endif
 

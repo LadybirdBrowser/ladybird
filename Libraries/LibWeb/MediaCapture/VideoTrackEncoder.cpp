@@ -9,7 +9,7 @@
 #include <AK/OwnPtr.h>
 #include <LibCore/EventLoop.h>
 #include <LibGfx/Size.h>
-#include <LibMedia/FFmpeg/FFmpegVideoEncoder.h>
+#include <LibMediaCodecs/FFmpeg/FFmpegVideoEncoder.h>
 #include <LibThreading/Thread.h>
 #include <LibWeb/MediaCapture/VideoTrackEncoder.h>
 
