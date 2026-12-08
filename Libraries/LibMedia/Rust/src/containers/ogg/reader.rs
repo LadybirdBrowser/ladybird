@@ -816,14 +816,12 @@ pub fn build_codec_initialization_data(
             // The native stream marker and a STREAMINFO block marked as the last, which is what FLAC streams start
             // with.
             let stream_info = &header_packets[0][OGG_FLAC_STREAM_INFO_OFFSET..][..flac::STREAM_INFO_SIZE];
-            let mut data = create_zeroed(8 + flac::STREAM_INFO_SIZE)?;
-            data[..4].copy_from_slice(b"fLaC");
-            data[4] = 0x80;
-            data[5] = 0;
-            data[6] = 0;
-            data[7] = flac::STREAM_INFO_SIZE as u8;
-            data[8..][..stream_info.len()].copy_from_slice(stream_info);
-            Ok(data)
+            let mut data = Vec::new();
+            decoder_try_alloc!(data.try_reserve_exact(8 + flac::STREAM_INFO_SIZE));
+            data.extend_from_slice(b"fLaC");
+            data.extend_from_slice(&[0x80, 0, 0, flac::STREAM_INFO_SIZE as u8]);
+            data.extend_from_slice(stream_info);
+            Ok(data.into_boxed_slice())
         }
         CodecID::Vorbis | CodecID::Theora => {
             // The three headers in Xiph lacing: a count of all but the last, then all but the last one's sizes.
@@ -840,25 +838,22 @@ pub fn build_codec_initialization_data(
             let Some(size) = size else {
                 return Err(DecoderError::corrupted("Header packets are too large"));
             };
-            let mut data = create_zeroed(size)?;
-            let mut offset: usize = 0;
-            data[offset] = 2;
-            offset = offset.wrapping_add(1);
+            let mut data = Vec::new();
+            decoder_try_alloc!(data.try_reserve_exact(size));
+            data.push(2);
             for packet in &header_packets[..2] {
                 let mut remaining = packet.len();
                 while remaining >= 255 {
-                    data[offset] = 255;
-                    offset = offset.wrapping_add(1);
+                    data.push(255);
                     remaining = remaining.wrapping_sub(255);
                 }
-                data[offset] = remaining as u8;
-                offset = offset.wrapping_add(1);
+                data.push(remaining as u8);
             }
             for packet in header_packets {
-                data[offset..][..packet.len()].copy_from_slice(packet);
-                offset = offset.wrapping_add(packet.len());
+                data.extend_from_slice(packet);
             }
-            Ok(data)
+            assert!(data.len() == size);
+            Ok(data.into_boxed_slice())
         }
         _ => unreachable!(),
     }
