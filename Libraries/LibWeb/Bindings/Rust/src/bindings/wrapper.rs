@@ -22,7 +22,7 @@
 //!   Both sides of each entry are weak.
 //!
 //! C++ keeps the object behind the wrapper, and the generated C++ bindings create the wrapper of a C++ object
-//! (Bindings::create_wrapper_for_wrappable()), as only they know the host class and the unforgeable attributes of each
+//! (web_bindings_create_wrapper()), as only they know the host class and the unforgeable attributes of each
 //! interface implemented in C++. The exception is a node of a class whose wrappers need nothing beyond the shape that
 //! their realm keeps for them: once the realm keeps it, Rust creates the wrapper itself, with the host class that the
 //! generated WrapperFactory.cpp gives for the class (see create_wrapper()). The wrappers of a C++ object that an object
@@ -73,7 +73,7 @@ unsafe extern "C" {
     /// The Bindings::Wrappable that the wrappable's relevant global object wraps, if the wrappable knows it.
     fn web_bindings_wrappable_relevant_global_impl(wrappable: *mut c_void) -> *mut c_void;
 
-    /// A new wrapper of the wrappable in the realm, as Bindings::create_wrapper_for_wrappable() creates it.
+    /// A new wrapper of the wrappable in the realm, as the generated WrapperFactory.cpp creates it.
     fn web_bindings_create_wrapper(realm: *mut c_void, wrappable: *mut c_void) -> *mut c_void;
 
     /// The cell of the object of an interface implemented in Rust that owns the wrappable, with the
