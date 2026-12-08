@@ -415,11 +415,9 @@ impl VideoDecoderClientConnection {
             let Some(strong_connection) = Self::current_on_connection_thread() else {
                 return;
             };
-            let mut is_current_connection = false;
-            connection.with_target(|target| {
-                is_current_connection = std::ptr::eq(target, Arc::as_ptr(&strong_connection));
-            });
-            if !is_current_connection {
+            let is_current_connection =
+                connection.with_target(|target| std::ptr::eq(target, Arc::as_ptr(&strong_connection)));
+            if is_current_connection != Some(true) {
                 return;
             }
             if let Some(broker) = server_broker()
@@ -442,9 +440,7 @@ impl VideoDecoderClientConnection {
                 return None;
             }
         };
-        let mut server_connection = None;
-        connection.with_target(|target| server_connection = Some(target.connection.clone()));
-        let server_connection = server_connection?;
+        let server_connection = connection.with_target(|target| target.connection.clone())?;
         let response = server_connection.request(video_decoder_server::messages::DecoderCapabilities { codec: *codec });
         // The connection thread lets go of every connection.
         connection_thread()
@@ -955,8 +951,7 @@ impl RemoteVideoDecoder {
         self.ring = None;
         self.server_loss_was_reported = false;
 
-        let mut connection_is_open = false;
-        connection.with_target(|connection| {
+        let connection_is_open = connection.with_target(|connection| {
             connection.register_decoder(decoder_id, self.state.clone());
             let _ = connection
                 .connection
@@ -968,9 +963,8 @@ impl RemoteVideoDecoder {
                     decoder_search: self.decoder_search,
                     codec_initialization_data: self.codec_configuration.clone(),
                 });
-            connection_is_open = true;
         });
-        if !connection_is_open {
+        if connection_is_open.is_none() {
             let _outputs_of_the_unopened_connection;
             let mut state = self.state.mutex.lock().unwrap();
             _outputs_of_the_unopened_connection = self.state.forget_server_while_locked(&mut state);
