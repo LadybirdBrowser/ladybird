@@ -11,10 +11,11 @@ use core::ffi::{c_char, c_int, c_long, c_void};
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
+use libcore_rust::anonymous_buffer::SharedMemoryHandle;
 use libhttp_rust::cookie::parse_cookie;
 use libhttp_rust::header::Header;
 use libhttp_rust::proxy::Proxy;
-use libipc_rust::wire::{ByteString, File};
+use libipc_rust::wire::ByteString;
 use liburl_rust::Url;
 use libwebsocket_rust::{CLOSING_HANDSHAKE_TIMEOUT, CloseStatusCode, ConnectionInfo, Event, Message, ReadyState};
 use tokio::io::Interest;
@@ -177,7 +178,7 @@ fn anonymous_buffer_with(bytes: &[u8]) -> std::io::Result<Core_AnonymousBuffer> 
         unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), mapping.address.cast::<u8>(), bytes.len()) };
     }
     Ok(Core_AnonymousBuffer {
-        shared_memory: Some((bytes.len() as u64, File(file.into()))),
+        shared_memory: Some((bytes.len() as u64, file.into())),
     })
 }
 
@@ -185,16 +186,19 @@ fn anonymous_buffer_with(bytes: &[u8]) -> std::io::Result<Core_AnonymousBuffer> 
 #[cfg(windows)]
 fn anonymous_buffer_with(bytes: &[u8]) -> std::io::Result<Core_AnonymousBuffer> {
     Ok(Core_AnonymousBuffer {
-        shared_memory: Some((bytes.len() as u64, File(libipc_rust::copy_payload_to_section(bytes)?))),
+        shared_memory: Some((
+            bytes.len() as u64,
+            std::fs::File::from(libipc_rust::copy_payload_to_section(bytes)?).into(),
+        )),
     })
 }
 
 /// Copies the first `size` bytes out of shared memory that a client sent.
-pub fn copy_from_shared_memory(file: File, size: usize) -> std::io::Result<Vec<u8>> {
+pub fn copy_from_shared_memory(shared_memory: SharedMemoryHandle, size: usize) -> std::io::Result<Vec<u8>> {
     #[cfg(target_os = "linux")]
     {
         let mut data = vec![0; size];
-        std::os::unix::fs::FileExt::read_exact_at(&std::fs::File::from(file.0), &mut data, 0)?;
+        std::os::unix::fs::FileExt::read_exact_at(&std::fs::File::from(shared_memory), &mut data, 0)?;
         Ok(data)
     }
     #[cfg(all(unix, not(target_os = "linux")))]
@@ -202,12 +206,12 @@ pub fn copy_from_shared_memory(file: File, size: usize) -> std::io::Result<Vec<u
         if size == 0 {
             return Ok(Vec::new());
         }
-        let mapping = SharedMemoryMapping::map(&std::fs::File::from(file.0), size, libc::PROT_READ)?;
+        let mapping = SharedMemoryMapping::map(&std::fs::File::from(shared_memory), size, libc::PROT_READ)?;
         // SAFETY: The mapping has `size` readable bytes until it goes away, which is after they are copied.
         Ok(unsafe { ak::slice_from_raw_parts(mapping.address.cast::<u8>().cast_const(), size) }.to_vec())
     }
     #[cfg(windows)]
-    libipc_rust::copy_payload_from_section(file.0, size)
+    libipc_rust::copy_payload_from_section(shared_memory.into(), size)
 }
 
 impl WebSocket {

@@ -15,7 +15,7 @@ use crate::display_list::chunks::ChunkId;
 use crate::display_list::commands::{CanvasId, CompositorContextId, UniqueNodeId};
 use crate::display_list::storage::PackedChunkSize;
 use crate::visual_context::VisualContextTree;
-use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder, File};
+use libipc_rust::wire::{Decode, DecodeError, Decoder, Encode, EncodeError, Encoder};
 use std::sync::Arc;
 
 pub type Web_CompositorContextId = CompositorContextId;
@@ -64,38 +64,7 @@ impl Web_InputRoutingDecision {
     }
 }
 
-/// `Core::AnonymousBuffer`: shared memory, which goes as its size and a descriptor of it, or as nothing for a buffer
-/// that holds nothing.
-#[derive(Debug)]
-pub struct Core_AnonymousBuffer {
-    pub shared_memory: Option<(u64, File)>,
-}
-
-impl Encode for Core_AnonymousBuffer {
-    fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
-        encoder.encode(&self.shared_memory.is_some())?;
-        if let Some((size, file)) = &self.shared_memory {
-            encoder.encode(size)?;
-            encoder.encode(file)?;
-        }
-        Ok(())
-    }
-}
-
-impl Decode for Core_AnonymousBuffer {
-    const MIN_ENCODED_SIZE: usize = size_of::<bool>();
-
-    fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
-        if !decoder.decode::<bool>()? {
-            return Ok(Self { shared_memory: None });
-        }
-        let size = decoder.decode()?;
-        let file = decoder.decode()?;
-        Ok(Self {
-            shared_memory: Some((size, file)),
-        })
-    }
-}
+pub use libcore_rust::anonymous_buffer::AnonymousBuffer as Core_AnonymousBuffer;
 
 /// `Compositing::DisplayList`: a display list on its way to the compositor. It names its chunks in paint order, and
 /// carries the records and runs of those the compositor does not keep packed in shared memory, which the compositor
