@@ -124,7 +124,13 @@ FetchByteChannel::WriteResult FetchByteChannel::write_bytes(Variant<Core::Immuta
                         seal_copied_tail_locked();
                         m_chunks.append(move(chunk));
                     },
-                    [&](ReadonlyBytes copied) { m_copied_tail.append(copied); });
+                    [&](ReadonlyBytes copied) {
+                        // Growing a large tail would copy all of it again, so it becomes a chunk of its own first.
+                        static constexpr size_t largest_tail_to_grow = 64 * KiB;
+                        if (m_copied_tail.size() > largest_tail_to_grow && m_copied_tail.size() + copied.size() > m_copied_tail.capacity())
+                            seal_copied_tail_locked();
+                        m_copied_tail.append(copied);
+                    });
 
                 // 13. If the size of buffer is larger than an upper limit chosen by the user agent, ask the user agent
                 //     to suspend the ongoing fetch.
